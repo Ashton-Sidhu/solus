@@ -1,20 +1,29 @@
-import * as Schema from "effect/Schema";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
+import { z } from "zod";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { draftImageCanvas } from "../../lib/draftImageCanvas";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 
-const decodeCanvasMessage = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Union([
-  Schema.Struct({ kind: Schema.Literals(["loaded", "load-error", "label", "unchanged", "save-error"]) }),
-  Schema.Struct({ kind: Schema.Literal("history"), value: Schema.Boolean }),
-  Schema.Struct({ kind: Schema.Literal("saved"), value: Schema.String }),
-])));
+const canvasMessageSchema = z.union([
+  z.object({ kind: z.enum(["loaded", "load-error", "label", "unchanged", "save-error"]) }),
+  z.object({ kind: z.literal("history"), value: z.boolean() }),
+  z.object({ kind: z.literal("saved"), value: z.string() }),
+]);
+
+function decodeCanvasMessage(data: string): z.infer<typeof canvasMessageSchema> | null {
+  try {
+    const parsed = canvasMessageSchema.safeParse(JSON.parse(data));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
 
 const canvasSource = { html: draftImageCanvas };
 const palette = ["#ef4444", "#f59e0b", "#22c55e", "#ffffff", "#000000"];
@@ -108,9 +117,8 @@ export function DraftImageEditor(props: {
     command("save");
   };
   const onCanvasMessage = async (data: string) => {
-    const decoded = decodeCanvasMessage(data);
-    if (decoded._tag === "None") return;
-    const message = decoded.value;
+    const message = decodeCanvasMessage(data);
+    if (!message) return;
     switch (message.kind) {
       case "loaded": setIsReady(true); break;
       case "load-error": loadError(); break;

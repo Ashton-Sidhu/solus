@@ -159,6 +159,14 @@ export async function isPullRequestWatchedBySessions(repository: string, number:
   `)
 }
 
+export async function watchedPullRequests(repository: string): Promise<Set<number>> {
+  const rows = z.object({ number: z.number() }).array().parse(await getDatabase().all(sql`
+    SELECT resource_links.number FROM ${resourceLinks}
+    WHERE ${WATCHABLE} AND resource_links.watch_id IS NOT NULL AND resource_links.repository = ${repository}
+  `))
+  return new Set(rows.map((row) => row.number))
+}
+
 export async function readPullRequestWatches(sessionIds?: readonly string[]): Promise<PullRequestWatch[]> {
   if (sessionIds && !sessionIds.length) return []
   const onlySessions = sessionIds

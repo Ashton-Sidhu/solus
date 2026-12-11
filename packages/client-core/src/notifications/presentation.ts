@@ -1,68 +1,55 @@
 
-import type { HubNotification, NotificationKind } from '@solus/contracts/notification-hub'
-import type { ShareRole } from '@solus/contracts/sharing'
-import type { HubSourceState } from './hub-client'
+import {
+  NOTIFICATION_KINDS,
+  notificationKindSchema,
+  type NotificationAlert,
+  type NotificationChannel,
+  type NotificationGroup,
+  type NotificationKind,
+  type SolusNotification,
+  type SubjectEvent,
+} from '@solus/contracts/notifications'
+import { attributionLabel } from '@solus/contracts/user'
+import type { HubCount, HubSourceState, NewNotification } from './hub-client'
+import { notificationHeadline } from './subjects'
 
-export function notificationHeadline(notification: HubNotification): string {
-  const facts = notification.facts
-  switch (facts.kind) {
-    case 'work.review_requested': return 'Review requested'
-    case 'work.review_decided':
-      return facts.decision === 'approved' ? 'Approved' : facts.decision === 'changes_requested' ? 'Changes requested' : 'Review comment'
-    case 'issue.assigned': return 'Assigned to you'
-    case 'pr.assigned': return 'Pull request assigned'
-    case 'pr.review_requested': return 'Pull request review requested'
-    case 'automation.finished':
-      return facts.status === 'succeeded' ? 'Automation finished' : facts.status === 'failed' ? 'Automation failed' : 'Automation cancelled'
-    case 'review_job.finished': {
-      const job = notification.resource.kind === 'review_job' && notification.resource.job === 'lens' ? 'Lens' : 'Guide'
-      return facts.status === 'ready' ? `${job} ready` : `${job} failed`
-    }
-    case 'mention': return 'Mentioned you'
-    case 'session.shared': return `Shared with you · ${shareRoleLabel(facts.role)}`
-    case 'session.unshared': return 'Removed your access'
-    case 'app.signal': return 'App signal'
-    case 'session.answer_requested': return ANSWER_REQUESTED_HEADLINES[facts.request]
-  }
+export interface NotificationSettingCopy {
+  label: string
+  description: string
 }
 
-export function notificationError(notification: HubNotification): string | null {
-  return notification.facts.kind === 'review_job.finished' ? notification.facts.error ?? null : null
+export const NOTIFICATION_GROUP_COPY = {
+  questions: { label: 'Questions', description: 'An agent waits for your approval, your answer, or your decision on a plan.' },
+  runs: { label: 'Runs', description: 'A session finishes or fails.' },
+  reviews: { label: 'Reviews', description: 'Someone asks for your review, reviews your pull request, or decides on a work that you sent for review.' },
+  assigned: { label: 'Assigned to you', description: 'An issue or a pull request gets you as its assignee.' },
+  pull_requests: { label: 'Your pull requests', description: 'Checks fail, the branch conflicts, someone comments, or the pull request is ready to merge, merged, or closed.' },
+  mentions: { label: 'Mentions', description: 'Someone names you in a comment.' },
+  results: { label: 'Results', description: 'A review guide, a review lens, or an automation finishes or fails.' },
+  shares: { label: 'Shared with you', description: 'Someone shares a session with you, or removes your access.' },
+  apps: { label: 'Apps', description: 'An app sends you a signal.' },
+} satisfies Record<NotificationGroup, NotificationSettingCopy>
+
+export const NOTIFICATION_CHANNEL_COPY = {
+  toast: { label: 'Toast', description: 'A message in Solus.' },
+  sound: { label: 'Sound', description: 'The notification sound, when Solus is not in front.' },
+  system: { label: 'System alert', description: 'An alert from your device, when Solus is not in front.' },
+} satisfies Record<NotificationChannel, NotificationSettingCopy>
+
+export const NOTIFICATION_ALERT_COPY = {
+  loud: { label: 'Loud', description: 'Toast, sound, and system alert.' },
+  quiet: { label: 'Quiet', description: 'Toast only.' },
+  none: { label: 'Off', description: 'No alert. The notification is in the Inbox.' },
+} satisfies Record<NotificationAlert, NotificationSettingCopy>
+
+export function kindsForGroups(groups: readonly NotificationGroup[]): NotificationKind[] {
+  return notificationKindSchema.options.filter((kind) => groups.includes(NOTIFICATION_KINDS[kind].group))
 }
 
-export function shareRoleLabel(role: ShareRole): string {
-  switch (role) {
-    case 'viewer': return 'Can view'
-    case 'commenter': return 'Can comment'
-    case 'editor': return 'Can edit'
-    case 'custom': return 'Custom access'
-  }
-}
-
-const ANSWER_REQUESTED_HEADLINES = { permission: 'Waiting for your approval', question: 'Waiting for your answer' } as const
-
-export type NotificationKindGroup = 'reviews' | 'tasks' | 'pull-requests' | 'automations' | 'apps' | 'guides' | 'mentions' | 'shares' | 'waiting'
-
-export const NOTIFICATION_KIND_GROUPS: readonly { value: NotificationKindGroup; label: string; kinds: readonly NotificationKind[] }[] = [
-  { value: 'reviews', label: 'Work reviews', kinds: ['work.review_requested', 'work.review_decided'] },
-  { value: 'tasks', label: 'Issues', kinds: ['issue.assigned'] },
-  { value: 'pull-requests', label: 'Pull requests', kinds: ['pr.assigned', 'pr.review_requested'] },
-  { value: 'automations', label: 'Automations', kinds: ['automation.finished'] },
-  { value: 'apps', label: 'Apps', kinds: ['app.signal'] },
-  { value: 'guides', label: 'Guides and lenses', kinds: ['review_job.finished'] },
-  { value: 'mentions', label: 'Mentions', kinds: ['mention'] },
-  { value: 'shares', label: 'Shared with you', kinds: ['session.shared', 'session.unshared'] },
-  { value: 'waiting', label: 'Waiting on you', kinds: ['session.answer_requested'] },
-]
-
-export function kindsForGroups(groups: readonly NotificationKindGroup[]): NotificationKind[] {
-  return NOTIFICATION_KIND_GROUPS.filter((group) => groups.includes(group.value)).flatMap((group) => group.kinds)
-}
-
-export function unreadCountLabel(count: { unread: number; isCapped: boolean; isComplete: boolean }): string | null {
-  if (count.unread === 0) return null
-  if (count.isCapped || count.unread > 99) return '99+'
-  return count.isComplete ? String(count.unread) : `${count.unread}+`
+export function needsYouLabel({ needsYou, isComplete }: HubCount): string | null {
+  if (needsYou === 0) return null
+  if (needsYou > 99) return '99+'
+  return isComplete ? String(needsYou) : `${needsYou}+`
 }
 
 export function sourceStatusNote(state: HubSourceState): string | null {
@@ -70,7 +57,7 @@ export function sourceStatusNote(state: HubSourceState): string | null {
     case 'ready': return null
     case 'loading': return 'Loading…'
     case 'offline': {
-      const note = state.oldestLoadedAt === null ? 'Unreachable' : 'Unreachable — showing what was loaded'
+      const note = Object.keys(state.pages).length === 0 ? 'Unreachable' : 'Unreachable — showing what was loaded'
       const reason = state.error?.trim().replace(/\.+$/, '')
       return reason ? `${note}. ${reason}.` : note
     }
@@ -87,9 +74,27 @@ export function notificationAge(createdAt: number, now: number): string {
   return new Date(createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-export function matchesNotificationQuery(notification: HubNotification, query: string): boolean {
+export function shownEvent({ ask, head }: SolusNotification): SubjectEvent {
+  return ask ?? head
+}
+
+export function notificationActor({ by, subject }: SubjectEvent): string | null {
+  return subject.kind === 'app' ? null : attributionLabel(by)
+}
+
+export function matchesNotificationQuery(notification: SolusNotification, query: string): boolean {
   const needle = query.trim().toLowerCase()
   if (!needle) return true
-  return [notification.summary.title, notification.summary.detail ?? '', notificationHeadline(notification)]
-    .some((text) => text.toLowerCase().includes(needle))
+  const event = shownEvent(notification)
+  return [notification.title, event.text ?? '', notificationHeadline(event)].some((text) => text.toLowerCase().includes(needle))
+}
+
+export interface AlertText {
+  title: string
+  body: string
+}
+
+export function alertText({ notification, event }: NewNotification, sourceLabel: string | null): AlertText {
+  const subject = event.text ? `${notification.title}: ${event.text}` : notification.title
+  return { title: notificationHeadline(event), body: sourceLabel ? `${subject} · ${sourceLabel}` : subject }
 }

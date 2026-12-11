@@ -31,9 +31,6 @@ const cacheKey = (hostId: string, request: HostMediaRequest) =>
       ? `${hostId}\u0000github\u0000${request.repository ?? ''}\u0000${request.githubMediaUrl}`
       : `${hostId}\u0000${request.ctx?.session.workingDirectory ?? ''}\u0000${request.path}`
 
-export function stableImageCacheKey(hostId: string, request: HostMediaRequest): string | null {
-  return 'assetId' in request ? `solus-asset:${JSON.stringify([hostId, request.assetId])}` : null
-}
 
 async function mint(connection: HostConnection, request: HostMediaRequest): Promise<SignedUrl> {
   const capability = 'githubMediaUrl' in request ? 'githubMediaUrls' : 'assetUrls'

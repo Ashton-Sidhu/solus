@@ -1,33 +1,24 @@
-import { useAtomValue } from "@effect/atom-react";
-import { rememberSearchQuery } from "@t3tools/client-runtime/search-query-history";
-import { AsyncResult } from "effect/reactivity";
+import { useListened } from "@solus-mobile/app/app-context";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { sessionSearchHistoryPreference } from "@solus-mobile/features/preferences/device-preference-fields";
+import { rememberSearchQuery } from "@solus/client-core/session-search-history";
 import { useGT } from "gt-react-native";
 import type { AppBarMenu } from "../../components/ui/AppBar.types";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { fileAccountScope } from "../../state/mobile-host";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { solus } from "../../runtime";
+
+const readScope = () => solus.sessionCache.scope();
 
 export function useThreadSearchHistory(onRecall: (query: string) => void, onClear?: () => void) {
   const gt = useGT();
-  const { key: scope } = useAtomValue(fileAccountScope);
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const queries = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.threadSearchHistory?.[scope] ?? [])
-    : [];
-  const save = useAtomCommand(saveMobilePreferences);
+  const scope = useListened(solus.account.changes, readScope);
+  const history = useDevicePreference(solus.devicePreferences, sessionSearchHistoryPreference);
+  const queries = history?.[scope] ?? [];
   const updateHistory = (update: (queries: readonly string[]) => readonly string[]) => {
-    if (!scope || scope !== appAtomRegistry.get(fileAccountScope).key) return;
-    void save({
-      transform: (current) =>
-        scope === appAtomRegistry.get(fileAccountScope).key
-          ? {
-              threadSearchHistory: {
-                ...current.threadSearchHistory,
-                [scope]: update(current.threadSearchHistory?.[scope] ?? []),
-              },
-            }
-          : {},
+    if (scope !== readScope()) return;
+    const current = solus.devicePreferences.get(sessionSearchHistoryPreference);
+    solus.devicePreferences.set(sessionSearchHistoryPreference, {
+      ...current,
+      [scope]: update(current?.[scope] ?? []),
     });
   };
   const remember = (query: string) => {
@@ -44,14 +35,14 @@ export function useThreadSearchHistory(onRecall: (query: string) => void, onClea
               id: `search:${query}`,
               title: query,
               onPress: () => {
-                if (scope === appAtomRegistry.get(fileAccountScope).key) onRecall(query);
+                if (scope === readScope()) onRecall(query);
               },
             })),
             {
               id: "clear-search-history",
               title: gt("Clear search history"),
               onPress: () => {
-                if (scope !== appAtomRegistry.get(fileAccountScope).key) return;
+                if (scope !== readScope()) return;
                 onClear?.();
                 updateHistory(() => []);
               },

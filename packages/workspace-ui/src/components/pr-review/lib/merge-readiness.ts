@@ -1,5 +1,6 @@
 import type { PrChecksSummary } from '@solus/contracts/checks-types'
 import type { PrLifecycleAction, PrPendingWorkflowRuns, PullRequest } from '@solus/contracts/providers'
+import { belongsToStack, hostCanMerge, viewerMayMerge } from '@solus/contracts/pull-request-merge'
 import type { MergeMethod } from '@solus/contracts/types'
 import { isFailing } from '../../prs/lib/checks'
 import { MERGE_METHOD_OPTIONS, defaultMergeMethod } from './merge-method'
@@ -53,16 +54,6 @@ interface Blocker {
 
 
 
-const HOST_MERGEABLE_STATUSES = new Set(['clean', 'has_hooks', 'unstable'])
-
-function hostCanMerge(detail: PullRequest): boolean {
-  return (
-    detail.mergeable === true &&
-    detail.mergeStateStatus !== null &&
-    HOST_MERGEABLE_STATUSES.has(detail.mergeStateStatus)
-  )
-}
-
 export function hasMergeConflicts(detail: {
   state: PullRequest['state']
   mergeable?: boolean | null
@@ -76,18 +67,6 @@ export function hasMergeConflicts(detail: {
 
 function mergeStatusPending(detail: PullRequest): boolean {
   return detail.mergeStateStatus === null || detail.mergeStateStatus === 'unknown'
-}
-
-function belongsToStack(detail: PullRequest & { fullStack?: { layers: Array<{ number: number }> } | null }): boolean {
-  return detail.stack !== null && (!!detail.stack || detail.fullStack?.layers.some((layer) => layer.number === detail.number) === true)
-}
-
-function viewerMayMerge(detail: PullRequest): boolean {
-  return (
-    !belongsToStack(detail) && detail.capabilities.actions.includes('merge') &&
-    detail.viewerPermissions.actions.includes('merge') &&
-    detail.capabilities.mergeMethods.length > 0
-  )
 }
 
 function viewerMayUpdateHead(detail: PullRequest): boolean {

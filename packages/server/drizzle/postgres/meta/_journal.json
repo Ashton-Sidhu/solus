@@ -82,8 +82,22 @@
     {
       "idx": 11,
       "version": "7",
-      "when": 1796939173117,
-      "tag": "0011_personal_document_versions",
+      "when": 1796936140492,
+      "tag": "0011_notifications_drop",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796936141606,
+      "tag": "0012_notifications_threads",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796976135236,
+      "tag": "0013_personal_document_versions",
       "breakpoints": true
     }
   ]

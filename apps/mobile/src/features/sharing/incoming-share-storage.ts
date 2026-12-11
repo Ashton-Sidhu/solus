@@ -1,24 +1,19 @@
-import * as Schema from "effect/Schema";
 import type { File } from "expo-file-system";
 
 import { decodeIncomingShareDraft, type IncomingShareDraft } from "./incoming-share-model";
 
 const INCOMING_SHARE_DIRECTORY = "incoming-shares";
 
-export class IncomingShareStorageError extends Schema.TaggedError<IncomingShareStorageError>()(
-  "IncomingShareStorageError",
-  {
-    operation: Schema.Literals(["load", "write", "remove"]),
-    shareId: Schema.NullOr(Schema.String),
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Incoming share storage operation ${this.operation} failed for ${this.shareId ?? "unknown"}.`;
-  }
+function storageFailure(
+  operation: "load" | "write" | "remove",
+  shareId: string | null,
+  cause: unknown,
+): Error {
+  return new Error(
+    `Incoming share storage operation ${operation} failed for ${shareId ?? "unknown"}.`,
+    { cause },
+  );
 }
-
-const isIncomingShareStorageError = Schema.is(IncomingShareStorageError);
 
 function fileName(shareId: string): string {
   return `${encodeURIComponent(shareId)}.json`;
@@ -66,19 +61,18 @@ export async function loadIncomingShareDrafts(options?: {
       try {
         drafts.push((await readSavedDraft(entry)).draft);
       } catch (cause) {
-        const error = new IncomingShareStorageError({ operation: "load", shareId: null, cause });
         if (options?.strict) {
-          throw error;
+          throw cause;
         }
-        console.warn("[incoming-share] ignored invalid persisted share", error);
+        console.warn(
+          "[incoming-share] ignored invalid persisted share",
+          storageFailure("load", null, cause),
+        );
       }
     }
     return drafts.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   } catch (cause) {
-    if (isIncomingShareStorageError(cause)) {
-      throw cause;
-    }
-    throw new IncomingShareStorageError({ operation: "load", shareId: null, cause });
+    throw storageFailure("load", null, cause);
   }
 }
 
@@ -99,7 +93,7 @@ export async function writeIncomingShareDraft(draft: IncomingShareDraft): Promis
     } catch {
     }
   } catch (cause) {
-    throw new IncomingShareStorageError({ operation: "write", shareId: draft.id, cause });
+    throw storageFailure("write", draft.id, cause);
   }
 }
 
@@ -110,6 +104,6 @@ export async function removeIncomingShareDraft(shareId: string): Promise<void> {
       if (file.exists) file.delete();
     }
   } catch (cause) {
-    throw new IncomingShareStorageError({ operation: "remove", shareId, cause });
+    throw storageFailure("remove", shareId, cause);
   }
 }

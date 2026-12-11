@@ -7,7 +7,6 @@ import {
   seatsStore,
   presenceStore,
   uplinkStore,
-  parseRoute,
   runtime,
   listenForProjectDirectory,
   hosts,
@@ -28,12 +27,11 @@ import { forwardedHostsStore } from "@solus/workspace-ui/components/connections/
 import { subscribeAllHosts } from "@solus/client-core/host-events";
 import { localApi } from "@solus/client-core/local-api";
 import { isSolusApiId } from "@solus/contracts/uplink";
-import { notificationsStore } from "@solus/workspace-ui/contexts/notifications/notifications.store.svelte";
+import { notificationAlertHost } from "@solus/workspace-ui/components/notifications/lib/notification-alert-host";
 import { notificationHubStore } from "@solus/workspace-ui/contexts/notifications/notification-hub.store.svelte";
 import { browserStore } from "@solus/workspace-ui/contexts/browser/browser.store.svelte";
 import { followDeviceRequests } from "@solus/workspace-ui/contexts/devices/device-feature";
 import { revealBrowserSurface } from "@solus/workspace-ui/components/browser/lib/surface-reveal";
-import { subscribeWorkReviewChanges } from "@solus/workspace-ui/contexts/works/work-review-changes";
 import { deliverRecording } from "@solus/workspace-ui/components/browser/lib/recording-actions";
 
 import {
@@ -201,11 +199,7 @@ export function installDesktopRuntime(core: DesktopAppCore) {
   });
 
   onMount(() => {
-    const unsubscribe = window.solusNative?.onOpenRoute?.((serialized) => {
-      const route = parseRoute(serialized);
-      if (route) session.openRoute(route);
-    });
-    return () => unsubscribe?.();
+    return window.solusNative?.onSystemAlertClick?.((target) => notificationHubStore.openAlert(target));
   });
 
   onMount(() => {
@@ -243,34 +237,7 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     };
   });
 
-  onMount(() => notificationHubStore.start());
-
-  onMount(() => {
-    return notificationsStore.start({
-      preferences: () => settings.notifications,
-      hostDisplay: (serverId) => {
-        const host = serversStore.hostFor(serverId);
-        const display: import("@solus/workspace-ui/contexts/notifications/notifications.store.svelte").NotificationHostDisplay =
-          {
-            label: host?.label ?? "this host",
-            isPrimary: serverConnections.defaultServerId() === serverId,
-          };
-        if (host && "hostId" in host && host.hostId) {
-          display.hostId = host.hostId;
-        }
-        return display;
-      },
-      isSessionFocused: (serverId, sessionId) =>
-        (session.sessionWindows.isOpen(sessionId)
-          ? session.sessionWindows.hasFocus(sessionId)
-          : document.visibilityState === "visible" && document.hasFocus()) &&
-        session.isSessionVisibleOnHost(serverId, sessionId),
-      openRoute: (serialized) => {
-        const route = parseRoute(serialized);
-        if (route) session.openRoute(route);
-      },
-    });
-  });
+  onMount(() => notificationHubStore.start(notificationAlertHost(session, settings)));
 
   onMount(() =>
     untrack(() => {
@@ -280,19 +247,12 @@ export function installDesktopRuntime(core: DesktopAppCore) {
       const unsubProjectDirectory = listenForProjectDirectory();
       const unsubAutomations = subscribeAllHosts(
         "automation.changed",
-        (serverId, event) => {
-          session.automationsStore.applyChange(serverId, event);
-          if (event.kind === "run-finished" && event.run.status === "failed") {
-            toasts.error(`Automation "${event.automation.name}" failed`, {
-              action: {
-                label: "View",
-                onAction: () => session.openAutomations(event.automation.id),
-              },
-            });
-          }
-        },
+        (serverId, event) => session.automationsStore.applyChange(serverId, event),
       );
-      const unsubWorkReviews = subscribeWorkReviewChanges(session.worksStore, (workId) => session.openWork(workId));
+      const unsubWorkReviews = subscribeAllHosts(
+        "workReviews.changed",
+        (serverId, change) => void session.worksStore.reviews.applyChange(serverId, change),
+      );
       const unsubAnnotations = subscribeAllHosts(
         "annotations.changed",
         (serverId, change) => {

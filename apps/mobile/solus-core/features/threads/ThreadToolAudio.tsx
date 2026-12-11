@@ -8,6 +8,7 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import type { ConversationStore } from "../conversation/conversation-store";
 import { useHostMediaUrl } from "../files/host-media-url";
+import { useHostConnection } from "../hosts/use-host-api";
 
 export const ThreadToolAudio = memo(function ThreadToolAudio(props: {
   readonly audio: ToolResultAudio;
@@ -15,7 +16,7 @@ export const ThreadToolAudio = memo(function ThreadToolAudio(props: {
   readonly store: ConversationStore;
 }) {
   const app = useApp();
-  const connection = app.connections.connection(props.store.controller.hostId);
+  const connection = useHostConnection(app.connections, props.store.controller.hostId);
   const { state, refresh } = useHostMediaUrl(connection, { assetId: props.audio.assetId });
   const [retried, setRetried] = useState<string | null>(null);
   const uri = retried ?? (state.kind === "ready" ? state.url : null);

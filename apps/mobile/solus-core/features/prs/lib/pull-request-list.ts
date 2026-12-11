@@ -44,9 +44,6 @@ export const DEFAULT_PULL_REQUEST_LIST_CONTROLS: PullRequestListControls = {
   sort: 'updated',
 }
 
-export function pullRequestRowKey(row: Pick<PullRequestRow, 'hostId' | 'pr'>): string {
-  return `${row.hostId}\u0000${pullRequestRepositoryKey(row.pr)}#${row.pr.number}`
-}
 
 export function pullRequestRepositoryKey(pr: Pick<PullRequest, 'baseRepo'>): string {
   return `${pr.baseRepo.host}/${pr.baseRepo.owner}/${pr.baseRepo.repo}`.toLowerCase()
@@ -145,20 +142,59 @@ export function pullRequestListFacets(rows: readonly PullRequestRow[]): PullRequ
   }
 }
 
-export function hostNoticesSummary(noticeCount: number, rowCount: number): string | null {
-  if (noticeCount === 0 || rowCount === 0) return null
-  return `${noticeCount} ${noticeCount === 1 ? 'host' : 'hosts'} could not be read`
-}
 
-export function pullRequestRowReviewStatus(pr: Pick<PullRequest, 'reviewStatus' | 'needsMyReview'>): { label: string; accessibleLabel: string; tone: 'danger' | 'success' | 'warning' | 'muted' } | null {
-  if (pr.reviewStatus === 'changes-requested') return { label: 'Changes', accessibleLabel: 'Changes requested', tone: 'danger' }
-  if (pr.reviewStatus === 'approved') return { label: 'Approved', accessibleLabel: 'Reviews approved', tone: 'success' }
-  if (pr.needsMyReview) return { label: 'Your review', accessibleLabel: 'Your review requested', tone: 'warning' }
-  if (pr.reviewStatus === 'review-required') return { label: 'Review', accessibleLabel: 'Review required', tone: 'muted' }
-  return null
-}
 
 export function pullRequestLabelColor(color: string | null | undefined): string | null {
   const hex = color?.replace(/^#/, '')
   return hex && /^[\da-f]{6}$/i.test(hex) ? `#${hex}` : null
+}
+
+export interface PullRequestListFolder {
+  hostId: string
+  projectPath: string
+  folderName: string
+}
+
+export interface PullRequestListNotice {
+  hostId: string
+  folderName: string
+  message: string
+}
+
+export function pullRequestListFolders(listings: readonly { hostId: string; listing: HostPullRequests | null }[]): PullRequestListFolder[] {
+  return listings
+    .flatMap(({ hostId, listing }) => (listing?.projects ?? []).map((project) => ({ hostId, projectPath: project.projectPath, folderName: project.folderName })))
+    .sort((a, b) => a.folderName.localeCompare(b.folderName) || a.hostId.localeCompare(b.hostId))
+}
+
+export function pullRequestListNotices(listings: readonly { hostId: string; listing: HostPullRequests | null }[]): PullRequestListNotice[] {
+  return listings.flatMap(({ hostId, listing }) => (listing?.projects ?? []).flatMap((project) =>
+    project.kind === 'error' ? [{ hostId, folderName: project.folderName, message: project.message }] : []))
+}
+
+export function continuablePullRequestFolders(listing: HostPullRequests | null): string[] {
+  return (listing?.projects ?? []).flatMap((project) => project.kind === 'page' && project.hasMore && project.cursor ? [project.projectPath] : [])
+}
+
+export function rowsInFolders(rows: readonly PullRequestRow[], foldersByHost: ReadonlyMap<string, readonly string[]> | null): readonly PullRequestRow[] {
+  if (foldersByHost === null) return rows
+  return rows.filter((row) => foldersByHost.get(row.hostId)?.includes(row.projectPath) ?? false)
+}
+
+export function pullRequestLabelColors(labels: readonly { name: string; color: string | null | undefined }[]): Readonly<Record<string, string>> {
+  const colors: Record<string, string> = Object.create(null)
+  for (const label of labels) {
+    const key = label.name.toLowerCase()
+    const color = pullRequestLabelColor(label.color)
+    if (color && !(key in colors)) colors[key] = color
+  }
+  return colors
+}
+
+export function pullRequestRowLabelColors(rows: readonly PullRequestRow[]): Readonly<Record<string, string>> {
+  return pullRequestLabelColors(rows.flatMap((row) => row.pr.labels))
+}
+
+export function pullRequestSelectionKey(hostId: string, pr: Pick<PullRequest, 'baseRepo' | 'number'>): string {
+  return `${hostId}:${pr.baseRepo.host}:${pr.baseRepo.owner}/${pr.baseRepo.repo}:${pr.number}`
 }

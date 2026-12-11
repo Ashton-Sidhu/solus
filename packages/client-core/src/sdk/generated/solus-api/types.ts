@@ -39,6 +39,10 @@ export type AdmitSession = {
   };
 }
 
+export type AppActionInputValue = string | number | boolean | null | AppActionInputValue[] | {
+  [key: string]: AppActionInputValue;
+}
+
 /**
  * @description A person, a user of one host, or a guest with a share link.
  */
@@ -613,6 +617,463 @@ export type MessagePage = {
   nextCursor: string | null;
 }
 
+export const notificationSubjectTabEnum = {
+  guide: 'guide',
+  lens: 'lens',
+} as const;
+
+export type NotificationSubjectTabEnumKey = (typeof notificationSubjectTabEnum)[keyof typeof notificationSubjectTabEnum]
+
+export type NotificationSubject = {
+  kind: 'session';
+  /**
+   * @minLength 1
+   */
+  sessionId: string;
+  /**
+   * @minLength 1
+   */
+  requestId?: string;
+} | {
+  kind: 'work';
+  /**
+   * @minLength 1
+   */
+  workId: string;
+  revisionId?: number;
+  /**
+   * @minLength 1
+   */
+  threadId?: string;
+} | {
+  kind: 'issue';
+  /**
+   * @minLength 1
+   */
+  issueId: string;
+} | {
+  kind: 'pull-request';
+  pr: {
+    /**
+     * @minLength 1
+     */
+    host: string;
+    /**
+     * @minLength 1
+     */
+    owner: string;
+    /**
+     * @minLength 1
+     */
+    repo: string;
+    number: number;
+    url?: string;
+  };
+  tab?: NotificationSubjectTabEnumKey;
+  /**
+   * @minLength 1
+   */
+  lensId?: string;
+} | {
+  kind: 'automation';
+  /**
+   * @minLength 1
+   */
+  automationId: string;
+  /**
+   * @minLength 1
+   */
+  runId?: string;
+  /**
+   * @minLength 1
+   */
+  sessionId?: string;
+} | {
+  kind: 'app';
+  /**
+   * @minLength 1
+   */
+  appId: string;
+  /**
+   * @minLength 1
+   */
+  slug: string;
+  /**
+   * @minLength 1
+   */
+  name: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  thread: string;
+  /**
+   * @maxLength 2048
+   * @pattern ^#
+   */
+  route?: string;
+}
+
+export const notificationFactsRequestOptionsKindEnum = {
+  allow: 'allow',
+  deny: 'deny',
+} as const;
+
+export type NotificationFactsRequestOptionsKindEnumKey = (typeof notificationFactsRequestOptionsKindEnum)[keyof typeof notificationFactsRequestOptionsKindEnum]
+
+export const notificationFactsRequestOptionsKindEnum2 = {
+  allow: 'allow',
+  deny: 'deny',
+} as const;
+
+export type NotificationFactsRequestOptionsKindEnum2Key = (typeof notificationFactsRequestOptionsKindEnum2)[keyof typeof notificationFactsRequestOptionsKindEnum2]
+
+export const notificationFactsRoleEnum = {
+  viewer: 'viewer',
+  commenter: 'commenter',
+  editor: 'editor',
+  custom: 'custom',
+} as const;
+
+export type NotificationFactsRoleEnumKey = (typeof notificationFactsRoleEnum)[keyof typeof notificationFactsRoleEnum]
+
+export const notificationFactsDecisionEnum = {
+  approved: 'approved',
+  changes_requested: 'changes_requested',
+  commented: 'commented',
+} as const;
+
+export type NotificationFactsDecisionEnumKey = (typeof notificationFactsDecisionEnum)[keyof typeof notificationFactsDecisionEnum]
+
+export const notificationFactsDecisionEnum2 = {
+  approved: 'approved',
+  changes_requested: 'changes_requested',
+  commented: 'commented',
+} as const;
+
+export type NotificationFactsDecisionEnum2Key = (typeof notificationFactsDecisionEnum2)[keyof typeof notificationFactsDecisionEnum2]
+
+export const notificationFactsStatusEnum = {
+  ready: 'ready',
+  failed: 'failed',
+} as const;
+
+export type NotificationFactsStatusEnumKey = (typeof notificationFactsStatusEnum)[keyof typeof notificationFactsStatusEnum]
+
+export const notificationFactsStatusEnum2 = {
+  ready: 'ready',
+  failed: 'failed',
+} as const;
+
+export type NotificationFactsStatusEnum2Key = (typeof notificationFactsStatusEnum2)[keyof typeof notificationFactsStatusEnum2]
+
+export const notificationFactsStatusEnum3 = {
+  succeeded: 'succeeded',
+  failed: 'failed',
+  cancelled: 'cancelled',
+} as const;
+
+export type NotificationFactsStatusEnum3Key = (typeof notificationFactsStatusEnum3)[keyof typeof notificationFactsStatusEnum3]
+
+export type NotificationFacts = {
+  kind: 'session.answer_requested';
+  request: {
+    kind: 'permission';
+    tool: string;
+    options: {
+      id: string;
+      label: string;
+      kind: NotificationFactsRequestOptionsKindEnumKey;
+    }[];
+    takesFeedback: boolean;
+  } | {
+    kind: 'question';
+    answer?: {
+      key: string;
+      options: string[];
+      multiSelect: boolean;
+    };
+  };
+} | {
+  kind: 'session.approval_requested';
+  request: {
+    kind: 'permission';
+    tool: string;
+    options: {
+      id: string;
+      label: string;
+      kind: NotificationFactsRequestOptionsKindEnum2Key;
+    }[];
+    takesFeedback: boolean;
+  };
+} | {
+  kind: 'session.question_asked';
+  request: {
+    kind: 'question';
+    answer?: {
+      key: string;
+      options: string[];
+      multiSelect: boolean;
+    };
+  };
+} | {
+  kind: 'session.plan_ready';
+  holdsRun: boolean;
+} | {
+  kind: 'session.failed';
+} | {
+  kind: 'session.finished';
+} | {
+  kind: 'session.shared';
+  role: NotificationFactsRoleEnumKey;
+  teamId?: string;
+} | {
+  kind: 'session.unshared';
+} | {
+  kind: 'work.review_requested';
+} | {
+  kind: 'work.review_decided';
+  decision: NotificationFactsDecisionEnumKey;
+} | {
+  kind: 'mention';
+} | {
+  kind: 'issue.assigned';
+} | {
+  kind: 'pr.assigned';
+} | {
+  kind: 'pr.review_requested';
+} | {
+  kind: 'pr.checks_failed';
+  agentWatches: boolean;
+} | {
+  kind: 'pr.conflicted';
+  agentWatches: boolean;
+} | {
+  kind: 'pr.ready_to_merge';
+  agentWatches: boolean;
+} | {
+  kind: 'pr.review_received';
+  decision: NotificationFactsDecisionEnum2Key;
+  author: string;
+  agentWatches: boolean;
+} | {
+  kind: 'pr.commented';
+  author: string;
+} | {
+  kind: 'pr.merged';
+} | {
+  kind: 'pr.closed';
+} | {
+  kind: 'pr.guide_ready';
+  status: NotificationFactsStatusEnumKey;
+} | {
+  kind: 'pr.lens_ready';
+  status: NotificationFactsStatusEnum2Key;
+  /**
+   * @maxLength 300
+   */
+  lens?: string;
+} | {
+  kind: 'automation.finished';
+  status: NotificationFactsStatusEnum3Key;
+} | {
+  kind: 'app.signal';
+  /**
+   * @minLength 1
+   * @maxLength 64
+   */
+  signal: string;
+  needsYou: boolean;
+  isPublished: boolean;
+  actions: {
+    /**
+     * @minLength 1
+     */
+    id: string;
+    /**
+     * @minLength 1
+     */
+    label: string;
+    /**
+     * @minLength 1
+     */
+    operation: string;
+    input: {
+      [key: string]: AppActionInputValue;
+    };
+    resolves: boolean;
+  }[];
+}
+
+/**
+ * @description One thing that happened to the subject of a notification.
+ */
+export type NotificationEvent = {
+  id: string;
+  subject: NotificationSubject;
+  facts: NotificationFacts;
+  /**
+   * @description Who did something: a person, the agent of a session and the person it worked for, an automation, an upstream system, or Solus.
+   */
+  by: Attribution;
+  text: string | null;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  createdAt: string;
+  /**
+   * @description The time when the event stopped to wait for a person. It is null when the event waits, and when it did not ask for something.
+   */
+  resolvedAt: string | null;
+}
+
+/**
+ * @description What happened to one subject, such as a session, a work, or a pull request.
+ */
+export type Notification = {
+  /**
+   * @description The id of the newest event.
+   * @minLength 1
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9][A-Za-z0-9_.:-]*$
+   */
+  id: Id;
+  /**
+   * @description The organization of the record. It is null for a record of a person.
+   */
+  organizationId: Id | null;
+  /**
+   * @description The name of the subject. It stays the same when a new event comes.
+   */
+  subjectKey: string;
+  /**
+   * @maxLength 300
+   */
+  title: string;
+  /**
+   * @description The newest event.
+   */
+  head: NotificationEvent;
+  eventCount: number;
+  /**
+   * @description The newest event that waits for the caller, or null.
+   */
+  ask: NotificationEvent | null;
+  readAt: string | null;
+  /**
+   * @description The time when the caller marked the notification as done. A new event makes it null again.
+   */
+  doneAt: string | null;
+}
+
+/**
+ * @description The open notifications of the caller. Each count stops at its largest value.
+ */
+export type NotificationCount = {
+  /**
+   * @description The number of notifications that wait for the caller.
+   * @minimum 0
+   * @maximum 100
+   */
+  needsYou: number;
+  /**
+   * @description The number of open notifications that the caller did not read.
+   * @minimum 0
+   * @maximum 100
+   */
+  unread: number;
+}
+
+/**
+ * @description A notification with its events.
+ */
+export type NotificationDetail = {
+  /**
+   * @description The id of the newest event.
+   * @minLength 1
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9][A-Za-z0-9_.:-]*$
+   */
+  id: Id;
+  /**
+   * @description The organization of the record. It is null for a record of a person.
+   */
+  organizationId: Id | null;
+  /**
+   * @description The name of the subject. It stays the same when a new event comes.
+   */
+  subjectKey: string;
+  /**
+   * @maxLength 300
+   */
+  title: string;
+  /**
+   * @description The newest event.
+   */
+  head: NotificationEvent;
+  eventCount: number;
+  /**
+   * @description The newest event that waits for the caller, or null.
+   */
+  ask: NotificationEvent | null;
+  readAt: string | null;
+  /**
+   * @description The time when the caller marked the notification as done. A new event makes it null again.
+   */
+  doneAt: string | null;
+  /**
+   * @description The events that the server keeps, newest first.
+   */
+  events: NotificationEvent[];
+}
+
+export const notificationKind = {
+  'session.answer_requested': 'session.answer_requested',
+  'session.approval_requested': 'session.approval_requested',
+  'session.question_asked': 'session.question_asked',
+  'session.plan_ready': 'session.plan_ready',
+  'session.failed': 'session.failed',
+  'session.finished': 'session.finished',
+  'session.shared': 'session.shared',
+  'session.unshared': 'session.unshared',
+  'work.review_requested': 'work.review_requested',
+  'work.review_decided': 'work.review_decided',
+  mention: 'mention',
+  'issue.assigned': 'issue.assigned',
+  'pr.assigned': 'pr.assigned',
+  'pr.review_requested': 'pr.review_requested',
+  'pr.checks_failed': 'pr.checks_failed',
+  'pr.conflicted': 'pr.conflicted',
+  'pr.ready_to_merge': 'pr.ready_to_merge',
+  'pr.review_received': 'pr.review_received',
+  'pr.commented': 'pr.commented',
+  'pr.merged': 'pr.merged',
+  'pr.closed': 'pr.closed',
+  'pr.guide_ready': 'pr.guide_ready',
+  'pr.lens_ready': 'pr.lens_ready',
+  'automation.finished': 'automation.finished',
+  'app.signal': 'app.signal',
+} as const;
+
+export type NotificationKindKey = (typeof notificationKind)[keyof typeof notificationKind]
+
+export type NotificationPage = {
+  items: Notification[];
+  /**
+   * @description The `cursor` of the next page. It is null on the last page.
+   */
+  nextCursor: string | null;
+}
+
+export const notificationView = {
+  needs_you: 'needs_you',
+  updates: 'updates',
+  done: 'done',
+} as const;
+
+export type NotificationViewKey = (typeof notificationView)[keyof typeof notificationView]
+
 /**
  * @description One value of the request that is not valid.
  */
@@ -733,6 +1194,17 @@ export type RequestWorkReview = {
    * @minimum 0
    */
   expectedContentVersion: number;
+}
+
+/**
+ * @description The action to run.
+ */
+export type RunNotificationAction = {
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
+  actionId: string;
 }
 
 export const sessionExecutionCurrentPhaseEnum = {
@@ -1505,6 +1977,17 @@ export type SessionTurnDiff = {
   deletions: number;
 } | {
   status: 'not-available';
+}
+
+/**
+ * @description The marks to change. A mark that is absent stays the same.
+ */
+export type UpdateNotification = {
+  read?: boolean;
+  /**
+   * @description `true` removes the notification from the open ones. `false` returns it.
+   */
+  done?: boolean;
 }
 
 /**
@@ -4253,6 +4736,587 @@ export type AdmitSessionTurnResponses = {
  * @description Union of all possible responses
  */
 export type AdmitSessionTurnResponse = AdmitSessionTurnStatus204
+
+export type ListMyNotificationsQuery = {
+  /**
+   * @description `needs_you` gives the notifications that wait for the caller. `updates` gives the other open notifications. `done` gives the notifications that the caller marked as done.
+   */
+  view: NotificationViewKey;
+  /**
+   * @description Only the notifications that have an event of this kind.
+   */
+  kind?: NotificationKindKey;
+  /**
+   * @description The largest number of items in the page.
+   * @minimum 1
+   * @maximum 100
+   * @default 50
+   */
+  limit?: number;
+  /**
+   * @description The `nextCursor` of the page before this one. Send the same filters with it.
+   * @minLength 1
+   * @maxLength 2048
+   */
+  cursor?: string;
+}
+
+export type ListMyNotificationsHeaders = {
+  /**
+   * @description The id of the organization that the request works in. Send it when the access token has more than one organization.
+   * @minLength 1
+   * @maxLength 256
+   */
+  'Solus-Organization'?: string;
+}
+
+export type ListMyNotificationsStatus200 = NotificationPage
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListMyNotificationsStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListMyNotificationsStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListMyNotificationsStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListMyNotificationsStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListMyNotificationsStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListMyNotificationsStatus503 = Problem
+
+export type ListMyNotificationsStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type ListMyNotificationsStatus400Headers = ListMyNotificationsStatus200Headers
+
+export type ListMyNotificationsStatus401Headers = ListMyNotificationsStatus200Headers
+
+export type ListMyNotificationsStatus403Headers = ListMyNotificationsStatus200Headers
+
+export type ListMyNotificationsStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type ListMyNotificationsStatus500Headers = ListMyNotificationsStatus200Headers
+
+export type ListMyNotificationsStatus503Headers = ListMyNotificationsStatus429Headers
+
+export type ListMyNotificationsOptions = {
+  body?: never;
+  path?: never;
+  query: ListMyNotificationsQuery;
+  headers?: ListMyNotificationsHeaders;
+}
+
+export type ListMyNotificationsResponses = {
+  '200': ListMyNotificationsStatus200;
+  '400': ListMyNotificationsStatus400;
+  '401': ListMyNotificationsStatus401;
+  '403': ListMyNotificationsStatus403;
+  '429': ListMyNotificationsStatus429;
+  '500': ListMyNotificationsStatus500;
+  '503': ListMyNotificationsStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type ListMyNotificationsResponse = ListMyNotificationsStatus200
+
+export type CountMyNotificationsHeaders = {
+  /**
+   * @description The id of the organization that the request works in. Send it when the access token has more than one organization.
+   * @minLength 1
+   * @maxLength 256
+   */
+  'Solus-Organization'?: string;
+}
+
+/**
+ * @description The open notifications of the caller. Each count stops at its largest value.
+ */
+export type CountMyNotificationsStatus200 = NotificationCount
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CountMyNotificationsStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CountMyNotificationsStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CountMyNotificationsStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CountMyNotificationsStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CountMyNotificationsStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CountMyNotificationsStatus503 = Problem
+
+export type CountMyNotificationsStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type CountMyNotificationsStatus400Headers = CountMyNotificationsStatus200Headers
+
+export type CountMyNotificationsStatus401Headers = CountMyNotificationsStatus200Headers
+
+export type CountMyNotificationsStatus403Headers = CountMyNotificationsStatus200Headers
+
+export type CountMyNotificationsStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type CountMyNotificationsStatus500Headers = CountMyNotificationsStatus200Headers
+
+export type CountMyNotificationsStatus503Headers = CountMyNotificationsStatus429Headers
+
+export type CountMyNotificationsOptions = {
+  body?: never;
+  path?: never;
+  query?: never;
+  headers?: CountMyNotificationsHeaders;
+}
+
+export type CountMyNotificationsResponses = {
+  '200': CountMyNotificationsStatus200;
+  '400': CountMyNotificationsStatus400;
+  '401': CountMyNotificationsStatus401;
+  '403': CountMyNotificationsStatus403;
+  '429': CountMyNotificationsStatus429;
+  '500': CountMyNotificationsStatus500;
+  '503': CountMyNotificationsStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type CountMyNotificationsResponse = CountMyNotificationsStatus200
+
+export type GetMyNotificationPath = {
+  /**
+   * @minLength 1
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9][A-Za-z0-9_.:-]*$
+   */
+  notificationId: Id;
+}
+
+export type GetMyNotificationHeaders = {
+  /**
+   * @description The id of the organization that the request works in. Send it when the access token has more than one organization.
+   * @minLength 1
+   * @maxLength 256
+   */
+  'Solus-Organization'?: string;
+}
+
+/**
+ * @description A notification with its events.
+ */
+export type GetMyNotificationStatus200 = NotificationDetail
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetMyNotificationStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetMyNotificationStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetMyNotificationStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetMyNotificationStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetMyNotificationStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetMyNotificationStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetMyNotificationStatus503 = Problem
+
+export type GetMyNotificationStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type GetMyNotificationStatus400Headers = GetMyNotificationStatus200Headers
+
+export type GetMyNotificationStatus401Headers = GetMyNotificationStatus200Headers
+
+export type GetMyNotificationStatus403Headers = GetMyNotificationStatus200Headers
+
+export type GetMyNotificationStatus404Headers = GetMyNotificationStatus200Headers
+
+export type GetMyNotificationStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type GetMyNotificationStatus500Headers = GetMyNotificationStatus200Headers
+
+export type GetMyNotificationStatus503Headers = GetMyNotificationStatus429Headers
+
+export type GetMyNotificationOptions = {
+  body?: never;
+  path: GetMyNotificationPath;
+  query?: never;
+  headers?: GetMyNotificationHeaders;
+}
+
+export type GetMyNotificationResponses = {
+  '200': GetMyNotificationStatus200;
+  '400': GetMyNotificationStatus400;
+  '401': GetMyNotificationStatus401;
+  '403': GetMyNotificationStatus403;
+  '404': GetMyNotificationStatus404;
+  '429': GetMyNotificationStatus429;
+  '500': GetMyNotificationStatus500;
+  '503': GetMyNotificationStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type GetMyNotificationResponse = GetMyNotificationStatus200
+
+export type UpdateMyNotificationPath = {
+  /**
+   * @minLength 1
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9][A-Za-z0-9_.:-]*$
+   */
+  notificationId: Id;
+}
+
+export type UpdateMyNotificationHeaders = {
+  /**
+   * @description The id of the organization that the request works in. Send it when the access token has more than one organization.
+   * @minLength 1
+   * @maxLength 256
+   */
+  'Solus-Organization'?: string;
+}
+
+/**
+ * @description What happened to one subject, such as a session, a work, or a pull request.
+ */
+export type UpdateMyNotificationStatus200 = Notification
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateMyNotificationStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateMyNotificationStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateMyNotificationStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateMyNotificationStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateMyNotificationStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateMyNotificationStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateMyNotificationStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateMyNotificationStatus503 = Problem
+
+export type UpdateMyNotificationStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type UpdateMyNotificationStatus400Headers = UpdateMyNotificationStatus200Headers
+
+export type UpdateMyNotificationStatus401Headers = UpdateMyNotificationStatus200Headers
+
+export type UpdateMyNotificationStatus403Headers = UpdateMyNotificationStatus200Headers
+
+export type UpdateMyNotificationStatus404Headers = UpdateMyNotificationStatus200Headers
+
+export type UpdateMyNotificationStatus413Headers = UpdateMyNotificationStatus200Headers
+
+export type UpdateMyNotificationStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type UpdateMyNotificationStatus500Headers = UpdateMyNotificationStatus200Headers
+
+export type UpdateMyNotificationStatus503Headers = UpdateMyNotificationStatus429Headers
+
+/**
+ * @description The marks to change. A mark that is absent stays the same.
+ */
+export type UpdateMyNotificationBody = UpdateNotification
+
+export type UpdateMyNotificationOptions = {
+  body: UpdateMyNotificationBody;
+  path: UpdateMyNotificationPath;
+  query?: never;
+  headers?: UpdateMyNotificationHeaders;
+}
+
+export type UpdateMyNotificationResponses = {
+  '200': UpdateMyNotificationStatus200;
+  '400': UpdateMyNotificationStatus400;
+  '401': UpdateMyNotificationStatus401;
+  '403': UpdateMyNotificationStatus403;
+  '404': UpdateMyNotificationStatus404;
+  '413': UpdateMyNotificationStatus413;
+  '429': UpdateMyNotificationStatus429;
+  '500': UpdateMyNotificationStatus500;
+  '503': UpdateMyNotificationStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type UpdateMyNotificationResponse = UpdateMyNotificationStatus200
+
+export type RunMyNotificationActionPath = {
+  /**
+   * @minLength 1
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9][A-Za-z0-9_.:-]*$
+   */
+  notificationId: Id;
+}
+
+export type RunMyNotificationActionHeaders = {
+  /**
+   * @description The id of the organization that the request works in. Send it when the access token has more than one organization.
+   * @minLength 1
+   * @maxLength 256
+   */
+  'Solus-Organization'?: string;
+}
+
+/**
+ * @description What happened to one subject, such as a session, a work, or a pull request.
+ */
+export type RunMyNotificationActionStatus200 = Notification
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RunMyNotificationActionStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RunMyNotificationActionStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RunMyNotificationActionStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RunMyNotificationActionStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RunMyNotificationActionStatus409 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RunMyNotificationActionStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RunMyNotificationActionStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RunMyNotificationActionStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RunMyNotificationActionStatus503 = Problem
+
+export type RunMyNotificationActionStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type RunMyNotificationActionStatus400Headers = RunMyNotificationActionStatus200Headers
+
+export type RunMyNotificationActionStatus401Headers = RunMyNotificationActionStatus200Headers
+
+export type RunMyNotificationActionStatus403Headers = RunMyNotificationActionStatus200Headers
+
+export type RunMyNotificationActionStatus404Headers = RunMyNotificationActionStatus200Headers
+
+export type RunMyNotificationActionStatus409Headers = RunMyNotificationActionStatus200Headers
+
+export type RunMyNotificationActionStatus413Headers = RunMyNotificationActionStatus200Headers
+
+export type RunMyNotificationActionStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type RunMyNotificationActionStatus500Headers = RunMyNotificationActionStatus200Headers
+
+export type RunMyNotificationActionStatus503Headers = RunMyNotificationActionStatus429Headers
+
+/**
+ * @description The action to run.
+ */
+export type RunMyNotificationActionBody = RunNotificationAction
+
+export type RunMyNotificationActionOptions = {
+  body: RunMyNotificationActionBody;
+  path: RunMyNotificationActionPath;
+  query?: never;
+  headers?: RunMyNotificationActionHeaders;
+}
+
+export type RunMyNotificationActionResponses = {
+  '200': RunMyNotificationActionStatus200;
+  '400': RunMyNotificationActionStatus400;
+  '401': RunMyNotificationActionStatus401;
+  '403': RunMyNotificationActionStatus403;
+  '404': RunMyNotificationActionStatus404;
+  '409': RunMyNotificationActionStatus409;
+  '413': RunMyNotificationActionStatus413;
+  '429': RunMyNotificationActionStatus429;
+  '500': RunMyNotificationActionStatus500;
+  '503': RunMyNotificationActionStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type RunMyNotificationActionResponse = RunMyNotificationActionStatus200
 
 export type ListInsightsQuery = {
   /**

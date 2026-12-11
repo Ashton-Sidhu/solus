@@ -1,46 +1,16 @@
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import type { ChangeTypes, FileDiffMetadata } from "@pierre/diffs/types";
-import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
-import { turnChanges, turnHasChanges } from "@t3tools/client-runtime/state/thread-repositories";
-import type { ReviewDiffPreviewSource } from "@t3tools/contracts";
-import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
-import * as Arr from "effect/Array";
-import { pipe } from "effect/Function";
-import * as Order from "effect/Order";
+import { quoteGitPatchPath } from "@solus-mobile/lib/source-control/git-patch-path";
 import { msg } from "gt-react-native";
 
+import type { ReviewSectionKind } from "@solus-mobile/features/review/review-sections";
 import { m, type MessageResolver } from "../../i18n/messages";
-
-export type ReviewGitSectionKind = "working-tree" | "branch-range";
-export type ReviewSectionKind = ReviewGitSectionKind | "session" | "turn";
-type ReviewGitSource = ReviewDiffPreviewSource & { readonly kind: ReviewGitSectionKind };
-
-const CHANGES_SECTION_ID = "git:branch-range";
-const GIT_SECTION_KINDS = ["working-tree", "branch-range"] as const;
-const GIT_PLACEHOLDER_TITLES = {
-  "working-tree": msg("Uncommitted", { $context: "diff section: working tree" }),
-  "branch-range": msg("Changes", { $context: "diff section: branch changes" }),
-} as const satisfies Record<ReviewGitSectionKind, unknown>;
-const UNCOMMITTED_SUBTITLE = msg("Staged, unstaged, and untracked files");
-
-export interface ReviewRepositoryGroup {
-  readonly key: string;
-  readonly name: string;
-  readonly relativePath: string;
-}
 
 export interface ReviewSectionItem {
   readonly id: string;
   readonly kind: ReviewSectionKind;
   readonly title: string;
   readonly subtitle: string | null;
-  readonly diff: string | null;
-  readonly isLoading: boolean;
-  readonly files?: ReviewDiffPreviewSource["files"];
-  readonly truncated?: boolean;
-  readonly source?: ReviewGitSource;
-  readonly repositoryGroups?: ReadonlyArray<ReviewRepositoryGroup>;
-  readonly unlistedRepositories?: ReadonlyArray<string>;
 }
 
 export interface ReviewRenderableHunkRow {
@@ -123,72 +93,6 @@ export type ReviewParsedDiff =
       readonly deletions: number;
       readonly notice: string | null;
     };
-
-function checkpointTitle(checkpoint: ThreadCheckpointSummary, resolve: MessageResolver): string {
-  return resolve(msg("Turn {count}", { count: checkpoint.checkpointTurnCount }));
-}
-
-function checkpointSubtitle(checkpoint: ThreadCheckpointSummary, resolve: MessageResolver): string {
-  if (checkpoint.status !== "ready" && !turnHasChanges(checkpoint)) {
-    return resolve(msg("Diff {status}", { status: checkpoint.status }));
-  }
-  const { repositories, totals } = turnChanges(checkpoint);
-  const files = resolve(
-    msg("{count, plural, one {{count} file changed} other {{count} files changed}}", {
-      count: totals.count,
-    }),
-  );
-  return repositories.length === 0
-    ? files
-    : `${files} · ${repositories.map((repository) => repository.name).join(", ")}`;
-}
-
-function checkpointRepositoryGroups(
-  checkpoint: ThreadCheckpointSummary,
-  rootName: string,
-): ReadonlyArray<ReviewRepositoryGroup> {
-  const { repositories, rootFiles } = turnChanges(checkpoint);
-  const groups = [
-    ...(rootFiles.length === 0 ? [] : [{ key: ".", name: rootName, relativePath: "" }]),
-    ...repositories.flatMap((repository) =>
-      repository.files.length === 0 || !repository.relativePath || repository.relativePath === "."
-        ? []
-        : [
-            {
-              key: repository.repositoryPath,
-              name: repository.name,
-              relativePath: repository.relativePath,
-            },
-          ],
-    ),
-  ];
-  return groups.length > 1 ? groups : [];
-}
-
-function compareCheckpointTurnCountDescending(
-  left: ThreadCheckpointSummary,
-  right: ThreadCheckpointSummary,
-): -1 | 0 | 1 {
-  if (left.checkpointTurnCount === right.checkpointTurnCount) {
-    return 0;
-  }
-
-  return left.checkpointTurnCount > right.checkpointTurnCount ? -1 : 1;
-}
-
-const readyCheckpointOrder = Order.make<ThreadCheckpointSummary>(
-  compareCheckpointTurnCountDescending,
-);
-
-function gitSubtitle(section: ReviewDiffPreviewSource, resolve: MessageResolver): string | null {
-  if (section.kind === "working-tree") {
-    return resolve(UNCOMMITTED_SUBTITLE);
-  }
-  if (section.baseRef) {
-    return `${section.baseRef} ... ${section.headRef ?? "HEAD"}`;
-  }
-  return resolve(msg("Base branch unavailable"));
-}
 
 function stripTrailingNewline(value: string): string {
   return value.endsWith("\n") ? value.slice(0, -1) : value;
@@ -282,7 +186,6 @@ function buildPatchCacheKey(patch: string, scope: string): string {
   const secondary = fnv1a32(patch, SECONDARY_HASH_SEED, SECONDARY_HASH_MULTIPLIER).toString(36);
   return `${scope}:${patch.length}:${primary}:${secondary}`;
 }
-
 
 const reviewPatchIds = new Map<string, string>();
 
@@ -536,115 +439,6 @@ function mapRenderableFile(
   };
 }
 
-export function getReviewSectionIdForCheckpoint(
-  checkpoint: Pick<ThreadCheckpointSummary, "checkpointTurnCount">,
-): string {
-  return `turn:${checkpoint.checkpointTurnCount}`;
-}
-
-export function getReadyReviewCheckpoints(
-  checkpoints: ReadonlyArray<ThreadCheckpointSummary>,
-): ReadonlyArray<ThreadCheckpointSummary> {
-  return pipe(
-    checkpoints,
-    Arr.filter((checkpoint) => checkpoint.status === "ready" || turnHasChanges(checkpoint)),
-    Arr.sort(readyCheckpointOrder),
-  );
-}
-
-export function reviewTurnDiffsBySectionId(
-  checkpoints: ReadonlyArray<Pick<ThreadCheckpointSummary, "checkpointTurnCount">>,
-  diffByTurnCount: Readonly<Record<number, string | undefined>>,
-): Readonly<Record<string, string | undefined>> {
-  return Object.fromEntries(
-    checkpoints.map((checkpoint) => [
-      getReviewSectionIdForCheckpoint(checkpoint),
-      diffByTurnCount[checkpoint.checkpointTurnCount],
-    ]),
-  );
-}
-
-export function buildReviewSectionItems(input: {
-  readonly checkpoints: ReadonlyArray<ThreadCheckpointSummary>;
-  readonly gitSections: ReadonlyArray<ReviewDiffPreviewSource>;
-  readonly turnDiffById: Readonly<Record<string, string | undefined>>;
-  readonly gitSectionStates: Readonly<Record<ReviewGitSectionKind, "loading" | "failed" | null>>;
-  readonly rootName?: string;
-  readonly resolve?: MessageResolver;
-}): ReadonlyArray<ReviewSectionItem> {
-  const resolve = input.resolve ?? m;
-  const turnItems = getReadyReviewCheckpoints(input.checkpoints).map<ReviewSectionItem>(
-    (checkpoint) => {
-      const id = getReviewSectionIdForCheckpoint(checkpoint);
-      const repositoryGroups = checkpointRepositoryGroups(checkpoint, input.rootName ?? "Project");
-      const unlistedRepositories = (checkpoint.repositories ?? []).flatMap((repository) =>
-        repository.baselineMissing ? [repository.name] : [],
-      );
-      return {
-        id,
-        kind: "turn",
-        title: checkpointTitle(checkpoint, resolve),
-        subtitle: checkpointSubtitle(checkpoint, resolve),
-        diff: input.turnDiffById[id] ?? null,
-        isLoading: false,
-        ...(repositoryGroups.length === 0 ? {} : { repositoryGroups }),
-        ...(unlistedRepositories.length === 0 ? {} : { unlistedRepositories }),
-      };
-    },
-  );
-
-  const gitItems = GIT_SECTION_KINDS.flatMap<ReviewSectionItem>((kind) => {
-    const section = input.gitSections.find(
-      (candidate): candidate is ReviewGitSource => candidate.kind === kind,
-    );
-    if (section) {
-      return [
-        {
-          id: `git:${kind}`,
-          kind,
-          title: section.title,
-          subtitle: gitSubtitle(section, resolve),
-          diff: section.diff,
-          source: section,
-          ...(section.files ? { files: section.files } : {}),
-          truncated: section.truncated,
-          isLoading: false,
-        },
-      ];
-    }
-    const state = input.gitSectionStates[kind];
-    return state === null
-      ? []
-      : [
-          {
-            id: `git:${kind}`,
-            kind,
-            title: resolve(GIT_PLACEHOLDER_TITLES[kind]),
-            subtitle: null,
-            diff: null,
-            isLoading: state === "loading",
-          },
-        ];
-  });
-
-  return [...turnItems, ...gitItems];
-}
-
-export function getDefaultReviewSectionId(
-  sections: ReadonlyArray<ReviewSectionItem>,
-): string | null {
-  return (sections.find((section) => section.id === CHANGES_SECTION_ID) ?? sections[0])?.id ?? null;
-}
-
-export function resolveReviewSelectedSectionId(
-  sections: ReadonlyArray<ReviewSectionItem>,
-  storedSectionId: string | null,
-): string | null {
-  return storedSectionId !== null && sections.some((section) => section.id === storedSectionId)
-    ? storedSectionId
-    : getDefaultReviewSectionId(sections);
-}
-
 export function buildReviewParsedDiff(
   diff: string | null | undefined,
   cacheScope: string,
@@ -676,10 +470,9 @@ export function buildReviewParsedDiff(
         rawFiles.set(header, rawFiles.has(header) ? null : rawFile);
       }
     }
-    const files = pipe(
-      parsedPatches,
-      Arr.flatMap((patch) => patch.files),
-      Arr.map((file, index) =>
+    const files = parsedPatches
+      .flatMap((patch) => patch.files)
+      .map((file, index) =>
         mapRenderableFile(
           file,
           `${patchId}:f${index.toString(36)}`,
@@ -687,8 +480,7 @@ export function buildReviewParsedDiff(
             `diff --git ${quoteGitPatchPath(`a/${file.name}`)} ${quoteGitPatchPath(`b/${file.name}`)}`,
           ),
         ),
-      ),
-    );
+      );
 
     if (files.length === 0) {
       return {
@@ -727,37 +519,6 @@ export function buildReviewParsedDiff(
       notice,
     };
   }
-}
-
-export function applyReviewDiffMetadata(
-  previewDiff: ReviewParsedDiff,
-  selectedSection: Pick<ReviewSectionItem, "files" | "truncated"> | null,
-  resolve: MessageResolver = m,
-): ReviewParsedDiff {
-  if (previewDiff.kind === "empty") return previewDiff;
-  const notice = selectedSection?.truncated
-    ? selectedSection.files
-      ? resolve(
-          msg(
-            "This preview exceeds the size limit. Changes shown are incomplete. Counts include all changes.",
-          ),
-        )
-      : resolve(msg("This preview exceeds the size limit. Changes shown are incomplete."))
-    : previewDiff.notice;
-  if (previewDiff.kind !== "files" || !selectedSection?.files) return { ...previewDiff, notice };
-  const totals = selectedSection.files.reduce(
-    (total, file) => ({
-      additions: total.additions + file.additions,
-      deletions: total.deletions + file.deletions,
-    }),
-    { additions: 0, deletions: 0 },
-  );
-  const stats = new Map(selectedSection.files.map((file) => [file.path, file]));
-  const files = previewDiff.files.map((file) => {
-    const stat = stats.get(file.path);
-    return stat ? { ...file, additions: stat.additions, deletions: stat.deletions } : file;
-  });
-  return { ...previewDiff, ...totals, files, fileCount: selectedSection.files.length, notice };
 }
 
 export function filterReviewParsedDiffToFolder(

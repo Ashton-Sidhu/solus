@@ -1,31 +1,24 @@
-
 export interface SharingAccessHost {
-  readonly id: string;
-  readonly label: string;
+  readonly id: string
+  readonly label: string
 }
 
 export function sharingAccessHosts(
-  environments: readonly {
-    readonly environmentId: string;
-    readonly environmentLabel: string;
-    readonly connectionState: string;
-  }[],
+  rows: readonly { readonly hostId: string; readonly label: string; readonly readiness: string }[],
 ): SharingAccessHost[] {
-  return environments
-    .filter((environment) => environment.connectionState === "connected")
-    .map((environment) => ({ id: environment.environmentId, label: environment.environmentLabel }));
+  return rows.filter((row) => row.readiness === 'ready').map((row) => ({ id: row.hostId, label: row.label }))
 }
 
 export function sharingAccessHost(
   hosts: readonly SharingAccessHost[],
   preferred: {
-    readonly chosen: string | null;
-    readonly linked: string | null;
-    readonly scoped: string | null;
+    readonly chosen: string | null
+    readonly linked: string | null
+    readonly scoped: string | null
   },
 ): string | null {
   for (const id of [preferred.chosen, preferred.linked, preferred.scoped]) {
-    if (id !== null && hosts.some((host) => host.id === id)) return id;
+    if (id !== null && hosts.some((host) => host.id === id)) return id
   }
-  return hosts[0]?.id ?? null;
+  return hosts[0]?.id ?? null
 }

@@ -1,4 +1,4 @@
-import type { HubNotification, NotificationResource } from '@solus/contracts/notification-hub'
+import type { NotificationSubject, SubjectEvent } from '@solus/contracts/notifications'
 import type { ShareResource } from '@solus/contracts/sharing'
 import { actorFor, ownerKeyOf } from '../../admission/actor'
 import type { Principal } from '../../admission/principal'
@@ -14,9 +14,9 @@ export function notificationReaderFor(
   const checked = new Map<string, Promise<boolean>>()
   return {
     actor,
-    mayOpen: (notification: HubNotification) => {
-      if (notification.facts.kind === 'session.unshared') return Promise.resolve(true)
-      const resource = sharedResourceOf(notification.resource)
+    mayOpen: (event: SubjectEvent) => {
+      if (event.facts.kind === 'session.unshared') return Promise.resolve(true)
+      const resource = sharedResourceOf(event.subject)
       if (!resource) return Promise.resolve(true)
       const key = `${resource.kind}:${resource.id}`
       let open = checked.get(key)
@@ -29,8 +29,8 @@ export function notificationReaderFor(
   }
 }
 
-function sharedResourceOf(resource: NotificationResource): ShareResource | null {
-  if (resource.kind === 'work') return { kind: 'work', id: resource.workId }
-  if (resource.kind === 'session') return { kind: 'session', id: resource.sessionId }
+function sharedResourceOf(subject: NotificationSubject): ShareResource | null {
+  if (subject.kind === 'work') return { kind: 'work', id: subject.workId }
+  if (subject.kind === 'session') return { kind: 'session', id: subject.sessionId }
   return null
 }

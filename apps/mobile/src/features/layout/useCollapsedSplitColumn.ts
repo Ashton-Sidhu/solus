@@ -28,7 +28,6 @@ export function useCollapsedSplitColumn(input: {
     column.current = { ...column.current, visible: compactColumn };
     hostRef.current?.show(compactColumn);
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the native split host which column to show while collapsed
   useEffect(showCompactColumn);
 
   return {

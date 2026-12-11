@@ -15,11 +15,11 @@ import { useNavigationState } from "@react-navigation/native";
 import { use, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
-import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
-import { useSolusWorkspace } from "../../solus/runtime";
+import { useListened } from "@solus-mobile/app/app-context";
+import { solus } from "../../runtime";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection, SettingsSidebarContext } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -102,7 +102,7 @@ interface SettingsListSection {
 
 function LocalSettingsRouteScreen() {
   const gt = useGT();
-  const { environments } = useSolusWorkspace();
+  const hostCount = useListened(solus.registry.changes, () => solus.registry.hosts().length);
   return (
     <SettingsList
       connections={[
@@ -112,7 +112,7 @@ function LocalSettingsRouteScreen() {
           label: gt("Solus Cloud"),
           target: "SettingsSolusAccount",
         },
-        environmentsRow(gt("Environments"), environments.length),
+        environmentsRow(gt("Environments"), hostCount),
         {
           id: "SettingsSharingAccess",
           icon: "person.2",
@@ -199,23 +199,11 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
 
 function useSettingsIndexSections(): SettingsListSection[] {
   const gt = useGT();
-  const { selectedTargets, projectGroups, selectedProjectKey } = useSolusSettingsFilter();
-  const noServerTargets = selectedTargets.length === 0;
-  const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
-  const scopedProjectMembers =
-    selectedProject?.members
-      .map((member) => member.project)
-      .filter((project) =>
-        selectedTargets.some((target) => target.environmentId === project.environmentId),
-      ) ?? [];
+  const { selectedHosts, folders, selectedFolderKey } = useSolusSettingsFilter();
+  const noServerTargets = selectedHosts.length === 0;
   const projectLabel =
-    selectedProject && scopedProjectMembers.length > 0
-      ? deriveProjectGroupLabel({
-          groupKey: selectedProject.key,
-          representative: scopedProjectMembers[0]!,
-          members: scopedProjectMembers,
-        })
-      : (selectedProject?.label ?? gt("Unavailable project"));
+    folders.find((folder) => folder.key === selectedFolderKey)?.folderName ??
+    gt("Unavailable project");
   const page = (
     target: SettingsPageTarget,
     icon: SettingsListRow["icon"],
@@ -254,7 +242,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
           "SettingsProjectOverview",
           "folder",
           gt("Projects"),
-          selectedProjectKey !== null ? { value: projectLabel } : undefined,
+          selectedFolderKey !== null ? { value: projectLabel } : undefined,
         ),
         serverPage(
           "SettingsEnvironmentSourceControl",

@@ -13,7 +13,6 @@
     ChevronRight as CaretRightIcon,
     Check as CheckIcon,
     Code as CodeIcon,
-    FileText as ModelMarkIcon,
     Lock as LockIcon,
     Zap as LightningIcon,
   } from "@lucide/svelte";
@@ -86,7 +85,6 @@
     onReturnFocus?: () => void;
     class?: string;
     onSelectionChange?: (selection: PickerSelection) => void;
-    markedModels?: { modelIds: ReadonlySet<string>; label: string };
   }
   let {
     tabId,
@@ -108,7 +106,6 @@
     onReturnFocus,
     class: className,
     onSelectionChange,
-    markedModels,
   }: Props = $props();
 
   const detached = $derived(selection !== undefined);
@@ -477,12 +474,6 @@
   </span>
 {/snippet}
 
-{#snippet modelMark(modelId: string)}
-  {#if markedModels?.modelIds.has(modelId)}
-    <ModelMarkIcon size={14} class="shrink-0 text-(--solus-accent)" aria-hidden="true" /><span class="sr-only">{markedModels.label}</span>
-  {/if}
-{/snippet}
-
 <DropdownMenu.Root
   bind:open
   onOpenChange={(nextOpen) => {
@@ -517,7 +508,7 @@
           {/if}
         </span>
         <span class="truncate max-w-48 font-medium @max-[22rem]/composer:hidden">{modelOnly ? `${agentLabel(savedAgent, metadata)} · ${modelLabel}` : modelLabel}</span>
-        {#if savedModelId}{@render modelMark(savedModelId)}{/if}
+
         {#if !modelOnly}
           <span class="flex-shrink-0 text-(--solus-text-tertiary) @max-[31rem]/composer:hidden">{reasoningLabel}</span>
         {/if}
@@ -626,7 +617,7 @@
               data-menu-preview={previewedModelId === model.id ? "" : undefined}
               class="min-h-9"
             >
-              <span class="min-w-0 flex-1 truncate" title={model.label}>{model.label}</span>{@render modelMark(model.id)}
+              <span class="min-w-0 flex-1 truncate" title={model.label}>{model.label}</span>
               {#if denial}<span class="shrink-0 text-xs text-(--solus-text-tertiary)">Not allowed</span>{/if}
               {#if previewedModelId === model.id && model.id !== currentModelId}
                 <CheckIcon size={12} class="absolute right-2 shrink-0 text-(--solus-accent) opacity-40" />
@@ -670,7 +661,7 @@
                   data-menu-preview={previewedModelId === model.id ? "" : undefined}
                   class="min-h-9"
                 >
-                  <span class="min-w-0 flex-1 truncate" title={model.label}>{model.label}</span>{@render modelMark(model.id)}
+                  <span class="min-w-0 flex-1 truncate" title={model.label}>{model.label}</span>
                   {#if denial}<span class="shrink-0 text-xs text-(--solus-text-tertiary)">Not allowed</span>{/if}
                   {#if previewedModelId === model.id && model.id !== currentModelId}
                     <CheckIcon size={12} class="absolute right-2 shrink-0 text-(--solus-accent) opacity-40" />

@@ -8,6 +8,10 @@ import type { ShareChoice } from '../../../contexts/projects/project-drafts'
 
 export type SetupTextPart = 'instructions' | 'setupScript'
 
+export function setupDraftKey(projectId: string, part: SetupTextPart): string {
+  return `project/${projectId}/${part}`
+}
+
 export function folderNamesText(item: Pick<ProjectItem, 'folders'>): string {
   return [...new Set(item.folders.map((folder) => folder.name))].join(', ') || 'No folders'
 }

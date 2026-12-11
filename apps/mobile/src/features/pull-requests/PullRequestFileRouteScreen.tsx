@@ -2,13 +2,13 @@ import {
   isFileDiffCollapsed,
   withFileDiffFold,
   type FileDiffFoldChoices,
-} from "@t3tools/client-runtime/pull-request-diff-fold";
+} from "@solus-mobile/lib/source-control/diff-fold";
 import {
   parsePullRequestAnchor,
   pullRequestDiffPathMatches,
   pullRequestLinkCommit,
   resolvePullRequestAnchorRange,
-} from "@t3tools/shared/pullRequestAnchor";
+} from "@solus-mobile/lib/shared/pullRequestAnchor";
 import { T, useGT, useMessages } from "gt-react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { guideFocusedRows, type GuideDiffFocus } from "./guide/guideDiffFocus";
@@ -24,7 +24,9 @@ import {
   pullRequestDiffInitialPosition,
 } from "./pullRequestDiffDebug";
 import { usePullRequestDiffHighlightFiles } from "./usePullRequestDiffHighlightFiles";
-import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
+import { isTestPath } from "./pullRequestFileFilters";
+import type { PullRequestRevision } from "@solus-mobile/features/prs/pull-request-diffs";
+import type { ReviewThread } from "@solus/contracts/providers";
 import {
   useFocusEffect,
   useNavigation,
@@ -33,7 +35,7 @@ import {
 } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { pullRequestReviewKey, reviewDraftReplacement } from "./pullRequestReviewDrafts";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -41,8 +43,9 @@ import { AppBar, type AppBarMenu } from "../../components/ui/AppBar";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { composerPullRequests } from "../../state/pull-requests";
-import { useEnvironmentQuery } from "../../state/query";
+import { solus } from "../../runtime";
+import { usePullRequestDetail } from "./usePullRequestDetail";
+import { usePullRequestRef } from "./pullRequestRef";
 import {
   resolveNativeReviewDiffView,
   type NativeReviewDiffViewHandle,
@@ -61,15 +64,12 @@ import {
   usePullRequestVerticalControls,
 } from "./PullRequestControls";
 import {
-  pullRequestTarget as requestTarget,
   usePullRequestDiff,
   usePullRequestDiffEntry,
   type PullRequestDiffParams,
 } from "./usePullRequestDiff";
 import { PullRequestReadStatus } from "./PullRequestPresentation";
 import { subscribePullRequestFileJump } from "./pullRequestFileJump";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 
 type PullRequestFileRouteProps = StaticScreenProps<
   PullRequestDiffParams & {
@@ -96,6 +96,8 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
   );
 }
 
+const NO_THREADS: readonly ReviewThread[] = [];
+
 function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
   const navigation = useNavigation();
   const gt = useGT();
@@ -104,11 +106,19 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
   const contentTopInset = useContentTopInset();
   const [toolbarHeight, setToolbarHeight] = usePullRequestToolbarHeight(insets.bottom);
   const commit = route.params.commit;
-  const detail = useEnvironmentQuery(composerPullRequests.detail(requestTarget(route.params)));
-  const terminology = sourceControlClients.get(
-    (detail.data ?? route.params.initialSummary)?.provider,
-  ).changeRequest;
-  const result = usePullRequestDiff(route.params, terminology, detail.data?.headSha);
+  const ref = usePullRequestRef(route.params);
+  const detail = usePullRequestDetail(ref);
+  const pr = detail.data?.overview.pullRequest ?? null;
+  const scopeKey = pullRequestReviewKey(route.params);
+  const [diffHead, setDiffHead] = useState<{
+    readonly scopeKey: string;
+    readonly revision: PullRequestRevision | null;
+  }>({ scopeKey, revision: pr ? { baseSha: pr.baseSha, headSha: pr.headSha } : null });
+  if (diffHead.scopeKey !== scopeKey || (!diffHead.revision && pr))
+    setDiffHead({ scopeKey, revision: pr ? { baseSha: pr.baseSha, headSha: pr.headSha } : null });
+  const revision = diffHead.scopeKey === scopeKey ? diffHead.revision : null;
+  const diffHeadSha = revision?.headSha ?? null;
+  const result = usePullRequestDiff(route.params, revision);
   const linkAnchor =
     route.params.path === "" &&
     (route.params.commit ?? null) === pullRequestLinkCommit(route.params.navigationUrl)
@@ -119,7 +129,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
       ? result.parsed.files.find((file) => pullRequestDiffPathMatches(linkAnchor.digest, file.path))
           ?.path
       : undefined;
-  const viewed = usePullRequestFilesViewed(route.params, commit ? null : detail.data);
+  const viewed = usePullRequestFilesViewed(route.params, commit ? null : pr);
   const reviewDraft = usePullRequestReviewDraft(route.params);
   const [pickedPath, setJumpPath] = useState<string | null>(null);
   const filter = usePullRequestFileFilter(
@@ -132,37 +142,41 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
       ...(pickedPath ? [pickedPath] : []),
     ],
   );
-  const { refresh: refreshDetail } = detail;
-  useFocusEffect(refreshDetail);
+  const detailKey = solus.pullRequests.detailKey(ref);
+  useFocusEffect(
+    useCallback(() => {
+      void solus.pullRequests.details.load(detailKey);
+    }, [detailKey]),
+  );
   const { loadMore } = result;
   const parsed = filter.parsed;
   const [commitViewedPaths, setCommitViewedPaths] = useState<ReadonlySet<string>>(() => new Set());
   const permissions = usePullRequestPermissions(route.params, detail.data);
-  const scopeKey = pullRequestReviewKey(route.params);
-  const [diffHead, setDiffHead] = useState({ scopeKey, sha: detail.data?.headSha ?? null });
-  if (diffHead.scopeKey !== scopeKey || (!diffHead.sha && detail.data?.headSha))
-    setDiffHead({ scopeKey, sha: detail.data?.headSha ?? null });
-  const staleDiff = Boolean(
-    !commit && diffHead.sha && detail.data?.headSha && diffHead.sha !== detail.data.headSha,
-  );
+  const staleDiff = Boolean(!commit && diffHeadSha && pr && diffHeadSha !== pr.headSha);
   const canCommentOnDiff =
     permissions.canInlineComment &&
     !commit &&
     !staleDiff &&
-    !detail.isPending &&
+    pr !== null &&
     !result.isPending &&
     !result.withheldRefetching &&
     !result.error;
-  const activity = useEnvironmentQuery(composerPullRequests.activity(requestTarget(route.params)));
+  const threads = detail.data?.threads ?? NO_THREADS;
   const baseData = useMemo(() => getCachedNativeReviewDiffData({ parsedDiff: parsed }), [parsed]);
-  const highlightFiles = usePullRequestDiffHighlightFiles(route.params, parsed, baseData.files, detail.data?.headSha);
+  const highlightFiles = usePullRequestDiffHighlightFiles(
+    route.params,
+    revision,
+    parsed,
+    baseData.files,
+    pr?.capabilities.diffFileContents === true,
+  );
   const data = useMemo(
     () =>
       annotatePullRequestDiff(
         { ...baseData, files: highlightFiles },
-        staleDiff || commit ? [] : (activity.data?.reviewThreads ?? []),
+        staleDiff || commit ? NO_THREADS : threads,
         commit ? [] : reviewDraft.draft.comments,
-        diffHead.sha ?? undefined,
+        diffHeadSha ?? undefined,
         messages,
       ),
     [
@@ -170,9 +184,9 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
       highlightFiles,
       staleDiff,
       commit,
-      activity.data?.reviewThreads,
+      threads,
       reviewDraft.draft.comments,
-      diffHead.sha,
+      diffHeadSha,
       messages,
     ],
   );
@@ -184,26 +198,22 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
   const selectedFile = data.files.find((file) => file.id === selectedRow?.fileId);
   const { draftId: replacingDraftId, resetOnReload } = reviewDraftReplacement(
     reviewDraft.draft,
-    reviewDraft.ready ? diffHead.sha : null,
+    diffHeadSha,
     route.params.replacingDraftId,
   );
   const commentOnLine = (rowId = selectedRowId) => {
     const row = data.rows.find((row) => row.id === rowId);
     const file = data.files.find((file) => file.id === row?.fileId);
-    if (!row || !file || !diffHead.sha || !canCommentOnDiff) return;
+    if (!row || !file || !diffHeadSha || !canCommentOnDiff) return;
     const position = reviewPosition(row);
     if (!position) return;
-    const oldPath =
-      parsed.kind === "files"
-        ? parsed.files.find((entry) => entry.id === file.id)?.previousPath
-        : null;
     navigation.navigate("PullRequestInlineComment", {
       ...route.params,
       ...(replacingDraftId ? { draftId: replacingDraftId } : {}),
       path: file.path,
-      ...(oldPath ? { oldPath } : {}),
-      position,
-      headSha: diffHead.sha,
+      line: position.line,
+      side: position.side,
+      headSha: diffHeadSha,
       code: row.content ?? "",
     });
   };
@@ -270,7 +280,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
   const jumpedUnder = useRef<typeof filterChoice | null>(targetFile ? filterChoice : null);
   const hasTestFiles =
     result.parsed.kind === "files" &&
-    result.parsed.files.some((file) => isTestChangedFile(file.path));
+    result.parsed.files.some((file) => isTestPath(file.path));
   const jumpStarted = () =>
     jumpedUnder.current !== null &&
     (!hasTestFiles || jumpedUnder.current.hideTestFiles === filter.hideTestFiles) &&
@@ -292,7 +302,6 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
     setFoldChoices((current) => withFileDiffFold(current, file.id, false));
     scrollToFile(file.id);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to pull request file jump requests for the screen's lifetime
   useEffect(() => subscribePullRequestFileJump(routeKey, (path) => jumpToFile(path)), [routeKey]);
   const { nativeReviewDiffStyle } = useAppearanceCodeSurface();
   const { themeAppearance, appearance, setCodeWordBreak } = useAppearancePreferences();
@@ -307,7 +316,6 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
     canHighlight: true,
   });
   const [NativeDiffView] = useState(() => resolveNativeReviewDiffView());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- requests the next page of the paged diff query until the jump target file has loaded
   useEffect(() => {
     if (!targetFile) loadMore();
   }, [targetFile, loadMore]);
@@ -355,8 +363,8 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
     filter.hideTestFiles || filter.hiddenViewedCount
       ? undefined
       : commit
-        ? activity.data?.commits.find((entry) => entry.oid === commit)?.changedFiles
-        : detail.data?.changedFiles;
+        ? detail.data?.overview.commits.find((entry) => entry.sha === commit)?.changedFiles
+        : (pr?.changedFiles ?? undefined);
   const seekingFile = !targetFile && result.nextCursor !== null;
   const loadingDiff = (result.isPending && !data.rows.length) || (seekingFile && !result.error);
   const verticalControls = usePullRequestVerticalControls();
@@ -374,7 +382,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
                 navigation.navigate("PullRequestReview", {
                   ...route.params,
                   mode: "review",
-                  reviewedHeadSha: diffHead.sha ?? undefined,
+                  reviewedHeadSha: diffHeadSha ?? undefined,
                 }),
             },
           ]
@@ -484,8 +492,10 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
             label={gt("Reload changes")}
             onPress={() => {
               if (resetOnReload) navigation.setParams(resetOnReload);
-              result.refresh();
-              setDiffHead({ scopeKey, sha: detail.data?.headSha ?? null });
+              setDiffHead({
+                scopeKey,
+                revision: pr ? { baseSha: pr.baseSha, headSha: pr.headSha } : null,
+              });
               jumpedUnder.current = null;
               setSelectedRowId(null);
               setFoldChoices(new Map());
@@ -497,11 +507,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
         <View className="flex-1" collapsable={false}>
           {loadingDiff || result.error ? (
             <View style={{ paddingTop: staleDiff ? 0 : contentTopInset }}>
-              <PullRequestReadStatus
-                pending={loadingDiff}
-                error={result.error}
-                terminology={terminology}
-              />
+              <PullRequestReadStatus pending={loadingDiff} error={result.error} />
             </View>
           ) : null}
           {NativeDiffView && data.rows.length && !seekingFile ? (
@@ -513,7 +519,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
                 onPullToRefresh={result.onPullRefresh}
                 style={StyleSheet.absoluteFill}
                 loadingFallback={
-                  <PullRequestReadStatus pending error={null} terminology={terminology} />
+                  <PullRequestReadStatus pending error={null} />
                 }
                 rowsJson={bridge.rowsJson}
                 themeJson={bridge.themeJson}
@@ -540,7 +546,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
                       else next.add(file.path);
                       return next;
                     });
-                  else void viewed.toggle(file.path);
+                  else viewed.toggle(file.path);
                 }}
                 onPressNotice={(event) => {
                   const file = data.files.find((file) => file.id === event.nativeEvent.fileId);
@@ -612,12 +618,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
           ) : !result.isPending && !result.error && !seekingFile ? (
             <EmptyState
               title={gt("Diff unavailable")}
-              detail={gt(
-                "Open this {term, select, mr {merge request} cr {change request} other {pull request}} on its provider to view the changes.",
-                {
-                  term: changeRequestTermKind(terminology),
-                },
-              )}
+              detail={gt("Open this pull request on GitHub to view the changes.")}
               variant="plain"
             />
           ) : null}
@@ -646,7 +647,8 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
       <PullRequestActionToolbar
         pr={detail.data}
         params={route.params}
-        reviewedHeadSha={diffHead.sha ?? undefined}
+        permissions={permissions}
+        reviewedHeadSha={diffHeadSha ?? undefined}
         filePath={visibleFile?.path}
         menu={diffMenu}
         onOpenFiles={() => navigation.navigate("PullRequestFiles", route.params)}

@@ -1,48 +1,24 @@
-import type { DeviceServiceState } from "@t3tools/contracts";
+import type { DeviceHostSummary, DeviceState } from "@solus/contracts/device-types";
 
-export function threadDevicePreviews<
-  K extends DeviceServiceState["hosts"][number]["kind"],
-  S extends {
-    threadId: string;
-    hostId: string;
-    deviceId: string;
-    platform: "ios" | "android";
-  },
->(
-  state: {
-    sessions: readonly S[];
-    devices: readonly Pick<
-      DeviceServiceState["devices"][number],
-      "hostId" | "id" | "name" | "version"
-    >[];
-    hosts: readonly { id: string; label: string; kind: K }[];
-  } | null,
-  threadId: string,
-) {
-  return (state?.sessions ?? [])
-    .filter((session) => session.threadId === threadId)
-    .map((session) => {
+export function threadDevicePreviews(state: DeviceState | undefined, sessionId: string) {
+  return (state?.previews ?? [])
+    .filter((preview) => preview.sessionId === sessionId)
+    .map((preview) => {
       const device = state?.devices.find(
-        (device) => device.hostId === session.hostId && device.id === session.deviceId,
+        (entry) =>
+          entry.deviceHostId === preview.deviceHostId && entry.deviceId === preview.deviceId,
       );
-      const host = state?.hosts.find((host) => host.id === session.hostId);
+      const host = state?.hosts.find((entry) => entry.deviceHostId === preview.deviceHostId);
+      const kind: DeviceHostSummary["kind"] = host?.kind ?? "local";
       return {
-        key: JSON.stringify([session.hostId, session.deviceId]),
-        session,
-        name: device?.name ?? (session.platform === "ios" ? "iOS Simulator" : "Android Emulator"),
+        preview,
+        kind,
+        name: device?.name ?? (preview.platform === "ios" ? "iOS Simulator" : "Android Emulator"),
         description: [device?.version, host?.label].filter(Boolean).join(" · "),
-        hostKind: host?.kind,
-        serveSimOnly: host?.kind === "simlock",
+        key: JSON.stringify([preview.deviceHostId, preview.deviceId]),
       };
     });
 }
-
-export type ThreadDevicePreview = ReturnType<
-  typeof threadDevicePreviews<
-    DeviceServiceState["hosts"][number]["kind"],
-    DeviceServiceState["sessions"][number]
-  >
->[number];
 
 export function selectedThreadDevicePreview<T extends { key: string }>(
   previews: ReadonlyArray<T>,

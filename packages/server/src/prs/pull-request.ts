@@ -1,5 +1,6 @@
 import type { ChangedFileStat } from '@solus/contracts/types'
 import type { NumberedPrChecksSummary } from '@solus/contracts/checks-rpc-types'
+import type { PrChecksSummary } from '@solus/contracts/checks-types'
 import type * as Contracts from '@solus/contracts/providers'
 import type {
   PrCommit,
@@ -21,6 +22,11 @@ interface OverviewPage {
   overview: PullRequestOverview
   continuation?: { load: () => Promise<PrCommit[]>; field: CachedField<PrCommit[]> }
 }
+
+export type PullRequestRead =
+  | { kind: 'pull-request'; pullRequest: Contracts.PullRequest }
+  | { kind: 'checks'; pullRequest: Contracts.PullRequest; summary: PrChecksSummary }
+  | { kind: 'remarks'; pullRequest: Contracts.PullRequest; conversation: PrConversationItem[]; threads: ReviewThread[] }
 
 function newerPullRequest(previous: Contracts.PullRequest | undefined, next: Contracts.PullRequest): Contracts.PullRequest {
   return previous && Date.parse(previous.updatedAt) > Date.parse(next.updatedAt) ? previous : next
@@ -51,7 +57,7 @@ export class PullRequest {
     readonly repo: RepoRef,
     readonly number: number,
     private readonly provider: Provider,
-    private readonly onRead: (pullRequest: Contracts.PullRequest) => void = () => {},
+    private readonly onRead: (read: PullRequestRead) => void = () => {},
   ) {}
 
   private overviewFlight: Promise<OverviewPage> | null = null
@@ -65,7 +71,7 @@ export class PullRequest {
         this.pullRequestField.seed(overview.pullRequest)
         this.detailReadAt = Date.now()
         this.reviewersField.seed(overview.reviewers)
-        this.onRead(overview.pullRequest)
+        this.onRead({ kind: 'pull-request', pullRequest: overview.pullRequest })
         return this.overviewPage.seed({
           overview,
           ...(overview.completeCommits && {
@@ -102,7 +108,7 @@ export class PullRequest {
   seed(detail: Contracts.PullRequest): void {
     const held = this.pullRequestField.seed(withBranchRules(detail, this.pullRequestField.peek()))
     if (held.requiredApprovingReviewCount === undefined) this.pullRequestField.clear()
-    this.onRead(detail)
+    this.onRead({ kind: 'pull-request', pullRequest: detail })
   }
 
   async overview(options?: { includeCommits?: boolean }): Promise<PullRequestOverview> {
@@ -115,11 +121,24 @@ export class PullRequest {
   }
 
   async threads(opts: { force?: boolean } = {}): Promise<ReviewThread[]> {
-    return this.threadsField.read(() => this.provider.review.listReviewThreads(this.repo, this.number), opts)
+    return this.threadsField.read(async () => {
+      const threads = await this.provider.review.listReviewThreads(this.repo, this.number)
+      this.hearRemarks(this.commentsField.fresh(), threads)
+      return threads
+    }, opts)
   }
 
   async comments(opts: { force?: boolean } = {}): Promise<PrConversationItem[]> {
-    return this.commentsField.read(() => this.provider.review.listComments(this.repo, this.number), opts)
+    return this.commentsField.read(async () => {
+      const conversation = await this.provider.review.listComments(this.repo, this.number)
+      this.hearRemarks(conversation, this.threadsField.fresh())
+      return conversation
+    }, opts)
+  }
+
+  private hearRemarks(conversation: PrConversationItem[] | undefined, threads: ReviewThread[] | undefined): void {
+    const pullRequest = this.lastRead()
+    if (pullRequest && conversation && threads) this.onRead({ kind: 'remarks', pullRequest, conversation, threads })
   }
 
   async commits(): Promise<PrCommit[]> {
@@ -153,6 +172,8 @@ export class PullRequest {
 
   absorbChecks(summary: NumberedPrChecksSummary): void {
     this.checksSummary = summary
+    const pullRequest = this.lastRead()
+    if (pullRequest) this.onRead({ kind: 'checks', pullRequest, summary: summary.summary })
   }
 
   forget(): void {

@@ -347,6 +347,13 @@
     }
   }
 
+  export function showThread(commentId: string) {
+    void tick().then(() => {
+      railOpen = true;
+      handleScrollToComment(commentId);
+    });
+  }
+
   function handleScrollToComment(commentId: string) {
     activeRailCommentId = commentId;
     onRead(commentId);

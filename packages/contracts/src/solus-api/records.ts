@@ -1,3 +1,4 @@
+import type { SolusNotification, SubjectEvent } from '../notifications'
 import type { SessionExecution } from '../session-execution'
 import type { SessionState, SessionView } from '../session-state'
 import type { SessionPullRequestLink } from '../session-pull-requests'
@@ -5,7 +6,7 @@ import type { ShareSummary } from '../sharing'
 import type { SessionIssueLink } from '../task-types'
 import type { Work, WorkListingMeta, SessionRecord } from '../types'
 import type {
-  WorkspaceLinkEnds, WorkspaceSession, WorkspaceSessionExecution, WorkspaceSessionIssue, WorkspaceSessionPullRequest, WorkspaceSessionState,
+  WorkspaceLinkEnds, WorkspaceNotification, WorkspaceNotificationEvent, WorkspaceSession, WorkspaceSessionExecution, WorkspaceSessionIssue, WorkspaceSessionPullRequest, WorkspaceSessionState,
   WorkspaceSessionView, WorkspaceWork, WorkspaceWorkSummary,
 } from './schemas'
 import { workspaceLinkEndsSchema } from './schemas'
@@ -94,6 +95,18 @@ export function sessionRecord({ execution, state, view, delegation, grantedAt, p
     ...(execution && { execution: sessionExecution(execution) }),
     ...(issues && { issues: issues.map(issue => ({ ...issue, linkedAt: Date.parse(issue.linkedAt) })) }),
     ...(grantedAt !== undefined && { grantedAt: Date.parse(grantedAt) }),
+  }
+}
+
+export function apiNotificationEvent({ createdAt, resolvedAt, ...event }: SubjectEvent): WorkspaceNotificationEvent {
+  return { ...event, createdAt: apiTime(createdAt), resolvedAt: apiTimeOrNull(resolvedAt) }
+}
+
+export function apiNotification({ organizationId, head, ask, readAt, doneAt, ...notification }: SolusNotification): WorkspaceNotification {
+  return {
+    ...notification, organizationId: organizationId === 'local' ? null : organizationId,
+    head: apiNotificationEvent(head), ask: ask && apiNotificationEvent(ask),
+    readAt: apiTimeOrNull(readAt), doneAt: apiTimeOrNull(doneAt),
   }
 }
 

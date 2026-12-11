@@ -1,42 +1,35 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
+import type { SessionListItem } from "@solus-mobile/features/sessions/session-list-layout";
 
-import type { PendingNewTask } from "../../state/pending-new-tasks-model";
-import type { ThreadListV2ListItem } from "../threads/threadListV2";
 import {
+  SESSION_JUMP_COMMANDS,
   useHardwareKeyboardCommand,
   type HardwareKeyboardCommand,
 } from "./hardwareKeyboardCommands";
 
-type ThreadShortcutListItem = ThreadListV2ListItem | { readonly type: "v2-show-more" };
-
 export function threadJumpIndex(command: HardwareKeyboardCommand) {
-  return THREAD_JUMP_KEYBINDING_COMMANDS.findIndex((candidate) => candidate === command);
+  return SESSION_JUMP_COMMANDS.findIndex((candidate) => candidate === command);
 }
 
-export function threadJumpTarget(
-  items: ReadonlyArray<ThreadShortcutListItem>,
-  command: HardwareKeyboardCommand,
-) {
+export function threadJumpTarget(items: readonly SessionListItem[], command: HardwareKeyboardCommand) {
   let index = threadJumpIndex(command);
   if (index < 0) return null;
   for (const item of items) {
-    if (item.type !== "v2-thread" && item.type !== "v2-pending") continue;
+    if (item.kind !== "session" && item.kind !== "pending") continue;
     if (index-- === 0) return item;
   }
   return null;
 }
 
 export function useThreadJumpShortcuts(
-  items: ReadonlyArray<ThreadShortcutListItem>,
-  onSelectThread: (thread: EnvironmentThreadShell) => void,
-  onSelectPendingTask: (pendingTask: PendingNewTask) => void,
+  items: readonly SessionListItem[],
+  onSelectSession: (key: string) => void,
+  onSelectPendingTask: (pendingKey: string) => void,
 ) {
   const jumpToThread = (command: HardwareKeyboardCommand) => {
     const target = threadJumpTarget(items, command);
-    if (target?.type === "v2-thread") onSelectThread(target.item.thread);
-    if (target?.type === "v2-pending") onSelectPendingTask(target.pendingTask);
+    if (target?.kind === "session") onSelectSession(target.key);
+    if (target?.kind === "pending") onSelectPendingTask(target.pendingKey);
     return true;
   };
-  useHardwareKeyboardCommand(THREAD_JUMP_KEYBINDING_COMMANDS, jumpToThread);
+  useHardwareKeyboardCommand(SESSION_JUMP_COMMANDS, jumpToThread);
 }

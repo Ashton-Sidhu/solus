@@ -1,22 +1,24 @@
-import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
-import { EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
+import { resolveLinkedThreadOpen } from "@solus-mobile/lib/client/linkedThread";
 
-import { solus } from "../../solus/runtime";
+import { solus } from "../../runtime";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
-export function useOpenThreadLink(viaEnvironmentId: EnvironmentId | null) {
+export function useOpenThreadLink(viaHostId: string | null) {
   const openThread = useOpenLinkedThread();
   const openLinkedRead = useOpenLinkedThreadRead();
-  return (thread: ScopedThreadRef, title: string | null = null) => {
+  return (
+    thread: { readonly environmentId: string; readonly threadId: string },
+    title: string | null = null,
+  ) => {
     const sources = solus.connections.pairingHolders();
     const ordered = [
-      ...sources.filter(({ info }) => info.hostId === viaEnvironmentId),
-      ...sources.filter(({ info }) => info.hostId !== viaEnvironmentId),
+      ...sources.filter(({ info }) => info.hostId === viaHostId),
+      ...sources.filter(({ info }) => info.hostId !== viaHostId),
     ];
     const linkSource = ordered.find(({ snapshot }) =>
       snapshot?.hosts.some(({ listing }) => listing.hostId === thread.environmentId));
     const linked = linkSource?.snapshot?.hosts.find(({ listing }) => listing.hostId === thread.environmentId);
-    const sourceId = linkSource ? EnvironmentId.make(linkSource.info.hostId) : viaEnvironmentId;
+    const sourceId = linkSource ? linkSource.info.hostId : viaHostId;
     const cloud = solus.cloudSessions.recordFor(thread.threadId);
     const connected = solus.connections.state(thread.environmentId)?.readiness === "ready";
     if (
@@ -33,9 +35,6 @@ export function useOpenThreadLink(viaEnvironmentId: EnvironmentId | null) {
       openLinkedRead(thread, { viaEnvironmentId: sourceId, label }, title);
       return;
     }
-    openThread({
-      environmentId: String(thread.environmentId),
-      threadId: String(thread.threadId),
-    });
+    openThread({ environmentId: thread.environmentId, threadId: thread.threadId });
   };
 }

@@ -6,6 +6,7 @@ import * as hostList from '../host-list'
 import { hostRouteSchema } from '../host-routes'
 import * as integrations from '../integration-types'
 import { oauthClientSchema, oauthTokenSchema } from '../integrations/oauth-protocol'
+import { notificationAlertSchema } from '../notifications'
 import { apiOpenApiDocument, type OpenApiDocument } from '../openapi-document'
 import * as insights from '../organization-insights'
 import { policyDocumentFields } from '../policy'
@@ -122,6 +123,7 @@ const components = {
   McpRef: vault.mcpRefSchema,
   ModelSelection: settings.modelSelectionSchema,
   NamedSubject: shareNamedSubjectSchema,
+  NotificationAlert: notificationAlertSchema,
   Organization: policies.organizationResponseSchema,
   OrganizationDirectory: uplink.organizationDirectorySchema,
   OrganizationHost: policies.policyHostSchema,

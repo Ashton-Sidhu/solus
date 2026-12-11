@@ -74,7 +74,7 @@ async function insertNewWork(organizationId: string, ownerKey: string, id: strin
     await insertWorkRow(db, organizationId, ownerKey, id, meta, body)
     if (meta.sessionId) await insertOriginMembership(db, organizationId, id, meta.sessionId, ownerKey, author, epochMs(meta.createdAt))
     await insertBaseline(db, organizationId, id, body, epochMs(meta.updatedAt))
-    await recordNewMentions(db, organizationId, { kind: 'work', id, title: meta.title }, author ?? hostAttribution(), '', content)
+    await recordNewMentions(db, organizationId, { kind: 'work', id, title: meta.title || 'Untitled' }, author ?? hostAttribution(), '', content)
     emitWorkChanged({ workId: id, version: meta.updatedAt, contentVersion: body.contentVersion })
   })
   return { id, ...meta, ...body }

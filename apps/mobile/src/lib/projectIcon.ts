@@ -1,13 +1,15 @@
 import { PROJECT_ICON_LETTERS_MIN_SIZE } from "@solus/client-core/project-icon";
-import { projectMark } from "@solus/contracts/project-badge";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import type { ProjectIconColor, ProjectIconOverride } from "@t3tools/contracts";
-import { isProjectFaviconFallbackUrl } from "@t3tools/shared/projectFavicon";
+import { projectMark, type ProjectColor } from "@solus/contracts/project-badge";
 import type { AppSymbolName } from "../components/ui/AppSymbol";
+
+export type ProjectIconOverride =
+  | { readonly kind: "lucide"; readonly name: string; readonly color: ProjectColor }
+  | { readonly kind: "emoji"; readonly emoji: string }
+  | { readonly kind: "monogram"; readonly text: string; readonly color: ProjectColor };
 
 export type ProjectIconGlyph =
   | { readonly kind: "emoji"; readonly emoji: string }
-  | { readonly kind: "monogram"; readonly text: string; readonly color: ProjectIconColor };
+  | { readonly kind: "monogram"; readonly text: string; readonly color: ProjectColor };
 
 function projectMonogram(projectName: string): string {
   const words =
@@ -54,29 +56,10 @@ const SYMBOL_BY_LUCIDE_NAME: Partial<Record<string, AppSymbolName>> = {
 
 export function resolveProjectIconSymbol(
   projectIcon: ProjectIconOverride | null | undefined,
-): { readonly name: AppSymbolName; readonly color: ProjectIconColor } | null {
+): { readonly name: AppSymbolName; readonly color: ProjectColor } | null {
   if (projectIcon?.kind !== "lucide") return null;
   const name = SYMBOL_BY_LUCIDE_NAME[projectIcon.name];
   return name ? { name, color: projectIcon.color } : null;
-}
-
-export type ProjectChipIcon = { readonly kind: "favicon"; readonly uri: string } | ProjectIconGlyph;
-
-export function resolveProjectChipIcon(
-  project: {
-    readonly title: string;
-    readonly workspaceRoot: string;
-    readonly projectIcon?: ProjectIconOverride | null;
-  } | null,
-  scratchWorkspaceRoot: string | null | undefined,
-  faviconUrl: () => string | null,
-): ProjectChipIcon | null {
-  if (!project || isScratchProject(project, scratchWorkspaceRoot)) return null;
-  const glyph = resolveProjectIconGlyph(project.projectIcon, project.title);
-  if (glyph) return glyph;
-  const url = faviconUrl();
-  if (url && !isProjectFaviconFallbackUrl(url)) return { kind: "favicon", uri: url };
-  return projectAutoMonogram(project.title);
 }
 
 const PROJECT_ICON_TINT_CLASSES = {
@@ -98,9 +81,9 @@ const PROJECT_ICON_TINT_CLASSES = {
   fuchsia: "accent-fuchsia-500",
   pink: "accent-pink-500",
   rose: "accent-rose-500",
-} satisfies Record<ProjectIconColor, string>;
+} satisfies Record<ProjectColor, string>;
 
-export function projectIconTintClassName(color: ProjectIconColor) {
+export function projectIconTintClassName(color: ProjectColor) {
   return PROJECT_ICON_TINT_CLASSES[color];
 }
 

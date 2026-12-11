@@ -29,7 +29,6 @@ export function registerReviewHandlers(
     const user = handlerCtx.actor.user
     return { recipientKey, organizationId: organizationForNew(handlerCtx.actor.principal), by: user ? { kind: 'user', user } : { kind: 'system' } }
   }
-  const guideTitle = (target: Extract<ReviewTarget, { kind: 'pr' }>) => `Guide for ${target.owner}/${target.repo}#${target.number}`
   const prTargetFor = (ctx: IpcContext, opts?: ReviewGuideRequestOptions): Extract<ReviewTarget, { kind: 'pr' }> | null => {
     if (opts?.target?.kind === 'pr') return opts.target
     if (opts?.target) return null
@@ -50,7 +49,7 @@ export function registerReviewHandlers(
   const requestListener = (handlerCtx: HandlerCtx, opts: ReviewGuideRequestOptions, forward?: (event: ReviewGuideStatusEvent) => void) => {
     const target = opts.target?.kind === 'pr' ? opts.target : null
     if (!target) return forward
-    return notifyOnReviewJobResult(requesterOf(handlerCtx), { job: 'guide', target, title: guideTitle(target) }, forward ?? (() => {}))
+    return notifyOnReviewJobResult(requesterOf(handlerCtx), { job: 'guide', target }, forward ?? (() => {}))
   }
 
   server.register('generateGuide', async (args, handlerCtx) => {
@@ -125,21 +124,20 @@ export function registerReviewHandlers(
     events.broadcast('review.lensChanged', event)
   server.register('readReviewLens', async ([ctx, target]) => lenses.read(ctx, target))
   server.register('prLensRevisions', async ([ctx, targets]) => lenses.savedPrRevisions(ctx, targets))
-  const emitLensFor = (handlerCtx: HandlerCtx, target: ReviewTarget, run: Pick<ReviewJobRun, 'lensId' | 'title'>) => {
+  const emitLensFor = (handlerCtx: HandlerCtx, target: ReviewTarget, lens?: ReviewJobRun['lens']) => {
     if (target.kind !== 'pr') return emitLens
-    const notify = notifyOnReviewJobResult(requesterOf(handlerCtx), { job: 'lens', target, ...run }, () => {})
+    const notify = notifyOnReviewJobResult(requesterOf(handlerCtx), { job: 'lens', target, lens }, () => {})
     return (event: import('@solus/contracts/review').ReviewLensChangedEvent) => {
       emitLens(event)
       if (event.job) void notify(event.job)
     }
   }
   server.register('requestReviewLens', async ([ctx, request], handlerCtx) => {
-    const run: Pick<ReviewJobRun, 'lensId' | 'title'> = { title: request.source.name }
-    if (request.source.savedLensId) run.lensId = request.source.savedLensId
-    return lenses.generate(ctx, request, emitLensFor(handlerCtx, request.target, run), seatsOf(handlerCtx))
+    const lens = { id: request.source.savedLensId, name: request.source.name }
+    return lenses.generate(ctx, request, emitLensFor(handlerCtx, request.target, lens), seatsOf(handlerCtx))
   })
   server.register('editReviewLens', async ([ctx, request], handlerCtx) => lenses.edit(ctx, request,
-    emitLensFor(handlerCtx, request.target, { title: 'Lens edit' }), seatsOf(handlerCtx)))
+    emitLensFor(handlerCtx, request.target), seatsOf(handlerCtx)))
   server.register('cancelReviewLens', async ([ctx, target]) => lenses.cancel(ctx, target, emitLens))
   server.register('restoreReviewLens', async ([ctx, target]) => lenses.restore(ctx, target, emitLens))
   server.register('updateReviewLensComments', async ([ctx, target, change]) => lenses.changeComments(ctx, target, change, emitLens))

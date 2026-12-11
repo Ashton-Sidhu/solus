@@ -113,18 +113,3 @@ export function getMobileTerminalTheme(
     cursorBackground: background,
   };
 }
-
-export function buildGhosttyThemeConfig(theme: TerminalTheme): string {
-  const lines = [
-    `background = ${theme.background}`,
-    `foreground = ${theme.foreground}`,
-    `cursor-color = ${theme.cursorForeground}`,
-    `cursor-text = ${theme.cursorBackground}`,
-  ];
-
-  for (const [index, color] of theme.palette.entries()) {
-    lines.push(`palette = ${index}=${color}`);
-  }
-
-  return `${lines.join("\n")}\n`;
-}

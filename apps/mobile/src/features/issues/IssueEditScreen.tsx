@@ -1,14 +1,15 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
+import { useHostQuery } from "@solus-mobile/app/use-host-query";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
+import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { issueEnvironment, refreshIssueLists } from "../../state/issues";
-import { useEnvironmentQuery } from "../../state/query";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { solus } from "../../runtime";
 import { PullRequestSheetContent } from "../pull-requests/PullRequestSheetContent";
-import { issueTarget, type IssueParams } from "./issueParams";
+import { issueOf, type IssueParams } from "./issueParams";
 import { issueCommandError, useIssueAccess } from "./issuePresentation";
 
 type IssueEditParams = IssueParams & { readonly field: "title" | "body" };
@@ -16,47 +17,47 @@ type IssueEditParams = IssueParams & { readonly field: "title" | "body" };
 export function IssueEditScreen({ route }: StaticScreenProps<IssueEditParams>) {
   const params = route.params;
   const gt = useGT();
+  const messages = useMessages();
   const navigation = useNavigation();
-  const target = issueTarget(params);
-  const detailQuery = useEnvironmentQuery(issueEnvironment.detail(target));
-  const detail = detailQuery.data;
-  const access = useIssueAccess(params, detail);
-  const update = useAtomCommand(issueEnvironment.update, { reportFailure: false });
+  const { hostId, taskId, target } = issueOf(params);
+  const query = useHostQuery(solus.issueRecords.issue, solus.issueRecords.issue.key(hostId, target));
+  const view = query.data;
+  const task = view?.details.task ?? null;
+  const held = useIssueAccess(hostId, view);
   const isTitle = params.field === "title";
-  const original = detail ? (isTitle ? detail.title : detail.body) : null;
+  const original = task ? (isTitle ? task.title : task.body) : null;
   const [draft, setDraft] = useState<string | null>(null);
   const value = draft ?? original ?? "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
-  const allowed = access?.edit === true && detail?.writableFields.includes(params.field) === true;
+  const allowed = held?.access[params.field] === true;
   const unchanged = draft === null || draft === original;
   const invalid = isTitle && value.trim().length === 0;
+  const loadError = query.error
+    ? (errorDisplayMessage(query.error, messages) ?? gt("Couldn't load this issue"))
+    : null;
   const save = async () => {
-    if (!allowed || unchanged || invalid || inFlight.current) return;
+    if (!allowed || unchanged || invalid || inFlight.current || taskId === null) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
-    const failure = issueCommandError(
-      await update({
-        ...target,
-        input: { ...target.input, ...(isTitle ? { title: value.trim() } : { body: value }) },
-      }),
+    const saved = await settle(() =>
+      solus.issueRecords.update(hostId, taskId, isTitle ? { title: value.trim() } : { body: value }),
     );
     inFlight.current = false;
     setBusy(false);
-    if (failure !== null) {
-      setError(failure);
+    if (!saved.ok) {
+      setError(issueCommandError(saved.error, messages));
       return;
     }
-    refreshIssueLists(target.environmentId);
     navigation.goBack();
   };
   return (
     <PullRequestSheetContent
       busy={busy}
       title={isTitle ? gt("Edit title") : gt("Edit description")}
-      subtitle={`${detail?.displayKey ?? params.issueKey} · ${params.scope}`}
+      subtitle={task?.reference ?? gt("Issue")}
       footer={
         <Button
           fullWidth
@@ -89,14 +90,14 @@ export function IssueEditScreen({ route }: StaticScreenProps<IssueEditParams>) {
         }
         style={isTitle ? undefined : { textAlignVertical: "top" }}
       />
-      {detail && !allowed ? (
+      {view && !allowed ? (
         <Text className="text-xs text-foreground-muted">
-          {access?.blocked ?? gt("You can't edit this issue.")}
+          {held?.blocked ?? gt("You can't edit this issue.")}
         </Text>
       ) : null}
-      {error || detailQuery.error ? (
+      {error || loadError ? (
         <Text selectable className="text-sm text-danger-foreground">
-          {error ?? detailQuery.error}
+          {error ?? loadError}
         </Text>
       ) : null}
     </PullRequestSheetContent>

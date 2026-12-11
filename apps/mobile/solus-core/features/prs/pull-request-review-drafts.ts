@@ -29,7 +29,7 @@ export class PullRequestReviewDrafts {
     if (!loading) {
       loading = this.cache.readDraft<ReviewDraft>(ref.hostId, draftCacheKey(ref)).then((kept) => {
         if (!kept || this.edited.has(key)) return
-        this.drafts.set(key, kept)
+        this.drafts.set(key, { ...EMPTY_REVIEW_DRAFT, ...kept })
         this.changes.notify()
       }, () => undefined)
       this.loads.set(key, loading)
@@ -39,6 +39,18 @@ export class PullRequestReviewDrafts {
 
   setSummary(ref: PullRequestRef, summary: string): void {
     this.update(ref, (draft) => ({ ...draft, summary }))
+  }
+
+  setComment(ref: PullRequestRef, comment: string): void {
+    this.update(ref, (draft) => ({ ...draft, comment }))
+  }
+
+  clearComment(ref: PullRequestRef, sent: string): void {
+    this.update(ref, (draft) => (draft.comment === sent ? { ...draft, comment: '' } : draft))
+  }
+
+  putComment(ref: PullRequestRef, comment: PendingReviewComment): void {
+    this.update(ref, (draft) => ({ ...draft, comments: [...draft.comments.filter((kept) => kept.id !== comment.id), comment] }))
   }
 
   addComment(ref: PullRequestRef, comment: Omit<PendingReviewComment, 'id'>): string {
@@ -59,7 +71,7 @@ export class PullRequestReviewDrafts {
     this.update(ref, () => EMPTY_REVIEW_DRAFT)
   }
 
-  clearSubmitted(ref: PullRequestRef, submitted: ReviewDraft): void {
+  clearSubmitted(ref: PullRequestRef, submitted: Pick<ReviewDraft, 'summary' | 'comments'>): void {
     this.update(ref, (draft) => clearSubmittedReview(draft, submitted))
   }
 

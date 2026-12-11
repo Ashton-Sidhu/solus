@@ -88,6 +88,31 @@ export const solusApiOperations = {
     status: 204,
   },
 
+  listMyNotifications: {
+    method: 'get', path: '/me/notifications', tag: 'Notifications', summary: 'List the notifications of the caller, newest event first',
+    description: 'A notification of a session or a work is in the list only when the caller can open the record and the credential has `sessions:read` or `works:read`.',
+    query: queries.workspaceNotificationQuerySchema, response: schemas.workspaceNotificationPageSchema, status: 200,
+  },
+  countMyNotifications: {
+    method: 'get', path: '/me/notifications/count', tag: 'Notifications', summary: 'Count the open notifications of the caller',
+    description: 'The same notifications count as in the list.',
+    response: schemas.workspaceNotificationCountSchema, status: 200,
+  },
+  getMyNotification: {
+    method: 'get', path: '/me/notifications/:notificationId', tag: 'Notifications', summary: 'Get a notification with its events',
+    response: schemas.workspaceNotificationDetailSchema, status: 200,
+  },
+  updateMyNotification: {
+    method: 'patch', path: '/me/notifications/:notificationId', tag: 'Notifications', summary: 'Mark a notification as read or done, or remove the mark',
+    description: 'The change is for the notification and all its events up to the one that the id names. You can send the same request again.',
+    body: schemas.workspaceUpdateNotificationSchema, response: schemas.workspaceNotificationSchema, status: 200,
+  },
+  runMyNotificationAction: {
+    method: 'post', path: '/me/notifications/:notificationId/actions', tag: 'Notifications', summary: 'Run an action of a notification from an app',
+    description: 'The id in the path is the id of the event that has the action. The operation of the app is complete when this answers. An action that is gone, or an event that is resolved, answers 409. The Solus API of an organization has no apps, so it always answers 409.',
+    body: schemas.workspaceRunNotificationActionSchema, response: schemas.workspaceNotificationSchema, status: 200, errors: [409],
+  },
+
   listInsights: {
     method: 'get', path: '/insights', tag: 'Insights', summary: 'List the measurements of agent turns, newest first', scope: 'insights:read',
     query: queries.workspaceInsightQuerySchema, response: schemas.workspaceInsightPageSchema, status: 200, errors: [501],

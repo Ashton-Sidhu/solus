@@ -80,6 +80,14 @@ export const permissionMode = {
 
 export type PermissionModeKey = (typeof permissionMode)[keyof typeof permissionMode]
 
+export const notificationAlert = {
+  loud: 'loud',
+  quiet: 'quiet',
+  none: 'none',
+} as const;
+
+export type NotificationAlertKey = (typeof notificationAlert)[keyof typeof notificationAlert]
+
 export const reasoningEffort = {
   none: 'none',
   low: 'low',
@@ -92,6 +100,24 @@ export const reasoningEffort = {
 } as const;
 
 export type ReasoningEffortKey = (typeof reasoningEffort)[keyof typeof reasoningEffort]
+
+export const workerModelSelectionProviderEnum = {
+  'claude-code': 'claude-code',
+  codex: 'codex',
+  antigravity: 'antigravity',
+} as const;
+
+export type WorkerModelSelectionProviderEnumKey = (typeof workerModelSelectionProviderEnum)[keyof typeof workerModelSelectionProviderEnum]
+
+export type WorkerModelSelection = {
+  provider: WorkerModelSelectionProviderEnumKey;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  model: string;
+  reasoningEffort?: ReasoningEffortKey;
+}
 
 export const rateLimitBehavior = {
   ask: 'ask',
@@ -164,24 +190,6 @@ export type IssueSource = {
    */
   cloudId: string;
   boardId: number;
-}
-
-export const workerModelSelectionProviderEnum = {
-  'claude-code': 'claude-code',
-  codex: 'codex',
-  antigravity: 'antigravity',
-} as const;
-
-export type WorkerModelSelectionProviderEnumKey = (typeof workerModelSelectionProviderEnum)[keyof typeof workerModelSelectionProviderEnum]
-
-export type WorkerModelSelection = {
-  provider: WorkerModelSelectionProviderEnumKey;
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  model: string;
-  reasoningEffort?: ReasoningEffortKey;
 }
 
 export const modelSelectionProviderEnum = {
@@ -400,30 +408,72 @@ export type PersonalSettings = {
    */
   activeAgent?: AgentIdKey;
   defaultPermissionMode?: PermissionModeKey;
+  /**
+   * @description How Solus alerts the person. channels: toast, sound, and system alert, on or off. levels: the alert level of each group of notifications: loud (toast, sound, system alert), quiet (toast only), none. muted: the keys of the subjects that give no alert, for example session:<id>.
+   */
   notifications?: {
+    /**
+     * @default {}
+     */
     channels?: {
-      sound?: boolean;
+      /**
+       * @default true
+       */
       toast?: boolean;
+      /**
+       * @default true
+       */
+      sound?: boolean;
+      /**
+       * @default true
+       */
       system?: boolean;
     };
-    events?: {
-      needs_approval?: boolean;
-      question?: boolean;
-      turn_finished?: boolean;
-      session_failed?: boolean;
-      plan_ready?: boolean;
-      work_created?: boolean;
-      task_created?: boolean;
-      automation_saved?: boolean;
-      agent_conversation?: boolean;
-      review_guide_ready?: boolean;
-      review_lens_ready?: boolean;
-      update_available?: boolean;
-      host_discovered?: boolean;
-      teammate_presence?: boolean;
-      share_revoked?: boolean;
-      work_review?: boolean;
+    /**
+     * @default {}
+     */
+    levels?: {
+      /**
+       * @default 'loud'
+       */
+      questions?: NotificationAlertKey;
+      /**
+       * @default 'loud'
+       */
+      runs?: NotificationAlertKey;
+      /**
+       * @default 'loud'
+       */
+      reviews?: NotificationAlertKey;
+      /**
+       * @default 'quiet'
+       */
+      assigned?: NotificationAlertKey;
+      /**
+       * @default 'quiet'
+       */
+      pull_requests?: NotificationAlertKey;
+      /**
+       * @default 'loud'
+       */
+      mentions?: NotificationAlertKey;
+      /**
+       * @default 'quiet'
+       */
+      results?: NotificationAlertKey;
+      /**
+       * @default 'quiet'
+       */
+      shares?: NotificationAlertKey;
+      /**
+       * @default 'quiet'
+       */
+      apps?: NotificationAlertKey;
     };
+    /**
+     * @default []
+     */
+    muted?: string[];
   };
   /**
    * @description The model that a new session starts on, by agent id.
@@ -474,6 +524,25 @@ export type PersonalSettings = {
      * @maxLength 20000
      */
     prompt: string;
+  }[];
+  /**
+   * @description Saved agent reviews (a name, a prompt, and the provider, model, and reasoning that run it). They show in the Agent review menu of a pull request, in this order.
+   */
+  savedReviews?: {
+    /**
+     * @minLength 1
+     * @maxLength 200
+     */
+    id: string;
+    /**
+     * @maxLength 200
+     */
+    name: string;
+    /**
+     * @maxLength 20000
+     */
+    prompt: string;
+    runsOn: WorkerModelSelection;
   }[];
   generatePrGuidesOnOpen?: boolean;
   /**
@@ -2731,6 +2800,7 @@ export const updateAccountSettingsResetEnum = {
   reviewReasoning: 'reviewReasoning',
   reviewGuideInstructions: 'reviewGuideInstructions',
   savedLenses: 'savedLenses',
+  savedReviews: 'savedReviews',
   generatePrGuidesOnOpen: 'generatePrGuidesOnOpen',
   responseStreamingMode: 'responseStreamingMode',
   rateLimitBehavior: 'rateLimitBehavior',

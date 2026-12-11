@@ -3,23 +3,30 @@ import { KeyboardController, KeyboardEvents } from "react-native-keyboard-contro
 
 
 let keyboardShowing = KeyboardController.isVisible();
-function subscribeKeyboardShowing(onChange: () => void) {
-  keyboardShowing = KeyboardController.isVisible();
-  const willShow = KeyboardEvents.addListener("keyboardWillShow", () => {
-    keyboardShowing = true;
-    onChange();
-  });
-  const willHide = KeyboardEvents.addListener("keyboardWillHide", () => {
-    keyboardShowing = false;
-    onChange();
-  });
+const watchers = new Set<() => void>();
+function setKeyboardShowing(next: boolean) {
+  if (keyboardShowing === next) return;
+  keyboardShowing = next;
+  for (const watcher of [...watchers]) watcher();
+}
+KeyboardEvents.addListener("keyboardWillShow", () => setKeyboardShowing(true));
+KeyboardEvents.addListener("keyboardWillHide", () => setKeyboardShowing(false));
+
+function watchKeyboardShowing(onChange: () => void) {
+  watchers.add(onChange);
   return () => {
-    willShow.remove();
-    willHide.remove();
+    watchers.delete(onChange);
   };
 }
+function watchNothing() {
+  return () => {};
+}
 const getKeyboardShowing = () => keyboardShowing;
+const getNotShowing = () => false;
 
-export function useSoftKeyboardShowing() {
-  return useSyncExternalStore(subscribeKeyboardShowing, getKeyboardShowing);
+export function useSoftKeyboardShowing(watching: boolean) {
+  return useSyncExternalStore(
+    watching ? watchKeyboardShowing : watchNothing,
+    watching ? getKeyboardShowing : getNotShowing,
+  );
 }

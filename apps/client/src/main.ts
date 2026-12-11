@@ -37,11 +37,9 @@ import { keepLoadingMarkInPhase } from '@solus/workspace-ui/lib/loading-mark'
 import { installWindowSolusApi } from '@solus/client-core/native-api-overlay'
 import { createNoHostSolusApi } from '@solus/client-core/no-host-api'
 import { z } from 'zod'
+import { systemAlertTargetSchema, type SystemAlertTarget } from '@solus/contracts/notifications'
 
-const serviceWorkerMessageSchema = z.object({
-  type: z.string().optional(),
-  route: z.string().nullable().optional(),
-})
+const alertClickSchema = systemAlertTargetSchema.extend({ type: z.literal('solus:notification-click') })
 
 window.addEventListener('unhandledrejection', (event) => {
   if (event.reason instanceof TransportDisconnectedError) event.preventDefault()
@@ -51,15 +49,16 @@ window.addEventListener('solus:open-server-connect', () => webState.openServerSe
 
 startScrollReveal()
 
-let pendingNotificationRoute = consumeColdNotificationRoute()
+let openedAlert = consumeColdAlert()
 
-function consumeColdNotificationRoute(): string | null {
+function consumeColdAlert(): SystemAlertTarget | undefined {
   const url = new URL(location.href)
-  const route = url.searchParams.get('notificationRoute')
-  if (!route) return null
-  url.searchParams.delete('notificationRoute')
+  const alert = systemAlertTargetSchema.safeParse({ sourceId: url.searchParams.get('alertSource'), eventId: url.searchParams.get('alertEvent') })
+  if (!alert.success) return undefined
+  url.searchParams.delete('alertSource')
+  url.searchParams.delete('alertEvent')
   history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
-  return route
+  return alert.data
 }
 
 const root = document.getElementById('root')!
@@ -121,13 +120,12 @@ function installServiceWorkerMessageBridge(): void {
   serviceWorkerBridgeInstalled = true
   registerServiceWorker()
   navigator.serviceWorker.addEventListener('message', (event) => {
-    const parsed = serviceWorkerMessageSchema.safeParse(event.data)
-    if (!parsed.success) return
-    const { type, route } = parsed.data
-    if (type !== 'solus:notification-click' || !route) return
+    const click = alertClickSchema.safeParse(event.data)
+    if (!click.success) return
+    const { sourceId, eventId } = click.data
     window.focus()
-    if (solusApp) window.dispatchEvent(new CustomEvent('solus:open-route', { detail: route }))
-    else history.replaceState(null, '', route.replace(/^#/, ''))
+    if (solusApp) window.dispatchEvent(new CustomEvent('solus:open-alert', { detail: { sourceId, eventId } }))
+    else openedAlert = { sourceId, eventId }
   })
 }
 
@@ -146,11 +144,6 @@ async function connectToServer(serverId: string, intent?: BootIntent): Promise<v
   serverConnections.startCatalogSupervisors()
   hostCatalog.touchLastConnected(serverId)
 
-  if (pendingNotificationRoute) {
-    history.replaceState(null, '', pendingNotificationRoute.replace(/^#/, ''))
-    pendingNotificationRoute = null
-  }
-
   await mountWorkspace(generation)
 }
 
@@ -159,7 +152,8 @@ async function mountWorkspace(generation: number, servingHostPairAddress?: strin
     const [{ default: App }] = await Promise.all([loadWorkspaceApp(), pageStyled])
     if (generation !== connectionGeneration) return
     removeBootSplash()
-    solusApp = mount(App, { target: root, props: { servingHostPairAddress } })
+    solusApp = mount(App, { target: root, props: { servingHostPairAddress, openedAlert } })
+    openedAlert = undefined
   } catch (error) {
     if (generation !== connectionGeneration) return
     revealPage()

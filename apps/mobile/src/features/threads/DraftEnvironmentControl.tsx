@@ -1,8 +1,7 @@
 import { T, useGT, Var } from "gt-react-native";
 import { Pressable, View } from "react-native";
-import type { EnvironmentMachineKind } from "@t3tools/contracts";
-import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
-import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
+import type { HostConnectionPhase } from "./floating-working-status";
+import { EnvironmentMachineSymbol, type HostMachineKind } from "../../components/EnvironmentMachineSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { ComposerInlineControl } from "../../components/ComposerToolbar";
@@ -13,8 +12,8 @@ import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 
 interface DraftEnvironmentControlProps {
   readonly label: string;
-  readonly connectionState: EnvironmentConnectionPhase;
-  readonly machineKind: EnvironmentMachineKind;
+  readonly connectionState: HostConnectionPhase;
+  readonly machineKind: HostMachineKind;
   readonly disabled: boolean;
   readonly onChooseEnvironment: () => void;
 }
@@ -45,7 +44,7 @@ export function DraftEnvironmentControl(props: DraftEnvironmentControlProps) {
         </T>
       </Text>
       <SymbolView name="chevron.right" size={11} tintColorClassName="accent-icon-muted" />
-      {disconnected ? <ConnectionStatusDot state="error" pulse={false} size={6} /> : null}
+      {disconnected ? <ConnectionStatusDot state="unreachable" pulse={false} size={6} /> : null}
     </Pressable>
   );
 }
@@ -91,7 +90,7 @@ export function DraftContextControls(props: DraftEnvironmentControlProps & {
           label={props.label}
           maxWidth="100%"
           onPress={props.onChooseEnvironment}
-          suffix={connected ? null : <ConnectionStatusDot state="error" pulse={false} size={6} />}
+          suffix={connected ? null : <ConnectionStatusDot state="unreachable" pulse={false} size={6} />}
         />
       </View>
     </View>

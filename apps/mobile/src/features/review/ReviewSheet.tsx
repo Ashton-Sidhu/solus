@@ -1,20 +1,21 @@
-import { useSessionController } from "../../solus/use-session-controller";
-import { useComposerDraft } from "../../state/use-composer-drafts";
+import { useSessionController } from "../threads/use-session-controller";
+import { useComposerDraft } from "../threads/composer-drafts";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import type { ConversationController } from "@solus-mobile/features/conversation/conversation-controller";
-import { solus, useSolusWorkspace } from "../../solus/runtime";
-import { useCheckoutReviewSections } from "../../solus/use-checkout-review-sections";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
+import { useListened } from "@solus-mobile/app/app-context";
+import { solus } from "../../runtime";
+import { hostRows } from "../layout/workspace/host-stores";
+import { useSessionReviewSections } from "./useSessionReviewSections";
+import { settle } from "@solus-mobile/lib/settle";
+import type { ReviewRepositoryGroup } from "@solus-mobile/features/review/lib/review-patches";
+import { formatDiffCount } from "@solus-mobile/lib/source-control/diff-count";
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { ReviewSectionItem } from "./reviewModel";
 import { useReviewHeaderPresentation } from "./useReviewHeaderPresentation";
-import { T, useGT, Var } from "gt-react-native";
+import { T, useGT } from "gt-react-native";
 import { type Ref, type ReactElement, useImperativeHandle, useRef, useState } from "react";
 import { Pressable, ScrollView, type NativeSyntheticEvent, StyleSheet, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
@@ -42,7 +43,6 @@ import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
-import { useReviewCacheForThread } from "./reviewState";
 import {
   isNativeReviewDiffDrawEvent,
   type NativeReviewDiffViewHandle,
@@ -51,7 +51,6 @@ import {
 import { NATIVE_REVIEW_DIFF_CONTENT_WIDTH } from "./nativeReviewDiffAdapter";
 import { useAppearanceCodeSurface } from "../settings/appearance/useAppearanceCodeSurface";
 import { useReviewDiffData } from "./useReviewDiffData";
-import { useReviewDiffPrewarming } from "./useReviewDiffPrewarming";
 import { useReviewFileVisibility } from "./reviewFileVisibility";
 import { useNativeReviewDiffBridge } from "./useNativeReviewDiffBridge";
 import { useReviewCommentSelectionController } from "./useReviewCommentSelectionController";
@@ -66,6 +65,7 @@ function ReviewHeader(
     readonly sectionMenu: ReturnType<typeof buildReviewSectionMenu>;
     readonly showSectionToolbar: boolean;
     readonly showChangedFilesToggle: boolean;
+    readonly repositoryGroups: ReadonlyArray<ReviewRepositoryGroup> | undefined;
     readonly selectedRepositoryKey: string | null;
     readonly onSelectRepository: (key: string | null) => void;
     readonly fileFilter: ReturnType<typeof useReviewDiffData>["fileFilter"];
@@ -161,7 +161,7 @@ function ReviewHeader(
                         },
                       ]
                     : []),
-                  ...(props.selectedSection?.repositoryGroups
+                  ...(props.repositoryGroups
                     ? [
                         {
                           id: "repositories",
@@ -173,7 +173,7 @@ function ReviewHeader(
                               selected: props.selectedRepositoryKey === null,
                               onPress: () => props.onSelectRepository(null),
                             },
-                            ...props.selectedSection.repositoryGroups.map((group) => ({
+                            ...props.repositoryGroups.map((group) => ({
                               id: `repository:${group.key}`,
                               title: group.name,
                               subtitle: group.relativePath || undefined,
@@ -400,8 +400,8 @@ function ReviewFileNavigator({ files, sectionId, onSelectFile, ref }: ReviewFile
 
 type ReviewSheetProps = StaticScreenProps<{
   readonly draftKey?: string;
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly environmentId: string;
+  readonly threadId: string;
 }>;
 
 export function ReviewSheet(props: ReviewSheetProps) {
@@ -427,13 +427,13 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
   const insets = useSafeAreaInsets();
   const { themeAppearance: selectedTheme } = useAppearancePreferences();
   const { environmentId, threadId } = props.route.params;
-  const environment = useSolusWorkspace().hostsById[environmentId];
-  const isEnvironmentReady = environment?.connectionState === "connected";
+  const hostRow = useListened(hostRows.changes, () => hostRows.row(environmentId));
+  const hostReadiness = useListened(solus.connections.changes, () => solus.connections.readiness(environmentId));
+  const isEnvironmentReady = hostRow?.readiness === "ready";
   const { draftKey } = props.route.params;
   const { text: draftMessage, context: draftContext } = useComposerDraft(
     draftKey ?? scopedThreadKey(environmentId, threadId),
   );
-  const reviewCache = useReviewCacheForThread({ environmentId, threadId });
   const selectedThreadCwd = props.controller.run.workingDirectory;
   const topContentInset = useContentTopInset();
   const bottomContentInset = useSheetContentBottomInset();
@@ -442,22 +442,20 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
     error,
     reviewSections,
     selectedSection,
+    patch,
     refreshSelectedSection,
     selectSection,
+    isSelectedSectionLoading,
     isSelectedSectionPending,
-  } = useCheckoutReviewSections(props.controller, reviewCache);
-  useReviewDiffPrewarming({
-    threadKey: reviewCache.threadKey,
-    sections: reviewSections,
-    selectedSectionId: selectedSection?.id ?? null,
-  });
+  } = useSessionReviewSections(props.controller);
+  const sectionDiffText = patch?.diff ?? null;
   const [repositorySelection, setRepositorySelection] = useState<{
     readonly sectionId: string;
     readonly key: string;
   } | null>(null);
-  const repositoryGroups = selectedSection?.repositoryGroups;
+  const repositoryGroups = patch?.groups;
   const selectedRepository =
-    repositorySelection !== null && repositorySelection.sectionId === selectedSection?.id
+    repositorySelection !== null && repositorySelection.sectionId === selectedSection.id
       ? (repositoryGroups?.find((group) => group.key === repositorySelection.key) ?? null)
       : null;
   const {
@@ -468,13 +466,9 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
     fileFilter,
     pendingReviewCommentCount,
     sectionFiles,
-    loadVisibleFile,
-    isPending: areFilePatchesPending,
   } = useReviewDiffData({
-    threadKey: reviewCache.threadKey,
-    environmentId,
-    cwd: selectedThreadCwd,
-    selectedSection,
+    sectionId: selectedSection.id,
+    patch,
     draftMessage,
     draftContext,
     repositoryFilter:
@@ -494,9 +488,8 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
     await refreshSelectedSection();
     setIsPullRefreshing(false);
   };
-  const isRefreshing = isPullRefreshing || isSelectedSectionPending || areFilePatchesPending;
-  const isFallbackLoadingStatus =
-    selectedSection?.isLoading === true && selectedSection.diff === null && !error;
+  const isRefreshing = isPullRefreshing || isSelectedSectionPending;
+  const isFallbackLoadingStatus = isSelectedSectionLoading && sectionDiffText === null && !error;
   const [fallbackInset, setFallbackInset] = useState(topContentInset);
   const [fallbackScrollViewKey, setFallbackScrollViewKey] = useState(0);
   if (fallbackInset !== topContentInset) {
@@ -506,16 +499,11 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
   const reviewFileNavigatorRef = useRef<ReviewFileNavigatorHandle>(null);
   const reviewFiles = parsedDiff.kind === "files" ? parsedDiff.files : [];
   const fileVisibility = useReviewFileVisibility({
-    threadKey: reviewCache.threadKey,
-    sectionId: selectedSection?.id ?? null,
+    hostId: environmentId,
+    sessionId: threadId,
+    sectionId: selectedSection.id,
     files: allFiles,
     sectionFiles,
-    cachedExpandedFileIds: selectedSection?.id
-      ? reviewCache.expandedFileIdsBySection[selectedSection.id]
-      : undefined,
-    cachedViewedFileIds: selectedSection?.id
-      ? reviewCache.viewedFileIdsBySection[selectedSection.id]
-      : undefined,
   });
   const { collapsedFileIds, toggleExpandedFile, toggleViewedFile, viewedFileIds } = fileVisibility;
   const commentSelection = useReviewCommentSelectionController({
@@ -523,15 +511,15 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
     environmentId,
     threadId,
     selectedSection,
+    diff: sectionDiffText,
     nativeReviewDiffData,
   });
-  const reviewContentKey = selectedSection
-    ? `${selectedSection.id}:${selectedRepository?.key ?? ""}`
-    : null;
+  const reviewKey = scopedThreadKey(environmentId, threadId);
+  const reviewContentKey = `${selectedSection.id}:${selectedRepository?.key ?? ""}`;
   const nativeBridge = useNativeReviewDiffBridge({
-    threadKey: reviewCache.threadKey,
+    threadKey: reviewKey,
     sectionId: reviewContentKey,
-    diff: selectedSection?.diff,
+    diff: sectionDiffText,
     data: nativeReviewDiffData,
     collapsedFileIds,
     viewedFileIds,
@@ -539,8 +527,8 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
     canHighlight: parsedDiff.kind === "files",
   });
   const showcaseReviewKey =
-    SHOWCASE_ENABLED && parsedDiff.kind === "files" && selectedSection
-      ? `${reviewCache.threadKey}:${selectedSection.id}:${nativeBridge.tokensResetKey}:${nativeBridge.themeId}`
+    SHOWCASE_ENABLED && parsedDiff.kind === "files"
+      ? `${reviewKey}:${selectedSection.id}:${nativeBridge.tokensResetKey}:${nativeBridge.themeId}`
       : null;
   const handleNativeDebug = (event: NativeSyntheticEvent<Record<string, unknown>>) => {
     nativeBridge.onDebug(event);
@@ -558,37 +546,35 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
   const handleSelectRepository = (key: string | null) => {
     commentSelection.clearSelection();
     setRepositorySelection(
-      key === null || !selectedSection ? null : { sectionId: selectedSection.id, key },
+      key === null ? null : { sectionId: selectedSection.id, key },
     );
   };
   const handleSelectFile = async (fileId: string | null) => {
-    loadVisibleFile(fileId, true);
     commentSelection.clearSelection();
     if (fileId !== null && collapsedFileIds.includes(fileId)) {
       toggleExpandedFile(fileId);
     }
     const nativeView = nativeReviewDiffViewRef.current;
     if (!nativeView) return;
-    const result = await settlePromise(() =>
+    const result = await settle(async () =>
       fileId === null
         ? nativeView.scrollToTop(!reduceMotion)
         : nativeView.scrollToFile(fileId, !reduceMotion),
     );
-    if (AsyncResult.isFailure(result)) {
-      console.error("[review] Failed to navigate to diff file", squashAtomCommandFailure(result));
+    if (!result.ok) {
+      console.error("[review] Failed to navigate to diff file", result.error);
     }
   };
   const handleVisibleFileChange = (
     event: NativeSyntheticEvent<{ readonly fileId?: string | null }>,
   ) => {
-    loadVisibleFile(event.nativeEvent.fileId ?? null);
     reviewFileNavigatorRef.current?.setVisibleFile(event.nativeEvent.fileId ?? null);
   };
   const renderInspector = () => (
     <ReviewFileNavigator
       ref={reviewFileNavigatorRef}
       files={nativeReviewDiffData.files}
-      sectionId={selectedSection?.id ?? null}
+      sectionId={selectedSection.id}
       onSelectFile={(fileId) => void handleSelectFile(fileId)}
     />
   );
@@ -596,7 +582,6 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
   const handleNativeToggleFile = (event: NativeSyntheticEvent<{ readonly fileId?: string }>) => {
     const { fileId } = event.nativeEvent;
     if (fileId) {
-      loadVisibleFile(fileId, true);
       toggleExpandedFile(fileId);
     }
   };
@@ -612,14 +597,13 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
 
   const parsedDiffNotice =
     parsedDiff.kind === "files" || parsedDiff.kind === "raw" ? parsedDiff.notice : null;
-  const hasCachedSelectedDiff = selectedSection?.diff != null;
-  const hasAnyCachedDiff = reviewSections.some((section) => section.diff != null);
+  const hasCachedSelectedDiff = sectionDiffText !== null;
   const sectionMenu = buildReviewSectionMenu(reviewSections);
   const { showConnectionNotice, showSectionToolbar } = resolveReviewAvailability({
     hasEnvironmentPresentation: true,
     isEnvironmentConnected: isEnvironmentReady,
     hasCachedSelectedDiff,
-    hasAnyCachedDiff,
+    hasAnyCachedDiff: hasCachedSelectedDiff,
   });
   const handleRetryEnvironment = () => {
     void solus.connections.retry(environmentId);
@@ -635,7 +619,7 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
     });
   };
   const androidHeaderSubtitle = [
-    selectedSection?.title,
+    selectedSection.title,
     selectedRepository?.name,
     headerDiffSummary.additions,
     headerDiffSummary.deletions,
@@ -645,7 +629,6 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
 
   const showChangedFilesPane =
     !showConnectionNotice &&
-    selectedSection !== null &&
     parsedDiff.kind === "files" &&
     NativeReviewDiffView !== null;
   const showChangedFilesToggle = panes.supportsAuxiliaryPane && showChangedFilesPane;
@@ -667,19 +650,6 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
 
     if (parsedDiffNotice) {
       children.push(<ReviewNotice key="review-notice" notice={parsedDiffNotice} />);
-    }
-
-    if (selectedSection?.unlistedRepositories) {
-      children.push(
-        <ContentBand key="review-unlisted-repositories">
-          <Text className="text-xs leading-normal text-foreground-muted">
-            <T>
-              This turn's changes in <Var>{selectedSection.unlistedRepositories.join(", ")}</Var>{" "}
-              cannot be listed.
-            </T>
-          </Text>
-        </ContentBand>,
-      );
     }
 
     if (allFilesHidden) {
@@ -714,7 +684,7 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
   ]
     .filter(Boolean)
     .join(" · ");
-  const headerTitleText = selectedSection?.title ?? gt("Review changes");
+  const headerTitleText = selectedSection.title;
 
   return (
     <>
@@ -735,6 +705,8 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
         selectedThreadCwd={selectedThreadCwd}
         sectionMenu={sectionMenu}
         selectedSection={selectedSection}
+        isSelectedSectionLoading={isSelectedSectionLoading}
+        repositoryGroups={repositoryGroups}
         showSectionToolbar={showSectionToolbar}
         showChangedFilesToggle={showChangedFilesToggle}
         selectedRepositoryKey={selectedRepository?.key ?? null}
@@ -751,20 +723,15 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
             <View className="flex-1" style={{ paddingTop: topContentInset }}>
               <EnvironmentConnectionNotice
                 environmentLabel={
-                  environment?.environmentLabel ??
+                  hostRow?.label ??
                   gt("Environment", { $context: "fallback name for a server" })
                 }
-                connection={{
-                  phase: environment?.connectionState ?? "offline",
-                  error: environment?.connectionError ?? null,
-                  traceId: environment?.connectionErrorTraceId ?? null,
-                }}
+                readiness={hostReadiness}
                 resource="review"
                 onRetry={handleRetryEnvironment}
               />
             </View>
-          ) : selectedSection &&
-            parsedDiff.kind === "files" &&
+          ) : parsedDiff.kind === "files" &&
             NativeReviewDiffView &&
             !allFilesHidden ? (
             <View
@@ -788,15 +755,13 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
                         <ContentStatus loading detail={gt("Loading diff…")} />
                       </View>
                     }
-                    refreshing={
-                      isPullRefreshing || isSelectedSectionPending || areFilePatchesPending
-                    }
+                    refreshing={isPullRefreshing || isSelectedSectionPending}
                     onPullToRefresh={() => void handlePullToRefresh()}
                     style={StyleSheet.absoluteFill}
                     appearanceScheme={selectedTheme}
                     collapsedFileIdsJson={nativeBridge.collapsedFileIdsJson}
                     collapsedCommentIdsJson={nativeBridge.collapsedCommentIdsJson}
-                    contentResetKey={`${reviewCache.threadKey}:${reviewContentKey}`}
+                    contentResetKey={`${reviewKey}:${reviewContentKey}`}
                     contentWidth={NATIVE_REVIEW_DIFF_CONTENT_WIDTH}
                     contentInsetTop={listHeader ? 0 : topContentInset}
                     contentInsetBottom={bottomContentInset}
@@ -823,8 +788,7 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
             <ScrollView
               key={fallbackScrollViewKey}
               contentContainerStyle={
-                parsedDiff.kind === "empty" || !selectedSection
-                  ? contentStatusContainerStyle
+                parsedDiff.kind === "empty" ? contentStatusContainerStyle
                   : undefined
               }
               contentInsetAdjustmentBehavior="never"
@@ -842,16 +806,7 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
               }
             >
               {listHeader}
-              {!selectedSection ? (
-                error ? null : (
-                  <ContentStatus
-                    title={gt("No review diffs")}
-                    detail={gt(
-                      "This thread has no ready turn diffs and the worktree diff is empty.",
-                    )}
-                  />
-                )
-              ) : error && selectedSection.diff === null ? null : isFallbackLoadingStatus ? (
+              {error && sectionDiffText === null ? null : isFallbackLoadingStatus ? (
                 <ContentStatus loading detail={gt("Loading diff…")} />
               ) : parsedDiff.kind === "empty" ? (
                 <ContentStatus
@@ -876,7 +831,7 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
                   </Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} bounces={false}>
                     <Text selectable className="font-mono text-xs leading-relaxed text-foreground">
-                      {selectedSection?.diff ?? ""}
+                      {sectionDiffText ?? ""}
                     </Text>
                   </ScrollView>
                 </ContentBand>

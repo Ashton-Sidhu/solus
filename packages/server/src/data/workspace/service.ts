@@ -4,12 +4,15 @@ import { WorkApiOperations } from '../works/api-operations'
 import { SessionApiOperations } from '../sessions/api-operations'
 import { LinkApiOperations } from '../links/api-operations'
 import { readInsight, readInsightPage } from '../insights/api-operations'
+import { NotificationApiOperations } from '../notifications/api-operations'
+import type { AppActionRunner } from '../notifications/run-action'
 import type { WorkspaceOperations } from './operations'
 
-export function createWorkspaceOperations(shares: ShareManager): WorkspaceOperations {
+export function createWorkspaceOperations(shares: ShareManager, runAppAction?: AppActionRunner): WorkspaceOperations {
   const works = new WorkApiOperations(shares)
   const sessions = new SessionApiOperations(shares)
   const links = new LinkApiOperations(shares)
+  const notifications = new NotificationApiOperations(shares, runAppAction)
   return {
     listWorks: withWorkspaceBudget((context, query) => works.list(context, query)),
     searchWorks: withWorkspaceBudget((context, query) => works.search(context, query)),
@@ -32,5 +35,10 @@ export function createWorkspaceOperations(shares: ShareManager): WorkspaceOperat
     admitSessionTurn: withWorkspaceBudget((context, sessionId) => sessions.admitTurn(context, sessionId)),
     listInsights: withWorkspaceBudget((context, query) => readInsightPage(context, query)),
     getInsight: withWorkspaceBudget((context, insightId) => readInsight(context, insightId)),
+    listMyNotifications: withWorkspaceBudget((context, query) => notifications.list(context, query)),
+    countMyNotifications: withWorkspaceBudget((context) => notifications.count(context)),
+    getMyNotification: withWorkspaceBudget((context, notificationId) => notifications.get(context, notificationId)),
+    updateMyNotification: withWorkspaceBudget((context, notificationId, input) => notifications.update(context, notificationId, input)),
+    runMyNotificationAction: withWorkspaceBudget((context, notificationId, input) => notifications.runAction(context, notificationId, input)),
   }
 }

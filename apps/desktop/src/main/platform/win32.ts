@@ -51,14 +51,14 @@ export const win32Platform: DesktopPlatform = {
     return icon
   },
   trayShowsOnClick: true,
-  setActivityBadge(_app, window, count, description) {
+  setBadge(_app, window, count, description) {
     if (!window) return
     if (count === 0) {
       window.setOverlayIcon(null, '')
       return
     }
     const icon = nativeImage.createFromBitmap(badgeBitmap(badgeLabel(count)), { width: BADGE_PIXELS, height: BADGE_PIXELS, scaleFactor: 2 })
-    window.setOverlayIcon(icon, description ?? `${count} sessions need attention`)
+    window.setOverlayIcon(icon, description ?? `${count} need you`)
   },
   appBadgesOnOwnWindow: true,
   async setOpenAtLogin(app, isOn, install) {

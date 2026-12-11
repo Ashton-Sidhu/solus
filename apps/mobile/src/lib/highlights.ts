@@ -2,7 +2,7 @@ import {
   embeddedScripts,
   withEmbeddedScripts,
   type SyntaxToken,
-} from "@t3tools/client-runtime/work-log/embedded-scripts";
+} from "@solus-mobile/lib/client/work-log/embeddedScripts";
 import type { T3Highlights } from "@t3tools/mobile-highlights-native";
 import { NitroModules } from "react-native-nitro-modules";
 

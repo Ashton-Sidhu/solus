@@ -1,4 +1,4 @@
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { splitsSurrogatePair } from "@solus-mobile/lib/shared/assistantCitations";
 
 const PREVIEW_LIMIT = 300;
 

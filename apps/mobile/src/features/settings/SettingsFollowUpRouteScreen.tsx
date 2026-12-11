@@ -1,15 +1,14 @@
-import { SolusChatSections } from "../../solus/ChatSettings";
+import { SolusChatSections } from "./ChatSettings";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
 import { Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { DEFAULT_FOLLOW_UP_BEHAVIOR, type FollowUpBehavior } from "../../lib/followUpBehavior";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { followUpBehaviorPreference } from "@solus-mobile/features/preferences/device-preference-fields";
+import { solus } from "../../runtime";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -35,12 +34,9 @@ export function SettingsFollowUpRouteScreen() {
   const gt = useGT();
   const m = useMessages();
   const insets = useSafeAreaInsets();
-  const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
-  const preferencesReady = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
-  const selectedBehavior = AsyncResult.isSuccess(preferencesResult)
-    ? (preferencesResult.value.followUpBehavior ?? DEFAULT_FOLLOW_UP_BEHAVIOR)
-    : null;
+  const selectedBehavior =
+    useDevicePreference(solus.devicePreferences, followUpBehaviorPreference) ??
+    DEFAULT_FOLLOW_UP_BEHAVIOR;
 
   const content = (
     <ScrollView
@@ -58,9 +54,8 @@ export function SettingsFollowUpRouteScreen() {
             description={m(option.description)}
             selected={selectedBehavior === option.behavior}
             separated={index > 0}
-            disabled={!preferencesReady}
             onPress={() => {
-              void savePreferences({ followUpBehavior: option.behavior });
+              solus.devicePreferences.set(followUpBehaviorPreference, option.behavior);
             }}
           />
         ))}

@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { notificationsStore } from "../../contexts/notifications/notifications.store.svelte";
+  import { notificationHubStore } from "../../contexts/notifications/notification-hub.store.svelte";
 
   let regions = $state(["", ""]);
 
   $effect(() => {
-    const { text, count } = notificationsStore.spoken;
+    const { text, count } = notificationHubStore.spoken;
     if (count === 0) return;
     regions = count % 2 === 0 ? [text, ""] : ["", text];
     const timer = setTimeout(() => (regions = ["", ""]), 7000);

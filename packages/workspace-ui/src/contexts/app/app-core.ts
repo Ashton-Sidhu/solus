@@ -37,12 +37,10 @@ import {
 } from '../prs/pull-requests.context.svelte'
 import { KeybindingsContext, setKeybindingsContext } from '../../lib/keybindings/dispatcher.svelte'
 import {
-  reviewGuideStore,
 } from '../../components/review/review-guide.store.svelte'
 import { reviewLensStore } from '../../components/review/review-lens.store.svelte'
 import { trackBranchReviewGuides } from '../../components/review/lib/branch-guide-tracker.svelte'
 import { toasts } from '../../lib/toasts'
-import { notificationsStore } from '../notifications/notifications.store.svelte'
 import { serversStore } from '../connections/servers.store.svelte'
 import { isSolusApiId } from '@solus/contracts/uplink'
 import { dictation } from '../../lib/dictation.svelte'
@@ -135,39 +133,11 @@ export function createAppCore(shell: ClientShellContext): AppCore {
     })
   })
 
-  const unsubscribeReviewGuideReady = reviewGuideStore.onReady((serverId, event) => {
-    if (!notificationsStore.wants('review_guide_ready')) return
-    if (event.target?.kind === 'pr') {
-      const target = event.target
-      toasts.success(`Review guide ready for ${target.owner}/${target.repo} #${target.number}`, {
-        duration: 10_000,
-        action: {
-          label: 'Open guide',
-          onAction: () => { void session.prReview.openPullRequest({ number: target.number, expectedRepo: target }, { serverId, tab: 'guide' }) },
-        },
-      })
-      return
-    }
-  })
-  onDestroy(unsubscribeReviewGuideReady)
-
   onDestroy(reviewLensStore.follow())
-  onDestroy(reviewLensStore.onReady((serverId, event) => {
-    if (!notificationsStore.wants('review_lens_ready')) return
-    const target = event.target
-    const lensName = event.lensName?.trim()
-    const message = lensName ? `Review lens “${lensName}” ready` : 'Review lens ready'
-    if (target.kind !== 'pr') {
-      toasts.success(message, { duration: 10_000 })
-      return
-    }
-    toasts.success(`${message} for ${target.owner}/${target.repo} #${target.number}`, {
-      duration: 10_000,
-      action: {
-        label: 'Open lens',
-        onAction: () => { void session.prReview.openPullRequest({ number: target.number, expectedRepo: target }, { serverId, tab: 'lens' }) },
-      },
-    })
+  onDestroy(reviewLensStore.onReady((_serverId, { target, lensName }) => {
+    if (target.kind === 'pr') return
+    const name = lensName?.trim()
+    toasts.success(name ? `Review lens “${name}” ready` : 'Review lens ready', { duration: 10_000 })
   }))
 
   const keybindings = new KeybindingsContext()

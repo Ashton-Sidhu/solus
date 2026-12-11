@@ -4,13 +4,7 @@ import type { ReactNode } from "react";
 import type { MessageResolver } from "../../i18n/messages";
 
 import { Button } from "../../components/ui/Button";
-import {
-  WORKTREE_SETUP_STAGE_ORDER,
-  type WorktreeSetupSnapshot,
-  type WorktreeSetupStage,
-} from "@t3tools/contracts";
-import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
-import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { formatDuration } from "@solus-mobile/lib/shared/orchestrationTimingCopy";
 import { Platform, Pressable, ScrollView, Text as SystemText, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -19,6 +13,33 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { Sheet } from "../../components/ui/Sheet";
 import { ShimmeringWorkContent } from "./thread-work-log";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
+
+type WorktreeSetupStageId = "fetch" | "checkout" | "submodules" | "setup-script" | "agent";
+
+export const WORKTREE_SETUP_STAGE_ORDER: ReadonlyArray<WorktreeSetupStageId> = [
+  "fetch",
+  "checkout",
+  "submodules",
+  "setup-script",
+  "agent",
+];
+
+export interface WorktreeSetupStage {
+  readonly id: WorktreeSetupStageId;
+  readonly status: "pending" | "running" | "done" | "skipped" | "warning" | "failed";
+  readonly startedAt: string | null;
+  readonly endedAt: string | null;
+  readonly percent: number | null;
+  readonly detail: string | null;
+}
+
+interface WorktreeSetupSnapshot {
+  readonly phase: "running" | "done" | "failed" | "cancelled";
+  readonly startedAt: string;
+  readonly endedAt: string | null;
+  readonly stages: ReadonlyArray<WorktreeSetupStage>;
+  readonly error: string | null;
+}
 
 export interface WorktreeSetupCardProps {
   snapshot: WorktreeSetupSnapshot;
@@ -128,7 +149,6 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
             <StageRow
               key={stage.id}
               stage={stage}
-              scriptName={snapshot.setupScript?.name ?? null}
               now={now}
               compact
               animate={!detailsOpen}
@@ -140,19 +160,18 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
 }
 
 export function worktreeSetupHandedOff(props: WorktreeSetupCardProps): boolean {
-  return props.turnStarted && worktreeSetupAgentStarted(props.snapshot);
+  return (
+    props.turnStarted &&
+    props.snapshot.stages.some((stage) => stage.id === "agent" && stage.status === "done")
+  );
 }
 
 export function WorktreeSetupFoldChip(props: WorktreeSetupCardProps & SetupDetailsControl) {
   const gt = useGT();
-  const scriptName = props.snapshot.setupScript?.name ?? gt("Setup script");
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt(
-        "Background setup is still running: {scriptName}. Show setup progress.",
-        { scriptName },
-      )}
+      accessibilityLabel={gt("Background setup is still running. Show setup progress.")}
       onPress={props.onOpenDetails}
       hitSlop={8}
       className="ml-2 min-w-0 max-w-[55%] flex-row items-center gap-1 rounded-full border border-border px-2 py-1 active:opacity-70"
@@ -226,34 +245,6 @@ export function WorktreeSetupDetails(
 }
 
 
-const PREPARING_STAGES: ReadonlyArray<WorktreeSetupStage> = WORKTREE_SETUP_STAGE_ORDER.filter(
-  (id) => id !== "agent",
-).map((id) => ({
-  id,
-  status: "pending",
-  startedAt: null,
-  endedAt: null,
-  percent: null,
-  detail: null,
-  tail: [],
-}));
-
-export function WorktreePreparingHeader() {
-  const gt = useGT();
-  return (
-    <View className="py-1">
-      <View className="min-h-11 flex-row items-center border-b border-border px-1">
-        <HeaderLabel label={gt("Setting up worktree…")} active />
-      </View>
-      <View className="pt-1 pb-2">
-        {PREPARING_STAGES.map((stage) => (
-          <StageRow key={stage.id} stage={stage} scriptName={null} now={0} compact />
-        ))}
-      </View>
-    </View>
-  );
-}
-
 function HeaderLabel({
   label,
   active,
@@ -311,13 +302,7 @@ function SetupDetailsSheet({
         {snapshot.stages
           .filter((stage) => stage.id !== "agent")
           .map((stage) => (
-            <View key={stage.id}>
-              <StageRow stage={stage} scriptName={snapshot.setupScript?.name ?? null} now={now} />
-              {stage.id === "setup-script" &&
-              (stage.status === "running" || stage.status === "failed" || stage.tail.length > 0) ? (
-                <OutputTail lines={stage.tail} failed={stage.status === "failed"} />
-              ) : null}
-            </View>
+            <StageRow key={stage.id} stage={stage} now={now} />
           ))}
         {snapshot.phase === "failed" && snapshot.error ? (
           <Text selectable className="ml-8 mt-2 text-xs text-danger-foreground">
@@ -355,23 +340,18 @@ function SetupDetailsSheet({
 
 function StageRow({
   stage,
-  scriptName,
   now,
   compact = false,
   animate = true,
 }: {
   stage: WorktreeSetupStage;
-  scriptName: string | null;
   now: number;
   compact?: boolean;
   animate?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const label =
-    stage.id === "setup-script"
-      ? (scriptName ?? m(stageLabels[stage.id]))
-      : m(stageLabels[stage.id]);
+  const label = m(stageLabels[stage.id]);
   const detail =
     stage.status === "pending"
       ? null
@@ -439,37 +419,6 @@ function StageRow({
           {elapsed(stage.startedAt, stage.endedAt, now, m)}
         </SystemText>
       ) : null}
-    </View>
-  );
-}
-
-const OUTPUT_TAIL_SLOTS = [0, 1, 2, 3] as const;
-
-function OutputTail({ lines, failed }: { lines: ReadonlyArray<string>; failed: boolean }) {
-  const gt = useGT();
-  return (
-    <View
-      accessibilityLabel={gt("Setup script output")}
-      className={
-        failed
-          ? "mb-2 ml-8 rounded-md border border-danger-border bg-danger px-3 py-2"
-          : "mb-2 ml-8 rounded-md border border-border bg-card-alt px-3 py-2"
-      }
-    >
-      {OUTPUT_TAIL_SLOTS.map((slot) => (
-        <Text
-          key={slot}
-          selectable
-          numberOfLines={1}
-          className={
-            failed
-              ? "text-2xs leading-5 text-danger-foreground ios:font-[family-name:Menlo] android:font-mono"
-              : "text-2xs leading-5 text-foreground-secondary ios:font-[family-name:Menlo] android:font-mono"
-          }
-        >
-          {lines[lines.length - OUTPUT_TAIL_SLOTS.length + slot] || "\u00a0"}
-        </Text>
-      ))}
     </View>
   );
 }

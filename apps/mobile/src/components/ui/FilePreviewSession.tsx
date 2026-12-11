@@ -1,5 +1,4 @@
-import { AssetWorkspaceAssetNotFoundError } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
+import { isAssetNotFoundError } from "@solus-mobile/lib/client/contracts/assets";
 import { msg, useGT } from "gt-react-native";
 import * as Dialog from "./Dialog";
 import { createContext, useContext, useEffect, useEffectEvent, useState, type ComponentType } from "react";
@@ -13,7 +12,7 @@ import {
 } from "../../lib/attachmentDownload";
 import { usePreviewPresentation } from "../../lib/previewPresentation";
 import { m } from "../../i18n/messages";
-import { refreshAssetUrl } from "../../state/assets";
+import { solus } from "../../runtime";
 import {
   filePreviewGallery,
   filePreviewKey,
@@ -38,17 +37,24 @@ interface FilePreviewSessionOptions {
   readonly Viewer: ComponentType<FilePreviewViewerProps>;
 }
 
-class PreviewResolutionError extends Schema.TaggedError<PreviewResolutionError>()(
-  "PreviewResolutionError",
-  { cause: Schema.Defect(), fallbackMessage: Schema.String },
-) {
-  override get message(): string {
-    return this.fallbackMessage;
-  }
+type PreviewResolutionError = Error & {
+  readonly _tag: "PreviewResolutionError";
+  readonly cause: unknown;
+  readonly fallbackMessage: string;
+};
+
+function previewResolutionError(cause: unknown, fallbackMessage: string): PreviewResolutionError {
+  return Object.assign(new Error(fallbackMessage), {
+    name: "PreviewResolutionError",
+    _tag: "PreviewResolutionError" as const,
+    cause,
+    fallbackMessage,
+  });
 }
 
-const isPreviewResolutionError = Schema.is(PreviewResolutionError);
-const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
+function isPreviewResolutionError(error: unknown): error is PreviewResolutionError {
+  return error instanceof Error && "_tag" in error && error._tag === "PreviewResolutionError";
+}
 
 function remotePreviewFailureMessage(error: unknown): string {
   if (!isAssetNotFoundError(error)) {
@@ -72,26 +78,20 @@ async function resolvePreviewUri(
   if ("uri" in item) return { uri: item.uri };
   if ("attachment" in item) {
     return loadLocalAttachmentPreview(item.attachment, signal).catch((error: unknown) => {
-      throw new PreviewResolutionError({
-        cause: error,
-        fallbackMessage: m(msg("Attach the file again and retry.")),
-      });
+      throw previewResolutionError(error, m(msg("Attach the file again and retry.")));
     });
   }
   const url = await (
     item.resolveUrl
       ? item.resolveUrl(true)
-      : refreshAssetUrl(item.environmentId, item.resource, signal)
+      : solus.assetUrls.refresh(item.environmentId, item.resource, signal)
   )
     .then((value) => {
       if (!value) throw new Error(m(msg("Reconnect to this environment and try again.")));
       return value;
     })
     .catch((error: unknown) => {
-      throw new PreviewResolutionError({
-        cause: error,
-        fallbackMessage: remotePreviewFailureMessage(error),
-      });
+      throw previewResolutionError(error, remotePreviewFailureMessage(error));
     });
   return { uri: url + (item.srcFragment ?? "") };
 }
@@ -130,7 +130,6 @@ function ResolvedFilePreview(
     else Dialog.alert(gt("Could not open preview"), error.fallbackMessage);
     props.onRequestClose();
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resolves preview files and holds their local file leases until the preview closes
   useEffect(() => {
     const controller = new AbortController();
     const leases: (() => void)[] = [];
@@ -151,7 +150,7 @@ function ResolvedFilePreview(
           onResolutionError(
             isPreviewResolutionError(error)
               ? error
-              : new PreviewResolutionError({ cause: error, fallbackMessage: m(msg("Try again.")) }),
+              : previewResolutionError(error, m(msg("Try again."))),
           );
         },
       );

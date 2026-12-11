@@ -1,157 +1,82 @@
-import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
-import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
-import {
-  isPickableProjectMember,
-  isRepositoryRootProject,
-} from "@t3tools/client-runtime/state/project-grouping";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { repositoryGroupingKeyOf, type EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import { isChat } from "@solus/contracts/chat";
 import { sameHostPath } from "@solus/contracts/host-path";
 import type { FolderEntry } from "@solus/contracts/types";
+import type { SolusFolderShell } from "@solus-mobile/features/threads/thread-directory";
+import type { HostsSummary } from "@solus-mobile/features/workspace/hosts-state";
+import { msg } from "gt-react-native";
 
-import { scopedProjectKey } from "../../lib/scopedEntities";
-import type { HomeProjectScope } from "../home/homeThreadList";
+import type { MessageResolver } from "../../i18n/messages";
+import { isHostsUnavailable } from "../home/home-empty-state";
 
-type ProjectRef = { readonly environmentId: string; readonly projectId: string };
+export interface NewTaskFolderRef {
+  readonly hostId: string;
+  readonly folderPath: string;
+}
 
-type DraftProjectSelectionResolution =
-  | { readonly kind: "preserve" }
-  | { readonly kind: "select"; readonly project: EnvironmentProject }
-  | { readonly kind: "pick" }
-  | { readonly kind: "dismiss" };
+function usedAt(choice: SolusFolderShell): number {
+  const parsed = Date.parse(choice.folder.lastUsedAt || choice.folder.addedAt);
+  return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
+}
 
-function selectOpenProjectScopeMember(
-  scope: HomeProjectScope,
-  preferredEnvironmentId: EnvironmentId | null,
-  connectedEnvironmentIds: ReadonlySet<EnvironmentId>,
-  lastProject?: ProjectRef,
-): EnvironmentProject | undefined {
-  const open = scope.projects.filter(isPickableProjectMember);
-  const remembered =
-    lastProject &&
-    open.find(
-      (project) =>
-        project.environmentId === lastProject.environmentId && project.id === lastProject.projectId,
+function byCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export function newTaskFolderRows(
+  choices: readonly SolusFolderShell[],
+  hostFilter: string | undefined,
+): readonly SolusFolderShell[] {
+  return choices
+    .filter((choice) => !isChat(choice.folder.path) && (!hostFilter || choice.hostId === hostFilter))
+    .sort(
+      (a, b) =>
+        usedAt(b) - usedAt(a) ||
+        byCodeUnit(a.folder.folderName, b.folder.folderName) ||
+        byCodeUnit(a.key, b.key),
     );
-  if (remembered && connectedEnvironmentIds.has(remembered.environmentId)) return remembered;
-
-  const rank = (project: EnvironmentProject) =>
-    project.environmentId === preferredEnvironmentId ? 0 : project === scope.representative ? 1 : 2;
-  open.sort(
-    (left, right) =>
-      rank(left) - rank(right) ||
-      Number(isRepositoryRootProject(right)) - Number(isRepositoryRootProject(left)),
-  );
-  return open.find((project) => connectedEnvironmentIds.has(project.environmentId)) ?? open[0];
 }
 
-export function getProjectScopeSelectionTarget(
-  scope: HomeProjectScope,
-  preferredEnvironmentId: EnvironmentId | null,
-  connectedEnvironmentIds: ReadonlySet<EnvironmentId>,
-): EnvironmentProject {
-  const project = selectOpenProjectScopeMember(
-    scope,
-    preferredEnvironmentId,
-    connectedEnvironmentIds,
-  );
-  if (!project) throw new Error("A pickable project group must have an open workspace");
-  return project;
-}
-
-export function filterProjectScopes(
-  scopes: ReadonlyArray<HomeProjectScope>,
+export function searchNewTaskFolderRows(
+  rows: readonly SolusFolderShell[],
   searchText: string,
-): ReadonlyArray<HomeProjectScope> {
+): readonly SolusFolderShell[] {
   const query = searchText.trim().toLowerCase();
-  if (!query) return scopes;
-  return scopes.filter(
-    (scope) =>
-      scope.title.toLowerCase().includes(query) ||
-      scope.projects.some(
-        (project) =>
-          project.title.toLowerCase().includes(query) ||
-          project.workspaceRoot.toLowerCase().includes(query),
-      ),
+  if (!query) return rows;
+  return rows.filter(
+    (row) =>
+      row.folder.folderName.toLowerCase().includes(query) ||
+      row.folder.path.toLowerCase().includes(query),
   );
 }
 
-export function resolveNewTaskScratchOption(input: {
-  readonly environments: ReadonlyArray<{
-    readonly environmentId: EnvironmentId;
-    readonly connectionState: EnvironmentConnectionPhase;
-  }>;
-  readonly serverConfigs: ReadonlyMap<EnvironmentId, Pick<ServerConfig, "scratchWorkspaceRoot">>;
-  readonly selectedEnvironmentId: EnvironmentId | null;
-}) {
-  const offering = input.environments.filter(
-    (environment) =>
-      (input.serverConfigs.get(environment.environmentId)?.scratchWorkspaceRoot ?? null) !== null,
-  );
-  const ready = offering.filter(
-    (environment) =>
-      availableScratchWorkspaceRoot(
-        environment.connectionState,
-        input.serverConfigs.get(environment.environmentId),
-      ) !== null,
-  );
-  const candidates = ready.length > 0 ? ready : offering;
-  const environment =
-    candidates.find((candidate) => candidate.environmentId === input.selectedEnvironmentId) ??
-    candidates[0];
-  return environment ? { environmentId: environment.environmentId, ready: ready.length > 0 } : null;
+function sameFolder(left: NewTaskFolderRef, right: NewTaskFolderRef | undefined): boolean {
+  return right !== undefined && left.hostId === right.hostId && left.folderPath === right.folderPath;
 }
 
-export function resolveEnvironmentProjectMatch(
-  projectsOnTarget: ReadonlyArray<EnvironmentProject>,
-  selectedProject: EnvironmentProject | null,
-): EnvironmentProject | null {
-  const repositoryKey = selectedProject?.repositoryIdentity
-    ? repositoryGroupingKeyOf(selectedProject.repositoryIdentity)
-    : null;
-  const workspaceBasename = selectedProject?.workspaceRoot.split("/").at(-1) || null;
-  const isKnownMismatch = (project: EnvironmentProject) => {
-    const projectKey = project.repositoryIdentity
-      ? repositoryGroupingKeyOf(project.repositoryIdentity)
-      : null;
-    return repositoryKey !== null && projectKey !== null && projectKey !== repositoryKey;
-  };
-  return (
-    (repositoryKey !== null
-      ? projectsOnTarget.find(
-          (project) =>
-            (project.repositoryIdentity
-              ? repositoryGroupingKeyOf(project.repositoryIdentity)
-              : null) === repositoryKey,
-        )
-      : undefined) ??
-    (workspaceBasename !== null
-      ? projectsOnTarget.find(
-          (project) =>
-            !isKnownMismatch(project) &&
-            project.workspaceRoot.split("/").at(-1) === workspaceBasename,
-        )
-      : undefined) ??
-    (selectedProject !== null
-      ? projectsOnTarget.find(
-          (project) => !isKnownMismatch(project) && project.title === selectedProject.title,
-        )
-      : undefined) ??
-    projectsOnTarget[0] ??
-    null
-  );
-}
-
-export function isSameRepository(
-  left: EnvironmentProject | null,
-  right: EnvironmentProject | null,
-): boolean {
-  return (
-    left?.repositoryIdentity != null &&
-    right?.repositoryIdentity != null &&
-    repositoryGroupingKeyOf(left.repositoryIdentity) ===
-      repositoryGroupingKeyOf(right.repositoryIdentity)
-  );
+export function newTaskFolder(input: {
+  readonly hasFolder: (folder: NewTaskFolderRef) => boolean;
+  readonly isReady: (hostId: string) => boolean;
+  readonly useLastFolder: boolean | undefined;
+  readonly filter: {
+    readonly folders: readonly NewTaskFolderRef[];
+    readonly preferredHostId: string | null;
+  } | null;
+  readonly currentFolder: NewTaskFolderRef | undefined;
+  readonly lastFolder: NewTaskFolderRef | undefined;
+}): NewTaskFolderRef | undefined {
+  const known = (folder: NewTaskFolderRef | undefined) =>
+    folder && input.hasFolder(folder) ? folder : undefined;
+  if (input.filter) {
+    const ready = input.filter.folders.filter((folder) => input.isReady(folder.hostId));
+    return known(
+      ready.find((folder) => sameFolder(folder, input.currentFolder)) ??
+        ready.find((folder) => sameFolder(folder, input.lastFolder)) ??
+        ready.find((folder) => folder.hostId === input.filter?.preferredHostId) ??
+        ready[0],
+    );
+  }
+  if (input.useLastFolder === false) return undefined;
+  return known(input.currentFolder) ?? known(input.lastFolder);
 }
 
 export function findDraftHostCheckout(
@@ -169,99 +94,55 @@ export function findDraftHostCheckout(
   )?.folder.path;
 }
 
-export function resolveDraftProjectSelection(
-  selectedProjectKey: string | null,
-  projects: ReadonlyArray<EnvironmentProject>,
-  projectScopes: ReadonlyArray<HomeProjectScope>,
-  draft: {
-    readonly incomingShareId: string | undefined;
-    readonly pickerClosed: boolean;
-    readonly useLastProject?: boolean | undefined;
-    readonly lastProject?: ProjectRef | undefined;
-  },
-): DraftProjectSelectionResolution {
-  const hasExplicitProjectSelection =
-    selectedProjectKey !== null &&
-    projects.some(
-      (project) => scopedProjectKey(project.environmentId, project.id) === selectedProjectKey,
-    );
-  if (hasExplicitProjectSelection) {
-    return { kind: "preserve" };
-  }
-  if (draft.pickerClosed && selectedProjectKey === null && draft.incomingShareId === undefined) {
-    return { kind: "dismiss" };
+export function deriveProjectEmptyState(
+  summary: HostsSummary,
+  resolve: MessageResolver,
+): {
+  readonly title: string;
+  readonly detail: string;
+  readonly loading: boolean;
+} {
+  if (summary.isLoading) {
+    return {
+      title: resolve(msg("Loading environments")),
+      detail: resolve(msg("Checking saved environments on this device.")),
+      loading: true,
+    };
   }
 
-  if (draft.incomingShareId === undefined) {
-    return { kind: "pick" };
+  if (summary.hostCount === 0) {
+    return {
+      title: resolve(msg("No environments connected")),
+      detail: resolve(msg("Add an environment before creating a task.")),
+      loading: false,
+    };
   }
-  const last =
-    draft.useLastProject === false
-      ? undefined
-      : projects.find(
-          (project) =>
-            project.environmentId === draft.lastProject?.environmentId &&
-            project.id === draft.lastProject.projectId &&
-            project.archivedAt == null,
-        );
-  if (last) {
-    return { kind: "select", project: last };
+
+  if (isHostsUnavailable(summary) && !summary.hasSessionList) {
+    return {
+      title: resolve(msg("Environment unavailable")),
+      detail:
+        summary.problem ??
+        resolve(
+          msg(
+            "The saved environment is offline. Check the URL or start the environment, then retry.",
+          ),
+        ),
+      loading: false,
+    };
   }
-  const onlyScope = projectScopes.length === 1 ? projectScopes[0] : null;
-  return onlyScope ? { kind: "select", project: onlyScope.representative } : { kind: "pick" };
-}
 
-export function newTaskFilteredProject(
-  scope: HomeProjectScope,
-  preferredEnvironmentId: EnvironmentId | null,
-  connectedEnvironmentIds: ReadonlySet<EnvironmentId>,
-  lastProject: ProjectRef | undefined,
-  viewedProject?: ProjectRef,
-): ProjectRef | undefined {
-  const viewed = scope.projects.find((project) =>
-    project.environmentId === viewedProject?.environmentId &&
-    project.id === viewedProject.projectId &&
-    connectedEnvironmentIds.has(project.environmentId) &&
-    isPickableProjectMember(project),
-  );
-  if (viewed) return { environmentId: viewed.environmentId, projectId: viewed.id };
-  const project = selectOpenProjectScopeMember(
-    scope,
-    preferredEnvironmentId,
-    connectedEnvironmentIds,
-    lastProject,
-  );
-  return project && connectedEnvironmentIds.has(project.environmentId)
-    ? { environmentId: project.environmentId, projectId: project.id }
-    : undefined;
-}
+  if (summary.waitingHosts.length > 0 && !summary.hasSessionList && summary.problem === null) {
+    return {
+      title: resolve(msg("Connecting to environment")),
+      detail: resolve(msg("Loading projects from the saved environment.")),
+      loading: true,
+    };
+  }
 
-export function newTaskDestination(options: {
-  readonly projects: ReadonlyArray<EnvironmentProject>;
-  readonly requestId: string;
-  readonly useLastProject: boolean | undefined;
-  readonly currentProject: ProjectRef | undefined;
-  readonly filteredProject: ProjectRef | undefined;
-  readonly lastProject: ProjectRef | undefined;
-}) {
-  const find = (ref: ProjectRef | undefined) =>
-    ref &&
-    options.projects.find(
-      (project) => project.environmentId === ref.environmentId && project.id === ref.projectId,
-    );
-  const last = find(options.lastProject);
-  const project = find(options.filteredProject) ??
-    (options.useLastProject === false
-      ? undefined
-      : (find(options.currentProject) ??
-        (last?.archivedAt == null ? last : undefined)));
-  return project
-    ? {
-        draft: {
-          requestId: options.requestId,
-          environmentId: String(project.environmentId),
-          projectId: String(project.id),
-        },
-      }
-    : { draft: { requestId: options.requestId } };
+  return {
+    title: resolve(msg("No projects found")),
+    detail: resolve(msg("The connected environment did not report any projects.")),
+    loading: false,
+  };
 }

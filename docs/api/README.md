@@ -4,7 +4,7 @@ Two generated contracts describe the HTTP APIs of Solus:
 
 | Document | Served by | Content | Source |
 | --- | --- | --- | --- |
-| [openapi.json](openapi.json) | A Solus host and the Solus API, at `GET /v1/openapi.json` | Works, sessions, links, session admissions, Insights | `packages/contracts/src/solus-api/` |
+| [openapi.json](openapi.json) | A Solus host and the Solus API, at `GET /v1/openapi.json` | Works, sessions, links, notifications, session admissions, Insights | `packages/contracts/src/solus-api/` |
 | [cloud-openapi.json](cloud-openapi.json) | Solus Cloud, at `GET /v1/cloud-openapi.json` | Account, vault, hosts, organizations, policies, shared projects, organization Insights, published apps | `packages/contracts/src/cloud-api/` |
 
 Run `bun run sdk:generate` after a contract change: it makes the documents and
@@ -146,8 +146,14 @@ There are no task record routes: GitHub and Jira own every task
 ([tasks](../tasks.md)), and the API stores only what Solus attaches to a task.
 `POST /v1/links` names a task by its task key. See [Plan 008](../../plans/008-workspace-http-api.md).
 There is no GitHub PR proxy, automation API, SQL endpoint, aggregate query, or
-caller-supplied organization selector. Activity and notifications had routes that
-no client used; they were removed.
+caller-supplied organization selector. The API has no activity routes: no client used them.
+
+The notifications of a person are below `/v1/me/notifications`. A notification is one
+subject, such as a session, with its events. `GET /v1/me/notifications/{notificationId}`
+has the events, and a `PATCH` sets `read` and `done`. A notification of a session or a
+work shows only when the caller can open the record and the credential has the read scope
+of it. The Solus clients read notifications with the RPC methods of the host
+([notifications](../plans/notifications.md)).
 
 Covered record methods now use HTTP in the shared desktop/web/mobile connection
 client. Their previous RPC handlers and registry entries are removed. Agent work

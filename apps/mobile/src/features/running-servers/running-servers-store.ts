@@ -1,5 +1,5 @@
 import { RunningServersController } from "@solus/client-core/running-servers";
-import { solus } from "../../solus/runtime";
+import { solus } from "../../runtime";
 
 const stores = new Map<string, RunningServersController>();
 

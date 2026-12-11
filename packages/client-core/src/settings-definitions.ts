@@ -229,6 +229,13 @@ export const settingsDefinitions = {
     label: "Review companion reasoning",
     description: "Reasoning effort the review agent uses.",
   },
+  "review.section-agent-reviews": {
+    label: "Agent reviews",
+  },
+  "review.review-saved-reviews": {
+    label: "Saved reviews",
+    description: "Prompts for the Agent review menu of a pull request, in this order.",
+  },
   "review.section-customization": {
     label: "Customization",
   },

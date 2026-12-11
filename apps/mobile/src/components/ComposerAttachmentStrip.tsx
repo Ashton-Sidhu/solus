@@ -1,5 +1,5 @@
 import { useGT } from "gt-react-native";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   attachmentTransferProgress,
   subscribeAttachmentTransfers,
@@ -7,17 +7,20 @@ import {
 import { FilePreviewGallery, useFilePreviewGallery } from "./ui/FilePreviewGallery";
 import { composerImageGallery } from "../lib/composerImageGallery";
 import { SymbolView } from "./ui/AppSymbol";
-import { imageMimeType } from "@t3tools/shared/image";
-import { videoMimeType } from "@t3tools/shared/video";
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { imageMimeType } from "@solus-mobile/lib/shared/image";
+import { videoMimeType } from "@solus-mobile/lib/shared/video";
+import { useListened } from "@solus-mobile/app/app-context";
 import { Paths } from "expo-file-system";
 import { Image, Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from "react-native-reanimated";
 
 import { AppText as Text } from "./ui/AppText";
 import { AppActivityIndicator } from "./ui/AppActivityIndicator";
-import { MaterializedPreviewKey, materializedPreviewAtom } from "../lib/composerImagePreview";
+import {
+  materializePreview,
+  materializedPreview,
+  materializedPreviewChanges,
+} from "../lib/composerImagePreview";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import {
   isFileBackedComposerAttachment,
@@ -32,11 +35,6 @@ import { type MediaActionsSource } from "../lib/mediaActionsSource";
 import { PresentationSource } from "./ui/NativePresentation";
 import type { FilePreviewSource } from "./ui/FilePreviewModal";
 import { isPdfFile } from "../lib/filePreview";
-import type { EnvironmentId } from "@t3tools/contracts";
-import {
-  retryComposerAttachmentUpload,
-  useComposerAttachmentUploadState,
-} from "../state/composer-attachment-uploads";
 
 interface AnnotateImageAction {
   canEdit(attachment: DraftComposerAttachment): boolean;
@@ -45,7 +43,7 @@ interface AnnotateImageAction {
 
 export interface ComposerAttachmentStripProps {
   readonly onRetryHostAttachment?: (attachmentId: string) => void;
-  readonly environmentId?: EnvironmentId;
+  readonly environmentId?: string;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly onRemove: (imageId: string) => void;
   readonly annotateImage?: AnnotateImageAction;
@@ -64,7 +62,7 @@ export interface ComposerAttachmentStripProps {
 
 type ComposerAttachmentThumbnailProps = {
   readonly onRetryHostAttachment?: (attachmentId: string) => void;
-  readonly environmentId?: EnvironmentId;
+  readonly environmentId?: string;
   readonly attachment: DraftComposerAttachment;
   readonly size: number;
   readonly borderRadius: number;
@@ -130,12 +128,8 @@ export function PreparingComposerImage(props: {
 
 export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailProps) {
   const gt = useGT();
-  const upload = useComposerAttachmentUploadState(props.environmentId, props.attachment.id);
-  const failure = props.attachment.uploadFailure ?? (upload?.status === "failed" ? upload.reason : undefined);
-  const retry = () => {
-    if (props.attachment.uploadFailure !== undefined) props.onRetryHostAttachment?.(props.attachment.id);
-    else if (props.environmentId) retryComposerAttachmentUpload(props.environmentId, props.attachment.id);
-  };
+  const failure = props.attachment.uploadFailure;
+  const retry = () => props.onRetryHostAttachment?.(props.attachment.id);
   const hostUploading = props.attachment.uploading === true;
   const hostPercent = useSyncExternalStore(
     hostUploading ? subscribeAttachmentTransfers : noTransferSubscription,
@@ -146,13 +140,8 @@ export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailPr
     },
     () => undefined,
   );
-  const uploadPercent =
-    upload?.status === "uploading" && upload.progress !== undefined
-      ? Math.floor(upload.progress * 100)
-      : undefined;
-  const percent = hostPercent ?? uploadPercent;
-  const isUploading =
-    failure === undefined && (hostUploading || (upload !== undefined && upload.status !== "ready"));
+  const percent = hostPercent;
+  const isUploading = failure === undefined && hostUploading;
   const annotateImage = isUploading || failure ? undefined : props.annotateImage;
   return (
     <View style={{ width: props.size, height: props.size }}>
@@ -210,27 +199,25 @@ export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailPr
 
 const INLINE_PREVIEW_FALLBACK_MAX_CHARS = 256_000;
 
-const noMaterializedPreview = Atom.make(AsyncResult.initial<string | null>()).pipe(
-  Atom.withLabel("composer-image-preview:none"),
-);
-
 function useComposerImagePreviewUri(attachment: DraftComposerImageAttachment): string | null {
   const { fileUri, previewUri } = attachment;
   const inlinePreview = fileUri === undefined && previewUri.startsWith("data:");
-  const materialized = useAtomValue(
-    inlinePreview
-      ? materializedPreviewAtom(new MaterializedPreviewKey(attachment))
-      : noMaterializedPreview,
+  const id = attachment.id;
+  const materialized = useListened(materializedPreviewChanges, () =>
+    inlinePreview ? materializedPreview(id) : undefined,
   );
+  useEffect(() => {
+    if (inlinePreview) materializePreview(id, previewUri);
+  }, [inlinePreview, id, previewUri]);
   if (fileUri !== undefined) {
     const owned = resolveOwnedComposerAttachmentFileUri(fileUri, Paths.document.uri);
     if (owned !== null) return owned;
     return previewUri.startsWith("data:") ? fileUri : previewUri;
   }
   if (inlinePreview) {
-    if (!AsyncResult.isSuccess(materialized)) return null;
+    if (materialized === undefined) return null;
     return (
-      materialized.value ??
+      materialized ??
       (previewUri.length <= INLINE_PREVIEW_FALLBACK_MAX_CHARS ? previewUri : null)
     );
   }
@@ -311,17 +298,18 @@ function ComposerAttachmentContent(
   props: ComposerAttachmentThumbnailProps & { readonly showsProgress: boolean },
 ) {
   const { attachment } = props;
-  if (attachment.type === "image" || imageMimeType(attachment) !== null) {
+  if (attachment.type === "image") {
+    return (
+      <ComposerImageAttachment {...props} originalAttachment={attachment} attachment={attachment} />
+    );
+  }
+  if (imageMimeType(attachment) !== null) {
     const { source: _droppedSource, ...rest } = attachment;
     return (
       <ComposerImageAttachment
         {...props}
         originalAttachment={attachment}
-        attachment={
-          attachment.type === "image"
-            ? attachment
-            : { ...rest, type: "image", previewUri: attachment.fileUri }
-        }
+        attachment={{ ...rest, type: "image", previewUri: attachment.fileUri }}
       />
     );
   }
@@ -340,8 +328,6 @@ function ComposerFileAttachment(
   const canPreview = isPdfFile(attachment) && props.onPressPreview !== undefined;
   const sourceIdentifier = `draft-file:${attachment.id}`;
   const onPressDocument = props.onPressDocument;
-  const upload = useComposerAttachmentUploadState(props.environmentId, attachment.id);
-  const showsUploadBadge = upload !== undefined && upload.status !== "ready";
   return (
     <>
       <PresentationSource identifier={sourceIdentifier}>
@@ -362,7 +348,7 @@ function ComposerFileAttachment(
           className={
             props.compact
               ? "items-center justify-center bg-subtle"
-              : `items-center justify-center gap-1 bg-subtle px-2${showsUploadBadge ? " pb-4" : ""}`
+              : "items-center justify-center gap-1 bg-subtle px-2"
           }
           style={style}
         >

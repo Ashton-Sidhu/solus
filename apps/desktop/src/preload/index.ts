@@ -3,7 +3,7 @@ import type { AccountState } from '@solus/contracts/account-types'
 import type { CloudAddressState } from '@solus/contracts/cloud-address'
 import type { ConnectionTokenResource } from '@solus/contracts/auth/clients'
 import type { DesktopUpdateStatus } from '@solus/contracts/desktop-update-types'
-import type { ClientNotificationRequest, NotificationSoundLog } from '@solus/contracts/notification-types'
+import type { SystemAlert, SystemAlertTarget } from '@solus/contracts/notifications'
 import type { ShareDialogLog } from '@solus/contracts/sharing'
 import type { AccountSettingsPatchRequest } from '@solus/contracts/settings'
 import type { HostPolicyAssignRequest, HostPolicyCreateRequest, PolicyWriteRequest, UpdateOrganizationRequest } from '@solus/contracts/policy-api'
@@ -47,7 +47,7 @@ const subscribeAskSelectionInNewSession
   = channelFanOut<[text: string, sourceTabId: string]>('solus:ask-selection-in-new-session')
 const subscribeOpenSelectedLink = channelFanOut<[url: string, sourceTabId: string]>('solus:open-selected-link')
 const subscribeContextMenuItem = channelFanOut<[id: string]>('solus:context-menu-item')
-const subscribeOpenRoute = channelFanOut<[route: string]>('solus:open-route')
+const subscribeSystemAlertClick = channelFanOut<[target: SystemAlertTarget]>('solus:system-alert-clicked')
 const subscribeThemeChange = channelFanOut<[isDark: boolean]>('solus:theme-changed')
 const subscribeWindowShown = channelFanOut<[]>('solus:window-shown')
 const subscribeWindowHidden = channelFanOut<[]>('solus:window-hidden')
@@ -68,12 +68,9 @@ const nativeApi: NativeSolusAPI = {
   setLocalHostEnabled: (enabled: boolean) => ipcRenderer.invoke('solus:set-local-host-enabled', enabled),
   openExternal: (url: string, options?: { hideAppAfterOpen?: boolean }) =>
     ipcRenderer.invoke('solus:open-external', url, options),
-  setActivityBadge: (sessionKeys: string[]) => ipcRenderer.invoke('solus:set-activity-badge', sessionKeys),
-  onActivityAcknowledged: channelFanOut<[]>('solus:activity-acknowledged'),
-  showNotification: (request: ClientNotificationRequest) =>
-    ipcRenderer.invoke('solus:show-notification', request),
-  logNotificationSound: (row: NotificationSoundLog) =>
-    ipcRenderer.send('solus:log-notification-sound', row),
+  setNeedsYouBadge: (count: number) => ipcRenderer.invoke('solus:set-needs-you-badge', count),
+  showSystemAlert: (alert: SystemAlert) => ipcRenderer.invoke('solus:show-system-alert', alert),
+  onSystemAlertClick: subscribeSystemAlertClick,
   logShareDialog: (row: ShareDialogLog) =>
     ipcRenderer.send('solus:log-share-dialog', row),
   rendererReady: () => ipcRenderer.send('solus:renderer-ready'),
@@ -97,7 +94,6 @@ const nativeApi: NativeSolusAPI = {
   setContextMenuItems: (items: NativeContextMenuItem[]) =>
     ipcRenderer.send('solus:set-context-menu-items', items),
   onContextMenuItem: subscribeContextMenuItem,
-  onOpenRoute: subscribeOpenRoute,
   onThemeChange: subscribeThemeChange,
   onWindowShown: subscribeWindowShown,
   onWindowHidden: subscribeWindowHidden,

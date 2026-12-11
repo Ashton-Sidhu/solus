@@ -1,39 +1,53 @@
 import { msg, useMessages } from "gt-react-native";
 import { Platform } from "react-native";
-import type { PullRequestDetail } from "@t3tools/contracts";
+import type { PullRequest } from "@solus/contracts/providers";
 import {
   pullRequestAgentActions,
   pullRequestAgentThread,
   pullRequestAgentThreadActions,
   type PullRequestAgentTask,
 } from "./pullRequestAgentTasks";
-import type { PullRequestParams } from "./usePullRequestDiff";
+import type { PullRequestParams } from "./pullRequestRef";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 import { usePullRequestThreads } from "./usePullRequestThreads";
 
 export function usePullRequestAgentActions(
   params: PullRequestParams,
-  pr: PullRequestDetail | null,
+  pr: PullRequest | null,
   filePath?: string,
 ) {
   const m = useMessages();
   const links = usePullRequestThreads(params, pr, filePath);
   const connected = usePullRequestConnected(params.environmentId);
-  const actions = pr ? pullRequestAgentActions(pr, links.canWatch, m) : [];
-  const disabled = links.busy || !pr || (connected && links.isPending && !links.threads.length);
+  const actions = pr ? pullRequestAgentActions(pr, m) : [];
+  const disabled =
+    links.busy ||
+    !pr ||
+    (connected && links.isPending && !links.threads.length);
   const start = (task: PullRequestAgentTask, threadId?: string) => {
     if (disabled) return;
     const thread = pullRequestAgentThread(links.threads, threadId);
     if (threadId && threadId !== "new" && !thread) return;
-    if (task === "ask" && thread && (!links.canAsk || thread.archivedAt)) {
+    if (
+      task === "ask" &&
+      thread &&
+      (!links.canAsk || thread.archivedAt !== null)
+    ) {
       links.openThread(thread);
       return;
     }
-    if (!links.canAsk || actions.find((action) => action.task === task)?.disabled) return;
-    void links.ask(thread?.archivedAt ? undefined : thread, task);
+    if (
+      !links.canAsk ||
+      actions.find((action) => action.task === task)?.disabled
+    )
+      return;
+    void links.ask(thread?.archivedAt != null ? undefined : thread, task);
   };
   const chooseThread =
-    links.threads.length > 1 || links.threads.some((thread) => thread.settled || thread.archivedAt);
+    links.threads.length > 1 ||
+    links.threads.some(
+      (thread) => thread.settled || thread.archivedAt !== null,
+    );
   const threadActions = (task: PullRequestAgentTask) =>
     pullRequestAgentThreadActions(links.threads, task, links.canAsk, m);
   const menuAction = (task: PullRequestAgentTask) => {
@@ -62,7 +76,19 @@ export function usePullRequestAgentActions(
       (action) => event === action.task || event.startsWith(`${action.task}:`),
     );
     if (action)
-      start(action.task, event === action.task ? undefined : event.slice(action.task.length + 1));
+      start(
+        action.task,
+        event === action.task ? undefined : event.slice(action.task.length + 1),
+      );
   };
-  return { ...links, actions, disabled, chooseThread, start, threadActions, menuAction, select };
+  return {
+    ...links,
+    actions,
+    disabled,
+    chooseThread,
+    start,
+    threadActions,
+    menuAction,
+    select,
+  };
 }

@@ -1,22 +1,22 @@
 import type { ReviewSheet } from "./features/review/ReviewSheet";
-import type { CheckoutBranches } from "./solus/CheckoutGit";
+import type { CheckoutBranches } from "./features/threads/git/CheckoutGit";
 import { fileRouteLinking } from "./features/files/filePath";
 import type { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
-import type { SourceControlSettings, GithubSettings, IssueTrackerSettings } from "./solus/SourceControlSettings";
-import type { AutomationModelPicker } from "./solus/AutomationModelPicker";
-import type { WorktreeSettings, MaintenanceSettings, LabsSettings, ProjectSettings } from "./solus/HostSettingsControls";
-import type { ScheduledSettings, NewScheduledSettings, EditScheduledSettings } from "./solus/AutomationSettings";
-import type { UsageSettings, UsageAccountSettings, VoiceModelSettings } from "./solus/UsageVoiceSettings";
-import type { VaultSettings } from "./solus/VaultSettings";
-import type { SolusThreadSettings } from "./solus/ThreadSettings";
-import type { NotificationSettingsScreen } from "./solus/NotificationSettings";
-import type { AgentProfileSettings } from "./solus/AgentProfileSettings";
-import type { AddSkillScreen } from "./solus/AddSkillScreen";
-import type { SkillScreen } from "./solus/SkillScreen";
-import type { SolusAccount, SolusProviders, SolusVoice, SolusHostDetail } from "./solus/SettingsPages";
-import type { SharingAccessSettings } from "./solus/SharingAccessSettings";
+import type { SourceControlSettings, GithubSettings, IssueTrackerSettings } from "./features/settings/SourceControlSettings";
+import type { AutomationModelPicker } from "./features/settings/automations/AutomationModelPicker";
+import type { WorktreeSettings, MaintenanceSettings, LabsSettings, ProjectSettings } from "./features/settings/hosts/HostSettingsControls";
+import type { ScheduledSettings, NewScheduledSettings, EditScheduledSettings } from "./features/settings/automations/AutomationSettings";
+import type { UsageSettings, UsageAccountSettings, VoiceModelSettings } from "./features/settings/UsageVoiceSettings";
+import type { VaultSettings } from "./features/settings/vault/VaultSettings";
+import type { SolusThreadSettings } from "./features/settings/ThreadSettings";
+import type { NotificationSettingsScreen } from "./features/settings/NotificationSettings";
+import type { AgentProfileSettings } from "./features/settings/agent-profile/AgentProfileSettings";
+import type { AddSkillScreen } from "./features/settings/agent-profile/AddSkillScreen";
+import type { SkillScreen } from "./features/settings/agent-profile/SkillScreen";
+import type { SolusAccount, SolusProviders, SolusVoice, SolusHostDetail } from "./features/settings/SettingsPages";
+import type { SolusHosts, SolusSessionSettings } from "./features/settings/Settings";
+import type { SharingAccessSettings } from "./features/settings/SharingAccessSettings";
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
-import type { ComponentCatalogScreen } from "./features/development/ComponentCatalogScreen";
 import type { PullRequestGuideStopScreen } from "./features/pull-requests/guide/PullRequestGuideScreen";
 import type { PullRequestInlineCommentScreen } from "./features/pull-requests/PullRequestInlineCommentScreen";
 import type { PullRequestDiscussionScreen } from "./features/pull-requests/PullRequestDiscussionScreen";
@@ -71,7 +71,6 @@ import {
   HardwareKeyboardCommandProvider,
 } from "./features/keyboard/HardwareKeyboardCommandProvider";
 import type { ReviewCommentComposerSheet } from "./features/review/ReviewCommentComposerSheet";
-import type { ThreadTerminalRouteScreen } from "./features/terminal/ThreadTerminalRouteScreen";
 import type { DevicePreviewRouteScreen } from "./features/devices/DevicePreviewRouteScreen";
 import type { BrowserPreviewRouteScreen } from "./features/browser/BrowserPreviewRouteScreen";
 import type { ThreadRunningServersSheet } from "./features/running-servers/ThreadRunningServersSheet";
@@ -91,7 +90,6 @@ import {
   ThreadRouteScreen,
 } from "./features/threads/ThreadRouteScreen";
 import type { McpAppFullscreenScreen } from "./features/threads/McpAppFullscreenScreen";
-import type { ConnectionsRouteScreen } from "./features/connection/ConnectionsRouteScreen";
 import type { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewRouteScreen";
 import type { AddProjectDestinationRoute } from "./features/projects/AddProjectDestinationRoute";
 import type { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
@@ -105,18 +103,13 @@ import type {
   NewTaskRepositoriesPickerRouteScreen,
 } from "./features/threads/NewTaskContextPickerScreens";
 import { NewTaskFlowProvider } from "./features/threads/new-task-flow-provider";
-import { newTaskFlowKey } from "./features/threads/new-task-flow-state";
 import type { NewTaskRouteScreen } from "./features/threads/NewTaskRouteScreen";
 import type { SettingsNavigationRouteScreen } from "./features/settings/SettingsNavigationRouteScreen";
 import type { SettingsAppearanceRouteScreen } from "./features/settings/SettingsAppearanceRouteScreen";
 import type { SettingsThreadRowsRouteScreen } from "./features/settings/SettingsThreadRowsRouteScreen";
-import type { SettingsClientStorageRouteScreen } from "./features/settings/SettingsClientStorageRouteScreen";
 import type { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
-import type { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import type { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
 import type { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
-import type { SettingsThreadsRouteScreen } from "./features/settings/SettingsServerControlsRouteScreen";
-import type { ScheduledTaskBranchPickerRouteScreen, ScheduledTaskThreadPickerRouteScreen } from "./features/settings/ScheduledTaskPickerScreens";
 import type { SettingsKeyboardRouteScreen } from "./features/settings/SettingsKeyboardRouteScreen";
 import type { SettingsLegalRouteScreen } from "./features/settings/SettingsLegalRouteScreen";
 import type {
@@ -133,7 +126,6 @@ import {
   isWorkspaceOverlayRoute,
   registerPresentedRoutes,
 } from "./features/layout/workspace-overlay-routes";
-import { ShowcaseReadyMarker } from "./features/showcase/ShowcaseCaptureCoordinator";
 import { immersiveRoute, modalRoute, pageRoute, sheetRoute } from "./features/layout/route-options";
 import { deriveLayout } from "./lib/layout";
 import { useNativeLayoutMetrics } from "./native/native-layout-metrics";
@@ -150,70 +142,59 @@ function lazyScreen<Props>(load: () => ComponentType<LazyScreenProps<Props>>): C
   };
 }
 
-function lazyRouteBody<Props>(load: () => ComponentType): ComponentType<Props> {
-  let Body: ComponentType | undefined;
-  return function LazyRouteBody() {
-    Body ??= load();
-    return createElement(Body);
-  };
-}
-
 const LazySettingsRouteScreen = lazyScreen<ComponentProps<typeof SettingsRouteScreen>>(
   () => require("./features/settings/SettingsRouteScreen").SettingsRouteScreen,
 );
-const LazySolusHosts = lazyRouteBody<ComponentProps<typeof SettingsEnvironmentsRouteScreen>>(
-  () => require("./solus/Settings").SolusHosts,
-);
-const LazyConnectionsSolusHosts = lazyRouteBody<ComponentProps<typeof ConnectionsRouteScreen>>(
-  () => require("./solus/Settings").SolusHosts,
+const LazySolusHosts = lazyScreen<ComponentProps<typeof SolusHosts>>(
+  () => require("./features/settings/Settings").SolusHosts,
 );
 const LazySolusHostDetail = lazyScreen<ComponentProps<typeof SolusHostDetail>>(
-  () => require("./solus/SettingsPages").SolusHostDetail,
+  () => require("./features/settings/SettingsPages").SolusHostDetail,
 );
-const LazySolusSessionSettings = lazyRouteBody<ComponentProps<typeof SettingsThreadsRouteScreen>>(
-  () => require("./solus/Settings").SolusSessionSettings,
+const LazySolusSessionSettings = lazyScreen<ComponentProps<typeof SolusSessionSettings>>(
+  () => require("./features/settings/Settings").SolusSessionSettings,
 );
 const LazySourceControlSettings = lazyScreen<ComponentProps<typeof SourceControlSettings>>(
-  () => require("./solus/SourceControlSettings").SourceControlSettings,
+  () => require("./features/settings/SourceControlSettings").SourceControlSettings,
 );
 const LazyGithubSettings = lazyScreen<ComponentProps<typeof GithubSettings>>(
-  () => require("./solus/SourceControlSettings").GithubSettings,
+  () => require("./features/settings/SourceControlSettings").GithubSettings,
 );
 const LazyIssueTrackerSettings = lazyScreen<ComponentProps<typeof IssueTrackerSettings>>(
-  () => require("./solus/SourceControlSettings").IssueTrackerSettings,
+  () => require("./features/settings/SourceControlSettings").IssueTrackerSettings,
 );
 const LazyWorktreeSettings = lazyScreen<ComponentProps<typeof WorktreeSettings>>(
-  () => require("./solus/HostSettingsControls").WorktreeSettings,
+  () => require("./features/settings/hosts/HostSettingsControls").WorktreeSettings,
 );
 const LazyVaultSettings = lazyScreen<ComponentProps<typeof VaultSettings>>(
-  () => require("./solus/VaultSettings").VaultSettings,
+  () => require("./features/settings/vault/VaultSettings").VaultSettings,
 );
 const LazyLabsSettings = lazyScreen<ComponentProps<typeof LabsSettings>>(
-  () => require("./solus/HostSettingsControls").LabsSettings,
+  () => require("./features/settings/hosts/HostSettingsControls").LabsSettings,
 );
 const LazySolusProviders = lazyScreen<ComponentProps<typeof SolusProviders>>(
-  () => require("./solus/SettingsPages").SolusProviders,
+  () => require("./features/settings/SettingsPages").SolusProviders,
 );
 const LazyMaintenanceSettings = lazyScreen<ComponentProps<typeof MaintenanceSettings>>(
-  () => require("./solus/HostSettingsControls").MaintenanceSettings,
+  () => require("./features/settings/hosts/HostSettingsControls").MaintenanceSettings,
 );
 const LazyAgentProfileSettings = lazyScreen<ComponentProps<typeof AgentProfileSettings>>(
-  () => require("./solus/AgentProfileSettings").AgentProfileSettings,
+  () => require("./features/settings/agent-profile/AgentProfileSettings").AgentProfileSettings,
 );
 const LazyAddSkillScreen = lazyScreen<ComponentProps<typeof AddSkillScreen>>(
-  () => require("./solus/AddSkillScreen").AddSkillScreen,
+  () => require("./features/settings/agent-profile/AddSkillScreen").AddSkillScreen,
 );
 const LazySkillScreen = lazyScreen<ComponentProps<typeof SkillScreen>>(
-  () => require("./solus/SkillScreen").SkillScreen,
+  () => require("./features/settings/agent-profile/SkillScreen").SkillScreen,
 );
 const LazySolusAccount = lazyScreen<ComponentProps<typeof SolusAccount>>(
-  () => require("./solus/SettingsPages").SolusAccount,
+  () => require("./features/settings/SettingsPages").SolusAccount,
 );
 const LazySharingAccessSettings = lazyScreen<ComponentProps<typeof SharingAccessSettings>>(
-  () => require("./solus/SharingAccessSettings").SharingAccessSettings,
+  () => require("./features/settings/SharingAccessSettings").SharingAccessSettings,
 );
 const LazyNotificationSettingsScreen = lazyScreen<ComponentProps<typeof NotificationSettingsScreen>>(
-  () => require("./solus/NotificationSettings").NotificationSettingsScreen,
+  () => require("./features/settings/NotificationSettings").NotificationSettingsScreen,
 );
 const LazySettingsAboutRouteScreen = lazyScreen<ComponentProps<typeof SettingsAboutRouteScreen>>(
   () => require("./features/settings/SettingsAboutRouteScreen").SettingsAboutRouteScreen,
@@ -240,46 +221,37 @@ const LazySettingsLanguageRouteScreen = lazyScreen<ComponentProps<typeof Setting
   () => require("./features/settings/SettingsLanguageRouteScreen").SettingsLanguageRouteScreen,
 );
 const LazyProjectSettings = lazyScreen<ComponentProps<typeof ProjectSettings>>(
-  () => require("./solus/HostSettingsControls").ProjectSettings,
+  () => require("./features/settings/hosts/HostSettingsControls").ProjectSettings,
 );
 const LazySettingsKeyboardRouteScreen = lazyScreen<ComponentProps<typeof SettingsKeyboardRouteScreen>>(
   () => require("./features/settings/SettingsKeyboardRouteScreen").SettingsKeyboardRouteScreen,
 );
 const LazySolusVoice = lazyScreen<ComponentProps<typeof SolusVoice>>(
-  () => require("./solus/SettingsPages").SolusVoice,
+  () => require("./features/settings/SettingsPages").SolusVoice,
 );
 const LazyVoiceModelSettings = lazyScreen<ComponentProps<typeof VoiceModelSettings>>(
-  () => require("./solus/UsageVoiceSettings").VoiceModelSettings,
+  () => require("./features/settings/UsageVoiceSettings").VoiceModelSettings,
 );
 const LazySettingsFollowUpRouteScreen = lazyScreen<ComponentProps<typeof SettingsFollowUpRouteScreen>>(
   () => require("./features/settings/SettingsFollowUpRouteScreen").SettingsFollowUpRouteScreen,
 );
 const LazyScheduledSettings = lazyScreen<ComponentProps<typeof ScheduledSettings>>(
-  () => require("./solus/AutomationSettings").ScheduledSettings,
+  () => require("./features/settings/automations/AutomationSettings").ScheduledSettings,
 );
 const LazyNewScheduledSettings = lazyScreen<ComponentProps<typeof NewScheduledSettings>>(
-  () => require("./solus/AutomationSettings").NewScheduledSettings,
+  () => require("./features/settings/automations/AutomationSettings").NewScheduledSettings,
 );
 const LazyEditScheduledSettings = lazyScreen<ComponentProps<typeof EditScheduledSettings>>(
-  () => require("./solus/AutomationSettings").EditScheduledSettings,
-);
-const LazyScheduledTaskBranchPickerRouteScreen = lazyScreen<ComponentProps<typeof ScheduledTaskBranchPickerRouteScreen>>(
-  () => require("./features/settings/ScheduledTaskPickerScreens").ScheduledTaskBranchPickerRouteScreen,
-);
-const LazyScheduledTaskThreadPickerRouteScreen = lazyScreen<ComponentProps<typeof ScheduledTaskThreadPickerRouteScreen>>(
-  () => require("./features/settings/ScheduledTaskPickerScreens").ScheduledTaskThreadPickerRouteScreen,
+  () => require("./features/settings/automations/AutomationSettings").EditScheduledSettings,
 );
 const LazyAutomationModelPicker = lazyScreen<ComponentProps<typeof AutomationModelPicker>>(
-  () => require("./solus/AutomationModelPicker").AutomationModelPicker,
-);
-const LazySettingsClientStorageRouteScreen = lazyScreen<ComponentProps<typeof SettingsClientStorageRouteScreen>>(
-  () => require("./features/settings/SettingsClientStorageRouteScreen").SettingsClientStorageRouteScreen,
+  () => require("./features/settings/automations/AutomationModelPicker").AutomationModelPicker,
 );
 const LazySettingsDiagnosticsRouteScreen = lazyScreen<ComponentProps<typeof SettingsDiagnosticsRouteScreen>>(
   () => require("./features/diagnostics/SettingsDiagnosticsRouteScreen").SettingsDiagnosticsRouteScreen,
 );
 const LazyUsageAccountSettings = lazyScreen<ComponentProps<typeof UsageAccountSettings>>(
-  () => require("./solus/UsageVoiceSettings").UsageAccountSettings,
+  () => require("./features/settings/UsageVoiceSettings").UsageAccountSettings,
 );
 const LazySettingsOpenSourceLicensesRouteScreen = lazyScreen<ComponentProps<typeof SettingsOpenSourceLicensesRouteScreen>>(
   () => require("./features/settings/SettingsOpenSourceLicensesRouteScreen").SettingsOpenSourceLicensesRouteScreen,
@@ -288,13 +260,7 @@ const LazySettingsOpenSourceLicenseRouteScreen = lazyScreen<ComponentProps<typeo
   () => require("./features/settings/SettingsOpenSourceLicensesRouteScreen").SettingsOpenSourceLicenseRouteScreen,
 );
 const LazyUsageSettings = lazyScreen<ComponentProps<typeof UsageSettings>>(
-  () => require("./solus/UsageVoiceSettings").UsageSettings,
-);
-const LazyComponentCatalogScreen = lazyRouteBody<ComponentProps<typeof ComponentCatalogScreen>>(
-  () => require("./solus/Wip").Wip,
-);
-const LazyThreadTerminalRouteScreen = lazyRouteBody<ComponentProps<typeof ThreadTerminalRouteScreen>>(
-  () => require("./solus/Wip").Wip,
+  () => require("./features/settings/UsageVoiceSettings").UsageSettings,
 );
 const LazyPullRequestRouteScreen = lazyScreen<ComponentProps<typeof PullRequestRouteScreen>>(
   () => require("./features/pull-requests/PullRequestRouteScreen").PullRequestRouteScreen,
@@ -381,7 +347,7 @@ const LazyAttachmentFileScreen = lazyScreen<ComponentProps<typeof AttachmentFile
   () => require("./features/files/AttachmentFileScreen").AttachmentFileScreen,
 );
 const LazySolusThreadSettings = lazyScreen<ComponentProps<typeof SolusThreadSettings>>(
-  () => require("./solus/ThreadSettings").SolusThreadSettings,
+  () => require("./features/settings/ThreadSettings").SolusThreadSettings,
 );
 const LazyDevicePreviewRouteScreen = lazyScreen<ComponentProps<typeof DevicePreviewRouteScreen>>(
   () => require("./features/devices/DevicePreviewRouteScreen").DevicePreviewRouteScreen,
@@ -435,7 +401,7 @@ const LazyGitCommitSheet = lazyScreen<ComponentProps<typeof GitCommitSheet>>(
   () => require("./features/threads/git/GitCommitSheet").GitCommitSheet,
 );
 const LazyCheckoutBranches = lazyScreen<ComponentProps<typeof CheckoutBranches>>(
-  () => require("./solus/CheckoutGit").CheckoutBranches,
+  () => require("./features/threads/git/CheckoutGit").CheckoutBranches,
 );
 const LazyGitConfirmSheet = lazyScreen<ComponentProps<typeof GitConfirmSheet>>(
   () => require("./features/threads/git/GitConfirmSheet").GitConfirmSheet,
@@ -453,13 +419,11 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   Settings: msg("Settings"),
   SettingsEnvironments: msg("Environments"),
   SettingsEnvironmentDetail: msg("Environment"),
-  SettingsEnvironmentNewThreads: msg("Threads"),
   SettingsEnvironmentSourceControl: msg("Source control & issues"),
   SettingsSourceControlProvider: msg("Provider", {
     $context: "settings page of one source control provider",
   }),
   SettingsIssueTracker: msg("Issue tracker"),
-  SettingsEnvironmentAgentBehavior: msg("Threads"),
   SettingsWorktrees: msg("Worktrees"),
   SettingsVault: msg("Vault"),
   SettingsLabs: msg("Labs"),
@@ -478,7 +442,6 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsNavigation: msg("Navigation tabs"),
   SettingsThreadRows: msg("Session rows"),
   SettingsAppearance: msg("Appearance"),
-  SettingsProjectGrouping: msg("General"),
   SettingsOrganization: msg("General"),
   SettingsLanguage: msg("Language"),
   SettingsProjectOverview: msg("Projects"),
@@ -488,15 +451,11 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsScheduledTaskNew: msg("New scheduled task"),
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
-  SettingsScheduledTaskBranch: msg("Base branch"),
-  SettingsScheduledTaskThread: msg("Destination"),
-  SettingsClientStorage: msg("Client Storage"),
   SettingsDiagnostics: msg("Diagnostics"),
   SettingsUsageAccount: msg("Account"),
   SettingsOpenSourceLicenses: msg("Open source licenses"),
   SettingsOpenSourceLicense: msg("License notice"),
   SettingsUsage: msg("Usage"),
-  ComponentCatalog: msg("UI components"),
   NewTaskProject: msg("Choose project"),
   NewTaskEnvironment: msg("Environment"),
   NewTaskBranch: msg("Branch"),
@@ -504,7 +463,6 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
   SettingsLegal: msg("Legal"),
-  ConnectOnboarding: msg("Connect to Solus"),
   Connections: msg("Environments"),
   ConnectionsNew: msg("Add Environment"),
 };
@@ -539,11 +497,6 @@ const SETTINGS_SCREENS = {
     linking: "settings/environments/:environmentId",
     options: settingsPage(),
   }),
-  SettingsEnvironmentNewThreads: createNativeStackScreen({
-    screen: LazySolusSessionSettings,
-    linking: "settings/new-threads",
-    options: settingsPage(),
-  }),
   SettingsEnvironmentSourceControl: createNativeStackScreen({
     screen: LazySourceControlSettings,
     linking: "settings/source-control",
@@ -555,11 +508,6 @@ const SETTINGS_SCREENS = {
   }),
   SettingsIssueTracker: createNativeStackScreen({
     screen: LazyIssueTrackerSettings,
-    options: settingsPage(),
-  }),
-  SettingsEnvironmentAgentBehavior: createNativeStackScreen({
-    screen: LazySolusSessionSettings,
-    linking: "settings/agent-behavior",
     options: settingsPage(),
   }),
   SettingsWorktrees: createNativeStackScreen({
@@ -642,11 +590,6 @@ const SETTINGS_SCREENS = {
     linking: "settings/appearance",
     options: settingsPage(),
   }),
-  SettingsProjectGrouping: createNativeStackScreen({
-    screen: LazySettingsProjectGroupingRouteScreen,
-    linking: "settings/project-grouping",
-    options: settingsPage(),
-  }),
   SettingsOrganization: createNativeStackScreen({
     screen: LazySettingsProjectGroupingRouteScreen,
     linking: "settings/organization",
@@ -698,22 +641,9 @@ const SETTINGS_SCREENS = {
     screen: LazyEditScheduledSettings,
     options: settingsPage(),
   }),
-  SettingsScheduledTaskBranch: createNativeStackScreen({
-    screen: LazyScheduledTaskBranchPickerRouteScreen,
-    options: settingsPage(),
-  }),
-  SettingsScheduledTaskThread: createNativeStackScreen({
-    screen: LazyScheduledTaskThreadPickerRouteScreen,
-    options: settingsPage(),
-  }),
   SettingsScheduledTaskModel: createNativeStackScreen({
     screen: LazyAutomationModelPicker,
     options: THREAD_SETTINGS_ROUTE,
-  }),
-  SettingsClientStorage: createNativeStackScreen({
-    screen: LazySettingsClientStorageRouteScreen,
-    linking: "settings/client-storage",
-    options: settingsPage(),
   }),
   SettingsDiagnostics: createNativeStackScreen({
     screen: LazySettingsDiagnosticsRouteScreen,
@@ -768,7 +698,7 @@ export function workspaceLocationFromState(state: NavigationState) {
   };
 }
 
-export function rootPathnameFromState(state: NavigationState): string {
+function rootPathnameFromState(state: NavigationState): string {
   const path = getPathFromState(state, navigationPathConfig);
   return path.startsWith("/") ? path : `/${path}`;
 }
@@ -798,11 +728,9 @@ function RootStackLayout(props: {
   return (
     <NewTaskFlowProvider
       active={draftRouteOnTop}
-      flowKey={draftRoute === undefined ? undefined : newTaskFlowKey(draftRoute)}
       routeDraftId={routeDraftId}
     >
       <HardwareKeyboardCommandProvider pathname={pathname}>
-        <ShowcaseReadyMarker />
         <SettingsEnvironmentFilterProvider open={settingsOpen}>
           <WorkspaceConnectionStatusProvider>
             <AndroidWorkspaceTabsProvider state={props.state}>
@@ -869,14 +797,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
   layout: (props) => <RootStackLayout {...props} />,
   screenOptions: { headerShown: false },
   screens: {
-    ...(__DEV__
-      ? {
-          ComponentCatalog: createNativeStackScreen({
-            screen: LazyComponentCatalogScreen,
-            linking: "dev/components",
-          }),
-        }
-      : {}),
     Home: createNativeStackScreen({
       screen: WorkspaceRootScreen,
       linking: "",
@@ -1031,11 +951,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: "new/draft/settings",
       options: THREAD_SETTINGS_ROUTE,
     }),
-    ThreadTerminal: createNativeStackScreen({
-      screen: LazyThreadTerminalRouteScreen,
-      linking: `${THREAD_LINKING_PREFIX}/terminal`,
-      options: pageRoute({ header: "solid" }),
-    }),
     ThreadInspectorFullscreen: createNativeStackScreen({
       screen: FullscreenThreadRouteScreen,
       options: modalRoute({ header: "glass", itemStyle: "editor", duoMinimize: "onScrollUp" }),
@@ -1156,17 +1071,8 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: "settings/legal",
       options: modalRoute({ header: "solid" }),
     }),
-    ConnectOnboarding: createNativeStackScreen({
-      screen: LazyConnectionsNewRouteScreen,
-      linking: "connect-onboarding",
-      options: sheetRoute({
-        header: "solid",
-        detent: 0.6,
-        androidMaxDetent: 0.95,
-      }),
-    }),
     Connections: createNativeStackScreen({
-      screen: LazyConnectionsSolusHosts,
+      screen: LazySolusHosts,
       linking: "connections",
       options: sheetRoute({ detent: 0.55, maxDetent: 0.7, android: "card" }),
     }),

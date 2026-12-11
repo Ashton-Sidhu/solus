@@ -15,22 +15,43 @@ import { workspaceSearchBottomClearance } from "../layout/workspace/workspace-ta
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { HostLoadPill } from "./HostLoadPill";
 import { FabTopContext } from "./FabScrollContext";
-import {
-  dismissThreadUndoNotice,
-  readThreadUndoNotice,
-  useThreadUndoNotice,
-} from "./thread-undo-notice";
+import { useListened } from "@solus-mobile/app/app-context";
+import type { UndoNotice } from "@solus-mobile/features/sessions/session-undo";
+import { solus } from "../../runtime";
 
 export function ThreadUndoNotice(props: { readonly visible: boolean }) {
+  return props.visible ? <VisibleThreadUndoNotice /> : null;
+}
+
+type ShownUndoNotice = UndoNotice | null;
+const readNotice = () => solus.sessionUndo.notice();
+
+function VisibleThreadUndoNotice() {
+  const notice = useListened(solus.sessionUndo.changes, readNotice);
+  return notice === null ? (
+    <PlacedThreadUndoNotice notice={null} keyboardHeight={0} />
+  ) : (
+    <KeyboardPlacedThreadUndoNotice notice={notice} />
+  );
+}
+
+function KeyboardPlacedThreadUndoNotice(props: { readonly notice: ShownUndoNotice }) {
+  const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
+  return <PlacedThreadUndoNotice notice={props.notice} keyboardHeight={keyboardHeight} />;
+}
+
+function PlacedThreadUndoNotice(props: {
+  readonly notice: ShownUndoNotice;
+  readonly keyboardHeight: number;
+}) {
+  const { notice, keyboardHeight } = props;
   const gt = useGT();
   const floatingTabsEnabled = useAndroidFloatingTabs();
-  const notice = useThreadUndoNotice();
   const insets = useSafeAreaInsets();
   const columnMetrics = useNativeColumnLayoutMetrics();
   const rootMetrics = useNativeLayoutMetrics();
   const workspace = useWorkspaceTabs();
   const deviceType = useDeviceType();
-  const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
   const fabTop = use(FabTopContext);
   const horizontalInsets =
     Platform.OS === "ios"
@@ -46,7 +67,6 @@ export function ThreadUndoNotice(props: { readonly visible: boolean }) {
       : 8;
   const [instance, setInstance] = useState({ notice, key: 0 });
   if (instance.notice !== notice) setInstance({ notice, key: instance.key + 1 });
-  if (!props.visible) return null;
   const foldedResting =
     rootMetrics?.hasHinge &&
     rootMetrics.horizontalSizeClass === "compact" &&
@@ -103,7 +123,7 @@ export function ThreadUndoNotice(props: { readonly visible: boolean }) {
           }}
           dismissMode="swipe"
           onDismiss={() => {
-            if (readThreadUndoNotice() === notice) dismissThreadUndoNotice();
+            if (solus.sessionUndo.notice() === notice) solus.sessionUndo.dismiss();
           }}
         />
       )}

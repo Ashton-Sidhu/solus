@@ -8393,6 +8393,14 @@
           }
         ]
       },
+      "NotificationAlert": {
+        "type": "string",
+        "enum": [
+          "loud",
+          "quiet",
+          "none"
+        ]
+      },
       "Organization": {
         "type": "object",
         "properties": {
@@ -8728,76 +8736,77 @@
             "type": "object",
             "properties": {
               "channels": {
+                "default": {},
                 "type": "object",
                 "properties": {
-                  "sound": {
+                  "toast": {
+                    "default": true,
                     "type": "boolean"
                   },
-                  "toast": {
+                  "sound": {
+                    "default": true,
                     "type": "boolean"
                   },
                   "system": {
+                    "default": true,
                     "type": "boolean"
                   }
-                },
-                "additionalProperties": false
+                }
               },
-              "events": {
+              "levels": {
+                "default": {},
                 "type": "object",
                 "properties": {
-                  "needs_approval": {
-                    "type": "boolean"
+                  "questions": {
+                    "default": "loud",
+                    "$ref": "#/components/schemas/NotificationAlert"
                   },
-                  "question": {
-                    "type": "boolean"
+                  "runs": {
+                    "default": "loud",
+                    "$ref": "#/components/schemas/NotificationAlert"
                   },
-                  "turn_finished": {
-                    "type": "boolean"
+                  "reviews": {
+                    "default": "loud",
+                    "$ref": "#/components/schemas/NotificationAlert"
                   },
-                  "session_failed": {
-                    "type": "boolean"
+                  "assigned": {
+                    "default": "quiet",
+                    "$ref": "#/components/schemas/NotificationAlert"
                   },
-                  "plan_ready": {
-                    "type": "boolean"
+                  "pull_requests": {
+                    "default": "quiet",
+                    "$ref": "#/components/schemas/NotificationAlert"
                   },
-                  "work_created": {
-                    "type": "boolean"
+                  "mentions": {
+                    "default": "loud",
+                    "$ref": "#/components/schemas/NotificationAlert"
                   },
-                  "task_created": {
-                    "type": "boolean"
+                  "results": {
+                    "default": "quiet",
+                    "$ref": "#/components/schemas/NotificationAlert"
                   },
-                  "automation_saved": {
-                    "type": "boolean"
+                  "shares": {
+                    "default": "quiet",
+                    "$ref": "#/components/schemas/NotificationAlert"
                   },
-                  "agent_conversation": {
-                    "type": "boolean"
-                  },
-                  "review_guide_ready": {
-                    "type": "boolean"
-                  },
-                  "review_lens_ready": {
-                    "type": "boolean"
-                  },
-                  "update_available": {
-                    "type": "boolean"
-                  },
-                  "host_discovered": {
-                    "type": "boolean"
-                  },
-                  "teammate_presence": {
-                    "type": "boolean"
-                  },
-                  "share_revoked": {
-                    "type": "boolean"
-                  },
-                  "work_review": {
-                    "type": "boolean"
+                  "apps": {
+                    "default": "quiet",
+                    "$ref": "#/components/schemas/NotificationAlert"
                   }
-                },
-                "additionalProperties": false
+                }
+              },
+              "muted": {
+                "default": [],
+                "maxItems": 500,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                }
               }
             },
-            "additionalProperties": false
+            "description": "How Solus alerts the person. channels: toast, sound, and system alert, on or off. levels: the alert level of each group of notifications: loud (toast, sound, system alert), quiet (toast only), none. muted: the keys of the subjects that give no alert, for example session:<id>."
           },
           "defaultModels": {
             "description": "The model that a new session starts on, by agent id.",
@@ -8901,6 +8910,39 @@
               "additionalProperties": false
             },
             "description": "Saved review lenses (a name and a prompt). They show when the person starts a lens on a change."
+          },
+          "savedReviews": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "prompt": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "runsOn": {
+                  "$ref": "#/components/schemas/WorkerModelSelection"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "prompt",
+                "runsOn"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Saved agent reviews (a name, a prompt, and the provider, model, and reasoning that run it). They show in the Agent review menu of a pull request, in this order."
           },
           "generatePrGuidesOnOpen": {
             "type": "boolean"
@@ -10781,7 +10823,7 @@
           },
           "reset": {
             "default": [],
-            "maxItems": 61,
+            "maxItems": 62,
             "type": "array",
             "items": {
               "type": "string",
@@ -10800,6 +10842,7 @@
                 "reviewReasoning",
                 "reviewGuideInstructions",
                 "savedLenses",
+                "savedReviews",
                 "generatePrGuidesOnOpen",
                 "responseStreamingMode",
                 "rateLimitBehavior",

@@ -28,7 +28,8 @@
   import { Button } from "../ui/button";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { Switch } from "../ui/switch";
-  import EditorField from "../code-editor/EditorField.svelte";
+  import SavedTextField from "../code-editor/SavedTextField.svelte";
+  import { savedOrProblem } from "./lib/unsaved-settings";
   import SessionChip from "../pickers/SessionChip.svelte";
   import type { PickerSelection } from "../pickers/lib/picker-selection";
   import * as TooltipUI from "../ui/tooltip";
@@ -56,9 +57,7 @@
 
   let { serverId, api, projectCwd, searchQuery = "" }: Props = $props();
   const isVisible = (id: string) => settingVisible(searchQuery, sourceControlSettings, id);
-  let customInstructionsElement = $state<ReturnType<typeof EditorField> | null>(null);
-  let customInstructionsDraft = $state("");
-  let customInstructionsSource = $state<string | null>(null);
+  let customInstructionsElement = $state<ReturnType<typeof SavedTextField> | null>(null);
 
   $effect(() => {
     void accountStore.state;
@@ -113,13 +112,6 @@
     writerPickerSelection.modelId = writerModel.model;
   });
 
-  $effect(() => {
-    const savedInstructions = style.customInstructions;
-    if (savedInstructions === customInstructionsSource) return;
-    customInstructionsDraft = savedInstructions;
-    customInstructionsSource = savedInstructions;
-  });
-
   function modelLabel(selection: TextGenerationModelSelection | null | undefined): string {
     if (!selection) return "Use text-generation model";
     const option = modelOptions.find(
@@ -145,12 +137,6 @@
 
   function setFollowTemplates(enabled: boolean): void {
     saveStyle({ ...style, followPullRequestTemplate: enabled });
-  }
-
-  function saveCustomInstructions(): void {
-    const value = customInstructionsDraft.trim();
-    if (value === style.customInstructions) return;
-    saveStyle({ ...style, customInstructions: value });
   }
 
   function setDedicatedWriter(enabled: boolean): void {
@@ -230,30 +216,19 @@
     {/snippet}
     {#snippet body()}
       <div class="space-y-2">
-        <EditorField
+        <SavedTextField
           bind:this={customInstructionsElement}
+          draftKey="settings/source-control-instructions"
           label="Custom commit and pull request instructions"
           language="markdown"
-          value={customInstructionsDraft}
-          onChange={(text) => (customInstructionsDraft = text)}
+          value={style.customInstructions}
+          onSave={(text) => savedOrProblem(settings.setPersonal("sourceControlWriting", { ...style, customInstructions: text.trim() }))}
           maxLength={8000}
-          autofocus
           placeholder="Keep pull request titles under 60 characters. Write pull request descriptions as short bullet points."
-          onSubmit={saveCustomInstructions}
         />
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <p class="min-w-52 flex-1 text-pretty text-xs text-muted-foreground">
-            These instructions apply to your work in every project and stay saved if you change styles.
-          </p>
-          <Button
-            size="sm"
-            class="pointer-coarse:min-h-11"
-            disabled={customInstructionsDraft.trim() === style.customInstructions || customInstructionsDraft.length > 8000}
-            onclick={saveCustomInstructions}
-          >
-            Save instructions
-          </Button>
-        </div>
+        <p class="text-pretty text-[13px] text-muted-foreground">
+          These instructions apply to your work in every project and stay saved if you change styles.
+        </p>
       </div>
     {/snippet}
   </SettingsRow>

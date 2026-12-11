@@ -1,47 +1,42 @@
 import { HTML_ANCHOR, isComposerCode, restoreComposerLinks } from "@solus/client-core/composer-rich-text";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import * as Dialog from "./ui/Dialog";
-import { ComposerContextId } from "@t3tools/contracts";
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT } from "gt-react-native";
-import { useEffect, useMemo, useState } from "react";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
-import { hasThreadLinks } from "@t3tools/shared/threadLinks";
-import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { encodeComposerContextFragment } from "@solus-mobile/lib/shared/composerContextClipboard";
+import { hasThreadLinks } from "@solus-mobile/lib/shared/threadLinks";
+import { collectComposerContextReferences } from "@solus-mobile/features/composer/context-references";
 import {
   collectAssistantCitations,
   serializeAssistantCitation,
   withAssistantCitationComment,
-} from "@t3tools/shared/assistantCitations";
+} from "@solus-mobile/lib/shared/assistantCitations";
 import { AssistantCitationSheet } from "./AssistantCitationSheet";
 import { ComposerEditor as NativeComposerEditor } from "../native/T3ComposerEditor";
 import type { ComposerEditorProps as NativeComposerEditorProps } from "../native/T3ComposerEditor";
 import {
   appendComposerDraftAttachments,
-  composerContextImportsAtom,
   createComposerDraftContextHistory,
   getComposerDraftAfterSelection,
   getComposerDraftSnapshot,
   insertComposerDraftContext,
   insertComposerDraftText,
+  isComposerContextImporting,
   rememberComposerDraftSelection,
   setComposerDraftContext,
   setComposerContextImporting,
-  useComposerDraft,
+  startComposerDraftOperation,
+  useComposerContextImporting,
+  useComposerDraftField,
   useComposerDraftResetGeneration,
-} from "../state/use-composer-drafts";
+  useComposerDraftSelection,
+} from "../features/threads/composer-drafts";
 import { importComposerContextClipboard } from "../lib/composerContextClipboard";
-import { startComposerDraftOperation } from "../state/composerDraftOperations";
-import { appAtomRegistry } from "../state/atom-registry";
-import { fileAccountScope } from "../state/mobile-host";
 import { enrichedModelDetails, enrichedModelReference } from "../lib/enrichedLinkPresentation";
-import { useModelMentions } from "../state/model-mentions";
-import { mobilePreferencesAtom } from "../state/preferences";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { composerEnterBehaviorPreference } from "@solus-mobile/features/preferences/device-preference-fields";
+import { solus } from "../runtime";
 import { useOpenThreadLink } from "../features/threads/useOpenThreadLink";
-import { useLinkedEnvironments } from "../state/peerLinks";
 import { ComposerContextSheet } from "./ComposerContextSheet";
 import { AppText as Text } from "./ui/AppText";
 import {
@@ -55,12 +50,20 @@ import { m } from "../i18n/messages";
 export type ComposerEditorProps = NativeComposerEditorProps & {
   readonly draftKey?: string | null;
   readonly hidden?: boolean;
-  readonly environmentId?: EnvironmentId;
+  readonly environmentId?: string;
   readonly onOpenMention?: (path: string) => void;
   readonly onOpenAttachment?: (attachment: ComposerDocumentAttachment) => void;
   readonly chipsInert?: boolean;
   readonly onInertChipPress?: () => void;
 };
+
+export function DraftComposerEditor(
+  props: Omit<ComposerEditorProps, "value" | "selection" | "draftKey"> & { readonly draftKey: string },
+) {
+  const value = useComposerDraftField(props.draftKey, "text");
+  const selection = useComposerDraftSelection(props.draftKey, value) ?? { start: value.length, end: value.length };
+  return <ComposerEditor {...props} value={value} selection={selection} />;
+}
 
 export function ComposerEditor({
   draftKey,
@@ -73,45 +76,42 @@ export function ComposerEditor({
   ...props
 }: ComposerEditorProps) {
   const gt = useGT();
-  const draft = useComposerDraft(draftKey ?? null);
+  const draftContext = useComposerDraftField(draftKey, "context");
+  const draftAttachments = useComposerDraftField(draftKey, "attachments");
+  const draftProject = useComposerDraftField(draftKey, "project");
   const readResetGeneration = useComposerDraftResetGeneration(draftKey ?? null);
-  const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const preferredEnterBehavior = AsyncResult.isSuccess(preferencesResult)
-    ? preferencesResult.value.composerEnterBehavior
-    : undefined;
-  const account = useAtomValue(fileAccountScope);
+  const preferredEnterBehavior = useDevicePreference(solus.devicePreferences, composerEnterBehaviorPreference);
+  const account = useSyncExternalStore(solus.account.changes.subscribe, solus.sessionCache.scope);
   const resetGeneration = readResetGeneration();
   const contextHistory = useMemo(createComposerDraftContextHistory, [
     account, draftKey, environmentId, resetGeneration,
   ]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases the attachment file leases held for native text undo when the history is replaced or unmounts
   useEffect(() => () => contextHistory.dispose(), [contextHistory]);
   const changeText = (text: string) => {
-    const snapshot = draftKey ? getComposerDraftSnapshot(draftKey) : draft;
+    if (!draftKey) {
+      props.onChangeText(text);
+      return;
+    }
+    const snapshot = getComposerDraftSnapshot(draftKey);
     const restored = contextHistory.restore(text, snapshot);
     props.onChangeText(text);
-    if (draftKey) {
-      if (restored.context !== snapshot.context) {
-        setComposerDraftContext(draftKey, restored.context);
-      }
-      if (restored.attachments.length > 0) {
-        appendComposerDraftAttachments(draftKey, restored.attachments, { restore: true });
-      }
+    if (restored.context !== snapshot.context) {
+      setComposerDraftContext(draftKey, restored.context);
+    }
+    if (restored.attachments.length > 0) {
+      appendComposerDraftAttachments(draftKey, restored.attachments, { restore: true });
     }
   };
   const [selected, setSelected] = useState<{ source: string; start: number; end: number } | null>(
     null,
   );
-  const linkedEnvironments = useLinkedEnvironments(environmentId ?? null);
-  const models = useModelMentions(environmentId ?? draft.project?.environmentId, props.value);
-  const contextImports = useAtomValue(composerContextImportsAtom);
-  const importing = draftKey ? contextImports[draftKey] === true : false;
+  const importing = useComposerContextImporting(draftKey);
   const pasteContext = async (
     clipboard: Parameters<NonNullable<NativeComposerEditorProps["onPasteContext"]>>[0],
   ) => {
     if (
       !draftKey ||
-      appAtomRegistry.get(composerContextImportsAtom)[draftKey] ||
+      isComposerContextImporting(draftKey) ||
       props.readOnly ||
       props.editable === false
     )
@@ -134,7 +134,8 @@ export function ComposerEditor({
     const operation = startComposerDraftOperation(draftKey);
     const { signal } = operation;
     setComposerContextImporting(draftKey, true);
-    const settled = await settlePromise(async () => {
+    let failure: unknown = null;
+    try {
       const retained = getComposerDraftAfterSelection(draftKey, insertion);
       const result = await importComposerContextClipboard(
         clipboard,
@@ -142,9 +143,8 @@ export function ComposerEditor({
         signal,
         retained.context?.records.length ?? 0,
         environmentId,
-        linkedEnvironments,
         (source, id) =>
-          source === environmentId && appAtomRegistry.get(fileAccountScope) === account &&
+          source === environmentId && solus.sessionCache.scope() === account &&
           readResetGeneration() === resetGeneration
             ? contextHistory.findAttachment(source, id)
             : undefined,
@@ -184,11 +184,14 @@ export function ComposerEditor({
           gt("Some context is unavailable"),
           [...warnings, gt("Those references are marked unavailable.")].join("\n\n"),
         );
-    });
-    operation.finish();
-    setComposerContextImporting(draftKey, false);
-    if (AsyncResult.isFailure(settled) && !signal.aborted) {
-      const error = squashAtomCommandFailure(settled);
+    } catch (error) {
+      failure = error;
+    } finally {
+      operation.finish();
+      setComposerContextImporting(draftKey, false);
+    }
+    if (failure !== null && !signal.aborted) {
+      const error = failure;
       Dialog.alert(
         gt("Could not paste context"),
         error instanceof Error
@@ -198,13 +201,13 @@ export function ComposerEditor({
     }
   };
   const clipboardFragment =
-    environmentId && draft.context
+    environmentId && draftContext
       ? encodeComposerContextFragment({
           version: 1,
           source: { environmentId },
-          records: draft.context.records.map((record) => {
+          records: draftContext.records.map((record) => {
             if (!("attachmentId" in record)) return record;
-            const attachment = draft.attachments.find((entry) => entry.id === record.attachmentId);
+            const attachment = draftAttachments.find((entry) => entry.id === record.attachmentId);
             return {
               ...record,
               attachmentId:
@@ -226,7 +229,7 @@ export function ComposerEditor({
   const selectedSkill = selectedSkillName
     ? props.skills?.find((skill) => skill.name === selectedSkillName)
     : undefined;
-  const record = draft.context?.records.find(
+  const record = draftContext?.records.find(
     (entry) => entry.contextId === selectedReference?.contextId,
   );
   const removeSelected =
@@ -235,7 +238,10 @@ export function ComposerEditor({
       : () => {
           if (!selected) return;
           if (props.value.slice(selected.start, selected.end) === selected.source) {
-            changeText(props.value.slice(0, selected.start) + props.value.slice(selected.end));
+            const text = props.value.slice(0, selected.start) + props.value.slice(selected.end);
+            if (draftKey)
+              rememberComposerDraftSelection(draftKey, text, { start: selected.start, end: selected.start });
+            changeText(text);
             props.onSelectionChange?.({ start: selected.start, end: selected.start });
           }
           setSelected(null);
@@ -266,11 +272,9 @@ export function ComposerEditor({
         };
   return (
     <>
-      { }
       <NativeComposerEditor
         key={hidden ? "hidden" : "visible"}
         {...props}
-        models={models}
         enterBehavior={props.enterBehavior ?? preferredEnterBehavior}
         onChangeText={changeText}
         readResetGeneration={readResetGeneration}
@@ -278,23 +282,23 @@ export function ComposerEditor({
         onSubmit={importing ? undefined : props.onSubmit}
         clipboardFragment={clipboardFragment ?? undefined}
         onPasteContext={draftKey ? (clipboard) => void pasteContext(clipboard) : undefined}
-        context={draft.context}
+        context={draftContext}
         onContextPress={(selection) => {
           if (chipsInert) {
             onInertChipPress?.();
             return;
           }
-          const path = composerMentionPath(selection.source, draft.context);
+          const path = composerMentionPath(selection.source, draftContext);
           if (path && onOpenMention) {
             onOpenMention(path);
             return;
           }
-          const model = enrichedModelReference(selection.source, models);
+          const model = enrichedModelReference(selection.source, props.models);
           if (model) {
             Dialog.alert(model.label, enrichedModelDetails(model));
             return;
           }
-          const document = composerDocumentAttachment(selection.source, draft.context);
+          const document = composerDocumentAttachment(selection.source, draftContext);
           if (document && onOpenAttachment) {
             onOpenAttachment(document);
             return;
@@ -350,7 +354,7 @@ export function ComposerEditor({
               ? {
                   version: 1,
                   kind: "skill",
-                  contextId: ComposerContextId.make("skill-preview"),
+                  contextId: "skill-preview",
                   label: selectedSkill.name,
                   name: selectedSkill.name,
                 }
@@ -369,10 +373,10 @@ export function ComposerEditor({
             setSelected(null);
             openThreadLink(thread);
           }}
-          environmentId={environmentId ?? draft.project?.environmentId}
-          projectId={draft.project?.projectId}
-          records={draft.context?.records}
-          attachments={draft.attachments}
+          environmentId={environmentId ?? draftProject?.environmentId}
+          projectId={draftProject?.projectId}
+          records={draftContext?.records}
+          attachments={draftAttachments}
           onClose={() => setSelected(null)}
           onRemove={removeSelected}
         />

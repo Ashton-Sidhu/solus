@@ -22,10 +22,11 @@ import {
 } from '../comments/comment-threads'
 
 
-const stateRowSchema = z.object({ organization_id: z.string() })
+const stateRowSchema = z.object({ organization_id: z.string(), title: z.string().nullable() })
 
 interface WorkCommentState {
   organizationId: string
+  title: string
 }
 
 function threadsOf(organizationId: string, workId: string): ThreadSubject {
@@ -34,11 +35,11 @@ function threadsOf(organizationId: string, workId: string): ThreadSubject {
 
 async function commentState(db: Db, scope: RecordScope, workId: string, condition: SQL = sql`1 = 1`): Promise<WorkCommentState | null> {
   const row = stateRowSchema.nullish().parse(await db.get(sql`
-    SELECT organization_id FROM ${works}
+    SELECT organization_id, title FROM ${works}
     WHERE id = ${workId} AND ${scopeClause(scope)} AND ${condition}
   `))
   if (!row) return null
-  return { organizationId: row.organization_id }
+  return { organizationId: row.organization_id, title: row.title || 'Untitled' }
 }
 
 async function annotationsOf(db: Db, workId: string, state: WorkCommentState): Promise<WorkAnnotations> {
@@ -73,7 +74,7 @@ export async function applyWorkComment(
     const state = await commentState(db, scope, workId, sql`location IS NULL`)
     if (!state) throw new Error(`Work not found: ${workId}`)
     const change = await applyThreadCommand(db, threadsOf(state.organizationId, workId), command, actor)
-    await recordThreadMentions(db, state.organizationId, { kind: 'work', id: workId }, actor.by, change.before, change.after)
+    await recordThreadMentions(db, state.organizationId, { kind: 'work', id: workId, title: state.title }, actor.by, change.before, change.after)
     return annotationsOf(db, workId, state)
   })
   notifyAnnotationsChanged({ kind: 'work', targetId: workId })

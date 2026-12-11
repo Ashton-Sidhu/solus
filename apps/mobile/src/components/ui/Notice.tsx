@@ -18,7 +18,6 @@ export function Notice(props: {
 }) {
   const gt = useGT();
   const danger = props.tone === "danger";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- announces the message to VoiceOver through AccessibilityInfo
   useEffect(() => {
     if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(props.message);
   }, [props.message]);

@@ -1,7 +1,7 @@
 import {
   decodeThirdPartyLicenseManifest,
   type ThirdPartyLicenseManifest,
-} from "@t3tools/shared/thirdPartyLicenses";
+} from "@solus-mobile/lib/shared/thirdPartyLicenses";
 
 import { m } from "../../i18n/messages";
 

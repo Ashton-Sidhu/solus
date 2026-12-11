@@ -1,12 +1,12 @@
 import type { NavigationState, PartialState } from "@react-navigation/native";
 
-export function shouldHandleAppLink(url: string, cloudConfigured: boolean): boolean {
+export function shouldHandleAppLink(url: string): boolean {
   const route = url.split(/[?#]/)[0] ?? "";
   return (
     !route.includes("://expo-development-client") &&
     !route.includes("://expo-sharing") &&
     !/^(?:solus|t3code)(-dev|-preview)?:\/*$/.test(url) &&
-    (cloudConfigured || !CLOUD_ONLY_LINK_PATH.test(route))
+    !CLOUD_ONLY_LINK_PATH.test(route)
   );
 }
 

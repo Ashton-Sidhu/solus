@@ -116,6 +116,12 @@
     return session.worksStore.watchAnnotations(id);
   });
 
+  $effect(() => {
+    if (!workId || !commentLayer || !tiptapEditor || !scrollContainer) return;
+    const threadId = session.worksStore.takePendingThread(workId);
+    if (threadId) commentLayer.showThread(threadId);
+  });
+
   function addComment(c: PlanComment) {
     if (!workId) return;
     void session.worksStore.addAnnotationComment(workId, c);

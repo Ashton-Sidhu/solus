@@ -72,7 +72,7 @@ function pathValue<T>(c: ApiContext, name: string, schema: z.ZodType<T>): T {
   throw new z.ZodRealError(value.error.issues.map(issue => ({ ...issue, path: [name, ...issue.path] })))
 }
 
-function id(c: ApiContext, name: 'workId' | 'sessionId'): string { return pathValue(c, name, workspaceIdSchema) }
+function id(c: ApiContext, name: 'workId' | 'sessionId' | 'notificationId'): string { return pathValue(c, name, workspaceIdSchema) }
 
 async function bodyReader<Body>(c: ApiContext, schema: z.ZodType<Body>): Promise<() => Body> {
   const nothing = schema.safeParse(undefined)
@@ -194,6 +194,12 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
     await operations.admitSessionTurn(authority, id(c, 'sessionId'))
     return {}
   })
+
+  route({ ...NO_INPUT, ...solusApiOperations.listMyNotifications }, async ({ authority, query }) => ({ body: await operations.listMyNotifications(authority, query) }))
+  route({ ...NO_INPUT, ...solusApiOperations.countMyNotifications }, async ({ authority }) => ({ body: await operations.countMyNotifications(authority) }))
+  route({ ...NO_INPUT, ...solusApiOperations.getMyNotification }, async ({ c, authority }) => ({ body: await operations.getMyNotification(authority, id(c, 'notificationId')) }))
+  route({ ...NO_INPUT, ...solusApiOperations.updateMyNotification }, async ({ c, authority, body }) => ({ body: await operations.updateMyNotification(authority, id(c, 'notificationId'), body()) }))
+  route({ ...NO_INPUT, ...solusApiOperations.runMyNotificationAction }, async ({ c, authority, body }) => ({ body: await operations.runMyNotificationAction(authority, id(c, 'notificationId'), body()) }))
 
   route({ ...NO_INPUT, ...solusApiOperations.listInsights }, async ({ authority, query }) => ({ body: await operations.listInsights(authority, query) }))
   route({ ...NO_INPUT, ...solusApiOperations.getInsight }, async ({ c, authority }) => ({ body: await operations.getInsight(authority, pathValue(c, 'insightId', insightIdSchema)) }))

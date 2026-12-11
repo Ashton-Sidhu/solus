@@ -107,6 +107,8 @@
     return { network, call: (name: string, argumentsJson: string) => appsStore.call(hostId, appId, name, argumentsJson) };
   });
 
+  const openAt = $derived(params.route ? { route: params.route } : null);
+
   let isBusy = $state(false);
   let reloadKey = $state(0);
   let manageTakesFocus = $state(false);
@@ -278,6 +280,7 @@
               <SandboxFrame
                 html={phase.ui.html}
                 app={frameApp}
+                {openAt}
                 dataVersion={appsStore.dataVersion(serverId, app.id)}
                 fillAvailable
                 expandable={false}

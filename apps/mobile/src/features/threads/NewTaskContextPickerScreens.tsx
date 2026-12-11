@@ -1,47 +1,36 @@
-import { useHostDisplay } from "../../solus/use-host-display";
-import { draftPathOnHost, prepareDraftCheckout, type DraftAttachmentSource } from "../../solus/draft-checkout";
-import { useAtomValue } from "@effect/atom-react";
+import { useHostDisplay } from "../../lib/use-host-display";
+import { draftPathOnHost, prepareDraftCheckout, type DraftAttachmentSource } from "./draft-checkout";
 import { continuePickerRows } from "@solus-mobile/features/conversation/lib/session-continuation";
-import { sessionDetailAtom } from "../../solus/session-detail";
-import { continuationTargetsQuery, useContinueBlock } from "../../solus/session-continuation";
+import { continuationTargets, useContinueBlock } from "./session-continuation";
 import { stayingChangedFilesText } from "./continue-block-text";
-import { useEnvironmentQuery } from "../../state/query";
 import { StackActions, type StaticScreenProps } from "@react-navigation/native";
-import { useSessionController, useSessionStore } from "../../solus/use-session-controller";
-import { useDraftStart } from "../../solus/use-draft-start";
-import type { WorktreeRepositoryOption } from "../../solus/session-repositories";
+import { useSessionController, useSessionStore } from "./use-session-controller";
+import { useDraftStart } from "./use-draft-start";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
-import type { WorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
+import type { WorktreeRepositoryOption, WorktreeRepositoryRunSelection } from "./session-repositories";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { solus, useSolusWorkspace } from "../../solus/runtime";
-import { getComposerDraftSnapshot, retargetNewTaskDraft } from "../../state/use-composer-drafts";
+import { solus } from "../../runtime";
+import { getComposerDraftSnapshot, retargetNewTaskDraft } from "./composer-drafts";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { ProjectId } from "@t3tools/contracts";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
+import { useListened } from "@solus-mobile/app/app-context";
+import { sanitizeNewRefName } from "@solus-mobile/features/git/lib/branch-names";
+import { sessionCheckout, useCheckoutBranchList } from "./git/CheckoutGit";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SelectionRow } from "../../components/ui/SelectionRow";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { shouldCheckoutNewTaskBranch } from "./new-task-context-presentation";
-import type { VcsRef } from "@t3tools/client-runtime/state/vcs";
-import {
-  AuthSourceControlWriteScope,
-  resolveEnvironmentMachineKind,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import type { BranchRef } from "@solus/contracts/git-types";
+import type { HostRow } from "@solus-mobile/features/workspace/host-rows";
+import { useHostQuery } from "@solus-mobile/app/use-host-query";
 import { LegendList } from "@legendapp/list/react-native";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import * as Haptics from "expo-haptics";
 import { useNavigation } from "@react-navigation/native";
-import { useGT, useMessages } from "gt-react-native";
-import { m } from "../../i18n/messages";
-import { useRef, useState, type ReactNode } from "react";
-import { sanitizeNewRefName } from "@t3tools/shared/git";
+import { msg, useGT, useMessages } from "gt-react-native";
+import { m, type MessageResolver } from "../../i18n/messages";
+import { useState, type ReactNode } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -50,47 +39,60 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
-import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
-import { useEnvironmentScope } from "../../state/session";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { vcsEnvironment } from "../../state/vcs";
-import { useRefreshBranchesOnFocus } from "./use-refresh-branches-on-focus";
 import { useSearchToolbarInset } from "../../components/ui/useBarInset";
 import type { AppBarSearch } from "../../components/ui/AppBar";
-import { branchBadgeLabel, useNewTaskFlow } from "./new-task-flow-provider";
-import { checkoutNewTaskBranch } from "./checkout-new-task-branch";
+import { hostRows } from "../layout/workspace/host-stores";
 import { filterNewTaskBranches } from "./new-task-context-presentation";
-import { useDebouncedValue, usePaginatedBranches } from "../../state/queries";
-import { setPendingConnectionError } from "../../state/use-remote-environment-registry";
+import { useDebouncedValue } from "../files/useDebouncedValue";
 
 import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 import { environmentStatusText } from "../connection/environmentStatusText";
+import type { HostReadiness } from "@solus/client-core/host-readiness";
 
 const BRANCH_SEARCH_DEBOUNCE_MS = 150;
+const NO_BRANCHES: readonly BranchRef[] = [];
 
-function EnvironmentPickerRow(props: {
+function branchBadgeLabel(
+  branch: BranchRef,
+  folderPath: string | null,
+  resolve: MessageResolver,
+): string | null {
+  if (branch.current) {
+    return resolve(msg("current", { $context: "branch badge, the checked-out branch" }));
+  }
+  if (branch.worktreePath && branch.worktreePath !== folderPath) {
+    return resolve(msg("worktree", { $context: "branch badge, checked out in another worktree" }));
+  }
+  if (branch.remoteOnly) {
+    return resolve(msg("remote", { $context: "branch badge, a remote-tracking branch" }));
+  }
+  if (branch.isDefault) {
+    return resolve(msg("default", { $context: "branch badge, the repository default branch" }));
+  }
+  return null;
+}
+
+function HostPickerRow(props: {
   pin: { pinned: boolean; toggle: () => void };
-  environment: ReturnType<typeof useSolusWorkspace>["environments"][number];
-  environmentId: EnvironmentId;
-  title: string;
+  host: HostRow;
   selected: boolean;
   disabled: boolean;
   isLast: boolean;
   onPress: () => void;
 }) {
   const messages = useMessages();
-  const environment = props.environment;
-  const connection = {
-    phase: environment.connectionState,
-    error: environment.connectionError,
-    traceId: environment.connectionErrorTraceId,
-  };
+  const { host } = props;
   return (
     <PickerRow
-      {...props}
-      detail={environmentStatusText(connection, messages)}
-      connection={{ phase: connection.phase, error: environment.connectionError, environmentId: props.environmentId }}
+      pin={props.pin}
+      title={host.label}
+      selected={props.selected}
+      disabled={props.disabled}
+      isLast={props.isLast}
+      onPress={props.onPress}
+      detail={environmentStatusText(host.readiness, messages)}
+      connection={{ readiness: host.readiness, error: host.problem, hostId: host.hostId }}
     />
   );
 }
@@ -99,7 +101,7 @@ function PickerRow(props: {
   title: string;
   detail: string | null;
   pin?: { pinned: boolean; toggle: () => void };
-  connection?: { phase: ReturnType<typeof useSolusWorkspace>["environments"][number]["connectionState"]; error: string | null | undefined; environmentId: EnvironmentId };
+  connection?: { readiness: HostReadiness; error: string | null; hostId: string };
   selected: boolean;
   disabled: boolean;
   isLast: boolean;
@@ -121,7 +123,7 @@ function PickerRow(props: {
           className="min-h-16 flex-1 flex-row items-center gap-3 px-4 py-3 active:bg-subtle"
         >
           <EnvironmentMachineSymbol
-            kind={resolveEnvironmentMachineKind(null)}
+            kind="server"
             size={20}
             tintColorClassName="accent-icon-muted"
           />
@@ -131,7 +133,7 @@ function PickerRow(props: {
             </Text>
             {status ? (
               <View className="flex-row items-center gap-1.5">
-                {connection ? <ConnectionStatusDot state={connection.phase} pulse={false} size={6} /> : null}
+                {connection ? <ConnectionStatusDot state={connection.readiness} pulse={false} size={6} /> : null}
                 <Text className="shrink text-xs text-foreground-muted" numberOfLines={2}>
                   {status}
                 </Text>
@@ -172,39 +174,14 @@ function PickerRow(props: {
           <Text className="text-sm text-foreground-muted">
             {connection.error ?? status}
           </Text>
-          {connection.phase !== "connected" ? (
+          {connection.readiness !== "ready" ? (
             <Button
               label={gt("Reconnect now")}
-              onPress={() => void solus.connections.retry(connection.environmentId)}
+              onPress={() => void solus.connections.retry(connection.hostId)}
             />
           ) : null}
         </View>
       ) : null}
-    </View>
-  );
-}
-
-function ToggleRow(props: {
-  readonly title: string;
-  readonly value: boolean;
-  readonly onValueChange: (value: boolean) => void;
-}) {
-  return (
-    <View className="min-h-14 flex-row items-center gap-3 bg-grouped-card px-4 py-3">
-      <Text
-        className={cn(
-          "min-w-0 flex-1 text-base text-foreground",
-          Platform.OS !== "android" && "font-t3-medium",
-        )}
-        numberOfLines={1}
-      >
-        {props.title}
-      </Text>
-      <ThemedSwitch
-        accessibilityLabel={props.title}
-        onValueChange={props.onValueChange}
-        value={props.value}
-      />
     </View>
   );
 }
@@ -228,10 +205,10 @@ type DraftEnvironmentParams = { draftId: string; environmentId: string; source?:
 export function NewTaskEnvironmentPickerRouteScreen({
   route,
 }: StaticScreenProps<
-  DraftEnvironmentParams | { continueOn: { environmentId: string; threadId: string } } | undefined
+  DraftEnvironmentParams | { continueOn: { environmentId: string; threadId: string } }
 >) {
   const params = route.params;
-  return params && "continueOn" in params
+  return "continueOn" in params
     ? <ContinueEnvironmentPicker {...params.continueOn} />
     : <DraftEnvironmentPicker route={{ params }} />;
 }
@@ -241,15 +218,14 @@ function ContinueEnvironmentPicker(props: { environmentId: string; threadId: str
   const gt = useGT();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const directory = useSolusWorkspace();
-  const store = useAtomValue(sessionDetailAtom(environmentId, threadId));
+  const store = useSessionStore(props);
   const block = useContinueBlock(environmentId, threadId);
-  const targets = useEnvironmentQuery(continuationTargetsQuery({ environmentId: EnvironmentId.make(environmentId), input: threadId }));
+  const targets = useHostQuery(continuationTargets, continuationTargets.key(environmentId, threadId));
   const [starting, setStarting] = useState<string | null>(null);
-  const current = directory.environments.find((environment) => environment.environmentId === environmentId);
+  const currentLabel = useListened(hostRows.changes, () => hostRows.row(environmentId)?.label);
   const display = useHostDisplay();
   const rows = display.rows(continuePickerRows(
-    { hostId: environmentId, label: current?.environmentLabel ?? gt("This host") },
+    { hostId: environmentId, label: currentLabel ?? gt("This host") },
     targets.data?.targets ?? [],
     block,
     starting,
@@ -284,7 +260,7 @@ function ContinueEnvironmentPicker(props: { environmentId: string; threadId: str
           showsVerticalScrollIndicator={false}
         >
           {targets.data === null && targets.error ? (
-            <Text className="text-sm text-foreground-muted">{targets.error}</Text>
+            <Text className="text-sm text-foreground-muted">{targets.error.message}</Text>
           ) : targets.data === null ? (
             <AppActivityIndicator accessibilityLabel={gt("Loading hosts")} />
           ) : (
@@ -315,15 +291,50 @@ function ContinueEnvironmentPicker(props: { environmentId: string; threadId: str
   );
 }
 
-function DraftEnvironmentPicker({ route }: { route: { params: DraftEnvironmentParams | undefined } }) {
+function DraftEnvironmentPicker({ route }: { route: { params: DraftEnvironmentParams } }) {
   const gt = useGT();
-  const flow = useNewTaskFlow();
   const navigation = useNavigation();
-  const directory = useSolusWorkspace();
+  const hosts = useListened(hostRows.changes, hostRows.rows);
   const display = useHostDisplay();
-  const visible = display.rows(directory.environments, (host) => host.environmentId);
+  const visible = display.rows(hosts, (host) => host.hostId);
   const selectDetail = useSelectWorkspaceDetail();
   const insets = useSafeAreaInsets();
+  const { draftId, environmentId, source } = route.params;
+  const choose = (targetHostId: string) => {
+    void Haptics.selectionAsync();
+    if (targetHostId === environmentId) {
+      navigation.goBack();
+      return;
+    }
+    const stamp = getComposerDraftSnapshot(draftId).project;
+    const solusProjectId = route.params.solusProjectId === undefined
+      ? stamp?.solusProjectId
+      : route.params.solusProjectId;
+    const path = stamp && draftPathOnHost(stamp.projectId, environmentId, targetHostId, solusProjectId);
+    if (path) {
+      const target = {
+        environmentId: targetHostId,
+        projectId: path,
+        ...(solusProjectId !== undefined && { solusProjectId }),
+      };
+      try {
+        const threadId = source && prepareDraftCheckout(source, targetHostId, path);
+        retargetNewTaskDraft(draftId, target);
+        selectDetail({
+          name: "Thread",
+          params: { ...(threadId && { threadId }), draft: { ...target, draftId } },
+        });
+      } catch (error) {
+        Dialog.alert(gt("Could not switch machine"), String(error));
+      }
+    } else if (stamp && stamp.projectId !== "~") {
+      Dialog.alert(gt("Could not switch machine"), gt("This host has no matching checkout for this draft."));
+    } else {
+      navigation.dispatch(
+        StackActions.replace("NewTaskProject", { draftId, environmentId: targetHostId, source }),
+      );
+    }
+  };
   return (
     <View className="flex-1 bg-sheet" collapsable={false}>
       <AppBar title={gt("Environment")} hideBottomBorder onBack={() => navigation.goBack()} />
@@ -337,80 +348,19 @@ function DraftEnvironmentPicker({ route }: { route: { params: DraftEnvironmentPa
           }}
           showsVerticalScrollIndicator={false}
         >
-          {visible.length === 0 && directory.environments.length > 0 && (
+          {visible.length === 0 && hosts.length > 0 && (
             <Text className="text-sm text-foreground-muted">{gt("Hosts are hidden. Show them in Settings → Environments.")}</Text>
           )}
           <PickerSurface>
-            {visible.map((environment, index) => (
-              <EnvironmentPickerRow
-                key={String(environment.environmentId)}
-                pin={{ pinned: display.pinned.includes(environment.environmentId), toggle: () => display.toggle("pinned", environment.environmentId) }}
-                environment={environment}
-                environmentId={environment.environmentId}
+            {visible.map((host, index) => (
+              <HostPickerRow
+                key={host.hostId}
+                pin={{ pinned: display.pinned.includes(host.hostId), toggle: () => display.toggle("pinned", host.hostId) }}
+                host={host}
                 isLast={index === visible.length - 1}
-                disabled={
-                  environment.connectionState !== "connected" ||
-                  flow.switchingToEnvironmentId !== null
-                }
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  if (route.params) {
-                    const { draftId, environmentId } = route.params;
-                    if (environment.environmentId === environmentId) {
-                      navigation.goBack();
-                      return;
-                    }
-                    const stamp = getComposerDraftSnapshot(draftId).project;
-                    const solusProjectId = route.params.solusProjectId === undefined
-                      ? stamp?.solusProjectId
-                      : route.params.solusProjectId;
-                    const targetHostId = environment.environmentId;
-                    const path = stamp && draftPathOnHost(stamp.projectId, environmentId, targetHostId, solusProjectId);
-                    if (path) {
-                      const projectId = ProjectId.make(path);
-                      const target = {
-                        environmentId: targetHostId,
-                        projectId,
-                        ...(solusProjectId !== undefined && { solusProjectId }),
-                      };
-                      try {
-                        const threadId =
-                          route.params.source &&
-                          prepareDraftCheckout(
-                            route.params.source,
-                            target.environmentId,
-                            projectId,
-                          );
-                        retargetNewTaskDraft(draftId, target);
-                        selectDetail({
-                          name: "Thread",
-                          params: { ...(threadId && { threadId }), draft: { ...target, draftId } },
-                        });
-                      } catch (error) {
-                        Dialog.alert(gt("Could not switch machine"), String(error));
-                      }
-                    } else if (stamp && stamp.projectId !== "~") {
-                      Dialog.alert(gt("Could not switch machine"), gt("This host has no matching checkout for this draft."));
-                    } else {
-                      navigation.dispatch(
-                        StackActions.replace("NewTaskProject", {
-                          draftId,
-                          environmentId: environment.environmentId,
-                          source: route.params.source,
-                        }),
-                      );
-                    }
-                    return;
-                  }
-                  void flow.switchEnvironment(environment.environmentId).then((switched) => {
-                    if (switched) navigation.goBack();
-                  });
-                }}
-                selected={
-                  (route.params?.environmentId ?? flow.selectedEnvironmentId) ===
-                  environment.environmentId
-                }
-                title={environment.environmentLabel}
+                disabled={host.readiness !== "ready"}
+                onPress={() => choose(host.hostId)}
+                selected={environmentId === host.hostId}
               />
             ))}
           </PickerSurface>
@@ -422,36 +372,33 @@ function DraftEnvironmentPicker({ route }: { route: { params: DraftEnvironmentPa
 
 export function NewTaskBranchPickerRouteScreen({
   route,
-}: StaticScreenProps<{ environmentId: string; threadId: string } | undefined>) {
-  return route.params ? <HostBranchPicker {...route.params} /> : <FlowBranchPicker />;
+}: StaticScreenProps<{ environmentId: string; threadId: string }>) {
+  return <HostBranchPicker {...route.params} />;
 }
 
 function HostBranchPicker(props: { environmentId: string; threadId: string }) {
   const controller = useSessionController(props);
-  const directory = useSolusWorkspace();
   const navigation = useNavigation();
   const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false),
-    pending = useRef(false);
-  const cwd = controller?.run.workingDirectory;
+  const hostId = props.environmentId;
+  const cwd = controller?.run.workingDirectory ?? null;
   const gt = useGT();
   const normalizedQuery = sanitizeNewRefName(query);
   const debouncedQuery = useDebouncedValue(normalizedQuery, BRANCH_SEARCH_DEBOUNCE_MS);
-  const read = usePaginatedBranches({
-    environmentId: EnvironmentId.make(props.environmentId),
-    cwd: cwd ?? null,
-    query: debouncedQuery,
-  });
-  const rows = read.refs;
+  const read = useCheckoutBranchList(hostId, cwd, debouncedQuery);
+  const isSwitching = useListened(
+    solus.git.changes,
+    () => cwd !== null && solus.git.workOf(hostId, cwd) !== null,
+  );
+  const mayWriteGit = useListened(solus.connections.changes, () =>
+    solus.connections.may(hostId, "host.git.write"),
+  );
+  const rows = read.data?.refs ?? NO_BRANCHES;
   const base = controller?.run.worktreeBaseBranch;
   return (
     <BranchPickerScreen
       title={base ? gt("Base branch") : gt("Branch")}
-      project={
-        directory.projects.find(
-          (p) => p.environmentId === props.environmentId && p.workspaceRoot === cwd,
-        ) ?? null
-      }
+      folderPath={cwd}
       branches={filterNewTaskBranches(rows, query)}
       selectedBranchName={
         base ?? controller?.checkoutBranch ?? rows.find((b) => b.current)?.name ?? null
@@ -459,47 +406,38 @@ function HostBranchPicker(props: { environmentId: string; threadId: string }) {
       query={query}
       onQueryChange={setQuery}
       loading={debouncedQuery !== normalizedQuery || (read.isPending && !read.data)}
-      error={controller ? read.error : gt("Session unavailable")}
-      refreshing={read.isFetchingNextPage}
+      error={
+        controller
+          ? read.error && errorDisplayMessage(read.error, m)
+          : gt("Session unavailable")
+      }
+      refreshing={read.isLoadingMore}
       hasMore={read.data?.nextCursor != null}
       onRefresh={read.refresh}
-      onLoadMore={read.loadNext}
+      onLoadMore={read.loadMore}
       selectionDisabled={
-        busy ||
-        !controller?.mayDrive ||
-        !controller.canChooseStart ||
-        !solus.connections.may(props.environmentId, "host.git.write")
+        isSwitching || !controller?.mayDrive || !controller.canChooseStart || !mayWriteGit
       }
       onSelect={async (branch) => {
-        if (
-          !controller?.mayDrive ||
-          !controller.canChooseStart ||
-          controller.run.workingDirectory !== cwd ||
-          !cwd ||
-          pending.current ||
-          !solus.connections.may(props.environmentId, "host.git.write")
-        )
-          return;
-        pending.current = true;
-        setBusy(true);
+        if (!controller?.canChooseStart || cwd === null) return;
         void Haptics.selectionAsync();
-        const release = navigation.addListener("beforeRemove", (event) => event.preventDefault());
-        try {
-          if (base) controller.chooseWorktreeBase(branch.name);
-          else {
-            const error = await controller.chooseCheckoutBranch(
-              { name: branch.name, remoteOnly: !!branch.isRemote },
-              { create: false, cwd },
+        if (base) controller.chooseWorktreeBase(branch.name);
+        else {
+          const release = navigation.addListener("beforeRemove", (event) => event.preventDefault());
+          const result = await settle(() =>
+            solus.git.switchBranch(
+              sessionCheckout(controller, cwd),
+              { name: branch.name, remoteOnly: branch.remoteOnly },
+              { create: false },
+            ),
+          ).finally(release);
+          if (!result.ok) {
+            Dialog.alert(
+              gt("Could not switch branch"),
+              errorDisplayMessage(result.error, m) ?? String(result.error),
             );
-            if (error) {
-              Dialog.alert("Could not switch branch", error);
-              return;
-            }
+            return;
           }
-        } finally {
-          release();
-          pending.current = false;
-          setBusy(false);
         }
         if (navigation.isFocused()) navigation.goBack();
       }}
@@ -507,122 +445,10 @@ function HostBranchPicker(props: { environmentId: string; threadId: string }) {
   );
 }
 
-function FlowBranchPicker() {
-  const gt = useGT();
-  const flow = useNewTaskFlow();
-  const canWriteSourceControl = useEnvironmentScope(
-    flow.selectedProject?.environmentId ?? null,
-    AuthSourceControlWriteScope,
-  );
-  const navigation = useNavigation();
-  const readRefs = useAtomCommand(vcsEnvironment.readRefs, { reportFailure: false });
-  const switchRef = useAtomCommand(vcsEnvironment.switchRef, { reportFailure: false });
-  const [switchingBranchName, setSwitchingBranchName] = useState<string | null>(null);
-  const selectingBranchNameRef = useRef<string | null>(null);
-  const [branchQuery, setBranchQuery] = useState("");
-  const branchSearchQuery = sanitizeNewRefName(branchQuery);
-  const debouncedBranchQuery = useDebouncedValue(branchSearchQuery, BRANCH_SEARCH_DEBOUNCE_MS);
-  const branchState = usePaginatedBranches({
-    environmentId: flow.selectedProject?.environmentId ?? null,
-    cwd: flow.selectedProject?.workspaceRoot || null,
-    query: debouncedBranchQuery,
-  });
-  const branchesLoading =
-    branchSearchQuery !== debouncedBranchQuery ||
-    (branchState.isPending && branchState.data === null);
-  const refreshBranches = () => {
-    if (!flow.selectedProject) return;
-    setPendingConnectionError(null);
-    branchState.refresh();
-  };
-
-  const selectBranch = async (branch: VcsRef) => {
-    const needsCheckout = shouldCheckoutNewTaskBranch({
-      branchIsCurrent: branch.current,
-      branchWorktreePath: branch.worktreePath,
-      workspaceMode: flow.workspaceMode,
-    });
-    if (selectingBranchNameRef.current !== null || (needsCheckout && !canWriteSourceControl)) {
-      return;
-    }
-    selectingBranchNameRef.current = branch.name;
-    void Haptics.selectionAsync();
-
-    const project = flow.selectedProject;
-    if (!project) {
-      selectingBranchNameRef.current = null;
-      return;
-    }
-    setSwitchingBranchName(branch.name);
-    const releaseRemovalGuard = navigation.addListener("beforeRemove", (event) => {
-      event.preventDefault();
-    });
-    const result = await checkoutNewTaskBranch({
-      branch,
-      project,
-      workspaceMode: flow.workspaceMode,
-      readRefs,
-      switchRef,
-    }).finally(releaseRemovalGuard);
-    setSwitchingBranchName(null);
-    if (result._tag === "Failure") {
-      selectingBranchNameRef.current = null;
-      if (navigation.isFocused() && !isAtomCommandInterrupted(result)) {
-        const error = squashAtomCommandFailure(result);
-        Dialog.alert(
-          gt("Could not switch branch"),
-          errorDisplayMessage(error, m) ?? gt("The branch could not be checked out."),
-        );
-      }
-      return;
-    }
-
-    flow.selectBranch(result.value);
-    if (!navigation.isFocused()) {
-      selectingBranchNameRef.current = null;
-      return;
-    }
-    navigation.goBack();
-    selectingBranchNameRef.current = null;
-  };
-
-  return (
-    <BranchPickerScreen
-      title={flow.workspaceMode === "worktree" ? gt("Base branch") : gt("Branch")}
-      project={flow.selectedProject}
-      branches={filterNewTaskBranches(branchState.refs, branchQuery)}
-      selectedBranchName={
-        flow.selectedBranchName ??
-        flow.availableBranches.find((branch) => branch.current)?.name ??
-        flow.availableBranches.find((branch) => branch.isDefault)?.name ??
-        null
-      }
-      query={branchQuery}
-      onQueryChange={setBranchQuery}
-      loading={branchesLoading}
-      error={branchState.error}
-      refreshing={branchState.isFetchingNextPage}
-      hasMore={branchState.data?.nextCursor !== null && branchState.data?.nextCursor !== undefined}
-      onRefresh={refreshBranches}
-      onLoadMore={branchState.loadNext}
-      selectionDisabled={switchingBranchName !== null}
-      onSelect={selectBranch}
-      worktree={
-        flow.workspaceMode === "worktree"
-          ? {
-              startFromOrigin: flow.startFromOrigin,
-              onChangeStartFromOrigin: flow.setStartFromOrigin,
-            }
-          : undefined
-      }
-    />
-  );
-}
-
 export function NewTaskRepositoriesPickerRouteScreen({
   route,
-}: StaticScreenProps<{ environmentId: string; threadId: string } | undefined>) {
-  return route.params ? <HostRepositoriesPicker {...route.params} /> : <FlowRepositoriesPicker />;
+}: StaticScreenProps<{ environmentId: string; threadId: string }>) {
+  return <HostRepositoriesPicker {...route.params} />;
 }
 
 function HostRepositoriesPicker(props: { environmentId: string; threadId: string }) {
@@ -648,20 +474,9 @@ function DraftRepositoriesPicker(props: { store: ConversationStore }) {
   );
 }
 
-function FlowRepositoriesPicker() {
-  const flow = useNewTaskFlow();
-  return (
-    <RepositoriesPickerScreen
-      choices={flow.worktreeRepositoryChoices}
-      selection={flow.worktreeRepositorySelection}
-      onChange={flow.setWorktreeRepositories}
-    />
-  );
-}
-
 function RepositoriesPickerScreen(props: {
   readonly choices: ReadonlyArray<WorktreeRepositoryOption> | null;
-  readonly selection: WorktreeRepositorySelection;
+  readonly selection: WorktreeRepositoryRunSelection;
   readonly onChange: (repositoryPaths: ReadonlyArray<string>) => void;
 }) {
   const gt = useGT();
@@ -765,8 +580,8 @@ function RepositoriesPickerScreen(props: {
 
 export function BranchPickerScreen(props: {
   readonly title: string;
-  readonly project: EnvironmentProject | null;
-  readonly branches: readonly VcsRef[];
+  readonly folderPath: string | null;
+  readonly branches: readonly BranchRef[];
   readonly selectedBranchName: string | null;
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
@@ -777,17 +592,12 @@ export function BranchPickerScreen(props: {
   readonly onRefresh: () => void;
   readonly onLoadMore: () => void;
   readonly selectionDisabled?: boolean;
-  readonly onSelect: (branch: VcsRef) => void;
-  readonly worktree?: {
-    readonly startFromOrigin: boolean;
-    readonly onChangeStartFromOrigin: (value: boolean) => void;
-  };
+  readonly onSelect: (branch: BranchRef) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  useRefreshBranchesOnFocus(props.project?.environmentId, props.project?.workspaceRoot);
   const search: AppBarSearch = {
     value: props.query,
     onChangeText: props.onQueryChange,
@@ -812,7 +622,7 @@ export function BranchPickerScreen(props: {
     paddingTop: 16,
   };
 
-  const renderBranch = ({ item, index }: { readonly item: VcsRef; readonly index: number }) => (
+  const renderBranch = ({ item, index }: { readonly item: BranchRef; readonly index: number }) => (
     <SelectionRow
       icon="arrow.triangle.branch"
       disabled={props.selectionDisabled ?? false}
@@ -820,25 +630,10 @@ export function BranchPickerScreen(props: {
       isLast={index === props.branches.length - 1}
       onPress={() => props.onSelect(item)}
       selected={selectedBranchName === item.name}
-      subtitle={branchBadgeLabel({ branch: item, project: props.project }, m)?.toUpperCase()}
+      subtitle={branchBadgeLabel(item, props.folderPath, m)?.toUpperCase()}
       title={item.name}
     />
   );
-
-  const branchListHeader = props.worktree ? (
-    <View
-      className={cn(
-        "mb-3 overflow-hidden",
-        Platform.OS === "android" ? "rounded-[28px]" : "rounded-2xl",
-      )}
-    >
-      <ToggleRow
-        onValueChange={props.worktree.onChangeStartFromOrigin}
-        title={gt("Start from remote")}
-        value={props.worktree.startFromOrigin}
-      />
-    </View>
-  ) : null;
 
   const branchContent =
     props.branches.length === 0 ? (
@@ -849,7 +644,6 @@ export function BranchPickerScreen(props: {
         scrollEnabled={false}
         showsVerticalScrollIndicator={false}
       >
-        {branchListHeader}
         <View
           className="flex-1 items-center justify-center gap-3 px-4"
           style={{
@@ -886,9 +680,8 @@ export function BranchPickerScreen(props: {
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         keyboardShouldPersistTaps="handled"
         keyExtractor={(branch) =>
-          `${branch.remoteName ?? "local"}:${branch.name}:${branch.worktreePath ?? ""}`
+          `${branch.remoteOnly ? "remote" : "local"}:${branch.name}:${branch.worktreePath ?? ""}`
         }
-        ListHeaderComponent={branchListHeader}
         ListFooterComponent={
           props.refreshing ? (
             <View className="items-center py-4">

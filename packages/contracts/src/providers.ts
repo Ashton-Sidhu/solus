@@ -159,6 +159,7 @@ export interface PullRequest {
   mergeStateStatus: string | null
   requiredApprovingReviewCount?: number | null
   capabilities: PrReviewCapabilities
+  viewer?: string
   viewerPermissions: PrViewerPermissions
   reactions?: PrReactions
   requestedReviewers?: PrRequestedReviewer[]

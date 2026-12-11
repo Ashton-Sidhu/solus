@@ -1,12 +1,11 @@
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { AsyncResult } from "effect/reactivity";
+import { questionAttachmentDraftKey } from "@solus-mobile/features/composer/question-attachments";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
 import * as Dialog from "../../components/ui/Dialog";
 import { TextInputWrapper } from "expo-paste-input";
 import { AppTextInput as TextInput } from "../../components/ui/AppText";
 import { useNativePaste } from "../../lib/useNativePaste";
-import { convertPastedImagesToAttachments } from "../../lib/composerImages";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type EnvironmentId, type ThreadId, type UserInputQuestion } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@solus-mobile/lib/client/contracts/chatAttachment";
 import { View, type TextInputInstance } from "react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
@@ -17,26 +16,21 @@ import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@solus/contracts/rpc";
 import { m } from "../../i18n/messages";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
-import { appAtomRegistry } from "../../state/atom-registry";
 import {
   appendComposerDraftAttachments,
-  composerDraftsAtom,
+  getComposerDraftSnapshot,
   useComposerDraft,
   removeComposerDraftAttachment,
-} from "../../state/use-composer-drafts";
-import { questionAttachmentDraftKey } from "../../state/question-attachments";
-import {
-  pickQuestionAttachments,
-  startQuestionImagePreparation,
-} from "../../state/question-attachment-preparation";
+} from "./composer-drafts";
+import { pasteQuestionAttachments, pickQuestionAttachments } from "./question-attachments";
 
 export function QuestionAttachments(props: {
-  environmentId: EnvironmentId;
-  threadId: ThreadId;
+  hostId: string;
+  sessionId: string;
   attachmentAccess?: { accountScope: string; canUpload: boolean } | undefined;
-  requestId: string;
-  question: UserInputQuestion;
-  questions: ReadonlyArray<UserInputQuestion>;
+  questionId: string;
+  itemId: string;
+  itemIds: ReadonlyArray<string>;
   disabled: boolean;
   value: string;
   onChangeText: (value: string) => void;
@@ -49,7 +43,6 @@ export function QuestionAttachments(props: {
   const focusedRef = useRef(false);
   const onInputFocusChange = props.onInputFocusChange;
   const pickerScope = useRef<{ active: boolean }>({ active: false });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens a scope that native picker and paste callbacks check, and closes it on unmount
   useEffect(() => {
     const scope = { active: true };
     pickerScope.current = scope;
@@ -60,52 +53,44 @@ export function QuestionAttachments(props: {
   const releaseFocus = useEffectEvent(() => {
     if (focusedRef.current) onInputFocusChange?.(false);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases keyboard ownership on unmount, since an unmounted native input never emits blur
   useEffect(() => () => releaseFocus(), []);
   const inputRef = useRef<TextInputInstance>(null);
   const [initialText] = useState(props.value);
   const nativeText = useRef(props.value);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes an option selection's cleared draft into the uncontrolled native input
   useEffect(() => {
     if (props.value !== "" || nativeText.current === "") return;
     nativeText.current = "";
     inputRef.current?.clear();
   }, [props.value]);
-  const { environmentId, threadId, attachmentAccess } = props;
+  const { hostId, sessionId, attachmentAccess } = props;
   const key = questionAttachmentDraftKey(
-    environmentId, threadId, props.requestId, props.question.id, attachmentAccess?.accountScope,
+    hostId, sessionId, props.questionId, props.itemId, attachmentAccess?.accountScope,
   );
   const draft = useComposerDraft(attachmentAccess ? key : null);
-  const append = (
-    key: string,
-    attachments: Parameters<typeof appendComposerDraftAttachments>[1],
-  ) => {
-    const current = appAtomRegistry.get(composerDraftsAtom);
-    const otherCount = props.questions.reduce((count, question) => {
+  const append = (attachments: Parameters<typeof appendComposerDraftAttachments>[1]) => {
+    const otherCount = props.itemIds.reduce((count, itemId) => {
       const target = questionAttachmentDraftKey(
-        environmentId,
-        threadId,
-        props.requestId,
-        question.id,
+        hostId,
+        sessionId,
+        props.questionId,
+        itemId,
         attachmentAccess?.accountScope,
       );
-      return target === key ? count : count + (current[target]?.attachments.length ?? 0);
+      return target === key ? count : count + getComposerDraftSnapshot(target).attachments.length;
     }, 0);
     return appendComposerDraftAttachments(key, attachments, {
       maxAttachments: Math.max(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS - otherCount),
     });
   };
+  const scopeOf = (picker: { active: boolean }) => ({
+    draftKey: key,
+    isActive: () => picker.active,
+    append,
+  });
   const paste = useNativePaste((uris) => {
     const scope = pickerScope.current;
     if (props.disabled || !attachmentAccess?.canUpload) return;
-    const preparation = startQuestionImagePreparation(key);
-    void convertPastedImagesToAttachments({ uris })
-      .then((result) =>
-        preparation.complete(result, {
-          isActive: () => scope.active,
-          append: (attachments) => append(key, attachments),
-        }),
-      )
+    void pasteQuestionAttachments(scopeOf(scope), uris)
       .then(({ error, rejected }) => {
         const problems = [
           ...(error ? [error] : []),
@@ -118,33 +103,21 @@ export function QuestionAttachments(props: {
           gt("Could not paste image"),
           errorDisplayMessage(error, m) ?? gt("Try again."),
         ),
-      )
-      .finally(preparation.finish);
+      );
   });
-  if (props.question.allowCustomAnswer === false) return null;
   const attachments = draft.attachments;
   const pick = async (kind: "media" | "files") => {
     const scope = pickerScope.current;
-    const picked = await settlePromise(async () => {
-      const result = await pickQuestionAttachments({
-        key,
-        kind,
-        maxUploadBytes: MAX_ATTACHMENT_UPLOAD_BYTES,
-        isActive: () => scope.active,
-        append: (attachments) => append(key, attachments),
-      });
-      if (result.error || result.rejected > 0)
-        Dialog.alert(gt("Could not attach file"), result.error ?? gt("Too many attachments."));
-    });
-    if (AsyncResult.isFailure(picked)) {
-      const error = squashAtomCommandFailure(picked);
-      Dialog.alert(gt("Could not attach file"), errorDisplayMessage(error, m) ?? gt("Try again."));
+    const picked = await settle(() => pickQuestionAttachments(scopeOf(scope), kind, MAX_ATTACHMENT_UPLOAD_BYTES));
+    if (!picked.ok) {
+      Dialog.alert(gt("Could not attach file"), errorDisplayMessage(picked.error, m) ?? gt("Try again."));
+    } else if (picked.value.error || picked.value.rejected > 0) {
+      Dialog.alert(gt("Could not attach file"), picked.value.error ?? gt("Too many attachments."));
     }
   };
   return (
     <View className="gap-2">
       <ComposerAttachmentStrip
-        environmentId={environmentId}
         attachments={attachments}
         onRemove={(id) => {
           if (!props.disabled) removeComposerDraftAttachment(key, id);
@@ -155,8 +128,8 @@ export function QuestionAttachments(props: {
         }
         onPressDocument={(attachment) =>
           navigation.navigate("ThreadAttachment", {
-            environmentId: String(environmentId),
-            threadId: String(threadId),
+            environmentId: hostId,
+            threadId: sessionId,
             attachmentId: attachment.id,
             name: attachment.name,
             mimeType: attachment.mimeType,
@@ -173,8 +146,6 @@ export function QuestionAttachments(props: {
             <TextInput
               ref={inputRef}
               defaultValue={initialText}
-              multiline={props.question.initialAnswer !== undefined}
-              submitBehavior={props.question.initialAnswer !== undefined ? "newline" : undefined}
               editable={!props.disabled}
               onChangeText={(text) => {
                 nativeText.current = text;

@@ -11,7 +11,8 @@ import {
   androidHomeFabPosition,
   type AndroidHomeFabLayout as SharedAndroidHomeFabLayout,
 } from "./AndroidHomeFab.shared";
-import { useWorkspaceState } from "../../state/workspace";
+import { useListened } from "@solus-mobile/app/app-context";
+import { solus } from "../../runtime";
 import { FabScrollContext, FabTopContext } from "./FabScrollContext";
 import { updateFabScroll } from "./fab-scroll";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
@@ -29,7 +30,7 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
   const { appearance } = useAppearancePreferences();
   const { fontScale } = useWindowDimensions();
   const [layoutWidth, setLayoutWidth] = useState<number | null>(null);
-  const { state } = useWorkspaceState();
+  const hasHosts = useListened(solus.registry.changes, () => solus.registry.hosts().length > 0);
   const [expanded, setExpanded] = useState(true);
   const { scale, fabSize } = useAndroidControlSizing();
   const enabledTabs = useEnabledNavigationTabs();
@@ -58,7 +59,7 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
   const showFab =
     !props.disabled &&
     (!props.sidebar || floatingTabsEnabled) &&
-    state.hasConnections &&
+    hasHosts &&
     layoutWidth !== null;
   const fabPosition = androidHomeFabPosition(insets.bottom, props.sidebar);
   const fabTop = showFab && !floatingTabsEnabled ? fabPosition.bottom + size : undefined;

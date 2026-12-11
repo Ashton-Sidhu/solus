@@ -53,7 +53,7 @@ import type { HostOrganizationsStatus } from './organization-scope'
 import type { UplinkStatus } from './uplink'
 import type { TailscaleServeStatus } from './host-api'
 import type { WorkReviewsChanged } from './work-review'
-import type { NotificationsChanged } from './notification-hub'
+import type { NotificationsChanged } from './notifications'
 import type { WorkLiveAwarenessEvent, WorkLiveStateEvent, WorkLiveUpdateEvent } from './work-live'
 import { z } from 'zod'
 

@@ -1,11 +1,9 @@
 import type { NavigationState } from "@react-navigation/native";
-import {
-  EnvironmentId,
-  IssueTrackerKind,
-  ProjectId,
-  type IssueListEntry,
-  type IssueRef,
-} from "@t3tools/contracts";
+import { issueRowKey } from "@solus-mobile/features/issues/lib/issue-list";
+import type { IssueTarget } from "@solus-mobile/features/issues/lib/issue-view";
+import type { IssueSummary } from "@solus/contracts/task-types";
+
+const EXTERNAL_TRACKER = "external";
 
 export type IssueParams = {
   readonly environmentId: string;
@@ -15,63 +13,53 @@ export type IssueParams = {
   readonly scope: string;
   readonly issueKey: string;
   readonly issueUrl?: string;
-  readonly solusTaskId?: string;
-  readonly initialSummary?: IssueListEntry & { readonly solusTaskId?: string };
 };
 
-export function issueTarget(params: IssueParams) {
-  const taskId = params.solusTaskId ?? params.initialSummary?.solusTaskId;
-  const input: IssueRef & { taskId?: string; issueUrl?: string } = {
-    projectId: ProjectId.make(params.projectId),
-    tracker: IssueTrackerKind.make(params.tracker),
-    ...(params.host ? { host: params.host } : {}),
-    scope: params.scope,
-    key: params.issueKey,
-    ...(taskId && { taskId }),
-    ...(params.issueUrl && { issueUrl: params.issueUrl }),
+export function listedIssueParams(
+  hostId: string,
+  task: Pick<IssueSummary, "id" | "providerId">,
+): IssueParams {
+  return {
+    environmentId: hostId,
+    projectId: "~",
+    tracker: task.providerId,
+    scope: task.providerId,
+    issueKey: task.id,
   };
-  return { environmentId: EnvironmentId.make(params.environmentId), input };
 }
 
-export function issueIdentity({ initialSummary, ...identity }: IssueParams) {
-  const taskId = identity.solusTaskId ?? initialSummary?.solusTaskId;
-  return taskId ? { ...identity, solusTaskId: taskId } : identity;
+export function externalIssueParams(hostId: string, address: URL): IssueParams {
+  return {
+    environmentId: hostId,
+    projectId: "~",
+    tracker: EXTERNAL_TRACKER,
+    host: address.hostname,
+    scope: address.hostname,
+    issueKey: address.href,
+    issueUrl: address.href,
+  };
 }
 
-export function issueParamsKey(
-  params: Pick<IssueParams, "environmentId" | "projectId" | "host" | "scope" | "issueKey">,
-) {
-  return [
-    params.environmentId,
-    params.projectId,
-    (params.host ?? "").toLowerCase(),
-    params.scope.toLowerCase(),
-    params.issueKey,
-  ].join("\u0000");
+export function issueOf(params: IssueParams): {
+  readonly hostId: string;
+  readonly taskId: string | null;
+  readonly target: IssueTarget;
+} {
+  const url = params.issueUrl ?? (params.tracker === EXTERNAL_TRACKER ? params.issueKey : null);
+  return url === null
+    ? { hostId: params.environmentId, taskId: params.issueKey, target: { taskId: params.issueKey } }
+    : { hostId: params.environmentId, taskId: null, target: { url } };
 }
 
-export function isSelectedIssueRow(
-  selectedKey: string | null | undefined,
-  row: Readonly<Record<"environmentId" | "projectId" | "host" | "scope" | "key", string>>,
-) {
-  return [row.host, ""].some(
-    (host) => selectedKey === issueParamsKey({ ...row, issueKey: row.key, host }),
-  );
+export function issueParamsKey(params: Pick<IssueParams, "environmentId" | "issueKey">) {
+  return issueRowKey(params.environmentId, params.issueKey);
 }
 
 export function selectedIssueKeyOf(params: object | undefined) {
-  const value = params as Partial<Record<keyof IssueParams, unknown>> | undefined;
-  return typeof value?.environmentId === "string" &&
-    typeof value.projectId === "string" &&
-    typeof value.scope === "string" &&
-    typeof value.issueKey === "string"
-    ? issueParamsKey({
-        environmentId: value.environmentId,
-        projectId: value.projectId,
-        scope: value.scope,
-        issueKey: value.issueKey,
-        ...(typeof value.host === "string" ? { host: value.host } : {}),
-      })
+  const value: { readonly environmentId?: unknown; readonly issueKey?: unknown } | undefined =
+    params;
+  return typeof value?.environmentId === "string" && typeof value.issueKey === "string"
+    ? issueParamsKey({ environmentId: value.environmentId, issueKey: value.issueKey })
     : null;
 }
 

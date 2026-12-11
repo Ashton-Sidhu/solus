@@ -1,7 +1,7 @@
 <script lang="ts">
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { MODEL_PROFILES, REASONING_EFFORT_LABELS, type AgentId, type ModelProfile } from "@solus/contracts/types";
-  import type { ModelOptions } from "@solus/contracts/settings";
+  import { MAX_INSTRUCTIONS, type ModelOptions } from "@solus/contracts/settings";
   import { providerDefaultModel, providerModelOptions } from "@solus/contracts/provider-model-settings";
   import { getSettingsContext, getWorkspaceContext } from "../../contexts";
   import { Switch } from "../ui/switch";
@@ -10,7 +10,9 @@
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import { managedSetting } from "./policy/managed-setting.svelte";
-  import EditorField from "../code-editor/EditorField.svelte";
+  import SavedTextField from "../code-editor/SavedTextField.svelte";
+  import { saveModelInstructions } from "./lib/model-instructions.svelte";
+  import { savedOrProblem } from "./lib/unsaved-settings";
 
   let { provider, label, description, modelProfiles }: { provider: AgentId; label: string; description?: string; modelProfiles?: Record<string, ModelProfile> } = $props();
   const settings = getSettingsContext();
@@ -39,15 +41,6 @@
     workspace.config.refreshDefaultModel(provider);
   }
 
-  let instructionError = $state(false);
-
-  function setInstructions(value: string) {
-    if (!modelId) return;
-    const next = { ...$state.snapshot(settings.modelInstructions) };
-    if (value) next[modelId] = value;
-    else delete next[modelId];
-    instructionError = !settings.setPersonal("modelInstructions", next);
-  }
 </script>
 
 <SettingsSection {label} {description}>
@@ -74,8 +67,17 @@
     {/if}
     <SettingsRow {...settingsDefinitions["providers.model-instructions"]} managed={managedSetting("modelInstructions")} >
       {#snippet body()}
-        <EditorField language="markdown" label="{label} model instructions" value={settings.modelInstructions[modelId] ?? ""} onChange={setInstructions} placeholder="Run the tests before you finish. Keep each change small and explain the risk." />
-        {#if instructionError}<p role="alert" class="mt-2 text-sm text-destructive">These instructions could not be saved. The settings size limit was reached.</p>{/if}
+        {#key modelId}
+          <SavedTextField
+            draftKey="settings/model-instructions/{modelId}"
+            language="markdown"
+            label="{label} model instructions"
+            value={settings.modelInstructions[modelId] ?? ""}
+            onSave={(text) => savedOrProblem(saveModelInstructions(settings, modelId, text))}
+            maxLength={MAX_INSTRUCTIONS}
+            placeholder="Run the tests before you finish. Keep each change small and explain the risk."
+          />
+        {/key}
       {/snippet}
     </SettingsRow>
     <SettingsRow {...settingsDefinitions["providers.reset-model-options"]}>

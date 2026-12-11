@@ -1,4 +1,4 @@
-import type { EnvironmentIssueEntry } from "@t3tools/client-runtime/issue-list";
+import type { IssueRow } from "@solus-mobile/features/issues/lib/issue-list";
 import { useGT } from "gt-react-native";
 import { memo } from "react";
 import { Pressable, View } from "react-native";
@@ -14,16 +14,16 @@ import {
   THREAD_LIST_V2_SIDEBAR_ROW_CONTAINER_STYLE,
   THREAD_LIST_V2_SIDEBAR_ROW_STYLE,
 } from "../threads/thread-list-v2-row-appearance";
-import { issueStatus } from "./issuePresentation";
+import { issueActor, issueStatus } from "./issuePresentation";
 
 export const IssueListRow = memo(function IssueListRow(props: {
-  readonly item: EnvironmentIssueEntry;
-  readonly onSelect: (item: EnvironmentIssueEntry) => void;
+  readonly item: IssueRow;
+  readonly onSelect: (item: IssueRow) => void;
   readonly selected: boolean;
   readonly sidebar: boolean;
 }) {
   const gt = useGT();
-  const { item } = props;
+  const { task } = props.item;
   const foreground = props.selected
     ? selectedThreadRowColors.foregroundClassName
     : props.sidebar
@@ -34,27 +34,29 @@ export const IssueListRow = memo(function IssueListRow(props: {
     : props.sidebar
       ? "text-drawer-foreground-muted"
       : "text-foreground-muted";
-  const status = issueStatus(item.state);
+  const status = issueStatus(task);
+  const reference = task.reference ?? task.providerId;
+  const commentCount = task.commentCount ?? 0;
   return (
     <View style={props.sidebar ? THREAD_LIST_V2_SIDEBAR_ROW_CONTAINER_STYLE : undefined}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected: props.selected }}
         accessibilityLabel={[
-          gt("Issue {key}", { key: item.displayKey }),
-          item.title,
+          gt("Issue {key}", { key: reference }),
+          task.title,
           status.label,
-          gt("by {author}", { author: item.author?.login ?? gt("unknown author") }),
-          item.labels.length ? item.labels.map((label) => label.name).join(", ") : null,
-          item.commentCount
+          gt("by {author}", { author: task.author?.login ?? gt("unknown author") }),
+          task.labels.length ? task.labels.join(", ") : null,
+          commentCount
             ? gt("{count, plural, one {{count} comment} other {{count} comments}}", {
-                count: item.commentCount,
+                count: commentCount,
               })
             : null,
         ]
           .filter(Boolean)
           .join(", ")}
-        onPress={() => props.onSelect(item)}
+        onPress={() => props.onSelect(props.item)}
         style={props.sidebar ? THREAD_LIST_V2_SIDEBAR_ROW_STYLE : undefined}
         className={cn(
           "flex-row gap-3 overflow-hidden",
@@ -74,15 +76,12 @@ export const IssueListRow = memo(function IssueListRow(props: {
           )}
         >
           <View className="flex-row items-center gap-1.5">
-            <PullRequestAvatar actor={item.author} size={16} />
+            <PullRequestAvatar actor={issueActor(task.author)} size={16} />
             <Text className={cn("min-w-0 flex-1 text-xs", muted)} numberOfLines={1}>
-              { }
-              {item.displayKey.startsWith(`${item.scope}-`)
-                ? item.displayKey
-                : `${item.scope} ${item.displayKey}`}
+              {reference}
             </Text>
             <Text className={cn("text-2xs tabular-nums", muted)}>
-              <RelativeTime timestamp={item.updatedAt} />
+              <RelativeTime timestamp={new Date(task.updatedAt).toISOString()} />
             </Text>
           </View>
           <Text
@@ -90,22 +89,22 @@ export const IssueListRow = memo(function IssueListRow(props: {
             numberOfLines={2}
             ellipsizeMode="tail"
           >
-            {item.title}
+            {task.title}
           </Text>
-          {item.labels.length > 0 || item.commentCount > 0 ? (
+          {task.labels.length > 0 || commentCount > 0 ? (
             <View className="flex-row items-center gap-1.5">
               <View className="min-w-0 flex-1 flex-row items-center gap-1">
-                {item.labels.slice(0, 2).map((label) => (
-                  <ListRowLabel key={label.name} label={label} textClassName={muted} />
+                {task.labels.slice(0, 2).map((name) => (
+                  <ListRowLabel key={name} label={{ name, color: null }} textClassName={muted} />
                 ))}
-                {item.labels.length > 2 ? (
-                  <Text className={cn("shrink-0 text-2xs", muted)}>+{item.labels.length - 2}</Text>
+                {task.labels.length > 2 ? (
+                  <Text className={cn("shrink-0 text-2xs", muted)}>+{task.labels.length - 2}</Text>
                 ) : null}
               </View>
-              {item.commentCount > 0 ? (
+              {commentCount > 0 ? (
                 <View className="shrink-0 flex-row items-center gap-1">
                   <SymbolView name="bubble.left" size={12} tintColorClassName="accent-icon-muted" />
-                  <Text className={cn("text-2xs tabular-nums", muted)}>{item.commentCount}</Text>
+                  <Text className={cn("text-2xs tabular-nums", muted)}>{commentCount}</Text>
                 </View>
               ) : null}
             </View>

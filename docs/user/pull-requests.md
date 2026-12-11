@@ -69,11 +69,11 @@ parts:
   **Merged**. The caret shows only when its menu has a choice, for example
   another merge method or auto-merge. On a narrow pane, the move shows a short
   label, for example **Merge**.
-- The sparkle starts an agent on the pull request. It shows when the pull
-  request has a checkout.
+- **Agent review** opens a menu of reviews that an agent can do. It shows when
+  the pull request has a checkout.
 
 A composer opens in the place of the capsule. When you close the composer, the
-capsule shows again. A dot on **Comment** or on the sparkle shows a draft that
+capsule shows again. A dot on **Comment** or on **Agent review** shows a draft that
 you did not send.
 
 Solus saves an unsent top-level comment on this device for the current account
@@ -89,6 +89,27 @@ request.
 
 Review Mode does not show the capsule. It shows the move in its status card
 and keeps the comment button in the corner.
+
+## Review a pull request with an agent
+
+On desktop and web, select **Agent review** on the pull request page.
+
+- Select a saved review to start it. The menu shows the model and the reasoning
+  of each one. If this host cannot run the model, the menu shows the reason.
+- Select **Custom review…** to write your own prompt and select a model. **Save
+  review** adds the prompt to your saved reviews.
+- Select **Edit saved reviews** to open **Settings → Review**.
+
+The review runs in a new session in the worktree of the pull request. The agent
+reports what it finds in that session. It is told not to change files and not to
+post comments. If a custom review starts with a slash command, Solus sends your
+text as it is.
+
+Solus starts with four saved reviews: Full review, Security, Bugs and
+regressions, and Test coverage. In **Settings → Review → Saved reviews**, you can
+edit, duplicate, move, or delete them, and add your own. Option+Up and
+Option+Down move the selected review. Your saved reviews are part of your
+personal settings, so you have them on each of your devices.
 
 ## Remove a pull request from a session
 

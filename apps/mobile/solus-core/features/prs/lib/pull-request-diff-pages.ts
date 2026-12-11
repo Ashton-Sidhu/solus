@@ -1,11 +1,12 @@
 import type { PrDiffSlice } from '@solus/contracts/providers'
 
-
 export interface PullRequestDiffPage {
   cursor: string | null
   patch: string
   truncated: boolean
   nextCursor: string | null
+  omittedFileStats?: PrDiffSlice['omittedFileStats']
+  withheldFilesReadable?: boolean
 }
 
 export function retainPullRequestDiffPage(
@@ -15,6 +16,8 @@ export function retainPullRequestDiffPage(
 ): readonly PullRequestDiffPage[] {
   const index = pages.findIndex((page) => page.cursor === cursor)
   const page: PullRequestDiffPage = { cursor, patch: slice.patch, truncated: slice.truncated, nextCursor: slice.nextCursor }
+  if (slice.omittedFileStats) page.omittedFileStats = slice.omittedFileStats
+  if (slice.withheldFilesReadable !== undefined) page.withheldFilesReadable = slice.withheldFilesReadable
   if (index === -1) return [...pages, page]
   const previous = pages[index]!
   if (previous.patch === page.patch && previous.truncated === page.truncated && previous.nextCursor === page.nextCursor) return pages
@@ -31,8 +34,4 @@ export function pullRequestDiffPatch(pages: readonly PullRequestDiffPage[]): str
 
 export function nextDiffCursor(pages: readonly PullRequestDiffPage[]): string | null {
   return pages.at(-1)?.nextCursor ?? null
-}
-
-export function diffIsTruncated(pages: readonly PullRequestDiffPage[]): boolean {
-  return pages.some((page) => page.truncated)
 }

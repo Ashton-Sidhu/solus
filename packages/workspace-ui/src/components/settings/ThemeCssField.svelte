@@ -3,72 +3,44 @@
   import { THEME_CSS_MAX_LENGTH, themeCssLoadsFiles } from "@solus/contracts/theme-css";
   import { getSettingsContext } from "../../contexts";
   import { applyThemeCss } from "../../contexts/app/theme-css";
-  import EditorField from "../code-editor/EditorField.svelte";
+  import SavedTextField from "../code-editor/SavedTextField.svelte";
+  import { unsavedText } from "../code-editor/lib/unsaved-drafts.svelte";
   import { Button } from "../ui/button";
   import { themeCssCompletion } from "./lib/theme-css-completion";
+  import { savedOrProblem } from "./lib/unsaved-settings";
 
+  const DRAFT_KEY = "settings/theme-css";
   const settings = getSettingsContext();
-
-  let editor: ReturnType<typeof EditorField> | null = $state(null);
-  let draft = $state(settings.themeCss);
-  const loadsFiles = $derived(themeCssLoadsFiles(draft));
-  const isTooLong = $derived(draft.length > THEME_CSS_MAX_LENGTH);
-  const isChanged = $derived(draft !== settings.themeCss);
+  let field = $state<ReturnType<typeof SavedTextField> | null>(null);
 
   onDestroy(() => applyThemeCss(settings.themeCss));
 
-  function edit(next: string) {
-    draft = next;
-    if (!loadsFiles) applyThemeCss(draft);
-  }
-
-  function save() {
-    if (loadsFiles || isTooLong || !isChanged) return;
-    settings.setPersonal("themeCss", draft);
-    editor?.focus();
-  }
-
   function clear() {
-    draft = "";
+    unsavedText.drop(DRAFT_KEY);
     settings.setPersonal("themeCss", "");
     applyThemeCss("");
-    editor?.focus();
-  }
-
-  function revert() {
-    draft = settings.themeCss;
-    applyThemeCss(draft);
+    field?.focus();
   }
 </script>
 
 <div class="space-y-2">
-  <EditorField
-    bind:this={editor}
+  <SavedTextField
+    bind:this={field}
+    draftKey={DRAFT_KEY}
     label="Custom CSS"
     language="css"
-    value={draft}
-    onChange={edit}
+    value={settings.themeCss}
+    onSave={(css) => savedOrProblem(settings.setPersonal("themeCss", css))}
+    onDraft={(css) => { if (!themeCssLoadsFiles(css)) applyThemeCss(css); }}
+    validate={(css) => themeCssLoadsFiles(css) ? "Theme CSS cannot load files: no @import, no image-set(), and url() only with data: or #id." : null}
     maxLength={THEME_CSS_MAX_LENGTH}
-    status={loadsFiles ? { tone: "problem", text: "Loads files" } : null}
     complete={themeCssCompletion}
     placeholder="Type --solus- for a color token, or [ for a stable selector"
-    onSubmit={save}
-    onCancel={isChanged ? revert : undefined}
   />
-  {#if loadsFiles}
-    <p role="alert" class="text-xs text-destructive">
-      Theme CSS cannot load files: no @import, no image-set(), and url() only with data: or #id.
-    </p>
-  {/if}
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <p class="min-w-52 flex-1 text-pretty text-xs text-muted-foreground">
-      The preview shows as you type. Save with ⌘↩, or press Esc to go back to the saved CSS.
-    </p>
-    <div class="flex items-center gap-2">
-      {#if settings.themeCss}
-        <Button size="sm" variant="destructive" class="pointer-coarse:min-h-11" onclick={clear}>Clear</Button>
-      {/if}
-      <Button size="sm" class="pointer-coarse:min-h-11" disabled={loadsFiles || isTooLong || !isChanged} onclick={save}>Save CSS</Button>
-    </div>
+    <p class="min-w-52 flex-1 text-pretty text-[13px] text-muted-foreground">The preview shows as you type.</p>
+    {#if settings.themeCss}
+      <Button size="sm" variant="destructive" class="pointer-coarse:min-h-11" onclick={clear}>Clear</Button>
+    {/if}
   </div>
 </div>

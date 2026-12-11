@@ -10,7 +10,7 @@ import { aclEntry } from '../../sharing/schema'
 import { scopeClause } from '../scope'
 import { session } from '../sessions/schema'
 import { userOfStoredKey } from '../stored-attribution'
-import { recordNotification, type NotificationReader } from './store'
+import { notify, type NotificationReader } from './store'
 
 const grantRowSchema = z.object({
   id: z.string(),
@@ -49,14 +49,14 @@ export async function recordSharedSessions(reader: NotificationReader, now = Dat
   if (!grants.length) return
   await db.transaction(async (tx) => {
     for (const grant of grants) {
-      await recordNotification(tx, {
+      await notify(tx, {
         organizationId: grant.organization_id,
         eventId: `session.shared:${grant.session_id}:${grant.subject_kind}:${grant.subject_id}:${grant.granted_at}`,
         recipients: [personKey],
         facts: grant.subject_kind === 'team' ? { kind: 'session.shared', role: grant.role, teamId: grant.subject_id } : { kind: 'session.shared', role: grant.role },
-        resource: { kind: 'session', sessionId: grant.session_id },
+        subject: { kind: 'session', sessionId: grant.session_id },
         by: { kind: 'user', user: userOfStoredKey(grant.created_by, grant.granted_by_name ?? 'Someone') },
-        summary: { title: (grant.custom_title ?? grant.title ?? 'A session').slice(0, 300) },
+        title: grant.custom_title ?? grant.title ?? 'A session',
         createdAt: grant.granted_at,
       })
     }

@@ -4,10 +4,10 @@ import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { cn } from "../../lib/cn";
-import type { ModelOption } from "../../lib/modelOptions";
+import type { ModelChoice } from "@solus-mobile/features/conversation/lib/model-catalog";
 
 export type ModelRowProps = {
-  readonly option: ModelOption;
+  readonly option: ModelChoice;
   readonly selected: boolean;
   readonly onPress: () => void;
   readonly isFavorite: boolean;
@@ -53,14 +53,14 @@ export function ModelRowContent(
       )}
     >
       <Pressable
-        accessibilityLabel={[props.option.label, props.option.subtitle].filter(Boolean).join(", ")}
+        accessibilityLabel={props.option.label}
         accessibilityRole="radio"
         accessibilityState={{
           checked: props.selected,
-          disabled: props.option.isUnavailable === true || props.option.isHidden === true,
+          disabled: props.option.isHidden,
         }}
         className="min-h-[44px] min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70 android:min-h-[48px]"
-        disabled={props.option.isUnavailable || props.option.isHidden}
+        disabled={props.option.isHidden}
         onPress={props.onPress}
       >
         {props.leadingSelection}
@@ -91,20 +91,7 @@ export function ModelRowContent(
                 {gt("Hidden", { $context: "model is hidden from the picker" })}
               </Text>
             ) : null}
-            {props.option.isUnavailable ? (
-              <Text className="text-xs text-foreground">
-                {gt("Unavailable", { $context: "model cannot be used" })}
-              </Text>
-            ) : null}
           </View>
-          {props.option.subtitle ? (
-            <Text
-              className="text-xs text-foreground-muted"
-              numberOfLines={props.labelNumberOfLines}
-            >
-              {props.option.subtitle}
-            </Text>
-          ) : null}
         </View>
         {props.trailingSelection}
       </Pressable>

@@ -3,27 +3,10 @@ import {
   createProjectFaviconImageLoader,
   PROJECT_FAVICON_MAX_DATA_URL_LENGTH,
   PROJECT_FAVICON_THUMBNAIL_SIZE,
-  type ProjectFaviconEntry,
-} from "@t3tools/client-runtime/project-favicon-cache";
-import * as Effect from "effect/Effect";
-
-import * as MobileDatabase from "../persistence/mobile-database";
+} from "@solus-mobile/lib/client/projectFaviconCache";
+import { clientDatabase } from "@solus-mobile/lib/storage/expo-client-database";
 
 const CACHE_KIND = "project-favicon";
-const CACHE_SCHEMA_VERSION = 1;
-
-let database: MobileDatabase.MobileDatabase["Service"] | undefined;
-
-export function attachProjectFaviconDatabase(service: MobileDatabase.MobileDatabase["Service"]) {
-  database = service;
-}
-
-const runDatabase = <A, E>(
-  use: (database: MobileDatabase.MobileDatabase["Service"]) => Effect.Effect<A, E>,
-) =>
-  database
-    ? Effect.runPromise(use(database))
-    : Promise.reject(new Error("Project icon storage is not attached."));
 
 export async function downscaleProjectFavicon(
   image: { readonly url: string },
@@ -69,32 +52,16 @@ export async function downscaleProjectFavicon(
 
 export const projectFaviconDatabaseCache = createSharedProjectFaviconCache({
   storage: {
-    list: () =>
-      runDatabase((database) =>
-        database.listCache(CACHE_KIND).pipe(
-          Effect.map((payloads) =>
-            payloads.flatMap((payload): Array<unknown> => {
-              try {
-                return [JSON.parse(payload)];
-              } catch {
-                return [];
-              }
-            }),
-          ),
-        ),
-      ),
-    put: (key, entry: ProjectFaviconEntry) =>
-      runDatabase((database) =>
-        database.saveCache(
-          entry.environmentId,
-          CACHE_KIND,
-          key,
-          CACHE_SCHEMA_VERSION,
-          JSON.stringify(entry),
-        ),
-      ),
-    remove: (key, entry) =>
-      runDatabase((database) => database.removeCache(entry.environmentId, CACHE_KIND, key)),
+    list: async () =>
+      (await clientDatabase.list(CACHE_KIND)).flatMap((payload): Array<unknown> => {
+        try {
+          return [JSON.parse(payload)];
+        } catch {
+          return [];
+        }
+      }),
+    put: async (key, entry) => clientDatabase.write(CACHE_KIND, entry.environmentId, key, JSON.stringify(entry)),
+    remove: async (key, entry) => clientDatabase.remove(CACHE_KIND, entry.environmentId, key),
   },
   load: createProjectFaviconImageLoader({ downscale: downscaleProjectFavicon }),
 });

@@ -11,7 +11,6 @@ export const APP_DESKTOP_PERMISSIONS = [
   'camera',
   'systemAudio',
   'clipboardRead',
-  'notifications',
 ] as const
 export type AppDesktopPermission = (typeof APP_DESKTOP_PERMISSIONS)[number]
 export const appDesktopPermissionSchema = z.enum(APP_DESKTOP_PERMISSIONS)
@@ -31,7 +30,6 @@ export function appDesktopPermissionLabel(permission: AppDesktopPermission, os: 
     case 'camera': return 'Camera'
     case 'systemAudio': return 'System audio'
     case 'clipboardRead': return 'Read the clipboard'
-    case 'notifications': return 'Notifications'
   }
 }
 
@@ -50,8 +48,6 @@ export const APP_MENU_BAR_TITLE_MAX = 24
 export const APP_BADGE_MAX = 99_999
 export const APP_SHORTCUTS_MAX = 8
 
-const routeSchema = z.string().max(2048).regex(/^#/, 'A route is a place in the app after "#", such as "#/reports/42".')
-
 const nameArguments = z.object({ name: appDesktopPermissionSchema })
 
 export const appDesktopCallSchema = z.discriminatedUnion('operation', [
@@ -63,7 +59,6 @@ export const appDesktopCallSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('floating'), args: z.object({ on: z.boolean() }) }),
   z.object({ operation: z.literal('window'), args: z.object({ action: z.enum(['show', 'hide', 'focus', 'toggle']) }) }),
   z.object({ operation: z.literal('badge'), args: z.object({ count: z.number().int().min(0).max(APP_BADGE_MAX, `A badge is a whole number from 0 to ${APP_BADGE_MAX}.`).nullable() }) }),
-  z.object({ operation: z.literal('notify'), args: z.object({ title: z.string().min(1).max(200), body: z.string().max(1000).default(''), route: routeSchema.nullable().default(null) }) }),
   z.object({ operation: z.literal('clipboard-read'), args: z.object({}) }),
   z.object({ operation: z.literal('system-audio'), args: z.object({}) }),
 ])
@@ -79,7 +74,6 @@ export const APP_DESKTOP_OPERATIONS = [
   'floating',
   'window',
   'badge',
-  'notify',
   'clipboard-read',
   'system-audio',
 ] as const satisfies readonly AppDesktopOperation[]
@@ -115,4 +109,3 @@ export function parseAppDesktopCall(operation: string, args: AppDesktopValue): {
 export type AppDesktopEvent =
   | { event: 'desktop-shortcut'; detail: { id: string } }
   | { event: 'desktop-window'; detail: { type: 'focus' | 'blur' } }
-  | { event: 'open-route'; detail: { route: string } }

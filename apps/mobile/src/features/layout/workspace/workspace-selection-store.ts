@@ -1,9 +1,7 @@
 import type { NavigationState } from "@react-navigation/native";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Linking from "expo-linking";
 import { AppState, Dimensions, Platform } from "react-native";
 
-import { environmentCatalog } from "../../../connection/catalog";
 import { deriveLayout } from "../../../lib/layout";
 import {
   NATIVE_METRICS_TIMEOUT_MS,
@@ -13,18 +11,13 @@ import {
   currentNativeLayoutMetrics,
   firstNativeLayoutMetrics,
 } from "../../../native/native-layout-metrics";
-import { loadPreferences, savePreferencesPatch } from "../../../persistence/imperative";
-import { loadPreferencesSync, type WorkspaceSelections } from "../../../persistence/mobile-preferences";
+import {
+  workspaceSelectionsPreference,
+  type WorkspaceSelections,
+} from "@solus-mobile/features/preferences/device-preference-fields";
 import { rootStackState, type RootStackNavigation } from "../../../lib/root-stack-reset";
 import { workspaceRoutesOf } from "../workspace-overlay-routes";
-import { appAtomRegistry } from "../../../state/atom-registry";
-import { environmentPresentations } from "../../../state/presentation";
-import { solus } from "../../../solus/runtime";
-import {
-  environmentThreadShells,
-  startOpeningEnvironmentThread,
-  threadEnvironment,
-} from "../../../state/threads";
+import { solus } from "../../../runtime";
 import {
   rememberedSettingsPage,
   workspaceSelectionsIn,
@@ -32,11 +25,12 @@ import {
 } from "./workspace-tab-navigation";
 
 const REMEMBERS = Platform.OS === "ios";
+const OPENING_SESSION_HOLD_MS = 3_000;
 
 
 let selections: WorkspaceSelections = {};
 let saved = selections;
-let hydration: Promise<void> | null = null;
+let hydrated = false;
 let appStateListening = false;
 
 function ensureSaveOnBackground() {
@@ -50,11 +44,9 @@ function ensureSaveOnBackground() {
 function save() {
   const writing = selections;
   if (saved === writing) return;
-  void savePreferencesPatch({ workspaceSelections: writing })
-    .then(() => {
-      saved = writing;
-    })
-    .catch(() => undefined);
+  solus.devicePreferences.set(workspaceSelectionsPreference, writing);
+  solus.devicePreferences.flush();
+  saved = writing;
 }
 
 
@@ -78,25 +70,14 @@ function withoutRouteKeys(saved: WorkspaceSelections | undefined): WorkspaceSele
 }
 
 export function hydrateWorkspaceSelections() {
-  if (!REMEMBERS) return Promise.resolve();
-  if (!hydration) {
-    const syncPreferences = loadPreferencesSync();
-    if (syncPreferences !== null) {
-      selections = { ...withoutRouteKeys(syncPreferences.workspaceSelections), ...selections };
-      saved = selections;
-      ensureSaveOnBackground();
-      hydration = Promise.resolve();
-    } else {
-      hydration = loadPreferences()
-        .then((preferences) => {
-          selections = { ...withoutRouteKeys(preferences.workspaceSelections), ...selections };
-          saved = selections;
-          ensureSaveOnBackground();
-        })
-        .catch(() => undefined);
-    }
-  }
-  return hydration;
+  if (!REMEMBERS || hydrated) return;
+  hydrated = true;
+  selections = {
+    ...withoutRouteKeys(solus.devicePreferences.get(workspaceSelectionsPreference)),
+    ...selections,
+  };
+  saved = selections;
+  ensureSaveOnBackground();
 }
 
 export function currentWorkspaceSelections() {
@@ -108,27 +89,22 @@ export function recordWorkspaceSelections(state: NavigationState | undefined) {
   selections = workspaceSelectionsIn(state.routes.slice(0, state.index + 1), selections);
 }
 
-function environmentRemoved(environmentId: string) {
-  const catalog = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
+function hostRemoved(hostId: string) {
   return (
-    catalog.isReady &&
-    !appAtomRegistry
-      .get(environmentPresentations.presentationsAtom)
-      .has(environmentId as EnvironmentId)
+    solus.registry.listState() === "ready" &&
+    solus.registry.directoryState() === "ready" &&
+    solus.registry.host(hostId) === undefined
   );
 }
 
 export const workspaceSelectionCheck: WorkspaceSelectionCheck = {
   thread: (selection) => {
-    if (environmentRemoved(selection.environmentId)) return false;
-    const environmentId = selection.environmentId as EnvironmentId;
-    if (!appAtomRegistry.get(threadEnvironment.snapshotAtom(environmentId))) return true;
-    return appAtomRegistry
-      .get(environmentThreadShells.environmentThreadIndexAtom(environmentId))
-      .has(selection.threadId as ThreadId);
+    if (hostRemoved(selection.environmentId)) return false;
+    if (solus.threads.thread(selection.environmentId, selection.threadId)) return true;
+    return solus.threads.stateOf(selection.environmentId).kind !== "loaded";
   },
-  pullRequest: (selection) => !environmentRemoved(selection.environmentId),
-  issue: (selection) => !environmentRemoved(selection.environmentId),
+  pullRequest: (selection) => !hostRemoved(selection.environmentId),
+  issue: (selection) => !hostRemoved(selection.environmentId),
 };
 
 export function workspaceHasColumns() {
@@ -146,16 +122,33 @@ export function settingsLinkPage() {
   return REMEMBERS && workspaceHasColumns() ? rememberedSettingsPage(selections) : undefined;
 }
 
+export function holdSessionOpening(hostId: string, sessionId: string): void {
+  let stopReading: (() => void) | null = null;
+  const open = () => {
+    if (stopReading !== null) return;
+    const thread = solus.threads.thread(hostId, sessionId);
+    const store =
+      solus.openConversation(hostId, sessionId) ??
+      (thread ? solus.conversation(hostId, { record: thread.record }) : null);
+    if (store) stopReading = solus.observeConversation(store);
+  };
+  const stopThreads = solus.threads.changes.subscribe(open);
+  const stopConnections = solus.connections.changes.subscribe(open);
+  open();
+  setTimeout(() => {
+    stopThreads();
+    stopConnections();
+    stopReading?.();
+  }, OPENING_SESSION_HOLD_MS);
+}
+
 export async function launchWorkspaceURL(): Promise<string | null> {
   if (Platform.OS !== "ios" || !Platform.isPad) return null;
-  await hydrateWorkspaceSelections();
+  hydrateWorkspaceSelections();
   const thread = selections.threads;
   if (thread) {
     solus.pressSession(thread.environmentId, thread.threadId);
-    startOpeningEnvironmentThread(
-      thread.environmentId as EnvironmentId,
-      thread.threadId as ThreadId,
-    );
+    holdSessionOpening(thread.environmentId, thread.threadId);
   }
   if (!workspaceHasColumns()) {
     await firstNativeLayoutMetrics(NATIVE_METRICS_TIMEOUT_MS);

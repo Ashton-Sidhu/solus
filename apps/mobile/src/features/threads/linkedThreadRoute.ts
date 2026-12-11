@@ -1,5 +1,3 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-
 export type LinkedThreadRouteParams = {
   readonly viaEnvironmentId: string;
   readonly environmentId: string;
@@ -10,8 +8,8 @@ export type LinkedThreadRouteParams = {
 };
 
 export const linkedThreadRouteParams = (
-  thread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
-  linked: { readonly viaEnvironmentId: EnvironmentId; readonly label: string; readonly parentSessionId?: string },
+  thread: { readonly environmentId: string; readonly threadId: string },
+  linked: { readonly viaEnvironmentId: string; readonly label: string; readonly parentSessionId?: string },
   title: string | null,
 ): LinkedThreadRouteParams => ({
   viaEnvironmentId: linked.viaEnvironmentId,

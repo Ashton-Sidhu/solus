@@ -1,29 +1,38 @@
 import { createHash } from 'node:crypto'
-import type { DatabaseSync } from 'node:sqlite'
 import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import {
-  hubNotificationSchema,
+  asksForPerson,
   NOTIFICATION_COUNT_CAP,
+  NOTIFICATION_EVENTS_KEPT,
+  NOTIFICATION_KINDS,
+  NOTIFICATION_TEXT_MAX,
+  NOTIFICATION_TITLE_MAX,
+  notificationEventsRequestSchema,
   notificationFactsSchema,
   notificationListRequestSchema,
-  notificationResourceSchema,
-  notificationSetArchivedSchema,
+  notificationSetDoneSchema,
   notificationSetReadSchema,
-  notificationSummarySchema,
-  OTHER_PERSON_KINDS,
-  type HubNotification,
+  notificationSubjectSchema,
+  solusNotificationSchema,
+  subjectEventSchema,
+  subjectKey,
+  type NotificationContent,
   type NotificationCount,
+  type NotificationEvents,
+  type NotificationEventsRequest,
   type NotificationFacts,
-  type NotificationFilter,
+  type NotificationKind,
   type NotificationListRequest,
   type NotificationPage,
-  type NotificationResource,
-  type NotificationSetArchived,
+  type NotificationSetDone,
   type NotificationSetRead,
   type NotificationStateResult,
-  type NotificationSummary,
-} from '@solus/contracts/notification-hub'
+  type NotificationView,
+  type SolusNotification,
+  type SubjectEvent,
+} from '@solus/contracts/notifications'
+import { mentionsAsText } from '@solus/contracts/mentions'
 import { ulid } from '@solus/contracts/ulid'
 import { userKey, type Attribution } from '@solus/contracts/user'
 import { afterDatabaseCommit, getDatabase, type Db } from '../../db/database'
@@ -35,21 +44,20 @@ import { notifications } from './schema'
 
 
 
-export interface NotificationInput {
+export type NotificationInput = NotificationContent & {
   organizationId: string
   eventId: string
   recipients: readonly string[]
-  facts: NotificationFacts
-  resource: NotificationResource
+  title: string
+  text?: string | null
   by: Attribution
-  summary: NotificationSummary
-  activityId?: string
   createdAt?: number
 }
 
 export interface NotificationsChangedEvent {
   organizationId: string
   recipientKey: string
+  added: string[]
 }
 
 type ChangedListener = (change: NotificationsChangedEvent) => void
@@ -60,12 +68,15 @@ export function onNotificationsChanged(listener: ChangedListener): () => void {
   return () => listeners.delete(listener)
 }
 
-export function announceNotifications(organizationId: string, recipientKeys: Iterable<string>): void {
-  const changes = [...new Set(recipientKeys)].map((recipientKey) => ({ organizationId, recipientKey }))
+function announce(changes: readonly NotificationsChangedEvent[]): void {
   if (changes.length === 0) return
   void afterDatabaseCommit(async () => {
     for (const change of changes) for (const listener of listeners) listener(change)
   })
+}
+
+export function announceNotifications(organizationId: string, recipientKeys: Iterable<string>): void {
+  announce([...new Set(recipientKeys)].map((recipientKey) => ({ organizationId, recipientKey, added: [] })))
 }
 
 function personKeyOf(by: Attribution): string | null {
@@ -74,159 +85,198 @@ function personKeyOf(by: Attribution): string | null {
   return null
 }
 
-function resourceKeyOf(resource: NotificationResource): string {
-  switch (resource.kind) {
-    case 'work': return `work:${resource.workId}`
-    case 'issue': return `issue:${resource.issueId}`
-    case 'session': return `session:${resource.sessionId}`
-    case 'pr': return `pr:${prKey(resource.pr)}`
-    case 'automation': return `automation:${resource.automationId}`
-    case 'review_job': return `review_job:${resource.job}:${prKey(resource.pr)}`
-    case 'app': return `app:${resource.appId}`
-  }
+function plainText(text: string | null | undefined, max: number): string | null {
+  const trimmed = text && mentionsAsText(text).trim()
+  if (!trimmed) return null
+  return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed
 }
 
-function prKey(pr: { host: string; owner: string; repo: string; number: number }): string {
-  return `${pr.host}/${pr.owner}/${pr.repo}#${pr.number}`.toLowerCase()
-}
-
-interface NotificationRow {
-  id: string
-  organization_id: string
-  user_id: string
-  event_id: string
-  activity_id: string | null
-  kind: string
-  resource_key: string
-  facts: string
-  resource: string
-  by: string
-  summary: string
-  created_at: number
-}
-
-function rowsFor(input: NotificationInput): NotificationRow[] {
+export async function notify(tx: Db, input: NotificationInput): Promise<void> {
   const facts = notificationFactsSchema.parse(input.facts)
-  const resource = notificationResourceSchema.parse(input.resource)
-  const summary = notificationSummarySchema.parse(input.summary)
-  const actor = personKeyOf(input.by)
+  const subject = notificationSubjectSchema.parse(input.subject)
+  const key = subjectKey(subject)
+  const title = plainText(input.title, NOTIFICATION_TITLE_MAX) ?? ''
+  const text = plainText(input.text, NOTIFICATION_TEXT_MAX)
+  const actor = NOTIFICATION_KINDS[facts.kind].actorCanReceive ? null : personKeyOf(input.by)
   const createdAt = input.createdAt ?? Date.now()
-  const rows: NotificationRow[] = []
+  const changes: NotificationsChangedEvent[] = []
   for (const recipientKey of new Set(input.recipients)) {
-    if (!recipientKey) continue
-    if (OTHER_PERSON_KINDS.has(facts.kind) && recipientKey === actor) continue
-    rows.push({
-      id: ulid(createdAt), organization_id: input.organizationId, user_id: recipientKey, event_id: input.eventId,
-      activity_id: input.activityId ?? null, kind: facts.kind, resource_key: resourceKeyOf(resource),
-      facts: JSON.stringify(facts), resource: JSON.stringify(resource), by: attributionJson(input.by),
-      summary: JSON.stringify(summary), created_at: createdAt,
-    })
-  }
-  return rows
-}
-
-export async function recordNotification(tx: Db, input: NotificationInput): Promise<string[]> {
-  const created: NotificationRow[] = []
-  for (const row of rowsFor(input)) {
+    if (!recipientKey || recipientKey === actor) continue
+    const id = ulid(createdAt)
     const inserted = await tx.run(sql`
-      INSERT INTO ${notifications} (id, organization_id, user_id, event_id, activity_id, kind, resource_key, facts, resource, by, summary, created_at)
+      INSERT INTO ${notifications} (id, organization_id, user_id, subject_key, subject, title, event_id, kind, facts, by, text, asks, created_at)
       VALUES (
-        ${row.id}, ${row.organization_id}, ${row.user_id}, ${row.event_id}, ${row.activity_id}, ${row.kind},
-        ${row.resource_key}, ${row.facts}, ${row.resource}, ${row.by}, ${row.summary}, ${row.created_at}
+        ${id}, ${input.organizationId}, ${recipientKey}, ${key}, ${JSON.stringify(subject)}, ${title}, ${input.eventId},
+        ${facts.kind}, ${JSON.stringify(facts)}, ${attributionJson(input.by)}, ${text}, ${asksForPerson(facts) ? sql`TRUE` : sql`FALSE`}, ${createdAt}
       )
       ON CONFLICT (organization_id, user_id, event_id) DO NOTHING
     `)
-    if (inserted.changes > 0) created.push(row)
+    if (inserted.changes === 0) continue
+    const pruned = await pruneEvents(tx, input.organizationId, recipientKey, key)
+    if (!pruned.has(id)) changes.push({ organizationId: input.organizationId, recipientKey, added: [id] })
   }
-  announceNotifications(input.organizationId, created.map((row) => row.user_id))
-  return created.map((row) => row.id)
+  announce(changes)
 }
 
-export function recordNotificationSync(sqlite: DatabaseSync, input: NotificationInput): string[] {
-  const statement = sqlite.prepare(`
-    INSERT INTO notifications (id, organization_id, user_id, event_id, activity_id, kind, resource_key, facts, resource, by, summary, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT (organization_id, user_id, event_id) DO NOTHING
-  `)
-  const recipients: string[] = []
-  for (const row of rowsFor(input)) {
-    const result = statement.run(row.id, row.organization_id, row.user_id, row.event_id, row.activity_id, row.kind,
-      row.resource_key, row.facts, row.resource, row.by, row.summary, row.created_at)
-    if (Number(result.changes) > 0) recipients.push(row.user_id)
-  }
-  return recipients
-}
-
-export async function removeNotificationsFor(tx: Db, organizationId: string, resource: NotificationResource): Promise<void> {
-  await removeWhere(tx, organizationId, sql`resource_key = ${resourceKeyOf(resource)}`)
-}
-
-async function removeWhere(tx: Db, organizationId: string, where: SQL): Promise<void> {
-  const recipients = z.array(z.object({ user_id: z.string() })).parse(await tx.all(sql`
-    DELETE FROM ${notifications} WHERE organization_id = ${organizationId} AND ${where} RETURNING user_id
+async function pruneEvents(tx: Db, organizationId: string, recipientKey: string, key: string): Promise<Set<string>> {
+  const thread = sql`organization_id = ${organizationId} AND user_id = ${recipientKey} AND subject_key = ${key}`
+  const rows = z.array(z.object({ id: z.string() })).parse(await tx.all(sql`
+    DELETE FROM ${notifications}
+    WHERE ${thread} AND id NOT IN (
+      SELECT id FROM ${notifications} WHERE ${thread} ORDER BY created_at DESC, id DESC LIMIT ${NOTIFICATION_EVENTS_KEPT}
+    )
+    RETURNING id
   `))
-  announceNotifications(organizationId, recipients.map((row) => row.user_id))
+  return new Set(rows.map((row) => row.id))
 }
 
+interface ResolveScope {
+  recipients?: readonly string[]
+  eventIds?: readonly string[]
+  kinds?: readonly NotificationKind[]
+  until?: number
+}
+
+export async function resolve(tx: Db, organizationId: string, key: string, { recipients, eventIds, kinds, until }: ResolveScope = {}): Promise<void> {
+  if (recipients?.length === 0 || eventIds?.length === 0 || kinds?.length === 0) return
+  const people = recipients ? sql`AND user_id IN ${inList(recipients)}` : sql``
+  const events = eventIds ? sql`AND event_id IN ${inList(eventIds)}` : sql``
+  const ofKinds = kinds ? sql`AND kind IN ${inList(kinds)}` : sql``
+  const before = until === undefined ? sql`` : sql`AND created_at <= ${until}`
+  const rows = z.array(z.object({ user_id: z.string() })).parse(await tx.all(sql`
+    UPDATE ${notifications} SET resolved_at = ${Date.now()}
+    WHERE organization_id = ${organizationId} AND subject_key = ${key} AND asks AND resolved_at IS NULL ${people} ${events} ${ofKinds} ${before}
+    RETURNING user_id
+  `))
+  announceNotifications(organizationId, rows.map((row) => row.user_id))
+}
+
+const openAskRowSchema = z.object({
+  organization_id: z.string(),
+  event_id: z.string(),
+  subject: z.string().transform((value) => notificationSubjectSchema.parse(JSON.parse(value))),
+  facts: z.string().transform((value) => notificationFactsSchema.parse(JSON.parse(value))),
+})
+
+export interface OpenSessionAsk {
+  organizationId: string
+  sessionId: string
+  eventId: string
+  requestId?: string
+  facts: NotificationFacts
+}
+
+export async function openSessionAsks(db: Db, session?: { sessionId: string; organizationIds?: readonly string[] }): Promise<OpenSessionAsk[]> {
+  const home = session?.organizationIds ? sql`organization_id IN ${inList(session.organizationIds)} AND ` : sql``
+  const asked = session ? sql`${home}subject_key = ${subjectKey({ kind: 'session', sessionId: session.sessionId })}` : sql`subject_key LIKE 'session:%'`
+  const rows = z.array(z.unknown()).parse(await db.all(sql`
+    SELECT organization_id, event_id, subject, facts FROM ${notifications} WHERE ${asked} AND asks AND resolved_at IS NULL
+  `))
+  return rows.flatMap((row): OpenSessionAsk[] => {
+    const ask = openAskRowSchema.safeParse(row).data
+    if (ask?.subject.kind !== 'session') return []
+    const { sessionId, requestId } = ask.subject
+    return [{ organizationId: ask.organization_id, sessionId, eventId: ask.event_id, requestId, facts: ask.facts }]
+  })
+}
 
 export interface NotificationReader {
   actor: Actor
-  mayOpen?: (notification: HubNotification) => Promise<boolean>
+  mayOpen?: (event: SubjectEvent) => Promise<boolean>
 }
+
+const eventRowSchema = z.object({
+  id: z.string(),
+  subject: z.string(),
+  facts: z.string(),
+  by: z.string(),
+  text: z.string().nullable(),
+  created_at: z.coerce.number(),
+  resolved_at: z.coerce.number().nullable(),
+})
+type EventRow = z.infer<typeof eventRowSchema>
+
+const headRowSchema = eventRowSchema.extend({
+  organization_id: z.string(),
+  subject_key: z.string(),
+  title: z.string(),
+  read_at: z.coerce.number().nullable(),
+  done_at: z.coerce.number().nullable(),
+  event_count: z.coerce.number(),
+  ask_id: z.string().nullable(),
+})
+type HeadRow = z.infer<typeof headRowSchema>
+
+const EVENT_COLUMNS = sql.raw('n.id, n.subject, n.facts, n.by, n.text, n.created_at, n.resolved_at')
 
 function visibleRows(reader: NotificationReader): SQL {
-  return visibleTo(reader.actor, 'notification', { id: sql`id`, organization: sql`organization_id`, owner: sql`user_id` })
+  return visibleTo(reader.actor, 'notification', { id: sql`n.id`, organization: sql`n.organization_id`, owner: sql`n.user_id` })
 }
 
-const rowSchema = z.object({
-  id: z.string(),
-  organization_id: z.string(),
-  event_id: z.string(),
-  activity_id: z.string().nullable(),
-  facts: z.string(),
-  resource: z.string(),
-  by: z.string(),
-  summary: z.string(),
-  created_at: z.coerce.number(),
-  read_at: z.coerce.number().nullable(),
-  archived_at: z.coerce.number().nullable(),
-})
-type Row = z.infer<typeof rowSchema>
+const SAME_SUBJECT = sql.raw('other.organization_id = n.organization_id AND other.user_id = n.user_id AND other.subject_key = n.subject_key')
+const IS_HEAD = sql`NOT EXISTS (
+  SELECT 1 FROM ${notifications} AS other WHERE ${SAME_SUBJECT} AND (other.created_at, other.id) > (n.created_at, n.id)
+)`
+const OPEN_ASK = sql.raw('other.asks AND other.resolved_at IS NULL')
+const NEEDS_YOU = sql`EXISTS (SELECT 1 FROM ${notifications} AS other WHERE ${SAME_SUBJECT} AND ${OPEN_ASK})`
 
-const COLUMNS = sql.raw('id, organization_id, event_id, activity_id, facts, resource, by, summary, created_at, read_at, archived_at')
+function headsWhere(reader: NotificationReader, where: SQL, limit: number): SQL {
+  return sql`
+    SELECT ${EVENT_COLUMNS}, n.organization_id, n.subject_key, n.title, n.read_at, n.done_at,
+      (SELECT COUNT(*) FROM ${notifications} AS other WHERE ${SAME_SUBJECT}) AS event_count,
+      (SELECT other.id FROM ${notifications} AS other WHERE ${SAME_SUBJECT} AND ${OPEN_ASK}
+        ORDER BY other.created_at DESC, other.id DESC LIMIT 1) AS ask_id
+    FROM ${notifications} AS n
+    WHERE ${visibleRows(reader)} AND ${IS_HEAD} AND ${where}
+    ORDER BY n.created_at DESC, n.id DESC
+    LIMIT ${limit}
+  `
+}
 
-function fromRow(row: Row): HubNotification | null {
+function eventOf(row: EventRow): SubjectEvent | null {
   try {
-    const candidate = {
+    const parsed = subjectEventSchema.safeParse({
       id: row.id,
-      eventId: row.event_id,
-      activityId: row.activity_id ?? undefined,
-      organizationId: row.organization_id,
+      subject: JSON.parse(row.subject),
       facts: JSON.parse(row.facts),
-      resource: JSON.parse(row.resource),
       by: parseStoredAttribution(row.by) ?? hostAttribution(),
+      text: row.text,
       createdAt: row.created_at,
-      summary: JSON.parse(row.summary),
-      readAt: row.read_at,
-      archivedAt: row.archived_at,
-    }
-    if (candidate.activityId === undefined) delete candidate.activityId
-    const parsed = hubNotificationSchema.safeParse(candidate)
+      resolvedAt: row.resolved_at,
+    })
     return parsed.success ? parsed.data : null
   } catch {
     return null
   }
 }
 
+function notificationOf(row: HeadRow, ask: SubjectEvent | null): SolusNotification | null {
+  const head = eventOf(row)
+  if (!head) return null
+  const parsed = solusNotificationSchema.safeParse({
+    id: row.id,
+    organizationId: row.organization_id,
+    subjectKey: row.subject_key,
+    title: row.title,
+    head,
+    eventCount: row.event_count,
+    ask,
+    readAt: row.read_at,
+    doneAt: row.done_at,
+  })
+  return parsed.success ? parsed.data : null
+}
+
 function inList(values: readonly string[]): SQL {
   return sql`(${sql.join(values.map((value) => sql`${value}`), sql`, `)})`
 }
 
-function viewClause(filter: NotificationFilter): SQL {
-  const view = filter.view === 'unread'
-    ? sql`read_at IS NULL AND archived_at IS NULL`
-    : filter.view === 'archived' ? sql`archived_at IS NOT NULL` : sql`archived_at IS NULL`
-  return filter.kinds?.length ? sql`${view} AND kind IN ${inList(filter.kinds)}` : view
+function viewClause(view: NotificationView, kinds: readonly NotificationKind[] | undefined): SQL {
+  const inView = view === 'done'
+    ? sql`n.done_at IS NOT NULL`
+    : view === 'needs_you' ? sql`n.done_at IS NULL AND ${NEEDS_YOU}` : sql`n.done_at IS NULL AND NOT ${NEEDS_YOU}`
+  if (!kinds) return inView
+  return sql`${inView} AND EXISTS (SELECT 1 FROM ${notifications} AS other WHERE ${SAME_SUBJECT} AND other.kind IN ${inList(kinds)})`
 }
 
 function scopeKey(reader: NotificationReader): string {
@@ -234,8 +284,8 @@ function scopeKey(reader: NotificationReader): string {
   return isAnyOrganization(scope) ? '*' : `org:${scope}`
 }
 
-function binding(reader: NotificationReader, filter: NotificationFilter): string {
-  const parts = [ownerKeyOf(reader.actor) ?? '', scopeKey(reader), JSON.stringify([filter.view, [...(filter.kinds ?? [])].sort()])]
+function binding(reader: NotificationReader, view: NotificationView, kinds: readonly NotificationKind[] | undefined): string {
+  const parts = [ownerKeyOf(reader.actor) ?? '', scopeKey(reader), JSON.stringify([view, [...(kinds ?? [])].sort()])]
   return createHash('sha256').update(parts.join('\n')).digest('base64url').slice(0, 22)
 }
 
@@ -259,58 +309,96 @@ function decodeCursor(cursor: string): z.infer<typeof pageCursorSchema> {
   }
 }
 
-async function visible(reader: NotificationReader, rows: readonly Row[]): Promise<HubNotification[]> {
-  const parsed = rows.map(fromRow).filter((item): item is HubNotification => item !== null)
-  if (!reader.mayOpen) return parsed
-  const allowed = await Promise.all(parsed.map((item) => reader.mayOpen!(item)))
-  return parsed.filter((_, index) => allowed[index])
+async function allowedOnly<T>(reader: NotificationReader, items: readonly T[], eventIn: (item: T) => SubjectEvent): Promise<T[]> {
+  if (!reader.mayOpen) return [...items]
+  const allowed = await Promise.all(items.map((item) => reader.mayOpen!(eventIn(item))))
+  return items.filter((_, index) => allowed[index])
 }
 
-async function newestVisible(reader: NotificationReader, where: SQL, wanted: number, after: { at: number; id: string } | null, db: Db): Promise<HubNotification[]> {
-  const items: HubNotification[] = []
+async function earlierAsks(reader: NotificationReader, rows: readonly HeadRow[], db: Db): Promise<Map<string, SubjectEvent>> {
+  const ids = rows.flatMap((row) => row.ask_id && row.ask_id !== row.id ? [row.ask_id] : [])
+  if (!ids.length) return new Map()
+  const asks = z.array(eventRowSchema).parse(await db.all(sql`SELECT ${EVENT_COLUMNS} FROM ${notifications} AS n WHERE n.id IN ${inList(ids)}`))
+  const events = asks.map(eventOf).filter((event): event is SubjectEvent => event !== null)
+  return new Map((await allowedOnly(reader, events, (event) => event)).map((event) => [event.id, event]))
+}
+
+async function visible(reader: NotificationReader, rows: readonly HeadRow[], db: Db): Promise<SolusNotification[]> {
+  const asks = await earlierAsks(reader, rows, db)
+  const parsed = rows.map((row) => {
+    if (!row.ask_id) return notificationOf(row, null)
+    return notificationOf(row, row.ask_id === row.id ? eventOf(row) : asks.get(row.ask_id) ?? null)
+  }).filter((item): item is SolusNotification => item !== null)
+  return allowedOnly(reader, parsed, (item) => item.head)
+}
+
+async function newestVisible(reader: NotificationReader, where: SQL, wanted: number, after: { at: number; id: string } | null, db: Db): Promise<SolusNotification[]> {
+  const items: SolusNotification[] = []
   let from = after
   let exhausted = false
   while (items.length < wanted && !exhausted) {
-    const rows = z.array(rowSchema).parse(await db.all(sql`
-      SELECT ${COLUMNS} FROM ${notifications}
-      WHERE ${visibleRows(reader)} AND ${where}
-        ${from ? sql`AND (created_at < ${from.at} OR (created_at = ${from.at} AND id < ${from.id}))` : sql``}
-      ORDER BY created_at DESC, id DESC
-      LIMIT ${wanted}
-    `))
+    const older = from ? sql`${where} AND (n.created_at, n.id) < (${from.at}, ${from.id})` : where
+    const rows = z.array(headRowSchema).parse(await db.all(headsWhere(reader, older, wanted)))
     exhausted = rows.length < wanted
     const last = rows.at(-1)
     if (last) from = { at: last.created_at, id: last.id }
-    items.push(...await visible(reader, rows))
+    items.push(...await visible(reader, rows, db))
   }
-  return items
+  return items.slice(0, wanted)
 }
 
 export async function listNotifications(reader: NotificationReader, input: NotificationListRequest, db: Db = getDatabase()): Promise<NotificationPage> {
   const request = notificationListRequestSchema.parse(input)
-  const bound = binding(reader, request.filter)
+  const bound = binding(reader, request.view, request.kinds)
+  const inView = viewClause(request.view, request.kinds)
   const after = request.cursor ? decodeCursor(request.cursor) : null
   if (after && after.b !== bound) throw new NotificationCursorError()
-  const items = await newestVisible(reader, viewClause(request.filter), request.limit + 1, after, db)
+  const items = await newestVisible(reader, inView, request.limit + 1, after, db)
   const page = items.slice(0, request.limit)
   const tail = page.at(-1)
   return {
     items: page,
-    cursor: items.length > request.limit && tail ? encodeCursor({ b: bound, at: tail.createdAt, id: tail.id }) : null,
+    cursor: items.length > request.limit && tail ? encodeCursor({ b: bound, at: tail.head.createdAt, id: tail.id }) : null,
   }
 }
 
 export async function countNotifications(reader: NotificationReader, db: Db = getDatabase()): Promise<NotificationCount> {
-  const counted = await newestVisible(reader, sql`read_at IS NULL AND archived_at IS NULL`, NOTIFICATION_COUNT_CAP + 1, null, db)
-  return { unread: Math.min(counted.length, NOTIFICATION_COUNT_CAP), isCapped: counted.length > NOTIFICATION_COUNT_CAP }
+  const count = async (where: SQL) => (await newestVisible(reader, where, NOTIFICATION_COUNT_CAP, null, db)).length
+  return {
+    needsYou: await count(viewClause('needs_you', undefined)),
+    unread: await count(sql`n.done_at IS NULL AND n.read_at IS NULL`),
+  }
 }
 
-export async function getNotification(reader: NotificationReader, id: string, db: Db = getDatabase()): Promise<HubNotification | null> {
-  const row = rowSchema.optional().parse(await db.get(sql`
-    SELECT ${COLUMNS} FROM ${notifications} WHERE id = ${id} AND ${visibleRows(reader)}
-  `))
+export async function readNotification(reader: NotificationReader, id: string, db: Db = getDatabase()): Promise<SolusNotification | null> {
+  const row = headRowSchema.optional().parse(await db.get(headsWhere(reader, sql`(n.organization_id, n.user_id, n.subject_key) = (
+    SELECT organization_id, user_id, subject_key FROM ${notifications} WHERE id = ${id}
+  )`, 1)))
   if (!row) return null
-  return (await visible(reader, [row]))[0] ?? null
+  return (await visible(reader, [row], db))[0] ?? null
+}
+
+export async function readNotificationEvent(reader: NotificationReader, id: string, db: Db = getDatabase()): Promise<{ organizationId: string; event: SubjectEvent } | null> {
+  const row = eventRowSchema.extend({ organization_id: z.string() }).optional().parse(await db.get(sql`
+    SELECT ${EVENT_COLUMNS}, n.organization_id FROM ${notifications} AS n WHERE ${visibleRows(reader)} AND n.id = ${id}
+  `))
+  const event = row && eventOf(row)
+  if (!event || (await allowedOnly(reader, [event], (item) => item)).length === 0) return null
+  return { organizationId: row.organization_id, event }
+}
+
+export async function listNotificationEvents(reader: NotificationReader, input: NotificationEventsRequest, db: Db = getDatabase()): Promise<NotificationEvents | null> {
+  const { id } = notificationEventsRequestSchema.parse(input)
+  const head = await readNotification(reader, id, db)
+  if (!head) return null
+  const rows = z.array(eventRowSchema).parse(await db.all(sql`
+    SELECT ${EVENT_COLUMNS} FROM ${notifications} AS n
+    WHERE ${visibleRows(reader)} AND n.organization_id = ${head.organizationId} AND n.subject_key = ${head.subjectKey}
+    ORDER BY n.created_at DESC, n.id DESC
+    LIMIT ${NOTIFICATION_EVENTS_KEPT}
+  `))
+  const events = rows.map(eventOf).filter((event): event is SubjectEvent => event !== null)
+  return { notification: head, events: await allowedOnly(reader, events, (event) => event) }
 }
 
 
@@ -319,20 +407,25 @@ export function setNotificationRead(reader: NotificationReader, input: Notificat
   return setState(reader, request.id, request.read ? sql`read_at = COALESCE(read_at, ${Date.now()})` : sql`read_at = NULL`, db)
 }
 
-export function setNotificationArchived(reader: NotificationReader, input: NotificationSetArchived, db: Db = getDatabase()): Promise<NotificationStateResult> {
-  const request = notificationSetArchivedSchema.parse(input)
-  return setState(reader, request.id, request.archived ? sql`archived_at = COALESCE(archived_at, ${Date.now()})` : sql`archived_at = NULL`, db)
+export function setNotificationDone(reader: NotificationReader, input: NotificationSetDone, db: Db = getDatabase()): Promise<NotificationStateResult> {
+  const request = notificationSetDoneSchema.parse(input)
+  return setState(reader, request.id, request.done ? sql`done_at = COALESCE(done_at, ${Date.now()})` : sql`done_at = NULL`, db)
 }
 
 async function setState(reader: NotificationReader, id: string, assignment: SQL, db: Db): Promise<NotificationStateResult> {
+  const recipientKey = ownerKeyOf(reader.actor)
+  if (!recipientKey) return { ok: false, reason: 'not_found' }
   return db.transaction(async (tx) => {
-    const current = await getNotification(reader, id, tx)
+    const current = await readNotification(reader, id, tx)
     if (!current) return { ok: false, reason: 'not_found' }
-    await tx.run(sql`UPDATE ${notifications} SET ${assignment} WHERE id = ${id} AND ${visibleRows(reader)}`)
-    const updated = await getNotification(reader, id, tx)
+    await tx.run(sql`
+      UPDATE ${notifications} SET ${assignment}
+      WHERE organization_id = ${current.organizationId} AND user_id = ${recipientKey} AND subject_key = ${current.subjectKey}
+        AND (created_at, id) <= (SELECT created_at, id FROM ${notifications} WHERE id = ${id})
+    `)
+    const updated = await readNotification(reader, id, tx)
     if (!updated) return { ok: false, reason: 'not_found' }
-    const recipientKey = ownerKeyOf(reader.actor)
-    if (recipientKey) announceNotifications(updated.organizationId, [recipientKey])
+    announceNotifications(updated.organizationId, [recipientKey])
     return { ok: true, notification: updated }
   })
 }

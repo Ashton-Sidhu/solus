@@ -1,12 +1,13 @@
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import { useListened } from "@solus-mobile/app/app-context";
 import { useMemo } from "react";
+
+import { solus } from "../../runtime";
 import type { ReviewParsedDiff } from "../review/reviewModel";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
 import {
   filterPullRequestTestFiles,
   filterPullRequestViewedFiles,
+  hidesTestFiles,
+  KINDS_WITHOUT_TESTS,
   viewedFilePaths,
 } from "./pullRequestFileFilters";
 import type { usePullRequestFilesViewed } from "./usePullRequestFilesViewed";
@@ -14,18 +15,13 @@ import type { usePullRequestFilesViewed } from "./usePullRequestFilesViewed";
 const PATH_SEPARATOR = "\0";
 
 export function useHideTestFilesPreference() {
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
-  const hideTestFiles =
-    AsyncResult.isSuccess(preferences) && preferences.value.pullRequestHideTestFiles === true;
+  const hideTestFiles = useListened(solus.diffFilter.changes, () =>
+    hidesTestFiles(solus.diffFilter.current()),
+  );
   return {
     hideTestFiles,
-    toggle: () => {
-      void savePreferences({ pullRequestHideTestFiles: !hideTestFiles });
-    },
-    showAll: () => {
-      void savePreferences({ pullRequestHideTestFiles: false });
-    },
+    toggle: () => solus.diffFilter.set(hideTestFiles ? null : [...KINDS_WITHOUT_TESTS]),
+    showAll: () => solus.diffFilter.set(null),
   };
 }
 
@@ -37,12 +33,11 @@ export function usePullRequestFileFilter(
 ) {
   const preference = useHideTestFilesPreference();
   const { hideTestFiles } = preference;
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
-  const hideViewedFiles =
-    viewed.supported &&
-    AsyncResult.isSuccess(preferences) &&
-    preferences.value.pullRequestHideViewedFiles === true;
+  const hideViewedPreference = useListened(
+    solus.hideViewedFiles.changes,
+    solus.hideViewedFiles.current,
+  );
+  const hideViewedFiles = viewed.supported && hideViewedPreference;
   const withoutTests = useMemo(
     () => filterPullRequestTestFiles(parsed, hideTestFiles, includePath),
     [parsed, hideTestFiles, includePath],
@@ -73,11 +68,7 @@ export function usePullRequestFileFilter(
     viewedCount: viewedPaths.length,
     hiddenViewedCount: hiddenViewedPaths.length,
     canHideViewedFiles: viewed.supported && (viewedPaths.length > 0 || hideViewedFiles),
-    toggleViewedFiles: () => {
-      void savePreferences({ pullRequestHideViewedFiles: !hideViewedFiles });
-    },
-    showViewedFiles: () => {
-      void savePreferences({ pullRequestHideViewedFiles: false });
-    },
+    toggleViewedFiles: () => solus.hideViewedFiles.set(!hideViewedFiles),
+    showViewedFiles: () => solus.hideViewedFiles.set(false),
   };
 }

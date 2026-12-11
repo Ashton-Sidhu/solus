@@ -502,7 +502,7 @@ export function useModelCall(id: string | null): { call: ModelCall | null; error
 
 
 
-export type DesktopPermission = 'menuBar' | 'shortcuts' | 'floating' | 'startAtLogin' | 'microphone' | 'camera' | 'systemAudio' | 'clipboardRead' | 'notifications'
+export type DesktopPermission = 'menuBar' | 'shortcuts' | 'floating' | 'startAtLogin' | 'microphone' | 'camera' | 'systemAudio' | 'clipboardRead'
 export type DesktopPermissionState = 'granted' | 'denied' | 'prompt' | 'unavailable'
 
 export class DesktopUnavailable extends Error {
@@ -601,7 +601,6 @@ export const desktop = {
   badge: {
     set: (count: number | null): Promise<void> => desktopCall('badge', { count }),
   },
-  notify: (notification: { title: string; body?: string; route?: string }): Promise<void> => desktopCall('notify', notification),
   clipboard: {
     readText: (): Promise<string> => desktopCall('clipboard-read'),
   },

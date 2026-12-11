@@ -1,6 +1,6 @@
 import type { SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { TranscriptModel } from '../../apps/mobile/solus-core/features/conversation/lib/transcript-model'
-import { conversationFeed } from '../../apps/mobile/src/solus/conversation-feed'
+import { ConversationFeed, staticFeedSource } from '../../apps/mobile/solus-core/features/conversation/feed/conversation-feed'
 
 export function longHistory(turns: number, replyWords = 120): SessionHistoryPage {
   const messages: WireSessionLoadMessage[] = []
@@ -21,12 +21,7 @@ export function conversation(turns: number): TranscriptModel {
 }
 
 export function feedRows(model: TranscriptModel) {
-  return conversationFeed(
-    { item: (id) => model.items.get(id), subscribeItem: () => () => {} },
-    model.order,
-    'workload',
-    () => null,
-  ).get()
+  return new ConversationFeed(staticFeedSource('workload', model)).rows()
 }
 
 export type StreamStep = {
@@ -36,7 +31,7 @@ export type StreamStep = {
 
 function take(model: TranscriptModel): StreamStep {
   const changes = model.takeChanges()
-  return { orderChanged: changes.order, changedItems: changes.items }
+  return { orderChanged: changes.order !== null, changedItems: changes.items }
 }
 
 export function streamChunk(model: TranscriptModel, chunk = 'word '): StreamStep {

@@ -3,6 +3,7 @@ import { problemCodeSchema, problemFieldErrorSchema, problemSchema } from '../pr
 import { sessionTurnDiffSchema } from '../session-repositories'
 import { resourceRoleSchema } from '../sharing'
 import { agentIdSchema } from '../types'
+import { appActionInputValueSchema, notificationFactsSchema, notificationKindSchema, notificationSubjectSchema, notificationViewSchema } from '../notifications'
 import { solusApiOperations } from './operations'
 import { pageCursorSchema, pageLimitSchema, workspaceSessionIncludeSchema } from './queries'
 import { SOLUS_API_ORGANIZATION_HEADER } from './request'
@@ -12,6 +13,7 @@ const components = {
   AccessRole: resourceRoleSchema,
   AdmitSession: schemas.workspaceAdmitSessionSchema,
   AgentProvider: agentIdSchema,
+  AppActionInputValue: appActionInputValueSchema,
   Attribution: schemas.workspaceAttributionSchema,
   CreateLink: schemas.workspaceCreateLinkSchema,
   CreateWork: schemas.workspaceCreateWorkSchema,
@@ -30,12 +32,22 @@ const components = {
   LinkTarget: schemas.workspaceLinkTargetSchema,
   MessagePage: schemas.workspaceTranscriptPageSchema,
   MessagePart: schemas.workspaceTranscriptPartSchema,
+  Notification: schemas.workspaceNotificationSchema,
+  NotificationCount: schemas.workspaceNotificationCountSchema,
+  NotificationDetail: schemas.workspaceNotificationDetailSchema,
+  NotificationEvent: schemas.workspaceNotificationEventSchema,
+  NotificationFacts: notificationFactsSchema,
+  NotificationKind: notificationKindSchema,
+  NotificationPage: schemas.workspaceNotificationPageSchema,
+  NotificationSubject: notificationSubjectSchema,
+  NotificationView: notificationViewSchema,
   Problem: problemSchema.extend({ code: schemas.solusApiErrorCodeSchema.meta({ description: problemCodeSchema.description }) })
     .meta({ description: problemSchema.description }),
   ProblemFieldError: problemFieldErrorSchema,
   PullRequestIdentity: schemas.workspacePullRequestIdentitySchema,
   RecordHome: schemas.workspaceRecordHomeSchema,
   RequestWorkReview: schemas.workspaceRequestWorkReviewSchema,
+  RunNotificationAction: schemas.workspaceRunNotificationActionSchema,
   Session: schemas.workspaceSessionSchema,
   SessionAdmission: schemas.workspaceSessionAdmissionSchema,
   SessionExecution: schemas.workspaceSessionExecutionSchema,
@@ -52,6 +64,7 @@ const components = {
   SessionState: schemas.workspaceSessionStateSchema,
   SessionTurnDiff: sessionTurnDiffSchema,
   SessionView: schemas.workspaceSessionViewSchema,
+  UpdateNotification: schemas.workspaceUpdateNotificationSchema,
   UpdateSession: schemas.workspaceUpdateSessionSchema,
   UpdateWork: schemas.workspaceUpdateWorkSchema,
   User: schemas.workspaceUserSchema,
@@ -69,7 +82,7 @@ export function solusApiOpenApi(): OpenApiDocument {
   return apiOpenApiDocument({
     info: {
       title: 'Solus API', version: '1.0.0',
-      description: 'Read and change the works, sessions, links, and insights of a person or an organization. Solus Cloud serves this API for an organization. A Solus host serves it for its own records.',
+      description: 'Read and change the works, sessions, links, notifications, and insights of a person or an organization. Solus Cloud serves this API for an organization. A Solus host serves it for its own records.',
     },
     servers: [
       { url: 'https://app.solus.sh', description: 'Solus Cloud' },
@@ -79,6 +92,7 @@ export function solusApiOpenApi(): OpenApiDocument {
       { name: 'Works', description: 'Documents, slide decks, and artifacts.' },
       { name: 'Sessions', description: 'Conversations with an agent.' },
       { name: 'Links', description: 'Links from an issue or a session to works, pull requests, files, and other items.' },
+      { name: 'Notifications', description: 'What happened to the sessions, works, issues, pull requests, automations, and apps of the caller.' },
       { name: 'Insights', description: 'Measurements of agent turns. Only the Solus API of an organization has them.' },
       { name: 'Session admissions', description: 'What a host sends before and while it runs a session of an organization.' },
       { name: 'Meta', description: 'The description of this API.' },
@@ -92,6 +106,7 @@ export function solusApiOpenApi(): OpenApiDocument {
       turnIndex: schemas.workspaceTurnIndexSchema.meta({ description: 'The number of the turn. The first turn is 0.' }),
       linkId: schemas.workspaceLinkIdSchema,
       insightId: schemas.workspaceInsightIdSchema,
+      notificationId: schemas.workspaceIdSchema,
     },
     queryParameters: { Limit: pageLimitSchema, Cursor: pageCursorSchema },
     headerParameters: {

@@ -11,6 +11,8 @@
     description,
     confirmLabel,
     onConfirm,
+    onClosed = () => requestInputFocus(),
+    isOverModal = false,
     details,
   }: {
     open?: boolean;
@@ -18,6 +20,8 @@
     description: string;
     confirmLabel: string;
     onConfirm: () => void;
+    onClosed?: () => void;
+    isOverModal?: boolean;
     details?: Snippet;
   } = $props();
 
@@ -27,13 +31,13 @@
 <AlertDialog.Root bind:open>
   <AlertDialog.Portal>
     <AlertDialog.Overlay
-      class="fixed inset-0 z-50 modal-backdrop"
+      class={["fixed inset-0 modal-backdrop", isOverModal ? "z-[10001]" : "z-50"]}
     />
     <AlertDialog.Content
-      class="text-workspace-chrome fixed top-1/2 left-1/2 z-50 flex w-[min(22rem,calc(100vw-2rem))] -translate-1/2 flex-col gap-2.5 rounded-[14px] bg-[var(--popover)] p-3.5 shadow-[shadow:0_0_0_0.5px_var(--hairline-strongest),0_0.5rem_1rem_-0.5rem_rgba(0,0,0,0.18),0_2rem_3rem_-1.5rem_rgba(0,0,0,0.34)]"
+      class={["text-workspace-chrome fixed top-1/2 left-1/2 flex w-[min(22rem,calc(100vw-2rem))] -translate-1/2 flex-col gap-2.5 rounded-[14px] bg-[var(--popover)] p-3.5 shadow-[shadow:0_0_0_0.5px_var(--hairline-strongest),0_0.5rem_1rem_-0.5rem_rgba(0,0,0,0.18),0_2rem_3rem_-1.5rem_rgba(0,0,0,0.34)]", isOverModal ? "z-[10001]" : "z-50"]}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
-        requestInputFocus();
+        onClosed();
       }}
     >
       <AlertDialog.Title class="font-medium text-(--solus-text-primary)">

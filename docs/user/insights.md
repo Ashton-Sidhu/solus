@@ -57,8 +57,8 @@ Desktop and web show both scopes. The mobile app has no Insights screen. Signed 
 
 The organization scope reads three routes on Solus Cloud (`packages/contracts/src/organization-insights.ts`). Each route is `GET` and is for members of the organization:
 
-- `/v1/orgs/:organizationId/insights/summary`: the totals, the chart, and the filter choices.
-- `/v1/orgs/:organizationId/insights/turns`: one page of turns.
-- `/v1/orgs/:organizationId/insights/trace?hostId=…&traceId=…`: one turn and its spans.
+- `/v1/organizations/{organizationId}/insights/summary`: the totals, the chart, and the filter choices.
+- `/v1/organizations/{organizationId}/insights/turns`: one page of turns.
+- `/v1/organizations/{organizationId}/insights/turns/{turnId}`: one turn and its spans.
 
 A person who is not a member gets 404. A turn that you cannot see also gets 404. Desktop sends the requests from the main process. Web sends them with the page's sign-in.

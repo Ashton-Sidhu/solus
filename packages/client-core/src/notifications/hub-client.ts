@@ -1,17 +1,24 @@
 import {
-  NOTIFICATION_HUB_VERSION,
   NOTIFICATION_PAGE_DEFAULT,
+  NOTIFICATION_PAGE_MAX,
+  NOTIFICATIONS_VERSION,
   type NotificationCount,
-  type NotificationFilter,
-  type NotificationHubCapability,
+  type NotificationEvents,
+  type NotificationEventsRequest,
+  type NotificationKind,
   type NotificationListRequest,
   type NotificationPage,
-  type NotificationSetArchived,
+  type NotificationsCapability,
+  type NotificationSetDone,
   type NotificationSetRead,
   type NotificationStateResult,
-} from '@solus/contracts/notification-hub'
+  type NotificationView,
+  type NotificationsChanged,
+  type SolusNotification,
+  type SubjectEvent,
+} from '@solus/contracts/notifications'
 import { rpcErrorCode } from '../rpc-error'
-import { compareHubRows, hubRowKey, matchesHubFilter, mergedHorizon, type HubRow } from './merge'
+import { compareHubRows, hubRowKey, mergedHorizon, viewOf, type HubPages, type HubRow } from './merge'
 
 
 export interface NotificationSource {
@@ -23,16 +30,17 @@ export interface NotificationSource {
 }
 
 export interface NotificationSourceApi {
-  notificationsCapability(): Promise<NotificationHubCapability>
+  notificationsCapability(): Promise<NotificationsCapability>
   notificationsList(request: NotificationListRequest): Promise<NotificationPage>
+  notificationsEvents(request: NotificationEventsRequest): Promise<NotificationEvents | null>
   notificationsCount(): Promise<NotificationCount>
   notificationsSetRead(request: NotificationSetRead): Promise<NotificationStateResult>
-  notificationsSetArchived(request: NotificationSetArchived): Promise<NotificationStateResult>
+  notificationsSetDone(request: NotificationSetDone): Promise<NotificationStateResult>
 }
 
 export interface NotificationSourceLink {
   api: NotificationSourceApi
-  onChanged(listener: () => void): () => void
+  onChanged(listener: (change: NotificationsChanged) => void): () => void
   onReconnected(listener: (initialConnection?: boolean) => void): () => void
   release(): void
 }
@@ -44,52 +52,81 @@ export interface HubSourceState {
   status: HubSourceStatus
   error?: string
   count: NotificationCount | null
-  hasMore: boolean
-  oldestLoadedAt: number | null
+  pages: HubPages
 }
 
-export interface HubUnreadCount {
-  unread: number
-  isCapped: boolean
+export interface HubCount extends NotificationCount {
   isComplete: boolean
+}
+
+export type HubPlace = 'inbox' | 'done'
+
+export interface HubFilter {
+  place: HubPlace
+  kinds?: NotificationKind[]
+}
+
+export interface HubEvents {
+  status: 'loading' | 'ready' | 'failed'
+  events: SubjectEvent[]
+}
+
+export interface NewNotification {
+  source: NotificationSource
+  notification: SolusNotification
+  event: SubjectEvent
+}
+
+function viewsIn(place: HubPlace): NotificationView[] {
+  return place === 'done' ? ['done'] : ['needs_you', 'updates']
 }
 
 export interface NotificationHubClientOptions {
   identity: string
   connect(source: NotificationSource): NotificationSourceLink
   rows?: Map<string, HubRow>
+  events?: Map<string, HubEvents>
   sources?: Map<string, HubSourceState>
   pending?: Set<string>
   pageSize?: number
   readTimeoutMs?: number
   onUnreadRose?(source: NotificationSource): void
+  onAdded?(source: NotificationSource, eventIds: readonly string[]): void
 }
 
 const READ_TIMEOUT_MS = 15_000
+
+interface ViewPage {
+  view: NotificationView
+  page: NotificationPage
+}
 
 interface SourceRuntime {
   source: NotificationSource
   link: NotificationSourceLink
   generation: number
-  cursor: string | null
+  cursors: Map<NotificationView, string>
   reading: Promise<void> | null
   readAgain: boolean
-  capability: NotificationHubCapability | null
+  capability: NotificationsCapability | null
+  hasReadSinceConnect: boolean
   unsubscribes: (() => void)[]
 }
 
 export class NotificationHubClient {
   readonly rows: Map<string, HubRow>
+  readonly events: Map<string, HubEvents>
   readonly sources: Map<string, HubSourceState>
   readonly pending: Set<string>
   private readonly runtimes = new Map<string, SourceRuntime>()
   private readonly inFlight = new Set<Promise<unknown>>()
   private isStopped = false
-  private filter: NotificationFilter = { view: 'all' }
+  private filter: HubFilter = { place: 'inbox' }
   private historyVisible = false
 
   constructor(private readonly options: NotificationHubClientOptions) {
     this.rows = options.rows ?? new Map()
+    this.events = options.events ?? new Map()
     this.sources = options.sources ?? new Map()
     this.pending = options.pending ?? new Set()
   }
@@ -121,15 +158,15 @@ export class NotificationHubClient {
       } else {
         runtime.generation++
         this.dropSourceRows(runtime.source.sourceId)
-        runtime.cursor = null
-        this.patchSource(runtime.source.sourceId, { hasMore: false, oldestLoadedAt: null })
+        runtime.cursors.clear()
+        this.patchSource(runtime.source.sourceId, { pages: {} })
         if (runtime.reading) void this.refresh(runtime.source.sourceId)
       }
     }
   }
 
-  setFilter(filter: NotificationFilter): void {
-    if (this.filter.view === filter.view
+  setFilter(filter: HubFilter): void {
+    if (this.filter.place === filter.place
       && JSON.stringify([...(this.filter.kinds ?? [])].sort()) === JSON.stringify([...(filter.kinds ?? [])].sort())) return
     this.filter = filter
     if (!this.historyVisible) return
@@ -162,12 +199,12 @@ export class NotificationHubClient {
     if (!this.historyVisible) return
     await this.track(Promise.all([...this.runtimes.values()].map(async (runtime) => {
       const state = this.sources.get(runtime.source.sourceId)
-      if (state?.status !== 'ready' || !state.hasMore || !runtime.cursor || runtime.reading) return
+      if (state?.status !== 'ready' || runtime.cursors.size === 0 || runtime.reading) return
       const generation = runtime.generation
       try {
-        const page = await runtime.link.api.notificationsList({ filter: this.filter, limit: this.pageSize(), cursor: runtime.cursor })
+        const pages = await Promise.all([...runtime.cursors].map(([view, cursor]) => this.readPage(runtime, view, this.pageSize(), cursor)))
         if (!this.historyVisible || !this.isCurrent(runtime, generation)) return
-        this.takePage(runtime, page)
+        for (const page of pages) this.takePage(runtime, page)
       } catch (error) {
         if (this.isCurrent(runtime, generation)) this.setStatus(runtime.source.sourceId, 'offline', error instanceof Error ? error.message : String(error))
       }
@@ -183,8 +220,8 @@ export class NotificationHubClient {
     return this.change(rowKey, (api, id) => api.notificationsSetRead({ id, read }))
   }
 
-  setArchived(rowKey: string, archived: boolean): Promise<boolean> {
-    return this.change(rowKey, (api, id) => api.notificationsSetArchived({ id, archived }))
+  setDone(rowKey: string, done: boolean): Promise<boolean> {
+    return this.change(rowKey, (api, id) => api.notificationsSetDone({ id, done }))
   }
 
   setReadMany(rowKeys: readonly string[], read: boolean): Promise<number> {
@@ -192,34 +229,66 @@ export class NotificationHubClient {
     return this.countRefused(undecided.map((key) => this.setRead(key, read)))
   }
 
-  setArchivedMany(rowKeys: readonly string[], archived: boolean): Promise<number> {
-    const undecided = rowKeys.filter((key) => (this.rows.get(key)?.notification.archivedAt !== null) !== archived)
-    return this.countRefused(undecided.map((key) => this.setArchived(key, archived)))
+  setDoneMany(rowKeys: readonly string[], done: boolean): Promise<number> {
+    const undecided = rowKeys.filter((key) => (this.rows.get(key)?.notification.doneAt !== null) !== done)
+    return this.countRefused(undecided.map((key) => this.setDone(key, done)))
   }
 
-  entries(sourceIds?: ReadonlySet<string>): HubRow[] {
-    const horizon = mergedHorizon(this.sources.values())
+  async loadEvents(rowKey: string): Promise<void> {
+    const row = this.rows.get(rowKey)
+    const runtime = row && this.runtimes.get(row.sourceId)
+    if (!row || !runtime) return
+    const loading: HubEvents = { status: 'loading', events: this.events.get(rowKey)?.events ?? [] }
+    this.events.set(rowKey, loading)
+    const settle = (next: HubEvents) => {
+      if (this.events.get(rowKey) === loading) this.events.set(rowKey, next)
+    }
+    try {
+      const answer = await this.track(runtime.link.api.notificationsEvents({ id: row.notification.id }))
+      settle({ status: 'ready', events: answer?.events ?? [] })
+    } catch {
+      settle({ ...loading, status: 'failed' })
+    }
+  }
+
+  async readEvent(sourceId: string, eventId: string): Promise<NewNotification | null> {
+    const runtime = this.runtimes.get(sourceId)
+    if (!runtime) return null
+    const answer = await this.track(runtime.link.api.notificationsEvents({ id: eventId }))
+    const event = answer?.events.find(({ id }) => id === eventId)
+    return answer && event ? { source: runtime.source, notification: answer.notification, event } : null
+  }
+
+  async setEventRead(sourceId: string, eventId: string): Promise<void> {
+    const runtime = this.runtimes.get(sourceId)
+    if (!runtime) return
+    await this.track(runtime.link.api.notificationsSetRead({ id: eventId, read: true })).catch(() => {})
+    await this.refresh(sourceId)
+  }
+
+  entries(view: NotificationView, sourceIds?: ReadonlySet<string>): HubRow[] {
+    const horizon = mergedHorizon(this.sources.values(), view)
     const visible: HubRow[] = []
     for (const row of this.rows.values()) {
-      if (row.notification.createdAt < horizon) continue
+      if (viewOf(row.notification) !== view || row.notification.head.createdAt < horizon) continue
       if (sourceIds && !sourceIds.has(row.sourceId)) continue
       visible.push(row)
     }
     return visible.sort(compareHubRows)
   }
 
-  unreadCount(): HubUnreadCount {
+  count(): HubCount {
+    let needsYou = 0
     let unread = 0
-    let isCapped = false
     let isComplete = true
     for (const state of this.sources.values()) {
       if (state.status === 'unsupported') continue
       if (state.status !== 'ready' || !state.count) isComplete = false
       if (!state.count) continue
+      needsYou += state.count.needsYou
       unread += state.count.unread
-      isCapped ||= state.count.isCapped
     }
-    return { unread, isCapped, isComplete }
+    return { needsYou, unread, isComplete }
   }
 
   async idle(): Promise<void> {
@@ -234,21 +303,26 @@ export class NotificationHubClient {
   signOut(): void {
     this.stop()
     this.rows.clear()
+    this.events.clear()
     this.sources.clear()
     this.pending.clear()
   }
 
 
   private addSource(source: NotificationSource): void {
-    this.sources.set(source.sourceId, { source, status: 'loading', count: null, hasMore: false, oldestLoadedAt: null })
+    this.sources.set(source.sourceId, { source, status: 'loading', count: null, pages: {} })
     const runtime: SourceRuntime = {
-      source, link: this.options.connect(source), generation: 0, cursor: null, reading: null, readAgain: false, capability: null, unsubscribes: [],
+      source, link: this.options.connect(source), generation: 0, cursors: new Map(), reading: null, readAgain: false, capability: null, hasReadSinceConnect: false, unsubscribes: [],
     }
     this.runtimes.set(source.sourceId, runtime)
-    runtime.unsubscribes.push(runtime.link.onChanged(() => { void this.refresh(source.sourceId) }))
+    runtime.unsubscribes.push(runtime.link.onChanged(({ added }) => {
+      void this.refresh(source.sourceId)
+      if (runtime.hasReadSinceConnect && added.length) this.options.onAdded?.(runtime.source, added)
+    }))
     runtime.unsubscribes.push(runtime.link.onReconnected((initialConnection) => {
       if (initialConnection && (runtime.reading || runtime.capability)) return
       runtime.capability = null
+      runtime.hasReadSinceConnect = false
       runtime.generation++
       void this.refresh(source.sourceId)
     }))
@@ -331,20 +405,22 @@ export class NotificationHubClient {
     const capability = runtime.capability ?? await runtime.link.api.notificationsCapability()
     if (!this.isCurrent(runtime, generation)) return
     runtime.capability = capability
-    if (capability.version < NOTIFICATION_HUB_VERSION) return this.unsupported(sourceId)
-    const [page, count] = await Promise.all([
-      this.historyVisible ? runtime.link.api.notificationsList({ filter: this.filter, limit: this.pageSize() }) : null,
+    if (capability.version < NOTIFICATIONS_VERSION) return this.unsupported(sourceId)
+    const [pages, count] = await Promise.all([
+      this.historyVisible ? Promise.all(viewsIn(this.filter.place).map((view) => this.readPage(runtime, view, this.loadedSize(sourceId, view)))) : null,
       runtime.link.api.notificationsCount(),
     ])
     if (!this.isCurrent(runtime, generation)) return
     const previous = this.sources.get(sourceId)?.count
     this.patchSource(sourceId, { count })
     if (previous && count.unread > previous.unread) this.options.onUnreadRose?.(runtime.source)
-    if (page && this.historyVisible) {
+    if (pages && this.historyVisible) {
       this.dropSourceRows(sourceId)
-      this.patchSource(sourceId, { oldestLoadedAt: null })
-      this.takePage(runtime, page)
+      runtime.cursors.clear()
+      this.patchSource(sourceId, { pages: {} })
+      for (const page of pages) this.takePage(runtime, page)
     }
+    runtime.hasReadSinceConnect = true
     this.setStatus(sourceId, 'ready')
   }
 
@@ -357,13 +433,28 @@ export class NotificationHubClient {
     return Promise.race([read, timeout]).finally(() => clearTimeout(timer))
   }
 
-  private takePage(runtime: SourceRuntime, page: NotificationPage): void {
+  private loadedSize(sourceId: string, view: NotificationView): number {
+    let loaded = 0
+    for (const row of this.rows.values()) if (row.sourceId === sourceId && viewOf(row.notification) === view) loaded++
+    return Math.min(Math.max(loaded, this.pageSize()), NOTIFICATION_PAGE_MAX)
+  }
+
+  private async readPage(runtime: SourceRuntime, view: NotificationView, limit: number, cursor?: string): Promise<ViewPage> {
+    return { view, page: await runtime.link.api.notificationsList({ view, kinds: this.filter.kinds, limit, cursor }) }
+  }
+
+  private takePage(runtime: SourceRuntime, { view, page }: ViewPage): void {
     const { sourceId } = runtime.source
-    for (const notification of page.items) this.rows.set(hubRowKey(sourceId, notification.id), { sourceId, notification })
-    runtime.cursor = page.cursor
-    const state = this.sources.get(sourceId)
-    if (!state) return
-    this.patchSource(sourceId, { hasMore: page.cursor !== null, oldestLoadedAt: page.items.at(-1)?.createdAt ?? state.oldestLoadedAt })
+    for (const notification of page.items) {
+      const row = { sourceId, notification }
+      this.rows.set(hubRowKey(row), row)
+    }
+    if (page.cursor) runtime.cursors.set(view, page.cursor)
+    else runtime.cursors.delete(view)
+    const pages = this.sources.get(sourceId)?.pages
+    if (!pages) return
+    const oldestLoadedAt = page.items.at(-1)?.head.createdAt ?? pages[view]?.oldestLoadedAt ?? null
+    this.patchSource(sourceId, { pages: { ...pages, [view]: { hasMore: page.cursor !== null, oldestLoadedAt } } })
   }
 
   private unsupported(sourceId: string): void {
@@ -385,7 +476,7 @@ export class NotificationHubClient {
         this.rows.delete(rowKey)
         return false
       }
-      if (matchesHubFilter(result.notification, this.filter)) this.rows.set(rowKey, { sourceId, notification: result.notification })
+      if (viewsIn(this.filter.place).includes(viewOf(result.notification))) this.rows.set(rowKey, { sourceId, notification: result.notification })
       else this.rows.delete(rowKey)
       return true
     } catch (error) {

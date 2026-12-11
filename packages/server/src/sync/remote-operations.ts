@@ -1,7 +1,7 @@
 import { ApiRequestError, type SolusApi } from '@solus/client-core/sdk/solus-api'
 import {
-  workspaceInsightQuerySchema, workspacePageQuerySchema, workspaceSessionGetQuerySchema, workspaceSessionQuerySchema, workspaceSessionSearchQuerySchema,
-  workspaceWorkQuerySchema, workspaceWorkSearchQuerySchema,
+  workspaceInsightQuerySchema, workspaceNotificationQuerySchema, workspacePageQuerySchema, workspaceSessionGetQuerySchema, workspaceSessionQuerySchema,
+  workspaceSessionSearchQuerySchema, workspaceWorkQuerySchema, workspaceWorkSearchQuerySchema,
 } from '@solus/contracts/solus-api/queries'
 import { solusApiErrorCodeSchema } from '@solus/contracts/solus-api'
 import { SolusApiError } from '../admission/workspace-error'
@@ -39,6 +39,11 @@ export function remoteWorkspaceOperations(api: SolusApi): WorkspaceOperations {
     admitSessionTurn: (_context, sessionId) => call(() => api.admitSessionTurn({ path: { sessionId } })),
     listInsights: (_context, query) => call(() => api.listInsights({ query: workspaceInsightQuerySchema.parse(query) })),
     getInsight: (_context, insightId) => call(() => api.getInsight({ path: { insightId } })),
+    listMyNotifications: (_context, query) => call(() => api.listMyNotifications({ query: workspaceNotificationQuerySchema.parse(query) })),
+    countMyNotifications: () => call(() => api.countMyNotifications()),
+    getMyNotification: (_context, notificationId) => call(() => api.getMyNotification({ path: { notificationId } })),
+    updateMyNotification: (_context, notificationId, body) => call(() => api.updateMyNotification({ path: { notificationId }, body })),
+    runMyNotificationAction: (_context, notificationId, body) => call(() => api.runMyNotificationAction({ path: { notificationId }, body })),
   }
 }
 

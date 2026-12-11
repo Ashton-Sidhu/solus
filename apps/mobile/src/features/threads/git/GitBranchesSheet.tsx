@@ -1,112 +1,106 @@
-import { sanitizeFeatureBranchName } from "@t3tools/shared/git";
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import type { BranchRef } from "@solus/contracts/git-types";
+import { sanitizeFeatureBranchName } from "@solus-mobile/features/git/lib/branch-names";
+import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
+import { memo, useCallback, useState } from "react";
 
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { FitSheet } from "../../../components/ui/FitSheet";
 import { FormField, FormSection } from "../../../components/ui/FormSection";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { ListSection } from "../../../components/ui/ListSection";
-import { useEnvironmentQuery } from "../../../state/query";
-import { useThreadSelection } from "../../../state/use-thread-selection";
-import { useSelectedThreadGitActions } from "../../../state/use-selected-thread-git-actions";
-import { useSelectedThreadGitState } from "../../../state/use-selected-thread-git-state";
-import { useSelectedThreadWorktree } from "../../../state/use-selected-thread-worktree";
-import { vcsEnvironment } from "../../../state/vcs";
-import { useRefreshBranchesOnFocus } from "../use-refresh-branches-on-focus";
 import { SheetActionButton } from "./gitSheetComponents";
 
-type GitBranchesSheetProps = StaticScreenProps<{
-  readonly environmentId: string;
-  readonly threadId: string;
-}>;
-
-export function GitBranchesSheet(_props: GitBranchesSheetProps) {
-  const { selectedThread } = useThreadSelection();
-  const { selectedThreadCwd } = useSelectedThreadWorktree();
-  useRefreshBranchesOnFocus(selectedThread?.environmentId, selectedThreadCwd);
-  const gitState = useSelectedThreadGitState();
-  const gitActions = useSelectedThreadGitActions();
-  const { canChangeThreadBranch } = gitActions;
-
-  const gitStatus = useEnvironmentQuery(
-    selectedThread !== null && selectedThreadCwd !== null
-      ? vcsEnvironment.branch({
-          environmentId: selectedThread.environmentId,
-          input: { cwd: selectedThreadCwd },
-        })
-      : null,
-  );
-
-  const currentBranch = gitStatus.data?.refName ?? selectedThread?.branch ?? null;
-  const currentWorktreePath = selectedThreadCwd;
-  const availableBranches = gitState.selectedThreadBranches;
-  const branchesLoading = gitState.selectedThreadBranchesLoading;
-  const busy = gitState.gitOperationLabel !== null;
-
+const BranchRow = memo(function BranchRow(props: {
+  readonly branch: BranchRef;
+  readonly isInThisCheckout: boolean;
+  readonly separated: boolean;
+  readonly disabled: boolean;
+  readonly onPick: (branch: BranchRef) => void;
+}) {
+  const gt = useGT();
+  const { branch } = props;
   return (
-    <GitBranchesForm
-      {...{
-        currentBranch,
-        currentWorktreePath,
-        availableBranches,
-        branchesLoading,
-        busy,
-        canChangeThreadBranch,
-      }}
-      checkout={gitActions.onCheckoutSelectedThreadBranch}
-      create={gitActions.onCreateSelectedThreadBranch}
-      createWorktree={gitActions.onCreateSelectedThreadWorktree}
+    <ListChoiceRow
+      label={branch.name}
+      description={
+        branch.worktreePath
+          ? props.isInThisCheckout
+            ? gt("Checked out in this thread")
+            : gt("Checked out in another worktree")
+          : branch.isDefault
+            ? gt("Default branch")
+            : gt("Local branch")
+      }
+      selected={branch.current}
+      separated={props.separated}
+      disabled={props.disabled}
+      onPress={() => props.onPick(branch)}
     />
+  );
+});
+
+function NewBranchSection(props: {
+  readonly disabled: boolean;
+  readonly create: (name: string) => Promise<boolean>;
+}) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const [name, setName] = useState("");
+  return (
+    <FormSection title={gt("New branch")}>
+      <FormField
+        value={name}
+        onChangeText={setName}
+        placeholder="feature/mobile-polish"
+        accessibilityLabel={gt("New branch name")}
+      />
+      <SheetActionButton
+        icon="plus"
+        label={gt("Create & checkout")}
+        tone="primary"
+        disabled={props.disabled || name.trim().length === 0}
+        onPress={() => {
+          void props.create(sanitizeFeatureBranchName(name.trim())).then((created) => {
+            if (!created || !navigation.isFocused()) return;
+            setName("");
+            navigation.goBack();
+          });
+        }}
+      />
+    </FormSection>
   );
 }
 
 export function GitBranchesForm({
-  currentBranch,
   currentWorktreePath,
-  availableBranches,
-  branchesLoading,
+  branches,
   busy,
-  canChangeThreadBranch,
+  canChangeBranch,
   checkout,
   create,
-  createWorktree,
-  loadNext,
-  loadingNext,
+  loadMore,
+  isLoadingMore,
 }: {
-  currentBranch: string | null;
-  currentWorktreePath: string | null;
-  availableBranches: ReadonlyArray<{
-    name: string;
-    current?: boolean;
-    worktreePath?: string | null;
-    isDefault?: boolean;
-  }>;
-  branchesLoading: boolean;
+  currentWorktreePath: string;
+  branches: readonly BranchRef[] | null;
   busy: boolean;
-  canChangeThreadBranch: boolean;
-  checkout: (name: string) => Promise<unknown>;
-  create: (name: string) => Promise<unknown>;
-  createWorktree?: (input: { baseBranch: string; newBranch: string }) => Promise<unknown>;
-  loadNext?: () => void;
-  loadingNext?: boolean;
+  canChangeBranch: boolean;
+  checkout: (branch: BranchRef) => Promise<boolean>;
+  create: (name: string) => Promise<boolean>;
+  loadMore: (() => void) | undefined;
+  isLoadingMore: boolean;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
-  const [newBranchName, setNewBranchName] = useState("");
-  const [worktreeBaseBranchOverride, setWorktreeBaseBranchOverride] = useState<string | null>(null);
-  const worktreeBaseBranch =
-    worktreeBaseBranchOverride ?? (currentBranch === null ? "main" : currentBranch);
-  const [worktreeBranchName, setWorktreeBranchName] = useState("");
-
-  const disabledExistingBranchNames: Array<string> = [];
-  for (const branch of availableBranches) {
-    if (branch.worktreePath && branch.worktreePath !== currentWorktreePath) {
-      disabledExistingBranchNames.push(branch.name);
-    }
-  }
-  const disabledExistingBranches = new Set(disabledExistingBranchNames);
+  const pick = useCallback(
+    (branch: BranchRef) => {
+      void checkout(branch).then((switched) => {
+        if (switched && navigation.isFocused()) navigation.goBack();
+      });
+    },
+    [checkout, navigation],
+  );
 
   return (
     <FitSheet
@@ -116,114 +110,37 @@ export function GitBranchesForm({
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      <FormSection title={gt("New branch")}>
-        <FormField
-          value={newBranchName}
-          onChangeText={setNewBranchName}
-          placeholder="feature/mobile-polish"
-          accessibilityLabel={gt("New branch name")}
-        />
-        <SheetActionButton
-          icon="plus"
-          label={gt("Create & checkout")}
-          tone="primary"
-          disabled={!canChangeThreadBranch || busy || newBranchName.trim().length === 0}
-          onPress={() => {
-            const branch = sanitizeFeatureBranchName(newBranchName.trim());
-            if (branch.length === 0) return;
-            void create(branch).then((result) => {
-              if (result === null || !navigation.isFocused()) return;
-              setNewBranchName("");
-              navigation.goBack();
-            });
-          }}
-        />
-      </FormSection>
-
-      {createWorktree && (
-        <FormSection title={gt("New worktree")}>
-          <FormField
-            label={gt("Base branch")}
-            value={worktreeBaseBranch}
-            onChangeText={setWorktreeBaseBranchOverride}
-            placeholder="main"
-            accessibilityLabel={gt("Worktree base branch")}
-          />
-          <FormField
-            label={gt("New branch")}
-            value={worktreeBranchName}
-            onChangeText={setWorktreeBranchName}
-            placeholder="feature/mobile-thread"
-            accessibilityLabel={gt("Worktree branch name")}
-          />
-          <SheetActionButton
-            icon="square.split.2x1"
-            label={gt("Create worktree")}
-            tone="primary"
-            disabled={
-              !canChangeThreadBranch ||
-              busy ||
-              worktreeBaseBranch.trim().length === 0 ||
-              worktreeBranchName.trim().length === 0
-            }
-            onPress={() => {
-              const baseBranch = worktreeBaseBranch.trim();
-              const newBranch = worktreeBranchName.trim();
-              if (baseBranch.length === 0 || newBranch.length === 0) return;
-              void createWorktree({ baseBranch, newBranch }).then((result) => {
-                if (result === null || !navigation.isFocused()) return;
-                setWorktreeBranchName("");
-                navigation.goBack();
-              });
-            }}
-          />
-        </FormSection>
-      )}
-
+      <NewBranchSection disabled={!canChangeBranch || busy} create={create} />
       <ListSection
         title={gt("Existing branches")}
         footer={
-          branchesLoading
+          branches === null
             ? gt("Loading branches...")
-            : availableBranches.length === 0
+            : branches.length === 0
               ? gt("No local branches found.")
               : undefined
         }
       >
-        {availableBranches.map((branch, index) => {
-          const disabled = disabledExistingBranches.has(branch.name);
-          const subtitle = branch.worktreePath
-            ? branch.worktreePath === currentWorktreePath
-              ? gt("Checked out in this thread")
-              : gt("Checked out in another worktree")
-            : branch.isDefault
-              ? gt("Default branch")
-              : gt("Local branch");
-
+        {branches?.map((branch, index) => {
+          const isInThisCheckout = branch.worktreePath === currentWorktreePath;
           return (
-            <ListChoiceRow
+            <BranchRow
               key={branch.name}
-              label={branch.name}
-              description={subtitle}
-              selected={!!branch.current}
+              branch={branch}
+              isInThisCheckout={isInThisCheckout}
               separated={index > 0}
-              disabled={!canChangeThreadBranch || busy || disabled}
-              onPress={() => {
-                void checkout(branch.name).then((result) => {
-                  if (result === null || !navigation.isFocused()) return;
-                  navigation.goBack();
-                });
-              }}
+              disabled={!canChangeBranch || busy || (!!branch.worktreePath && !isInThisCheckout)}
+              onPick={pick}
             />
           );
         })}
       </ListSection>
-      {loadNext && (
+      {loadMore && (
         <SheetActionButton
           icon="arrow.down.circle"
           label={gt("Load more")}
-          disabled={loadingNext ?? false}
-          onPress={loadNext}
+          disabled={isLoadingMore}
+          onPress={loadMore}
         />
       )}
     </FitSheet>

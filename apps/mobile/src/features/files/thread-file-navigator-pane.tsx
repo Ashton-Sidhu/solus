@@ -1,5 +1,3 @@
-import { useCheckoutAccess } from "../../solus/use-checkout-files";
-import type { EnvironmentId } from "@t3tools/contracts";
 import { AppBar } from "../../components/ui/AppBar";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useGT } from "gt-react-native";
@@ -8,12 +6,13 @@ import { SheetPane } from "../../components/ui/SheetPane";
 
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { FileTreeBrowser } from "./FileTreeBrowser";
-import { useFileTreeEntries } from "./useFileTreeEntries";
+import { useCheckoutTree } from "./useCheckoutTree";
+import { useFileAccess } from "./useFileAccess";
 import { preloadWorkspaceFileContents } from "./preload-workspace-file";
 
 export function ThreadFileNavigatorPane(props: {
   readonly cwd: string;
-  readonly environmentId: EnvironmentId;
+  readonly environmentId: string;
   readonly projectName: string;
   readonly otherFolders?: string;
   readonly selectedPath: string | null;
@@ -25,10 +24,10 @@ export function ThreadFileNavigatorPane(props: {
   const searchQuery = search.workspaceKey === workspaceKey ? search.query : "";
   const setSearchQuery = (query: string) => setSearch({ workspaceKey, query });
   const { themeAppearance: highlightTheme } = useAppearancePreferences();
-  const fileAccess = useCheckoutAccess(props.environmentId);
+  const fileAccess = useFileAccess(props.environmentId);
   const { canReadFiles } = fileAccess;
-  const entriesQuery = useFileTreeEntries({
-    environmentId: props.environmentId,
+  const { tree, view, isPending, error } = useCheckoutTree({
+    hostId: props.environmentId,
     cwd: canReadFiles ? props.cwd : null,
     searchQuery,
     otherFolders: props.otherFolders,
@@ -36,7 +35,7 @@ export function ThreadFileNavigatorPane(props: {
   const handlePreviewFile = (relativePath: string) => {
     preloadWorkspaceFileContents({
       cwd: props.cwd,
-      environmentId: props.environmentId,
+      hostId: props.environmentId,
       relativePath,
       theme: highlightTheme,
     });
@@ -45,30 +44,23 @@ export function ThreadFileNavigatorPane(props: {
     <FileTreeBrowser
       key={workspaceKey}
       cwd={props.cwd}
-      revealSelection={entriesQuery.revealSelection}
-      expandedPaths={entriesQuery.expandedPaths}
-      setExpandedPaths={entriesQuery.setExpandedPaths}
-      entries={entriesQuery.entries}
-      loadingDirectories={entriesQuery.loadingDirectories}
-      onLoadDirectory={entriesQuery.loadDirectory}
+      tree={tree}
+      view={view}
       error={
         canReadFiles
-          ? entriesQuery.error
+          ? error
           : fileAccess.isPending
             ? null
-            : (fileAccess.error ?? gt("This connection cannot read host files."))
+            : fileAccess.isHostReady
+              ? gt("This connection cannot read host files.")
+              : gt("Reconnect to this environment and try again.")
       }
-      isPending={fileAccess.isPending || entriesQuery.isPending}
-      isRefreshing={entriesQuery.isRefreshing}
+      isPending={fileAccess.isPending || isPending}
       searchQuery={searchQuery}
-      searchResultPaths={entriesQuery.searchResultPaths}
-      folderEntries={entriesQuery.folderEntries}
-      searchTruncated={entriesQuery.searchTruncated}
-      selectedPath={props.selectedPath ?? entriesQuery.selectedPath}
+      selectedPath={props.selectedPath ?? view.selectedPath}
       onPreviewFile={handlePreviewFile}
-      onRefresh={entriesQuery.refresh}
       onSelectFile={(path) => {
-        entriesQuery.selectPath(path);
+        tree?.select(path);
         props.onSelectFile(path);
       }}
     />
@@ -84,7 +76,7 @@ export function ThreadFileNavigatorPane(props: {
           onChangeText: setSearchQuery,
           placeholder: gt("Search files"),
         }}
-        refresh={{ accessibilityLabel: gt("Refresh files"), onPress: entriesQuery.refresh }}
+        refresh={{ accessibilityLabel: gt("Refresh files"), onPress: () => void tree?.refresh() }}
       />
       <ScreenContent insetHorizontal>{fileTree}</ScreenContent>
     </SheetPane>

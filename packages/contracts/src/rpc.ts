@@ -475,9 +475,11 @@ export const RPC_INVOKE_METHODS = [
 
   'notificationsCapability',
   'notificationsList',
+  'notificationsEvents',
   'notificationsCount',
   'notificationsSetRead',
-  'notificationsSetArchived',
+  'notificationsSetDone',
+  'notificationsRunAction',
 
   'duplicateWork',
   'linkWorkSession',

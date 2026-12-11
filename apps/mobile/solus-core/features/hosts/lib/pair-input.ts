@@ -26,11 +26,6 @@ export function decodePairInput(address: string, code = ''): PairInput {
   return { kind: 'address', url, pairToken: pairToken || null }
 }
 
-export function decodeScannedCode(data: string): PairInput {
-  const decoded = decodePairInput(data)
-  if (decoded.kind === 'address') return { kind: 'invalid', message: 'This QR code is not a Solus pairing code.' }
-  return decoded
-}
 
 export interface HostPreview {
   url: string
@@ -73,30 +68,5 @@ export async function previewHost(fetchImpl: typeof fetch, url: string, timeoutM
   }
 }
 
-export interface UnreachableMessage {
-  message: string
-  detail: string | null
-}
 
-export function unreachableMessage(result: Extract<PreviewResult, { kind: 'unreachable' }>): UnreachableMessage {
-  switch (result.cause) {
-    case 'insecure-blocked':
-      return { message: 'This app blocked a plain-HTTP connection to this address. Update Solus, or use an HTTPS address.', detail: null }
-    case 'timeout':
-      return { message: 'The host did not answer in time. Check that Tailscale or your Wi-Fi is on, on this device and on the host.', detail: null }
-    case 'refused':
-      return { message: 'Nothing listens at this address and port. Check the port; a Solus host often uses 3000.', detail: null }
-    case 'other':
-      return {
-        message: 'The host did not answer. Check the address and that this device is on a network that can reach it.',
-        detail: result.error || null,
-      }
-  }
-}
 
-export function pairFailureMessage(error: Error): string {
-  if (/expired|invalid/i.test(error.message)) return 'This pairing code is not valid or has expired. Ask the host for a new code.'
-  if (/too many/i.test(error.message)) return 'Too many pairing attempts. Wait a minute and try again.'
-  if (/network|fetch|failed to connect|timed? ?out/i.test(error.message)) return 'The host did not answer. Check that this device can reach it.'
-  return error.message
-}

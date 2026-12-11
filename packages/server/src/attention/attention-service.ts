@@ -6,6 +6,7 @@ import { dataDir } from '../platform/paths'
 import { createLogger } from '../logger'
 import type { SessionStatus } from '@solus/contracts/types'
 import type { AttentionEntry, AttentionKind } from '@solus/contracts/attention-types'
+import type { SessionAttentionChange, SessionAttentionEvent } from './session-attention'
 
 const log = createLogger('attention', 'attention-service.ts')
 
@@ -43,7 +44,7 @@ const attentionFileSchema = z.object({
 })
 
 export type AttentionAction =
-  | { type: 'set'; kind: AttentionKind }
+  | { type: 'set'; kind: AttentionKind | 'plan_ready' }
   | { type: 'resolve' }
   | { type: 'ignore' }
 
@@ -56,6 +57,8 @@ export function attentionActionForStatus(
       if (pending === 'question') return { type: 'set', kind: 'question' }
       if (pending === 'permission') return { type: 'set', kind: 'needs_approval' }
       return { type: 'ignore' }
+    case 'awaiting_plan':
+      return { type: 'set', kind: 'plan_ready' }
     case 'completed':
       return { type: 'set', kind: 'finished' }
     case 'background':
@@ -75,6 +78,7 @@ export function attentionActionForStatus(
 
 interface AttentionInput extends Omit<AttentionEntry, 'since'> {
   since?: number
+  event: SessionAttentionEvent
 }
 
 export type AttentionChangeListener = (entries: AttentionEntry[]) => void
@@ -82,6 +86,7 @@ export type AttentionChangeListener = (entries: AttentionEntry[]) => void
 export class AttentionService {
   private entries = new Map<string, AttentionEntry>()
   private listener: AttentionChangeListener | null = null
+  private sessionListener: ((change: SessionAttentionChange) => void) | null = null
   private readonly statePath: string
   private readonly pendingFinished = new Map<string, { input: AttentionInput; cancel: () => void }>()
 
@@ -94,6 +99,10 @@ export class AttentionService {
     this.listener = listener
   }
 
+  onSessionChange(listener: (change: SessionAttentionChange) => void): void {
+    this.sessionListener = listener
+  }
+
   list(): AttentionEntry[] {
     return [...this.entries.values()].sort((a, b) => b.since - a.since)
   }
@@ -104,6 +113,7 @@ export class AttentionService {
 
   set(input: AttentionInput): void {
     this.cancelPendingFinished(input.sessionId)
+    this._tellSession({ type: 'set', sessionId: input.event.sessionId, event: input.event, silent: !!input.silent })
     const existing = this.entries.get(input.sessionId)
     if (
       existing &&
@@ -128,9 +138,18 @@ export class AttentionService {
     this._emit()
   }
 
-  resolve(sessionId: string): void {
-    this.cancelPendingFinished(sessionId)
-    if (!this.entries.delete(sessionId)) return
+  planReady(event: SessionAttentionEvent): void {
+    this._tellSession({ type: 'set', sessionId: event.sessionId, event, silent: false })
+  }
+
+  requestsChanged(sessionId: string): void {
+    this._tellSession({ type: 'cleared', sessionId })
+  }
+
+  resolve(agentSessionId: string, sessionId: string, type: 'cleared' | 'viewed' = 'cleared'): void {
+    this.cancelPendingFinished(agentSessionId)
+    this._tellSession({ type, sessionId })
+    if (!this.entries.delete(agentSessionId)) return
     this._persist()
     this._emit()
   }
@@ -162,6 +181,14 @@ export class AttentionService {
     if (overflow <= 0) return
     const oldest = [...this.entries.values()].sort((a, b) => a.since - b.since).slice(0, overflow)
     for (const entry of oldest) this.entries.delete(entry.sessionId)
+  }
+
+  private _tellSession(change: SessionAttentionChange): void {
+    try {
+      this.sessionListener?.(change)
+    } catch (err) {
+      log.error('session_attention_listener_failed', { error: err instanceof Error ? err.message : String(err) })
+    }
   }
 
   private _emit(): void {

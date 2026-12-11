@@ -54,6 +54,7 @@
     tooltips?: boolean;
     isolated?: boolean;
     app?: { network: readonly string[]; call(name: string, argumentsJson: string): Promise<string>; desktop?: AppFrameDesktop };
+    openAt?: { route: string } | null;
     dataVersion?: number;
     storedSizes?: StoredFrameSizes;
   }
@@ -75,6 +76,7 @@
     onExpandOnTouch,
     isolated = false,
     app,
+    openAt = null,
     dataVersion = 0,
     storedSizes,
   }: Props = $props();
@@ -202,6 +204,10 @@
   $effect(() => appDesktop?.subscribe(({ event, detail }) => {
     iframeEl?.contentWindow?.postMessage({ type: "solus-app-event", event, detail }, "*");
   }));
+
+  $effect(() => {
+    if (openAt && frameSettled && isApp) iframeEl?.contentWindow?.postMessage({ type: "solus-app-event", event: "open-route", detail: openAt }, "*");
+  });
 
   let postedDataVersion = untrack(() => dataVersion);
   $effect(() => {

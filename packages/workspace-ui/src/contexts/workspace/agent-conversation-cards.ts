@@ -204,11 +204,6 @@ function applyProgress(exchange: AgentExchange, progress: ExchangeProgress | und
   if (progress.state === 'rate_limited') exchange.rateLimitedUntil = progress.resetsAt
 }
 
-interface CardUpdateResult {
-  newCard: boolean
-  needsAttention: boolean
-}
-
 export class AgentConversationCards {
   private indexes = new WeakMap<Message[], CardIndex>()
 
@@ -239,11 +234,11 @@ export class AgentConversationCards {
     return source ? this.index(session).relayRow([source], nextMsgId(), timestamp) : null
   }
 
-  apply(session: Session, update: AgentConversationUpdate): CardUpdateResult {
+  apply(session: Session, update: AgentConversationUpdate): void {
     const index = this.index(session)
     switch (update.phase) {
       case 'dispatched': {
-        const { newCard } = index.open(update.sessionId, {
+        index.open(update.sessionId, {
           messageId: update.messageId,
           prompt: update.prompt,
           origin: update.origin,
@@ -257,48 +252,49 @@ export class AgentConversationCards {
           serverId: update.serverId,
           timestamp: update.dispatchedAt,
         })
-        return { newCard, needsAttention: false }
+        return
       }
       case 'attached':
         this.attached(index, update)
-        return { newCard: false, needsAttention: false }
+        return
       case 'accepted': {
         const exchange = index.exchange(update.messageId, update.sessionId)
         if (exchange && OPEN_STATUSES.has(exchange.status)) {
           exchange.status = update.state
           exchange.rateLimitedUntil = undefined
         }
-        return { newCard: false, needsAttention: false }
+        return
       }
       case 'awaiting_input': {
         const exchange = index.exchange(update.messageId, update.sessionId)
-        if (!exchange) return { newCard: false, needsAttention: false }
+        if (!exchange) return
         exchange.status = 'awaiting_input'
         exchange.request = update.request
-        return { newCard: false, needsAttention: true }
+        return
       }
       case 'rate_limited': {
         const exchange = index.exchange(update.messageId, update.sessionId)
-        if (!exchange || !OPEN_STATUSES.has(exchange.status)) return { newCard: false, needsAttention: false }
+        if (!exchange || !OPEN_STATUSES.has(exchange.status)) return
         exchange.status = 'rate_limited'
         exchange.rateLimitedUntil = update.resetsAt
-        return { newCard: false, needsAttention: true }
+        return
       }
       case 'answered': {
         const exchange = index.exchange(update.messageId, update.sessionId)
-        if (!exchange) return { newCard: false, needsAttention: false }
+        if (!exchange) return
         exchange.status = 'answered'
         ;(exchange.answers ??= []).push(update.answerText)
-        return { newCard: false, needsAttention: false }
+        return
       }
       case 'questions':
-        return { newCard: false, needsAttention: this.questionsChanged(index, update) }
+        this.questionsChanged(index, update)
+        return
       case 'settled':
         this.settled(index, update)
-        return { newCard: false, needsAttention: true }
+        return
       case 'stopped':
         this.stopped(index, update.sessionId)
-        return { newCard: false, needsAttention: false }
+        return
     }
   }
 
@@ -320,12 +316,10 @@ export class AgentConversationCards {
     if (update.cwd) ref.cwd = update.cwd
   }
 
-  private questionsChanged(index: CardIndex, update: Extract<AgentConversationUpdate, { phase: 'questions' }>): boolean {
+  private questionsChanged(index: CardIndex, update: Extract<AgentConversationUpdate, { phase: 'questions' }>): void {
     const exchange = index.exchange(update.messageId, update.sessionId)
-    if (!exchange || !OPEN_STATUSES.has(exchange.status)) return false
-    const asked = update.questions.length > (exchange.questions?.length ?? 0)
+    if (!exchange || !OPEN_STATUSES.has(exchange.status)) return
     exchange.questions = update.questions
-    return asked
   }
 
   private stopped(index: CardIndex, sessionId: string): void {

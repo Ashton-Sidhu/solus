@@ -1,34 +1,17 @@
-import {
-  sourceControlClients,
-  type ChangeRequestTerminology,
-} from "@t3tools/client-runtime/source-control-clients";
-import type {
-  PullRequestAction,
-  PullRequestDetail,
-  PullRequestMergeMethod,
-  SourceControlProviderKind,
-} from "@t3tools/contracts";
+import type { PrMergeMethod, PrStateAction, PullRequest } from "@solus/contracts/providers";
+import { hasMergeConflicts } from "@solus-mobile/features/prs/lib/pull-request-permissions";
 import { msg } from "gt-react-native";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import { m, type MessageResolver } from "../../i18n/messages";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { PullRequestGlyph } from "./pullRequestGlyphs";
 
-type ActionDetail = Pick<
-  PullRequestDetail,
-  "state" | "isDraft" | "mergeability" | "autoMergeEnabled" | "workflowApprovalsRequired"
-> & {
-  readonly capabilities: Pick<
-    PullRequestDetail["capabilities"],
-    "actions" | "mergeMethods" | "updateMethods" | "deleteBranch"
-  >;
-  readonly viewerPermissions: Pick<
-    PullRequestDetail["viewerPermissions"],
-    "actions" | "updateMethods"
-  >;
-  readonly mergeCapabilities: PullRequestDetail["mergeCapabilities"];
-};
+export type SupportedPullRequestAction =
+  | PrStateAction
+  | "merge"
+  | "enable-auto-merge"
+  | "disable-auto-merge"
+  | "approve-workflows";
 
 export const MERGE_METHODS = {
   squash: {
@@ -43,60 +26,31 @@ export const MERGE_METHODS = {
     title: msg("Rebase and merge"),
     description: msg("Add the commits without a merge commit."),
   },
-  "fast-forward": {
-    title: msg("Fast-forward merge"),
-    description: msg("Add the commits as they are. Needs the branch to contain the base."),
-  },
-} as const satisfies Record<PullRequestMergeMethod, { title: string; description: string }>;
+} as const satisfies Record<PrMergeMethod, { title: string; description: string }>;
 
-export function mergeMethodKind(method: PullRequestMergeMethod | undefined) {
-  return method === "fast-forward" ? "fastForward" : (method ?? "other");
+export function mergeMethodKind(method: PrMergeMethod | null) {
+  return method ?? "other";
 }
 
 export function pullRequestActionLabel(
-  action: PullRequestAction,
-  terminology: ChangeRequestTerminology,
+  action: SupportedPullRequestAction,
   resolve: MessageResolver = m,
 ): string {
-  const term = changeRequestTermKind(terminology);
   switch (action) {
     case "merge":
-      return resolve(
-        msg("Merge {term, select, mr {merge request} cr {change request} other {pull request}}", {
-          term,
-        }),
-      );
+      return resolve(msg("Merge pull request"));
     case "ready":
       return resolve(msg("Mark ready for review"));
     case "draft":
       return resolve(msg("Convert to draft"));
     case "close":
-      return resolve(
-        msg("Close {term, select, mr {merge request} cr {change request} other {pull request}}", {
-          term,
-        }),
-      );
+      return resolve(msg("Close pull request"));
     case "reopen":
-      return resolve(
-        msg("Reopen {term, select, mr {merge request} cr {change request} other {pull request}}", {
-          term,
-        }),
-      );
-    case "update-branch":
-      return resolve(msg("Update branch"));
+      return resolve(msg("Reopen pull request"));
     case "enable-auto-merge":
       return resolve(msg("Enable auto-merge"));
     case "disable-auto-merge":
       return resolve(msg("Disable auto-merge"));
-    case "revert":
-      return resolve(
-        msg(
-          "Create revert {term, select, mr {merge request} cr {change request} other {pull request}}",
-          { term },
-        ),
-      );
-    case "delete-branch":
-      return resolve(msg("Delete branch"));
     case "approve-workflows":
       return resolve(msg("Approve workflows"));
   }
@@ -108,106 +62,29 @@ export const PR_ACTION_ICONS = {
   draft: "pencil",
   close: "xmark",
   reopen: "arrow.clockwise",
-  "update-branch": "arrow.up.circle",
   "enable-auto-merge": "clock",
   "disable-auto-merge": "xmark",
-  revert: "arrow.uturn.backward",
-  "delete-branch": "trash",
   "approve-workflows": "checkmark",
-} as const satisfies Record<PullRequestAction, AppSymbolName>;
-
-export function allowedMergeMethods(pr: ActionDetail) {
-  return pr.capabilities.mergeMethods.filter((method) => pr.mergeCapabilities[method]);
-}
-
-export function resolveMergeMethod(
-  pr: ActionDetail,
-  selected: PullRequestMergeMethod | null,
-  projectDefault: PullRequestMergeMethod | null,
-  lastUsed: PullRequestMergeMethod | undefined,
-) {
-  const methods = allowedMergeMethods(pr);
-  return (
-    [selected, projectDefault, lastUsed, "squash" as const].find(
-      (method) => method != null && methods.includes(method),
-    ) ?? methods[0]
-  );
-}
-
-export function allowedUpdateMethods(pr: ActionDetail) {
-  return (pr.capabilities.updateMethods ?? []).filter((method) =>
-    pr.viewerPermissions.updateMethods?.includes(method),
-  );
-}
-
-export function canPerformPullRequestAction(pr: ActionDetail, action: PullRequestAction) {
-  if (!pr.capabilities.actions.includes(action) || !pr.viewerPermissions.actions.includes(action))
-    return false;
-  if (action === "reopen") return pr.state === "closed";
-  if (action === "revert") return pr.state === "merged";
-  if (action === "delete-branch")
-    return pr.state !== "open" && pr.capabilities.deleteBranch === true;
-  if (pr.state !== "open") return false;
-  switch (action) {
-    case "update-branch":
-      return allowedUpdateMethods(pr).length > 0;
-    case "approve-workflows":
-      return (pr.workflowApprovalsRequired ?? 0) > 0;
-    case "ready":
-      return pr.isDraft;
-    case "draft":
-      return !pr.isDraft;
-    case "merge":
-      return !pr.isDraft && pr.mergeability !== "conflicting" && allowedMergeMethods(pr).length > 0;
-    case "enable-auto-merge":
-      return !pr.isDraft && pr.autoMergeEnabled === false && allowedMergeMethods(pr).length > 0;
-    case "disable-auto-merge":
-      return pr.autoMergeEnabled === true;
-    default:
-      return true;
-  }
-}
+} as const satisfies Record<SupportedPullRequestAction, AppSymbolName>;
 
 export function mergeUnavailableReason(
-  pr: ActionDetail,
-  connectionAllowsWrites: boolean,
-  terminology: ChangeRequestTerminology,
+  pr: PullRequest,
+  writable: boolean,
   resolve: MessageResolver = m,
 ) {
-  const term = changeRequestTermKind(terminology);
-  if (pr.state === "merged")
-    return resolve(
-      msg(
-        "This {term, select, mr {merge request} cr {change request} other {pull request}} has been merged.",
-        { term },
-      ),
-    );
-  if (pr.state === "closed")
-    return resolve(
-      msg(
-        "Reopen this {term, select, mr {merge request} cr {change request} other {pull request}} before merging.",
-        { term },
-      ),
-    );
-  if (!connectionAllowsWrites) return resolve(msg("This environment connection is read-only."));
+  if (pr.state === "merged") return resolve(msg("This pull request has been merged."));
+  if (pr.state === "closed") return resolve(msg("Reopen this pull request before merging."));
+  if (!writable) return resolve(msg("This connection is read-only."));
   if (!pr.capabilities.actions.includes("merge"))
-    return resolve(msg("This provider does not support merging here."));
+    return resolve(msg("This host does not support merging here."));
   if (!pr.viewerPermissions.actions.includes("merge"))
-    return resolve(
-      msg(
-        "Your account cannot merge this {term, select, mr {merge request} cr {change request} other {pull request}}.",
-        { term },
-      ),
-    );
-  if (pr.isDraft) return resolve(msg("Mark this draft ready for review before merging."));
-  if (pr.mergeability === "conflicting")
-    return resolve(msg("Resolve the branch conflicts before merging."));
-  if (!allowedMergeMethods(pr).length)
+    return resolve(msg("Your account cannot merge this pull request."));
+  if (pr.draft) return resolve(msg("Mark this draft ready for review before merging."));
+  if (hasMergeConflicts(pr)) return resolve(msg("Resolve the branch conflicts before merging."));
+  if (!pr.capabilities.mergeMethods.length)
     return resolve(msg("This repository has no available merge methods."));
   return null;
 }
 
-export const openOnProviderLabel = (
-  provider: SourceControlProviderKind,
-  resolve: MessageResolver = m,
-) => resolve(msg("Open on {provider}", { provider: sourceControlClients.get(provider).label }));
+export const openOnProviderLabel = (resolve: MessageResolver = m) =>
+  resolve(msg("Open on {provider}", { provider: "GitHub" }));

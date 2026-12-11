@@ -1,74 +1,87 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { useAtom } from "@effect/atom-react";
+import { useHostQuery } from "@solus-mobile/app/use-host-query";
+import { issueRowKey, taskAssignees } from "@solus-mobile/features/issues/lib/issue-list";
 import {
+  assigneeKey,
   issueAssigneeHeld,
   issueAssigneesAfterPicks,
   issuePicksAfterFailedWrite,
   issuePicksFor,
   issueWriteAfterPicks,
   noIssuePicks,
-} from "@t3tools/client-runtime/issue-selection";
-import { isSelected, toggleSelection } from "@t3tools/client-runtime/pull-request-selection";
-import type { IssueAssigneeCandidate } from "@t3tools/contracts";
-import { msg, useGT } from "gt-react-native";
-import { useEffect, useState } from "react";
+} from "@solus-mobile/features/issues/lib/issue-selection";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
+import { isSelected, toggleSelection } from "@solus-mobile/lib/source-control/selection";
+import type { IssueAssigneeCandidate } from "@solus/contracts/task-types";
+import { msg, useGT, useMessages } from "gt-react-native";
+import { useEffect, useEffectEvent, useState } from "react";
 
-import { m } from "../../i18n/messages";
 import * as Dialog from "../../components/ui/Dialog";
-import { issueEnvironment, refreshIssueLists } from "../../state/issues";
-import { useEnvironmentQuery } from "../../state/query";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { m } from "../../i18n/messages";
+import { solus } from "../../runtime";
 import { PullRequestAvatar } from "../pull-requests/PullRequestPresentation";
 import { IssueCandidatesSheet } from "./IssueCandidatesSheet";
-import { issueParamsKey, issueTarget, type IssueParams } from "./issueParams";
-import { issueAssigneePicksFamily } from "./issuePicks";
-import { issueCommandError, useIssueAccess } from "./issuePresentation";
+import { issueOf, type IssueParams } from "./issueParams";
+import { issueActor, issueCommandError, useIssueAccess } from "./issuePresentation";
 
 export function IssueAssigneesScreen({ route }: StaticScreenProps<IssueParams>) {
   const gt = useGT();
+  const messages = useMessages();
   const navigation = useNavigation();
-  const target = issueTarget(route.params);
-  const detail = useEnvironmentQuery(issueEnvironment.detail(target)).data;
-  const access = useIssueAccess(route.params, detail);
-  const result = useEnvironmentQuery(issueEnvironment.editCandidates(target));
-  const update = useAtomCommand(issueEnvironment.update, { reportFailure: false });
+  const { hostId, taskId, target } = issueOf(route.params);
+  const view = useHostQuery(
+    solus.issueRecords.issue,
+    solus.issueRecords.issue.key(hostId, target),
+  ).data;
+  const task = view?.details.task ?? null;
+  const held = useIssueAccess(hostId, view);
+  const found = useHostQuery(
+    solus.issueRecords.assignees,
+    taskId === null ? null : solus.issueRecords.assignees.key(hostId, { taskId }),
+  );
   const [query, setQuery] = useState("");
-  const [stored, setStored] = useAtom(issueAssigneePicksFamily(issueParamsKey(route.params)));
+  const picksKey = issueRowKey(hostId, taskId ?? "");
   const [picks, setPicks] = useState(() =>
-    detail ? issuePicksFor(stored, detail, false) : noIssuePicks<IssueAssigneeCandidate>(),
+    task
+      ? issuePicksFor(solus.issueRecords.assigneePicks.of(picksKey), task, false)
+      : noIssuePicks<IssueAssigneeCandidate>(),
   );
-  const own = detail ? issuePicksFor(picks, detail, true) : noIssuePicks<IssueAssigneeCandidate>();
-  const current = { ...own, written: stored.basis === detail ? stored.written : null };
-  const draft = current.draft;
-  const allowed = access?.assignees === true;
-  const held = (candidate: IssueAssigneeCandidate) =>
-    detail ? issueAssigneeHeld(detail, candidate) : false;
+  const own = task ? issuePicksFor(picks, task, true) : noIssuePicks<IssueAssigneeCandidate>();
+  const draft = own.draft;
+  const allowed = held?.access.assignees === true;
+  const assigned = task ? taskAssignees(task) : [];
   const needle = query.trim().toLowerCase();
-  const candidates = (result.data?.assignees ?? []).filter((candidate) =>
-    `${candidate.login} ${candidate.name ?? ""}`.toLowerCase().includes(needle),
+  const candidates = (found.data ?? []).filter((candidate) =>
+    candidate.login.toLowerCase().includes(needle),
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- picks are sent when the sheet leaves the navigation stack, however it is dismissed
-  useEffect(
-    () =>
-      navigation.addListener("beforeRemove", () => {
-        if (!detail) return;
-        const assignees = issueWriteAfterPicks(
-          issueAssigneesAfterPicks(detail, draft),
-          detail.assignees.map((actor) => actor.login),
-          current.written,
-        );
-        if (assignees === null) return;
-        const sent = { ...current, written: assignees };
-        setStored(sent);
-        void update({ ...target, input: { ...target.input, assignees } }).then((response) => {
-          const failure = issueCommandError(response);
-          if (failure === null) return refreshIssueLists(target.environmentId);
-          setStored((latest) => issuePicksAfterFailedWrite(latest, sent));
-          Dialog.alert(m(msg("Couldn't change assignees")), failure);
-        });
-      }),
-    [navigation, detail, draft, current, setStored, update, target],
-  );
+  const loadError = found.error
+    ? (errorDisplayMessage(found.error, messages) ?? gt("Couldn't load people"))
+    : null;
+  const sendPicks = useEffectEvent(() => {
+    if (!task || taskId === null) return;
+    const stored = solus.issueRecords.assigneePicks.of(picksKey);
+    const written = stored.basis === task ? stored.written : null;
+    const assignees = issueWriteAfterPicks(
+      issueAssigneesAfterPicks(assigned, draft),
+      assigned.map((person) => person.login),
+      written,
+    );
+    if (assignees === null) return;
+    const sent = { ...own, written: assignees };
+    solus.issueRecords.assigneePicks.set(picksKey, sent);
+    void settle(() =>
+      solus.issueRecords.update(hostId, taskId, { assignees: [...assignees] }),
+    ).then((saved) => {
+      if (saved.ok) return;
+      solus.issueRecords.assigneePicks.set(
+        picksKey,
+        issuePicksAfterFailedWrite(solus.issueRecords.assigneePicks.of(picksKey), sent),
+      );
+      Dialog.alert(m(msg("Couldn't change assignees")), issueCommandError(saved.error));
+    });
+  });
+  useEffect(() => navigation.addListener("beforeRemove", () => sendPicks()), [navigation]);
   return (
     <IssueCandidatesSheet
       title={gt("Assignees")}
@@ -76,26 +89,27 @@ export function IssueAssigneesScreen({ route }: StaticScreenProps<IssueParams>) 
       query={query}
       onQueryChange={setQuery}
       candidates={candidates.map((candidate) => ({
-        key: candidate.id,
+        key: assigneeKey(candidate),
         title: candidate.login,
-        ...(candidate.name ? { subtitle: candidate.name } : {}),
-        leading: <PullRequestAvatar actor={candidate} size={24} />,
-        selected: isSelected(draft, candidate.id, held(candidate)),
+        leading: <PullRequestAvatar actor={issueActor(candidate)} size={24} />,
+        selected: isSelected(draft, assigneeKey(candidate), issueAssigneeHeld(assigned, candidate)),
       }))}
       allowed={allowed}
       notice={
-        detail && !allowed
-          ? (access?.blocked ?? gt("Changing assignees needs triage access on this tracker."))
+        view && !allowed
+          ? (held?.blocked ?? gt("Changing assignees needs triage access on this tracker."))
           : null
       }
-      pending={result.isPending && !result.data}
-      loadError={result.data ? null : result.error}
-      onRetry={result.refresh}
-      truncated={result.data?.truncated === true}
-      onToggle={(id) => {
-        const candidate = candidates.find((entry) => entry.id === id);
+      pending={found.isPending && !found.data}
+      loadError={found.data ? null : loadError}
+      onRetry={found.refresh}
+      onToggle={(key) => {
+        const candidate = candidates.find((entry) => assigneeKey(entry) === key);
         if (candidate) {
-          setPicks({ ...current, draft: toggleSelection(draft, id, candidate, held(candidate)) });
+          setPicks({
+            ...own,
+            draft: toggleSelection(draft, key, candidate, issueAssigneeHeld(assigned, candidate)),
+          });
         }
       }}
     />

@@ -42,7 +42,7 @@ Solus has three primary client surfaces:
 - **Web** — the standalone client in `apps/client/`, served by the headless Solus server and connected through WebSockets. It has one layout, the wide workspace layout, on every device. A phone browser gets the same layout.
 - **Mobile** — the native iOS and Android app in `apps/mobile/` (Expo and React Native), for controlling agent work remotely from a phone or tablet. It shares `@solus/contracts` and `@solus/client-core` with the other clients, but not the Svelte components.
 
-For mobile features, use the T3 Code frontend in `apps/mobile/`. Keep its screens, interactions, and client runtime. The Solus host translates its data and operations into the contracts the T3 client already uses. Follow `apps/mobile/AGENTS.md` and `.agents/skills/solus-mobile/SKILL.md`.
+The mobile app is Solus code. Its screens read the Solus stores in `apps/mobile/solus-core/` and render Solus types directly, with no translation layer and no T3 Code runtime (`docs/plans/mobile-native.md`). Follow `apps/mobile/AGENTS.md` and `.agents/skills/solus-mobile/SKILL.md`.
 
 Phone UI belongs in `apps/mobile/` only. Do not add a phone layout, a phone shell, or a viewport-width switch between layouts to `apps/client/` or `packages/workspace-ui/`. Layout in those packages adapts to its container (`@container`) and to the pointer (`pointer-coarse:`), as the Product and UX rules say.
 

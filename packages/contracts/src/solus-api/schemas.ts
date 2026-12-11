@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import {
+  NOTIFICATION_COUNT_CAP, NOTIFICATION_EVENTS_KEPT, NOTIFICATION_PAGE_MAX, solusNotificationSchema, subjectEventSchema,
+} from '../notifications'
 import { sessionExecutionPhaseSchema, sessionTurnOutcomeSchema } from '../session-execution'
 import { resourceRoleSchema, shareRoleSchema } from '../sharing'
 import { sessionPlaceSchema, sessionStarterSchema } from '../session-starter'
@@ -473,3 +476,48 @@ export const workspaceInsightDetailSchema = insightSchema.extend({
   events: z.array(workspaceInsightEventSchema),
 }).meta({ description: 'The measurements of one agent turn, with all its steps and log entries.' })
 export type WorkspaceInsightDetail = z.infer<typeof workspaceInsightDetailSchema>
+
+export const workspaceNotificationEventSchema = subjectEventSchema.extend({
+  by: workspaceAttributionSchema,
+  createdAt: datetime,
+  resolvedAt: datetime.nullable().meta({ description: 'The time when the event stopped to wait for a person. It is null when the event waits, and when it did not ask for something.' }),
+}).meta({ description: 'One thing that happened to the subject of a notification.' })
+export type WorkspaceNotificationEvent = z.infer<typeof workspaceNotificationEventSchema>
+
+const notificationSchema = solusNotificationSchema.extend({
+  id: workspaceIdSchema.meta({ description: 'The id of the newest event.' }),
+  organizationId: record.organizationId,
+  subjectKey: z.string().meta({ description: 'The name of the subject. It stays the same when a new event comes.' }),
+  head: workspaceNotificationEventSchema.meta({ description: 'The newest event.' }),
+  ask: workspaceNotificationEventSchema.nullable().meta({ description: 'The newest event that waits for the caller, or null.' }),
+  readAt: datetime.nullable(),
+  doneAt: datetime.nullable().meta({ description: 'The time when the caller marked the notification as done. A new event makes it null again.' }),
+})
+export const workspaceNotificationSchema = notificationSchema
+  .meta({ description: 'What happened to one subject, such as a session, a work, or a pull request.' })
+export type WorkspaceNotification = z.infer<typeof workspaceNotificationSchema>
+
+export const workspaceNotificationPageSchema = page(workspaceNotificationSchema).extend({ items: z.array(workspaceNotificationSchema).max(NOTIFICATION_PAGE_MAX) })
+export type WorkspaceNotificationPage = z.infer<typeof workspaceNotificationPageSchema>
+
+export const workspaceNotificationDetailSchema = notificationSchema.extend({
+  events: z.array(workspaceNotificationEventSchema).max(NOTIFICATION_EVENTS_KEPT).meta({ description: 'The events that the server keeps, newest first.' }),
+}).meta({ description: 'A notification with its events.' })
+export type WorkspaceNotificationDetail = z.infer<typeof workspaceNotificationDetailSchema>
+
+export const workspaceNotificationCountSchema = z.object({
+  needsYou: count.max(NOTIFICATION_COUNT_CAP).meta({ description: 'The number of notifications that wait for the caller.' }),
+  unread: count.max(NOTIFICATION_COUNT_CAP).meta({ description: 'The number of open notifications that the caller did not read.' }),
+}).meta({ description: 'The open notifications of the caller. Each count stops at its largest value.', examples: [{ needsYou: 2, unread: 5 }] })
+export type WorkspaceNotificationCount = z.infer<typeof workspaceNotificationCountSchema>
+
+export const workspaceUpdateNotificationSchema = z.strictObject({
+  read: z.boolean().optional(),
+  done: z.boolean().optional().meta({ description: '`true` removes the notification from the open ones. `false` returns it.' }),
+}).refine(value => value.read !== undefined || value.done !== undefined, 'Give read or done.')
+  .meta({ description: 'The marks to change. A mark that is absent stays the same.', minProperties: 1, examples: [{ read: true }] })
+export type WorkspaceUpdateNotification = z.infer<typeof workspaceUpdateNotificationSchema>
+
+export const workspaceRunNotificationActionSchema = z.strictObject({ actionId: z.string().min(1).max(256) })
+  .meta({ description: 'The action to run.', examples: [{ actionId: 'approve' }] })
+export type WorkspaceRunNotificationAction = z.infer<typeof workspaceRunNotificationActionSchema>

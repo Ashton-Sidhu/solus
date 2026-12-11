@@ -20,7 +20,6 @@ import { AGENT_INTERRUPT_NOTICE, followThreadProvider, findLastUserIndex, isAgen
 import { mergeRemoteDispatchProgress } from '../../lib/remote-dispatch-card'
 import { hostReportedSetup, isWorktreeSetupCard, settleSetupCard } from '@solus/contracts/setup-card'
 import { serverConnections } from '@solus/client-core/server-connections'
-import type { NotificationSoundTrigger } from '@solus/contracts/notification-types'
 import type { UserId } from '@solus/contracts/user'
 import type { Activity } from '@solus/contracts/activity'
 import { showsActivity } from '../../components/activity/lib/activity-line'
@@ -49,7 +48,6 @@ export interface SessionEventReducerDeps {
   setGitStatus(serverId: string, cwd: string, status: GitState | null): void
   onWorktreeSetupDone?(sessionId: string): void
   onSessionProject?(sessionId: string): void
-  playNotificationIfHidden(sessionId: string, trigger: NotificationSoundTrigger): void
   closePlanModal(): void
   onTurnSettled(sessionId: string, cwd: string | null): void
   onGoalDefined?(sessionId: string): void
@@ -638,9 +636,6 @@ export class SessionEventReducer {
         if (event.outcome === 'completed' || event.outcome === 'failed') {
           this.markUnread(sessionId)
         }
-        if (event.outcome === 'completed' && session.status === 'completed' && !session.parentSessionId) {
-          this.deps.playNotificationIfHidden(sessionId, 'turn_settled')
-        }
         break
 
       case 'error':
@@ -679,7 +674,6 @@ export class SessionEventReducer {
 
       case 'permission_request':
         session.permissionQueue.push(toPermissionRequest(event))
-        this.deps.playNotificationIfHidden(sessionId, 'permission_request')
         break
 
       case 'question_request':
@@ -690,7 +684,6 @@ export class SessionEventReducer {
             session.questionQueue.splice(firstAsync === -1 ? session.questionQueue.length : firstAsync, 0, toQuestionRequest(event))
           }
         }
-        this.deps.playNotificationIfHidden(sessionId, 'question_request')
         break
 
       case 'question_answered': {
@@ -758,7 +751,6 @@ export class SessionEventReducer {
             timestamp: Date.now(),
           })
         }
-        this.deps.playNotificationIfHidden(sessionId, 'plan')
         break
       }
 
@@ -1008,7 +1000,6 @@ export class SessionEventReducer {
       case 'work_created': {
         this.deps.workStreamTracker.finalizeWork(session, event)
         this.deps.worksStore.linkSessionLocal(event.workId, session.id)
-        this.deps.playNotificationIfHidden(sessionId, 'work_created')
         break
       }
 
@@ -1021,7 +1012,6 @@ export class SessionEventReducer {
       case 'artifact_created': {
         this.deps.workStreamTracker.finalizeArtifact(session, event)
         if (event.workId) this.deps.worksStore.linkSessionLocal(event.workId, session.id)
-        this.deps.playNotificationIfHidden(sessionId, 'artifact_created')
         break
       }
 
@@ -1039,7 +1029,6 @@ export class SessionEventReducer {
           timestamp: Date.now(),
         })
         void this.deps.automationsStore.loadAll()
-        this.deps.playNotificationIfHidden(sessionId, 'automation_saved')
         break
       }
 
@@ -1055,7 +1044,6 @@ export class SessionEventReducer {
           },
           timestamp: Date.now(),
         })
-        this.deps.playNotificationIfHidden(sessionId, 'task_created')
         break
       }
 
@@ -1082,12 +1070,10 @@ export class SessionEventReducer {
       }
 
       case 'agent_conversation_update': {
-        const { newCard, needsAttention } = this.agentConversations.apply(session, event.update)
+        this.agentConversations.apply(session, event.update)
         if (event.update.phase === 'settled' && event.update.updateLine) this.markUnread(sessionId)
         const waited = this.agentConversations.waitedRelayRow(session, event.update, Date.now())
         if (waited) session.messages.push(waited)
-        if (newCard) this.deps.playNotificationIfHidden(sessionId, 'agent_conversation_new_card')
-        else if (needsAttention) this.deps.playNotificationIfHidden(sessionId, 'agent_conversation_needs_attention')
         break
       }
     }

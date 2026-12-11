@@ -32,6 +32,7 @@ export class WorksStore {
   saved = $state<Record<string, Work>>({})
   pendingWorkDelete = $state<WorkListing | null>(null)
   annotations = $state<Record<string, WorkAnnotations>>({})
+  pendingThread = $state<{ workId: string; threadId: string } | null>(null)
   streaming = $state<Record<string, boolean>>({})
   private hostByWorkId = new SvelteMap<string, string>()
   private savedFrom = new Map<string, string>()
@@ -233,6 +234,17 @@ export class WorksStore {
 
   annotationComments(workId: string): PlanComment[] {
     return this.annotations[workId]?.comments ?? []
+  }
+
+  showThread(workId: string, threadId: string): void {
+    this.pendingThread = { workId, threadId }
+  }
+
+  takePendingThread(workId: string): string | null {
+    const pending = this.pendingThread
+    if (pending?.workId !== workId || !this.annotationComments(workId).some((comment) => comment.id === pending.threadId)) return null
+    this.pendingThread = null
+    return pending.threadId
   }
 
   async loadAnnotations(workId: string, serverId?: string): Promise<WorkAnnotations | null> {

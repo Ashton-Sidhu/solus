@@ -112,7 +112,7 @@ export interface RouteParams {
   automation: { automationId: string | null; serverId?: string }
   goal: { sessionId: string; serverId?: string }
   artifacts: { sessionId: string; serverId?: string }
-  app: { slug: string; serverId?: string; view?: 'manage'; section?: AppManageSection }
+  app: { slug: string; serverId?: string; view?: 'manage'; section?: AppManageSection; route?: string }
   review: {
     sourceTabId: string
     view?: ReviewView
@@ -391,11 +391,18 @@ export const ROUTES: RouteTable = {
         params.view = 'manage'
         if (section && isAppManageSection(section)) params.section = section
         else if (section === 'source') params.section = 'overview'
+      } else if (view === 'at' && section) {
+        try { params.route = decodeURIComponent(section) } catch { return params }
       }
       return params
     },
     serialize: (p) =>
-      [serializeScopedId(p.slug, p.serverId), ...(p.view === 'manage' ? ['manage', ...(p.section ? [p.section] : [])] : [])].join('/'),
+      [
+        serializeScopedId(p.slug, p.serverId),
+        ...(p.view === 'manage'
+          ? ['manage', ...(p.section ? [p.section] : [])]
+          : p.route ? ['at', encodeURIComponent(p.route).replaceAll('!', '%21')] : []),
+      ].join('/'),
     placement: 'either',
     surfaceKey: (p) => serializeScopedId(p.slug, p.serverId),
     defaultWeight: 0.5,

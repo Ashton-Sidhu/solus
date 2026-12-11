@@ -1,6 +1,5 @@
 import { StackActions, useNavigation, useRoute, type Route } from "@react-navigation/native";
 import { use } from "react";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
 import { linkedThreadStep } from "../../lib/android-workspace-navigation";
 import { linkedThreadRouteParams } from "./linkedThreadRoute";
@@ -44,8 +43,8 @@ export function useOpenLinkedThreadRead() {
   const openInspector = useOpenThreadInspector();
   const openInInspector = use(ThreadInspectorNavigationContext);
   return (
-    thread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
-    linked: { readonly viaEnvironmentId: EnvironmentId; readonly label: string },
+    thread: { readonly environmentId: string; readonly threadId: string },
+    linked: { readonly viaEnvironmentId: string; readonly label: string },
     title: string | null,
     options?: {
       readonly source?: { readonly environmentId: string; readonly threadId: string };

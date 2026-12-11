@@ -1,5 +1,5 @@
 import * as Dialog from "../../components/ui/Dialog";
-import { buildNewThreadLink, type LinkedPrompt } from "@t3tools/shared/promptLinks";
+import { buildNewThreadLink, type LinkedPrompt } from "@solus-mobile/lib/shared/promptLinks";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
@@ -8,8 +8,7 @@ import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import {
   getComposerDraftSnapshot,
   setComposerDraftText,
-  waitForComposerDraftsLoaded,
-} from "../../state/use-composer-drafts";
+} from "../threads/composer-drafts";
 import { linkedThreadDraftAction } from "./prompt-link-model";
 
 export function showPromptLinkNotice(notice: string): void {
@@ -22,7 +21,6 @@ export async function applyLinkedPromptToThreadDraft(
   notice: string,
 ): Promise<void> {
   try {
-    await waitForComposerDraftsLoaded();
   } catch {
     Dialog.alert(
       m(msg("Could not open link")),

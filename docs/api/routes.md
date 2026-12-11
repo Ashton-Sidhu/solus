@@ -14,6 +14,11 @@ Contract: [openapi.json](openapi.json). Source: `packages/contracts/src/solus-ap
 | Links | POST | `/v1/links` | `createLink` | Link an issue or a session to an item |
 | Links | DELETE | `/v1/links/{linkId}` | `deleteLink` | Delete a link |
 | Meta | GET | `/v1/openapi.json` | `getOpenApiDocument` | Get the OpenAPI document of this API |
+| Notifications | GET | `/v1/me/notifications` | `listMyNotifications` | List the notifications of the caller, newest event first |
+| Notifications | GET | `/v1/me/notifications/count` | `countMyNotifications` | Count the open notifications of the caller |
+| Notifications | GET | `/v1/me/notifications/{notificationId}` | `getMyNotification` | Get a notification with its events |
+| Notifications | PATCH | `/v1/me/notifications/{notificationId}` | `updateMyNotification` | Mark a notification as read or done, or remove the mark |
+| Notifications | POST | `/v1/me/notifications/{notificationId}/actions` | `runMyNotificationAction` | Run an action of a notification from an app |
 | Session admissions | PUT | `/v1/session-admissions/{sessionId}` | `admitSession` | Let a host run a new session of the organization |
 | Session admissions | POST | `/v1/session-admissions/{sessionId}/turns` | `admitSessionTurn` | Report that a person sent a prompt to a session |
 | Sessions | GET | `/v1/sessions` | `listSessions` | List sessions, newest first |

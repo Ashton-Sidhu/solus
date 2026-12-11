@@ -2,6 +2,7 @@ import { cutText } from '@solus/contracts/text-cut'
 import { createLogger } from '../../logger'
 import { attentionActionForStatus } from '../../attention/attention-service'
 import { finishedSummary } from '../../attention/finished-summary'
+import type { SessionAttentionEvent } from '../../attention/session-attention'
 import type { AttentionKind } from '@solus/contracts/attention-types'
 import { asyncQuestionStore } from '../../data/sessions/async-questions'
 import { ANY_ORGANIZATION } from '../../admission/principal'
@@ -13,6 +14,7 @@ import type { BackendSession, SessionStatus, NormalizedEvent, SessionRecordStatu
 import { isSessionBusyStatus, sessionRecordStatusOf } from '@solus/contracts/types'
 import type { HostEventMap } from '@solus/contracts/host-events'
 import type { SessionRuntime } from '../session-runtime'
+import { permissionAsk, questionAsk, requestText, type PermissionRequestEvent, type QuestionRequestEvent } from './pending-input'
 import { deriveSessionStatus, type SessionFacts, type TurnOutcome } from './derived-status'
 import type { Turn } from './turns'
 
@@ -24,12 +26,23 @@ function pendingQuestionFact(sessionId: string): { hasPendingQuestion?: true } {
 
 type WaitFacts = Pick<HostEventMap['session.statusChanged'], 'hasPendingQuestion' | 'needsUserAction' | 'awaitingApproval' | 'delegatedRequest'>
 
-function newestPendingRequest(events: NormalizedEvent[]): Extract<NormalizedEvent, { type: 'permission_request' | 'question_request' }> | undefined {
+function newestPendingRequest(events: NormalizedEvent[]): PermissionRequestEvent | QuestionRequestEvent | undefined {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]
     if (e.type === 'permission_request' || e.type === 'question_request') return e
   }
   return undefined
+}
+
+function projectKeyOf(session: BackendSession | undefined): string | undefined {
+  return session?.gitContext?.repoRoot ?? session?.runInput?.projectPath ?? session?.runInput?.workingDirectory
+}
+
+function requestAttention(sessionId: string, event: PermissionRequestEvent | QuestionRequestEvent): SessionAttentionEvent {
+  const facts: SessionAttentionEvent['facts'] = event.type === 'permission_request'
+    ? { kind: 'session.approval_requested', request: permissionAsk(event) }
+    : { kind: 'session.question_asked', request: questionAsk(event) }
+  return { sessionId, eventId: `${facts.kind}:${event.questionId}`, facts, requestId: event.questionId, text: requestText(event) }
 }
 
 const RUN_WATCHDOG_INTERVAL_MS = 30_000
@@ -171,7 +184,7 @@ export class SessionStatuses {
     this.rt.activeSessions.delete(sessionId)
     this.rt.missingRunCounts.delete(sessionId)
     clearForeignTaskSnapshot(sessionId)
-    if (agentSessionId) this.rt.attention.resolve(agentSessionId)
+    if (agentSessionId) this.rt.attention.resolve(agentSessionId, sessionId)
     this.rt.scheduler.processQueueForSession(sessionId)
   }
 
@@ -195,9 +208,7 @@ export class SessionStatuses {
 
     const hadUserAction = this.userActionAttention.delete(sessionId)
     if (!pending && (newStatus === 'running' || newStatus === 'completed' || newStatus === 'background' || newStatus === 'idle')) {
-      const projectKey = session?.gitContext?.repoRoot
-        ?? session?.runInput?.projectPath
-        ?? session?.runInput?.workingDirectory
+      const projectKey = projectKeyOf(session)
       if (this.setUserActionAttention(agentSessionId, sessionId, projectKey)) return
       const asyncQuestion = asyncQuestionStore.pendingQuestions(sessionId).at(-1)
       if (asyncQuestion) {
@@ -206,6 +217,7 @@ export class SessionStatuses {
           kind: 'question',
           summary: this.attentionSummary('question', asyncQuestion),
           projectKey,
+          event: requestAttention(sessionId, asyncQuestion),
         })
         return
       }
@@ -213,23 +225,27 @@ export class SessionStatuses {
 
     const action = attentionActionForStatus(newStatus, pending)
     if (action.type === 'ignore') {
-      if (hadUserAction) this.rt.attention.resolve(agentSessionId)
+      if (hadUserAction) this.rt.attention.resolve(agentSessionId, sessionId)
+      else this.rt.attention.requestsChanged(sessionId)
       return
     }
     if (action.type === 'resolve') {
-      this.rt.attention.resolve(agentSessionId)
+      this.rt.attention.resolve(agentSessionId, sessionId)
+      return
+    }
+    if (action.kind === 'plan_ready') {
+      this.planAttention(sessionId, session?.pendingInputEvents ?? [])
       return
     }
 
-    const projectKey = session?.gitContext?.repoRoot
-      ?? session?.runInput?.projectPath
-      ?? session?.runInput?.workingDirectory
+    const projectKey = projectKeyOf(session)
     if (action.kind === 'finished') {
       this.rt.attention.confirmFinished({
         sessionId: agentSessionId,
         summary: finishedSummary(getIndexedSession(agentSessionId), projectKey),
         projectKey,
         silent: indexedParentSessionId(agentSessionId) ? true : undefined,
+        event: this.turnAttention(sessionId, 'session.finished'),
       })
       return
     }
@@ -238,6 +254,20 @@ export class SessionStatuses {
       kind: action.kind,
       summary: this.attentionSummary(action.kind, pendingEvent),
       projectKey,
+      event: pendingEvent && action.kind !== 'failed' ? requestAttention(sessionId, pendingEvent) : this.turnAttention(sessionId, 'session.failed'),
+    })
+  }
+
+  private turnAttention(sessionId: string, kind: 'session.finished' | 'session.failed'): SessionAttentionEvent {
+    return { sessionId, eventId: `${kind}:${sessionId}:${this.rt.turns.current(sessionId)?.id ?? crypto.randomUUID()}`, facts: { kind } }
+  }
+
+  private planAttention(sessionId: string, events: readonly NormalizedEvent[]): void {
+    const plan = events.findLast((event) => event.type === 'plan')
+    if (!plan) return
+    this.rt.attention.planReady({
+      sessionId, eventId: `session.plan_ready:${plan.questionId}`, requestId: plan.questionId,
+      facts: { kind: 'session.plan_ready', holdsRun: plan.options.length > 0 },
     })
   }
 
@@ -251,6 +281,10 @@ export class SessionStatuses {
       kind: 'question',
       summary: description ? `Action needed: ${description.length > 120 ? `${cutText(description, 117)}…` : description}` : 'Action needed',
       projectKey,
+      event: {
+        sessionId, eventId: `session.question_asked:${task.taskId}:${task.needsUserActionAt ?? 0}`, requestId: task.taskId,
+        facts: { kind: 'session.question_asked', request: { kind: 'question' } }, text: description || 'Action needed',
+      },
     })
     return true
   }

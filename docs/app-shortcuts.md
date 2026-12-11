@@ -257,7 +257,6 @@ permission that the person answers once (`docs/plans/app-desktop-capabilities.md
 | Microphone, Camera | `getUserMedia` in the app's page; the system's privacy switch for Solus too, on macOS and Windows (a refusal there offers the system's settings). |
 | System audio (`systemAudio`) | `desktop.audio.system()`: what this computer plays, as an audio-only stream (Windows, macOS 13 and later, Linux with PulseAudio or PipeWire). On macOS, Screen & System Audio Recording too, else `SystemAudioBlocked`. |
 | Read the clipboard (`clipboardRead`) | `desktop.clipboard.readText()`. |
-| Notifications (`notifications`) | `desktop.notify`; a click brings the window to the front at a route. |
 
 The badge (a count on the icon) and the window controls (show, hide, focus,
 toggle, focus and blur events) need no permission.
@@ -414,8 +413,9 @@ Not built:
 
 - A second window of an app (`desktop.window.open`).
 - The web `Notification` and `navigator.clipboard.readText` APIs in an app's
-  page: the frame has no origin, so the app uses `desktop.notify` and
-  `desktop.clipboard.readText` instead.
+  page: the frame has no origin. An app notifies with a signal
+  (`docs/notifications.md`), and it reads the clipboard with
+  `desktop.clipboard.readText`.
 - The shortcut link does not sign in for the person or add the host itself:
   it opens the account settings or the Add host dialog, and the person
   finishes there and chooses **Try again**.
@@ -461,8 +461,7 @@ Add host and account steps were not run. The tests pin the link, its
 parser, the queue of waiting links, the window's request, the host states,
 the check of the address, and the Linux handler entry. None of the desktop capabilities was exercised on a real machine: the menus,
 the tray item, the permission dialog, global shortcuts, keep on top, the
-login item on each operating system, the badge, notifications, the
-clipboard, and `getUserMedia` from the app frame (which needs the frame's
+login item on each operating system, the badge, the clipboard, and `getUserMedia` from the app frame (which needs the frame's
 `allow="microphone *; camera *"` and the session's permission handler). Not run either: the popover window and its place under a real
 tray icon, the right click on macOS, the tray icon drawn from the app's icon,
 a capture of system audio on any system (the display-media handler, macOS
@@ -478,8 +477,8 @@ launch of a copy whose program only wrote a file.
 |---|---|
 | A launcher that opens `executor://app/<server>/<app>`; on macOS a compiled program in a generated bundle. | Taken, with a shell script as the program: Solus has no build step for a native one, and macOS runs a script the same way. |
 | A window on the app's own origin, with the dashboard's session cookie. | Not needed. The window is a Solus client: it has the host connection of the desktop app. |
-| A bridge of native capabilities with nine permissions, a native prompt, and grants kept by app. | Taken, with the same nine. The bridge is `@desktop/` calls on `window.solusApp`, because the app frame has no origin and no preload. |
-| Notifications and clipboard through the web APIs, which its preload wraps. | `desktop.notify` and `desktop.clipboard.readText`: no preload reaches the frame. |
+| A bridge of native capabilities with nine permissions, a native prompt, and grants kept by app. | Taken, with eight of them: an app notifies with a signal. The bridge is `@desktop/` calls on `window.solusApp`, because the app frame has no origin and no preload. |
+| Notifications and clipboard through the web APIs, which its preload wraps. | A signal notifies through the Inbox, on each device, also when the app is closed. `desktop.clipboard.readText` reads the clipboard: no preload reaches the frame. |
 | A menu-bar item for an app with a `ui/menubar.html` popover: asked for when the app opens, a click toggles the popover, a right click shows the menu on macOS, blur hides it. | Taken, as `menubar.html` beside `index.html` with `<meta name="solus:menubar">`. An app with no such page still gets an item when it sets a title. Linux has a menu item for the popover. |
 | `desktop.audio.system()` on Windows and macOS 13 and later: the grant, the macOS screen access (else `SystemAudioBlocked`), then `getDisplayMedia` answered with `audio: 'loopback'`. | Taken. Linux too, with Chromium's PulseAudio loopback. |
 | A start at login seen by `--executor-login`, and on macOS by `wasOpenedAtLogin`. | Taken, with `--solus-login`; on macOS only while Solus turned the login item on for the apps, so a login item the person made shows the workspace. |

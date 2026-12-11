@@ -1,7 +1,6 @@
 import type { HighlightScheme } from "../../lib/highlights";
 
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import { settle } from "@solus-mobile/lib/settle";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -47,7 +46,6 @@ export function useNativeReviewDiffHighlighting(input: {
     ),
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resets the native highlighter's scheduler and token stream with the diff, cancelling its timers on cleanup
   useEffect(() => {
     traceDiffHighlight("viewport-reset", {
       reset: diffHighlightTraceId(resetKey),
@@ -64,7 +62,6 @@ export function useNativeReviewDiffHighlighting(input: {
     return () => scheduler.cancel();
   }, [enabled, resetKey, rows.length, scheduler, viewportScope]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- runs abortable native highlighting for the visible range and aborts it when the range or diff changes
   useEffect(() => {
     if (!enabled || rows.length === 0 || !viewport.range || viewport.scope !== viewportScope) {
       return;
@@ -115,7 +112,7 @@ export function useNativeReviewDiffHighlighting(input: {
       let retryableViewportRowIds: ReadonlyArray<string> = [];
       for (const overscanRows of [0, undefined]) {
         const deliveredRowIds = new Set<string>();
-        const settled = await settlePromise(() =>
+        const settled = await settle(() =>
           highlightNativeReviewDiffVisibleRows({
             files,
             rows,
@@ -139,9 +136,9 @@ export function useNativeReviewDiffHighlighting(input: {
           }),
         );
         if (abortController.signal.aborted) return;
-        if (AsyncResult.isFailure(settled)) {
+        if (!settled.ok) {
           console.warn("[review-sheet] native visible highlight failed", {
-            error: squashAtomCommandFailure(settled),
+            error: settled.error,
             resetKey,
             scheme,
             collapsedFileIds,

@@ -3,7 +3,7 @@
   "info": {
     "title": "Solus API",
     "version": "1.0.0",
-    "description": "Read and change the works, sessions, links, and insights of a person or an organization. Solus Cloud serves this API for an organization. A Solus host serves it for its own records."
+    "description": "Read and change the works, sessions, links, notifications, and insights of a person or an organization. Solus Cloud serves this API for an organization. A Solus host serves it for its own records."
   },
   "servers": [
     {
@@ -33,6 +33,10 @@
     {
       "name": "Links",
       "description": "Links from an issue or a session to works, pull requests, files, and other items."
+    },
+    {
+      "name": "Notifications",
+      "description": "What happened to the sessions, works, issues, pull requests, automations, and apps of the caller."
     },
     {
       "name": "Insights",
@@ -1645,6 +1649,373 @@
         ]
       }
     },
+    "/v1/me/notifications": {
+      "get": {
+        "operationId": "listMyNotifications",
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "List the notifications of the caller, newest event first",
+        "description": "A notification of a session or a work is in the list only when the caller can open the record and the credential has `sessions:read` or `works:read`.",
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": true,
+            "description": "`needs_you` gives the notifications that wait for the caller. `updates` gives the other open notifications. `done` gives the notifications that the caller marked as done.",
+            "schema": {
+              "$ref": "#/components/schemas/NotificationView"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Only the notifications that have an event of this kind.",
+            "schema": {
+              "$ref": "#/components/schemas/NotificationKind"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "The largest number of items in the page.",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/SolusOrganization"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/me/notifications/count": {
+      "get": {
+        "operationId": "countMyNotifications",
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Count the open notifications of the caller",
+        "description": "The same notifications count as in the list.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SolusOrganization"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationCount"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/me/notifications/{notificationId}": {
+      "get": {
+        "operationId": "getMyNotification",
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Get a notification with its events",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/NotificationId"
+          },
+          {
+            "$ref": "#/components/parameters/SolusOrganization"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "updateMyNotification",
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Mark a notification as read or done, or remove the mark",
+        "description": "The change is for the notification and all its events up to the one that the id names. You can send the same request again.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/NotificationId"
+          },
+          {
+            "$ref": "#/components/parameters/SolusOrganization"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNotification"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Notification"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/me/notifications/{notificationId}/actions": {
+      "post": {
+        "operationId": "runMyNotificationAction",
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Run an action of a notification from an app",
+        "description": "The id in the path is the id of the event that has the action. The operation of the app is complete when this answers. An action that is gone, or an event that is resolved, answers 409. The Solus API of an organization has no apps, so it always answers 409.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/NotificationId"
+          },
+          {
+            "$ref": "#/components/parameters/SolusOrganization"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunNotificationAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Notification"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/v1/insights": {
       "get": {
         "operationId": "listInsights",
@@ -1905,6 +2276,14 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1024
+        }
+      },
+      "NotificationId": {
+        "name": "notificationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
         }
       },
       "Limit": {
@@ -2250,6 +2629,37 @@
           "opencode",
           "replay",
           "antigravity"
+        ]
+      },
+      "AppActionInputValue": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppActionInputValue"
+            }
+          },
+          {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AppActionInputValue"
+            }
+          }
         ]
       },
       "Attribution": {
@@ -3422,6 +3832,1126 @@
         ],
         "description": "A text message, or a part of a long one. Join the parts of one `messageId` to get the full message. Tool inputs and attachments are not here."
       },
+      "Notification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "The id of the newest event.",
+            "$ref": "#/components/schemas/Id"
+          },
+          "organizationId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The organization of the record. It is null for a record of a person."
+          },
+          "subjectKey": {
+            "type": "string",
+            "description": "The name of the subject. It stays the same when a new event comes."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "head": {
+            "description": "The newest event.",
+            "$ref": "#/components/schemas/NotificationEvent"
+          },
+          "eventCount": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "ask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotificationEvent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest event that waits for the caller, or null."
+          },
+          "readAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "doneAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The time when the caller marked the notification as done. A new event makes it null again."
+          }
+        },
+        "required": [
+          "id",
+          "organizationId",
+          "subjectKey",
+          "title",
+          "head",
+          "eventCount",
+          "ask",
+          "readAt",
+          "doneAt"
+        ],
+        "description": "What happened to one subject, such as a session, a work, or a pull request."
+      },
+      "NotificationCount": {
+        "type": "object",
+        "properties": {
+          "needsYou": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The number of notifications that wait for the caller."
+          },
+          "unread": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The number of open notifications that the caller did not read."
+          }
+        },
+        "required": [
+          "needsYou",
+          "unread"
+        ],
+        "description": "The open notifications of the caller. Each count stops at its largest value.",
+        "examples": [
+          {
+            "needsYou": 2,
+            "unread": 5
+          }
+        ]
+      },
+      "NotificationDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "The id of the newest event.",
+            "$ref": "#/components/schemas/Id"
+          },
+          "organizationId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The organization of the record. It is null for a record of a person."
+          },
+          "subjectKey": {
+            "type": "string",
+            "description": "The name of the subject. It stays the same when a new event comes."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "head": {
+            "description": "The newest event.",
+            "$ref": "#/components/schemas/NotificationEvent"
+          },
+          "eventCount": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "ask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotificationEvent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest event that waits for the caller, or null."
+          },
+          "readAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "doneAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The time when the caller marked the notification as done. A new event makes it null again."
+          },
+          "events": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationEvent"
+            },
+            "description": "The events that the server keeps, newest first."
+          }
+        },
+        "required": [
+          "id",
+          "organizationId",
+          "subjectKey",
+          "title",
+          "head",
+          "eventCount",
+          "ask",
+          "readAt",
+          "doneAt",
+          "events"
+        ],
+        "description": "A notification with its events."
+      },
+      "NotificationEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/NotificationSubject"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/NotificationFacts"
+          },
+          "by": {
+            "$ref": "#/components/schemas/Attribution"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The time when the event stopped to wait for a person. It is null when the event waits, and when it did not ask for something."
+          }
+        },
+        "required": [
+          "id",
+          "subject",
+          "facts",
+          "by",
+          "text",
+          "createdAt",
+          "resolvedAt"
+        ],
+        "description": "One thing that happened to the subject of a notification."
+      },
+      "NotificationFacts": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "session.answer_requested"
+              },
+              "request": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "permission"
+                      },
+                      "tool": {
+                        "type": "string"
+                      },
+                      "options": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "allow",
+                                "deny"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "label",
+                            "kind"
+                          ]
+                        }
+                      },
+                      "takesFeedback": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "tool",
+                      "options",
+                      "takesFeedback"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "question"
+                      },
+                      "answer": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "options": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "multiSelect": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "options",
+                          "multiSelect"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "request"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "session.approval_requested"
+              },
+              "request": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "permission"
+                  },
+                  "tool": {
+                    "type": "string"
+                  },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "deny"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "kind"
+                      ]
+                    }
+                  },
+                  "takesFeedback": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "tool",
+                  "options",
+                  "takesFeedback"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "request"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "session.question_asked"
+              },
+              "request": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "question"
+                  },
+                  "answer": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "options": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "multiSelect": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "options",
+                      "multiSelect"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "request"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "session.plan_ready"
+              },
+              "holdsRun": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "holdsRun"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "session.failed"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "session.finished"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "session.shared"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "commenter",
+                  "editor",
+                  "custom"
+                ]
+              },
+              "teamId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "role"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "session.unshared"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "work.review_requested"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "work.review_decided"
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "approved",
+                  "changes_requested",
+                  "commented"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "decision"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "mention"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "issue.assigned"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "pr.assigned"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "pr.review_requested"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "pr.checks_failed"
+              },
+              "agentWatches": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "agentWatches"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "pr.conflicted"
+              },
+              "agentWatches": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "agentWatches"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "pr.ready_to_merge"
+              },
+              "agentWatches": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "agentWatches"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "pr.review_received"
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "approved",
+                  "changes_requested",
+                  "commented"
+                ]
+              },
+              "author": {
+                "type": "string"
+              },
+              "agentWatches": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "decision",
+              "author",
+              "agentWatches"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "pr.commented"
+              },
+              "author": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "author"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "pr.merged"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "pr.closed"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "pr.guide_ready"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "failed"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "status"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "pr.lens_ready"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "failed"
+                ]
+              },
+              "lens": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "kind",
+              "status"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "automation.finished"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "succeeded",
+                  "failed",
+                  "cancelled"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "status"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "app.signal"
+              },
+              "signal": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "needsYou": {
+                "type": "boolean"
+              },
+              "isPublished": {
+                "type": "boolean"
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "operation": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "input": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/AppActionInputValue"
+                      }
+                    },
+                    "resolves": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "operation",
+                    "input",
+                    "resolves"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "signal",
+              "needsYou",
+              "isPublished",
+              "actions"
+            ]
+          }
+        ]
+      },
+      "NotificationKind": {
+        "type": "string",
+        "enum": [
+          "session.answer_requested",
+          "session.approval_requested",
+          "session.question_asked",
+          "session.plan_ready",
+          "session.failed",
+          "session.finished",
+          "session.shared",
+          "session.unshared",
+          "work.review_requested",
+          "work.review_decided",
+          "mention",
+          "issue.assigned",
+          "pr.assigned",
+          "pr.review_requested",
+          "pr.checks_failed",
+          "pr.conflicted",
+          "pr.ready_to_merge",
+          "pr.review_received",
+          "pr.commented",
+          "pr.merged",
+          "pr.closed",
+          "pr.guide_ready",
+          "pr.lens_ready",
+          "automation.finished",
+          "app.signal"
+        ]
+      },
+      "NotificationPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `cursor` of the next page. It is null on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "NotificationSubject": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "session"
+              },
+              "sessionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "sessionId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "work"
+              },
+              "workId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "revisionId": {
+                "type": "integer"
+              },
+              "threadId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "workId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "issue"
+              },
+              "issueId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "issueId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "pull-request"
+              },
+              "pr": {
+                "type": "object",
+                "properties": {
+                  "host": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "owner": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "number": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "host",
+                  "owner",
+                  "repo",
+                  "number"
+                ]
+              },
+              "tab": {
+                "type": "string",
+                "enum": [
+                  "guide",
+                  "lens"
+                ]
+              },
+              "lensId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "pr"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "automation"
+              },
+              "automationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sessionId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "automationId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "app"
+              },
+              "appId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "slug": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "thread": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "route": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^#"
+              }
+            },
+            "required": [
+              "kind",
+              "appId",
+              "slug",
+              "name",
+              "thread"
+            ]
+          }
+        ]
+      },
+      "NotificationView": {
+        "type": "string",
+        "enum": [
+          "needs_you",
+          "updates",
+          "done"
+        ],
+        "description": "`needs_you` gives the notifications that wait for the caller. `updates` gives the other open notifications. `done` gives the notifications that the caller marked as done."
+      },
       "Problem": {
         "type": "object",
         "properties": {
@@ -3598,6 +5128,26 @@
             ],
             "message": "Please check the rollout plan.",
             "expectedContentVersion": 4
+          }
+        ]
+      },
+      "RunNotificationAction": {
+        "type": "object",
+        "properties": {
+          "actionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "actionId"
+        ],
+        "additionalProperties": false,
+        "description": "The action to run.",
+        "examples": [
+          {
+            "actionId": "approve"
           }
         ]
       },
@@ -5069,6 +6619,26 @@
           "snoozeNote"
         ],
         "description": "The place of the session in the caller’s list. Other people do not see it."
+      },
+      "UpdateNotification": {
+        "type": "object",
+        "properties": {
+          "read": {
+            "type": "boolean"
+          },
+          "done": {
+            "description": "`true` removes the notification from the open ones. `false` returns it.",
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The marks to change. A mark that is absent stays the same.",
+        "minProperties": 1,
+        "examples": [
+          {
+            "read": true
+          }
+        ]
       },
       "UpdateSession": {
         "type": "object",

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { NOTIFICATION_PAGE_DEFAULT, NOTIFICATION_PAGE_MAX, notificationKindSchema, notificationViewSchema } from '../notifications'
 import { workspaceIdSchema, workspaceWorkTypeSchema } from './schemas'
 import { agentIdSchema } from '../types'
 
@@ -77,6 +78,15 @@ export const workspaceInsightQuerySchema = z.strictObject({
   provider,
 })
 
+export const workspaceNotificationQuerySchema = z.strictObject({
+  view: notificationViewSchema,
+  kind: notificationKindSchema.optional().meta({ description: 'Only the notifications that have an event of this kind.' }),
+  limit: z.coerce.number<number | string>().int().min(1).max(NOTIFICATION_PAGE_MAX).default(NOTIFICATION_PAGE_DEFAULT)
+    .meta({ description: 'The largest number of items in the page.' }),
+  cursor: pageCursorSchema,
+})
+
+export type WorkspaceNotificationQuery = z.input<typeof workspaceNotificationQuerySchema>
 export type WorkspacePageQuery = z.input<typeof workspacePageQuerySchema>
 export type WorkspaceWorkQuery = z.input<typeof workspaceWorkQuerySchema>
 export type WorkspaceWorkSearchQuery = z.input<typeof workspaceWorkSearchQuerySchema>

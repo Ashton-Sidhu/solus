@@ -1,8 +1,10 @@
 import type {
   WorkspaceAdmitSession, WorkspaceCreateLink, WorkspaceCreateWork, WorkspaceInsightDetail, WorkspaceInsightPage, WorkspaceInsightQuery, WorkspaceLink,
-  WorkspacePageQuery, WorkspaceRequestWorkReview, WorkspaceSession, WorkspaceSessionAdmission, WorkspaceSessionGetQuery, WorkspaceSessionLinkPage,
-  WorkspaceSessionPage, WorkspaceSessionQuery, WorkspaceSessionSearchPage, WorkspaceSessionSearchQuery, WorkspaceTranscriptPage, WorkspaceUpdateSession,
-  WorkspaceUpdateWork, WorkspaceWork, WorkspaceWorkPage, WorkspaceWorkQuery, WorkspaceWorkReview, WorkspaceWorkSearchPage, WorkspaceWorkSearchQuery,
+  WorkspaceNotification, WorkspaceNotificationCount, WorkspaceNotificationDetail, WorkspaceNotificationPage, WorkspaceNotificationQuery,
+  WorkspacePageQuery, WorkspaceRequestWorkReview, WorkspaceRunNotificationAction, WorkspaceSession, WorkspaceSessionAdmission, WorkspaceSessionGetQuery,
+  WorkspaceSessionLinkPage, WorkspaceSessionPage, WorkspaceSessionQuery, WorkspaceSessionSearchPage, WorkspaceSessionSearchQuery, WorkspaceTranscriptPage,
+  WorkspaceUpdateNotification, WorkspaceUpdateSession, WorkspaceUpdateWork, WorkspaceWork, WorkspaceWorkPage, WorkspaceWorkQuery, WorkspaceWorkReview,
+  WorkspaceWorkSearchPage, WorkspaceWorkSearchQuery,
 } from '@solus/contracts/solus-api'
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import type { WorkspaceRequestContext } from '../../admission/workspace-credentials'
@@ -29,4 +31,9 @@ export interface WorkspaceOperations {
   admitSessionTurn(context: WorkspaceRequestContext, sessionId: string): Promise<void>
   listInsights(context: WorkspaceRequestContext, query: WorkspaceInsightQuery): Promise<WorkspaceInsightPage>
   getInsight(context: WorkspaceRequestContext, insightId: string): Promise<WorkspaceInsightDetail>
+  listMyNotifications(context: WorkspaceRequestContext, query: WorkspaceNotificationQuery): Promise<WorkspaceNotificationPage>
+  countMyNotifications(context: WorkspaceRequestContext): Promise<WorkspaceNotificationCount>
+  getMyNotification(context: WorkspaceRequestContext, notificationId: string): Promise<WorkspaceNotificationDetail>
+  updateMyNotification(context: WorkspaceRequestContext, notificationId: string, input: WorkspaceUpdateNotification): Promise<WorkspaceNotification>
+  runMyNotificationAction(context: WorkspaceRequestContext, notificationId: string, input: WorkspaceRunNotificationAction): Promise<WorkspaceNotification>
 }

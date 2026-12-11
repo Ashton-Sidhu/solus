@@ -13,6 +13,7 @@
   import { projectsStore } from "../../contexts/projects/projects.store.svelte";
   import type { ShareChoice } from "../../contexts/projects/project-drafts";
   import { PAGE_PILL_ICON_BTN } from "../../lib/page-chrome";
+  import { unsavedText } from "../code-editor/lib/unsaved-drafts.svelte";
   import { Button } from "../ui/button";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { Input } from "../ui/input";
@@ -27,7 +28,7 @@
   import ProjectSharedWith from "./ProjectSharedWith.svelte";
   import ShareProjectDialog from "./ShareProjectDialog.svelte";
   import { ProjectSetupSaves } from "./lib/project-setup-saves.svelte";
-  import { projectMetaLine, readOnlyReason, type SetupTextPart } from "./lib/project-view";
+  import { projectMetaLine, readOnlyReason, setupDraftKey, type SetupTextPart } from "./lib/project-view";
 
   interface Props {
     item: ProjectItem;
@@ -48,7 +49,7 @@
   const reason = $derived(readOnlyReason(item, teamName));
   const saves = new ProjectSetupSaves(untrack(() => item.id));
   const textParts: SetupTextPart[] = ["instructions", "setupScript"];
-  const openParts = new SvelteSet<SetupTextPart>(untrack(() => textParts.filter(hasText)));
+  const openParts = new SvelteSet<SetupTextPart>(untrack(() => textParts.filter((part) => hasText(part) || unsavedText.draftOf(setupDraftKey(item.id, part)) !== undefined)));
   const shownParts = $derived(textParts.filter((part) => hasText(part) || (item.canEdit && openParts.has(part))));
   const nextParts = $derived(textParts.filter((part) => !shownParts.includes(part)));
   const hasNextSteps = $derived(

@@ -1,3 +1,4 @@
+import type { PullRequestDetail } from "@solus-mobile/features/prs/pull-request-directory";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { useState } from "react";
@@ -6,37 +7,36 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { PullRequestCardGroup, PullRequestCardRow } from "./PullRequestControls";
 import { pullRequestLayerParams } from "./pullRequestStack";
 import { pullRequestStatus } from "./pullRequestStatus";
-import type { PullRequestParams } from "./usePullRequestDiff";
-import type { PullRequestStackState } from "./usePullRequestStack";
+import type { PullRequestParams } from "./pullRequestRef";
 import { PullRequestGlyph } from "./pullRequestGlyphs";
-import { withKnownPullRequestSummary } from "../../state/use-thread-pr";
 
 export function PullRequestStackCard(props: {
   readonly params: PullRequestParams;
-  readonly state: PullRequestStackState;
+  readonly detail: PullRequestDetail;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
-  const stack = props.state.stack;
+  const stack = props.detail.stack;
   if (!stack) {
-    const summary =
-      props.params.initialSummary?.number === props.params.number
-        ? props.params.initialSummary.stack
-        : undefined;
-    if (!summary) return null;
+    const membership = props.detail.overview.pullRequest.stack;
+    if (!membership) return null;
     return (
       <PullRequestCardGroup>
         <PullRequestCardRow
           title={gt("Stack", { $context: "stacked pull requests" })}
           icon={PullRequestGlyph.stack}
-          value={gt("{position} of {total}", { position: summary.position, total: summary.size })}
+          value={gt("{position} of {total}", {
+            position: membership.position,
+            total: membership.size,
+          })}
           last
         />
       </PullRequestCardGroup>
     );
   }
+  const fresh = !(props.detail.reading?.includes("stack") ?? false);
   const position = stack.layers.findIndex((layer) => layer.number === props.params.number) + 1;
   return (
     <PullRequestCardGroup>
@@ -45,7 +45,7 @@ export function PullRequestStackCard(props: {
         icon={PullRequestGlyph.stack}
         value={gt("{position} of {total}", { position, total: stack.layers.length })}
         accessibilityLabel={
-          props.state.isFresh
+          fresh
             ? gt("Stack, {position} of {total}", { position, total: stack.layers.length })
             : gt("Stack, {position} of {total}, showing saved stack", {
                 position,
@@ -60,14 +60,11 @@ export function PullRequestStackCard(props: {
         <View>
           {stack.layers.map((layer, index) => {
             const selected = layer.number === props.params.number;
-            const status = pullRequestStatus(
-              { state: layer.state, isDraft: layer.isDraft === true },
-              m,
-            );
+            const status = pullRequestStatus({ state: layer.state, isDraft: layer.draft }, m);
             return (
               <View key={layer.number} className={selected ? "bg-thread-selected" : undefined}>
                 <PullRequestCardRow
-                  title={layer.title ?? layer.headBranch}
+                  title={layer.title || layer.headRef}
                   icon={status.icon}
                   tint={status.tint}
                   value={
@@ -84,9 +81,7 @@ export function PullRequestStackCard(props: {
                           navigation.dispatch(
                             StackActions.push(
                               "PullRequest",
-                              withKnownPullRequestSummary(
-                                pullRequestLayerParams(props.params, layer.number),
-                              ),
+                              pullRequestLayerParams(props.params, layer.number),
                             ),
                           )
                   }

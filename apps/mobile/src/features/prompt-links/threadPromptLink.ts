@@ -1,18 +1,15 @@
 import * as Dialog from "../../components/ui/Dialog";
 import type { NavigationState, PartialState } from "@react-navigation/native";
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
-import type { LinkedPrompt } from "@t3tools/shared/promptLinks";
-import { parseThreadLinkPrompt } from "@t3tools/shared/promptLinksCopy";
-import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import type { LinkedPrompt } from "@solus-mobile/lib/shared/promptLinks";
+import { parseThreadLinkPrompt } from "@solus-mobile/lib/shared/promptLinksCopy";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
 import { findStackRoute } from "../../lib/appLinking";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { scopedThreadKey } from "../../lib/scopedEntities";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentThreadShells, environmentThreads } from "../../state/threads";
+import { solus } from "../../runtime";
 import { applyLinkedPromptToThreadDraft } from "./prompt-link-actions";
 import {
   promptLinkNotice,
@@ -22,7 +19,10 @@ import {
 
 const THREAD_LINK_KEYS = ["prompt"];
 
-type PendingThreadLink = { readonly ref: ScopedThreadRef; readonly prompt: LinkedPrompt };
+type PendingThreadLink = {
+  readonly ref: { readonly environmentId: string; readonly threadId: string };
+  readonly prompt: LinkedPrompt;
+};
 
 function firstString(value: unknown): string | null {
   const first = Array.isArray(value) ? value[0] : value;
@@ -30,8 +30,8 @@ function firstString(value: unknown): string | null {
 }
 
 let pendingLink: PendingThreadLink | null = null;
-let stopWaitingForShell: (() => void) | null = null;
-let stopWaitingForDetail: (() => void) | null = null;
+let stopWaitingForRow: (() => void) | null = null;
+let stopWaitingForConversation: (() => void) | null = null;
 
 export function takeThreadPromptLink(
   state: PartialState<NavigationState> | undefined,
@@ -58,7 +58,7 @@ export function takeThreadPromptLink(
   }
   if (parsed.value !== null) {
     pendingLink = {
-      ref: { environmentId: EnvironmentId.make(environmentId), threadId: ThreadId.make(threadId) },
+      ref: { environmentId, threadId },
       prompt: parsed.value,
     };
   }
@@ -68,9 +68,8 @@ export function takeThreadPromptLink(
 export function resolvePendingThreadPromptLink(state: NavigationState | undefined): void {
   if (pendingLink === null) return;
   const { ref } = pendingLink;
-  const shellAtom = environmentThreadShells.threadShellAtom(ref);
-  const detailAtom = environmentThreads.stateAtom(ref.environmentId, ref.threadId);
-  const screenHoldsDetail = appAtomRegistry.getNodes().has(detailAtom);
+  const rowKey = threadKey(ref.environmentId, ref.threadId);
+  const conversation = solus.openConversation(ref.environmentId, ref.threadId);
   const step = stepPendingPromptLink(pendingLink, {
     screenOnStack:
       findStackRoute(
@@ -81,8 +80,8 @@ export function resolvePendingThreadPromptLink(state: NavigationState | undefine
           firstString(params?.threadId) === ref.threadId,
       ) !== undefined,
     ready:
-      appAtomRegistry.get(shellAtom) !== null ||
-      (screenHoldsDetail && detailLoaded(appAtomRegistry.get(detailAtom))),
+      solus.sessionList.row(rowKey) !== undefined ||
+      conversation?.controller.phase.kind === "ready",
   });
   if (step.pending === null) dropPendingLink();
   if (step.resolve !== null) {
@@ -93,27 +92,25 @@ export function resolvePendingThreadPromptLink(state: NavigationState | undefine
       promptLinkNotice({ hiddenCharacters: prompt.hiddenCharacters }),
     );
   } else if (step.pending !== null) {
-    stopWaitingForShell ??= appAtomRegistry.subscribe(shellAtom, (shell) => {
-      if (shell !== null) resolvePendingThreadPromptLink(rootNavigationRef.getRootState());
+    stopWaitingForRow ??= solus.sessionList.rowChanges.subscribe(rowKey, () => {
+      if (solus.sessionList.row(rowKey) !== undefined) {
+        resolvePendingThreadPromptLink(rootNavigationRef.getRootState());
+      }
     });
-    if (screenHoldsDetail) {
-      stopWaitingForDetail ??= appAtomRegistry.subscribe(detailAtom, (detail) => {
-        if (detailLoaded(detail)) resolvePendingThreadPromptLink(rootNavigationRef.getRootState());
+    if (conversation !== null) {
+      stopWaitingForConversation ??= conversation.meta.subscribe(() => {
+        if (conversation.controller.phase.kind === "ready") {
+          resolvePendingThreadPromptLink(rootNavigationRef.getRootState());
+        }
       });
     }
   }
 }
 
-function detailLoaded(
-  result: AsyncResult.AsyncResult<{ readonly data: Option.Option<unknown> }, unknown>,
-): boolean {
-  return Option.isSome(Option.flatMap(AsyncResult.value(result), (state) => state.data));
-}
-
 function dropPendingLink(): void {
   pendingLink = null;
-  stopWaitingForShell?.();
-  stopWaitingForShell = null;
-  stopWaitingForDetail?.();
-  stopWaitingForDetail = null;
+  stopWaitingForRow?.();
+  stopWaitingForRow = null;
+  stopWaitingForConversation?.();
+  stopWaitingForConversation = null;
 }

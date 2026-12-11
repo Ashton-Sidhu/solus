@@ -1,42 +1,34 @@
 import { Chip } from "../../components/ui/Chip";
 import { PullRequestSectionHeading } from "./PullRequestSectionHeading";
-import type { PullRequestListEntry, PullRequestSummary } from "@t3tools/contracts";
+import type { PullRequestDetail } from "@solus-mobile/features/prs/pull-request-directory";
 import { T, useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 import { PullRequestCardGroup, PullRequestCardRow } from "./PullRequestControls";
 import { PullRequestStackCard } from "./PullRequestStackCard";
-import type { PullRequestParams } from "./usePullRequestDiff";
-import type { PullRequestStackState } from "./usePullRequestStack";
+import type { PullRequestParams } from "./pullRequestRef";
 import { pullRequestListReviewStatus } from "./pullRequestList";
 import { PullRequestGlyph } from "./pullRequestGlyphs";
 
 export function PullRequestOverviewLoading({
-  summary,
+  detail,
   params,
-  stack,
 }: {
-  readonly summary: PullRequestListEntry | PullRequestSummary;
+  readonly detail: PullRequestDetail;
   readonly params: PullRequestParams;
-  readonly stack: PullRequestStackState;
 }) {
+  const summary = detail.overview.pullRequest;
   const gt = useGT();
   const m = useMessages();
-  const review = pullRequestListReviewStatus(
-    {
-      reviewDecision: summary.reviewDecision ?? undefined,
-      viewerReviewRequested: "viewerReviewRequested" in summary && summary.viewerReviewRequested,
-    },
-    m,
-  );
-  const conflicting = summary.mergeability === "conflicting";
-  const clean = summary.mergeability === "mergeable";
+  const review = pullRequestListReviewStatus(summary, m);
+  const conflicting = summary.mergeable === false;
+  const clean = summary.mergeable === true;
   return (
     <View
       className="gap-5"
       accessibilityLabel={gt("Loading pull request details")}
       accessibilityState={{ busy: true }}
     >
-      <PullRequestStackCard params={params} state={stack} />
+      <PullRequestStackCard params={params} detail={detail} />
       <PullRequestCardGroup>
         <PullRequestCardRow
           compact
@@ -78,9 +70,9 @@ export function PullRequestOverviewLoading({
           compact
           title={
             conflicting
-              ? gt("Conflicts with {branch}", { branch: summary.baseBranch })
+              ? gt("Conflicts with {branch}", { branch: summary.baseRef })
               : clean
-                ? gt("No conflicts with {branch}", { branch: summary.baseBranch })
+                ? gt("No conflicts with {branch}", { branch: summary.baseRef })
                 : gt("Branch", { $context: "git branch" })
           }
           icon={
@@ -98,7 +90,7 @@ export function PullRequestOverviewLoading({
           <View className="h-11 rounded-xl bg-subtle-strong" />
         </View>
       </PullRequestCardGroup>
-      {"labels" in summary && summary.labels.length ? (
+      {summary.labels.length ? (
         <View className="flex-row flex-wrap gap-2">
           {summary.labels.map((label) => (
             <Chip key={label.name} label={label.name} size="small" />

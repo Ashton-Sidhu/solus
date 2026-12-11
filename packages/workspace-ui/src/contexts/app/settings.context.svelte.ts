@@ -16,12 +16,12 @@ import {
   type PersonalSettings,
 } from '@solus/contracts/settings'
 import {
-  NOTIFICATION_CHANNELS,
-  NOTIFICATION_EVENTS,
+  NOTIFICATION_MUTED_MAX,
+  type NotificationAlert,
   type NotificationChannel,
-  type NotificationEvent,
-  type NotificationPreferences,
-} from '@solus/contracts/notification-types'
+  type NotificationGroup,
+  type NotificationSettings,
+} from '@solus/contracts/notifications'
 import { PersonalSettingsStore, type PersonalChange } from './personal-settings.store.svelte'
 import {
   DEVICE_LAYOUT_KEYS,
@@ -167,16 +167,21 @@ export class SettingsContext {
     this.setNotifications((next) => { next.channels[channel] = enabled })
   }
 
-  setNotificationEvent(event: NotificationEvent, enabled: boolean): void {
-    this.setNotifications((next) => { next.events[event] = enabled })
+  setNotificationLevel(group: NotificationGroup, level: NotificationAlert): void {
+    this.setNotifications((next) => { next.levels[group] = level })
   }
 
-  private setNotifications(change: (next: NotificationPreferences) => void): void {
+  setNotificationMuted(subjectKey: string, muted: boolean): void {
+    this.setNotifications((next) => {
+      next.muted = next.muted.filter((key) => key !== subjectKey)
+      if (muted) next.muted = [...next.muted, subjectKey].slice(-NOTIFICATION_MUTED_MAX)
+    })
+  }
+
+  private setNotifications(change: (next: NotificationSettings) => void): void {
     const next = $state.snapshot(this.personal.values.notifications)
     change(next)
-    for (const channel of NOTIFICATION_CHANNELS) next.channels[channel] = next.channels[channel] === true
-    for (const event of NOTIFICATION_EVENTS) next.events[event] = next.events[event] === true
-    this.personal.setNotifications(next)
+    this.personal.set('notifications', next)
   }
 
   zoomIn(): void {

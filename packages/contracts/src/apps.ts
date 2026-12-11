@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { APP_DESKTOP_OPERATIONS, type AppDesktopOperation } from './app-desktop'
+import { signalNotificationProblems } from './app-signal-notification'
 import { MCP_APP_MAX_DATA_BYTES } from './mcp-apps'
 import type { AgentId, SessionRecordStatus } from './types'
 import type { Attribution } from './user'
@@ -166,10 +167,31 @@ export const appWorkflowDeclarationSchema = z.object({
 })
 export type AppWorkflowDeclaration = z.infer<typeof appWorkflowDeclarationSchema>
 
+const appInputSchema = z.record(z.string(), z.json())
+
+export const APP_NOTIFICATION_ACTIONS_MAX = 3
+
+const appSignalNotificationSchema = z.object({
+  thread: z.string().min(1).max(200),
+  title: z.string().min(1).max(300),
+  text: z.string().max(500).default(''),
+  route: z.string().max(1000).regex(/^#/, 'The route starts with #.').optional(),
+  needsYou: z.boolean().default(false),
+  resolves: z.boolean().default(false),
+  actions: z.array(z.object({
+    label: z.string().min(1).max(40),
+    operation: declaredNameSchema,
+    input: appInputSchema.default({}),
+    resolves: z.boolean().default(false),
+  })).max(APP_NOTIFICATION_ACTIONS_MAX, `A notification has at most ${APP_NOTIFICATION_ACTIONS_MAX} actions.`).default([]),
+})
+export type AppSignalNotification = z.infer<typeof appSignalNotificationSchema>
+
 export const appSignalDeclarationSchema = z.object({
   name: appSignalNameSchema,
   description: z.string().max(1000).default(''),
   payload: appJsonSchemaSchema,
+  notification: appSignalNotificationSchema.optional(),
 })
 export type AppSignalDeclaration = z.infer<typeof appSignalDeclarationSchema>
 
@@ -178,8 +200,6 @@ export const appScheduleTriggerSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('cron'), expr: z.string().min(1).max(120), timezone: z.string().min(1).max(64).optional() }),
 ])
 export type AppScheduleTrigger = z.infer<typeof appScheduleTriggerSchema>
-
-const appInputSchema = z.record(z.string(), z.json())
 
 export const appScheduleDeclarationSchema = z.object({
   name: declaredNameSchema,
@@ -302,6 +322,11 @@ export const appDescriptorSchema = z.object({
   }
   for (const webhook of descriptor.webhooks) {
     if (!mutations.has(webhook.run)) context.addIssue({ code: 'custom', path: ['webhooks', webhook.name], message: `The webhook ${webhook.name} runs ${webhook.run}, which is not a mutation of this app.` })
+  }
+  for (const signal of descriptor.signals) {
+    for (const { path, message } of signalNotificationProblems(signal, descriptor.operations)) {
+      context.addIssue({ code: 'custom', path: ['signals', signal.name, 'notification', ...path], message })
+    }
   }
 })
 export type AppDescriptor = z.infer<typeof appDescriptorSchema>
@@ -724,7 +749,7 @@ export interface AppRunDetail extends AppRunView {
 const signalTemplateSchema = z.string().max(8000).default('')
 
 export const appSignalActionSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('notify'), title: z.string().max(300).default(''), detail: z.string().max(500).default('') }),
+  z.object({ type: z.literal('notify') }),
   z.object({ type: z.literal('send_to_session'), template: signalTemplateSchema, sessionId: z.string().min(1) }),
   z.object({ type: z.literal('run_automation'), template: signalTemplateSchema, automationId: z.string().min(1) }),
 ])

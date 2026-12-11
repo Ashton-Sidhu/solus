@@ -48,7 +48,7 @@ export const darwinPlatform: DesktopPlatform = {
     return icon
   },
   trayShowsOnClick: false,
-  setActivityBadge(app, _window, count) {
+  setBadge(app, _window, count) {
     app.setBadgeCount(count)
   },
   appBadgesOnOwnWindow: false,

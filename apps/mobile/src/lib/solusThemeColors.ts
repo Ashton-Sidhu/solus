@@ -3,7 +3,7 @@ import {
   T3_CODE_LIGHT_THEME_COLORS,
   type ThemeAppearance,
   type ThemeColors,
-} from "@t3tools/shared/themePalettes";
+} from "../../solus-core/lib/shared/themePalettes.ts";
 
 
 const lightAccent = "#d97757";

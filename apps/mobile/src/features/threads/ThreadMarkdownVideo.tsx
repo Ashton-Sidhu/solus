@@ -1,7 +1,8 @@
 import { useGT } from "gt-react-native";
 import { createContext, useContext } from "react";
 import { MediaVideoPlayer } from "../../components/MediaVideoPlayer";
-import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
+import { useAssetUrlState, useRefreshAssetUrl } from "@solus-mobile/app/use-asset-url";
+import { solus } from "../../runtime";
 import {
   mediaVideoPreviewUri,
   mediaVideoThumbnailKey,
@@ -24,10 +25,12 @@ export function ThreadMarkdownVideo(props: {
   const visible = props.thumbnailVisible ?? feedVisible;
   const thumbnailKey = props.thumbnailKey ?? mediaVideoThumbnailKey(source);
   const asset = useAssetUrlState(
+    solus.assetUrls,
     "environmentId" in source ? source.environmentId : null,
     "resource" in source ? source.resource : null,
   );
   const refreshAssetUrl = useRefreshAssetUrl(
+    solus.assetUrls,
     "environmentId" in source ? source.environmentId : null,
     "resource" in source ? source.resource : null,
   );

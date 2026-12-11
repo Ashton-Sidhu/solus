@@ -1,13 +1,12 @@
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
   SOURCE_CONTROL_MEDIA_ASSET,
   type AssetResource,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@solus-mobile/lib/client/contracts/assets";
+import { githubMediaUrl } from "@solus-mobile/lib/source-control/github-links";
 import type { ImageSource } from "expo-image";
 
 export function assetImageCacheKey(
-  environmentId: EnvironmentId,
+  environmentId: string,
   resource: AssetResource,
   fileRevision?: string,
 ): string | undefined {
@@ -16,7 +15,7 @@ export function assetImageCacheKey(
       if (resource.attachmentId.startsWith("upload:")) return undefined;
       return `t3-attachment:${JSON.stringify([environmentId, resource.attachmentId])}`;
     case SOURCE_CONTROL_MEDIA_ASSET: {
-      const media = sourceControlClients.mediaUrl(resource.url);
+      const media = githubMediaUrl(resource.url);
       return media?.immutable
         ? `t3-media:${JSON.stringify([environmentId, media.fetchUrl])}`
         : undefined;
@@ -32,13 +31,13 @@ export function assetImageCacheKey(
             resource.path,
             fileRevision,
           ])}`;
-    default:
+    case "tool-output-image":
       return undefined;
   }
 }
 
 export function assetImageSource(
-  environmentId: EnvironmentId,
+  environmentId: string,
   resource: AssetResource,
   uri: string,
   fileRevision?: string,

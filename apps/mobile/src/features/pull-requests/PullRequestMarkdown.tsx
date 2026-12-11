@@ -1,27 +1,22 @@
 import {
+  githubRepositoryUrl,
+  resolveGithubMediaUrl,
+} from "@solus-mobile/lib/source-control/github-links";
+import {
   splitPullRequestBody,
   type PullRequestBodySegment,
-} from "@t3tools/client-runtime/pull-request-markdown";
-import { markdownTaskMarkerOffset } from "@t3tools/shared/markdownTaskList";
+} from "@solus-mobile/lib/source-control/pull-request-markdown";
+import { markdownTaskMarkerOffset } from "@solus-mobile/lib/shared/markdownTaskList";
+import { videoMimeType } from "@solus-mobile/lib/shared/video";
 import type { ReactNode } from "react";
 import { View } from "react-native";
-import { useProject } from "../../state/entities";
-import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
+import type { PullRequestParams } from "./pullRequestRef";
 import {
   PullRequestMedia,
   PullRequestMediaContext,
   usePullRequestMediaUrl,
 } from "./PullRequestMedia";
-import { videoMimeType } from "@t3tools/shared/video";
 import { createContext, useContext, useMemo, useState } from "react";
-import {
-  changeRequestReferenceAutolinker,
-  resolveChangeRequestMediaUrl,
-} from "@t3tools/client-runtime/pull-request-references";
-import {
-  sourceControlClients,
-  type ReferenceAutolink,
-} from "@t3tools/client-runtime/source-control-clients";
 import { nativePullRequestMarkdown } from "./pullRequestAutolinks";
 
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
@@ -30,7 +25,7 @@ import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { markdownImageSources } from "../../lib/markdownImageSources";
 import { markdownReferenceDefinitions } from "../../lib/markdownDocument";
 import { FilePreviewGallery, useFilePreviewGallery } from "../../components/ui/FilePreviewGallery";
-import { pullRequestImageSource } from "./pullRequestMediaSource";
+import { pullRequestImageSource, type PullRequestMediaLocation } from "./pullRequestMediaSource";
 import {
   FilePreviewModal,
   type FilePreviewSource,
@@ -40,44 +35,48 @@ import { ThreadMarkdownImageView } from "../threads/ThreadMarkdownImage";
 import type { MarkdownImageRenderer } from "../../native/SelectableMarkdownText";
 import type { SelectableMarkdownTextProps } from "../../native/SelectableMarkdownText.types";
 
-const AutolinksContext = createContext<((text: string) => ReadonlyArray<ReferenceAutolink>) | null>(
-  null,
-);
-const LineBreaksContext = createContext(false);
-const GithubEmojiContext = createContext(false);
-const ChangeRequestUrlContext = createContext<string | null>(null);
+type MarkdownRepository = {
+  readonly repositoryUrl: string | null;
+  readonly github: boolean;
+  readonly url: string | null;
+};
+
+const NO_REPOSITORY: MarkdownRepository = { repositoryUrl: null, github: false, url: null };
+const RepositoryContext = createContext<MarkdownRepository>(NO_REPOSITORY);
+
+const SEGMENT_CACHE_LIMIT = 200;
+const segmentCache = new Map<string, ReadonlyArray<PullRequestBodySegment>>();
+
+function bodySegments(markdown: string): ReadonlyArray<PullRequestBodySegment> {
+  const cached = segmentCache.get(markdown);
+  if (cached) return cached;
+  const segments = splitPullRequestBody(markdown, markdownReferenceDefinitions);
+  if (segmentCache.size >= SEGMENT_CACHE_LIMIT) segmentCache.delete(segmentCache.keys().next().value!);
+  segmentCache.set(markdown, segments);
+  return segments;
+}
 
 export function PullRequestMarkdownRepository(props: {
-  readonly changeRequest: { readonly provider: string; readonly url: string } | null | undefined;
+  readonly changeRequest: { readonly provider?: string; readonly url: string } | null | undefined;
   readonly params: PullRequestParams;
   readonly children: ReactNode;
 }) {
-  const provider = props.changeRequest?.provider;
-  const url = props.changeRequest?.url;
-  const autolinks =
-    provider === undefined || url === undefined
-      ? null
-      : changeRequestReferenceAutolinker({ provider, url });
-  const lineBreaks = sourceControlClients.find(provider ?? "")?.hardLineBreaks ?? false;
-  const target = pullRequestTarget(props.params);
-  const project = useProject({
-    environmentId: target.environmentId,
-    projectId: target.input.projectId,
-  });
-  const cwd = project?.workspaceRoot;
-  const media = cwd
-    ? { environmentId: target.environmentId, cwd, repository: target.input.repository }
-    : null;
+  const url = props.changeRequest?.url ?? null;
+  const github = url !== null && (props.changeRequest?.provider ?? "github") === "github";
+  const repository = useMemo(
+    () => ({ url, github, repositoryUrl: github && url ? githubRepositoryUrl(url) : null }),
+    [url, github],
+  );
+  const { environmentId: hostId, projectId: projectPath } = props.params;
+  const repositoryName = props.params.repository;
+  const media = useMemo<PullRequestMediaLocation>(
+    () => ({ hostId, projectPath, repository: repositoryName }),
+    [hostId, projectPath, repositoryName],
+  );
   return (
-    <AutolinksContext value={autolinks}>
-      <GithubEmojiContext value={provider === "github"}>
-        <LineBreaksContext value={lineBreaks}>
-          <ChangeRequestUrlContext value={url ?? null}>
-            <PullRequestMediaContext value={media}>{props.children}</PullRequestMediaContext>
-          </ChangeRequestUrlContext>
-        </LineBreaksContext>
-      </GithubEmojiContext>
-    </AutolinksContext>
+    <RepositoryContext value={repository}>
+      <PullRequestMediaContext value={media}>{props.children}</PullRequestMediaContext>
+    </RepositoryContext>
   );
 }
 
@@ -119,22 +118,22 @@ export function PullRequestMarkdown(props: {
   }) => boolean;
 }) {
   const mediaContext = useContext(PullRequestMediaContext);
-  const changeRequestUrl = useContext(ChangeRequestUrlContext);
-  const segments = useMemo(
-    () => splitPullRequestBody(props.markdown, markdownReferenceDefinitions),
-    [props.markdown],
-  );
+  const changeRequestUrl = useContext(RepositoryContext).url;
+  const segments = bodySegments(props.markdown);
   const [undoneTicks, setUndoneTicks] = useState(0);
-  const gallery: FilePreviewItem[] = markdownImageSources(
-    props.imageGroupMarkdown ?? props.markdown,
-  )
-    .map((href) => (changeRequestUrl ? resolveChangeRequestMediaUrl(href, changeRequestUrl) : href))
-    .filter(
-      (uri) =>
-        /^https?:\/\//i.test(uri) &&
-        videoMimeType({ name: uri.split(/[?#]/)[0] ?? uri, mimeType: "" }) === null,
-    )
-    .map((uri) => pullRequestImageSource(uri, mediaContext));
+  const imageMarkdown = props.imageGroupMarkdown ?? props.markdown;
+  const gallery = useMemo<FilePreviewItem[]>(
+    () =>
+      markdownImageSources(imageMarkdown)
+        .map((href) => (changeRequestUrl ? resolveGithubMediaUrl(href, changeRequestUrl) : href))
+        .filter(
+          (uri) =>
+            /^https?:\/\//i.test(uri) &&
+            videoMimeType({ name: uri.split(/[?#]/)[0] ?? uri, mimeType: "" }) === null,
+        )
+        .map((uri) => pullRequestImageSource(uri, mediaContext)),
+    [imageMarkdown, changeRequestUrl, mediaContext],
+  );
   const segmentProps = {
     gallery,
     lineBreaks: props.lineBreaks,
@@ -162,10 +161,13 @@ function PullRequestBodySegmentView(props: {
   readonly onTaskListUndone: () => void;
 }) {
   const { segment, onTaskListChange } = props;
-  const autolinks = useContext(AutolinksContext);
-  const githubEmoji = useContext(GithubEmojiContext);
+  const repository = useContext(RepositoryContext);
   if (segment.kind === "markdown") {
-    const prose = nativePullRequestMarkdown(segment.text, autolinks, githubEmoji);
+    const prose = nativePullRequestMarkdown(
+      segment.text,
+      repository.repositoryUrl,
+      repository.github,
+    );
     return (
       <PullRequestMarkdownContent
         key={props.undoneTicks}
@@ -222,11 +224,11 @@ function PullRequestMarkdownContent(props: {
   readonly lineBreaks: boolean | undefined;
   readonly onTaskListItemPress?: SelectableMarkdownTextProps["onTaskListItemPress"];
 }) {
-  const hostLineBreaks = useContext(LineBreaksContext);
+  const repository = useContext(RepositoryContext);
   const mediaContext = useContext(PullRequestMediaContext);
-  const changeRequestUrl = useContext(ChangeRequestUrlContext);
+  const changeRequestUrl = repository.url;
   const resolveMediaUrl = (href: string) =>
-    changeRequestUrl ? resolveChangeRequestMediaUrl(href, changeRequestUrl) : href;
+    changeRequestUrl ? resolveGithubMediaUrl(href, changeRequestUrl) : href;
   const openPullRequest = useOpenPullRequest();
   const openLink = (href: string) => {
     void openPullRequest(href);
@@ -240,7 +242,7 @@ function PullRequestMarkdownContent(props: {
     <FilePreviewGallery value={props.gallery}>
       <SelectableMarkdownText
         markdown={props.markdown}
-        preserveSoftBreaks={props.lineBreaks ?? hostLineBreaks}
+        preserveSoftBreaks={props.lineBreaks ?? repository.github}
         textStyle={styles.nativeTextStyle}
         onLinkPress={openLink}
         renderImage={renderImage}

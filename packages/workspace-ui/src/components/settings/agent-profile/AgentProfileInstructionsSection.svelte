@@ -1,69 +1,29 @@
 <script lang="ts">
-  import EditorField from "../../code-editor/EditorField.svelte";
-  import SessionChip from "../../pickers/SessionChip.svelte";
-  import type { PickerSelection } from "../../pickers/lib/picker-selection";
-  import { getAgentContext, getSettingsContext } from "../../../contexts";
-  import { requestInputFocus } from "../../../lib/inputFocus";
+  import { MAX_INSTRUCTIONS } from "@solus/contracts/settings";
+  import SavedTextField from "../../code-editor/SavedTextField.svelte";
+  import { getSettingsContext } from "../../../contexts";
+  import { savedOrProblem } from "../lib/unsaved-settings";
   import SettingsSection from "../SettingsSection.svelte";
   import SettingsRow from "../SettingsRow.svelte";
   import { managedSetting } from "../policy/managed-setting.svelte";
-  import { modelInstructionGroups } from "./lib/agent-profile-entries";
+  import ModelInstructionsSetting from "./ModelInstructionsSetting.svelte";
 
   const theme = getSettingsContext();
-  const agentContext = getAgentContext();
-
-  const groups = $derived(modelInstructionGroups(agentContext.agents, agentContext.metadata));
-  const modelRows = $derived(groups.flatMap((group) => group.models));
-
-  const modelSelection = $state<PickerSelection>({
-    provider: theme.activeAgent,
-    modelId: agentContext.metadata[theme.activeAgent]?.defaultModel ?? null,
-    reasoningEffort: "high",
-    fastMode: false,
-  });
-  const selectedModelId = $derived(
-    modelRows.some((m) => m.id === modelSelection.modelId) ? (modelSelection.modelId ?? "") : (modelRows[0]?.id ?? ""),
-  );
-  const selectedModelLabel = $derived(modelRows.find((m) => m.id === selectedModelId)?.label ?? selectedModelId);
-  const modelsWithInstructions = $derived(
-    new Set(Object.entries(theme.modelInstructions).filter(([, text]) => text.trim()).map(([modelId]) => modelId)),
-  );
 </script>
 
 <SettingsSection label="Instructions" description="Sent with every prompt on every host.">
   <SettingsRow label="Extra instructions" managed={managedSetting("extraInstructions")} description="Added to the system prompt of every agent." testId="agent-profile-extra-instructions">
     {#snippet body()}
-      <EditorField language="markdown"
+      <SavedTextField
+        draftKey="settings/extra-instructions"
+        language="markdown"
         label="Extra instructions"
         value={theme.extraInstructions}
-        onChange={(md) => theme.setPersonal("extraInstructions", md)}
-        onBlur={() => requestInputFocus()}
+        onSave={(text) => savedOrProblem(theme.setPersonal("extraInstructions", text))}
+        maxLength={MAX_INSTRUCTIONS}
         placeholder="Prefer concise answers. Use specific libraries. Follow my writing style."
       />
     {/snippet}
   </SettingsRow>
-  <SettingsRow label="Per-model instructions" managed={managedSetting("modelInstructions")} description="Added after the instructions above when this model runs." testId="agent-profile-model-instructions">
-    {#snippet control()}
-      <SessionChip
-        browseAgents
-        modelOnly
-        selection={modelSelection}
-        menuSide="bottom"
-        ariaLabel="Model"
-        returnFocusOnClose
-        disabled={modelRows.length === 0}
-        markedModels={{ modelIds: modelsWithInstructions, label: "Has instructions" }}
-        class="w-full @min-[30rem]/pane:w-56"
-      />
-    {/snippet}
-    {#snippet body()}
-      <EditorField language="markdown"
-        label={selectedModelLabel ? `${selectedModelLabel} instructions` : "Per-model instructions"}
-        value={theme.modelInstructions[selectedModelId] ?? ""}
-        onChange={(md) => theme.setPersonal("modelInstructions", { ...$state.snapshot(theme.modelInstructions), [selectedModelId]: md })}
-        onBlur={() => requestInputFocus()}
-        placeholder="Instructions that only apply when {selectedModelLabel || 'this model'} is running."
-      />
-    {/snippet}
-  </SettingsRow>
+  <ModelInstructionsSetting />
 </SettingsSection>

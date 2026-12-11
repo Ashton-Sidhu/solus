@@ -1,10 +1,8 @@
 import type { SolusApp } from "@solus-mobile/app/solus-app";
 import { threadTitle } from "@solus-mobile/features/threads/threadListV2";
-import {
-  notificationEventForAttentionKind,
-  shouldDeliverNotification,
-} from "@solus/contracts/notification-types";
+import { deliveryFor } from "@solus/client-core/notifications/announcer";
 import type { AttentionKind } from "@solus/contracts/attention-types";
+import { subjectKey, type NotificationKind } from "@solus/contracts/notifications";
 import * as Notifications from "expo-notifications";
 import { AppState, Platform } from "react-native";
 
@@ -20,6 +18,13 @@ const ALERT_TITLE: { readonly [Kind in AttentionKind]: string } = {
   failed: "Session failed",
   finished: "Turn finished",
 };
+
+const NOTIFICATION_KIND = {
+  needs_approval: "session.approval_requested",
+  question: "session.question_asked",
+  failed: "session.failed",
+  finished: "session.finished",
+} as const satisfies Record<AttentionKind, NotificationKind>;
 
 interface AgentAlertSource {
   readonly sessionCache: Pick<SolusApp["sessionCache"], "scope">;
@@ -47,7 +52,7 @@ export function installSolusAgentAlerts(app: AgentAlertSource): () => void {
     }
     if (attention === lastAttention) return;
     lastAttention = attention;
-    const preferences = app.personal.current().notifications;
+    const settings = app.personal.current().notifications;
     for (const [key, entry] of attention ?? []) {
       if (entry.since < startedAt) continue;
       const identifier = JSON.stringify([key, entry.kind, entry.since]);
@@ -58,23 +63,18 @@ export function installSolusAgentAlerts(app: AgentAlertSource): () => void {
         if (!oldest.done) recentAlerts.delete(oldest.value);
       }
       const foreground = AppState.currentState === "active";
-      const event = notificationEventForAttentionKind(entry.kind);
-      if (
-        !shouldDeliverNotification(
-          preferences,
-          foreground ? "toast" : "system",
-          event,
-        )
-      )
-        continue;
       const hostId = key.slice(0, key.indexOf("\u0000"));
       const deepLink = agentActivityDeepLink(hostId, entry.sessionId);
-      if (foreground && isAgentThreadOnScreen(deepLink)) continue;
+      const delivery = deliveryFor(NOTIFICATION_KIND[entry.kind], settings, {
+        isForeground: foreground,
+        isLookingAt: foreground && isAgentThreadOnScreen(deepLink),
+        isMuted: settings.muted.includes(
+          subjectKey({ kind: "session", sessionId: entry.sessionId }),
+        ),
+      });
+      if (!delivery.includes(foreground ? "toast" : "system")) continue;
       const thread = app.threads.thread(hostId, entry.sessionId);
-      const sound =
-        !foreground &&
-        !entry.silent &&
-        shouldDeliverNotification(preferences, "sound", event);
+      const sound = !entry.silent && delivery.includes("sound");
       void Notifications.scheduleNotificationAsync({
         identifier,
         content: {

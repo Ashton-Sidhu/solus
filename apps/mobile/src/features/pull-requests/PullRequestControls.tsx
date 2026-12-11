@@ -1,9 +1,7 @@
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
+import type { PullRequestDetail } from "@solus-mobile/features/prs/pull-request-directory";
 import Animated from "react-native-reanimated";
 import { PR_ROW_LAYOUT } from "./pullRequestAnimations";
 import { useNavigation } from "@react-navigation/native";
-import type { PullRequestDetail } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useGT } from "gt-react-native";
 import { useState, type ReactNode } from "react";
@@ -20,8 +18,8 @@ import { createNativeHeaderMenu } from "../../components/ui/nativeHeaderMenu.ios
 
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
-import { type PullRequestParams } from "./usePullRequestDiff";
-import { usePullRequestPermissions } from "./usePullRequestPermissions";
+import type { PullRequestParams } from "./pullRequestRef";
+import type { PullRequestScreenPermissions } from "./usePullRequestPermissions";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { usePullRequestReviewDraft } from "./usePullRequestReviewDraft";
 import { usePullRequestAgentActions } from "./usePullRequestAgentActions";
@@ -123,6 +121,7 @@ export function usePullRequestVerticalControls() {
 export function PullRequestActionToolbar(props: {
   readonly pr: PullRequestDetail | null;
   readonly params: PullRequestParams;
+  readonly permissions: PullRequestScreenPermissions;
   readonly filePath?: string;
   readonly reviewedHeadSha?: string | undefined;
   readonly menu: AppBarMenu;
@@ -135,32 +134,24 @@ export function PullRequestActionToolbar(props: {
   const { themeVariables: colors } = useAppearancePreferences();
   const insets = useSafeAreaInsets();
   const verticalControls = usePullRequestVerticalControls();
-  const permissions = usePullRequestPermissions(props.params, props.pr);
-  const agent = usePullRequestAgentActions(props.params, props.pr, props.filePath);
+  const permissions = props.permissions;
+  const agent = usePullRequestAgentActions(props.params, props.pr?.overview.pullRequest ?? null, props.filePath);
   const canReview = permissions.verdicts.length > 0;
   const pendingReview = canReview && draft.comments.length > 0;
   const showAgentControls = agent.canAsk || !permissions.connected;
   const canOpenThread = agent.threads.length > 0 || showAgentControls;
-  const term = changeRequestTermKind(
-    sourceControlClients.get((props.pr ?? props.params.initialSummary)?.provider).changeRequest,
-  );
-  const threadLabel = agent.threads.length
-    ? gt("Continue thread")
-    : gt("Work on {term, select, mr {MR} cr {change request} other {PR}}", { term });
+  const threadLabel = agent.threads.length ? gt("Continue thread") : gt("Work on PR");
   const primaryLabel = pendingReview
     ? gt("Submit review · {count}", { count: draft.comments.length })
     : threadLabel;
-  const agentActionsLabel = gt(
-    "{term, select, mr {MR} cr {change request} other {PR}} agent actions",
-    { term },
-  );
+  const agentActionsLabel = gt("PR agent actions");
   const chooseThread = agent.chooseThread;
   const agentActions = agent.actions.filter((action) => action.task !== "ask");
   const open = (mode: "review" | "comment") =>
     navigation.navigate("PullRequestReview", {
       ...props.params,
       mode,
-      reviewedHeadSha: props.reviewedHeadSha ?? props.pr?.headSha,
+      reviewedHeadSha: props.reviewedHeadSha ?? props.pr?.overview.pullRequest.headSha,
     });
   const primaryPress = () => (pendingReview ? open("review") : agent.start("ask"));
   const threadMenuItems = agent.threadActions("ask");

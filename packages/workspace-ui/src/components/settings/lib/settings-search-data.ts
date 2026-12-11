@@ -236,6 +236,7 @@ export const reviewSettings: SettingItem[] = [
   { id: "review-agent", ...settingsDefinitions["review.review-agent"], keywords: ["code review", "backend", "claude", "codex"] },
   { id: "review-model", ...settingsDefinitions["review.review-model"], keywords: ["code review", "llm"] },
   { id: "review-reasoning", ...settingsDefinitions["review.review-reasoning"], keywords: ["thinking", "code review"] },
+  { id: "review-saved-reviews", ...settingsDefinitions["review.review-saved-reviews"], keywords: ["agent review", "prompt", "template", "pull request"] },
   { id: "review-instructions", ...settingsDefinitions["review.review-instructions"], keywords: ["prompt", "custom"] },
   { id: "review-lenses", ...settingsDefinitions["review.review-lenses"], keywords: ["review", "artifact", "visualize", "custom"] },
 ];

@@ -55,7 +55,7 @@
     "dist:win": "bun run build:desktop && bun run build:client && electron-builder --win --x64",
     "voice:build": "bun scripts/build-transcription.ts",
     "monitor:build": "bun scripts/build-resource-monitor.ts",
-    "mobile:install": "cd apps/mobile && npm exec --yes --package=pnpm@12.14.0 -- pnpm --filter @t3tools/mobile... install --frozen-lockfile"
+    "mobile:install": "cd apps/mobile && npm exec --yes --package=pnpm@12.14.0 -- pnpm --filter @solus/mobile... install --frozen-lockfile"
   },
   "dependencies": {
     "@1password/sdk": "0.6.0",

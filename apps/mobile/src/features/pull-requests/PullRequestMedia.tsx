@@ -1,18 +1,21 @@
-import { mediaReferenceFileName } from "@t3tools/client-runtime/media-reference";
+import { useHostMediaUrl } from "@solus-mobile/features/files/host-media-url";
+import { mediaReferenceFileName } from "@solus-mobile/lib/client/mediaReference";
+import { useListened } from "@solus-mobile/app/app-context";
+import { githubMediaUrl } from "@solus-mobile/lib/source-control/github-links";
+import { videoMimeType } from "@solus-mobile/lib/shared/video";
 import { useGT } from "gt-react-native";
 import { createContext, useContext, useState } from "react";
 import {
+  pullRequestMediaRequest,
   pullRequestMediaSource,
   pullRequestImageSource,
   type PullRequestMediaLocation,
 } from "./pullRequestMediaSource";
 import { useFilePreviewGallery } from "../../components/ui/FilePreviewGallery";
-import { videoMimeType } from "@t3tools/shared/video";
 import { Pressable, View } from "react-native";
 import { Image } from "expo-image";
 import { AppText } from "../../components/ui/AppText";
-import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
-import { assetImageCacheKey } from "../../lib/assetImageSource";
+import { solus } from "../../runtime";
 import { MediaVideoPlayer } from "../../components/MediaVideoPlayer";
 import { VideoAttachmentTile } from "../../components/VideoAttachmentTile";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
@@ -29,16 +32,22 @@ export const PullRequestMediaContext = createContext<PullRequestMediaLocation | 
 
 export function usePullRequestMediaUrl(url: string) {
   const context = useContext(PullRequestMediaContext);
-  const source = pullRequestMediaSource(url, context);
-  const resource = "resource" in source ? (source.resource ?? null) : null;
-  const asset = useAssetUrlState(context?.environmentId ?? null, resource);
-  const refresh = useRefreshAssetUrl(context?.environmentId ?? null, resource);
+  const hostId = context?.hostId ?? null;
+  const connection = useListened(solus.connections.changes, () =>
+    hostId === null ? null : solus.connections.existing(hostId),
+  );
+  const request = pullRequestMediaRequest(url, context);
+  const media = useHostMediaUrl(connection, request);
+  const github = request ? githubMediaUrl(url) : null;
   return {
-    uri: asset._tag === "Success" ? asset.url : resource ? null : url,
-    cacheKey: context && resource ? assetImageCacheKey(context.environmentId, resource) : undefined,
-    unavailable: resource !== null && asset._tag === "Failure",
-    source,
-    resolvePlaybackUri: resource ? async () => (await refresh()) ?? null : undefined,
+    uri: media.state.kind === "ready" ? media.state.url : request ? null : url,
+    cacheKey:
+      hostId !== null && github?.immutable
+        ? `t3-media:${JSON.stringify([hostId, github.fetchUrl])}`
+        : undefined,
+    unavailable: request !== null && (connection === null || media.state.kind === "failed"),
+    source: pullRequestMediaSource(url, context),
+    resolvePlaybackUri: request ? media.refresh : undefined,
   };
 }
 
