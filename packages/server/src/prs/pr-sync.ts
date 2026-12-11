@@ -115,7 +115,6 @@ export interface PrSyncDeps {
   isSessionBusy?: (sessionId: string) => boolean
   codeHost?: (projectScope: string) => Promise<CodeHost | null>
   now?: () => number
-  observeNeedingAttention?: (repo: RepoRef, viewer: string, pullRequests: PullRequest[]) => Promise<void>
   liveCheckouts?: (now: number, ofLiveTasks: LiveTaskSessions) => Promise<LiveCheckout[]>
   repositoryReader?: (repositoryKey: string) => string | null
   sessionCheckout?: (sessionId: string) => string | null
@@ -165,8 +164,10 @@ export class PrSync {
     if (this.isStarted) return
     this.isStarted = true
     this.stopHearing = [
-      prIndex.onPullRequestRead((repo, pullRequest) => this.hearRead(repo, pullRequest)),
-      prIndex.onNeedsReviewRead((repo, viewer, rows) => this.hearNeedsReview(repo, viewer, rows)),
+      prIndex.onRead((repo, read) => {
+        if (read.kind === 'pull-request') this.hearRead(repo, read.pullRequest)
+        else if (read.kind === 'needs-review') this.hearNeedsReview(repo, read.viewer, read.rows)
+      }),
       onTasksChanged(() => this.hearLinksChanged()),
       onSessionPullRequestsChanged(() => this.hearLinksChanged()),
       onPullRequestWatchesChanged(() => this.hearLinksChanged()),
@@ -227,9 +228,6 @@ export class PrSync {
   }
 
   private hearNeedsReview(repo: RepoRef, viewer: string, answer: PullRequest[]): void {
-    void this.deps.observeNeedingAttention?.(repo, viewer, answer).catch((error) => {
-      log.warn('pr_sync_attention_observation_failed', { repo: repoKeyOf(repo), error: error instanceof Error ? error.message : String(error) })
-    })
     const sync = this.repositories.get(repoKeyOf(repo).toLowerCase())
     if (sync) this.keepNeedsReview(sync, viewer, answer)
   }
@@ -524,6 +522,7 @@ export class PrSync {
     if (!wanted.heads.size) return
     const { repo, provider } = sync.host
     const found = await provider.review.getPullRequestsByHead(repo, [...wanted.heads.values()])
+    prIndex.hear(repo, { kind: 'rows', rows: [...found.values()].flat() })
     for (const key of wanted.heads.keys()) {
       const lookedUpBefore = sync.headsLookedUpAt.has(key)
       sync.headsLookedUpAt.set(key, this.now())
@@ -563,7 +562,9 @@ export class PrSync {
       return !pullRequest
     })
     if (!unanswered.length) return
-    for (const [number, pullRequest] of await provider.review.getPullRequests(repo, unanswered)) observe(run, number, pullRequest)
+    const answers = await provider.review.getPullRequests(repo, unanswered)
+    prIndex.hear(repo, { kind: 'rows', rows: [...answers.values()].flatMap((pullRequest) => pullRequest ?? []) })
+    for (const [number, pullRequest] of answers) observe(run, number, pullRequest)
   }
 
   private async readChecks(run: RepositoryRun): Promise<void> {

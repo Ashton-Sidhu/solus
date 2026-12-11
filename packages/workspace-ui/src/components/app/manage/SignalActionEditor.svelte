@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { AppSignalActionType } from "@solus/contracts/apps";
   import type { Automation } from "@solus/contracts/types";
   import { Button } from "../../ui/button";
   import { Input } from "../../ui/input";
@@ -7,10 +8,10 @@
   import { Textarea } from "../../ui/textarea";
   import SettingsSelect from "../../settings/SettingsSelect.svelte";
   import {
-    SIGNAL_ACTION_TYPES,
     SIGNAL_AGENT_LIMIT_TEXT,
     SIGNAL_EMPTY_TEMPLATE_TEXT,
     SIGNAL_NEW_SESSION_TEXT,
+    SIGNAL_NOTIFY_TEXT,
     SIGNAL_PROMPT_WARNING,
     SIGNAL_TEMPLATE_HELP,
     signalActionTypeLabel,
@@ -19,6 +20,7 @@
 
   interface Props {
     draft: SignalActionDraft;
+    types: readonly AppSignalActionType[];
     automations: Automation[];
     error: string | null;
     disabled: boolean;
@@ -27,9 +29,9 @@
     onCancel: () => void;
     onDelete?: () => void;
   }
-  let { draft = $bindable(), automations, error, disabled, saveLabel, onSave, onCancel, onDelete }: Props = $props();
+  let { draft = $bindable(), types, automations, error, disabled, saveLabel, onSave, onCancel, onDelete }: Props = $props();
 
-  const typeChoices = SIGNAL_ACTION_TYPES.map((type) => ({ value: type, label: signalActionTypeLabel(type) }));
+  const typeChoices = $derived(types.map((type) => ({ value: type, label: signalActionTypeLabel(type) })));
   const automationChoices = $derived([
     { value: "", label: "Choose" },
     ...(draft.automationId && !automations.some((automation) => automation.id === draft.automationId) ? [{ value: draft.automationId, label: draft.automationId }] : []),
@@ -47,15 +49,7 @@
   </div>
 
   {#if draft.type === "notify"}
-    <label class="flex flex-col gap-1">
-      <span class="text-xs text-muted-foreground">Title (empty uses the name of the signal)</span>
-      <Input bind:value={draft.title} {disabled} class="h-7" aria-label="Title template" />
-    </label>
-    <label class="flex flex-col gap-1">
-      <span class="text-xs text-muted-foreground">Detail</span>
-      <Input bind:value={draft.detail} {disabled} class="h-7" aria-label="Detail template" />
-    </label>
-    <p class="m-0 text-xs text-muted-foreground text-pretty">{SIGNAL_TEMPLATE_HELP}</p>
+    <p class="m-0 text-xs text-muted-foreground text-pretty">{SIGNAL_NOTIFY_TEXT}</p>
   {:else}
     {#if draft.type === "send_to_session"}
       <label class="flex flex-col gap-1">

@@ -1,7 +1,7 @@
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const data = event.notification.data || {};
-  const message = { type: 'solus:notification-click', ...data };
+  const { sourceId, eventId } = event.notification.data || {};
+  const message = { type: 'solus:notification-click', sourceId, eventId };
 
   event.waitUntil((async () => {
     const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -14,7 +14,7 @@ self.addEventListener('notificationclick', (event) => {
 
     if (clients.openWindow) {
       const root = new URL(self.registration.scope).pathname;
-      await clients.openWindow(data.route ? `${root}?${new URLSearchParams({ notificationRoute: data.route })}` : root);
+      await clients.openWindow(eventId ? `${root}?${new URLSearchParams({ alertSource: sourceId, alertEvent: eventId })}` : root);
     }
   })());
 });

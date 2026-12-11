@@ -389,9 +389,11 @@ export const RPC_PLANES = {
   listAttention: 'collaboration',
   notificationsCapability: 'collaboration',
   notificationsList: 'collaboration',
+  notificationsEvents: 'collaboration',
   notificationsCount: 'collaboration',
   notificationsSetRead: 'collaboration',
-  notificationsSetArchived: 'collaboration',
+  notificationsSetDone: 'collaboration',
+  notificationsRunAction: 'collaboration',
 
   duplicateWork: 'collaboration',
   linkWorkSession: 'collaboration',

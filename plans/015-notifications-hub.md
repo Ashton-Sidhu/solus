@@ -1,5 +1,7 @@
 # Plan 015 v2: Build a simple notifications hub
 
+> **2026-12-10.** [Notifications](../docs/plans/notifications.md) replaces this plan. Its stage 1 deleted the `summary`, `resource`, and `archived` shape that this file describes. This file is history.
+
 ## Status
 
 - **Status:** PLAN v2, 2026-10-03. This replaces the v1 design in this file.

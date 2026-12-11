@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'path'
 import { z } from 'zod'
 import { isSameAppShortcutTarget, type AppShortcutTarget, type AppShortcutView } from '@solus/contracts/app-shortcuts'
-import { appDesktopPermissionSchema, type AppDesktopGrant, type AppDesktopPermission } from '@solus/contracts/app-desktop'
+import { type AppDesktopGrant, type AppDesktopPermission } from '@solus/contracts/app-desktop'
 import { appShortcutId } from './launcher-files'
 
 const boundsSchema = z.object({
@@ -29,11 +29,22 @@ export function appShortcutView({ host, appId, name, iconKey, launcherFormat }: 
   return { host, appId, name, iconKey, isOutdated: launcherFormat < LAUNCHER_FORMAT }
 }
 
+const grantSchema = z.enum(['granted', 'denied']).optional()
+
 const grantsSchema = z.object({
   host: z.string(),
   appId: z.string(),
   name: z.string(),
-  grants: z.partialRecord(appDesktopPermissionSchema, z.enum(['granted', 'denied'])),
+  grants: z.object({
+    menuBar: grantSchema,
+    shortcuts: grantSchema,
+    floating: grantSchema,
+    startAtLogin: grantSchema,
+    microphone: grantSchema,
+    camera: grantSchema,
+    systemAudio: grantSchema,
+    clipboardRead: grantSchema,
+  } satisfies Record<AppDesktopPermission, typeof grantSchema>),
 })
 export type AppGrantsRecord = z.infer<typeof grantsSchema>
 

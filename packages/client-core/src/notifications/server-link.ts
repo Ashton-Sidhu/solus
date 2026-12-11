@@ -8,7 +8,7 @@ export function serverNotificationLink(source: NotificationSource, connections: 
   let hasConnected = connections.readinessFor(serverId).readiness === 'ready'
   return {
     api: connections.apiFor(serverId),
-    onChanged: (listener) => connections.eventsFor(serverId).subscribe('notifications.changed', () => listener()),
+    onChanged: (listener) => connections.eventsFor(serverId).subscribe('notifications.changed', listener),
     onReconnected: (listener) => connections.onReadinessChange((changedServerId, readiness) => {
       if (changedServerId !== serverId || readiness !== 'ready') return
       listener(!hasConnected)

@@ -6,14 +6,15 @@ import { LinkApiOperations } from '../links/api-operations'
 import { readInsight, readInsightPage, readInsightTree } from '../insights/api-operations'
 import { ActivityApiOperations } from '../activity/api-operations'
 import { NotificationApiOperations } from '../notifications/api-operations'
+import type { AppActionRunner } from '../notifications/run-action'
 import type { WorkspaceOperations } from './operations'
 
-export function createWorkspaceOperations(shares: ShareManager): WorkspaceOperations {
+export function createWorkspaceOperations(shares: ShareManager, runAppAction?: AppActionRunner): WorkspaceOperations {
   const works = new WorkApiOperations(shares)
   const sessions = new SessionApiOperations(shares)
   const links = new LinkApiOperations(shares)
   const activity = new ActivityApiOperations(shares)
-  const notifications = new NotificationApiOperations(shares)
+  const notifications = new NotificationApiOperations(shares, runAppAction)
   return {
     listWorks: withWorkspaceBudget((context, query) => works.list(context, query)),
     searchWorks: withWorkspaceBudget((context, query) => works.search(context, query)),
@@ -43,8 +44,10 @@ export function createWorkspaceOperations(shares: ShareManager): WorkspaceOperat
     listSessionActivity: withWorkspaceBudget((context, sessionId, query) => activity.forRecord(context, { kind: 'session', id: sessionId }, query)),
     listMyActivity: withWorkspaceBudget((context, query) => activity.namingCaller(context, query)),
     listMyNotifications: withWorkspaceBudget((context, query) => notifications.list(context, query)),
+    listMyNotificationEvents: withWorkspaceBudget((context, notificationId) => notifications.events(context, notificationId)),
     countMyNotifications: withWorkspaceBudget((context) => notifications.count(context)),
     setMyNotificationRead: withWorkspaceBudget((context, notificationId, input) => notifications.setRead(context, notificationId, input)),
-    setMyNotificationArchived: withWorkspaceBudget((context, notificationId, input) => notifications.setArchived(context, notificationId, input)),
+    setMyNotificationDone: withWorkspaceBudget((context, notificationId, input) => notifications.setDone(context, notificationId, input)),
+    runMyNotificationAction: withWorkspaceBudget((context, notificationId, input) => notifications.runAction(context, notificationId, input)),
   }
 }

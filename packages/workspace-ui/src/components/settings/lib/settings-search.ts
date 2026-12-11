@@ -1,6 +1,6 @@
 import { settingMatches } from '@solus/client-core/settings-search'
 import { settingsDefinitions } from '@solus/client-core/settings-definitions'
-import { APP_NOTICE_ROWS, NOTIFICATION_CHANNEL_ROWS, SESSION_EVENT_ROWS } from './notification-settings'
+import { NOTIFICATION_CHANNEL_COPY, NOTIFICATION_GROUP_COPY } from '@solus/client-core/notifications/presentation'
 import { settingsByPage } from './settings-search-data'
 import { bindingsForScope } from '../../../lib/keybindings/manifest'
 import { KEYBINDING_CATEGORIES, effectiveCombo, matchesQuery, type BindingOverrides } from '../../../lib/keybindings/editing'
@@ -23,7 +23,7 @@ for (const [key, definition] of Object.entries(settingsDefinitions)) {
 }
 
 export function settingsPageMatches(page: string, query: string): boolean {
-  if (page === 'notifications') return [...APP_NOTICE_ROWS, ...NOTIFICATION_CHANNEL_ROWS, ...SESSION_EVENT_ROWS].some((row) => settingMatches(query, row))
+  if (page === 'notifications') return [...Object.values(NOTIFICATION_CHANNEL_COPY), ...Object.values(NOTIFICATION_GROUP_COPY)].some((row) => settingMatches(query, row))
   if (page === 'account') {
     return ['account', 'cloud', 'organization', 'policy'].some(
       (subpage) => rowsForPage(subpage).some((item) => settingMatches(query, item)) ||

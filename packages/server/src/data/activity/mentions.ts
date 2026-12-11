@@ -5,13 +5,17 @@ import { parseUserKey, type Attribution } from '@solus/contracts/user'
 import type { Db } from '../../db/database'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { appendActivity, newActivity } from './activity'
-import { recordNotification } from '../notifications/store'
+import { notify } from '../notifications/store'
 import { hostKeyOf } from '../../host/host-user'
+
+function lineNaming(text: string, userId: string): string {
+  return text.split('\n').find((line) => mentionedPeople(line).some((mention) => mention.userId === userId)) ?? ''
+}
 
 export async function recordNewMentions(
   db: Db,
   organizationId: string,
-  subject: ActivitySubject & { title?: string },
+  subject: ActivitySubject & { title: string },
   by: Attribution,
   previous: string,
   text: string,
@@ -25,11 +29,12 @@ export async function recordNewMentions(
     const activity = newActivity({ kind: subject.kind, id: subject.id }, by, threadId ? { kind: 'mentioned', userId: parseUserKey(mention.userId), threadId } : { kind: 'mentioned', userId: parseUserKey(mention.userId) })
     await appendActivity(organizationId, activity, db)
     if (subject.kind === 'session') continue
-    await recordNotification(db, {
-      organizationId, eventId: `mention:${activity.id}`, activityId: activity.id, recipients: [mention.userId],
-      resource: subject.kind === 'work' ? { kind: 'work', workId: subject.id } : { kind: 'issue', issueId: subject.id },
-      by, facts: threadId ? { kind: 'mention', threadId } : { kind: 'mention' },
-      summary: { title: subject.title?.slice(0, 300) || (threadId ? 'Mentioned you in a comment' : 'Mentioned you') },
+    await notify(db, {
+      organizationId, eventId: `mention:${activity.id}`, recipients: [mention.userId], by,
+      ...(subject.kind === 'work'
+        ? { subject: { kind: 'work', workId: subject.id, threadId }, facts: { kind: 'mention' } }
+        : { subject: { kind: 'issue', issueId: subject.id }, facts: { kind: 'mention' } }),
+      title: subject.title, text: threadId ? text : lineNaming(text, namedId),
     })
   }
 }
@@ -37,7 +42,7 @@ export async function recordNewMentions(
 export async function recordThreadMentions(
   db: Db,
   organizationId: string,
-  subject: ActivitySubject,
+  subject: ActivitySubject & { title: string },
   by: Attribution,
   before: readonly PlanComment[],
   after: readonly PlanComment[],

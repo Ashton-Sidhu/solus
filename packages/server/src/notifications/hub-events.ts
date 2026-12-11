@@ -23,6 +23,6 @@ export function publishNotificationChanges(
 ): () => void {
   return onNotificationsChanged((change) => {
     const recipients = notificationRecipientClients(clientIds(), principalOf, change)
-    if (recipients.length) void events.publish(recipients, 'notifications.changed', {})
+    if (recipients.length) void events.publish(recipients, 'notifications.changed', { added: change.added })
   })
 }

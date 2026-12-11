@@ -1,10 +1,15 @@
 import { ScreenScrollView as ScrollView } from "../components/ui/ScreenScrollView";
 import {
-  APP_NOTICE_EVENTS,
+  NOTIFICATION_ALERT_COPY,
+  NOTIFICATION_GROUP_COPY,
+} from "@solus/client-core/notifications/presentation";
+import {
+  NOTIFICATION_ALERTS,
   NOTIFICATION_CHANNELS,
-  SESSION_NOTIFICATION_EVENTS,
-} from "@solus/contracts/notification-types";
-import type { PersonalSettings } from "@solus/contracts/settings";
+  NOTIFICATION_GROUPS,
+  type NotificationChannel,
+  type NotificationGroup,
+} from "@solus/contracts/notifications";
 import { useAtom } from "@effect/atom-react";
 import * as Notifications from "expo-notifications";
 import * as Effect from "effect/Effect";
@@ -27,13 +32,9 @@ import { AppText as Text } from "../components/ui/AppText";
 import { SettingsScreen } from "../features/settings/components/SettingsScreen";
 import { SettingsSection } from "../features/settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../features/settings/components/SettingsSwitchRow";
-import {
-  APP_NOTICE_LABELS,
-  NOTIFICATION_CHANNEL_LABELS,
-  SESSION_EVENT_LABELS,
-} from "./settings-labels";
+import { Menu } from "../components/ui/Menu";
+import { NOTIFICATION_CHANNEL_LABELS } from "./settings-labels";
 
-type NotificationPreferences = PersonalSettings["notifications"];
 type PermissionStatus = "checking" | "enabled" | "disabled";
 
 const notificationStatus = makePermissionStatusAtom<PermissionStatus>({
@@ -119,52 +120,21 @@ export function NotificationSettingsScreen() {
         <View className="gap-3">
           <SettingsSection title="Delivery">
             {NOTIFICATION_CHANNELS.map((channel) => (
-              <NotificationSwitchRow
-                key={channel}
-                label={NOTIFICATION_CHANNEL_LABELS[channel]}
-                read={(notifications) => notifications.channels[channel]}
-                write={(next, on) => {
-                  next.channels[channel] = on;
-                }}
-              />
+              <NotificationChannelRow key={channel} channel={channel} />
             ))}
           </SettingsSection>
           <Text className="px-2 text-sm text-foreground-muted">How your clients alert you.</Text>
         </View>
 
         <View className="gap-3">
-          <SettingsSection title="Session events">
-            {SESSION_NOTIFICATION_EVENTS.map((event) => (
-              <NotificationSwitchRow
-                key={event}
-                label={SESSION_EVENT_LABELS[event]}
-                read={(notifications) => notifications.events[event]}
-                write={(next, on) => {
-                  next.events[event] = on;
-                }}
-              />
+          <SettingsSection title="Alerts">
+            {NOTIFICATION_GROUPS.map((group) => (
+              <NotificationLevelRow key={group} group={group} />
             ))}
           </SettingsSection>
           <Text className="px-2 text-sm text-foreground-muted">
-            What an agent did. Delivered through the channels above.
-          </Text>
-        </View>
-
-        <View className="gap-3">
-          <SettingsSection title="Workspace notices">
-            {APP_NOTICE_EVENTS.map((event) => (
-              <NotificationSwitchRow
-                key={event}
-                label={APP_NOTICE_LABELS[event]}
-                read={(notifications) => notifications.events[event]}
-                write={(next, on) => {
-                  next.events[event] = on;
-                }}
-              />
-            ))}
-          </SettingsSection>
-          <Text className="px-2 text-sm text-foreground-muted">
-            Things that happen around your work. Always shown in the app.
+            Loud uses all channels. Quiet uses only an in-app banner. This device alerts you about
+            questions and runs. Desktop and web use all groups.
           </Text>
         </View>
       </ScrollView>
@@ -172,23 +142,51 @@ export function NotificationSettingsScreen() {
   );
 }
 
-function NotificationSwitchRow(props: {
-  readonly label: string;
-  readonly read: (notifications: NotificationPreferences) => boolean;
-  readonly write: (next: NotificationPreferences, on: boolean) => void;
-}) {
-  const value = useListened(app.personal.changes, () =>
-    props.read(app.personal.current().notifications),
-  );
+function useNotificationSettings() {
+  return useListened(app.personal.changes, () => app.personal.current().notifications);
+}
+
+function NotificationChannelRow({ channel }: { readonly channel: NotificationChannel }) {
+  const notifications = useNotificationSettings();
   return (
     <SettingsSwitchRow
-      label={props.label}
-      value={value}
-      onValueChange={(on) => {
-        const next = structuredClone(app.personal.current().notifications);
-        props.write(next, on);
-        app.personal.set({ notifications: next });
-      }}
+      label={NOTIFICATION_CHANNEL_LABELS[channel]}
+      value={notifications.channels[channel]}
+      onValueChange={(on) =>
+        app.personal.set({
+          notifications: {
+            ...notifications,
+            channels: { ...notifications.channels, [channel]: on },
+          },
+        })
+      }
     />
+  );
+}
+
+function NotificationLevelRow({ group }: { readonly group: NotificationGroup }) {
+  const notifications = useNotificationSettings();
+  const level = notifications.levels[group];
+  return (
+    <Menu
+      actions={NOTIFICATION_ALERTS.map((alert) => ({
+        id: alert,
+        title: NOTIFICATION_ALERT_COPY[alert].label,
+        state: alert === level ? "on" : "off",
+      }))}
+      onPressAction={({ nativeEvent: { event } }) => {
+        const next = NOTIFICATION_ALERTS.find((alert) => alert === event);
+        if (!next) return;
+        app.personal.set({
+          notifications: { ...notifications, levels: { ...notifications.levels, [group]: next } },
+        });
+      }}
+    >
+      <SettingsRow
+        icon={undefined}
+        label={NOTIFICATION_GROUP_COPY[group].label}
+        value={NOTIFICATION_ALERT_COPY[level].label}
+      />
+    </Menu>
   );
 }

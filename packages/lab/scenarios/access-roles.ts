@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { IpcContext, SessionCtx, SettingsCtx, StatusBarCtx } from '@solus/contracts/types'
+import type { SolusNotification } from '@solus/contracts/notifications'
 import type { MetricsTurnPageResult } from '@solus/contracts/observability-types'
 import { expectOk, expectRefused, scenario, type ScenarioContext } from '../src/scenario'
 import { ORGANIZATION_ID } from '../src/personas'
@@ -55,21 +56,26 @@ async function automationStep(ctx: ScenarioContext, alice: LabClient, bob: LabCl
   return id
 }
 
+async function inboxOf(client: LabClient): Promise<SolusNotification[]> {
+  const [needsYou, updates] = await Promise.all([client.rpc('notificationsList', { view: 'needs_you' }), client.rpc('notificationsList', { view: 'updates' })])
+  return [...needsYou.items, ...updates.items]
+}
+
 async function notificationStep(ctx: ScenarioContext, alice: LabClient, bob: LabClient, dan: LabClient, automationId: string): Promise<void> {
   ctx.step('bob runs his automation: its notification is his alone')
   const run = await expectOk(ctx, 'bob runs it', bob.rpc('automationRun', automationId))
   ctx.check('a run started', !!run, JSON.stringify(run))
   await expectOk(ctx, 'bob hears his feed change', bob.waitForEvent('notifications.changed', () => true, 20_000))
-  const bobs = await expectOk(ctx, 'bob lists his notifications', bob.rpc('notificationsList', {}))
-  const notification = bobs?.items.find((item) => item.resource.kind === 'automation' && item.resource.automationId === automationId)
-  ctx.check('bob has the run\'s notification', !!notification, JSON.stringify(bobs?.items.map((item) => item.resource)))
+  const bobs = await expectOk(ctx, 'bob lists his notifications', inboxOf(bob))
+  const notification = bobs?.find(({ head }) => head.subject.kind === 'automation' && head.subject.automationId === automationId)
+  ctx.check('bob has the run\'s notification', !!notification, JSON.stringify(bobs?.map(({ head }) => head.subject)))
   if (!notification) return
-  const dans = await expectOk(ctx, 'dan lists his notifications', dan.rpc('notificationsList', {}))
-  ctx.check('dan does not see bob\'s', !!dans && !dans.items.some((item) => item.id === notification.id))
-  const alices = await expectOk(ctx, 'alice lists hers', alice.rpc('notificationsList', {}))
-  ctx.check('nor does alice, the administrator: a notification is personal', !!alices && !alices.items.some((item) => item.id === notification.id))
+  const dans = await expectOk(ctx, 'dan lists his notifications', inboxOf(dan))
+  ctx.check('dan does not see bob\'s', !!dans && !dans.some((item) => item.id === notification.id))
+  const alices = await expectOk(ctx, 'alice lists hers', inboxOf(alice))
+  ctx.check('nor does alice, the administrator: a notification is personal', !!alices && !alices.some((item) => item.id === notification.id))
   await expectRefused(ctx, 'dan cannot mark it read', dan.rpc('notificationsSetRead', { id: notification.id, read: true }))
-  await expectRefused(ctx, 'alice cannot archive it', alice.rpc('notificationsSetArchived', { id: notification.id, archived: true }))
+  await expectRefused(ctx, 'alice cannot mark it done', alice.rpc('notificationsSetDone', { id: notification.id, done: true }))
   const marked = await expectOk(ctx, 'bob marks it read', bob.rpc('notificationsSetRead', { id: notification.id, read: true }))
   ctx.check('it reads as read', marked?.ok === true && marked.notification.readAt !== null)
   ctx.check('dan heard no change to anyone\'s feed but his own', dan.received('notifications.changed').length === 0)
@@ -142,7 +148,7 @@ async function guestStep(ctx: ScenarioContext, bob: LabClient, automationId: str
   ctx.check('maya is admitted', dialed.ok, JSON.stringify(dialed))
   await expectRefused(ctx, 'maya cannot list automations', maya.rpc('automationList'))
   if (automationId) await expectRefused(ctx, 'maya cannot read bob\'s automation', maya.rpc('automationRead', automationId))
-  await expectRefused(ctx, 'maya cannot read notifications', maya.rpc('notificationsList', {}))
+  await expectRefused(ctx, 'maya cannot read notifications', maya.rpc('notificationsList', { view: 'updates' }))
   await expectRefused(ctx, 'maya cannot read Insights', maya.rpc('metricsTurnPage', { timeRange: { from: 0, to: Date.now() }, pageIndex: 0, pageSize: 10, sort: { field: 'started_at', dir: 'desc' } }))
   await expectRefused(ctx, 'maya cannot list MCP servers', maya.rpc('integrationList'))
   maya.close()

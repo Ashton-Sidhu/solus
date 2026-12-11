@@ -68,7 +68,9 @@ acknowledge: mutation({
   description: 'Acknowledge one incident. Returns true if this call changed its state.', input: ById, output: z.boolean(),
 }, ({ id }) => Effect.gen(function* () {
   const host = yield* Host
-  return host.sql.exec('UPDATE incidents SET acknowledged = 1 WHERE id = ? AND acknowledged = 0', id).rowsWritten > 0
+  const changed = host.sql.exec('UPDATE incidents SET acknowledged = 1 WHERE id = ? AND acknowledged = 0', id).rowsWritten > 0
+  if (changed) host.signals.emit('incident.acknowledged', { id })
+  return changed
 })),
 ```
 
@@ -218,7 +220,7 @@ All are in `@solus/app`.
 | Data for a page with no backend | `storage.get`, `set`, `delete`, `keys` | [data](data.md#storage) |
 | Watch a model call that a mutation started | `useModelCall(id)`, `models.watch`, `models.cancel` | [models](models.md) |
 | Call a connected service as the person | `tools.<slug>.<tool>(input)` | [access](access.md#integrations) |
-| A menu-bar item, a shortcut, a notification, a badge | `desktop`, `useDesktopShortcut`, `useDesktopBadge` | [desktop](desktop.md) |
+| A menu-bar item, a shortcut, a badge | `desktop`, `useDesktopShortcut`, `useDesktopBadge` | [desktop](desktop.md) |
 
 Give the person a file with `files.saveAs`, not `<a download>`: it is a download on a computer and the share sheet on a phone.
 
@@ -257,7 +259,7 @@ export default function App() {
 - To move from code, assign the fragment: `location.hash = '#/incidents/INC-42'`. Do not use `location.assign`, `location.replace`, or `history.pushState` with an address. The page runs in a frame that has no address of its own, so they fail or load something else. For the same reason a routing library needs its in-memory router (`createMemoryRouter` in React Router), not its hash router or its browser router.
 - Every page handles a reload. It loads what it shows with a query by what is in the address, not from state that another page left in memory.
 - Give every page a way back.
-- `preview_app` takes `route`, and a desktop notification takes `route` too. A state that has a route is a state you can check and link to.
+- `preview_app` takes `route`, and the `notification` of a [signal](signals.md#declare-the-notification) takes `route` too. A state that has a route is a state you can check and link to.
 
 ## Check a page
 

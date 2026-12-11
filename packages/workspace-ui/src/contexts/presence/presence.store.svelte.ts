@@ -9,7 +9,6 @@ import { hostPeopleAcrossHosts, rosterPeople, type RosterPerson } from '../../co
 import { sharesStore } from '../sharing/shares.store.svelte'
 import { canDriveSession } from '../sharing/resource-roles'
 import { toasts } from '../../lib/toasts'
-import { notificationsStore } from '../notifications/notifications.store.svelte'
 import type { WorkspaceContext } from '../workspace/workspace.context.svelte'
 import { activeSurface } from '../workspace/routing/location'
 import { TypingReporter } from './typing-reporter'
@@ -255,7 +254,7 @@ class PresenceStore {
         return
       case 'stop':
         this.stopFollowing()
-        if (step.reason === 'left' && notificationsStore.wants('teammate_presence')) toasts.info(`${target.displayName} left`)
+        if (step.reason === 'left') toasts.info(`${target.displayName} left`)
         return
       default:
         return

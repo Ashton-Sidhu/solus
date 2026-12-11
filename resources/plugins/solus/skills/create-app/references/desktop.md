@@ -1,6 +1,6 @@
 # The desktop app
 
-An app with a UI can open in its own window of the Solus desktop app (macOS, Windows, Linux). There it can use native capabilities: a menu-bar item with its own page, global shortcuts, a window above others, a start at login, the microphone and the camera, system audio, the clipboard, notifications, and a badge. Each one but the badge and the window controls needs the person's answer.
+An app with a UI can open in its own window of the Solus desktop app (macOS, Windows, Linux). There it can use native capabilities: a menu-bar item with its own page, global shortcuts, a window above others, a start at login, the microphone and the camera, system audio, the clipboard, and a badge. Each one but the badge and the window controls needs the person's answer.
 
 Everywhere else (in the workspace, in Solus on the web, on a phone) the capabilities are absent. Check `desktop.available` and give the app a full experience without them. Do not tell the person to install anything.
 
@@ -21,7 +21,6 @@ A new app has no answers. The first call that needs a permission shows a native 
 | `microphone`, `camera` | `navigator.mediaDevices.getUserMedia` |
 | `systemAudio` | `desktop.audio.system()`, `useSystemAudio` |
 | `clipboardRead` | `desktop.clipboard.readText()` |
-| `notifications` | `desktop.notify` |
 
 - `desktop.permission(name)` reads the answer without asking: `granted`, `denied`, `prompt`, or `unavailable`.
 - `desktop.requestPermission(name)` asks now and resolves the answer; a refusal resolves `denied`.
@@ -88,11 +87,7 @@ Use Electron's accelerator syntax. A shortcut needs CommandOrControl, Control, C
 
 ## Notifications
 
-```tsx
-await desktop.notify({ title: 'Report ready', body: 'Q3 revenue', route: `#/reports/${id}` })
-```
-
-A click brings the window to the front; `route` sets the page after `#` ([ui](ui.md#pages)). The web `Notification` API does not work in an app's page.
+To notify the person, emit a [signal that declares a notification](signals.md#declare-the-notification). It reaches them on each device, also when the app is closed. The web `Notification` API does not work in an app's page.
 
 ## The window
 

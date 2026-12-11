@@ -1,4 +1,4 @@
-import { shareRoleLabel } from "@solus/client-core/notifications/presentation";
+import { shareRoleLabel } from "@solus/client-core/share-role-label";
 import type { SessionRecord } from "@solus/contracts/types";
 
 export function isSharedWithReader(record: Pick<SessionRecord, "role">): boolean {

@@ -4,7 +4,6 @@ import type { DesktopUpdateRelease } from "@solus/contracts/desktop-update-types
 import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
 import { updatesStore } from "@solus/workspace-ui/contexts/updates/updates.store.svelte";
 import { toasts } from "@solus/workspace-ui/lib/toasts";
-import { notificationsStore } from "@solus/workspace-ui/contexts/notifications/notifications.store.svelte";
 import type { createAppCore } from "@solus/workspace-ui/contexts/app/app-core";
 import { runHost } from "@solus/workspace-ui/contexts/workspace/run-location";
 
@@ -55,7 +54,6 @@ export function installDesktopUpdates(core: DesktopAppCore): void {
     const prompt = updatesStore.pendingPrompt;
     if (!prompt) return;
     if (prompt === "restart" && isLocalHostBusy) return;
-    if (!notificationsStore.wants("update_available")) return;
     const release = updatesStore.release;
     if (!release) return;
     untrack(() => {

@@ -31,18 +31,17 @@
   import { createAppCore } from "@solus/workspace-ui/contexts/app/app-core";
   import {
     hosts,
-    parseRoute,
     serversStore,
   } from "@solus/workspace-ui/contexts";
   import { toasts } from "@solus/workspace-ui/lib/toasts";
   import { browserStore } from "@solus/workspace-ui/contexts/browser/browser.store.svelte";
   import { followDeviceRequests } from "@solus/workspace-ui/contexts/devices/device-feature";
   import { revealBrowserSurface } from "@solus/workspace-ui/components/browser/lib/surface-reveal";
-  import { subscribeWorkReviewChanges } from "@solus/workspace-ui/contexts/works/work-review-changes";
   import { deliverRecording } from "@solus/workspace-ui/components/browser/lib/recording-actions";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { subscribeAllHosts } from "@solus/client-core/host-events";
-  import { notificationsStore } from "@solus/workspace-ui/contexts/notifications/notifications.store.svelte";
+  import { notificationAlertHost } from "@solus/workspace-ui/components/notifications/lib/notification-alert-host";
+  import { systemAlertTargetSchema, type SystemAlertTarget } from "@solus/contracts/notifications";
   import { notificationHubStore } from "@solus/workspace-ui/contexts/notifications/notification-hub.store.svelte";
   import { openProjectStore } from "@solus/workspace-ui/components/servers/open-project.store.svelte";
   import { hostOnboardingStore } from "@solus/workspace-ui/components/servers/host-onboarding.store.svelte";
@@ -78,7 +77,7 @@
   import WebLayout from "./shell/WebLayout.svelte";
   import { WebShell } from "./shell/web-shell.svelte";
 
-  let { servingHostPairAddress }: { servingHostPairAddress?: string } = $props();
+  let { servingHostPairAddress, openedAlert }: { servingHostPairAddress?: string; openedAlert?: SystemAlertTarget } = $props();
 
   const shell = new WebShell();
   const skipOnboarding = skipsOnboarding(window.location.search, window);
@@ -250,18 +249,8 @@
       const unsubSessions = session.sessions.subscribe();
       const unsubSessionViews = sessionSidebarStore.subscribeSessionViews();
       const unsubProjectDirectory = listenForProjectDirectory();
-      const unsubAutomations = subscribeAllHosts('automation.changed', (serverId, event) => {
-        session.automationsStore.applyChange(serverId, event);
-        if (event.kind === 'run-finished' && event.run.status === 'failed') {
-          toasts.error(`Automation "${event.automation.name}" failed`, {
-            action: {
-              label: 'View',
-              onAction: () => session.openAutomations(event.automation.id),
-            },
-          });
-        }
-      });
-      const unsubWorkReviews = subscribeWorkReviewChanges(session.worksStore, (workId) => session.openWork(workId));
+      const unsubAutomations = subscribeAllHosts('automation.changed', (serverId, event) => session.automationsStore.applyChange(serverId, event));
+      const unsubWorkReviews = subscribeAllHosts('workReviews.changed', (serverId, change) => void session.worksStore.reviews.applyChange(serverId, change));
       const unsubSeats = seatsStore.listen();
       const unsubConnectRequests = connectRequestStore.listen();
       const unsubPresence = presenceStore.listen();
@@ -292,43 +281,17 @@
   $effect(() => presenceStore.reportWorkspaceFocus(session));
   $effect(() => presenceStore.syncFollow(session));
 
-  onMount(() => notificationHubStore.start());
+  onMount(() => notificationHubStore.start(notificationAlertHost(session, settings)));
 
   onMount(() => {
-    return notificationsStore.start({
-      preferences: () => settings.notifications,
-      hostDisplay: (serverId) => {
-        const host = serversStore.hostFor(serverId);
-        const display: import("@solus/workspace-ui/contexts/notifications/notifications.store.svelte").NotificationHostDisplay = {
-          label: host?.label ?? "this host",
-          isPrimary: serverConnections.defaultServerId() === serverId,
-        };
-        if (host && "hostId" in host && host.hostId) {
-          display.hostId = host.hostId;
-        }
-        return display;
-      },
-      isSessionFocused: (serverId, sessionId) =>
-        document.visibilityState === "visible" &&
-        document.hasFocus() &&
-        session.isSessionVisibleOnHost(serverId, sessionId),
-      openRoute: (serialized) => {
-        const route = parseRoute(serialized);
-        if (route) session.openRoute(route);
-      },
-    });
-  });
-
-  onMount(() => {
+    if (openedAlert) notificationHubStore.openAlert(openedAlert);
     const handler = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
-      const route = parseRoute(String(event.detail ?? ""));
-      if (!route) return;
-      session.openRoute(route);
-      requestInputFocus();
+      const alert = systemAlertTargetSchema.safeParse(event.detail);
+      if (alert.success) notificationHubStore.openAlert(alert.data);
     };
-    window.addEventListener("solus:open-route", handler);
-    return () => window.removeEventListener("solus:open-route", handler);
+    window.addEventListener("solus:open-alert", handler);
+    return () => window.removeEventListener("solus:open-alert", handler);
   });
 
   onMount(() => initializeRuntime(session, sessionSidebarStore));

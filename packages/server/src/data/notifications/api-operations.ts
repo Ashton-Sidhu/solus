@@ -1,8 +1,8 @@
-import type { HubNotification, NotificationCount, NotificationFilter, NotificationStateResult } from '@solus/contracts/notification-hub'
+import type { NotificationCount, NotificationRunActionResult, SolusNotification } from '@solus/contracts/notifications'
 import type { ShareResource } from '@solus/contracts/sharing'
 import {
-  workspaceNotificationArchivedSchema, workspaceNotificationQuerySchema, workspaceNotificationReadSchema,
-  type SolusApiScope, type WorkspaceNotificationArchived, type WorkspaceNotificationPage,
+  workspaceNotificationActionSchema, workspaceNotificationDoneSchema, workspaceNotificationQuerySchema, workspaceNotificationReadSchema,
+  type SolusApiScope, type WorkspaceNotificationAction, type WorkspaceNotificationDone, type WorkspaceNotificationEvents, type WorkspaceNotificationPage,
   type WorkspaceNotificationQuery, type WorkspaceNotificationRead,
 } from '@solus/contracts/solus-api'
 import type { WorkspaceRequestContext } from '../../admission/workspace-credentials'
@@ -10,26 +10,31 @@ import { SolusApiError } from '../../admission/workspace-error'
 import type { ShareManager } from '../../sharing/share-manager'
 import { requireResource } from '../workspace/context'
 import { notificationReaderFor } from './access'
+import { runNotificationAction, type AppActionRunner } from './run-action'
 import { recordSharedSessions } from './shared-sessions'
 import {
-  countNotifications, listNotifications, NotificationCursorError, setNotificationArchived, setNotificationRead,
+  countNotifications, listNotificationEvents, listNotifications, NotificationCursorError, setNotificationDone, setNotificationRead,
   type NotificationReader,
 } from './store'
 
 const READ_SCOPE = { session: 'sessions:read', work: 'works:read' } as const satisfies Record<ShareResource['kind'], SolusApiScope>
 
 export class NotificationApiOperations {
-  constructor(private readonly shares: ShareManager) {}
+  constructor(private readonly shares: ShareManager, private readonly runAppAction?: AppActionRunner) {}
 
   async list(context: WorkspaceRequestContext, input: WorkspaceNotificationQuery): Promise<WorkspaceNotificationPage> {
     const query = workspaceNotificationQuerySchema.parse(input)
-    const filter: NotificationFilter = { view: query.view }
-    if (query.kind) filter.kinds = [query.kind]
     const page = await this.read(context, async (reader) => {
       await recordSharedSessions(reader)
-      return listNotifications(reader, { filter, cursor: query.cursor, limit: query.limit })
+      return listNotifications(reader, { view: query.view, kinds: query.kind && [query.kind], cursor: query.cursor, limit: query.limit })
     })
     return { items: page.items, nextCursor: page.cursor }
+  }
+
+  async events(context: WorkspaceRequestContext, id: string): Promise<WorkspaceNotificationEvents> {
+    const answer = await this.read(context, (reader) => listNotificationEvents(reader, { id }))
+    if (!answer) throw notFound()
+    return answer
   }
 
   count(context: WorkspaceRequestContext): Promise<NotificationCount> {
@@ -39,14 +44,19 @@ export class NotificationApiOperations {
     })
   }
 
-  async setRead(context: WorkspaceRequestContext, id: string, input: WorkspaceNotificationRead): Promise<HubNotification> {
+  async setRead(context: WorkspaceRequestContext, id: string, input: WorkspaceNotificationRead): Promise<SolusNotification> {
     const { read } = workspaceNotificationReadSchema.parse(input)
     return answer(await this.read(context, (reader) => setNotificationRead(reader, { id, read })))
   }
 
-  async setArchived(context: WorkspaceRequestContext, id: string, input: WorkspaceNotificationArchived): Promise<HubNotification> {
-    const { archived } = workspaceNotificationArchivedSchema.parse(input)
-    return answer(await this.read(context, (reader) => setNotificationArchived(reader, { id, archived })))
+  async setDone(context: WorkspaceRequestContext, id: string, input: WorkspaceNotificationDone): Promise<SolusNotification> {
+    const { done } = workspaceNotificationDoneSchema.parse(input)
+    return answer(await this.read(context, (reader) => setNotificationDone(reader, { id, done })))
+  }
+
+  async runAction(context: WorkspaceRequestContext, id: string, input: WorkspaceNotificationAction): Promise<SolusNotification> {
+    const { actionId } = workspaceNotificationActionSchema.parse(input)
+    return answer(await this.read(context, (reader) => runNotificationAction(reader, { id, actionId }, this.runAppAction)))
   }
 
   private async read<T>(context: WorkspaceRequestContext, run: (reader: NotificationReader) => Promise<T>): Promise<T> {
@@ -72,7 +82,12 @@ export class NotificationApiOperations {
   }
 }
 
-function answer(result: NotificationStateResult): HubNotification {
+function answer(result: NotificationRunActionResult): SolusNotification {
   if (result.ok) return result.notification
-  throw new SolusApiError(404, 'NOT_FOUND', 'Notification not found.')
+  if (result.reason === 'unavailable') throw new SolusApiError(409, 'CONFLICT', 'This action is no longer available.')
+  throw notFound()
+}
+
+function notFound(): SolusApiError {
+  return new SolusApiError(404, 'NOT_FOUND', 'Notification not found.')
 }

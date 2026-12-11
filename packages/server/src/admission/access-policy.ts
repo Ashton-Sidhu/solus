@@ -222,7 +222,8 @@ export const RESOURCE_LOCATORS = {
   webhookReplay: ownedIdAt('webhook', 0),
   webhookSendTest: ownedIdAt('webhook', 0),
   notificationsSetRead: notificationFieldAt(0),
-  notificationsSetArchived: notificationFieldAt(0),
+  notificationsSetDone: notificationFieldAt(0),
+  notificationsRunAction: notificationFieldAt(0),
 } satisfies Record<ResourceMethod, ArgLocator>
 
 const PERSON_PERMISSIONS: readonly Permission[] = [

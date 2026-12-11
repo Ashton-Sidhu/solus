@@ -33,6 +33,7 @@ const KEY_LABELS = new Map<PersonalSettingKey, string>([
   ['modelOptionsByProvider', 'Model options'],
   ['extraInstructions', 'Custom instructions'],
   ['modelInstructions', 'Model instructions'],
+  ['savedReviews', 'Saved agent reviews'],
   ['savedLenses', 'Saved review lenses'],
   ['fontFamily', 'Interface font'],
   ['fontSize', 'Interface font size'],

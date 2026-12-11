@@ -12,13 +12,14 @@ import {
   type WorkReviewsChanged,
   type WorkReviewStateEntry,
 } from '@solus/contracts/work-review'
+import { subjectKey } from '@solus/contracts/notifications'
 import { ulid } from '@solus/contracts/ulid'
 import { userColorIndex, userKey, userSchema, type Attribution, type User } from '@solus/contracts/user'
 import { afterDatabaseCommit, getDatabase, type Db } from '../../db/database'
 import type { Principal, RecordScope } from '../../admission/principal'
 import type { ShareManager } from '../../sharing/share-manager'
 import { scopeClause } from '../scope'
-import { recordNotification } from '../notifications/store'
+import { notify, resolve } from '../notifications/store'
 import { workReviewers, works } from './schema'
 import { Work } from './work'
 import { isoTime, workTypeSchema } from './work-rows'
@@ -86,10 +87,6 @@ function attributionOfUser(user: User | null): Attribution {
   return user ? { kind: 'user', user } : { kind: 'system' }
 }
 
-function reviewSummary(title: string) {
-  return { title: (title || 'Untitled').slice(0, 300) }
-}
-
 async function reviewerRows(db: Db, workId: string): Promise<ReviewerRow[]> {
   return reviewerRowSchema.array().parse(await db.all(sql`
     SELECT ${REVIEWER_COLUMNS} FROM ${workReviewers} WHERE work_id = ${workId} ORDER BY COALESCE(requested_at, decided_at), reviewer_id
@@ -123,11 +120,11 @@ export async function requestWorkReview(scope: RecordScope, workId: string, inpu
       `)
     }
     const reviewerIds = input.reviewers.map((reviewer) => hostKeyOf(reviewer.userId))
-    const resource = { kind: 'work' as const, workId: work.id, revisionId: revision.revisionId }
-    await recordNotification(db, {
-      organizationId: work.organizationId, eventId, recipients: reviewerIds, resource, by: attributionOfUser(by),
-      facts: input.message ? { kind: 'work.review_requested', message: input.message } : { kind: 'work.review_requested' },
-      summary: reviewSummary(work.title),
+    await notify(db, {
+      organizationId: work.organizationId, eventId, recipients: reviewerIds, by: attributionOfUser(by),
+      facts: { kind: 'work.review_requested' },
+      subject: { kind: 'work', workId: work.id, revisionId: revision.revisionId },
+      title: work.title || 'Untitled', text: input.message,
     })
     emitReviewsChanged({ workId: work.id, change: 'requested', reviewerIds, by })
   })
@@ -138,6 +135,7 @@ export async function removeWorkReviewer(scope: RecordScope, workId: string, rev
   const work = await Work.byId(scope, workId)
   await getDatabase().transaction(async (db) => {
     await db.run(sql`DELETE FROM ${workReviewers} WHERE work_id = ${work.id} AND reviewer_id = ${reviewerId}`)
+    await resolve(db, work.organizationId, subjectKey({ kind: 'work', workId: work.id }), { recipients: [reviewerId] })
     emitReviewsChanged({ workId: work.id, change: 'removed', reviewerIds: [reviewerId], by })
   })
   return loadWorkReview(scope, workId)
@@ -164,13 +162,15 @@ export async function decideWorkReview(scope: RecordScope, workId: string, input
         decided_rev = excluded.decided_rev,
         decided_content_hash = excluded.decided_content_hash
     `)
-    const resource = { kind: 'work' as const, workId: work.id, revisionId: revision.revisionId }
+    await resolve(db, work.organizationId, subjectKey({ kind: 'work', workId: work.id }), { recipients: [reviewerId] })
     const requester = prior?.requested_by ? parseUser(prior.requested_by) : null
     if (requester) {
-      await recordNotification(db, {
+      await notify(db, {
         organizationId: work.organizationId, eventId: `work.review_decided:${work.id}:${reviewerId}:${now}`,
-        recipients: [userKey(requester.id)], resource, by: { kind: 'user', user: reviewer },
-        facts: { kind: 'work.review_decided', decision: input.decision }, summary: reviewSummary(work.title),
+        recipients: [userKey(requester.id)], by: { kind: 'user', user: reviewer },
+        facts: { kind: 'work.review_decided', decision: input.decision },
+        subject: { kind: 'work', workId: work.id, revisionId: revision.revisionId },
+        title: work.title || 'Untitled', text: input.summary,
       })
     }
     emitReviewsChanged({ workId: work.id, change: 'decided', reviewerIds: [reviewerId], by: reviewer })

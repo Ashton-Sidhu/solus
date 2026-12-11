@@ -24,7 +24,7 @@ export interface DesktopPlatform {
 
   trayIcon(appPath: string): NativeImage
   trayShowsOnClick: boolean
-  setActivityBadge(app: App, window: BrowserWindow | null, count: number, description?: string): void
+  setBadge(app: App, window: BrowserWindow | null, count: number, description?: string): void
   appBadgesOnOwnWindow: boolean
   setOpenAtLogin(app: App, isOn: boolean, install: LoginItemInstall): Promise<'done' | 'requires-approval'>
 

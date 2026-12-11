@@ -12,7 +12,6 @@ import {
   type PersonalSettings,
   type PersonalSettingsDocument,
 } from '@solus/contracts/settings'
-import type { NotificationPreferences } from '@solus/contracts/notification-types'
 import { z } from 'zod'
 import { storedJson } from './device-settings.store.svelte'
 
@@ -146,10 +145,6 @@ export class PersonalSettingsStore {
     this.persist()
     this.emit(structuredClone(change), 'local')
     return true
-  }
-
-  setNotifications(next: NotificationPreferences): boolean {
-    return this.set('notifications', next)
   }
 
   applyRemote(change: PersonalChange): void {

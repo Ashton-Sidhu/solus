@@ -9,9 +9,8 @@ export class CachedField<T> {
   ) {}
 
   async read(load: () => Promise<T>, opts: { force?: boolean } = {}): Promise<T> {
-    if (!opts.force && this.value !== undefined && Date.now() - this.fetchedAt < this.ttlMs) {
-      return this.value
-    }
+    const current = opts.force ? undefined : this.fresh()
+    if (current !== undefined) return current
     if (this.inFlight) return this.inFlight
 
     const flight = load()
@@ -27,6 +26,10 @@ export class CachedField<T> {
     this.value = this.accept(this.value, value)
     this.fetchedAt = Date.now()
     return this.value
+  }
+
+  fresh(): T | undefined {
+    return Date.now() - this.fetchedAt < this.ttlMs ? this.value : undefined
   }
 
   peek(): T | undefined {

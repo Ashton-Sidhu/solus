@@ -1,6 +1,6 @@
 import type { ResourceRole } from '@solus/contracts/sharing'
 import type { SessionRecord } from '@solus/contracts/types'
-import { shareRoleLabel } from '@solus/client-core/notifications/presentation'
+import { shareRoleLabel } from '@solus/client-core/share-role-label'
 
 export interface SessionShare {
   ownerKey: string

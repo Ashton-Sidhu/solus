@@ -1,6 +1,7 @@
 import { serializeTaskWrite } from './task-writes'
 import type { TaskInvolvement } from '@solus/contracts/task-data'
 import { sql } from 'drizzle-orm'
+import { subjectKey } from '@solus/contracts/notifications'
 import { parseIssueKey, issueKey, issueSourceKey, supportsAssigneeSearch, type IssueRef, type IssueSource, type IssueStatusCategory } from '@solus/contracts/task-sources'
 import type {
   Issue,
@@ -19,7 +20,7 @@ import { createLogger } from '../../logger'
 import { deleteActivityFor } from '../activity/activity'
 import { deleteThreadsOf } from '../comments/comment-threads'
 import { deleteEdgesOf } from '../links/resource-links'
-import { removeNotificationsFor } from '../notifications/store'
+import { resolve } from '../notifications/store'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { taskWriteError } from './providers/failures'
 import { taskAdapters } from './providers/registry'
@@ -331,7 +332,7 @@ export async function deleteTask(taskId: string): Promise<boolean> {
     await deleteEdgesOf(db, 'issue', taskId)
     await deleteThreadsOf(db, taskThreads(taskId))
     await deleteActivityFor({ kind: 'issue', id: taskId }, db)
-    await removeNotificationsFor(db, LOCAL_ORGANIZATION_ID, { kind: 'issue', issueId: taskId })
+    await resolve(db, LOCAL_ORGANIZATION_ID, subjectKey({ kind: 'issue', issueId: taskId }))
     await db.run(sql`DELETE FROM ${personalResourceState} WHERE resource_kind = 'issue' AND resource_id = ${taskId}`)
   })
   emitChanged()

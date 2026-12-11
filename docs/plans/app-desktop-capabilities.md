@@ -2,18 +2,19 @@
 
 Status: built 2026-11-27 in the desktop app; not exercised on a real machine (`docs/app-shortcuts.md` §7). Builds on `docs/app-shortcuts.md` (app windows and
 app shortcuts). The reference is Executor (`UsefulSoftwareCo/executor`, branch
-`v2`, `apps/docs/content/desktop-apps.mdx`).
+`v2`, `apps/docs/content/desktop-apps.mdx`). Changed 2026-12-10: the `notify`
+call and the `notifications` permission are deleted. An app notifies with a
+signal (`docs/plans/notifications.md`, stage 4).
 
 ## 1. Vocabulary
 
 - **desktop capability** — a native ability that an app has in its app window:
   a menu-bar item with its menu-bar page, a global shortcut, keep on top,
   start at login, the microphone, the camera, system audio, a read of the
-  clipboard, a notification, a badge, and the controls of its own window.
+  clipboard, a badge, and the controls of its own window.
 - **permission** — a desktop capability that needs the person's answer before
-  the app uses it. There are nine: `menuBar`, `shortcuts`, `floating`,
-  `startAtLogin`, `microphone`, `camera`, `systemAudio`, `clipboardRead`,
-  `notifications`.
+  the app uses it. There are eight: `menuBar`, `shortcuts`, `floating`,
+  `startAtLogin`, `microphone`, `camera`, `systemAudio`, `clipboardRead`.
 - **menu-bar page** — an optional second page of an app (`menubar.html`
   beside `index.html`), shown in the **popover**: a small frameless window
   under the app's menu-bar item.
@@ -65,7 +66,6 @@ never a thrown error, so a typed failure crosses IPC:
 | `floating` | `{ on }` | null | `floating` |
 | `window` | `{ action: show \| hide \| focus \| toggle }` | null | — |
 | `badge` | `{ count: 0–99999 \| null }` | null | — |
-| `notify` | `{ title, body?, route? }` | null | `notifications` |
 | `clipboard-read` | `{}` | text | `clipboardRead` |
 | `system-audio` | `{}` | null; then the page's `getDisplayMedia` gets the audio | `systemAudio` |
 
@@ -76,9 +76,7 @@ gives the page an `Error` whose `name` is the code; `@solus/app` makes each one
 its own class.
 
 The page learns of events through `solusApp.on(listener)`: `desktop-shortcut
-{ id }`, `desktop-window { type: focus | blur }`. A click on a notification
-with a `route` (`#/reports/42`) brings the window to the front and sets
-`location.hash` in the page (the frame's bridge does this).
+{ id }`, `desktop-window { type: focus | blur }`.
 
 The microphone and the camera are `navigator.mediaDevices.getUserMedia`: the
 frame of an app window allows them, and the main process's permission handler
@@ -163,7 +161,6 @@ macOS 13, and Linux system audio, which no real machine has run yet
 | Microphone, camera | The app's grant, then macOS's switch for Solus (asks once, then offers System Settings) | The app's grant, then Windows's privacy switch (a refusal offers Settings) | The app's grant (no system switch for a desktop program) |
 | System audio | macOS 13 and later, with Screen & System Audio Recording; `NSAudioCaptureUsageDescription` | Yes (loopback) | PulseAudio or PipeWire's pulse server, with `PulseaudioLoopbackForScreenShare` |
 | Badge | Dock count, added to the attention count | The app window's own taskbar button | Launcher count on a dock with the LauncherEntry API (Ubuntu Dock, KDE, Plank), added |
-| Notifications | Yes | Yes | Yes, as the notification server allows a click |
 
 Web and mobile: an app runs in Solus, not in a desktop window. Every
 capability is unavailable there (`available: false`): a platform exception
@@ -219,7 +216,7 @@ Done in another way:
 |---|---|---|
 | A preload in the app's window exposes a frozen bridge global. | `@desktop/` calls on `window.solusApp`; the Solus page of the window relays them. | The app frame is a sandboxed frame with no origin: no preload reaches it (`docs/app-shortcuts.md` §7). |
 | The app is named by its window's origin. | By the web contents of its app window (`AppWindows.targetOf`). | Every app window has the same Solus page; the app is not an origin. |
-| The web `Notification` API, wrapped in the preload; `data.path` opens a path. | `desktop.notify({ title, body, route })`; the route is a page after `#`. | No preload reaches the frame, and an app's pages are routes after `#` (`create-app` ui.md). |
+| The web `Notification` API, wrapped in the preload; `data.path` opens a path. | None. A signal with a `notification` notifies; its `route` is a page after `#`. | One path for all notifications, on each device, also when the app is closed. |
 | `navigator.clipboard.readText()`, behind the grant. | `desktop.clipboard.readText()`. | The same: no origin. |
 | A menu-bar item needs `ui/menubar.html`, and its click opens a popover. | `menubar.html` beside `index.html`, with `<meta name="solus:menubar">`. An app with no such page still gets an item when it sets a title. | A Solus app keeps its pages at the project root and its code in `src/`. B's title-only item stays for apps with no page. |
 | System audio on Windows and macOS 13 and later. | Linux too, with Chromium's PulseAudio loopback. | The decision of §6: parity. |

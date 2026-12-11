@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { NOTIFICATION_KINDS } from '../notification-hub'
+import { notificationKindSchema, notificationViewSchema } from '../notifications'
 import { workspaceIdSchema } from './schemas'
 import { agentIdSchema } from '../types'
 
@@ -72,8 +72,8 @@ export const workspaceMyActivityQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 })
 export const workspaceNotificationQuerySchema = z.strictObject({
-  view: z.enum(['unread', 'all', 'archived']).default('all'),
-  kind: z.enum(NOTIFICATION_KINDS).optional(),
+  view: notificationViewSchema,
+  kind: notificationKindSchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().min(1).max(2048).optional(),
 })

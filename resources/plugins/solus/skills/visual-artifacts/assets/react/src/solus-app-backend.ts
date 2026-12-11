@@ -235,13 +235,24 @@ export class NonRetryableError extends Error {
 }
 
 
+export interface SignalNotification {
+  thread: string
+  title: string
+  text?: string
+  route?: string
+  needsYou?: boolean
+  resolves?: boolean
+  actions?: { label: string; operation: string; input?: { [key: string]: Json }; resolves?: boolean }[]
+}
+
 export interface AnySignal {
   description: string
   payload: z.ZodType
+  notification?: SignalNotification
 }
 
-export function signal<Schema extends z.ZodType>(options: { description?: string; payload: Schema }): AnySignal {
-  return { description: options.description ?? '', payload: options.payload }
+export function signal<Schema extends z.ZodType>(options: { description?: string; payload: Schema; notification?: SignalNotification }): AnySignal {
+  return { description: options.description ?? '', payload: options.payload, notification: options.notification }
 }
 
 type MutationName<Operations extends OperationMap> = { [Name in keyof Operations]: Operations[Name] extends { kind: 'mutation' } ? Name : never }[keyof Operations] & string
@@ -361,6 +372,7 @@ export function defineApp<Operations extends OperationMap = {}, Config extends {
         name,
         description: declared.description,
         payload: z.toJSONSchema(declared.payload, { target: 'draft-7', io: 'input' }) as { [key: string]: Json },
+        ...(declared.notification ? { notification: JSON.parse(JSON.stringify(declared.notification)) as { [key: string]: Json } } : {}),
       })),
     }),
   }

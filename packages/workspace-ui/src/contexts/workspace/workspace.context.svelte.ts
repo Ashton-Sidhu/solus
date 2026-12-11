@@ -17,7 +17,6 @@ import type { SurfaceContext } from '../app/surface-context.svelte'
 import { findOpenTabForSession, hasSessionStarted, sessionTitle } from '../../lib/sessionUtils'
 import { uuid } from '@solus/contracts/uuid'
 import { resolveArtifactTitle, workPreview } from '@solus/contracts/work-preview'
-import { notificationsStore } from '../notifications/notifications.store.svelte'
 import { type PlanStore } from '../plans/plan.store.svelte'
 import { WorksStore, type WorkListing } from '../works/works.store.svelte'
 import { AutomationsStore } from '../automations/automations.store.svelte'
@@ -349,9 +348,6 @@ export class WorkspaceContext implements SurfaceContext {
       onSessionProject: (sessionId) => {
         const active = this.activeSession
         if (active?.id === sessionId) this.rememberLastProject(active.run)
-      },
-      playNotificationIfHidden: (sessionId, trigger) => {
-        void notificationsStore.playSound(sessionId, this.sessions.byId[sessionId]?.agentSessionId ?? null, trigger)
       },
       closePlanModal: () => this.closePlanModal(),
       onTurnSettled: (sessionId, cwd) => this.onTurnSettled?.(sessionId, cwd),
@@ -1992,8 +1988,10 @@ export class WorkspaceContext implements SurfaceContext {
     )
   }
 
-  openApp(serverId: string, slug: string, target: OpenTarget = 'companion'): void {
-    this.router.navigate({ name: 'app', params: { slug, serverId } }, { target })
+  openApp(serverId: string, slug: string, target: OpenTarget = 'companion', route?: string): void {
+    const params: RouteParams['app'] = { slug, serverId }
+    if (route) params.route = route
+    this.router.navigate({ name: 'app', params }, { target })
   }
 
   openAppManage(serverId: string, slug: string, section?: AppManageSection, target: OpenTarget = 'companion'): void {

@@ -3,7 +3,7 @@ import type * as Contracts from '@solus/contracts/providers'
 import type { PrFilter, PrListPage, RepoRef } from '@solus/contracts/providers'
 import type { PrPageRequest, PriorityNumbers, Provider } from '../providers/types'
 import { CachedField } from './cached-field'
-import { PullRequest } from './pull-request'
+import { PullRequest, type PullRequestRead } from './pull-request'
 
 const LIST_TTL_MS = 30_000
 const NEEDS_REVIEW_TTL_MS = 30_000
@@ -33,7 +33,12 @@ export interface PriorityReads {
   needsReview: Promise<Contracts.PullRequest[]> | null
 }
 
-type NeedsReviewListener = (repo: RepoRef, viewer: string, rows: Contracts.PullRequest[]) => void
+export type PrRead =
+  | PullRequestRead
+  | { kind: 'rows'; rows: Contracts.PullRequest[] }
+  | { kind: 'needs-review'; viewer: string; rows: Contracts.PullRequest[] }
+
+type ReadListener = (repo: RepoRef, read: PrRead) => void
 
 async function readAlone(provider: Provider, request: PrPageRequest, filter: PrFilter | undefined, viewer: string): Promise<PrListPage> {
   const [found] = await provider.review.listPullRequestPages([request], filter, viewer)
@@ -58,17 +63,15 @@ export class PrIndex {
   private readonly entities = new Map<string, PullRequest>()
   private readonly listings = new Map<string, CachedField<PrListPage>>()
   private readonly needsReview = new Map<string, CachedField<Contracts.PullRequest[]>>()
-  private readonly readListeners = new Set<(repo: RepoRef, pullRequest: Contracts.PullRequest) => void>()
-  private readonly needsReviewListeners = new Set<NeedsReviewListener>()
+  private readonly readListeners = new Set<ReadListener>()
 
-  onPullRequestRead(listener: (repo: RepoRef, pullRequest: Contracts.PullRequest) => void): () => void {
+  onRead(listener: ReadListener): () => void {
     this.readListeners.add(listener)
     return () => { this.readListeners.delete(listener) }
   }
 
-  onNeedsReviewRead(listener: NeedsReviewListener): () => void {
-    this.needsReviewListeners.add(listener)
-    return () => { this.needsReviewListeners.delete(listener) }
+  hear(repo: RepoRef, read: PrRead): void {
+    for (const listener of this.readListeners) listener(repo, read)
   }
 
   pullRequest(repo: RepoRef, provider: Provider, number: number): PullRequest {
@@ -78,9 +81,7 @@ export class PrIndex {
       touch(this.entities, key, existing, ENTITY_CAPACITY)
       return existing
     }
-    const created = new PullRequest(repo, number, provider, (pullRequest) => {
-      for (const listener of this.readListeners) listener(repo, pullRequest)
-    })
+    const created = new PullRequest(repo, number, provider, (read) => this.hear(repo, read))
     touch(this.entities, key, created, ENTITY_CAPACITY)
     return created
   }
@@ -118,8 +119,7 @@ export class PrIndex {
     cursor: string | null = null,
   ): Promise<PrListPage> {
     if (page > 1 && !cursor) return { items: [], page, hasMore: false }
-    return this.listingField(listingKey(repo, viewer, filter, page, cursor))
-      .read(() => readAlone(provider, { repo, page, cursor }, filter, viewer))
+    return this.readListing(repo, listingKey(repo, viewer, filter, page, cursor), () => readAlone(provider, { repo, page, cursor }, filter, viewer))
   }
 
   async listNeedsReview(repo: RepoRef, provider: Provider, viewer: string): Promise<Contracts.PullRequest[]> {
@@ -145,7 +145,7 @@ export class PrIndex {
         request,
         read: page > 1 && !cursor
           ? Promise.resolve({ items: [], page, hasMore: false })
-          : this.listingField(listingKey(repo, viewer, filter, page, cursor)).read(() => {
+          : this.readListing(repo, listingKey(repo, viewer, filter, page, cursor), () => {
               const index = pending.push(request) - 1
               return batch.then((rows) => rows[index] ?? readAlone(provider, request, filter, viewer))
             }),
@@ -192,7 +192,7 @@ export class PrIndex {
       if (reads.has(key)) continue
       const authoredFilter: PrFilter = { state, query: `author:${viewer}` }
       reads.set(key, {
-        authored: this.listingField(listingKey(repo, viewer, authoredFilter, 1, null)).read(() => batched(repo).then(async (found) => found
+        authored: this.readListing(repo, listingKey(repo, viewer, authoredFilter, 1, null), () => batched(repo).then(async (found) => found
           ? { items: await rowsOf(repo, found.authored.numbers), page: 1, hasMore: found.authored.hasMore }
           : readAlone(provider, { repo, page: 1, cursor: null }, authoredFilter, viewer))),
         needsReview: state === 'closed' ? null : this.readNeedsReview(repo, viewer, () => batched(repo).then(async (found) => {
@@ -232,7 +232,7 @@ export class PrIndex {
     load: () => Promise<Contracts.PullRequest[]>,
   ): Promise<Contracts.PullRequest[]> {
     return this.needsReviewField(repo, viewer).read(() => load().then((rows) => {
-      for (const listener of this.needsReviewListeners) listener(repo, viewer, rows)
+      this.hear(repo, { kind: 'needs-review', viewer, rows })
       return rows
     }))
   }
@@ -244,11 +244,13 @@ export class PrIndex {
     return field
   }
 
-  private listingField(key: string): CachedField<PrListPage> {
-    const existing = this.listings.get(key)
-    const field = existing ?? new CachedField<PrListPage>(LIST_TTL_MS)
+  private readListing(repo: RepoRef, key: string, load: () => Promise<PrListPage>): Promise<PrListPage> {
+    const field = this.listings.get(key) ?? new CachedField<PrListPage>(LIST_TTL_MS)
     touch(this.listings, key, field, LISTING_CAPACITY)
-    return field
+    return field.read(() => load().then((page) => {
+      this.hear(repo, { kind: 'rows', rows: page.items })
+      return page
+    }))
   }
 }
 

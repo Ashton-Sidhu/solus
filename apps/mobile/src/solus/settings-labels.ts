@@ -1,8 +1,4 @@
-import type {
-  AppNoticeEvent,
-  NotificationChannel,
-  SessionNotificationEvent,
-} from "@solus/contracts/notification-types";
+import type { NotificationChannel } from "@solus/contracts/notifications";
 import type {
   ArtifactChipSize,
   RateLimitBehavior,
@@ -49,27 +45,6 @@ export const NOTIFICATION_CHANNEL_LABELS = {
   sound: "Sound",
   toast: "In-app banners",
 } as const satisfies Record<NotificationChannel, string>;
-
-export const SESSION_EVENT_LABELS = {
-  needs_approval: "Needs approval",
-  question: "Asks a question",
-  plan_ready: "Plan ready",
-  turn_finished: "Turn finished",
-  session_failed: "Session failed",
-  work_created: "Work created",
-  task_created: "Task created",
-  automation_saved: "Automation saved",
-  agent_conversation: "Agents talking to each other",
-} as const satisfies Record<SessionNotificationEvent, string>;
-
-export const APP_NOTICE_LABELS = {
-  review_guide_ready: "Review guide ready",
-  review_lens_ready: "Review lens ready",
-  work_review: "Review requested on a work",
-  update_available: "Update available",
-  teammate_presence: "Teammate joins a session",
-  share_revoked: "Share revoked",
-} as const satisfies Record<AppNoticeEvent, string>;
 
 export const SYNC_STATE_LABELS = {
   "signed-out": "Signed out",

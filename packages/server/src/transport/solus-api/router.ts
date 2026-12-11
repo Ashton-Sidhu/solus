@@ -180,13 +180,18 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
   app.get(routes.listMyActivity.path, async c => c.json(await operations.listMyActivity(authority(c), query(c, routes.listMyActivity.query))))
   app.get(routes.countMyNotifications.path, async c => { query(c, routes.countMyNotifications.query); return c.json(await operations.countMyNotifications(authority(c))) })
   app.get(routes.listMyNotifications.path, async c => c.json(await operations.listMyNotifications(authority(c), query(c, routes.listMyNotifications.query))))
+  app.get(routes.listMyNotificationEvents.path, async c => { query(c, routes.listMyNotificationEvents.query); return c.json(await operations.listMyNotificationEvents(authority(c), id(c, 'notificationId'))) })
   app.post(routes.setMyNotificationRead.path, limitBody(4 * 1024), async c => {
     query(c, routes.setMyNotificationRead.query)
     return c.json(await operations.setMyNotificationRead(authority(c), id(c, 'notificationId'), await body(c, routes.setMyNotificationRead.body)))
   })
-  app.post(routes.setMyNotificationArchived.path, limitBody(4 * 1024), async c => {
-    query(c, routes.setMyNotificationArchived.query)
-    return c.json(await operations.setMyNotificationArchived(authority(c), id(c, 'notificationId'), await body(c, routes.setMyNotificationArchived.body)))
+  app.post(routes.setMyNotificationDone.path, limitBody(4 * 1024), async c => {
+    query(c, routes.setMyNotificationDone.query)
+    return c.json(await operations.setMyNotificationDone(authority(c), id(c, 'notificationId'), await body(c, routes.setMyNotificationDone.body)))
+  })
+  app.post(routes.runMyNotificationAction.path, limitBody(4 * 1024), async c => {
+    query(c, routes.runMyNotificationAction.query)
+    return c.json(await operations.runMyNotificationAction(authority(c), id(c, 'notificationId'), await body(c, routes.runMyNotificationAction.body)))
   })
 
   app.get(routes.listInsights.path, async c => c.json(await operations.listInsights(authority(c), query(c, routes.listInsights.query))))

@@ -3,7 +3,7 @@ import { combinedChecksState, type PrChecksSummary } from '@solus/contracts/chec
 import type { ChangedFileStat } from '@solus/contracts/git-types'
 import type { PrConversationItem, PrFilter, PrInterest, PrPendingWorkflowRuns, PrProjectListing, PrRef, PrStack, PrSyncChange, PrUnavailableReason, PrViewedFiles, PullRequest, PullRequestOverview, RepoRef, ReviewThread } from '@solus/contracts/providers'
 import { isRepositoryKey } from '@solus/contracts/repository-key'
-import type { NotificationPr } from '@solus/contracts/notification-hub'
+import type { NotificationPr } from '@solus/contracts/notifications'
 import type { IpcContext, FolderEntry } from '@solus/contracts/types'
 import { Listeners } from '../../lib/listeners'
 import { projectContext } from '../conversation/lib/ipc-context'

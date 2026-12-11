@@ -3,11 +3,13 @@ import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDatabase, type Db } from '../../db/database'
 import { createLogger } from '../../logger'
+import { subjectKey } from '@solus/contracts/notifications'
 import { parseGitHubPullRequestUrl } from '@solus/contracts/providers'
 import { parseIssueKey, issueKey } from '@solus/contracts/task-sources'
 import { issueSourceAccess, issueSourceItems, issueSources, issues } from './schema'
 import { commentThreads } from '../comments/schema'
 import { resourceLinks } from '../links/schema'
+import { resolve } from '../notifications/store'
 import { personalResourceState } from '../personal-state/schema'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { scopeClause } from '../scope'
@@ -15,7 +17,7 @@ import { recordTaskChange } from './task-revisions'
 import { taskCategory } from './status-category'
 import type { RecordScope } from '../../admission/principal'
 import type { ProviderTask, TaskHome } from './providers/types'
-import type { Issue, IssueColumn, IssuePlacement, IssueSummary } from '@solus/contracts/task-types'
+import type { Issue, IssueAssigneeCandidate, IssueColumn, IssuePlacement, IssueSummary } from '@solus/contracts/task-types'
 
 
 const log = createLogger('main', 'task-store')
@@ -292,9 +294,13 @@ const storedFactsRowSchema = z.object({
   updated_at: z.coerce.number(),
 })
 
-function assigneesJsonOf(task: ProviderTask): string {
-  const people = task.assignees ?? (task.assignee ? [{ login: task.assignee, avatarUrl: task.assigneeAvatarUrl }] : [])
-  return JSON.stringify(people)
+function assigneesOf(task: ProviderTask): IssueAssigneeCandidate[] {
+  return task.assignees ?? (task.assignee ? [{ login: task.assignee, avatarUrl: task.assigneeAvatarUrl }] : [])
+}
+
+async function resolveAssignment(db: Db, task: ProviderTask, previousAssignee: string | null): Promise<void> {
+  if (!previousAssignee || assigneesOf(task).some((person) => person.login === previousAssignee)) return
+  await resolve(db, LOCAL_ORGANIZATION_ID, subjectKey({ kind: 'issue', issueId: issueKey(task.ref) }))
 }
 
 export async function upsertProviderTask(db: Db, task: ProviderTask, now: number): Promise<TaskUpsert> {
@@ -307,7 +313,7 @@ export async function upsertProviderTask(db: Db, task: ProviderTask, now: number
   const heldEpic = existing ? jsonValue(existing.epic, taskEpicSchema) : undefined
   if (epic && !epic.body && heldEpic?.externalId === epic.externalId) epic = { ...epic, body: heldEpic.body }
   const labels = JSON.stringify(task.labels)
-  const assignees = assigneesJsonOf(task)
+  const assignees = JSON.stringify(assigneesOf(task))
   const author = task.author ? JSON.stringify(task.author) : null
   const commentCount = task.commentCount ?? null
   const stateId = task.stateId ?? null
@@ -333,12 +339,14 @@ export async function upsertProviderTask(db: Db, task: ProviderTask, now: number
       created_at = COALESCE(excluded.created_at, issues.created_at), updated_at = excluded.updated_at, fetched_at = excluded.fetched_at
   `)
   if (!existing) return { changed: true, previousAssignee: undefined }
+  const previousAssignee = jsonValue(existing.assignees, assigneesSchema)?.[0]?.login ?? null
+  await resolveAssignment(db, task, previousAssignee)
   const changed = listFactsOf(existing) !== JSON.stringify([
     task.title, task.body, task.state.name, task.state.category, stateId, assignees, labels,
     task.priority ?? null, task.dueDate ?? null, task.reference ?? null, task.updatedAt,
     author ?? existing.author, commentCount ?? existing.comment_count,
   ])
-  return { changed, previousAssignee: jsonValue(existing.assignees, assigneesSchema)?.[0]?.login ?? null }
+  return { changed, previousAssignee }
 }
 
 function listFactsOf(stored: z.infer<typeof storedFactsRowSchema>): string {
@@ -377,6 +385,7 @@ export async function refreshTaskCategories(db: Db, taskIds: readonly string[], 
     const isNew = created.has(fact.id)
     if (category === fact.category && !isNew) continue
     if (category !== fact.category) await db.run(sql`UPDATE ${issues} SET category = ${category} WHERE id = ${fact.id}`)
+    if (category === 'done') await resolve(db, LOCAL_ORGANIZATION_ID, subjectKey({ kind: 'issue', issueId: fact.id }))
     changes.push({ taskId: fact.id, from: isNew ? null : fact.category, to: category })
   }
   return changes

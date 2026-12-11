@@ -105,6 +105,11 @@
     return session.worksStore.watchAnnotations(id);
   });
 
+  $effect(() => {
+    const threadId = session.worksStore.takePendingThread(workId);
+    if (threadId) openThreadId = threadId;
+  });
+
   let threadClockNow = $state(Date.now());
   $effect(() => {
     const timer = setInterval(() => (threadClockNow = Date.now()), 30_000);

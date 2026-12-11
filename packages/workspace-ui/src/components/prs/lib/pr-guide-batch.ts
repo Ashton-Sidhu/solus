@@ -6,7 +6,6 @@ export function queueReviewGuides(
   guides: PrGuidesStore,
   target: PrTarget,
   numbers: number[],
-  onView: () => void,
 ): void {
   if (numbers.length === 0) return
   toasts.info(
@@ -15,17 +14,7 @@ export function queueReviewGuides(
       : `Started generating ${numbers.length} review guides`,
   )
   void guides
-    .request(target.api, target.serverId, target.ctx, numbers, {
-      onSettled: ({ total, failed }) => {
-        if (failed === 0) return
-        toasts.error(
-          failed === total
-            ? `Couldn't generate ${total === 1 ? 'the review guide' : `${total} review guides`}`
-            : `${total - failed} of ${total} review guides ready; ${failed} failed`,
-          { action: { label: 'View', onAction: onView } },
-        )
-      },
-    })
+    .request(target.api, target.serverId, target.ctx, numbers)
     .catch((error) => {
       toasts.error("Couldn't queue review guides", {
         description: error instanceof Error ? error.message : String(error),

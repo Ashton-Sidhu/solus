@@ -48,7 +48,6 @@ export function permissionQuestion(permission: AppDesktopPermission, os: Desktop
     case 'camera': return 'wants to use your camera.'
     case 'systemAudio': return 'wants to record the audio that this computer plays.'
     case 'clipboardRead': return 'wants to read what you copy.'
-    case 'notifications': return 'wants to show notifications.'
   }
 }
 

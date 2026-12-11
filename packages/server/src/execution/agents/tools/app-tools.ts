@@ -589,10 +589,10 @@ export const inspectAppAgentTool: AgentTool<typeof inspectFields> = {
 const signalActionFields = {
   app: z.string().describe('The slug of the app.'),
   signal: appSignalNameSchema.describe('A signal the app declares.'),
-  type: z.enum(['notify', 'send_to_session', 'run_automation']).describe('notify: a notification for the user. send_to_session: a prompt to one session. run_automation: one run of an automation.'),
+  type: z.enum(['notify', 'send_to_session', 'run_automation']).describe('notify: a notification for the user; the app declares its text. send_to_session: a prompt to one session. run_automation: one run of an automation.'),
   session_id: z.string().optional().describe('For send_to_session.'),
   automation_id: z.string().optional().describe('For run_automation.'),
-  template: z.string().optional().describe('The prompt, or the title of a notification. It takes {{payload.path}}, {{payload}}, {{signal}}, and {{app}}. Empty gives the signal and its payload.'),
+  template: z.string().optional().describe('The prompt of send_to_session or run_automation. It takes {{payload.path}}, {{payload}}, {{signal}}, and {{app}}. Empty gives the signal and its payload.'),
   action_id: z.string().optional().describe('The signal action to change, from inspect_app. Omit to make a new one.'),
   enabled: z.boolean().optional().describe('Defaults to true.'),
 } as const
@@ -606,7 +606,7 @@ export const setAppSignalActionAgentTool: AgentTool<typeof signalActionFields> =
     try {
       const template = input.template ?? ''
       const action = appSignalActionSchema.parse(input.type === 'notify'
-        ? { type: 'notify', title: template }
+        ? { type: 'notify' }
         : input.type === 'send_to_session' ? { type: 'send_to_session', sessionId: input.session_id, template } : { type: 'run_automation', automationId: input.automation_id, template })
       const views = await requireParts().signals.saveAction(toolAuthority(), input.app.trim(), { actionId: input.action_id, signal: input.signal, enabled: input.enabled ?? true, action })
       const signal = views.find((view) => view.name === input.signal)

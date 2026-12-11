@@ -21,6 +21,7 @@ import {
   type ShareSetRequest,
   type ShareSummary,
 } from '@solus/contracts/sharing'
+import { subjectKey } from '@solus/contracts/notifications'
 import { sessionActionLeafSchema, type ResourceStanding, type SessionActionLeaf } from '@solus/contracts/permissions'
 import { DEFAULT_LINK_ACTIONS, LINK_ACTIONS, customRoleActions, linkRoleActions } from '@solus/contracts/shareable-actions'
 import type { Db } from '../db/database'
@@ -37,7 +38,7 @@ import { works } from '../data/works/schema'
 import { sessionIdsOfWorks, visibleThroughSession } from '../data/works/session-access'
 import { automationHomeOf } from '../data/automations/automations-store'
 import { notifications } from '../data/notifications/schema'
-import { announceNotifications, recordNotification } from '../data/notifications/store'
+import { announceNotifications, notify, resolve } from '../data/notifications/store'
 import { hostAttribution } from '../data/stored-attribution'
 import { webhooks } from '../data/webhooks/schema'
 import type { SharesMirrorPayload } from '../sync/runner-protocol'
@@ -767,14 +768,15 @@ export class ShareManager {
       SELECT title, custom_title FROM ${session} WHERE session_id = ${sessionId}
     `))
     const user = actorFor(principal).user
-    await recordNotification(db, {
+    await resolve(db, organizationId, subjectKey({ kind: 'session', sessionId }), { recipients })
+    await notify(db, {
       organizationId,
       eventId: `session.unshared:${sessionId}:${this.now()}`,
       recipients,
       facts: { kind: 'session.unshared' },
-      resource: { kind: 'session', sessionId },
+      subject: { kind: 'session', sessionId },
       by: user ? { kind: 'user', user } : hostAttribution(),
-      summary: { title: (record?.custom_title ?? record?.title ?? 'A session').slice(0, 300) },
+      title: record?.custom_title ?? record?.title ?? 'A session',
     })
   }
 

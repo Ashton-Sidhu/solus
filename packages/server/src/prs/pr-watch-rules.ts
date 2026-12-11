@@ -101,14 +101,9 @@ export function evaluateWatch(state: PullRequestWatchState, read: WatchRead): Wa
   }
 
   if (read.remarks) {
-    const fresh = read.remarks
-      .filter((remark) => remark.author !== read.viewer && isAfterWatermark(remark, state))
-      .sort((a, b) => a.at.localeCompare(b.at))
+    const { fresh, watermark } = remarksAfter(state, read.remarks, read.viewer)
     if (fresh.length) {
-      const newest = fresh[fresh.length - 1].at
-      const tied = newest === state.remarksThrough ? state.remarkIdsAtWatermark : []
-      next.remarksThrough = newest
-      next.remarkIdsAtWatermark = [...tied, ...fresh.filter((remark) => remark.at === newest).map(({ id }) => id)]
+      Object.assign(next, watermark)
       news.push({ kind: 'remarks', remarks: fresh })
     }
   }
@@ -116,6 +111,31 @@ export function evaluateWatch(state: PullRequestWatchState, read: WatchRead): Wa
   if (!news.length) return { next, news, end: null }
   next.remarkOnlyWakes = news.every((item) => item.kind === 'remarks') ? state.remarkOnlyWakes + 1 : 0
   return { next, news, end: next.remarkOnlyWakes >= REMARK_ONLY_WAKE_LIMIT ? 'remark-limit' : null }
+}
+
+export type RemarkWatermark = Pick<PullRequestWatchState, 'remarksThrough' | 'remarkIdsAtWatermark'>
+
+interface FreshRemarks<Remark> {
+  fresh: Remark[]
+  watermark: RemarkWatermark
+}
+
+export function remarksAfter<Remark extends Pick<WatchRemark, 'id' | 'author' | 'at'>>(
+  state: RemarkWatermark,
+  remarks: readonly Remark[],
+  viewer: string,
+): FreshRemarks<Remark> {
+  const { remarksThrough, remarkIdsAtWatermark } = state
+  const fresh = remarks
+    .filter((remark) => remark.author !== viewer && isAfterWatermark(remark, state))
+    .sort((a, b) => a.at.localeCompare(b.at))
+  const newest = fresh.at(-1)?.at
+  if (newest === undefined) return { fresh, watermark: { remarksThrough, remarkIdsAtWatermark } }
+  const tied = newest === remarksThrough ? remarkIdsAtWatermark : []
+  return {
+    fresh,
+    watermark: { remarksThrough: newest, remarkIdsAtWatermark: [...tied, ...fresh.filter((remark) => remark.at === newest).map(({ id }) => id)] },
+  }
 }
 
 function failedGateNews(next: PullRequestWatchState, checks: CheckItem[], failed: CheckItem[], newlyFailed: CheckItem[]): WatchNews[] {
@@ -189,7 +209,7 @@ function noChecksNews(next: PullRequestWatchState, read: WatchRead, headMoved: b
   return [{ kind: 'no-checks', minutes: Math.round(waited / 60_000) }]
 }
 
-function isFailed(check: CheckItem): boolean {
+export function isFailed(check: CheckItem): boolean {
   return !check.inFlight && check.conclusion !== null && FAILED_CONCLUSIONS.has(check.conclusion)
 }
 
@@ -197,11 +217,11 @@ function isAwaitingApproval(check: CheckItem): boolean {
   return !check.inFlight && check.conclusion === 'action_required'
 }
 
-function isPassing(check: CheckItem): boolean {
+export function isPassing(check: CheckItem): boolean {
   return !check.inFlight && check.conclusion !== null && PASSING_CONCLUSIONS.has(check.conclusion)
 }
 
-function isAfterWatermark(remark: WatchRemark, state: PullRequestWatchState): boolean {
+function isAfterWatermark(remark: Pick<WatchRemark, 'id' | 'at'>, state: RemarkWatermark): boolean {
   if (remark.at > state.remarksThrough) return true
   return remark.at === state.remarksThrough && !state.remarkIdsAtWatermark.includes(remark.id)
 }
@@ -271,7 +291,7 @@ function excerpt(body: string): string {
   return text.length <= EXCERPT_LENGTH ? `"${text}"` : `"${cutText(text, EXCERPT_LENGTH - 1)}…"`
 }
 
-function plainText(body: string): string {
+export function plainText(body: string): string {
   return body
     .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
     .replace(/<\/?[a-z][\w:-]*(?:\s[^>]*)?\/?>/gi, ' ')

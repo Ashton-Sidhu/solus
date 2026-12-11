@@ -817,10 +817,7 @@
     }
     const target = guideEligible[0] ? targetFor(guideEligible[0]) : null;
     if (!target) return;
-    const projectPath = target.ctx.session.projectPath ?? null;
-    queueReviewGuides(pullRequests.guides, target, guideEligible.map((pr) => pr.number), () =>
-      workspace.openPrs(projectPath),
-    );
+    queueReviewGuides(pullRequests.guides, target, guideEligible.map((pr) => pr.number));
   }
 
   function clearFilters() {

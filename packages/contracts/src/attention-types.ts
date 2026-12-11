@@ -9,4 +9,5 @@ export interface AttentionEntry {
   since: number
   summary: string
   projectKey?: string
+  silent?: true
 }

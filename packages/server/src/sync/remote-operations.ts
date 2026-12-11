@@ -49,9 +49,11 @@ export function remoteWorkspaceOperations(client: SolusApiClient): WorkspaceOper
     listSessionActivity: (_context, sessionId, query) => call(() => client.request('listSessionActivity', { id: sessionId, query })),
     listMyActivity: (_context, query) => call(() => client.request('listMyActivity', { query })),
     listMyNotifications: (_context, query) => call(() => client.request('listMyNotifications', { query })),
+    listMyNotificationEvents: (_context, notificationId) => call(() => client.request('listMyNotificationEvents', { id: notificationId })),
     countMyNotifications: () => call(() => client.request('countMyNotifications', {})),
     setMyNotificationRead: (_context, notificationId, input) => call(() => client.request('setMyNotificationRead', { id: notificationId, body: input })),
-    setMyNotificationArchived: (_context, notificationId, input) => call(() => client.request('setMyNotificationArchived', { id: notificationId, body: input })),
+    setMyNotificationDone: (_context, notificationId, input) => call(() => client.request('setMyNotificationDone', { id: notificationId, body: input })),
+    runMyNotificationAction: (_context, notificationId, input) => call(() => client.request('runMyNotificationAction', { id: notificationId, body: input })),
   }
 }
 

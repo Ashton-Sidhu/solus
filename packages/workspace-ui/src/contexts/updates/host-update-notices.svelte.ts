@@ -11,7 +11,6 @@ import type { createAppCore } from '../app/app-core'
 import type { ClientShellContext } from '../app/client-shell.svelte'
 import { serversStore } from '../connections/servers.store.svelte'
 import { toasts } from '../../lib/toasts'
-import { notificationsStore } from '../notifications/notifications.store.svelte'
 import { runHost } from '../workspace/run-location'
 
 const UPDATES_TOAST_ID = 'host-updates'
@@ -115,7 +114,6 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
       })
       return
     }
-    const updateNoticesWanted = notificationsStore.wants('update_available')
     const busyHosts = new Set(Object.values(session.sessions.byId).filter((item) => isSessionBusyStatus(item.status)).map((item) => serverConnections.resolveId(runHost(item.run))))
     const items = hostUpdatesStore.installableUpdates.filter((item) => item.target === 'solus' && !busyHosts.has(item.serverId))
     const key = updatesKey(items)
@@ -126,7 +124,7 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
         shownKey = null
         return
       }
-      if (shownKey === null && (!updateNoticesWanted || items.every((item) => hostUpdatesStore.isNoticeShown(item)))) return
+      if (shownKey === null && items.every((item) => hostUpdatesStore.isNoticeShown(item))) return
       for (const item of items) hostUpdatesStore.markNoticeShown(item)
       const text = updateNoticeText(items.map((item) => ({ target: item.target, version: item.version, host: hostLabel(item.serverId) })))
       toasts.show({

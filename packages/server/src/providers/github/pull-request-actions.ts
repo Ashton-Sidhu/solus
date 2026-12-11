@@ -36,6 +36,7 @@ interface RepositorySettings {
 }
 
 export interface PullRequestAccess {
+  viewer: string
   capabilities: PrReviewCapabilities
   viewerPermissions: PrViewerPermissions
 }
@@ -233,6 +234,7 @@ export function githubPullRequestAccess(access: RepositoryAccess, host?: string)
   if (defaultMergeMethod) capabilities.defaultMergeMethod = defaultMergeMethod
 
   return {
+    viewer: access.viewer,
     capabilities,
     viewerPermissions: {
       actions: lifecycle,

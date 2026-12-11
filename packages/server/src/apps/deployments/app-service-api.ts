@@ -52,7 +52,7 @@ export class AppServiceApi {
       if (request.path === APP_SERVICE_PATHS.signals) {
         const emitted = appServiceSignalsSchema.safeParse(request.body)
         if (!emitted.success) return refused(400, 'The signals are not valid.')
-        await this.deps.signals.emitted(app, version.descriptor, emitted.data.signals, emitted.data.source)
+        await this.deps.signals.emitted(app, version.descriptor, emitted.data.signals, { ...emitted.data.source, isPublished: true })
         return { status: 200, body: { ok: true, value: null } }
       }
       if (request.path === APP_SERVICE_PATHS.models) {

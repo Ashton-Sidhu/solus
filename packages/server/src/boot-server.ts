@@ -30,6 +30,7 @@ import { detectTerminalEditors } from './platform/terminal-editors'
 import { installWorkspaceToolOperations, type RemoteToolOperations } from './data/workspace/tool-context'
 import { solusApiSettings } from './host/solus-api-settings'
 import { createWorkspaceOperations } from './data/workspace/service'
+import type { AppActionRunner } from './data/notifications/run-action'
 import { refreshingSessionIndexOnList } from './transport/solus-api/session-index-refresh'
 import { AccountReads, PresentedTokens, useAccountReads } from './connection-credentials/account-reads'
 import { useConnectionCredentials, ConnectionCredentials } from './connection-credentials/connection-credentials'
@@ -130,6 +131,7 @@ import { AppRepositories } from './apps/app-repository'
 import { AppRunners } from './apps/app-runners'
 import { AppSchedules } from './apps/app-schedules'
 import { AppDeployPreflights } from './apps/app-deploy-preflight'
+import { appNotificationActions } from './apps/app-notification-actions'
 import { appSignalDeps } from './apps/app-signal-runtime'
 import { setAppTelemetry } from './apps/app-telemetry'
 import { otelAppTelemetry } from './execution/observability/app-emitter'
@@ -280,7 +282,7 @@ import { publishNotificationChanges } from './notifications/hub-events'
 import { PersonConnections } from './transport/events/person-connections'
 import { publishSessionViewChanges } from './transport/events/session-view-events'
 import { StreamedProse } from './transport/events/streamed-prose'
-import { hostPrObserver } from './notifications/pr-observer'
+import { hostSessionNotifications } from './notifications/session-notifications'
 import { registerWorkLiveHandlers } from './transport/handlers/work-live-handlers'
 import { WorkLiveManager } from './work-live/work-live-manager'
 import { installWorkLiveBridge } from './data/works/work-live-bridge'
@@ -298,6 +300,7 @@ import { registerProviderHandlers } from './transport/handlers/provider-handlers
 import { PrSync } from './prs/pr-sync'
 import { liveCheckouts, sessionFolderCheckouts } from './prs/pr-sync-interest'
 import { PrWatcher } from './prs/pr-watcher'
+import { PullRequestEvents } from './prs/pull-request-events'
 import { isPullRequestMergeWake, SessionWake } from './execution/sessions/session-wake'
 import { registerAtlassianHandlers } from './transport/handlers/atlassian-handlers'
 import { registerKeyConnectionHandlers } from './transport/handlers/key-connection-handlers'
@@ -621,7 +624,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (!destination) return
     appendDelivery(destination, 'shares', [{ key: `${resource.kind}:${resource.id}`, payload: { resource, rows: await shares.mirroredRows(resource) } }])
   }
-  const workspaceOperations = createWorkspaceOperations(shares)
+  const runAppAction: AppActionRunner = (actor, run) => appNotificationActions({ apps, deployments: appDeployments })(actor, run)
+  const workspaceOperations = createWorkspaceOperations(shares, runAppAction)
   let remoteToolOperations: RemoteToolOperations | undefined
   const stopWorkspaceToolOperations = installWorkspaceToolOperations(workspaceOperations, apiSettings.serviceId, (run) => remoteToolOperations?.(run) ?? null)
   useSessionIndexState(sessionIndexComplete)
@@ -793,14 +797,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onTurnRowWritten((change) => events.broadcast('metrics.turnsChanged', change)),
     onOutboxChanged(() => events.broadcast('outbox.changed', {})),
   ]
-  const prObserver = hostPrObserver()
   const isBusyForPullRequestSettlement = (sessionId: string) =>
     opts.sessionRuntime.statuses.isSessionBusy(sessionId)
     || opts.sessionRuntime.scheduler.requestQueue.hasPromptMatching(sessionId, isPullRequestMergeWake)
   const prSync = new PrSync({
     publish: (change) => events.broadcast('pr.changed', change),
     isSessionBusy: isBusyForPullRequestSettlement,
-    observeNeedingAttention: (repo, viewer, pullRequests) => prObserver.observe(repo, viewer, pullRequests),
     liveCheckouts: (now, ofLiveTasks) => liveCheckouts(now, ofLiveTasks, sessionFolderCheckouts(
       opts.sessionRuntime.sessionFolders.gitFolders().map(({ sessionId, folder }) => ({
         sessionId, path: folder.path, repositoryPath: folder.repositoryPath, branch: opts.sessionRuntime.checkouts.get(folder.path)?.checkout?.branch ?? null,
@@ -813,6 +815,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     },
   })
   const prWatcher = new PrWatcher({ sessionWake })
+  const stopPullRequestEvents = new PullRequestEvents().start()
   const hasDesktopHandlers = !!opts.windowDeps && !!opts.registerHostHandlers
 
   if (opts.windowDeps) registerWindowHandlers(server, opts.windowDeps)
@@ -960,7 +963,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   phaseDone('host_handlers_registered')
   registerFolioHandlers(server, { shares })
   registerWorkReviewHandlers(server, { shares })
-  registerNotificationHubHandlers(server, { shares })
+  registerNotificationHubHandlers(server, { shares, runAppAction })
   registerWorkLiveHandlers(server, { live: workLive, shares })
   registerSharingHandlers(server, { shares })
   registerCloudUploadHandlers(server, { shares })
@@ -1800,11 +1803,16 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       await events.publish(clientId, 'attention.snapshotChanged', { entries: visible })
     }))).then(() => {}, (error) => { log.warn('attention_publish_failed', { error: String(error) }) })
   })
+  const sessionNotifications = hostSessionNotifications(opts.sessionRuntime)
+  opts.sessionRuntime.attention.onSessionChange((change) => sessionNotifications.changed(change))
+  sessionNotifications.resolveAfterRestart()
+  domainEventUnsubscribes.push(onSessionRecordDeleted((sessionId) => sessionNotifications.sessionDeleted(sessionId)))
   setVoiceModelStatusListener((status) => events.broadcast('voice.modelStatusChanged', status))
 
   const streamedProse = new StreamedProse()
   opts.sessionRuntime.on('event', (sessionId: string, event: NormalizedEvent, to?: { only?: string }) => {
     if (!to) touchTranscript(sessionId)
+    if (!to && event.type === 'error') sessionNotifications.errorSeen(sessionId, event.message)
     const wireEvent = projectSessionEvent(event)
     if (!wireEvent) return
     let clients = opts.sessionRuntime.watchers.clientsWatching(sessionId)
@@ -1825,6 +1833,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }
   })
   opts.sessionRuntime.on('error', (sessionId: string, error: EnrichedError) => {
+    sessionNotifications.errorSeen(sessionId, error.message)
     const clients = opts.sessionRuntime.watchers.clientsWatching(sessionId)
     if (clients.length) events.publishToRoom({ kind: 'session', id: sessionId }, clients, 'session.errorReceived', { sessionId, error })
   })
@@ -2732,6 +2741,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         stopMetricsRollover()
         prSync.stop()
         prWatcher.stop()
+        stopPullRequestEvents()
         resourceTelemetry.stop()
         serverRegistry.stop()
         serverTunnels.close()
@@ -2762,6 +2772,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         hostOrganizations.stop()
         await shutdownStep('managed_host_activity', () => managedHostActivity.stop())
         liveActivityRelay.stop()
+        await shutdownStep('session_notifications', () => sessionNotifications.flush())
         await shutdownStep('session_digests', () => sessionDigests.settled())
         await shutdownStep('execution_recorder', () => executionRecorder.settled())
         await shutdownStep('runner_delivery', () => runnerDelivery?.stop())

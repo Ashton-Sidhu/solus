@@ -1,6 +1,44 @@
+import type { PermissionAsk, QuestionAsk } from '@solus/contracts/notifications'
 import { questionKey } from '@solus/contracts/question-answer'
 import { REQUEST_NOT_ANSWERABLE_CODE, type NormalizedEvent, type PermissionOption } from '@solus/contracts/types'
+import { z } from 'zod'
 
+export type PermissionRequestEvent = Extract<NormalizedEvent, { type: 'permission_request' }>
+export type QuestionRequestEvent = Extract<NormalizedEvent, { type: 'question_request' }>
+
+const textSchema = z.string().optional().catch(undefined)
+const approvalTargetSchema = z.object({
+  command: textSchema,
+  file_path: textSchema,
+  notebook_path: textSchema,
+  url: textSchema,
+  changes: z.array(z.object({ path: z.string() })).optional().catch(undefined),
+})
+
+export function permissionAsk(event: PermissionRequestEvent): PermissionAsk {
+  return {
+    kind: 'permission',
+    tool: event.toolName,
+    options: event.options.flatMap(({ id, label, kind }) => kind === 'allow' || kind === 'deny' ? [{ id, label, kind }] : []),
+    takesFeedback: !!event.supportsFeedback,
+  }
+}
+
+export function questionAsk(event: QuestionRequestEvent): QuestionAsk {
+  const [question, ...others] = event.questions
+  if (!question || others.length > 0 || (event.kind && event.kind !== 'standard')) return { kind: 'question' }
+  return {
+    kind: 'question',
+    answer: { key: questionKey(question), options: question.options.map((option) => option.label), multiSelect: question.multiSelect },
+  }
+}
+
+export function requestText(event: PermissionRequestEvent | QuestionRequestEvent): string | undefined {
+  if (event.type === 'question_request') return event.questions[0]?.question
+  const target = approvalTargetSchema.safeParse(event.toolInput ?? {}).data
+  return target?.command ?? target?.file_path ?? target?.notebook_path ?? target?.url
+    ?? (target?.changes?.map((change) => change.path).join(', ') || undefined) ?? event.toolDescription ?? event.toolName
+}
 
 export interface PendingQuestion {
   key: string

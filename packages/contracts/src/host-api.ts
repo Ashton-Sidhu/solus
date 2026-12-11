@@ -39,9 +39,9 @@ import type { ReviewContext, ReviewGuide, ReviewState, ReviewGuideStatusEvent, R
 import type { PrChecksSnapshot } from './checks-rpc-types'
 import type { AssetCreateUrlRequest, AssetCreateUrlResult, AssetFindUrlRequest, AssetFindUrlResult, AssetUploadRequest, AssetUploadResult, AttachmentUploadRequest, AttachmentUploadTokenRequest, AttachmentUploadTokenResult, SessionAttachmentUrlRequest } from './rpc'
 import type { MetricsNlCompileResult, MetricsQueryResult, MetricsQuerySpec, MetricsSchema, MetricsSessionSummary, MetricsSqlValidation, MetricsTurnFilter, MetricsTurnPageRequest, MetricsTurnPageResult, MetricsTurnListingSummary, MetricsTurnTrace, MetricsValue, SavedMetricsQuery, TurnFlag, TurnFlagKind } from './observability-types'
-import type { ClientNotificationRequest, NotificationSoundLog } from './notification-types'
+import type { SystemAlert, SystemAlertTarget } from './notifications'
 import type { ShareDialogLog } from './sharing'
-import type { NotificationCount, NotificationHubCapability, NotificationListRequest, NotificationPage, NotificationSetArchived, NotificationSetRead, NotificationStateResult } from './notification-hub'
+import type { NotificationCount, NotificationEvents, NotificationEventsRequest, NotificationListRequest, NotificationPage, NotificationRunAction, NotificationRunActionResult, NotificationSetDone, NotificationSetRead, NotificationStateResult, NotificationsCapability } from './notifications'
 import type { BrowserAnnotateOp, BrowserAnnotationState, BrowserAnnotationTool, BrowserAppearance, BrowserBasicAuthAnswer, BrowserDialogAnswer, BrowserPageDialog, BrowserCaptureRequest, BrowserCaptureAttachment, BrowserCloseResult, BrowserCookieImportRequest, BrowserCookieImportResult, BrowserCookieSourceScan, BrowserDetachReason, BrowserDiscoveredTarget, BrowserEvidence, BrowserEvidenceOptions, BrowserFrameCaps, BrowserInteractOp, BrowserInteractResult, BrowserNavigateOp, BrowserOpenRequest, BrowserPage, BrowserProfileSet, BrowserRecordingResult, BrowserRecordingState, BrowserRecordingStopRequest, BrowserSnapshot, BrowserSnapshotOptions, BrowserSurfaceReport, BrowserViewportRequest } from './browser-types'
 import type { DeviceActionRequest, DeviceHostConfig, DeviceBuild, DeviceInstallRequest, DeviceProjectInfo, DeviceRun, DeviceSigningTeam, DeviceRunLog, DeviceRunStartRequest, DeviceCloseRequest, DeviceConfigureRequest, DeviceControlRequest, DeviceControlResult, DeviceDetail, DeviceHostTestResult, DeviceOpenRequest, DevicePreview, DeviceScreenshotRequest, DeviceScreenshotResult, DeviceShutdownRequest, DeviceState, DeviceStreamUrl, DeviceTarget, DeviceToolUpdateRequest, SshDeviceHostConfig } from './device-types'
 import type { AtlassianApiTokenConnectResult, AtlassianApiTokenInput, AtlassianJiraProject, AtlassianOAuthStartResult, AtlassianStatus } from './atlassian'
@@ -645,11 +645,13 @@ export interface SolusAPI {
   modelProfilesCheck(): Promise<ModelProfilesStatus>
 
   listAttention(): Promise<AttentionEntry[]>
-  notificationsCapability(): Promise<NotificationHubCapability>
+  notificationsCapability(): Promise<NotificationsCapability>
   notificationsList(request: NotificationListRequest): Promise<NotificationPage>
+  notificationsEvents(request: NotificationEventsRequest): Promise<NotificationEvents | null>
   notificationsCount(): Promise<NotificationCount>
   notificationsSetRead(request: NotificationSetRead): Promise<NotificationStateResult>
-  notificationsSetArchived(request: NotificationSetArchived): Promise<NotificationStateResult>
+  notificationsSetDone(request: NotificationSetDone): Promise<NotificationStateResult>
+  notificationsRunAction(request: NotificationRunAction): Promise<NotificationRunActionResult>
 
   forkSessionFromResponse(request: { sessionId: string; sourceThreadId: string; targetSessionId: string; pointId: string }): Promise<SessionRecord>
   createHeadlessSession(request: HeadlessSessionRequest): Promise<{ sessionId: string; agentSessionId: string }>
@@ -1081,10 +1083,9 @@ export interface NativeSolusAPI {
   refreshLocalSessionToken(): Promise<string>
   setLocalHostEnabled(enabled: boolean): Promise<void>
   openExternal(url: string, options?: { hideAppAfterOpen?: boolean }): Promise<boolean>
-  setActivityBadge(sessionKeys: string[]): Promise<void>
-  onActivityAcknowledged(callback: () => void): () => void
-  showNotification(request: ClientNotificationRequest): Promise<boolean>
-  logNotificationSound(row: NotificationSoundLog): void
+  setNeedsYouBadge(count: number): Promise<void>
+  showSystemAlert(alert: SystemAlert): Promise<boolean>
+  onSystemAlertClick(callback: (target: SystemAlertTarget) => void): () => void
   logShareDialog(row: ShareDialogLog): void
   rendererReady(): void
   rendererMounted(): void
@@ -1101,7 +1102,6 @@ export interface NativeSolusAPI {
   onOpenSelectedLink(callback: (url: string, sourceTabId: string) => void): () => void
   setContextMenuItems?(items: NativeContextMenuItem[]): void
   onContextMenuItem?(callback: (id: string) => void): () => void
-  onOpenRoute(callback: (route: string) => void): () => void
   onThemeChange(callback: (isDark: boolean) => void): () => void
   onWindowShown(callback: () => void): () => void
   onWindowHidden(callback: () => void): () => void

@@ -18,6 +18,7 @@
     signalActionDraftOf,
     signalActionOf,
     signalActionSummary,
+    signalActionTypesFor,
     type SignalActionDraft,
   } from "./lib/signal-actions";
   import { actionColumnLabel, payloadSummary, tailCell, tailTime } from "./lib/signal-flow";
@@ -61,7 +62,7 @@
 
   function startEdit(current: AppSignalView, action: AppSignalActionView | null) {
     editError = null;
-    editing = { signal: current.name, actionId: action?.id ?? null, draft: action ? signalActionDraftOf(action) : emptySignalActionDraft() };
+    editing = { signal: current.name, actionId: action?.id ?? null, draft: action ? signalActionDraftOf(action) : emptySignalActionDraft(signalActionTypesFor(current, null)[0]) };
   }
 
   function cancelEdit() {
@@ -163,13 +164,14 @@
           <h4 class="m-0 text-[15px] font-semibold text-foreground">{editing.actionId ? "Change the action" : "Add an action"}</h4>
           <SignalActionEditor
             bind:draft={editing.draft}
+            types={signalActionTypesFor(signal, editing.actionId)}
             {automations}
             error={editError}
             disabled={isBusy}
             saveLabel={editing.actionId ? "Save" : "Add"}
             onSave={saveEdit}
             onCancel={cancelEdit}
-            onDelete={editedAction ? () => remove(editedAction) : undefined}
+            onDelete={editedAction && editedAction.action.type !== "notify" ? () => remove(editedAction) : undefined}
           />
         </section>
       {/if}

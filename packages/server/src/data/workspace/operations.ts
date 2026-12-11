@@ -4,9 +4,9 @@ import type {
   WorkspaceSession, WorkspaceSessionChanged, WorkspaceSessionPullRequestList, WorkspaceSessionLinkList, WorkspaceUpdateSession, WorkspaceSessionAdmission, WorkspaceSessionAdmissionRequest, WorkspaceSessionPage, WorkspaceSessionQuery, WorkspaceSessionSearchQuery, WorkspaceSessionSearchResult, WorkspacePageQuery, WorkspaceTranscriptPage,
   WorkspaceInsight, WorkspaceInsightPage, WorkspaceInsightQuery, WorkspaceInsightTree,
   WorkspaceActivityList, WorkspaceActivityQuery, WorkspaceMyActivityQuery,
-  WorkspaceNotificationArchived, WorkspaceNotificationPage, WorkspaceNotificationQuery, WorkspaceNotificationRead,
+  WorkspaceNotificationAction, WorkspaceNotificationDone, WorkspaceNotificationEvents, WorkspaceNotificationPage, WorkspaceNotificationQuery, WorkspaceNotificationRead,
 } from '@solus/contracts/solus-api'
-import type { HubNotification, NotificationCount } from '@solus/contracts/notification-hub'
+import type { NotificationCount, SolusNotification } from '@solus/contracts/notifications'
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import type { WorkspaceRequestContext } from '../../admission/workspace-credentials'
 
@@ -39,7 +39,9 @@ export interface WorkspaceOperations {
   listSessionActivity(context: WorkspaceRequestContext, sessionId: string, query: WorkspaceActivityQuery): Promise<WorkspaceActivityList>
   listMyActivity(context: WorkspaceRequestContext, query: WorkspaceMyActivityQuery): Promise<WorkspaceActivityList>
   listMyNotifications(context: WorkspaceRequestContext, query: WorkspaceNotificationQuery): Promise<WorkspaceNotificationPage>
+  listMyNotificationEvents(context: WorkspaceRequestContext, notificationId: string): Promise<WorkspaceNotificationEvents>
   countMyNotifications(context: WorkspaceRequestContext): Promise<NotificationCount>
-  setMyNotificationRead(context: WorkspaceRequestContext, notificationId: string, input: WorkspaceNotificationRead): Promise<HubNotification>
-  setMyNotificationArchived(context: WorkspaceRequestContext, notificationId: string, input: WorkspaceNotificationArchived): Promise<HubNotification>
+  setMyNotificationRead(context: WorkspaceRequestContext, notificationId: string, input: WorkspaceNotificationRead): Promise<SolusNotification>
+  setMyNotificationDone(context: WorkspaceRequestContext, notificationId: string, input: WorkspaceNotificationDone): Promise<SolusNotification>
+  runMyNotificationAction(context: WorkspaceRequestContext, notificationId: string, input: WorkspaceNotificationAction): Promise<SolusNotification>
 }

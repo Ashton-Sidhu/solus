@@ -13,11 +13,7 @@ import { z } from 'zod'
 import { issueSavedViewsSchema } from './task-views'
 import { DEFAULT_VOICE_DICTIONARY, voiceDictionarySchema } from './voice-dictionary'
 import type { SavedLens } from './review'
-import {
-  DEFAULT_NOTIFICATION_PREFERENCES,
-  mergeNotificationPreferences,
-  notificationPreferencesPatchSchema,
-} from './notification-types'
+import { DEFAULT_NOTIFICATION_SETTINGS, notificationSettingsSchema } from './notifications'
 import {
   AGENT_IDS,
   DEFAULT_SOURCE_CONTROL_WRITING,
@@ -108,7 +104,7 @@ export function isFontPreset(key: FontPreferenceKey, value: string): boolean {
 }
 
 const REASONING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'] as const satisfies readonly ReasoningEffort[]
-const MAX_INSTRUCTIONS = 20_000
+export const MAX_INSTRUCTIONS = 20_000
 const MAX_MODEL_ID = 200
 const MAX_PROJECT_PANEL_ITEM_ID = 64
 const MAX_PROJECT_PANEL_HIDDEN_ITEMS = 64
@@ -142,6 +138,15 @@ const workerModelSelectionSchema = z.object({
 
 export type WorkerModelSelection = z.output<typeof workerModelSelectionSchema>
 
+const savedReviewSchema = z.object({
+  id: z.string().min(1).max(200),
+  name: z.string().max(200),
+  prompt: z.string().max(MAX_INSTRUCTIONS),
+  runsOn: workerModelSelectionSchema,
+}).strict()
+
+export type SavedReview = z.output<typeof savedReviewSchema>
+
 function fontPresetSchema(key: FontPreferenceKey) {
   return z.string().refine((value) => isFontPreset(key, value), { message: `${key} must be a bundled preset` })
 }
@@ -152,7 +157,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
   themeCss: z.string().max(THEME_CSS_MAX_LENGTH).refine((css) => !themeCssLoadsFiles(css), { message: 'Theme CSS cannot load files: no @import, no image-set(), and url() only with data: or #id.' }).describe('Custom CSS that restyles Solus on desktop and web. Call solus_theme_read for the guide first. An empty string removes it.'),
   activeAgent: z.enum(AGENT_IDS).describe('The agent that new sessions start on. It does not change the agent of a conversation that has one.'),
   defaultPermissionMode: z.enum(PERMISSION_MODES),
-  notifications: notificationPreferencesPatchSchema.transform((patch) => mergeNotificationPreferences(DEFAULT_NOTIFICATION_PREFERENCES, patch)),
+  notifications: notificationSettingsSchema.describe('How Solus alerts the person. channels: toast, sound, and system alert, on or off. levels: the alert level of each group of notifications: loud (toast, sound, system alert), quiet (toast only), none. muted: the keys of the subjects that give no alert, for example session:<id>.'),
   defaultModels: z.record(z.string().max(MAX_MODEL_ID), z.string().max(MAX_MODEL_ID)).refine((value) => Object.keys(value).length <= 50).transform(models => Object.fromEntries(Object.entries(models).filter(([, model]) => model !== 'auto'))).describe('The model that a new session starts on, by agent id.'),
   modelOptionsByProvider: z.partialRecord(z.enum(AGENT_IDS), z.record(z.string().max(MAX_MODEL_ID), z.object({
     reasoningEffort: z.enum(REASONING_EFFORTS),
@@ -169,6 +174,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
     name: z.string().max(200),
     prompt: z.string().max(MAX_INSTRUCTIONS),
   }).strict()).max(100).describe('Saved review lenses (a name and a prompt). They show when the person starts a lens on a change.'),
+  savedReviews: z.array(savedReviewSchema).max(100).describe('Saved agent reviews (a name, a prompt, and the provider, model, and reasoning that run it). They show in the Agent review menu of a pull request, in this order.'),
   generatePrGuidesOnOpen: z.boolean(),
   responseStreamingMode: z.enum(['buffered', 'paragraph']).describe('How agent replies show. paragraph: each paragraph or code block shows when it is complete. buffered: each whole text segment shows when it is complete.'),
   rateLimitBehavior: z.enum(['ask', 'queue', 'continue', 'stop']).describe('What a run does at a provider rate limit. ask: hold the prompt and ask the person. queue: wait and try again at the reset. continue and stop: end the run and hold nothing (the two behave the same).'),
@@ -258,13 +264,40 @@ export function addShowMeLens(document: PersonalSettingsDocument): PersonalSetti
   return { ...document, savedLenses: [...lenses, structuredClone(SHOW_ME_LENS)] }
 }
 
+export const REVIEW_TEMPLATES: SavedReview[] = [
+  {
+    id: 'full-review',
+    name: 'Full review',
+    prompt: 'Review the whole change. Put bugs first, then risks for existing users, then code that can be simpler. Give the file and line for each comment.',
+    runsOn: { provider: 'claude-code', model: 'claude-opus-5-5', reasoningEffort: 'high' },
+  },
+  {
+    id: 'security',
+    name: 'Security',
+    prompt: 'Look for secrets in logs, missing permission checks, unsafe input, and data that leaves the host. Give the file and line, and the steps that show the problem.',
+    runsOn: { provider: 'claude-code', model: 'claude-fable-5-2', reasoningEffort: 'max' },
+  },
+  {
+    id: 'bugs-and-regressions',
+    name: 'Bugs and regressions',
+    prompt: 'Find changes that break behavior that works now. Read the callers of each changed function. For each bug, give the file and line, the input that shows it, and the wrong result.',
+    runsOn: { provider: 'codex', model: 'gpt-6.2-sol', reasoningEffort: 'high' },
+  },
+  {
+    id: 'test-coverage',
+    name: 'Test coverage',
+    prompt: 'List the new branches and states that no test runs. Suggest the smallest test for each one, and give the file where it belongs.',
+    runsOn: { provider: 'claude-code', model: 'claude-sonnet-5-5', reasoningEffort: 'medium' },
+  },
+]
+
 export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   voiceDictionary: DEFAULT_VOICE_DICTIONARY,
   themeMode: 'light',
   themeCss: '',
   activeAgent: 'claude-code',
   defaultPermissionMode: 'full-access',
-  notifications: DEFAULT_NOTIFICATION_PREFERENCES,
+  notifications: DEFAULT_NOTIFICATION_SETTINGS,
   defaultModels: {},
   modelOptionsByProvider: {},
   handoffHistoryTokens: 16_000,
@@ -273,6 +306,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   reviewReasoning: DEFAULT_REVIEW_REASONING,
   reviewGuideInstructions: '',
   savedLenses: [SHOW_ME_LENS],
+  savedReviews: REVIEW_TEMPLATES,
   generatePrGuidesOnOpen: false,
   responseStreamingMode: 'paragraph',
   rateLimitBehavior: 'ask',

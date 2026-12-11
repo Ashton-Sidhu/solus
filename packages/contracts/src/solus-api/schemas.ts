@@ -1,7 +1,7 @@
 import { sessionExecutionSchema } from '../session-execution'
 import { z } from 'zod'
 import { activitySchema } from '../activity'
-import { hubNotificationSchema } from '../notification-hub'
+import { NOTIFICATION_COUNT_CAP, NOTIFICATION_EVENTS_KEPT, solusNotificationSchema, subjectEventSchema } from '../notifications'
 import { resourceRoleSchema, shareSummarySchema } from '../sharing'
 import { sessionPlaceSchema, sessionStarterSchema } from '../session-starter'
 import { sessionAttachedFolderSchema } from '../projects'
@@ -481,23 +481,33 @@ export const workspaceActivityListSchema = z.strictObject({
 export type WorkspaceActivityList = z.infer<typeof workspaceActivityListSchema>
 
 
+export const workspaceNotificationSchema = solusNotificationSchema
+
 export const workspaceNotificationPageSchema = z.strictObject({
-  items: z.array(hubNotificationSchema).max(100),
+  items: z.array(workspaceNotificationSchema).max(100),
   nextCursor: z.string().max(2048).nullable(),
-}).meta({ description: "The caller's notifications at this home, newest first. Rows the caller may no longer open are left out before the page is cut." })
+}).meta({ description: "One view of the caller's notifications at this home, newest event first. Each notification is one subject. Subjects that the caller may no longer open are left out before the page is cut." })
 export type WorkspaceNotificationPage = z.infer<typeof workspaceNotificationPageSchema>
 
+export const workspaceNotificationEventsSchema = z.strictObject({
+  notification: workspaceNotificationSchema,
+  events: z.array(subjectEventSchema).max(NOTIFICATION_EVENTS_KEPT),
+}).meta({ description: 'One notification and its events, newest first. A home keeps the newest events only.' })
+export type WorkspaceNotificationEvents = z.infer<typeof workspaceNotificationEventsSchema>
+
 export const workspaceNotificationCountSchema = z.strictObject({
-  unread: z.number().int().min(0),
-  isCapped: z.boolean(),
-}).meta({ description: 'Unread, unarchived notifications the caller may open. The count stops at its cap.' })
+  needsYou: z.number().int().min(0).max(NOTIFICATION_COUNT_CAP),
+  unread: z.number().int().min(0).max(NOTIFICATION_COUNT_CAP),
+}).meta({ description: 'Notifications in the Inbox that need the caller, and notifications in the Inbox that the caller did not read. Only subjects that the caller may open count. Each count stops at its cap.' })
 
 export const workspaceNotificationReadSchema = z.strictObject({ read: z.boolean() })
-  .meta({ description: 'Set the read fact. Setting it again keeps the same state; it never touches the archive fact.' })
+  .meta({ description: 'Set the read fact of a notification and all its events. Setting it again keeps the same state; it never touches the done fact.' })
 export type WorkspaceNotificationRead = z.infer<typeof workspaceNotificationReadSchema>
 
-export const workspaceNotificationArchivedSchema = z.strictObject({ archived: z.boolean() })
-  .meta({ description: 'Archive or restore. Setting it again keeps the same state; it never touches the read fact.' })
-export type WorkspaceNotificationArchived = z.infer<typeof workspaceNotificationArchivedSchema>
+export const workspaceNotificationDoneSchema = z.strictObject({ done: z.boolean() })
+  .meta({ description: 'Remove a notification from the Inbox, or return it. A new event returns it too. Setting it again keeps the same state; it never touches the read fact.' })
+export type WorkspaceNotificationDone = z.infer<typeof workspaceNotificationDoneSchema>
 
-export const workspaceNotificationSchema = hubNotificationSchema
+export const workspaceNotificationActionSchema = z.strictObject({ actionId: z.string().min(1).max(256) })
+  .meta({ description: 'Run one action of a notification that an app made. The id in the path is the id of the event that offers the action. The app ran its declared operation with the stored input when this answers. An action that is gone, or an event that is resolved, answers 409.' })
+export type WorkspaceNotificationAction = z.infer<typeof workspaceNotificationActionSchema>

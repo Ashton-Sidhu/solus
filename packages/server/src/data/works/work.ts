@@ -9,6 +9,7 @@ import type {
   WorkRevisionSummary,
   WorkType,
 } from '@solus/contracts/types'
+import { subjectKey } from '@solus/contracts/notifications'
 import type { Attribution } from '@solus/contracts/user'
 import { workPreview } from '@solus/contracts/work-preview'
 import { afterDatabaseCommit, getDatabase, type Db } from '../../db/database'
@@ -26,7 +27,7 @@ import { workLiveBridge } from './work-live-bridge'
 import { storageForWork } from './work-storage'
 import { deleteActivityFor } from '../activity/activity'
 import { recordNewMentions } from '../activity/mentions'
-import { removeNotificationsFor } from '../notifications/store'
+import { resolve } from '../notifications/store'
 import { hostAttribution } from '../stored-attribution'
 import {
   REVISION_SUMMARY_COLUMNS,
@@ -138,7 +139,7 @@ async function changeBody(db: Db, row: WorkRow, write: WorkBodyWrite, checkpoint
 }
 
 async function writeBody(db: Db, row: WorkRow, body: { content: string; author: Attribution | null; title?: string }): Promise<{ contentVersion: number; contentHash: string }> {
-  await recordNewMentions(db, row.organization_id, { kind: 'work', id: row.id, title: body.title ?? row.title ?? undefined }, body.author ?? hostAttribution(), row.content ?? '', body.content)
+  await recordNewMentions(db, row.organization_id, { kind: 'work', id: row.id, title: body.title || row.title || 'Untitled' }, body.author ?? hostAttribution(), row.content ?? '', body.content)
   const contentVersion = row.content_version + 1
   const contentHash = documentContentHash(body.content)
   await db.run(sql`
@@ -383,7 +384,7 @@ export class Work implements WorkRecord {
     await getDatabase().transaction(async (db) => {
       const row = await workRow(db, this.#organizationId, this.id, true)
       if (!row) throw new Error(`Work not found: ${this.id}`)
-      await removeNotificationsFor(db, row.organization_id, { kind: 'work', workId: this.id })
+      await resolve(db, row.organization_id, subjectKey({ kind: 'work', workId: this.id }))
       await db.run(sql`UPDATE ${works} SET location = ${JSON.stringify(location)} WHERE id = ${this.id}`)
     })
   }
@@ -397,7 +398,7 @@ export class Work implements WorkRecord {
       await deleteEdgesOf(db, 'work', this.id)
       await deleteActivityFor({ kind: 'work', id: this.id }, db)
       await db.run(sql`DELETE FROM ${works} WHERE id = ${this.id}`)
-      await removeNotificationsFor(db, row.organization_id, { kind: 'work', workId: this.id })
+      await resolve(db, row.organization_id, subjectKey({ kind: 'work', workId: this.id }))
     })
   }
 }

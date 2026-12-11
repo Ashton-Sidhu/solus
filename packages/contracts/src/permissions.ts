@@ -241,7 +241,7 @@ const PERMISSION_OF_METHOD = {
   setupCheckAgentAuth: HOST_USE, setupListGithubRepos: HOST_USE,
   setupCloneProject: HOST_USE, setupSyncProject: HOST_USE, setupAdoptProject: HOST_USE, setupCreateProject: HOST_USE,
   setupHostReadiness: HOST_USE, setupCheckSshAccess: HOST_USE, hostUpdateStatus: HOST_USE,
-  notificationsCapability: HOST_USE, notificationsList: HOST_USE, notificationsCount: HOST_USE,
+  notificationsCapability: HOST_USE, notificationsList: HOST_USE, notificationsEvents: HOST_USE, notificationsCount: HOST_USE,
   workReviewInbox: HOST_USE, workReviewStates: HOST_USE, 
   atlassianStatus: HOST_USE, atlassianJiraProjects: HOST_USE,
   providerStatus: HOST_USE, providerViewer: HOST_USE, providerRepositories: HOST_USE, prList: HOST_USE,
@@ -406,7 +406,7 @@ export const RESOURCE_ACTION_OF_METHOD = {
   webhookUpdate: 'edit', webhookDelete: 'edit', webhookRotate: 'edit',
   webhookReplay: 'drive',
   webhookSendTest: 'drive',
-  notificationsSetRead: 'edit', notificationsSetArchived: 'edit',
+  notificationsSetRead: 'edit', notificationsSetDone: 'edit', notificationsRunAction: 'edit',
 } as const satisfies Partial<Record<RpcMethod, ResourceActionPath>>
 
 export type ResourceMethod = keyof typeof RESOURCE_ACTION_OF_METHOD
