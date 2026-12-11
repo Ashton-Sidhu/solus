@@ -1,8 +1,3 @@
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
 
 import { scopedThreadKey } from "../../../lib/scopedEntities";
@@ -11,7 +6,6 @@ import { usePendingTaskListActions } from "../../home/usePendingTaskListActions"
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../adaptive-workspace-context";
 import { openSettings } from "../../settings/settings-navigation";
 import { ThreadNavigationSidebar } from "../../threads/ThreadNavigationSidebar";
-import { useOpenThreadPullRequests } from "../../threads/use-open-thread-pull-requests";
 import { useSelectWorkspaceDetail } from "./useSelectWorkspaceDetail";
 
 type Route = { readonly name: string; readonly params?: object };
@@ -29,14 +23,7 @@ function selectedThreadKey(state: { readonly index: number; readonly routes: rea
   ) {
     return null;
   }
-  try {
-    return scopedThreadKey(
-      EnvironmentId.make(params.environmentId),
-      ThreadId.make(params.threadId),
-    );
-  } catch {
-    return null;
-  }
+  return scopedThreadKey(params.environmentId, params.threadId);
 }
 
 export function WorkspaceThreadSidebar() {
@@ -45,7 +32,6 @@ export function WorkspaceThreadSidebar() {
     useAdaptiveWorkspaceLayout();
   const { panes, primarySidebarSearchQuery } = useWorkspacePaneState();
   const selectDetail = useSelectWorkspaceDetail();
-  const openThreadPullRequests = useOpenThreadPullRequests();
   const selectedThread = useNavigationState(selectedThreadKey);
   const selectThreadRoute = (params: ReactNavigation.RootParamList["Thread"]) =>
     selectDetail({ name: "Thread", params });
@@ -58,37 +44,23 @@ export function WorkspaceThreadSidebar() {
       selectedThreadKey={selectedThread}
       onOpenSettings={() => openWorkspaceTab("settings")}
       onOpenEnvironmentSettings={() => openSettings(navigation, "SettingsEnvironments")}
-      onAddProject={(environmentId) => navigation.navigate("AddProject", environmentId
-        ? { environmentId: String(environmentId) } : undefined)}
-      onNewThreadInProject={(project: EnvironmentProject) =>
+      onAddProject={(hostId) => navigation.navigate("AddProject", hostId
+        ? { environmentId: hostId } : undefined)}
+      onNewSessionOnBranch={(row) =>
         selectThreadRoute({
           draft: {
             requestId: uuidv4(),
-            environmentId: String(project.environmentId),
-            projectId: String(project.id),
-            title: project.title,
-          },
-        })
-      }
-      onNewThreadOnBranch={(thread: EnvironmentThreadShell) =>
-        selectThreadRoute({
-          draft: {
-            requestId: uuidv4(),
-            environmentId: String(thread.environmentId),
-            projectId: String(thread.projectId),
-            branch: thread.branch,
-            worktreePath: thread.worktreePath,
+            environmentId: row.hostId,
+            projectId: row.placement.folderPath,
+            branch: row.record.branch,
+            worktreePath: row.record.isWorktree ? row.record.cwd : null,
           },
         })
       }
       onOpenPendingTask={openPendingTask}
-      onSelectThread={(thread) =>
-        selectThreadRoute({
-          environmentId: String(thread.environmentId),
-          threadId: String(thread.id),
-        })
+      onSelectSession={(row) =>
+        selectThreadRoute({ environmentId: row.hostId, threadId: row.sessionId })
       }
-      onOpenThreadPullRequests={openThreadPullRequests}
       onSearchQueryChange={setPrimarySidebarSearchQuery}
       searchQuery={primarySidebarSearchQuery}
     />

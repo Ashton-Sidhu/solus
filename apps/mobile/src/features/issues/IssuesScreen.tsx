@@ -1,30 +1,27 @@
-import { useAtom } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
+import { useNavigation } from "@react-navigation/native";
+import { useListened } from "@solus-mobile/app/app-context";
 import {
-  applyIssueContinuations,
-  groupIssues,
-  holdIssuePages,
-  issueFilterScopes,
-  issueOrder,
-  type EnvironmentIssueEntry,
-  type HeldIssuePage,
-} from "@t3tools/client-runtime/issue-list";
-import { issueTrackerDetailText } from "@t3tools/client-runtime/state/issue-trackers";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  IssueInvolvement,
-  IssueListInput,
-  IssueListSort,
-  IssueListState,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+  issueSearchQuery,
+  issueSourceNotices,
+  listedIssues,
+  nextSourceToContinue,
+  NO_ISSUE_FILTERS,
+  type HostIssues,
+  type IssueRow,
+  type IssueSort,
+  type IssueStateFilter,
+} from "@solus-mobile/features/issues/lib/issue-list";
+import { useHostQueryStates } from "@solus-mobile/app/use-host-query";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { shownValue, type LoadState } from "@solus-mobile/lib/host-query";
+import type { TaskInvolvement } from "@solus/contracts/task-data";
+import type { IssueList, IssueSummary } from "@solus/contracts/task-types";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { use, useMemo, useRef, useState, type ReactNode } from "react";
 import { Keyboard, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useNavigation } from "@react-navigation/native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -33,50 +30,45 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { usePaneRole } from "../../components/ui/Pane";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useContentTopInset } from "../../components/ui/useBarInset";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
-import { useProjects } from "../../state/entities";
-import { issueEnvironment, useIssueList } from "../../state/issues";
-import { useDebouncedValue } from "../../state/queries";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import { hostQueryScope, useHostQueryTargets } from "../../state/host-query-scope";
-import { useWorkspaceState } from "../../state/workspace";
+import { solus } from "../../runtime";
+import { useDebouncedValue } from "../files/useDebouncedValue";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
+import { issueSavedViewsPreference } from "@solus-mobile/features/preferences/device-preference-fields";
+import { SavedViewsMenu } from "../layout/workspace/SavedViewsMenu";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
-import { isSelectedIssueRow, issueParamsKey } from "./issueParams";
-import { IssueListRow } from "./IssueListRow";
 import type { PullRequestFilterMenu } from "../pull-requests/PullRequestListFilters";
-import { issueListFiltersAtom, issueSearchQuery } from "./issueListFilters";
-import { issueViewMatches } from "./issueSavedViews";
-import { SavedViewsMenu } from "../layout/workspace/SavedViewsMenu";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { solus } from "../../solus/runtime";
+import { IssueListRow } from "./IssueListRow";
+import { externalIssueParams, listedIssueParams } from "./issueParams";
+import { useIssueHosts } from "./issuePresentation";
+import { issueViewMatches } from "./issueSavedViews";
 
-const DEFAULT_ISSUE_LIST_INPUT = { state: "open", involvement: "all", limit: 50 } as const;
 const STATES = {
   open: msg("Open", { $context: "issue state" }),
   closed: msg("Closed", { $context: "issue state" }),
   all: msg("All states"),
-} as const satisfies Record<IssueListState, string>;
+} as const satisfies Record<IssueStateFilter, string>;
 const INVOLVEMENT = {
   all: msg("Everyone", { $context: "issue filter" }),
   assigned: msg("Assigned to you"),
   authored: msg("Opened by you"),
   mentioned: msg("Mentioning you"),
-} as const satisfies Record<IssueInvolvement, string>;
+} as const satisfies Record<TaskInvolvement, string>;
 const SORTS = {
   updated: msg("Recently updated"),
   created: msg("Newest", { $context: "sort order" }),
-} as const satisfies Record<IssueListSort, string>;
+} as const satisfies Record<IssueSort, string>;
 const FILTER_ROW_STYLE =
   Platform.OS === "android"
     ? { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 8, gap: 8 }
     : { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 10, gap: 8 };
+const NO_TASKS: readonly IssueSummary[] = [];
 
 function choices<Value extends string>(
   options: Readonly<Record<Value, string>>,
@@ -91,14 +83,7 @@ function choices<Value extends string>(
   }));
 }
 
-const rowKey = (item: EnvironmentIssueEntry) =>
-  issueParamsKey({
-    environmentId: item.environmentId,
-    projectId: item.projectId,
-    host: item.host,
-    scope: item.scope,
-    issueKey: item.key,
-  });
+const rowKey = (row: IssueRow) => row.key;
 
 export function IssuesScreen(
   props: {
@@ -111,8 +96,7 @@ export function IssuesScreen(
   const messages = useMessages();
   const primaryColumn = use(NativePrimaryColumnContext);
   const workspace = useWorkspaceTabs()!;
-  const { environments } = useWorkspaceState();
-  const projects = useProjects();
+  const hosts = useIssueHosts();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
   const columnSafeBottom = useNativeColumnLayoutMetrics()?.safeArea.bottom;
@@ -129,110 +113,122 @@ export function IssuesScreen(
   });
   const debouncedQuery = useDebouncedValue(issueSearchQuery(tab.query), 300);
   const query = tab.searchMode === "resting" ? "" : debouncedQuery;
-  const [state, setState] = useState<IssueListState>("open");
+  const [state, setState] = useState<IssueStateFilter>("open");
   const [planningStatus, setPlanningStatus] = useState<string | null>(null);
-  const selectState = (state: IssueListState) => {
+  const selectState = (state: IssueStateFilter) => {
     setState(state);
     setPlanningStatus(null);
   };
-  const [involvement, setInvolvement] = useState<IssueInvolvement>("all");
+  const [involvement, setInvolvement] = useState<TaskInvolvement>("all");
   const navigation = useNavigation();
-  const [{ labels, assignee }, setFilters] = useAtom(issueListFiltersAtom);
+  const { labels, assignee } = useListened(solus.issues.changes, solus.issues.filters);
   const { themeAppearance } = useAppearancePreferences();
-  const [sort, setSort] = useState<IssueListSort>("updated");
-  const listInput: IssueListInput = {
-    ...DEFAULT_ISSUE_LIST_INPUT,
-    state,
-    involvement,
-    ...(query ? { query } : {}),
-    ...(labels.length > 0 ? { labels } : {}),
-    ...(assignee === null ? {} : { assignee: assignee.login }),
-    ...(sort === "updated" ? {} : { sort }),
-  };
-  const capable = environments;
-  const connected = capable.filter((environment) => environment.connectionState === "connected");
+  const [sort, setSort] = useState<IssueSort>("updated");
+  const connected = useMemo(() => hosts.filter((host) => host.isReady), [hosts]);
   const [openingUrl, setOpeningUrl] = useState(false);
   const [issueUrl, setIssueUrl] = useState("");
-  const [issueHostId, setIssueHostId] = useState<EnvironmentId | null>(null);
-  const urlHosts = connected.filter(({ environmentId }) => solus.connections.may(environmentId, "host.use"));
-  const issueHost = urlHosts.find(({ environmentId }) => environmentId === issueHostId) ?? urlHosts[0];
+  const [issueHostId, setIssueHostId] = useState<string | null>(null);
+  const urlHosts = connected.filter((host) => host.mayWrite);
+  const issueHost = urlHosts.find((host) => host.id === issueHostId) ?? urlHosts[0];
   const address = URL.canParse(issueUrl.trim()) ? new URL(issueUrl.trim()) : null;
-  const canOpenUrl = !!issueHost && address?.protocol === "https:" &&
-    !address.username && !address.password && !address.port;
-  const targets = connected
-    .map((environment) => ({ environmentId: environment.environmentId, input: listInput }))
-    .sort((left, right) => left.environmentId.localeCompare(right.environmentId));
-  const list = useIssueList(targets);
+  const canOpenUrl =
+    !!issueHost &&
+    address?.protocol === "https:" &&
+    !address.username &&
+    !address.password &&
+    !address.port;
 
-  const [pagesAtom] = useState(() => Atom.make<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map()));
-  const [pages, setPages] = useAtom(pagesAtom);
-  const held = holdIssuePages(list.answers, pages);
-  const scopedTargets = useHostQueryTargets(targets);
-  const listKey = JSON.stringify(scopedTargets);
-  const activeListKey = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    activeListKey.current = listKey;
-    return () => { activeListKey.current = null; };
-  }, [listKey]);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const loading = useRef(false);
-  const continuable = [...held].filter(([, page]) => Object.keys(page.nextCursors).length > 0);
-  const moreFailure = [...held.values()].find((page) => page.moreFailure)?.moreFailure ?? null;
-  const needsRetry = continuable.some(([, page]) => page.moreFailed);
-  const loadMore = async (retry = false) => {
-    if (loading.current || continuable.length === 0 || (needsRetry && !retry)) return;
-    loading.current = true;
-    setLoadingMore(true);
-    const loaded = await Promise.all(
-      continuable.map(async ([environmentId, page]) => {
-        const target = scopedTargets.find((target) => target.environmentId === environmentId);
-        if (!target) return null;
-        const result = await executeAtomQuery(appAtomRegistry, issueEnvironment.list({
-          ...target,
-          input: { ...listInput, cursors: page.nextCursors },
-        }), { refresh: retry, reportFailure: false });
-        const failure = AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null;
-        return {
-          environmentId,
-          page,
-          result: AsyncResult.isFailure(result)
-            ? { failure: failure instanceof Error ? failure.message : m(msg("The next page failed.")) }
-            : result.value,
-        };
-      }),
+  const sources = useListened(solus.personal.changes, () => solus.personal.current().issueSources);
+  const isHostSearch = sources.length > 0 && (query !== "" || involvement !== "all");
+  const lists = useHostQueryStates(
+    solus.issues.list,
+    isHostSearch ? [] : connected.map((host) => solus.issues.list.key(host.id, { sources })),
+  );
+  const found = useHostQueryStates(
+    solus.issues.search,
+    isHostSearch
+      ? connected.map((host) => solus.issues.search.key(host.id, { sources, query, involvement }))
+      : [],
+  );
+  const reads: readonly LoadState<IssueSummary[] | IssueList>[] = isHostSearch ? found : lists;
+  const assigneeLogin = assignee?.login ?? null;
+  const { rows, planningStatuses } = useMemo(() => {
+    const answers: HostIssues[] = connected.map((host, index) => {
+      const hits = found[index];
+      const list = lists[index];
+      const tasks = hits
+        ? shownValue(hits)
+        : list && involvement === "all"
+          ? shownValue(list)?.tasks
+          : null;
+      return { hostId: host.id, tasks: tasks ?? NO_TASKS };
+    });
+    return listedIssues(answers, {
+      state,
+      planningStatus,
+      sort,
+      labels,
+      assignee: assigneeLogin,
+      query,
+    });
+  }, [connected, found, lists, involvement, state, planningStatus, sort, labels, assigneeLogin, query]);
+  const isLoading = reads.some((read) => read.kind !== "failed" && shownValue(read) === null);
+  const failure = reads.find((read) => read.kind === "failed");
+  const listError = failure
+    ? (errorDisplayMessage(failure.error, messages) ?? gt("Couldn't load issues"))
+    : null;
+
+  const continuable = connected.filter((host, index) => {
+    const list = lists[index];
+    return list !== undefined && nextSourceToContinue(shownValue(list)) !== null;
+  });
+  const isLoadingMore = useListened(solus.issues.changes, () =>
+    connected.some((host) => solus.issues.isContinuing(host.id)),
+  );
+  const moreFailure = useListened(
+    solus.issues.changes,
+    () =>
+      connected.map((host) => solus.issues.continueErrorOf(host.id)).find((error) => error) ?? null,
+  );
+  const loadMore = (isRetry = false) => {
+    if (moreFailure && !isRetry) return;
+    for (const host of continuable) void solus.issues.loadMore(host.id, { sources });
+  };
+  const [isRefreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    await Promise.all(
+      connected.map((host) =>
+        isHostSearch
+          ? solus.issues.search.refresh(
+              solus.issues.search.key(host.id, { sources, query, involvement }),
+            )
+          : solus.issues.refresh(host.id, { sources }),
+      ),
     );
-    loading.current = false;
-    setLoadingMore(false);
-    if (activeListKey.current !== listKey ||
-        scopedTargets.some(({ environmentId, scope }) => hostQueryScope(environmentId) !== scope)) return;
-    setPages((current) =>
-      applyIssueContinuations(current, list.readAnswers(), loaded.filter((result) => result !== null)),
-    );
+    setRefreshing(false);
   };
 
-  const groups = groupIssues(held, query, projects, sort);
-  const rows = groups.flatMap((group) => group.rows);
-  const planningStatuses = [...new Set(rows.flatMap(({ solusPlanningStatus }) =>
-    solusPlanningStatus !== undefined ? [solusPlanningStatus] : [],
-  ))].sort((a, b) => a.localeCompare(b));
   const planningStatusActions = [
-    { id: "status", title: gt("All planning statuses"), state: planningStatus === null ? "on" as const : "off" as const },
+    {
+      id: "status",
+      title: gt("All planning statuses"),
+      state: planningStatus === null ? ("on" as const) : ("off" as const),
+    },
     ...planningStatuses.map((name) => ({
-      id: `status:${name}`, title: name, state: name === planningStatus ? "on" as const : "off" as const,
+      id: `status:${name}`,
+      title: name,
+      state: name === planningStatus ? ("on" as const) : ("off" as const),
     })),
   ];
-  const entries = rows.filter((row) => planningStatus === null ||
-    row.solusPlanningStatus === planningStatus).sort(issueOrder(sort));
-  const filterScopes = issueFilterScopes(held, projects);
   const notices = [
-    ...(entries.length > 0 && list.error ? [list.error] : []),
-    ...groups.flatMap((group) => [
-      ...(group.tracker.configured
-        ? []
-        : [
-            `${group.tracker.host}: ${group.tracker.detail === null ? gt("This tracker cannot be read.") : issueTrackerDetailText(group.tracker.detail, messages)}`,
-          ]),
-      ...group.errors.map((error) => `${error.projectTitle}: ${error.message}`),
+    ...new Set([
+      ...(rows.length > 0 && listError ? [listError] : []),
+      ...lists.flatMap((list) =>
+        issueSourceNotices(shownValue(list)?.sources).flatMap((notice) =>
+          notice.message === null ? [] : [`${notice.label}: ${notice.message}`],
+        ),
+      ),
     ]),
   ];
 
@@ -240,38 +236,16 @@ export function IssuesScreen(
   const sidebar = props.sidebar === true || (primaryColumn !== null && paneRole === "sidebar");
   const selectedKey = props.selectedIssueKey ?? primaryColumn?.selectedIssueKey;
   const selectDetail = useSelectWorkspaceDetail();
-  const selectIssue = (item: EnvironmentIssueEntry) => {
+  const selectIssue = (row: IssueRow) => {
     Keyboard.dismiss();
-    selectDetail({
-      name: "Issue",
-      params: {
-        environmentId: String(item.environmentId),
-        projectId: String(item.projectId),
-        tracker: item.tracker,
-        host: item.host,
-        scope: item.scope,
-        issueKey: item.key,
-        initialSummary: item,
-      },
-    });
+    selectDetail({ name: "Issue", params: listedIssueParams(row.hostId, row.task) });
   };
   const openIssueUrl = () => {
     if (!canOpenUrl || !address || !issueHost) return;
     Keyboard.dismiss();
     setOpeningUrl(false);
     setIssueUrl("");
-    selectDetail({
-      name: "Issue",
-      params: {
-        environmentId: issueHost.environmentId,
-        projectId: "~",
-        tracker: "external",
-        host: address.hostname,
-        scope: address.hostname,
-        issueKey: address.href,
-        issueUrl: address.href,
-      },
-    });
+    selectDetail({ name: "Issue", params: externalIssueParams(issueHost.id, address) });
   };
   const scrollToTop = () =>
     void listRef.current?.scrollToOffset({ offset: -contentTopInset, animated: false });
@@ -329,17 +303,17 @@ export function IssuesScreen(
           ],
           onSelect: (id) => {
             const [field, value] = id.split(":");
-            if (field === "state") selectState(value as IssueListState);
+            if (field === "state") selectState(value as IssueStateFilter);
             if (field === "status") setPlanningStatus(id.startsWith("status:") ? id.slice(7) : null);
-            if (field === "involvement") setInvolvement(value as IssueInvolvement);
-            if (field === "sort") setSort(value as IssueListSort);
+            if (field === "involvement") setInvolvement(value as TaskInvolvement);
+            if (field === "sort") setSort(value as IssueSort);
             if (field === "labels" || field === "assignee")
-              navigation.navigate("IssueFilterSearch", { kind: field, scopes: filterScopes });
+              navigation.navigate("IssueFilterSearch", { kind: field });
             if (field === "reset") {
               selectState("open");
               setInvolvement("all");
               setSort("updated");
-              setFilters({ labels: [], assignee: null });
+              solus.issues.setFilters(NO_ISSUE_FILTERS);
             }
           },
           customized,
@@ -350,17 +324,17 @@ export function IssuesScreen(
     <View className={sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
       <LegendList
         ref={listRef}
-        data={entries}
+        data={rows}
         extraData={selectedKey}
         keyExtractor={rowKey}
         estimatedItemSize={84}
         drawDistance={1_000}
-        onEndReached={() => void loadMore()}
+        onEndReached={() => loadMore()}
         onEndReachedThreshold={0.5}
         refreshControl={
           <RefreshControl
-            refreshing={list.isPending && list.answers.length > 0}
-            onRefresh={list.refresh}
+            refreshing={isRefreshing}
+            onRefresh={() => void refresh()}
             progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
           />
         }
@@ -388,7 +362,7 @@ export function IssuesScreen(
           <IssueListRow
             item={item}
             onSelect={selectIssue}
-            selected={isSelectedIssueRow(selectedKey, item)}
+            selected={selectedKey === item.key}
             sidebar={sidebar}
           />
         )}
@@ -406,8 +380,7 @@ export function IssuesScreen(
               }
             >
               <SavedViewsMenu
-                read={(preferences) => preferences.issueSavedViews}
-                write={(issueSavedViews) => ({ issueSavedViews })}
+                field={issueSavedViewsPreference}
                 list="issue"
                 suggestedName={involvement === "assigned" ? gt("Issues Assigned to Me") : ""}
                 matches={issueViewMatches}
@@ -423,7 +396,7 @@ export function IssuesScreen(
                   selectState(view.state);
                   setInvolvement(view.involvement);
                   setSort(view.sort);
-                  setFilters({ labels: view.labels, assignee: view.assignee });
+                  solus.issues.setFilters({ labels: view.labels, assignee: view.assignee });
                   const viewQuery = view.query.trim();
                   workspace.dispatch(
                     viewQuery
@@ -440,7 +413,7 @@ export function IssuesScreen(
                 accessibilityLabel={gt("Filter by state")}
                 actions={choices(STATES, state, messages)}
                 onSelect={(id) => {
-                  selectState(id as IssueListState);
+                  selectState(id as IssueStateFilter);
                   scrollToTop();
                 }}
               />
@@ -462,7 +435,7 @@ export function IssuesScreen(
                 accessibilityLabel={gt("Filter by involvement")}
                 actions={choices(INVOLVEMENT, involvement, messages)}
                 onSelect={(id) => {
-                  setInvolvement(id as IssueInvolvement);
+                  setInvolvement(id as TaskInvolvement);
                   scrollToTop();
                 }}
               />
@@ -479,9 +452,7 @@ export function IssuesScreen(
                 glass
                 colorScheme={themeAppearance}
                 accessibilityLabel={gt("Filter by label")}
-                onPress={() =>
-                  navigation.navigate("IssueFilterSearch", { kind: "labels", scopes: filterScopes })
-                }
+                onPress={() => navigation.navigate("IssueFilterSearch", { kind: "labels" })}
               />
               <Chip
                 label={assignee === null ? gt("Assignee") : (assignee.name ?? assignee.login)}
@@ -490,12 +461,7 @@ export function IssuesScreen(
                 glass
                 colorScheme={themeAppearance}
                 accessibilityLabel={gt("Filter by assignee")}
-                onPress={() =>
-                  navigation.navigate("IssueFilterSearch", {
-                    kind: "assignee",
-                    scopes: filterScopes,
-                  })
-                }
+                onPress={() => navigation.navigate("IssueFilterSearch", { kind: "assignee" })}
               />
               <ListFilterMenu
                 label={messages(SORTS[sort])}
@@ -503,7 +469,7 @@ export function IssuesScreen(
                 accessibilityLabel={gt("Sort issues")}
                 actions={choices(SORTS, sort, messages)}
                 onSelect={(id) => {
-                  setSort(id as IssueListSort);
+                  setSort(id as IssueSort);
                   scrollToTop();
                 }}
               />
@@ -524,10 +490,10 @@ export function IssuesScreen(
                     <View className="flex-row flex-wrap gap-2">
                       {urlHosts.map((host) => (
                         <Chip
-                          key={host.environmentId}
-                          label={host.environmentLabel}
-                          selected={issueHost?.environmentId === host.environmentId}
-                          onPress={() => setIssueHostId(host.environmentId)}
+                          key={host.id}
+                          label={host.label}
+                          selected={issueHost?.id === host.id}
+                          onPress={() => setIssueHostId(host.id)}
                         />
                       ))}
                     </View>
@@ -561,22 +527,22 @@ export function IssuesScreen(
           </>
         }
         ListFooterComponent={
-          loadingMore ? (
+          isLoadingMore ? (
             <View className="items-center py-5">
               <AppActivityIndicator
                 colorClassName="accent-icon"
                 accessibilityLabel={gt("Loading more issues")}
               />
             </View>
-          ) : needsRetry ? (
+          ) : moreFailure ? (
             <View className="items-center gap-2 px-8 py-4">
-              {moreFailure ? (
-                <Text className="text-xs text-foreground-muted">{moreFailure}</Text>
-              ) : null}
+              <Text className="text-xs text-foreground-muted">
+                {errorDisplayMessage(moreFailure, messages) ?? gt("The next page failed.")}
+              </Text>
               <Button
                 label={gt("Try again")}
                 accessibilityLabel={gt("Retry loading more issues")}
-                onPress={() => void loadMore(true)}
+                onPress={() => loadMore(true)}
               />
             </View>
           ) : continuable.length > 0 ? (
@@ -584,13 +550,13 @@ export function IssuesScreen(
               <Button
                 label={gt("Load more")}
                 accessibilityLabel={gt("Load more issues")}
-                onPress={() => void loadMore()}
+                onPress={() => loadMore()}
               />
             </View>
           ) : undefined
         }
         ListEmptyComponent={
-          list.isPending && list.answers.length === 0 ? (
+          isLoading ? (
             <View className="items-center py-12">
               <AppActivityIndicator colorClassName="accent-icon" />
             </View>
@@ -598,27 +564,23 @@ export function IssuesScreen(
             <View className="px-8 py-12">
               <EmptyState
                 title={
-                  list.error
+                  listError
                     ? gt("Couldn't load issues")
                     : connected.length > 0
                       ? query
                         ? gt("No results")
                         : gt("No matching issues")
-                      : capable.length > 0
+                      : hosts.length > 0
                         ? gt("Environment offline")
-                        : environments.length > 0
-                          ? gt("Issues unavailable")
-                          : gt("Connect an environment")
+                        : gt("Connect an environment")
                 }
                 detail={
-                  list.error ??
+                  listError ??
                   (connected.length > 0
                     ? gt("Issues from your environments' projects appear here.")
-                    : capable.length > 0
+                    : hosts.length > 0
                       ? gt("Reconnect to load issues.")
-                      : environments.length > 0
-                        ? gt("Update the environment's Solus server to browse issues.")
-                        : gt("Add an environment in Settings to browse its issues."))
+                      : gt("Add an environment in Settings to browse its issues."))
                 }
                 variant="plain"
               />

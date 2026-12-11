@@ -1,3 +1,4 @@
+import { useListened } from "@solus-mobile/app/app-context";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
@@ -20,7 +21,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { cn } from "../../lib/cn";
 import { CompactVoiceWaveform, DictationElapsedTime } from "./ComposerDictationControl";
-import { useGlobalVoiceInput } from "./VoiceInputProvider";
+import { useGlobalVoiceInput, voiceInput } from "./VoiceInputProvider";
 import { resolveVoiceComposerPresentation } from "./voiceInputPresentation";
 
 const PILL_HEIGHT = 36;
@@ -35,17 +36,8 @@ const MORPH_TIMING = {
 const ENTERING = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
 
 export function GlobalVoiceInputControl(props: { readonly children: ReactNode }) {
-  const voice = useGlobalVoiceInput();
+  const visible = useListened(voiceInput.changes, () => voiceInput.isActiveAwayFromOwner);
   const [expanded, setExpanded] = useState(false);
-  const resolveMessage = useMessages();
-  const presentation = resolveVoiceComposerPresentation(
-    voice.state,
-    voice.elapsedSeconds,
-    resolveMessage,
-  );
-  const visible =
-    presentation.statusLabel !== null &&
-    !(voice.ownerKey && voice.focusedOwners.has(voice.ownerKey));
   if (!visible && expanded) setExpanded(false);
   const pill = visible ? (
     <EdgeDictationPill expanded={expanded} onExpandedChange={setExpanded} />

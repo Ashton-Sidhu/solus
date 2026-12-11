@@ -1,67 +1,61 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { useAtomValue } from "@effect/atom-react";
+import { useListened } from "@solus-mobile/app/app-context";
+import { useHostQuery } from "@solus-mobile/app/use-host-query";
+import { reviewGuideState } from "@solus-mobile/features/prs/lib/pull-request-guide-state";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import type { PullRequest } from "@solus/contracts/providers";
 import { useFocusEffect } from "@react-navigation/native";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react-native";
-import { useCallback, useRef, useState } from "react";
-import { useWorkspaceEnvironments } from "../../../state/workspace";
-import { usePullRequestConnected } from "../usePullRequestConnected";
-import { composerPullRequests } from "../../../state/pull-requests";
-import { useEnvironmentQuery } from "../../../state/query";
+import { useMessages } from "gt-react-native";
+import { useCallback } from "react";
 
-import { useAtomCommand } from "../../../state/use-atom-command";
-import { pullRequestTarget, type PullRequestParams } from "../usePullRequestDiff";
-import { m } from "../../../i18n/messages";
+import { solus } from "../../../runtime";
+import { usePullRequestConnected } from "../usePullRequestConnected";
+import { usePullRequestRef, type PullRequestParams } from "../pullRequestRef";
 
 export function useReviewGuidesEnabled(params: PullRequestParams) {
-  return useWorkspaceEnvironments().some(
-    (environment) => environment.environmentId === params.environmentId && environment.isEnabled,
+  return useListened(
+    solus.registry.changes,
+    () => solus.registry.host(params.environmentId) !== undefined,
   );
 }
 
-export function useReviewGuide(params: PullRequestParams, visible = true) {
-  const target = pullRequestTarget(params);
+export function useReviewGuide(params: PullRequestParams, pr: PullRequest | null, visible = true) {
+  const guides = solus.pullRequestGuides;
+  const ref = usePullRequestRef(params);
+  const messages = useMessages();
   const enabled = useReviewGuidesEnabled(params);
-  const query = useEnvironmentQuery(enabled ? composerPullRequests.reviewGuide(target) : null);
-  const connected = usePullRequestConnected(target.environmentId);
-  const permitted = useAtomValue(
-    composerPullRequests.generateReviewGuide.permissionAtom(target.environmentId),
+  const key = enabled && visible && pr ? guides.guideKey(ref, pr) : null;
+  const query = useHostQuery(guides.guides, key);
+  const connected = usePullRequestConnected(ref.hostId);
+  const permitted = useListened(solus.connections.changes, () =>
+    solus.connections.may(ref.hostId, "host.use"),
   );
+  const starting = useListened(guides.changes, () => guides.isStarting(ref));
+  const startError = useListened(guides.changes, () => guides.startErrorOf(ref));
   const canWrite = connected && permitted;
-  const generate = useAtomCommand(composerPullRequests.generateReviewGuide, {
-    reportFailure: false,
-  });
-  const [starting, setStarting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const pending = useRef(false);
-  const running = starting || query.data?.run?._tag === "Running";
-  const refresh = query.refresh;
+  const state = pr ? reviewGuideState(query.data, pr) : null;
+  const running = starting || state?.running === true;
   useFocusEffect(
     useCallback(() => {
-      if (!connected || !enabled || !visible) return;
-      refresh();
-      if (!running) return;
-      const timer = setInterval(refresh, 5_000);
-      return () => clearInterval(timer);
-    }, [connected, enabled, visible, refresh, running]),
+      if (key !== null) void guides.guides.load(key);
+    }, [guides, key]),
   );
-  const write = async () => {
-    if (!enabled || !canWrite || running || pending.current) return;
-    pending.current = true;
-    setStarting(true);
-    setError(null);
-    const result = await generate(target);
-    pending.current = false;
-    setStarting(false);
-    if (AsyncResult.isFailure(result)) {
-      const cause = squashAtomCommandFailure(result);
-      setError(
-        cause instanceof Error
-          ? (errorDisplayMessage(cause, m) ?? cause.message)
-          : m(msg("Could not start the review guide.")),
-      );
-    }
+  const write = () => {
+    if (!enabled || !canWrite || running || !pr) return;
+    void guides.request(ref, pr);
   };
-  return { ...query, enabled, canWrite, running, write, startError: error };
+  const status = query.data?.status ?? null;
+  return {
+    data: query.data,
+    guide: state?.guide ?? null,
+    stale: state?.stale === true,
+    failure: state?.failure ?? null,
+    startedAt: running && status ? status.updatedAt : null,
+    error: query.error ? (errorDisplayMessage(query.error, messages) ?? query.error.message) : null,
+    refresh: query.refresh,
+    enabled,
+    canWrite,
+    running,
+    write,
+    startError,
+  };
 }

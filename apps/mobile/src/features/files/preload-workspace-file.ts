@@ -1,42 +1,22 @@
-import { fileAccountScope, mobileHost } from "../../state/mobile-host";
-import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
-import {
-  isWorkspaceBrowserPreviewPath,
-  isWorkspaceImagePreviewPath,
-} from "@t3tools/shared/filePreview";
+import { isWorkspaceBrowserPreviewPath } from "@solus-mobile/lib/shared/filePreview";
+import { isWorkspaceImagePreviewPath } from "@solus-mobile/lib/shared/mediaPreview";
 
-import { appAtomRegistry } from "../../state/atom-registry";
-import { readEntry } from "../../solus/checkout-files";
+import { solus } from "../../runtime";
 import { isVideoPreviewFile } from "./filePath";
 import { prepareSourceFileDocument } from "./source-file-document";
-import { sourceHighlightAtom } from "./sourceHighlightingState";
+import { MAX_IMMEDIATE_HIGHLIGHT_CHARACTERS, sourceHighlight } from "./sourceHighlightingState";
 import type { HighlightScheme } from "../../lib/highlights";
 
-const inFlightPreloads = new Map<string, Promise<void>>();
-const MAX_HIGHLIGHT_PRELOAD_CHARACTERS = 256 * 1024;
-
-function preloadKey(input: {
-  readonly cwd: string;
-  readonly environmentId: EnvironmentId;
-  readonly relativePath: string;
-}): string {
-  return JSON.stringify([
-    appAtomRegistry.get(fileAccountScope).key,
-    input.environmentId,
-    input.cwd,
-    input.relativePath,
-  ]);
-}
+const inFlightPreloads = new Set<string>();
 
 export function preloadWorkspaceFileContents(input: {
   readonly cwd: string;
-  readonly environmentId: EnvironmentId;
+  readonly hostId: string;
   readonly relativePath: string;
   readonly theme: HighlightScheme;
 }): void {
   if (
-    !appAtomRegistry.get(mobileHost(input.environmentId))?.canReadFiles ||
+    !solus.connections.may(input.hostId, "host.files.read") ||
     isWorkspaceBrowserPreviewPath(input.relativePath) ||
     isWorkspaceImagePreviewPath(input.relativePath) ||
     isVideoPreviewFile(input.relativePath)
@@ -44,47 +24,28 @@ export function preloadWorkspaceFileContents(input: {
     return;
   }
 
-  const key = preloadKey(input);
+  const key = solus.files.previewKey(input.hostId, input.cwd, input.relativePath);
   if (inFlightPreloads.has(key)) {
     return;
   }
-
-  const preload = executeAtomQuery(
-    appAtomRegistry,
-    readEntry({
-      accountKey: appAtomRegistry.get(fileAccountScope).key,
-      environmentId: input.environmentId,
-      input: { cwd: input.cwd, relativePath: input.relativePath },
-    }),
-    {
-      label: "workspace file preload",
-      reportDefect: false,
-      reportFailure: false,
-    },
-  )
-    .then(async (result) => {
-      if (result._tag === "Success" && result.value.kind === "text") {
-        const document = prepareSourceFileDocument(result.value.contents);
-        if (document.contents.length <= MAX_HIGHLIGHT_PRELOAD_CHARACTERS) {
-          await executeAtomQuery(
-            appAtomRegistry,
-            sourceHighlightAtom({
-              path: input.relativePath,
-              contents: document.contents,
-              theme: input.theme,
-            }),
-            {
-              label: "workspace source highlight preload",
-              reportDefect: false,
-              reportFailure: false,
-            },
-          );
+  inFlightPreloads.add(key);
+  void solus.files.previews
+    .fetch(key)
+    .then(
+      (preview) => {
+        if (preview.kind !== "text") return;
+        const document = prepareSourceFileDocument(preview.contents);
+        if (document.contents.length <= MAX_IMMEDIATE_HIGHLIGHT_CHARACTERS) {
+          sourceHighlight({
+            path: input.relativePath,
+            contents: document.contents,
+            theme: input.theme,
+          });
         }
-      }
-    })
+      },
+      () => {},
+    )
     .finally(() => {
       inFlightPreloads.delete(key);
     });
-
-  inFlightPreloads.set(key, preload);
 }

@@ -1,5 +1,5 @@
-import { githubEmojiAliases } from "@t3tools/client-runtime/pull-request-markdown";
-import type { ReferenceAutolink } from "@t3tools/client-runtime/source-control-clients";
+import { githubReferenceAutolinks } from "@solus-mobile/lib/source-control/github-links";
+import { githubEmojiAliases } from "@solus-mobile/lib/source-control/pull-request-markdown";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
@@ -30,14 +30,36 @@ const UNLINKED_TYPES = new Set([
   "definition",
 ]);
 
+type NativePullRequestMarkdown = {
+  readonly markdown: string;
+  readonly sourceOffset: (offset: number) => number;
+};
+
+const CACHE_LIMIT = 400;
+const cache = new Map<string, NativePullRequestMarkdown>();
+
 export function nativePullRequestMarkdown(
   markdown: string,
-  autolinks: ((text: string) => ReadonlyArray<ReferenceAutolink>) | null,
+  repositoryUrl: string | null,
   githubEmoji: boolean,
-): { readonly markdown: string; readonly sourceOffset: (offset: number) => number } {
+): NativePullRequestMarkdown {
+  const key = `${repositoryUrl ?? ""}\u0000${githubEmoji ? 1 : 0}\u0000${markdown}`;
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const rewritten = rewriteMarkdown(markdown, repositoryUrl, githubEmoji);
+  if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+  cache.set(key, rewritten);
+  return rewritten;
+}
+
+function rewriteMarkdown(
+  markdown: string,
+  repositoryUrl: string | null,
+  githubEmoji: boolean,
+): NativePullRequestMarkdown {
   const [bom, source] = splitLeadingBom(markdown);
   const unchanged = { markdown: source, sourceOffset: (offset: number) => bom.length + offset };
-  if (autolinks === null && !githubEmoji) return unchanged;
+  if (repositoryUrl === null && !githubEmoji) return unchanged;
   const edits: { start: number; end: number; value: string }[] = [];
   const visit = (node: MarkdownNode, inLink: boolean) => {
     const labelled = source[node.position?.start.offset ?? -1] === "[";
@@ -52,7 +74,9 @@ export function nativePullRequestMarkdown(
       if (start === undefined || end === undefined) return;
       const text = source.slice(start, end);
       const found: { start: number; end: number; value: string }[] = [];
-      for (const link of inLink ? [] : (autolinks?.(text) ?? [])) {
+      for (const link of inLink || repositoryUrl === null
+        ? []
+        : githubReferenceAutolinks(text, repositoryUrl)) {
         found.push({
           start: start + link.index,
           end: start + link.index + link.text.length,

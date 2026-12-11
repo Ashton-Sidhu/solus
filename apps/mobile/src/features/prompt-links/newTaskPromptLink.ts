@@ -1,4 +1,3 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Dialog from "../../components/ui/Dialog";
 import {
   StackActions,
@@ -6,48 +5,33 @@ import {
   type PartialState,
   type StackActionType,
 } from "@react-navigation/native";
-import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
-import {
-  findPromptLinkProjects,
-  findPromptLinkPullRequestThread,
-  resolvePromptLinkModelSelection,
-} from "@t3tools/client-runtime/prompt-links";
-import {
-  executeAtomQuery,
-  isAtomCommandInterrupted,
-  runAtomCommand,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { HOME_FOLDER_PATH } from "@solus-mobile/features/workspace/folder-choices";
+import { settle } from "@solus-mobile/lib/settle";
 import type {
   LinkedPrompt,
   PromptLinkPullRequest,
   PromptLinkRepository,
-} from "@t3tools/shared/promptLinks";
-import { parseNewThreadLink } from "@t3tools/shared/promptLinksCopy";
-import { Atom, type AsyncResult } from "effect/reactivity";
+} from "@solus-mobile/lib/shared/promptLinks";
+import { parseNewThreadLink } from "@solus-mobile/lib/shared/promptLinksCopy";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
 import { findLinkedRoute, findStackRoute, updateLinkedRoute } from "../../lib/appLinking";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { scopedThreadKey } from "../../lib/scopedEntities";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentProjects, projectEnvironment } from "../../state/projects";
-import { composerPullRequests } from "../../state/pull-requests";
-import { environmentServerConfigsAtom } from "../../state/server";
-import { environmentThreadShells } from "../../state/threads";
+import { solus } from "../../runtime";
 import {
   createNewTaskDraft,
   setComposerDraftText,
   updateComposerDraftSettings,
-  waitForComposerDraftsLoaded,
-} from "../../state/use-composer-drafts";
-import { workspaceConnections, workspaceStateAtom } from "../../state/workspace";
+} from "../threads/composer-drafts";
+import { folderChoices, hostRows } from "../layout/workspace/host-stores";
 import { applyLinkedPromptToThreadDraft, showPromptLinkNotice } from "./prompt-link-actions";
 import {
-  latestThreadEnvironmentIds,
+  areHostsSettled,
+  findPromptLinkFolders,
+  findPromptLinkPullRequestSession,
+  latestSessionHostIds,
   promptLinkNotice,
   promptLinkRepositoryName,
   promptLinkScratchEnvironmentId,
@@ -55,7 +39,6 @@ import {
   stepPendingPromptLink,
   withoutPromptLinkParams,
 } from "./prompt-link-model";
-
 
 const NEW_TASK_ROUTE = "NewTaskProject";
 const NEW_TASK_ROUTES = [NEW_TASK_ROUTE];
@@ -67,21 +50,34 @@ type LinkedDraftRequest = {
   readonly pullRequest: PromptLinkPullRequest | null;
 };
 
+type DraftFolder = {
+  readonly hostId: string;
+  readonly path: string;
+  readonly title: string;
+};
 
-const shellsSettledAtom = Atom.make((get) => {
-  const workspace = get(workspaceStateAtom);
-  return !(
-    workspace.isLoadingConnections ||
-    workspace.hasPendingShellSnapshot ||
-    workspace.connectingEnvironments.some(
-      (environment) =>
-        environment.connectionState === "connecting" || environment.connectionError === null,
-    )
-  );
-}).pipe(Atom.withLabel("mobile:prompt-link-shells-settled"));
+function hostsSettled(): boolean {
+  return areHostsSettled({
+    isRegistryReady:
+      solus.registry.listState() === "ready" && solus.registry.directoryState() === "ready",
+    hosts: hostRows.rows(),
+    sessionListOf: (hostId) => solus.threads.stateOf(hostId),
+  });
+}
+
+function subscribeHosts(listener: () => void): () => void {
+  const stops = [
+    solus.registry.changes.subscribe(listener),
+    hostRows.changes.subscribe(listener),
+    solus.threads.changes.subscribe(listener),
+  ];
+  return () => {
+    for (const stop of stops) stop();
+  };
+}
 
 let pendingLink: string | null = null;
-let stopWaitingForShells: (() => void) | null = null;
+let stopWaitingForHosts: (() => void) | null = null;
 
 export function takeNewTaskPromptLink(
   state: PartialState<NavigationState> | undefined,
@@ -102,22 +98,22 @@ export function resolvePendingNewTaskPromptLink(state: NavigationState | undefin
   if (pendingLink === null) return;
   const step = stepPendingPromptLink(pendingLink, {
     screenOnStack: findStackRoute(state, NEW_TASK_ROUTE)?.focused === true,
-    ready: appAtomRegistry.get(shellsSettledAtom),
+    ready: hostsSettled(),
   });
   if (step.pending === null) dropPendingLink();
   else pendingLink = step.pending;
   if (step.resolve !== null) resolveLink(step.resolve);
   else if (step.pending !== null) {
-    stopWaitingForShells ??= appAtomRegistry.subscribe(shellsSettledAtom, (settled) => {
-      if (settled) resolvePendingNewTaskPromptLink(rootNavigationRef.getRootState());
+    stopWaitingForHosts ??= subscribeHosts(() => {
+      if (hostsSettled()) resolvePendingNewTaskPromptLink(rootNavigationRef.getRootState());
     });
   }
 }
 
 function dropPendingLink(): void {
   pendingLink = null;
-  stopWaitingForShells?.();
-  stopWaitingForShells = null;
+  stopWaitingForHosts?.();
+  stopWaitingForHosts = null;
 }
 
 function dispatchFromNewTask(action: StackActionType): void {
@@ -131,87 +127,48 @@ function dispatchFromNewTask(action: StackActionType): void {
   });
 }
 
-function runQuery<A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>) {
-  return executeAtomQuery(appAtomRegistry, atom, {
-    label: atom.label?.[0] ?? "atom query",
-    reportFailure: false,
+async function pullRequestBranch(
+  folder: DraftFolder,
+  pullRequest: PromptLinkPullRequest,
+): Promise<{ readonly branch: string; readonly url: string } | null> {
+  const connection = solus.connections.connection(folder.hostId);
+  if (!connection) return null;
+  const result = await settle(async () => {
+    const repo = await solus.pullRequests.repository(folder.hostId, folder.path, connection);
+    return connection.api.prGetOverview(
+      { repo, number: pullRequest.number },
+      { includeCommits: false },
+    );
   });
+  if (!result.ok) return null;
+  const { baseRepo, headRef, url } = result.value.pullRequest;
+  const isSameRepository =
+    `${baseRepo.owner}/${baseRepo.repo}`.toLowerCase() ===
+    promptLinkRepositoryName(pullRequest).toLowerCase();
+  return isSameRepository ? { branch: headRef, url } : null;
 }
 
-function writeDraft(
-  draftKey: string,
-  environmentId: EnvironmentId,
-  request: LinkedDraftRequest,
-): boolean {
-  if (request.prompt) setComposerDraftText(draftKey, request.prompt.text);
-  if (request.provider === null) return false;
-  const resolved = resolvePromptLinkModelSelection(
-    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.providers ?? [],
-    { provider: request.provider, model: request.model },
-  );
-  if (resolved) updateComposerDraftSettings(draftKey, { modelSelection: resolved.selection });
-  return resolved?.exact !== true;
-}
-
-function openThread(
-  thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId },
+function openSession(
+  session: { readonly hostId: string; readonly sessionId: string },
   prompt: LinkedDraftRequest["prompt"],
 ) {
   dispatchFromNewTask(
     StackActions.replace("Thread", {
-      environmentId: String(thread.environmentId),
-      threadId: String(thread.id),
+      environmentId: session.hostId,
+      threadId: session.sessionId,
     }),
   );
   if (prompt) {
     void applyLinkedPromptToThreadDraft(
-      scopedThreadKey(thread.environmentId, thread.id),
+      scopedThreadKey(session.hostId, session.sessionId),
       prompt,
       promptLinkNotice({ hiddenCharacters: prompt.hiddenCharacters }),
     );
   }
 }
 
-
-async function findServerPullRequestThread(
-  projects: ReadonlyArray<EnvironmentProject>,
-  pullRequest: PromptLinkPullRequest,
-) {
-  const connected = new Set(
-    appAtomRegistry
-      .get(workspaceConnections.environmentsAtom)
-      .filter((environment) => environment.connectionState === "connected")
-      .map((environment) => environment.environmentId),
-  );
-  const lookups = projects
-    .filter((project) => connected.has(project.environmentId))
-    .map(async (project) => {
-      const linked = await runQuery(
-        composerPullRequests.linkedThreadsUncached({
-          environmentId: project.environmentId,
-          input: {
-            projectId: project.id,
-            repository: promptLinkRepositoryName(pullRequest),
-            number: pullRequest.number,
-          },
-        }),
-      );
-      const thread =
-        linked._tag === "Success"
-          ? linked.value.threads.find((candidate) => candidate.archivedAt === null)
-          : undefined;
-      return thread && { environmentId: project.environmentId, id: thread.id };
-    });
-  for (const lookup of lookups) {
-    const thread = await lookup;
-    if (thread) return thread;
-  }
-  return undefined;
-}
-
-async function openProjectDraft(project: EnvironmentProject, request: LinkedDraftRequest) {
+async function openFolderDraft(folder: DraftFolder, request: LinkedDraftRequest) {
   try {
-    await waitForComposerDraftsLoaded();
   } catch {
     Dialog.alert(
       m(msg("Could not open link")),
@@ -220,43 +177,35 @@ async function openProjectDraft(project: EnvironmentProject, request: LinkedDraf
     return;
   }
   const draftKey = createNewTaskDraft({
-    environmentId: project.environmentId,
-    projectId: project.id,
+    environmentId: folder.hostId,
+    projectId: folder.path,
   });
   let pullRequestUnavailable: number | null = null;
   if (request.pullRequest) {
-    const detail = await runQuery(
-      composerPullRequests.detail({
-        environmentId: project.environmentId,
-        input: {
-          projectId: project.id,
-          repository: promptLinkRepositoryName(request.pullRequest),
-          number: request.pullRequest.number,
-        },
-      }),
-    );
-    if (detail._tag === "Success") {
+    const head = await pullRequestBranch(folder, request.pullRequest);
+    if (head) {
       updateComposerDraftSettings(draftKey, {
         workspaceSelection: {
           mode: "worktree",
-          branch: detail.value.headBranch,
+          branch: head.branch,
           worktreePath: null,
           startFromOrigin: false,
-          pullRequestReference: detail.value.url,
+          pullRequestReference: head.url,
         },
       });
     } else {
       pullRequestUnavailable = request.pullRequest.number;
     }
   }
-  const modelUnavailable = writeDraft(draftKey, project.environmentId, request);
+  if (request.prompt) setComposerDraftText(draftKey, request.prompt.text);
+  const modelUnavailable = request.provider !== null;
   dispatchFromNewTask(
     StackActions.push("Thread", {
       draft: {
         draftId: draftKey,
         title: request.pullRequest
           ? m(msg("PR #{number}", { number: request.pullRequest.number }))
-          : project.title,
+          : folder.title,
       },
     }),
   );
@@ -271,89 +220,54 @@ async function openProjectDraft(project: EnvironmentProject, request: LinkedDraf
   }
 }
 
-async function openScratchDraft(request: LinkedDraftRequest) {
-  const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
-  const environmentId = promptLinkScratchEnvironmentId(
-    latestThreadEnvironmentIds(appAtomRegistry.get(environmentThreadShells.threadShellsAtom)),
-    appAtomRegistry
-      .get(workspaceConnections.environmentsAtom)
-      .filter(
-        (environment) =>
-          availableScratchWorkspaceRoot(
-            environment.connectionState,
-            serverConfigs.get(environment.environmentId),
-          ) !== null,
-      )
-      .map((environment) => environment.environmentId),
+async function openHomeFolderDraft(request: LinkedDraftRequest) {
+  const hostId = promptLinkScratchEnvironmentId(
+    latestSessionHostIds(solus.sessionList.rows()),
+    hostRows
+      .rows()
+      .filter((host) => host.readiness === "ready")
+      .map((host) => host.hostId),
   );
-  if (environmentId === null) {
+  if (hostId === null) {
     Dialog.alert(
       m(msg("Could not start without a project")),
       m(msg("No connected environment offers threads without a project.")),
     );
     return;
   }
-  const result = await runAtomCommand(
-    appAtomRegistry,
-    projectEnvironment.openScratch,
-    { environmentId, input: {} },
-    { reportFailure: false },
+  const home = folderChoices.choice(hostId, HOME_FOLDER_PATH);
+  await openFolderDraft(
+    { hostId, path: HOME_FOLDER_PATH, title: home?.folder.folderName ?? "Home folder" },
+    { ...request, pullRequest: null },
   );
-  if (result._tag === "Failure") {
-    if (!isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
-      Dialog.alert(
-        m(msg("Could not start without a project")),
-        error instanceof Error
-          ? (errorDisplayMessage(error, m) ?? error.message)
-          : m(msg("The folder for threads without a project could not be created.")),
-      );
-    }
-    return;
-  }
-  await openProjectDraft(result.value, { ...request, pullRequest: null });
 }
 
 function cloneRepository(repository: PromptLinkRepository, request: LinkedDraftRequest) {
-  const environmentId =
-    appAtomRegistry.get(environmentProjects.projectsAtom)[0]?.environmentId ??
-    appAtomRegistry.get(workspaceConnections.environmentsAtom)[0]?.environmentId ??
-    null;
-  if (environmentId === null) {
+  const hostId = solus.threads.folders()[0]?.hostId ?? hostRows.rows()[0]?.hostId ?? null;
+  if (hostId === null) {
     Dialog.alert(m(msg("Could not clone")), m(msg("Connect an environment first.")));
     return;
   }
-  const prompt =
-    request.pullRequest === null &&
-    appAtomRegistry.get(environmentServerConfigsAtom).has(environmentId)
-      ? request.prompt
-      : null;
   const name = promptLinkRepositoryName(repository);
   dispatchFromNewTask(
     StackActions.push("AddProjectDestination", {
-      environmentId,
+      environmentId: hostId,
       remoteUrl: `https://github.com/${name}.git`,
       repositoryTitle: name,
       repositoryName: repository.name,
-      ...(prompt ? { prompt: prompt.text } : {}),
     }),
   );
   if (!request.prompt) return;
   showPromptLinkNotice(
     [
-      promptLinkNotice({
-        hiddenCharacters: request.prompt.hiddenCharacters,
-        modelUnavailable: prompt !== null && request.provider !== null,
-      }),
-      prompt
-        ? m(msg("The prompt opens in a new task once the clone starts."))
-        : m(msg("Open the link again after the clone to get the prompt.")),
+      promptLinkNotice({ hiddenCharacters: request.prompt.hiddenCharacters }),
+      m(msg("Open the link again after the clone to get the prompt.")),
     ].join("\n\n"),
   );
 }
 
 function resolveLink(linkSearch: string) {
-  const threads = appAtomRegistry.get(environmentThreadShells.threadShellsAtom);
+  const sessions = solus.sessionList.rows();
   const parsed = parseNewThreadLink(linkSearch, m);
   if (!parsed.ok) {
     Dialog.alert(m(msg("Could not open link")), parsed.error);
@@ -366,39 +280,24 @@ function resolveLink(linkSearch: string) {
       : { prompt: link.prompt, provider: null, model: null, pullRequest: link.pullRequest };
 
   if (link.kind === "pull-request") {
-    const thread = findPromptLinkPullRequestThread(threads, link.pullRequest);
-    if (thread) {
-      openThread(thread, link.prompt);
+    const session = findPromptLinkPullRequestSession(sessions, link.pullRequest);
+    if (session) {
+      openSession(session, link.prompt);
       return;
     }
   }
 
   const repository = link.kind === "new" ? link.repository : link.pullRequest;
   if (repository === null) {
-    void openScratchDraft(request);
+    void openHomeFolderDraft(request);
     return;
   }
-  const lastActivity = new Map<string, string>();
-  for (const thread of threads) {
-    const key = `${thread.environmentId}:${thread.projectId}`;
-    if (thread.updatedAt > (lastActivity.get(key) ?? "")) lastActivity.set(key, thread.updatedAt);
-  }
-  const activityOf = (project: EnvironmentProject) =>
-    lastActivity.get(`${project.environmentId}:${project.id}`) ?? "";
-  const projects = findPromptLinkProjects(
-    [...appAtomRegistry.get(environmentProjects.projectsAtom)].sort((left, right) =>
-      activityOf(right).localeCompare(activityOf(left)),
-    ),
-    repository,
-  );
-  const project = projects[0];
-  if (project) {
-    const { pullRequest } = request;
-    void (async () => {
-      const thread = pullRequest && (await findServerPullRequestThread(projects, pullRequest));
-      if (thread) openThread(thread, request.prompt);
-      else await openProjectDraft(project, request);
-    })();
+  const folder = findPromptLinkFolders(solus.threads.folders(), repository, sessions)[0];
+  if (folder) {
+    void openFolderDraft(
+      { hostId: folder.hostId, path: folder.folder.path, title: folder.folder.folderName },
+      request,
+    );
     return;
   }
   Dialog.alert(
@@ -407,7 +306,7 @@ function resolveLink(linkSearch: string) {
     [
       { text: m(msg("Cancel")), style: "cancel" },
       ...(request.prompt
-        ? [{ text: m(msg("Use without project")), onPress: () => void openScratchDraft(request) }]
+        ? [{ text: m(msg("Use without project")), onPress: () => void openHomeFolderDraft(request) }]
         : []),
       {
         text: m(msg("Clone", { $context: "verb, clones the repository" })),

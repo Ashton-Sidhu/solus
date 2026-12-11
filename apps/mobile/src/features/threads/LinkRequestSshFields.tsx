@@ -6,8 +6,8 @@ import { View } from "react-native";
 
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { IdentityFileField } from "../../solus/IdentityFileField";
-import { solus } from "../../solus/runtime";
+import { IdentityFileField } from "../connection/IdentityFileField";
+import { solus } from "../../runtime";
 import { AddMachineNotice } from "./AddMachineNotice";
 import type { AddMachineFlow } from "./LinkRequestCard";
 

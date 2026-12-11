@@ -1,32 +1,32 @@
 import { requireNativeModule } from "expo";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
+import type {
+  ComposerContextRecord,
+  ThreadContextRecord,
+} from "@solus-mobile/features/composer/composer-context";
 import {
-  type ComposerContextClipboardFragment,
-  type ComposerContextRecord,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  COMPOSER_CONTEXT_MAX_RECORDS,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@solus-mobile/lib/client/contracts/chatAttachment";
+import { COMPOSER_CONTEXT_MAX_RECORDS } from "@solus-mobile/lib/client/contracts/composerContext";
 import {
   decodeComposerContextClipboardHtml,
   decodeComposerContextFragment,
   encodeComposerContextFragment,
-} from "@t3tools/shared/composerContextClipboard";
+  type ComposerContextClipboardFragment,
+} from "@solus-mobile/lib/shared/composerContextClipboard";
 import {
-  threadContextsOutsideEnvironment,
-  threadLinkContextReferences,
-} from "@t3tools/shared/composerContextReferences";
-import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import * as Option from "effect/Option";
-import { appAtomRegistry } from "../state/atom-registry";
-import { assetEnvironment } from "../state/assets";
-import { environmentSession } from "../state/session";
-import { environmentThreadShells } from "../state/threads";
-import { workspaceConnections } from "../state/workspace";
+  formatComposerContextReference,
+  threadContextRecord,
+  threadContextsOutsideHost,
+} from "@solus-mobile/features/composer/context-references";
+import { replaceThreadLinks, threadLinkCandidates } from "@solus-mobile/lib/shared/threadLinks";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
+import { solus } from "../runtime";
+import { readUploadAttachmentId } from "@solus-mobile/features/files/lib/upload-attachment-id";
+import type { CheckoutAsset } from "@solus-mobile/features/files/checkout-files";
 import { downloadAttachmentForPreview } from "./attachmentDownload";
 import {
   persistComposerAttachmentFile,
@@ -37,9 +37,10 @@ import { referencedComposerContext, reidentifyComposerContext } from "./composer
 import { uuidv4 } from "./uuid";
 import {
   findLocalComposerClipboardAttachment,
-  waitForComposerDraftsLoaded,
-} from "../state/use-composer-drafts";
+} from "../features/threads/composer-drafts";
 import { loadLocalAttachmentPreview } from "./localAttachmentPreview";
+
+const NO_LINKED_HOSTS: ReadonlyMap<string, string> = new Map();
 
 export interface NativeContextClipboard {
   readonly text: string;
@@ -54,11 +55,6 @@ function checkAborted(signal: AbortSignal): void {
 const nativeClipboard = () =>
   requireNativeModule<{
     writeContextClipboard: (text: string, fragment: string) => Promise<void>;
-    attachContextClipboard?: (
-      text: string,
-      fragment: string,
-      expectedText?: string,
-    ) => Promise<void>;
   }>("T3ComposerEditor");
 
 export function writeComposerContextClipboard(
@@ -73,42 +69,23 @@ export function writeComposerContextClipboard(
   return nativeClipboard().writeContextClipboard(text, encoded);
 }
 
-export function attachComposerContextClipboard(
-  text: string,
-  fragment: ComposerContextClipboardFragment,
-  expectedText?: string,
-): Promise<void> {
-  const encoded = encodeComposerContextFragment(fragment);
-  if (!encoded)
-    return Promise.reject(
-      new Error(m(msg("This context selection is too large to copy. Select fewer items."))),
-    );
-  const clipboard = nativeClipboard();
-  if (clipboard.attachContextClipboard) {
-    return clipboard.attachContextClipboard(text, encoded, expectedText ?? text);
-  }
-  return clipboard.writeContextClipboard(text, encoded);
-}
-
 export async function importComposerContextClipboard(
   input: NativeContextClipboard,
   existingCount: number,
   signal: AbortSignal,
   existingContextCount = 0,
-  destinationEnvironmentId?: EnvironmentId,
-  linkedEnvironments: ReadonlyMap<EnvironmentId, string> = new Map(),
-  findRetainedAttachment?: (source: EnvironmentId, id: string) => DraftComposerAttachment | undefined,
+  destinationEnvironmentId?: string,
+  findRetainedAttachment?: (source: string, id: string) => DraftComposerAttachment | undefined,
 ) {
   const copied =
     decodeComposerContextFragment(input.fragment) ?? decodeComposerContextClipboardHtml(input.html);
   const threads = threadLinkContextReferences(
     input.text,
     copied?.records ?? [],
-    (ref) => appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref))?.title,
+    (ref) => solus.sessionList.row(threadKey(ref.environmentId, ref.threadId))?.title,
     (record) =>
       destinationEnvironmentId === undefined ||
-      record.environmentId === destinationEnvironmentId ||
-      linkedEnvironments.has(record.environmentId)
+      record.environmentId === destinationEnvironmentId
         ? record.contextId
         : undefined,
   );
@@ -133,11 +110,11 @@ export async function importComposerContextClipboard(
   const skippedThreads =
     destinationEnvironmentId === undefined
       ? []
-      : threadContextsOutsideEnvironment({
+      : threadContextsOutsideHost({
           text: imported.text,
           records: imported.context.records,
-          environmentId: destinationEnvironmentId,
-          linkedEnvironments,
+          hostId: destinationEnvironmentId,
+          linkedHosts: NO_LINKED_HOSTS,
         });
   const skippedIds = new Set(skippedThreads.map((record) => record.contextId));
   const retained = imported.context.records.filter((record) => !skippedIds.has(record.contextId));
@@ -186,17 +163,13 @@ export async function importComposerContextClipboard(
 
 async function importAttachment(
   record: Extract<ComposerContextRecord, { attachmentId: string }>,
-  environmentId: EnvironmentId,
+  environmentId: string,
   signal: AbortSignal,
-  findRetainedAttachment?: (source: EnvironmentId, id: string) => DraftComposerAttachment | undefined,
+  findRetainedAttachment?: (source: string, id: string) => DraftComposerAttachment | undefined,
 ): Promise<DraftComposerAttachment> {
-  await waitForComposerDraftsLoaded();
   checkAborted(signal);
   const local = findRetainedAttachment?.(environmentId, record.attachmentId) ??
     findLocalComposerClipboardAttachment(
-    appAtomRegistry
-      .get(workspaceConnections.environmentsAtom)
-      .map((environment) => environment.environmentId),
     environmentId,
     record.attachmentId,
   );
@@ -221,27 +194,12 @@ async function importAttachment(
       }
     }
   }
-  const connection = appAtomRegistry.get(
-    environmentSession.preparedConnectionValueAtom(environmentId),
-  );
-  if (Option.isNone(connection)) throw new Error(m(msg("Reconnect to the source environment")));
-  const result = await executeAtomQuery(
-    appAtomRegistry,
-    assetEnvironment.createUrl({
-      environmentId,
-      input: {
-        resource: { _tag: "attachment", attachmentId: record.attachmentId, fileName: record.name },
-      },
-    }),
-    { refresh: true, reportFailure: false },
-  );
-  if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+  const signed = await solus.files.signAsset(environmentId, composerContextAttachmentAsset(record));
   checkAborted(signal);
-  const url = resolveAssetUrl(connection.value.httpBaseUrl, result.value.relativeUrl);
-  if (!url) throw new Error(m(msg("Attachment URL unavailable")));
+  if (!signed) throw new Error(m(msg("Reconnect to the source environment")));
   const temporary = await downloadAttachmentForPreview({
     attachment: { name: record.name, mimeType: record.mimeType },
-    url,
+    url: signed.url,
     signal,
   });
   if (!temporary) throw new Error("Attachment import cancelled");
@@ -250,6 +208,16 @@ async function importAttachment(
   } finally {
     temporary.dispose();
   }
+}
+
+export function composerContextAttachmentAsset(record: {
+  readonly attachmentId: string;
+  readonly name: string;
+}): CheckoutAsset {
+  const upload = readUploadAttachmentId(record.attachmentId);
+  return upload
+    ? { cwd: "~", ...upload }
+    : { cwd: "~", assetId: record.attachmentId, name: record.name };
 }
 
 async function persistImportedAttachment(
@@ -281,7 +249,43 @@ async function persistImportedAttachment(
         ...common,
         type: "image",
         previewUri: fileUri,
-        ...(record.source ? { source: record.source } : {}),
       }
     : { ...common, type: "file" };
+}
+
+function threadLinkContextReferences(
+  text: string,
+  copied: readonly ComposerContextRecord[],
+  title: (ref: { readonly environmentId: string; readonly threadId: string }) => string | undefined,
+  accept: (record: ThreadContextRecord) => string | undefined,
+): { readonly text: string; readonly records: readonly ThreadContextRecord[] } {
+  const records = new Map<string, ThreadContextRecord>();
+  const rewritten = replaceThreadLinks(text, (link, label) => {
+    if (link.environmentId === null) return undefined;
+    const candidates = threadLinkCandidates(link, link.environmentId);
+    const record =
+      copied.find(
+        (candidate): candidate is ThreadContextRecord =>
+          candidate.kind === "thread" &&
+          "threadId" in candidate &&
+          candidates.some(
+            (ref) => ref.environmentId === candidate.environmentId && ref.threadId === candidate.threadId,
+          ),
+      ) ??
+      candidates.flatMap((ref) => {
+        const known = title(ref);
+        return known === undefined
+          ? []
+          : [threadContextRecord({ hostId: ref.environmentId, sessionId: ref.threadId }, known)];
+      })[0] ??
+      threadContextRecord(
+        { hostId: candidates[0]!.environmentId, sessionId: candidates[0]!.threadId },
+        label?.trim() || "Thread",
+      );
+    const contextId = accept(record);
+    if (contextId === undefined) return undefined;
+    records.set(record.contextId, record);
+    return formatComposerContextReference({ ...record, contextId });
+  });
+  return { text: rewritten, records: [...records.values()] };
 }

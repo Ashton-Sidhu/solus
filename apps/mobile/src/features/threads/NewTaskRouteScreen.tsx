@@ -1,14 +1,14 @@
-import { balanceNewTask, newTaskCheckouts } from "../../solus/balance-new-task";
-import { prepareDraftCheckout, type DraftAttachmentSource } from "../../solus/draft-checkout";
-import { NEW_CHAT_DIRECTORY, isChat } from "@solus/contracts/chat";
+import { balanceNewTask } from "./balance-new-task";
+import { prepareDraftCheckout, type DraftAttachmentSource } from "./draft-checkout";
+import { NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
 import { sameHostPath } from "@solus/contracts/host-path";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { solus, useSolusWorkspace } from "../../solus/runtime";
+import { solus } from "../../runtime";
 import { useListened } from "@solus-mobile/app/app-context";
-import { projectPickerDestinations, type DraftProjectContext } from "../../solus/project-picker";
-import { isDraftThreadRoute } from "./thread-route-state";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import type { SolusFolderShell } from "@solus-mobile/features/threads/thread-directory";
+import { projectPickerDestinations, type DraftProjectContext } from "./project-picker";
+import { isDraftThreadRoute, type NewTaskDraftRouteParams } from "./thread-route-state";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { T, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { NavigationRow } from "../../components/ui/NavigationRow";
@@ -22,41 +22,31 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import {
-  isPickableProjectMember,
-  pickableProjectGroups,
-} from "@t3tools/client-runtime/state/project-grouping";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
-import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
-import { useServerConfigs } from "../../state/entities";
 import {
   createNewTaskDraft,
+  isNewTaskDraftKey,
   retargetNewTaskDraft,
   retargetSavedNewTaskDraft,
-  waitForComposerDraftsLoaded,
-} from "../../state/use-composer-drafts";
-import type { WorkspaceState } from "../../state/workspaceModel";
-import type { MessageResolver } from "../../i18n/messages";
+} from "./composer-drafts";
 
 import { useIncomingShare } from "../sharing/IncomingShareProvider";
-import { useNewTaskFlow } from "./new-task-flow-provider";
 import {
-  filterProjectScopes,
-  getProjectScopeSelectionTarget,
-  resolveNewTaskScratchOption,
+  deriveProjectEmptyState,
+  newTaskFolderRows,
+  searchNewTaskFolderRows,
 } from "./new-task-project-selection";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { NewTaskProjectRows } from "./NewTaskProjectRows";
+import { folderChoices, hostRows, hostsState } from "../layout/workspace/host-stores";
 
 type NewTaskRouteParams = {
   readonly source?: DraftAttachmentSource;
@@ -71,70 +61,10 @@ type NewTaskRouteParams = {
   readonly model?: string | string[];
 };
 
-function deriveProjectEmptyState(
-  catalogState: WorkspaceState,
-  resolve: MessageResolver,
-): {
-  readonly title: string;
-  readonly detail: string;
-  readonly loading: boolean;
-} {
-  if (catalogState.isLoadingConnections) {
-    return {
-      title: resolve(msg("Loading environments")),
-      detail: resolve(msg("Checking saved environments on this device.")),
-      loading: true,
-    };
-  }
-
-  if (!catalogState.hasConnections) {
-    return {
-      title: resolve(msg("No environments connected")),
-      detail: resolve(msg("Add an environment before creating a task.")),
-      loading: false,
-    };
-  }
-
-  if (
-    (catalogState.connectionState === "available" ||
-      catalogState.connectionState === "offline" ||
-      catalogState.connectionState === "error" ||
-      catalogState.connectionState === "unsupported") &&
-    !catalogState.hasLoadedShellSnapshot
-  ) {
-    return {
-      title:
-        catalogState.connectionState === "unsupported"
-          ? resolve(msg("Client not supported"))
-          : resolve(msg("Environment unavailable")),
-      detail:
-        runtimeConnectionErrorText(catalogState, resolve) ??
-        resolve(
-          msg(
-            "The saved environment is offline. Check the URL or start the environment, then retry.",
-          ),
-        ),
-      loading: false,
-    };
-  }
-
-  if (
-    catalogState.hasConnectingEnvironment &&
-    !catalogState.hasLoadedShellSnapshot &&
-    catalogState.connectionError === null
-  ) {
-    return {
-      title: resolve(msg("Connecting to environment")),
-      detail: resolve(msg("Loading projects from the saved environment.")),
-      loading: true,
-    };
-  }
-
-  return {
-    title: resolve(msg("No projects found")),
-    detail: resolve(msg("The connected environment did not report any projects.")),
-    loading: false,
-  };
+interface FolderTarget {
+  readonly hostId: string;
+  readonly path: string;
+  readonly fromList: boolean;
 }
 
 function NewTaskHeader(props: {
@@ -181,14 +111,12 @@ function NewTaskHeader(props: {
 export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRouteParams | undefined>) {
   const gt = useGT();
   const m = useMessages();
-  const { projects, environments, state: catalogState } = useSolusWorkspace();
   const hostFilter = route.params?.environmentId;
   const current = route.params?.currentProject;
-  const connectedEnvironments = hostFilter
-    ? environments.filter((e) => e.environmentId === hostFilter)
-    : environments;
+  const hostsSummary = useListened(hostsState.changes, hostsState.summary);
+  const allHosts = useListened(hostRows.changes, hostRows.rows);
+  const choices = useListened(folderChoices.changes, folderChoices.choices);
   const [searchText, setSearchText] = useState("");
-  const { projectScopes, selectedEnvironmentId, hasChosenEnvironment, setProject } = useNewTaskFlow();
 
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
@@ -218,46 +146,23 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
             })
     : null;
   const screenTitle = incomingShare ? gt("Start a task") : gt("Choose project");
-  const projectEmptyState = deriveProjectEmptyState(catalogState, m);
-  const serverConfigs = useServerConfigs();
-  const listScopes = pickableProjectGroups(projectScopes)
-    .flatMap((group) => {
-      if (!hostFilter) return [group];
-      const projects = group.projects.filter(
-        (project) => project.environmentId === hostFilter && isPickableProjectMember(project),
-      );
-      return projects[0] ? [{ ...group, projects, representative: projects[0] }] : [];
-    })
-    .filter(
-      (scope) =>
-        !scope.projects.every(
-          (project) =>
-            isChat(project.workspaceRoot) ||
-            isScratchProject(
-              project,
-              serverConfigs.get(project.environmentId)?.scratchWorkspaceRoot,
-            ),
-        ),
-    );
-  const visibleScopes = filterProjectScopes(listScopes, searchText);
+  const projectEmptyState = deriveProjectEmptyState(hostsSummary, m);
+  const folderRows = useMemo(() => newTaskFolderRows(choices, hostFilter), [choices, hostFilter]);
+  const visibleFolderRows = searchNewTaskFolderRows(folderRows, searchText);
   const resumedDestinationKeyRef = useRef<string | null>(null);
-  const reservedDestinationProject = incomingShare?.destination
-    ? (projects.find(
-        (project) =>
-          project.environmentId === incomingShare.destination?.environmentId &&
-          project.id === incomingShare.destination?.projectId,
-      ) ?? null)
-    : null;
-
-  const connectedEnvironmentIds = new Set(
-    connectedEnvironments
-      .filter((environment) => environment.connectionState === "connected")
-      .map((environment) => environment.environmentId),
+  const shareDestination = incomingShare?.destination;
+  const reservedDestination = useListened(folderChoices.changes, () =>
+    shareDestination
+      ? (folderChoices.choice(shareDestination.environmentId, shareDestination.projectId) ?? null)
+      : null,
   );
+
   const solusProjects = useListened(solus.projects.changes, () => solus.projects.projects());
   const hosts = solus.projects.hosts().filter((host) => !hostFilter || host.hostId === hostFilter);
-  const preferredHostId = hostFilter ?? current?.hostId ?? selectedEnvironmentId ??
-    connectedEnvironments.find((host) => host.connectionState === "connected")?.environmentId ?? null;
+  const scratchHosts = hostFilter ? allHosts.filter((host) => host.hostId === hostFilter) : allHosts;
+  const readyScratchHosts = scratchHosts.filter((host) => host.readiness === "ready");
+  const preferredHostId = hostFilter ?? current?.hostId ??
+    readyScratchHosts[0]?.hostId ?? null;
   const query = searchText.trim().toLowerCase();
   const projectOptions = solusProjects.flatMap((project) => {
     const destinations = projectPickerDestinations(project, hosts, current);
@@ -275,20 +180,13 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     (current.solusProjectId !== null || solus.projects.projectsOfFolder(current.hostId, current.path).length > 1) &&
     gt("Only this folder").toLowerCase().includes(query);
   const hasProjectRows = projectRows.length > 0 || canClearProject;
-  const hasVisibleRows = visibleScopes.length > 0 || hasProjectRows;
-  const scratchOption = reservedDestinationProject
+  const hasVisibleRows = visibleFolderRows.length > 0 || hasProjectRows;
+  const scratchCandidates = readyScratchHosts.length > 0 ? readyScratchHosts : scratchHosts;
+  const scratchHostId = reservedDestination
     ? null
-    : resolveNewTaskScratchOption({
-        environments: connectedEnvironments,
-        selectedEnvironmentId,
-        serverConfigs: new Map(
-          connectedEnvironments.map((e) => [
-            e.environmentId,
-            { scratchWorkspaceRoot: NEW_CHAT_DIRECTORY },
-          ]),
-        ),
-      });
-  const canStartScratch = scratchOption?.ready === true;
+    : ((scratchCandidates.find((host) => host.hostId === preferredHostId) ?? scratchCandidates[0])
+        ?.hostId ?? null);
+  const canStartScratch = scratchHostId !== null && readyScratchHosts.length > 0;
   const pendingSelection = useRef<AbortController | null>(null);
   const cancelPendingSelection = useCallback(() => {
     pendingSelection.current?.abort();
@@ -296,16 +194,16 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
   }, []);
   useFocusEffect(useCallback(() => cancelPendingSelection, [cancelPendingSelection]));
 
-  async function selectProject(
-    project: EnvironmentProject | Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
+  async function selectFolder(
+    folder: FolderTarget,
     signal: AbortSignal,
     solusProjectId?: string | null,
   ): Promise<void> {
-    if (incomingShare?.destination && !reservedDestinationProject) {
+    if (incomingShare?.destination && !reservedDestination) {
       try {
         await releaseShareReservation(incomingShare.id, incomingShare.destination);
       } catch (error) {
-        if (signal?.aborted) return;
+        if (signal.aborted) return;
         Dialog.alert(
           gt("Could not change project"),
           errorDisplayMessage(error, m) ??
@@ -313,41 +211,37 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
         );
         return;
       }
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
     }
+    const folderTarget = { environmentId: folder.hostId, projectId: folder.path };
+    const target = solusProjectId === undefined ? folderTarget : { ...folderTarget, solusProjectId };
     const root = navigation.getState()?.routeNames.includes("NewTaskProject")
       ? navigation
       : navigation.getParent();
     const rootState = root?.getState();
     const threadRoute = rootState?.routes[rootState.index - 1];
-    if (routeDraftId === undefined && solusProjectId === undefined && "title" in project && isDraftThreadRoute(threadRoute)) {
-      setProject(project);
+    if (routeDraftId === undefined && solusProjectId === undefined && folder.fromList && isDraftThreadRoute(threadRoute)) {
+      const openDraft = (threadRoute?.params as { draft?: NewTaskDraftRouteParams } | undefined)?.draft;
+      const openDraftId = Array.isArray(openDraft?.draftId) ? openDraft.draftId[0] : openDraft?.draftId;
+      const draftId = openDraftId !== undefined && isNewTaskDraftKey(openDraftId) ? openDraftId : undefined;
+      if (draftId !== undefined) retargetNewTaskDraft(draftId, folderTarget);
       if (root && threadRoute?.key)
         root.dispatch({
           ...CommonActions.setParams({
-            draft: { environmentId: project.environmentId, projectId: project.id },
+            draft: { ...folderTarget, ...(draftId !== undefined && { draftId }) },
           }),
           source: threadRoute.key,
         });
       root?.goBack();
       return;
     }
-    const projectTarget = {
-      environmentId: project.environmentId,
-      projectId: project.id,
-    };
-    const target = solusProjectId === undefined ? projectTarget : { ...projectTarget, solusProjectId };
     if (route.params?.source && routeDraftId) {
       try {
-        const threadId = prepareDraftCheckout(
-          route.params.source,
-          project.environmentId,
-          project.workspaceRoot,
-        );
+        const threadId = prepareDraftCheckout(route.params.source, folder.hostId, folder.path);
         retargetNewTaskDraft(routeDraftId, target);
         selectDetail({
           name: "Thread",
-          params: { threadId, draft: { ...projectTarget, draftId: routeDraftId } },
+          params: { threadId, draft: { ...folderTarget, draftId: routeDraftId } },
         });
       } catch (error) {
         Dialog.alert(gt("Could not change project"), String(error));
@@ -357,29 +251,14 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     const retargeted =
       routeDraftId === undefined
         ? false
-        : await retargetSavedNewTaskDraft(
-            routeDraftId,
-            target,
-            signal,
-          ).then(
-            (found) => found,
-            () => null,
-          );
-    if (signal?.aborted) return;
-    if (retargeted === null) {
-      Dialog.alert(
-        gt("Could not change project"),
-        gt("Saved drafts could not be loaded. Try again."),
-      );
-      return;
-    }
+        : retargetSavedNewTaskDraft(routeDraftId, target, signal);
+    if (signal.aborted) return;
     const draftId = retargeted ? routeDraftId : solusProjectId !== undefined ? createNewTaskDraft(target) : undefined;
     selectDetail({
       name: "Thread",
       params: {
         draft: {
-          environmentId: String(project.environmentId),
-          projectId: String(project.id),
+          ...folderTarget,
           draftId,
           incomingShareId: incomingShare?.id,
         },
@@ -387,34 +266,21 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     });
   }
 
-  const canBalanceNewTask = !hostFilter && !routeDraftId && !current && !hasChosenEnvironment;
+  const canBalanceNewTask = !hostFilter && !routeDraftId && !current;
 
-  async function chooseProject(project: EnvironmentProject, members: readonly EnvironmentProject[]): Promise<void> {
-    if (members.length > 1 && canBalanceNewTask && solus.personal.current().hostBalancing.enabled) {
-      cancelPendingSelection();
-      const request = new AbortController();
-      pendingSelection.current = request;
-      const checkouts = newTaskCheckouts(project.environmentId, project.id);
-      const chosen = await balanceNewTask(members.filter(member => isPickableProjectMember(member) &&
-        checkouts.some(ref => ref.environmentId === member.environmentId && ref.projectId === member.id),
-      ));
-      if (request.signal.aborted) return;
-      pendingSelection.current = null;
-      if (!chosen) {
-        Dialog.alert(gt("No environment is available for automatic selection."));
-        return;
-      }
-      project = chosen;
-    }
-    const sameProject = current?.hostId === project.environmentId && sameHostPath(current.path, project.workspaceRoot);
-    startSelection(project, sameProject && current.solusProjectId !== null ? null : undefined);
+  function chooseFolder(choice: SolusFolderShell): void {
+    const sameFolder = current?.hostId === choice.hostId && sameHostPath(current.path, choice.folder.path);
+    startSelection(
+      { hostId: choice.hostId, path: choice.folder.path, fromList: true },
+      sameFolder && current.solusProjectId !== null ? null : undefined,
+    );
   }
 
-  function startSelection(project: Parameters<typeof selectProject>[0], solusProjectId?: string | null) {
+  function startSelection(folder: FolderTarget, solusProjectId?: string | null) {
     cancelPendingSelection();
     const request = new AbortController();
     pendingSelection.current = request;
-    void selectProject(project, request.signal, solusProjectId).finally(() => {
+    void selectFolder(folder, request.signal, solusProjectId).finally(() => {
       if (pendingSelection.current === request) pendingSelection.current = null;
     });
   }
@@ -426,49 +292,26 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       .find((host) => host.hostId === hostId && host.isReady);
     if (!destination) return;
     const folder = path === undefined ? destination.path : destination.roots.find((root) => root.path === path)?.path;
-    if (folder) chooseProjectFolder(hostId, folder, solusProjectId);
-  }
-
-  function chooseProjectFolder(hostId: string, path: string, solusProjectId: string | null) {
-    startSelection({
-      environmentId: EnvironmentId.make(hostId),
-      id: ProjectId.make(path),
-      workspaceRoot: path,
-    }, solusProjectId);
+    if (folder) startSelection({ hostId, path: folder, fromList: false }, solusProjectId);
   }
 
   async function startScratch(): Promise<void> {
-    if (!canStartScratch || !scratchOption || pendingSelection.current) return;
-    let environmentId = scratchOption.environmentId;
+    if (!canStartScratch || scratchHostId === null || pendingSelection.current) return;
+    let hostId = scratchHostId;
     const request = new AbortController();
     pendingSelection.current = request;
     try {
       if (canBalanceNewTask && solus.personal.current().hostBalancing.enabled) {
-        const chosen = await balanceNewTask(connectedEnvironments);
+        const chosen = await balanceNewTask(scratchHosts);
         if (request.signal.aborted) return;
         if (!chosen) {
           Dialog.alert(gt("No environment is available for automatic selection."));
           return;
         }
-        environmentId = chosen.environmentId;
+        hostId = chosen.hostId;
       }
-      await waitForComposerDraftsLoaded();
       if (request.signal.aborted) return;
-      const now = new Date().toISOString();
-      await selectProject(
-        {
-          environmentId,
-          id: ProjectId.make(NEW_CHAT_DIRECTORY),
-          title: gt("No project"),
-          workspaceRoot: NEW_CHAT_DIRECTORY,
-          defaultModelSelection: null,
-          repositoryIdentity: null,
-          scripts: [],
-          createdAt: now,
-          updatedAt: now,
-        },
-        request.signal,
-      );
+      await selectFolder({ hostId, path: NEW_CHAT_DIRECTORY, fromList: true }, request.signal);
     } catch (error) {
       if (!request.signal.aborted)
         Dialog.alert(
@@ -480,7 +323,6 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     }
   }
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigates to the incoming share's reserved destination draft once its project loads and the screen is focused
   useEffect(() => {
     const destination = incomingShare?.destination;
     if (!destination) {
@@ -495,7 +337,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     if (resumedDestinationKeyRef.current === destinationKey) {
       return;
     }
-    if (!reservedDestinationProject) {
+    if (!reservedDestination) {
       return;
     }
     resumedDestinationKeyRef.current = destinationKey;
@@ -503,21 +345,21 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       name: "Thread",
       params: {
         draft: {
-          environmentId: reservedDestinationProject.environmentId,
-          projectId: reservedDestinationProject.id,
-          title: reservedDestinationProject.title,
+          environmentId: reservedDestination.hostId,
+          projectId: reservedDestination.folder.path,
+          title: reservedDestination.folder.folderName,
           incomingShareId: incomingShare.id,
         },
       },
     });
-  }, [incomingShare, isFocused, reservedDestinationProject, selectDetail]);
+  }, [incomingShare, isFocused, reservedDestination, selectDetail]);
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <NewTaskHeader
         title={screenTitle}
         subtitle={incomingShareSubtitle}
-        canAddProject={catalogState.hasReadyEnvironment}
+        canAddProject={hostsSummary.hasReadyHost}
         searchText={searchText}
         onSearchTextChange={setSearchText}
       />
@@ -539,7 +381,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               : {}),
           }}
         >
-          {scratchOption !== null && (listScopes.length > 0 || projectOptions.length > 0) ? (
+          {scratchHostId !== null && (folderRows.length > 0 || projectOptions.length > 0) ? (
             Platform.OS === "android" ? (
               <View collapsable={false} className="overflow-hidden rounded-[28px] bg-grouped-card">
                 <NavigationRow
@@ -601,14 +443,14 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               rows={projectRows}
               preferredHostId={preferredHostId}
               currentProjectId={current?.solusProjectId ?? null}
-              disabled={reservedDestinationProject !== null}
+              disabled={reservedDestination !== null}
               onChoose={chooseSolusProject}
               onClear={canClearProject && current
-                ? () => chooseProjectFolder(current.hostId, current.path, null)
+                ? () => startSelection({ hostId: current.hostId, path: current.path, fromList: false }, null)
                 : undefined}
             />
           ) : null}
-          {listScopes.length === 0 && projectOptions.length === 0 && !hasProjectRows ? (
+          {folderRows.length === 0 && projectOptions.length === 0 && !hasProjectRows ? (
             <View
               collapsable={false}
               className={cn(
@@ -630,13 +472,13 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                   <View>
                     <Button
                       label={
-                        catalogState.hasReadyEnvironment
+                        hostsSummary.hasReadyHost
                           ? gt("Add new project")
                           : gt("Add environment")
                       }
                       tone="primary"
                       onPress={() =>
-                        catalogState.hasReadyEnvironment
+                        hostsSummary.hasReadyHost
                           ? navigation.dispatch(StackActions.push("AddProject"))
                           : navigation.navigate("ConnectionsNew")
                       }
@@ -652,7 +494,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                     </View>
                   ) : null}
                 </>
-              ) : !catalogState.hasReadyEnvironment ? (
+              ) : !hostsSummary.hasReadyHost ? (
                 <View className="mt-1">
                   <Button
                     label={gt("Add environment")}
@@ -690,7 +532,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                 <T>Try a different name or folder path.</T>
               </Text>
             </View>
-          ) : visibleScopes.length > 0 ? (
+          ) : visibleFolderRows.length > 0 ? (
             <View
               collapsable={false}
               className={
@@ -699,38 +541,25 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                   : "overflow-hidden rounded-[24px] bg-grouped-card"
               }
             >
-              {visibleScopes.map((scope, scopeIndex) => {
-                const hasMultipleProjects = scope.projects.length > 1;
-                const selectionTarget = getProjectScopeSelectionTarget(
-                  scope,
-                  selectedEnvironmentId,
-                  connectedEnvironmentIds,
-                );
+              {visibleFolderRows.map((choice, index) => {
+                const { folder } = choice;
                 if (Platform.OS === "android") {
                   return (
                     <NavigationRow
                       className="bg-grouped-card"
-                      key={scope.key}
-                      title={scope.title}
-                      subtitle={
-                        hasMultipleProjects
-                          ? gt("{count, plural, other {{count} workspaces}}", {
-                              count: scope.projects.length,
-                            })
-                          : selectionTarget.workspaceRoot
-                      }
+                      key={choice.key}
+                      title={folder.folderName}
+                      subtitle={folder.path}
                       subtitleNumberOfLines={1}
                       subtitleEllipsizeMode="middle"
-                      disabled={reservedDestinationProject !== null}
-                      onPress={() => void chooseProject(selectionTarget, scope.projects)}
+                      disabled={reservedDestination !== null}
+                      onPress={() => chooseFolder(choice)}
                       leading={
                         <ProjectFavicon
-                          environmentId={scope.representative.environmentId}
-                          faviconPath={scope.representative.faviconPath}
-                          projectIcon={scope.representative.projectIcon}
+                          environmentId={choice.hostId}
                           size={24}
-                          projectTitle={scope.representative.title}
-                          workspaceRoot={scope.representative.workspaceRoot}
+                          projectTitle={folder.folderName}
+                          workspaceRoot={folder.path}
                         />
                       }
                     />
@@ -738,40 +567,34 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                 }
                 return (
                   <View
-                    key={scope.key}
-                    className={cn(scopeIndex > 0 && "border-t border-border-subtle")}
+                    key={choice.key}
+                    className={cn(index > 0 && "border-t border-border-subtle")}
                   >
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={scope.title}
-                      disabled={reservedDestinationProject !== null}
-                      onPress={() => void chooseProject(selectionTarget, scope.projects)}
+                      accessibilityLabel={folder.folderName}
+                      disabled={reservedDestination !== null}
+                      onPress={() => chooseFolder(choice)}
                       className="flex-row items-center gap-3 bg-grouped-card px-4 py-3.5"
                     >
                       <View className="h-7 w-7 items-center justify-center">
                         <ProjectFavicon
-                          environmentId={scope.representative.environmentId}
-                          faviconPath={scope.representative.faviconPath}
-                          projectIcon={scope.representative.projectIcon}
+                          environmentId={choice.hostId}
                           size={20}
-                          projectTitle={scope.representative.title}
-                          workspaceRoot={scope.representative.workspaceRoot}
+                          projectTitle={folder.folderName}
+                          workspaceRoot={folder.path}
                         />
                       </View>
                       <View className="min-w-0 flex-1">
                         <Text className={cn("text-base leading-snug", "font-t3-bold")}>
-                          {scope.title}
+                          {folder.folderName}
                         </Text>
                         <Text
                           className="text-xs leading-snug text-foreground-muted"
                           ellipsizeMode="middle"
                           numberOfLines={1}
                         >
-                          {hasMultipleProjects
-                            ? gt("{count, plural, other {{count} workspaces}}", {
-                                count: scope.projects.length,
-                              })
-                            : selectionTarget.workspaceRoot}
+                          {folder.path}
                         </Text>
                       </View>
                       <SymbolView

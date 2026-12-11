@@ -26,4 +26,3 @@ function resolve(message: string, variables: Parameters<MessageResolver>[1] = {}
 export const m = ((message, variables) =>
   typeof message === "string" ? resolve(message, variables) : message) as MessageResolver;
 
-export const keepMarked = ((message: string) => message) as MessageResolver;

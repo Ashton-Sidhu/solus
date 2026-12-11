@@ -1,7 +1,7 @@
+import { isWaitingForSessions, type HostsSummary } from "@solus-mobile/features/workspace/hosts-state";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
-import { isWorkspaceCatalogPending, type WorkspaceState } from "../../state/workspaceModel";
 
 export interface HomeEmptyState {
   readonly title: string;
@@ -10,24 +10,31 @@ export interface HomeEmptyState {
   readonly showsAddEnvironment: boolean;
 }
 
+export function isHostsUnavailable(summary: HostsSummary): boolean {
+  return (
+    summary.hostCount > 0 &&
+    (summary.network === "offline" || (!summary.hasReadyHost && summary.waitingHosts.length === 0))
+  );
+}
+
 export function deriveHomeEmptyState(
-  catalogState: WorkspaceState,
-  projectCount: number,
+  summary: HostsSummary,
+  folderCount: number,
   resolve: MessageResolver = m,
 ): HomeEmptyState {
-  const emptyState = deriveEmptyState(catalogState, projectCount, resolve);
+  const emptyState = deriveEmptyState(summary, folderCount, resolve);
   return {
     ...emptyState,
-    showsAddEnvironment: !emptyState.loading && !catalogState.hasReadyEnvironment,
+    showsAddEnvironment: !emptyState.loading && !summary.hasReadyHost,
   };
 }
 
 function deriveEmptyState(
-  catalogState: WorkspaceState,
-  projectCount: number,
+  summary: HostsSummary,
+  folderCount: number,
   resolve: MessageResolver,
 ): Omit<HomeEmptyState, "showsAddEnvironment"> {
-  if (catalogState.isLoadingConnections) {
+  if (summary.isLoading) {
     return {
       title: resolve(msg("Loading environments")),
       detail: resolve(msg("Checking saved environments on this device.")),
@@ -35,15 +42,15 @@ function deriveEmptyState(
     };
   }
 
-  if (catalogState.shellSnapshotError && !isWorkspaceCatalogPending(catalogState)) {
+  if (summary.sessionListError && !isWaitingForSessions(summary)) {
     return {
       title: resolve(msg("Couldn’t load threads")),
-      detail: catalogState.shellSnapshotError,
+      detail: summary.sessionListError,
       loading: false,
     };
   }
 
-  if (!catalogState.hasConnections) {
+  if (summary.hostCount === 0) {
     return {
       title: resolve(msg("No environments connected")),
       detail: resolve(msg("Add an environment to load projects and start coding sessions.")),
@@ -51,20 +58,11 @@ function deriveEmptyState(
     };
   }
 
-  if (
-    (catalogState.connectionState === "available" ||
-      catalogState.connectionState === "offline" ||
-      catalogState.connectionState === "error" ||
-      catalogState.connectionState === "unsupported") &&
-    !catalogState.hasLoadedShellSnapshot
-  ) {
+  if (isHostsUnavailable(summary) && !summary.hasSessionList) {
     return {
-      title:
-        catalogState.connectionState === "unsupported"
-          ? resolve(msg("Client not supported"))
-          : resolve(msg("Environment unavailable")),
+      title: resolve(msg("Environment unavailable")),
       detail:
-        catalogState.connectionError ??
+        summary.problem ??
         resolve(
           msg(
             "The saved environment is offline. Check the URL or start the environment, then retry.",
@@ -74,9 +72,9 @@ function deriveEmptyState(
     };
   }
 
-  if (isWorkspaceCatalogPending(catalogState)) {
+  if (isWaitingForSessions(summary)) {
     return {
-      title: catalogState.hasReadyEnvironment
+      title: summary.hasReadyHost
         ? resolve(msg("Loading threads"))
         : resolve(msg("Connecting to environment")),
       detail: resolve(msg("Loading projects and threads from the saved environment.")),
@@ -84,7 +82,7 @@ function deriveEmptyState(
     };
   }
 
-  if (projectCount === 0 && catalogState.hasLoadedShellSnapshot) {
+  if (folderCount === 0 && summary.hasSessionList) {
     return {
       title: resolve(msg("No projects found")),
       detail: resolve(msg("The connected environment did not report any projects.")),

@@ -1,10 +1,9 @@
 import type { Action } from "expo-quick-actions";
 import { msg } from "gt-react-native";
 import type { NavigationState } from "@react-navigation/native";
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import type { RecentSessionShortcut } from "@solus-mobile/features/preferences/device-preference-fields";
 
 import { m } from "../../i18n/messages";
-import type { RecentThreadShortcut } from "../../persistence/imperative";
 
 const MAX_RECENT_THREAD_SHORTCUTS = 3;
 
@@ -15,8 +14,8 @@ const SHORTCUT_ICON = "shortcut_icon";
 
 const THREAD_SHORTCUT_HREF_PATTERN = /^\/threads\/[^/?#]+\/[^/?#]+$/;
 
-function threadShortcutHref(thread: RecentThreadShortcut): string {
-  return `/threads/${encodeURIComponent(thread.environmentId)}/${encodeURIComponent(thread.threadId)}`;
+function threadShortcutHref(thread: RecentSessionShortcut): string {
+  return `/threads/${encodeURIComponent(thread.hostId)}/${encodeURIComponent(thread.sessionId)}`;
 }
 
 function firstRouteParam(value: string | string[] | undefined): string | null {
@@ -27,7 +26,9 @@ function firstRouteParam(value: string | string[] | undefined): string | null {
   return value ?? null;
 }
 
-export function activeThreadRef(state: NavigationState): ScopedThreadRef | null {
+export function activeSessionRef(
+  state: NavigationState,
+): { readonly hostId: string; readonly sessionId: string } | null {
   const route = state.routes[state.index];
   if (route?.name !== "Thread") {
     return null;
@@ -46,16 +47,13 @@ export function activeThreadRef(state: NavigationState): ScopedThreadRef | null 
       return null;
     }
 
-    return {
-      environmentId: EnvironmentId.make(environmentId),
-      threadId: ThreadId.make(threadId),
-    };
+    return { hostId: environmentId, sessionId: threadId };
   } catch {
     return null;
   }
 }
 
-function threadShortcutLabel(thread: RecentThreadShortcut): string {
+function threadShortcutLabel(thread: RecentSessionShortcut): string {
   const title = thread.title.trim();
   return title.length > 0
     ? title
@@ -71,13 +69,13 @@ export function shortcutHref(action: Action): string | null {
   return href === NEW_TASK_SHORTCUT_HREF || THREAD_SHORTCUT_HREF_PATTERN.test(href) ? href : null;
 }
 
-export function withRecentThreadShortcut(
-  current: ReadonlyArray<RecentThreadShortcut>,
-  opened: RecentThreadShortcut,
-): ReadonlyArray<RecentThreadShortcut> {
+export function withRecentSessionShortcut(
+  current: ReadonlyArray<RecentSessionShortcut>,
+  opened: RecentSessionShortcut,
+): ReadonlyArray<RecentSessionShortcut> {
   const existing = current.find(
     (thread) =>
-      thread.environmentId === opened.environmentId && thread.threadId === opened.threadId,
+      thread.hostId === opened.hostId && thread.sessionId === opened.sessionId,
   );
   const title = opened.title.trim().length > 0 ? opened.title : (existing?.title ?? opened.title);
   if (current[0] === existing && existing !== undefined && existing.title === title) {
@@ -85,12 +83,12 @@ export function withRecentThreadShortcut(
   }
 
   return [
-    { environmentId: opened.environmentId, threadId: opened.threadId, title },
+    { hostId: opened.hostId, sessionId: opened.sessionId, title },
     ...current.filter((thread) => thread !== existing),
   ].slice(0, MAX_RECENT_THREAD_SHORTCUTS);
 }
 
-export function buildShortcutActions(recents: ReadonlyArray<RecentThreadShortcut>): Action[] {
+export function buildShortcutActions(recents: ReadonlyArray<RecentSessionShortcut>): Action[] {
   return [
     {
       id: NEW_TASK_SHORTCUT_ID,

@@ -1,5 +1,4 @@
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { changeRequestTermKind } from "../../../lib/changeRequestTerm";
+import type { CheckoutStatus } from "@solus-mobile/features/git/checkout-git";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { msg } from "gt-react-native";
 import type { ComponentProps } from "react";
@@ -30,15 +29,7 @@ export function menuItemIconName(
 }
 
 export function statusSummary(
-  gitStatus: {
-    readonly isRepo?: boolean;
-    readonly hasWorkingTreeChanges?: boolean;
-    readonly workingTree?: { readonly files: readonly { readonly path: string }[] };
-    readonly aheadCount?: number;
-    readonly behindCount?: number;
-    readonly pr?: { readonly state?: string; readonly number?: number } | null;
-    readonly sourceControlProvider?: { readonly kind: string } | null;
-  } | null,
+  gitStatus: CheckoutStatus | null,
   resolve: MessageResolver,
   branchPullRequestDismissed = false,
 ): string {
@@ -52,18 +43,17 @@ export function statusSummary(
 
   const parts: string[] = [];
   if (gitStatus.hasWorkingTreeChanges) {
-    const fileCount = gitStatus.workingTree?.files.length ?? 0;
     parts.push(
       resolve(
         msg("{count, plural, one {{count} file changed} other {{count} files changed}}", {
-          count: fileCount,
+          count: gitStatus.workingTree.files.length,
         }),
       ),
     );
   } else {
     parts.push(resolve(msg("Clean", { $context: "git working tree has no changes" })));
   }
-  if ((gitStatus.aheadCount ?? 0) > 0) {
+  if (gitStatus.aheadCount > 0) {
     parts.push(
       resolve(
         msg("{count, plural, one {{count} ahead} other {{count} ahead}}", {
@@ -72,7 +62,7 @@ export function statusSummary(
       ),
     );
   }
-  if ((gitStatus.behindCount ?? 0) > 0) {
+  if (gitStatus.behindCount > 0) {
     parts.push(
       resolve(
         msg("{count, plural, one {{count} behind} other {{count} behind}}", {
@@ -81,15 +71,12 @@ export function statusSummary(
       ),
     );
   }
-  if (!branchPullRequestDismissed && gitStatus.pr?.state === "open") {
-    const term = changeRequestTermKind(
-      sourceControlClients.get(gitStatus.sourceControlProvider?.kind).changeRequest,
-    );
+  if (!branchPullRequestDismissed && gitStatus.pr) {
     parts.push(
       resolve(
         msg(
           "{term, select, mr {MR #{number} open} cr {change request #{number} open} other {PR #{number} open}}",
-          { term, number: gitStatus.pr.number },
+          { term: "pr", number: gitStatus.pr.number },
         ),
       ),
     );

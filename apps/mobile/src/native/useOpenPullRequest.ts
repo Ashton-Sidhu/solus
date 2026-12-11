@@ -1,107 +1,35 @@
 import { useNavigation, useRoute, StackActions } from "@react-navigation/native";
-import { isStandaloneIssueLink, resolveIssueLinkTarget } from "@t3tools/client-runtime/issue-links";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import {
   type PullRequestContext,
   linkedPullRequestDestination,
   nativePullRequestDestination,
-  pullRequestCandidateForIssueLink,
 } from "../lib/pullRequestNavigation";
-import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useProjects, useThreadShell } from "../state/entities";
 import { tryOpenWebLink } from "../lib/openExternalUrl";
-import { appAtomRegistry } from "../state/atom-registry";
-import { environmentServerConfigsAtom } from "../state/server";
-import { issueTrackerEnvironment } from "../state/issueTrackers";
-import { composerPullRequests } from "../state/pull-requests";
-import { useAtomQueryRunner } from "../state/use-atom-query-runner";
-import { hostQueryScope } from "../state/host-query-scope";
-import { withKnownPullRequestSummary } from "../state/use-thread-pr";
+import { folderChoices, hostRows } from "../features/layout/workspace/host-stores";
+import { solus } from "../runtime";
 
 let linkNavigationId = 0;
 const nextLinkNavigationId = () => ++linkNavigationId;
 
-let latestPress = 0;
-function takeLatestPress(): () => boolean {
-  const press = ++latestPress;
-  return () => press === latestPress;
+function hostFolders(hostId: string) {
+  return hostRows.row(hostId)?.readiness === "ready"
+    ? folderChoices.choicesOf(hostId).map((choice) => choice.folder)
+    : [];
 }
 
 export function useNavigateToPullRequest(options?: { readonly replace?: boolean }) {
   const navigation = useNavigation();
-  const projects = useProjects();
   const replace = options?.replace;
-  const readPreview = useAtomQueryRunner(composerPullRequests.preview, {
-    reportFailure: false,
-    reportDefect: false,
-  });
-  const readTrackerConnections = useAtomQueryRunner(issueTrackerEnvironment.connections, {
-    reportFailure: false,
-    reportDefect: false,
-  });
   return async (url: string, context: PullRequestContext | null) => {
-    const isLatestPress = takeLatestPress();
-    const scope = context ? hostQueryScope(context.environmentId) : null;
-    const isCurrent = () =>
-      isLatestPress() && (!context || scope === hostQueryScope(context.environmentId));
-    const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
     const destination =
       linkedPullRequestDestination(url, context) ??
-      nativePullRequestDestination(url, context, projects, (id) => serverConfigs.has(id));
-    if (!destination) {
-      const environmentId = context && EnvironmentId.make(context.environmentId);
-      const issuesEnabled =
-        environmentId !== null &&
-        serverConfigs.get(environmentId)?.environment.capabilities.issues === true;
-      const connections =
-        issuesEnabled && isStandaloneIssueLink(url)
-          ? await readTrackerConnections({ environmentId, input: {} })
-          : null;
-      if (!isCurrent()) return true;
-      const issue =
-        issuesEnabled && context !== null
-          ? resolveIssueLinkTarget({
-              url,
-              projects: projects.filter((project) => project.environmentId === environmentId),
-              preferredProjectId: context.projectId,
-              trackers: connections?._tag === "Success" ? connections.value : undefined,
-            })
-          : null;
-      if (!issue || !environmentId) return tryOpenWebLink(url, "pull-request");
-      const candidate = pullRequestCandidateForIssueLink(url, issue.ref);
-      if (candidate) {
-        const preview = await readPreview({ environmentId, input: candidate.target });
-        if (!isCurrent()) return true;
-        if (preview._tag === "Success") {
-          const params = withKnownPullRequestSummary({
-            ...candidate.target,
-            environmentId,
-            ...(candidate.navigationUrl
-              ? { navigationUrl: candidate.navigationUrl, navigationId: nextLinkNavigationId() }
-              : {}),
-          });
-          if (replace) navigation.dispatch(StackActions.replace("PullRequest", params));
-          else navigation.dispatch(StackActions.push("PullRequest", params));
-          return true;
-        }
-        if (isAtomCommandInterrupted(preview)) return tryOpenWebLink(url, "pull-request");
-      }
-      const issueParams = {
-        environmentId,
-        projectId: issue.ref.projectId,
-        tracker: issue.ref.tracker,
-        ...(issue.ref.host === undefined ? {} : { host: issue.ref.host }),
-        scope: issue.ref.scope,
-        issueKey: issue.ref.key,
-      };
-      if (replace) navigation.dispatch(StackActions.replace("Issue", issueParams));
-      else navigation.dispatch(StackActions.push("Issue", issueParams));
-      return true;
-    }
-    const params = withKnownPullRequestSummary({
+      nativePullRequestDestination(url, context, context ? hostFolders(context.environmentId) : []);
+    if (!destination) return tryOpenWebLink(url, "pull-request");
+    const params = {
       ...destination,
       ...(destination.navigationUrl ? { navigationId: nextLinkNavigationId() } : {}),
-    });
+    };
     if (replace) navigation.dispatch(StackActions.replace("PullRequest", params));
     else navigation.dispatch(StackActions.push("PullRequest", params));
     return true;
@@ -124,18 +52,19 @@ export function useOpenPullRequest(options?: {
     const text = Array.isArray(value) ? value[0] : value;
     return text?.trim() ? text : undefined;
   };
-  const environmentId = options?.context?.environmentId ?? first(routeContext?.environmentId);
-  const threadId = first(routeContext?.threadId);
-  const thread = useThreadShell(
-    environmentId && threadId
-      ? { environmentId: EnvironmentId.make(environmentId), threadId: ThreadId.make(threadId) }
-      : null,
-  );
-  const projectId =
-    options?.context?.projectId ?? first(routeContext?.projectId) ?? thread?.projectId;
+  const hostId = options?.context?.environmentId ?? first(routeContext?.environmentId);
+  const sessionId = first(routeContext?.threadId);
   const navigateToPullRequest = useNavigateToPullRequest({ replace: options?.replace });
-  const context = options?.context ?? (environmentId && projectId
-    ? { environmentId: String(environmentId), projectId: String(projectId) }
-    : null);
-  return (url: string) => navigateToPullRequest(url, context);
+  return (url: string) => {
+    const folderPath =
+      options?.context?.projectId ??
+      first(routeContext?.projectId) ??
+      (hostId && sessionId
+        ? solus.sessionList.row(threadKey(hostId, sessionId))?.placement.folderPath
+        : undefined);
+    const context =
+      options?.context ??
+      (hostId && folderPath ? { environmentId: hostId, projectId: folderPath } : null);
+    return navigateToPullRequest(url, context);
+  };
 }

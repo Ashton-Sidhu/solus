@@ -1,0 +1,19 @@
+import { mFallback, msg } from 'gt-react-native'
+import type { SearchMatchHintField } from './paletteSearch'
+
+type MFunctionType = typeof mFallback
+
+const MATCH_HINT_LABELS: Readonly<Record<SearchMatchHintField, string>> = {
+  'pull-request': msg('PR', { $context: 'abbreviation of pull request' }),
+  branch: msg('Branch'),
+  project: msg('Project'),
+  environment: msg('Environment'),
+  reference: msg('ID or link'),
+}
+
+export function searchMatchHintLabel(
+  field: SearchMatchHintField,
+  resolve: MFunctionType = mFallback,
+): string {
+  return resolve(MATCH_HINT_LABELS[field])
+}

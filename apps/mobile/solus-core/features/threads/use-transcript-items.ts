@@ -2,13 +2,15 @@ import { useCallback, useRef, useSyncExternalStore } from 'react'
 import type { ConversationStore } from '../conversation/conversation-store'
 import type { TranscriptItem } from '../conversation/lib/transcript-model'
 
-export function useTranscriptItem(store: ConversationStore, id: string): TranscriptItem | undefined {
+export type TranscriptItemSource = Pick<ConversationStore, 'item' | 'subscribeItem'>
+
+export function useTranscriptItem(store: TranscriptItemSource, id: string): TranscriptItem | undefined {
   const subscribe = useCallback((listener: () => void) => store.subscribeItem(id, listener), [store, id])
   const read = useCallback(() => store.item(id), [store, id])
   return useSyncExternalStore(subscribe, read, read)
 }
 
-export function useTranscriptItems(store: ConversationStore, ids: readonly string[]): readonly TranscriptItem[] {
+export function useTranscriptItems(store: TranscriptItemSource, ids: readonly string[]): readonly TranscriptItem[] {
   const snapshot = useRef<readonly TranscriptItem[]>([])
   const subscribe = useCallback((listener: () => void) => {
     const unsubscribes = ids.map((id) => store.subscribeItem(id, listener))

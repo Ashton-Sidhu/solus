@@ -1,8 +1,8 @@
 import { useCallback, useMemo } from "react";
+import { useListened } from "@solus-mobile/app/app-context";
 
-import { updateReviewExpandedFileIds, updateReviewViewedFileIds } from "./reviewState";
+import { solus } from "../../runtime";
 import type { ReviewRenderableFile } from "./reviewModel";
-
 
 function getReviewFileExpansionKeys(
   files: ReadonlyArray<ReviewRenderableFile>,
@@ -67,15 +67,20 @@ function withStoredOutsideView(
 }
 
 export function useReviewFileVisibility(input: {
-  readonly threadKey: string | null;
-  readonly sectionId: string | null;
+  readonly hostId: string;
+  readonly sessionId: string;
+  readonly sectionId: string;
   readonly files: ReadonlyArray<ReviewRenderableFile>;
   readonly sectionFiles: ReadonlyArray<ReviewRenderableFile>;
-  readonly cachedExpandedFileIds: ReadonlyArray<string> | undefined;
-  readonly cachedViewedFileIds: ReadonlyArray<string> | undefined;
 }) {
-  const { cachedExpandedFileIds, cachedViewedFileIds, files, sectionFiles, sectionId, threadKey } =
-    input;
+  const { files, hostId, sectionFiles, sectionId, sessionId } = input;
+  const review = solus.review;
+  const cachedExpandedFileIds = useListened(review.changes, () =>
+    review.fileIds(hostId, sessionId, sectionId, "expanded"),
+  );
+  const cachedViewedFileIds = useListened(review.changes, () =>
+    review.fileIds(hostId, sessionId, sectionId, "viewed"),
+  );
 
   const expansionKeys = useMemo(() => getReviewFileExpansionKeys(files), [files]);
   const sectionExpansionKeys = useMemo(
@@ -104,15 +109,11 @@ export function useReviewFileVisibility(input: {
 
   const toggleExpandedFile = useCallback(
     (fileId: string) => {
-      if (!threadKey || !sectionId) {
-        return;
-      }
-
       const key = expansionKeys[files.findIndex((file) => file.id === fileId)];
       if (key === undefined) {
         return;
       }
-      updateReviewExpandedFileIds(threadKey, sectionId, (existing = sectionExpansionKeys) =>
+      review.updateFileIds(hostId, sessionId, sectionId, "expanded", (existing = sectionExpansionKeys) =>
         withStoredOutsideView(
           expansionKeys,
           existing,
@@ -120,17 +121,13 @@ export function useReviewFileVisibility(input: {
         ),
       );
     },
-    [expansionKeys, files, sectionExpansionKeys, sectionId, threadKey],
+    [expansionKeys, files, hostId, review, sectionExpansionKeys, sectionId, sessionId],
   );
 
   const toggleViewedFile = useCallback(
     (fileId: string) => {
-      if (!threadKey || !sectionId) {
-        return;
-      }
-
       const shouldCollapse = !viewedFileIds.includes(fileId);
-      updateReviewViewedFileIds(threadKey, sectionId, (existing) =>
+      review.updateFileIds(hostId, sessionId, sectionId, "viewed", (existing) =>
         withStoredOutsideView(
           files.map((file) => file.id),
           existing,
@@ -140,7 +137,7 @@ export function useReviewFileVisibility(input: {
 
       const key = expansionKeys[files.findIndex((file) => file.id === fileId)];
       if (shouldCollapse && key !== undefined) {
-        updateReviewExpandedFileIds(threadKey, sectionId, (existing = sectionExpansionKeys) =>
+        review.updateFileIds(hostId, sessionId, sectionId, "expanded", (existing = sectionExpansionKeys) =>
           withStoredOutsideView(
             expansionKeys,
             existing,
@@ -149,7 +146,7 @@ export function useReviewFileVisibility(input: {
         );
       }
     },
-    [expansionKeys, files, sectionExpansionKeys, sectionId, threadKey, viewedFileIds],
+    [expansionKeys, files, hostId, review, sectionExpansionKeys, sectionId, sessionId, viewedFileIds],
   );
 
   return {

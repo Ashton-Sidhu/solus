@@ -27,6 +27,7 @@ export interface AgentPlanAwaiting {
 export class AgentPlans {
   private readonly cards = new Map<string, Card>()
   private readonly decided = new Set<string>()
+  private shown: readonly AgentPlanAwaiting[] = []
 
   apply(update: AgentConversationUpdate): void {
     switch (update.phase) {
@@ -67,7 +68,7 @@ export class AgentPlans {
     }
   }
 
-  awaiting(): AgentPlanAwaiting[] {
+  awaiting(): readonly AgentPlanAwaiting[] {
     const plans: AgentPlanAwaiting[] = []
     for (const card of this.cards.values()) {
       const last = card.exchanges[card.exchanges.length - 1]
@@ -76,6 +77,9 @@ export class AgentPlans {
         plans.push({ targetSessionId: card.sessionId, messageId: last.messageId, sessionTitle: card.title, planTitle: last.request.plan.title, content: last.request.plan.content })
       }
     }
+    const shown = this.shown
+    if (plans.length === shown.length && plans.every((plan, index) => samePlan(plan, shown[index]!))) return shown
+    this.shown = plans
     return plans
   }
 
@@ -90,6 +94,11 @@ export class AgentPlans {
     Object.assign(exchange, change)
     this.decided.delete(decisionKey(sessionId, exchange.messageId))
   }
+}
+
+function samePlan(left: AgentPlanAwaiting, right: AgentPlanAwaiting): boolean {
+  return left.targetSessionId === right.targetSessionId && left.messageId === right.messageId &&
+    left.sessionTitle === right.sessionTitle && left.planTitle === right.planTitle && left.content === right.content
 }
 
 function decisionKey(targetSessionId: string, messageId: string): string {

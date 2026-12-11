@@ -30,12 +30,12 @@ Reused from T3:
 
 - the status model: `empty`, `cached`, `synchronizing`, `live`;
 - the cursor protocol: snapshot, changes after a cursor, synchronized, snapshot required;
-- the device table `client_cache` (kind `shell`, one record for each host and account scope) through T3's `MobileDatabase`;
+- the device table `client_cache` (kind `shell`, one record for each host and account scope) through `ClientDatabase` (`apps/mobile/solus-core/lib/storage/client-database.ts`);
 - the release rule `stepSteadyShells`.
 
-Not reused, and recorded in `apps/mobile/UPSTREAM.md`:
+Not reused:
 
-- T3's shell encoder and `applyShellStreamEvents`. They are typed to T3's row (`OrchestrationV2ThreadShell`), which has no place for the Solus facts the row shows (automation name, project, agent activity, attention). The phone stores and reduces the Solus rows, and projects them to T3 rows with `apps/mobile/src/solus/session-list.ts` when it reads them. The reducer is a keyed replace: about 30 lines.
+- T3's shell encoder and `applyShellStreamEvents`. They are typed to T3's row (`OrchestrationV2ThreadShell`), which has no place for the Solus facts the row shows (automation name, project, agent activity, attention). The phone stores and reduces the Solus rows, and the screens read them as Solus rows (`SessionRow` in `apps/mobile/solus-core/features/sessions/session-row.ts`). The reducer is a keyed replace: about 30 lines.
 
 `hostAway` (a host past its reconnect grace) stays on the phone. It describes the connection, not the session.
 
@@ -112,8 +112,8 @@ Solus features that must keep working:
 
 1. Contract (this commit).
 2. Host: rows for one caller, sequence, change log, `sessionShellOpen`, live changes, capability. Tests.
-3. Phone: driver, `client_cache` record, status, home list and tablet sidebar read the driver when the host has the capability. Tests. Done: `SessionShells` (`apps/mobile/solus-core/features/threads/session-shell.ts`) gives its rows to `ThreadDirectory.receiveShell` and its facts to `ThreadListState.receiveShell`; the record is in `client_cache` through `apps/mobile/src/solus/session-shell-store.ts`.
-4. Remove the old list loading: the directory reads and row reads in `ThreadDirectory`, the fact overlay in `ThreadListState` where the rows carry the fact, and the `MobileSessionCache` directory. Keep what other features still use. Update `apps/mobile/UPSTREAM.md`.
+3. Phone: driver, `client_cache` record, status, home list and tablet sidebar read the driver when the host has the capability. Tests. Done: `SessionShells` (`apps/mobile/solus-core/features/threads/session-shell.ts`) gives its rows to `ThreadDirectory.receiveShell` and its facts to `ThreadListState.receiveShell`; the record is in `client_cache` through `apps/mobile/solus-core/features/sessions/session-shell-cache.ts`.
+4. Remove the old list loading: the directory reads and row reads in `ThreadDirectory`, the fact overlay in `ThreadListState` where the rows carry the fact, and the `MobileSessionCache` directory. Keep what other features still use.
 
 ## 8. Tests
 

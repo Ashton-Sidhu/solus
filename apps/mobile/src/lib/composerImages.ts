@@ -1,18 +1,14 @@
 import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
-} from "@t3tools/client-runtime/state/attachments";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+} from "@solus-mobile/lib/client/state/attachments";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import {
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  type EnvironmentId,
-  type PastedTextAttachmentSource,
-  type UploadChatImageAttachment,
-} from "@t3tools/contracts";
-import type { AttachmentUploadStatus } from "@t3tools/client-runtime/state/attachment-uploads";
+} from "@solus-mobile/lib/client/contracts/chatAttachment";
 import type { DocumentPickerResult } from "expo-document-picker";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
@@ -22,19 +18,24 @@ import {
   isComposerAttachmentFileRetained,
   resolveOwnedComposerAttachmentFileUri,
 } from "./composerAttachmentFiles";
-import { imageMimeType, imageMimeTypeFromBytes } from "@t3tools/shared/image";
-import { videoMimeType } from "@t3tools/shared/video";
+import { imageMimeType } from "@solus-mobile/lib/shared/image";
+import { imageMimeTypeFromBytes } from "@solus/contracts/media-types";
+import { videoMimeType } from "@solus-mobile/lib/shared/video";
 import { fitComposerImage, fitComposerImageFile, readImageHeaderBytes, renderPhoto, renderPhotoFile } from "./composerImageFit";
-import { readImageDimensions } from "@t3tools/shared/imageDimensions";
+import { readImageDimensions } from "@solus-mobile/lib/shared/imageDimensions";
 import { rememberDraftImage } from "./sentImageHandoff";
 import { beginForegroundHandoff } from "./foreground-handoff";
 import { openComposerMediaLibrary } from "./composerMediaLibrary";
 import { uuidv4 } from "./uuid";
 import { writeFileAtomically } from "./atomic-file";
 
-export interface DraftComposerImageAttachment extends Omit<UploadChatImageAttachment, "dataUrl"> {
+export interface DraftComposerImageAttachment {
   readonly uploadFailure?: string;
   readonly id: string;
+  readonly type: "image";
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
   readonly previewUri: string;
   readonly width?: number;
   readonly height?: number;
@@ -43,7 +44,7 @@ export interface DraftComposerImageAttachment extends Omit<UploadChatImageAttach
   readonly dataUrl?: string;
   readonly contentDigest?: string;
   readonly uploadedAttachmentId?: string;
-  readonly uploadEnvironmentId?: EnvironmentId;
+  readonly uploadEnvironmentId?: string;
 }
 
 export interface DraftComposerFileAttachment {
@@ -55,9 +56,9 @@ export interface DraftComposerFileAttachment {
   readonly sizeBytes: number;
   readonly fileUri: string;
   readonly uploading?: boolean;
-  readonly source?: PastedTextAttachmentSource;
+  readonly source?: { readonly _tag: "pasted-text" };
   readonly uploadedAttachmentId?: string;
-  readonly uploadEnvironmentId?: EnvironmentId;
+  readonly uploadEnvironmentId?: string;
 }
 
 export async function createPastedTextComposerAttachment(input: {
@@ -93,22 +94,14 @@ export type DraftComposerAttachment = DraftComposerImageAttachment | DraftCompos
 
 export function composerStripAttachments(
   attachments: ReadonlyArray<DraftComposerAttachment>,
-  uploadStatus: (attachment: DraftComposerAttachment) => AttachmentUploadStatus | undefined,
 ): ReadonlyArray<DraftComposerAttachment> {
-  return attachments.filter((attachment) => {
-    if (attachment.uploadFailure !== undefined) return true;
-    if (
+  return attachments.filter(
+    (attachment) =>
+      attachment.uploadFailure !== undefined ||
       attachment.type === "image" ||
       imageMimeType(attachment) !== null ||
-      videoMimeType(attachment) !== null
-    ) {
-      return true;
-    }
-    const upload = uploadStatus(attachment);
-    return (
-      upload?.status === "failed" || (upload?.status === "uploading" && upload.retrying === true)
-    );
-  });
+      videoMimeType(attachment) !== null,
+  );
 }
 
 export function isComposerImageAttachment(

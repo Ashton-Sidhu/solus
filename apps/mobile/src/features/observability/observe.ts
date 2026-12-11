@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
 import { Observe } from "expo-observe";
+import { crashReportsEnabledPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 
 const relayUrl: unknown = Constants.expoConfig?.extra?.relay?.url;
 const appVariant: unknown = Constants.expoConfig?.extra?.appVariant;
@@ -41,13 +42,14 @@ if (!crashReportingAvailable) {
   void setCrashReportsEnabled(false);
 } else {
   const changedSinceLoad = () => latestConfiguration !== 0;
-  void import("../../persistence/imperative")
-    .then(({ loadPreferences }) => loadPreferences())
+  void import("../../runtime")
     .then(
-      (preferences) =>
+      ({ solus }) =>
         changedSinceLoad()
           ? undefined
-          : setCrashReportsEnabled(preferences.crashReportsEnabled !== false),
+          : setCrashReportsEnabled(
+              solus.devicePreferences.get(crashReportsEnabledPreference) !== false,
+            ),
       (error: unknown) => console.warn("[observe] could not read the crash report setting", error),
     )
     .catch((error: unknown) => {

@@ -1,13 +1,6 @@
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import {
-  beginIssueCommentPost,
-  editIssueCommentDraft,
-  finishIssueCommentPost,
-  issueCommentDraftAtom,
-} from "@t3tools/client-runtime/state/issues";
-import type { EnvironmentId, IssueCommentAudience } from "@t3tools/contracts";
+import type { IssueCommentAudience } from "@solus/contracts/task-types";
 import { useGT } from "gt-react-native";
-import { useContext, useRef, useState } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, View } from "react-native";
 import Animated from "react-native-reanimated";
 
@@ -31,6 +24,7 @@ import {
 } from "../../components/ComposerToolbar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
+import { solus } from "../../runtime";
 import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
 import {
   ComposerDictationCancelAction,
@@ -49,9 +43,7 @@ const EDITOR_LEADING_INSET = 14;
 
 export function IssueCommentComposer(props: {
   readonly ownerKey: string;
-  readonly environmentId: EnvironmentId;
-  readonly issueId: string;
-  readonly accountScope: string;
+  readonly draftKey: string;
   readonly isCurrent: () => boolean;
   readonly label: string;
   readonly blocked: string | null;
@@ -65,25 +57,33 @@ export function IssueCommentComposer(props: {
 }) {
   const gt = useGT();
   const editorRef = useRef<ComposerEditorHandle>(null);
-  const registry = useContext(RegistryContext);
-  const draftAtom = issueCommentDraftAtom(props.environmentId, props.issueId, props.accountScope);
-  const { audience: chosenAudience, body: draft, posting } = useAtomValue(draftAtom);
+  const drafts = solus.issueCommentDrafts;
+  const { draftKey } = props;
+  const subscribeDraft = useCallback(
+    (listener: () => void) => drafts.subscribe(draftKey, listener),
+    [drafts, draftKey],
+  );
+  const readDraft = useCallback(() => drafts.read(draftKey), [drafts, draftKey]);
+  const {
+    audience: chosenAudience,
+    body: draft,
+    isPosting,
+  } = useSyncExternalStore(subscribeDraft, readDraft);
   const [defaultAudience, setDefaultAudience] = useState<IssueCommentAudience>();
   const audience = chosenAudience ?? defaultAudience;
-  const setAudience = (audience: IssueCommentAudience) =>
-    editIssueCommentDraft(registry, draftAtom, { audience });
+  const setAudience = (audience: IssueCommentAudience) => drafts.edit(draftKey, { audience });
   const [contentHeight, setContentHeight] = useState(0);
-  const changeDraft = (body: string) => editIssueCommentDraft(registry, draftAtom, { body });
+  const changeDraft = (body: string) => drafts.edit(draftKey, { body });
   const [selection, setSelection] = useState<ComposerEditorSelection>({ start: 0, end: 0 });
   const bodyText = useComposerTextRole();
   const textStyle = useComposerTextStyle(bodyText);
   const chrome = useComposerChrome();
   const [focused, setFocused] = useState(false);
-  const compactEditor = useCompactComposerEditor(bodyText, draft, Platform.OS === "ios" && focused);
+  const compactEditor = useCompactComposerEditor(bodyText, draft.length > 0, Platform.OS === "ios" && focused);
   const voiceInput = useVoiceInputController({
     ownerKey: props.ownerKey,
     label: props.label,
-    readDraftMessage: () => registry.get(draftAtom).body,
+    readDraftMessage: () => drafts.read(draftKey).body,
     selection,
     disabled: props.blocked !== null,
     hidden: props.blocked !== null,
@@ -101,7 +101,7 @@ export function IssueCommentComposer(props: {
     focusStart,
     focusFinish,
   } = useDictationAccessibilityFocus();
-  const locked = props.posting || posting || voiceInput.blocksSubmission;
+  const locked = props.posting || isPosting || voiceInput.blocksSubmission;
   const canSend =
     props.blocked === null &&
     !locked &&
@@ -112,16 +112,16 @@ export function IssueCommentComposer(props: {
   const flushAndSubmit = async () => {
     await editorRef.current?.flushPendingInput();
     if (!props.isCurrent()) return;
-    const currentAudience = registry.get(draftAtom).audience ?? defaultAudience;
+    const currentAudience = drafts.read(draftKey).audience ?? defaultAudience;
     if (props.audiences && currentAudience === undefined) return;
-    const pending = beginIssueCommentPost(registry, draftAtom, currentAudience);
+    const pending = drafts.beginPost(draftKey, currentAudience);
     if (pending === null) return;
     let sent = false;
     try {
       sent = await props.onSubmit(pending.body, props.audiences ? pending.audience : undefined);
       if (sent && props.audiences && props.isCurrent()) setDefaultAudience("internal");
     } finally {
-      finishIssueCommentPost(registry, draftAtom, pending, sent);
+      drafts.finishPost(draftKey, pending, sent);
     }
   };
   const send = () => {
@@ -140,7 +140,9 @@ export function IssueCommentComposer(props: {
   const sendButton = (
     <ComposerActionButton
       size={chrome.controlSize}
-      accessibilityLabel={props.posting || posting ? gt("Posting comment") : gt("Post comment")}
+      accessibilityLabel={
+        props.posting || isPosting ? gt("Posting comment") : gt("Post comment")
+      }
       icon="arrow.up"
       variant="primary"
       disabled={!canSend}

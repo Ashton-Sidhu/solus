@@ -1,4 +1,4 @@
-import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
+import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@solus-mobile/lib/shared/proposedPlanText";
 import { useGT } from "gt-react-native";
 import { type ReactNode } from "react";
 import { View } from "react-native";

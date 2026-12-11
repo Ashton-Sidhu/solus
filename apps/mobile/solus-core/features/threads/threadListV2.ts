@@ -4,7 +4,6 @@ import { hostPathBaseName, isAbsoluteHostPath } from "@solus/contracts/host-path
 import type { SessionPullRequestState, SessionPullRequestWatchOutcome } from "@solus/contracts/session-pull-requests";
 import type { SessionState, SessionView } from "@solus/contracts/session-state";
 import { worktreeProjectRoot, type PinnedSession, type SessionPlace, type SessionRecord, type SessionStatus } from "@solus/contracts/types";
-import type { SolusThreadShell } from "./thread-directory";
 
 export type ThreadListV2Status =
   | "approval"
@@ -60,14 +59,6 @@ export function threadProjectPath(record: {
   return record.projectRoot || (record.cwd ? worktreeProjectRoot(record.cwd) : "") || record.projectPath;
 }
 
-export function threadProjectKey(
-  thread: SolusThreadShell,
-  projectKeys: ReadonlySet<string>,
-): string {
-  const rootKey = `${thread.hostId}\u0000${threadProjectPath(thread.record)}`;
-  if (projectKeys.has(rootKey)) return rootKey;
-  return `${thread.hostId}\u0000${thread.record.projectPath}`;
-}
 
 export function isChatSession(record: { readonly place?: SessionPlace | null }): boolean {
   return record.place === "chat";

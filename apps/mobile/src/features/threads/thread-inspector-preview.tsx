@@ -1,5 +1,4 @@
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { type ReactNode } from "react";
 import { View } from "react-native";
 
@@ -56,7 +55,7 @@ export function ThreadInspectorPreview(props: {
         {target.type === "localPreview" && target.url ? (
           <LocalPreviewScreen
             key={`${target.environmentId}:${target.url}`}
-            environmentId={EnvironmentId.make(target.environmentId)}
+            environmentId={target.environmentId}
             url={target.url}
             onClose={props.onClose}
             onMaximize={(url) => {
@@ -76,8 +75,8 @@ export function ThreadInspectorPreview(props: {
         ) : target.type === "device" ? (
           <DevicePreviewScreen
             key={`${target.environmentId}:${target.threadId}`}
-            environmentId={EnvironmentId.make(target.environmentId)}
-            threadId={ThreadId.make(target.threadId)}
+            environmentId={target.environmentId}
+            threadId={target.threadId}
             initialDeviceKey={target.deviceKey}
             onClose={props.onClose}
             onMaximize={maximizeDevice}
@@ -112,11 +111,11 @@ function LinkedThread(props: {
   const navigation = useNavigation();
   const params = linkedThreadRouteParams(
     {
-      environmentId: EnvironmentId.make(props.thread.environmentId),
-      threadId: ThreadId.make(props.thread.threadId),
+      environmentId: props.thread.environmentId,
+      threadId: props.thread.threadId,
     },
     {
-      viaEnvironmentId: EnvironmentId.make(props.linked.viaEnvironmentId),
+      viaEnvironmentId: props.linked.viaEnvironmentId,
       label: props.linked.label,
       parentSessionId: props.linked.parentSessionId,
     },
@@ -126,9 +125,9 @@ function LinkedThread(props: {
     <LinkedThreadView
       parentSessionId={params.parentSessionId}
       target={{
-        viaEnvironmentId: EnvironmentId.make(params.viaEnvironmentId),
-        environmentId: EnvironmentId.make(params.environmentId),
-        threadId: ThreadId.make(params.threadId),
+        viaEnvironmentId: params.viaEnvironmentId,
+        environmentId: params.environmentId,
+        threadId: params.threadId,
         label: params.label,
         title: params.title ?? null,
       }}

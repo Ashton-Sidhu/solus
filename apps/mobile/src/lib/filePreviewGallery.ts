@@ -1,9 +1,8 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
+import { safeDecodeURIComponent } from "@solus-mobile/lib/shared/markdownLinks";
 import type { FilePreviewItem, FilePreviewSource } from "../components/ui/FilePreviewModal.types";
 
 export function remoteAttachmentImageSource(
-  environmentId: EnvironmentId,
+  environmentId: string,
   attachmentId: string,
   { name, mimeType }: { readonly name: string; readonly mimeType: string },
 ) {

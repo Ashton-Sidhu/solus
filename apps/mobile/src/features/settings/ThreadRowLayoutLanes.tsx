@@ -5,7 +5,7 @@ import {
   type SidebarRowLayout,
   type SidebarRowLine,
   type SidebarRowToken,
-} from "@t3tools/client-runtime/thread-row-layout";
+} from "@solus-mobile/lib/client/threadRowLayout";
 import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffectEvent, useRef, useState, type ComponentRef, type ReactNode } from "react";
@@ -45,7 +45,6 @@ function measure(view: ViewRef | undefined) {
 
 export function ThreadRowLayoutLanes(props: {
   readonly layout: SidebarRowLayout;
-  readonly disabled: boolean;
   readonly edit: (change: (current: SidebarRowLayout) => SidebarRowLayout) => void;
   readonly sample: ThreadRowItemContent;
   readonly onDragActiveChange: (active: boolean) => void;
@@ -113,7 +112,6 @@ export function ThreadRowLayoutLanes(props: {
   };
 
   const startDrag = (key: string) => {
-    if (props.disabled) return;
     translateX.set(0);
     translateY.set(0);
     setRects(null);
@@ -264,7 +262,7 @@ export function ThreadRowLayoutLanes(props: {
                         : []),
                     ]}
                     onAccessibilityAction={(action) => {
-                      if (props.disabled || !found) return;
+                      if (!found) return;
                       if (action === "form") {
                         props.onChooseForm(token);
                         return;
@@ -292,7 +290,7 @@ export function ThreadRowLayoutLanes(props: {
                       }
                     }}
                     onPress={
-                      token.form && !props.disabled ? () => props.onChooseForm(token) : undefined
+                      token.form ? () => props.onChooseForm(token) : undefined
                     }
                     onDragStart={() => startDrag(token.key)}
                     onDragMove={(dx, dy) => moveDrag(token.key, dx, dy)}

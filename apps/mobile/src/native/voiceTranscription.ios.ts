@@ -1,16 +1,17 @@
-import * as Schema from "effect/Schema";
 import { requireOptionalNativeModule } from "expo";
 import { msg } from "gt-react-native";
 import { Settings } from "react-native";
 import { m } from "../i18n/messages";
 
 import {
-  VoiceTranscriptionError,
+  isVoiceTranscriptionError,
+  type VoiceTranscriptionError,
+  voiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,
   type PreparedVoiceTranscription,
   type VoiceTranscriber,
   type VoiceTranscriptionOptions,
-} from "@t3tools/client-runtime/voice-input";
+} from "../features/voice-input/voice-types";
 
 interface AppleSpeechModule {
   isAppleSpeechAvailable?: () => boolean;
@@ -19,7 +20,6 @@ interface AppleSpeechModule {
 }
 
 const native = requireOptionalNativeModule<AppleSpeechModule>("T3VoiceTranscription");
-const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 
 function getPreferredLocales(): string[] {
   const languages: unknown = Settings.get("AppleLanguages");
@@ -40,7 +40,7 @@ function wrapError(
     return cause;
   }
 
-  return new VoiceTranscriptionError({ code, message, cause });
+  return voiceTranscriptionError({ code, message, cause });
 }
 
 export async function getLocalVoiceTranscriber(): Promise<VoiceTranscriber | null> {
@@ -56,7 +56,7 @@ async function prepareVoiceTranscription(
 ): Promise<PreparedVoiceTranscription> {
   throwIfVoiceTranscriptionAborted(signal);
   if (!native?.isAppleSpeechAvailable?.()) {
-    throw new VoiceTranscriptionError({
+    throw voiceTranscriptionError({
       code: "unavailable",
       message: m(
         msg("Voice transcription requires a supported device with {platform} or later.", {
@@ -109,7 +109,9 @@ async function prepareLocales(
     try {
       return await prepareLocale(native, locale, signal);
     } catch (error) {
-      if (!isVoiceTranscriptionError(error) || error.code !== "unsupported-locale") throw error;
+      if (!isVoiceTranscriptionError(error) || error.code !== "unsupported-locale") {
+        throw error;
+      }
       unsupported = error;
     }
   }
@@ -134,7 +136,7 @@ async function prepareLocale(
   }
   throwIfVoiceTranscriptionAborted(signal);
   if (supportedLocale === null) {
-    throw new VoiceTranscriptionError({
+    throw voiceTranscriptionError({
       code: "unsupported-locale",
       message: m(msg("Voice transcription does not support any of your languages.")),
     });

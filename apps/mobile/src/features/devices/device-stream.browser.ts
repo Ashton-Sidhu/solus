@@ -1,9 +1,14 @@
-import {
-  createDeviceStreamClient,
-  type DeviceScreenSize,
-} from "@t3tools/client-runtime/device/stream";
 
-import type { DeviceStreamConfiguration } from "./device-stream-document";
+import { DeviceHubStream } from "@solus/client-core/device-hub-stream";
+import {
+  DeviceVideoDecoder,
+  browserVideoCodecs,
+  framePlacement,
+} from "@solus/client-core/device-video";
+import type { DeviceButton, DeviceInput, DeviceScreenConfig } from "@solus/contracts/device-types";
+
+import { DeviceInputGate } from "./device-input-gate";
+import type { DeviceStreamConfiguration, DeviceStreamMessage } from "./device-stream-document";
 
 declare global {
   interface Window {
@@ -11,34 +16,72 @@ declare global {
   }
 }
 
-let activeClient: ReturnType<typeof createDeviceStreamClient> | null = null;
-
-const keepMarked = ((message: string) => message) as NonNullable<
-  Parameters<typeof createDeviceStreamClient>[3]
->;
-
-export function stop() {
-  activeClient?.stop();
-  activeClient = null;
+interface Viewer {
+  readonly stop: () => void;
+  readonly send: (input: DeviceInput) => void;
+  readonly enable: (value: boolean) => void;
+  readonly refuse: () => void;
 }
 
-export function command(button: "home" | "back" | "appSwitcher" | "rotate") {
-  if (button === "rotate") activeClient?.rotate();
-  else activeClient?.pressButton(button);
+let activeViewer: Viewer | null = null;
+let mayInteract = false;
+let requestId = 0;
+const urls = new Map<number, { resolve: (url: string) => void; reject: (error: Error) => void }>();
+
+const post = (message: DeviceStreamMessage) =>
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- The native WebView bridge takes one string.
+  window.ReactNativeWebView.postMessage(JSON.stringify(message));
+
+export function stop() {
+  activeViewer?.stop();
+  activeViewer = null;
+}
+
+export function url(id: number, value: string | null) {
+  const pending = urls.get(id);
+  urls.delete(id);
+  if (value) pending?.resolve(value);
+  else pending?.reject(new Error("Cannot open the device stream."));
+}
+
+export function enabled(value: boolean) {
+  mayInteract = value;
+  activeViewer?.enable(value);
+}
+
+export function controlRefused() {
+  activeViewer?.refuse();
+}
+
+export function command(button: DeviceButton | "rotate") {
+  activeViewer?.send(button === "rotate" ? { kind: "rotate" } : { kind: "button", button });
+}
+
+export function text(value: string) {
+  if (value) activeViewer?.send({ kind: "text", text: value });
+}
+
+function openUrl(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const id = ++requestId;
+    urls.set(id, { resolve, reject });
+    post({ type: "url", requestId: id });
+    setTimeout(() => {
+      if (urls.delete(id)) reject(new Error("The host did not answer."));
+    }, 15_000);
+  });
 }
 
 export function start(configuration: DeviceStreamConfiguration) {
   stop();
-  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- The native WebView bridge takes one string.
-  const post = (message: object) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
-  const { colors, platform } = configuration;
+  const { colors, platform, kind } = configuration;
   Object.assign(document.documentElement.style, { height: "100%", overflow: "hidden" });
   Object.assign(document.body.style, {
     margin: "0",
     height: "100%",
     overflow: "hidden",
     background: colors.background,
-    color: colors.foreground,
+    color: colors.muted,
     fontFamily: "system-ui",
   });
   const container = document.createElement("div");
@@ -52,7 +95,10 @@ export function start(configuration: DeviceStreamConfiguration) {
   });
   const frame = document.createElement("div");
   frame.setAttribute("role", "application");
-  frame.setAttribute("aria-label", configuration.labels.screen);
+  frame.setAttribute(
+    "aria-label",
+    platform === "ios" ? "iOS Simulator screen" : "Android Emulator screen",
+  );
   frame.tabIndex = 0;
   Object.assign(frame.style, {
     position: "relative",
@@ -63,114 +109,149 @@ export function start(configuration: DeviceStreamConfiguration) {
     outline: "none",
   });
   const canvas = document.createElement("canvas");
-  const image = document.createElement("img");
-  image.alt = "";
-  image.draggable = false;
-  image.style.display = "none";
-  const inputStatus = document.createElement("div");
-  inputStatus.setAttribute("role", "status");
-  inputStatus.textContent = configuration.labels.reconnectingControls;
-  Object.assign(inputStatus.style, {
-    position: "fixed",
-    bottom: "12px",
-    left: "0",
-    right: "0",
-    textAlign: "center",
+  Object.assign(canvas.style, {
+    position: "absolute",
+    inset: "0",
+    width: "100%",
+    height: "100%",
     pointerEvents: "none",
-    fontSize: "13px",
-    color: colors.muted,
-    background: colors.background,
   });
-  frame.append(canvas, image);
+  frame.append(canvas);
   container.append(frame);
-  document.body.replaceChildren(container, inputStatus);
+  document.body.replaceChildren(container);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This WebView cannot draw the device screen.");
 
-  let pointerId: number | null = null;
-  let inputConnected = false;
-  let streaming = false;
-  const reportStatus = (status: "connecting" | "streaming" | "error", detail?: string) => {
-    if (activeClient !== client) return;
-    streaming = status === "streaming";
-    inputStatus.style.display = streaming && !inputConnected ? "block" : "none";
-    post({ type: "status", status, detail });
-  };
-  const layout = (screen: DeviceScreenSize | null) => {
-    const landscape =
-      screen?.orientation === "landscape_left" || screen?.orientation === "landscape_right";
-    const aspect = screen
-      ? landscape
-        ? Math.max(screen.width, screen.height) / Math.min(screen.width, screen.height)
-        : Math.min(screen.width, screen.height) / Math.max(screen.width, screen.height)
-      : 9 / 19.5;
-    const rotation =
-      platform === "ios" && screen && screen.width <= screen.height
-        ? screen.orientation === "landscape_left"
-          ? 90
-          : screen.orientation === "landscape_right"
-            ? -90
-            : screen.orientation === "portrait_upside_down"
-              ? 180
-              : 0
-        : 0;
-    const sideways = Math.abs(rotation) === 90;
+  let aspect = 0;
+  const layout = (next: number) => {
+    if (Math.abs(next - aspect) < 0.001) return;
+    aspect = next;
     frame.style.width = `min(100cqw, ${aspect * 100}cqh)`;
     frame.style.height = `min(100cqh, ${100 / aspect}cqw)`;
-    for (const media of [canvas, image]) {
-      Object.assign(media.style, {
-        position: "absolute",
-        width: sideways ? `${100 / aspect}%` : "100%",
-        height: sideways ? `${100 * aspect}%` : "100%",
-        left: "50%",
-        top: "50%",
-        transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-        pointerEvents: "none",
-      });
+  };
+  layout(9 / 19.5);
+
+  let stopped = false;
+  let streaming = false;
+  const reportStatus = (status: "connecting" | "streaming" | "error", detail?: string) => {
+    if (stopped) return;
+    streaming = status === "streaming";
+    const message: DeviceStreamMessage = detail
+      ? { type: "status", status, detail }
+      : { type: "status", status };
+    post(message);
+  };
+  let screen: DeviceScreenConfig | null = null;
+  const paint = (source: CanvasImageSource, width: number, height: number) => {
+    const placement = framePlacement(screen, width, height);
+    if (canvas.width !== placement.width || canvas.height !== placement.height) {
+      canvas.width = placement.width;
+      canvas.height = placement.height;
+      layout(placement.width / placement.height);
     }
+    context.setTransform(...placement.transform);
+    context.drawImage(source, 0, 0, width, height);
+    context.resetTransform();
+    if (!streaming) reportStatus("streaming");
   };
-  layout(null);
-  const unauthorized = () => {
-    if (activeClient === client) post({ type: "unauthorized" });
+  const codecs = browserVideoCodecs();
+  let format: "h264" | "jpeg" =
+    codecs || platform === "android" || kind === "simlock" ? "h264" : "jpeg";
+  let hub: DeviceHubStream | null = null;
+  let generation = 0;
+  let previousGeneration: number | null = null;
+  let firstVideoTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearFirstVideoTimer = () => {
+    if (firstVideoTimer !== null) clearTimeout(firstVideoTimer);
+    firstVideoTimer = null;
   };
-  const client = createDeviceStreamClient(
-    configuration,
-    canvas,
+  const decoder = new DeviceVideoDecoder(
     {
-      onStatus: reportStatus,
-      onScreen: layout,
-      onMjpegFallback: () => {
-        canvas.style.display = "none";
-        image.style.display = "block";
+      present: (source, width, height, kind) => {
+        if (kind === "video") clearFirstVideoTimer();
+        paint(source as CanvasImageSource, width, height);
       },
-      onCanvasVideo: () => {
-        image.style.display = "none";
-        canvas.style.display = "";
+      screen: (value) => {
+        screen = value;
       },
-      onUnauthorized: unauthorized,
-      onInputConnected: (connected) => {
-        inputConnected = connected;
-        inputStatus.style.display = streaming && !connected ? "block" : "none";
-        post({ type: "input", connected });
+      needsKeyframe: () => hub?.requestKeyframe(),
+      status: (status) => {
+        if (
+          status.kind === "unsupported" &&
+          platform === "ios" &&
+          kind !== "simlock" &&
+          format === "h264"
+        ) {
+          format = "jpeg";
+          startStream();
+          return;
+        }
+        if (status.kind === "streaming") return;
+        if (status.kind === "ended") reportStatus("error", status.detail);
+        else if (status.kind === "unsupported")
+          reportStatus("error", "This device cannot decode the video.");
+        else if (streaming) reportStatus("connecting");
       },
     },
-    keepMarked,
+    codecs,
+    (blob) => createImageBitmap(blob),
   );
-  activeClient = client;
-  client.setMjpegImage(image);
-  const touch = (event: PointerEvent, phase: "begin" | "move" | "end") => {
+  function startStream() {
+    clearFirstVideoTimer();
+    hub?.close();
+    if (format === "h264" && platform === "ios" && kind !== "simlock") {
+      firstVideoTimer = setTimeout(() => {
+        if (stopped) return;
+        format = "jpeg";
+        reportStatus("connecting");
+        startStream();
+      }, 8_000);
+    }
+    previousGeneration = null;
+    hub = new DeviceHubStream({
+      platform,
+      format,
+      serveSimOnly: kind === "simlock",
+      openUrl,
+      onPacket: (packet, data) => {
+        if (previousGeneration !== packet.streamGeneration) {
+          previousGeneration = packet.streamGeneration;
+          generation++;
+        }
+        decoder.push({ ...packet, streamGeneration: generation }, data);
+      },
+    });
+    hub.start();
+  }
+  startStream();
+
+  const gate = new DeviceInputGate(
+    (input) => {
+      void hub
+        ?.send([input])
+        .catch(() => reportStatus("error", "Device input disconnected. Reconnect to try again."));
+    },
+    () => post({ type: "control" }),
+  );
+  gate.setEnabled(mayInteract);
+  const send = (input: DeviceInput) => gate.push(input);
+  let pointerId: number | null = null;
+  const touch = (event: PointerEvent, phase: "down" | "move" | "up" | "cancel") => {
     const rect = frame.getBoundingClientRect();
-    client.sendTouch(
+    send({
+      kind: "pointer",
       phase,
-      Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
-      Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
-    );
+      x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+    });
   };
   frame.addEventListener("pointerdown", (event) => {
-    if (!inputConnected || pointerId !== null) return;
+    if (pointerId !== null) return;
     event.preventDefault();
     pointerId = event.pointerId;
     frame.setPointerCapture(event.pointerId);
     frame.focus();
-    touch(event, "begin");
+    touch(event, "down");
   });
   frame.addEventListener("pointermove", (event) => {
     if (pointerId === event.pointerId) touch(event, "move");
@@ -178,17 +259,36 @@ export function start(configuration: DeviceStreamConfiguration) {
   const endTouch = (event: PointerEvent) => {
     if (pointerId !== event.pointerId) return;
     pointerId = null;
-    touch(event, "end");
+    touch(event, event.type === "pointercancel" ? "cancel" : "up");
   };
   frame.addEventListener("pointerup", endTouch);
   frame.addEventListener("pointercancel", endTouch);
   frame.addEventListener("lostpointercapture", endTouch);
-  frame.addEventListener("keydown", (event) => {
+  const key = (event: KeyboardEvent, phase: "down" | "up") => {
     event.preventDefault();
-    client.sendKey(event, "down");
-  });
-  frame.addEventListener("keyup", (event) => client.sendKey(event, "up"));
+    send({
+      kind: "key",
+      phase,
+      code: event.code,
+      key: event.key,
+      hasModifier: event.metaKey || event.ctrlKey || event.altKey,
+    });
+  };
+  frame.addEventListener("keydown", (event) => key(event, "down"));
+  frame.addEventListener("keyup", (event) => key(event, "up"));
+
+  activeViewer = {
+    stop: () => {
+      stopped = true;
+      clearFirstVideoTimer();
+      hub?.close();
+      gate.refused();
+      decoder.close();
+    },
+    send,
+    enable: (value) => gate.setEnabled(value),
+    refuse: () => gate.refused(),
+  };
   window.addEventListener("pagehide", stop, { once: true });
-  post({ type: "input", connected: false });
-  client.start();
+  reportStatus("connecting");
 }

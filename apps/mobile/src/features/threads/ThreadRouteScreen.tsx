@@ -1,7 +1,3 @@
-import { SessionCardRenderer } from "../../solus/session-feed";
-import { ConversationCard } from "../../solus/ConversationCard";
-import { ThreadMcpApp } from "@solus-mobile/features/threads/ThreadMcpApp";
-import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import {
   CommonActions,
   StackActions,
@@ -11,27 +7,30 @@ import {
 } from "@react-navigation/native";
 import { memo, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useDraftShareImport } from "../sharing/useDraftShareImport";
-import { View } from "react-native";
-import { DraftWorkspaceControls } from "../../solus/DraftWorkspaceControls";
+import { DraftWorkspaceControls } from "./DraftWorkspaceControls";
 import { AppProvider } from "@solus-mobile/app/app-context";
 import { useGT } from "gt-react-native";
-import { solus } from "../../solus/runtime";
-import { useThreadSession } from "../../solus/use-thread-session";
+import { solus } from "../../runtime";
+import { useThreadSession } from "./use-thread-session";
 import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
-import { useThreadScreenData } from "../../solus/use-thread-screen-data";
-import { useCheckoutGitControls } from "../../solus/CheckoutGit";
-import { useMcpProjectMenu } from "../../solus/use-mcp-project-menu";
+import { useSessionRoute } from "./use-session-route";
+import { useCheckoutGitControls } from "./git/CheckoutGit";
+import { useMcpProjectMenu } from "./use-mcp-project-menu";
 import { useContinueOnHostAction } from "./useContinueOnHostAction";
 import { isChat } from "@solus/contracts/chat";
+import { isSessionBusyStatus } from "@solus/contracts/types";
+import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
+import { selectStatus } from "@solus-mobile/features/conversation/meta-answers";
+import { useSessionArchived } from "./session-screen-answers";
 import { useSessionHasRunningServers } from "../running-servers/use-session-has-running-servers";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
-import { useCanMoveSessionWorkspace, useSessionWorkspace } from "../../solus/session-workspace";
-import { useDeferredMount } from "../../solus/use-deferred-mount";
+import { useCanMoveSessionWorkspace, useSessionWorkspace } from "./session-workspace";
+import { useDeferredMount } from "./use-deferred-mount";
 import type { AppBarMenu } from "../../components/ui/AppBar.types";
 import { ThreadHeader, ThreadNavigationHeader } from "./ThreadHeader";
 import { DraftContextControls, DraftEnvironmentControl } from "./DraftEnvironmentControl";
 import { draftHeroContent, SHORT_DRAFT_VIEWPORT_HEIGHT } from "./NewTaskHero";
-import { TurnDiffReader } from "../../solus/turn-diff-context";
+import { TurnDiffReader } from "./turn-diff-context";
 import { Inspector, useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { ThreadScreenBinding, ThreadScreenHost } from "./ThreadScreenHost";
 import { InspectorContentScope, ThreadInspectorPreview } from "./thread-inspector-preview";
@@ -85,14 +84,6 @@ export function ThreadRouteScreen(props: ThreadRouteScreenProps) {
 
 type ReadySession = Extract<ReturnType<typeof useThreadSession>, { kind: "ready" }>;
 
-function renderSessionCard(store: ConversationStore, id: string, appOnly?: boolean) {
-  return appOnly ? (
-    <ThreadMcpApp store={store} id={id} />
-  ) : (
-    <ConversationCard key={id} store={store} id={id} />
-  );
-}
-
 function ThreadRouteContent(props: ThreadRouteScreenProps) {
   const session = useThreadSession(props.route.params ?? {});
   const route = props.route.params;
@@ -109,78 +100,76 @@ function ThreadRouteContent(props: ThreadRouteScreenProps) {
 
   return (
     <AppProvider app={solus}>
-      <SessionCardRenderer value={renderSessionCard}>
-        <TurnDiffReader.Provider value={session.kind === "ready" ? session.readTurnDiff : null}>
-          {session.kind !== "ready" &&
-          (route?.inspector || props.renderInspector) &&
-          !props.inspectorPresentation ? (
-            <Inspector
-              revealKey={JSON.stringify([route?.environmentId, route?.threadId, route?.inspector])}
-              content={{
-                active: "files",
-                resetKeys: [route?.environmentId, route?.threadId],
-                panes: [
-                  {
-                    key: "files",
-                    render: () =>
-                      route?.inspector ? (
-                        <ThreadInspectorPreview
-                          target={route.inspector}
-                          renderThread={(thread) => <ThreadRouteScreen {...thread} />}
-                          onClose={() =>
-                            navigation.dispatch(CommonActions.setParams({ inspector: undefined }))
-                          }
-                          onOpen={(inspector) =>
-                            navigation.dispatch(CommonActions.setParams({ inspector }))
-                          }
-                        />
-                      ) : (
-                        props.renderInspector?.()
-                      ),
-                  },
-                ],
-              }}
+      <TurnDiffReader.Provider value={session.kind === "ready" ? session.readTurnDiff : null}>
+        {session.kind !== "ready" &&
+        (route?.inspector || props.renderInspector) &&
+        !props.inspectorPresentation ? (
+          <Inspector
+            revealKey={JSON.stringify([route?.environmentId, route?.threadId, route?.inspector])}
+            content={{
+              active: "files",
+              resetKeys: [route?.environmentId, route?.threadId],
+              panes: [
+                {
+                  key: "files",
+                  render: () =>
+                    route?.inspector ? (
+                      <ThreadInspectorPreview
+                        target={route.inspector}
+                        renderThread={(thread) => <ThreadRouteScreen {...thread} />}
+                        onClose={() =>
+                          navigation.dispatch(CommonActions.setParams({ inspector: undefined }))
+                        }
+                        onOpen={(inspector) =>
+                          navigation.dispatch(CommonActions.setParams({ inspector }))
+                        }
+                      />
+                    ) : (
+                      props.renderInspector?.()
+                    ),
+                },
+              ],
+            }}
+          />
+        ) : null}
+        <ThreadScreenHost>
+          {session.kind === "ready" ? (
+            <ThreadContent
+              key={JSON.stringify([session.hostId, session.id])}
+              session={session}
+              route={props}
             />
-          ) : null}
-          <ThreadScreenHost>
-            {session.kind === "ready" ? (
-              <ThreadContent
-                key={JSON.stringify([session.hostId, session.id])}
-                session={session}
-                route={props}
-              />
-            ) : (
-              <InspectorHeaderShownContext value={props.inspectorPresentation !== undefined}>
-                {props.inspectorPresentation ? (
-                  <ThreadInspectorHeader title={gt("Thread")} {...props.inspectorPresentation} />
-                ) : null}
-                {session.kind === "loading" ? (
-                  <OpeningThreadLoadingScreen />
-                ) : (
-                  <ThreadUnavailableScreen
-                    detail={session.detail}
-                    actionLabel={
-                      session.recovery?.kind === "reconnect"
-                        ? gt("Reconnect environment")
-                        : session.recovery?.kind === "retry"
-                          ? gt("Try again")
-                          : session.hostId
-                            ? gt("Back to sessions")
-                            : gt("Connect an environment")
-                    }
-                    onAction={
-                      session.recovery?.run ??
-                      (session.hostId
-                        ? goBack
-                        : () => navigation.navigate("SettingsEnvironmentNew"))
-                    }
-                  />
-                )}
-              </InspectorHeaderShownContext>
-            )}
-          </ThreadScreenHost>
-        </TurnDiffReader.Provider>
-      </SessionCardRenderer>
+          ) : (
+            <InspectorHeaderShownContext value={props.inspectorPresentation !== undefined}>
+              {props.inspectorPresentation ? (
+                <ThreadInspectorHeader title={gt("Thread")} {...props.inspectorPresentation} />
+              ) : null}
+              {session.kind === "loading" ? (
+                <OpeningThreadLoadingScreen />
+              ) : (
+                <ThreadUnavailableScreen
+                  detail={session.detail}
+                  actionLabel={
+                    session.recovery?.kind === "reconnect"
+                      ? gt("Reconnect environment")
+                      : session.recovery?.kind === "retry"
+                        ? gt("Try again")
+                        : session.hostId
+                          ? gt("Back to sessions")
+                          : gt("Connect an environment")
+                  }
+                  onAction={
+                    session.recovery?.run ??
+                    (session.hostId
+                      ? goBack
+                      : () => navigation.navigate("SettingsEnvironmentNew"))
+                  }
+                />
+              )}
+            </InspectorHeaderShownContext>
+          )}
+        </ThreadScreenHost>
+      </TurnDiffReader.Provider>
     </AppProvider>
   );
 }
@@ -194,8 +183,7 @@ function ThreadContent({
 }) {
   const currentRoute = useRoute();
   const { flowKey, importingShare } = useDraftShareImport(currentRoute, session);
-  const { binding, draft, header, sessionFolders } = useThreadScreenData(session, flowKey);
-  const screenBinding = importingShare ? { ...binding, canOperateThread: false } : binding;
+  const { inputKey, contentPresentation, draft, header, sessionFolders } = useSessionRoute(session);
   const navigation = useNavigation();
   const { layout, showInspector, toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const [chosenMode, setChosenMode] = useState<"files" | "git" | "route" | null>(null);
@@ -230,11 +218,13 @@ function ThreadContent({
   };
   const gt = useGT();
   const chromeReady = useDeferredMount(!draft && !route.inspectorPresentation, `${session.hostId}\0${session.id}`);
-  const canMoveWorkspace = useCanMoveSessionWorkspace(binding.environmentId, session.id) &&
-    !draft && !route.inspectorPresentation && binding.selectedThread.archivedAt === null;
-  const workspaceTarget = { environmentId: binding.environmentId, threadId: binding.selectedThread.id };
-  const workspace = useSessionWorkspace(binding.environmentId, chromeReady && canMoveWorkspace && !binding.activeThreadBusy
-    ? { sessionId: session.id, cwd: header.cwd, status: binding.selectedThread.runtime?.status }
+  const archived = useSessionArchived(session.hostId, session.id);
+  const status = useConversationMeta(session.store, selectStatus);
+  const canMoveWorkspace = useCanMoveSessionWorkspace(session.hostId, session.id) &&
+    !draft && !route.inspectorPresentation && !archived;
+  const workspaceTarget = { environmentId: session.hostId, threadId: session.id };
+  const workspace = useSessionWorkspace(session.hostId, chromeReady && canMoveWorkspace && !isSessionBusyStatus(status)
+    ? { sessionId: session.id, cwd: header.cwd, status }
     : null);
   const missingWorkspace = workspace.data?.missing && workspace.data.cwd === header.cwd ? workspace.data : null;
   const workspaceMenu: AppBarMenu | null = canMoveWorkspace ? {
@@ -312,7 +302,7 @@ function ThreadContent({
                     {(close) => (
                       <ThreadFileNavigatorPane
                         cwd={header.cwd}
-                        environmentId={binding.environmentId}
+                        environmentId={session.hostId}
                         projectName={header.projectName}
                         selectedPath={null}
                         onSelectFile={(path) =>
@@ -340,16 +330,19 @@ function ThreadContent({
         />
       )}
       <ThreadScreenBinding
-        {...screenBinding}
+        store={session.store}
+        hostId={session.hostId}
+        sessionId={session.id}
+        inputKey={inputKey}
+        shareFlowKey={flowKey}
+        operationLocked={importingShare}
+        contentPresentation={contentPresentation}
         layoutVariant={layout.variant}
         workspaceMissing={!!missingWorkspace}
         composerCards={missingWorkspace ? (
-          <>
-            {screenBinding.composerCards}
-            <MissingWorkspaceCard target={workspaceTarget} path={missingWorkspace.cwd}
-              checking={workspace.isPending} busy={missingWorkspace.busy} check={workspace.refresh} />
-          </>
-        ) : screenBinding.composerCards}
+          <MissingWorkspaceCard target={workspaceTarget} path={missingWorkspace.cwd}
+            checking={workspace.isPending} busy={missingWorkspace.busy} check={workspace.refresh} />
+        ) : null}
         draftMode={
           draft
             ? {
@@ -419,7 +412,7 @@ function ThreadContent({
 }
 
 const ProjectThreadHeader = memo(function ProjectThreadHeader(
-  props: ReturnType<typeof useThreadScreenData>["header"] & {
+  props: ReturnType<typeof useSessionRoute>["header"] & {
     hostId: string;
     chromeReady: boolean;
     workspaceMenu?: AppBarMenu | null;

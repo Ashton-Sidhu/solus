@@ -4,18 +4,10 @@ import { Button } from "./ui/Button";
 import * as Dialog from "./ui/Dialog";
 import { useOpenPullRequest } from "../native/useOpenPullRequest";
 import { SourceFileSurface } from "../features/files/SourceFileSurface";
-import { filePreviewKind } from "@t3tools/shared/filePreview";
-import type {
-  ComposerContextRecord,
-  ElementContextSource,
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { changeRequestTermKind } from "../lib/changeRequestTerm";
-import { videoMimeType } from "@t3tools/shared/video";
+import { filePreviewKind } from "@solus-mobile/lib/shared/filePreview";
+import type { ComposerContextRecord, ElementContextDetails } from "@solus-mobile/features/composer/composer-context";
+import { formatAttachmentSize } from "@solus-mobile/lib/client/state/attachments";
+import { videoMimeType } from "@solus-mobile/lib/shared/video";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -77,7 +69,7 @@ function OpenedFilePreview(props: {
   return <FilePreviewModal source={source} onRequestClose={props.onRequestClose} />;
 }
 
-function ContextSource(props: { source: ElementContextSource | null }) {
+function ContextSource(props: { source: ElementContextDetails["source"] }) {
   const gt = useGT();
   const source = props.source;
   if (!source) return null;
@@ -102,9 +94,9 @@ export function ComposerContextSheet(props: {
   readonly onOpenPullRequest?: () => void;
   readonly skillDescription?: string;
   readonly onOpenSkill?: () => void;
-  readonly onOpenThread?: (thread: ScopedThreadRef) => void;
-  readonly environmentId?: EnvironmentId;
-  readonly projectId?: ProjectId;
+  readonly onOpenThread?: (thread: { readonly environmentId: string; readonly threadId: string }) => void;
+  readonly environmentId?: string;
+  readonly projectId?: string;
   readonly records?: ReadonlyArray<ComposerContextRecord>;
   readonly attachments?: ReadonlyArray<DraftComposerAttachment>;
 }) {
@@ -204,12 +196,7 @@ export function ComposerContextSheet(props: {
     record?.kind === "review-comment" && "pullRequest" in record
       ? record.pullRequest?.url
       : undefined;
-  const term = changeRequestTermKind(
-    (
-      (pullRequestUrl ? sourceControlClients.findByChangeRequestUrl(pullRequestUrl) : undefined) ??
-      sourceControlClients.get(undefined)
-    ).changeRequest,
-  );
+  const term = "pr";
   const terminal = record?.kind === "terminal" && !("payload" in record) ? record : null;
   return (
     <Sheet title={terminal?.terminalLabel ?? props.label} onClose={props.onClose}>

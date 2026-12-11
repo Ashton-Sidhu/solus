@@ -1,144 +1,92 @@
-import { useHostQueryTargets } from "../../state/host-query-scope";
-import { composerPullRequests } from "../../state/pull-requests";
+import { useListened } from "@solus-mobile/app/app-context";
+import { pullRequestLabelColors } from "@solus-mobile/features/prs/lib/pull-request-list";
+import { settle } from "@solus-mobile/lib/settle";
+import type { PrFilterChoice } from "@solus/contracts/providers";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { LegendList } from "@legendapp/list/react-native";
-import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import {
-  applyPullRequestFilterChange,
-  parsePullRequestQuery,
-  pullRequestMenuFilters,
-} from "@t3tools/client-runtime/pull-request-query";
-import {
-  EnvironmentId,
-  ProjectId,
-  type PullRequestFilterOptionKind,
-  type PullRequestFilterOptionsInput,
-} from "@t3tools/contracts";
-import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Platform } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { SelectionRow } from "../../components/ui/SelectionRow";
-import { useDebouncedValue } from "../../state/queries";
-import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
-import {
-  pullRequestFilterChoices,
-  pullRequestFilterScope,
-  pullRequestLabelColors,
-  toggledPullRequestLabels,
-} from "./pullRequestList";
+import { solus } from "../../runtime";
+import { useDebouncedValue } from "../files/useDebouncedValue";
+import { pullRequestFilterChoices, toggledPullRequestLabels } from "./pullRequestList";
 import { PullRequestLabelDot } from "./PullRequestLabelDot";
 import { PullRequestSearchSheet } from "./PullRequestSearchSheet";
-import { usePullRequestListControls } from "./usePullRequestListControls";
 
 export type PullRequestFilterSearchParams = {
-  readonly kind: PullRequestFilterOptionKind;
-  readonly environmentId: string | null;
-  readonly environmentIds: readonly string[];
-  readonly projectIdsByEnvironment?: Readonly<Record<string, readonly ProjectId[]>>;
-  readonly filterScope?: string;
+  readonly kind: "labels" | "authors";
+  readonly folders: readonly { readonly hostId: string; readonly projectPath: string }[];
   readonly suggestions: readonly string[];
   readonly labelColors?: Readonly<Record<string, string>>;
 };
 
-const optionsFamily = Atom.family((key: string) => {
-  const targets: readonly {
-    readonly environmentId: EnvironmentId;
-    readonly input: PullRequestFilterOptionsInput;
-  }[] = JSON.parse(key);
-  return Atom.make((get) => {
-    const results = targets.map((target) => get(composerPullRequests.filterOptions(target)));
-    return {
-      values: results.flatMap((result) => Option.toArray(AsyncResult.value(result))),
-      waiting: results.some((result) => result.waiting),
-      failed: results.some(AsyncResult.isFailure),
-    };
-  });
-});
+type HostedChoices = {
+  readonly key: string;
+  readonly choices: readonly PrFilterChoice[];
+  readonly failed: boolean;
+};
 
 export function PullRequestFilterSearchScreen({
   route,
 }: StaticScreenProps<PullRequestFilterSearchParams>) {
   const navigation = useNavigation();
   const gt = useGT();
-  const { kind, environmentId, environmentIds, suggestions, labelColors } = route.params;
-  const listControls = usePullRequestListControls();
-  const controls = listControls.controlsFor(environmentId);
-  const workspace = useWorkspaceTabs();
-  const tab = workspace?.state.tabs.pullRequests;
-  const typedQuery = !tab || tab.searchMode === "resting" ? "" : tab.query;
-  const typedFilters = parsePullRequestQuery(typedQuery).filters;
-  const menuFilters = pullRequestMenuFilters(typedFilters, controls.filters);
+  const { kind, folders, suggestions, labelColors } = route.params;
+  const settings = solus.pullRequestListSettings;
+  const preferences = useListened(settings.changes, settings.current);
   const [query, setQuery] = useState("");
   const typed = query.trim().slice(0, 100);
   const sent = useDebouncedValue(typed, 250);
   const settled = sent === typed;
-  const targets = useHostQueryTargets(
-    environmentIds.map((id) => {
-      const input: {
-        kind: PullRequestFilterOptionKind;
-        projectId?: ProjectId;
-        projectIds?: readonly ProjectId[];
-        query?: string;
-      } = { kind };
-      if (route.params.projectIdsByEnvironment) input.projectIds = route.params.projectIdsByEnvironment[id] ?? [];
-      else if (controls.projectId) input.projectId = ProjectId.make(controls.projectId);
-      if (sent) input.query = sent;
-      return { environmentId: EnvironmentId.make(id), input };
-    }),
-  );
-  const hosted = useAtomValue(optionsFamily(JSON.stringify(targets)));
-  const selectedLabels = controls.filters.labels?.flat() ?? [];
-  const author = menuFilters.author;
+  const [hosted, setHosted] = useState<HostedChoices | null>(null);
+  useEffect(() => {
+    let current = true;
+    void settle(() =>
+      solus.pullRequestActions.filterOptions(folders, kind === "labels" ? "label" : "author", sent),
+    ).then((result) => {
+      if (current)
+        setHosted({ key: sent, choices: result.ok ? result.value : [], failed: !result.ok });
+    });
+    return () => {
+      current = false;
+    };
+  }, [folders, kind, sent]);
+  const answered = hosted?.key === sent ? hosted : null;
+  const selectedLabels = preferences.filters.labels?.flat() ?? [];
+  const author = preferences.filters.author;
   const selected = kind === "labels" ? selectedLabels : author ? [author] : [];
-  const colorScope = pullRequestFilterScope(controls.projectId, targets);
-  const sameScope = route.params.filterScope === colorScope;
   const rows = pullRequestFilterChoices({
     selected,
-    suggestions: sameScope ? suggestions : [],
-    hosted: (settled ? hosted.values : []).flatMap((options) =>
-      kind === "labels"
-        ? options.labels.map((label) => label.name)
-        : options.authors.map((candidate) => candidate.login),
-    ),
+    suggestions,
+    hosted: settled && answered ? answered.choices.map((choice) => choice.value) : [],
     query,
   });
-  const hostedColors = pullRequestLabelColors(hosted.values.flatMap((options) => options.labels));
-  const [seen, setSeen] = useState({ scope: colorScope, colors: hostedColors });
-  const seenColors = seen.scope === colorScope ? seen.colors : {};
-  if (
-    seen.scope !== colorScope ||
-    Object.entries(hostedColors).some(([name, color]) => seenColors[name] !== color)
-  ) {
-    setSeen({ scope: colorScope, colors: { ...seenColors, ...hostedColors } });
-  }
-  const colors = { ...seenColors, ...(sameScope ? labelColors : {}) };
+  const hostedColors = pullRequestLabelColors(
+    (hosted?.choices ?? []).map((choice) => ({ name: choice.value, color: choice.color })),
+  );
+  const colors = { ...hostedColors, ...labelColors };
   const isSelected = (value: string) =>
     selected.some((held) => held.toLowerCase() === value.toLowerCase());
   const choose = (value: string) => {
     if (kind === "authors") {
-      const update = applyPullRequestFilterChange(typedQuery, controls.filters, {
-        ...menuFilters,
-        author: isSelected(value) ? undefined : value,
+      const { author: _author, ...rest } = preferences.filters;
+      settings.set({
+        ...preferences,
+        filters: isSelected(value) ? rest : { ...rest, author: value },
       });
-      listControls.setControls(environmentId, { ...controls, filters: update.filters });
-      if (update.query !== typedQuery)
-        workspace?.dispatch({ type: "query", tab: "pullRequests", query: update.query });
       navigation.goBack();
       return;
     }
     const labels = toggledPullRequestLabels(selectedLabels, value);
-    listControls.setControls(environmentId, {
-      ...controls,
-      filters: {
-        ...controls.filters,
-        labels: labels.length ? labels.map((label) => [label]) : undefined,
-      },
+    const { labels: _labels, ...rest } = preferences.filters;
+    settings.set({
+      ...preferences,
+      filters: labels.length ? { ...rest, labels: labels.map((label) => [label]) } : rest,
     });
   };
   const placeholder = kind === "labels" ? gt("Search labels") : gt("Search authors");
@@ -192,19 +140,19 @@ export function PullRequestFilterSearchScreen({
             />
           )}
           ListEmptyComponent={
-            hosted.waiting || !settled ? (
+            !answered || !settled ? (
               <AppActivityIndicator className="my-8" />
             ) : (
               <EmptyState
                 title={
-                  hosted.failed
+                  answered.failed
                     ? gt("Couldn't search the host")
                     : kind === "labels"
                       ? gt("No matching labels")
                       : gt("No matching authors")
                 }
                 detail={
-                  hosted.failed
+                  answered.failed
                     ? gt("The host didn't answer. Try again in a moment.")
                     : kind === "labels"
                       ? gt("Search the labels of the repositories this list covers.")

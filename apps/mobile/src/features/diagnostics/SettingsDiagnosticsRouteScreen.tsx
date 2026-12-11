@@ -3,20 +3,17 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import * as Application from "expo-application";
 import Constants from "expo-constants";
 import * as Updates from "expo-updates";
-import { useAtomValue } from "@effect/atom-react";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { crashReportsEnabledPreference } from "@solus-mobile/features/preferences/device-preference-fields";
+import { solus } from "../../runtime";
 import { crashReportingAvailable, setCrashReportsEnabled } from "../observability/observe";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
@@ -35,38 +32,27 @@ type CrashLogState =
   | { readonly status: "unavailable" }
   | { readonly status: "ready"; readonly records: ReadonlyArray<StartupCrashRecord> };
 
-class CrashLogReadError extends Schema.TaggedError<CrashLogReadError>()("CrashLogReadError", {
-  cause: Schema.Defect(),
-}) {
-  override get message(): string {
-    return "Could not read the expo-updates log.";
-  }
-}
-
-const crashLogAtom = Atom.make(
-  Effect.tryPromise({
-    try: () => Updates.readLogEntriesAsync(LOG_WINDOW_MS),
-    catch: (cause) => new CrashLogReadError({ cause }),
-  }).pipe(
-    Effect.map((entries): CrashLogState => ({
-      status: "ready",
-      records: parseStartupCrashRecords(entries),
-    })),
-    Effect.catch((error) =>
-      Effect.logWarning("[diagnostics] could not read the expo-updates log", error).pipe(
-        Effect.as<CrashLogState>({ status: "unavailable" }),
-      ),
-    ),
-  ),
-).pipe(Atom.withLabel("mobile:diagnostics-crash-log"));
-
-const UNAVAILABLE_CRASH_LOG_ATOM = Atom.make(
-  AsyncResult.success<CrashLogState>({ status: "unavailable" }),
-);
-
 function useCrashLogState(): CrashLogState {
-  const result = useAtomValue(Updates.isEnabled ? crashLogAtom : UNAVAILABLE_CRASH_LOG_ATOM);
-  return AsyncResult.isSuccess(result) ? result.value : { status: "loading" };
+  const [state, setState] = useState<CrashLogState>(
+    Updates.isEnabled ? { status: "loading" } : { status: "unavailable" },
+  );
+  useEffect(() => {
+    if (!Updates.isEnabled) return;
+    let current = true;
+    Updates.readLogEntriesAsync(LOG_WINDOW_MS).then(
+      (entries) => {
+        if (current) setState({ status: "ready", records: parseStartupCrashRecords(entries) });
+      },
+      (error: unknown) => {
+        console.warn("[diagnostics] could not read the expo-updates log", error);
+        if (current) setState({ status: "unavailable" });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  return state;
 }
 
 function appIdentity() {
@@ -151,30 +137,15 @@ export function SettingsDiagnosticsRouteScreen() {
 }
 
 function CrashReportsSetting() {
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
-  const [saving, setSaving] = useState(false);
+  const enabled =
+    useDevicePreference(solus.devicePreferences, crashReportsEnabledPreference) !== false;
   const gt = useGT();
-  const ready = AsyncResult.isSuccess(preferences) && !preferences.waiting;
-  const enabled = AsyncResult.isSuccess(preferences)
-    ? preferences.value.crashReportsEnabled !== false
-    : true;
 
   const change = (value: boolean) => {
-    setSaving(true);
-    if (!value) void setCrashReportsEnabled(false);
-    savePreferences({ crashReportsEnabled: value })
-      .then((result) => {
-        if (result._tag === "Failure") {
-          console.warn("[diagnostics] could not save the crash report setting", result.cause);
-          return value ? undefined : setCrashReportsEnabled(true);
-        }
-        return value ? setCrashReportsEnabled(true) : undefined;
-      })
-      .catch((error: unknown) => {
-        console.warn("[diagnostics] could not apply the crash report setting", error);
-      })
-      .finally(() => setSaving(false));
+    solus.devicePreferences.set(crashReportsEnabledPreference, value);
+    setCrashReportsEnabled(value).catch((error: unknown) => {
+      console.warn("[diagnostics] could not apply the crash report setting", error);
+    });
   };
 
   return (
@@ -183,7 +154,6 @@ function CrashReportsSetting() {
         <SettingsSwitchRow
           icon="tray.and.arrow.up"
           label={gt("Send crash reports")}
-          disabled={!ready || saving}
           value={enabled}
           onValueChange={change}
         />

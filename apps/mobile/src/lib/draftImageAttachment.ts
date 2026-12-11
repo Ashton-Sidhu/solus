@@ -1,5 +1,5 @@
 import { File, Paths } from "expo-file-system";
-import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@solus-mobile/lib/client/contracts/chatAttachment";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import { estimateBase64ByteSize } from "./base64";

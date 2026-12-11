@@ -9,10 +9,10 @@ import {
 } from "@solus/contracts/browser-types";
 import { Alert } from "react-native";
 
-import { solus as app } from "../../solus/runtime";
+import { solus as app } from "../../runtime";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { Menu as ControlPillMenu } from "../../components/ui/Menu";
-import { saveDownload } from "../../solus/browser/BrowserPageRequests";
+import { saveDownload } from "./BrowserPageRequests";
 
 const APPEARANCES = [
   { id: "system", title: "System" },

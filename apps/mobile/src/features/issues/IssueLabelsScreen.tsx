@@ -1,83 +1,106 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { useAtom } from "@effect/atom-react";
+import { useHostQuery } from "@solus-mobile/app/use-host-query";
+import { issueRowKey } from "@solus-mobile/features/issues/lib/issue-list";
 import {
   issueLabelsAfterPicks,
   issuePicksAfterFailedWrite,
   issuePicksFor,
   issueWriteAfterPicks,
   noIssuePicks,
-} from "@t3tools/client-runtime/issue-selection";
-import { isSelected, toggleSelection } from "@t3tools/client-runtime/pull-request-selection";
-import type { IssueLabelCandidate } from "@t3tools/contracts";
-import { msg, useGT } from "gt-react-native";
-import { useEffect, useState } from "react";
+} from "@solus-mobile/features/issues/lib/issue-selection";
+import { relatedIssueLabels } from "@solus-mobile/features/issues/lib/issue-view";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
+import { isSelected, toggleSelection } from "@solus-mobile/lib/source-control/selection";
+import type { PrFilterChoice } from "@solus/contracts/providers";
+import { msg, useGT, useMessages } from "gt-react-native";
+import { useEffect, useEffectEvent, useState } from "react";
 
-import { m } from "../../i18n/messages";
 import * as Dialog from "../../components/ui/Dialog";
-import { useDebouncedValue } from "../../state/queries";
-import { issueEnvironment, refreshIssueLists } from "../../state/issues";
-import { useEnvironmentQuery } from "../../state/query";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { m } from "../../i18n/messages";
+import { solus } from "../../runtime";
+import { useDebouncedValue } from "../files/useDebouncedValue";
 import { PullRequestLabelDot } from "../pull-requests/PullRequestLabelDot";
 import { pullRequestLabelColor } from "../pull-requests/pullRequestList";
 import { IssueCandidatesSheet } from "./IssueCandidatesSheet";
-import { issueParamsKey, issueTarget, type IssueParams } from "./issueParams";
-import { issueLabelPicksFamily } from "./issuePicks";
-import { issueCommandError, useIssueAccess } from "./issuePresentation";
+import { issueOf, type IssueParams } from "./issueParams";
+import { issueCommandError, useIssueAccess, useIssueFolderPath } from "./issuePresentation";
+
+const LABEL_PAGE_SIZE = 50;
 
 export function IssueLabelsScreen({ route }: StaticScreenProps<IssueParams>) {
   const gt = useGT();
+  const messages = useMessages();
   const navigation = useNavigation();
-  const target = issueTarget(route.params);
-  const detail = useEnvironmentQuery(issueEnvironment.detail(target)).data;
-  const access = useIssueAccess(route.params, detail);
+  const { hostId, taskId, target } = issueOf(route.params);
+  const view = useHostQuery(
+    solus.issueRecords.issue,
+    solus.issueRecords.issue.key(hostId, target),
+  ).data;
+  const task = view?.details.task ?? null;
+  const held = useIssueAccess(hostId, view);
   const [query, setQuery] = useState("");
   const needle = useDebouncedValue(query.trim(), 200);
-  const result = useEnvironmentQuery(
-    issueEnvironment.candidates({ ...target, input: { ...target.input, query: needle } }),
+  const folderPath = useIssueFolderPath(hostId, task);
+  const found = useHostQuery(
+    solus.issueRecords.labels,
+    folderPath === null
+      ? null
+      : solus.issueRecords.labels.key(hostId, { projectPath: folderPath, query: needle }),
   );
-  const update = useAtomCommand(issueEnvironment.update, { reportFailure: false });
-  const [stored, setStored] = useAtom(issueLabelPicksFamily(issueParamsKey(route.params)));
+  const picksKey = issueRowKey(hostId, taskId ?? "");
   const [picks, setPicks] = useState(() =>
-    detail ? issuePicksFor(stored, detail, false) : noIssuePicks<IssueLabelCandidate>(),
+    task
+      ? issuePicksFor(solus.issueRecords.labelPicks.of(picksKey), task, false)
+      : noIssuePicks<string>(),
   );
-  const own = detail ? issuePicksFor(picks, detail, true) : noIssuePicks<IssueLabelCandidate>();
-  const current = { ...own, written: stored.basis === detail ? stored.written : null };
-  const draft = current.draft;
-  const allowed = access?.labels === true;
-  const applied = new Set(detail?.labels.map((label) => label.name));
+  const own = task ? issuePicksFor(picks, task, true) : noIssuePicks<string>();
+  const draft = own.draft;
+  const allowed = held?.access.labels === true;
   const filter = query.trim().toLowerCase();
-  const labels = new Map<string, IssueLabelCandidate>(
-    (result.data?.labels ?? []).map((label) => [label.name, label]),
+  const labels = new Map<string, PrFilterChoice>(
+    (found.data ?? []).map((label) => [label.value, label]),
   );
-  for (const label of detail?.labels ?? []) {
-    if (!labels.has(label.name)) labels.set(label.name, { ...label, description: null });
+  const listed =
+    task && folderPath === null
+      ? relatedIssueLabels(
+          solus.issues.list.shownOf(hostId).map((shown) => shown.value.tasks),
+          task,
+        )
+      : (task?.labels ?? []);
+  for (const value of listed) {
+    if (!labels.has(value)) labels.set(value, { value });
   }
   const candidates = [...labels.values()].filter((label) =>
-    `${label.name} ${label.description ?? ""}`.toLowerCase().includes(filter),
+    label.value.toLowerCase().includes(filter),
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- picks are sent when the sheet leaves the navigation stack, however it is dismissed
-  useEffect(
-    () =>
-      navigation.addListener("beforeRemove", () => {
-        if (!detail) return;
-        const labels = issueWriteAfterPicks(
-          issueLabelsAfterPicks(detail, draft),
-          detail.labels.map((label) => label.name),
-          current.written,
+  const loadError = found.error
+    ? (errorDisplayMessage(found.error, messages) ?? gt("Couldn't load labels"))
+    : null;
+  const sendPicks = useEffectEvent(() => {
+    if (!task || taskId === null) return;
+    const stored = solus.issueRecords.labelPicks.of(picksKey);
+    const written = stored.basis === task ? stored.written : null;
+    const labels = issueWriteAfterPicks(
+      issueLabelsAfterPicks(task.labels, draft),
+      task.labels,
+      written,
+    );
+    if (labels === null) return;
+    const sent = { ...own, written: labels };
+    solus.issueRecords.labelPicks.set(picksKey, sent);
+    void settle(() => solus.issueRecords.update(hostId, taskId, { labels: [...labels] })).then(
+      (saved) => {
+        if (saved.ok) return;
+        solus.issueRecords.labelPicks.set(
+          picksKey,
+          issuePicksAfterFailedWrite(solus.issueRecords.labelPicks.of(picksKey), sent),
         );
-        if (labels === null) return;
-        const sent = { ...current, written: labels };
-        setStored(sent);
-        void update({ ...target, input: { ...target.input, labels } }).then((response) => {
-          const failure = issueCommandError(response);
-          if (failure === null) return refreshIssueLists(target.environmentId);
-          setStored((latest) => issuePicksAfterFailedWrite(latest, sent));
-          Dialog.alert(m(msg("Couldn't change labels")), failure);
-        });
-      }),
-    [navigation, detail, draft, current, setStored, update, target],
-  );
+        Dialog.alert(m(msg("Couldn't change labels")), issueCommandError(saved.error));
+      },
+    );
+  });
+  useEffect(() => navigation.addListener("beforeRemove", () => sendPicks()), [navigation]);
   return (
     <IssueCandidatesSheet
       title={gt("Labels")}
@@ -85,26 +108,27 @@ export function IssueLabelsScreen({ route }: StaticScreenProps<IssueParams>) {
       query={query}
       onQueryChange={setQuery}
       candidates={candidates.map((label) => ({
-        key: label.name,
-        title: label.name,
-        ...(label.description ? { subtitle: label.description } : {}),
-        leading: <PullRequestLabelDot color={pullRequestLabelColor(label.color)} />,
-        selected: isSelected(draft, label.name, applied.has(label.name)),
+        key: label.value,
+        title: label.value,
+        leading: <PullRequestLabelDot color={pullRequestLabelColor(label.color ?? null)} />,
+        selected: isSelected(draft, label.value, task?.labels.includes(label.value) === true),
       }))}
       allowed={allowed}
       notice={
-        detail && !allowed
-          ? (access?.blocked ?? gt("Changing labels needs triage access on this tracker."))
+        view && !allowed
+          ? (held?.blocked ?? gt("Changing labels needs triage access on this tracker."))
           : null
       }
-      pending={result.isPending && !result.data}
-      loadError={result.data ? null : result.error}
-      onRetry={result.refresh}
-      truncated={result.data?.truncated === true}
+      pending={found.isPending && !found.data}
+      loadError={found.data ? null : loadError}
+      onRetry={found.refresh}
+      truncated={found.data?.length === LABEL_PAGE_SIZE}
       onToggle={(name) => {
-        const label = candidates.find((entry) => entry.name === name);
-        if (label) {
-          setPicks({ ...current, draft: toggleSelection(draft, name, label, applied.has(name)) });
+        if (labels.has(name)) {
+          setPicks({
+            ...own,
+            draft: toggleSelection(draft, name, name, task?.labels.includes(name) === true),
+          });
         }
       }}
     />

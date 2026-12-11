@@ -1,44 +1,30 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import * as Arr from "effect/Array";
-import * as Order from "effect/Order";
+import type { HostRow } from "@solus-mobile/features/workspace/host-rows";
 
 import { msg } from "gt-react-native";
 
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { m, type MessageResolver } from "../../i18n/messages";
-import type { WorkspaceEnvironment } from "../../state/workspaceModel";
 
-export interface HomeListFilterMenuEnvironment {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
+const byLabel = (left: { readonly label: string }, right: { readonly label: string }) =>
+  left.label < right.label ? -1 : left.label > right.label ? 1 : 0;
+
+export function listFilterHosts(rows: readonly HostRow[]): readonly HostRow[] {
+  return [...rows].sort(byLabel);
 }
 
-export function homeListFilterEnvironments(environments: ReadonlyArray<WorkspaceEnvironment>) {
-  return Arr.sort(
-    environments
-      .filter((environment) => environment.isEnabled)
-      .map((environment) => ({
-        environmentId: environment.environmentId,
-        label: environment.environmentLabel,
-        connectionState: environment.connectionState,
-      })),
-    Order.mapInput(Order.String, (environment: { readonly label: string }) => environment.label),
-  );
-}
-
-export interface HomeListFilterMenuProject {
+export interface ListFilterMenuFolderGroup {
   readonly key: string;
   readonly label: string;
 }
 
-export function buildHomeListFilterMenuItems(
+export function buildListFilterMenuItems(
   props: {
-    readonly environments: ReadonlyArray<HomeListFilterMenuEnvironment>;
-    readonly projects: ReadonlyArray<HomeListFilterMenuProject>;
-    readonly selectedEnvironmentId: EnvironmentId | null;
-    readonly selectedProjectKey: string | null;
-    readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
-    readonly onProjectChange: (projectKey: string | null) => void;
+    readonly hosts: ReadonlyArray<Pick<HostRow, "hostId" | "label">>;
+    readonly folderGroups: ReadonlyArray<ListFilterMenuFolderGroup>;
+    readonly selectedHostId: string | null;
+    readonly selectedFolderGroupKey: string | null;
+    readonly onHostChange: (hostId: string | null) => void;
+    readonly onFolderGroupChange: (key: string | null) => void;
     readonly onAddProject?: () => void;
   },
   resolve: MessageResolver = m,
@@ -52,40 +38,40 @@ export function buildHomeListFilterMenuItems(
           id: "environment:all",
           title: resolve(msg("All environments")),
           subtitle: resolve(msg("Show threads from every environment")),
-          selected: props.selectedEnvironmentId === null,
-          onPress: () => props.onEnvironmentChange(null),
+          selected: props.selectedHostId === null,
+          onPress: () => props.onHostChange(null),
         },
-        ...props.environments.map((environment) => ({
-          id: `environment:${environment.environmentId}`,
-          title: environment.label,
-          selected: props.selectedEnvironmentId === environment.environmentId,
-          onPress: () => props.onEnvironmentChange(environment.environmentId),
+        ...props.hosts.map((host) => ({
+          id: `environment:${host.hostId}`,
+          title: host.label,
+          selected: props.selectedHostId === host.hostId,
+          onPress: () => props.onHostChange(host.hostId),
         })),
       ],
     },
   ];
 
-  if (props.projects.length > 0 || props.onAddProject) {
-    const selectedProject = props.projects.find((project) => project.key === props.selectedProjectKey);
-    const projects = selectedProject
-      ? [selectedProject, ...props.projects.filter((project) => project !== selectedProject)]
-      : props.projects;
+  if (props.folderGroups.length > 0 || props.onAddProject) {
+    const selected = props.folderGroups.find((group) => group.key === props.selectedFolderGroupKey);
+    const groups = selected
+      ? [selected, ...props.folderGroups.filter((group) => group !== selected)]
+      : props.folderGroups;
     items.push({
       id: "project",
       title: resolve(msg("Project", { $context: "filter menu heading" })),
       items: [
-        ...projects.map((project) => ({
-          id: `project:${project.key}`,
-          title: project.label,
-          selected: props.selectedProjectKey === project.key,
-          onPress: () => props.onProjectChange(project.key),
+        ...groups.map((group) => ({
+          id: `project:${group.key}`,
+          title: group.label,
+          selected: props.selectedFolderGroupKey === group.key,
+          onPress: () => props.onFolderGroupChange(group.key),
         })),
         {
           id: "project:all",
           title: resolve(msg("All projects")),
           subtitle: resolve(msg("Show threads from every project")),
-          selected: props.selectedProjectKey === null,
-          onPress: () => props.onProjectChange(null),
+          selected: props.selectedFolderGroupKey === null,
+          onPress: () => props.onFolderGroupChange(null),
         },
         ...(props.onAddProject ? [{
           id: "project:add",

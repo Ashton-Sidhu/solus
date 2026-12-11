@@ -1,7 +1,7 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { createContext, use } from "react";
 
-import { resolveMobileSideThreadPresentation } from "@t3tools/client-runtime/side-thread";
+import { resolveMobileSideThreadPresentation } from "@solus-mobile/lib/client/sideThread";
 
 import { useWorkspacePaneState } from "../layout/AdaptiveWorkspaceLayout";
 
@@ -62,15 +62,6 @@ export function useOpenThread() {
     );
 }
 
-export function useReturnToThread() {
-  const navigation = useNavigation();
-  return (thread: { readonly environmentId: string; readonly threadId: string }) =>
-    navigation.dispatch(
-      isNearestThreadRoute(navigation.getState(), thread)
-        ? StackActions.popTo("Thread", thread, { merge: true })
-        : StackActions.replace("Thread", thread),
-    );
-}
 
 function isNearestThreadRoute(
   state:

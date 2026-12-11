@@ -1,48 +1,32 @@
-import type { PullRequestReviewPosition, PullRequestReviewThread } from "@t3tools/contracts";
+import type { PendingReviewComment } from "@solus-mobile/features/prs/lib/pull-request-review-draft";
+import type { DraftReviewComment, ReviewThread } from "@solus/contracts/providers";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { NativeReviewDiffRow } from "../diffs/nativeReviewDiffSurface";
 import type { NativeReviewDiffData } from "../review/nativeReviewDiffAdapter";
-import type { PendingReviewComment } from "./pullRequestReviewDrafts";
 
-export function reviewPosition(row: NativeReviewDiffRow): PullRequestReviewPosition | null {
+export type ReviewPosition = Pick<DraftReviewComment, "line" | "side">;
+
+export function reviewPosition(row: NativeReviewDiffRow): ReviewPosition | null {
   if (row.kind !== "line") return null;
-  if (row.change === "add" && row.newLineNumber)
-    return { kind: "added", newLine: row.newLineNumber };
-  if (row.change === "delete" && row.oldLineNumber)
-    return { kind: "deleted", oldLine: row.oldLineNumber };
-  if (row.oldLineNumber && row.newLineNumber)
-    return {
-      kind: "context",
-      oldLine: row.oldLineNumber,
-      newLine: row.newLineNumber,
-      side: "right",
-    };
+  if (row.change === "add" && row.newLineNumber) return { line: row.newLineNumber, side: "RIGHT" };
+  if (row.change === "delete" && row.oldLineNumber) return { line: row.oldLineNumber, side: "LEFT" };
+  if (row.oldLineNumber && row.newLineNumber) return { line: row.newLineNumber, side: "RIGHT" };
   return null;
 }
 export function discussionCommentCountLabel(count: number, resolve: MessageResolver = m) {
   return resolve(msg("{count, plural, one {{count} comment} other {{count} comments}}", { count }));
 }
-export function reviewPositionLabel(
-  position: PullRequestReviewPosition,
-  resolve: MessageResolver = m,
-) {
-  const oldSide =
-    position.kind === "deleted" || (position.kind === "context" && position.side === "left");
-  const line = reviewLine(position);
-  return oldSide
+export function reviewPositionLabel(position: ReviewPosition, resolve: MessageResolver = m) {
+  const { line } = position;
+  return position.side === "LEFT"
     ? resolve(msg("Old line {line}", { line }))
     : resolve(msg("Line {line}", { line }));
 }
-function reviewLine(position: PullRequestReviewPosition) {
-  if (position.kind === "deleted" || (position.kind === "context" && position.side === "left"))
-    return position.oldLine;
-  return position.newLine;
-}
 export function annotatePullRequestDiff(
   data: NativeReviewDiffData,
-  threads: readonly PullRequestReviewThread[],
+  threads: readonly ReviewThread[],
   drafts: readonly PendingReviewComment[],
   headSha: string | undefined,
   resolve: MessageResolver = m,
@@ -60,9 +44,9 @@ export function annotatePullRequestDiff(
     if (row.kind === "file" && row.filePath) firstByPath.set(row.filePath, row);
     if (row.kind !== "line" || !row.filePath) continue;
     if (row.oldLineNumber)
-      lines.set(JSON.stringify([row.filePath, "left", row.oldLineNumber]), row);
+      lines.set(JSON.stringify([row.filePath, "LEFT", row.oldLineNumber]), row);
     if (row.newLineNumber)
-      lines.set(JSON.stringify([row.filePath, "right", row.newLineNumber]), row);
+      lines.set(JSON.stringify([row.filePath, "RIGHT", row.newLineNumber]), row);
   }
   const attach = (
     anchor: NativeReviewDiffRow | undefined,
@@ -86,20 +70,20 @@ export function annotatePullRequestDiff(
     if (thread.isOutdated) continue;
     const anchor =
       thread.line === null
-        ? firstByPath.get(thread.path)
-        : lines.get(JSON.stringify([thread.path, thread.side, thread.line]));
+        ? firstByPath.get(thread.filePath)
+        : lines.get(JSON.stringify([thread.filePath, thread.side, thread.line]));
     const first = thread.comments[0];
     attach(
       anchor,
       `discussion:${thread.id}`,
-      `${first?.author?.login ?? resolve(msg("Discussion"))}${
+      `${first?.author || resolve(msg("Discussion"))}${
         thread.isResolved
           ? ` · ${resolve(msg("Resolved", { $context: "review thread state" }))}`
           : ""
       }\n${first?.body ?? ""}\n${resolve(
         msg(
           "{count, plural, one {{count} comment · Tap to open} other {{count} comments · Tap to open}}",
-          { count: thread.commentCount ?? thread.comments.length },
+          { count: thread.comments.length },
         ),
       )}`,
       thread.line === null ? "file" : String(thread.line),
@@ -107,18 +91,11 @@ export function annotatePullRequestDiff(
   }
   for (const draft of drafts) {
     if (draft.headSha !== headSha) continue;
-    const side =
-      draft.position.kind === "deleted"
-        ? "left"
-        : draft.position.kind === "context"
-          ? draft.position.side
-          : "right";
-    const line = reviewLine(draft.position);
     attach(
-      lines.get(JSON.stringify([draft.path, side, line])),
+      lines.get(JSON.stringify([draft.path, draft.side, draft.line])),
       `draft:${draft.id}`,
       `${resolve(msg("Pending review · Tap to edit"))}\n${draft.body}`,
-      String(line),
+      String(draft.line),
     );
   }
   return { ...data, rows: data.rows.flatMap((row) => [row, ...(anchors.get(row.id) ?? [])]) };

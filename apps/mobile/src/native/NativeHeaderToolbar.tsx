@@ -238,7 +238,6 @@ function NativeHeaderToolbarRoot(props: {
     };
     return { items: collectToolbarItems(props.children, register), handlers };
   }, [props.children, committedHandlers]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed toolbar handlers to the ref native actions call; discarded renders must not leak
   useLayoutEffect(() => {
     committedHandlers.current = handlers;
     return () => {
@@ -249,7 +248,6 @@ function NativeHeaderToolbarRoot(props: {
     (item): item is NativeStackHeaderItem => item.type !== "searchBarPlacement",
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears this placement's native header items through the navigator when the toolbar unmounts
   useLayoutEffect(() => {
     if (!setOptions) return;
     return () => {

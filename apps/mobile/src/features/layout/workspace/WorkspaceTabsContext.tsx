@@ -1,9 +1,20 @@
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
-import { createContext, use, useState, type Dispatch, type ReactNode } from "react";
+import {
+  hiddenNavigationTabsPreference,
+  navigationTabOrderPreference,
+  sharedSlotTabPreference,
+  type SharedSlotTab,
+} from "@solus-mobile/features/preferences/device-preference-fields";
+import { Listeners } from "@solus-mobile/lib/listeners";
+import {
+  createContext,
+  use,
+  useState,
+  useSyncExternalStore,
+  type Dispatch,
+  type ReactNode,
+} from "react";
 
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
-import { useAtomCommand } from "../../../state/use-atom-command";
+import { solus } from "../../../runtime";
 import {
   isSharedSlotTab,
   effectiveHiddenNavigationTabs,
@@ -34,44 +45,78 @@ export function useWorkspaceTabs() {
   return use(WorkspaceTabsContext);
 }
 
-type MobilePreferencesResult = Atom.Type<typeof mobilePreferencesAtom>;
+const TAB_PREFERENCES = [
+  navigationTabOrderPreference,
+  hiddenNavigationTabsPreference,
+  sharedSlotTabPreference,
+] as const;
 
-function resolveWorkspaceTabsSelection(
-  state: WorkspaceTabsState,
-  preferences: MobilePreferencesResult,
-): WorkspaceTabsState {
-  const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
-  const order = resolveWorkspaceTabOrder(saved?.navigationTabOrder);
-  const hidden = effectiveHiddenNavigationTabs(
-    saved?.hiddenNavigationTabs,
-    state.selectedTab,
-    saved?.sharedSlotTab,
-  );
-  const selected = resolveSelectedNavigationTab(order, hidden, state.selectedTab);
-  return selected && selected !== state.selectedTab
-    ? workspaceTabsReducer(state, { type: "select", tab: selected })
-    : state;
-}
-
-
-function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
-  const stored = Atom.make(initialWorkspaceTabsState(selectedTab));
-  const scrollOffsets: Record<WorkspaceSearchTab, number> = {
+class WorkspaceTabsModel {
+  readonly changes = new Listeners();
+  private stored: WorkspaceTabsState;
+  private shown: {
+    readonly stored: WorkspaceTabsState;
+    readonly order: readonly string[] | undefined;
+    readonly hidden: readonly string[] | undefined;
+    readonly sharedSlotTab: SharedSlotTab | undefined;
+    readonly value: WorkspaceTabsState;
+  } | null = null;
+  private readonly scrollOffsets: Record<WorkspaceSearchTab, number> = {
     threads: 0,
     pullRequests: 0,
     issues: 0,
     usage: 0,
     settings: 0,
   };
-  return {
-    stored,
-    resolved: Atom.make((get) =>
-      resolveWorkspaceTabsSelection(get(stored), get(mobilePreferencesAtom)),
-    ),
-    getScrollOffset: (tab: WorkspaceSearchTab) => scrollOffsets[tab],
-    recordScrollOffset: (tab: WorkspaceSearchTab, offset: number) => {
-      scrollOffsets[tab] = offset;
-    },
+
+  constructor(selectedTab?: WorkspaceTab) {
+    this.stored = initialWorkspaceTabsState(selectedTab);
+  }
+
+  resolved = (): WorkspaceTabsState => {
+    const order = solus.devicePreferences.get(navigationTabOrderPreference);
+    const hidden = solus.devicePreferences.get(hiddenNavigationTabsPreference);
+    const sharedSlotTab = solus.devicePreferences.get(sharedSlotTabPreference);
+    const shown = this.shown;
+    if (
+      shown?.stored === this.stored &&
+      shown.order === order &&
+      shown.hidden === hidden &&
+      shown.sharedSlotTab === sharedSlotTab
+    )
+      return shown.value;
+    const effectiveHidden = effectiveHiddenNavigationTabs(hidden, this.stored.selectedTab, sharedSlotTab);
+    const selected = resolveSelectedNavigationTab(
+      resolveWorkspaceTabOrder(order),
+      effectiveHidden,
+      this.stored.selectedTab,
+    );
+    const value =
+      selected && selected !== this.stored.selectedTab
+        ? workspaceTabsReducer(this.stored, { type: "select", tab: selected })
+        : this.stored;
+    this.shown = { stored: this.stored, order, hidden, sharedSlotTab, value };
+    return value;
+  };
+
+  subscribe = (listener: () => void) => {
+    const stops = [
+      this.changes.subscribe(listener),
+      ...TAB_PREFERENCES.map((field) => solus.devicePreferences.subscribe(field.key, listener)),
+    ];
+    return () => stops.forEach((stop) => stop());
+  };
+
+  dispatch(action: WorkspaceTabsAction): void {
+    this.stored = workspaceTabsReducer(this.resolved(), action);
+    this.changes.notify();
+    if (action.type === "select" && isSharedSlotTab(action.tab))
+      solus.devicePreferences.set(sharedSlotTabPreference, action.tab);
+  }
+
+  getScrollOffset = (tab: WorkspaceSearchTab) => this.scrollOffsets[tab];
+  recordScrollOffset = (tab: WorkspaceSearchTab, offset: number) => {
+    this.scrollOffsets[tab] = offset;
   };
 }
 
@@ -80,25 +125,19 @@ export function WorkspaceTabsProvider(props: {
   readonly settingsOpen?: boolean;
   readonly initialTab?: WorkspaceTab;
 }) {
-  const registry = use(RegistryContext);
-  const [model] = useState(() => createWorkspaceTabsModel(props.initialTab));
-  const state = useAtomValue(model.resolved);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
-  const dispatch = (action: WorkspaceTabsAction) => {
-    registry.set(model.stored, workspaceTabsReducer(registry.get(model.resolved), action));
-    if (action.type === "select" && isSharedSlotTab(action.tab))
-      void savePreferences({ sharedSlotTab: action.tab });
-  };
+  const [model] = useState(() => new WorkspaceTabsModel(props.initialTab));
+  const state = useSyncExternalStore(model.subscribe, model.resolved, model.resolved);
+  const dispatch = (action: WorkspaceTabsAction) => model.dispatch(action);
   const context = {
     state,
     dispatch,
-    isTabActive: (tab: WorkspaceTab) => registry.get(model.resolved).selectedTab === tab,
+    isTabActive: (tab: WorkspaceTab) => model.resolved().selectedTab === tab,
     bottomClearance: 0,
     settingsOpen: props.settingsOpen ?? false,
     getScrollOffset: model.getScrollOffset,
     recordScrollOffset: model.recordScrollOffset,
     cancelSearch: (tab: WorkspaceSearchTab) => {
-      model.recordScrollOffset(tab, registry.get(model.resolved).tabs[tab].searchEntryOffset);
+      model.recordScrollOffset(tab, model.resolved().tabs[tab].searchEntryOffset);
       dispatch({ type: "cancel", tab });
     },
   };

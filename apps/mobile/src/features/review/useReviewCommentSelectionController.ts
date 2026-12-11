@@ -2,11 +2,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import type { NativeSyntheticEvent } from "react-native";
 import { useNavigation } from "@react-navigation/native";
-import * as Arr from "effect/Array";
-import { pipe } from "effect/Function";
-import * as Result from "effect/Result";
 
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   buildReviewCommentTarget,
@@ -26,12 +22,13 @@ import type { ReviewSectionItem } from "./reviewModel";
 
 export function useReviewCommentSelectionController(input: {
   readonly draftKey?: string;
-  readonly environmentId?: EnvironmentId;
-  readonly threadId?: ThreadId;
+  readonly environmentId?: string;
+  readonly threadId?: string;
   readonly selectedSection: ReviewSectionItem | null;
+  readonly diff: string | null;
   readonly nativeReviewDiffData: NativeReviewDiffData;
 }) {
-  const { environmentId, nativeReviewDiffData, selectedSection, threadId } = input;
+  const { diff, environmentId, nativeReviewDiffData, selectedSection, threadId } = input;
   const gt = useGT();
   const messages = useMessages();
   const navigation = useNavigation();
@@ -43,7 +40,7 @@ export function useReviewCommentSelectionController(input: {
       ? null
       : {
           id: selectedSection.id,
-          content: selectedSection.source?.diffHash ?? selectedSection.diff,
+          content: diff,
         },
   );
   const { target: activeCommentTarget, pending: pendingRange } = useReviewCommentSelection(scope);
@@ -63,13 +60,10 @@ export function useReviewCommentSelectionController(input: {
   };
 
   const selectedRowIds = hasRangeTarget
-    ? pipe(
-        getSelectedReviewCommentLines(activeCommentTarget),
-        Arr.filterMap((line) => {
-          const rowId = nativeReviewDiffData.rowIdByCommentLineId.get(line.id);
-          return rowId ? Result.succeed(rowId) : Result.failVoid;
-        }),
-      )
+    ? getSelectedReviewCommentLines(activeCommentTarget).flatMap((line) => {
+        const rowId = nativeReviewDiffData.rowIdByCommentLineId.get(line.id);
+        return rowId ? [rowId] : [];
+      })
     : pendingRange
       ? [pendingRange.rowId]
       : [];

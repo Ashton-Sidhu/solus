@@ -1,5 +1,7 @@
-import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
+  type AssistantCitation,
+} from "@solus-mobile/lib/client/contracts/assistantCitations";
 import { useState } from "react";
 import { T, useGT } from "gt-react-native";
 import { Platform, ScrollView, TextInput, View } from "react-native";
@@ -7,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOpenLinkedThread } from "../features/threads/useOpenLinkedThread";
 import { requestThreadMessageJump } from "../features/threads/threadMessageJump";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
+import { scopedThreadKey } from "../lib/scopedEntities";
 import { AppText as Text } from "./ui/AppText";
 import { ListActionRow } from "./ui/ListActionRow";
 import { ListSection } from "./ui/ListSection";
@@ -107,7 +110,13 @@ export function AssistantCitationSheet(props: {
             onPress={() => {
               if (commentTooLong) return;
               close();
-              requestThreadMessageJump(scopedThreadKey(citation), citation.messageId);
+              requestThreadMessageJump(
+                scopedThreadKey(
+                  citation.environmentId,
+                  citation.threadId,
+                ),
+                citation.messageId,
+              );
               openLinkedThread(citation);
             }}
           />

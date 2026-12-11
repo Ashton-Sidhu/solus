@@ -41,7 +41,6 @@ import {
 } from "@solus-mobile/features/conversation/lib/add-machine-card";
 import type { PendingQuestion } from "@solus-mobile/features/conversation/lib/pending-requests";
 import { timeLeft } from "@solus-mobile/lib/time";
-import { EnvironmentId } from "@t3tools/contracts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -57,9 +56,11 @@ import { Sheet } from "../../components/ui/Sheet";
 import { AddMachineSteps } from "./AddMachineSteps";
 import { AddMachineNotice } from "./AddMachineNotice";
 import { SshDetails, useSshFields } from "./LinkRequestSshFields";
-import { SyncSettingsChoice } from "../../solus/SyncSettingsRows";
-import { nearbyUrl } from "../../solus/discovery";
-import { nearby, solus, useSolusWorkspace } from "../../solus/runtime";
+import { SyncSettingsChoice } from "../connection/SyncSettingsRows";
+import { nearbyUrl } from "../connection/discovery";
+import { useListened } from "@solus-mobile/app/app-context";
+import { nearby, solus } from "../../runtime";
+import { hostRows } from "../layout/workspace/host-stores";
 
 
 
@@ -183,7 +184,6 @@ export function LinkRequestCard(props: {
 
 function ApprovalWait(props: { readonly waiting: WaitingApproval }) {
   const [now, setNow] = useState(() => Date.now());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-second countdown that stops when the request ends
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -208,10 +208,9 @@ function ApprovalWait(props: { readonly waiting: WaitingApproval }) {
 }
 
 function useCandidates(ask: AddMachineAsk, sessionHostId: string, isOpen: boolean) {
-  const { environments } = useSolusWorkspace();
+  const hosts = useListened(hostRows.changes, hostRows.rows);
   const found = useSyncExternalStore(nearby.changes.subscribe, nearby.snapshot);
   const [ssh, setSsh] = useState<readonly SshTargetCandidate[]>([]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one read of the session host's SSH targets while the sheet is open
   useEffect(() => {
     if (!isOpen) return;
     let current = true;
@@ -240,7 +239,7 @@ function useCandidates(ask: AddMachineAsk, sessionHostId: string, isOpen: boolea
         .filter((host) => host.hostId !== sessionHostId)
         .map((host) => ({ label: host.name, url: nearbyUrl(host), os: host.os })),
     });
-  }, [ask, sessionHostId, ssh, found.hosts, environments]);
+  }, [ask, sessionHostId, ssh, found.hosts, hosts]);
 }
 
 function selectedStep(
@@ -279,7 +278,6 @@ function useAddMachine(
   const [waiting, setWaiting] = useState<WaitingApproval | null>(null);
   const [syncSettings, setSyncSettings] = useState(true);
   const ssh = useSshFields(ask);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one read of the session host's home folder while the sheet is open
   useEffect(() => {
     if (!isOpen) return;
     let current = true;
@@ -294,7 +292,6 @@ function useAddMachine(
   }, [isOpen, sessionHostId]);
   const inFlight = useRef(false);
   const mounted = useRef(true);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an answer that lands after the card closed changes nothing on screen
   useEffect(
     () => () => {
       mounted.current = false;
@@ -487,7 +484,6 @@ function AddMachineSheet(props: {
 }) {
   const { flow } = props;
   const insets = useSafeAreaInsets();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the card that its sheet is open
   useEffect(() => {
     flow.setIsOpen(true);
     return () => flow.setIsOpen(false);
@@ -658,7 +654,7 @@ function CodeSteps(props: {
             onPress={() => {
               props.onClose();
               openSettings(navigation, "SettingsEnvironmentDetail", {
-                environmentId: EnvironmentId.make(codeHostId),
+                environmentId: codeHostId,
                 pairCode: "new",
               });
             }}

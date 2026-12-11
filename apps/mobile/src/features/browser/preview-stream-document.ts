@@ -1,57 +1,46 @@
-import type { DeviceHubAccess } from "@t3tools/client-runtime/device/hub-access";
-import type { PreviewStreamHostSetup } from "@t3tools/contracts";
-import type {
-  PreviewStreamControl,
-  PreviewStreamDownload,
-  PreviewStreamFileChooser,
-} from "@t3tools/client-runtime/preview/server-browser-stream";
+import { z } from "zod";
 
 export interface PreviewStreamConfiguration {
-  readonly access: DeviceHubAccess;
-  readonly threadId: string;
-  readonly tabId: string;
   readonly interactive: boolean;
   readonly background: string;
-  readonly labels: {
-    readonly page: string;
-    readonly pageInput: string;
-    readonly pictureInPictureNotReady: string;
-    readonly pictureInPictureUnavailable: string;
-  };
 }
 
-export type PreviewStreamMessage =
-  | ({ readonly type: "control" } & PreviewStreamControl)
-  | {
-      readonly type: "status";
-      readonly status: "connecting" | "streaming" | "error";
-      readonly detail?: string;
-    }
-  | { readonly type: "unauthorized" }
-  | { readonly type: "gone" }
-  | ({ readonly type: "hostSetup" } & PreviewStreamHostSetup)
-  | { readonly type: "viewport"; readonly width: number; readonly height: number }
-  | { readonly type: "scroll"; readonly direction: "up" | "down" }
-  | { readonly type: "clipboard"; readonly text: string }
-  | ({ readonly type: "download" } & PreviewStreamDownload)
-  | { readonly type: "fileChooser"; readonly chooser: PreviewStreamFileChooser | null }
-  | {
-      readonly type: "pictureInPicture";
-      readonly supported: boolean;
-      readonly active: boolean;
-      readonly detail?: string;
-    };
+const previewStreamInputSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("clickAt"), x: z.number(), y: z.number() }),
+  z.object({ kind: z.literal("scrollAt"), x: z.number(), y: z.number(), deltaY: z.number() }),
+  z.object({ kind: z.literal("insertText"), text: z.string() }),
+  z.object({ kind: z.literal("press"), key: z.string() }),
+]);
+export type PreviewStreamInput = z.infer<typeof previewStreamInputSchema>;
 
-export function previewStreamDocument(
-  configuration: string,
-  script: string,
-  stoppedDetail: string,
-) {
+const previewStreamMessageSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("status"),
+    status: z.enum(["connecting", "streaming", "error"]),
+    detail: z.string().optional(),
+  }),
+  z.object({ type: z.literal("painted"), seq: z.number() }),
+  z.object({ type: z.literal("input"), input: previewStreamInputSchema }),
+  z.object({ type: z.literal("probe"), x: z.number(), y: z.number() }),
+  z.object({
+    type: z.literal("size"),
+    width: z.number(),
+    height: z.number(),
+    pixelRatio: z.number(),
+  }),
+  z.object({
+    type: z.literal("pictureInPicture"),
+    supported: z.boolean(),
+    active: z.boolean(),
+    detail: z.string().optional(),
+  }),
+]);
+export type PreviewStreamMessage = z.infer<typeof previewStreamMessageSchema>;
+
+export function previewStreamDocument(configuration: string, script: string) {
   const safeConfiguration = configuration.replace(/</g, "\\u003c");
   const safeScript = script.replace(/<\/script/gi, "<\\/script");
-  const safeStoppedDetail = JSON.stringify(stoppedDetail).replace(/</g, "\\u003c");
-  const failure = `window.ReactNativeWebView.postMessage(JSON.stringify({type:"status",status:"error",detail:${safeStoppedDetail}}));`;
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- WebView document markup
+  const failure = `window.ReactNativeWebView.postMessage(JSON.stringify({type:"status",status:"error",detail:"Browser viewer stopped unexpectedly."}));`;
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
   html, body { height: 100%; overflow: hidden; }
@@ -60,34 +49,24 @@ export function previewStreamDocument(
   canvas, video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   video { pointer-events: none; }
-  /* The agent's pointer, positioned over the letterboxed frame by the viewer script. */
-  .agent-cursor {
-    position: absolute; left: 0; top: 0; width: 20px; height: 20px; pointer-events: none;
-    opacity: 0; transition: opacity 150ms ease-out, transform 150ms ease-out;
-  }
-  .agent-cursor svg { position: relative; display: block; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
-  .agent-cursor .ping {
-    position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%;
-    background: rgba(59,130,246,.3); animation: agent-cursor-ping 600ms ease-out forwards;
-  }
-  @keyframes agent-cursor-ping { from { transform: scale(.6); opacity: 1; } to { transform: scale(2.2); opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) {
-    .agent-cursor { transition: none; }
-    .agent-cursor .ping { animation: none; opacity: 0; }
-  }
   /* Pinned so focus never scrolls; 16px keeps iOS from zooming on focus. */
   textarea {
     position: fixed; left: 0; top: 0; width: 1px; height: 1px;
     padding: 0; margin: -1px; border: 0; overflow: hidden;
     clip: rect(0, 0, 0, 0); white-space: nowrap; font-size: 16px;
   }
-</style></head><body><script>window.addEventListener("error",function(){${failure}});window.addEventListener("unhandledrejection",function(){${failure}});\n${safeScript}\ntry{T3PreviewStream.start(${safeConfiguration});}catch{${failure}}</script></body></html>`;
+</style></head><body><script>window.addEventListener("error",function(){${failure}});window.addEventListener("unhandledrejection",function(){${failure}});\n${safeScript}\ntry{SolusPreviewStream.start(${safeConfiguration});}catch(e){${failure}}</script></body></html>`;
 }
 
 export function previewStreamMessage(data: string): PreviewStreamMessage | null {
   try {
-    return JSON.parse(data) as PreviewStreamMessage;
+    const parsed = previewStreamMessageSchema.safeParse(JSON.parse(data));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
+}
+
+export function editableProbeExpression(x: number, y: number): string {
+  return `(() => { const element = document.elementFromPoint(${Number(x)}, ${Number(y)}); if (!element) return false; const field = element.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'); if (!field) return false; if (field instanceof HTMLInputElement) return !['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit'].includes(field.type) && !field.disabled && !field.readOnly; if (field instanceof HTMLTextAreaElement) return !field.disabled && !field.readOnly; return !(field instanceof HTMLSelectElement); })()`;
 }

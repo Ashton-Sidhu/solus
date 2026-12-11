@@ -263,7 +263,7 @@ from T3 #44775 and adapt to Solus data: `ThreadHandoffSheet.tsx`,
 `HandoffRequestCard.tsx`, `ThreadHandoffCard.tsx` (the notice), the long-press
 entry in `thread-list-v2-items.tsx`, the command palette entry, and the thread
 header. Name them in Solus words. On `continued`, call `moveConversation`. Show the
-`sync` setup step and Retry. Record the port in `apps/mobile/UPSTREAM.md`.
+`sync` setup step and Retry.
 
 ## 8. Tests
 

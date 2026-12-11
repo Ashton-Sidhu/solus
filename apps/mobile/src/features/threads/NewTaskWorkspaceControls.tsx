@@ -1,4 +1,4 @@
-import type { WorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
+import type { WorktreeRepositoryRunSelection } from "./session-repositories";
 import { T, useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Platform, View } from "react-native";
@@ -60,7 +60,7 @@ export function NewTaskWorkspaceControls(props: {
   readonly disabled: boolean;
   readonly isGitRepo: boolean;
   readonly branchLabel: string | undefined;
-  readonly repositorySelection: WorktreeRepositorySelection | undefined;
+  readonly repositorySelection: WorktreeRepositoryRunSelection | undefined;
   readonly onToggleWorkspace: () => void;
   readonly onChooseRepositories: () => void;
   readonly onChooseBranch: () => void;

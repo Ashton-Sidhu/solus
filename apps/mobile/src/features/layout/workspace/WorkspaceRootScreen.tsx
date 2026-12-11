@@ -7,9 +7,9 @@ import { WorkspaceSettingsList } from "../../settings/SettingsRouteScreen";
 import { WorkspaceSectionToolbar } from "./WorkspaceSectionToolbar";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
-import { use } from "react";
+import { use, useSyncExternalStore } from "react";
 import { View, useWindowDimensions } from "react-native";
-import { useKeyboardState } from "react-native-keyboard-controller";
+import { KeyboardController, KeyboardEvents } from "react-native-keyboard-controller";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
@@ -47,6 +47,18 @@ import {
 import { openSettings } from "../../settings/settings-navigation";
 
 const TAB_TITLES = WORKSPACE_TAB_LABELS;
+const KEYBOARD_STATE_EVENTS = ["keyboardWillShow", "keyboardDidShow", "keyboardDidHide"] as const;
+function subscribeKeyboardState(onChange: () => void) {
+  const subscriptions = KEYBOARD_STATE_EVENTS.map((event) =>
+    KeyboardEvents.addListener(event, onChange),
+  );
+  return () => {
+    for (const subscription of subscriptions) subscription.remove();
+  };
+}
+function subscribeNoKeyboardState() {
+  return () => {};
+}
 
 function WorkspaceRootTitle(props: {
   readonly columnWidth: number;
@@ -104,7 +116,11 @@ function WorkspaceRootContent() {
       (nativeMetrics !== null && nativeMetrics.verticalBarEdge !== "none"));
   const width = columnMetrics?.width ?? windowWidth;
   const insets = useSafeAreaInsets();
-  const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
+  const columnPresented = primaryColumn?.presented !== false;
+  const keyboardHeight = useSyncExternalStore(
+    columnPresented ? subscribeKeyboardState : subscribeNoKeyboardState,
+    () => (columnPresented ? KeyboardController.state().height : 0),
+  );
   const workspace = useWorkspaceTabs()!;
   const { state } = workspace;
   const settingsOpen = workspace.settingsOpen;

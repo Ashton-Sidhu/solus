@@ -5,7 +5,7 @@ import type { HostApi } from "@solus/client-core/host-api";
 import { mcpAppOffersDisplayMode, type McpAppHost, type McpAppLiveCall } from "@solus/client-core/mcp-app-host";
 import { MCP_APP_DOCKED_HEIGHT, mcpAppAvailableDisplayModes, type McpAppDisplayMode } from "@solus/client-core/mcp-app-context";
 import { mcpAppLiveFor } from "@solus/client-core/mcp-app-live";
-import { mcpAppLiveToolName, type McpAppCancelReason, type McpAppLiveDocument, type McpAppReference, type McpAppRequest, type McpAppSnapshot } from "@solus/contracts/mcp-apps";
+import { type McpAppCancelReason, type McpAppLiveDocument, type McpAppReference, type McpAppRequest, type McpAppSnapshot } from "@solus/contracts/mcp-apps";
 
 import { useListened } from "../../app/app-context";
 import { SymbolView } from "../../components/AppSymbol";
@@ -13,7 +13,6 @@ import { Button } from "../../../src/components/ui/Button";
 import { AppText as Text } from "../../components/AppText";
 import type { ConversationStore } from "../conversation/conversation-store";
 import { useHostApi } from "../hosts/use-host-api";
-import type { TranscriptItem } from "../conversation/lib/transcript-model";
 import { McpAppWebView } from "./McpAppWebView";
 import { ThreadMcpLiveApp } from "./ThreadMcpLiveApp";
 import { useSavedMcpApp } from "./use-saved-mcp-app";
@@ -22,9 +21,6 @@ import { useTranscriptItem } from "./use-transcript-items";
 const INITIAL_HEIGHT = 320;
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 
-export function canShowLiveApp(item: TranscriptItem): boolean {
-  return item.kind === "tool" && mcpAppLiveToolName(item.toolName) !== null;
-}
 
 export function ThreadMcpApp({ store, id }: { store: ConversationStore; id: string }) {
   const item = useTranscriptItem(store, id);

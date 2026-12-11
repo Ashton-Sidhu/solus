@@ -92,8 +92,6 @@ directory's.
 
 The mobile `@` menu offers projects from the same run host as the draft or
 session. It calls the same `searchFiles(query, roots)` through the
-`searchFiles` adapter in `apps/mobile/src/solus/checkout-files.ts`, with the
+`searchFiles` read in `apps/mobile/solus-core/features/files/checkout-files.ts`, with the
 same folders: a started session's granted folders, or a draft's project roots
-on its host (`apps/mobile/src/solus/composer-folders.ts`;
-`apps/mobile/UPSTREAM.md`, "Composer file search in every folder of the
-session").
+on its host (`apps/mobile/src/features/threads/composer-folders.ts`).

@@ -1,84 +1,27 @@
-import { useHostQueryTargets } from "../../state/host-query-scope";
-import { composerPullRequests } from "../../state/pull-requests";
-import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
+import { useHostQuery, useHostQueryStates } from "@solus-mobile/app/use-host-query";
 import {
-  EnvironmentId,
-  ProjectId,
-  type PullRequestListEntry,
-  type PullRequestSummary,
-} from "@t3tools/contracts";
-import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { Atom, type AsyncResult } from "effect/reactivity";
-import { useLocale, useMessages } from "gt-react-native";
-import { useContext, useLayoutEffect, useMemo, useState } from "react";
-
-import { useEnvironmentQuery } from "../../state/query";
-import { usePullToRefresh } from "../../state/use-pull-to-refresh";
-import {
-  getCachedPullRequestDiffPages,
-  retainPullRequestDiffPage,
-  withWithheldFiles,
+  nextDiffCursor,
+  pullRequestDiffPatch,
   type PullRequestDiffPage,
+} from "@solus-mobile/features/prs/lib/pull-request-diff-pages";
+import type { PullRequestRevision } from "@solus-mobile/features/prs/pull-request-diffs";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { shownValue } from "@solus-mobile/lib/host-query";
+import { useLocale, useMessages } from "gt-react-native";
+import { useCallback, useLayoutEffect, useMemo, useState } from "react";
+
+import { solus } from "../../runtime";
+import {
+  parsedPullRequestDiff,
+  withWithheldFiles,
   type WithheldFileLoad,
 } from "./pullRequestDiffPages";
 
-export type PullRequestParams = {
-  readonly environmentId: string;
-  readonly projectId: string;
-  readonly repository: string;
-  readonly number: number;
-  readonly host?: string;
-  readonly navigationUrl?: string;
-  readonly navigationId?: number;
-  readonly initialSummary?: PullRequestListEntry | PullRequestSummary;
-};
-
-export type PullRequestDiffParams = PullRequestParams & { readonly commit?: string };
-
-export function pullRequestParams(params: PullRequestParams): PullRequestParams {
-  return {
-    environmentId: params.environmentId,
-    projectId: params.projectId,
-    repository: params.repository,
-    number: params.number,
-    ...(params.host === undefined ? {} : { host: params.host }),
-    ...(params.navigationUrl === undefined ? {} : { navigationUrl: params.navigationUrl }),
-    ...(params.navigationId === undefined ? {} : { navigationId: params.navigationId }),
-    ...(params.initialSummary === undefined ? {} : { initialSummary: params.initialSummary }),
-  };
-}
-
-export function pullRequestTarget(params: PullRequestParams) {
-  return {
-    environmentId: EnvironmentId.make(params.environmentId),
-    input: {
-      projectId: ProjectId.make(params.projectId),
-      repository: params.repository,
-      number: params.number,
-      ...(params.host ? { host: params.host } : {}),
-    },
-  };
-}
+export { pullRequestParams, type PullRequestDiffParams, type PullRequestParams } from "./pullRequestRef";
+import type { PullRequestDiffParams } from "./pullRequestRef";
 
 const NO_PAGES: readonly PullRequestDiffPage[] = [];
-const NO_PATHS: readonly string[] = [];
-
-type PullRequestDiffTarget = Parameters<typeof composerPullRequests.diff>[0];
-
-const withheldFileDiff = (targetKey: string, path: string) => {
-  const target = JSON.parse(targetKey) as PullRequestDiffTarget;
-  return composerPullRequests.diff({ ...target, input: { ...target.input, path } });
-};
-
-const withheldFileDiffsAtom = Atom.family((key: string) => {
-  const { targetKey, paths } = JSON.parse(key) as {
-    readonly targetKey: string;
-    readonly paths: readonly string[];
-  };
-  return Atom.make((get) => paths.map((path) => get(withheldFileDiff(targetKey, path)))).pipe(
-    Atom.withLabel(`mobile:pull-request-withheld-file-diffs:${key}`),
-  );
-});
+const NO_KEYS: readonly string[] = [];
 
 export function usePullRequestDiffEntry(navigation: {
   readonly addListener: (
@@ -87,7 +30,6 @@ export function usePullRequestDiffEntry(navigation: {
   ) => () => void;
 }) {
   const [ready, setReady] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to navigator transition events and frames to defer the diff until the opening transition ends
   useLayoutEffect(() => {
     if (ready) return;
     let opening = false;
@@ -121,113 +63,106 @@ export function usePullRequestDiffEntry(navigation: {
 
 export function usePullRequestDiff(
   params: PullRequestDiffParams,
-  terminology: ChangeRequestTerminology,
-  expectedHead?: string,
+  revision: PullRequestRevision | null,
 ) {
-  const reference = pullRequestTarget(params);
-  const target = useHostQueryTargets([
-    {
-      ...reference,
-      input: {
-        ...reference.input,
-        ...(expectedHead && { expectedHead }),
-        ...(params.commit ? { commit: params.commit } : {}),
-      },
-    },
-  ])[0]!;
-  const key = JSON.stringify(target);
+  const diffs = solus.pullRequestDiffs;
   const messages = useMessages();
   const locale = useLocale();
-  const firstPageAtom = composerPullRequests.diff(target);
-  const firstPage = useAtomValue(firstPageAtom);
-  const refreshFirstPage = useAtomRefresh(firstPageAtom);
-  const registry = useContext(RegistryContext);
-  const { refreshing, onRefresh } = usePullToRefresh(firstPageAtom);
-  const [state, setState] = useState<{
-    key: string;
-    cursor: string | null;
-    pages: readonly PullRequestDiffPage[];
-    reloadedFrom?: AsyncResult.AsyncResult<unknown, unknown>;
-  }>({ key, cursor: null, pages: NO_PAGES });
-  const cursor = state.key === key ? state.cursor : null;
-  const reloadedFrom = state.key === key ? state.reloadedFrom : undefined;
-  const pageAtom = (pageCursor: string | null) =>
-    composerPullRequests.diff({
-      ...target,
-      input: { ...target.input, ...(pageCursor ? { cursor: pageCursor } : {}) },
-    });
-  const query = useEnvironmentQuery(pageAtom(cursor));
-  const pages = useMemo(() => {
-    const loaded = state.key === key ? state.pages : NO_PAGES;
-    return query.data ? retainPullRequestDiffPage(loaded, cursor, query.data) : loaded;
-  }, [cursor, key, query.data, state.key, state.pages]);
-  if (state.key !== key || state.pages !== pages) setState({ key, cursor, pages, reloadedFrom });
+  const { environmentId: hostId, projectId: projectPath, number, commit } = params;
+  const baseSha = revision?.baseSha;
+  const headSha = revision?.headSha;
+  const keyOf = useCallback(
+    (path?: string) =>
+      baseSha === undefined || headSha === undefined
+        ? null
+        : diffs.diffKey(
+            {
+              hostId,
+              projectPath,
+              number,
+              ...(commit ? { commitSha: commit } : {}),
+              ...(path === undefined ? {} : { path }),
+            },
+            { baseSha, headSha },
+          ),
+    [diffs, hostId, projectPath, number, commit, baseSha, headSha],
+  );
+  const key = keyOf();
+  const query = useHostQuery(diffs.diffs, key);
+  const pages = query.data?.pages ?? NO_PAGES;
 
-  const [withheldLoads, setWithheldLoads] = useState<{
-    readonly key: string;
+  const [withheld, setWithheld] = useState<{
+    readonly key: string | null;
     readonly paths: readonly string[];
-  }>({ key: "", paths: NO_PATHS });
-  const withheldPaths = withheldLoads.key === key ? withheldLoads.paths : NO_PATHS;
-  const withheldResults = useAtomValue(
-    withheldFileDiffsAtom(JSON.stringify({ targetKey: key, paths: withheldPaths })),
+  }>({ key, paths: NO_KEYS });
+  const withheldPaths = withheld.key === key ? withheld.paths : NO_KEYS;
+  const withheldKeys = useMemo(
+    () => withheldPaths.flatMap((path) => keyOf(path) ?? []),
+    [withheldPaths, keyOf],
   );
-  const refreshWithheldFiles = () => {
-    for (const path of withheldPaths) registry.refresh(withheldFileDiff(key, path));
-  };
-  const loadWithheldFile = (path: string) => {
-    registry.refresh(withheldFileDiff(key, path));
-    if (!withheldPaths.includes(path)) setWithheldLoads({ key, paths: [...withheldPaths, path] });
-  };
-  const withheldRefetching = withheldResults.some((result) => result.waiting);
-  const loads = new Map<string, WithheldFileLoad>();
-  withheldPaths.forEach((path, index) => {
-    const result = withheldResults[index];
-    if (result === undefined) return;
-    loads.set(
-      path,
-      result._tag === "Failure"
-        ? { status: "error" }
-        : result._tag === "Success"
-          ? { status: "loaded", result: result.value }
-          : { status: "loading" },
+  const withheldStates = useHostQueryStates(diffs.diffs, withheldKeys);
+  const scope = key ?? "";
+  const withheldFilesReadable = pages[0]?.withheldFilesReadable === true;
+  const parsed = useMemo(() => {
+    const loads = new Map<string, WithheldFileLoad>();
+    withheldPaths.forEach((path, index) => {
+      const state = withheldStates[index];
+      if (state === undefined) return;
+      const page = shownValue(state)?.pages[0];
+      loads.set(
+        path,
+        page
+          ? { status: "loaded", page }
+          : state.kind === "failed"
+            ? { status: "error" }
+            : { status: "loading" },
+      );
+    });
+    return withWithheldFiles(
+      parsedPullRequestDiff(pages, scope, messages, locale),
+      loads,
+      withheldFilesReadable,
+      scope,
+      messages,
+      locale,
     );
-  });
-  const pagesParsed = useMemo(
-    () => getCachedPullRequestDiffPages(pages, key, terminology, messages, locale),
-    [key, pages, terminology, messages, locale],
-  );
-  const withheldFilesReadable = pages[0]?.result.withheldFilesReadable === true;
-  const parsed = withWithheldFiles(
-    pagesParsed,
-    loads,
-    withheldFilesReadable,
-    key,
-    messages,
-    locale,
-  );
-  const patch = useMemo(() => pages.map((page) => page.result.patch).join("\n"), [pages]);
-  const nextCursor = pages.at(-1)?.result.nextCursor ?? null;
-  const reloadStarting = reloadedFrom !== undefined && firstPage === reloadedFrom;
-  const canLoadMore =
-    nextCursor !== null &&
-    nextCursor !== cursor &&
-    !query.isPending &&
-    query.error === null &&
-    !reloadStarting;
-  const loadMore = () => {
-    if (!canLoadMore) return;
-    if (reloadedFrom !== undefined) registry.refresh(pageAtom(nextCursor));
-    setState({ key, cursor: nextCursor, pages, reloadedFrom });
+  }, [pages, scope, messages, locale, withheldPaths, withheldStates, withheldFilesReadable]);
+  const withheldRefetching = withheldStates.some((state) => state.kind === "loading");
+  const loadWithheldFile = (path: string) => {
+    if (!withheldPaths.includes(path)) {
+      setWithheld({ key, paths: [...withheldPaths, path] });
+      return;
+    }
+    const withheldKey = keyOf(path);
+    if (withheldKey) void diffs.diffs.refresh(withheldKey);
   };
-  const reload = (refreshFirst: () => void) => {
-    setState({ key, cursor: null, pages: NO_PAGES, reloadedFrom: firstPage });
-    refreshFirst();
-    refreshWithheldFiles();
+
+  const patch = useMemo(() => pullRequestDiffPatch(pages), [pages]);
+  const nextCursor = nextDiffCursor(pages);
+  const error = query.error ? (errorDisplayMessage(query.error, messages) ?? query.error.message) : null;
+  const canLoadMore = key !== null && diffs.canLoadMore(key);
+  const loadMore = useCallback(() => {
+    if (canLoadMore && key !== null) void diffs.loadMore(key);
+  }, [diffs, key, canLoadMore]);
+  const retry = () => {
+    if (key === null) return;
+    void (nextCursor !== null && query.data ? diffs.loadMore(key) : diffs.diffs.refresh(key));
+  };
+  const refreshAll = () =>
+    Promise.all([
+      ...(key === null ? [] : [diffs.diffs.refresh(key)]),
+      ...withheldKeys.map((withheldKey) => diffs.diffs.refresh(withheldKey)),
+    ]);
+  const [refreshing, setRefreshing] = useState(false);
+  const onPullRefresh = () => {
+    setRefreshing(true);
+    void refreshAll().finally(() => setRefreshing(false));
   };
   return {
-    ...query,
-    refresh: () => reload(refreshFirstPage),
-    retry: query.refresh,
+    isPending: query.isPending,
+    error,
+    refresh: () => void refreshAll(),
+    retry,
     parsed,
     loadWithheldFile,
     withheldRefetching,
@@ -236,6 +171,6 @@ export function usePullRequestDiff(
     canLoadMore,
     loadMore,
     refreshing,
-    onPullRefresh: () => reload(onRefresh),
+    onPullRefresh,
   };
 }

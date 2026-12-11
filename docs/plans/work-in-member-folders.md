@@ -103,7 +103,8 @@ a button in the places list, with the keyboard behavior of the other places.
   maintainer approval (`apps/mobile/CLAUDE.md`). **Add project** and **Move
   to project** use host calls that decisions 2 and 8 changed, so a folder of
   a different member is accepted there. This was read from the code
-  (`apps/mobile/src/solus/project-host.ts`), not run on a device.
+  (`apps/mobile/solus-core/features/projects/project-setup.ts` and
+  `apps/mobile/src/features/threads/session-workspace.ts`), not run on a device.
 - **The credential of a checkout.** `configureDelegatedCheckout` writes a
   credential helper, a user name, and `solus.delegationOwner` into the Git
   configuration of a clone. The GitHub credential chain reads that owner from

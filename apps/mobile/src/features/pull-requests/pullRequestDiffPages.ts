@@ -1,7 +1,5 @@
-import { orderDiffFilesForReview } from "@t3tools/client-runtime/diff-file-order";
-import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import type { PullRequestDiffResult } from "@t3tools/contracts";
+import { orderDiffFilesForReview } from "@solus-mobile/lib/source-control/diff-file-order";
+import type { PullRequestDiffPage } from "@solus-mobile/features/prs/lib/pull-request-diff-pages";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -11,117 +9,77 @@ import {
   type ReviewRenderableFile,
 } from "../review/reviewModel";
 
-export interface PullRequestDiffPage {
-  readonly cursor: string | null;
-  readonly result: PullRequestDiffResult;
-}
+const EMPTY: ReviewParsedDiff = { kind: "empty" };
 
-interface CachedPullRequestDiffPages {
-  readonly pages: readonly PullRequestDiffPage[];
-  readonly cache: WeakMap<PullRequestDiffResult, ReviewParsedDiff>;
+interface Parsed {
+  readonly key: string;
   readonly parsed: ReviewParsedDiff;
 }
 
-const parsedSnapshots = new WeakMap<
-  PullRequestDiffResult,
-  Map<string, CachedPullRequestDiffPages>
->();
+const combinedParses = new WeakMap<readonly PullRequestDiffPage[], Parsed>();
+const pageParses = new WeakMap<PullRequestDiffPage, Parsed>();
 
-export function getCachedPullRequestDiffPages(
+function parsePage(
+  page: PullRequestDiffPage,
+  key: string,
+  scope: string,
+  resolve: MessageResolver,
+): ReviewParsedDiff {
+  const kept = pageParses.get(page);
+  if (kept?.key === key) return kept.parsed;
+  let value = buildReviewParsedDiff(page.patch, `${scope}:${page.cursor ?? "first"}`, resolve);
+  if (value.kind === "files" && page.omittedFileStats?.length) {
+    const omittedFileStats = new Map(page.omittedFileStats.map((stat) => [stat.path, stat]));
+    const files = value.files.map((file) => {
+      const stat = omittedFileStats.get(file.path);
+      if (!stat) return file;
+      return {
+        ...file,
+        additions: stat.additions,
+        deletions: stat.deletions,
+        ...(file.rows.length === 0 ? { withheld: true } : {}),
+      };
+    });
+    value = {
+      ...value,
+      files,
+      additions: files.reduce((total, file) => total + file.additions, 0),
+      deletions: files.reduce((total, file) => total + file.deletions, 0),
+    };
+  }
+  pageParses.set(page, { key, parsed: value });
+  return value;
+}
+
+export function parsedPullRequestDiff(
   pages: readonly PullRequestDiffPage[],
   scope: string,
-  terminology: ChangeRequestTerminology,
   resolve: MessageResolver = m,
   locale = "",
 ): ReviewParsedDiff {
-  const first = pages[0];
-  if (!first) return { kind: "empty" };
-  const key = JSON.stringify([scope, terminology.singular, first.cursor, locale]);
-  let snapshots = parsedSnapshots.get(first.result);
-  if (!snapshots) {
-    snapshots = new Map();
-    parsedSnapshots.set(first.result, snapshots);
-  }
-  const previous = snapshots.get(key);
-  if (
-    previous?.pages.length === pages.length &&
-    pages.every((page, index) => {
-      const cached = previous.pages[index];
-      return cached?.cursor === page.cursor && cached.result === page.result;
-    })
-  )
-    return previous.parsed;
-  const cache = previous?.cache ?? new WeakMap<PullRequestDiffResult, ReviewParsedDiff>();
-  const parsed = combinePullRequestDiffPages(pages, cache, scope, terminology, resolve);
-  snapshots.set(key, { pages, cache, parsed });
+  if (pages.length === 0) return EMPTY;
+  const key = JSON.stringify([scope, locale]);
+  const kept = combinedParses.get(pages);
+  if (kept?.key === key) return kept.parsed;
+  const parsed = combinePullRequestDiffPages(
+    pages.map((page) => parsePage(page, key, scope, resolve)),
+    pages.some((page) => page.truncated),
+    resolve,
+  );
+  combinedParses.set(pages, { key, parsed });
   return parsed;
 }
 
-export function retainPullRequestDiffPage(
-  pages: readonly PullRequestDiffPage[],
-  cursor: string | null,
-  result: PullRequestDiffResult,
-): readonly PullRequestDiffPage[] {
-  const index = pages.findIndex((page) => page.cursor === cursor);
-  if (index === -1) return [...pages, { cursor, result }];
-  const previous = pages[index]?.result;
-  if (
-    previous === result ||
-    (previous?.patch === result.patch &&
-      previous.truncated === result.truncated &&
-      previous.nextCursor === result.nextCursor &&
-      previous.withheldFilesReadable === result.withheldFilesReadable &&
-      JSON.stringify(previous.omittedFileStats ?? []) ===
-        JSON.stringify(result.omittedFileStats ?? []))
-  )
-    return pages;
-  return [...pages.slice(0, index), { cursor, result }];
-}
-
-export function combinePullRequestDiffPages(
-  pages: readonly PullRequestDiffPage[],
-  cache: WeakMap<PullRequestDiffResult, ReviewParsedDiff>,
-  scope: string,
-  terminology: ChangeRequestTerminology,
-  resolve: MessageResolver = m,
+function combinePullRequestDiffPages(
+  parsed: readonly ReviewParsedDiff[],
+  truncated: boolean,
+  resolve: MessageResolver,
 ): ReviewParsedDiff {
-  const parsed = pages.map((page) => {
-    const cached = cache.get(page.result);
-    if (cached) return cached;
-    let value = buildReviewParsedDiff(
-      page.result.patch,
-      `${scope}:${page.cursor ?? "first"}`,
-      resolve,
-    );
-    if (value.kind === "files" && page.result.omittedFileStats?.length) {
-      const omittedFileStats = new Map(
-        page.result.omittedFileStats.map((stat) => [stat.path, stat]),
-      );
-      const files = value.files.map((file) => {
-        const stat = omittedFileStats.get(file.path);
-        if (!stat) return file;
-        return {
-          ...file,
-          additions: stat.additions,
-          deletions: stat.deletions,
-          ...(file.rows.length === 0 ? { withheld: true } : {}),
-        };
-      });
-      value = {
-        ...value,
-        files,
-        additions: files.reduce((total, file) => total + file.additions, 0),
-        deletions: files.reduce((total, file) => total + file.deletions, 0),
-      };
-    }
-    cache.set(page.result, value);
-    return value;
-  });
   const files = orderDiffFilesForReview(
     parsed.flatMap((page) => (page.kind === "files" ? page.files : [])),
     (file) => file.path,
   );
-  if (files.length === 0) return parsed[0] ?? { kind: "empty" };
+  if (files.length === 0) return parsed[0] ?? EMPTY;
   return {
     kind: "files",
     files,
@@ -129,12 +87,11 @@ export function combinePullRequestDiffPages(
     additions: files.reduce((total, file) => total + file.additions, 0),
     deletions: files.reduce((total, file) => total + file.deletions, 0),
     notice:
-      pages.some((page) => page.result.truncated) ||
+      truncated ||
       parsed.some((page) => page.kind === "raw" || (page.kind === "files" && page.notice !== null))
         ? resolve(
             msg(
-              "Some file contents are unavailable. Open the {term, select, mr {merge request} cr {change request} other {pull request}} on its provider to see the full changes.",
-              { term: changeRequestTermKind(terminology) },
+              "Some file contents are unavailable. Open the pull request on GitHub to see the full changes.",
             ),
           )
         : null,
@@ -143,25 +100,25 @@ export function combinePullRequestDiffPages(
 
 export type WithheldFileLoad =
   | { readonly status: "loading" | "error" }
-  | { readonly status: "loaded"; readonly result: PullRequestDiffResult };
+  | { readonly status: "loaded"; readonly page: PullRequestDiffPage };
 
 const withheldFileParses = new WeakMap<
-  PullRequestDiffResult,
+  PullRequestDiffPage,
   { readonly locale: string; readonly file: ReviewRenderableFile | null }
 >();
 
 function parseWithheldFile(
-  result: PullRequestDiffResult,
+  page: PullRequestDiffPage,
   scope: string,
   resolve: MessageResolver,
   locale: string,
 ) {
-  const cached = withheldFileParses.get(result);
+  const cached = withheldFileParses.get(page);
   if (cached?.locale === locale) return cached.file;
-  const parsed = buildReviewParsedDiff(result.patch, scope, resolve);
+  const parsed = buildReviewParsedDiff(page.patch, scope, resolve);
   const file =
     parsed.kind === "files" ? (parsed.files.find((entry) => entry.rows.length > 0) ?? null) : null;
-  withheldFileParses.set(result, { locale, file });
+  withheldFileParses.set(page, { locale, file });
   return file;
 }
 
@@ -194,7 +151,7 @@ export function withWithheldFiles(
     const load = loads.get(file.path);
     const loaded =
       load?.status === "loaded"
-        ? parseWithheldFile(load.result, `${scope}:withheld:${file.path}`, resolve, locale)
+        ? parseWithheldFile(load.page, `${scope}:withheld:${file.path}`, resolve, locale)
         : null;
     if (loaded !== null) return { ...loaded, id: file.id };
     return {

@@ -1,0 +1,174 @@
+import { md5Hex, sha1Hex, sha256Hex } from './digests'
+
+interface PullRequestAnchorRange {
+  readonly start: number;
+  readonly side: "left" | "right";
+  readonly end: number;
+  readonly endSide: "left" | "right";
+  readonly oldLine?: number;
+}
+
+type PullRequestAnchor =
+  | { readonly kind: "code" }
+  | { readonly kind: "commits" }
+  | { readonly kind: "checks" }
+  | {
+      readonly kind: "diff";
+      readonly digest: string;
+      readonly range: PullRequestAnchorRange | null;
+    }
+  | { readonly kind: "timeline"; readonly anchor: string }
+  | { readonly kind: "summary"; readonly anchor: string };
+
+function pullRequestUrlHash(url: string | null | undefined): string {
+  if (!url) return "";
+  try {
+    return decodeURIComponent(new URL(url).hash.slice(1));
+  } catch {
+    return "";
+  }
+}
+
+function normalizePullRequestCommentAnchor(anchor: string): string {
+  return anchor.replace(
+    /^(?:r|discussion-diff-)(\d+)(?:[LR]\d+(?:-[LR]\d+)?)?$/i,
+    "discussion_r$1",
+  );
+}
+
+function pullRequestPathTab(pathname: string): PullRequestAnchor | null {
+  const tab = /\/(?:pulls?|-\/merge_requests)\/\d+\/([a-z]+)(?:\/(.*))?$/i.exec(pathname);
+  const rest = tab?.[2] ?? "";
+  switch (tab?.[1]?.toLowerCase()) {
+    case "files":
+    case "changes":
+    case "diffs":
+      return { kind: "code" };
+    case "commits":
+      if (rest === "") return { kind: "commits" };
+      return /^[a-f0-9]{40}\/?$/i.test(rest) ? { kind: "code" } : null;
+    case "checks":
+    case "pipelines":
+      return rest === "" ? { kind: "checks" } : null;
+    default:
+      return null;
+  }
+}
+
+const isLine = (line: number) => Number.isSafeInteger(line) && line >= 1;
+
+function gitLabLine(
+  start: number,
+  side: "left" | "right",
+  oldLine = 0,
+): PullRequestAnchorRange | null {
+  if (!isLine(start)) return null;
+  return { start, side, end: start, endSide: side, ...(isLine(oldLine) ? { oldLine } : {}) };
+}
+
+function gitLabDiffAnchor(anchor: string, file: string | null): PullRequestAnchor | null {
+  const rapid = /^line_([a-f0-9]{9})_(A?)(\d+)$/i.exec(anchor);
+  if (rapid) {
+    const line = Number(rapid[3]);
+    return {
+      kind: "diff",
+      digest: (rapid[1] ?? "").toLowerCase(),
+      range: gitLabLine(line, rapid[2] ? "right" : "left"),
+    };
+  }
+  const code = /^(?:diff-content-)?([a-f0-9]{40})(?:_(\d+)_(\d+))?$/i.exec(anchor);
+  const digest =
+    code?.[1] ?? (!anchor && file !== null && /^[a-f0-9]{40}$/i.test(file) ? file : null);
+  if (digest === null) return null;
+  const [oldLine, newLine] = [Number(code?.[2]), Number(code?.[3])];
+  const range =
+    code?.[2] === undefined
+      ? null
+      : newLine === 0
+        ? gitLabLine(oldLine, "left")
+        : gitLabLine(newLine, "right", oldLine);
+  return { kind: "diff", digest: digest.toLowerCase(), range };
+}
+
+export function resolvePullRequestAnchorRange(
+  range: PullRequestAnchorRange,
+  isRemovedLine: (oldLine: number) => boolean,
+): PullRequestAnchorRange {
+  return range.oldLine !== undefined && isRemovedLine(range.oldLine)
+    ? (gitLabLine(range.oldLine, "left") ?? range)
+    : range;
+}
+
+export function parsePullRequestAnchor(url: string | null | undefined): PullRequestAnchor | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url ?? "");
+  } catch {
+    return null;
+  }
+  const fallback = pullRequestPathTab(parsed.pathname);
+  const anchor = pullRequestUrlHash(url);
+  const gitLab = gitLabDiffAnchor(
+    anchor,
+    /\/-\/merge_requests\/\d+\/diffs\/?$/i.test(parsed.pathname)
+      ? parsed.searchParams.get("file")
+      : null,
+  );
+  if (gitLab) return gitLab;
+  if (!anchor) return fallback;
+  const diff = /^diff-([a-f0-9]+)(?:([LR])(\d+)(?:-([LR])(\d+))?)?$/i.exec(anchor);
+  if (diff) {
+    const start = Number(diff[3]);
+    const end = Number(diff[5] ?? diff[3]);
+    if (
+      diff[2] &&
+      (!Number.isSafeInteger(start) || start < 1 || !Number.isSafeInteger(end) || end < 1)
+    )
+      return fallback;
+    return {
+      kind: "diff",
+      digest: (diff[1] ?? "").toLowerCase(),
+      range: diff[2]
+        ? {
+            start,
+            side: diff[2].toUpperCase() === "L" ? "left" : "right",
+            end,
+            endSide: (diff[4] ?? diff[2]).toUpperCase() === "L" ? "left" : "right",
+          }
+        : null,
+    };
+  }
+  if (
+    /^(?:(?:issuecomment-|pullrequestreview-|discussion_r|r|commitcomment-|event-|note_|comment-)\d+|discussion-diff-\d+(?:[LR]\d+(?:-[LR]\d+)?)?)$/i.test(
+      anchor,
+    )
+  ) {
+    return { kind: "timeline", anchor: normalizePullRequestCommentAnchor(anchor) };
+  }
+  return fallback ?? { kind: "summary", anchor };
+}
+
+export function pullRequestAnchorMatchesUrl(
+  anchor: string,
+  url: string | null | undefined,
+): boolean {
+  return normalizePullRequestCommentAnchor(pullRequestUrlHash(url)) === anchor;
+}
+
+export function pullRequestDiffPathMatches(digest: string, path: string): boolean {
+  if (digest.length === 40 || digest.length === 9) return sha1Hex(path).startsWith(digest)
+  return digest === (digest.length === 32 ? md5Hex(path) : sha256Hex(path))
+}
+
+export function pullRequestLinkCommit(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const { pathname, searchParams } = new URL(url);
+    const commit = /\/-\/merge_requests\/\d+\/diffs\/?$/i.test(pathname)
+      ? searchParams.get("commit_id")
+      : /\/pulls?\/\d+\/commits\/([a-f0-9]{40})\/?$/i.exec(pathname)?.[1];
+    return commit && /^[a-f0-9]{40}$/i.test(commit) ? commit : null;
+  } catch {
+    return null;
+  }
+}

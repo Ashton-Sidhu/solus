@@ -1,51 +1,49 @@
+import type { HostsSummary } from "@solus-mobile/features/workspace/hosts-state";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
-import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
-import type { WorkspaceState } from "../../state/workspaceModel";
 
 export interface WorkspaceConnectionStatusPresentation {
   readonly label: string;
   readonly showsProgress: boolean;
 }
 
-function shouldShowWorkspaceConnectionStatus(state: WorkspaceState): boolean {
-  if (state.networkStatus === "offline") return true;
-  if (state.hasReadyEnvironment) return state.hasSyncingConnectedEnvironment;
+function shouldShowWorkspaceConnectionStatus(summary: HostsSummary): boolean {
+  if (summary.network === "offline") return true;
+  if (summary.hasReadyHost) return summary.isSessionListSyncing;
   return (
-    state.connectionError !== null ||
-    state.hasConnectingEnvironment ||
-    state.hasPendingShellSnapshot ||
-    (state.hasLoadedShellSnapshot && !state.hasReadyEnvironment)
+    summary.problem !== null ||
+    summary.waitingHosts.length > 0 ||
+    summary.isSessionListPending ||
+    summary.hasSessionList
   );
 }
 
-function workspaceConnectionStatusLabel(state: WorkspaceState, resolve: MessageResolver): string {
-  if (state.networkStatus === "offline") return resolve(msg("You are offline"));
-  if (state.hasReadyEnvironment && state.hasSyncingConnectedEnvironment) {
-    return state.hasLoadedShellSnapshot
+function workspaceConnectionStatusLabel(summary: HostsSummary, resolve: MessageResolver): string {
+  if (summary.network === "offline") return resolve(msg("You are offline"));
+  if (summary.hasReadyHost && summary.isSessionListSyncing) {
+    return summary.hasSessionList
       ? resolve(msg("Syncing threads..."))
       : resolve(msg("Loading threads..."));
   }
-  if (state.connectingEnvironments.length === 1) {
+  if (summary.waitingHosts.length === 1) {
     return resolve(
       msg("Reconnecting to {environment}", {
-        environment: state.connectingEnvironments[0]!.environmentLabel,
+        environment: summary.waitingHosts[0]!.label,
       }),
     );
   }
-  if (state.connectingEnvironments.length > 1) {
+  if (summary.waitingHosts.length > 1) {
     return resolve(
       msg(
         "{count, plural, one {Reconnecting {count} environment} other {Reconnecting {count} environments}}",
-        { count: state.connectingEnvironments.length },
+        { count: summary.waitingHosts.length },
       ),
     );
   }
-  const connectionError = runtimeConnectionErrorText(state, resolve);
-  if (connectionError !== null) return connectionError;
-  if (state.hasPendingShellSnapshot) {
-    return state.hasLoadedShellSnapshot
+  if (summary.problem !== null) return summary.problem;
+  if (summary.isSessionListPending) {
+    return summary.hasSessionList
       ? resolve(msg("Syncing threads..."))
       : resolve(msg("Loading threads..."));
   }
@@ -53,15 +51,15 @@ function workspaceConnectionStatusLabel(state: WorkspaceState, resolve: MessageR
 }
 
 export function workspaceConnectionStatusPresentation(
-  state: WorkspaceState,
+  summary: HostsSummary,
   resolve: MessageResolver = m,
 ): WorkspaceConnectionStatusPresentation | null {
-  if (!shouldShowWorkspaceConnectionStatus(state)) return null;
+  if (!shouldShowWorkspaceConnectionStatus(summary)) return null;
   return {
-    label: workspaceConnectionStatusLabel(state, resolve),
+    label: workspaceConnectionStatusLabel(summary, resolve),
     showsProgress:
-      state.networkStatus !== "offline" &&
-      (state.hasReadyEnvironment || state.connectionError === null) &&
-      (state.connectingEnvironments.length > 0 || state.hasPendingShellSnapshot),
+      summary.network !== "offline" &&
+      (summary.hasReadyHost || summary.problem === null) &&
+      (summary.waitingHosts.length > 0 || summary.isSessionListPending),
   };
 }

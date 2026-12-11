@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   hideHostLoad,
   hostLoadNotice,
@@ -7,7 +6,8 @@ import {
   nextHostLoadDismissalExpiry,
   shownHostLoadKinds,
 } from "@solus/client-core/host-load-notice";
-import { AsyncResult } from "effect/reactivity";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { hostLoadDismissalsPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -15,29 +15,23 @@ import { Pressable, View } from "react-native";
 import { AppText } from "../../components/ui/AppText";
 import { Toast } from "../../components/ui/Toast";
 import { useNowMinuteMs } from "../../lib/clock";
-import { useHostLoads } from "../../solus/host-loads";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { useHostLoads } from "./host-loads";
+import { solus } from "../../runtime";
 
 export function HostLoadPill() {
   const gt = useGT();
   const loads = useHostLoads();
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const dismissals = useDevicePreference(solus.devicePreferences, hostLoadDismissalsPreference) ?? [];
   const minute = useNowMinuteMs();
   const [expiredAt, setExpiredAt] = useState(0);
   const [expanded, setExpanded] = useState(false);
-  const dismissals = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.hostLoadDismissals ?? [])
-    : null;
   const now = Math.max(minute, expiredAt);
-  const nextExpiry = dismissals === null ? null : nextHostLoadDismissalExpiry(dismissals, now);
+  const nextExpiry = nextHostLoadDismissalExpiry(dismissals, now);
   useEffect(() => {
     if (nextExpiry === null) return;
     const timer = setTimeout(() => setExpiredAt(Date.now()), Math.max(0, nextExpiry - Date.now()) + 50);
     return () => clearTimeout(timer);
   }, [nextExpiry]);
-  if (dismissals === null) return null;
   const strained = loads.flatMap((entry) => {
     const kinds = shownHostLoadKinds(dismissals, entry.hostId, entry.load, now);
     const notice = hostLoadNotice(entry.load, kinds, entry.label);
@@ -47,11 +41,10 @@ export function HostLoadPill() {
   if (shown === undefined) return null;
   const hide = (choice: HostLoadHide) => {
     setExpanded(false);
-    void savePreferences({
-      transform: (current) => ({
-        hostLoadDismissals: hideHostLoad(current.hostLoadDismissals ?? [], [shown], choice, Date.now()),
-      }),
-    });
+    solus.devicePreferences.set(
+      hostLoadDismissalsPreference,
+      hideHostLoad(solus.devicePreferences.get(hostLoadDismissalsPreference) ?? [], [shown], choice, Date.now()),
+    );
   };
   return (
     <Toast

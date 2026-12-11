@@ -15,8 +15,8 @@ import { ContentStatus } from "../../components/ui/ContentBand";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
-import { solus } from "../../solus/runtime";
-import { useSessionFolders, useSessionStore } from "../../solus/use-session-controller";
+import { solus } from "../../runtime";
+import { useSessionFolders, useSessionStore } from "../threads/use-session-controller";
 import { runningServersFor } from "./running-servers-store";
 
 const noSubscribe = () => () => {};

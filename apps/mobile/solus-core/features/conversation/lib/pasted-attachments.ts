@@ -19,7 +19,3 @@ export function referencedAttachments(refs: readonly ClipboardAttachmentRef[], u
   }))
 }
 
-export function withoutPastedText(draft: string, pasted: string): string {
-  const index = draft.lastIndexOf(pasted)
-  return index < 0 ? draft : draft.slice(0, index) + draft.slice(index + pasted.length)
-}

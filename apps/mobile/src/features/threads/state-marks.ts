@@ -1,11 +1,7 @@
-import { agentActivityOfTool, type AgentActivity } from "@solus/contracts/agent-activity";
-import { DOT_MARK_FOR_ACTIVITY, type DotMarkName } from "@solus/client-core/dot-marks";
-import type { ToolItem } from "@solus-mobile/features/conversation/lib/tool-item";
-import type { OrchestrationV2Subagent } from "@t3tools/contracts";
+import { type DotMarkName } from "@solus/client-core/dot-marks";
 import { msg } from "gt-react-native";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
-import { m, type MessageResolver } from "../../i18n/messages";
 
 
 export interface StateGlyph {
@@ -73,62 +69,10 @@ export type StateMark =
   | { readonly kind: "dot"; readonly mark: DotMarkName; readonly startedAt: number | null }
   | { readonly kind: "glyph"; readonly glyph: StateGlyphName };
 
-const glyph = (name: StateGlyphName): StateMark => ({ kind: "glyph", glyph: name });
 
-export function agentListStateMark(status: OrchestrationV2Subagent["status"]): StateMark | null {
-  switch (status) {
-    case "pending":
-      return { kind: "dot", mark: "starting", startedAt: null };
-    case "running":
-    case "waiting":
-      return { kind: "dot", mark: "working", startedAt: null };
-    case "completed":
-    case "interrupted":
-      return glyph("done");
-    case "failed":
-      return glyph("failed");
-    case "idle":
-    case "cancelled":
-      return null;
-  }
-}
 
-export function stateMarkLabel(mark: StateMark, resolve: MessageResolver = m): string {
-  return resolve(mark.kind === "dot" ? DOT_MARK_LABEL[mark.mark] : STATE_GLYPHS[mark.glyph].label);
-}
 
-type SubagentTool = Pick<ToolItem, "status" | "timestamp" | "children" | "lastToolName">;
 
-function subagentActivity(tool: SubagentTool): AgentActivity {
-  const children = tool.children;
-  if (children) {
-    if (children.activity) return children.activity;
-    const newestId = children.order.at(-1);
-    const newest = newestId === undefined ? undefined : children.items.get(newestId);
-    if (newest?.kind === "tool" && newest.status === "running") {
-      return agentActivityOfTool(newest.toolName) ?? "other";
-    }
-    return "other";
-  }
-  return (tool.lastToolName && agentActivityOfTool(tool.lastToolName)) || "other";
-}
 
-export function subagentStateMark(tool: SubagentTool): StateMark {
-  if (tool.status === "completed") return glyph("done");
-  if (tool.status === "error") return glyph("failed");
-  return {
-    kind: "dot",
-    mark: DOT_MARK_FOR_ACTIVITY[subagentActivity(tool)],
-    startedAt: tool.timestamp ?? null,
-  };
-}
 
-export function toolStateMark(tool: Pick<ToolItem, "toolName" | "status" | "timestamp">): StateMark | null {
-  if (tool.status === "error") return glyph("failed");
-  if (tool.status === "completed") return null;
-  return {
-    kind: "dot",
-    mark: DOT_MARK_FOR_ACTIVITY[agentActivityOfTool(tool.toolName) ?? "other"],
-    startedAt: tool.timestamp ?? null,
-  };
-}
+

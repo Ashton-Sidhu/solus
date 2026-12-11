@@ -3,6 +3,8 @@ import type { CloudMachineAsk } from '@solus/contracts/cloud-machine-card'
 import type { ContinueHostAsk } from '@solus/contracts/session-continuation'
 import type { PermissionOption, QuestionItem, QuestionRequest, RequestExpiry } from '@solus/contracts/types'
 import type { User } from '@solus/contracts/user'
+import { Listeners } from '../../../lib/listeners'
+import { settle } from '../../../lib/settle'
 
 
 export interface PendingPermission {
@@ -30,6 +32,33 @@ export interface PendingQuestion {
 
 export function hasOwnCard(question: Pick<PendingQuestion, 'kind'> | undefined): boolean {
   return question?.kind === 'secret' || question?.kind === 'host-link' || question?.kind === 'cloud-machine' || question?.kind === 'host-providers' || question?.kind === 'continue-host'
+}
+
+export type RequestAnswerState =
+  | { readonly phase: 'answering' }
+  | { readonly phase: 'failed'; readonly error: unknown }
+
+const ANSWERING: RequestAnswerState = { phase: 'answering' }
+
+export class RequestAnswers {
+  readonly changes = new Listeners()
+  private readonly states = new Map<string, RequestAnswerState>()
+
+  state(questionId: string): RequestAnswerState | undefined {
+    return this.states.get(questionId)
+  }
+
+  async run(questionId: string, answer: () => Promise<boolean>, isOpen: () => boolean): Promise<boolean> {
+    if (this.states.get(questionId) === ANSWERING) return false
+    this.states.set(questionId, ANSWERING)
+    this.changes.notify()
+    const result = await settle(answer)
+    const sent = result.ok && result.value
+    if (sent || !isOpen()) this.states.delete(questionId)
+    else this.states.set(questionId, { phase: 'failed', error: result.ok ? null : result.error })
+    this.changes.notify()
+    return sent
+  }
 }
 
 export interface QueuedPrompt {

@@ -1,26 +1,27 @@
-import { useSessionController } from "../../../solus/use-session-controller";
-import { useCheckoutCommit, useCheckoutGitTarget } from "../../../solus/CheckoutGit";
+import { useSessionController } from "../use-session-controller";
+import { useCheckoutCommit, useCheckoutGitTarget } from "./CheckoutGit";
+import { solus } from "../../../runtime";
 import type { ConversationController } from "@solus-mobile/features/conversation/conversation-controller";
+import type { GitActionInput } from "@solus-mobile/features/git/checkout-git";
+import { useListened } from "@solus-mobile/app/app-context";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { Listeners } from "@solus-mobile/lib/listeners";
+import type { ChangedFileStat } from "@solus/contracts/git-types";
 import { FilePreviewLoading } from "../../files/FilePreviewFeedback";
 import { EmptyState } from "../../../components/ui/EmptyState";
-import type { GitActionRequestInput } from "@t3tools/client-runtime/state/vcs";
-import type { VcsStatusResult } from "@t3tools/contracts";
 import { FitSheet } from "../../../components/ui/FitSheet";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { Button } from "../../../components/ui/Button";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { T, useGT, Var } from "gt-react-native";
-import { useState } from "react";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import { T, useGT, useMessages, Var } from "gt-react-native";
+import { memo, useCallback, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { Pressable, View } from "react-native";
-import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
+import { formatDiffCount } from "@solus-mobile/lib/source-control/diff-count";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../../components/ui/AppText";
 import { cn } from "../../../lib/cn";
-import { useHostQueryScope } from "../../../state/host-query-scope";
-import { type GitRepositoryRouteParams } from "../../../state/thread-git-target";
+import { type GitRepositoryRouteParams } from "./git-repository-target";
 
 type GitCommitSheetProps = StaticScreenProps<
   {
@@ -29,12 +30,19 @@ type GitCommitSheetProps = StaticScreenProps<
   } & GitRepositoryRouteParams
 >;
 
-const retainedCommitDrafts = Atom.make<
-  ReadonlyMap<
-    string,
-    { readonly branch: string | null; readonly excluded: ReadonlySet<string>; readonly message: string }
-  >
->(new Map()).pipe(Atom.keepAlive);
+interface CommitDraft {
+  readonly branch: string | null;
+  readonly excluded: ReadonlySet<string>;
+  readonly message: string;
+}
+
+interface CommitMessageHandle {
+  readonly message: string;
+}
+
+const NO_EXCLUDED: ReadonlySet<string> = new Set();
+const retainedCommitDrafts = new Map<string, CommitDraft>();
+const retainedCommitDraftChanges = new Listeners();
 
 export function GitCommitSheet(props: GitCommitSheetProps) {
   const controller = useSessionController(props.route.params);
@@ -55,11 +63,11 @@ function Commit({
   controller: ConversationController;
   params: GitCommitSheetProps["route"]["params"];
 }) {
+  const m = useMessages();
   const target = useCheckoutGitTarget(controller, params);
   const { git, files } = useCheckoutCommit(controller, target);
-  const scope = useHostQueryScope(controller.hostId);
-  const selectionKey = JSON.stringify([scope, controller.hostId, target.cwd]);
-  const error = files.error ?? git.error;
+  const selectionKey = JSON.stringify([solus.sessionCache.scope(), controller.hostId, target.cwd]);
+  const error = files.error ? (errorDisplayMessage(files.error, m) ?? String(files.error)) : git.error;
   if (error)
     return (
       <EmptyState
@@ -73,101 +81,193 @@ function Commit({
       />
     );
   if (!files.data || !git.status) return <FilePreviewLoading message="Loading changed files…" />;
+  const allFiles = files.data;
+  const branch = git.status.refName;
   return (
     <GitCommitForm
-      key={selectionKey}
+      key={JSON.stringify([selectionKey, branch])}
       selectionKey={selectionKey}
-      allFiles={files.data}
-      branch={git.status.refName}
+      allFiles={allFiles}
+      branch={branch}
       busy={git.busy}
       canWriteSourceControl={git.canWrite}
       canCreateFeatureBranch={git.canWrite && controller.canChooseStart}
       isDefaultRef={git.status.isDefaultRef}
       repositoryName={target.repository?.name}
       onCommit={(input) =>
-        git.perform(
-          {
-            ...input,
-            filePaths: input.filePaths ?? files.data?.map((file) => file.path),
-          },
-          git.status?.refName ?? undefined,
-        )
+        git.perform({
+          ...input,
+          filePaths: input.filePaths ?? allFiles.map((file) => file.path),
+          ...(branch !== null && { expectedBranch: branch }),
+        })
       }
     />
   );
 }
 
-export function GitCommitForm({
+function CommitMessageField(props: {
+  readonly ref: Ref<CommitMessageHandle>;
+  readonly retained: CommitDraft | undefined;
+  readonly branch: string | null;
+}) {
+  const gt = useGT();
+  const { retained } = props;
+  const [message, setMessage] = useState(retained?.branch === props.branch ? retained.message : "");
+  const [previousRetained, setPreviousRetained] = useState(retained);
+  if (previousRetained !== retained) {
+    setPreviousRetained(retained);
+    if (retained === undefined && previousRetained?.message === message) setMessage("");
+  }
+  useImperativeHandle(props.ref, () => ({ message }), [message]);
+  return (
+    <View className="gap-2">
+      <Text className="text-sm font-t3-medium text-foreground">
+        <T>Commit message</T>
+      </Text>
+      <TextInput
+        multiline
+        accessibilityLabel={gt("Commit message")}
+        value={message}
+        onChangeText={setMessage}
+        placeholder={gt("Describe your changes…")}
+        textAlignVertical="top"
+        className="min-h-24 rounded-xl bg-subtle px-4 py-3 text-base"
+      />
+      <Text className="text-xs text-foreground-muted">
+        <T>Leave empty to generate a message automatically.</T>
+      </Text>
+    </View>
+  );
+}
+
+const CommitFileRow = memo(function CommitFileRow(props: {
+  readonly file: ChangedFileStat;
+  readonly included: boolean;
+  readonly onToggle: (path: string) => void;
+}) {
+  const { file, included } = props;
+  const slash = file.path.lastIndexOf("/");
+  const name = file.path.slice(slash + 1);
+  const directory = slash >= 0 ? file.path.slice(0, slash) : null;
+  return (
+    <Pressable
+      className="min-h-16 flex-row items-center gap-3 border-t border-border-subtle py-3"
+      accessibilityRole="checkbox"
+      accessibilityLabel={file.path}
+      accessibilityState={{ checked: included }}
+      onPress={() => props.onToggle(file.path)}
+    >
+      <View
+        className={cn(
+          "size-5 items-center justify-center rounded-full",
+          included ? "bg-primary" : "border border-input-border",
+        )}
+      >
+        {included ? (
+          <SymbolView name="checkmark" size={13} tintColorClassName="accent-primary-foreground" />
+        ) : null}
+      </View>
+      <View className="flex-1 gap-1">
+        <Text
+          numberOfLines={1}
+          ellipsizeMode="middle"
+          className="text-sm font-t3-medium text-foreground"
+        >
+          {name}
+        </Text>
+        {directory ? (
+          <Text numberOfLines={1} ellipsizeMode="middle" className="text-xs text-foreground-muted">
+            {directory}
+          </Text>
+        ) : null}
+      </View>
+      <View className="flex-row gap-2">
+        <Text className="text-xs text-adaptive-emerald-700-300">
+          +{formatDiffCount(file.additions)}
+        </Text>
+        <Text className="text-xs text-adaptive-rose-700-300">
+          −{formatDiffCount(file.deletions)}
+        </Text>
+      </View>
+    </Pressable>
+  );
+});
+
+function GitCommitForm({
   allFiles,
   isDefaultRef,
   busy,
   canWriteSourceControl,
   canCreateFeatureBranch,
-  branch = null,
+  branch,
   selectionKey,
   repositoryName,
   onCommit,
 }: {
-  allFiles: VcsStatusResult["workingTree"]["files"];
+  allFiles: readonly ChangedFileStat[];
   isDefaultRef: boolean;
   busy: boolean;
   canWriteSourceControl: boolean;
   canCreateFeatureBranch: boolean;
-  branch?: string | null;
+  branch: string | null;
   selectionKey: string;
   repositoryName?: string;
-  onCommit: (input: GitActionRequestInput) => Promise<boolean>;
+  onCommit: (input: GitActionInput) => Promise<boolean>;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
-  const retained = useAtomValue(retainedCommitDrafts, (drafts) => drafts.get(selectionKey));
-  const setRetained = useAtomSet(retainedCommitDrafts);
-  const [dialogCommitMessage, setDialogCommitMessage] = useState(
-    retained?.branch === branch ? retained.message : "",
+  const retained = useListened(retainedCommitDraftChanges, () =>
+    retainedCommitDrafts.get(selectionKey),
   );
+  const messageField = useRef<CommitMessageHandle>(null);
   const [excludedFiles, setExcludedFiles] = useState<ReadonlySet<string>>(
-    retained?.branch === branch ? retained.excluded : new Set(),
+    retained?.branch === branch ? retained.excluded : NO_EXCLUDED,
   );
   const [previousRetained, setPreviousRetained] = useState(retained);
   if (previousRetained !== retained) {
     setPreviousRetained(retained);
-    if (retained === undefined) {
-      if (previousRetained?.excluded === excludedFiles) setExcludedFiles(new Set());
-      if (previousRetained?.message === dialogCommitMessage) setDialogCommitMessage("");
+    if (retained === undefined && previousRetained?.excluded === excludedFiles) {
+      setExcludedFiles(NO_EXCLUDED);
     }
   }
-  const [selectionBranch, setSelectionBranch] = useState(branch);
-  if (selectionBranch !== branch) {
-    setSelectionBranch(branch);
-    setExcludedFiles(new Set());
-    setDialogCommitMessage("");
-  }
+  const toggleFile = useCallback(
+    (path: string) =>
+      setExcludedFiles((current) => {
+        const next = new Set(current);
+        if (next.has(path)) next.delete(path);
+        else next.add(path);
+        return next;
+      }),
+    [],
+  );
+  const selected = useMemo(() => {
+    const files = allFiles.filter((file) => !excludedFiles.has(file.path));
+    return {
+      files,
+      additions: files.reduce((sum, file) => sum + file.additions, 0),
+      deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+    };
+  }, [allFiles, excludedFiles]);
+  const allSelected = selected.files.length === allFiles.length;
+  const noneSelected = selected.files.length === 0;
 
-  const selectedFiles = allFiles.filter((file) => !excludedFiles.has(file.path));
-  const allSelected = selectedFiles.length === allFiles.length;
-  const noneSelected = selectedFiles.length === 0;
-  const selectedInsertions = selectedFiles.reduce((sum, file) => sum + file.insertions, 0);
-  const selectedDeletions = selectedFiles.reduce((sum, file) => sum + file.deletions, 0);
-
-  const runCommitAction = async (featureBranch: boolean) => {
-    if (!canWriteSourceControl || (featureBranch && !canCreateFeatureBranch)) return;
-    const commitMessage = dialogCommitMessage.trim();
-    const submitted = { branch, excluded: excludedFiles, message: dialogCommitMessage };
-    setRetained((drafts) => new Map(drafts).set(selectionKey, submitted));
+  const runCommitAction = async (onFeatureBranch: boolean) => {
+    if (!canWriteSourceControl || (onFeatureBranch && !canCreateFeatureBranch)) return;
+    const message = messageField.current?.message ?? "";
+    const commitMessage = message.trim();
+    const submitted: CommitDraft = { branch, excluded: excludedFiles, message };
+    retainedCommitDrafts.set(selectionKey, submitted);
+    retainedCommitDraftChanges.notify();
     navigation.goBack();
     const committed = await onCommit({
       action: "commit",
-      featureBranch,
+      onFeatureBranch,
       ...(commitMessage ? { commitMessage } : {}),
-      ...(excludedFiles.size > 0 ? { filePaths: selectedFiles.map((file) => file.path) } : {}),
+      ...(excludedFiles.size > 0 ? { filePaths: selected.files.map((file) => file.path) } : {}),
     });
-    if (committed) {
-      setRetained((drafts) => {
-        if (drafts.get(selectionKey) !== submitted) return drafts;
-        const remaining = new Map(drafts);
-        remaining.delete(selectionKey);
-        return remaining;
-      });
+    if (committed && retainedCommitDrafts.get(selectionKey) === submitted) {
+      retainedCommitDrafts.delete(selectionKey);
+      retainedCommitDraftChanges.notify();
     }
   };
 
@@ -191,23 +291,7 @@ export function GitCommitForm({
           <T>You’re on the default branch. You can create a new branch when committing.</T>
         </Text>
       ) : null}
-      <View className="gap-2">
-        <Text className="text-sm font-t3-medium text-foreground">
-          <T>Commit message</T>
-        </Text>
-        <TextInput
-          multiline
-          accessibilityLabel={gt("Commit message")}
-          value={dialogCommitMessage}
-          onChangeText={setDialogCommitMessage}
-          placeholder={gt("Describe your changes…")}
-          textAlignVertical="top"
-          className="min-h-24 rounded-xl bg-subtle px-4 py-3 text-base"
-        />
-        <Text className="text-xs text-foreground-muted">
-          <T>Leave empty to generate a message automatically.</T>
-        </Text>
-      </View>
+      <CommitMessageField ref={messageField} retained={retained} branch={branch} />
       <View>
         <View className="flex-row items-center justify-between gap-2 pb-2">
           <View className="flex-1 gap-1">
@@ -216,9 +300,9 @@ export function GitCommitForm({
             </Text>
             <Text className="text-xs text-foreground-muted">
               <T>
-                <Var>{selectedFiles.length}</Var> of <Var>{allFiles.length}</Var> selected · +
-                <Var>{formatDiffCount(selectedInsertions)}</Var> −
-                <Var>{formatDiffCount(selectedDeletions)}</Var>
+                <Var>{selected.files.length}</Var> of <Var>{allFiles.length}</Var> selected · +
+                <Var>{formatDiffCount(selected.additions)}</Var> −
+                <Var>{formatDiffCount(selected.deletions)}</Var>
               </T>
             </Text>
           </View>
@@ -234,7 +318,7 @@ export function GitCommitForm({
                 setExcludedFiles(
                   allSelected
                     ? new Set([...excludedFiles, ...allFiles.map((file) => file.path)])
-                    : new Set(),
+                    : NO_EXCLUDED,
                 )
               }
             />
@@ -245,70 +329,14 @@ export function GitCommitForm({
             <T>No changed files to commit.</T>
           </Text>
         ) : (
-          allFiles.map((file) => {
-            const included = !excludedFiles.has(file.path);
-            const slash = file.path.lastIndexOf("/");
-            const name = file.path.slice(slash + 1);
-            const directory = slash >= 0 ? file.path.slice(0, slash) : null;
-            return (
-              <Pressable
-                key={file.path}
-                className="min-h-16 flex-row items-center gap-3 border-t border-border-subtle py-3"
-                accessibilityRole="checkbox"
-                accessibilityLabel={file.path}
-                accessibilityState={{ checked: included }}
-                onPress={() =>
-                  setExcludedFiles((current) => {
-                    const next = new Set(current);
-                    if (next.has(file.path)) next.delete(file.path);
-                    else next.add(file.path);
-                    return next;
-                  })
-                }
-              >
-                <View
-                  className={cn(
-                    "size-5 items-center justify-center rounded-full",
-                    included ? "bg-primary" : "border border-input-border",
-                  )}
-                >
-                  {included ? (
-                    <SymbolView
-                      name="checkmark"
-                      size={13}
-                      tintColorClassName="accent-primary-foreground"
-                    />
-                  ) : null}
-                </View>
-                <View className="flex-1 gap-1">
-                  <Text
-                    numberOfLines={1}
-                    ellipsizeMode="middle"
-                    className="text-sm font-t3-medium text-foreground"
-                  >
-                    {name}
-                  </Text>
-                  {directory ? (
-                    <Text
-                      numberOfLines={1}
-                      ellipsizeMode="middle"
-                      className="text-xs text-foreground-muted"
-                    >
-                      {directory}
-                    </Text>
-                  ) : null}
-                </View>
-                <View className="flex-row gap-2">
-                  <Text className="text-xs text-adaptive-emerald-700-300">
-                    +{formatDiffCount(file.insertions)}
-                  </Text>
-                  <Text className="text-xs text-adaptive-rose-700-300">
-                    −{formatDiffCount(file.deletions)}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })
+          allFiles.map((file) => (
+            <CommitFileRow
+              key={file.path}
+              file={file}
+              included={!excludedFiles.has(file.path)}
+              onToggle={toggleFile}
+            />
+          ))
         )}
       </View>
       <View className="gap-2">

@@ -1,34 +1,27 @@
-import { useHostDisplay } from "../../solus/use-host-display";
+import { useHostDisplay } from "../../lib/use-host-display";
 import { useGT } from "gt-react-native";
 import { Pressable, ScrollView } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
-import type { EnvironmentId } from "@t3tools/contracts";
-import type {
-  HomeListFilterMenuEnvironment,
-  HomeListFilterMenuProject,
-} from "./home-list-filter-menu";
+import type { HostRow } from "@solus-mobile/features/workspace/host-rows";
+import type { ListFilterMenuFolderGroup } from "./home-list-filter-menu";
 
 export function ThreadListFilters(props: {
-  readonly environments: ReadonlyArray<HomeListFilterMenuEnvironment>;
-  readonly projects: ReadonlyArray<HomeListFilterMenuProject>;
-  readonly selectedEnvironmentId: EnvironmentId | null;
-  readonly selectedProjectKey: string | null;
-  readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
-  readonly onProjectChange: (projectKey: string | null) => void;
+  readonly hosts: ReadonlyArray<Pick<HostRow, "hostId" | "label">>;
+  readonly folderGroups: ReadonlyArray<ListFilterMenuFolderGroup>;
+  readonly selectedHostId: string | null;
+  readonly selectedFolderGroupKey: string | null;
+  readonly onHostChange: (hostId: string | null) => void;
+  readonly onFolderGroupChange: (key: string | null) => void;
   readonly gutter: number;
 }) {
   const display = useHostDisplay();
   const gt = useGT();
-  const selectedEnvironment = props.environments.find(
-    (environment) => environment.environmentId === props.selectedEnvironmentId,
-  );
-  const selectedProject = props.projects.find(
-    (project) => project.key === props.selectedProjectKey,
-  );
-  const projects = selectedProject
-    ? [selectedProject, ...props.projects.filter((project) => project !== selectedProject)]
-    : props.projects;
+  const selectedHost = props.hosts.find((host) => host.hostId === props.selectedHostId);
+  const selectedGroup = props.folderGroups.find((group) => group.key === props.selectedFolderGroupKey);
+  const groups = selectedGroup
+    ? [selectedGroup, ...props.folderGroups.filter((group) => group !== selectedGroup)]
+    : props.folderGroups;
   return (
     <ScrollView
       horizontal
@@ -37,68 +30,61 @@ export function ThreadListFilters(props: {
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10, gap: 8 }}
     >
       <ListFilterMenu
-        label={selectedEnvironment?.label ?? gt("All environments")}
+        label={selectedHost?.label ?? gt("All environments")}
         accessibilityLabel={gt("Filter threads by environment")}
-        active={selectedEnvironment !== undefined}
+        active={selectedHost !== undefined}
         actions={[
           {
             id: "all",
             title: gt("All environments"),
-            state: props.selectedEnvironmentId === null ? "on" : "off",
+            state: props.selectedHostId === null ? "on" : "off",
           },
-          ...display.rows(props.environments, (host) => host.environmentId).map((environment) => ({
-            id: JSON.stringify(environment.environmentId),
-            title: environment.label,
-            state:
-              environment.environmentId === props.selectedEnvironmentId
-                ? ("on" as const)
-                : ("off" as const),
+          ...display.rows(props.hosts, (host) => host.hostId).map((host) => ({
+            id: JSON.stringify(host.hostId),
+            title: host.label,
+            state: host.hostId === props.selectedHostId ? ("on" as const) : ("off" as const),
           })),
         ]}
         onSelect={(id) => {
-          if (id === "all") props.onEnvironmentChange(null);
+          if (id === "all") props.onHostChange(null);
           else {
-            const environment = props.environments.find(
-              (candidate) => JSON.stringify(candidate.environmentId) === id,
-            );
-            if (environment) props.onEnvironmentChange(environment.environmentId);
+            const host = props.hosts.find((candidate) => JSON.stringify(candidate.hostId) === id);
+            if (host) props.onHostChange(host.hostId);
           }
         }}
       />
       <ListFilterMenu
-        label={selectedProject?.label ?? gt("All projects")}
+        label={selectedGroup?.label ?? gt("All projects")}
         accessibilityLabel={gt("Filter threads by project")}
-        active={selectedProject !== undefined}
+        active={selectedGroup !== undefined}
         actions={[
-          ...projects.map((project) => ({
-            id: JSON.stringify(project.key),
-            title: project.label,
-            state: project.key === props.selectedProjectKey ? ("on" as const) : ("off" as const),
+          ...groups.map((group) => ({
+            id: JSON.stringify(group.key),
+            title: group.label,
+            state: group.key === props.selectedFolderGroupKey ? ("on" as const) : ("off" as const),
           })),
           {
             id: "all",
             title: gt("All projects"),
-            state: props.selectedProjectKey === null ? "on" : "off",
+            state: props.selectedFolderGroupKey === null ? "on" : "off",
           },
         ]}
         onSelect={(id) => {
-          if (id === "all") props.onProjectChange(null);
+          if (id === "all") props.onFolderGroupChange(null);
           else {
-            const project = props.projects.find(
-              (candidate) => JSON.stringify(candidate.key) === id,
-            );
-            if (project) props.onProjectChange(project.key);
+            const group = props.folderGroups.find((candidate) => JSON.stringify(candidate.key) === id);
+            if (group) props.onFolderGroupChange(group.key);
           }
         }}
       />
-      {props.selectedEnvironmentId !== null || props.selectedProjectKey !== null ? (
+      {props.selectedHostId !== null || props.selectedFolderGroupKey !== null ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt("Reset thread filters")}
           className="h-8 w-8 items-center justify-center"
           onPress={() => {
-            props.onEnvironmentChange(null);
-            props.onProjectChange(null);
+            props.onHostChange(null);
+            props.onFolderGroupChange(null);
           }}
         >
           <SymbolView name="xmark.circle.fill" size={18} tintColorClassName="accent-icon-muted" />

@@ -1,19 +1,18 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-import { LegendList } from "@legendapp/list/react-native";
-import { useAtomValue } from "@effect/atom-react";
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { useHostQuery } from "@solus-mobile/app/use-host-query";
+import { pullRequestLabelColor } from "@solus-mobile/features/prs/lib/pull-request-list";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
 import {
   emptySelection,
   isSelected,
-  changeBatches,
   selectionChanges,
   toggleSelection,
-} from "@t3tools/client-runtime/pull-request-selection";
-import type { PullRequestLabelCandidate } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
-import { T, useGT } from "gt-react-native";
+} from "@solus-mobile/lib/source-control/selection";
+import type { PrLabel } from "@solus/contracts/providers";
+import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { LegendList } from "@legendapp/list/react-native";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { Platform, View } from "react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -22,28 +21,21 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { SelectionRow } from "../../components/ui/SelectionRow";
-import { composerPullRequests } from "../../state/pull-requests";
-import { useEnvironmentQuery } from "../../state/query";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { solus } from "../../runtime";
 import { PullRequestLabelDot } from "./PullRequestLabelDot";
-import { pullRequestLabelColor } from "./pullRequestList";
 import { PullRequestSearchSheet } from "./PullRequestSearchSheet";
-import { usePullRequestConnected } from "./usePullRequestConnected";
-import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
+import { usePullRequestAccess } from "./usePullRequestAccess";
+import { usePullRequestDetail } from "./usePullRequestDetail";
+import { usePullRequestRef, type PullRequestParams } from "./pullRequestRef";
 import { m } from "../../i18n/messages";
 
 export function PullRequestLabelsScreen({ route }: StaticScreenProps<PullRequestParams>) {
   const navigation = useNavigation();
   const gt = useGT();
-  const target = pullRequestTarget(route.params);
-  const pr = useEnvironmentQuery(composerPullRequests.detail(target)).data;
-  const canWrite = useAtomValue(composerPullRequests.setLabels.permissionAtom(target.environmentId));
-  const connected = usePullRequestConnected(route.params.environmentId);
-  const allowed =
-    connected &&
-    canWrite &&
-    pr?.capabilities.labels === true &&
-    pr.viewerPermissions.labels !== false;
+  const ref = usePullRequestRef(route.params);
+  const pr = usePullRequestDetail(ref).data?.overview.pullRequest ?? null;
+  const { connected, canWrite, permissions } = usePullRequestAccess(ref.hostId, pr);
+  const allowed = canWrite && permissions.canManageLabels;
   const readOnlyReason =
     !pr || allowed
       ? null
@@ -51,53 +43,38 @@ export function PullRequestLabelsScreen({ route }: StaticScreenProps<PullRequest
         ? gt("Reconnect to change labels.")
         : !canWrite
           ? gt("This device isn't allowed to change source control on this environment.")
-          : pr.capabilities.labels !== true
+          : !pr.capabilities.labelManagement
             ? gt("This provider doesn't support changing labels.")
             : gt("Changing labels needs triage access on this repository.");
-  const result = useEnvironmentQuery(composerPullRequests.labelCandidates(target));
-  const setLabels = useAtomCommand(composerPullRequests.setLabels, { reportFailure: false });
+  const result = useHostQuery(solus.pullRequestChoices.labels, solus.pullRequestChoices.targetKey(ref));
   const [query, setQuery] = useState("");
-  const [draft, setDraft] = useState(emptySelection<PullRequestLabelCandidate>);
+  const [draft, setDraft] = useState(emptySelection<PrLabel>);
   const needle = query.trim().toLowerCase();
-  const candidates = (result.data?.candidates ?? []).filter((candidate) =>
-    `${candidate.name} ${candidate.description ?? ""}`.toLowerCase().includes(needle),
+  const applied = new Set(pr?.labels.map((label) => label.name) ?? []);
+  const candidates = (result.data ?? []).filter((candidate) =>
+    candidate.name.toLowerCase().includes(needle),
   );
-  const latest = result.data?.candidates;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- picks are sent when the sheet leaves the navigation stack, however it is dismissed
   useEffect(
     () =>
       navigation.addListener("beforeRemove", () => {
-        const { add, remove } = selectionChanges(
-          draft,
-          (name, label) =>
-            latest?.find((entry) => entry.name === name)?.isApplied ?? label.isApplied,
-        );
-        const sendBatch = async (
-          labels: ReadonlyArray<PullRequestLabelCandidate>,
-          applied: boolean,
-        ) => {
-          const names = labels.map((label) => label.name);
-          const response = await setLabels({
-            ...target,
-            input: { ...target.input, labels: names, applied },
-          });
-          if (!AsyncResult.isFailure(response)) return;
-          const cause = squashAtomCommandFailure(response);
+        const current = solus.pullRequests.details.stateOf(solus.pullRequests.detailKey(ref));
+        const labels =
+          current.kind === "idle" ? null : current.value?.overview.pullRequest.labels ?? null;
+        if (!labels) return;
+        const names = new Set(labels.map((label) => label.name));
+        const { add, remove } = selectionChanges(draft, (name) => names.has(name));
+        if (add.length === 0 && remove.length === 0) return;
+        for (const label of add) names.add(label.name);
+        for (const label of remove) names.delete(label.name);
+        void settle(() => solus.pullRequestActions.setLabels(ref, [...names])).then((sent) => {
+          if (sent.ok) return;
           Dialog.alert(
-            applied
-              ? gt("Couldn't add {labels}", { labels: names.join(", ") })
-              : gt("Couldn't remove {labels}", { labels: names.join(", ") }),
-            cause instanceof Error
-              ? (errorDisplayMessage(cause, m) ?? cause.message)
-              : gt("The provider refused the change."),
+            gt("Couldn't change the labels"),
+            errorDisplayMessage(sent.error, m) ?? gt("The provider refused the change."),
           );
-        };
-        const send = async (labels: ReadonlyArray<PullRequestLabelCandidate>, applied: boolean) => {
-          for (const batch of changeBatches(labels)) await sendBatch(batch, applied);
-        };
-        void send(add, true).then(() => send(remove, false));
+        });
       }),
-    [navigation, draft, latest, setLabels, target, gt],
+    [navigation, draft, ref, gt],
   );
   return (
     <PullRequestSearchSheet
@@ -113,7 +90,7 @@ export function PullRequestLabelsScreen({ route }: StaticScreenProps<PullRequest
           renderScrollComponent={NativeScrollView}
           data={candidates}
           keyExtractor={(candidate) => candidate.name}
-          extraData={{ draft, allowed, count: candidates.length }}
+          extraData={{ draft, allowed, pr, count: candidates.length }}
           estimatedItemSize={72}
           recycleItems
           className="flex-1"
@@ -133,15 +110,16 @@ export function PullRequestLabelsScreen({ route }: StaticScreenProps<PullRequest
           renderItem={({ item, index }) => (
             <SelectionRow
               title={item.name}
-              {...(item.description ? { subtitle: item.description } : {})}
               role="checkbox"
-              selected={isSelected(draft, item.name, item.isApplied)}
+              selected={isSelected(draft, item.name, applied.has(item.name))}
               disabled={!allowed}
               isFirst={index === 0}
               isLast={index === candidates.length - 1}
               leading={<PullRequestLabelDot color={pullRequestLabelColor(item.color)} />}
               onPress={() =>
-                setDraft((current) => toggleSelection(current, item.name, item, item.isApplied))
+                setDraft((current) =>
+                  toggleSelection(current, item.name, item, applied.has(item.name)),
+                )
               }
             />
           )}
@@ -159,7 +137,7 @@ export function PullRequestLabelsScreen({ route }: StaticScreenProps<PullRequest
                         : gt("This repository has no labels")
                   }
                   detail={
-                    result.error ??
+                    result.error?.message ??
                     (needle
                       ? gt("Try another name.")
                       : gt("Create labels on the provider to use them here."))
@@ -169,16 +147,6 @@ export function PullRequestLabelsScreen({ route }: StaticScreenProps<PullRequest
                 {result.error ? <Button label={gt("Retry")} onPress={result.refresh} /> : null}
               </View>
             )
-          }
-          ListFooterComponent={
-            result.data?.truncated ? (
-              <Text className="py-4 text-xs text-foreground-muted">
-                <T>
-                  This repository has more labels than are listed here. Apply the rest on the
-                  provider.
-                </T>
-              </Text>
-            ) : undefined
           }
         />
       )}

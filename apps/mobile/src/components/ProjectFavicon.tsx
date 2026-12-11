@@ -2,30 +2,28 @@ import { useGT } from "gt-react-native";
 import { SymbolView } from "./ui/AppSymbol";
 import { AppText } from "./ui/AppText";
 import { Image } from "expo-image";
-import { memo, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { View, type ViewStyle } from "react-native";
-import type { EnvironmentId, ProjectIconOverride } from "@t3tools/contracts";
 import {
   getProjectFaviconCacheKey,
   getProjectFaviconResourceKey,
   isProjectFaviconFallbackUrl,
-} from "@t3tools/shared/projectFavicon";
-import { useAtomValue } from "@effect/atom-react";
+} from "@solus-mobile/lib/shared/projectFavicon";
 import {
   hasManyFolders,
   PROJECT_ICON_LETTERS_MIN_SIZE,
+  projectIconCells,
   type ProjectIconCell,
   type ProjectIconSource,
 } from "@solus/client-core/project-icon";
-import { projectFolders, withRepositoryKeys } from "@solus/client-core/project-folders";
-import { hostPathKey } from "@solus/contracts/host-path";
+import { projectFolders, withRepositoryKeys, type ProjectFolder } from "@solus/client-core/project-folders";
+import { hostPathBaseName, hostPathKey } from "@solus/contracts/host-path";
 import { useListened } from "@solus-mobile/app/app-context";
 import { projectMark, PROJECT_TILE_COLORS } from "@solus/contracts/project-badge";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { ProjectFavicons, type HeldReads } from "@solus-mobile/lib/client/projectFavicons";
+import type { ProjectFaviconTarget } from "@solus-mobile/lib/client/projectFaviconCache";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
-import { solus } from "../solus/runtime";
-import { projectFaviconUrlAtom } from "../state/assets";
-import { projectIconCellsAtom, projectFaviconColorAtom } from "../state/project-favicons";
+import { solus } from "../runtime";
 import {
   projectAutoMonogram,
   projectIconTintClassName,
@@ -33,7 +31,10 @@ import {
   resolveProjectIconGlyph,
   resolveProjectIconSymbol,
   type ProjectIconGlyph,
+  type ProjectIconOverride,
 } from "../lib/projectIcon";
+import { useProjectFaviconColor } from "../lib/projectFaviconColor";
+import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
 import { resolveProjectFaviconColorScheme } from "../lib/projectFaviconColorScheme";
 import { projectFaviconFillsTile } from "../lib/projectFaviconFit";
 
@@ -45,10 +46,108 @@ import {
   markProjectFaviconLoaded,
 } from "../lib/projectFaviconRequests";
 
-const EMPTY_FAVICON_URL = Atom.make<string | null>(null);
+const projectFavicons = new ProjectFavicons({
+  connectionFor: (hostId) => solus.connections.connection(hostId),
+  connectionChanges: solus.connections.changes,
+  cache: projectFaviconDatabaseCache,
+});
+
+const PROJECT_FOLDERS_READ = 8;
+const NO_CELLS: ProjectIconCell<string>[] = [];
+
+const NO_KEYS: readonly string[] = [];
+
+function useHeldValues<T>(reads: HeldReads<T>, keys: readonly string[]): readonly T[] {
+  const shown = useRef<readonly T[]>([]);
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const stops = keys.map((key) => projectFavicons.changes.subscribe(key, listener));
+      return () => stops.forEach((stop) => stop());
+    },
+    [keys],
+  );
+  const values = useSyncExternalStore(subscribe, () => {
+    const held = shown.current;
+    if (held.length === keys.length && keys.every((key, index) => reads.value(key) === held[index])) return held;
+    shown.current = keys.map((key) => reads.value(key));
+    return shown.current;
+  });
+  useEffect(() => {
+    const releases = keys.map((key) => reads.hold(key));
+    return () => releases.forEach((release) => release());
+  }, [reads, keys]);
+  return values;
+}
+
+function useProjectFaviconUrl(target: ProjectFaviconTarget | null): string | null {
+  const key = target ? projectFavicons.urlKey(target) : null;
+  const keys = useMemo(() => (key ? [key] : NO_KEYS), [key]);
+  return useHeldValues(projectFavicons.urls, keys)[0] ?? null;
+}
+
+interface IconFolder {
+  readonly name: string;
+  readonly roots: readonly { readonly hostId: string; readonly path: string; readonly container?: boolean | undefined }[];
+}
+
+interface IconCellSource {
+  readonly name: string;
+  readonly urlKeys: readonly string[];
+}
+
+function useProjectIconCells(folders: readonly ProjectFolder[], enabled: boolean): ProjectIconCell<string>[] {
+  const foldersKey = enabled
+    ? JSON.stringify(
+        folders.map(({ name, roots }) => ({
+          name,
+          roots: roots.map(({ hostId, path, container }) => ({ hostId, path, container })),
+        })),
+      )
+    : "[]";
+  const iconFolders = useMemo((): readonly IconFolder[] => JSON.parse(foldersKey), [foldersKey]);
+  const containers = useMemo(
+    () =>
+      iconFolders.flatMap(({ roots }) => {
+        const container = roots.find((root) => root.container);
+        return container ? [projectFavicons.repositoriesKey(container.hostId, container.path)] : [];
+      }),
+    [iconFolders],
+  );
+  const repositories = useHeldValues(projectFavicons.repositories, containers);
+  const sources = useMemo((): IconCellSource[] => {
+    const urlKey = (hostId: string, cwd: string) =>
+      projectFavicons.urlKey({ environmentId: hostId, cwd, faviconPath: null });
+    let container = 0;
+    return iconFolders
+      .flatMap(({ name, roots }): IconCellSource[] => {
+        const root = roots.find((candidate) => candidate.container);
+        if (!root) return [{ name, urlKeys: roots.map(({ hostId, path }) => urlKey(hostId, path)) }];
+        return (repositories[container++] ?? []).map((path) => ({
+          name: hostPathBaseName(path),
+          urlKeys: [urlKey(root.hostId, path)],
+        }));
+      })
+      .slice(0, PROJECT_FOLDERS_READ);
+  }, [iconFolders, repositories]);
+  const urlKeys = useMemo(() => sources.flatMap((source) => source.urlKeys), [sources]);
+  const urls = useHeldValues(projectFavicons.urls, urlKeys);
+  return useMemo(() => {
+    if (!enabled) return NO_CELLS;
+    const urlOf = new Map(urlKeys.map((key, index) => [key, urls[index] ?? null]));
+    return projectIconCells(
+      sources.map(({ name, urlKeys: keys }) => ({
+        name,
+        favicon:
+          keys.map((key) => urlOf.get(key) ?? null).find((url) => url !== null && !isProjectFaviconFallbackUrl(url)) ??
+          null,
+      })),
+      (a, b) => a === b,
+    );
+  }, [enabled, sources, urlKeys, urls]);
+}
 
 export const ProjectFavicon = memo(function ProjectFavicon(props: {
-  readonly environmentId: EnvironmentId;
+  readonly environmentId: string;
   readonly open?: boolean;
   readonly size?: number;
   readonly projectTitle: string;
@@ -60,14 +159,10 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
   const size = props.size ?? 42;
   const symbol = resolveProjectIconSymbol(props.projectIcon);
   const glyph = resolveProjectIconGlyph(props.projectIcon, props.projectTitle);
-  const faviconUrl = useAtomValue(
+  const faviconUrl = useProjectFaviconUrl(
     props.project || props.workspaceRoot == null || glyph !== null
-      ? EMPTY_FAVICON_URL
-      : projectFaviconUrlAtom({
-          environmentId: props.environmentId,
-          cwd: props.workspaceRoot,
-          faviconPath: props.faviconPath,
-        }),
+      ? null
+      : { environmentId: props.environmentId, cwd: props.workspaceRoot, faviconPath: props.faviconPath },
   );
   if (props.project) {
     return <ProjectBadge source={props.project} size={size} />;
@@ -107,8 +202,6 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
   );
 });
 
-const NO_CELLS = Atom.make<ProjectIconCell<string>[]>([]);
-
 export function ProjectBadge(props: { readonly source: ProjectIconSource; readonly size: number }) {
   const { source, size } = props;
   const mark = projectMark(source);
@@ -126,7 +219,7 @@ export function ProjectBadge(props: { readonly source: ProjectIconSource; readon
     [hostFolders, source.repositories, source.roots],
   );
   const isShelf = hasManyFolders(folders);
-  const cells = useAtomValue(isShelf || !source.badge ? projectIconCellsAtom(folders) : NO_CELLS);
+  const cells = useProjectIconCells(folders, isShelf || !source.badge);
   if (!mark.emoji && !mark.letters) {
     return <SymbolView name="folder" size={size} tintColorClassName="accent-icon-subtle" type="monochrome" />;
   }
@@ -234,10 +327,7 @@ function ShelfFaviconCell(props: {
 }) {
   const { uri, style, showsContent } = props;
   const { themeAppearance } = useAppearancePreferences();
-  const color = AsyncResult.getOrElse(
-    useAtomValue(projectFaviconColorAtom(resolveProjectFaviconColorScheme(uri, themeAppearance))),
-    () => null,
-  );
+  const color = useProjectFaviconColor(resolveProjectFaviconColorScheme(uri, themeAppearance));
   return (
     <View style={style}>
       <View
@@ -364,7 +454,6 @@ function ProjectFaviconImage(props: {
 }) {
   const gt = useGT();
   const faviconRequest = createProjectFaviconRequest(props.cacheKey, props.faviconUrl);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks this favicon URL as the current request in the module registry before the native Image reports load or error
   useLayoutEffect(() => {
     if (faviconRequest === null) return;
     return beginProjectFaviconRequest(faviconRequest);

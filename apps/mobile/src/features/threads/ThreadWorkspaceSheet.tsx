@@ -1,8 +1,10 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { projectDestinationSearch } from "@solus/client-core/project-destination-search";
 import type { SessionWorkspaceState } from "@solus/contracts/session-workspace";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useListened } from "@solus-mobile/app/app-context";
+import { isHomeFolder } from "@solus-mobile/features/workspace/folder-choices";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, ScrollView, View, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,12 +14,13 @@ import { Button } from "../../components/ui/Button";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SearchField } from "../../components/ui/SearchField";
 import { SheetHeader } from "../../components/ui/SheetHeader";
-import { moveSessionWorkspace, useSessionWorkspace } from "../../solus/session-workspace";
-import { useProjects } from "../../state/entities";
+import { solus } from "../../runtime";
+import { useSessionWorkspace } from "./session-workspace";
+import { folderChoices } from "../layout/workspace/host-stores";
 
 type WorkspaceTarget = {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly environmentId: string;
+  readonly threadId: string;
   readonly recovery?: boolean;
   readonly scratch?: boolean;
 };
@@ -49,6 +52,7 @@ export function MissingWorkspaceCard({ target, path, checking, busy, check }: {
 export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarget>) {
   const { environmentId, threadId, recovery, scratch } = route.params;
   const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const state = useSessionWorkspace(environmentId, { sessionId: threadId });
@@ -57,12 +61,14 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const inputRef = useRef<TextInputInstance>(null);
   const matches = projectDestinationSearch(query);
   const showNoProject = query.trim() === "";
-  const projects = useProjects().filter((project) =>
-    project.environmentId === environmentId && !project.isScratch && project.archivedAt == null &&
-    project.workspaceRoot !== workspace?.cwd && matches(project.title, project.workspaceRoot),
+  const folders = useListened(folderChoices.changes, () => folderChoices.choicesOf(environmentId)).flatMap(
+    (choice) =>
+      !isHomeFolder(choice) && choice.folder.path !== workspace?.cwd && matches(choice.folder.folderName, choice.folder.path)
+        ? [{ title: choice.folder.folderName, path: choice.folder.path }]
+        : [],
   );
   const [chosen, setSelection] = useState<{ path: string | null } | null>(null);
-  const selection = (chosen?.path === null ? showNoProject : projects.some((project) => project.workspaceRoot === chosen?.path))
+  const selection = (chosen?.path === null ? showNoProject : folders.some((folder) => folder.path === chosen?.path))
     ? chosen : null;
   const [moving, setMoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +80,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
     setMoving(true);
     setError(null);
     try {
-      await moveSessionWorkspace(environmentId, threadId, { from: workspace.cwd, folder: selection?.path ?? null, onlyIfMissing: recovery });
+      await solus.git.moveWorkspace(environmentId, threadId, { from: workspace.cwd, folder: selection?.path ?? null, onlyIfMissing: recovery });
       if (navigation.isFocused()) close();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : gt("Could not move the session."));
@@ -108,10 +114,10 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
         blocked={blocked}
         moving={moving}
         selection={selection}
-        projects={projects}
+        folders={folders}
         showNoProject={showNoProject}
         choose={setSelection}
-        error={error ?? state.error}
+        error={error ?? (state.error ? (errorDisplayMessage(state.error, m) ?? state.error.message) : null)}
         checking={state.isPending}
         check={state.refresh}
         onChooseFolder={() => {
@@ -136,7 +142,7 @@ function WorkspaceActions(props: {
   moving: boolean;
   selection: { path: string | null } | null;
   showNoProject: boolean;
-  projects: readonly { title: string; workspaceRoot: string }[];
+  folders: readonly { title: string; path: string }[];
   choose: (selection: { path: string | null }) => void;
   error: string | null;
   checking: boolean;
@@ -156,7 +162,7 @@ function WorkspaceActions(props: {
       ) : (
         <>
           {!props.scratch && !props.recovery ? (
-            <WorkspaceChoices showNoProject={props.showNoProject} projects={props.projects} selected={props.selection} disabled={props.moving} choose={props.choose} />
+            <WorkspaceChoices showNoProject={props.showNoProject} folders={props.folders} selected={props.selection} disabled={props.moving} choose={props.choose} />
           ) : null}
           {!props.scratch ? (
             <Button label={gt("Choose folder")} disabled={props.moving} onPress={props.onChooseFolder} />
@@ -171,15 +177,15 @@ function WorkspaceActions(props: {
   );
 }
 
-function WorkspaceChoices({ projects, selected, disabled, choose, showNoProject }: {
+function WorkspaceChoices({ folders, selected, disabled, choose, showNoProject }: {
   showNoProject: boolean;
-  projects: readonly { title: string; workspaceRoot: string }[];
+  folders: readonly { title: string; path: string }[];
   selected: { path: string | null } | null;
   disabled: boolean;
   choose: (destination: { path: string | null }) => void;
 }) {
   const gt = useGT();
-  const choices: { title: string; path: string | null }[] = projects.map((project) => ({ title: project.title, path: project.workspaceRoot }));
+  const choices: { title: string; path: string | null }[] = [...folders];
   if (showNoProject) choices.push({ title: gt("No project"), path: null });
   return (
     <View className="gap-2">

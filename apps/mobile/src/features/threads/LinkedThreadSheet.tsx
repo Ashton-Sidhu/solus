@@ -3,151 +3,40 @@ import {
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
-import { type LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
-import { toolCallLines, turnItemOutputText } from "@t3tools/client-runtime/work-log/item-detail";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import type * as React from "react";
-import { AppState, Pressable, ScrollView, View } from "react-native";
+import { AppState, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
-import { useLinkedSession } from "../../solus/use-linked-session";
-import { useConnectSolusMachine } from "../../solus/use-connect-solus-machine";
-import { solus } from "../../solus/runtime";
-import { rememberSession } from "../../solus/session-record";
+import { useLinkedSession, type LinkedSessionTarget } from "./use-linked-session";
+import { useConnectSolusMachine } from "./use-connect-solus-machine";
+import { solus } from "../../runtime";
+import { rememberSession } from "./session-record";
 import { pairedHostRoute } from "@solus/client-core/paired-hosts";
-import {
-  formatItemFullDetail,
-  type ThreadFeedActivity,
-  type ThreadFeedEntry,
-} from "../../lib/threadActivity";
-import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import type { LinkedThreadRouteParams } from "./linkedThreadRoute";
-import { BackgroundCommandRow } from "./BackgroundCommandRow";
+import { ReadOnlyFeedRows } from "./rows/read-only-feed";
+import { useFeedSummary } from "@solus-mobile/features/conversation/feed/use-feed";
+import type { FeedRowScope } from "./rows/feed-row-scope";
 import { ReadOnlyComposerBar } from "./ReadOnlyComposerBar";
 import { ThreadInspectorHeader, type ThreadInspectorPresentation } from "./thread-inspector-header";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 
-function ActivityRow(props: { readonly activity: ThreadFeedActivity }) {
-  const { activity } = props;
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
-  const row = activity.projectedItem;
-  const [detail, setDetail] = useState<{ item?: typeof row.item; error?: string }>();
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let current = true;
-    if (open && activity.loadHostDetail)
-      void activity.loadHostDetail().then(
-        (item) => {
-          if (current) setDetail({ item });
-        },
-        (error) => {
-          if (current) setDetail({ error: String(error) });
-        },
-      );
-    return () => {
-      current = false;
-    };
-  }, [open, activity.loadHostDetail, attempt]);
-  const fetchedItem = detail?.item;
-  const shownItem = fetchedItem ?? row.item;
-  const call = !open
-    ? null
-    : shownItem.type === "command_execution"
-      ? toolCallLines({ command: shownItem.input })
-      : shownItem.type === "dynamic_tool"
-        ? toolCallLines({ args: shownItem.input })
-        : null;
-  const callText = call
-    ? (call.command ??
-      call.args?.map(([key, value]) => `${key}: ${value}`).join("\n") ??
-      call.argsText)
-    : null;
-  const body = !open
-    ? null
-    : call
-      ? callText
-      : fetchedItem
-        ? formatItemFullDetail(row, fetchedItem)
-        : (activity.getFullDetail() ?? activity.detail);
-  const output = open ? (detail?.error ?? turnItemOutputText(shownItem)) : null;
+function EmptyTranscript() {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded: open }}
-      disabled={!activity.canExpand}
-      onPress={() => setOpen(!open)}
-      className="active:opacity-70"
-    >
-      <Text
-        numberOfLines={open ? undefined : 1}
-        className={`font-mono text-xs ${activity.status === "failure" ? "text-danger-foreground" : "text-foreground-muted"}`}
-      >
-        {activity.summary}
-      </Text>
-      {body ? (
-        <View className="mt-1 rounded-lg bg-subtle p-2">
-          <Text selectable className="font-mono text-xs text-foreground-muted">
-            {body}
-          </Text>
-        </View>
-      ) : null}
-      {output ? (
-        <View className="mt-1 rounded-lg bg-subtle p-2">
-          <Text selectable className="font-mono text-xs text-foreground-muted">
-            {output}
-          </Text>
-        </View>
-      ) : null}
-      {open && detail?.error ? (
-        <View className="mt-1.5 self-start">
-          <Button
-            size="compact"
-            tone="secondary"
-            label={gt("Try again")}
-            onPress={() => setAttempt((n) => n + 1)}
-          />
-        </View>
-      ) : null}
-    </Pressable>
+    <Text className="text-sm text-foreground-muted">
+      <T>Nothing in this thread yet.</T>
+    </Text>
   );
 }
 
-function LinkedThreadEntry(props: { readonly entry: ThreadFeedEntry }) {
-  const { entry } = props;
-  const styles = useMarkdownPreviewStyles();
-  if (entry.type === "activity-group") {
-    return (
-      <View className="gap-1.5">
-        {entry.activities.map((activity) => (
-          <ActivityRow key={activity.id} activity={activity} />
-        ))}
-      </View>
-    );
-  }
-  if (entry.type === "sent-message") {
-    return <SelectableMarkdownText markdown={entry.text} textStyle={styles.nativeTextStyle} />;
-  }
-  if (entry.type !== "message" || entry.message.text.trim() === "") return null;
-  if (entry.message.backgroundCommand) {
-    return <BackgroundCommandRow command={entry.message.backgroundCommand} />;
-  }
-  return entry.message.role === "user" ? (
-    <View className="max-w-[88%] self-end rounded-2xl bg-user-bubble px-3.5 py-2.5">
-      <Text selectable className="text-sm text-user-bubble-foreground">
-        {entry.message.text}
-      </Text>
-    </View>
-  ) : (
-    <SelectableMarkdownText markdown={entry.message.text} textStyle={styles.nativeTextStyle} />
-  );
+function ReadOnlyTranscript(props: { readonly scope: FeedRowScope }) {
+  const summary = useFeedSummary(props.scope.feed);
+  return summary.hasRows ? <ReadOnlyFeedRows scope={props.scope} /> : <EmptyTranscript />;
 }
 
 function FailureCard(props: {
@@ -211,7 +100,7 @@ const subscribeAppState = (onChange: () => void) => {
 const appIsActive = () => AppState.currentState === "active";
 
 export function LinkedThreadView(props: {
-  readonly target: LinkedThreadTarget;
+  readonly target: LinkedSessionTarget;
   readonly parentSessionId?: string;
   readonly presentation?: ThreadInspectorPresentation;
 }) {
@@ -288,7 +177,7 @@ export function ReadOnlyThreadHistory({
 }: {
   readonly view: Pick<
     ReturnType<typeof useLinkedSession>,
-    "error" | "feed" | "ready" | "hasOlder" | "paging" | "historyFailed" | "retry" | "loadEarlier"
+    "error" | "scope" | "ready" | "hasOlder" | "paging" | "historyFailed" | "retry" | "loadEarlier"
   >;
   readonly label: string;
 }) {
@@ -353,14 +242,7 @@ export function ReadOnlyThreadHistory({
               ) : null}
             </View>
           ) : null}
-          {view.feed.length === 0 ? (
-            <Text className="text-sm text-foreground-muted">
-              <T>Nothing in this thread yet.</T>
-            </Text>
-          ) : null}
-          {view.feed.map((entry) => (
-            <LinkedThreadEntry key={entry.id} entry={entry} />
-          ))}
+          {view.scope ? <ReadOnlyTranscript scope={view.scope} /> : <EmptyTranscript />}
           {failure === null ? null : <FailureCard failure={failure} stale onRetry={view.retry} />}
         </>
       )}
@@ -375,9 +257,9 @@ export function LinkedThreadSheet({ route }: StaticScreenProps<LinkedThreadRoute
       key={`${viaEnvironmentId}:${environmentId}:${threadId}`}
       parentSessionId={parentSessionId}
       target={{
-        viaEnvironmentId: EnvironmentId.make(viaEnvironmentId),
-        environmentId: EnvironmentId.make(environmentId),
-        threadId: ThreadId.make(threadId),
+        viaEnvironmentId,
+        environmentId,
+        threadId,
         label,
         title: title ?? null,
       }}

@@ -42,9 +42,6 @@ export function appAddressSourceLabel(source: AppAddressSource): string {
   }
 }
 
-export function appAddressReachLabel(reach: AppAddress['reach']): string {
-  return reach === 'internet' ? 'Internet' : 'Your tailnet only'
-}
 
 export function publicAddressInput(text: string): { ok: true; value: string } | { ok: false; message: string } {
   const parsed = HOST_CONFIG_FIELDS.publicAddress.patch.safeParse(text.trim())

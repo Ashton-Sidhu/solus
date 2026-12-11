@@ -1,16 +1,13 @@
-import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
-import {
-  repositorySectionSummary,
-  THREAD_REPOSITORY_SECTIONS_VISIBLE,
-  type PinnedThreadRepository,
-  type RepositorySectionSummary,
-} from "@t3tools/client-runtime/state/thread-repositories";
-import { type EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
-import type { HostApi } from "@solus/client-core/host-api";
+import { formatDiffCount } from "@solus-mobile/lib/source-control/diff-count";
+import type { ProjectMemberFolder, SessionFolder } from "@solus/contracts/projects";
 import type { ConversationController } from "@solus-mobile/features/conversation/conversation-controller";
+import type { CheckoutStatus } from "@solus-mobile/features/git/checkout-git";
 import { useListened } from "@solus-mobile/app/app-context";
+import { useHostQuery } from "@solus-mobile/app/use-host-query";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { useIsFocused } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { memo, useCallback, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
 import { ProjectFavicon } from "../../../components/ProjectFavicon";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -18,40 +15,38 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import type { MessageResolver } from "../../../i18n/messages";
-import { useCheckoutPullRequest, useFolderGitStatus } from "../../../solus/CheckoutGit";
-import { projectFolders } from "../../../solus/project-folders";
-import { solus } from "../../../solus/runtime";
+import { useCheckoutPullRequest, useCheckoutStatus } from "./CheckoutGit";
+import { solus } from "../../../runtime";
+import { useSessionFolders } from "../use-session-controller";
+import { useProjectMemberFolders } from "./project-member-folders";
+import type { GitRepositoryTarget } from "./git-repository-target";
 import {
-  addableWorktreeRepositories,
   pinnableRepositories,
+  SESSION_REPOSITORY_SECTIONS_VISIBLE,
   sessionFolderMark,
   sessionFolderMarkText,
   sessionRepositorySections,
-  type SessionRepositorySection,
   type SessionRepositorySections,
-} from "../../../solus/session-repositories";
-import { useHostSettingsRead } from "../../../solus/use-host-settings-read";
-import { useSessionFolders } from "../../../solus/use-session-controller";
-import { useEnvironmentQuery } from "../../../state/query";
-import {
-  pinRepositoryToThread,
-  useThreadRepositoryPins,
-} from "../../../state/thread-repository-pins";
+} from "./session-repositories";
+
+type OtherRepository = Pick<ProjectMemberFolder, "path" | "name">;
 
 function repositoryRowDescription(
-  summary: RepositorySectionSummary | null,
+  status: CheckoutStatus | null,
   error: string | null,
   resolve: MessageResolver,
 ): string {
-  if (summary === null) return error ?? resolve(msg("Checking status"));
-  if (!summary.isRepository) return resolve(msg("Not a Git repository"));
-  const branch = summary.branch ?? resolve(msg("Detached HEAD"));
-  if (summary.changedFiles === 0) return resolve(msg("{branch} · Clean", { branch }));
-  if (summary.insertions === 0 && summary.deletions === 0) {
+  if (status === null) return error ?? resolve(msg("Checking status"));
+  if (!status.isRepo) return resolve(msg("Not a Git repository"));
+  const branch = status.refName ?? resolve(msg("Detached HEAD"));
+  const changedFiles = status.workingTree.files.length;
+  const { insertions, deletions } = status.workingTree;
+  if (changedFiles === 0) return resolve(msg("{branch} · Clean", { branch }));
+  if (insertions === 0 && deletions === 0) {
     return resolve(
       msg("{branch} · {count, plural, one {{count} file} other {{count} files}}", {
         branch,
-        count: summary.changedFiles,
+        count: changedFiles,
       }),
     );
   }
@@ -60,87 +55,97 @@ function repositoryRowDescription(
       "{branch} · {count, plural, one {{count} file} other {{count} files}} · +{insertions} −{deletions}",
       {
         branch,
-        count: summary.changedFiles,
-        insertions: formatDiffCount(summary.insertions),
-        deletions: formatDiffCount(summary.deletions),
+        count: changedFiles,
+        insertions: formatDiffCount(insertions),
+        deletions: formatDiffCount(deletions),
       },
     ),
   );
 }
 
 const RepositoryRow = memo(function RepositoryRow(props: {
-  readonly environmentId: EnvironmentId;
+  readonly hostId: string;
   readonly sessionId: string;
-  readonly section: SessionRepositorySection;
-  readonly onOpen: (section: SessionRepositorySection) => void;
+  readonly cwd: string;
+  readonly name: string;
+  readonly folder: SessionFolder | null;
+  readonly onOpen: (repository: GitRepositoryTarget) => void;
 }) {
-  const status = useFolderGitStatus(props.environmentId, props.section.cwd, false);
-  const summary = repositorySectionSummary(status.data);
-  const { isDismissed } = useCheckoutPullRequest(props.environmentId, props.sessionId, status.data?.pr?.url);
+  const { cwd, name, folder } = props;
+  const read = useCheckoutStatus(props.hostId, cwd, "summary");
+  const status = read.data?.checkout ?? null;
+  const { isDismissed } = useCheckoutPullRequest(props.hostId, props.sessionId, status?.pr?.url);
   const resolve = useMessages();
-  const mark = props.section.folder ? sessionFolderMark(props.section.folder) : null;
+  const mark = folder ? sessionFolderMark(folder) : null;
   return (
     <ListRow
       leading={
         <ProjectFavicon
-          environmentId={props.environmentId}
-          projectTitle={props.section.name}
+          environmentId={props.hostId}
+          projectTitle={name}
           size={22}
-          workspaceRoot={props.section.folder?.repositoryPath ?? props.section.cwd}
+          workspaceRoot={folder?.repositoryPath ?? cwd}
         />
       }
-      label={props.section.name}
-      description={repositoryRowDescription(summary, status.error ?? null, resolve)}
+      label={name}
+      description={repositoryRowDescription(
+        status,
+        read.error ? errorDisplayMessage(read.error, resolve) : null,
+        resolve,
+      )}
       detail={
-        summary?.isRepository && summary.pullRequest && !isDismissed
-          ? `#${summary.pullRequest.number}`
+        status?.isRepo && status.pr && !isDismissed
+          ? `#${status.pr.number}`
           : mark
             ? sessionFolderMarkText(mark, resolve)
             : undefined
       }
-      onPress={() => props.onOpen(props.section)}
+      onPress={() => props.onOpen({ key: cwd, cwd, name })}
     />
   );
 });
 
 function OtherRepositoryRows(props: {
-  readonly environmentId: EnvironmentId;
   readonly controller: ConversationController;
   readonly sections: SessionRepositorySections;
-  readonly onPick: (repository: PinnedThreadRepository) => void;
+  readonly onPick: (repository: OtherRepository) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { controller } = props;
+  const hostId = controller.hostId;
   const worksInTaskFolder = controller.worksInTaskFolder;
-  const solusProjectId = controller.run.projectId ?? null;
-  const candidates = useHostSettingsRead(
-    props.environmentId,
-    useCallback(
-      async (api: HostApi) =>
-        worksInTaskFolder ? api.sessionWorktreeCandidates(controller.run.sessionId) : null,
-      [controller, worksInTaskFolder],
-    ),
-  );
-  const members = useEnvironmentQuery(
-    !worksInTaskFolder && solusProjectId !== null
-      ? projectFolders.members({ environmentId: props.environmentId, input: { solusProjectId } })
+  const isFocused = useIsFocused();
+  const candidates = useHostQuery(
+    solus.git.worktreeCandidates,
+    worksInTaskFolder && isFocused
+      ? solus.git.worktreeCandidates.key(hostId, { sessionId: controller.run.sessionId })
       : null,
   );
-  const repositories = worksInTaskFolder
-    ? candidates.data == null
-      ? null
-      : addableWorktreeRepositories(candidates.data)
-    : members.data === null
-      ? null
-      : pinnableRepositories({
-          members: members.data,
-          sections: props.sections,
-          threadCwd: controller.run.workingDirectory,
-        });
+  const members = useProjectMemberFolders(
+    hostId,
+    worksInTaskFolder ? null : (controller.run.projectId ?? null),
+  );
+  const workingDirectory = controller.run.workingDirectory;
+  const repositories = useMemo(
+    (): readonly OtherRepository[] | null =>
+      worksInTaskFolder
+        ? candidates.data
+        : members.folders === null
+          ? null
+          : pinnableRepositories({
+              members: members.folders,
+              sections: props.sections,
+              workingDirectory,
+            }),
+    [worksInTaskFolder, candidates.data, members.folders, props.sections, workingDirectory],
+  );
   if (repositories === null) {
     return (
       <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
-        {(worksInTaskFolder ? candidates.error : members.error) ?? gt("Loading repositories…")}
+        {(worksInTaskFolder
+          ? candidates.error && errorDisplayMessage(candidates.error, m)
+          : members.error) ?? gt("Loading repositories…")}
       </Text>
     );
   }
@@ -153,7 +158,7 @@ function OtherRepositoryRows(props: {
   }
   return repositories.map((repository) => (
     <ListRow
-      key={repository.repositoryPath}
+      key={repository.path}
       icon="plus"
       label={repository.name}
       onPress={() => props.onPick(repository)}
@@ -162,23 +167,22 @@ function OtherRepositoryRows(props: {
 }
 
 function OtherRepositoriesPicker(props: {
-  readonly threadRef: ScopedThreadRef;
   readonly controller: ConversationController;
   readonly sections: SessionRepositorySections;
   readonly pinnedCount: number;
   readonly onShowAll: () => void;
 }) {
-  const { threadRef, controller } = props;
+  const { controller } = props;
   const gt = useGT();
   const [isOpen, setIsOpen] = useState(false);
   const [addingName, setAddingName] = useState<string | null>(null);
   const worksInTaskFolder = controller.worksInTaskFolder;
-  const addWorktree = (repository: PinnedThreadRepository) => {
+  const addWorktree = (repository: OtherRepository) => {
     if (addingName !== null) return Promise.resolve();
     setAddingName(repository.name);
     setIsOpen(false);
     return controller
-      .addRepositoryWorktree(repository.repositoryPath)
+      .addRepositoryWorktree(repository.path)
       .then(props.onShowAll, (error) =>
         Dialog.alert(
           gt("Could not add {name}", { name: repository.name }),
@@ -187,9 +191,12 @@ function OtherRepositoriesPicker(props: {
       )
       .then(() => setAddingName(null));
   };
-  const pin = (repository: PinnedThreadRepository) => {
-    pinRepositoryToThread(threadRef, repository);
-    if (props.pinnedCount >= THREAD_REPOSITORY_SECTIONS_VISIBLE) props.onShowAll();
+  const pin = (repository: OtherRepository) => {
+    solus.repositoryPins.pin(controller.hostId, controller.run.sessionId, {
+      path: repository.path,
+      name: repository.name,
+    });
+    if (props.pinnedCount >= SESSION_REPOSITORY_SECTIONS_VISIBLE) props.onShowAll();
     setIsOpen(false);
   };
   const hint = worksInTaskFolder ? gt("Add a worktree") : gt("Show in this thread");
@@ -208,7 +215,6 @@ function OtherRepositoriesPicker(props: {
       />
       {isOpen ? (
         <OtherRepositoryRows
-          environmentId={threadRef.environmentId}
           controller={controller}
           sections={props.sections}
           onPick={(repository) =>
@@ -221,33 +227,35 @@ function OtherRepositoriesPicker(props: {
 }
 
 export function ThreadRepositoryRows(props: {
-  readonly threadRef: ScopedThreadRef;
   readonly controller: ConversationController;
-  readonly onOpen: (section: SessionRepositorySection) => void;
+  readonly onOpen: (repository: GitRepositoryTarget) => void;
 }) {
-  const { threadRef, controller } = props;
+  const { controller } = props;
+  const hostId = controller.hostId;
+  const sessionId = controller.run.sessionId;
   const gt = useGT();
-  const folders = useSessionFolders(threadRef);
-  const pinned = useThreadRepositoryPins(threadRef);
+  const folders = useSessionFolders({ environmentId: hostId, threadId: sessionId });
+  const pinned = useListened(solus.repositoryPins.changes, () =>
+    solus.repositoryPins.pinsOf(hostId, sessionId),
+  );
   const canReadFiles = useListened(solus.connections.changes, () =>
-    solus.connections.may(threadRef.environmentId, "host.files.read"),
+    solus.connections.may(hostId, "host.files.read"),
   );
   const [showAll, setShowAll] = useState(false);
   const worksInTaskFolder = controller.worksInTaskFolder;
+  const workingDirectory = controller.run.workingDirectory;
   const reachesMore = worksInTaskFolder || (controller.run.projectId ?? null) !== null;
 
-  const sections = sessionRepositorySections({
-    folders,
-    pinned,
-    threadCwd: controller.run.workingDirectory,
-    showAll,
-    worksInTaskFolder,
-  });
+  const sections = useMemo(
+    () =>
+      sessionRepositorySections({ folders, pinned, workingDirectory, showAll, worksInTaskFolder }),
+    [folders, pinned, workingDirectory, showAll, worksInTaskFolder],
+  );
   const offersPicker = reachesMore && canReadFiles && (!worksInTaskFolder || controller.mayDrive);
   if (sections.visible.length === 0 && !offersPicker) return null;
   const foldable =
     sections.hidden.length > 0 ||
-    (showAll && sections.visible.length > THREAD_REPOSITORY_SECTIONS_VISIBLE);
+    (showAll && sections.visible.length > SESSION_REPOSITORY_SECTIONS_VISIBLE);
 
   return (
     <ListSection title={gt("Repositories")}>
@@ -259,9 +267,11 @@ export function ThreadRepositoryRows(props: {
       {sections.visible.map((section) => (
         <RepositoryRow
           key={section.key}
-          environmentId={threadRef.environmentId}
-          sessionId={threadRef.threadId}
-          section={section}
+          hostId={hostId}
+          sessionId={sessionId}
+          cwd={section.cwd}
+          name={section.name}
+          folder={section.folder}
           onOpen={props.onOpen}
         />
       ))}
@@ -276,7 +286,6 @@ export function ThreadRepositoryRows(props: {
       ) : null}
       {offersPicker ? (
         <OtherRepositoriesPicker
-          threadRef={threadRef}
           controller={controller}
           sections={sections}
           pinnedCount={pinned.length}

@@ -1,6 +1,5 @@
 import { Button } from "../../../components/ui/Button";
-import type { PullRequestReviewGuide } from "@t3tools/contracts";
-import { stopFilePaths } from "@t3tools/client-runtime/review-guide-tour";
+import type { GuideFileRef, GuideSection } from "@solus/contracts/review";
 import { useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -9,6 +8,11 @@ import { PullRequestMarkdown } from "../PullRequestMarkdown";
 import { Menu } from "../../../components/ui/Menu";
 
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
+import { sectionFilePaths } from "./reviewGuideTour";
+
+export type GuideOutlineSection = Pick<GuideSection, "title" | "attention"> & {
+  readonly files: readonly Pick<GuideFileRef, "path">[];
+};
 
 export function GuideOutline({
   guide,
@@ -16,21 +20,25 @@ export function GuideOutline({
   onRewrite,
   compact = false,
 }: {
-  readonly guide: Pick<PullRequestReviewGuide, "stops"> & { headSha?: string };
+  readonly guide: {
+    readonly sections: readonly GuideOutlineSection[];
+    readonly summary?: string;
+    readonly headSha?: string;
+  };
   readonly onOpen: (position: number) => void;
   readonly compact?: boolean;
   readonly onRewrite?: () => void;
 }) {
   const gt = useGT();
   const { appearance, setCodeWordBreak } = useAppearancePreferences();
-  const files = new Set(guide.stops.flatMap(stopFilePaths));
+  const files = new Set(guide.sections.flatMap(sectionFilePaths));
   return (
     <View>
       <View className={compact ? "mb-1 flex-row items-center justify-between" : "mb-5 flex-row items-center justify-between"}>
         <View className="flex-row items-baseline gap-2">
           <Text className="text-base font-t3-semibold">
             {gt("{count, plural, one {{count} stop} other {{count} stops}}", {
-              count: guide.stops.length,
+              count: guide.sections.length,
             })}
           </Text>
           <Text className="text-sm text-foreground-muted">
@@ -67,18 +75,18 @@ export function GuideOutline({
           </Pressable>
         </Menu>
       </View>
-      {guide.stops[0]?.summary ? (
+      {guide.summary ? (
         <View className="mb-6">
-          <PullRequestMarkdown lineBreaks={false} markdown={guide.stops[0].summary} />
+          <PullRequestMarkdown lineBreaks={false} markdown={guide.summary} />
         </View>
       ) : null}
-      {guide.stops.map((stop, position) => {
-        const paths = stopFilePaths(stop);
+      {guide.sections.map((stop, position) => {
+        const paths = sectionFilePaths(stop);
         const firstPath = paths[0];
         const filename = firstPath?.split("/").at(-1);
         return (
           <Pressable
-            key={`${guide.headSha}:${JSON.stringify(stop)}`}
+            key={`${guide.headSha}:${position}:${stop.title}`}
             accessibilityRole="button"
             accessibilityLabel={gt("Stop {position}: {title}", {
               position: position + 1,
@@ -91,7 +99,7 @@ export function GuideOutline({
               <View className="h-8 w-8 items-center justify-center rounded-full border border-border bg-grouped-card">
                 <Text className="text-sm font-t3-medium tabular-nums">{position + 1}</Text>
               </View>
-              {position < guide.stops.length - 1 ? (
+              {position < guide.sections.length - 1 ? (
                 <View className={compact ? "w-px flex-1 bg-border-subtle" : "min-h-5 w-px flex-1 bg-border-subtle"} />
               ) : null}
             </View>
@@ -113,7 +121,7 @@ export function GuideOutline({
           </Pressable>
         );
       })}
-      {guide.stops.length ? (
+      {guide.sections.length ? (
         <View className="self-end">
           <Button
             label={gt("Start tour")}

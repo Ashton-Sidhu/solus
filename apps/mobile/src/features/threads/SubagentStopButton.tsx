@@ -1,5 +1,7 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, OrchestrationV2Subagent } from "@t3tools/contracts";
+import { useListened } from "@solus-mobile/app/app-context";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
+import { resourceAllows } from "@solus/contracts/permissions";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -7,48 +9,57 @@ import { Pressable, View } from "react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { cn } from "../../lib/cn";
-import { mobileHost } from "../../state/mobile-host";
-import { rememberSession } from "../../solus/session-record";
-import { hostQueryScope, hostQueryScopeAtom } from "../../state/host-query-scope";
-import { resourceAllows } from "@solus/contracts/permissions";
-import {
-  resolveSubagentRowPresentation,
-  resolveSubagentStopTarget,
-} from "./threadAgentsPresentation";
+import { solus } from "../../runtime";
+
+async function stopAgentSession(hostId: string, sessionId: string): Promise<void> {
+  const connection = solus.connections.connection(hostId);
+  if (connection?.state.readiness !== "ready") throw new Error("The connection changed.");
+  const generation = connection.state.sessionGeneration;
+  const record =
+    solus.threads.thread(hostId, sessionId)?.record ??
+    (await connection.api.sessionRecordGet(sessionId));
+  if (
+    solus.connections.connection(hostId) !== connection ||
+    connection.state.sessionGeneration !== generation
+  )
+    throw new Error("The connection changed.");
+  if (!record || !resourceAllows(record, "drive.prompt"))
+    throw new Error("You cannot stop this session.");
+  if (!(await connection.api.stopSession(sessionId)))
+    throw new Error("The agent is no longer running.");
+}
 
 export function SubagentStopButton(props: {
-  readonly environmentId: EnvironmentId;
-  readonly subagent: OrchestrationV2Subagent;
+  readonly hostId: string;
+  readonly sessionId: string;
+  readonly label: string;
   readonly className?: string;
 }) {
   const gt = useGT();
-  const messages = useMessages();
-  const target = resolveSubagentStopTarget(props.subagent);
-  const host = useAtomValue(mobileHost(props.environmentId));
-  const scope = useAtomValue(hostQueryScopeAtom(props.environmentId));
+  const m = useMessages();
+  const { hostId, sessionId, label } = props;
+  const canStop = useListened(
+    solus.connections.changes,
+    () =>
+      solus.connections.readiness(hostId).readiness === "ready" &&
+      solus.connections.may(hostId, "host.use"),
+  );
   const [stopping, setStopping] = useState(false);
   const lock = useRef(false);
-  const childId = props.subagent.childThreadId;
-  if (target?.kind !== "subagent" || !host || !childId) return null;
+  if (!canStop) return null;
 
-  const label = resolveSubagentRowPresentation(props.subagent, false, messages).title;
   const stop = async () => {
     if (lock.current) return;
     lock.current = true;
     setStopping(true);
-    try {
-      if (hostQueryScope(props.environmentId) !== scope) throw new Error("The connection changed.");
-      const child = await rememberSession(props.environmentId, childId);
-      if (!resourceAllows(child, "drive.prompt") || hostQueryScope(props.environmentId) !== scope)
-        throw new Error("You cannot stop this session.");
-      if (!(await host.api.stopSession(childId)))
-        throw new Error("The agent is no longer running.");
-    } catch (error) {
-      Dialog.alert(gt("Could not stop agent"), String(error));
-    } finally {
-      lock.current = false;
-      setStopping(false);
-    }
+    const result = await settle(() => stopAgentSession(hostId, sessionId));
+    lock.current = false;
+    setStopping(false);
+    if (!result.ok)
+      Dialog.alert(
+        gt("Could not stop agent"),
+        errorDisplayMessage(result.error, m) ?? String(result.error),
+      );
   };
 
   return (

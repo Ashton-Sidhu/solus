@@ -10,7 +10,6 @@ import {
 } from "@solus-mobile/features/conversation/lib/host-providers-card";
 import type { PendingQuestion } from "@solus-mobile/features/conversation/lib/pending-requests";
 import { useListened } from "@solus-mobile/app/app-context";
-import { EnvironmentId } from "@t3tools/contracts";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -18,7 +17,7 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
-import { solus } from "../../solus/runtime";
+import { solus } from "../../runtime";
 import { openSettings } from "../settings/settings-navigation";
 
 
@@ -165,7 +164,7 @@ export function HostProvidersCard(props: {
               hitSlop={8}
               className="px-1 py-1 active:opacity-60"
               onPress={() =>
-                openSettings(navigation, "SettingsEnvironmentDetail", { environmentId: EnvironmentId.make(hostId) })
+                openSettings(navigation, "SettingsEnvironmentDetail", { environmentId: hostId })
               }
             >
               <Text className="font-sans text-xs text-foreground">Manage host</Text>

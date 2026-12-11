@@ -47,7 +47,6 @@ export function PullRequestActivityFilters({
         <Menu
           title={gt("Show in activity")}
           actions={[
-            { id: "bots", title: gt("Bot comments"), state: value.bots ? "on" : "off" },
             {
               id: "resolved",
               title: gt("Resolved or dismissed"),
@@ -55,8 +54,7 @@ export function PullRequestActivityFilters({
             },
           ]}
           onPressAction={({ nativeEvent: { event } }) => {
-            if (event === "bots" || event === "resolved")
-              onChange({ ...value, [event]: !value[event] });
+            if (event === "resolved") onChange({ ...value, resolved: !value.resolved });
           }}
         >
           <Pressable

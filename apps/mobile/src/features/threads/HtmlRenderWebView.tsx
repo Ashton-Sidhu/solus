@@ -1,6 +1,5 @@
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT,
   clampHtmlRenderHeight,
@@ -12,8 +11,8 @@ import {
   readHtmlRenderImageRequest,
   type HtmlRenderReference,
   type HtmlRenderTheme,
-} from "@t3tools/shared/htmlRender";
-import { injectMcpAppCsp } from "@t3tools/shared/mcpApp";
+} from "@solus-mobile/lib/shared/htmlRender";
+import { injectMcpAppCsp } from "@solus-mobile/lib/shared/mcpApp";
 import { T, useGT } from "gt-react-native";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Modal, Platform, Pressable, View, type ColorValue } from "react-native";
@@ -26,11 +25,12 @@ import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/Fi
 import { AppText as Text } from "../../components/ui/AppText";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
-import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
+import { useAssetUrlState, useRefreshAssetUrl } from "@solus-mobile/app/use-asset-url";
+import { solus } from "../../runtime";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 import { readArtifactPageAttachmentId } from "@solus/contracts/artifact-page";
-import { type FrameHeightTarget, useFrameHeightReport } from "../../solus/frame-height-report";
+import { type FrameHeightTarget, useFrameHeightReport } from "./frame-height-report";
 
 const ROW_BOTTOM_MARGIN = 8;
 const ACTION_ROW_HEIGHT = 32;
@@ -162,7 +162,6 @@ export function HtmlRenderWebView(
           },
     [props.html, props.uri, initialTheme],
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes into the already loaded WebView
   useEffect(() => {
     if (shownTheme.current === null || shownTheme.current === theme) return;
     shownTheme.current = theme;
@@ -282,8 +281,8 @@ export function HtmlRenderWebView(
 }
 
 export function ThreadHtmlRender(props: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly environmentId: string;
+  readonly threadId: string;
   readonly render: HtmlRenderReference;
   readonly frameWidth: number;
   readonly iconColor: ColorValue;
@@ -304,8 +303,8 @@ export function ThreadHtmlRender(props: {
     mimeType: "text/html",
     disposition: "inline" as const,
   };
-  const asset = useAssetUrlState(props.environmentId, resource);
-  const refresh = useRefreshAssetUrl(props.environmentId, resource);
+  const asset = useAssetUrlState(solus.assetUrls, props.environmentId, resource);
+  const refresh = useRefreshAssetUrl(solus.assetUrls, props.environmentId, resource);
   const [uri, setUri] = useState<string | null>(null);
   if (uri === null && asset._tag === "Success") setUri(asset.url);
   const [failed, setFailed] = useState(false);

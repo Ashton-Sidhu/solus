@@ -1,5 +1,17 @@
-import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
+import { changedFileKind, type ChangeKind } from "@solus/client-core/change-breakdown";
+import { filterPullRequestFileKinds } from "@solus-mobile/features/prs/lib/pull-request-file-filters";
 import type { ReviewParsedDiff } from "../review/reviewModel";
+
+export const KINDS_WITHOUT_TESTS: readonly ChangeKind[] = ["code", "generated", "docs"];
+
+export function isTestPath(path: string): boolean {
+  const kind = changedFileKind(path);
+  return kind === "tests" || kind === "mocks";
+}
+
+export function hidesTestFiles(kinds: readonly ChangeKind[] | null): boolean {
+  return kinds !== null && !kinds.includes("tests") && !kinds.includes("mocks");
+}
 
 function keepFiles(parsed: ReviewParsedDiff, keep: (path: string) => boolean): ReviewParsedDiff {
   if (parsed.kind !== "files") return parsed;
@@ -19,8 +31,7 @@ export function filterPullRequestTestFiles(
   hideTestFiles: boolean,
   includePath?: string,
 ): ReviewParsedDiff {
-  if (!hideTestFiles) return parsed;
-  return keepFiles(parsed, (path) => path === includePath || !isTestChangedFile(path));
+  return filterPullRequestFileKinds(parsed, hideTestFiles ? KINDS_WITHOUT_TESTS : null, includePath);
 }
 
 export function viewedFilePaths(
@@ -38,17 +49,4 @@ export function filterPullRequestViewedFiles(
   hiddenPaths: ReadonlySet<string>,
 ): ReviewParsedDiff {
   return keepFiles(parsed, (path) => !hiddenPaths.has(path));
-}
-
-export function shownPatchIndices(
-  files: ReadonlyArray<{ readonly path: string }>,
-  hideTestFiles: boolean,
-  index: number | null,
-): ReadonlyArray<number> {
-  const shown = files.flatMap((file, position) =>
-    hideTestFiles && isTestChangedFile(file.path) ? [] : [position],
-  );
-  if (index === null) return shown.slice(0, 3);
-  const position = shown.indexOf(index);
-  return position < 0 ? [index] : shown.slice(position, position + 3);
 }

@@ -1,4 +1,4 @@
-import * as Hash from "effect/Hash";
+import { stringHash } from "@solus-mobile/lib/shared/stringHash";
 import { File, Paths } from "expo-file-system";
 import * as Haptics from "expo-haptics";
 import { T, useGT, Var } from "gt-react-native";
@@ -94,7 +94,7 @@ async function renderDiagram(source: string): Promise<Diagram> {
 const EXPORT_LONGEST_SIDE = 3072;
 
 async function writeDiagramImage(xml: string, base64: string): Promise<string> {
-  const file = new File(Paths.cache, "t3-diagrams", `${(Hash.string(xml) >>> 0).toString(36)}.png`);
+  const file = new File(Paths.cache, "t3-diagrams", `${(stringHash(xml) >>> 0).toString(36)}.png`);
   file.create({ intermediates: true, overwrite: true });
   await file.write(base64, { encoding: "base64" });
   return file.uri;

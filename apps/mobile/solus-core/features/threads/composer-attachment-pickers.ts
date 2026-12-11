@@ -1,8 +1,8 @@
 import * as DocumentPicker from 'expo-document-picker'
 import { File } from 'expo-file-system'
 import { isHeicFile } from '@solus/contracts/media-types'
-import { imageMimeType } from '@t3tools/shared/image'
-import { videoMimeType } from '@t3tools/shared/video'
+import { imageMimeType } from '../../lib/shared/image'
+import { videoMimeType } from '../../lib/shared/video'
 import type { PickedFile } from '../conversation/lib/attachments'
 import { renderPhoto } from '../../../src/lib/composerImageFit'
 

@@ -1,9 +1,9 @@
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import { Listeners } from "@solus-mobile/lib/listeners";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
 import type { DraftComposerAttachment } from "../../lib/composerImages";
-import type { ComposerDraft } from "../../state/use-composer-drafts";
+import type { ComposerDraft } from "./composer-drafts";
 import type {
   IncomingShareDestination,
   IncomingShareDraft,
@@ -64,7 +64,6 @@ export interface ShareImportTarget {
 }
 
 export interface ShareImportDeps {
-  readonly registry: AtomRegistry.AtomRegistry;
   readonly isCurrent?: (target: ShareImportTarget) => boolean;
   readonly getShare: (shareId: string) => IncomingShareDraft | null;
   readonly reserve: (shareId: string, destination: IncomingShareDestination) => Promise<void>;
@@ -75,7 +74,7 @@ export interface ShareImportDeps {
     draftKey: string,
     snapshot: ComposerDraft,
     merged: ComposerDraft,
-  ) => Promise<void>;
+  ) => void;
   readonly mergeIntoDraft: (
     draftKey: string,
     content: {
@@ -83,7 +82,7 @@ export interface ShareImportDeps {
       readonly attachments: ReadonlyArray<DraftComposerAttachment>;
       readonly sourceShareId: string;
     },
-  ) => Promise<{ readonly skippedAttachmentCount: number }>;
+  ) => { readonly skippedAttachmentCount: number };
   readonly selectAttachments: (
     share: IncomingShareDraft,
     environmentId: string,
@@ -99,7 +98,6 @@ interface Entry {
   readonly target: ShareImportTarget;
   phase: ShareImportPhase;
   readonly controller: AbortController;
-  superseded: boolean;
   detached: boolean;
   run: Promise<void>;
   backup: ComposerDraft | null;
@@ -107,10 +105,9 @@ interface Entry {
   reservedFor: IncomingShareDestination | null;
   consumed: boolean;
   needsRestore: boolean;
-  readonly listeners: Set<() => void>;
 }
 
-function keyOf(target: ShareImportTarget): string {
+export function shareImportKey(target: ShareImportTarget): string {
   return JSON.stringify([
     target.flowKey,
     target.routeKey,
@@ -122,57 +119,127 @@ function keyOf(target: ShareImportTarget): string {
   ]);
 }
 
-interface ImportedShare {
-  readonly flowKey: string;
-  readonly shareId: string;
-}
+export class IncomingShareImports {
+  readonly changes = new Listeners();
+  private readonly entries = new Map<string, Entry>();
+  private readonly running = new Map<string, number>();
 
-export function makeIncomingShareImports(deps: ShareImportDeps) {
-  const entries = new Map<string, Entry>();
-  const importedAtom = Atom.make<ReadonlyArray<ImportedShare>>([]).pipe(
-    Atom.keepAlive,
-    Atom.withLabel("mobile:incoming-share-imported"),
-  );
-  const isImportedAtom = Atom.family((key: string) =>
-    Atom.make((get) =>
-      get(importedAtom).some(
-        (imported) => JSON.stringify([imported.flowKey, imported.shareId]) === key,
-      ),
-    ).pipe(Atom.withLabel("mobile:incoming-share-imported:route")),
-  );
-  const runningAtom = Atom.make<ReadonlyArray<string>>([]).pipe(
-    Atom.keepAlive,
-    Atom.withLabel("mobile:incoming-share-import-running"),
-  );
-  const isRunningAtom = Atom.family((flowKey: string) =>
-    Atom.make((get) => get(runningAtom).includes(flowKey)).pipe(
-      Atom.withLabel("mobile:incoming-share-import-running:route"),
-    ),
-  );
+  constructor(private readonly deps: ShareImportDeps) {}
 
-  function notify(entry: Entry): void {
-    for (const listener of Array.from(entry.listeners)) listener();
+  phaseOf(target: ShareImportTarget): ShareImportPhase {
+    return this.entries.get(shareImportKey(target))?.phase ?? "idle";
   }
 
-  function advance(entry: Entry, event: ShareImportEvent): void {
+  isRunning(flowKey: string): boolean {
+    return this.running.has(flowKey);
+  }
+
+  start(target: ShareImportTarget): void {
+    const key = shareImportKey(target);
+    if (this.entries.has(key)) return;
+    for (const [otherKey, other] of this.entries) {
+      if (other.target.flowKey === target.flowKey && isShareImportInFlight(other.phase)) {
+        this.abandon(otherKey, other);
+      }
+    }
+    const entry: Entry = {
+      target,
+      phase: "idle",
+      controller: new AbortController(),
+      detached: false,
+      run: Promise.resolve(),
+      backup: null,
+      merged: null,
+      reservedFor: null,
+      consumed: false,
+      needsRestore: false,
+    };
+    this.entries.set(key, entry);
+    this.begin(key, entry);
+  }
+
+  retry(target: ShareImportTarget): void {
+    const key = shareImportKey(target);
+    const entry = this.entries.get(key);
+    if (!entry || entry.phase !== "failed") return;
+    this.begin(key, entry);
+  }
+
+  async cancel(target: ShareImportTarget): Promise<void> {
+    const key = shareImportKey(target);
+    const entry = this.entries.get(key);
+    if (!entry || entry.phase !== "failed") return;
+    const { draftKey, shareId } = entry.target;
+    this.advance(entry, "cancel");
+    try {
+      if (entry.needsRestore && entry.backup) {
+        const merged = entry.merged ?? entry.backup;
+        this.deps.undoMerge(draftKey, entry.backup, merged);
+        entry.needsRestore = false;
+        if (entry.consumed) this.deps.releaseUnusedAttachments(merged.attachments);
+      }
+      if (entry.reservedFor) {
+        await this.deps.release(shareId, entry.reservedFor);
+        entry.reservedFor = null;
+      }
+      this.advance(entry, "cancelled");
+      if (entry.detached) this.settle(key, entry);
+      else this.deps.leave(entry.target);
+    } catch (error) {
+      this.advance(entry, "cancelFailed");
+      this.deps.onCancelFailure(entry.target, error);
+    }
+  }
+
+  prune(liveFlowKeys: ReadonlySet<string>): Promise<void> {
+    const stopping: Array<Promise<void>> = [];
+    for (const [key, entry] of this.entries) {
+      if (liveFlowKeys.has(entry.target.flowKey)) continue;
+      if (entry.phase === "failed" || entry.phase === "cancelling") {
+        entry.detached = true;
+      } else {
+        this.abandon(key, entry);
+        stopping.push(entry.run);
+      }
+    }
+    return Promise.all(stopping).then(() => undefined);
+  }
+
+  private advance(entry: Entry, event: ShareImportEvent): void {
     const next = transitionShareImport(entry.phase, event);
     if (next === entry.phase) return;
     entry.phase = next;
-    notify(entry);
+    this.changes.notify();
   }
 
-  function settle(key: string, entry: Entry): void {
-    if (entry.detached && entries.get(key) === entry) entries.delete(key);
+  private settle(key: string, entry: Entry): void {
+    if (entry.detached && this.entries.get(key) === entry) this.entries.delete(key);
   }
 
-  async function runImport(key: string, entry: Entry): Promise<void> {
+  private abandon(key: string, entry: Entry): void {
+    entry.controller.abort();
+    this.entries.delete(key);
+    this.changes.notify();
+  }
+
+  private begin(key: string, entry: Entry): void {
+    entry.backup ??= this.deps.readDraft(entry.target.draftKey);
+    this.advance(entry, "start");
+    const { flowKey } = entry.target;
+    this.running.set(flowKey, (this.running.get(flowKey) ?? 0) + 1);
+    this.changes.notify();
+    entry.run = this.runImport(key, entry).finally(() => {
+      const count = (this.running.get(flowKey) ?? 1) - 1;
+      if (count > 0) this.running.set(flowKey, count);
+      else this.running.delete(flowKey);
+      this.changes.notify();
+    });
+  }
+
+  private async runImport(key: string, entry: Entry): Promise<void> {
+    const { deps } = this;
     const { signal } = entry.controller;
     const { shareId, destination, draftKey } = entry.target;
-    const stopped = () => {
-      if (!signal.aborted) return false;
-      if (entry.superseded) notify(entry);
-      return true;
-    };
     const isCurrent = () => deps.isCurrent?.(entry.target) !== false;
     try {
       if (!isCurrent()) return;
@@ -182,8 +249,8 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
         await deps.release(shareId, destination);
         return;
       }
-      if (stopped()) return;
-      advance(entry, "reserved");
+      if (signal.aborted) return;
+      this.advance(entry, "reserved");
       const share = deps.getShare(shareId);
       if (!share) throw new Error(m(msg("The shared content is no longer in the inbox.")));
       const selected = deps.selectAttachments(share, destination.environmentId);
@@ -193,7 +260,7 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
       entry.needsRestore = true;
       let skippedAttachmentCount: number;
       try {
-        ({ skippedAttachmentCount } = await deps.mergeIntoDraft(draftKey, {
+        ({ skippedAttachmentCount } = deps.mergeIntoDraft(draftKey, {
           text: share.text,
           attachments: selected.attachments,
           sourceShareId: shareId,
@@ -202,12 +269,12 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
         entry.merged = deps.readDraft(draftKey);
       }
       if (!isCurrent() && entry.backup && entry.merged) {
-        await deps.undoMerge(draftKey, entry.backup, entry.merged);
+        deps.undoMerge(draftKey, entry.backup, entry.merged);
         await deps.release(shareId, destination);
         return;
       }
-      if (stopped()) return;
-      advance(entry, "attached");
+      if (signal.aborted) return;
+      this.advance(entry, "attached");
       await deps.consume(shareId);
       entry.consumed = true;
       const retainedIds = new Set(
@@ -216,14 +283,10 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
       deps.releaseUnusedAttachments(
         share.attachments.filter((attachment) => !retainedIds.has(attachment.id)),
       );
-      deps.registry.set(importedAtom, [
-        ...deps.registry.get(importedAtom),
-        { flowKey: entry.target.flowKey, shareId },
-      ]);
-      advance(entry, "consumed");
+      this.advance(entry, "consumed");
       entry.backup = null;
-      settle(key, entry);
-      if (stopped()) return;
+      this.settle(key, entry);
+      if (signal.aborted) return;
       const warnings = [...share.warnings, ...selected.warnings];
       if (skippedAttachmentCount > 0) {
         warnings.push(
@@ -237,131 +300,9 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
       }
       if (warnings.length > 0) deps.onWarnings(warnings);
     } catch (error) {
-      if (stopped() || !isCurrent()) return;
-      advance(entry, "failed");
+      if (signal.aborted || !isCurrent()) return;
+      this.advance(entry, "failed");
       deps.onImportFailure(entry.target, error);
     }
   }
-
-  function begin(key: string, entry: Entry): void {
-    entry.backup ??= deps.readDraft(entry.target.draftKey);
-    advance(entry, "start");
-    const { flowKey } = entry.target;
-    deps.registry.set(runningAtom, [...deps.registry.get(runningAtom), flowKey]);
-    entry.run = runImport(key, entry).finally(() => {
-      const running = [...deps.registry.get(runningAtom)];
-      running.splice(running.indexOf(flowKey), 1);
-      deps.registry.set(runningAtom, running);
-    });
-  }
-
-  function abandon(key: string, entry: Entry): void {
-    entry.controller.abort();
-    entries.delete(key);
-  }
-
-  function start(target: ShareImportTarget): Entry {
-    const key = keyOf(target);
-    const existing = entries.get(key);
-    if (existing) return existing;
-    for (const [otherKey, other] of entries) {
-      if (other.target.flowKey === target.flowKey && isShareImportInFlight(other.phase)) {
-        other.superseded = true;
-        abandon(otherKey, other);
-      }
-    }
-    const entry: Entry = {
-      target,
-      phase: "idle",
-      controller: new AbortController(),
-      superseded: false,
-      detached: false,
-      run: Promise.resolve(),
-      backup: null,
-      merged: null,
-      reservedFor: null,
-      consumed: false,
-      needsRestore: false,
-      listeners: new Set(),
-    };
-    entries.set(key, entry);
-    begin(key, entry);
-    return entry;
-  }
-
-  async function cancel(target: ShareImportTarget): Promise<void> {
-    const key = keyOf(target);
-    const entry = entries.get(key);
-    if (!entry || entry.phase !== "failed") return;
-    const { draftKey, shareId } = entry.target;
-    advance(entry, "cancel");
-    try {
-      if (entry.needsRestore && entry.backup) {
-        const merged = entry.merged ?? entry.backup;
-        await deps.undoMerge(draftKey, entry.backup, merged);
-        entry.needsRestore = false;
-        if (entry.consumed) deps.releaseUnusedAttachments(merged.attachments);
-      }
-      if (entry.reservedFor) {
-        await deps.release(shareId, entry.reservedFor);
-        entry.reservedFor = null;
-      }
-      advance(entry, "cancelled");
-      if (entry.detached) settle(key, entry);
-      else deps.leave(entry.target);
-    } catch (error) {
-      advance(entry, "cancelFailed");
-      deps.onCancelFailure(entry.target, error);
-    }
-  }
-
-  return {
-    phaseAtom: Atom.family((target: ShareImportTarget) =>
-      Atom.make((get): ShareImportPhase => {
-        const entry = start(target);
-        const rebuild = () => get.refreshSelf();
-        entry.listeners.add(rebuild);
-        get.addFinalizer(() => entry.listeners.delete(rebuild));
-        return entry.phase;
-      }).pipe(Atom.withLabel("mobile:incoming-share-import")),
-    ),
-    inFlightAtom: isRunningAtom,
-    settled(target: ShareImportTarget): Promise<void> {
-      return entries.get(keyOf(target))?.run ?? Promise.resolve();
-    },
-    importedAtom(flowKey: string, shareId: string) {
-      return isImportedAtom(JSON.stringify([flowKey, shareId]));
-    },
-    retry(target: ShareImportTarget): void {
-      const key = keyOf(target);
-      const entry = entries.get(key);
-      if (!entry || entry.phase !== "failed") return;
-      begin(key, entry);
-    },
-    cancel,
-    prune(liveFlowKeys: ReadonlySet<string>): Promise<void> {
-      const stopping: Array<Promise<void>> = [];
-      for (const [key, entry] of entries) {
-        if (liveFlowKeys.has(entry.target.flowKey)) continue;
-        if (entry.phase === "failed" || entry.phase === "cancelling") {
-          entry.detached = true;
-        } else {
-          abandon(key, entry);
-          stopping.push(entry.run);
-        }
-      }
-      const imported = deps.registry.get(importedAtom);
-      const kept = imported.filter((share) => liveFlowKeys.has(share.flowKey));
-      if (kept.length !== imported.length) deps.registry.set(importedAtom, kept);
-      return Promise.all(stopping).then(() => undefined);
-    },
-  };
 }
-
-export const idleShareImportPhaseAtom = Atom.make<ShareImportPhase>("idle").pipe(
-  Atom.withLabel("mobile:incoming-share-import:idle"),
-);
-
-export const idleShareFlagAtom = Atom.make(false).pipe(
-  Atom.withLabel("mobile:incoming-share-flag:idle"),
-);

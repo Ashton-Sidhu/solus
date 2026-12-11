@@ -1,5 +1,5 @@
 import type { BackgroundCommandWake } from "@solus/client-core/background-command-wake";
-import { terminalOutputPlainText } from "@t3tools/shared/terminalOutput";
+import { terminalOutputPlainText } from "@solus-mobile/lib/shared/terminalOutput";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";

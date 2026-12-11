@@ -1,10 +1,8 @@
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { settle } from "@solus-mobile/lib/settle";
 import { resolveMobileMarkdownMediaSource } from "../../lib/markdownMediaSource";
-import { getBrowseDirectoryPath } from "@t3tools/client-runtime/state/projects";
-import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
+import { maskMarkdownFrontmatter } from "@solus-mobile/lib/shared/markdownFrontmatter";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
@@ -12,7 +10,7 @@ import {
   LARGE_MARKDOWN_CHUNK_MAX_CHARS,
   splitMarkdown,
   withMarkdownDefinitions,
-} from "@t3tools/shared/markdownChunks";
+} from "@solus-mobile/lib/shared/markdownChunks";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 
@@ -92,14 +90,16 @@ export function useMarkdownPreviewStyles(): MarkdownPreviewStyles {
 export function FileMarkdownPreview(props: {
   readonly cwd: string;
   readonly captured?: boolean;
-  readonly environmentId: EnvironmentId;
+  readonly environmentId: string;
   readonly markdown: string;
   readonly relativePath: string;
-  readonly threadId: ThreadId | null;
+  readonly threadId: string | null;
   readonly onRefresh?: () => Promise<void> | void;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const environmentId = props.environmentId;
+  const threadId = props.threadId;
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const [expandedFile, setExpandedFile] = useState<FilePreviewSource | null>(null);
   const [expandedVideo, setExpandedVideo] = useState<VideoPreviewSource | null>(null);
@@ -108,21 +108,23 @@ export function FileMarkdownPreview(props: {
       return;
     }
     setIsPullRefreshing(true);
-    await settlePromise(async () => props.onRefresh?.());
+    await settle(async () => props.onRefresh?.());
     setIsPullRefreshing(false);
   };
-  const markdownDirectory = getBrowseDirectoryPath(
-    resolveWorkspaceFilePath(props.cwd, props.relativePath),
+  const markdownPath = resolveWorkspaceFilePath(props.cwd, props.relativePath);
+  const markdownDirectory = markdownPath.slice(
+    0,
+    Math.max(markdownPath.lastIndexOf("/"), markdownPath.lastIndexOf("\\")) + 1,
   );
   const renderImage: MarkdownImageRenderer = (image) => {
     const media = resolveMobileMarkdownMediaSource(image.href, {
-      threadId: props.threadId ?? undefined,
+      threadId: threadId ?? undefined,
       workspaceRoot: markdownDirectory,
       imageEmbed: true,
     });
     const preview = resolveMarkdownMediaPreview(image.href, {
-      environmentId: props.environmentId,
-      threadId: props.threadId ?? undefined,
+      environmentId,
+      threadId: threadId ?? undefined,
       workspaceRoot: markdownDirectory,
       captured: props.captured,
       imageEmbed: true,
@@ -184,7 +186,7 @@ export function FileMarkdownPreview(props: {
     }
     return (
       <ThreadMarkdownImage
-        environmentId={props.environmentId}
+        environmentId={environmentId}
         resource={media.resource}
         alt={image.alt}
         srcFragment={media.srcFragment}
@@ -195,15 +197,15 @@ export function FileMarkdownPreview(props: {
   };
   const styles = useMarkdownPreviewStyles();
   const resolveImageSource = useMarkdownImageSource({
-    environmentId: props.environmentId,
-    threadId: props.threadId,
+    environmentId,
+    threadId,
     workspaceRoot: markdownDirectory,
     captured: props.captured,
   });
   const openMedia = (href: string, imageEmbed = false) => {
     const media = resolveMarkdownMediaPreview(href, {
-      environmentId: props.environmentId,
-      threadId: props.threadId ?? undefined,
+      environmentId,
+      threadId: threadId ?? undefined,
       workspaceRoot: markdownDirectory,
       captured: props.captured,
       imageEmbed,
@@ -246,8 +248,8 @@ export function FileMarkdownPreview(props: {
         markdownFileEmbedLabel(
           href,
           {
-            environmentId: props.environmentId,
-            threadId: props.threadId ?? undefined,
+            environmentId,
+            threadId: threadId ?? undefined,
             workspaceRoot: markdownDirectory,
             captured: props.captured,
           },
@@ -267,9 +269,10 @@ export function FileMarkdownPreview(props: {
       <VideoPreviewModal source={expandedVideo} onRequestClose={() => setExpandedVideo(null)} />
     </>
   );
-  const markdown = maskMarkdownFrontmatter(props.markdown);
-
-  const { chunks, definitions } = splitMarkdown(markdown);
+  const { chunks, definitions } = useMemo(
+    () => splitMarkdown(maskMarkdownFrontmatter(props.markdown)),
+    [props.markdown],
+  );
   if (chunks.some((chunk) => chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS)) {
     return (
       <SourceFileSurface

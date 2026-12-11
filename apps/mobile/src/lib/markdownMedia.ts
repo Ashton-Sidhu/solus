@@ -1,19 +1,18 @@
 import {
   classifyMarkdownImageSource,
-  markdownImageSourceFragment,
-} from "@t3tools/client-runtime/markdown-images";
+  parseMarkdownFileLink,
+} from "@solus-mobile/lib/shared/markdownLinks";
+import { markdownImageSourceFragment } from "@solus-mobile/lib/client/markdownImages";
 import {
   audioMimeTypeFromExtension,
   mediaMimeTypeFromExtension,
-} from "@t3tools/shared/mediaPreview";
-import { splitFilePathPosition } from "@t3tools/shared/fileLinks";
-import { parseMarkdownFileLink } from "@t3tools/shared/markdownLinks";
+} from "@solus-mobile/lib/shared/mediaPreview";
+import { splitFilePathPosition } from "@solus-mobile/lib/shared/fileLinks";
 import {
   mediaFileReference,
   mediaUrlReference,
   mediaReferenceFileName,
-} from "@t3tools/client-runtime/media-reference";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+} from "@solus-mobile/lib/client/mediaReference";
 import { normalizeNativeMarkdownUrl, resolveMarkdownLinkPresentation } from "./markdownLinks";
 import { resolveMobileMarkdownMediaSource } from "./markdownMediaSource";
 
@@ -36,8 +35,8 @@ const DOCUMENT_MIME_TYPES: Readonly<Record<string, string>> = {
 export function resolveMarkdownMediaPreview(
   href: string,
   input: {
-    readonly environmentId: EnvironmentId;
-    readonly threadId: ThreadId | undefined;
+    readonly environmentId: string;
+    readonly threadId: string | undefined;
     readonly workspaceRoot: string | null | undefined;
     readonly captured?: boolean;
     readonly imageEmbed?: boolean;

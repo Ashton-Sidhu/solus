@@ -30,11 +30,6 @@ export function runProjectRoot(run: Pick<ConversationRun, 'workingDirectory' | '
 
 export type RunSettings = Pick<PersonalSettings, 'defaultPermissionMode' | 'defaultModels' | 'modelOptionsByProvider'>
 
-export const DEFAULT_RUN_SETTINGS: RunSettings = {
-  defaultPermissionMode: 'full-access',
-  defaultModels: {},
-  modelOptionsByProvider: {},
-}
 
 export function conversationContext(run: ConversationRun): IpcContext {
   return {

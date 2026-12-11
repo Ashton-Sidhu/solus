@@ -1,5 +1,4 @@
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
+import type { PullRequestRow } from "@solus-mobile/features/prs/lib/pull-request-list";
 import { useGT, useMessages } from "gt-react-native";
 import { memo } from "react";
 import { Pressable, View } from "react-native";
@@ -23,18 +22,11 @@ import {
   pullRequestLabelColor,
   pullRequestListDiffStatsLabel,
   pullRequestListReviewStatus,
-  pullRequestListRowsAreEqual,
-  type EnvironmentPullRequestListEntry,
 } from "./pullRequestList";
-import {
-  pullRequestChecksStatus,
-  pullRequestConflict,
-  pullRequestStatus,
-} from "./pullRequestStatus";
-import { PullRequestGlyph } from "./pullRequestGlyphs";
+import { pullRequestConflict, pullRequestStatus } from "./pullRequestStatus";
 
 export function ListRowLabel(props: {
-  readonly label: { readonly name: string; readonly color: string | null };
+  readonly label: { readonly name: string; readonly color?: string | null };
   readonly textClassName: string;
 }) {
   const color = pullRequestLabelColor(props.label.color);
@@ -55,15 +47,17 @@ export function ListRowLabel(props: {
 
 export const PullRequestListRow = memo(
   function PullRequestListRow(props: {
-    readonly item: EnvironmentPullRequestListEntry;
-    readonly onSelect: (item: EnvironmentPullRequestListEntry) => void;
+    readonly item: PullRequestRow;
+    readonly onSelect: (item: PullRequestRow) => void;
     readonly selected: boolean;
     readonly sidebar: boolean;
     readonly busy: boolean;
-    readonly getActions: (item: EnvironmentPullRequestListEntry) => MenuProps["actions"];
-    readonly onAction: (item: EnvironmentPullRequestListEntry, action: string) => void;
+    readonly getActions: (item: PullRequestRow) => MenuProps["actions"];
+    readonly onAction: (item: PullRequestRow, action: string) => void;
   }) {
     const { item } = props;
+    const { pr } = item;
+    const repository = `${pr.baseRepo.owner}/${pr.baseRepo.repo}`;
     const foreground = props.selected
       ? selectedThreadRowColors.foregroundClassName
       : props.sidebar
@@ -81,29 +75,22 @@ export const PullRequestListRow = memo(
         : "text-foreground-tertiary";
     const gt = useGT();
     const m = useMessages();
-    const status = pullRequestStatus(item, m);
-    const conflict = pullRequestConflict(item, m);
-    const review = pullRequestListReviewStatus(item, m);
-    const checksSpoken = item.checksState
-      ? {
-          passing: gt("checks passing"),
-          failing: gt("checks failing"),
-          pending: gt("checks pending"),
-        }[item.checksState]
-      : null;
-    const checksLabel = item.checksState
-      ? {
-          passing: gt("Checks passing"),
-          failing: gt("Checks failing"),
-          pending: gt("Checks pending"),
-        }[item.checksState]
-      : undefined;
-    const checks = item.checksState ? pullRequestChecksStatus(item.checksState) : null;
+    const status = pullRequestStatus({ state: pr.state, isDraft: pr.draft }, m);
+    const conflict = pullRequestConflict(
+      {
+        state: pr.state,
+        isDraft: pr.draft,
+        mergeability: pr.mergeable === false ? "conflicting" : undefined,
+        baseBranch: pr.baseRef,
+      },
+      m,
+    );
+    const review = pullRequestListReviewStatus(pr, m);
     return (
       <View style={props.sidebar ? THREAD_LIST_V2_SIDEBAR_ROW_CONTAINER_STYLE : undefined}>
         <Menu
           shouldOpenOnLongPress
-          title={`#${item.number} · ${item.repository}`}
+          title={`#${pr.number} · ${repository}`}
           actions={props.getActions(item)}
           onPressAction={({ nativeEvent }) => props.onAction(item, nativeEvent.event)}
         >
@@ -111,30 +98,14 @@ export const PullRequestListRow = memo(
             accessibilityRole="button"
             accessibilityState={{ selected: props.selected, busy: props.busy }}
             accessibilityLabel={[
-              gt(
-                "{term, select, mr {Merge request} cr {Change request} other {Pull request}} {number}",
-                {
-                  term: changeRequestTermKind(
-                    sourceControlClients.get(item.provider).changeRequest,
-                  ),
-                  number: item.number,
-                },
-              ),
-              item.title,
+              gt("Pull request {number}", { number: pr.number }),
+              pr.title,
               status.label,
-              item.visibility === "private" ? gt("Private") : null,
               conflict ? conflict.label.toLowerCase() : null,
-              gt("by {author}", { author: item.author?.login ?? gt("unknown author") }),
+              gt("by {author}", { author: pr.author || gt("unknown author") }),
               review ? review.accessibleLabel : null,
-              checksSpoken,
-              item.stack
-                ? gt("stack {position} of {size}", {
-                    position: item.stack.position,
-                    size: item.stack.size,
-                  })
-                : null,
-              item.labels.length ? item.labels.map((label) => label.name).join(", ") : null,
-              pullRequestListDiffStatsLabel(item, m),
+              pr.labels.length ? pr.labels.map((label) => label.name).join(", ") : null,
+              pullRequestListDiffStatsLabel(pr, m),
             ]
               .filter((part) => part !== null)
               .join(", ")}
@@ -172,41 +143,15 @@ export const PullRequestListRow = memo(
               )}
             >
               <View className="flex-row items-center gap-1.5">
-                <PullRequestAvatar actor={item.author} size={16} />
+                <PullRequestAvatar
+                  actor={pr.author ? { login: pr.author, avatarUrl: pr.authorAvatarUrl } : null}
+                  size={16}
+                />
                 <Text className={cn("min-w-0 flex-1 text-xs", mutedForeground)} numberOfLines={1}>
-                  {item.repository} <Text className={tertiaryForeground}>#{item.number}</Text>
+                  {repository} <Text className={tertiaryForeground}>#{pr.number}</Text>
                 </Text>
-                {item.visibility === "private" ? (
-                  <View>
-                    <SymbolView
-                      name={PullRequestGlyph.private}
-                      size={11}
-                      tintColorClassName={
-                        props.sidebar ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
-                      }
-                    />
-                  </View>
-                ) : null}
-                {item.stack ? (
-                  <View className="flex-row items-center gap-1">
-                    <SymbolView
-                      name={PullRequestGlyph.stack}
-                      size={12}
-                      tintColorClassName={
-                        props.selected
-                          ? selectedThreadRowColors.mutedIconTintClassName
-                          : props.sidebar
-                            ? "accent-drawer-foreground-muted"
-                            : "accent-foreground-muted"
-                      }
-                    />
-                    <Text className={cn("text-2xs tabular-nums", mutedForeground)}>
-                      {item.stack.position}/{item.stack.size}
-                    </Text>
-                  </View>
-                ) : null}
                 <Text className={cn("text-2xs tabular-nums", tertiaryForeground)}>
-                  <RelativeTime timestamp={item.updatedAt} />
+                  <RelativeTime timestamp={pr.updatedAt} />
                 </Text>
               </View>
               <Text
@@ -214,33 +159,28 @@ export const PullRequestListRow = memo(
                 numberOfLines={2}
                 ellipsizeMode="tail"
               >
-                {item.title}
+                {pr.title}
               </Text>
               <View className="flex-row items-center gap-1.5">
                 <View className="min-w-0 flex-1 flex-row items-center gap-1">
-                  {item.labels.slice(0, 2).map((label) => (
+                  {pr.labels.slice(0, 2).map((label) => (
                     <ListRowLabel key={label.name} label={label} textClassName={mutedForeground} />
                   ))}
-                  {item.labels.length > 2 ? (
+                  {pr.labels.length > 2 ? (
                     <Text className={cn("shrink-0 text-2xs", tertiaryForeground)}>
-                      +{item.labels.length - 2}
+                      +{pr.labels.length - 2}
                     </Text>
                   ) : null}
                 </View>
-                {checks ? (
-                  <View className="shrink-0" accessibilityLabel={checksLabel}>
-                    <SymbolView name={checks.icon} size={13} tintColorClassName={checks.tint} />
-                  </View>
-                ) : null}
                 {review ? (
                   <View className="shrink-0" accessibilityLabel={review.accessibleLabel}>
                     <SymbolView name={review.icon} size={13} tintColorClassName={review.tint} />
                   </View>
                 ) : null}
-                {item.additions || item.deletions ? (
+                {pr.additions || pr.deletions ? (
                   <PullRequestDiffStats
-                    additions={item.additions}
-                    deletions={item.deletions}
+                    additions={pr.additions}
+                    deletions={pr.deletions}
                     compact
                   />
                 ) : null}
@@ -252,7 +192,7 @@ export const PullRequestListRow = memo(
     );
   },
   (previous, next) =>
-    pullRequestListRowsAreEqual(previous.item, next.item) &&
+    previous.item === next.item &&
     previous.selected === next.selected &&
     previous.sidebar === next.sidebar &&
     previous.busy === next.busy &&

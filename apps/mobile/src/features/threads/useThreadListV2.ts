@@ -1,250 +1,96 @@
-import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { useMemo, useSyncExternalStore } from "react";
-
-import { keepMarked } from "../../i18n/messages";
-import { scopedProjectKey } from "../../lib/scopedEntities";
-import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
-import type { PendingNewTask } from "../../state/use-pending-new-tasks";
+import { useSessionListLayout } from "@solus-mobile/app/use-session-list";
 import {
-  buildThreadListV2Items,
-  buildThreadListV2ListItems,
-  getThreadListV2OrderedSection,
-  threadListInboxReturns,
-  threadListV2LayoutTime,
-} from "./threadListV2";
-import { computeThreadMoveAvailability } from "./threadOrder";
+  SessionListLayout,
+  type SessionFolderRef,
+  type SessionListLayoutAnswer,
+} from "@solus-mobile/features/sessions/session-list-layout";
+import { sameItems } from "@solus/client-core/keep-equal";
+import { useMemo, useState } from "react";
 
-function useKeySet(newlineSeparatedKeys: string): ReadonlySet<string> {
-  return useMemo(
-    () => new Set(newlineSeparatedKeys.length === 0 ? [] : newlineSeparatedKeys.split("\n")),
-    [newlineSeparatedKeys],
-  );
+import { solus } from "../../runtime";
+import { usePendingSessionOrder } from "./session-order";
+import { readPendingDraftTitle, type PendingDraftTask } from "../home/pending-draft-tasks";
+import type { SessionSearchMatch } from "../keyboard/session-search";
+import { queuedRowKeys, sessionListDeps } from "./session-list-deps";
+
+const NO_PENDING: readonly PendingDraftTask[] = [];
+
+function useStableItems<T>(items: readonly T[]): readonly T[] {
+  const [held, setHeld] = useState(items);
+  if (held !== items && !sameItems(held, items)) {
+    setHeld(items);
+    return items;
+  }
+  return held;
 }
 
-type LayoutInput = Parameters<typeof buildThreadListV2Items>[0];
-
-function observeInbox(
-  threads: Parameters<typeof threadListInboxReturns.observe>[0],
-  _expiredGraceVersion: number,
-) {
-  return threadListInboxReturns.observe(threads);
+function folderKeyOf(hostId: string, folderPath: string): string {
+  return `${hostId}\u0000${folderPath}`;
 }
 
-export function useThreadListV2(input: {
-  readonly threads: LayoutInput["threads"];
-  readonly pendingTasks: ReadonlyArray<PendingNewTask>;
-  readonly environmentId: EnvironmentId | null;
-  readonly projectRefs: LayoutInput["projectRefs"];
+export interface SessionListItemsInput {
+  readonly hostId: string | null;
+  readonly folders: readonly SessionFolderRef[] | null;
+  readonly pendingTasks: readonly PendingDraftTask[];
   readonly searchQuery: string;
-  readonly searchMatches: ReadonlyMap<string, unknown>;
-  readonly settlementEnvironmentIds: ReadonlySet<EnvironmentId>;
-  readonly snoozeEnvironmentIds: ReadonlySet<EnvironmentId>;
-  readonly pinReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
-  readonly activeReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
-  readonly queuedThreadKeys: ReadonlySet<string>;
+  readonly searchMatches: ReadonlyMap<string, SessionSearchMatch>;
   readonly settledLimit: number;
-  readonly now: string;
-  readonly pendingOrder: LayoutInput["pendingOrder"];
-  readonly shelfPreferencesLoaded: boolean;
-  readonly workingShelfEnabled: boolean;
-  readonly workingShelfExpanded: boolean;
-  readonly snoozedShelfExpanded: boolean;
-  readonly settledShelfExpanded: boolean;
-  readonly selectedThreadKey: string | null;
-}) {
-  const { threads, workingShelfEnabled } = input;
-  const layoutTime = useMemo(
-    () => threadListV2LayoutTime({ threads, now: input.now, searchQuery: input.searchQuery }),
-    [threads, input.now, input.searchQuery],
-  );
-  const inboxVersion = useSyncExternalStore(
-    threadListInboxReturns.subscribe,
-    threadListInboxReturns.getSnapshot,
-  );
-  const inbox = useMemo(
-    () => observeInbox(workingShelfEnabled ? threads : null, inboxVersion),
-    [threads, workingShelfEnabled, inboxVersion],
-  );
-  const moveAvailability = useMemo(() => {
-    const sectionAvailability = (section: "pinned" | "active") =>
-      computeThreadMoveAvailability({
-        allThreads: threads,
-        section,
-        pendingOrder: input.pendingOrder,
-        reorderableEnvironmentIds:
-          section === "pinned" ? input.pinReorderEnvironmentIds : input.activeReorderEnvironmentIds,
-        ordered: getThreadListV2OrderedSection({
-          threads,
-          section,
-          pendingOrder: input.pendingOrder,
-          now: layoutTime,
-          settlementEnvironmentIds: input.settlementEnvironmentIds,
-          snoozeEnvironmentIds: input.snoozeEnvironmentIds,
-          queuedThreadKeys: input.queuedThreadKeys,
-        }),
-      });
-    return new Map([
-      ...sectionAvailability("pinned"),
-      ...(workingShelfEnabled ? [] : sectionAvailability("active")),
-    ]);
-  }, [
-    threads,
-    input.pendingOrder,
-    input.pinReorderEnvironmentIds,
-    input.activeReorderEnvironmentIds,
-    layoutTime,
-    input.settlementEnvironmentIds,
-    input.snoozeEnvironmentIds,
-    input.queuedThreadKeys,
-    workingShelfEnabled,
-  ]);
-  const scopes = useMemo(
-    () =>
-      olderSettledScopes({
-        environmentId: input.environmentId,
-        projectRefs: input.projectRefs,
-        settlementEnvironmentIds: input.settlementEnvironmentIds,
-      }),
-    [input.environmentId, input.projectRefs, input.settlementEnvironmentIds],
-  );
-  const olderSettledShelf = useOlderSettledShelf({
-    scopes,
-    expanded: input.settledShelfExpanded,
-    visibleCount: input.searchQuery.trim().length === 0 ? input.settledLimit : 0,
-  });
-  const activeThreads = useMemo(
-    () => threads.filter((thread) => thread.archivedAt === null),
-    [threads],
-  );
-  const { isListed, unloadedCount } = olderSettledShelf;
-  const layout = useMemo(
-    () =>
-      buildThreadListV2Items({
-        pendingOrder: input.pendingOrder,
-        threads: activeThreads,
-        environmentId: input.environmentId,
-        projectRefs: input.projectRefs,
-        searchQuery: input.searchQuery,
-        matchedThreadKeys: new Set(input.searchMatches.keys()),
-        settlementEnvironmentIds: input.settlementEnvironmentIds,
-        snoozeEnvironmentIds: input.snoozeEnvironmentIds,
-        queuedThreadKeys: input.queuedThreadKeys,
-        settledLimit: input.settledLimit,
-        now: layoutTime,
-        workingShelfEnabled,
-        workingShelfExpanded: input.workingShelfExpanded,
-        inboxReturnAt: inbox.returnedAt,
-        isWorking: inbox.isWorking,
-        snoozedShelfExpanded: input.snoozedShelfExpanded,
-        settledShelfExpanded: input.settledShelfExpanded,
-        selectedThreadKey: input.selectedThreadKey,
-        isListedSettled: isListed,
-        unloadedSettledCount: unloadedCount(
-          scopes.length === 0
-            ? []
-            : activeThreads.filter((thread) =>
-                scopes.some(
-                  (scope) =>
-                    scope.environmentId === thread.environmentId &&
-                    (scope.projectIds === null || scope.projectIds.includes(thread.projectId)),
-                ),
-              ),
-        ),
-      }),
-    [
-      input.pendingOrder,
-      activeThreads,
-      input.environmentId,
-      input.projectRefs,
-      input.searchQuery,
-      input.searchMatches,
-      input.settlementEnvironmentIds,
-      input.snoozeEnvironmentIds,
-      input.queuedThreadKeys,
-      input.settledLimit,
-      layoutTime,
-      workingShelfEnabled,
-      input.workingShelfExpanded,
-      inbox.returnedAt,
-      inbox.isWorking,
-      input.snoozedShelfExpanded,
-      input.settledShelfExpanded,
-      input.selectedThreadKey,
-      isListed,
-      unloadedCount,
-      scopes,
-    ],
-  );
-  useOlderSettledShelfGrowth(olderSettledShelf, layout.listedSettledThreads);
-  const contentOnlyThreadKeys = useKeySet([...layout.contentOnlyThreadKeys].sort().join("\n"));
-  const pendingTasks = useMemo(() => {
-    const scopedProjectKeys =
-      input.projectRefs == null
-        ? null
-        : new Set(
-            input.projectRefs.map((ref) => scopedProjectKey(ref.environmentId, ref.projectId)),
-          );
-    const searchQuery = input.searchQuery.trim().toLocaleLowerCase();
-    return input.pendingTasks.filter(
-      (pendingTask) =>
-        (input.environmentId === null || pendingTask.environmentId === input.environmentId) &&
-        (scopedProjectKeys === null ||
-          scopedProjectKeys.has(
-            scopedProjectKey(pendingTask.environmentId, pendingTask.projectId),
-          )) &&
-        (searchQuery.length === 0 || pendingTask.title.toLocaleLowerCase().includes(searchQuery)),
-    );
-  }, [input.projectRefs, input.searchQuery, input.pendingTasks, input.environmentId]);
-  const items = useMemo(
-    () =>
-      buildThreadListV2ListItems({
-        items: layout.items,
-        pendingTasks,
-        workingCount: layout.workingCount,
-        workingShelfExpanded: input.workingShelfExpanded,
-        workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
-        snoozedCount: layout.snoozedCount,
-        snoozedShelfExpanded: input.snoozedShelfExpanded,
-        snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
-        settledCount: layout.settledCount,
-        settledShelfExpanded: input.settledShelfExpanded,
-        settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
-        snoozeLabelNow: `${input.now.slice(0, 16)}:00.000Z`,
-        snoozeEnvironmentIds: input.snoozeEnvironmentIds,
-        queuedThreadKeys: input.queuedThreadKeys,
-        moveAvailability,
-        shelfPreferencesLoading: !input.shelfPreferencesLoaded,
-        resolve: keepMarked,
-      }),
-    [
-      layout,
-      pendingTasks,
-      input.workingShelfExpanded,
-      input.snoozedShelfExpanded,
-      input.settledShelfExpanded,
-      input.now,
-      input.snoozeEnvironmentIds,
-      input.queuedThreadKeys,
-      moveAvailability,
-      input.shelfPreferencesLoaded,
-    ],
-  );
-  return { layout, items, contentOnlyThreadKeys, olderSettledShelf };
+  readonly isWorkingShelfEnabled: boolean;
+  readonly isWorkingShelfExpanded: boolean;
+  readonly isSnoozedShelfExpanded: boolean;
+  readonly isSettledShelfExpanded: boolean;
+  readonly selectedKey: string | null;
 }
 
-function olderSettledScopes(input: {
-  readonly environmentId: EnvironmentId | null;
-  readonly projectRefs: LayoutInput["projectRefs"];
-  readonly settlementEnvironmentIds: ReadonlySet<EnvironmentId>;
-}): ReadonlyArray<OlderSettledScope> {
-  const environmentIds =
-    input.environmentId === null ? [...input.settlementEnvironmentIds] : [input.environmentId];
-  return environmentIds.flatMap((environmentId): ReadonlyArray<OlderSettledScope> => {
-    if (input.projectRefs == null) return [{ environmentId, projectIds: null }];
-    const projectIds = input.projectRefs.flatMap((ref) =>
-      ref.environmentId === environmentId ? [ref.projectId] : [],
-    );
-    return projectIds.length === 0 ? [] : [{ environmentId, projectIds }];
+export interface SessionListItems {
+  readonly answer: SessionListLayoutAnswer;
+  readonly pendingTasks: ReadonlyMap<string, PendingDraftTask>;
+}
+
+export function useSessionListItems(input: SessionListItemsInput): SessionListItems {
+  const [layout] = useState(() => new SessionListLayout(solus.sessionList, sessionListDeps));
+  const pendingOrder = usePendingSessionOrder();
+  const queuedKeys = queuedRowKeys(new Set());
+  const { hostId, folders, searchQuery } = input;
+  const folderKeys = useMemo(
+    () => folders && new Set(folders.map((folder) => folderKeyOf(folder.hostId, folder.folderPath))),
+    [folders],
+  );
+  const shownPending = useStableItems(
+    useMemo(() => {
+      if (input.pendingTasks.length === 0) return NO_PENDING;
+      const query = searchQuery.trim().toLocaleLowerCase();
+      return input.pendingTasks.filter(
+        (pendingTask) =>
+          (hostId === null || pendingTask.hostId === hostId) &&
+          (folderKeys === null || folderKeys.has(folderKeyOf(pendingTask.hostId, pendingTask.folderPath))) &&
+          (query.length === 0 || readPendingDraftTitle(pendingTask).toLocaleLowerCase().includes(query)),
+      );
+    }, [input.pendingTasks, hostId, folderKeys, searchQuery]),
+  );
+  const pendingKeys = useMemo(() => shownPending.map((pendingTask) => pendingTask.key), [shownPending]);
+  const pendingTasks = useMemo(
+    () => new Map(shownPending.map((pendingTask) => [pendingTask.key, pendingTask])),
+    [shownPending],
+  );
+  const matchedKeys = useMemo(
+    () => (input.searchMatches.size === 0 ? null : new Set(input.searchMatches.keys())),
+    [input.searchMatches],
+  );
+  const answer = useSessionListLayout(layout, {
+    hostId,
+    folders,
+    searchQuery: searchQuery.trim(),
+    matchedKeys,
+    settledLimit: input.settledLimit,
+    pendingOrder,
+    isWorkingShelfEnabled: input.isWorkingShelfEnabled,
+    isWorkingShelfExpanded: input.isWorkingShelfExpanded,
+    isSnoozedShelfExpanded: input.isSnoozedShelfExpanded,
+    isSettledShelfExpanded: input.isSettledShelfExpanded,
+    selectedKey: input.selectedKey,
+    queuedKeys,
+    pendingKeys,
   });
+  return { answer, pendingTasks };
 }

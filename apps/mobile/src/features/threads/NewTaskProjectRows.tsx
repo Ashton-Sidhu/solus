@@ -8,7 +8,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { NavigationRow } from "../../components/ui/NavigationRow";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import type { projectPickerDestinations } from "../../solus/project-picker";
+import type { projectPickerDestinations } from "./project-picker";
 
 type Destination = ReturnType<typeof projectPickerDestinations>[number];
 

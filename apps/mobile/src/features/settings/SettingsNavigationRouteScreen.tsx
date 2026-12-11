@@ -1,6 +1,4 @@
 import { useGT, useMessages } from "gt-react-native";
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,8 +13,12 @@ import { IconButton } from "../../components/ui/IconButton";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import {
+  hiddenNavigationTabsPreference,
+  navigationTabOrderPreference,
+} from "@solus-mobile/features/preferences/device-preference-fields";
+import { solus } from "../../runtime";
 import {
   NAVIGATION_TAB_ICONS,
   WORKSPACE_TAB_LABELS,
@@ -35,16 +37,23 @@ export function SettingsNavigationRouteScreen() {
   const { layout } = useAdaptiveWorkspaceLayout();
   const capacity = Platform.OS === "android" && layout.usesSplitView ? 5 : 4;
   const enabled = useEnabledNavigationTabs();
-  const preferences = useAtomValue(mobilePreferencesAtom);
   const hidden = resolveHiddenNavigationTabs(
-    AsyncResult.isSuccess(preferences) ? preferences.value.hiddenNavigationTabs : undefined,
+    useDevicePreference(solus.devicePreferences, hiddenNavigationTabsPreference),
   );
   const customizable = navigationCustomizationAvailable();
-  const ready = AsyncResult.isSuccess(preferences) && !preferences.waiting;
+  const moveTab = (tab: (typeof order)[number], position: number) => {
+    solus.devicePreferences.set(
+      navigationTabOrderPreference,
+      moveNavigationTab(
+        resolveWorkspaceTabOrder(solus.devicePreferences.get(navigationTabOrderPreference)),
+        tab,
+        position,
+      ),
+    );
+  };
   const entries = customizable
     ? order
     : order.filter((tab) => tab === "pullRequests" || tab === "issues");
-  const save = useAtomCommand(saveMobilePreferences);
   return (
     <SettingsScreen title={gt("Navigation tabs")}>
       <ScreenScrollView
@@ -88,16 +97,14 @@ export function SettingsNavigationRouteScreen() {
                     ? gt("Show {tab}", { tab: m(WORKSPACE_TAB_LABELS[tab]) })
                     : gt("Hide {tab}", { tab: m(WORKSPACE_TAB_LABELS[tab]) })
                 }
-                disabled={!ready}
                 onPress={() => {
-                  void save({
-                    transform: (current) => ({
-                      hiddenNavigationTabs: toggleNavigationTabVisibility(
-                        current.hiddenNavigationTabs,
-                        tab,
-                      ),
-                    }),
-                  });
+                  solus.devicePreferences.set(
+                    hiddenNavigationTabsPreference,
+                    toggleNavigationTabVisibility(
+                      solus.devicePreferences.get(hiddenNavigationTabsPreference),
+                      tab,
+                    ),
+                  );
                 }}
               />
               {customizable ? (
@@ -105,34 +112,14 @@ export function SettingsNavigationRouteScreen() {
                   <IconButton
                     icon="arrow.up"
                     accessibilityLabel={gt("Move {tab} up", { tab: m(WORKSPACE_TAB_LABELS[tab]) })}
-                    disabled={!ready || index === 0}
-                    onPress={() => {
-                      void save({
-                        transform: (current) => ({
-                          navigationTabOrder: moveNavigationTab(
-                            resolveWorkspaceTabOrder(current.navigationTabOrder),
-                            tab,
-                            index - 1,
-                          ),
-                        }),
-                      });
-                    }}
+                    disabled={index === 0}
+                    onPress={() => moveTab(tab, index - 1)}
                   />
                   <IconButton
                     icon="arrow.down"
                     accessibilityLabel={gt("Move {tab} down", { tab: m(WORKSPACE_TAB_LABELS[tab]) })}
-                    disabled={!ready || index === order.length - 1}
-                    onPress={() => {
-                      void save({
-                        transform: (current) => ({
-                          navigationTabOrder: moveNavigationTab(
-                            resolveWorkspaceTabOrder(current.navigationTabOrder),
-                            tab,
-                            index + 1,
-                          ),
-                        }),
-                      });
-                    }}
+                    disabled={index === order.length - 1}
+                    onPress={() => moveTab(tab, index + 1)}
                   />
                 </>
               ) : null}
@@ -142,13 +129,10 @@ export function SettingsNavigationRouteScreen() {
         <Button
           label={customizable ? gt("Reset tabs") : gt("Reset visibility")}
           tone="text"
-          disabled={!ready || (!customizable && hidden.length === 0)}
+          disabled={!customizable && hidden.length === 0}
           onPress={() => {
-            void save(
-              customizable
-                ? { navigationTabOrder: [], hiddenNavigationTabs: [] }
-                : { hiddenNavigationTabs: [] },
-            );
+            if (customizable) solus.devicePreferences.set(navigationTabOrderPreference, []);
+            solus.devicePreferences.set(hiddenNavigationTabsPreference, []);
           }}
         />
       </ScreenScrollView>
