@@ -40,6 +40,15 @@ Solus prepares likely next sessions before you click or tap them.
 - **Startup preloading (desktop and web):** On launch, Solus preloads the conversation view code chunk and prefetches the active tab's transcript before the interface finishes mounting, falling back to device cache if a remote host is still connecting.
 - **Mobile shell snapshot and prefetch:** Mobile opens the session list with a cursor-based snapshot so reconnects receive only changes since the last sequence, and prefetches recent conversations in the background.
 
+## 4a. A small session list
+
+The session list has your open sessions, and only the completed sessions that the sidebar shows.
+
+- **Your window:** Settings → Sessions → Completed sessions (1 to 365 days, default 2) sets how far back the Completed section goes, on desktop, web, and mobile. The host leaves out the sessions that you completed before that time, so it does not send rows that you do not see. Snoozed, pinned, and shared sessions always stay.
+- **Older sessions:** search finds them. A tab that is open on an older completed session keeps its state. A longer window reads the list again.
+- **One request:** with a list of 200 sessions or fewer, the list is one answer, so a reconnect with no change gets "not changed" from the host. On one host with 1,093 listed sessions, a cold read went from 7 requests and 1.7 MB to 2 requests and 161 kB.
+- **Older hosts:** a host without this feature sends the full list, and the sidebar hides the older rows as before.
+
 ## 5. Fast host reads and provider caching
 
 When a host must answer a page request, it minimizes disk, IPC, and CPU work across every provider.

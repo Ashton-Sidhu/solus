@@ -305,7 +305,7 @@ export class SessionApiOperations {
     if (query.scope === 'pinned') filters.push(sql`reader_view.pinned_at IS NOT NULL AND reader_view.archived_at IS NULL`)
     const where = sql.join(filters, sql` AND `)
     const records = query.scope === 'list' && !query.parentSessionId
-      ? await readSessionListPage(where, query.limit + 1, time, reader)
+      ? await readSessionListPage(where, query.limit + 1, time, reader, query.settledAfter === undefined ? undefined : Date.parse(query.settledAfter))
       : await readSessionMetadataPage(where, query.limit + 1, time, reader)
     const page = pageOf(await this.records(context, records, query.include, scope), query.limit,
       item => ({ time: Date.parse(byActivity ? item.updatedAt : item.createdAt), id: item.id }))

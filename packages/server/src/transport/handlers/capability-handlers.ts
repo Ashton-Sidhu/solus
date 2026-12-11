@@ -23,6 +23,7 @@ export function registerCapabilityHandlers(
       environmentName,
       sessionDirectoryOpen: server.hasHandler('sessionDirectoryOpen') && server.hasHandler('solusApiRequest'),
       sessionShell: server.hasHandler('sessionShellOpen') && server.hasHandler('solusApiRequest'),
+      sessionListSettledAfter: server.hasHandler('solusApiRequest'),
       sessionWorkspace: ctx.principal.kind !== 'guest' && server.hasHandler('sessionWorkspace'),
       sessionComposer: { sideChatCommands: false },
       stopSessionTurn: server.hasHandler('stopSessionTurn'),

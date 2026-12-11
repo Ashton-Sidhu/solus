@@ -65,6 +65,7 @@ export interface HostCapabilities {
   name?: string
   sessionDirectoryOpen?: boolean
   sessionShell?: boolean
+  sessionListSettledAfter?: boolean
   stopSessionTurn?: boolean
   gitBranchPage?: boolean
   linkedSessions?: boolean
@@ -1935,6 +1936,8 @@ export interface SessionRecordListFilter {
   chats?: boolean
   scope?: 'list' | 'all'
   parentSessionId?: string
+  sessionIds?: string[]
+  settledAfter?: number
   limit?: number
 }
 

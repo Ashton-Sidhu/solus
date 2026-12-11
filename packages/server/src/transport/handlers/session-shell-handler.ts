@@ -41,13 +41,16 @@ function shellRow(record: SessionRecord, facts: RowFactsIndex): SessionShellRow 
 
 export function sessionShellReads(server: SolusServer): SessionShellReads {
   return {
-    async snapshot(caller) {
+    async snapshot(caller, settledAfter) {
       const api = sessionApiClient(server, caller)
       const listing = (async () => {
         const records: SessionRecord[] = []
         const seen = new Set<string>()
         let indexing = false
-        for await (const page of pages(cursor => api.listSessions({ query: { includeWorktrees: true, order: 'activity', limit: 200, cursor, include: ['earlierProviders'] } }))) {
+        for await (const page of pages(cursor => api.listSessions({ query: {
+          includeWorktrees: true, order: 'activity', limit: 200, cursor, include: ['earlierProviders'],
+          ...(settledAfter !== undefined && { settledAfter: new Date(settledAfter).toISOString() }),
+        } }))) {
           indexing = page.indexing
           for (const item of page.items) {
             if (seen.has(item.id)) continue
@@ -100,6 +103,7 @@ export function sessionShellReads(server: SolusServer): SessionShellReads {
 }
 
 const cursorSchema = z.object({ epoch: z.string(), scopeKey: z.string(), sequence: z.number().int().min(0) })
+const settledAfterSchema = z.number().int().min(0)
 
 export function registerSessionShellHandler(
   server: SolusServer,
@@ -108,7 +112,8 @@ export function registerSessionShellHandler(
 ): void {
   server.register('sessionShellOpen', async ([request], caller) => {
     const after = cursorSchema.safeParse(request?.after)
-    const result = await shell.open(caller, after.success ? after.data : undefined)
+    const settledAfter = settledAfterSchema.safeParse(request?.settledAfter)
+    const result = await shell.open(caller, after.success ? after.data : undefined, settledAfter.success ? settledAfter.data : undefined)
     if (prewarm) {
       if (result.kind === 'snapshot') {
         void prewarm.warm(selectPrewarmSessionIds(result.snapshot.rows.map(row => ({

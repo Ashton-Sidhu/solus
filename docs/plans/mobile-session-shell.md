@@ -123,6 +123,7 @@ Solus features that must keep working:
 ## 9. Open questions
 
 - Desktop and web use their own session list. They can use this operation later; this plan does not change them.
+- The snapshot leaves out the sessions completed before the phone's window (`settledAfter`, `docs/plans/session-list-completed-window.md`). Changes after a cursor are not filtered; the phone removes rows that pass its window.
 - Phase 4 removes the old path. A host without `sessionShell` then shows its rows only after an update. Decide before phase 4 whether to keep the old path for such hosts.
 - The log size (2,000 entries, 10 minutes) is a first value. Measure how often phones get `snapshot` after a short absence.
 - A session leaves a list when its last activity passes the idle limit (`SESSION_LIST_IDLE_MS`, 30 days), with no event. Once an hour the host records each session that passed the limit since the last check (`SessionShell.checkIdleSessions`), so a phone that continues from its cursor gets `row.removed` too, at most one hour late.

@@ -3392,6 +3392,12 @@ export type ListSessionsQuery = {
   sessionIds?: Id[];
 }
 
+  /**
+   * @description With `scope=list`: leave out the sessions that the caller completed before this time. Snoozed, pinned, and shared sessions stay.
+   *
+   * Format: `date-time`
+   */
+  settledAfter?: string;
 export type ListSessionsHeaders = {
   /**
    * @description The ETag of an earlier response. The answer is 304 with no body when nothing changed.

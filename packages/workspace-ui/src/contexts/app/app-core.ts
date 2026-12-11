@@ -75,6 +75,7 @@ export function createAppCore(shell: ClientShellContext): AppCore {
   accountVaultStore.usePort({ requests: accountAgentProfileRequests })
   onDestroy(hostSettingsStore.start())
   onDestroy(issueSourcesStore.useSources(settings.personal))
+  onDestroy(sessionListStore.useCompletedWindow(settings.personal))
   const statusBar = new StatusBarContext(settings)
   const planStore = new PlanStore()
   const sessionEnvironmentStore = new SessionEnvironmentStore(checkoutStore)

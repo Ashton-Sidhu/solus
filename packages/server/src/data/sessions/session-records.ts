@@ -327,12 +327,21 @@ function listCandidates(where: SQL, reader: SessionPageReader): SQL {
   return sql.join(parts, sql` UNION `)
 }
 
-export async function readSessionListPage(where: SQL, limit: number, time: 'created_at' | 'last_activity_at', reader: SessionPageReader): Promise<SessionRecord[]> {
+function settledWindowClause(reader: SessionPageReader, settledAfter: number | undefined): SQL {
+  if (settledAfter === undefined) return sql`1 = 1`
+  const settledAt = sql`COALESCE(reader_view.settled_at, session_records.settled_at)`
+  return sql`(${settledAt} IS NULL OR ${settledAt} >= ${settledAfter}
+    OR reader_view.snoozed_until IS NOT NULL OR reader_view.pinned_at IS NOT NULL
+    OR ${directShare(reader, GRANTED_AT)} IS NOT NULL)`
+}
+
+export async function readSessionListPage(where: SQL, limit: number, time: 'created_at' | 'last_activity_at', reader: SessionPageReader, settledAfter?: number): Promise<SessionRecord[]> {
   const order = sql`ORDER BY session_records.${sql.identifier(time)} DESC, session_records.session_id DESC`
   const ids = sql`SELECT session_records.session_id FROM (${listCandidates(where, reader)}) AS list_candidates
     CROSS JOIN ${session}
     ${readerViewJoin(reader)}
     WHERE session_records.session_id = list_candidates.session_id AND ${where} AND ${STARTED} AND ${sessionListedClause(reader)}
+      AND ${settledWindowClause(reader, settledAfter)}
     ${order} LIMIT ${limit}`
   return readPage(sql`FROM (${ids}) AS list_page CROSS JOIN ${session}`, sql`session_records.session_id = list_page.session_id`, sql`1`, limit, time, reader)
 }

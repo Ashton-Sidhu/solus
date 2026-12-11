@@ -105,7 +105,8 @@ export class ThreadDirectory {
   private organizationId: string | null = null
   private merged: MergedThreads = { threads: [], unlisted: [], folders: [] }
   private children = new Map<string, SolusThreadShell>()
-  private openedSearchResults = new Map<string, SolusThreadShell>()
+  private rememberedByKey = new Map<string, SolusThreadShell>()
+  private shownRemembered: readonly SolusThreadShell[] | undefined
   private readonly shareArrivals = new ShareArrivals()
   private readonly shareListeners = new Set<(threads: readonly SolusThreadShell[]) => void>()
   private cloudShells = new Map<string, SolusThreadShell>()
@@ -235,11 +236,23 @@ export class ThreadDirectory {
     return () => { this.shareListeners.delete(listener) }
   }
 
-  rememberSearchResult(thread: SolusThreadShell): void {
-    if (this.openedSearchResults.size >= 100) this.openedSearchResults.delete(this.openedSearchResults.keys().next().value!)
-    this.openedSearchResults.set(thread.key, thread)
+  remember(threads: readonly SolusThreadShell[]): void {
+    let hasChanged = false
+    for (const thread of threads) {
+      const held = this.rememberedByKey.get(thread.key)
+      const kept = held && keepEqual(thread.record, held.record) === held.record ? held : thread
+      this.rememberedByKey.delete(thread.key)
+      this.rememberedByKey.set(thread.key, kept)
+      hasChanged ||= kept !== held
+    }
+    while (this.rememberedByKey.size > 200) this.rememberedByKey.delete(this.rememberedByKey.keys().next().value!)
+    if (!hasChanged) return
+    this.shownRemembered = undefined
     this.changes.notify()
   }
+
+  remembered = (): readonly SolusThreadShell[] => (this.shownRemembered ??= [...this.rememberedByKey.values()].filter(thread =>
+    visibleInWindow(thread.record.organizationId, this.organizationId, usesWindowFilter(thread.hostId, this.cloudHostIds()))))
 
   thread = (hostId: string, sessionId: string): SolusThreadShell | null => {
     const state = this.stateOf(hostId)
@@ -249,7 +262,7 @@ export class ThreadDirectory {
     return (position === undefined ? undefined : value?.threads[position])
       ?? value?.unlisted?.find((thread) => thread.key === key)
       ?? this.children.get(key)
-      ?? this.openedSearchResults.get(key)
+      ?? this.rememberedByKey.get(key)
       ?? this.cloudShells.get(key)
       ?? null
   }
@@ -311,7 +324,7 @@ export class ThreadDirectory {
     this.positions.delete(hostId)
     this.shareArrivals.forget(hostId)
     this.children = new Map([...this.children].filter(([, child]) => child.hostId !== hostId))
-    this.openedSearchResults = new Map([...this.openedSearchResults].filter(([, thread]) => thread.hostId !== hostId))
+    this.rememberedByKey = new Map([...this.rememberedByKey].filter(([, thread]) => thread.hostId !== hostId))
     this.remerge()
   }
 
@@ -353,6 +366,10 @@ export class ThreadDirectory {
     this.cloudShells = this.cloudOnlyShells(listedByHost)
     threads.push(...this.cloudShells.values())
     threads.sort((a, b) => b.record.lastActivityAt - a.record.lastActivityAt)
+    if (this.rememberedByKey.size) {
+      for (const thread of threads) if (this.rememberedByKey.has(thread.key)) this.rememberedByKey.set(thread.key, thread)
+    }
+    this.shownRemembered = undefined
     unlisted.sort((a, b) => b.record.lastActivityAt - a.record.lastActivityAt)
     const folders = this.listedFolders()
     const held = this.merged

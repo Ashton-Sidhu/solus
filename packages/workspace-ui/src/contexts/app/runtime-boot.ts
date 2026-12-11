@@ -13,7 +13,7 @@ import { reconcileMachineReferences, knownHostsAreAuthoritative } from '../works
 import { foldersStore } from '../projects/folders.store.svelte'
 import { hasSessionStarted } from '../../lib/sessionUtils'
 import type { RunLocation } from '@solus/contracts/types'
-import { openFolder } from '../workspace/run-location'
+import { openFolder, runHost } from '../workspace/run-location'
 import { sendOutbox } from '@solus/client-core/send-outbox'
 import { PersonalSettingsHosts, personalSettingsHomeId } from '@solus/client-core/host-personal-settings'
 import { settingsSyncStore } from './settings-sync.store.svelte'
@@ -96,6 +96,10 @@ export function initializeRuntime(
     void session.sessionLoader.hydrateMemory(targets, 16)
     void session.sessionLoader.warm(targets)
   }
+  const stopOpenSessions = sessionListStore.followOpenSessions((serverId) => session.tabOrder.flatMap((tabId) => {
+    const tabSession = session.sessionFor(tabId)
+    return tabSession && hasSessionStarted(tabSession) && serverConnections.resolveId(runHost(tabSession.run) ?? '') === serverId ? [tabSession.id] : []
+  }))
   for (const cached of sessionListStore.cachedHosts()) {
     if (isSolusApiId(cached.serverId)) warmCloudForApi(cached.serverId)
     else void session.sessionLoader.hydrateMemory(cached.records.map((record) => sessionRecordTarget(cached.serverId, record)))
@@ -228,6 +232,7 @@ export function initializeRuntime(
   return () => {
     session.sessionLoader.stop()
     stopHistoryWarm()
+    stopOpenSessions()
     stopCatalog()
     stopProviderInstances()
     stopSeats()

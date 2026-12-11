@@ -13,8 +13,10 @@ export async function rememberSession(hostId: string, sessionId: string, confirm
       solus.account.organizationId,
       usesWindowFilter(hostId, solus.threads.cloudHostIds()),
     )
-  )
+  ) {
+    solus.threads.remember([known]);
     return known.record;
+  }
   const scope = hostReadScope(hostId);
   const host = solus.connections.connection(hostId);
   const record = confirmed ?? await host?.api.sessionRecordGet(sessionId);
@@ -29,11 +31,11 @@ export async function rememberSession(hostId: string, sessionId: string, confirm
     )
   )
     throw new Error("This session is unavailable on this host.");
-  solus.threads.rememberSearchResult({
+  solus.threads.remember([{
     hostId,
     hostLabel: solus.connections.nameOf(hostId) ?? hostId,
     key: threadKey(hostId, sessionId),
     record,
-  });
+  }]);
   return record;
 }

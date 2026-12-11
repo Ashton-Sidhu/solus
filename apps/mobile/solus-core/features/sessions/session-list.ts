@@ -12,7 +12,7 @@ import { emptySteadyRows, stepSteadyRows, type SteadyRowsInput, type SteadyRowsS
 import { WorkingReturns } from './working-returns'
 
 export interface SessionListSources {
-  readonly threads: Pick<ThreadDirectory, 'changes' | 'threads' | 'changedPositions' | 'folders' | 'openingAutomation' | 'openingProject' | 'stateOf'>
+  readonly threads: Pick<ThreadDirectory, 'changes' | 'threads' | 'changedPositions' | 'folders' | 'openingAutomation' | 'openingProject' | 'stateOf' | 'remembered'>
   readonly threadList: Pick<ThreadListState, 'changes' | 'facts' | 'changedKeys'>
   readonly projects: Pick<Projects, 'changes' | 'projectOf' | 'isDeleted'>
   readonly connections: Pick<HostConnections, 'changes' | 'state' | 'readiness'>
@@ -39,6 +39,8 @@ export class SessionList {
   private awayHosts: ReadonlySet<string> = new Set()
   private current: SessionRow[] = []
   private byKey = new Map<string, SessionRow>()
+  private found = new Map<string, SessionRow>()
+  private foundShown: readonly SessionPlacement[] = NO_PLACEMENTS
   private shownRows: readonly SessionRow[] | undefined
   private hasNewPlacements = false
   private groups = new Map<string, HostPlacements>()
@@ -62,11 +64,13 @@ export class SessionList {
     this.refresh(true)
   }
 
-  row = (key: string): SessionRow | undefined => this.byKey.get(key)
+  row = (key: string): SessionRow | undefined => this.byKey.get(key) ?? this.found.get(key)
 
   rows = (): readonly SessionRow[] => (this.shownRows ??= this.current.slice())
 
   placements = (): readonly SessionPlacement[] => this.shown
+
+  foundPlacements = (): readonly SessionPlacement[] => this.foundShown
 
   isHolding = (): boolean => this.holding
 
@@ -144,14 +148,34 @@ export class SessionList {
       })
       if (!hasSameKeys) {
         for (const key of previous.keys()) if (!this.byKey.has(key)) changed.push(key)
-        this.builder.retain(this.byKey)
+        this.builder.retain({ has: key => this.byKey.has(key) || this.found.has(key) })
         this.shownRows = undefined
       }
     }
     if (changed.length) this.shownRows = undefined
+    const hasNewFound = this.refreshFound(context, changed)
     this.step()
+    if (hasNewFound) this.placementChanges.notify()
     for (const key of changed) this.rowChanges.notify(key)
     if (changed.length) this.changes.notify()
+  }
+
+  private refreshFound(context: SessionRowContext, changed: string[]): boolean {
+    const remembered = this.sources.threads.remembered()
+    if (!remembered.length && !this.found.size) return false
+    const found = new Map<string, SessionRow>()
+    for (const shell of remembered) {
+      if (this.byKey.has(shell.key)) continue
+      const row = this.builder.build(shell, context)
+      found.set(shell.key, row)
+      if (this.found.get(shell.key) !== row) changed.push(shell.key)
+    }
+    for (const key of this.found.keys()) if (!found.has(key) && !this.byKey.has(key)) changed.push(key)
+    this.found = found
+    const placements = [...found.values()].map(row => row.placement)
+    if (sameItems(placements, this.foundShown)) return false
+    this.foundShown = placements
+    return true
   }
 
   private step(): void {

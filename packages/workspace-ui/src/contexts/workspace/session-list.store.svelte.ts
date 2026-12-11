@@ -1,7 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { z } from 'zod'
 import { EMPTY_SESSION_VIEW, settleFor, type SessionChange, type SessionState, type SessionView } from '@solus/contracts/session-state'
-import type { SessionMeta, SessionRecord, SessionRecordList, SessionRecordStatus } from '@solus/contracts/types'
+import type { SessionMeta, SessionRecord, SessionRecordList, SessionRecordListFilter, SessionRecordStatus } from '@solus/contracts/types'
 import type { ResourceRole } from '@solus/contracts/sharing'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { connectedRunnerFor, knownRunnerFor } from '@solus/client-core/session-runner'
@@ -10,6 +10,7 @@ import { onSessionMetaRead, readSessionMeta } from '@solus/client-core/session-m
 import { SessionHostTurns, SessionHostTurnsBook } from '@solus/client-core/session-heads'
 import { sessionCloudState, type SessionCloudState } from '@solus/client-core/session-cloud-state'
 import { isSolusApiId, organizationIdOfSolusApiId } from '@solus/contracts/uplink'
+import { WORKSPACE_SESSION_IDS_MAX } from '@solus/contracts/solus-api/queries'
 import { keepEqual } from '@solus/client-core/keep-equal'
 import { savesSessionsToCloud } from '../../lib/organization-filter'
 import { sessionPullRequestsStore } from '../prs/session-pull-requests.store.svelte'
@@ -100,6 +101,23 @@ const registryHosts: SessionListHosts = {
 
 const NO_RECORDS: SessionRecordList = { records: [], indexing: false }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+const HOUR_MS = 60 * 60 * 1000
+
+function listFilter(knownRevision: string | undefined, settledAfter: number | undefined): SessionRecordListFilter | undefined {
+  if (!knownRevision && settledAfter === undefined) return undefined
+  return { ...(knownRevision && { knownRevision }), ...(settledAfter !== undefined && { settledAfter }) }
+}
+
+export function completedWindowStart(days: number, now: number): number {
+  return Math.floor((now - days * DAY_MS) / HOUR_MS) * HOUR_MS
+}
+
+interface CompletedWindowSource {
+  values: { sidebarCompletedRetentionDays: number }
+  onChange(listener: () => void): () => void
+}
+
 const NO_STATE: SessionListState = { settledAt: null, settledBy: null, archivedAt: null, snoozedUntil: null, snoozeNote: null }
 
 export class SessionListStore {
@@ -126,6 +144,8 @@ export class SessionListStore {
   private hostTurnsBySession = new SvelteMap<string, SessionHostTurns>()
   private readonly hostTurnsBook = new SessionHostTurnsBook(this.hostTurnsBySession)
   private askedHostTurns = new Set<string>()
+  private completedWindowDays: number | null = null
+  private openSessionIds: (serverId: string) => readonly string[] = () => []
   readonly cloud: CloudSessions
 
   constructor(
@@ -177,6 +197,56 @@ export class SessionListStore {
       if (records.length > 0) hosts.push({ serverId, records })
     }
     return hosts
+  }
+
+  useCompletedWindow(source: CompletedWindowSource): () => void {
+    const follow = () => {
+      const days = source.values.sidebarCompletedRetentionDays
+      const previous = this.completedWindowDays
+      this.completedWindowDays = days
+      if (previous === null || days <= previous) return
+      this.hostRevisions.clear()
+      if (this.hasCompletedInitialLoad) void this.load()
+    }
+    follow()
+    const stop = source.onChange(follow)
+    return () => {
+      stop()
+      this.completedWindowDays = null
+    }
+  }
+
+  followOpenSessions(openSessionIds: (serverId: string) => readonly string[]): () => void {
+    this.openSessionIds = openSessionIds
+    return () => { this.openSessionIds = () => [] }
+  }
+
+  private async settledAfterFor(serverId: string): Promise<number | undefined> {
+    const days = this.completedWindowDays
+    if (days === null || isSolusApiId(serverId)) return undefined
+    const capabilities = await serverConnections.capabilitiesFor(serverId).catch(() => null)
+    return capabilities?.sessionListSettledAfter ? completedWindowStart(days, Date.now()) : undefined
+  }
+
+  private async readOpenOutOfList(api: ReturnType<typeof serverConnections.apiFor>, serverId: string, records: readonly SessionRecord[], settledAfter: number | undefined): Promise<SessionRecord[]> {
+    if (settledAfter === undefined) return []
+    const answered = new Set(records.map((record) => record.sessionId))
+    const missing = [...new Set(this.openSessionIds(serverId))].filter((sessionId) => !answered.has(sessionId))
+    const found: SessionRecord[] = []
+    for (let at = 0; at < missing.length; at += WORKSPACE_SESSION_IDS_MAX) {
+      const sessionIds = missing.slice(at, at + WORKSPACE_SESSION_IDS_MAX)
+      const answer = await api.sessionRecordList({ scope: 'all', sessionIds, limit: sessionIds.length }).catch(() => null)
+      if (answer) found.push(...answer.records)
+    }
+    return found
+  }
+
+  private adoptOutOfList(serverId: string, records: readonly SessionRecord[]): void {
+    for (const record of records) {
+      if (this.listedBySession.has(record.sessionId)) continue
+      this.writeState(record.sessionId, record.state)
+      this.writeView(record.sessionId, record.view, serverId)
+    }
   }
 
   clearCache(): void {
@@ -298,8 +368,10 @@ export class SessionListStore {
           sessionPullRequestsStore.adopt(serverId, records)
         }
       : undefined
+    const settledAfter = isSource ? await this.settledAfterFor(serverId) : undefined
+    if (serverConnections.apiFor(serverId) !== api) return
     const answer = isSource
-      ? await api.sessionRecordList(knownRevision ? { knownRevision } : undefined, onFirstPage).catch(() => null)
+      ? await api.sessionRecordList(listFilter(knownRevision, settledAfter), onFirstPage).catch(() => null)
       : NO_RECORDS
     if (!answer || serverConnections.apiFor(serverId) !== api) return
     if (this.isSessionSource(serverId) !== isSource) return
@@ -313,10 +385,13 @@ export class SessionListStore {
       }
       return
     }
+    const outOfList = await this.readOpenOutOfList(api, serverId, answer.records, settledAfter)
+    if (serverConnections.apiFor(serverId) !== api || this.isSessionSource(serverId) !== isSource) return
     this.hostRecords.set(serverId, answer.records)
     if (answer.revision) this.hostRevisions.set(serverId, answer.revision)
     else this.hostRevisions.delete(serverId)
     this.applyHostRecords(serverId, answer.records, true)
+    this.adoptOutOfList(serverId, outOfList)
     this.scheduleCacheSave()
   }
 

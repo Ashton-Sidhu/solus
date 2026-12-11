@@ -1,5 +1,8 @@
 import { useHostDisplay } from "../../lib/use-host-display";
 import { useState, useSyncExternalStore } from "react";
+import { TextInput, View } from "react-native";
+import { settingsDefinitions } from "@solus/client-core/settings-definitions";
+import { AppText as Text } from "../../components/ui/AppText";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
@@ -125,8 +128,39 @@ export function SolusSessionSettings() {
             onValueChange={(autoRenameSessions) => solus.personal.set({ autoRenameSessions })}
           />
         </SettingsSection>
+        <CompletedRetentionSetting days={settings.sidebarCompletedRetentionDays} />
       </ScreenScrollView>
     </SettingsScreen>
+  );
+}
+
+function CompletedRetentionSetting(props: { readonly days: number }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    const days = Number(draft);
+    if (draft !== null && draft.trim() !== "" && Number.isFinite(days)) {
+      solus.personal.set({ sidebarCompletedRetentionDays: Math.max(1, Math.min(365, Math.floor(days))) });
+    }
+    setDraft(null);
+  };
+  const definition = settingsDefinitions["sessions.completed-retention"];
+  return (
+    <SettingsSection title={definition.label} footer={definition.description}>
+      <View className="gap-2 px-4 py-3">
+        <Text className="text-sm text-foreground-muted">Days for completed sessions</Text>
+        <TextInput
+          accessibilityLabel="Days for completed sessions"
+          value={draft ?? String(props.days)}
+          onChangeText={setDraft}
+          onEndEditing={commit}
+          keyboardType="number-pad"
+          returnKeyType="done"
+          maxLength={3}
+          textAlignVertical="center"
+          className="min-h-8 font-sans text-base text-foreground"
+        />
+      </View>
+    </SettingsSection>
   );
 }
 

@@ -58,6 +58,7 @@ export const workspaceSessionQuerySchema = workspaceSessionGetQuerySchema.extend
   repositoryKey, provider, place,
   parentSessionId: workspaceIdSchema.optional().meta({ description: 'Only the sessions that this session started.' }),
   sessionIds: apiListSchema(workspaceIdSchema, WORKSPACE_SESSION_IDS_MAX).optional().meta({ description: 'Only these sessions.' }),
+  settledAfter: datetime.optional().meta({ description: 'With `scope=list`: leave out the sessions that the caller completed before this time. Snoozed, pinned, and shared sessions stay.' }),
 })
 export const workspaceSessionSearchQuerySchema = workspaceSessionGetQuerySchema.extend({
   ...page,

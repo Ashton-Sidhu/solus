@@ -170,6 +170,7 @@ export class SessionListLayout {
     private readonly list: {
       readonly placements: () => readonly SessionPlacement[]
       readonly placementChanges: Pick<Listeners, 'subscribe'>
+      readonly foundPlacements: () => readonly SessionPlacement[]
       readonly workingReturns: Pick<WorkingReturns, 'observe' | 'changes'>
     },
     private readonly deps: SessionListLayoutDeps,
@@ -225,7 +226,8 @@ export class SessionListLayout {
     const now = Date.now()
     const observation = this.list.workingReturns.observe(options.isWorkingShelfEnabled ? placements : null, now)
     const folderKeys = options.folders && new Set(options.folders.map(folder => `${folder.hostId}\u0000${folder.folderPath}`))
-    const listed = placements.filter(placement =>
+    const found = options.searchQuery === '' ? [] : this.list.foundPlacements()
+    const listed = (found.length ? [...placements, ...found] : placements).filter(placement =>
       placement.archivedAt === null &&
       placement.isListed &&
       (options.hostId === null || placement.hostId === options.hostId) &&

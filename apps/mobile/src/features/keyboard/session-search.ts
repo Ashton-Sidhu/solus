@@ -2,7 +2,7 @@ import type { HostApi } from "@solus/client-core/host-api";
 import { sameItems } from "@solus/client-core/keep-equal";
 import { isRepositoryKey } from "@solus/contracts/repository-key";
 import { plainSnippet } from "@solus/contracts/search-snippet";
-import type { SessionRecordSearchQuery } from "@solus/contracts/types";
+import type { SessionRecord, SessionRecordSearchQuery } from "@solus/contracts/types";
 import { isSolusApiId } from "@solus/contracts/uplink";
 import { historySearchMessageId } from "@solus-mobile/features/conversation/lib/history-search-target";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
@@ -37,6 +37,7 @@ export async function searchSessions(
   hostId: string,
   api: Pick<HostApi, "sessionRecordSearch">,
   input: SessionSearchInput,
+  remember?: (records: readonly SessionRecord[]) => void,
 ): Promise<SessionSearchMatch[]> {
   const limit = input.limit ?? 50;
   const scopes: Pick<SessionRecordSearchQuery, "projectRoot" | "repositoryKey">[] =
@@ -55,19 +56,14 @@ export async function searchSessions(
       }),
     ),
   );
-  return answers
+  const results = answers
     .flatMap((answer) => answer.results)
-    .sort((left, right) => left.rank - right.rank)
+    .filter(({ record }) => !record.parentSessionId && !record.delegation && record.view?.archivedAt == null)
+    .sort((left, right) => left.rank - right.rank);
+  remember?.(results.map(({ record }) => record));
+  return results
     .flatMap<SessionSearchMatch>(({ target, snippet, record, ts }) => {
-      if (
-        record.parentSessionId ||
-        record.delegation ||
-        record.view?.archivedAt != null ||
-        !target ||
-        (target.role !== "user" && target.role !== "assistant")
-      ) {
-        return [];
-      }
+      if (!target || (target.role !== "user" && target.role !== "assistant")) return [];
       return [
         {
           key: threadKey(hostId, record.sessionId),
@@ -89,7 +85,19 @@ export const sessionSearch: HostQuery<SessionSearchInput, SessionSearchMatch[]> 
   connectionChanges: solus.connections.changes,
   scope: () => solus.sessionCache.scope(),
   idleMs: 0,
-  read: (connection, input) => searchSessions(connection.hostId, connection.api, input),
+  read: (connection, input) => {
+    const scope = solus.sessionCache.scope();
+    return searchSessions(connection.hostId, connection.api, input, (records) => {
+      if (scope !== solus.sessionCache.scope()) return;
+      const hostLabel = solus.connections.nameOf(connection.hostId) ?? connection.hostId;
+      solus.threads.remember(records.map((record) => ({
+        key: threadKey(connection.hostId, record.sessionId),
+        hostId: connection.hostId,
+        hostLabel,
+        record,
+      })));
+    });
+  },
 });
 solus.registry.onHostRemoved((hostId) => sessionSearch.forgetHost(hostId));
 solus.account.changes.subscribe(() => sessionSearch.forgetScope());

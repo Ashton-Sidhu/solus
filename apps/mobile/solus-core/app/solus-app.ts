@@ -319,6 +319,7 @@ export class SolusApp {
       waitForWrite: platform.waitForSessionShellWrite,
       scope: () => this.sessionCache.scope(),
       connectionFor: (hostId) => this.connections.connection(hostId),
+      completedDays: () => this.personal.current().sidebarCompletedRetentionDays,
     })
     this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.connection(hostId), (hostId) => this.connections.nameOf(hostId), this.runHosts, this.cloudSessions, this.sessionCache, (hostId, path) => this.projects.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
       restoreSync: (hostId) => {
@@ -357,6 +358,7 @@ export class SolusApp {
     this.diffFilter = new DiffFilterPreference(storage)
     this.hideViewedFiles = new HideViewedFilesPreference(storage)
     this.personal = new PersonalSettingsStore(storage)
+    this.personal.changes.subscribe(() => this.shells.followCompletedDays())
     this.appearance = new AppearancePreference(this.personal, (mode) => platform.applyAppearance?.(mode))
     const followFoundHostAnswers = () => this.registry.setFoundHostAnswers(this.personal.current().foundHostAnswers)
     this.personal.changes.subscribe(followFoundHostAnswers)

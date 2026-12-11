@@ -803,6 +803,16 @@
             "explode": false
           },
           {
+            "name": "settledAfter",
+            "in": "query",
+            "required": false,
+            "description": "With `scope=list`: leave out the sessions that the caller completed before this time. Snoozed, pinned, and shared sessions stay.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
             "$ref": "#/components/parameters/IfNoneMatch"
           },
           {

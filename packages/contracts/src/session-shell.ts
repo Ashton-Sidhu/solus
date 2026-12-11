@@ -43,6 +43,7 @@ export interface SessionShellChanges {
 
 export interface SessionShellOpenRequest {
   after?: SessionShellCursor
+  settledAfter?: number
 }
 
 export type SessionShellOpenResult =

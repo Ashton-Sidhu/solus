@@ -17,6 +17,7 @@ function sessionListFilters(filter: SessionRecordListFilter | undefined) {
   return {
     provider: filter?.provider, cwd: filter?.projectPath, repositoryKey: filter?.repositoryKey, includeWorktrees: filter?.includeWorktrees,
     place: filter?.chats ? 'chat' as const : undefined, scope: filter?.scope, parentSessionId: filter?.parentSessionId,
+    sessionIds: filter?.sessionIds, settledAfter: filter?.settledAfter === undefined ? undefined : new Date(filter.settledAfter).toISOString(),
   }
 }
 

@@ -35,6 +35,7 @@ const hostCapabilitiesSchema = z.object({
   name: z.string().optional().catch(undefined),
   sessionDirectoryOpen: tolerantBoolean,
   sessionShell: tolerantBoolean,
+  sessionListSettledAfter: tolerantBoolean,
   stopSessionTurn: tolerantBoolean,
   gitBranchPage: tolerantBoolean,
   linkedSessions: tolerantBoolean,
