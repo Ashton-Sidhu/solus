@@ -95,14 +95,3 @@ export function statusNote(status: SidebarStatus, needs?: string): StatusNote | 
   if (!text || !color) return null
   return { text, color }
 }
-
-export interface ProjectNote {
-  text: string
-  tone: 'primary' | 'destructive'
-}
-
-export function projectNote(waiting: number, failed: number): ProjectNote | null {
-  if (waiting > 0) return { text: `${waiting} need${waiting === 1 ? 's' : ''} you`, tone: 'primary' }
-  if (failed > 0) return { text: `${failed} failed`, tone: 'destructive' }
-  return null
-}

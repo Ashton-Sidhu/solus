@@ -414,39 +414,6 @@ export function sortSidebarSessions(tasks: SidebarSession[], activityAt: RowActi
   )
 }
 
-export interface ProjectSummary {
-  project: ListProjectOption
-  count: number
-  waiting: number
-  failed: number
-  leadTaskKey: string
-}
-
-export function buildProjectSummaries(
-  allRows: SidebarSession[],
-  activityAt: RowActivity,
-  optionsFor: (projectKeys: string[]) => ListProjectOption[],
-): ProjectSummary[] {
-  const byProject = new Map<string, SidebarSession[]>()
-  for (const task of allRows) {
-    const tasks = byProject.get(task.groupKey)
-    if (tasks) tasks.push(task)
-    else byProject.set(task.groupKey, [task])
-  }
-
-  return optionsFor([...byProject.keys()]).map((project) => {
-    const tasks = byProject.get(project.key)!
-    const ranked = sortSidebarSessions(tasks, activityAt)
-    return {
-      project,
-      count: tasks.length,
-      waiting: tasks.filter((task) => task.status === 'question' || task.status === 'approval' || task.status === 'plan').length,
-      failed: tasks.filter((task) => task.status === 'error').length,
-      leadTaskKey: ranked[0].key,
-    }
-  })
-}
-
 export function resolveProjectFilter(
   savedFilter: string | null,
   allRows: readonly SidebarSession[],

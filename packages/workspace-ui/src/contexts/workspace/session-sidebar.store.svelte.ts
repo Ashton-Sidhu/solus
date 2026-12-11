@@ -11,7 +11,6 @@ import { makePrompt } from './session.factories'
 import { existingTaskId } from './session-draft.svelte'
 import { firstActivityAt, lastActivityAt, turnStartedAt, withLazyActivity } from './session-activity'
 import {
-  buildProjectSummaries,
   dedupePrChoices,
   reconcileSidebarSessions,
   sessionRowLifecycle,
@@ -26,7 +25,6 @@ import {
   sidebarStatusFor,
   tabRowBranchName,
   type ProjectFilterChoice,
-  type ProjectSummary,
   type SidebarLinkedIssue,
   type SidebarSession,
   type PrChoice,
@@ -423,10 +421,6 @@ export class SessionSidebarStore {
   private withoutNested(rows: SidebarSession[]): SidebarSession[] {
     return rows.filter((row) => !this.nestedParentRowIds.has(row.id))
   }
-
-  projectSummaries: ProjectSummary[] = $derived(
-    buildProjectSummaries(this.catalogRows, (task) => this.activityAtFor(task), (keys) => this.projectOptionsFor(keys)),
-  )
 
   private projectOptionsFor(groupKeys: readonly string[]): ListProjectOption[] {
     const projects = new Map(
