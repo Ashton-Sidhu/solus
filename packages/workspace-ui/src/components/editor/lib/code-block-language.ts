@@ -1,14 +1,14 @@
 import { fenceLanguage } from "@solus/document-model/fences";
 
-const CODE_BLOCK_LANGUAGE_ALIASES = {
-  "c++": "cpp",
-  html: "xml",
-  js: "javascript",
-  md: "markdown",
-  py: "python",
-  ts: "typescript",
-  yml: "yaml",
-} satisfies Readonly<Record<string, string>>;
+const CODE_BLOCK_LANGUAGE_ALIASES = new Map([
+  ["c++", "cpp"],
+  ["html", "xml"],
+  ["js", "javascript"],
+  ["md", "markdown"],
+  ["py", "python"],
+  ["ts", "typescript"],
+  ["yml", "yaml"],
+]);
 
 const CODE_BLOCK_LANGUAGES = new Set([
   "",
@@ -35,5 +35,5 @@ export function codeBlockPickerLanguage(language: string | null | undefined): st
   if (!language) return "";
   const normalized = fenceLanguage(language);
   if (CODE_BLOCK_LANGUAGES.has(normalized)) return normalized;
-  return CODE_BLOCK_LANGUAGE_ALIASES[normalized] ?? "";
+  return CODE_BLOCK_LANGUAGE_ALIASES.get(normalized) ?? "";
 }

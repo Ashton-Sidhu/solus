@@ -436,7 +436,8 @@
           >
             {#snippet child({ props })}
               <button
-                {...props}
+                class={props.class}
+                data-slot="breadcrumb-link"
                 type="button"
                 title="Switch project"
                 aria-haspopup="menu"
@@ -480,7 +481,8 @@
             <Breadcrumb.Link class="{CRUMB_BUTTON} max-w-full">
               {#snippet child({ props })}
                 <button
-                  {...props}
+                  class={props.class}
+                  data-slot="breadcrumb-link"
                   type="button"
                   aria-haspopup="menu"
                   aria-expanded={menu === "task"}
@@ -630,7 +632,8 @@
             <Breadcrumb.Link class="{CRUMB_BUTTON} max-w-full gap-[0.4375rem]">
               {#snippet child({ props })}
                 <button
-                  {...props}
+                  class={props.class}
+                  data-slot="breadcrumb-link"
                   type="button"
                   aria-haspopup="menu"
                   aria-expanded={menu === "session"}

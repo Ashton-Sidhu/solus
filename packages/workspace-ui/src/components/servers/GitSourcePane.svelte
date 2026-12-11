@@ -25,7 +25,7 @@
 
   const layer = getPopoverLayer();
 
-  let inputEl: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
+  let inputEl: HTMLInputElement | null = $state(null);
   let paneEl: HTMLDivElement | null = $state(null);
   let listEl: HTMLDivElement | null = $state(null);
   let protocolMenuOpen = $state(false);

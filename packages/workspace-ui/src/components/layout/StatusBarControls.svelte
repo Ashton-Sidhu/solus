@@ -229,7 +229,7 @@
         {:else}
           <GitBranchIcon size={16} class="shrink-0 opacity-70" />
         {/if}
-        <MiddleTruncate value={displayBranchLabel} showTitle={false} class="font-medium" />
+        <MiddleTruncate value={displayBranchLabel ?? displayBranch} showTitle={false} class="font-medium" />
         {#if creatingWorktree || worktreeModePending}
           <GitForkIcon
             size={9}

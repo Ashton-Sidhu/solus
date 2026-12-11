@@ -188,7 +188,7 @@
       padding: "var(--plain-editor-padding, 0.9375rem 0 0.9375rem 0.25rem)",
       paddingRight: untrack(() => (mic && micPlacement === "inside"))
         ? "4.25rem"
-        : undefined,
+        : null,
       wordBreak: "break-word",
       whiteSpace: "pre-wrap",
     },

@@ -161,9 +161,11 @@ export function updateListStatusSelection(
   return options.map((option) => option.value).filter((status) => next.has(status))
 }
 
+const timestampSchema = z.union([z.number(), z.string().transform((value) => Date.parse(value))])
+
 export function compactRelativeTime(at: number | string | undefined, now: number): string {
-  const numericAt = z.number().safeParse(at)
-  const ms = numericAt.success ? numericAt.data : at ? Date.parse(at) : NaN
+  const parsed = timestampSchema.safeParse(at)
+  const ms = parsed.success ? parsed.data : NaN
   if (!Number.isFinite(ms)) return ''
   const seconds = Math.max(0, Math.round((now - ms) / 1000))
   if (seconds < 60) return 'now'
@@ -196,8 +198,8 @@ export function compactCount(value: number): string {
 }
 
 export function absoluteTime(at: number | string | undefined): string | undefined {
-  const numericAt = z.number().safeParse(at)
-  const ms = numericAt.success ? numericAt.data : at ? Date.parse(at) : NaN
+  const parsed = timestampSchema.safeParse(at)
+  const ms = parsed.success ? parsed.data : NaN
   if (!Number.isFinite(ms)) return undefined
   return new Date(ms).toLocaleString()
 }

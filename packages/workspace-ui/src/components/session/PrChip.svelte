@@ -90,15 +90,17 @@
           event.stopPropagation();
           // One pull request: Enter and Space open it, as a click does.
           if (!hasMenu && (event.key === "Enter" || event.key === " ")) return;
-          props.onkeydown?.(event);
+          if (typeof props.onkeydown === "function") props.onkeydown(event);
         }}
         onpointerdown={(event) => {
           event.stopPropagation();
-          if (hasMenu) props.onpointerdown?.(event);
+          if (hasMenu && typeof props.onpointerdown === "function") props.onpointerdown(event);
         }}
         onclick={(event) => {
           event.stopPropagation();
-          if (hasMenu) props.onclick?.(event);
+          if (hasMenu) {
+            if (typeof props.onclick === "function") props.onclick(event);
+          }
           else if (choices[0] && !openChoiceExternal(choices[0], event)) onOpen(choices[0]);
         }}
         oncontextmenu={(event) => {

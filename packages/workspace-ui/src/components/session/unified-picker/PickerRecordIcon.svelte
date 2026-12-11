@@ -17,7 +17,7 @@
 </script>
 
 {#if record.type === "work"}
-  {#if record.item.glyph === "artifact" || record.item.glyph === "app"}
+  {#if record.item.glyph === "artifact"}
     <ArtifactIcon {size} />
   {:else if record.item.glyph === "slides"}
     <PresentationIcon {size} />

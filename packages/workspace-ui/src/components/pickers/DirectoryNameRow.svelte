@@ -17,7 +17,7 @@
 
   let { id, entry, name, problem, isBusy, onInput, onCommit, onCancel }: Props = $props();
 
-  let inputEl: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
+  let inputEl: HTMLInputElement | null = $state(null);
 
   $effect(() => {
     const input = inputEl;

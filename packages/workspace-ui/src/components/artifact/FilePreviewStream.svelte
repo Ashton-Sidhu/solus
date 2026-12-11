@@ -364,7 +364,7 @@
     }
   }
 
-  function buildOptions(): FileOptions<AnnotationMeta> {
+  function buildOptions(): FileOptions<AnnotationMeta, undefined> {
     return {
       theme: getDiffThemeName(isDark),
       themeType: isDark ? "dark" : "light",

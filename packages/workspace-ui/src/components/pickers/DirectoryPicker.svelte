@@ -124,7 +124,7 @@
   let nameDraft = $state("");
   let popoverEl: HTMLDivElement | null = $state(null);
   const resizable = new ResizableModal("directory-picker");
-  let pathInputEl: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
+  let pathInputEl: HTMLInputElement | null = $state(null);
   let listHeight = $state(0);
   let contextMenu = $state<{ x: number; y: number; entry: DirectoryEntry | null } | null>(null);
   const history = new BrowseHistory();

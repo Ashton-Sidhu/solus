@@ -35,7 +35,7 @@
 
 	const field = createFieldDictation({
 		getRef: () => ref,
-		getDisabled: () => disabled,
+		getDisabled: () => disabled ?? false,
 		getEnabled: () => dictation,
 		getOnSubmit: () => onSubmit,
 		getSubmitOn: () => submitOn,

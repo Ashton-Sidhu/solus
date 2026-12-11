@@ -187,8 +187,8 @@
           <!-- svelte-ignore a11y_autofocus -->
           <Textarea
             bind:value={objectiveDraft}
-            maxlength="4000"
-            rows="4"
+            maxlength={4000}
+            rows={4}
             autofocus
             aria-label="Goal objective"
             class="w-full resize-y rounded-md border border-[color-mix(in_srgb,var(--solus-text-primary)_12%,transparent)] bg-transparent px-1.5 py-1 text-chrome-dense leading-5 text-(--solus-text-primary) outline-none focus:border-[color-mix(in_srgb,var(--solus-accent)_55%,transparent)]"

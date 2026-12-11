@@ -143,7 +143,7 @@ export class TasksPageView {
     return sortTasks(rows, this.sort)
   })
 
-  readonly awaitingProvider: boolean = $derived(this.visibleTasks.length === 0 && this.#input.providerSearch.searching)
+  readonly awaitingProvider: boolean = $derived.by(() => this.visibleTasks.length === 0 && this.#input.providerSearch.searching)
 
   readonly boardUnfiltered: boolean = $derived(
     !this.query.trim() && this.involvement === 'all' && !this.runningOnly && !this.overdueOnly && !this.assignedOnly && !this.assignee,

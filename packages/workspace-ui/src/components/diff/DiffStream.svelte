@@ -3,6 +3,7 @@
   import {
     CodeView,
     type CodeViewDiffItem,
+    type CodeViewOptions,
     type FileDiffContentsLoader,
     type FileDiffMetadata,
     type SelectedLineRange,
@@ -47,13 +48,6 @@
   const DIFF_HEADER_HEIGHT = 40;
   const DIFF_HEADER_HEIGHT_COMPACT = 36;
   const DIFF_HEADER_HEIGHT_PHONE = 32;
-  const diffHeaderHeight = $derived(
-    isStackedPane(panelWidth)
-      ? DIFF_HEADER_HEIGHT_PHONE
-      : isCompactPane(panelWidth)
-        ? DIFF_HEADER_HEIGHT_COMPACT
-        : DIFF_HEADER_HEIGHT,
-  );
 
   function mapSide(side: SelectionSide | undefined): "old" | "new" {
     return side === "deletions" ? "old" : "new";
@@ -140,6 +134,14 @@
     symbolAvailability,
     viewedFiles = null,
   }: Props = $props();
+
+  const diffHeaderHeight = $derived(
+    isStackedPane(panelWidth)
+      ? DIFF_HEADER_HEIGHT_PHONE
+      : isCompactPane(panelWidth)
+        ? DIFF_HEADER_HEIGHT_COMPACT
+        : DIFF_HEADER_HEIGHT,
+  );
 
   const draft = getInlineCommentDraft();
 
@@ -497,7 +499,7 @@
     paintItemBackgrounds();
   }
 
-  function buildOptions() {
+  function buildOptions(): CodeViewOptions<AnnotationMeta, undefined> {
     return {
       ...diffRenderOptions({
         isDark,
@@ -524,12 +526,12 @@
         scheduleFindRepaint();
       },
       renderHeaderPrefix: (
-        _fileDiff: FileDiffMetadata,
-        context: { item: { id: string } },
+        _file,
+        context,
       ) => buildHeaderPrefix(context.item.id),
       renderHeaderMetadata: (
-        _fileDiff: FileDiffMetadata,
-        context: { item: { id: string } },
+        _file,
+        context,
       ) => buildHeaderMetadata(context.item.id),
       renderAnnotation: (annotation: { metadata: AnnotationMeta }) => {
         if (annotation.metadata.kind === "draft") {

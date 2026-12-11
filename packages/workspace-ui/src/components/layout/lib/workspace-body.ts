@@ -1,6 +1,6 @@
 import type { RouteRef } from '../../../contexts/workspace/routing/route-registry'
 import { activeSurface, type PaneEntry, type PaneId } from '../../../contexts/workspace/routing/location'
-import type { Tab } from '@solus/contracts/types'
+import type { Session, Tab } from '@solus/contracts/types'
 import { checkoutPlace } from '../../../contexts/workspace/run-location'
 
 export const MIN_PRIMARY_PANE_WIDTH = 400

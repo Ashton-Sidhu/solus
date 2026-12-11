@@ -66,7 +66,7 @@ function searchableTextNodes(root: HTMLElement): Text[] {
         ".solus-token__copy-only, [data-solus-ui], [aria-hidden='true']",
       );
       if (
-        !node.data ||
+        !(node instanceof Text) || !node.data ||
         (excluded && root.contains(excluded)) ||
         (parent?.closest("button") && !parent.closest(".solus-token"))
       ) {
@@ -178,7 +178,7 @@ export class ConversationFindHighlighter {
       for (let occurrence = 0; occurrence < ranges.length; occurrence++) {
         const range = ranges[occurrence];
         if (
-          this.active?.messageId === messageId &&
+          this.active && this.active.messageId === messageId &&
           this.active.occurrence === occurrence
         ) {
           current.add(range);

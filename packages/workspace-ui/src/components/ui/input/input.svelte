@@ -9,7 +9,8 @@
 
 	type Props = WithElementRef<
 		Omit<HTMLInputAttributes, "type"> &
-			({ type: "file"; files?: FileList } | { type?: InputType; files?: undefined })
+			({ type: "file"; files?: FileList } | { type?: InputType; files?: undefined }),
+		HTMLInputElement
 	> & {
 		dictation?: boolean;
 		mic?: boolean;
@@ -52,7 +53,7 @@
 	);
 	const field = createFieldDictation({
 		getRef: () => ref,
-		getDisabled: () => disabled,
+		getDisabled: () => disabled ?? false,
 		getEnabled: () => dictationOn,
 		getOnSubmit: () => onSubmit,
 		getSubmitOn: () => submitOn,

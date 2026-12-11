@@ -236,8 +236,8 @@ export function insertReference(
       return insertWorkReference(editor, attrs, triggerPattern);
     }
     case "pr": {
-      const { kind: _, ...attrs } = token;
-      return insertPrReference(editor, attrs, triggerPattern);
+      const { number, title, repo, cwd } = token;
+      return insertPrReference(editor, { number, title, repo: repo ?? null, cwd: cwd ?? null }, triggerPattern);
     }
     case "slash": {
       const { kind: _, ...attrs } = token;

@@ -28,6 +28,8 @@ export function turnRefusalCopy(code: TurnRefusal, input: { signedIn: boolean; a
       return { title: 'This machine cannot act for you yet', hint: 'Sign in to Solus again so this machine can act for you, then send again.', action: 'sign-in' }
     case 'WORKSPACE_PREPARING':
       return { title: 'Setting up your workspace for the first time', hint: 'Send again in a moment.', action: 'none' }
+    case 'SESSION_DIVERGED':
+      return { title: 'This session changed on another host', hint: 'Continue from the latest copy of the session.', action: 'none' }
     case 'PERMISSION_MODE_ABOVE_LIMIT':
       return { title: 'This permission mode is not allowed', hint: 'Lower the mode, then send again.', action: 'lower-mode' }
     case 'PROVIDER_NOT_ALLOWED':

@@ -20,7 +20,7 @@
     layerEl: HTMLElement | null;
     browseKey: string;
     hostChip: Snippet;
-    inputEl?: HTMLInputElement | HTMLTextAreaElement | null;
+    inputEl?: HTMLInputElement | null;
     menuOpen?: boolean;
     onChoose: () => void;
     onCreate: () => void;

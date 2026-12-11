@@ -4,7 +4,7 @@
   import ContentSkeleton from "../ui/ContentSkeleton.svelte";
   import { Folder as FolderIcon } from "@lucide/svelte";
   import { getWorkspaceContext } from '../../contexts'
-  import { requestExpiryText, type AgentId, type PermissionRequest, type PermissionOption } from '@solus/contracts/types'
+  import { requestExpiryText, type AgentId, type PermissionRequest } from '@solus/contracts/types'
   import { abbreviateHome } from '../../lib/paths'
   import CodeBlock from '../ui/CodeBlock.svelte'
   import { fileChangePreviews } from './lib/fileChangePreview'
@@ -79,6 +79,7 @@
   const isEdit = $derived(permission.toolTitle === 'Edit')
   const isWrite = $derived(permission.toolTitle === 'Write')
   const input = $derived(permission.toolInput)
+  const inputPath = $derived(input && 'file_path' in input && typeof input.file_path === 'string' ? input.file_path : 'file')
   const editChanges = $derived(fileChangePreviews(input))
   const hasEditStringDetails = $derived.by(() => {
     const parsed = editStringDetailsSchema.safeParse(input)
@@ -104,7 +105,7 @@
     else void session.controls.respondPermission(tabId, permission.questionId, optionId).then((answered) => { if (!answered) responded = false })
   }
 
-  function classFor(option: PermissionOption): string {
+  function classFor(option: PermissionRequest['options'][number]): string {
     if (option === actions.affirmative) return 'interrupt-pill is-filled'
     if (option === actions.escape) return 'interrupt-pill is-text is-deny'
     return 'interrupt-pill'
@@ -190,7 +191,7 @@
   {:else if isEdit && input && hasEditStringDetails}
     {@const oldStr = typeof input.old_string === 'string' ? input.old_string : ''}
     {@const newStr = typeof input.new_string === 'string' ? input.new_string : ''}
-    {@const filePath = typeof input.file_path === 'string' ? input.file_path : 'file'}
+    {@const filePath = inputPath}
     <div class="interrupt-payload">
       <div class="interrupt-payload-bar">
         <span class="interrupt-payload-label" title={filePath}>{permissionFileLabel(filePath, cwd)}</span>
@@ -206,8 +207,8 @@
     </div>
   {/if}
 
-  {#if isWrite && input && typeof input.content === 'string'}
-    {@const filePath = typeof input.file_path === 'string' ? input.file_path : 'file'}
+  {#if isWrite && input && 'content' in input && typeof input.content === 'string'}
+    {@const filePath = inputPath}
     {@const contents = input.content}
     <div class="interrupt-payload">
       <div class="interrupt-payload-bar">

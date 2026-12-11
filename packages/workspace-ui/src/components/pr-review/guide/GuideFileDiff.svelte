@@ -39,7 +39,7 @@
     | { kind: "comment"; comment: DiffComment }
     | { kind: "draft" };
 
-  const DRAFT_META: AnnotationMeta = { kind: "draft" };
+  const DRAFT_META = { kind: "draft" } satisfies AnnotationMeta;
 
   let {
     patch,
@@ -58,7 +58,7 @@
     onSaveComment?: (comment: GuideDiffCommentSave) => void;
     onDeleteComment?: (id: string) => void;
     moveAnalysis?: DiffMoveAnalysis;
-    hunkSeparators?: HunkSeparators;
+    hunkSeparators?: Exclude<HunkSeparators, "custom">;
   } = $props();
 
   const theme = getSettingsContext();
@@ -129,7 +129,7 @@
 
   function buildAnnotations(): DiffLineAnnotation<AnnotationMeta>[] {
     if (!commentsEnabled) return [];
-    const out = comments
+    const out: DiffLineAnnotation<AnnotationMeta>[] = comments
       .filter((c) => c.id !== draft.editingCommentId)
       .map(
         (c) =>

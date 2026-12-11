@@ -104,7 +104,7 @@
 
   function beginEdit(prompt: OutboundPrompt) {
     const context = session.ctxFor(tabId);
-    const provider = prompt.provider ?? context.session.provider ?? context.settings.activeAgent;
+    const provider = prompt.provider ?? context.session.provider ?? session.settings.activeAgent;
     const modelConfig = prompt.modelConfig ?? {
       modelId: context.statusBar.model || null,
       reasoningEffort: context.statusBar.reasoningEffort,

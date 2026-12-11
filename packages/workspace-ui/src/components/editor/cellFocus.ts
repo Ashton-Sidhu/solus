@@ -22,7 +22,6 @@ export const CellFocus = Extension.create({
               const role = node.type.spec.tableRole
               if (role !== 'cell' && role !== 'header_cell') continue
               const pos = $from.before(depth)
-              // @ts-expect-error Bun resolved duplicate ProseMirror package identities.
               return DecorationSet.create(state.doc, [
                 Decoration.node(pos, pos + node.nodeSize, { class: 'doc-cell-focus' }),
               ])

@@ -40,7 +40,7 @@
   const layer = getPopoverLayer();
 
   let dialogEl: HTMLDivElement | null = $state(null);
-  let inputEl: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
+  let inputEl: HTMLInputElement | null = $state(null);
   let hostMenuOpen = $state(false);
   let protocolMenuOpen = $state(false);
   let projectMenuOpen = $state(false);

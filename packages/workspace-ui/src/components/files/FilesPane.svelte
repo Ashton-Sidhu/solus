@@ -418,7 +418,7 @@
     try {
       for (let parent = parentDirectoryOf(path); parent; parent = parentDirectoryOf(parent.slice(0, -1))) {
         const directory = treeInstance.getItem(parent);
-        if (directory?.isDirectory()) directory.expand();
+        if (directory && "expand" in directory) directory.expand();
       }
       const current = treeInstance.getSelectedPaths();
       if (current.length === 1 && current[0] === path) {

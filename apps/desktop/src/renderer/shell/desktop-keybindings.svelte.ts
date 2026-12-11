@@ -145,8 +145,12 @@ export function installDesktopKeybindings(
     requestInputFocus();
   }
 
-  useKeybinding("global.next-tab", () => session.moveBetweenSurfaces(1) || navigateTab(1));
-  useKeybinding("global.prev-tab", () => session.moveBetweenSurfaces(-1) || navigateTab(-1));
+  useKeybinding("global.next-tab", () => {
+    if (!session.moveBetweenSurfaces(1)) navigateTab(1);
+  });
+  useKeybinding("global.prev-tab", () => {
+    if (!session.moveBetweenSurfaces(-1)) navigateTab(-1);
+  });
   useKeybinding("global.next-session", () => {
     void sessionSidebarStore.selectAdjacentRow(1).then(() => requestInputFocus());
   });

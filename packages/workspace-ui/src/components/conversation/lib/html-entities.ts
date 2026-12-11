@@ -1,14 +1,14 @@
-const HTML_ENTITIES = {
-  "&amp;": "&",
-  "&lt;": "<",
-  "&gt;": ">",
-  "&quot;": '"',
-  "&#39;": "'",
-} satisfies Record<string, string>;
+const HTML_ENTITIES = new Map([
+  ["&amp;", "&"],
+  ["&lt;", "<"],
+  ["&gt;", ">"],
+  ["&quot;", '"'],
+  ["&#39;", "'"],
+]);
 
 export function decodeHtmlEntities(text: string): string {
   return text.replace(
     /&(?:amp|lt|gt|quot|#39);/g,
-    (entity) => HTML_ENTITIES[entity],
+    (entity) => HTML_ENTITIES.get(entity) ?? entity,
   );
 }

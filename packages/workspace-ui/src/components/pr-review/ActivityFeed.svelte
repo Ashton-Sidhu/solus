@@ -671,7 +671,7 @@
 
           {#if editing}
             <Input
-              bind:this={titleInput}
+              bind:ref={titleInput}
               bind:value={titleDraft}
               class="{showIdentity && !masthead
                 ? 'mt-2'

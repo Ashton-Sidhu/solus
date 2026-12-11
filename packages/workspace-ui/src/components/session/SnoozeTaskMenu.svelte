@@ -47,7 +47,7 @@
   const noteId = $props.id();
   const anchorTarget = $derived(anchor && snoozeAnchorTarget(anchor));
 
-  function focusRow(step: number, from: HTMLElement) {
+  function focusRow(step: number, from: HTMLButtonElement) {
     const rows = [...(rowsEl?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
     const next = rows[(rows.indexOf(from) + step + rows.length) % rows.length];
     next?.focus();
@@ -56,7 +56,7 @@
   function onRowsKeydown(event: KeyboardEvent) {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
-    if (event.target instanceof HTMLElement) {
+    if (event.target instanceof HTMLButtonElement) {
       focusRow(event.key === "ArrowDown" ? 1 : -1, event.target);
     }
   }

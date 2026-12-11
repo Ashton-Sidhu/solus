@@ -7,7 +7,7 @@ import type { PickerRecord } from './picker-records'
 import type { PickerEntry } from './picker-rows'
 
 
-const WORK_KIND_LABELS = { doc: 'Doc', slides: 'Slides', artifact: 'Artifact', app: 'App' } satisfies Record<WorkspaceItem['glyph'], string>
+const WORK_KIND_LABELS = { doc: 'Doc', slides: 'Slides', artifact: 'Artifact' } satisfies Record<WorkspaceItem['glyph'], string>
 
 export function workKindLabel(item: WorkspaceItem): string {
   return WORK_KIND_LABELS[item.glyph]

@@ -310,11 +310,12 @@ export class SessionEventReducer {
       if (event.thoughtId && (event.delta ? !!event.text : !!event.text?.trim())) {
         let indexes = this.thoughtIndexes.get(session)
         if (!indexes) {
-          indexes = new Map()
-          this.thoughtIndexes.set(session, indexes)
+          const initialIndexes = new Map<string, number>()
           session.messages.forEach((row, index) => {
-            if (row.id.startsWith('thought:')) indexes.set(row.id, index)
+            if (row.id.startsWith('thought:')) initialIndexes.set(row.id, index)
           })
+          this.thoughtIndexes.set(session, initialIndexes)
+          indexes = initialIndexes
         }
         const liveId = 'thought:' + event.thoughtId
         const savedId = event.savedThoughtId && 'thought:' + event.savedThoughtId

@@ -17,15 +17,6 @@ interface GoalSyncState {
   mutationTail: Promise<void>
 }
 
-type GoalSession = Session & {
-  agentSessionId: string
-  run: Session['run'] & { provider: 'codex' | 'claude-code' | 'antigravity' }
-}
-
-type CodexGoalSession = GoalSession & {
-  run: Session['run'] & { provider: 'codex' }
-}
-
 export class GoalSync {
   private states = new WeakMap<Session, GoalSyncState>()
 
@@ -48,8 +39,7 @@ export class GoalSync {
   }
 
   create(sessionId: string, objective: string): Promise<ThreadGoal> {
-    const session = this.requireGoalSession(sessionId)
-    const threadId = session.agentSessionId
+    const { session, threadId, provider } = this.requireGoalSession(sessionId)
     const state = this.stateFor(session)
     const revision = ++state.revision
 
@@ -58,7 +48,7 @@ export class GoalSync {
         const goal = await this.deps.apiForSession(sessionId).setThreadGoal(
           { threadId, objective, status: 'active' },
           this.deps.ctxForSession(sessionId),
-          session.run.provider,
+          provider,
         )
         if (this.isCurrent(sessionId, session, threadId) && state.revision === revision) {
           session.goal = goal
@@ -72,8 +62,7 @@ export class GoalSync {
   }
 
   set(sessionId: string, update: Omit<ThreadGoalSetRequest, 'threadId'>): Promise<ThreadGoal> {
-    const session = this.requireCodexSession(sessionId)
-    const threadId = session.agentSessionId
+    const { session, threadId } = this.requireCodexSession(sessionId)
     const state = this.stateFor(session)
     const revision = ++state.revision
 
@@ -103,8 +92,7 @@ export class GoalSync {
   }
 
   clear(sessionId: string): Promise<void> {
-    const session = this.requireCodexSession(sessionId)
-    const threadId = session.agentSessionId
+    const { session, threadId } = this.requireCodexSession(sessionId)
     const state = this.stateFor(session)
     const revision = ++state.revision
 
@@ -171,16 +159,16 @@ export class GoalSync {
     return provider === 'codex' || provider === 'claude-code' || provider === 'antigravity' ? session : undefined
   }
 
-  private requireGoalSession(sessionId: string): GoalSession {
+  private requireGoalSession(sessionId: string) {
     const session = this.goalSession(sessionId)
-    if (!session?.agentSessionId) throw new Error('This session has no active agent thread')
-    return session
+    if (!session?.agentSessionId || !session.run.provider) throw new Error('This session has no active agent thread')
+    return { session, threadId: session.agentSessionId, provider: session.run.provider }
   }
 
-  private requireCodexSession(sessionId: string): CodexGoalSession {
+  private requireCodexSession(sessionId: string) {
     const session = this.codexSession(sessionId)
     if (!session?.agentSessionId) throw new Error('This session has no active Codex thread')
-    return session
+    return { session, threadId: session.agentSessionId }
   }
 
   private isCurrent(sessionId: string, session: Session, threadId: string): boolean {

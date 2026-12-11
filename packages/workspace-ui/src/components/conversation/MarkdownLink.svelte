@@ -312,7 +312,9 @@
           height="12"
           loading="lazy"
           referrerpolicy="no-referrer"
-          onerror={(event) => failedFaviconUrls.add(event.currentTarget.src)}
+          onerror={({ currentTarget }) => {
+            if (currentTarget instanceof HTMLImageElement) failedFaviconUrls.add(currentTarget.src);
+          }}
         />
       {:else}
         <GlobeIcon size="100%" />

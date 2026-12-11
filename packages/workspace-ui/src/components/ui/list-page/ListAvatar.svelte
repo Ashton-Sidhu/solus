@@ -31,7 +31,9 @@
         src={person.avatarUrl}
         alt=""
         class="absolute size-full rounded-full object-cover shadow-[0_0_0_1px_rgba(0,0,0,0.1)_inset] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.1)_inset]"
-        onerror={(event) => (event.currentTarget.style.display = "none")}
+        onerror={({ currentTarget }) => {
+          if (currentTarget instanceof HTMLImageElement) currentTarget.style.display = "none";
+        }}
       />
     {/if}
   {/if}

@@ -20,7 +20,7 @@
   import type { HostApi } from "@solus/client-core/host-api";
   import { localApi } from "@solus/client-core/local-api";
   import type { SessionPullRequestLink } from "@solus/contracts/session-pull-requests";
-  import { projectScopeOf, type IpcContext } from "@solus/contracts/types";
+  import { projectScopeOf, type IpcContext, type MergeMethod } from "@solus/contracts/types";
   import { getPullRequestsContext, getWorkspaceContext } from "../../contexts";
   import type { PullRequest } from "../../contexts/prs/pull-request.svelte";
   import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
@@ -273,7 +273,7 @@
     }
   }
 
-  async function enableAutoMerge(method: Parameters<HostApi["prMerge"]>[2]) {
+  async function enableAutoMerge(method: MergeMethod) {
     if (!detail || merging) return;
     merging = true;
     try {

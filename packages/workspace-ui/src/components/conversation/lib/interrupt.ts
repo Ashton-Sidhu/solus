@@ -1,4 +1,4 @@
-import type { PermissionOption, PermissionRequest, Session } from '@solus/contracts/types'
+import type { PermissionRequest, Session } from '@solus/contracts/types'
 import { z } from 'zod'
 import { toolCallCode, type ToolCallCode } from '@solus/client-core/tool-call-code'
 import { checkoutGit, checkoutPlace } from '../../../contexts/workspace/run-location'
@@ -160,16 +160,12 @@ export function permissionScope(optionId: string, toolTitle: string, agentName: 
   }
 }
 
-export interface PermissionFooterOrder {
-  escape: PermissionOption | null
-  middle: PermissionOption[]
-  affirmative: PermissionOption | null
-}
+type RequestOption = PermissionRequest['options'][number]
 
-export function permissionFooterOrder(options: PermissionOption[]): PermissionFooterOrder {
-  const isDeny = (o: PermissionOption) =>
+export function permissionFooterOrder(options: RequestOption[]) {
+  const isDeny = (o: RequestOption) =>
     o.kind === 'deny' || /\b(deny|no|reject|cancel)\b/i.test(o.label)
-  const isBroadening = (o: PermissionOption) => /\b(always|all|session)\b/i.test(o.label)
+  const isBroadening = (o: RequestOption) => /\b(always|all|session)\b/i.test(o.label)
 
   const escape = options.find(isDeny) ?? null
   const remaining = options.filter((o) => o !== escape)

@@ -21,7 +21,7 @@ import { focusedOwnerWindow, onEveryDocument } from "@solus/workspace-ui/lib/own
 import { setupAgentEvents } from "@solus/workspace-ui/hooks/agentEvents.svelte";
 
 import { serverConnections } from "@solus/client-core/server-connections";
-import { connectionsNav } from "@solus/workspace-ui/components/connections/connections-nav.svelte";
+import { settingsHost } from "@solus/workspace-ui/components/settings/lib/settings-host.svelte";
 import { forwardedHostsStore } from "@solus/workspace-ui/components/connections/forwarded-hosts.store.svelte";
 
 import { subscribeAllHosts } from "@solus/client-core/host-events";
@@ -283,8 +283,8 @@ export function installDesktopRuntime(core: DesktopAppCore) {
           action: {
             label: "Enter password",
             onAction: () => {
-              session.showSettings("api-access", "click");
-              connectionsNav.open(serverId, "access");
+              settingsHost.pick(serverId);
+              session.showSettings("sharing", "click");
             },
           },
         });
@@ -399,7 +399,7 @@ export function installDesktopRuntime(core: DesktopAppCore) {
       const combo =
         settings.keybindings["voice.toggle-recorder"] ??
         defaultCombo(KEYBINDINGS["voice.toggle-recorder"]);
-      if (e.repeat || !eventMatches(e, combo)) return;
+      if (e.repeat || !combo || !eventMatches(e, combo)) return;
       e.preventDefault();
       if (dictation.toggleFocusedRecorder(focusedOwnerWindow()?.document.activeElement ?? null)) {
         e.stopImmediatePropagation();

@@ -241,6 +241,8 @@
   );
 
 
+  const interdiff = $derived(review.interdiff);
+  const isSinceReviewMode = $derived(review.isSinceReviewMode);
   const mapPatch = $derived(
     isSinceReviewMode ? (interdiff?.patch ?? "") : (review.diffPatch ?? ""),
   );
@@ -296,9 +298,6 @@
     void review.pr?.headSha;
     untrack(() => loadInterdiff());
   });
-
-  const interdiff = $derived(review.interdiff);
-  const isSinceReviewMode = $derived(review.isSinceReviewMode);
 
   const commitScope = $derived(review.commitScope);
   $effect(() => {

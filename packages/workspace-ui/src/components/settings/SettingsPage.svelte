@@ -130,7 +130,7 @@
     id: SettingsTab;
     label: string;
     description: string;
-    icon: Component<{ size?: number; class?: string }>;
+    icon: Component<{ size?: number; class?: string; strokeWidth?: number }>;
     group: SettingsNavGroup;
   }
 
@@ -856,7 +856,8 @@
                 <Breadcrumb.Link class="truncate">
                   {#snippet child({ props })}
                     <button
-                      {...props}
+                      class={props.class}
+                      data-slot="breadcrumb-link"
                       type="button"
                       onclick={() => connectionsNav.back()}
                       >{activeTabMeta.label}</button

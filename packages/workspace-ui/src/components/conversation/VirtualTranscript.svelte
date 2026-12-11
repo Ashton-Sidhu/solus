@@ -21,10 +21,6 @@
   } = $props();
 
   const observeProfilePaint = transcriptPaintProfiler();
-  const hasVisibleRows = $derived(active && paintReady && slots.length > 0);
-  $effect(() => {
-    if (hasVisibleRows) return observeProfilePaint(tabId);
-  });
 
   $effect.pre(() => {
     const keys = turns.map((turn) => turn.id);
@@ -39,6 +35,10 @@
   const slots = $derived.by(() => {
     void virtualizer.revision;
     return virtualizer.geometry.slots(virtualizer.range, virtualizer.pinnedKeys);
+  });
+  const hasVisibleRows = $derived(active && paintReady && slots.length > 0);
+  $effect(() => {
+    if (hasVisibleRows) return observeProfilePaint(tabId);
   });
   const trailingSpace = $derived.by(() => {
     void virtualizer.revision;
