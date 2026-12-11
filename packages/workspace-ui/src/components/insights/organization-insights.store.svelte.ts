@@ -41,7 +41,7 @@ export interface OrganizationTurn {
   read: TurnTraceRead | undefined
   rows: TurnRow[]
   onOpenTurn: (traceId: string) => void
-  onOpenSpan: (spanId: string) => void
+  onOpenSpan: (spanId: string | null) => void
 }
 
 export interface OrganizationInsightsPorts {

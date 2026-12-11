@@ -5,15 +5,16 @@
 
   interface Props {
     mountFileTree: (node: HTMLDivElement) => { destroy: () => void };
-    onToggleTree: () => void;
+    onToggleTree?: () => void;
   }
 
   let { mountFileTree, onToggleTree }: Props = $props();
 </script>
 
 <div
-  class="diff-tree-column relative flex h-full w-full flex-col border-l border-(--solus-container-border)"
+  class="diff-tree-column relative flex h-full w-full flex-col {onToggleTree ? 'border-l border-(--solus-container-border)' : ''}"
 >
+  {#if onToggleTree}
   <TooltipUI.Root>
     <TooltipUI.Trigger>
       {#snippet child({ props: tooltipProps })}
@@ -33,6 +34,7 @@
     </TooltipUI.Trigger>
     <TooltipUI.Content value={`Hide file tree (${comboHint("diff-panel.toggle-tree")})`} />
   </TooltipUI.Root>
+  {/if}
   <div
     use:mountFileTree
     class="diff-tree flex-1 min-h-0 overflow-auto"

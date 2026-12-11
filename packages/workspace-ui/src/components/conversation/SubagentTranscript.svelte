@@ -36,10 +36,11 @@
     loadOlder: () => Promise<void>;
     loadAllOlder: () => Promise<void>;
     header?: Snippet;
+    findLabel?: string;
   }
   let {
     messages, running, activityLabel, callId, sessionId, serverId, projectPath, paneId,
-    waitingForHistory = false, hasOlder = false, loadOlder, loadAllOlder, header,
+    waitingForHistory = false, hasOlder = false, loadOlder, loadAllOlder, header, findLabel = "Find in sub-agent",
   }: Props = $props();
 
   const session = getWorkspaceContext();
@@ -74,6 +75,10 @@
   setSessionLinkContext(() => serverId);
   setHtmlBlockOrigin(() => ({ tabId, linkContext, sideRoom: view.size.wideRoom }));
 
+  export function openFind(): void {
+    void view.openFind();
+  }
+
   async function navigateToSourceSession(sourceSessionId: string) {
     if (serverId) await session.revealSession(sourceSessionId, serverId);
   }
@@ -87,7 +92,7 @@
 <TranscriptPane
   {view}
   transcriptId={`subagent:${sessionId}`}
-  findLabel="Find in sub-agent"
+  {findLabel}
   hasFocus={!!paneId && session.router.focusedPaneId === paneId}
   takesFocus
   bottomInset="2.5rem"

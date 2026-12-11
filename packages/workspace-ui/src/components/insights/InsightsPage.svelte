@@ -83,8 +83,8 @@
   import SaveQueryDialog from "./SaveQueryDialog.svelte";
   import SchemaSheet from "./SchemaSheet.svelte";
   import QueryResultChart from "./QueryResultChart.svelte";
-  import TurnDetailPanel from "./TurnDetailPanel.svelte";
-  import TurnDetailSkeleton from "./TurnDetailSkeleton.svelte";
+  import TurnPage from "./turn/TurnPage.svelte";
+  import TurnSkeleton from "./turn/TurnSkeleton.svelte";
   import { lastCompleteTurn } from "./lib/session-summary";
   import TurnList from "./TurnList.svelte";
   import VolumeChart from "./VolumeChart.svelte";
@@ -436,12 +436,13 @@
   const panelOpen = $derived(openTraceId !== null || openSessionId !== null);
 
   let pageWidth = $state(0);
-  let panelFullScreenChoice = $state(false);
+  let showsListBeside = $state(false);
+  let turnPage = $state<ReturnType<typeof TurnPage> | null>(null);
   const roomForSplit = $derived(canSplitDetailPanel(pageWidth));
   let savedPanelWidth = $state(readSavedDetailPanelWidth("insights"));
   const panelWidth = $derived(detailPanelWidth("insights", savedPanelWidth, pageWidth));
   const maxPanelWidth = $derived(clampDetailPanelWidth(Number.POSITIVE_INFINITY, pageWidth));
-  const panelFullScreen = $derived(panelOpen && (panelFullScreenChoice || !roomForSplit));
+  const panelFullScreen = $derived(panelOpen && !(showsListBeside && roomForSplit));
   const splitList = $derived(panelOpen && !panelFullScreen);
 
   const railTurns = $derived.by(() => {
@@ -496,7 +497,7 @@
       read: organization.traceFor(host, trace),
       rows,
       onOpenTurn: (traceId: string) => workspace.openOrganizationInsightsTurn(id, host, traceId),
-      onOpenSpan: (spanId: string) => workspace.openOrganizationInsightsTurn(id, host, trace, spanId),
+      onOpenSpan: (spanId: string | null) => workspace.replaceWithOrganizationInsightsTurn(id, host, trace, spanId ?? undefined),
     };
   });
 
@@ -511,7 +512,6 @@
   }
 
   function closePanel(): void {
-    panelFullScreenChoice = false;
     if (organizationId) workspace.openOrganizationInsights(organizationId);
     else workspace.openInsights();
   }
@@ -519,10 +519,6 @@
   function closePage(): void {
     workspace.router.close("insights");
     requestInputFocus();
-  }
-
-  function toggleFullScreen(): void {
-    panelFullScreenChoice = !panelFullScreenChoice;
   }
 
   useScope("insights", { active: () => open });
@@ -538,8 +534,7 @@
         return;
       }
       if (panelOpen) {
-        if (panelFullScreenChoice && roomForSplit) panelFullScreenChoice = false;
-        else closePanel();
+        if (!turnPage?.closeTopLayer()) closePanel();
         return;
       }
       if (answering) {
@@ -842,11 +837,13 @@
     >
       {#if !panelFullScreen}{@render resizeHandle()}{/if}
       {#if openTraceId}
-        <TurnDetailPanel
+        <TurnPage
+          bind:this={turnPage}
+          {paneId}
           traceId={openTraceId}
           spanId={openSpanId}
           fullScreen={panelFullScreen}
-          onToggleFullScreen={roomForSplit ? toggleFullScreen : undefined}
+          onToggleList={roomForSplit ? () => (showsListBeside = !showsListBeside) : undefined}
           {listLabel}
           onClose={closePanel}
           position={railIndex + 1}
@@ -855,7 +852,7 @@
           organization={organizationTurn}
         />
       {:else}
-        <TurnDetailSkeleton />
+        <div class="px-8 pt-16 @max-[34rem]:px-4"><TurnSkeleton /></div>
       {/if}
     </div>
   {/if}

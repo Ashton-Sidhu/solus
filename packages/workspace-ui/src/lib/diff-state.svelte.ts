@@ -43,7 +43,7 @@ const BINARY_FILE_LINE = /^Binary files (?:"?a\/[^\n]+|\/dev\/null) and (?:"b\/(
 
 interface BinaryFiles { paths: Set<string>; hasGitBinaryPatch: boolean }
 
-function collectBinaryFiles(patch: string): BinaryFiles {
+export function collectBinaryFiles(patch: string): BinaryFiles {
   const paths = new Set<string>()
   BINARY_FILE_LINE.lastIndex = 0
   let match: RegExpExecArray | null
