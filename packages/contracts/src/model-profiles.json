@@ -119,6 +119,14 @@
     }
   },
   "codex": {
+    "gpt-6.3-astra": {
+      "label": "Gpt 6.3 Astra",
+      "reasoningLevels": ["low", "medium", "high", "xhigh", "max", "ultra"],
+      "defaultReasoningEffort": "low",
+      "supportsFastMode": true,
+      "contextWindows": [272000],
+      "defaultContextWindow": 272000
+    },
     "gpt-6.2-astra": {
       "label": "Gpt 6.2 Astra",
       "reasoningLevels": ["low", "medium", "high", "xhigh", "max", "ultra"],
