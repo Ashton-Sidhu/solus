@@ -1,28 +1,29 @@
-import {
-  sourceControlClients,
-  type ChangeRequestTerminology,
-} from "@t3tools/client-runtime/source-control-clients";
 import type { MenuAction } from "@react-native-menu/menu";
-import type { PullRequestDetail, PullRequestLinkedThreadsResult } from "@t3tools/contracts";
+import { hasMergeConflicts } from "@solus-mobile/features/prs/lib/pull-request-permissions";
+import { GITHUB_TERMS } from "@solus-mobile/lib/source-control/github-links";
+import type { LinkedSession } from "@solus/contracts/linked-sessions";
+import type { PullRequest } from "@solus/contracts/providers";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 
-export type PullRequestAgentTask = "ask" | "explain" | "feedback" | "conflicts" | "watch";
+export type PullRequestAgentTask = "ask" | "explain" | "feedback" | "conflicts";
 
 export function pullRequestAgentThread(
-  threads: PullRequestLinkedThreadsResult["threads"],
+  threads: readonly LinkedSession[],
   threadId?: string,
 ) {
-  if (threadId) return threads.find((thread) => thread.id === threadId);
-  return threads.length === 1 && !threads[0]?.settled && !threads[0]?.archivedAt
+  if (threadId) return threads.find((thread) => thread.sessionId === threadId);
+  return threads.length === 1 &&
+    !threads[0]?.settled &&
+    threads[0]?.archivedAt === null
     ? threads[0]
     : undefined;
 }
 
 export function pullRequestAgentThreadActions(
-  threads: PullRequestLinkedThreadsResult["threads"],
+  threads: readonly LinkedSession[],
   task: PullRequestAgentTask,
   canAsk: boolean,
   resolve: MessageResolver = m,
@@ -31,58 +32,61 @@ export function pullRequestAgentThreadActions(
   const settled: MenuAction[] = [];
   for (const thread of threads) {
     const action = {
-      id: `${task}:${thread.id}`,
+      id: `${task}:${thread.sessionId}`,
       title: thread.title,
-      subtitle: thread.archivedAt
-        ? resolve(msg("Archived thread"))
-        : thread.settled
-          ? resolve(msg("Settled thread"))
-          : resolve(msg("Continue thread")),
+      subtitle:
+        thread.archivedAt !== null
+          ? resolve(msg("Archived thread"))
+          : thread.settled
+            ? resolve(msg("Settled thread"))
+            : resolve(msg("Continue thread")),
       image: "bubble.left.and.bubble.right",
-      attributes: { disabled: task !== "ask" && Boolean(thread.archivedAt) },
+      attributes: { disabled: task !== "ask" && thread.archivedAt !== null },
     };
     (thread.settled ? settled : active).push(action);
   }
   return [
     ...(canAsk
-      ? [{ id: `${task}:new`, title: resolve(msg("Start a new thread")), image: "plus" }]
+      ? [
+          {
+            id: `${task}:new`,
+            title: resolve(msg("Start a new thread")),
+            image: "plus",
+          },
+        ]
       : []),
     ...active,
     ...(settled.length
-      ? [{ id: `${task}:settled`, title: resolve(msg("Settled threads")), subactions: settled }]
+      ? [
+          {
+            id: `${task}:settled`,
+            title: resolve(msg("Settled threads")),
+            subactions: settled,
+          },
+        ]
       : []),
   ];
 }
 
-export function pullRequestAgentPrompt(
-  task: PullRequestAgentTask,
-  terminology: ChangeRequestTerminology,
-): string {
-  const { shortLabel, singular } = terminology;
+export function pullRequestAgentPrompt(task: PullRequestAgentTask): string {
+  const { shortLabel, singular } = GITHUB_TERMS;
   switch (task) {
     case "ask":
       return "";
     case "explain":
-      // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the agent
       return `Explain this ${singular}. Read the diff and walk through its purpose, the changes, the risks, and what I should read closely before approving. Do not change any code.`;
     case "feedback":
-      // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the agent
       return `Address the actionable feedback and failing checks on this ${singular}. Fetch the latest review threads and check results, skip resolved feedback, and verify each finding before changing code. First confirm this thread is on the ${shortLabel}'s branch; if it isn't, prepare the ${shortLabel} in its own worktree. Keep the fixes focused and run the relevant checks.`;
     case "conflicts":
-      // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the agent
       return `Resolve this ${singular}'s conflicts with its base branch. First confirm this thread is on the ${shortLabel}'s branch; if it isn't, prepare the ${shortLabel} in its own worktree. Bring it up to date using this repository's convention, preserve the intent of both sides, and run the relevant checks before pushing.`;
-    case "watch":
-      // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the agent
-      return `Watch this ${singular} for check results, new feedback, and conflicts using T3's pull request watch. End the turn once the watch is armed. When it wakes you, assess what changed and report what needs attention.`;
   }
 }
 
 export function pullRequestAgentActions(
-  pr: PullRequestDetail,
-  canWatch: boolean,
+  pr: PullRequest,
   resolve: MessageResolver = m,
 ) {
-  const term = changeRequestTermKind(sourceControlClients.get(pr.provider).changeRequest);
+  const term = changeRequestTermKind(GITHUB_TERMS);
   return [
     {
       task: "ask",
@@ -93,7 +97,10 @@ export function pullRequestAgentActions(
     {
       task: "explain",
       title: resolve(
-        msg("Explain this {term, select, mr {MR} cr {change request} other {PR}}", { term }),
+        msg(
+          "Explain this {term, select, mr {MR} cr {change request} other {PR}}",
+          { term },
+        ),
       ),
       icon: "book",
       disabled: false,
@@ -108,13 +115,7 @@ export function pullRequestAgentActions(
       task: "conflicts",
       title: resolve(msg("Resolve conflicts")),
       icon: "arrow.triangle.branch",
-      disabled: pr.state !== "open" || pr.mergeability !== "conflicting",
-    },
-    {
-      task: "watch",
-      title: resolve(msg("Watch {term, select, mr {MR} cr {change request} other {PR}}", { term })),
-      icon: "eye",
-      disabled: pr.state !== "open" || !canWatch,
+      disabled: !hasMergeConflicts(pr),
     },
   ] as const;
 }
@@ -122,10 +123,9 @@ export function pullRequestAgentActions(
 export function appendPullRequestAgentPrompt(
   text: string,
   task: PullRequestAgentTask,
-  terminology: ChangeRequestTerminology,
   previousPrompt?: string,
 ): string {
-  const prompt = pullRequestAgentPrompt(task, terminology);
+  const prompt = pullRequestAgentPrompt(task);
   const kept = !previousPrompt
     ? text
     : text === previousPrompt

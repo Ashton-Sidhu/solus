@@ -1,6 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { SubagentHistoryStore } from "@solus/client-core/subagent-history-store";
 import { TranscriptModel } from "@solus-mobile/features/conversation/lib/transcript-model";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -10,17 +8,15 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { SheetHeader } from "../../components/ui/SheetHeader";
-import { hostQueryScopeAtom } from "../../state/host-query-scope";
-import { mobileHost } from "../../state/mobile-host";
-import type { AgentId } from "@solus/contracts/types";
-import { remoteAgentChild } from "../../solus/agent-child-host";
-import { conversationFeed } from "../../solus/conversation-feed";
-import { useSessionStore } from "../../solus/use-session-controller";
+import { useListened } from "@solus-mobile/app/app-context";
+import { solus } from "../../runtime";
+import { useSessionStore } from "./use-session-controller";
 import { ReadOnlyThreadHistory } from "./LinkedThreadSheet";
+import { useTranscriptCopyScope } from "./rows/read-only-feed";
 
 type Target = {
-  environmentId: EnvironmentId;
-  threadId: ThreadId;
+  environmentId: string;
+  threadId: string;
   toolId: string;
   title: string | null;
 };
@@ -31,20 +27,21 @@ export function ProviderAgentTranscript({ route }: StaticScreenProps<Target>) {
   const navigation = useNavigation();
   const store = useSessionStore(target);
   const controller = store?.controller;
-  const host = useAtomValue(mobileHost(target.environmentId));
-  const scope = useAtomValue(hostQueryScopeAtom(target.environmentId));
+  const api = useListened(solus.connections.changes, () => {
+    const connection = solus.connections.existing(target.environmentId);
+    return connection?.state.readiness === "ready" &&
+      solus.connections.may(target.environmentId, "host.use")
+      ? connection.api
+      : null;
+  });
+  const scope = useListened(
+    solus.connections.changes,
+    () => solus.connections.state(target.environmentId)?.sessionGeneration ?? null,
+  );
   const source = controller?.historySource;
   const history = useMemo(
-    () =>
-      host && source && new SubagentHistoryStore(host.api, { ...source, toolId: target.toolId }),
-    [host, scope, target.toolId, source?.sessionId, source?.provider, source?.projectPath],
-  );
-  const readToolInput = useCallback(
-    async (key: string) => {
-      if (!controller) throw new Error("The session is unavailable.");
-      return controller.readToolInput(key);
-    },
-    [controller],
+    () => api && source && new SubagentHistoryStore(api, { ...source, toolId: target.toolId }),
+    [api, scope, target.toolId, source?.sessionId, source?.provider, source?.projectPath],
   );
   return (
     <View className="flex-1 bg-sheet">
@@ -59,10 +56,8 @@ export function ProviderAgentTranscript({ route }: StaticScreenProps<Target>) {
             history={history}
             sessionId={target.threadId}
             environmentId={target.environmentId}
-            provider={controller.run.provider}
             store={store}
             toolId={target.toolId}
-            readToolInput={readToolInput}
           />
         ) : (
           <EmptyState
@@ -79,18 +74,14 @@ function Transcript({
   history,
   sessionId,
   environmentId,
-  provider,
-  readToolInput,
   store,
   toolId,
 }: {
   history: SubagentHistoryStore;
   sessionId: string;
-  environmentId: EnvironmentId;
-  provider: AgentId;
+  environmentId: string;
   store: NonNullable<ReturnType<typeof useSessionStore>>;
   toolId: string;
-  readToolInput: (key: string) => Promise<string>;
 }) {
   const gt = useGT();
   const state = useSyncExternalStore(history.subscribe, history.read);
@@ -111,19 +102,16 @@ function Transcript({
   useEffect(() => {
     void history.load();
   }, [history]);
-  const feed = useMemo(() => {
-    const model = liveChild?.children ?? TranscriptModel.fromHistory(sessionId, state.page);
-    return conversationFeed(
-      { item: (key) => model.items.get(key), subscribeFeedItems: () => () => {} },
-      sessionId,
-      () => null,
-      async () => {
-        throw new Error("This attachment is unavailable.");
-      },
-      readToolInput,
-      { provider, child: remoteAgentChild(environmentId) },
-    )(model.order).get();
-  }, [sessionId, state.page, readToolInput, provider, environmentId, liveChild]);
+  const historyModel = useMemo(
+    () => TranscriptModel.fromHistory(sessionId, state.page),
+    [sessionId, state.page],
+  );
+  const scope = useTranscriptCopyScope(
+    environmentId,
+    sessionId,
+    liveChild?.children ?? historyModel,
+    liveChild,
+  );
   const load = (earlier: boolean) => {
     setOlder(earlier);
     return history.load(earlier);
@@ -133,7 +121,7 @@ function Transcript({
       <ReadOnlyThreadHistory
         label={gt("host")}
         view={{
-          feed,
+          scope,
           ready: !!liveChild || state.phase === "ready" || state.page.messages.length > 0,
           paging: state.phase === "loading",
           hasOlder: !!state.page.before,

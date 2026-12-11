@@ -1,18 +1,12 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { Button } from "../../components/ui/Button";
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import * as Dialog from "../../components/ui/Dialog";
-import previewStreamScript from "@t3tools/mobile-preview-stream";
 import {
-  previewStreamControlLabel,
-  previewStreamHostSetupMessage,
-  type PreviewStreamControl,
-  type PreviewStreamDownload,
-  type PreviewStreamFileChooser,
-  type PreviewStreamInput,
-} from "@t3tools/client-runtime/preview/server-browser-stream";
-import type { EnvironmentId, PreviewStreamHostSetup } from "@t3tools/contracts";
+  browserGuestViewport,
+  type BrowserPage,
+  type BrowserSelectMenu,
+} from "@solus/contracts/browser-types";
+import { LegendList } from "@legendapp/list/react-native";
+import * as Clipboard from "expo-clipboard";
 import {
+  useEffect,
   useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
@@ -20,27 +14,29 @@ import {
   useState,
   type Ref,
 } from "react";
-import { msg, useGT, useMessages } from "gt-react-native";
-import { Platform, Pressable, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, View } from "react-native";
 import { WebView } from "react-native-webview";
-import * as Clipboard from "expo-clipboard";
 
+import { solus as app } from "../../runtime";
 import { AppText } from "../../components/ui/AppText";
-import { PdfPreview } from "../../components/PdfPreview";
-import { m } from "../../i18n/messages";
-import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
-import { beginForegroundHandoff } from "../../lib/foreground-handoff";
-import { usePreviewStreamAccess } from "../../state/preview";
-import { previewPromptText } from "./previewPromptText";
-
+import { ControlPill } from "../../components/ui/ControlPill";
+import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
+import { Sheet } from "../../components/ui/Sheet";
+import { BrowserPageRequests } from "./BrowserPageRequests";
+import { browserPageStatusLabel } from "./browserPages";
+import { FrameBridge } from "./frame-bridge";
+import type { BrowserFrameWatch } from "@solus-mobile/features/browser/native-browser";
+import { useListened } from "@solus-mobile/app/app-context";
 import {
+  editableProbeExpression,
   previewStreamDocument,
   previewStreamMessage,
   type PreviewStreamConfiguration,
+  type PreviewStreamInput,
 } from "./preview-stream-document";
+import { previewStreamSource } from "./preview-stream-source.generated";
 
 export interface PreviewStreamRef {
-  readonly command: (input: PreviewStreamInput) => void;
   readonly paste: () => void;
   readonly togglePictureInPicture: () => void;
 }
@@ -50,164 +46,48 @@ export interface PreviewPictureInPictureState {
   readonly active: boolean;
 }
 
-type NativeStreamBridge = {
+type PreviewStreamProps = {
   readonly ref?: Ref<PreviewStreamRef>;
-  readonly onUnauthorized: () => void;
-  readonly onRefused: (delayMs: number) => void;
-  readonly onGone?: () => void;
-  readonly onViewport?: (viewport: { readonly width: number; readonly height: number }) => void;
-  readonly onScrollDirection?: (direction: "up" | "down") => void;
-  readonly onControl?: (control: PreviewStreamControl | null) => void;
+  readonly hostId: string;
+  readonly page: BrowserPage;
+  readonly interactive: boolean;
+  readonly background: string;
+  readonly compact?: boolean;
   readonly onPictureInPicture?: (state: PreviewPictureInPictureState, detail?: string) => void;
   readonly onStreamingChange?: (streaming: boolean) => void;
-  readonly compact?: boolean;
-  readonly pdfUri?: string | null;
+  readonly onScrollDirection?: (direction: "up" | "down") => void;
+  readonly onSize?: (size: { readonly width: number; readonly height: number }) => void;
 };
 
-async function sendFilesToPage(chooser: PreviewStreamFileChooser, pick: boolean) {
-  const body = new FormData();
-  if (pick) {
-    const { getDocumentAsync } = await import("expo-document-picker");
-    const endHandoff = beginForegroundHandoff();
-    let result: Awaited<ReturnType<typeof getDocumentAsync>>;
-    try {
-      result = await getDocumentAsync({ multiple: chooser.multiple, copyToCacheDirectory: true });
-    } finally {
-      endHandoff();
-    }
-    for (const asset of result.canceled ? [] : result.assets) {
-      body.append("file", {
-        uri: asset.uri,
-        name: asset.name,
-        type: asset.mimeType ?? "application/octet-stream",
-      } as unknown as Blob);
-    }
-  }
-  const response = await fetch(chooser.uploadUrl, {
-    method: "POST",
-    body,
-    credentials: chooser.credentials ? "include" : "omit",
-  });
-  if (!response.ok) throw new Error((await response.text()) || m(msg("The upload was refused.")));
+function pageTakesInput(page: BrowserPage): boolean {
+  return !page.basicAuthChallenge && !page.devToolsOpen && page.hostKind !== "none";
 }
 
-function offerDownload(download: PreviewStreamDownload) {
-  Dialog.alert(m(msg("Downloaded {fileName}", { fileName: download.fileName })), undefined, [
-    { text: m(msg("Not now")), style: "cancel" },
-    {
-      text: m(msg("Save or share")),
-      onPress: () =>
-        void downloadAndShareAttachment({
-          url: download.url,
-          attachment: { name: download.fileName, mimeType: "application/octet-stream" },
-          signal: new AbortController().signal,
-        }).catch((cause: unknown) =>
-          Dialog.alert(
-            m(msg("Could not save the download")),
-            cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : undefined,
-          ),
-        ),
-    },
-  ]);
+type StreamStatus = "connecting" | "streaming" | "error";
+
+function showPageRequests(status: StreamStatus, waitingForSignIn: boolean, connected: boolean) {
+  return waitingForSignIn ? connected && status !== "error" : status === "streaming";
 }
 
-const MAX_REFUSALS = 3;
-
-export function PreviewStreamWebView(
-  props: Omit<PreviewStreamConfiguration, "access" | "labels"> &
-    Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
-      readonly environmentId: EnvironmentId;
-      readonly paused?: boolean;
-    },
-) {
-  const { access, error, refresh, retryAfter } = usePreviewStreamAccess(props.environmentId);
-  const gt = useGT();
-  if (access && !props.paused) {
-    return (
-      <AuthorizedPreviewStream
-        {...props}
-        access={access}
-        onUnauthorized={refresh}
-        onRefused={retryAfter}
-      />
-    );
-  }
-  return (
-    <View
-      className={
-        props.compact
-          ? "flex-1 items-center justify-center"
-          : "flex-1 items-center justify-center gap-4 px-6"
-      }
-    >
-      {props.compact || !error ? <AppActivityIndicator colorClassName="accent-icon" /> : null}
-      {!props.compact && (
-        <>
-          <AppText
-            selectable={!!error}
-            className={
-              error ? "text-center text-sm text-foreground-muted" : "text-sm text-foreground-muted"
-            }
-          >
-            {error || gt("Connecting to browser...")}
-          </AppText>
-          {error && (
-            <View className="items-center">
-              <Button label={gt("Retry")} tone="secondary" onPress={refresh} />
-            </View>
-          )}
-        </>
-      )}
-    </View>
-  );
-}
-
-function AuthorizedPreviewStream({
-  ref,
-  ...props
-}: Omit<PreviewStreamConfiguration, "labels"> & NativeStreamBridge) {
-  const gt = useGT();
+export function PreviewStreamWebView({ ref, ...props }: PreviewStreamProps) {
   const [attempt, setAttempt] = useState(0);
-  const [previousAccess, setPreviousAccess] = useState(props.access);
-  if (props.access !== previousAccess) {
-    setPreviousAccess(props.access);
-    setAttempt((current) => current + 1);
-  }
   const processRetried = useRef(false);
-  const unauthorized = useRef(0);
   const configuration = JSON.stringify({
-    access: props.access,
-    threadId: props.threadId,
-    tabId: props.tabId,
     interactive: props.interactive,
     background: props.background,
-    labels: {
-      page: gt("Browser page"),
-      pageInput: gt("Browser page input"),
-      pictureInPictureNotReady: gt("The page has not shown yet. Try again in a moment."),
-      pictureInPictureUnavailable: gt("Picture in picture is unavailable."),
-    },
   } satisfies PreviewStreamConfiguration);
   return (
     <PreviewStreamDocumentView
-      key={`${attempt}:${configuration}`}
+      key={`${attempt}:${props.hostId}:${props.page.browserPageId}:${configuration}`}
       {...props}
       ref={ref}
       configuration={configuration}
-      onUnauthorized={() => {
-        const refusals = ++unauthorized.current;
-        if (refusals >= MAX_REFUSALS) return false;
-        props.onRefused(refusals === 1 ? 0 : 1_000 * 2 ** (refusals - 1));
-        return true;
-      }}
       onRetry={() => {
         processRetried.current = false;
-        unauthorized.current = 0;
-        props.onUnauthorized();
+        setAttempt((current) => current + 1);
       }}
       onStreaming={() => {
         processRetried.current = false;
-        unauthorized.current = 0;
       }}
       onRecoverProcess={() => {
         if (processRetried.current) return false;
@@ -221,64 +101,48 @@ function AuthorizedPreviewStream({
 
 function PreviewStreamDocumentView({
   ref,
-  configuration,
+  hostId,
+  page,
+  interactive,
   background,
   compact,
-  pdfUri,
-  onUnauthorized,
-  onGone,
-  onViewport,
-  onScrollDirection,
-  onControl,
+  configuration,
   onPictureInPicture,
   onStreamingChange,
+  onSize,
+  onScrollDirection,
   onRetry,
   onStreaming,
   onRecoverProcess,
-}: Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
+}: PreviewStreamProps & {
   readonly configuration: string;
-  readonly background: string;
-  readonly onUnauthorized: () => boolean;
   readonly onRetry: () => void;
   readonly onStreaming: () => void;
   readonly onRecoverProcess: () => boolean;
 }) {
   const webView = useRef<WebView<object>>(null);
-  const gt = useGT();
-  const messages = useMessages();
   const active = useRef(false);
   const failed = useRef(false);
   const bootstrapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [status, setStatus] = useState<"connecting" | "streaming" | "error">("connecting");
+  const watch = useRef<BrowserFrameWatch | null>(null);
+  const [status, setStatus] = useState<StreamStatus>("connecting");
   const [error, setError] = useState<string | null>(null);
-  const [gone, setGone] = useState(false);
-  const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
-  const [control, setControl] = useState<PreviewStreamControl | null>(null);
-  const dialogRef = useRef<PreviewStreamControl["dialog"]>(null);
-  const [promptText, setPromptText] = useState("");
-  const [fileChooser, setFileChooser] = useState<PreviewStreamFileChooser | null>(null);
-  const answerFileChooser = (pick: boolean) => {
-    const chooser = fileChooser;
-    if (!chooser) return;
-    setFileChooser(null);
-    void sendFilesToPage(chooser, pick).catch((cause: unknown) =>
-      Dialog.alert(
-        m(msg("Could not send the files to the page")),
-        cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : undefined,
-      ),
-    );
-  };
-  const command = (input: PreviewStreamInput) =>
-    webView.current?.injectJavaScript(
-      `window.T3PreviewStream?.command(${JSON.stringify(input)}); true;`,
-    );
-  const paste = () =>
-    void Clipboard.getStringAsync().then(
-      (text) => {
-        if (text) command({ type: "text", text });
-      },
-      () => Dialog.alert(m(msg("Could not read the clipboard"))),
-    );
+  const [inputError, setInputError] = useState<string | null>(null);
+  const [selectOffer, setSelectOffer] = useState<BrowserSelectMenu | null>(null);
+  const clickSequence = useRef(0);
+  const { browserPageId } = page;
+  const takesInput = interactive && pageTakesInput(page);
+  const connected = useListened(
+    app.connections.changes,
+    () => app.connections.readiness(hostId).readiness === "ready",
+  );
+  const canOfferMenu = takesInput && connected && !compact;
+  const selectMenu =
+    canOfferMenu && status === "streaming" && selectOffer?.id === page.selectMenuId
+      ? selectOffer
+      : null;
+  const inject = (script: string) => webView.current?.injectJavaScript(`${script}; true;`);
+  const bridge = useRef<FrameBridge | null>(null);
   const clearBootstrapTimer = () => {
     if (bootstrapTimer.current === null) return;
     clearTimeout(bootstrapTimer.current);
@@ -288,68 +152,116 @@ function PreviewStreamDocumentView({
     if (!active.current || failed.current) return;
     failed.current = true;
     clearBootstrapTimer();
-    webView.current?.injectJavaScript("window.T3PreviewStream?.stop(); true;");
+    watch.current?.stop();
+    watch.current = null;
+    bridge.current?.reset();
+    inject("window.SolusPreviewStream?.stop()");
     onStreamingChange?.(false);
-    setControl(null);
-    setFileChooser(null);
-    onControl?.(null);
     setError(message);
     setStatus("error");
   };
   const bootstrapTimedOut = useEffectEvent(() =>
-    fail(m(msg("Browser viewer could not start. Reconnect to try again."))),
+    fail("Browser viewer could not start. Reconnect to try again."),
   );
-  const streamEnded = useEffectEvent(() => {
-    onStreamingChange?.(false);
-    onControl?.(null);
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the bootstrap timeout and stops the WebView stream when this view unmounts
+  const streamEnded = useEffectEvent(() => onStreamingChange?.(false));
   useLayoutEffect(() => {
     active.current = true;
     const view = webView.current;
-    bootstrapTimer.current = setTimeout(bootstrapTimedOut, 15_000);
+    bridge.current = new FrameBridge((seq, base64) =>
+      view?.injectJavaScript(`window.SolusPreviewStream?.frame(${seq},"${base64}"); true;`),
+    );
     return () => {
-      if (bootstrapTimer.current !== null) clearTimeout(bootstrapTimer.current);
-      bootstrapTimer.current = null;
       active.current = false;
-      view?.injectJavaScript("window.T3PreviewStream?.stop(); true;");
+      watch.current?.stop();
+      watch.current = null;
+      bridge.current?.reset();
+      view?.injectJavaScript("window.SolusPreviewStream?.stop(); true;");
       streamEnded();
     };
   }, []);
-  const source = {
-    html: previewStreamDocument(
-      configuration,
-      previewStreamScript,
-      gt("Browser viewer stopped unexpectedly."),
-    ),
+  const waitingForSignIn = page.basicAuthChallenge != null;
+  useEffect(() => {
+    if (status !== "connecting" || waitingForSignIn) return;
+    bootstrapTimer.current = setTimeout(bootstrapTimedOut, 15_000);
+    return clearBootstrapTimer;
+  }, [status, waitingForSignIn]);
+  const { width: viewportWidth, height: viewportHeight } = browserGuestViewport(page);
+  useEffect(() => {
+    inject(`window.SolusPreviewStream?.viewport(${viewportWidth},${viewportHeight})`);
+  }, [viewportWidth, viewportHeight]);
+  useEffect(() => {
+    inject(`window.SolusPreviewStream?.enabled(${JSON.stringify(takesInput)})`);
+  }, [takesInput]);
+  useLayoutEffect(() => {
+    if (!canOfferMenu) {
+      clickSequence.current++;
+      setSelectOffer(null);
+    }
+  }, [canOfferMenu]);
+  const [source] = useState(() => ({
+    html: previewStreamDocument(configuration, previewStreamSource),
     baseUrl: Platform.OS === "android" ? "https://localhost/" : "file:///",
-  };
-  useImperativeHandle(ref, () => ({
-    command,
-    paste,
-    togglePictureInPicture: () =>
-      webView.current?.injectJavaScript("window.T3PreviewStream?.pictureInPicture(); true;"),
   }));
+  const send = (op: Parameters<typeof app.browser.interact>[2]) => {
+    const sequence = op.kind === "clickAt" ? ++clickSequence.current : null;
+    return app.browser.interact(hostId, browserPageId, op).then(
+      (result) => {
+        if (!active.current || failed.current) return;
+        setInputError(result.ok ? null : (result.message ?? "The page did not take the input."));
+        if (sequence !== null && sequence === clickSequence.current) {
+          setSelectOffer(result.selectMenu ?? null);
+        }
+      },
+      (cause: unknown) => setInputError(cause instanceof Error ? cause.message : String(cause)),
+    );
+  };
+  const answerSelectMenu = (id: string, index: number | null) => {
+    if (selectMenu?.id !== id) return;
+    setSelectOffer((current) => (current?.id === id ? null : current));
+    void send({ kind: "answerSelectMenu", id, index });
+  };
+  const forwardInput = (input: PreviewStreamInput) => {
+    if (!takesInput) return;
+    if (input.kind === "scrollAt" && input.deltaY)
+      onScrollDirection?.(input.deltaY > 0 ? "down" : "up");
+    void send(canOfferMenu && input.kind === "clickAt" ? { ...input, selectMenu: true } : input);
+  };
+  const paste = () =>
+    void Clipboard.getStringAsync().then(
+      (text) => {
+        if (text && takesInput) void send({ kind: "insertText", text });
+      },
+      () => Alert.alert("Could not read the clipboard"),
+    );
+  useImperativeHandle(ref, () => ({
+    paste,
+    togglePictureInPicture: () => inject("window.SolusPreviewStream?.pictureInPicture()"),
+  }));
+  const startFrames = () => {
+    if (watch.current) return watch.current;
+    watch.current = app.browser.watchFrames(
+      hostId,
+      browserPageId,
+      (header, data) => bridge.current?.push(header.seq, data),
+      (cause) => fail(cause.message || "This host cannot stream the page."),
+    );
+    return watch.current;
+  };
   const processTerminated = () => {
     if (!active.current || failed.current) return;
-    if (!onRecoverProcess()) fail(m(msg("Browser viewer stopped. Reconnect to try again.")));
+    watch.current?.stop();
+    watch.current = null;
+    bridge.current?.reset();
+    onStreamingChange?.(false);
+    if (!onRecoverProcess()) fail("Browser viewer stopped. Reconnect to try again.");
   };
   return (
     <View className="flex-1" style={{ backgroundColor: background }}>
-      { }
-      {!compact && control?.controller !== "you" ? (
-        <View className="flex-row items-center justify-between gap-2 border-b border-secondary-border px-3 py-2">
-          <AppText className="text-xs text-foreground-muted">
-            {previewStreamControlLabel(control, messages)}
+      {!compact ? (
+        <View className="flex-row items-center gap-2 border-b border-secondary-border px-3 py-2">
+          <AppText numberOfLines={2} className="flex-1 text-xs text-foreground-muted">
+            {inputError ?? browserPageStatusLabel(page)}
           </AppText>
-          {control?.canOperate ? (
-            <Button
-              label={gt("Take control")}
-              tone="secondary"
-              disabled={control.controller === "another-viewer"}
-              onPress={() => command({ type: "takeControl" })}
-            />
-          ) : null}
         </View>
       ) : null}
       <View className="relative flex-1">
@@ -367,8 +279,12 @@ function PreviewStreamDocumentView({
           allowsPictureInPictureMediaPlayback
           mediaPlaybackRequiresUserAction={false}
           style={{ flex: 1, backgroundColor: background }}
-          onError={() => fail(m(msg("Browser viewer could not load. Reconnect to try again.")))}
-          onHttpError={() => fail(m(msg("Browser viewer could not load. Reconnect to try again.")))}
+          onLoad={() => {
+            inject(`window.SolusPreviewStream?.viewport(${viewportWidth},${viewportHeight})`);
+            inject(`window.SolusPreviewStream?.enabled(${JSON.stringify(takesInput)})`);
+          }}
+          onError={() => fail("Browser viewer could not load. Reconnect to try again.")}
+          onHttpError={() => fail("Browser viewer could not load. Reconnect to try again.")}
           onContentProcessDidTerminate={processTerminated}
           onRenderProcessGone={processTerminated}
           onShouldStartLoadWithRequest={(request) =>
@@ -379,168 +295,97 @@ function PreviewStreamDocumentView({
             const message = previewStreamMessage(event.nativeEvent.data);
             if (message === null) return;
             switch (message.type) {
-              case "control": {
-                setControl(message);
-                const previousDialog = dialogRef.current;
-                dialogRef.current = message.dialog;
-                setPromptText((draft) => previewPromptText(previousDialog, message.dialog, draft));
-                onControl?.(message);
+              case "painted":
+                bridge.current?.painted(message.seq);
+                return;
+              case "size":
+                startFrames().setCaps({
+                  maxWidth: Math.ceil(message.width * message.pixelRatio),
+                  maxHeight: Math.ceil(message.height * message.pixelRatio),
+                });
+                onSize?.({ width: message.width, height: message.height });
+                return;
+              case "input":
+                forwardInput(message.input);
+                return;
+              case "probe": {
+                const { x, y } = message;
+                void app.browser
+                  .interact(hostId, browserPageId, {
+                    kind: "evaluate",
+                    expression: editableProbeExpression(x, y),
+                  })
+                  .then(
+                    (result) =>
+                      inject(
+                        `window.SolusPreviewStream?.probeResult(${x},${y},${result.ok && result.value === "true"})`,
+                      ),
+                    () => {},
+                  );
                 return;
               }
-              case "unauthorized":
-                if (!onUnauthorized()) {
-                  fail(
-                    m(msg("This session can't open the browser stream. Reconnect to try again.")),
-                  );
-                }
-                return;
-              case "gone":
-                setGone(true);
-                fail(m(msg("This tab was closed.")));
-                onGone?.();
-                return;
-              case "hostSetup":
-                setHostSetup({ need: message.need, command: message.command });
-                fail(previewStreamHostSetupMessage(message, m));
-                return;
-              case "viewport":
-                onViewport?.(message);
-                return;
-              case "scroll":
-                onScrollDirection?.(message.direction);
-                return;
-              case "clipboard":
-                void Clipboard.setStringAsync(message.text).catch(() => undefined);
-                return;
-              case "download":
-                offerDownload(message);
-                return;
-              case "fileChooser":
-                setFileChooser(message.chooser);
-                return;
               case "pictureInPicture":
                 onPictureInPicture?.(message, message.detail);
                 return;
               case "status":
                 if (message.status !== "connecting") clearBootstrapTimer();
                 if (message.status === "error") {
-                  fail(message.detail ?? m(msg("Browser stream failed.")));
+                  fail(message.detail ?? "Browser stream failed.");
                   return;
                 }
                 setStatus(message.status);
-                if (message.status === "connecting") {
-                  dialogRef.current = null;
-                  setControl(null);
-                  onControl?.(null);
-                }
                 onStreamingChange?.(message.status === "streaming");
                 if (message.status === "streaming") onStreaming();
             }
           }}
         />
-        {pdfUri ? (
-          <View className="absolute inset-0">
-            <PdfPreview key={pdfUri} uri={pdfUri} />
-          </View>
-        ) : null}
       </View>
-      {!compact && fileChooser && control?.controller === "you" ? (
-        <View className="absolute inset-x-3 top-16 gap-3 rounded-xl border border-secondary-border bg-secondary p-4">
-          <AppText className="text-sm text-secondary-foreground">
-            {fileChooser.multiple
-              ? gt("The page asks for files.")
-              : gt("The page asks for a file.")}
-          </AppText>
-          <View className="flex-row justify-end gap-3">
-            <Button label={gt("Cancel")} tone="text" onPress={() => answerFileChooser(false)} />
-            <Button
-              label={fileChooser.multiple ? gt("Choose files") : gt("Choose file")}
-              tone="secondary"
-              onPress={() => answerFileChooser(true)}
-            />
-          </View>
-        </View>
+      {!compact && interactive && showPageRequests(status, waitingForSignIn, connected) ? (
+        <BrowserPageRequests hostId={hostId} page={page} />
       ) : null}
-      {!compact && control?.dialog ? (
-        <View className="absolute inset-x-3 top-16 gap-3 rounded-xl border border-secondary-border bg-secondary p-4">
-          <AppText className="text-sm text-secondary-foreground">{control.dialog.message}</AppText>
-          {control.controller === "you" ? (
-            <>
-              {control.dialog.type === "prompt" ? (
-                <TextInput
-                  accessibilityLabel={gt("Dialog response")}
-                  className="rounded-lg border border-input-border bg-input px-3 py-2 text-foreground"
-                  placeholderTextColorClassName="accent-placeholder"
-                  selectionColorClassName="accent-focus/32"
-                  value={promptText}
-                  onChangeText={setPromptText}
-                />
-              ) : null}
-              <View className="flex-row justify-end gap-3">
-                <Button
-                  label={gt("Dismiss", { $context: "rejects a page dialog" })}
-                  tone="text"
-                  onPress={() => command({ type: "dialog", accept: false })}
-                />
-                <Button
-                  label={gt("Accept", { $context: "accepts a page dialog" })}
-                  tone="secondary"
-                  onPress={() =>
-                    command({
-                      type: "dialog",
-                      accept: true,
-                      ...(control.dialog?.type === "prompt" ? { promptText } : {}),
-                    })
-                  }
-                />
-              </View>
-            </>
-          ) : (
-            <AppText className="text-xs text-foreground-muted">
-              {gt("Take control to respond.")}
-            </AppText>
-          )}
-        </View>
+      {selectMenu ? (
+        <Sheet
+          key={selectMenu.id}
+          title="Choose an option"
+          onClose={() => answerSelectMenu(selectMenu.id, null)}
+        >
+          <LegendList
+            data={selectMenu.options}
+            keyExtractor={(_, index) => String(index)}
+            extraData={selectMenu}
+            estimatedItemSize={48}
+            className="flex-1"
+            nestedScrollEnabled
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={{ padding: 16 }}
+            renderItem={({ item, index }) => (
+              <ListChoiceRow
+                label={item.label}
+                selected={index === selectMenu.selectedIndex}
+                separated={index > 0}
+                disabled={item.disabled}
+                onPress={() => answerSelectMenu(selectMenu.id, index)}
+              />
+            )}
+          />
+        </Sheet>
       ) : null}
       {status !== "streaming" ? (
         <View
           className="absolute inset-0 items-center justify-center gap-4 px-6"
           style={{ backgroundColor: background }}
         >
-          {status === "connecting" ? <AppActivityIndicator colorClassName="accent-icon" /> : null}
+          {status === "connecting" ? <ActivityIndicator colorClassName="accent-icon" /> : null}
           {compact ? null : (
             <AppText
               accessibilityLiveRegion="polite"
               className="text-center text-sm text-foreground-muted"
             >
-              {status === "error" ? error : gt("Connecting to browser...")}
+              {status === "error" ? error : "Connecting to browser..."}
             </AppText>
           )}
-          {status === "error" && hostSetup && !compact ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt("Copy {command}", { command: hostSetup.command })}
-              className="w-full flex-row items-center gap-2 rounded-xl border border-secondary-border bg-secondary px-4 py-3"
-              onPress={() => {
-                void Clipboard.setStringAsync(hostSetup.command).catch(() => undefined);
-              }}
-            >
-              <AppText selectable className="flex-1 font-mono text-sm text-secondary-foreground">
-                {hostSetup.command}
-              </AppText>
-              <AppText className="text-xs text-foreground-muted">
-                {gt("Copy", { $context: "verb" })}
-              </AppText>
-            </Pressable>
-          ) : null}
-          {status === "error" && !gone && !compact ? (
-            <View className="items-center">
-              <Button
-                label={hostSetup ? gt("Try again") : gt("Reconnect")}
-                tone="secondary"
-                onPress={onRetry}
-              />
-            </View>
+          {status === "error" && !compact ? (
+            <ControlPill variant="pill" label="Reconnect" onPress={onRetry} />
           ) : null}
         </View>
       ) : null}

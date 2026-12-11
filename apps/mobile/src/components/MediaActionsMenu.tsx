@@ -3,7 +3,7 @@ import { useGT } from "gt-react-native";
 import type { ReactElement } from "react";
 import { Platform, View, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
 
-import type { useMediaActions } from "../state/mediaActions";
+import type { useMediaActions } from "../features/media/useMediaActions";
 import { SymbolView } from "./ui/AppSymbol";
 import { Menu } from "./ui/Menu";
 

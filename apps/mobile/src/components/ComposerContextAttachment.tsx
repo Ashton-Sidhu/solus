@@ -1,12 +1,10 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { T, useGT } from "gt-react-native";
 import { m } from "../i18n/messages";
 
 import { Button } from "./ui/Button";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
 import * as Dialog from "./ui/Dialog";
-import type { ComposerContextRecord, EnvironmentId } from "@t3tools/contracts";
+import type { ComposerContextRecord } from "@solus-mobile/features/composer/composer-context";
 import { Pressable, View } from "react-native";
 import { Image } from "expo-image";
 import { useId, useState } from "react";
@@ -17,72 +15,69 @@ import {
   useLocalAttachmentPreview,
 } from "../lib/localAttachmentPreview";
 import { downloadAndShareAttachment } from "../lib/attachmentDownload";
-import { assetImageSource } from "../lib/assetImageSource";
-import { useAssetUrlState, useRefreshAssetUrl } from "../state/assets";
+import { composerContextAttachmentAsset } from "../lib/composerContextClipboard";
+import { useHostQuery } from "@solus-mobile/app/use-host-query";
+import { solus } from "../runtime";
 import { AppText as Text } from "./ui/AppText";
 import { FilePreviewModal } from "./ui/FilePreviewModal";
 import { PresentationSource } from "./ui/NativePresentation";
 
 export function ComposerContextAttachment(props: {
   record: Extract<ComposerContextRecord, { attachmentId: string }>;
-  environmentId?: EnvironmentId;
+  environmentId?: string;
   attachment?: DraftComposerAttachment;
 }) {
   const gt = useGT();
   const { record, attachment } = props;
   const shareSourceIdentifier = useId();
-  const resource = {
-    _tag: "attachment" as const,
-    attachmentId: record.attachmentId,
-    fileName: record.name,
-  };
   const local = attachment?.fileUri
     ? (attachment as DraftComposerAttachment & { fileUri: string })
     : undefined;
   const inlineUri = composerAttachmentInlineUri(attachment);
-  const remoteEnvironmentId = local || inlineUri ? null : (props.environmentId ?? null);
-  const asset = useAssetUrlState(remoteEnvironmentId, resource);
-  const refresh = useRefreshAssetUrl(remoteEnvironmentId, resource);
+  const remoteHostId = local || inlineUri ? null : (props.environmentId ?? null);
+  const remoteAsset = composerContextAttachmentAsset(record);
+  const remote = useHostQuery(
+    solus.files.assets,
+    remoteHostId === null ? null : solus.files.assets.key(remoteHostId, remoteAsset),
+  );
   const localPreview = useLocalAttachmentPreview(local ?? null);
   const error = localPreview.error ? gt("The local file is unavailable. Attach it again.") : null;
   const [sharing, setSharing] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const uri = local
-    ? localPreview.uri
-    : (inlineUri ?? (asset._tag === "Success" ? asset.url : null));
+  const uri = local ? localPreview.uri : (inlineUri ?? remote.data?.url ?? null);
   const share = async () => {
     if (sharing) return;
     setSharing(true);
     const controller = new AbortController();
-    const result = await settlePromise(async () => {
+    try {
       if (local) {
         const preview = await loadLocalAttachmentPreview(local, controller.signal);
-        if (!preview) return;
-        const shared = await settlePromise(() =>
-          preview.share(controller.signal, shareSourceIdentifier),
-        );
-        preview.dispose();
-        if (AsyncResult.isFailure(shared)) throw squashAtomCommandFailure(shared);
+        if (preview) {
+          try {
+            await preview.share(controller.signal, shareSourceIdentifier);
+          } finally {
+            preview.dispose();
+          }
+        }
         return;
       }
-      const url = await refresh();
-      if (!url) throw new Error(gt("Reconnect to the environment and try again."));
+      const signed = remoteHostId === null ? null : await solus.files.signAsset(remoteHostId, remoteAsset);
+      if (!signed) throw new Error(gt("Reconnect to the environment and try again."));
       await downloadAndShareAttachment({
-        url,
+        url: signed.url,
         attachment: record,
         signal: controller.signal,
         sourceIdentifier: shareSourceIdentifier,
       });
-    });
-    setSharing(false);
-    if (AsyncResult.isFailure(result)) {
-      const cause = squashAtomCommandFailure(result);
+    } catch (cause) {
       Dialog.alert(
         gt("Could not open attachment"),
         cause instanceof Error
           ? (errorDisplayMessage(cause, m) ?? cause.message)
           : gt("Try again."),
       );
+    } finally {
+      setSharing(false);
     }
   };
   return (
@@ -94,18 +89,14 @@ export function ComposerContextAttachment(props: {
           onPress={() => setPreviewOpen(true)}
         >
           <Image
-            source={
-              remoteEnvironmentId === null
-                ? { uri }
-                : assetImageSource(remoteEnvironmentId, resource, uri)
-            }
+            source={{ uri }}
             style={{ width: "100%", height: 280 }}
             contentFit="contain"
             accessibilityLabel={record.name}
           />
         </Pressable>
       ) : null}
-      {error || (!local && asset._tag === "Failure") ? (
+      {error || remote.error !== null ? (
         <Text className="text-foreground-muted">
           {error ?? <T>Attachment unavailable. Reconnect and try again.</T>}
         </Text>
@@ -131,9 +122,7 @@ export function ComposerContextAttachment(props: {
               mimeType: record.mimeType,
               ...(attachment && isFileBackedComposerAttachment(attachment)
                 ? { attachment }
-                : inlineUri === undefined && props.environmentId
-                  ? { environmentId: props.environmentId, resource }
-                  : { uri }),
+                : { uri }),
             },
           }}
           onRequestClose={() => setPreviewOpen(false)}

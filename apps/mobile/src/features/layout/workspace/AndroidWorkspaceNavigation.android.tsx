@@ -5,7 +5,7 @@ import {
 } from "./navigation-tab-order";
 import { requireNativeView } from "expo";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { CommonActions, useNavigation } from "@react-navigation/native";
+import { CommonActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import {
   Keyboard,
   processColor,
@@ -19,7 +19,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
 import { useToolbarLayout } from "../../../components/ui/useToolbarLayout";
 import { rootNavigationRef } from "../../../lib/rootNavigation";
-import { useWorkspaceConnectionState } from "../../../state/workspace";
+import { useListened } from "@solus-mobile/app/app-context";
+import { solus } from "../../../runtime";
 import { androidWorkspaceNavigationColors } from "./android-workspace-navigation-colors";
 import {
   androidWorkspaceTabNavigationState,
@@ -93,8 +94,9 @@ export function AndroidWorkspaceNavigation(props: {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const toolbar = useToolbarLayout();
-  const connectionState = useWorkspaceConnectionState();
-  const keyboardVisible = useSoftKeyboardShowing();
+  const hasHosts = useListened(solus.registry.changes, () => solus.registry.hosts().length > 0);
+  const focused = useIsFocused();
+  const keyboardVisible = useSoftKeyboardShowing(focused && !props.rail);
   const { layout } = useAdaptiveWorkspaceLayout();
   const { themeAppearance, themeVariables: colors } = useAppearancePreferences();
   const { scale, fabSize } = useAndroidControlSizing();
@@ -115,7 +117,7 @@ export function AndroidWorkspaceNavigation(props: {
     (props.paneWidth ?? window.width) -
     (Math.max(insets.left, FLOATING_TABS.edge) - FLOATING_TABS.edge);
   const metrics = floatingTabsMetrics(tabs.length, scale, fabSize, barWidth, props.fillWidth);
-  if (!rail && keyboardVisible) return null;
+  if (keyboardVisible) return null;
 
   return (
     <View
@@ -137,7 +139,7 @@ export function AndroidWorkspaceNavigation(props: {
         selectedTab={selectedTab}
         dark={themeAppearance === "dark"}
         textScale={scale}
-        newEnabled={connectionState.hasConnections}
+        newEnabled={hasHosts}
         safeAreaTop={toolbar.paddingTop}
         safeAreaBottom={insets.bottom}
         headerHeight={toolbar.height}

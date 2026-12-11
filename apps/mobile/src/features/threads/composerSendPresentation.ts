@@ -1,7 +1,7 @@
 import {
   alternateComposerDispatchAction,
   type ActiveTurnComposerAction,
-} from "@t3tools/client-runtime/state/composer-dispatch";
+} from "@solus-mobile/lib/client/state/composerDispatch";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";

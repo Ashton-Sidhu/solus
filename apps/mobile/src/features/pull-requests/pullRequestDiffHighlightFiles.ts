@@ -1,11 +1,4 @@
-import {
-  squashAtomCommandFailure,
-  type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
-import type {
-  PullRequestDiffFileContentsInput,
-  PullRequestDiffFileContentsResult,
-} from "@t3tools/contracts";
+import type { DiffFile } from "@solus-mobile/features/prs/pull-request-diffs";
 
 import { createNativeReviewDiffSourceLoader } from "../diffs/nativeReviewDiffSource";
 import {
@@ -15,12 +8,8 @@ import {
 } from "../diffs/nativeReviewDiffTrace";
 import type { NativeReviewDiffFile, NativeReviewDiffSource } from "../diffs/nativeReviewDiffTypes";
 import type { ReviewParsedDiff, ReviewRenderableFile } from "../review/reviewModel";
-import type { pullRequestTarget } from "./usePullRequestDiff";
 
-type FetchContents<E> = (request: {
-  readonly environmentId: ReturnType<typeof pullRequestTarget>["environmentId"];
-  readonly input: PullRequestDiffFileContentsInput;
-}) => Promise<AtomCommandResult<PullRequestDiffFileContentsResult, E>>;
+export type FetchDiffContents = (file: DiffFile) => Promise<NativeReviewDiffSource>;
 
 type SourceRequest = () => Promise<NativeReviewDiffSource>;
 
@@ -38,33 +27,16 @@ export function createPullRequestDiffHighlightCache(): { snapshot?: SourceSnapsh
   return {};
 }
 
-export function createPullRequestDiffHighlightFiles<E>(
-  source: {
-    readonly target: ReturnType<typeof pullRequestTarget>;
-    readonly commit?: string;
-  },
+export function createPullRequestDiffHighlightFiles(
+  scope: string,
   parsed: ReviewParsedDiff,
   files: ReadonlyArray<NativeReviewDiffFile>,
-  fetchContents: FetchContents<E>,
+  fetchContents: FetchDiffContents | null,
   cache = createPullRequestDiffHighlightCache(),
 ): ReadonlyArray<NativeReviewDiffFile> {
   if (parsed.kind !== "files" || !parsed.files[0]) return files;
   const byId = new Map(parsed.files.map((file) => [file.id, file]));
-  const { target, commit } = source;
-  traceDiffHighlight("source-target", {
-    environment: diffHighlightTraceHash(target.environmentId),
-    project: diffHighlightTraceHash(target.input.projectId),
-    pr: target.input.number,
-    gitcafe: target.input.host === "git.cafe",
-  });
-  const scope = JSON.stringify([
-    target.environmentId,
-    target.input.projectId,
-    target.input.repository,
-    target.input.number,
-    target.input.host,
-    commit,
-  ]);
+  traceDiffHighlight("source-target", { scope: diffHighlightTraceHash(scope) });
   const firstFile = parsed.files[0];
   let snapshot = cache.snapshot;
   if (!snapshot || snapshot.firstFile !== firstFile || snapshot.scope !== scope) {
@@ -81,6 +53,7 @@ export function createPullRequestDiffHighlightFiles<E>(
     const file = byId.get(nativeFile.id);
     if (!file) return nativeFile;
     const completePatch = parsed.notice === null && !!file.completePatchSource;
+    if (!completePatch && !fetchContents) return nativeFile;
     const cached = requests.get(file);
     if (cached?.completePatch === completePatch)
       return { ...nativeFile, loadContents: (signal) => load(cached.request, signal) };
@@ -91,20 +64,13 @@ export function createPullRequestDiffHighlightFiles<E>(
         oldPath: diffHighlightTraceHash(file.previousPath ?? file.path),
         newPath: diffHighlightTraceHash(file.path),
         changeType: file.changeType,
-        hasCommit: !!commit,
       });
-      const result = await fetchContents({
-        ...target,
-        input: {
-          ...target.input,
-          ...(commit ? { commit } : {}),
-          changeType: file.changeType,
-          oldPath: file.previousPath ?? file.path,
-          newPath: file.path,
-        },
+      if (!fetchContents) throw new Error("This host cannot read file contents.");
+      return fetchContents({
+        changeType: file.changeType,
+        oldPath: file.previousPath ?? file.path,
+        newPath: file.path,
       });
-      if (result._tag !== "Success") throw squashAtomCommandFailure(result);
-      return result.value;
     };
     requests.set(file, { completePatch, request });
     return { ...nativeFile, loadContents: (signal) => load(request, signal) };

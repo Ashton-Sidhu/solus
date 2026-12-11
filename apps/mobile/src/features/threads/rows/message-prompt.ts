@@ -1,0 +1,84 @@
+import { hostNoticeKind } from "@solus/client-core/host-notice";
+import type { QueuedPromptSnapshot } from "@solus/contracts/types";
+import {
+  queuedMessageAttachments,
+  type MessageAttachment,
+} from "@solus-mobile/features/conversation/lib/message-attachments";
+import {
+  savedTurnItems,
+  type TranscriptItem,
+} from "@solus-mobile/features/conversation/lib/transcript-model";
+import { isAttachmentOnlyBootstrapPrompt } from "@solus-mobile/lib/shared/composerContextReferences";
+
+export type PromptItem = Extract<TranscriptItem, { kind: "user" }>;
+
+export type PromptAttribution =
+  | { readonly kind: "own" }
+  | { readonly kind: "suggested"; readonly name: string }
+  | { readonly kind: "host" }
+  | { readonly kind: "agent"; readonly sessionId: string | null; readonly title: string | null }
+  | {
+      readonly kind: "automation";
+      readonly automationId: string | null;
+      readonly name: string | null;
+    };
+
+export function promptAttribution(item: PromptItem): PromptAttribution {
+  if (item.suggestedBy) return { kind: "suggested", name: item.suggestedBy.displayName };
+  const { sender } = item;
+  if (sender?.kind === "automation") {
+    return { kind: "automation", automationId: sender.automationId, name: sender.name ?? null };
+  }
+  if (sender) return { kind: "agent", sessionId: sender.sessionId, title: sender.title ?? null };
+  const saved = savedTurnItems.get(item);
+  if (saved?.type === "user_message" && saved.createdBy === "agent") {
+    if (saved.scheduledTaskId) {
+      return { kind: "automation", automationId: saved.scheduledTaskId, name: null };
+    }
+    if (saved.creationSource === "server") return { kind: "host" };
+    return { kind: "agent", sessionId: saved.senderThreadId ?? null, title: null };
+  }
+  return hostNoticeKind({ content: item.text, via: item.via }) ? { kind: "host" } : { kind: "own" };
+}
+
+export function promptText(text: string, attribution: PromptAttribution): string {
+  return attribution.kind !== "suggested" && isAttachmentOnlyBootstrapPrompt(text) ? "" : text;
+}
+
+export function promptSummaryLine(text: string): string {
+  return (
+    text
+      .split(/\r?\n/)
+      .find((line) => line.trim().length > 0)
+      ?.trim() ?? ""
+  );
+}
+
+export function queuedPromptAttachments(entry: QueuedPromptSnapshot): MessageAttachment[] {
+  const { attachments } = entry;
+  if (!attachments) {
+    return queuedMessageAttachments({
+      ...(entry.images && { imageAttachments: entry.images }),
+      ...(entry.imageRefs && { imageAttachmentRefs: entry.imageRefs }),
+    });
+  }
+  return queuedMessageAttachments({
+    imageAttachments: attachments.flatMap((attachment) =>
+      attachment.type === "image" && attachment.dataUrl
+        ? [{ mimeType: attachment.mimeType ?? "image/png", dataUrl: attachment.dataUrl }]
+        : [],
+    ),
+    imageAttachmentRefs: attachments.flatMap((attachment) =>
+      attachment.type === "image" && !attachment.dataUrl && attachment.hostPath
+        ? [
+            {
+              hostPath: attachment.hostPath,
+              name: attachment.name,
+              mimeType: attachment.mimeType ?? "image/png",
+            },
+          ]
+        : [],
+    ),
+    queueAttachments: attachments,
+  });
+}

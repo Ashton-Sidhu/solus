@@ -2,7 +2,7 @@ import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 
 import type { AppBarAction } from "../../components/ui/AppBar.types";
-import { useContinueBlock } from "../../solus/session-continuation";
+import { useContinueBlock } from "./session-continuation";
 import { continueBlockText } from "./continue-block-text";
 
 export function useContinueOnHostAction(hostId: string, sessionId: string, hidden: boolean): AppBarAction | null {

@@ -1,5 +1,5 @@
-import type { MediaReference } from "@t3tools/client-runtime/media-reference";
-import type { AssetResource, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { MediaReference } from "@solus-mobile/lib/client/mediaReference";
+import type { AssetResource } from "@solus-mobile/lib/client/contracts/assets";
 import type { FileBackedComposerAttachment } from "./composerImages";
 
 export type AttachPreviewFile = (
@@ -20,8 +20,8 @@ export type MediaActionsSource = {
   | { readonly uri: string }
   | { readonly attachment: FileBackedComposerAttachment }
   | {
-      readonly environmentId: EnvironmentId;
-      readonly threadId?: ThreadId;
+      readonly environmentId: string;
+      readonly threadId?: string;
       readonly resource: AssetResource;
     }
 );

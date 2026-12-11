@@ -1,15 +1,8 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
 import * as Updates from "expo-updates";
 import { AppState } from "react-native";
 import { msg } from "gt-react-native";
-
-import {
-  type AtomCommandResult,
-  isAtomCommandInterrupted,
-  reportAtomCommandResult,
-  settlePromise,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 
 import { m } from "../../i18n/messages";
 
@@ -219,9 +212,9 @@ async function performAppUpdateCheck(
   }
 
   setState("checking");
-  const check = await settlePromise(() => client.checkForUpdateAsync());
-  if (check._tag === "Failure") {
-    reportUpdateFailure(check, m(msg("Could not check for updates.")), options.onFailure);
+  const check = await settle(() => client.checkForUpdateAsync());
+  if (!check.ok) {
+    reportUpdateFailure(check.error, m(msg("Could not check for updates.")), options.onFailure);
     setState("idle");
     return;
   }
@@ -231,9 +224,9 @@ async function performAppUpdateCheck(
   }
 
   setState("downloading");
-  const fetched = await settlePromise(() => client.fetchUpdateAsync());
-  if (fetched._tag === "Failure") {
-    reportUpdateFailure(fetched, m(msg("Could not download the update.")), options.onFailure);
+  const fetched = await settle(() => client.fetchUpdateAsync());
+  if (!fetched.ok) {
+    reportUpdateFailure(fetched.error, m(msg("Could not download the update.")), options.onFailure);
     setState("idle");
     return;
   }
@@ -274,18 +267,18 @@ async function installAppUpdate(
   deferral.installInProgress = true;
   const setState = options.onStateChange ?? (() => {});
   setState("restarting");
-  const flushed = await settlePromise(() => environment.flushPendingWrites());
-  if (flushed._tag === "Failure") {
-    reportUpdateFailure(flushed, m(msg("Could not save pending state.")), undefined);
+  const flushed = await settle(() => environment.flushPendingWrites());
+  if (!flushed.ok) {
+    reportUpdateFailure(flushed.error, m(msg("Could not save pending state.")), undefined);
     if (!userRequested) {
       deferral.installInProgress = false;
       return "flush-failed";
     }
   }
-  const reloaded = await settlePromise(() => client.reloadAsync());
-  if (reloaded._tag === "Failure") {
+  const reloaded = await settle(() => client.reloadAsync());
+  if (!reloaded.ok) {
     reportUpdateFailure(
-      reloaded,
+      reloaded.error,
       m(msg("Downloaded, but could not restart the app.")),
       options.onFailure,
     );
@@ -327,8 +320,8 @@ async function promptDeferredAppUpdateInstall(
   deferral: AppUpdateDeferral,
 ): Promise<void> {
   if (!deferral.pendingInstall || deferral.installInProgress) return;
-  const installNow = await settlePromise(() => environment.confirmInstallNow());
-  if (installNow._tag !== "Success" || !installNow.value) return;
+  const installNow = await settle(() => environment.confirmInstallNow());
+  if (!installNow.ok || !installNow.value) return;
   if (!deferral.pendingInstall || deferral.installInProgress) return;
   await installPendingAppUpdate(client, environment, deferral, {});
 }
@@ -351,19 +344,23 @@ async function applyDeferredAppUpdateInstall(
 ): Promise<void> {
   if (!deferral.pendingInstall || deferral.installInProgress) return;
   deferral.installInProgress = true;
-  const flushed = await settlePromise(() => environment.flushPendingWrites());
-  const safe = await settlePromise(() => environment.isSafeToRestartInBackground());
-  if (flushed._tag === "Failure" || safe._tag !== "Success" || !safe.value) {
-    if (flushed._tag === "Failure") {
-      reportUpdateFailure(flushed, m(msg("Could not save pending state.")), undefined);
+  const flushed = await settle(() => environment.flushPendingWrites());
+  const safe = await settle(() => environment.isSafeToRestartInBackground());
+  if (!flushed.ok || !safe.ok || !safe.value) {
+    if (!flushed.ok) {
+      reportUpdateFailure(flushed.error, m(msg("Could not save pending state.")), undefined);
     }
     deferral.installInProgress = false;
     scheduleDeferredAppUpdateInstall(client, environment, deferral, false);
     return;
   }
-  const reloaded = await settlePromise(() => client.reloadAsync());
-  if (reloaded._tag === "Failure") {
-    reportUpdateFailure(reloaded, m(msg("Downloaded, but could not restart the app.")), undefined);
+  const reloaded = await settle(() => client.reloadAsync());
+  if (!reloaded.ok) {
+    reportUpdateFailure(
+      reloaded.error,
+      m(msg("Downloaded, but could not restart the app.")),
+      undefined,
+    );
     deferral.installInProgress = false;
     deferral.pendingInstall = false;
   }
@@ -390,8 +387,11 @@ async function defaultConfirmInstallNow(): Promise<boolean> {
 
 async function defaultFlushPendingWrites(): Promise<void> {
   const results = await Promise.allSettled([
-    import("../../state/use-composer-drafts").then((drafts) => drafts.flushComposerDrafts()),
-    import("../../state/thread-outbox").then((outbox) => outbox.flushThreadOutbox()),
+    import("../threads/composer-drafts").then((drafts) => drafts.flushComposerDrafts()),
+    import("../../runtime").then(({ solus }) => solus.devicePreferences.flush()),
+    import("@solus-mobile/lib/storage/expo-client-database").then(({ clientDatabase }) =>
+      clientDatabase.flush(),
+    ),
   ]);
   const failed = results.find(
     (result): result is PromiseRejectedResult => result.status === "rejected",
@@ -448,15 +448,14 @@ const defaultAppUpdateEnvironment: AppUpdateEnvironment = {
 };
 
 function reportUpdateFailure(
-  result: AtomCommandResult<unknown, unknown>,
+  cause: unknown,
   fallback: string,
   onFailure: AppUpdateCheckOptions["onFailure"],
 ): void {
-  if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
-  const error = squashAtomCommandFailure(result);
+  const error = typeof cause === "string" ? new Error(cause) : cause;
   if (isAppUpdateUnavailableError(error)) return;
 
-  reportAtomCommandResult(result, { label: "app update check" });
+  console.error("[app-update] failed", error);
   onFailure?.(error instanceof Error ? (errorDisplayMessage(error, m) ?? error.message) : fallback);
 }
 

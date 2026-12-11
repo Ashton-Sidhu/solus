@@ -1,6 +1,6 @@
 import { Pressable, View } from "react-native";
 
-import type { useMediaActions } from "../state/mediaActions";
+import type { useMediaActions } from "../features/media/useMediaActions";
 import { SymbolView } from "./ui/AppSymbol";
 import { AppText } from "./ui/AppText";
 import { MediaActionsMenu } from "./MediaActionsMenu";

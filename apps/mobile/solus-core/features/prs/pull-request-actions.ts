@@ -1,3 +1,4 @@
+import type { Permission } from '@solus/contracts/permissions'
 import type { MergeMethod, PrMergeResult } from '@solus/contracts/types'
 import { worktreeProjectRoot, type IpcContext } from '@solus/contracts/types'
 import type { PrFilterChoice, PrFilterField, PrLabel, PrMergeMethod, PrRef, PrReviewerCandidate, PrReviewerKind, PrReviewVerdict, PrStackHead, PrStackMergeResult, PrStateAction, PullRequest, PullRequestUpdate } from '@solus/contracts/providers'
@@ -6,8 +7,7 @@ import { Listeners } from '../../lib/listeners'
 import type { HostConnection } from '../hosts/host-connections'
 import { conflictResolutionPrompt, pullRequestAgentPrompt, type PullRequestAgentTask } from './lib/pull-request-agent-tasks'
 import { currentReviewComments, draftReview } from './lib/pull-request-review-draft'
-import { detailKey, type PullRequestDirectory, type PullRequestRef } from './pull-request-directory'
-import { connectedHost } from './pull-request-reads'
+import { connectedHost, detailKey, type PullRequestDirectory, type PullRequestRef } from './pull-request-directory'
 import type { PullRequestReviewDrafts } from './pull-request-review-drafts'
 
 
@@ -21,6 +21,7 @@ const NO_MARKS: ReadonlyMap<string, boolean> = new Map()
 
 export interface PullRequestActionsDeps {
   connectionFor(hostId: string): HostConnection | null
+  may(hostId: string, permission: Permission): boolean
   organizationId(): string | null
   directory: PullRequestDirectory
   drafts: PullRequestReviewDrafts
@@ -67,6 +68,14 @@ export class PullRequestActions {
     return this.write(ref, 'merge', true, (api, { pr }) => api.prMergeStack({ ...pr, ...input }))
   }
 
+  enableStackAutoMerge(ref: PullRequestRef, input: { stackNumber: number; method: PrMergeMethod; expectedHeads: PrStackHead[] }): Promise<PrStackMergeResult> {
+    return this.write(ref, 'auto-merge', true, (api, { pr }) => api.prEnableStackAutoMerge({ ...pr, ...input }))
+  }
+
+  disableStackAutoMerge(ref: PullRequestRef, stackNumber: number): Promise<PullRequest> {
+    return this.write(ref, 'auto-merge', true, (api, { pr }) => api.prDisableStackAutoMerge(pr, stackNumber))
+  }
+
   async revert(ref: PullRequestRef): Promise<PullRequestRef> {
     const opened = await this.write(ref, 'revert', true, (api, { pr }) => api.prRevert(pr))
     return { hostId: ref.hostId, projectPath: ref.projectPath, number: opened.number }
@@ -86,7 +95,7 @@ export class PullRequestActions {
     const key = detailKey(ref)
     const marks = this.viewedMarks.get(key) ?? { shown: new Map(), queued: new Map(), timer: null, error: null }
     this.viewedMarks.set(key, marks)
-    marks.shown.set(path, viewed)
+    marks.shown = new Map(marks.shown).set(path, viewed)
     marks.queued.set(path, viewed)
     marks.error = null
     const clear = this.deps.clearTimeoutFn ?? clearTimeout
@@ -103,7 +112,9 @@ export class PullRequestActions {
     const sent = new Map(marks.queued)
     marks.queued.clear()
     const settle = () => {
-      for (const [path, viewed] of sent) if (marks.shown.get(path) === viewed && !marks.queued.has(path)) marks.shown.delete(path)
+      const shown = new Map(marks.shown)
+      for (const [path, viewed] of sent) if (shown.get(path) === viewed && !marks.queued.has(path)) shown.delete(path)
+      if (shown.size !== marks.shown.size) marks.shown = shown
     }
     try {
       const connection = this.host(ref)
@@ -114,8 +125,9 @@ export class PullRequestActions {
       this.changes.notify()
       return
     }
-    await this.deps.directory.loadViewed(ref)
-    if (this.deps.directory.viewedOf(ref).kind === 'loaded') settle()
+    const viewedKey = this.deps.directory.viewedKey(ref)
+    await this.deps.directory.viewed.refresh(viewedKey)
+    if (this.deps.directory.viewed.stateOf(viewedKey).kind === 'ready') settle()
     this.changes.notify()
   }
 
@@ -201,12 +213,14 @@ export class PullRequestActions {
       const checkout = await api.prPrepareCheckout(ctx, target)
       if (checkout.headSha !== target.headSha) throw new Error('The pull request changed while its checkout was made. Try again.')
       return { workingDirectory: worktreeProjectRoot(checkout.worktreePath), prompt: pullRequestAgentPrompt(task, pr, question) }
-    }, { refresh: false })
+    }, { refresh: false, permission: 'host.use' })
     return { hostId: ref.hostId, sessionId: this.deps.startSession(ref.hostId, workingDirectory, prompt) }
   }
 
-  private host(ref: PullRequestRef): HostConnection {
-    return connectedHost(this.deps.connectionFor(ref.hostId))
+  private host(ref: PullRequestRef, permission: Permission = 'host.use'): HostConnection {
+    const connection = connectedHost(this.deps.connectionFor(ref.hostId))
+    if (!this.deps.may(ref.hostId, permission)) throw new Error('This connection cannot change pull requests.')
+    return connection
   }
 
   private context(ref: PullRequestRef): IpcContext {
@@ -218,22 +232,22 @@ export class PullRequestActions {
     kind: PullRequestActionKind,
     listChanges: boolean,
     run: (api: HostConnection['api'], target: { pr: PrRef; ctx: IpcContext }) => Promise<T>,
-    options: { refresh: boolean } = { refresh: true },
+    options: { refresh: boolean; permission?: Permission } = { refresh: true },
   ): Promise<T> {
-    const connection = this.host(ref)
+    const connection = this.host(ref, options.permission ?? 'host.git.write')
     const key = detailKey(ref)
     this.running.set(key, kind)
     this.changes.notify()
     try {
-      return await run(connection.api, { pr: await this.deps.directory.prRef(ref, connection), ctx: this.context(ref) })
+      const pr = await this.deps.directory.prRef(ref, connection)
+      if (this.deps.connectionFor(ref.hostId) !== connection) throw new Error('The connection to this host changed. Try again.')
+      return await run(connection.api, { pr, ctx: this.context(ref) })
     } finally {
       if (this.running.get(key) === kind) this.running.delete(key)
       this.changes.notify()
       if (options.refresh) {
-        await Promise.all([
-          this.deps.directory.loadDetail(ref, { force: true }),
-          listChanges ? this.deps.directory.loadHost(ref.hostId) : undefined,
-        ])
+        if (listChanges) this.deps.directory.lists.invalidate(ref.hostId)
+        await this.deps.directory.details.refresh(this.deps.directory.detailKey(ref))
       }
     }
   }

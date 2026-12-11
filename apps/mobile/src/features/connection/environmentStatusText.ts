@@ -1,31 +1,18 @@
-import {
-  connectionErrorText,
-  connectionStatusText,
-  type EnvironmentConnectionPresentation,
-} from "@t3tools/client-runtime/connection";
-import type { MarkedText } from "@t3tools/client-runtime/errors";
+import { msg } from "gt-react-native";
+import type { HostReadiness } from "@solus/client-core/host-readiness";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
-export function runtimeConnectionErrorText(
-  state: { readonly connectionError: string | null; readonly i18nConnectionError?: MarkedText },
-  resolve: MessageResolver = m,
-): string | null {
-  return connectionErrorText(
-    {
-      error: state.connectionError,
-      ...(state.i18nConnectionError === undefined ? {} : { i18nError: state.i18nConnectionError }),
-    },
-    resolve,
-  );
-}
-
-export function environmentStatusText(
-  connection: EnvironmentConnectionPresentation,
-  resolve: MessageResolver = m,
-): string {
-  const error = connectionErrorText(connection, resolve);
-  return connection.phase === "unsupported" && error !== null
-    ? error
-    : connectionStatusText(connection, resolve);
+export function environmentStatusText(readiness: HostReadiness, resolve: MessageResolver = m): string {
+  switch (readiness) {
+    case "ready":
+      return resolve(msg("Connected", { $context: "connection status" }));
+    case "checking":
+    case "reconnecting":
+      return resolve(msg("Connecting..."));
+    case "unreachable":
+    case "refused":
+    case "gone":
+      return resolve(msg("Offline", { $context: "connection status" }));
+  }
 }

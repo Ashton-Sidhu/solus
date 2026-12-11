@@ -1,5 +1,5 @@
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useActiveNewTask } from "../../../state/active-new-task";
+import { useActiveNewTask } from "../../threads/active-new-task";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useFocusEffect, useIsFocused, useNavigationState } from "@react-navigation/native";
 import { use, useCallback, useEffect, useRef } from "react";
@@ -126,7 +126,6 @@ export function WorkspaceToolbar(props: {
       return () => cancelAnimationFrame(frame);
     }, [restoreSearch]),
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- schedules a frame to restore the native search bar's text and focus when its tab becomes active
   useEffect(() => {
     if (!tabActive) return;
     const frame = requestAnimationFrame(restoreSearch);

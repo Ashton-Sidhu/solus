@@ -1,45 +1,16 @@
-import {
-  getPromptControlledTraits,
-  getTraitSelectChange,
-} from "@t3tools/client-runtime/model-traits";
-import { T, useGT, useLocale, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
 import { useSheetStackOptions } from "../layout/nested-stacks";
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
-import {
-  modelPreferencesMigrationPatch,
-  resolveModelPreferences,
-} from "@t3tools/shared/serverSettings";
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  ProviderOptionDescriptor,
-  ProviderOptionSelection,
-  RuntimeMode,
-  ServerSettings,
-  ThreadId,
-} from "@t3tools/contracts";
 import type { LegendListRenderItemProps } from "@legendapp/list/react-native";
-import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
-import {
-  getProviderOptionCurrentLabel,
-  getProviderOptionCurrentValue,
-} from "@t3tools/shared/model";
-import {
-  useNavigation,
-  useRoute,
-  type RouteProp,
-  type StaticScreenProps,
-} from "@react-navigation/native";
+import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import { type NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as Haptics from "expo-haptics";
-import { AsyncResult } from "effect/reactivity";
 import {
   createContext,
   use,
+  useCallback,
   useEffect,
   useEffectEvent,
   useRef,
@@ -47,8 +18,6 @@ import {
   type ReactNode,
 } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import { READABLE_WIDTH_STYLE, ROW_MIN_HEIGHT } from "../../components/ui/listMetrics";
-import { RefreshControl } from "../../components/ui/RefreshControl";
 import Animated, {
   FadeIn,
   FadeOut,
@@ -56,84 +25,47 @@ import Animated, {
   useReducedMotion,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { HostApi } from "@solus/client-core/host-api";
+import {
+  CLAUDE_AUTO_RESTRICTION_TEXT,
+  type ClaudeAutoModeTarget,
+} from "@solus/contracts/claude-auto-mode";
+import type { AgentId, PermissionMode, ReasoningEffort } from "@solus/contracts/types";
+import type { ModelChoice } from "@solus-mobile/features/conversation/lib/model-catalog";
+import {
+  effortLabel,
+  PERMISSION_MODE_TEXT,
+} from "@solus-mobile/features/conversation/lib/run-settings";
 
+import { READABLE_WIDTH_STYLE, ROW_MIN_HEIGHT } from "../../components/ui/listMetrics";
+import { RefreshControl } from "../../components/ui/RefreshControl";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { AppBar } from "../../components/ui/AppBar";
+import { AppBar, type AppBarSearch } from "../../components/ui/AppBar";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
+import { ScreenContent } from "../../components/ui/ScreenContent";
+import { useSearchToolbarInset } from "../../components/ui/useBarInset";
 import { cn } from "../../lib/cn";
 import { useReduceMotionEnabled } from "../../lib/appState";
-import {
-  buildModelOptions,
-  groupByProvider,
-  serverConfigForCwd,
-  type ModelOption,
-  type ProviderGroup,
-  withStoredThreadModelOptions,
-} from "../../lib/modelOptions";
-import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
-import { applyProviderOptionSelection } from "../../lib/providerOptions";
-import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
-import {
-  rememberModelOptions,
-  withRememberedModelOptions,
-} from "../../state/use-model-option-memory";
-import { ChatGptSharingStatus } from "./ChatGptSharingStatus";
-import { environmentCatalog } from "../../connection/catalog";
-import type { ClaudeAutoModeTarget } from "@solus/contracts/claude-auto-mode";
-import { claudeAutoModeQuery } from "../../solus/claude-auto-mode-query";
-import { useEnvironmentQuery } from "../../state/query";
-import { scopedThreadKey } from "../../lib/scopedEntities";
-import { useThreadReportedModelSelection } from "../../state/entities";
-import {
-  setComposerDraftText,
-  updateComposerDraftSettings,
-  useComposerDraft,
-  useComposerDraftSettings,
-} from "../../state/use-composer-drafts";
-import { useQuietThreadStructure } from "../../state/use-thread-detail";
-import { activeComposerDraftKey, useQueuedRunEdit } from "../../state/queued-run-edit";
-import { selectThreadModel } from "../../state/thread-model-selection";
-import { useThreadSelection } from "../../state/use-thread-selection";
-import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
-import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
-import { threadAllowsProviderSwitch } from "../../state/thread-provider-switching";
-import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
-import { mobilePreferencesAtom } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { useNewTaskFlow } from "./new-task-flow-provider";
-import { ScreenContent } from "../../components/ui/ScreenContent";
-import {
-  createProviderCatalogRefreshRunner,
-  providerCatalogRefreshError,
-} from "./provider-catalog-refresh";
-import { useSearchToolbarInset } from "../../components/ui/useBarInset";
-import type { AppBarSearch } from "../../components/ui/AppBar";
+import { t3DriverFor } from "../usage/UsageSettingsViews";
+import { useHostSettingsRead } from "../settings/use-host-settings-read";
 import { ModelRow, ChoiceRow } from "./ThreadSettingsRows";
 import {
-  compatibleRuntimeModeForChoices,
-  runtimeModeChoicesForSupportedModes,
-  withClaudeAutoRestriction,
-  withManagedRuntimeModeLimits,
-  type RuntimeModeChoice,
-  selectableChoices,
-} from "./thread-settings-options";
-import {
   canCommitPendingModel,
-  modelFavoriteKey,
+  catalogItems,
+  isAppliedChoice,
   pendingModelAfterPress,
-  providerSectionIsCollapsed,
-  visibleCatalogModels,
+  shownPermissionMode,
+  withAutoDenied,
+  type CatalogItem,
+  type PendingModel,
+  type PermissionModeChoice,
+  type PickerModelGroup,
+  type PickerRunOptions,
+  type PickerSelection,
 } from "./thread-settings-sheet-state";
-import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
-import type { MessageResolver } from "../../i18n/messages";
 
-const PRIMARY_PROVIDER_DRIVERS: ReadonlySet<string> = new Set([
-  "claudeAgent",
-  "codex",
-  "antigravity",
-]);
 const THREAD_SETTINGS_MAINTAIN_VISIBLE_CONTENT_POSITION = {
   data: false,
   size: true,
@@ -144,17 +76,10 @@ const THREAD_SETTINGS_CATALOG_EXIT_TRANSITION = FadeOut.duration(120);
 const THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION = LinearTransition.duration(180);
 const THREAD_SETTINGS_OPTION_ENTER_TRANSITION = FadeIn.duration(140);
 const THREAD_SETTINGS_OPTION_EXIT_TRANSITION = FadeOut.duration(100);
-const EMPTY_MODEL_FAVORITES: ReadonlyArray<{
-  readonly provider: ProviderInstanceId;
-  readonly model: string;
-}> = [];
-const attemptedMigrationGenerations = new Map<EnvironmentId, number>();
+
 function ProviderHeader(props: {
-  readonly driver: string | undefined;
-  readonly iconUrl: string | undefined;
+  readonly provider: AgentId;
   readonly label: string;
-  readonly nested?: boolean;
-  readonly detail?: string | undefined;
   readonly collapsible: boolean;
   readonly collapsed: boolean;
   readonly modelCount: number;
@@ -163,17 +88,8 @@ function ProviderHeader(props: {
   const gt = useGT();
   const content = (
     <>
-      {props.nested ? null : (
-        <ProviderIcon iconUrl={props.iconUrl} provider={props.driver} size={15} />
-      )}
-      {props.detail ? (
-        <View className="min-w-0 flex-1 py-1">
-          <Text className="text-sm font-t3-medium text-foreground-muted">{props.label}</Text>
-          <Text className="text-xs text-foreground-muted">{props.detail}</Text>
-        </View>
-      ) : (
-        <Text className="text-sm font-t3-medium text-foreground-muted">{props.label}</Text>
-      )}
+      <ProviderIcon provider={t3DriverFor(props.provider)} size={15} />
+      <Text className="text-sm font-t3-medium text-foreground-muted">{props.label}</Text>
       {props.collapsible ? (
         <>
           <View className="flex-1" />
@@ -215,10 +131,7 @@ function ProviderHeader(props: {
   }
 
   return (
-    <View
-      accessibilityRole="header"
-      className={cn("mx-4 min-h-9 flex-row items-center gap-2 px-1 pt-1", props.nested && "mt-1")}
-    >
+    <View accessibilityRole="header" className="mx-4 min-h-9 flex-row items-center gap-2 px-1 pt-1">
       {content}
     </View>
   );
@@ -280,462 +193,213 @@ function SwitchRow(props: {
   );
 }
 
-type ThreadSettingsSubmenuPage =
-  | { readonly kind: "descriptor"; readonly id: string }
-  | { readonly kind: "runtime" };
+type ThreadSettingsSubmenuPage = { readonly kind: "effort" } | { readonly kind: "permission" };
 
-type PickerHost = {
+export type ModelPickerCatalog = {
   readonly emptyMessage?: string | undefined;
   readonly favoriteKeys: ReadonlySet<string>;
-  readonly canFavorite: (option: ModelOption) => boolean;
-  readonly setFavorite: (option: ModelOption, favorite: boolean) => Promise<void>;
-  readonly setHidden: (option: ModelOption, hidden: boolean) => Promise<void>;
+  readonly canFavorite: (choice: ModelChoice) => boolean;
+  readonly setFavorite: (choice: ModelChoice, favorite: boolean) => Promise<void>;
+  readonly setHidden: (choice: ModelChoice, hidden: boolean) => Promise<void>;
   readonly refresh: (force: boolean) => Promise<void>;
-  readonly runtimeDenial: (mode: RuntimeMode, selection: ModelSelection | null) => string | undefined;
 };
 
-type ThreadSettingsSessionProps = {
-  readonly pickerHost?: PickerHost;
-  readonly environmentId: EnvironmentId | null;
-  readonly projectId: ProjectId | null;
-  readonly cwd: string | null;
-  readonly claudeAutoModeTarget?: ClaudeAutoModeTarget;
-  readonly providerInstanceId?: ProviderInstanceId;
-  readonly lockedProviderInstanceId?: ProviderInstanceId;
-  readonly providerGroups: ReadonlyArray<ProviderGroup>;
-  readonly selectedModel: ModelSelection | null;
-  readonly prompt: string;
-  readonly onPromptChange: (prompt: string) => void;
-  readonly reportedModelSelection?: ModelSelection | null;
-  readonly onSelectModel: (option: ModelOption) => void;
-  readonly restoreSelection?: (selection: ModelSelection) => ModelSelection;
-  readonly isolateModelOptions?: boolean;
-  readonly optionDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
-  readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
-  readonly runtimeMode: RuntimeMode;
-  readonly onUpdateRuntimeMode: (mode: RuntimeMode) => boolean | void;
+export type ThreadSettingsPickerProps = {
+  readonly hostId: string;
+  readonly catalog: ModelPickerCatalog;
+  readonly groups: ReadonlyArray<PickerModelGroup>;
+  readonly selected: PickerSelection;
+  readonly permissionMode: PermissionMode;
+  readonly permissionChoices: (provider: AgentId) => ReadonlyArray<PermissionModeChoice>;
+  readonly claudeAutoModeTarget?: ClaudeAutoModeTarget | undefined;
+  readonly onSelectModel: (choice: ModelChoice, options: PickerRunOptions) => void;
+  readonly onUpdateOptions: (options: Partial<PickerRunOptions>) => void;
+  readonly onUpdatePermissionMode: (mode: PermissionMode) => boolean;
+  readonly onClose: () => void;
 };
 
 export type ExistingThreadSettingsRouteParams = {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly environmentId: string;
+  readonly threadId: string;
   readonly draftKey: string;
 };
 
 type ThreadSettingsSessionValue = {
-  readonly environmentId: EnvironmentId | null;
-  readonly providerInstanceId?: ProviderInstanceId;
-  readonly providerGroups: ReadonlyArray<ProviderGroup>;
-  readonly favoriteKeys: ReadonlySet<string>;
-  readonly favoritesLoaded: (option: ModelOption) => boolean;
-  readonly refreshHostCatalog?: PickerHost["refresh"];
-  readonly catalogEmptyMessage?: string | undefined;
-  readonly toggleFavorite: (option: ModelOption) => void;
-  readonly toggleHidden: (option: ModelOption) => void;
+  readonly hostId: string;
+  readonly groups: ReadonlyArray<PickerModelGroup>;
+  readonly catalog: ModelPickerCatalog;
+  readonly toggleFavorite: (choice: ModelChoice) => void;
+  readonly toggleHidden: (choice: ModelChoice) => void;
   readonly pendingHiddenKeys: ReadonlySet<string>;
   readonly manageHidden: boolean;
   readonly setManageHidden: (value: boolean) => void;
-  readonly runtimeMode: RuntimeMode;
-  readonly runtimeModeChoices: ReadonlyArray<RuntimeModeChoice>;
-  readonly onUpdateRuntimeMode: (mode: RuntimeMode) => boolean | void;
-  readonly displayedDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
-  readonly promptTraits: ReturnType<typeof getPromptControlledTraits>;
-  readonly displayedModelSelection: ModelSelection | null;
-  readonly reportedModelSelection: ModelSelection | null;
-  readonly providerExpansionOverrides: ReadonlySet<string>;
+  readonly permissionMode: PermissionMode;
+  readonly permissionChoices: ReadonlyArray<PermissionModeChoice>;
+  readonly onUpdatePermissionMode: (mode: PermissionMode) => boolean;
+  readonly displayedChoice: ModelChoice | null;
+  readonly displayedOptions: PickerRunOptions;
+  readonly expansionOverrides: ReadonlySet<string>;
   readonly hasLegacyModels: boolean;
-  readonly pendingModel: ModelOption | null;
+  readonly pendingModel: PendingModel | null;
   readonly favoritesOnly: boolean;
-  readonly providerFilter: string | null;
+  readonly providerFilter: AgentId | null;
   readonly searchQuery: string;
   readonly showLegacy: boolean;
-  readonly applyOptionChange: (id: string, value: string | boolean) => void;
+  readonly applyOptions: (options: Partial<PickerRunOptions>) => void;
   readonly commitPendingModel: () => boolean;
-  readonly isApplied: (option: ModelOption) => boolean;
-  readonly isDisplayed: (option: ModelOption) => boolean;
-  readonly pressModel: (option: ModelOption) => void;
+  readonly isApplied: (choice: ModelChoice) => boolean;
+  readonly isDisplayed: (choice: ModelChoice) => boolean;
+  readonly pressModel: (choice: ModelChoice) => void;
   readonly setFavoritesOnly: (favoritesOnly: boolean) => void;
-  readonly setProviderFilter: (providerKey: string | null) => void;
+  readonly setProviderFilter: (provider: AgentId | null) => void;
   readonly setSearchQuery: (query: string) => void;
   readonly setShowLegacy: (showLegacy: boolean) => void;
-  readonly toggleProvider: (providerKey: string) => void;
-  readonly workspaceScan: { readonly instanceId: ProviderInstanceId; readonly cwd: string } | null;
+  readonly toggleProvider: (provider: string) => void;
 };
 
 const ThreadSettingsSessionContext = createContext<ThreadSettingsSessionValue | null>(null);
 
 function ThreadSettingsSessionProvider(
-  props: ThreadSettingsSessionProps & { readonly children: ReactNode },
+  props: ThreadSettingsPickerProps & { readonly children: ReactNode },
 ) {
   const gt = useGT();
-  const messages = useMessages();
-  const registry = use(RegistryContext);
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const configs = useAtomValue(environmentServerConfigsAtom);
-  const config = props.environmentId ? configs.get(props.environmentId) : undefined;
-  const settings = config?.settings;
-  const connection = useEnvironmentQuery(
-    props.environmentId ? environmentCatalog.stateAtom(props.environmentId) : null,
-  ).data;
-  const connectionGeneration = connection?.phase === "connected" ? connection.generation : null;
   const [manageHidden, setManageHidden] = useState(false);
-  const pendingHidden = useRef(new Set<string>());
-  const pendingFavorites = useRef(
-    new Map<string, { favorite: boolean; settings: ServerSettings; pending: boolean }>(),
-  );
   const [pendingHiddenKeys, setPendingHiddenKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const providerGroups = props.pickerHost
-    ? manageHidden
-      ? props.providerGroups
-      : props.providerGroups.map((group) => ({
-          ...group,
-          models: group.models.filter((model) => !model.isHidden),
-        }))
-    : manageHidden && config
-      ? groupByProvider(
-          buildModelOptions(
-            serverConfigForCwd(config, props.cwd),
-            props.selectedModel,
-            props.lockedProviderInstanceId,
-            props.projectId,
-            true,
-          ),
-        )
-      : props.providerGroups;
-  const legacyFavorites = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.modelFavorites ?? EMPTY_MODEL_FAVORITES)
-    : EMPTY_MODEL_FAVORITES;
-  const favoritesLoaded = (option: ModelOption) => props.pickerHost
-    ? props.pickerHost.canFavorite(option)
-    : settings !== undefined && (settings.favorites !== null || AsyncResult.isSuccess(preferences));
-  const modelFavorites = resolveModelPreferences(settings ?? DEFAULT_SERVER_SETTINGS, {
-    favorites: legacyFavorites,
-  }).favorites;
-  const saveSettings = useAtomCommand(serverEnvironment.updateSettings, "model favorites update");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the one-time legacy model favorites migration to server settings once per connection
-  useEffect(() => {
-    if (
-      props.pickerHost ||
-      !props.environmentId ||
-      !settings ||
-      !AsyncResult.isSuccess(preferences) ||
-      connectionGeneration === null ||
-      attemptedMigrationGenerations.get(props.environmentId) === connectionGeneration
-    )
-      return;
-    const patch = modelPreferencesMigrationPatch(settings, { favorites: legacyFavorites });
-    if (!patch) return;
-    attemptedMigrationGenerations.set(props.environmentId, connectionGeneration);
-    void saveSettings({ environmentId: props.environmentId, input: { patch } });
-  }, [
-    connectionGeneration,
-    legacyFavorites,
-    preferences,
-    props.environmentId,
-    props.pickerHost,
-    saveSettings,
-    settings,
-  ]);
-  const favoriteKeys = props.pickerHost?.favoriteKeys ?? new Set(
-    modelFavorites.map((favorite) => modelFavoriteKey(favorite.provider, favorite.model)),
+  const [showLegacy, setShowLegacy] = useState(false);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [providerFilter, setProviderFilter] = useState<AgentId | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [expansionOverrides, setExpansionOverrides] = useState<ReadonlySet<string>>(
+    () => new Set(),
   );
-  const toggleFavorite = async (option: ModelOption) => {
-    const environmentId = props.environmentId;
-    if (!favoritesLoaded(option) || !environmentId) return;
-    const host = props.pickerHost;
-    if (host) {
-      await saveHostPreference(option, () =>
-        host.setFavorite(option, !favoriteKeys.has(option.key)),
-      );
-      return;
-    }
-    const currentSettings = registry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
-    if (!currentSettings) return;
-    const favorites = resolveModelPreferences(currentSettings, {
-      favorites: legacyFavorites,
-    }).favorites;
-    const key = JSON.stringify([
-      environmentId,
-      option.selection.instanceId,
-      option.selection.model,
-    ]);
-    const previous = pendingFavorites.current.get(key);
-    const previousFavorite =
-      previous && (previous.pending || previous.settings.favorites === currentSettings.favorites)
-        ? previous.favorite
-        : favorites.some(
-            (favorite) =>
-              favorite.provider === option.selection.instanceId &&
-              favorite.model === option.selection.model,
-          );
-    const pending = { favorite: !previousFavorite, settings: currentSettings, pending: true };
-    pendingFavorites.current.set(key, pending);
-    void Haptics.selectionAsync();
-    const result = await saveSettings({
-      environmentId: environmentId,
-      input: {
-        patch: {
-          setModelFavorites: [
-            {
-              provider: option.selection.instanceId,
-              model: option.selection.model,
-              favorite: pending.favorite,
-            },
-          ],
-          ...(currentSettings.favorites === null ? { migrateModelPreferences: { favorites } } : {}),
-        },
-      },
-    });
-    if (
-      AsyncResult.isSuccess(result) &&
-      registry.get(environmentServerConfigsAtom).get(environmentId)?.settings.favorites ===
-        currentSettings.favorites
-    ) {
-      pending.pending = false;
-    }
-    if (pending.pending && pendingFavorites.current.get(key) === pending) {
-      if (
-        previous &&
-        !previous.pending &&
-        registry.get(environmentServerConfigsAtom).get(environmentId)?.settings.favorites ===
-          previous.settings.favorites
-      ) {
-        pendingFavorites.current.set(key, previous);
-      } else {
-        pendingFavorites.current.delete(key);
-      }
-    }
-  };
-  const savingHostPreference = useRef(false);
-  const saveHostPreference = async (option: ModelOption, save: () => Promise<void>) => {
-    if (savingHostPreference.current) return;
-    savingHostPreference.current = true;
-    setPendingHiddenKeys(new Set([option.key]));
+  const [pendingModel, setPendingModel] = useState<PendingModel | null>(null);
+  const savingPreference = useRef(false);
+
+  const groups = manageHidden
+    ? props.groups
+    : props.groups.map((group) => ({
+        ...group,
+        models: group.models.filter((model) => !model.isHidden),
+      }));
+
+  const savePreference = async (choice: ModelChoice, save: () => Promise<void>) => {
+    if (savingPreference.current) return;
+    savingPreference.current = true;
+    setPendingHiddenKeys(new Set([choice.key]));
     void Haptics.selectionAsync();
     try {
       await save();
     } catch (error) {
-      Dialog.alert(gt("Could not save model preference"), error instanceof Error ? error.message : String(error));
+      Dialog.alert(
+        gt("Could not save model preference"),
+        error instanceof Error ? error.message : String(error),
+      );
     } finally {
-      savingHostPreference.current = false;
+      savingPreference.current = false;
       setPendingHiddenKeys(new Set());
     }
   };
-  const toggleHidden = (option: ModelOption) => {
-    const host = props.pickerHost;
-    if (host) {
-      void saveHostPreference(option, () => host.setHidden(option, !option.isHidden));
-      return;
-    }
-    if (
-      !settings ||
-      !props.environmentId ||
-      !option.canHide ||
-      pendingHidden.current.has(option.key)
-    )
-      return;
-    pendingHidden.current.add(option.key);
-    setPendingHiddenKeys(new Set(pendingHidden.current));
-    void Haptics.selectionAsync();
-    void saveSettings({
-      environmentId: props.environmentId,
-      input: {
-        patch: {
-          setModelsHidden: [
-            {
-              provider: option.selection.instanceId,
-              model: option.selection.model,
-              hidden: !option.isHidden,
-            },
-          ],
-        },
-      },
-    }).then(() => {
-      pendingHidden.current.delete(option.key);
-      setPendingHiddenKeys(new Set(pendingHidden.current));
-    });
-  };
-  const [showLegacyToggle, setShowLegacyToggle] = useState(false);
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [providerFilter, setProviderFilter] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [providerExpansionOverrides, setProviderExpansionOverrides] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [pendingModel, setPendingModel] = useState<ModelOption | null>(null);
-  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
-  const displayedPrompt = pendingModel ? (pendingPrompt ?? props.prompt) : props.prompt;
-
-  const isApplied = (option: ModelOption) =>
-    option.selection.instanceId === props.selectedModel?.instanceId &&
-    option.selection.model === props.selectedModel.model;
-  const isDisplayed = (option: ModelOption) =>
-    pendingModel ? option.key === pendingModel.key : isApplied(option);
-
-  const displayedDescriptors = pendingModel
-    ? resolveProviderOptionDescriptors({
-        capabilities: pendingModel.capabilities,
-        selections: pendingModel.selection.options,
-      })
-    : props.optionDescriptors;
-  const promptTraits = getPromptControlledTraits(displayedDescriptors, displayedPrompt);
-  const displayedModel =
-    pendingModel ??
-    props.providerGroups.flatMap((group) => group.models).find((option) => isApplied(option)) ??
-    null;
-  const claudeAutoRestriction = useEnvironmentQuery(
-    props.claudeAutoModeTarget && props.environmentId &&
-    (displayedModel?.providerDriver ?? props.providerInstanceId) === "claudeAgent"
-      ? claudeAutoModeQuery({
-          environmentId: props.environmentId,
-          input: props.claudeAutoModeTarget,
-        })
-      : null,
-  ).data;
-  const compatibleChoices = withManagedRuntimeModeLimits(
-    runtimeModeChoicesForSupportedModes(displayedModel?.supportedRuntimeModes),
-    [config?.managedPolicy],
-    messages,
-  );
-  const policyChoices = compatibleChoices.map((choice) => {
-    const disabledReason = props.pickerHost?.runtimeDenial(
-      choice.mode,
-      pendingModel?.selection ?? props.selectedModel,
+  const toggleFavorite = (choice: ModelChoice) => {
+    if (!props.catalog.canFavorite(choice)) return;
+    void savePreference(choice, () =>
+      props.catalog.setFavorite(choice, !props.catalog.favoriteKeys.has(choice.key)),
     );
-    return disabledReason ? { ...choice, disabledReason } : choice;
-  });
-  const runtimeModeChoices = withClaudeAutoRestriction(
-    policyChoices,
-    claudeAutoRestriction,
-    messages,
+  };
+  const toggleHidden = (choice: ModelChoice) => {
+    void savePreference(choice, () => props.catalog.setHidden(choice, !choice.isHidden));
+  };
+
+  const isApplied = (choice: ModelChoice) => isAppliedChoice(choice, props.selected);
+  const isDisplayed = (choice: ModelChoice) =>
+    pendingModel ? choice.key === pendingModel.choice.key : isApplied(choice);
+  const displayedChoice =
+    pendingModel?.choice ??
+    props.groups.flatMap((group) => group.models).find((choice) => isApplied(choice)) ??
+    null;
+  const displayedOptions = pendingModel?.options ?? props.selected;
+  const displayedProvider = displayedChoice?.provider ?? props.selected.provider;
+
+  const autoTarget = props.claudeAutoModeTarget;
+  const readAutoRestriction = useCallback(
+    (api: HostApi) =>
+      api.claudeAutoModeRestriction({
+        ...(autoTarget?.cwd ? { cwd: autoTarget.cwd } : {}),
+        ...(autoTarget?.sessionId ? { sessionId: autoTarget.sessionId } : {}),
+      }),
+    [autoTarget?.cwd, autoTarget?.sessionId],
   );
-  const compatibleRuntimeMode = compatibleRuntimeModeForChoices(
-    props.runtimeMode,
-    runtimeModeChoices,
+  const autoRestriction = useHostSettingsRead(
+    props.hostId,
+    readAutoRestriction,
+    undefined,
+    autoTarget !== undefined && displayedProvider === "claude-code",
+  ).data;
+  const permissionChoices = withAutoDenied(
+    props.permissionChoices(displayedProvider),
+    displayedProvider === "claude-code" && autoRestriction
+      ? CLAUDE_AUTO_RESTRICTION_TEXT[autoRestriction]
+      : null,
   );
 
-  const hasLegacyModels = props.providerGroups.some((group) =>
-    group.models.some((model) => model.isLegacy),
-  );
   const commitPendingModel = () => {
-    if (pendingModel) {
-      if (!canCommitPendingModel(pendingModel, props.providerGroups)) {
-        Dialog.alert(
-          gt("Model unavailable"),
-          gt("Set up this provider on web or desktop, or select another model."),
-        );
-        return false;
-      }
-      void Haptics.selectionAsync();
-      if (props.restoreSelection && !props.isolateModelOptions) {
-        const { instanceId, model, options } = pendingModel.selection;
-        rememberModelOptions(instanceId, model, options ?? []);
-      }
-      props.onSelectModel(pendingModel);
-      if (pendingPrompt !== null && pendingPrompt !== props.prompt) {
-        props.onPromptChange(pendingPrompt);
-      }
+    if (!pendingModel) return true;
+    if (!canCommitPendingModel(pendingModel.choice, groups)) {
+      Dialog.alert(
+        gt("Model unavailable"),
+        gt("Set up this provider on web or desktop, or select another model."),
+      );
+      return false;
     }
+    void Haptics.selectionAsync();
+    props.onSelectModel(pendingModel.choice, pendingModel.options);
     return true;
   };
 
-  const applyOptionChange = (id: string, value: string | boolean) => {
-    const descriptor = displayedDescriptors.find((entry) => entry.id === id);
-    const change =
-      descriptor?.type === "select" && typeof value === "string"
-        ? getTraitSelectChange(
-            { ...promptTraits, descriptors: displayedDescriptors },
-            descriptor,
-            displayedPrompt,
-            value,
-          )
-        : null;
-    if (descriptor?.type === "select") {
-      if (!change) return;
-      if (change.prompt !== displayedPrompt) {
-        if (pendingModel) {
-          setPendingPrompt(change.prompt);
-        } else {
-          props.onPromptChange(change.prompt);
-        }
-      }
-    }
-    const next = change
-      ? (change.modelOptions ?? [])
-      : applyProviderOptionSelection(displayedDescriptors, { id, value });
-    if (!next) {
-      return;
-    }
+  const applyOptions = (options: Partial<PickerRunOptions>) => {
     if (pendingModel) {
-      setPendingModel({
-        ...pendingModel,
-        selection: { ...pendingModel.selection, options: next },
-      });
+      setPendingModel({ ...pendingModel, options: { ...pendingModel.options, ...options } });
     } else {
-      props.onUpdateOptionSelections(next);
+      props.onUpdateOptions(options);
     }
   };
 
-  const toggleProvider = (providerKey: string) => {
-    setProviderExpansionOverrides((current) => {
+  const toggleProvider = (provider: string) => {
+    setExpansionOverrides((current) => {
       const next = new Set(current);
-      if (!next.delete(providerKey)) {
-        next.add(providerKey);
-      }
+      if (!next.delete(provider)) next.add(provider);
       return next;
     });
   };
 
-  const pressModel = (option: ModelOption) => {
+  const pressModel = (choice: ModelChoice) => {
     void Haptics.selectionAsync();
-    if (isApplied(option) || option.key !== pendingModel?.key) {
-      setPendingPrompt(null);
-    }
     setPendingModel((current) =>
-      pendingModelAfterPress({
-        current,
-        pressed: option,
-        pressedIsApplied: isApplied(option),
-        restoreSelection: props.restoreSelection,
-      }),
+      pendingModelAfterPress({ current, pressed: choice, pressedIsApplied: isApplied(choice) }),
     );
   };
 
-  const environmentId = props.environmentId;
-  const scannedInstanceId =
-    providerFilter !== null ? ProviderInstanceId.make(providerFilter) : props.providerInstanceId;
-  const workspaceScan =
-    !props.pickerHost && props.cwd && scannedInstanceId ? { instanceId: scannedInstanceId, cwd: props.cwd } : null;
-
   const value = {
-    environmentId,
-    providerInstanceId: props.providerInstanceId,
-    providerGroups,
+    hostId: props.hostId,
+    groups,
+    catalog: props.catalog,
     manageHidden,
     setManageHidden,
     toggleHidden,
+    toggleFavorite,
     pendingHiddenKeys,
-    runtimeMode: compatibleRuntimeMode,
-    runtimeModeChoices,
-    onUpdateRuntimeMode: props.onUpdateRuntimeMode,
-    displayedDescriptors,
-    promptTraits,
-    displayedModelSelection: pendingModel?.selection ?? props.selectedModel,
-    reportedModelSelection: pendingModel ? null : (props.reportedModelSelection ?? null),
-    favoriteKeys,
-    favoritesLoaded,
-    ...(props.pickerHost ? {
-      refreshHostCatalog: props.pickerHost.refresh,
-      catalogEmptyMessage: props.pickerHost.emptyMessage,
-    } : {}),
-    providerExpansionOverrides,
-    hasLegacyModels,
+    permissionMode: shownPermissionMode(props.permissionMode, permissionChoices),
+    permissionChoices,
+    onUpdatePermissionMode: props.onUpdatePermissionMode,
+    displayedChoice,
+    displayedOptions,
+    expansionOverrides,
+    hasLegacyModels: props.groups.some((group) => group.models.some((model) => model.isLegacy)),
     pendingModel,
     favoritesOnly,
     providerFilter,
     searchQuery,
-    showLegacy: showLegacyToggle,
-    applyOptionChange,
+    showLegacy,
+    applyOptions,
     commitPendingModel,
     isApplied,
     isDisplayed,
@@ -743,34 +407,15 @@ function ThreadSettingsSessionProvider(
     setFavoritesOnly,
     setProviderFilter,
     setSearchQuery,
-    setShowLegacy: setShowLegacyToggle,
+    setShowLegacy,
     toggleProvider,
-    toggleFavorite,
-    workspaceScan,
   } satisfies ThreadSettingsSessionValue;
 
   return (
     <ThreadSettingsSessionContext.Provider value={value}>
-      {environmentId && workspaceScan ? (
-        <ProviderWorkspaceSnapshotScan
-          key={workspaceScan.instanceId}
-          environmentId={environmentId}
-          instanceId={workspaceScan.instanceId}
-          cwd={workspaceScan.cwd}
-        />
-      ) : null}
       {props.children}
     </ThreadSettingsSessionContext.Provider>
   );
-}
-
-function ProviderWorkspaceSnapshotScan(props: {
-  readonly environmentId: EnvironmentId;
-  readonly instanceId: ProviderInstanceId;
-  readonly cwd: string;
-}) {
-  useAtomMount(providerWorkspaceSnapshotRefresh(props));
-  return null;
 }
 
 function useThreadSettingsSession() {
@@ -781,255 +426,35 @@ function useThreadSettingsSession() {
   return value;
 }
 
-type ThreadSettingsProviderCatalog = {
-  readonly key: string;
-  readonly driver: string | undefined;
-  readonly iconUrl: string | undefined;
-  readonly label: string;
-  readonly collapsible: boolean;
-  readonly collapsed: boolean;
-  readonly modelCount: number;
-  readonly models: ReadonlyArray<ModelOption>;
-};
-
-type ThreadSettingsCatalogItem =
-  | {
-      readonly kind: "provider";
-      readonly key: string;
-      readonly provider: ThreadSettingsProviderCatalog;
-    }
-  | {
-      readonly kind: "subProvider";
-      readonly key: string;
-      readonly expansionKey: string;
-      readonly label: string;
-      readonly detail: string | undefined;
-      readonly collapsed: boolean;
-      readonly modelCount: number;
-    }
-  | {
-      readonly kind: "model";
-      readonly key: string;
-      readonly option: ModelOption;
-      readonly isFirst: boolean;
-      readonly isLast: boolean;
-    }
-  | {
-      readonly kind: "notice";
-      readonly key: string;
-      readonly text: string;
-      readonly action?: ProviderGroup["noticeAction"];
-    }
-  | {
-      readonly kind: "empty";
-      readonly key: "empty";
-    }
-  | {
-      readonly kind: "options";
-      readonly key: "options";
-    };
+type ThreadSettingsListItem =
+  | CatalogItem
+  | { readonly kind: "empty"; readonly key: "empty" }
+  | { readonly kind: "options"; readonly key: "options" };
 
 function ThreadSettingsModelListRow(props: {
-  readonly option: ModelOption;
+  readonly choice: ModelChoice;
   readonly isFirst: boolean;
   readonly isLast: boolean;
 }) {
   const session = useThreadSettingsSession();
-  const onPress = () => session.pressModel(props.option);
-
   return (
     <ModelRow
       isFirst={props.isFirst}
       isLast={props.isLast}
-      onPress={onPress}
-      isFavorite={session.favoriteKeys.has(props.option.key)}
-      favoritesLoaded={session.favoritesLoaded(props.option)}
-      onToggleFavorite={() => session.toggleFavorite(props.option)}
+      onPress={() => session.pressModel(props.choice)}
+      isFavorite={session.catalog.favoriteKeys.has(props.choice.key)}
+      favoritesLoaded={session.catalog.canFavorite(props.choice)}
+      onToggleFavorite={() => session.toggleFavorite(props.choice)}
       onToggleHidden={
-        session.manageHidden && props.option.canHide
-          ? () => session.toggleHidden(props.option)
+        session.manageHidden && props.choice.canHide
+          ? () => session.toggleHidden(props.choice)
           : undefined
       }
-      hiddenUpdatePending={session.pendingHiddenKeys.has(props.option.key)}
-      option={props.option}
-      selected={session.isDisplayed(props.option)}
+      hiddenUpdatePending={session.pendingHiddenKeys.has(props.choice.key)}
+      option={props.choice}
+      selected={session.isDisplayed(props.choice)}
     />
   );
-}
-
-function ThreadSettingsProviderListHeader(props: {
-  readonly provider: ThreadSettingsProviderCatalog;
-}) {
-  const session = useThreadSettingsSession();
-  const onToggle = () => session.toggleProvider(props.provider.key);
-
-  return (
-    <ProviderHeader
-      collapsible={props.provider.collapsible}
-      collapsed={props.provider.collapsed}
-      driver={props.provider.driver}
-      iconUrl={props.provider.iconUrl}
-      label={props.provider.label}
-      modelCount={props.provider.modelCount}
-      onToggle={onToggle}
-    />
-  );
-}
-
-function ThreadSettingsSubProviderListHeader(props: {
-  readonly item: Extract<ThreadSettingsCatalogItem, { kind: "subProvider" }>;
-}) {
-  const session = useThreadSettingsSession();
-  const onToggle = () => session.toggleProvider(props.item.expansionKey);
-
-  return (
-    <ProviderHeader
-      nested
-      collapsible={props.item.detail === undefined}
-      collapsed={props.item.collapsed}
-      detail={props.item.detail}
-      driver={undefined}
-      iconUrl={undefined}
-      label={props.item.label}
-      modelCount={props.item.modelCount}
-      onToggle={onToggle}
-    />
-  );
-}
-
-const modelItems = (models: ReadonlyArray<ModelOption>) =>
-  models.map((option, index) => ({
-    kind: "model" as const,
-    key: `model:${option.key}`,
-    option,
-    isFirst: index === 0,
-    isLast: index === models.length - 1,
-  }));
-
-function subProviderCatalogItems(
-  session: ThreadSettingsSessionValue,
-  group: ProviderGroup,
-  models: ReadonlyArray<ModelOption>,
-): ReadonlyArray<ThreadSettingsCatalogItem> | null {
-  if (
-    !group.subProviders?.length ||
-    session.searchQuery.trim().length > 0 ||
-    session.favoritesOnly
-  ) {
-    return null;
-  }
-  const { ungrouped, groups } = groupModelsBySubProvider(
-    models,
-    group.subProviders,
-    (option) => option.subtitle,
-  );
-  return [
-    ...modelItems(ungrouped),
-    ...groups.flatMap(({ subProvider, models: backendModels }) => {
-      const expansionKey = `${group.providerKey}:sub-provider:${subProvider.name}`;
-      const collapsed =
-        subProvider.unavailableReason !== undefined ||
-        providerSectionIsCollapsed({
-          defaultExpanded: backendModels.some(session.isApplied),
-          hasExpansionOverride: session.providerExpansionOverrides.has(expansionKey),
-          isNarrowed: false,
-        });
-      return [
-        {
-          kind: "subProvider" as const,
-          key: `sub-provider:${expansionKey}`,
-          expansionKey,
-          label: subProvider.name,
-          detail: subProvider.unavailableReason,
-          collapsed,
-          modelCount: backendModels.length,
-        },
-        ...(collapsed
-          ? []
-          : modelItems(backendModels.map((option) => ({ ...option, subtitle: "" })))),
-      ];
-    }),
-  ];
-}
-
-function buildThreadSettingsCatalogItems(
-  session: ThreadSettingsSessionValue,
-  resolve: MessageResolver,
-  locale: string,
-): ReadonlyArray<ThreadSettingsCatalogItem> {
-  return session.providerGroups.flatMap((group) => {
-    if (session.providerFilter !== null && group.providerKey !== session.providerFilter) {
-      return [];
-    }
-    const driver = group.models[0]?.providerDriver ?? group.providerKey;
-    const visibleModels = visibleCatalogModels({
-      models: group.models,
-      providerLabel: group.providerLabel,
-      query: session.searchQuery,
-      favoriteKeys: session.favoriteKeys,
-      favoritesOnly: session.favoritesOnly,
-      showLegacy: session.manageHidden || session.showLegacy,
-      isDisplayed: session.isDisplayed,
-    });
-    const updateRequiredNotice =
-      group.updateRequired && !session.favoritesOnly
-        ? formatProviderUpdateRequiredNotice(
-            group.updateRequired,
-            session.searchQuery,
-            resolve,
-            locale,
-          )
-        : null;
-    const notice = updateRequiredNotice ?? (
-      !session.favoritesOnly && session.searchQuery.trim() === ""
-        ? group.statusNotice
-        : undefined
-    );
-    if (visibleModels.length === 0 && !notice) {
-      return [];
-    }
-    const isPrimary = driver !== undefined && PRIMARY_PROVIDER_DRIVERS.has(driver);
-    const containsAppliedSelection = group.models.some(session.isApplied);
-    const isNarrowed =
-      session.favoritesOnly ||
-      session.providerFilter !== null ||
-      session.searchQuery.trim().length > 0;
-    const collapsible = !isNarrowed;
-    const collapsed = providerSectionIsCollapsed({
-      defaultExpanded: isPrimary || containsAppliedSelection || visibleModels.length === 0,
-      hasExpansionOverride: session.providerExpansionOverrides.has(group.providerKey),
-      isNarrowed,
-    });
-    const provider: ThreadSettingsProviderCatalog = {
-      key: group.providerKey,
-      driver,
-      iconUrl: group.models[0]?.providerIconUrl,
-      label: group.providerLabel,
-      collapsible,
-      collapsed,
-      modelCount: visibleModels.length,
-      models: collapsed ? [] : visibleModels,
-    };
-    return [
-      {
-        kind: "provider" as const,
-        key: `provider:${group.providerKey}`,
-        provider,
-      },
-      ...((collapsed ? null : subProviderCatalogItems(session, group, provider.models)) ??
-        modelItems(provider.models)),
-      ...(!collapsed && notice
-        ? [
-            {
-              kind: "notice" as const,
-              key: `notice:${group.providerKey}`,
-              text: notice,
-              action: notice === group.statusNotice ? group.noticeAction : undefined,
-            },
-          ]
-        : []),
-    ];
-  });
 }
 
 function ThreadSettingsOptionsItem(props: {
@@ -1039,79 +464,47 @@ function ThreadSettingsOptionsItem(props: {
 }) {
   const insets = useSafeAreaInsets();
   const gt = useGT();
-  const m = useMessages();
   const session = useThreadSettingsSession();
-  const configs = useAtomValue(environmentServerConfigsAtom);
-  const selectedProvider = session.environmentId
-    ? (configs
-        .get(session.environmentId)
-        ?.providers.find((provider) => provider.instanceId === session.providerInstanceId) ?? null)
-    : null;
+  const choice = session.displayedChoice;
+  const optionTransitions = {
+    entering: props.animationsReady ? THREAD_SETTINGS_OPTION_ENTER_TRANSITION : undefined,
+    exiting: props.animationsReady ? THREAD_SETTINGS_OPTION_EXIT_TRANSITION : undefined,
+    layout: THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION,
+  };
 
   return (
     <View style={{ paddingBottom: insets.bottom + props.bottomInset + 12 }}>
-      <ChatGptSharingStatus provider={selectedProvider} />
       <Text className="px-5 pb-2 pt-2 text-sm font-t3-medium text-foreground-muted">
-        <T>Options</T>
+        {gt("Options", { $context: "section heading for model run options" })}
       </Text>
       <Animated.View
         className="mx-4 overflow-hidden rounded-2xl bg-grouped-card"
         layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
       >
-        {session.displayedDescriptors.map((descriptor) => {
-          if (descriptor.type === "select") {
-            return (
-              <Animated.View
-                key={descriptor.id}
-                entering={
-                  props.animationsReady ? THREAD_SETTINGS_OPTION_ENTER_TRANSITION : undefined
-                }
-                exiting={props.animationsReady ? THREAD_SETTINGS_OPTION_EXIT_TRANSITION : undefined}
-                layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
-              >
-                <DisclosureRow
-                  label={descriptor.label}
-                  value={
-                    session.promptTraits.ultrathinkPromptControlled &&
-                    descriptor.id === session.promptTraits.primarySelectDescriptor?.id
-                      ? "Ultrathink"
-                      : getProviderOptionCurrentLabel(
-                          descriptor,
-                          session.displayedModelSelection,
-                          session.reportedModelSelection,
-                        )
-                  }
-                  onPress={() => props.onOpenSubmenu({ kind: "descriptor", id: descriptor.id })}
-                />
-              </Animated.View>
-            );
-          }
-          return (
-            <Animated.View
-              key={descriptor.id}
-              entering={props.animationsReady ? THREAD_SETTINGS_OPTION_ENTER_TRANSITION : undefined}
-              exiting={props.animationsReady ? THREAD_SETTINGS_OPTION_EXIT_TRANSITION : undefined}
-              layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
-            >
-              <SwitchRow
-                label={descriptor.label}
-                value={descriptor.currentValue ?? false}
-                onValueChange={(value) => session.applyOptionChange(descriptor.id, value)}
-              />
-            </Animated.View>
-          );
-        })}
+        {choice && choice.efforts.length > 0 ? (
+          <Animated.View key="effort" {...optionTransitions}>
+            <DisclosureRow
+              label={gt("Reasoning", { $context: "model reasoning effort setting" })}
+              value={effortLabel(session.displayedOptions.reasoningEffort)}
+              onPress={() => props.onOpenSubmenu({ kind: "effort" })}
+            />
+          </Animated.View>
+        ) : null}
+        {choice?.supportsFastMode ? (
+          <Animated.View key="fastMode" {...optionTransitions}>
+            <SwitchRow
+              label={gt("Fast Mode")}
+              value={session.displayedOptions.fastMode}
+              onValueChange={(fastMode) => session.applyOptions({ fastMode })}
+            />
+          </Animated.View>
+        ) : null}
         <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
           <DisclosureRow
             isLast
-            label={gt("Runtime", { $context: "agent permission mode setting" })}
-            value={(() => {
-              const label = session.runtimeModeChoices.find(
-                (choice) => choice.mode === session.runtimeMode,
-              )?.label;
-              return label === undefined ? undefined : m(label);
-            })()}
-            onPress={() => props.onOpenSubmenu({ kind: "runtime" })}
+            label={gt("Permissions", { $context: "agent permission mode setting" })}
+            value={PERMISSION_MODE_TEXT[session.permissionMode].label}
+            onPress={() => props.onOpenSubmenu({ kind: "permission" })}
           />
         </Animated.View>
       </Animated.View>
@@ -1136,96 +529,84 @@ function ThreadSettingsMainContent(props: {
   readonly onOpenSubmenu: (submenu: ThreadSettingsSubmenuPage) => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
-  const locale = useLocale();
   const session = useThreadSettingsSession();
-  const refreshProvidersCommand = useAtomCommand(serverEnvironment.refreshProviders, {
-    reportFailure: false,
+  const checkModelCatalog = useEffectEvent(() => {
+    void session.catalog.refresh(false).catch(() => {});
   });
-  const refreshProviderCatalog = createProviderCatalogRefreshRunner(refreshProvidersCommand);
-  const registry = use(RegistryContext);
-  const refreshModelCatalog = useEffectEvent(() => {
-    if (session.refreshHostCatalog) {
-      void session.refreshHostCatalog(false).catch(() => {});
-      return;
-    }
-    const environmentId = session.environmentId;
-    if (!environmentId) return;
-    const config = registry.get(environmentServerConfigsAtom).get(environmentId);
-    if (config?.environment.capabilities.modelCatalogRefresh !== true) return;
-    void refreshProvidersCommand({ environmentId, input: { modelCatalogOnly: true } });
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server for newly released models when the model list opens
   useEffect(() => {
-    refreshModelCatalog();
+    checkModelCatalog();
   }, []);
-  const [isRefreshingProviders, setIsRefreshingProviders] = useState(false);
-  const refreshProviders = () => {
-    if (!session.environmentId || isRefreshingProviders) return;
-    setIsRefreshingProviders(true);
-    const environmentId = session.environmentId;
-    if (session.refreshHostCatalog) {
-      void session.refreshHostCatalog(true).catch((error) => {
-        Dialog.alert(gt("Could not refresh models"), error instanceof Error ? error.message : String(error));
-      }).finally(() => setIsRefreshingProviders(false));
-      return;
-    }
-    const workspaceScan = session.workspaceScan;
-    void refreshProviderCatalog(environmentId)
-      .then(async (result) => {
-        if (result._tag === "Success" && workspaceScan) {
-          await refreshProvidersCommand({
-            environmentId,
-            input: { ...workspaceScan, fresh: true },
-          });
-        }
-        return result;
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const refreshCatalog = () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    void session.catalog
+      .refresh(true)
+      .catch((error) => {
+        Dialog.alert(
+          gt("Could not refresh models"),
+          error instanceof Error ? error.message : String(error),
+        );
       })
-      .then((result) => {
-        setIsRefreshingProviders(false);
-        const error = providerCatalogRefreshError(result);
-        if (error) Dialog.alert(gt("Could not refresh models"), error);
-      });
+      .finally(() => setIsRefreshing(false));
   };
   const [listLoaded, setListLoaded] = useState(false);
   const reducedMotion = useReducedMotion();
   const reduceMotionEnabled = useReduceMotionEnabled();
   const animationsReady = listLoaded && !reducedMotion && !reduceMotionEnabled;
-  const catalogItems = buildThreadSettingsCatalogItems(session, m, locale);
+  const items = catalogItems({
+    groups: session.groups,
+    providerFilter: session.providerFilter,
+    query: session.searchQuery,
+    favoriteKeys: session.catalog.favoriteKeys,
+    favoritesOnly: session.favoritesOnly,
+    showLegacy: session.manageHidden || session.showLegacy,
+    expansionOverrides: session.expansionOverrides,
+    isApplied: session.isApplied,
+    isDisplayed: session.isDisplayed,
+  });
   const hasActiveCatalogFilter =
     session.favoritesOnly ||
     session.providerFilter !== null ||
     session.searchQuery.trim().length > 0;
-  const listItems = [
-    ...(catalogItems.length === 0 ? ([{ kind: "empty", key: "empty" }] as const) : catalogItems),
+  const listItems: ReadonlyArray<ThreadSettingsListItem> = [
+    ...(items.length === 0 ? [{ kind: "empty", key: "empty" } as const] : items),
     { kind: "options", key: "options" },
-  ] satisfies ReadonlyArray<ThreadSettingsCatalogItem>;
-  const renderCatalogItem = (itemProps: LegendListRenderItemProps<ThreadSettingsCatalogItem>) => {
+  ];
+  const renderItem = (itemProps: LegendListRenderItemProps<ThreadSettingsListItem>) => {
     const item = itemProps.item;
     let content: ReactNode;
 
     if (item.kind === "provider") {
-      content = <ThreadSettingsProviderListHeader provider={item.provider} />;
-    } else if (item.kind === "subProvider") {
-      content = <ThreadSettingsSubProviderListHeader item={item} />;
+      content = (
+        <ProviderHeader
+          provider={item.provider}
+          label={item.label}
+          collapsible={item.collapsible}
+          collapsed={item.collapsed}
+          modelCount={item.modelCount}
+          onToggle={() => session.toggleProvider(item.provider)}
+        />
+      );
     } else if (item.kind === "model") {
       content = (
         <ThreadSettingsModelListRow
           isFirst={item.isFirst}
           isLast={item.isLast}
-          option={item.option}
+          choice={item.choice}
         />
       );
     } else if (item.kind === "notice") {
-      content = item.action ? (
+      const action = item.action;
+      content = action ? (
         <View className="mx-8 mt-2 flex-row items-center gap-3">
           <Text className="shrink text-xs text-foreground-muted">{item.text}</Text>
           <Pressable
             accessibilityRole="button"
-            onPress={item.action.onPress}
+            onPress={action.onPress}
             className="min-h-[44px] justify-center active:opacity-70"
           >
-            <Text className="text-sm font-t3-medium text-primary">{item.action.label}</Text>
+            <Text className="text-sm font-t3-medium text-primary">{action.label}</Text>
           </Pressable>
         </View>
       ) : (
@@ -1241,7 +622,7 @@ function ThreadSettingsMainContent(props: {
               ? gt("No favorite models")
               : hasActiveCatalogFilter
                 ? gt("No matching models")
-                : (session.catalogEmptyMessage ?? gt("No available models"))}
+                : (session.catalog.emptyMessage ?? gt("No available models"))}
           </Text>
         </View>
       );
@@ -1267,7 +648,6 @@ function ThreadSettingsMainContent(props: {
   };
 
   return (
-    // oxlint-disable-next-line t3code/require-registered-list-scroll -- Sheet content; sheets sit outside workspace columns and keep their own header handling.
     <AnimatedLegendList
       alwaysBounceVertical
       automaticallyAdjustsScrollIndicatorInsets
@@ -1285,13 +665,9 @@ function ThreadSettingsMainContent(props: {
       keyboardShouldPersistTaps="handled"
       maintainVisibleContentPosition={THREAD_SETTINGS_MAINTAIN_VISIBLE_CONTENT_POSITION}
       recycleItems
-      refreshControl={
-        session.environmentId ? (
-          <RefreshControl refreshing={isRefreshingProviders} onRefresh={refreshProviders} />
-        ) : undefined
-      }
+      refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refreshCatalog} />}
       onLoad={() => setListLoaded(true)}
-      renderItem={renderCatalogItem}
+      renderItem={renderItem}
       showsVerticalScrollIndicator={false}
     />
   );
@@ -1302,74 +678,32 @@ function ThreadSettingsChoiceContent(props: {
   readonly onSelected: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const gt = useGT();
-  const m = useMessages();
   const session = useThreadSettingsSession();
-  const descriptorId = props.submenu.kind === "descriptor" ? props.submenu.id : null;
-
-  const activeDescriptor =
-    descriptorId !== null
-      ? session.displayedDescriptors.find(
-          (descriptor) => descriptor.type === "select" && descriptor.id === descriptorId,
-        )
-      : undefined;
-
-  const submenuContent =
-    props.submenu.kind === "runtime"
-      ? {
-          rows: session.runtimeModeChoices.map((choice) => ({
-            id: choice.mode,
-            label: m(choice.label),
-            description: choice.disabledReason ?? m(choice.description),
-            disabled: choice.disabledReason !== undefined,
-            selected: choice.mode === session.runtimeMode,
-            onPress: () => {
-              void Haptics.selectionAsync();
-              if (session.onUpdateRuntimeMode(choice.mode) !== false) props.onSelected();
-            },
-          })),
-        }
-      : activeDescriptor?.type === "select"
-        ? {
-            rows: selectableChoices(activeDescriptor).map((choice) => ({
-              id: choice.id,
-              label: choice.label,
-              description: choice.description,
-              disabled: false,
-              selected:
-                choice.id ===
-                (session.promptTraits.ultrathinkPromptControlled &&
-                activeDescriptor.id === session.promptTraits.primarySelectDescriptor?.id
-                  ? "ultrathink"
-                  : getProviderOptionCurrentValue(
-                      activeDescriptor,
-                      session.displayedModelSelection,
-                      session.reportedModelSelection,
-                    )),
-              onPress: () => {
-                void Haptics.selectionAsync();
-                if (
-                  session.promptTraits.ultrathinkInBodyText &&
-                  activeDescriptor.id === session.promptTraits.primarySelectDescriptor?.id
-                ) {
-                  Dialog.alert(
-                    gt("Reasoning controlled by prompt"),
-                    gt(
-                      'Your prompt contains "ultrathink" in the text. Remove it to change this option.',
-                    ),
-                  );
-                  return;
-                }
-                session.applyOptionChange(activeDescriptor.id, choice.id);
-                props.onSelected();
-              },
-            })),
-          }
-        : null;
-
-  if (!submenuContent) {
-    return <View className="flex-1 bg-sheet" />;
-  }
+  const rows =
+    props.submenu.kind === "permission"
+      ? session.permissionChoices.map((choice) => ({
+          id: choice.mode,
+          label: PERMISSION_MODE_TEXT[choice.mode].label,
+          description: choice.disabledReason ?? PERMISSION_MODE_TEXT[choice.mode].description,
+          disabled: choice.disabledReason !== undefined,
+          selected: choice.mode === session.permissionMode,
+          onPress: () => {
+            void Haptics.selectionAsync();
+            if (session.onUpdatePermissionMode(choice.mode)) props.onSelected();
+          },
+        }))
+      : (session.displayedChoice?.efforts ?? []).map((effort: ReasoningEffort) => ({
+          id: effort,
+          label: effortLabel(effort),
+          description: undefined,
+          disabled: false,
+          selected: effort === session.displayedOptions.reasoningEffort,
+          onPress: () => {
+            void Haptics.selectionAsync();
+            session.applyOptions({ reasoningEffort: effort });
+            props.onSelected();
+          },
+        }));
 
   return (
     <ScrollView
@@ -1384,11 +718,11 @@ function ThreadSettingsChoiceContent(props: {
       showsVerticalScrollIndicator={false}
     >
       <View className="overflow-hidden rounded-2xl bg-grouped-card">
-        {submenuContent.rows.map((row, index) => (
+        {rows.map((row, index) => (
           <ChoiceRow
             key={row.id}
             description={row.description}
-            isLast={index === submenuContent.rows.length - 1}
+            isLast={index === rows.length - 1}
             label={row.label}
             selected={row.selected}
             disabled={row.disabled}
@@ -1405,20 +739,13 @@ type ThreadSettingsPickerStackParams = {
   ThreadSettingsChoice: ThreadSettingsSubmenuPage & { readonly title: string };
 };
 
-type ThreadSettingsPickerPresentation = {
-  readonly onClose: () => void;
-};
-
 const ThreadSettingsPickerStack = createNativeStackNavigator<ThreadSettingsPickerStackParams>();
-const ThreadSettingsPickerPresentationContext =
-  createContext<ThreadSettingsPickerPresentation | null>(null);
+const ThreadSettingsCloseContext = createContext<(() => void) | null>(null);
 
-function useThreadSettingsPickerPresentation() {
-  const value = use(ThreadSettingsPickerPresentationContext);
+function useThreadSettingsClose() {
+  const value = use(ThreadSettingsCloseContext);
   if (!value) {
-    throw new Error(
-      "useThreadSettingsPickerPresentation must be used inside ThreadSettingsPickerNavigator.",
-    );
+    throw new Error("useThreadSettingsClose must be used inside ThreadSettingsPickerNavigator.");
   }
   return value;
 }
@@ -1426,13 +753,13 @@ function useThreadSettingsPickerPresentation() {
 function ThreadSettingsModelsScreen() {
   const gt = useGT();
   const session = useThreadSettingsSession();
-  const presentation = useThreadSettingsPickerPresentation();
+  const close = useThreadSettingsClose();
   const navigation = useNavigation<NativeStackNavigationProp<ThreadSettingsPickerStackParams>>();
   const hasCustomCatalogFilter =
     session.favoritesOnly || session.providerFilter !== null || session.showLegacy;
   const commitAndClose = useEffectEvent(() => {
     if (!session.commitPendingModel()) return;
-    presentation.onClose();
+    close();
   });
   const search: AppBarSearch = {
     value: session.searchQuery,
@@ -1445,19 +772,19 @@ function ThreadSettingsModelsScreen() {
   const searchToolbarInset = useSearchToolbarInset(search);
   const providerFilters = [
     { id: "all-providers", title: gt("All providers"), value: null },
-    ...session.providerGroups.map((group) => ({
-      id: `provider:${group.providerKey}`,
-      title: group.providerLabel,
-      value: group.providerKey,
+    ...session.groups.map((group) => ({
+      id: `provider:${group.provider}`,
+      title: group.label,
+      value: group.provider,
     })),
   ];
 
   return (
     <>
       <AppBar
-        title={gt("Thread settings")}
-        onClose={presentation.onClose}
-        closeAccessibilityLabel={gt("Cancel thread settings")}
+        title={gt("Session settings")}
+        onClose={close}
+        closeAccessibilityLabel={gt("Cancel session settings")}
         search={search}
         menus={[
           {
@@ -1498,7 +825,7 @@ function ThreadSettingsModelsScreen() {
         optionsVersion={[
           session.favoritesOnly,
           session.providerFilter,
-          session.providerGroups.map((group) => group.providerKey),
+          session.groups.map((group) => group.provider),
           session.showLegacy,
           session.hasLegacyModels,
         ]}
@@ -1515,11 +842,9 @@ function ThreadSettingsModelsScreen() {
           bottomInset={searchToolbarInset}
           onOpenSubmenu={(submenu) => {
             const title =
-              submenu.kind === "runtime"
-                ? gt("Runtime", { $context: "agent permission mode setting" })
-                : (session.displayedDescriptors.find(
-                    (descriptor) => descriptor.type === "select" && descriptor.id === submenu.id,
-                  )?.label ?? gt("Option"));
+              submenu.kind === "permission"
+                ? gt("Permissions", { $context: "agent permission mode setting" })
+                : gt("Reasoning", { $context: "model reasoning effort setting" });
             navigation.navigate("ThreadSettingsChoice", { ...submenu, title });
           }}
         />
@@ -1545,15 +870,12 @@ function ThreadSettingsChoiceScreen() {
   );
 }
 
-function ThreadSettingsPickerNavigator(props: ThreadSettingsPickerPresentation) {
+function ThreadSettingsPickerNavigator(props: { readonly onClose: () => void }) {
   const screenOptions = useSheetStackOptions();
   const gt = useGT();
-  const presentation = {
-    onClose: props.onClose,
-  };
 
   return (
-    <ThreadSettingsPickerPresentationContext.Provider value={presentation}>
+    <ThreadSettingsCloseContext.Provider value={props.onClose}>
       <ThreadSettingsPickerStack.Navigator
         initialRouteName="ThreadSettingsModels"
         screenOptions={screenOptions}
@@ -1561,7 +883,7 @@ function ThreadSettingsPickerNavigator(props: ThreadSettingsPickerPresentation) 
         <ThreadSettingsPickerStack.Screen
           name="ThreadSettingsModels"
           component={ThreadSettingsModelsScreen}
-          options={{ headerBackVisible: false, title: gt("Thread settings") }}
+          options={{ headerBackVisible: false, title: gt("Session settings") }}
         />
         <ThreadSettingsPickerStack.Screen
           name="ThreadSettingsChoice"
@@ -1569,129 +891,14 @@ function ThreadSettingsPickerNavigator(props: ThreadSettingsPickerPresentation) 
           options={({ route }) => ({ title: route.params.title })}
         />
       </ThreadSettingsPickerStack.Navigator>
-    </ThreadSettingsPickerPresentationContext.Provider>
+    </ThreadSettingsCloseContext.Provider>
   );
 }
 
-export function ThreadSettingsPickerScreen(
-  props: ThreadSettingsSessionProps & { readonly onClose: () => void },
-) {
+export function ThreadSettingsPickerScreen(props: ThreadSettingsPickerProps) {
   return (
     <ThreadSettingsSessionProvider {...props}>
       <ThreadSettingsPickerNavigator onClose={props.onClose} />
     </ThreadSettingsSessionProvider>
-  );
-}
-
-export function ExistingThreadSettingsRouteScreen({
-  route,
-}: StaticScreenProps<ExistingThreadSettingsRouteParams>) {
-  const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
-  const { selectedThread, selectedThreadDetailRef, selectedEnvironmentRuntime } =
-    useThreadSelection();
-  const { selectedThreadCwd } = useSelectedThreadWorktree();
-  const structure = useQuietThreadStructure(selectedThreadDetailRef);
-  const reportedModelSelection = useThreadReportedModelSelection(selectedThreadDetailRef);
-  const threadKey = scopedThreadKey(route.params.environmentId, route.params.threadId);
-  const queuedRunEdit = useQueuedRunEdit(threadKey);
-  const draftKey = activeComposerDraftKey(threadKey, route.params.draftKey, queuedRunEdit);
-  const draftSettings = useComposerDraftSettings(draftKey);
-  const threadDraftSettings = useComposerDraftSettings(threadKey);
-  const prompt = useComposerDraft(draftKey).text;
-
-  if (!selectedThread) {
-    return <View className="flex-1 bg-sheet" />;
-  }
-
-  const serverConfig = serverConfigForCwd(
-    selectedEnvironmentRuntime?.serverConfig ?? null,
-    selectedThreadCwd,
-  );
-  const modelSelection = draftSettings.modelSelection ?? selectedThread.modelSelection;
-  const lockedProviderInstanceId = threadAllowsProviderSwitch({
-    thread: selectedThread,
-    projection: structure?.projection,
-  })
-    ? undefined
-    : modelSelection.instanceId;
-  const modelOptions = buildModelOptions(
-    serverConfig,
-    modelSelection,
-    lockedProviderInstanceId,
-    selectedThread.projectId,
-  );
-  const currentModelOption =
-    modelOptions.find(
-      (option) =>
-        option.selection.instanceId === modelSelection.instanceId &&
-        option.selection.model === modelSelection.model,
-    ) ?? null;
-  const updateModelSelection = (selection: ModelSelection) =>
-    selectThreadModel(route.params, selection);
-
-  return (
-    <ThreadSettingsPickerScreen
-      environmentId={selectedThread.environmentId}
-      projectId={selectedThread.projectId}
-      cwd={selectedThreadCwd}
-      claudeAutoModeTarget={{ cwd: selectedThreadCwd ?? undefined, sessionId: selectedThread.id }}
-      providerInstanceId={modelSelection.instanceId}
-      {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
-      providerGroups={groupByProvider(modelOptions)}
-      selectedModel={modelSelection}
-      prompt={prompt}
-      onPromptChange={(text) => setComposerDraftText(draftKey, text)}
-      reportedModelSelection={reportedModelSelection}
-      onSelectModel={(option) =>
-        updateModelSelection(
-          withStoredThreadModelOptions(
-            withRememberedModelOptions(option.selection),
-            selectedThread.modelSelection,
-          ),
-        )
-      }
-      restoreSelection={withRememberedModelOptions}
-      optionDescriptors={resolveProviderOptionDescriptors({
-        capabilities: currentModelOption?.capabilities,
-        selections: modelSelection.options,
-      })}
-      onUpdateOptionSelections={(options) => {
-        rememberModelOptions(modelSelection.instanceId, modelSelection.model, options ?? []);
-        updateModelSelection({ ...modelSelection, options });
-      }}
-      runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
-      onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
-      onClose={() => navigation.goBack()}
-    />
-  );
-}
-
-export function NewTaskThreadSettingsRouteScreen() {
-  const flow = useNewTaskFlow();
-  const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
-  const optionDescriptors = resolveProviderOptionDescriptors({
-    capabilities: flow.selectedModelOption?.capabilities,
-    selections: flow.selectedModel?.options,
-  });
-
-  return (
-    <ThreadSettingsPickerScreen
-      environmentId={flow.selectedEnvironmentId}
-      projectId={flow.selectedProject?.id ?? null}
-      cwd={flow.workspaceCwd}
-      claudeAutoModeTarget={{ cwd: flow.workspaceCwd ?? undefined }}
-      {...(flow.selectedModel ? { providerInstanceId: flow.selectedModel.instanceId } : {})}
-      providerGroups={flow.providerGroups}
-      selectedModel={flow.selectedModel}
-      prompt={flow.prompt}
-      onPromptChange={flow.setPrompt}
-      onSelectModel={(option) => flow.setSelectedModelKey(option.key, option.selection.options)}
-      restoreSelection={withRememberedModelOptions}
-      optionDescriptors={optionDescriptors}
-      onUpdateOptionSelections={flow.setSelectedModelOptions}
-      runtimeMode={flow.runtimeMode}
-      onUpdateRuntimeMode={flow.setRuntimeMode}
-      onClose={() => navigation.goBack()}
-    />
   );
 }

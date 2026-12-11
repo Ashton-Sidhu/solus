@@ -1,4 +1,4 @@
-import { useHostDisplay } from "../../../solus/use-host-display";
+import { useHostDisplay } from "../../../lib/use-host-display";
 import { useGT } from "gt-react-native";
 
 
@@ -10,19 +10,19 @@ export function useSettingsEnvironmentMenu(): AppBarMenu {
   const display = useHostDisplay();
   const gt = useGT();
   const {
-    availableTargets,
-    selectedTargets,
+    availableHosts,
+    selectedHosts,
     selectedIds,
     selectAll,
-    toggleEnvironment,
-    selectableProjectGroups,
-    selectedProjectKey,
-    selectProject,
+    toggleHost,
+    selectableFolders,
+    selectedFolderKey,
+    selectFolder,
   } = useSolusSettingsFilter();
   return {
     title: gt("Filter settings environments and projects"),
     icon:
-      selectedIds === null && selectedProjectKey === null
+      selectedIds === null && selectedFolderKey === null
         ? "line.3.horizontal.decrease"
         : "line.3.horizontal.decrease.circle.fill",
     items: [
@@ -32,7 +32,7 @@ export function useSettingsEnvironmentMenu(): AppBarMenu {
           selectedIds === null
             ? gt("All environments")
             : gt("{count, plural, one {{count} environment} other {{count} environments}}", {
-                count: selectedTargets.length,
+                count: selectedHosts.length,
               }),
         items: [
           {
@@ -41,35 +41,33 @@ export function useSettingsEnvironmentMenu(): AppBarMenu {
             selected: selectedIds === null,
             onPress: selectAll,
           },
-          ...display.rows(availableTargets, (host) => host.environmentId).map((entry) => ({
-            id: `environment:${entry.environmentId}`,
-            title: entry.environmentLabel,
+          ...display.rows(availableHosts, (host) => host.hostId).map((host) => ({
+            id: `environment:${host.hostId}`,
+            title: host.hostName,
             icon: "desktopcomputer",
-            subtitle: entry.displayUrl ?? undefined,
-            selected: selectedIds === null || selectedIds.has(entry.environmentId),
-            onPress: () => toggleEnvironment(entry.environmentId),
+            subtitle: host.address || undefined,
+            selected: selectedIds === null || selectedIds.has(host.hostId),
+            onPress: () => toggleHost(host.hostId),
           })),
         ],
       },
       {
         id: "projects",
         title:
-          selectableProjectGroups.find((group) => group.key === selectedProjectKey)?.label ??
-          (selectedProjectKey === null ? gt("All projects") : gt("Unavailable project")),
+          selectableFolders.find((folder) => folder.key === selectedFolderKey)?.folderName ??
+          (selectedFolderKey === null ? gt("All projects") : gt("Unavailable project")),
         items: [
           {
             id: "project:all",
             title: gt("All projects"),
-            selected: selectedProjectKey === null,
-            onPress: () => selectProject(null),
+            selected: selectedFolderKey === null,
+            onPress: () => selectFolder(null),
           },
-          ...selectableProjectGroups.map((group) => ({
-            id: `project:${group.key}`,
-            title: group.archived
-              ? gt("{project} · Archived", { project: group.label })
-              : group.label,
-            selected: selectedProjectKey === group.key,
-            onPress: () => selectProject(group.key),
+          ...selectableFolders.map((folder) => ({
+            id: `project:${folder.key}`,
+            title: folder.folderName,
+            selected: selectedFolderKey === folder.key,
+            onPress: () => selectFolder(folder.key),
           })),
         ],
       },

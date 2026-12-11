@@ -1,15 +1,23 @@
+import { useListened } from "@solus-mobile/app/app-context";
+import {
+  questionAttachmentDraftKey,
+  questionAttachmentDraftPrefix,
+} from "@solus-mobile/features/composer/question-attachments";
+import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
+import type { PendingQuestion } from "@solus-mobile/features/conversation/lib/pending-requests";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { previewMarkdown, questionTakesAttachments } from "@solus/contracts/question-answer";
+import { requestExpiryText } from "@solus/contracts/types";
 import { Button } from "../../components/ui/Button";
 import { QuestionAttachments } from "./QuestionAttachments";
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import type { ThreadUserInputQuestion } from "@t3tools/client-runtime/state/thread-requests";
 import {
   markdownProseDirection,
   textDirection,
   type TextDirection,
-} from "@t3tools/shared/textDirection";
+} from "@solus-mobile/lib/shared/textDirection";
 import { useNavigation } from "@react-navigation/native";
 import { Plural, T, useGT, Var } from "gt-react-native";
-import { useRef } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
 import Animated, {
   useAnimatedStyle,
@@ -21,52 +29,51 @@ import Animated, {
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
+import { m } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
+import { solus } from "../../runtime";
+import { clearComposerDraft, getComposerDraftSnapshot, useComposerDraftsMatching } from "./composer-drafts";
+import { questionAttachmentPreparations } from "./question-attachments";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import {
   fileRoutePathSegments,
   resolveFileLinkPath,
   resolveWorkspaceRelativeFilePath,
 } from "../files/filePath";
-import { useLiveThreadLinkLabels } from "../../state/entities";
-import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
-import { isQuestionOptionSelected } from "../../solus/pending-question";
-import type { PendingUserInput } from "../../lib/threadActivity";
+import { useIsHostOnline } from "./PendingApprovalCard";
+import { useHostConnection } from "@solus-mobile/features/hosts/use-host-api";
+import {
+  isQuestionAnswerReady,
+  questionAnswers,
+  questionDraft,
+  questionItemId,
+  questionOptionValue,
+  toggleQuestionChoice,
+  typeQuestionRemark,
+  type QuestionAttachmentState,
+  type QuestionDraft,
+} from "./session-requests";
 
 export interface PendingUserInputCardProps {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly store: ConversationStore;
+  readonly question: PendingQuestion;
   readonly workspaceRoot: string | null;
-  readonly canOperateThread: boolean;
-  readonly pendingUserInput: PendingUserInput;
-  readonly attachmentAccess?: { accountScope: string; canUpload: boolean } | undefined;
   readonly maxHeight: DerivedValue<number>;
   readonly collapsed: boolean;
   readonly onToggleCollapsed: () => void;
-  readonly onStopThread?: () => void;
+  readonly onStopTurn?: (() => void) | undefined;
   readonly cardProgress: SharedValue<number>;
   readonly cardCoverage: SharedValue<number>;
   readonly onLayout?: (event: LayoutChangeEvent) => void;
   readonly onInputFocusChange?: (focused: boolean) => void;
-  readonly drafts: Record<string, PendingUserInputDraftAnswer>;
-  readonly answers: Record<string, string | ReadonlyArray<string>> | null;
-  readonly respondingUserInputId: RuntimeRequestId | null;
-  readonly onSelectOption: (
-    requestId: RuntimeRequestId,
-    question: ThreadUserInputQuestion,
-    value: string,
-  ) => void;
-  readonly onChangeCustomAnswer: (
-    requestId: RuntimeRequestId,
-    questionId: string,
-    customAnswer: string,
-  ) => void;
-  readonly onSubmit: () => Promise<unknown>;
-  readonly onDismiss: () => Promise<unknown>;
 }
+
+const NO_ATTACHMENTS: QuestionAttachmentState = { count: 0, isBlocked: false };
+const NO_DRAFTS: Readonly<Record<string, QuestionDraft>> = {};
+const noSubscription = () => () => {};
 
 function proseDirectionStyle(text: string, setDirection: TextDirection | undefined) {
   const direction = textDirection(text);
@@ -78,14 +85,12 @@ function proseDirectionStyle(text: string, setDirection: TextDirection | undefin
 
 function QuestionText(props: {
   readonly markdown: string;
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly hostId: string;
+  readonly sessionId: string;
   readonly workspaceRoot: string | null;
   readonly setDirection: TextDirection | undefined;
-  readonly preserveSoftBreaks?: boolean;
 }) {
   const styles = useMarkdownPreviewStyles();
-  const markdown = useLiveThreadLinkLabels(props.markdown, props.environmentId);
   const navigation = useNavigation();
   const openPullRequest = useOpenPullRequest();
   const openLink = (href: string) => {
@@ -97,8 +102,8 @@ function QuestionText(props: {
     const path = resolveFileLinkPath(props.workspaceRoot, link.path);
     if (path === null) return;
     navigation.navigate("ThreadFile", {
-      environmentId: String(props.environmentId),
-      threadId: String(props.threadId),
+      environmentId: props.hostId,
+      threadId: props.sessionId,
       path: fileRoutePathSegments(
         resolveWorkspaceRelativeFilePath(props.workspaceRoot, path) ?? path,
       ),
@@ -107,30 +112,136 @@ function QuestionText(props: {
   };
   return (
     <SelectableMarkdownText
-      markdown={markdown}
+      markdown={props.markdown}
       textStyle={styles.nativeTextStyle}
-      writingDirection={markdownProseDirection(markdown)}
+      writingDirection={markdownProseDirection(props.markdown)}
       textAlign={
         Platform.OS === "android" ? undefined : props.setDirection === "rtl" ? "right" : "left"
       }
       onLinkPress={openLink}
-      preserveSoftBreaks={props.preserveSoftBreaks}
+      preserveSoftBreaks
     />
   );
 }
 
+function useQuestionAttachments(store: ConversationStore, question: PendingQuestion) {
+  const { controller } = store;
+  const hostId = controller.hostId;
+  const sessionId = controller.run.sessionId;
+  const accountScope = useListened(solus.account.changes, solus.sessionCache.scope);
+  const takesAttachments = questionTakesAttachments(question);
+  const attachmentPrefix = takesAttachments ? questionAttachmentDraftPrefix(hostId, sessionId, accountScope) : null;
+  const drafts = useComposerDraftsMatching(
+    useCallback((key: string) => attachmentPrefix !== null && key.startsWith(attachmentPrefix), [attachmentPrefix]),
+  );
+  const facts = useHostConnection(solus.connections, hostId)?.facts;
+  useEffect(() => {
+    facts?.ensure("capabilities");
+  }, [facts]);
+  const hostCanUpload = useSyncExternalStore(
+    useCallback((notify: () => void) => facts?.subscribe(notify) ?? noSubscription(), [facts]),
+    () => facts?.value("capabilities")?.attachUpload === true,
+  );
+  const mayDrive = useListened(store.meta, () => controller.mayDrive);
+  const canUpload = mayDrive && hostCanUpload;
+  const itemIds = question.questions.map(questionItemId);
+  const keyOf = (itemId: string) =>
+    questionAttachmentDraftKey(hostId, sessionId, question.questionId, itemId, accountScope);
+  const preparing = useListened(questionAttachmentPreparations.changes, () =>
+    takesAttachments
+      ? itemIds.filter((itemId) => questionAttachmentPreparations.isPreparing(keyOf(itemId))).join("\n")
+      : "",
+  );
+  const preparingIds = preparing === "" ? [] : preparing.split("\n");
+  return {
+    itemIds,
+    access: takesAttachments ? { accountScope, canUpload } : undefined,
+    stateOf: (itemId: string): QuestionAttachmentState => {
+      if (!takesAttachments) return NO_ATTACHMENTS;
+      const key = keyOf(itemId);
+      const count = drafts[key]?.attachments.length ?? 0;
+      return { count, isBlocked: preparingIds.includes(itemId) || (count > 0 && !canUpload) };
+    },
+    isPreparing: () =>
+      takesAttachments &&
+      itemIds.some(
+        (itemId) => questionAttachmentPreparations.isPreparing(keyOf(itemId)),
+      ),
+    upload: async () => {
+      const paths: Record<string, string[]> = {};
+      if (!takesAttachments) return paths;
+      for (const itemId of itemIds) {
+        const attachments = getComposerDraftSnapshot(keyOf(itemId)).attachments;
+        if (attachments.length === 0) continue;
+        const uploaded = await controller.uploadPickedFiles(
+          attachments.map((attachment) => {
+            if (!attachment.fileUri) throw new Error("The attached file is no longer on this device.");
+            return {
+              uri: attachment.fileUri,
+              name: attachment.name,
+              mimeType: attachment.mimeType,
+              size: attachment.sizeBytes,
+            };
+          }),
+        );
+        paths[itemId] = uploaded.map((file) => file.hostPath);
+      }
+      return paths;
+    },
+    clear: () => {
+      if (!takesAttachments) return;
+      for (const itemId of itemIds) clearComposerDraft(keyOf(itemId));
+    },
+  };
+}
+
 export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const gt = useGT();
-  const questionCount = props.pendingUserInput.questions.length;
-  const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
-  const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
-  const responseDisabled = !canRespond || isResponding;
+  const { store, question } = props;
+  const { controller } = store;
+  const hostId = controller.hostId;
+  const sessionId = controller.run.sessionId;
+  const answers = controller.requestAnswers;
+  const answer = useListened(answers.changes, () => answers.state(question.questionId));
+  const mayApprove = useListened(store.meta, () => controller.mayApprove);
+  const isHostOnline = useIsHostOnline(hostId);
+  const attachments = useQuestionAttachments(store, question);
+  const [held, setHeld] = useState<{
+    readonly questionId: string;
+    readonly drafts: Readonly<Record<string, QuestionDraft>>;
+  }>({ questionId: question.questionId, drafts: NO_DRAFTS });
+  const drafts = held.questionId === question.questionId ? held.drafts : NO_DRAFTS;
+  const changeDraft = (itemId: string, change: (draft: QuestionDraft) => QuestionDraft) =>
+    setHeld((current) => {
+      const currentDrafts = current.questionId === question.questionId ? current.drafts : NO_DRAFTS;
+      return {
+        questionId: question.questionId,
+        drafts: { ...currentDrafts, [itemId]: change(questionDraft(currentDrafts, itemId)) },
+      };
+    });
+  const questionCount = question.questions.length;
+  const isAnswering = answer?.phase === "answering";
+  const isDismissible = question.responseMode === "message";
+  const canAnswer = !question.expired && mayApprove && isHostOnline;
+  const responseDisabled = !canAnswer || isAnswering;
+  const isReady = isQuestionAnswerReady(question, drafts, attachments.stateOf);
+  const respond = (dismiss: boolean) => {
+    if (responseDisabled || (dismiss ? !isDismissible : !isReady)) return;
+    if (!dismiss && attachments.isPreparing()) return;
+    void controller
+      .respondToQuestion(question.questionId, async () =>
+        dismiss ? {} : questionAnswers(question, drafts, await attachments.upload()),
+      )
+      .then((sent) => {
+        if (sent) attachments.clear();
+      });
+  };
   const setDirection = markdownProseDirection(
-    props.pendingUserInput.questions
-      .flatMap((question) => [
-        question.header,
-        question.question,
-        ...question.options.flatMap((option) => [option.label, option.description ?? ""]),
+    question.questions
+      .flatMap((item) => [
+        item.header ?? item.question,
+        item.question,
+        ...item.options.flatMap((option) => [option.label, option.description ?? ""]),
       ])
       .join(" "),
   );
@@ -168,14 +279,13 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   }));
   const overlayHeightStyle = useAnimatedStyle(() => ({ height: maxHeight.value }));
 
-  const stopButton = props.onStopThread ? (
+  const stopButton = props.onStopTurn ? (
     <ControlPill
       accessibilityLabel={gt("Stop", { $context: "verb, stops the thread" })}
       icon="stop.fill"
       variant="danger"
       className="h-9 w-9"
-      disabled={!props.canOperateThread}
-      onPress={props.onStopThread}
+      onPress={props.onStopTurn}
     />
   ) : null;
   const bar = (
@@ -270,42 +380,40 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
         showsVerticalScrollIndicator
         style={{ flexShrink: 1 }}
       >
-        {!canRespond ? (
+        {question.expired ? (
           <Text className="font-sans text-sm leading-5 text-foreground-muted">
-            <T>
-              The provider process for this request is no longer available. Interrupt or restart the
-              run to continue.
-            </T>
+            {requestExpiryText(question.expired)}
           </Text>
         ) : null}
-        {props.pendingUserInput.questions.map((question) => {
-          const draft = props.drafts[question.id];
+        {question.questions.map((item) => {
+          const itemId = questionItemId(item);
+          const draft = questionDraft(drafts, itemId);
+          const header = item.header ?? item.question;
           return (
-            <View key={question.id} className="gap-2 pt-1">
+            <View key={itemId} className="gap-2 pt-1">
               <Text
                 className="font-t3-bold text-xs uppercase tracking-[1px] text-foreground-muted"
-                style={proseDirectionStyle(question.header, setDirection)}
+                style={proseDirectionStyle(header, setDirection)}
               >
-                {question.header}
+                {header}
               </Text>
               <QuestionText
-                markdown={question.question}
-                environmentId={props.environmentId}
-                threadId={props.threadId}
+                markdown={item.question}
+                hostId={hostId}
+                sessionId={sessionId}
                 workspaceRoot={props.workspaceRoot}
                 setDirection={setDirection}
-                preserveSoftBreaks
               />
               <View className="gap-2">
-                {question.options.map((option) => {
-                  const optionValue = option.value ?? option.label.trim();
-                  const selected = isQuestionOptionSelected(draft, optionValue);
+                {item.options.map((option) => {
+                  const optionValue = questionOptionValue(option);
+                  const selected = draft.chosen.includes(optionValue);
                   const description =
                     option.description !== option.label ? option.description : undefined;
                   return (
                     <View key={optionValue} className="gap-1.5">
                       <Pressable
-                        accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
+                        accessibilityRole={item.multiSelect ? "checkbox" : "radio"}
                         accessibilityState={{ checked: selected, disabled: responseDisabled }}
                         disabled={responseDisabled}
                         className={cn(
@@ -313,10 +421,8 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                           selected ? "border-primary bg-primary/10" : "border-border bg-input",
                         )}
                         onPress={() =>
-                          props.onSelectOption(
-                            props.pendingUserInput.requestId,
-                            question,
-                            optionValue,
+                          changeDraft(itemId, (current) =>
+                            toggleQuestionChoice(item, current, optionValue),
                           )
                         }
                       >
@@ -343,12 +449,11 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                       {option.preview ? (
                         <View className="px-3.5">
                           <QuestionText
-                            markdown={option.preview}
-                            environmentId={props.environmentId}
-                            threadId={props.threadId}
+                            markdown={previewMarkdown(option.preview)}
+                            hostId={hostId}
+                            sessionId={sessionId}
                             workspaceRoot={props.workspaceRoot}
                             setDirection={setDirection}
-                            preserveSoftBreaks
                           />
                         </View>
                       ) : null}
@@ -356,50 +461,63 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                   );
                 })}
               </View>
-              {question.allowCustomAnswer !== false ? (
-                <QuestionAttachments
-                  key={JSON.stringify([
-                    props.attachmentAccess?.accountScope,
-                    props.environmentId,
-                    props.threadId,
-                    props.pendingUserInput.requestId,
-                    question.id,
-                  ])}
-                  environmentId={props.environmentId}
-                  threadId={props.threadId}
-                  attachmentAccess={props.attachmentAccess}
-                  requestId={props.pendingUserInput.requestId}
-                  question={question}
-                  questions={props.pendingUserInput.questions}
-                  disabled={!props.canOperateThread || responseDisabled}
-                  value={draft?.customAnswer ?? ""}
-                  onChangeText={(value) =>
-                    props.onChangeCustomAnswer(props.pendingUserInput.requestId, question.id, value)
-                  }
-                  onInputFocusChange={props.onInputFocusChange}
-                />
-              ) : null}
+              <QuestionAttachments
+                key={JSON.stringify([
+                  attachments.access?.accountScope,
+                  hostId,
+                  sessionId,
+                  question.questionId,
+                  itemId,
+                ])}
+                hostId={hostId}
+                sessionId={sessionId}
+                attachmentAccess={attachments.access}
+                questionId={question.questionId}
+                itemId={itemId}
+                itemIds={attachments.itemIds}
+                disabled={responseDisabled}
+                value={draft.remark}
+                onChangeText={(value) =>
+                  changeDraft(itemId, (current) => typeQuestionRemark(current, value))
+                }
+                onInputFocusChange={props.onInputFocusChange}
+              />
             </View>
           );
         })}
       </ScrollView>
       <Button
         label={gt("Submit answers")}
-        loading={isResponding && props.answers !== null}
+        loading={isAnswering && isReady}
         fullWidth
-        tone={props.answers ? "primary" : "secondary"}
-        disabled={!props.canOperateThread || responseDisabled || props.answers === null}
-        onPress={() => void props.onSubmit()}
+        tone={isReady ? "primary" : "secondary"}
+        disabled={responseDisabled || !isReady}
+        onPress={() => respond(false)}
       />
-      {props.pendingUserInput.dismissible ? (
+      {isDismissible ? (
         <Button
           label={gt("Dismiss without answering")}
           tone="text"
-          disabled={!props.canOperateThread || isResponding}
-          onPress={() => void props.onDismiss()}
+          disabled={responseDisabled}
+          onPress={() => respond(true)}
         />
       ) : null}
-      {!props.canOperateThread ? (
+      {answer?.phase === "failed" ? (
+        <Text
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          className="font-sans text-xs text-danger-foreground"
+        >
+          {errorDisplayMessage(answer.error, m) ??
+            gt("Could not send the answer. Check the host connection and try again.")}
+        </Text>
+      ) : null}
+      {!question.expired && mayApprove && !isHostOnline ? (
+        <Text className="font-sans text-xs text-foreground-tertiary">
+          <T>The host is offline. Reconnect to answer.</T>
+        </Text>
+      ) : null}
+      {!mayApprove ? (
         <Text className="font-sans text-xs text-foreground-tertiary">
           <T>This connection cannot submit answers.</T>
         </Text>

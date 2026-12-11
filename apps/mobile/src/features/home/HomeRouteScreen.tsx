@@ -1,42 +1,33 @@
-import { useHostDisplay } from "../../solus/use-host-display";
-import { listActions } from "../../solus/list-actions";
-import { useSolusWorkspace } from "../../solus/runtime";
+import { useListened } from "@solus-mobile/app/app-context";
+import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
 import { uuidv4 } from "../../lib/uuid";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
-import { use } from "react";
+import { use, useMemo, useState } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
-import { useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
 
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
-
-import { steadyNavigationThreadShellsAtom } from "../../state/threads";
-import { useLaunchingThreads, usePendingNewTasks } from "../../state/use-pending-new-tasks";
+import { usePendingDraftTasks } from "./pending-draft-tasks";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
+import { folderChoices, hostRows, hostsState } from "../layout/workspace/host-stores";
 import { AndroidHomeFabLayout } from "./AndroidHomeFab";
 import { HomeScreen } from "./HomeScreen";
 import { useHomeListOptions } from "./home-list-options";
-import { runWhenHomeCovered, useHomeRouteVisible, useAtomValueWhileVisible } from "./home-route-visibility";
-import {
-  buildHomeProjectScopes,
-  resolveHomeProjectFilterScope,
-  sortHomeProjectScopes,
-} from "./homeThreadList";
+import { runWhenHomeCovered, useHomeRouteVisible } from "./home-route-visibility";
+import { useListFolderFilter } from "./list-folder-filter";
 import { useThreadSearchHistory } from "./useThreadSearchHistory";
 import { usePendingTaskListActions } from "./usePendingTaskListActions";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
-import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
-import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
+import { buildListFilterMenuItems, listFilterHosts } from "./home-list-filter-menu";
+import { useHostDisplay } from "../../lib/use-host-display";
 
 export function HomeRouteScreen() {
   const gt = useGT();
@@ -45,16 +36,10 @@ export function HomeRouteScreen() {
   const { layout, setPrimarySidebarSearchQuery, startNewTask } = useAdaptiveWorkspaceLayout();
   const { primarySidebarSearchQuery } = useWorkspacePaneState();
   const selectDetail = useSelectWorkspaceDetail();
-  const {
-    hostsById: savedConnectionsById,
-    projects,
-    environments: workspaceEnvironments,
-    state: catalogState,
-  } = useSolusWorkspace();
+  const hostsSummary = useListened(hostsState.changes, hostsState.summary);
+  const folderCount = useListened(folderChoices.changes, () => folderChoices.choices().length);
   const visible = useHomeRouteVisible();
-  const threads = useLaunchingThreads(useAtomValueWhileVisible(steadyNavigationThreadShellsAtom, visible));
   const navigation = useNavigation();
-  const selectTab = useSelectWorkspaceTab();
   const workspace = useWorkspaceTabs();
   const [localSearchQuery, setLocalSearchQuery] = useState("");
   const searchQuery =
@@ -74,83 +59,41 @@ export function HomeRouteScreen() {
       runWhenHomeCovered(() => workspace.cancelSearch("threads"));
     selectDetail({ name: "Thread", params });
   };
-  const handleSelectThread = (thread: EnvironmentThreadShell) => {
-    selectThreadRoute({ environmentId: String(thread.environmentId), threadId: String(thread.id) });
+  const handleSelectSession = (row: SessionRow) => {
+    selectThreadRoute({ environmentId: row.hostId, threadId: row.sessionId });
   };
-  const handleNewThreadOnBranch = (thread: EnvironmentThreadShell) => {
+  const handleNewSessionOnBranch = (row: SessionRow) => {
     selectThreadRoute({
       draft: {
         requestId: uuidv4(),
-        environmentId: String(thread.environmentId),
-        projectId: String(thread.projectId),
-        branch: thread.branch,
-        worktreePath: thread.worktreePath,
+        environmentId: row.hostId,
+        projectId: row.placement.folderPath,
+        branch: row.record.branch,
+        worktreePath: row.record.isWorktree ? row.record.cwd : null,
       },
     });
   };
 
-  const {
-    archiveThread,
-    settleThread,
-    snoozeThread,
-    unsnoozeThread,
-    pinThread,
-    unpinThread,
-    setThreadAutoSettle,
-    moveThread,
-    renameThread,
-    regenerateThreadTitle,
-    unsettleThread,
-  } = listActions;
-  const pendingTasks = usePendingNewTasks();
+  const pendingTasks = usePendingDraftTasks();
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
   const display = useHostDisplay();
-  const environments = homeListFilterEnvironments(workspaceEnvironments);
-  const availableEnvironmentIds = useMemo(
-    () => new Set(environments.map((environment) => environment.environmentId)),
-    [environments],
-  );
+  const allHosts = useListened(hostRows.changes, hostRows.rows);
+  const hosts = useMemo(() => listFilterHosts(allHosts), [allHosts]);
+  const availableHostIds = useMemo(() => new Set(hosts.map((host) => host.hostId)), [hosts]);
   const {
     options: listOptions,
-    setSelectedEnvironmentId,
-    setSelectedProjectKey,
-  } = useHomeListOptions(availableEnvironmentIds);
-  const selectedEnvironmentId = listOptions.selectedEnvironmentId;
-  const projectScopes = useMemo(
-    () =>
-      buildHomeProjectScopes(
-        {
-          projects,
-          environmentId: selectedEnvironmentId,
-          projectGroupingMode: listOptions.projectGroupingMode,
-        },
-        m,
-      ),
-    [listOptions.projectGroupingMode, projects, selectedEnvironmentId, m],
-  );
-  const projectFilterOptions = useMemo(
-    () =>
-      pickableProjectGroups(
-        sortHomeProjectScopes({
-          scopes: projectScopes,
-          threads,
-          pendingTasks: [],
-          projectSortOrder: "updated_at",
-        }),
-      ).map((scope) => ({
-        key: scope.key,
-        label: scope.title,
-      })),
-    [projectScopes, threads],
-  );
-  const selectedProjectKey =
-    resolveHomeProjectFilterScope(projectScopes, projects, listOptions)?.key ?? null;
+    setSelectedHostId,
+    setSelectedFolderKey,
+  } = useHomeListOptions(availableHostIds);
+  const selectedHostId = listOptions.selectedHostId;
+  const folderFilter = useListFolderFilter(selectedHostId, listOptions.selectedFolderKey);
+  const selectedFolderGroupKey = folderFilter.selected?.key ?? null;
 
   if (layout.usesSplitView && !nativePrimaryColumn) {
     return (
       <WorkspaceListEmptyDetail
-        hasConnections={catalogState.hasConnections}
+        hasConnections={hostsSummary.hostCount > 0}
         onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
         onStartNewTask={startNewTask}
       />
@@ -170,17 +113,20 @@ export function HomeRouteScreen() {
             accessibilityLabel: gt("Search threads"),
           }}
           filter={{
-            customized: selectedEnvironmentId !== null || selectedProjectKey !== null,
-            items: buildHomeListFilterMenuItems(
+            customized: selectedHostId !== null || selectedFolderGroupKey !== null,
+            items: buildListFilterMenuItems(
               {
-                environments: display.rows(environments, (host) => host.environmentId),
-                projects: projectFilterOptions,
-                selectedEnvironmentId,
-                selectedProjectKey,
-                onEnvironmentChange: setSelectedEnvironmentId,
-                onProjectChange: setSelectedProjectKey,
-                onAddProject: () => navigation.navigate("AddProject", selectedEnvironmentId
-                  ? { environmentId: String(selectedEnvironmentId) } : undefined),
+                hosts: display.rows(hosts, (host) => host.hostId),
+                folderGroups: folderFilter.options,
+                selectedHostId,
+                selectedFolderGroupKey,
+                onHostChange: setSelectedHostId,
+                onFolderGroupChange: setSelectedFolderKey,
+                onAddProject: () =>
+                  navigation.navigate(
+                    "AddProject",
+                    selectedHostId ? { environmentId: selectedHostId } : undefined,
+                  ),
               },
               m,
             ),
@@ -188,49 +134,21 @@ export function HomeRouteScreen() {
         />
 
         <HomeScreen
-          catalogState={catalogState}
-          environments={environments}
+          hostsSummary={hostsSummary}
+          folderCount={folderCount}
+          hosts={hosts}
+          folderGroups={folderFilter.options}
+          folderScope={folderFilter.selected}
           onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
-          onArchiveThread={archiveThread}
-          onSettleThread={settleThread}
-          onSnoozeThread={snoozeThread}
-          onUnsnoozeThread={unsnoozeThread}
-          onUnsettleThread={unsettleThread}
-          onPinThread={pinThread}
-          onUnpinThread={unpinThread}
-          onSetThreadAutoSettle={setThreadAutoSettle}
-          onMoveThread={moveThread}
-          onRenameThread={renameThread}
-          onRegenerateThreadTitle={regenerateThreadTitle}
-          onEnvironmentChange={setSelectedEnvironmentId}
-          onProjectChange={setSelectedProjectKey}
-          onOpenSettings={() => selectTab("settings")}
-          onSearchQueryChange={setSearchQuery}
-          onSelectThread={handleSelectThread}
+          onHostChange={setSelectedHostId}
+          onFolderGroupChange={setSelectedFolderKey}
+          onSelectSession={handleSelectSession}
           onSelectPendingTask={openPendingTask}
           onDeletePendingTask={confirmDeletePendingTask}
-          onNewThreadOnBranch={handleNewThreadOnBranch}
-          onNewThreadInProject={(project) => {
-            selectThreadRoute({
-              draft: {
-                requestId: uuidv4(),
-                environmentId: String(project.environmentId),
-                projectId: String(project.id),
-                title: project.title,
-              },
-            });
-          }}
-          onStartNewTask={startNewTask}
+          onNewSessionOnBranch={handleNewSessionOnBranch}
           pendingTasks={pendingTasks}
-          projectGroupingMode={listOptions.projectGroupingMode}
-          projects={projects}
-          projectFilterOptions={projectFilterOptions}
-          projectSortOrder={listOptions.projectSortOrder}
-          savedConnectionsById={savedConnectionsById}
           searchQuery={searchQuery}
-          selectedEnvironmentId={selectedEnvironmentId}
-          selectedProjectKey={selectedProjectKey}
-          threads={threads}
+          selectedHostId={selectedHostId}
           visible={visible}
         />
         <ThreadUndoNotice visible={visible} />

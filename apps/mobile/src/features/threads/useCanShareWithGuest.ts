@@ -1,18 +1,18 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useListened } from "@solus-mobile/app/app-context";
 import { resourceAllows } from "@solus/contracts/permissions";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { solus, solusDirectoryAtom } from "../../solus/runtime";
+import { solus } from "../../runtime";
 
-export function useCanShareWithGuest(
-  environmentId: EnvironmentId | null,
-  threadId: string | undefined,
-): boolean {
-  return useAtomValue(
-    solusDirectoryAtom,
-    (directory) =>
-      environmentId !== null &&
-      !!threadId &&
-      directory.listHosts.connectedEnvironmentIds.has(environmentId) &&
-      resourceAllows({ role: solus.threads.thread(environmentId, threadId)?.record.role }, "share"),
+export function useCanShareWithGuest(hostId: string | null, sessionId: string | undefined): boolean {
+  const connected = useListened(
+    solus.connections.changes,
+    () => hostId !== null && solus.connections.state(hostId)?.readiness === "ready",
   );
+  const mayShare = useListened(
+    solus.threads.changes,
+    () =>
+      hostId !== null &&
+      !!sessionId &&
+      resourceAllows({ role: solus.threads.thread(hostId, sessionId)?.record.role }, "share"),
+  );
+  return connected && mayShare;
 }

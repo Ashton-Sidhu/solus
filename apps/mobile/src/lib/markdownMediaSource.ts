@@ -1,8 +1,8 @@
-import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
+import { classifyMarkdownImageSource } from "@solus-mobile/lib/shared/markdownLinks";
 import {
   resolveMediaSource,
   type ResolveMediaSourceInput,
-} from "@t3tools/client-runtime/media-source";
+} from "@solus-mobile/lib/client/mediaSource";
 
 export function resolveMobileMarkdownMediaSource(href: string, input: ResolveMediaSourceInput) {
   if (href.startsWith("asset://") && href.length > 8) {

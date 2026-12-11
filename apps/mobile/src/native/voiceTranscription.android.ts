@@ -6,10 +6,10 @@ import type { NativeVoiceRecorder } from "../features/voice-input/lazyVoiceRecor
 import { m } from "../i18n/messages";
 
 import {
-  VoiceTranscriptionError,
+  voiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,
   type VoiceTranscriber,
-} from "@t3tools/client-runtime/voice-input";
+} from "../features/voice-input/voice-types";
 
 type PreparedGoogleTranscription = { readonly locale: string; readonly mode: number };
 
@@ -100,7 +100,7 @@ async function runOperation<T>(
     throwIfVoiceTranscriptionAborted(signal);
     const code =
       typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-    throw new VoiceTranscriptionError({
+    throw voiceTranscriptionError({
       code: code === "unavailable" || code === "unsupported-locale" ? code : fallbackCode,
       message:
         m(typeof code === "string" ? nativeErrorMessages[code] : undefined) ??

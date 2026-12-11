@@ -1,11 +1,21 @@
 import type { SelectableMarkdownModel } from "./SelectableMarkdownText.types";
-import type { OrchestrationMessageContext, ServerProviderSkill } from "@t3tools/contracts";
+import type { ComposerContext } from "@solus-mobile/features/composer/composer-context";
 import type { Ref } from "react";
 import type { StyleProp, TextStyle, ViewStyle } from "react-native";
 
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
 
 export type { ComposerEnterBehavior };
+
+export interface ComposerSkill {
+  readonly name: string;
+  readonly displayName?: string;
+  readonly shortDescription?: string;
+  readonly description?: string;
+  readonly enabled: boolean;
+  readonly userInvocable?: boolean;
+  readonly path?: string;
+}
 
 export type ComposerEditorSelection = {
   readonly start: number;
@@ -29,7 +39,7 @@ export interface ComposerEditorHandle {
 export interface ComposerEditorProps {
   readonly ref?: Ref<ComposerEditorHandle>;
   readonly value: string;
-  readonly context?: OrchestrationMessageContext;
+  readonly context?: ComposerContext;
   readonly clipboardFragment?: string;
   readonly onPasteContext?: (
     clipboard: ComposerTextPaste & {
@@ -38,13 +48,7 @@ export interface ComposerEditorProps {
       readonly kind?: "richPaste" | "richDrop";
     },
   ) => void;
-  readonly skills?: ReadonlyArray<
-    Pick<
-      ServerProviderSkill,
-      "name" | "displayName" | "shortDescription" | "description" | "enabled" | "userInvocable"
-    > &
-      Partial<Pick<ServerProviderSkill, "path">>
-  >;
+  readonly skills?: ReadonlyArray<ComposerSkill>;
   readonly models?: ReadonlyArray<SelectableMarkdownModel>;
   readonly selection?: ComposerEditorSelection;
   readonly placeholder?: string;

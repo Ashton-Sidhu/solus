@@ -1,15 +1,18 @@
+import { Listeners } from "@solus-mobile/lib/listeners";
+
+import { startComposerDraftOperation } from "../threads/composer-drafts";
 import {
   VOICE_RECORDING_LIMIT_SECONDS,
   VoiceInputController,
   voiceInputBlocksSubmission,
-  type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
-  type VoiceInputPhase,
-  type VoiceInputState,
-} from "@t3tools/client-runtime/voice-input";
-
-import { startComposerDraftOperation } from "../../state/composerDraftOperations";
-import { m } from "../../i18n/messages";
+} from "./voice-controller";
+import type {
+  VoiceDraftSnapshot,
+  VoiceInputPhase,
+  VoiceInputState,
+  VoiceTranscriber,
+} from "./voice-types";
 import { normalizeVoiceInputDecibels, VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 
 const VOICE_METERING_INTERVAL_MS = 80;
@@ -29,6 +32,7 @@ export type VoiceInputSnapshot = {
   readonly label: string | null;
   readonly elapsedSeconds: number;
   readonly focusedOwners: ReadonlySet<string>;
+  readonly isAvailable: boolean;
 };
 
 export type VoiceRecordingSample = {
@@ -38,7 +42,7 @@ export type VoiceRecordingSample = {
 
 export type VoiceInputSessionDependencies = Omit<
   VoiceInputControllerDependencies,
-  "readDraft" | "commitDraft" | "onStateChange"
+  "getTranscriber" | "readDraft" | "commitDraft" | "onStateChange"
 > & {
   readonly sampleRecording: () => VoiceRecordingSample | null;
   readonly publishAudioLevels: (levels: ReadonlyArray<number>) => void;
@@ -62,18 +66,20 @@ export function createVoiceInputTarget(
 }
 
 export class VoiceInputSession {
+  readonly changes = new Listeners();
   readonly controller: VoiceInputController;
   private readonly dependencies: VoiceInputSessionDependencies;
   private target: VoiceInputTarget | null = null;
   private startText: string | null = null;
-  private snapshot: VoiceInputSnapshot = {
+  private transcriber: VoiceTranscriber | null = null;
+  private current: VoiceInputSnapshot = {
     state: IDLE_STATE,
     ownerKey: null,
     label: null,
     elapsedSeconds: 0,
     focusedOwners: new Set(),
+    isAvailable: false,
   };
-  private readonly listeners = new Set<() => void>();
   private audioLevels = SILENT_LEVELS;
   private releaseKeepAwake: (() => void) | null = null;
   private finishDraftOperation: (() => void) | null = null;
@@ -82,8 +88,8 @@ export class VoiceInputSession {
   constructor(dependencies: VoiceInputSessionDependencies) {
     this.dependencies = dependencies;
     this.controller = new VoiceInputController({
-      resolve: m,
       ...dependencies,
+      getTranscriber: () => this.transcriber,
       onStateChange: (state) => this.handleStateChange(state),
       readDraft: () => {
         const draft = this.target?.readDraft() ?? null;
@@ -101,19 +107,27 @@ export class VoiceInputSession {
     return this.target?.label ?? null;
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
+  get snapshot(): VoiceInputSnapshot {
+    return this.current;
+  }
 
-  readonly getSnapshot = (): VoiceInputSnapshot => this.snapshot;
+  get isActiveAwayFromOwner(): boolean {
+    const { state, ownerKey, focusedOwners } = this.current;
+    return state.phase !== "idle" && !(ownerKey !== null && focusedOwners.has(ownerKey));
+  }
+
+  setTranscriber(transcriber: VoiceTranscriber | null): void {
+    this.transcriber = transcriber;
+    const isAvailable = transcriber !== null;
+    if (isAvailable !== this.current.isAvailable) this.publish({ ...this.current, isAvailable });
+  }
 
   setOwnerFocused(ownerKey: string, focused: boolean): void {
-    if (this.snapshot.focusedOwners.has(ownerKey) === focused) return;
-    const focusedOwners = new Set(this.snapshot.focusedOwners);
+    if (this.current.focusedOwners.has(ownerKey) === focused) return;
+    const focusedOwners = new Set(this.current.focusedOwners);
     if (focused) focusedOwners.add(ownerKey);
     else focusedOwners.delete(ownerKey);
-    this.publish({ ...this.snapshot, focusedOwners });
+    this.publish({ ...this.current, focusedOwners });
   }
 
   cancel(ownerKey: string | null): void {
@@ -139,21 +153,13 @@ export class VoiceInputSession {
     return this.controller.start();
   }
 
-  dispose(): void {
-    this.finishDraftOperation?.();
-    this.finishDraftOperation = null;
-    this.controller.dispose();
-    this.stopRecordingActivity();
-    this.listeners.clear();
-  }
-
   private handleStateChange(state: VoiceInputState): void {
     if (state.phase === "idle") {
       this.finishDraftOperation?.();
       this.finishDraftOperation = null;
     }
-    const previousPhase = this.snapshot.state.phase;
-    let elapsedSeconds = this.snapshot.elapsedSeconds;
+    const previousPhase = this.current.state.phase;
+    let elapsedSeconds = this.current.elapsedSeconds;
     if (state.phase !== previousPhase) {
       if (previousPhase === "recording") this.stopRecordingActivity();
       if (capturesAudio(state.phase)) {
@@ -162,7 +168,7 @@ export class VoiceInputSession {
       }
     }
     this.publish({
-      ...this.snapshot,
+      ...this.current,
       state,
       ownerKey: this.ownerKey,
       label: this.label,
@@ -200,8 +206,8 @@ export class VoiceInputSession {
       VOICE_RECORDING_LIMIT_SECONDS,
       Math.max(0, Math.floor(sample.durationMillis / 1_000)),
     );
-    if (elapsedSeconds !== this.snapshot.elapsedSeconds) {
-      this.publish({ ...this.snapshot, elapsedSeconds });
+    if (elapsedSeconds !== this.current.elapsedSeconds) {
+      this.publish({ ...this.current, elapsedSeconds });
     }
   }
 
@@ -211,8 +217,8 @@ export class VoiceInputSession {
   }
 
   private publish(snapshot: VoiceInputSnapshot): void {
-    this.snapshot = snapshot;
-    for (const listener of this.listeners) listener();
+    this.current = snapshot;
+    this.changes.notify();
   }
 }
 

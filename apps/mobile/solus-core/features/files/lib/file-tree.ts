@@ -1,77 +1,195 @@
-import { hostPathBaseName, isAbsoluteHostPath, relativeHostPath } from '@solus/contracts/host-path'
+import { sameItems } from '@solus/client-core/keep-equal'
+import type { DirectoryEntry } from '@solus/contracts/types'
 
 
-export interface FolderListing {
-  folders: string[]
-  files: string[]
+export interface CheckoutIndex {
+  readonly files: readonly string[]
+  readonly emptyDirectories: readonly string[]
+  readonly truncated: boolean
 }
 
-export type FileTree = ReadonlyMap<string, FolderListing>
+export interface IndexMatch {
+  readonly path: string
+  readonly isDir: boolean
+}
 
-const EMPTY: FolderListing = { folders: [], files: [] }
+export interface IndexSearch {
+  readonly matches: readonly IndexMatch[]
+  readonly truncated: boolean
+}
 
-export function buildFileTree(files: readonly string[], emptyDirectories: readonly string[] = []): FileTree {
-  const folders = new Map<string, Set<string>>()
-  const names = new Map<string, Set<string>>()
-  const folder = (path: string) => {
-    let entry = folders.get(path)
-    if (!entry) {
-      entry = new Set()
-      folders.set(path, entry)
-      names.set(path, new Set())
+export interface TreeRow {
+  readonly path: string
+  readonly name: string
+  readonly isDir: boolean
+  readonly depth: number
+}
+
+interface LoweredIndex {
+  readonly files: readonly string[]
+  readonly emptyDirectories: readonly string[]
+}
+
+const loweredIndexes = new WeakMap<CheckoutIndex, LoweredIndex>()
+
+function lowered(index: CheckoutIndex): LoweredIndex {
+  let held = loweredIndexes.get(index)
+  if (!held) {
+    held = { files: index.files.map((path) => path.toLowerCase()), emptyDirectories: index.emptyDirectories.map((path) => path.toLowerCase()) }
+    loweredIndexes.set(index, held)
+  }
+  return held
+}
+
+const heldSearches = new WeakMap<CheckoutIndex, { query: string; limit: number; found: IndexSearch }>()
+
+export function searchIndex(index: CheckoutIndex, query: string, limit: number): IndexSearch {
+  const held = heldSearches.get(index)
+  if (held && held.query === query && held.limit === limit) return held.found
+  const found = scanIndex(index, query, limit)
+  heldSearches.set(index, { query, limit, found })
+  return found
+}
+
+function scanIndex(index: CheckoutIndex, query: string, limit: number): IndexSearch {
+  const needle = query.toLowerCase()
+  const lower = lowered(index)
+  const matches: IndexMatch[] = []
+  const groups = [
+    { isDir: false, paths: index.files, lower: lower.files },
+    { isDir: true, paths: index.emptyDirectories, lower: lower.emptyDirectories },
+  ]
+  for (const group of groups) {
+    for (let at = 0; at < group.paths.length; at++) {
+      if (!group.lower[at]!.includes(needle)) continue
+      if (matches.length === limit) return { matches, truncated: true }
+      matches.push({ isDir: group.isDir, path: group.paths[at]!.replace(/\/$/, '') })
     }
-    return entry
   }
-  const addFolders = (segments: readonly string[]) => {
-    folder('')
-    for (let i = 0; i < segments.length; i++) {
-      const parent = segments.slice(0, i).join('/')
-      folder(parent).add(segments[i]!)
-      folder(segments.slice(0, i + 1).join('/'))
+  return { matches, truncated: index.truncated }
+}
+
+function childPath(directoryPath: string, name: string): string {
+  return directoryPath ? `${directoryPath}/${name}` : name
+}
+
+export function ancestorPaths(path: string): string[] {
+  const names = path.split('/').filter(Boolean)
+  return names.slice(1).map((_, at) => names.slice(0, at + 1).join('/'))
+}
+
+const nameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+function byKindThenName(left: { isDir: boolean; name: string }, right: { isDir: boolean; name: string }): number {
+  if (left.isDir !== right.isDir) return left.isDir ? -1 : 1
+  return nameOrder.compare(left.name, right.name)
+}
+
+const orderedListings = new WeakMap<readonly DirectoryEntry[], readonly DirectoryEntry[]>()
+
+function orderedListing(entries: readonly DirectoryEntry[]): readonly DirectoryEntry[] {
+  let held = orderedListings.get(entries)
+  if (!held) {
+    held = [...entries].sort(byKindThenName)
+    orderedListings.set(entries, held)
+  }
+  return held
+}
+
+const listedKinds = new WeakMap<readonly DirectoryEntry[], ReadonlyMap<string, boolean>>()
+
+function listedKind(entries: readonly DirectoryEntry[], name: string): boolean | undefined {
+  let held = listedKinds.get(entries)
+  if (!held) {
+    held = new Map(entries.map((entry) => [entry.name, entry.isDir]))
+    listedKinds.set(entries, held)
+  }
+  return held.get(name)
+}
+
+export function rowKeeper(held: readonly TreeRow[]): (row: TreeRow) => TreeRow {
+  const byPath = new Map(held.map((row) => [row.path, row]))
+  return (row) => {
+    const prior = byPath.get(row.path)
+    return prior && prior.isDir === row.isDir && prior.depth === row.depth && prior.name === row.name ? prior : row
+  }
+}
+
+export function listedTreeRows(
+  listingOf: (directoryPath: string) => readonly DirectoryEntry[] | null,
+  expanded: ReadonlySet<string>,
+  held: readonly TreeRow[],
+): readonly TreeRow[] {
+  const keep = rowKeeper(held)
+  const rows: TreeRow[] = []
+  const walk = (directoryPath: string, depth: number) => {
+    const listing = listingOf(directoryPath)
+    if (!listing) return
+    for (const entry of orderedListing(listing)) {
+      const path = childPath(directoryPath, entry.name)
+      rows.push(keep({ path, name: entry.name, isDir: entry.isDir, depth }))
+      if (entry.isDir && expanded.has(path)) walk(path, depth + 1)
     }
   }
-  for (const path of files) {
-    const segments = path.split('/').filter(Boolean)
-    const name = segments.pop()
-    if (!name) continue
-    addFolders(segments)
-    names.get(segments.join('/'))!.add(name)
+  walk('', 0)
+  return sameItems(rows, held) ? held : rows
+}
+
+interface MatchNode {
+  name: string
+  path: string
+  isDir: boolean
+  children: Map<string, MatchNode>
+}
+
+export function matchedTreeRows(matches: readonly IndexMatch[], held: readonly TreeRow[]): readonly TreeRow[] {
+  const root: MatchNode = { name: '', path: '', isDir: true, children: new Map() }
+  for (const match of matches) {
+    const names = match.path.split('/').filter(Boolean)
+    let node = root
+    for (let at = 0; at < names.length; at++) {
+      const name = names[at]!
+      const isLeaf = at === names.length - 1
+      let child = node.children.get(name)
+      if (!child) {
+        child = { name, path: childPath(node.path, name), isDir: isLeaf ? match.isDir : true, children: new Map() }
+        node.children.set(name, child)
+      } else if (isLeaf) {
+        child.isDir = match.isDir
+      }
+      node = child
+    }
   }
-  for (const path of emptyDirectories) addFolders(path.split('/').filter(Boolean))
-  folder('')
-
-  const tree = new Map<string, FolderListing>()
-  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })
-  for (const [path, children] of folders) {
-    tree.set(path, { folders: Array.from(children).sort(byName), files: Array.from(names.get(path) ?? []).sort(byName) })
+  const keep = rowKeeper(held)
+  const rows: TreeRow[] = []
+  const walk = (node: MatchNode, depth: number) => {
+    for (const child of [...node.children.values()].sort(byKindThenName)) {
+      rows.push(keep({ path: child.path, name: child.name, isDir: child.isDir, depth }))
+      if (child.isDir) walk(child, depth + 1)
+    }
   }
-  return tree
+  walk(root, 0)
+  return sameItems(rows, held) ? held : rows
 }
 
-export function folderListing(tree: FileTree, folderPath: string): FolderListing {
-  return tree.get(folderPath) ?? EMPTY
-}
-
-export function childPath(folderPath: string, name: string): string {
-  return folderPath ? `${folderPath}/${name}` : name
-}
-
-export function linkedFolderPath(linkPath: string, projectPath: string): string | null {
-  if (!/[\\/]$/.test(linkPath) || linkPath.startsWith('~')) return null
-  let relative: string | null = linkPath.replaceAll('\\', '/')
-  if (isAbsoluteHostPath(linkPath)) relative = projectPath ? relativeHostPath(projectPath, linkPath) : null
-  if (relative === null) return null
-  const segments: string[] = []
-  for (const segment of relative.split('/')) {
-    if (segment === '' || segment === '.') continue
-    if (segment !== '..') segments.push(segment)
-    else if (segments.pop() === undefined) return null
+export function goneFromListings(
+  path: string,
+  isDir: boolean,
+  listingOf: (directoryPath: string) => readonly DirectoryEntry[] | null,
+): boolean {
+  const names = path.split('/').filter(Boolean)
+  let directoryPath = ''
+  for (let at = 0; at < names.length; at++) {
+    const listing = listingOf(directoryPath)
+    const name = names[at]!
+    if (listing) {
+      const kind = listedKind(listing, name)
+      if (kind === undefined) return true
+      if (!kind && (isDir || at < names.length - 1)) return true
+    }
+    directoryPath = childPath(directoryPath, name)
   }
-  return segments.join('/')
-}
-
-export function folderTitle(folderPath: string, projectName: string): string {
-  return folderPath ? hostPathBaseName(folderPath) : projectName
+  return false
 }
 
 export function fileSizeLabel(bytes: number): string {
@@ -79,53 +197,4 @@ export function fileSizeLabel(bytes: number): string {
   const tenthsOfKilobyte = Math.round(bytes / 102.4)
   if (tenthsOfKilobyte < 10240) return `${(tenthsOfKilobyte / 10).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-export interface FileTreeRow {
-  kind: 'folder' | 'file'
-  name: string
-  path: string
-  depth: number
-  childCount: number
-}
-
-export function visibleTreeRows(tree: FileTree, rootPath: string, expanded: ReadonlySet<string>, query = ''): FileTreeRow[] {
-  const words = query.toLowerCase().split(/[\s/\\._-]+/).filter(Boolean)
-  const matches = (path: string) => {
-    const lower = path.toLowerCase()
-    return words.every((word) => lower.includes(word))
-  }
-  const rows: FileTreeRow[] = []
-  const walk = (folderPath: string, depth: number): boolean => {
-    const listing = folderListing(tree, folderPath)
-    let found = false
-    for (const name of listing.folders) {
-      const path = childPath(folderPath, name)
-      const row: FileTreeRow = { kind: 'folder', name, path, depth, childCount: childCount(tree, path) }
-      if (words.length === 0) {
-        rows.push(row)
-        if (expanded.has(path)) walk(path, depth + 1)
-        continue
-      }
-      const at = rows.length
-      rows.push(row)
-      const inside = walk(path, depth + 1)
-      if (inside || matches(path)) found = true
-      else rows.length = at
-    }
-    for (const name of listing.files) {
-      const path = childPath(folderPath, name)
-      if (words.length > 0 && !matches(path)) continue
-      rows.push({ kind: 'file', name, path, depth, childCount: 0 })
-      found = true
-    }
-    return found
-  }
-  walk(rootPath, 0)
-  return rows
-}
-
-function childCount(tree: FileTree, folderPath: string): number {
-  const listing = folderListing(tree, folderPath)
-  return listing.folders.length + listing.files.length
 }

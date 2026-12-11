@@ -1,4 +1,3 @@
-import type { VoiceInputPhase, VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { useGT } from "gt-react-native";
 import { memo, useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
 import {
@@ -29,6 +28,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { cn } from "../../lib/cn";
+import type { VoiceInputPhase, VoiceInputState } from "./voice-types";
 import type { VoiceComposerPresentation } from "./voiceInputPresentation";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 
@@ -184,7 +184,6 @@ export function ComposerDictationToolbar(props: {
   const shown = props.visible !== false;
   const reportShown = useEffectEvent(() => props.onShown?.());
   const reportHidden = useEffectEvent(() => props.onHidden?.());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- screen reader focus follows the toolbar's native visibility
   useEffect(() => {
     if (!reducedMotion || !shown) return;
     const shownTimeout = setTimeout(reportShown, TOOLBAR_FLIP_TIMING.duration);

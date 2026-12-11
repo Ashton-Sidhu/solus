@@ -15,7 +15,7 @@ import { msg, useMessages } from "gt-react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { NativeViewResolutionError } from "../../native/nativeViewResolutionError";
+import { nativeViewResolutionError } from "../../native/nativeViewResolutionError";
 
 const NATIVE_REVIEW_DIFF_MODULE_NAME = "T3ReviewDiffSurface";
 const NATIVE_REVIEW_DIFF_PAYLOAD_RETRY_FRAMES = 60;
@@ -212,7 +212,6 @@ function useNativeReviewDiffPayload(
   onFailure?: () => void,
   onDelivered?: (payload: string) => void,
 ) {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the payload to the native diff view's imperative method, retrying per frame until it mounts
   useEffect(() => {
     if (payload === undefined) {
       return;
@@ -347,12 +346,10 @@ function NativeReviewDiffContent(
   );
   useNativeReviewDiffPayload(nativeRef, "setTokensJson", tokensJson);
   const onDebugRef = useRef(onDebug);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the latest onDebug for callbacks the native diff view fires outside render
   useEffect(() => {
     onDebugRef.current = onDebug;
   }, [onDebug]);
   const reportedMountRef = useRef(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the native surface mount to the debug callback once per mount
   useEffect(() => {
     if (reportedMountRef.current) return;
     reportedMountRef.current = true;
@@ -475,7 +472,7 @@ export function resolveNativeReviewDiffView(): ComponentType<NativeReviewDiffVie
   } catch (cause) {
     nativeReviewDiffViewResolutionFailed = true;
     console.error(
-      new NativeViewResolutionError({
+      nativeViewResolutionError({
         nativeModuleName: NATIVE_REVIEW_DIFF_MODULE_NAME,
         cause,
       }),

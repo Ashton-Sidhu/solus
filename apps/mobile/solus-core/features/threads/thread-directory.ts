@@ -1,13 +1,8 @@
-import { remainingDirectoryRows, directoryOpeningRows } from './directory-opening'
 import type { SessionDirectoryPage } from '@solus/contracts/host-api'
 import type { MobileSessionCache } from './session-cache'
 import { isLiveProject } from '@solus/client-core/projects'
-import { rpcErrorCode } from '@solus/client-core/rpc-error'
 import { usesWindowFilter, visibleInWindow } from '@solus/client-core/organization-filter'
 import { keepEqual, sameItems } from '@solus/client-core/keep-equal'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
-import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
-import { sessionRecordStatusOf } from '@solus/contracts/types'
 import type { PinnedSession, FolderEntry, SessionRecord } from '@solus/contracts/types'
 import { Listeners } from '../../lib/listeners'
 import type { HostConnection } from '../hosts/host-connections'
@@ -39,11 +34,6 @@ export type HostThreadsState =
   | { kind: 'loaded'; value: HostThreads }
   | { kind: 'error'; message: string; previous: HostThreads | null }
 
-export interface SessionRowChange {
-  title?: string | null
-  execution?: SessionExecution
-}
-
 export interface HostThreads {
   readonly opening?: Pick<SessionDirectoryPage, 'pins' | 'projects' | 'automations'>
   readonly revision?: string
@@ -72,10 +62,6 @@ export function folderRows(hostId: string, hostLabel: string, folders: FolderEnt
   })
   return previous && sameItems(previous, rows) ? previous : rows
 }
-
-const UNLISTED_LIMIT = 200
-
-const RATE_LIMIT_RETRIES = 3
 
 const IDLE = { kind: 'idle' } as const
 
@@ -113,14 +99,9 @@ export class ThreadDirectory {
 
   private readonly restores = new Map<string, Promise<void>>()
   private readonly presumed = new Map<string, PresumedHost>()
-  private readonly requests = new Map<string, number>()
-  private readonly directoryWrites = new Map<string, ReturnType<typeof setTimeout>>()
-  private readonly retries = new Map<string, ReturnType<typeof setTimeout>>()
-  private readonly pins = new Map<string, readonly PinnedSession[]>()
   private readonly positions = new Map<string, Map<string, number>>()
   private lastReplacement?: { previous: readonly SolusThreadShell[]; positions: number[] }
   private visiblePositions = new Map<string, number>()
-  private nextRequest = 0
   private organizationId: string | null = null
   private merged: MergedThreads = { threads: [], unlisted: [], folders: [] }
   private children = new Map<string, SolusThreadShell>()
@@ -128,7 +109,6 @@ export class ThreadDirectory {
   private readonly shareArrivals = new ShareArrivals()
   private readonly shareListeners = new Set<(threads: readonly SolusThreadShell[]) => void>()
   private cloudShells = new Map<string, SolusThreadShell>()
-  private readonly denied = new Set<string>()
   private readonly cloudShellOf = new WeakMap<CloudSessionRecord, SolusThreadShell>()
 
   constructor(
@@ -137,7 +117,6 @@ export class ThreadDirectory {
     private readonly nameOf: (hostId: string) => string | undefined,
     private readonly runHosts?: Pick<SessionRunHosts, 'turnsFor' | 'readOnce' | 'changes'>,
     private readonly cloud?: Pick<CloudSessions, 'onlyInCloud' | 'changes'>,
-    private readonly readPins: (hostId: string, connection: HostConnection) => Promise<readonly PinnedSession[]> = (_hostId, connection) => connection.api.pinnedSessionsList(),
     private readonly cache?: MobileSessionCache,
     private readonly isContainerRoot: (hostId: string, path: string) => boolean = () => false,
     private readonly restorePins?: (hostId: string, pins: readonly PinnedSession[]) => void,
@@ -148,7 +127,7 @@ export class ThreadDirectory {
   }
 
   restoreSync(hostId: string, presumed?: PresumedHost): boolean {
-    if (this.restores.has(hostId) || this.denied.has(hostId)) return false
+    if (this.restores.has(hostId)) return false
     const host = this.registry.host(hostId) ?? presumed
     if (!host || !this.shell?.restoreSync) return false
     const current = this.stateOf(hostId)
@@ -179,7 +158,7 @@ export class ThreadDirectory {
       }) ?? null
     }).then(cached => {
       const currentHost = this.registry.host(hostId) ?? this.presumed.get(hostId)
-      if (!cached || this.restores.get(hostId) !== pending || this.denied.has(hostId) ||
+      if (!cached || this.restores.get(hostId) !== pending ||
           !currentHost || currentHost.hostId !== host.hostId ||
           (host.identityKey && currentHost.identityKey !== host.identityKey)) return
       const current = this.stateOf(hostId)
@@ -281,152 +260,8 @@ export class ThreadDirectory {
       return state.kind === 'idle' || (state.kind === 'loading' && state.previous === null)
     })
 
-  async loadAll(): Promise<void> {
-    await Promise.all(this.registry.hosts().map((host) => this.load(host.id)))
-  }
-
-  async load(hostId: string, attempt = 0, scope: 'all' | 'sessions' = 'all', opening?: Promise<SessionDirectoryPage | null>): Promise<void> {
-    if (this.shell?.follows(hostId)) {
-      this.shell.reload(hostId)
-      return
-    }
-    clearTimeout(this.retries.get(hostId))
-    this.retries.delete(hostId)
-    const host = this.registry.host(hostId)
-    const connection = this.connectionFor(hostId)
-    const current = this.stateOf(hostId)
-    const previous = current.kind === 'loaded' ? current.value : current.kind === 'idle' ? null : current.previous
-    if (!host || !connection) {
-      this.set(hostId, { kind: 'error', message: 'This host cannot be reached now.', previous })
-      return
-    }
-    const disk = this.cache?.forHost(hostId)
-    const request = ++this.nextRequest
-    const generation = connection.state.sessionGeneration
-    this.requests.set(hostId, request)
-    this.set(hostId, { kind: 'loading', previous })
-    let next: HostThreadsState
-    let retryAfterMs: number | null = null
-    let denied = false
-    let readPins: readonly PinnedSession[] | null = null
-    const isCurrent = () => this.requests.get(hostId) === request
-      && this.connectionFor(hostId) === connection
-      && connection.state.sessionGeneration === generation
-    try {
-      const hostLabel = this.nameOf(hostId) ?? hostId
-      const knownRevision = previous?.revision && (!previous.threads.length || previous.threads[0]?.hostLabel === hostLabel) ? previous.revision : undefined
-      let rowSource = previous
-      let positions = this.positions.get(hostId)
-      const shell = (record: SessionRecord): SolusThreadShell => {
-        const position = positions?.get(record.sessionId)
-        const row = position === undefined ? undefined : rowSource?.threads[position]
-        if (row?.hostLabel === hostLabel && keepEqual(record, row.record) === row.record) return row
-        return { key: threadKey(hostId, record.sessionId), hostId, hostLabel, record }
-      }
-      const showFirstRows = (threads: readonly SolusThreadShell[], indexing: boolean) => {
-        if (!threads.length || !isCurrent()) return
-        const current = this.stateOf(hostId)
-        if (current.kind !== 'loading' || current.previous?.threads.length) return
-        rowSource = { opening: current.previous?.opening, threads, folders: current.previous?.folders ?? [], unlisted: current.previous?.unlisted ?? [], indexing }
-        this.set(hostId, { kind: 'loading', previous: rowSource })
-        positions = this.positions.get(hostId)
-      }
-      const page = opening ? await opening : null
-      if (!isCurrent()) return
-      let openingFacts = previous?.opening
-      if (page) {
-        markStart(`directory_answer:${page.records.length}`)
-        openingFacts = { pins: page.pins, projects: page.projects, automations: page.automations }
-        const present = directoryOpeningRows(page)
-        const value: HostThreads = {
-          opening: openingFacts, indexing: page.indexing, threads: present.map(shell),
-          unlisted: page.pinnedRecords.filter(row => row.listed === false).map(shell),
-          folders: folderRows(hostId, hostLabel, page.folders, previous?.folders),
-        }
-        const showing = this.stateOf(hostId)
-        if (!page.nextCursor || showing.kind !== 'loading' || !showing.previous?.threads.length) {
-          this.set(hostId, { kind: 'loading', previous: value })
-          this.scheduleDirectorySave(hostId)
-          rowSource = value
-          positions = this.positions.get(hostId)
-        }
-      }
-      const listRead = page ? remainingDirectoryRows(connection.api, page) : connection.api.sessionRecordList(
-        { includeWorktrees: true, ...(knownRevision && { knownRevision }) },
-        previous?.threads.length ? undefined : page => showFirstRows(page.records.map(shell), page.indexing),
-      )
-      const details = Promise.all([
-        connection.api.sessionRecordList({ includeWorktrees: true, scope: 'all', limit: UNLISTED_LIMIT }),
-        page ? { folders: page.folders, pins: page.pins, readPins: page.pins } : this.readFoldersAndPins(hostId, connection, scope === 'sessions' && previous !== null),
-      ])
-      void details.catch(() => {})
-      const list = await listRead
-      if (!isCurrent()) return
-      const pendingState = this.stateOf(hostId)
-      if (pendingState.kind === 'loading') {
-        rowSource = pendingState.previous
-        positions = this.positions.get(hostId)
-      }
-      const confirmed = list.unchanged && previous && knownRevision && list.revision === knownRevision
-      const shells = confirmed ? previous.threads : list.records.map(shell)
-      const indexing = confirmed ? previous.indexing : list.indexing
-      showFirstRows(shells, indexing)
-      const [unlisted, listed] = await details
-      const { folders, pins } = listed
-      readPins = listed.readPins
-      if (!page && openingFacts && readPins) openingFacts = { ...openingFacts, pins: [...readPins] }
-      const knownSessions = new Set([...shells.map(thread => thread.record.sessionId), ...unlisted.records.map(record => record.sessionId)])
-      const missingPins = page ? page.pinnedRecords.filter(row => !knownSessions.has(row.sessionId)) : await Promise.all(pins.filter((pin) => !knownSessions.has(pin.sessionId))
-        .map((pin) => connection.api.sessionRecordGet(pin.sessionId).catch(() => null)))
-      const pinnedRecords = missingPins.filter((record): record is SessionRecord => record !== null)
-      const folderShells = folders === null ? previous?.folders ?? [] : folderRows(hostId, hostLabel, folders, rowSource?.folders)
-      next = {
-        kind: 'loaded',
-        value: {
-          opening: openingFacts,
-          threads: shells,
-          unlisted: [...unlisted.records.filter((record) => record.listed === false), ...pinnedRecords].map(shell),
-          folders: folderShells,
-          indexing,
-          revision: list.revision,
-        },
-      }
-    } catch (error) {
-      denied = (error instanceof WorkspaceRequestError && (error.status === 403 || error.status === 401)) || (error instanceof Error && ['FORBIDDEN','UNAUTHORIZED'].includes(rpcErrorCode(error) ?? ''))
-      if (error instanceof WorkspaceRequestError && error.status === 429 && attempt < RATE_LIMIT_RETRIES) {
-        retryAfterMs = (error.retryAfter ?? 1) * 1000
-        next = { kind: 'loading', previous }
-      } else {
-        next = { kind: 'error', message: error instanceof Error ? error.message : String(error), previous }
-      }
-    }
-    if (!isCurrent()) return
-    if (denied) {
-      this.denied.add(hostId)
-      void disk?.clearDirectory()
-      if (next.kind === 'error') next = { ...next, previous: null }
-    } else if (next.kind === 'loaded') this.denied.delete(hostId)
-    if (readPins) this.pins.set(hostId, readPins)
-    if (!this.denied.has(hostId) && (next.kind === 'error' || next.kind === 'loading')) {
-      const pending = this.stateOf(hostId)
-      if (pending.kind === 'loading' && pending.previous) next = { ...next, previous: pending.previous }
-    }
-    this.set(hostId, next)
-    if (next.kind === 'loaded' && (!next.value.indexing || next.value.threads.length)) {
-      clearTimeout(this.directoryWrites.get(hostId))
-      this.directoryWrites.delete(hostId)
-      void disk?.saveDirectory(next.value)
-    }
-    if (next.kind === 'loaded') {
-      const threads = next.value.threads
-      const shared = this.shareArrivals.take(hostId, threads.map((thread) => thread.record))
-        .map((record) => threads.find((thread) => thread.record === record)!)
-      if (shared.length > 0) for (const listener of Array.from(this.shareListeners)) listener(shared)
-    }
-    if (next.kind === 'loaded' && next.value.indexing && next.value.threads.length === 0) {
-      this.retries.set(hostId, setTimeout(() => void this.load(hostId, 0, 'sessions'), 3000))
-    }
-    if (retryAfterMs !== null) this.retries.set(hostId, setTimeout(() => void this.load(hostId, attempt + 1, scope), retryAfterMs))
+  load(hostId: string): void {
+    if (this.shell?.follows(hostId)) this.shell.reload(hostId)
   }
 
   shownValue(hostId: string): HostThreads | null {
@@ -435,12 +270,6 @@ export class ThreadDirectory {
   }
 
   receiveShell(hostId: string, value: HostThreads, live: boolean): void {
-    this.requests.set(hostId, ++this.nextRequest)
-    clearTimeout(this.retries.get(hostId))
-    this.retries.delete(hostId)
-    clearTimeout(this.directoryWrites.get(hostId))
-    this.directoryWrites.delete(hostId)
-    this.denied.delete(hostId)
     const prior = this.stateOf(hostId)
     if (prior.kind === (live ? 'loaded' : 'loading') && this.shownValue(hostId) === value) return
     this.set(hostId, live ? { kind: 'loaded', value } : { kind: 'loading', previous: value })
@@ -455,111 +284,6 @@ export class ThreadDirectory {
     const state = this.stateOf(hostId)
     if (state.kind === 'error' && state.message === message) return
     this.set(hostId, { kind: 'error', message, previous: this.shownValue(hostId) })
-  }
-
-  applyRowChanges(hostId: string, changes: ReadonlyMap<string, SessionRowChange>): string[] {
-    const state = this.stateOf(hostId)
-    const missing = new Set(changes.keys())
-    if (!changes.size || state.kind !== 'loaded') return [...missing]
-    const positions = this.positions.get(hostId)
-    let threads: SolusThreadShell[] | undefined
-    let orderChanged = false
-    const replaced: SolusThreadShell[] = []
-    for (const [id, delta] of changes) {
-      const index = positions?.get(id)
-      if (index === undefined) continue
-      missing.delete(id)
-      const thread = state.value.threads[index]!
-      const record = thread.record
-      const customTitle = delta.title !== undefined ? delta.title : record.customTitle
-      const execution = delta.execution && (!record.execution || record.execution.revision < delta.execution.revision)
-        ? delta.execution : record.execution
-      const status = execution ? sessionRecordStatusOf(sessionExecutionStatus(execution)) : record.status
-      const lastActivityAt = Math.max(record.lastActivityAt, execution?.current?.startedAt ?? execution?.lastTurn?.endedAt ?? 0)
-      if (customTitle === record.customTitle && execution === record.execution) continue
-      if (!orderChanged && lastActivityAt !== record.lastActivityAt) {
-        const visible = this.visiblePositions.get(thread.key)
-        const hostBefore = state.value.threads[index - 1]
-        const visibleBefore = visible === undefined ? undefined : this.merged.threads[visible - 1]
-        orderChanged = visible === undefined || lastActivityAt >= (hostBefore?.record.lastActivityAt ?? Infinity)
-          || lastActivityAt >= (visibleBefore?.record.lastActivityAt ?? Infinity)
-      }
-      threads ??= state.value.threads.slice()
-      const next = { ...thread, record: { ...record, customTitle, status, lastActivityAt, execution } }
-      threads[index] = next
-      replaced.push(next)
-    }
-    if (threads) {
-      const value = { ...state.value, revision: undefined, threads }
-      if (orderChanged) {
-        threads.sort((a, b) => b.record.lastActivityAt - a.record.lastActivityAt)
-        this.set(hostId, { kind: 'loaded', value })
-      } else {
-        this.hosts.set(hostId, { kind: 'loaded', value })
-        const positions: number[] = []
-        let visible: SolusThreadShell[] | undefined
-        for (const row of replaced) {
-          const index = this.visiblePositions.get(row.key)
-          if (index === undefined) continue
-          visible ??= this.merged.threads.slice()
-          visible[index] = row
-          positions.push(index)
-        }
-        if (visible) {
-          this.lastReplacement = { previous: this.merged.threads, positions }
-          this.merged = { ...this.merged, threads: visible }
-        }
-        this.changes.notify()
-      }
-      this.scheduleDirectorySave(hostId)
-    }
-    return [...missing]
-  }
-
-  async refreshRecords(hostId: string, sessionIds: readonly string[]): Promise<boolean> {
-    const connection = this.connectionFor(hostId)
-    const host = this.registry.host(hostId)
-    const request = this.requests.get(hostId)
-    if (!connection || !host || this.stateOf(hostId).kind !== 'loaded') return false
-    const generation = connection.state.sessionGeneration
-    const records = await Promise.all(sessionIds.map(sessionId => connection.api.sessionRecordGet(sessionId)))
-    const current = this.stateOf(hostId)
-    if (this.requests.get(hostId) !== request || this.connectionFor(hostId) !== connection ||
-        connection.state.sessionGeneration !== generation || current.kind !== 'loaded') return false
-    const ids = new Set(sessionIds)
-    const value = current.value
-    const listed = value.threads.filter(thread => !ids.has(thread.record.sessionId))
-    const unlisted = (value.unlisted ?? []).filter(thread => !ids.has(thread.record.sessionId))
-    const children = new Map(this.children)
-    for (const [index, record] of records.entries()) {
-      const key = threadKey(hostId, sessionIds[index]!)
-      this.openedSearchResults.delete(key)
-      children.delete(key)
-      if (!record) continue
-      const row = { key, hostId, hostLabel: this.nameOf(hostId) ?? hostId, record }
-      if (record.parentSessionId) children.set(key, row)
-      else if (record.listed === false) unlisted.push(row)
-      else listed.push(row)
-    }
-    const newest = (a: SolusThreadShell, b: SolusThreadShell) => b.record.lastActivityAt - a.record.lastActivityAt
-    listed.sort(newest)
-    unlisted.sort(newest)
-    this.children = children
-    const pinned = new Set(this.pins.get(hostId)?.map(pin => pin.sessionId))
-    const next = { ...value, revision: undefined, threads: listed, unlisted: unlisted.filter((thread, index) => index < UNLISTED_LIMIT || pinned.has(thread.record.sessionId)) }
-    this.set(hostId, { kind: 'loaded', value: next })
-    this.scheduleDirectorySave(hostId)
-    const shared = this.shareArrivals.take(hostId, listed.map(thread => thread.record))
-      .map(record => listed.find(thread => thread.record === record)!)
-    if (shared.length) for (const listener of this.shareListeners) listener(shared)
-    return true
-  }
-
-  private async readFoldersAndPins(hostId: string, connection: HostConnection, keepsLastWholeRead: boolean): Promise<{ folders: FolderEntry[] | null; pins: readonly PinnedSession[]; readPins: readonly PinnedSession[] | null }> {
-    const heldPins = this.pins.get(hostId)
-    if (keepsLastWholeRead && heldPins) return { folders: null, pins: heldPins, readPins: null }
-    const [folders, readPins] = await Promise.all([connection.api.listFolders(), this.readPins(hostId, connection).catch(() => null)])
-    return { folders, pins: readPins ?? [], readPins }
   }
 
   async loadChildren(hostId: string, parentSessionId: string): Promise<void> {
@@ -579,30 +303,12 @@ export class ThreadDirectory {
 
   childThreads = (): ReadonlyMap<string, SolusThreadShell> => this.children
 
-  private scheduleDirectorySave(hostId: string): void {
-    if (!this.cache || this.directoryWrites.has(hostId)) return
-    const disk = this.cache.forHost(hostId)
-    this.directoryWrites.set(hostId, setTimeout(() => {
-      this.directoryWrites.delete(hostId)
-      const state = this.stateOf(hostId)
-      const value = state.kind === 'loaded' ? state.value : state.kind === 'idle' ? null : state.previous
-      if (value && (!value.indexing || value.threads.length)) void disk.saveDirectory(value)
-    }, 500))
-  }
-
   forgetHost(hostId: string): void {
     this.restores.delete(hostId)
     this.presumed.delete(hostId)
-    clearTimeout(this.retries.get(hostId))
-    this.retries.delete(hostId)
-    this.denied.delete(hostId)
-    this.requests.delete(hostId)
-    clearTimeout(this.directoryWrites.get(hostId))
-    this.directoryWrites.delete(hostId)
     this.openingByHost.delete(hostId)
     this.hosts.delete(hostId)
     this.positions.delete(hostId)
-    this.pins.delete(hostId)
     this.shareArrivals.forget(hostId)
     this.children = new Map([...this.children].filter(([, child]) => child.hostId !== hostId))
     this.openedSearchResults = new Map([...this.openedSearchResults].filter(([, thread]) => thread.hostId !== hostId))

@@ -1,20 +1,13 @@
-import {
-  AssetWorkspaceAssetNotFoundError,
-  type EnvironmentId,
-  type ThreadId,
-} from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
+import { isAssetNotFoundError } from "@solus-mobile/lib/client/contracts/assets";
 import { useCallback } from "react";
 import { resolveMobileMarkdownMediaSource } from "../lib/markdownMediaSource";
 import { normalizeNativeMarkdownUrl } from "../lib/markdownLinks";
-import { refreshAssetUrl } from "../state/assets";
+import { solus } from "../runtime";
 import type { MarkdownImageSourceResolver } from "./SelectableMarkdownText.types";
 
-const isAssetNotFound = Schema.is(AssetWorkspaceAssetNotFoundError);
-
 export function useMarkdownImageSource(props: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId | null;
+  readonly environmentId: string;
+  readonly threadId: string | null;
   readonly workspaceRoot: string | null;
   readonly captured?: boolean;
 }): MarkdownImageSourceResolver {
@@ -30,11 +23,11 @@ export function useMarkdownImageSource(props: {
       if (captured || !media || media.access !== "environment")
         throw new Error("Markdown image is unavailable");
       try {
-        const uri = await refreshAssetUrl(environmentId, media.resource);
+        const uri = await solus.assetUrls.refresh(environmentId, media.resource);
         if (!uri) throw new Error("Could not authorize Markdown image");
         return { uri };
       } catch (error) {
-        if (!isAssetNotFound(error)) throw error;
+        if (!isAssetNotFoundError(error)) throw error;
         return { uri: "data:image/png;base64," };
       }
     },

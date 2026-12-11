@@ -1,24 +1,21 @@
 import { msg, useGT, useMessages } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { useAtomValue } from "@effect/atom-react";
-import type { SidebarProjectGroupingMode } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SettingsScreen } from "./components/SettingsScreen";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
 import {
-  mobileProjectGroupingModePatch,
-  resolveMobileProjectGroupingSettings,
-} from "../../state/project-grouping";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
+  projectGroupingModePreference,
+  type ProjectGroupingMode,
+} from "@solus-mobile/features/preferences/device-preference-fields";
+import { solus } from "../../runtime";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { LanguageSettingsSection } from "./SettingsLanguageRouteScreen";
 import { NewThreadSettingsSection, WorkingSectionSettings } from "./ThreadSettingsSections";
 
 const GROUPING_OPTIONS: ReadonlyArray<{
-  readonly mode: SidebarProjectGroupingMode;
+  readonly mode: ProjectGroupingMode;
   readonly label: string;
   readonly description: string;
 }> = [
@@ -43,12 +40,8 @@ export function SettingsProjectGroupingRouteScreen() {
   const gt = useGT();
   const m = useMessages();
   const insets = useSafeAreaInsets();
-  const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
-  const preferencesReady = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
-  const selectedMode = AsyncResult.isSuccess(preferencesResult)
-    ? resolveMobileProjectGroupingSettings(preferencesResult.value).sidebarProjectGroupingMode
-    : null;
+  const selectedMode =
+    useDevicePreference(solus.devicePreferences, projectGroupingModePreference) ?? "repository";
 
   return (
     <SettingsScreen title={gt("General")}>
@@ -68,9 +61,8 @@ export function SettingsProjectGroupingRouteScreen() {
               description={m(option.description)}
               selected={selectedMode === option.mode}
               separated={index > 0}
-              disabled={!preferencesReady}
               onPress={() => {
-                void savePreferences(mobileProjectGroupingModePatch(option.mode));
+                solus.devicePreferences.set(projectGroupingModePreference, option.mode);
               }}
             />
           ))}

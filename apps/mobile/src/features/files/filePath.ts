@@ -1,10 +1,6 @@
-import type { FilesystemEntryMetadata } from "@t3tools/contracts";
-import { filePreviewDelimiter } from "@t3tools/shared/delimitedPreview";
-import { joinPath, resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
-import {
-  isWorkspaceAudioPreviewPath,
-  isWorkspaceVideoPreviewPath,
-} from "@t3tools/shared/filePreview";
+import { joinPath, resolvePathLinkTarget } from "@solus-mobile/lib/shared/fileLinks";
+import { isWorkspaceAudioPreviewPath } from "@solus-mobile/lib/shared/mediaPreview";
+import { isWorkspaceVideoPreviewPath } from "@solus-mobile/lib/shared/filePreview";
 
 function isWindowsAbsolutePath(value: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\");
@@ -120,23 +116,6 @@ export function isSvgImagePreviewFile(path: string): boolean {
 
 export function isMarkdownPreviewFile(path: string): boolean {
   return /\.(?:md|mdx|markdown|mdown|mkd)$/i.test(path);
-}
-
-export function needsWorkspaceFileContents(input: {
-  readonly relativePath: string | null;
-  readonly metadataKind: FilesystemEntryMetadata["kind"] | undefined;
-  readonly activeMode: "preview" | "source";
-}): boolean {
-  const path = input.relativePath;
-  return (
-    input.metadataKind !== "directory" &&
-    path !== null &&
-    !isVideoPreviewFile(path) &&
-    !isAudioPreviewFile(path) &&
-    (input.activeMode === "source" ||
-      isMarkdownPreviewFile(path) ||
-      filePreviewDelimiter({ name: path }) !== null)
-  );
 }
 
 export function fileHeaderSubtitle(projectName: string, relativePath: string): string {

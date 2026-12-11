@@ -1,10 +1,13 @@
+import { z } from 'zod'
 import { modelProfileForAgent } from '@solus/contracts/provider-instance-models'
 import {
+  agentIdSchema,
   defaultContextWindowFor,
   isLegacyModel,
   MODEL_PROFILES,
   PERMISSION_MODES,
   REASONING_EFFORT_LABELS,
+  reasoningEffortSchema,
   runtimeModelVariant,
   type AgentId,
   type AgentMetadata,
@@ -22,13 +25,6 @@ export const PERMISSION_MODE_TEXT = {
   plan: { label: 'Plan', description: 'Read only, propose a plan' },
 } satisfies Record<PermissionMode, { label: string; description: string }>
 
-export const PERMISSION_MODE_ICON = {
-  supervised: 'lock',
-  'accept-edits': 'square.and.pencil',
-  auto: 'sparkles',
-  'full-access': 'lock.open',
-  plan: 'checklist',
-} as const satisfies Record<PermissionMode, string>
 
 export { PERMISSION_MODES }
 
@@ -47,15 +43,24 @@ export interface ModelSelection {
   fastMode: boolean
 }
 
+export interface DraftModelSelection extends ModelSelection {
+  provider: AgentId
+}
+
+export const draftModelSelectionSchema = z.object({
+  provider: agentIdSchema,
+  preferredModel: z.string().min(1).nullable(),
+  reasoningEffort: reasoningEffortSchema,
+  contextWindow: z.number().int().positive().nullable(),
+  fastMode: z.boolean(),
+}) satisfies z.ZodType<DraftModelSelection>
+
 export type AgentCapabilities = AgentMetadata['capabilities']
 
 export function permissionModesFor(capabilities: AgentCapabilities): PermissionMode[] {
   return PERMISSION_MODES.filter((mode) => mode !== 'plan' || capabilities?.planMode !== false)
 }
 
-export function canChoosePermissionMode(capabilities: AgentCapabilities): boolean {
-  return capabilities?.permissions !== false
-}
 
 export function supportedPermissionMode(mode: PermissionMode, capabilities: AgentCapabilities, defaultMode: PermissionMode): PermissionMode {
   return permissionModesFor(capabilities).includes(mode) ? mode : defaultMode === 'plan' ? 'full-access' : defaultMode
@@ -77,9 +82,6 @@ export function modelChoices(provider: AgentId, currentModel: string | null): Ar
     .map(([id, profile]) => ({ id, label: profile.label }))
 }
 
-export function effortChoices(provider: AgentId, modelId: string | null, metadata?: Pick<AgentMetadata, 'modelProfiles'>): ReasoningEffort[] {
-  return modelProfileForAgent(provider, modelId, metadata)?.reasoningLevels ?? ['low', 'medium', 'high']
-}
 
 export function effortLabel(effort: ReasoningEffort): string {
   return REASONING_EFFORT_LABELS[effort]

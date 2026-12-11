@@ -1,0 +1,168 @@
+import { sshAddStatusCard } from "@solus/client-core/ssh-progress";
+import type { SshAddProgress } from "@solus/contracts/remote-machines";
+import type { StatusCardState } from "@solus/contracts/types";
+import {
+  fixKeyAndRunSshAdd,
+  isMissingIdentityFile,
+  runSshAdd,
+  sshAddFormIssue,
+  sshAddOutcome,
+  sshPasswordIssue,
+  sshRunnerChoices,
+  type SshAddForm,
+  type SshAddOutcome,
+  type SshRunner,
+} from "@solus-mobile/features/hosts/lib/ssh-add";
+import { useEffect, useRef, useState } from "react";
+
+import { solus } from "../../runtime";
+import { hostRows } from "../layout/workspace/host-stores";
+import { useListened } from "@solus-mobile/app/app-context";
+
+
+export type AddOverSshPhase = "form" | "running" | "done";
+
+export function useSshRunners(): SshRunner[] {
+  const rows = useListened(hostRows.changes, hostRows.rows);
+  const connected = rows
+    .filter((row) => row.readiness === "ready")
+    .map((row) => ({
+      hostId: row.hostId,
+      label: row.label,
+      lastConnected: solus.registry.host(row.hostId)?.lastConnected ?? 0,
+    }));
+  return sshRunnerChoices(connected, (hostId) => solus.connections.may(hostId, "host.local.reach"));
+}
+
+function afterAdded(outcome: SshAddOutcome, runnerHostId: string, syncSettings: boolean | null) {
+  if (outcome.kind === "forwarded") {
+    void solus.forwardedHosts.load(runnerHostId);
+    if (syncSettings !== null) solus.settingsSync.hostAdded(outcome.host.hostId, syncSettings);
+  }
+}
+
+function useSshAddFields() {
+  const [sshTarget, setSshTarget] = useState("");
+  const [identityFile, setIdentityFile] = useState("");
+  const [authSecret, setAuthSecret] = useState("");
+  return { sshTarget, setSshTarget, identityFile, setIdentityFile, authSecret, setAuthSecret };
+}
+
+function useSshAddAnswers() {
+  const [askAuth, setAskAuth] = useState<string | null>(null);
+  const [keyFix, setKeyFix] = useState<string | null>(null);
+  const [identityError, setIdentityError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const clear = () => {
+    setKeyFix(null);
+    setIdentityError(null);
+    setError(null);
+  };
+  return { askAuth, setAskAuth, keyFix, setKeyFix, identityError, setIdentityError, error, setError, note, setNote, clear };
+}
+
+export function useAddOverSsh(syncSettings: boolean | null) {
+  const runners = useSshRunners();
+  const [chosenRunnerId, setChosenRunnerId] = useState<string | null>(null);
+  const runner = runners.find((host) => host.hostId === chosenRunnerId) ?? runners[0] ?? null;
+  const fields = useSshAddFields();
+  const answers = useSshAddAnswers();
+  const [phase, setPhase] = useState<AddOverSshPhase>("form");
+  const [steps, setSteps] = useState<readonly SshAddProgress[]>([]);
+  const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+
+  const form: SshAddForm = {
+    runnerHostId: runner?.hostId ?? null,
+    sshTarget: fields.sshTarget,
+    identityFile: fields.identityFile,
+    authSecret: answers.askAuth !== null ? fields.authSecret : "",
+  };
+
+  const show = (outcome: SshAddOutcome, runnerHostId: string) => {
+    if (outcome.kind === "ask-auth") answers.setAskAuth(outcome.message);
+    else if (outcome.kind === "fix-key") answers.setKeyFix(outcome.message);
+    else if (outcome.kind === "ask-target") answers.setError(outcome.message);
+    else {
+      afterAdded(outcome, runnerHostId, syncSettings);
+      answers.setNote(outcome.note);
+      return setPhase("done");
+    }
+    setPhase("form");
+  };
+
+  const fail = (message: string) => {
+    if (isMissingIdentityFile(message)) answers.setIdentityError(message);
+    else answers.setError(message);
+    setPhase("form");
+  };
+
+  const sendIssue = (): string | null => {
+    const issue = sshAddFormIssue(form);
+    if (issue || !runner || !form.authSecret) return issue;
+    const connection = solus.connections.connection(runner.hostId);
+    return sshPasswordIssue(connection, runner.label, solus.registry.host(runner.hostId)?.routes ?? []);
+  };
+
+  const run = async (fixKey: boolean) => {
+    if (inFlight.current || phase === "running") return;
+    answers.clear();
+    const issue = sendIssue();
+    const connection = runner ? solus.connections.connection(runner.hostId) : null;
+    if (issue || !runner || !connection) {
+      fields.setAuthSecret("");
+      return answers.setError(issue ?? "The host that runs SSH cannot be reached now.");
+    }
+    inFlight.current = true;
+    setPhase("running");
+    setSteps([]);
+    answers.setAskAuth(null);
+    fields.setAuthSecret("");
+    const options = {
+      requestId: solus.platform.uuid(),
+      deviceLabel: runner.label,
+      onProgress: (progress: SshAddProgress) => {
+        if (mounted.current) setSteps((current) => [...current, progress]);
+      },
+    };
+    try {
+      const result = await (fixKey ? fixKeyAndRunSshAdd : runSshAdd)(connection, form, options);
+      if (mounted.current) show(sshAddOutcome(result, runner.label), runner.hostId);
+    } catch (error) {
+      if (mounted.current) fail(error instanceof Error ? error.message : String(error));
+    } finally {
+      inFlight.current = false;
+    }
+  };
+
+  const statusCard: StatusCardState | null =
+    steps.length === 0 && phase !== "running"
+      ? null
+      : sshAddStatusCard(steps, {
+          target: fields.sshTarget.trim(),
+          standing: phase === "running" ? "running" : phase === "done" ? "done" : "failed",
+          resultMessage: answers.note,
+          error: answers.error ?? answers.askAuth ?? answers.keyFix ?? answers.identityError ?? "",
+        });
+
+  return {
+    runners,
+    runner,
+    chooseRunner: setChosenRunnerId,
+    ...fields,
+    ...answers,
+    phase,
+    statusCard,
+    add: () => void run(false),
+    fixKeyAndAdd: () => void run(true),
+  };
+}
+
+export type AddOverSshFlow = ReturnType<typeof useAddOverSsh>;

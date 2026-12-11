@@ -304,11 +304,6 @@ export function hasPairing(info: ConnectionsServerInfo): boolean {
   return info.hostKind === 'personal'
 }
 
-export function networkNote(info: Pick<ConnectionsServerInfo, 'principal' | 'host' | 'port' | 'allowLan'>): string {
-  const reach = info.allowLan ? 'reachable on your network' : 'this computer only'
-  const change = canChangeAccess(info) ? '' : ' Change these from the host itself or from a paired device.'
-  return `Listening on ${info.host}:${info.port} · ${reach}.${change}`
-}
 
 export function showsPairedDevices(info: ConnectionsServerInfo): boolean {
   return hasPairing(info) && (info.principal === 'local-owner' || info.principal === 'remote-owner')

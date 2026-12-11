@@ -1,27 +1,25 @@
 import { FilePasswordPrompt } from "./FilePasswordPrompt";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { formatAttachmentSize } from "@solus-mobile/lib/client/state/attachments";
 import {
   ARCHIVE_ENTRY_MAX_BYTES,
   ARCHIVE_MAX_BYTES,
   boundedZip,
-} from "@t3tools/client-runtime/zip/bounded-zip";
-import { isZipError } from "@t3tools/client-runtime/zip/error";
-import { zipErrorText } from "@t3tools/client-runtime/zip/error-messages";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { filePreviewDelimiter, parseDelimitedPreview } from "@t3tools/shared/delimitedPreview";
+} from "@solus-mobile/lib/client/zip/boundedZip";
+import { isZipError } from "@solus-mobile/lib/client/zip/zipError";
+import { zipErrorText } from "@solus-mobile/lib/client/zip/zipError";
+import { filePreviewDelimiter, parseDelimitedPreview } from "@solus-mobile/lib/shared/delimitedPreview";
 import {
   decodeFilePreviewText,
   filePreviewKind,
   hostPreviewMimeTypeFromExtension,
-} from "@t3tools/shared/filePreview";
+} from "@solus-mobile/lib/shared/filePreview";
 import { LegendList } from "@legendapp/list/react-native";
-import * as Schema from "effect/Schema";
 import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Keyboard, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
@@ -46,7 +44,7 @@ import {
   createComposerFileAttachment,
   removePersistedComposerAttachmentFile,
 } from "../../lib/composerImages";
-import { appendComposerDraftAttachments } from "../../state/use-composer-drafts";
+import { appendComposerDraftAttachments } from "../threads/composer-drafts";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
 import { FilePreviewLoading } from "./FilePreviewFeedback";
 import {
@@ -57,6 +55,7 @@ import {
   type ZipEntry,
   type ZipTreeRow,
 } from "./zipTree";
+import { useDebouncedValue } from "./useDebouncedValue";
 
 export function isZipFile(file: { readonly name: string; readonly mimeType: string }) {
   const mime = file.mimeType.split(";", 1)[0]?.trim().toLowerCase();
@@ -72,12 +71,11 @@ interface ZipArchive {
   readonly fileCount: number;
 }
 
-const ZipFailure = Schema.Struct({
-  title: Schema.String,
-  detail: Schema.String,
-  retry: Schema.Boolean,
-});
-type ZipFailure = typeof ZipFailure.Type;
+interface ZipFailure {
+  readonly title: string;
+  readonly detail: string;
+  readonly retry: boolean;
+}
 
 const TOO_LARGE: ZipFailure = {
   title: msg("Too large to browse here"),
@@ -97,15 +95,20 @@ const NETWORK: ZipFailure = {
   retry: true,
 };
 
-class ZipFailureError extends Schema.TaggedError<ZipFailureError>()("ZipFailureError", {
-  failure: ZipFailure,
-}) {
-  override get message(): string {
-    return m(this.failure.title);
-  }
+const PROGRESS_INTERVAL_MS = 120;
+const FILTER_DELAY_MS = 150;
+
+const zipFailures = new WeakMap<object, ZipFailure>();
+
+function zipFailureError(failure: ZipFailure) {
+  const error = new Error(m(failure.title));
+  zipFailures.set(error, failure);
+  return error;
 }
 
-const isZipFailureError = Schema.is(ZipFailureError);
+function zipFailureOf(cause: unknown): ZipFailure {
+  return (typeof cause === "object" && cause !== null && zipFailures.get(cause)) || NETWORK;
+}
 
 function errorMessage(cause: unknown, fallback: string) {
   return cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : fallback;
@@ -123,7 +126,7 @@ async function readArchiveBody(
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > ARCHIVE_MAX_BYTES) throw new ZipFailureError({ failure: TOO_LARGE });
+      if (size > ARCHIVE_MAX_BYTES) throw zipFailureError(TOO_LARGE);
       chunks.push(value);
       onProgress(size);
     }
@@ -149,17 +152,15 @@ async function openArchive(bytes: ArrayBuffer, signal: AbortSignal, password?: s
       (cause.code === "password-required" || cause.code === "password-incorrect")
     )
       return { status: "locked", bytes, incorrect: cause.code === "password-incorrect" } as const;
-    throw new ZipFailureError({
-      failure: {
-        title: msg("Couldn't browse this ZIP"),
-        detail:
-          cause instanceof Error
-            ? msg("{error} Save the ZIP to open it in another app.", {
-                error: isZipError(cause) ? zipErrorText(cause.code, m) : cause.message,
-              })
-            : msg("It may be incomplete or damaged. Save the ZIP to open it in another app."),
-        retry: false,
-      },
+    throw zipFailureError({
+      title: msg("Couldn't browse this ZIP"),
+      detail:
+        cause instanceof Error
+          ? msg("{error} Save the ZIP to open it in another app.", {
+              error: isZipError(cause) ? zipErrorText(cause.code, m) : cause.message,
+            })
+          : msg("It may be incomplete or damaged. Save the ZIP to open it in another app."),
+      retry: false,
     });
   }
   const entries = [...files].map(([path, file]): ZipEntry => {
@@ -203,7 +204,6 @@ function useZipArchive(input: {
   const controller = useRef<AbortController | null>(null);
   const { uri, isLocal, sizeBytes } = input;
   const refresh = useEffectEvent(input.refresh);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load archive bytes and cancel the stream on cleanup.
   useEffect(() => {
     if (!uri) return;
     const abort = new AbortController();
@@ -212,26 +212,30 @@ function useZipArchive(input: {
     // oxlint-disable-next-line react/set-state-in-effect -- A new archive load resets its progress.
     setState({ status: "loading", receivedBytes: 0, timeLeft: null });
     void (async () => {
-      if (sizeBytes > ARCHIVE_MAX_BYTES) throw new ZipFailureError({ failure: TOO_LARGE });
+      if (sizeBytes > ARCHIVE_MAX_BYTES) throw zipFailureError(TOO_LARGE);
       if (isLocal) {
         const file = new File(uri);
-        if ((file.size ?? 0) > ARCHIVE_MAX_BYTES) throw new ZipFailureError({ failure: TOO_LARGE });
+        if ((file.size ?? 0) > ARCHIVE_MAX_BYTES) throw zipFailureError(TOO_LARGE);
         return openArchive(await file.arrayBuffer(), abort.signal);
       }
       const url = (await refresh()) ?? uri;
       const response = await fetch(url, { signal: abort.signal });
-      if (!response.ok || !response.body) throw new ZipFailureError({ failure: NETWORK });
-      const bytes = await readArchiveBody(response.body, (receivedBytes) =>
+      if (!response.ok || !response.body) throw zipFailureError(NETWORK);
+      let progressShownAt = startedAt;
+      const bytes = await readArchiveBody(response.body, (receivedBytes) => {
+        const now = Date.now();
+        if (now - progressShownAt < PROGRESS_INTERVAL_MS) return;
+        progressShownAt = now;
         setState({
           status: "loading",
           receivedBytes,
           timeLeft: zipDownloadTimeLeft({
             receivedBytes,
             totalBytes: sizeBytes,
-            elapsedMs: Date.now() - startedAt,
+            elapsedMs: now - startedAt,
           }),
-        }),
-      );
+        });
+      });
       abort.signal.throwIfAborted();
       return openArchive(bytes, abort.signal);
     })()
@@ -240,10 +244,7 @@ function useZipArchive(input: {
       })
       .catch((cause: unknown) => {
         if (!abort.signal.aborted)
-          setState({
-            status: "failed",
-            failure: isZipFailureError(cause) ? cause.failure : NETWORK,
-          });
+          setState({ status: "failed", failure: zipFailureOf(cause) });
       });
     return () => abort.abort();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry must reload the archive.
@@ -260,10 +261,7 @@ function useZipArchive(input: {
         },
         (cause: unknown) => {
           if (!signal.aborted)
-            setState({
-              status: "failed",
-              failure: isZipFailureError(cause) ? cause.failure : NETWORK,
-            });
+            setState({ status: "failed", failure: zipFailureOf(cause) });
         },
       );
     },
@@ -443,7 +441,12 @@ function ZipArchiveList(props: {
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const { archive } = props;
-  const rows = flattenZipTree(buildZipTree(archive.entries), collapsed, query);
+  const shownQuery = useDebouncedValue(query, FILTER_DELAY_MS);
+  const tree = useMemo(() => buildZipTree(archive.entries), [archive.entries]);
+  const rows = useMemo(
+    () => flattenZipTree(tree, collapsed, shownQuery),
+    [tree, collapsed, shownQuery],
+  );
   const toggle = (path: string) =>
     setCollapsed((current) => {
       const next = new Set(current);
@@ -512,10 +515,10 @@ function ZipArchiveList(props: {
           />
         )}
         ListEmptyComponent={
-          query ? (
+          shownQuery ? (
             <EmptyState
               variant="plain"
-              title={gt("No files match “{query}”", { query: query.trim() })}
+              title={gt("No files match “{query}”", { query: shownQuery.trim() })}
               detail={gt("The filter checks file names and folder paths.")}
               action={<Button label={gt("Clear filter")} onPress={() => setQuery("")} />}
             />
@@ -539,7 +542,7 @@ export function ZipArchiveView(props: {
   readonly uri: string | null;
   readonly isLocal: boolean;
   readonly refresh: () => Promise<string | null>;
-  readonly environmentId: EnvironmentId | null;
+  readonly environmentId: string | null;
   readonly draftKey: string | null;
   readonly maxAttachmentBytes: number | undefined;
   readonly onSave: () => void;
@@ -671,7 +674,7 @@ type EntryContent =
 function ZipEntryView(props: {
   readonly archiveName: string;
   readonly entry: ZipEntry;
-  readonly environmentId: EnvironmentId | null;
+  readonly environmentId: string | null;
   readonly draftKey: string | null;
   readonly maxAttachmentBytes: number | undefined;
   readonly onBack: () => void;
@@ -695,9 +698,7 @@ function ZipEntryView(props: {
   const [busy, setBusy] = useState<"save" | "attach" | null>(null);
   const action = useRef<AbortController | null>(null);
   const pendingViewerError = useRef<string | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Cancel a pending save or attach when the entry closes.
   useEffect(() => () => action.current?.abort(), []);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Write the selected entry to a cached file and release it on cleanup.
   useEffect(() => {
     if (tooBig) return;
     const controller = new AbortController();

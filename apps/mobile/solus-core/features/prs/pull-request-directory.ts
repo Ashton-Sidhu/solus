@@ -1,18 +1,18 @@
-import { keepEqual } from '@solus/client-core/keep-equal'
 import { combinedChecksState, type PrChecksSummary } from '@solus/contracts/checks-types'
 import type { ChangedFileStat } from '@solus/contracts/git-types'
 import type { PrConversationItem, PrFilter, PrInterest, PrPendingWorkflowRuns, PrProjectListing, PrRef, PrStack, PrSyncChange, PrUnavailableReason, PrViewedFiles, PullRequest, PullRequestOverview, RepoRef, ReviewThread } from '@solus/contracts/providers'
 import { isRepositoryKey } from '@solus/contracts/repository-key'
 import type { NotificationPr } from '@solus/contracts/notifications'
 import type { IpcContext, FolderEntry } from '@solus/contracts/types'
+import { HostQuery, shownValue, type HostRead } from '../../lib/host-query'
 import { Listeners } from '../../lib/listeners'
+import { settle } from '../../lib/settle'
 import { projectContext } from '../conversation/lib/ipc-context'
 import type { HostConnection } from '../hosts/host-connections'
 import { isGithubAuthError } from './lib/pr-presentation'
 import { pullRequestRepositoryKey } from './lib/pull-request-list'
 import { retainDetail, retainListing } from './lib/pull-request-retain'
 import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/offline-cache'
-import { HostReads, IDLE, settle, shownValue, UNREACHABLE, type LoadState, type Settled } from './pull-request-reads'
 
 
 export type ProjectPullRequests =
@@ -30,7 +30,6 @@ export interface PullRequestListFilter {
   query: string
 }
 
-export const DEFAULT_PULL_REQUEST_LIST_FILTER: PullRequestListFilter = { state: 'open', query: '' }
 
 export interface PullRequestDetail {
   overview: PullRequestOverview
@@ -44,10 +43,8 @@ export interface PullRequestDetail {
   reading?: DetailPart[]
 }
 
-export type MissingDetailPart = 'comments' | 'threads' | 'files' | 'checks' | 'workflowRuns'
-export type DetailPart = MissingDetailPart | 'overview' | 'stack'
-
-export const FOCUS_FRESH_MS = 30_000
+export type MissingDetailPart = 'comments' | 'threads' | 'files' | 'checks' | 'stack' | 'workflowRuns'
+export type DetailPart = MissingDetailPart | 'overview'
 
 export interface PullRequestRef {
   hostId: string
@@ -55,12 +52,26 @@ export interface PullRequestRef {
   number: number
 }
 
+export interface PullRequestTarget {
+  projectPath: string
+  number: number
+}
+
+export type Settled<T> = { ok: true; value: T } | { ok: false }
+
+const UNREACHABLE = 'This host cannot be reached now.'
+
+export function connectedHost(connection: HostConnection | null): HostConnection {
+  if (!connection || connection.state.readiness !== 'ready') throw new Error('Connect to this host to make this change.')
+  return connection
+}
+
 export function detailKey(ref: PullRequestRef): string {
   return `${ref.hostId}\u0000${ref.projectPath}\u0000${ref.number}`
 }
 
-function viewedKey(ref: PullRequestRef): string {
-  return `${detailKey(ref)}\u0000viewed`
+function targetOf(ref: PullRequestRef): PullRequestTarget {
+  return { projectPath: ref.projectPath, number: ref.number }
 }
 
 export function notificationRepositoryKey(pr: Pick<NotificationPr, 'host' | 'owner' | 'repo'>): string {
@@ -69,10 +80,6 @@ export function notificationRepositoryKey(pr: Pick<NotificationPr, 'host' | 'own
 
 export function projectsWithPullRequests(projects: readonly FolderEntry[]): FolderEntry[] {
   return projects.filter((project) => project.repositoryKey !== null)
-}
-
-function listKey(hostId: string, filter: PullRequestListFilter): string {
-  return `${hostId}\u0000${filter.state}\u0000${filter.query}`
 }
 
 function hostFilter(filter: PullRequestListFilter): PrFilter {
@@ -125,7 +132,7 @@ export function composeDetail(answers: DetailAnswers, shown: PullRequestDetail |
     threads: part('threads', 'threads', answers.threads, shown?.threads, []),
     files: part('files', 'files', answers.files, shown?.files, []),
     checks: part('checks', 'checks', answers.checks, shown?.checks, null),
-    stack: part('stack', null, answers.stack, shown?.stack, null),
+    stack: part('stack', 'stack', answers.stack, shown?.stack, null),
     missing,
   }
   const workflowRuns = part('workflowRuns', 'workflowRuns', answers.workflowRuns, shown?.workflowRuns, null)
@@ -149,14 +156,20 @@ interface ProjectInterest {
   sent?: string
 }
 
+export interface PullRequestDirectoryDeps {
+  connectionFor: (hostId: string) => HostConnection | null
+  connectionChanges: Pick<Listeners, 'subscribe'>
+  scope: () => string
+  organizationId: () => string | null
+  cache?: OfflineCache
+  resumed?: Pick<Listeners, 'subscribe'>
+}
+
 export class PullRequestDirectory {
   readonly changes = new Listeners()
-  private filter: PullRequestListFilter = DEFAULT_PULL_REQUEST_LIST_FILTER
-  private readonly hosts = new Map<string, LoadState<HostPullRequests>>()
-  private readonly details = new Map<string, LoadState<PullRequestDetail>>()
-  private readonly viewed = new Map<string, LoadState<PrViewedFiles>>()
-  private readonly listFilters = new Map<string, PullRequestListFilter>()
-  private readonly readAt = new Map<string, number>()
+  readonly lists: HostQuery<PullRequestListFilter, HostPullRequests>
+  readonly details: HostQuery<PullRequestTarget, PullRequestDetail>
+  readonly viewed: HostQuery<PullRequestTarget, PrViewedFiles>
   private readonly repositories = new Map<string, string>()
   private readonly repoRefs = new Map<string, Promise<RepoRef>>()
   private readonly interests = new Map<string, ProjectInterest>()
@@ -165,69 +178,45 @@ export class PullRequestDirectory {
   private readonly unsent = new Set<ProjectInterest>()
   private sending = false
   private readonly listening = new Map<string, { connection: HostConnection; stop: () => void }>()
-  private listsShown = 0
-  private readonly reads: HostReads
 
-  constructor(
-    private readonly connectionFor: (hostId: string) => HostConnection | null,
-    private readonly organizationId: () => string | null,
-    cache: OfflineCache = new OfflineCache(memoryOfflineCacheDatabase()),
-  ) {
-    this.reads = new HostReads(this.changes, connectionFor, cache)
+  constructor(private readonly deps: PullRequestDirectoryDeps) {
+    const store = deps.cache ?? new OfflineCache(memoryOfflineCacheDatabase())
+    const shared = { connectionFor: deps.connectionFor, connectionChanges: deps.connectionChanges, scope: deps.scope, resumed: deps.resumed }
+    this.lists = new HostQuery({
+      ...shared,
+      read: (connection, filter, context) => this.readList(connection, filter, context),
+      retain: retainListing,
+      cache: { store, key: (filter) => `list:${filter.state}:${filter.query}` },
+    })
+    this.details = new HostQuery({
+      ...shared,
+      read: (connection, target, context) => this.readDetail(connection, target, context),
+      retain: retainDetail,
+      staleTimeMs: 60_000,
+      cache: { store, key: (target) => `detail:${target.projectPath}:${target.number}` },
+    })
+    this.viewed = new HostQuery({
+      ...shared,
+      read: async (connection, target) => connection.api.prViewedFiles(await this.prRef({ hostId: connection.hostId, ...target }, connection)),
+      staleTimeMs: 0,
+      cache: { store, key: (target) => `viewed-files:${target.projectPath}:${target.number}` },
+    })
   }
 
-  listFilter = (): PullRequestListFilter => this.filter
-
-  setListFilter(filter: PullRequestListFilter): void {
-    this.filter = filter
-    this.changes.notify()
+  listKey(hostId: string, filter: PullRequestListFilter): string {
+    return this.lists.key(hostId, { state: filter.state, query: filter.query })
   }
 
-  hostOf = (hostId: string): LoadState<HostPullRequests> => this.hosts.get(listKey(hostId, this.filter)) ?? IDLE
-
-  detailOf = (ref: PullRequestRef): LoadState<PullRequestDetail> => this.details.get(detailKey(ref)) ?? IDLE
-
-  viewedOf = (ref: PullRequestRef): LoadState<PrViewedFiles> => this.viewed.get(viewedKey(ref)) ?? IDLE
-
-  async loadHosts(hostIds: readonly string[], options: { freshFor?: number } = {}): Promise<void> {
-    await Promise.all(hostIds.map((hostId) => this.loadHost(hostId, options)))
+  detailKey(ref: PullRequestRef): string {
+    return this.details.key(ref.hostId, targetOf(ref))
   }
 
-  async loadHost(hostId: string, options: { freshFor?: number } = {}): Promise<void> {
-    const filter = this.filter
-    const key = listKey(hostId, filter)
-    if (this.isFresh(key, this.hosts, options.freshFor)) return
-    this.listFilters.set(key, filter)
-    await this.reads.read(this.hosts, key, hostId, `list:${filter.state}:${filter.query}`, async (connection, previous, show) => {
-      this.listen(hostId, connection)
-      const listFor = (paths: string[]) => connection.api.prListProjects(this.context(''), paths, hostFilter(filter))
-      const viewerFor = (path: string) => connection.api.providerViewer(this.context(path)).then((answer) => answer.login, () => null)
-      const knownPaths = previous?.projects.map((project) => project.projectPath) ?? []
-      const early = knownPaths.length > 0 ? settle(listFor(knownPaths)) : null
-      const earlyViewer = knownPaths.length > 0 ? viewerFor(knownPaths[0]!) : null
-      const projects = projectsWithPullRequests(await connection.api.listFolders())
-      if (projects.length === 0) return { projects: [], viewerLogin: null }
-      for (const project of projects) this.repositories.set(projectKey(hostId, project.path), project.repositoryKey!)
-      const paths = projects.map((project) => project.path)
-      const sameProjects = paths.length === knownPaths.length && paths.every((path) => knownPaths.includes(path))
-      const reused = early && sameProjects ? await early : null
-      const listings = reused?.ok ? reused.value : await listFor(paths)
-      const viewerRead = earlyViewer ?? viewerFor(paths[0]!)
-      const names = new Map(projects.map((project) => [project.path, project.folderName]))
-      const rows = listings.map((listing) => this.listedProject(listing, names))
-      const errors = rows.filter((project) => project.kind === 'error')
-      if (errors.length > 0 && errors.length === rows.length && errors.every((project) => isGithubAuthError(project.message))) {
-        throw new Error(errors[0]!.message)
-      }
-      show({ projects: rows, viewerLogin: previous?.viewerLogin ?? null })
-      return { projects: rows, viewerLogin: await viewerRead }
-    }, { retain: retainListing })
-    if (this.hosts.get(key)?.kind === 'loaded') this.readAt.set(key, Date.now())
+  viewedKey(ref: PullRequestRef): string {
+    return this.viewed.key(ref.hostId, targetOf(ref))
   }
 
-  async loadMore(hostId: string, projectPath: string): Promise<void> {
-    const filter = this.filter
-    await this.reads.read(this.hosts, listKey(hostId, filter), hostId, `list:${filter.state}:${filter.query}`, async (connection, previous) => {
+  loadMore(hostId: string, filter: PullRequestListFilter, projectPath: string): Promise<void> {
+    return this.lists.readWith(this.listKey(hostId, filter), async (connection, _filter, { previous }) => {
       const project = previous?.projects.find((candidate) => candidate.projectPath === projectPath)
       if (!previous || project?.kind !== 'page' || !project.hasMore || !project.cursor) throw new Error('There are no more pull requests to read.')
       const next = await connection.api.prList(this.context(projectPath), hostFilter(filter), project.page + 1, project.cursor)
@@ -243,57 +232,13 @@ export class PullRequestDirectory {
           cursor: next.cursor ?? null,
         }),
       }
-    }, { retain: retainListing })
-  }
-
-  async loadDetail(ref: PullRequestRef, options: { freshFor?: number; force?: boolean } = {}): Promise<void> {
-    const key = detailKey(ref)
-    if (this.isFresh(key, this.details, options.freshFor)) return
-    await this.reads.read(this.details, key, ref.hostId, `detail:${ref.projectPath}:${ref.number}`, async (connection, previous, show) => {
-      const listed = previous ? null : this.listedPullRequest(ref)
-      const answers: DetailAnswers = {}
-      const shown = () => shownValue(this.details.get(key) ?? IDLE)
-      const compose = () => composeDetail({ ...answers, checks: this.checksHeard.get(key) }, shown(), listed)
-      const answered = () => {
-        const detail = compose()
-        if (detail) show(detail)
-      }
-      if (listed) answered()
-      const pr = await this.prRef(ref, connection)
-      const overviewRead = connection.api.prGetOverview(pr)
-      const workflowRunsRead = overviewRead.then(({ pullRequest }) =>
-        pullRequest.state === 'open' && pullRequest.capabilities.actions.includes('approve-workflows')
-          ? connection.api.prPendingWorkflowRuns(pr)
-          : null)
-      const part = <V>(read: Promise<V>, file: (value: Settled<V>) => void) => settle(read).then((value) => {
-        file(value)
-        answered()
-      })
-      await Promise.all([
-        overviewRead.then((overview) => {
-          answers.overview = overview
-          answered()
-        }),
-        part(connection.api.prListComments(pr), (value) => { answers.comments = value }),
-        part(connection.api.prListThreads(pr), (value) => { answers.threads = value }),
-        part(connection.api.prChangedFiles(pr), (value) => { answers.files = value }),
-        part(connection.api.prGetStack(pr), (value) => { answers.stack = value }),
-        part(workflowRunsRead, (value) => { answers.workflowRuns = value }),
-      ])
-      return compose()!
-    }, { share: true, force: options.force, retain: retainDetail })
-    if (this.details.get(key)?.kind === 'loaded') this.readAt.set(key, Date.now())
-  }
-
-  async loadViewed(ref: PullRequestRef): Promise<void> {
-    await this.reads.read(this.viewed, viewedKey(ref), ref.hostId, `viewed-files:${ref.projectPath}:${ref.number}`, async (connection) =>
-      connection.api.prViewedFiles(await this.prRef(ref, connection)), { retain: keepEqual })
+    })
   }
 
   async locate(pr: NotificationPr, hostIds: readonly string[]): Promise<PullRequestRef | null> {
     const key = notificationRepositoryKey(pr)
     for (const hostId of hostIds) {
-      const connection = this.connectionFor(hostId)
+      const connection = this.deps.connectionFor(hostId)
       if (!connection || connection.state.readiness !== 'ready') continue
       const projects = await connection.api.listFolders().catch(() => [])
       const project = projects.find((candidate) => candidate.repositoryKey === key)
@@ -326,35 +271,36 @@ export class PullRequestDirectory {
   linkedOf = (hostId: string, repository: string, number: number): PullRequest | null =>
     this.linked.get(`${projectKey(hostId, repository)}\u0000${number}`) ?? null
 
-  showList(): () => void {
-    this.listsShown += 1
-    let shown = true
-    return () => {
-      if (!shown) return
-      shown = false
-      this.listsShown -= 1
-    }
-  }
-
   forgetHost(hostId: string): void {
-    this.reads.forgetHost(this.hosts, hostId)
-    this.reads.forgetHost(this.details, hostId)
-    this.reads.forgetHost(this.viewed, hostId)
-    for (const key of Array.from(this.linked.keys())) if (key.startsWith(`${hostId}\u0000`)) this.linked.delete(key)
-    for (const key of Array.from(this.readAt.keys())) if (key.startsWith(`${hostId}\u0000`)) this.readAt.delete(key)
-    for (const key of Array.from(this.checksHeard.keys())) if (key.startsWith(`${hostId}\u0000`)) this.checksHeard.delete(key)
-    for (const key of Array.from(this.repoRefs.keys())) if (key.startsWith(`${hostId}\u0000`)) this.repoRefs.delete(key)
+    this.lists.forgetHost(hostId)
+    this.details.forgetHost(hostId)
+    this.viewed.forgetHost(hostId)
+    for (const map of [this.linked, this.checksHeard, this.repoRefs, this.repositories]) {
+      for (const key of Array.from(map.keys())) if (key.startsWith(`${hostId}\u0000`)) map.delete(key)
+    }
     for (const [key, interest] of Array.from(this.interests)) if (interest.hostId === hostId) this.interests.delete(key)
     this.listening.get(hostId)?.stop()
     this.listening.delete(hostId)
     this.changes.notify()
   }
 
-  context(projectPath: string): IpcContext {
-    return projectContext(projectPath, this.organizationId())
+  forgetScope(): void {
+    this.lists.forgetScope()
+    this.details.forgetScope()
+    this.viewed.forgetScope()
+    this.linked.clear()
+    this.checksHeard.clear()
+    this.repoRefs.clear()
+    this.repositories.clear()
+    for (const interest of this.interests.values()) interest.sent = undefined
+    this.changes.notify()
   }
 
-  repository = (hostId: string, projectPath: string, connection = this.connectionFor(hostId)): Promise<RepoRef> => {
+  context(projectPath: string): IpcContext {
+    return projectContext(projectPath, this.deps.organizationId())
+  }
+
+  repository = (hostId: string, projectPath: string, connection = this.deps.connectionFor(hostId)): Promise<RepoRef> => {
     const named = repositoryOfScope(projectPath)
     if (named) return Promise.resolve(named)
     const key = projectKey(hostId, projectPath)
@@ -367,31 +313,75 @@ export class PullRequestDirectory {
     return asked
   }
 
-  async prRef(ref: PullRequestRef, connection = this.connectionFor(ref.hostId)): Promise<PrRef> {
+  async prRef(ref: PullRequestRef, connection = this.deps.connectionFor(ref.hostId)): Promise<PrRef> {
     return { repo: await this.repository(ref.hostId, ref.projectPath, connection), number: ref.number }
   }
 
-  private isFresh<T>(key: string, map: Map<string, LoadState<T>>, freshFor: number | undefined): boolean {
-    if (freshFor === undefined) return false
-    const readAt = this.readAt.get(key)
-    return readAt !== undefined && map.get(key)?.kind === 'loaded' && Date.now() - readAt < freshFor
+  private readList: HostRead<PullRequestListFilter, HostPullRequests> = async (connection, filter, { previous, show }) => {
+    const hostId = connection.hostId
+    this.listen(hostId, connection)
+    const listFor = (paths: string[]) => connection.api.prListProjects(this.context(''), paths, hostFilter(filter))
+    const viewerFor = (path: string) => connection.api.providerViewer(this.context(path)).then((answer) => answer.login, () => null)
+    const knownPaths = previous?.projects.map((project) => project.projectPath) ?? []
+    const early = knownPaths.length > 0 ? settle(() => listFor(knownPaths)) : null
+    const earlyViewer = knownPaths.length > 0 ? viewerFor(knownPaths[0]!) : null
+    const projects = projectsWithPullRequests(await connection.api.listFolders())
+    if (projects.length === 0) return { projects: [], viewerLogin: null }
+    for (const project of projects) this.repositories.set(projectKey(hostId, project.path), project.repositoryKey!)
+    const paths = projects.map((project) => project.path)
+    const sameProjects = paths.length === knownPaths.length && paths.every((path) => knownPaths.includes(path))
+    const reused = early && sameProjects ? await early : null
+    const listings = reused?.ok ? reused.value : await listFor(paths)
+    const viewerRead = earlyViewer ?? viewerFor(paths[0]!)
+    const names = new Map(projects.map((project) => [project.path, project.folderName]))
+    const rows = listings.map((listing) => listedProject(listing, names))
+    const errors = rows.filter((project) => project.kind === 'error')
+    if (errors.length > 0 && errors.length === rows.length && errors.every((project) => isGithubAuthError(project.message))) {
+      throw new Error(errors[0]!.message)
+    }
+    show({ projects: rows, viewerLogin: previous?.viewerLogin ?? null })
+    return { projects: rows, viewerLogin: await viewerRead }
   }
 
-  private listedProject(listing: PrProjectListing, names: Map<string, string>): ProjectPullRequests {
-    const projectPath = listing.projectRoot
-    const folderName = names.get(projectPath) ?? projectPath
-    if ('page' in listing) {
-      const { items, hasMore, page, cursor } = listing.page
-      return { kind: 'page', projectPath, folderName, prs: items, hasMore, page, cursor: cursor ?? null }
+  private readDetail: HostRead<PullRequestTarget, PullRequestDetail> = async (connection, target, { previous, show }) => {
+    const ref: PullRequestRef = { hostId: connection.hostId, ...target }
+    const key = detailKey(ref)
+    const listed = previous ? null : this.listedPullRequest(ref)
+    const answers: DetailAnswers = {}
+    const queryKey = this.detailKey(ref)
+    const compose = () => composeDetail({ ...answers, checks: this.checksHeard.get(key) }, shownValue(this.details.stateOf(queryKey)), listed)
+    const answered = () => {
+      const detail = compose()
+      if (detail) show(detail)
     }
-    if ('unavailable' in listing) return { kind: 'unavailable', projectPath, folderName, reason: listing.unavailable }
-    return { kind: 'error', projectPath, folderName, message: listing.error }
+    if (listed) answered()
+    const pr = await this.prRef(ref, connection)
+    const overviewRead = connection.api.prGetOverview(pr)
+    const workflowRunsRead = overviewRead.then(({ pullRequest }) =>
+      pullRequest.state === 'open' && pullRequest.capabilities.actions.includes('approve-workflows')
+        ? connection.api.prPendingWorkflowRuns(pr)
+        : null)
+    const part = <V>(read: Promise<V>, file: (value: Settled<V>) => void) => settle(() => read).then((value) => {
+      file(value)
+      answered()
+    })
+    await Promise.all([
+      overviewRead.then((overview) => {
+        answers.overview = overview
+        answered()
+      }),
+      part(connection.api.prListComments(pr), (value) => { answers.comments = value }),
+      part(connection.api.prListThreads(pr), (value) => { answers.threads = value }),
+      part(connection.api.prChangedFiles(pr), (value) => { answers.files = value }),
+      part(connection.api.prGetStack(pr), (value) => { answers.stack = value }),
+      part(workflowRunsRead, (value) => { answers.workflowRuns = value }),
+    ])
+    return compose()!
   }
 
   private listedPullRequest(ref: PullRequestRef): PullRequest | null {
-    for (const [key, state] of this.hosts) {
-      if (!key.startsWith(`${ref.hostId}\u0000`)) continue
-      const project = shownValue(state)?.projects.find((entry) => entry.projectPath === ref.projectPath)
+    for (const { value } of this.lists.shownOf(ref.hostId)) {
+      const project = value.projects.find((entry) => entry.projectPath === ref.projectPath)
       const pr = project?.kind === 'page' ? project.prs.find((entry) => entry.number === ref.number) : undefined
       if (pr) return pr
     }
@@ -414,7 +404,7 @@ export class PullRequestDirectory {
   private async sendNow(interest: ProjectInterest): Promise<void> {
     const key = projectKey(interest.hostId, interest.projectPath)
     if (this.interests.get(key) !== interest) return
-    const connection = this.connectionFor(interest.hostId)
+    const connection = this.deps.connectionFor(interest.hostId)
     if (!connection) return
     this.listen(interest.hostId, connection)
     const byJson = new Map<string, PrInterest>()
@@ -425,29 +415,22 @@ export class PullRequestDirectory {
     if (interest.sent === signature) return
     interest.sent = signature
     if (interest.byScreen.size === 0) this.interests.delete(key)
-    const reviewKeys = Array.from(byJson.values()).flatMap((entry) =>
-      entry.kind === 'review' ? [detailKey({ hostId: interest.hostId, projectPath: interest.projectPath, number: entry.number })] : [])
+    const reviewRefs = Array.from(byJson.values()).flatMap((entry): PullRequestRef[] =>
+      entry.kind === 'review' ? [{ hostId: interest.hostId, projectPath: interest.projectPath, number: entry.number }] : [])
     try {
       const checkout = repositoryOfScope(interest.projectPath) ? undefined : this.context(interest.projectPath)
       const repo = await this.repository(interest.hostId, interest.projectPath, connection)
       const known = await connection.api.prSetInterest(repo, Array.from(byJson.values()), checkout)
       this.repositories.set(key, known.repo)
-      for (const detail of reviewKeys) if (this.checksHeard.get(detail)?.ok === false) this.checksHeard.delete(detail)
+      for (const ref of reviewRefs) if (this.checksHeard.get(detailKey(ref))?.ok === false) this.checksHeard.delete(detailKey(ref))
       this.applyChange(interest.hostId, known)
     } catch {
       interest.sent = undefined
-      let changed = false
-      for (const detail of reviewKeys) {
-        if (this.checksHeard.get(detail)?.ok) continue
-        this.checksHeard.set(detail, { ok: false })
-        const state = this.details.get(detail)
-        const next = state ? patchShown(state, checksMissing) : state
-        if (state && next !== state) {
-          this.details.set(detail, next!)
-          changed = true
-        }
+      for (const ref of reviewRefs) {
+        if (this.checksHeard.get(detailKey(ref))?.ok) continue
+        this.checksHeard.set(detailKey(ref), { ok: false })
+        this.details.patch(this.detailKey(ref), checksMissing)
       }
-      if (changed) this.changes.notify()
     }
   }
 
@@ -465,13 +448,20 @@ export class PullRequestDirectory {
     this.listening.set(hostId, { connection, stop: () => { stopChanged(); stopAccepted() } })
   }
 
+  private showsRepository(hostId: string, listing: HostPullRequests, repo: string): boolean {
+    return listing.projects.some((project) => project.kind === 'page' && this.repositories.get(projectKey(hostId, project.projectPath)) === repo)
+  }
+
   private applyChange(hostId: string, change: PrSyncChange): void {
-    if (change.listChanged) this.listChanged(hostId, change.repo)
+    if (change.listChanged) {
+      const stale = new Set(this.lists.shownOf(hostId).filter(({ value }) => this.showsRepository(hostId, value, change.repo)).map(({ input }) => JSON.stringify(input)))
+      if (stale.size > 0) this.lists.invalidate(hostId, (filter) => stale.has(JSON.stringify(filter)))
+    }
     if (change.pullRequests.length === 0 && change.checks.length === 0) return
     const pushed = new Map(change.pullRequests.map((pr) => [pr.number, pr]))
     const linkedProject = projectKey(hostId, change.repo)
-    let changed = false
     if (this.interests.has(linkedProject)) {
+      let changed = false
       for (const pr of change.pullRequests) {
         const key = `${linkedProject}\u0000${pr.number}`
         const shown = this.linked.get(key)
@@ -479,96 +469,59 @@ export class PullRequestDirectory {
         this.linked.set(key, pr)
         changed = true
       }
+      if (changed) this.changes.notify()
     }
     const checks = new Map(change.checks.map((entry) => [entry.number, entry.summary]))
     for (const [key, repo] of this.repositories) {
       if (!key.startsWith(`${hostId}\u0000`) || repo !== change.repo) continue
       for (const [number, summary] of checks) this.checksHeard.set(`${key}\u0000${number}`, { ok: true, value: summary })
     }
-    for (const [key, state] of this.hosts) {
-      if (!key.startsWith(`${hostId}\u0000`)) continue
-      const filter = this.listFilters.get(key)
-      const next = patchShown(state, (listing) => {
-        let touched = false
-        const projects = listing.projects.map((project) => {
-          if (project.kind !== 'page' || this.repositories.get(projectKey(hostId, project.projectPath)) !== change.repo) return project
-          touched = true
-          const known = new Set(project.prs.map((pr) => pr.number))
-          const added = !filter || filter.query.trim() ? [] : change.pullRequests.filter((pr) => !known.has(pr.number) && stateShows(filter.state, pr))
-          const prs = [...added, ...project.prs].map((pr) => {
-            const next = pushed.get(pr.number)
-            const shown = next && isNotOlder(next, pr) ? next : pr
-            const summary = checks.get(shown.number)
-            return summary && summary.headSha === shown.headSha ? { ...shown, checksState: combinedChecksState(summary) } : shown
-          })
-          return { ...project, prs }
+    this.lists.patchHost(hostId, (listing, filter) => {
+      if (!this.showsRepository(hostId, listing, change.repo)) return listing
+      const projects = listing.projects.map((project) => {
+        if (project.kind !== 'page' || this.repositories.get(projectKey(hostId, project.projectPath)) !== change.repo) return project
+        const known = new Set(project.prs.map((pr) => pr.number))
+        const added = filter.query.trim() ? [] : change.pullRequests.filter((pr) => !known.has(pr.number) && stateShows(filter.state, pr))
+        const prs = [...added, ...project.prs].map((pr) => {
+          const next = pushed.get(pr.number)
+          const shown = next && isNotOlder(next, pr) ? next : pr
+          const summary = checks.get(shown.number)
+          return summary && summary.headSha === shown.headSha ? { ...shown, checksState: combinedChecksState(summary) } : shown
         })
-        return touched ? retainListing({ ...listing, projects }, listing) : listing
+        return { ...project, prs }
       })
-      if (next !== state) {
-        this.hosts.set(key, next)
-        changed = true
+      return retainListing({ ...listing, projects }, listing)
+    })
+    this.details.patchHost(hostId, (detail) => {
+      const shown = detail.overview.pullRequest
+      if (pullRequestRepositoryKey(shown) !== change.repo) return detail
+      const pr = pushed.get(shown.number)
+      const summary = checks.get(shown.number)
+      const isNewer = pr !== undefined && isNotOlder(pr, shown)
+      if (!isNewer && !summary) return detail
+      const next = { ...detail }
+      if (isNewer) next.overview = { ...detail.overview, pullRequest: pr.reactions === undefined && shown.reactions ? { ...pr, reactions: shown.reactions } : pr }
+      if (summary) {
+        next.checks = summary
+        next.missing = detail.missing.filter((part) => part !== 'checks')
+        const reading = detail.reading?.filter((part) => part !== 'checks')
+        if (reading?.length) next.reading = reading
+        else delete next.reading
       }
-    }
-    for (const [key, state] of this.details) {
-      if (!key.startsWith(`${hostId}\u0000`)) continue
-      const next = patchShown(state, (detail) => {
-        const shown = detail.overview.pullRequest
-        if (pullRequestRepositoryKey(shown) !== change.repo) return detail
-        const pr = pushed.get(shown.number)
-        const summary = checks.get(shown.number)
-        const isNewer = pr !== undefined && isNotOlder(pr, shown)
-        if (!isNewer && !summary) return detail
-        const next = { ...detail }
-        if (isNewer) next.overview = { ...detail.overview, pullRequest: pr.reactions === undefined && shown.reactions ? { ...pr, reactions: shown.reactions } : pr }
-        if (summary) {
-          next.checks = summary
-          next.missing = detail.missing.filter((part) => part !== 'checks')
-          const reading = detail.reading?.filter((part) => part !== 'checks')
-          if (reading?.length) next.reading = reading
-          else delete next.reading
-        }
-        return retainDetail(next, detail)
-      })
-      if (next !== state) {
-        this.details.set(key, next)
-        changed = true
-      }
-    }
-    if (changed) this.changes.notify()
+      return retainDetail(next, detail)
+    })
   }
+}
 
-  private listChanged(hostId: string, repo: string): void {
-    let isShownStale = false
-    for (const [key, state] of this.hosts) {
-      if (!key.startsWith(`${hostId}\u0000`)) continue
-      const showsRepository = shownValue(state)?.projects.some((project) =>
-        project.kind === 'page' && this.repositories.get(projectKey(hostId, project.projectPath)) === repo) ?? false
-      if (!showsRepository) continue
-      this.readAt.delete(key)
-      if (key === listKey(hostId, this.filter)) isShownStale = true
-    }
-    if (isShownStale && this.listsShown > 0) void this.reloadRepository(hostId, repo)
+function listedProject(listing: PrProjectListing, names: Map<string, string>): ProjectPullRequests {
+  const projectPath = listing.projectRoot
+  const folderName = names.get(projectPath) ?? projectPath
+  if ('page' in listing) {
+    const { items, hasMore, page, cursor } = listing.page
+    return { kind: 'page', projectPath, folderName, prs: items, hasMore, page, cursor: cursor ?? null }
   }
-
-  private async reloadRepository(hostId: string, repo: string): Promise<void> {
-    const filter = this.filter
-    const key = listKey(hostId, filter)
-    const shown = shownValue(this.hosts.get(key) ?? IDLE)
-    if (!shown) return this.loadHost(hostId)
-    await this.reads.read(this.hosts, key, hostId, `list:${filter.state}:${filter.query}`, async (connection, previous) => {
-      const listing = previous ?? shown
-      const paths = listing.projects
-        .filter((project) => this.repositories.get(projectKey(hostId, project.projectPath)) === repo)
-        .map((project) => project.projectPath)
-      if (paths.length === 0) return listing
-      const names = new Map(listing.projects.map((project) => [project.projectPath, project.folderName]))
-      const listings = await connection.api.prListProjects(this.context(''), paths, hostFilter(filter))
-      const read = new Map(listings.map((entry) => [entry.projectRoot, this.listedProject(entry, names)]))
-      return { ...listing, projects: listing.projects.map((project) => read.get(project.projectPath) ?? project) }
-    }, { retain: retainListing })
-    if (this.hosts.get(key)?.kind === 'loaded') this.readAt.set(key, Date.now())
-  }
+  if ('unavailable' in listing) return { kind: 'unavailable', projectPath, folderName, reason: listing.unavailable }
+  return { kind: 'error', projectPath, folderName, message: listing.error }
 }
 
 function checksMissing(detail: PullRequestDetail): PullRequestDetail {
@@ -578,14 +531,4 @@ function checksMissing(detail: PullRequestDetail): PullRequestDetail {
   if (reading.length) next.reading = reading
   else delete next.reading
   return next
-}
-
-function patchShown<T>(state: LoadState<T>, patch: (value: T) => T): LoadState<T> {
-  if (state.kind === 'loaded') {
-    const value = patch(state.value)
-    return value === state.value ? state : { kind: 'loaded', value }
-  }
-  if (state.kind === 'idle' || state.previous === null) return state
-  const previous = patch(state.previous)
-  return previous === state.previous ? state : { ...state, previous }
 }

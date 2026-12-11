@@ -1,8 +1,20 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { Listeners } from "@solus-mobile/lib/listeners";
 
-export const linkedEnvironmentPrefillAtom = Atom.make<{
-  readonly environmentId: EnvironmentId;
+export interface LinkedHostPrefill {
+  readonly hostId: string;
   readonly label: string;
-  readonly host: string | null;
-} | null>(null).pipe(Atom.withLabel("linked-environment-prefill"));
+  readonly address: string | null;
+}
+
+export const linkedHostPrefillChanges = new Listeners();
+
+let linkedHostPrefill: LinkedHostPrefill | null = null;
+
+export function readLinkedHostPrefill(): LinkedHostPrefill | null {
+  return linkedHostPrefill;
+}
+
+export function setLinkedHostPrefill(prefill: LinkedHostPrefill | null): void {
+  linkedHostPrefill = prefill;
+  linkedHostPrefillChanges.notify();
+}

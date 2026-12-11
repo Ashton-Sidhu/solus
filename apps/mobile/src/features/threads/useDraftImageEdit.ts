@@ -1,4 +1,4 @@
-import { imageMimeType } from "@t3tools/shared/image";
+import { imageMimeType } from "@solus-mobile/lib/shared/image";
 import { useLayoutEffect, useRef, useState } from "react";
 import { canReadDraftImage, prepareEditedDraftImage, readDraftImage } from "../../lib/draftImageAttachment";
 import {
@@ -6,8 +6,8 @@ import {
   type DraftComposerAttachment,
   type DraftComposerImageAttachment,
 } from "../../lib/composerImages";
-import { startComposerDraftOperation } from "../../state/composerDraftOperations";
-import { replaceComposerDraftImage } from "../../state/use-composer-drafts";
+import { startComposerDraftOperation } from "./composer-drafts";
+import { replaceComposerDraftImage } from "./composer-drafts";
 
 export type SaveHostDraftImage = (
   original: DraftComposerAttachment,

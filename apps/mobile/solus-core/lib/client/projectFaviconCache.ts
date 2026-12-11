@@ -1,0 +1,239 @@
+import { z } from 'zod'
+import { encodeBase64 } from '../shared/base64'
+import { audioMimeTypeFromExtension, mediaMimeTypeFromExtension } from '../shared/mediaPreview'
+import { getProjectFaviconCacheKey, getProjectFaviconResourceKey, isProjectFaviconFallbackUrl } from '../shared/projectFavicon'
+
+export const PROJECT_FAVICON_THUMBNAIL_SIZE = 96
+export const PROJECT_FAVICON_MAX_DATA_URL_LENGTH = 32 * 1024
+const PROJECT_FAVICON_MAX_SOURCE_BYTES = 4 * 1024 * 1024
+const PROJECT_FAVICON_CACHE_MAX_BYTES = 1024 * 1024
+const PROJECT_FAVICON_CACHE_MAX_ENTRIES = 128
+
+export interface ProjectFaviconTarget {
+  readonly environmentId: string
+  readonly cwd: string
+  readonly faviconPath?: string | null | undefined
+}
+
+const IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/]+={0,2}$/
+
+function isImageDataUrl(value: string): boolean {
+  return value.length <= PROJECT_FAVICON_MAX_DATA_URL_LENGTH && IMAGE_DATA_URL.test(value)
+}
+
+const entrySchema = z.object({
+  environmentId: z.string().trim().min(1),
+  cwd: z.string(),
+  faviconPath: z.string().nullable(),
+  revision: z.string(),
+  dataUrl: z.string().refine(isImageDataUrl),
+})
+
+type ProjectFaviconEntry = z.infer<typeof entrySchema>
+
+interface ProjectFaviconStorage {
+  readonly list: () => Promise<readonly unknown[]>
+  readonly put: (key: string, entry: ProjectFaviconEntry) => Promise<void>
+  readonly remove: (key: string, entry: ProjectFaviconEntry) => Promise<void>
+}
+
+function keyFor(target: ProjectFaviconTarget): string {
+  return getProjectFaviconResourceKey(target.environmentId, target.cwd, target.faviconPath)
+}
+
+function mediaMimeType(path: string): string | null {
+  const trimmed = path.trim()
+  const source = trimmed.startsWith('<') && trimmed.endsWith('>') ? trimmed.slice(1, -1) : trimmed
+  const dataMimeType = /^data:((?:image|video|audio)\/[\w.+-]+)[;,]/i.exec(source)?.[1]
+  if (dataMimeType) return dataMimeType.toLowerCase()
+  let sourcePath = source.split(/[?#]/, 1)[0] ?? ''
+  if (/^(?:https?:|file:|\/\/)/i.test(source)) {
+    try {
+      sourcePath = new URL(source, 'https://media.invalid').pathname
+    } catch {
+      return null
+    }
+  }
+  try {
+    sourcePath = decodeURIComponent(sourcePath)
+  } catch {}
+  const basename = sourcePath.split(/[\\/]/).at(-1) ?? ''
+  const extensionIndex = basename.lastIndexOf('.')
+  return extensionIndex < 0
+    ? null
+    : (mediaMimeTypeFromExtension(basename.slice(extensionIndex)) ?? audioMimeTypeFromExtension(basename.slice(extensionIndex)))
+}
+
+async function readBounded(response: Response, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
+  const declared = Number(response.headers.get('content-length'))
+  if (declared > maxBytes) {
+    await response.body?.cancel().catch(() => {})
+    throw new Error('Project icon is too large to decode.')
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array<ArrayBuffer>(await response.arrayBuffer())
+    if (bytes.byteLength > maxBytes) throw new Error('Project icon is too large to decode.')
+    return bytes
+  }
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > maxBytes) throw new Error('Project icon is too large to decode.')
+      chunks.push(value)
+    }
+  } finally {
+    reader.cancel().catch(() => {})
+  }
+  const bytes = new Uint8Array<ArrayBuffer>(new ArrayBuffer(total))
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}
+
+export function createProjectFaviconImageLoader(input: {
+  readonly fetch?: typeof fetch
+  readonly downscale: (
+    image: { readonly url: string; readonly mimeType: string; readonly bytes: Uint8Array<ArrayBuffer> },
+    signal: AbortSignal,
+  ) => Promise<string>
+}) {
+  const fetchImpl = input.fetch ?? globalThis.fetch
+  return async (url: string, signal: AbortSignal): Promise<string> => {
+    const response = await fetchImpl(url, { signal })
+    if (!response.ok) throw new Error(`Project icon request failed with ${response.status}.`)
+    const contentType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
+    const mimeType = contentType?.startsWith('image/') ? contentType : mediaMimeType(url)
+    if (!mimeType) throw new Error('Project icon has no image type.')
+    const bytes = await readBounded(response, PROJECT_FAVICON_MAX_SOURCE_BYTES)
+    signal.throwIfAborted()
+    const dataUrl = `data:${mimeType};base64,${encodeBase64(bytes)}`
+    if (isImageDataUrl(dataUrl)) return dataUrl
+    if (mimeType === 'image/svg+xml') throw new Error('Project icon exceeds the cache limit.')
+    return input.downscale({ url, mimeType, bytes }, signal)
+  }
+}
+
+export function createProjectFaviconCache(input: {
+  readonly storage: ProjectFaviconStorage
+  readonly load: (url: string, signal: AbortSignal) => Promise<string>
+}) {
+  const entries = new Map<string, ProjectFaviconEntry>()
+  const hostRevisions = new Map<string, number>()
+  let generation = 0
+  let hydration: Promise<void> | undefined
+  let clearing: Promise<void> | undefined
+  const pending = new Set<Promise<void>>()
+
+  const persist = (operation: () => Promise<void>) => {
+    const task: Promise<void> = operation()
+      .catch(() => {})
+      .finally(() => pending.delete(task))
+    pending.add(task)
+  }
+
+  const remove = (key: string) => {
+    const entry = entries.get(key)
+    if (!entry) return
+    entries.delete(key)
+    persist(() => input.storage.remove(key, entry))
+  }
+
+  const trim = () => {
+    let bytes = 0
+    for (const entry of entries.values()) bytes += entry.dataUrl.length
+    while (entries.size > PROJECT_FAVICON_CACHE_MAX_ENTRIES || bytes > PROJECT_FAVICON_CACHE_MAX_BYTES) {
+      const oldest = entries.entries().next().value
+      if (!oldest) break
+      bytes -= oldest[1].dataUrl.length
+      remove(oldest[0])
+    }
+  }
+
+  const hydrate = () =>
+    (hydration ??= (async () => {
+      try {
+        for (const record of await input.storage.list()) {
+          const entry = entrySchema.safeParse(record)
+          if (entry.success) entries.set(keyFor(entry.data), entry.data)
+        }
+        trim()
+      } catch {}
+    })())
+
+  const peek = (target: ProjectFaviconTarget) => entries.get(keyFor(target))?.dataUrl ?? null
+
+  const resolve = async (target: ProjectFaviconTarget, url: string | null, signal: AbortSignal): Promise<string | null> => {
+    await clearing
+    const startGeneration = generation
+    const startRevision = hostRevisions.get(target.environmentId) ?? 0
+    await hydrate()
+    if (signal.aborted || url === null) return peek(target)
+    const key = keyFor(target)
+    if (isProjectFaviconFallbackUrl(url)) {
+      remove(key)
+      return null
+    }
+    const revision = getProjectFaviconCacheKey(target.environmentId, target.cwd, url)
+    const cached = entries.get(key)
+    if (cached) {
+      entries.delete(key)
+      entries.set(key, cached)
+      if (cached.revision === revision) return cached.dataUrl
+    }
+    try {
+      const dataUrl = await input.load(url, signal)
+      if (signal.aborted || startGeneration !== generation || startRevision !== (hostRevisions.get(target.environmentId) ?? 0)) {
+        return peek(target)
+      }
+      if (isImageDataUrl(dataUrl)) {
+        const entry = { environmentId: target.environmentId, cwd: target.cwd, faviconPath: target.faviconPath || null, revision, dataUrl }
+        entries.set(key, entry)
+        persist(() => input.storage.put(key, entry))
+        trim()
+        return dataUrl
+      }
+    } catch {}
+    return peek(target) ?? url
+  }
+
+  const flush = async () => {
+    await Promise.all(pending)
+  }
+
+  const clear = async (hostId?: string) => {
+    if (hostId === undefined) generation += 1
+    else hostRevisions.set(hostId, (hostRevisions.get(hostId) ?? 0) + 1)
+    const previous = clearing
+    const task = (async () => {
+      await previous
+      await hydrate()
+      for (const [key, entry] of entries) {
+        if (hostId === undefined || entry.environmentId === hostId) remove(key)
+      }
+      await flush()
+    })().finally(() => {
+      if (clearing === task) clearing = undefined
+    })
+    clearing = task
+    await task
+  }
+
+  return {
+    hydrate,
+    peek,
+    resolve,
+    clearEnvironment: (hostId: string) => clear(hostId),
+    clearAll: () => clear(),
+    flush,
+  }
+}
+
+export type ProjectFaviconCache = ReturnType<typeof createProjectFaviconCache>

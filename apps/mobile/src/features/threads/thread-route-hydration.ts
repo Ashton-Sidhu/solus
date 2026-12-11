@@ -1,19 +1,17 @@
-import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
-import type { EnvironmentShellStatus } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentThreadStatus } from "@t3tools/client-runtime/state/threads";
-import * as Option from "effect/Option";
+type RouteConnectionState = "available" | "connecting" | "reconnecting" | "connected" | "offline";
+type RouteLoadStatus = "live" | "synchronizing" | "empty";
 
 export function threadRouteIsHydrating(input: {
   readonly isLoadingConnections: boolean;
   readonly environmentRegistered: boolean;
   readonly localCacheRead: boolean;
-  readonly connectionState: EnvironmentConnectionPhase;
-  readonly shellStatus: EnvironmentShellStatus;
+  readonly connectionState: RouteConnectionState;
+  readonly shellStatus: RouteLoadStatus;
   readonly shellHasError: boolean;
-  readonly detailStatus: EnvironmentThreadStatus;
+  readonly detailStatus: RouteLoadStatus;
   readonly detailHasError: boolean;
 }): boolean {
-  if (input.detailStatus === "deleted" || input.shellHasError || input.detailHasError) {
+  if (input.shellHasError || input.detailHasError) {
     return false;
   }
   if (input.isLoadingConnections) {
@@ -25,11 +23,7 @@ export function threadRouteIsHydrating(input: {
   if (!input.localCacheRead) {
     return true;
   }
-  if (
-    input.connectionState === "available" ||
-    input.connectionState === "offline" ||
-    input.connectionState === "error"
-  ) {
+  if (input.connectionState === "available" || input.connectionState === "offline") {
     return false;
   }
   return (
@@ -39,26 +33,5 @@ export function threadRouteIsHydrating(input: {
     (input.connectionState === "connected" && input.shellStatus === "empty") ||
     input.detailStatus === "synchronizing" ||
     (input.connectionState === "connected" && input.detailStatus === "empty")
-  );
-}
-
-export function threadRouteOpensDraft(input: {
-  readonly connectionState: EnvironmentConnectionPhase;
-  readonly detailStatus: EnvironmentThreadStatus;
-}): boolean {
-  if (input.detailStatus === "deleted") {
-    return true;
-  }
-  return input.connectionState !== "reconnecting" && input.connectionState !== "connecting";
-}
-
-export function threadDetailErrorIsCurrent<E>(input: {
-  readonly connectionState: EnvironmentConnectionPhase;
-  readonly error: Option.Option<E>;
-  readonly errorBeforeConnected: Option.Option<E>;
-}): boolean {
-  return (
-    Option.isSome(input.error) &&
-    !(input.connectionState === "connected" && input.error === input.errorBeforeConnected)
   );
 }

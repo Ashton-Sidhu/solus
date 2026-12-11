@@ -1,22 +1,20 @@
 import * as Dialog from "../../components/ui/Dialog";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { useGT } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { useEffect, useRef } from "react";
 
 import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
-import { refreshAssetUrl } from "../../state/assets";
+import { solus } from "../../runtime";
 import { fileChipShareSource, type FileChipTarget } from "./fileChipMenu";
 
 export function useFileChipShare(
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
+  environmentId: string,
+  threadId: string,
   sourceIdentifier: string,
 ) {
   const gt = useGT();
   const requestRef = useRef<AbortController | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts the in-flight file share download when the component unmounts
   useEffect(() => () => requestRef.current?.abort(), []);
 
   return (target: FileChipTarget) => {
@@ -25,7 +23,7 @@ export function useFileChipShare(
     const request = new AbortController();
     requestRef.current = request;
     void (async () => {
-      const url = await refreshAssetUrl(environmentId, source.resource, request.signal);
+      const url = await solus.assetUrls.refresh(environmentId, source.resource, request.signal);
       if (request.signal.aborted) return;
       if (url === null)
         throw new Error(gt("The file could not be loaded. Reconnect and try again."));

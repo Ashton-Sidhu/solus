@@ -1,9 +1,10 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { useListened } from "@solus-mobile/app/app-context";
+import { Listeners } from "@solus-mobile/lib/listeners";
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
-import { EnvironmentId, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts";
 import {
   clearSharedPayloads,
   getResolvedSharedPayloadsAsync,
@@ -12,14 +13,13 @@ import {
   type SharePayload,
 } from "expo-sharing";
 import { msg } from "gt-react-native";
-import { Atom } from "effect/reactivity";
-import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import { CommonActions } from "@react-navigation/native";
 
 import {
   buildIncomingShareDraft,
   isOwnedShareFileUri,
+  MAX_SHARED_FILE_BYTES,
   selectIncomingShareAttachmentsForServer,
   type IncomingShareDestination,
   type IncomingShareDraft,
@@ -32,18 +32,16 @@ import { coalescedRun } from "../../lib/coalescedRun";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
 import { isDraftThreadRoute } from "../threads/thread-route-state";
-import { makeIncomingShareImports } from "../threads/incomingShareImport";
+import { IncomingShareImports } from "../threads/incomingShareImport";
 import { liveNewTaskFlowKeys, newTaskFlowKey } from "../threads/new-task-flow-state";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { serverEnvironment } from "../../state/server";
-import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@solus/contracts/rpc";
-import { solus } from "../../solus/runtime";
+import { solus } from "../../runtime";
 import {
   getComposerDraftSnapshot,
   mergeComposerDraftContent,
   scheduleUnusedComposerAttachmentCleanup,
   undoComposerDraftMerge,
-} from "../../state/use-composer-drafts";
+} from "../threads/composer-drafts";
+import { handedShares } from "./handed-shares";
 import {
   EMPTY_INCOMING_SHARE_PRESENTATION_STATE,
   transitionIncomingSharePresentation,
@@ -176,7 +174,7 @@ const incomingShareInbox = new IncomingShareInbox({
           const persistedUri = await persistComposerAttachmentFile(
             uri,
             name,
-            PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+            MAX_SHARED_FILE_BYTES,
           );
           persistedUris.add(persistedUri);
           return persistedUri;
@@ -218,26 +216,11 @@ interface IncomingShareSnapshot {
 }
 
 let snapshot: IncomingShareSnapshot = { drafts: [], isLoading: true };
-const snapshotListeners = new Set<() => void>();
+const snapshotChanges = new Listeners();
 let presentation = EMPTY_INCOMING_SHARE_PRESENTATION_STATE;
 
-const handedSharesAtom = Atom.make<Readonly<Record<string, string>>>({}).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("mobile:incoming-share-handed"),
-);
-
-export const handedShareIdAtom = Atom.family((flowKey: string) =>
-  Atom.make((get) => get(handedSharesAtom)[flowKey] ?? null).pipe(
-    Atom.withLabel("mobile:incoming-share-handed:flow"),
-  ),
-);
-
-export const noHandedShareIdAtom = Atom.make<string | null>(null).pipe(
-  Atom.withLabel("mobile:incoming-share-handed:none"),
-);
-
-function isPendingShare(shareId: string | undefined): boolean {
-  return shareId !== undefined && snapshot.drafts.some((draft) => draft.id === shareId);
+function isPendingShare(shareId: string | null | undefined): boolean {
+  return shareId != null && snapshot.drafts.some((draft) => draft.id === shareId);
 }
 
 function handPendingShareToOpenDraft(route: { readonly key: string; readonly params?: object }) {
@@ -248,27 +231,15 @@ function handPendingShareToOpenDraft(route: { readonly key: string; readonly par
   const routeShareId = Array.isArray(draft?.incomingShareId)
     ? draft.incomingShareId[0]
     : draft?.incomingShareId;
-  const handed = appAtomRegistry.get(handedSharesAtom);
-  if (isPendingShare(routeShareId) || isPendingShare(handed[flowKey])) return;
-  if (Object.values(handed).includes(pendingShareId)) return;
-  appAtomRegistry.set(handedSharesAtom, { ...handed, [flowKey]: pendingShareId });
+  if (isPendingShare(routeShareId) || isPendingShare(handedShares.shareOf(flowKey))) return;
+  if (handedShares.isHanded(pendingShareId)) return;
+  handedShares.hand(flowKey, pendingShareId);
 }
 
 function publish(drafts: ReadonlyArray<IncomingShareDraft>) {
   snapshot = { drafts, isLoading: false };
-  for (const listener of snapshotListeners) listener();
+  snapshotChanges.notify();
   presentPendingIncomingShare();
-}
-
-function subscribeIncomingShares(onChange: () => void) {
-  snapshotListeners.add(onChange);
-  return () => {
-    snapshotListeners.delete(onChange);
-  };
-}
-
-function getIncomingShareSnapshot() {
-  return snapshot;
 }
 
 function reportRefreshFailure(cause: unknown) {
@@ -339,8 +310,7 @@ async function releaseShareReservation(
   publish(await incomingShareInbox.releaseReservation(shareId, expectedDestination));
 }
 
-export const incomingShareImports = makeIncomingShareImports({
-  registry: appAtomRegistry,
+export const incomingShareImports = new IncomingShareImports({
   isCurrent: ({ accountScope }) => accountScope === undefined || accountScope === solus.sessionCache.scope(),
   getShare: (shareId) => snapshot.drafts.find((draft) => draft.id === shareId) ?? null,
   reserve: reserveShare,
@@ -349,14 +319,10 @@ export const incomingShareImports = makeIncomingShareImports({
   readDraft: getComposerDraftSnapshot,
   undoMerge: undoComposerDraftMerge,
   mergeIntoDraft: mergeComposerDraftContent,
-  selectAttachments: (share, environmentId) =>
+  selectAttachments: (share, hostId) =>
     selectIncomingShareAttachmentsForServer({
       attachments: share.attachments,
-      serverConfig: appAtomRegistry.get(
-        serverEnvironment.configValueAtom(EnvironmentId.make(environmentId)),
-      ) ?? (solus.connections.connection(environmentId) ? {
-        environment: { capabilities: { fileAttachments: { maxUploadBytes: MAX_ATTACHMENT_UPLOAD_BYTES } } },
-      } : null),
+      hasHostConnection: solus.connections.connection(hostId) !== null,
     }),
   releaseUnusedAttachments: scheduleUnusedComposerAttachmentCleanup,
   onWarnings: (warnings) => {
@@ -393,7 +359,7 @@ export const incomingShareImports = makeIncomingShareImports({
     );
   },
   leave: (target) => {
-    if (appAtomRegistry.get(handedShareIdAtom(target.flowKey)) === target.shareId) return;
+    if (handedShares.shareOf(target.flowKey) === target.shareId) return;
     rootNavigationRef.dispatch({
       ...CommonActions.goBack(),
       source: target.routeKey,
@@ -405,20 +371,11 @@ export const incomingShareImports = makeIncomingShareImports({
 export function pruneIncomingShareImports(state: Parameters<typeof liveNewTaskFlowKeys>[0]) {
   const live = liveNewTaskFlowKeys(state);
   void incomingShareImports.prune(live);
-  const handed = appAtomRegistry.get(handedSharesAtom);
-  if (Object.keys(handed).some((flowKey) => !live.has(flowKey))) {
-    appAtomRegistry.set(
-      handedSharesAtom,
-      Object.fromEntries(Object.entries(handed).filter(([flowKey]) => live.has(flowKey))),
-    );
-  }
+  handedShares.keepOnly(live);
 }
 
 export function useIncomingShare() {
-  const { drafts, isLoading } = useSyncExternalStore(
-    subscribeIncomingShares,
-    getIncomingShareSnapshot,
-  );
+  const { drafts, isLoading } = useListened(snapshotChanges, () => snapshot);
   return {
     pendingShare: drafts[0] ?? null,
     isLoading,

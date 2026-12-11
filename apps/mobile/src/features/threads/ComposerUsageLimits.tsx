@@ -1,25 +1,76 @@
-import { providerClients } from "@t3tools/client-runtime/provider-clients";
-import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
+import { useNavigation } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
-import { Pressable, ScrollView, View } from "react-native";
+import type { AgentId } from "@solus/contracts/types";
+import {
+  awaitsUsageData,
+  buildUsageOverview,
+  type UsageAccountEntry,
+} from "@solus/client-core/usage-limits";
+import { useListened } from "@solus-mobile/app/app-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { AccountLimits, ResetCredits } from "../usage/UsageLimitsSection";
+import { useNowMinuteMs } from "../../lib/clock";
+import { UsageHarnessBlock } from "../usage/UsageSettingsViews";
+import { UsageReadingHarness } from "../usage/UsageHarnessSkeleton";
+import { solus } from "../../runtime";
+
+const USAGE_PROVIDERS: ReadonlySet<AgentId> = new Set(["claude-code", "codex", "antigravity"]);
+
+export function useUsageLimitsOffered(hostId: string, provider: AgentId): boolean {
+  return useListened(
+    solus.connections.changes,
+    () => USAGE_PROVIDERS.has(provider) && solus.connections.may(hostId, "host.usage.read"),
+  );
+}
 
 export function ComposerUsageLimits({
-  report,
-  environmentId,
+  hostId,
+  provider,
   maxHeight,
   onClose,
 }: {
-  readonly report: UsageLimitsReport;
-  readonly environmentId: EnvironmentId;
+  readonly hostId: string;
+  readonly provider: AgentId;
   readonly maxHeight: number;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const now = Date.parse(report.createdAt);
+  const navigation = useNavigation();
+  const now = useNowMinuteMs();
+  const connection = useListened(solus.connections.changes, () => solus.connections.existing(hostId));
+  const connected = useListened(
+    solus.connections.changes,
+    () => solus.connections.existing(hostId)?.state.readiness === "ready",
+  );
+  const subscribe = useCallback(
+    (notify: () => void) =>
+      connection?.facts.subscribe((key) => {
+        if (key === "usage") notify();
+      }) ?? (() => {}),
+    [connection],
+  );
+  const fact = useSyncExternalStore(subscribe, () => connection?.facts.get("usage"));
+  useEffect(() => connection?.facts.watchUsage(), [connection]);
+  const group = useMemo(() => {
+    if (!fact || fact.state !== "ready") return null;
+    const overview = buildUsageOverview(
+      [{ serverId: hostId, label: "", connected, state: "ready", snapshots: fact.value }],
+      now,
+    );
+    return overview.providers.find((entry) => entry.provider === provider) ?? null;
+  }, [fact, hostId, connected, now, provider]);
+  const openAccount = (account: UsageAccountEntry) => {
+    navigation.navigate("SettingsUsageAccount", {
+      accountKey: account.key,
+      windowId: account.provider,
+      windowKind: account.instanceId,
+      environmentIds: account.hosts.map((host) => host.serverId),
+      now,
+    });
+  };
   const close = (
     <Pressable
       accessibilityLabel={gt("Dismiss usage limits")}
@@ -31,68 +82,40 @@ export function ComposerUsageLimits({
       <SymbolView name="xmark" size={14} tintColorClassName="accent-icon-muted" type="monochrome" />
     </Pressable>
   );
+  const message = !connection || !connected
+    ? gt("Reconnect to this host to see usage limits.")
+    : fact?.state === "error"
+      ? fact.message
+      : fact?.state === "ready" && !group
+        ? gt("This provider does not report limits.")
+        : null;
   return (
     <View className="overflow-hidden rounded-[20px] border-continuous bg-card">
+      <View className="flex-row items-center gap-3 px-4 pt-3">
+        <Text className="min-w-0 flex-1 text-base text-foreground">
+          <T>Usage limits</T>
+        </Text>
+        {close}
+      </View>
       <ScrollView bounces={false} showsVerticalScrollIndicator={false} style={{ maxHeight }}>
-        {report.accounts.map((account, index) => {
-          const resetCreditInput =
-            account.resetCreditInput ??
-            (account.instanceId ? { instanceId: account.instanceId } : undefined);
-          const driverLabel = providerClients.get(account.driver)?.label ?? account.driver;
-          return (
-            <AccountLimits
-              key={account.id}
-              dense
-              first={index === 0}
-              driver={account.driver}
-              accentColor={account.accentColor}
-              label={driverLabel}
-              instanceLabel={
-                account.instanceId
-                  ? account.displayName?.trim() ||
-                    (String(account.instanceId) !== String(account.driver)
-                      ? account.instanceId
-                      : driverLabel)
-                  : account.label
-              }
-              detail={account.plan}
-              limits={account.limits}
-              now={now}
-              trailing={index === 0 ? close : undefined}
-              footer={
-                resetCreditInput && account.limits.resetCredits ? (
-                  <ResetCredits
-                    dense
-                    environmentId={environmentId}
-                    input={resetCreditInput}
-                    credits={account.limits.resetCredits}
-                    now={now}
-                  />
-                ) : undefined
-              }
+        <View className="px-4 pb-1">
+          {message !== null ? (
+            <Text className="py-3 text-xs text-foreground-muted">{message}</Text>
+          ) : !group ? (
+            <View accessibilityLabel={gt("Loading usage limits")} className="items-center py-4">
+              <ActivityIndicator />
+            </View>
+          ) : awaitsUsageData(group) ? (
+            <UsageReadingHarness group={group} />
+          ) : (
+            <UsageHarnessBlock
+              group={group}
+              displayMode="remaining"
+              showHosts={false}
+              onSelectAccount={openAccount}
             />
-          );
-        })}
-        {report.accounts.length === 0 ? (
-          <View className="flex-row items-center gap-3 px-4 pt-3">
-            <Text className="min-w-0 flex-1 text-base text-foreground">
-              <T>Usage limits</T>
-            </Text>
-            {close}
-          </View>
-        ) : null}
-        {report.notices.map((notice) => (
-          <Text
-            key={notice}
-            className={
-              report.accounts.length === 0
-                ? "px-4 py-3 text-xs text-foreground-muted"
-                : "border-t border-border-subtle px-4 py-3 text-xs text-foreground-muted"
-            }
-          >
-            {notice}
-          </Text>
-        ))}
+          )}
+        </View>
       </ScrollView>
     </View>
   );

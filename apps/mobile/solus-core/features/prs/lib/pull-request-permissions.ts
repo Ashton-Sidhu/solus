@@ -1,5 +1,4 @@
-import type { PrConversationItem, PrLifecycleAction, PrMergeMethod, PrReviewVerdict, PrStack, PrStackHead, PrStackLayer, PrStateAction, PullRequest } from '@solus/contracts/providers'
-import { isOwnConversationComment } from '@solus/client-core/pull-request-comments'
+import type { PrLifecycleAction, PrMergeMethod, PrReviewVerdict, PrStateAction, PullRequest } from '@solus/contracts/providers'
 import { canGiveVerdict } from './pr-presentation'
 
 
@@ -25,6 +24,9 @@ export interface PullRequestPermissions {
   canUpdateHead: boolean
   canRevert: boolean
   canApproveWorkflows: boolean
+  canMergeStack: boolean
+  canEnableStackAutoMerge: boolean
+  canDisableStackAutoMerge: boolean
 }
 
 const NONE: PullRequestPermissions = {
@@ -32,6 +34,7 @@ const NONE: PullRequestPermissions = {
   mergeMethods: [], defaultMergeMethod: null, canMerge: false, mergeUnavailableReason: null, canEnableAutoMerge: false,
   canDisableAutoMerge: false, canUpdateBranch: false, lifecycle: [], canRequestReviewers: false, hasReviewerCandidates: false,
   canManageLabels: false, canEditPullRequest: false, canUpdateHead: false, canRevert: false, canApproveWorkflows: false,
+  canMergeStack: false, canEnableStackAutoMerge: false, canDisableStackAutoMerge: false,
 }
 
 export function hasMergeConflicts(pr: Pick<PullRequest, 'state' | 'mergeable' | 'mergeStateStatus'>): boolean {
@@ -121,36 +124,10 @@ export function pullRequestPermissions(pr: PullRequest | null, viewerLogin: stri
     canEditPullRequest: pr.viewerPermissions.editPullRequest,
     canRevert: pr.state === 'merged' && may(pr, 'revert'),
     canApproveWorkflows: pr.state === 'open' && may(pr, 'approve-workflows'),
+    canMergeStack: pr.state === 'open' && may(pr, 'merge-stack'),
+    canEnableStackAutoMerge: pr.state === 'open' && pr.autoMergeEnabled !== true && may(pr, 'enable-stack-auto-merge'),
+    canDisableStackAutoMerge: pr.state === 'open' && pr.autoMergeEnabled === true && may(pr, 'disable-stack-auto-merge'),
   }
 }
 
-export function canDeleteComment(permissions: PullRequestPermissions, item: PrConversationItem, viewerLogin: string | null): boolean {
-  return permissions.connected && isOwnConversationComment(item, viewerLogin)
-}
 
-export function viewedFilesOnHost(pr: PullRequest, commitSha: string | null): boolean {
-  return pr.capabilities.viewedFiles && commitSha === null
-}
-
-export interface StackMergePlan {
-  stackNumber: number
-  base: string
-  layers: PrStackLayer[]
-  expectedHeads: PrStackHead[]
-  reason: string | null
-}
-
-export function stackMergePlan(pr: PullRequest, stack: PrStack | null, connected: boolean, method: PrMergeMethod | null): StackMergePlan | null {
-  if (!stack || pr.state !== 'open' || !may(pr, 'merge-stack')) return null
-  const position = stack.layers.findIndex((layer) => layer.number === pr.number)
-  const layers = position < 0 ? [] : stack.layers.slice(0, position + 1).filter((layer) => layer.state !== 'merged')
-  const expectedHeads = layers.flatMap((layer) => layer.headSha ? [{ number: layer.number, headSha: layer.headSha }] : [])
-  const reason = !connected ? 'Connect to this host to merge the stack.'
-    : position < 0 ? 'This pull request is not in the stack now. Read it again.'
-      : layers.some((layer) => layer.state !== 'open') ? 'Reopen the closed layers below before you merge the stack.'
-        : layers.some((layer) => layer.draft) ? 'Mark every layer to merge ready for review.'
-          : expectedHeads.length !== layers.length ? 'Read the stack again before you merge it.'
-            : method === null ? 'This repository allows no merge method.'
-              : null
-  return { stackNumber: stack.number, base: stack.base, layers, expectedHeads, reason }
-}

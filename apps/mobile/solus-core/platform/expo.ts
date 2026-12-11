@@ -13,10 +13,10 @@ import type { PlatformAdapters } from '../app/solus-app'
 import { nativeApplicationVersion } from 'expo-application'
 import type { HostConnections } from '../features/hosts/host-connections'
 import { authSessionAuthorizer } from '../features/account/auth-session-authorizer'
+import { clientDatabase } from '../lib/storage/expo-client-database'
 import type { KeyValueStore, SecretStore } from './ports'
 import { scanLocalNetwork } from './lan-scan'
 import { nativeGet } from './native-get'
-import { sqliteOfflineCacheDatabase } from './offline-cache-sqlite'
 import { readNativeAddress } from './read-native-address'
 import { uploadNativeAttachment } from '../../src/lib/nativeAttachmentTransfer'
 
@@ -126,7 +126,7 @@ export const expoPlatform: PlatformAdapters = {
   settingsSyncEnvironment: settingsSyncEnvironment(),
   appVersion: nativeApplicationVersion ?? '0.0.0',
   scanLocalNetwork,
-  offlineCache: sqliteOfflineCacheDatabase(),
+  offlineCache: clientDatabase.offlineCache,
   attachmentIo: {
     manageUpload: async (url, method) => (await fetch(url, { method })).status,
     readBase64: (uri) => readAsStringAsync(uri, { encoding: EncodingType.Base64 }),

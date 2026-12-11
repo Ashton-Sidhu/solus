@@ -74,7 +74,7 @@ export function installSolusAgentAlerts(app: AgentAlertSource): () => void {
       });
       if (!delivery.includes(foreground ? "toast" : "system")) continue;
       const thread = app.threads.thread(hostId, entry.sessionId);
-      const sound = delivery.includes("sound");
+      const sound = !entry.silent && delivery.includes("sound");
       void Notifications.scheduleNotificationAsync({
         identifier,
         content: {

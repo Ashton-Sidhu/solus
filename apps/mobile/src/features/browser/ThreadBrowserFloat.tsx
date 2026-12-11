@@ -1,8 +1,7 @@
 import { useIsFocused } from "@react-navigation/native";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { BrowserPage } from "@solus/contracts/browser-types";
 import { useListened } from "@solus-mobile/app/app-context";
-import { solus } from "../../solus/runtime";
+import { solus } from "../../runtime";
 
 import { useGT } from "gt-react-native";
 import { useState } from "react";
@@ -12,16 +11,16 @@ import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useAppForeground } from "../../lib/appState";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { browserPageTitle } from "../../solus/browser/browserPages";
-import { PreviewStreamWebView } from "../../solus/browser/PreviewStreamWebView";
+import { browserPageTitle } from "./browserPages";
+import { PreviewStreamWebView } from "./PreviewStreamWebView";
 
 const PLAYER_LONG_SIDE = 184;
 const PLAYER_ENTERING = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
 const PLAYER_EXITING = FadeOut.duration(120).reduceMotion(ReduceMotion.System);
 
 export function ThreadBrowserFloat(props: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly environmentId: string;
+  readonly threadId: string;
   readonly tabs: ReadonlyArray<BrowserPage>;
   readonly top: number;
   readonly onOpen: (tabId: string) => void;
@@ -60,8 +59,8 @@ export function ThreadBrowserFloat(props: {
 }
 
 function FloatingBrowserPlayer(props: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly environmentId: string;
+  readonly threadId: string;
   readonly tab: BrowserPage;
   readonly live: boolean;
   readonly top: number;

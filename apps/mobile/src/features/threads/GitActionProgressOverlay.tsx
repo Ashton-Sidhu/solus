@@ -4,7 +4,13 @@ import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated
 import { Toast } from "../../components/ui/Toast";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { MOBILE_MOTION } from "../../lib/designTokens";
-import type { GitActionProgress } from "../../state/use-vcs-action-state";
+
+interface GitActionProgress {
+  readonly phase: "idle" | "running" | "success" | "error";
+  readonly label: string | null;
+  readonly description: string | null;
+  readonly prUrl?: string;
+}
 
 export function GitActionProgressOverlay(props: {
   readonly progress: GitActionProgress;

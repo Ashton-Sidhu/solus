@@ -1,13 +1,15 @@
-import { useHostDisplay } from "../../solus/use-host-display";
-import { createProject, cloneProject, addLocalProject, addProjectFolder, makeProject, useProjectHosts, browseProjectFolders } from "../../solus/project-host";
+import { useHostDisplay } from "../../lib/use-host-display";
+import { useListened } from "@solus-mobile/app/app-context";
+import { useHostQuery } from "@solus-mobile/app/use-host-query";
+import type { SetupHost } from "@solus-mobile/features/projects/project-setup";
+import { isWaitingForHost } from "@solus/client-core/host-readiness";
+import { projectSetup } from "../layout/workspace/host-stores";
 import { plainProjectName } from "@solus/contracts/projects";
 import { hostPathBaseName } from "@solus/contracts/host-path";
-import { moveSessionWorkspace } from "../../solus/session-workspace";
+import { moveSessionWorkspace } from "../threads/session-workspace";
 import type { FolderMove } from "./AddProjectLocalRoute";
-import { useEnvironmentQuery } from "../../state/query";
-import { useCheckoutAccess } from "../../solus/use-checkout-files";
-import { solus, useSolusWorkspace } from "../../solus/runtime";
-import { errorDisplayMessage, type MarkedText } from "@t3tools/client-runtime/errors";
+import { solus } from "../../runtime";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import * as Dialog from "../../components/ui/Dialog";
@@ -17,44 +19,26 @@ import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { Button } from "../../components/ui/Button";
 import {
-  addProjectRemoteSourceLabel,
-  addProjectRemoteSourcePathHint,
-  addProjectRemoteSourceProvider,
-  canCreateProjectInEnvironment,
+  githubCloneUrl,
+  isIncompleteGithubOwnerPath,
+  normalizePastedCloneUrl,
+} from "@solus-mobile/lib/shared/clone-url";
+import {
   getAddProjectInitialQuery,
   getCloneDestinationBrowsePath,
   getCloneDestinationPath,
-  getCloneDirectoryPath,
   getCloneDirectoryName,
   getNewProjectPathPreview,
-  githubIncompleteOwnerRepositoryMessage,
-  defaultHostCloneUrl,
-  normalizePastedCloneUrl,
-  parseAddProjectRemoteSource,
   resolveAddProjectPath,
-  type OfferedSourceControlProviders,
-  type AddProjectRemoteSource,
-} from "@t3tools/client-runtime/operations/projects";
-import {
-  connectionStatusText,
-  type EnvironmentConnectionPhase,
-} from "@t3tools/client-runtime/connection";
-import {
-  filterFilesystemBrowseEntries,
-  getFilesystemBrowsePath,
-} from "@t3tools/client-runtime/state/filesystem";
+} from "@solus-mobile/lib/client/operations/projects";
+import { visibleBrowseEntries } from "@solus-mobile/lib/shared/browse-entries";
+import { getFilesystemBrowsePath } from "@solus-mobile/lib/client/state/filesystem";
 import {
   appendBrowsePathSegment,
   inferProjectTitleFromPath,
   isWindowsPlatform,
-} from "@t3tools/client-runtime/state/projects";
-import { resolvePastedPath } from "@t3tools/shared/path";
-import {
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  ProjectId,
-  resolveEnvironmentMachineKind,
-} from "@t3tools/contracts";
+} from "@solus-mobile/lib/client/state/projects";
+import { resolvePastedPath } from "@solus-mobile/lib/shared/path";
 import {
   StackActions,
   useNavigation,
@@ -63,7 +47,7 @@ import {
 } from "@react-navigation/native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
@@ -71,38 +55,13 @@ import { m } from "../../i18n/messages";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
-import { SourceControlIcon } from "./SourceControlIcon";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { GITHUB_SOURCE_ICON, SourceControlIcon } from "./SourceControlIcon";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
-import { resolveAddProjectEnvironment } from "./AddProjectScreen.logic";
+import { resolveAddProjectHost } from "./AddProjectScreen.logic";
 import {
   createNewTaskDraft,
   setComposerDraftText,
-  waitForComposerDraftsLoaded,
-} from "../../state/use-composer-drafts";
-
-interface EnvironmentOption {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly platform: string;
-  readonly machine: EnvironmentMachineKind;
-  readonly baseDirectory: string | null;
-  readonly newProjectsRoot: string | null;
-  readonly connectionState: EnvironmentConnectionPhase;
-  readonly connectionError: string | null;
-  readonly i18nConnectionError?: MarkedText;
-  readonly connectionErrorTraceId: string | null;
-  readonly canPublish: boolean;
-  readonly ghqCloneLayout: boolean;
-  readonly offeredSourceControlProviders: OfferedSourceControlProviders | undefined;
-}
-
-function platformFromOs(os: string | null | undefined): string {
-  if (os === "windows" || os === "win32") return "Win32";
-  if (os === "darwin") return "MacIntel";
-  if (os === "linux") return "Linux";
-  return "";
-}
+} from "../threads/composer-drafts";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error && errorDisplayMessage(error, m) !== null
@@ -115,8 +74,14 @@ function stringParam(value: string | string[] | undefined): string | null {
   return value ?? null;
 }
 
+type AddProjectRemoteSource = "url" | "github";
+
 function sourceFromParam(value: string | string[] | undefined): AddProjectRemoteSource {
-  return parseAddProjectRemoteSource(stringParam(value));
+  return stringParam(value) === "github" ? "github" : "url";
+}
+
+function remoteSourcePathHint(source: AddProjectRemoteSource): string {
+  return source === "url" ? m(msg("URL", { $context: "placeholder for a git URL field" })) : "owner/repo";
 }
 
 function SectionTitle(props: { readonly children: string }) {
@@ -168,30 +133,22 @@ function ListSection(props: { readonly children: ReactNode }) {
   );
 }
 
-function EnvironmentOptionRow(
+function HostOptionRow(
   props: Omit<Parameters<typeof ListRow>[0], "subtitle"> & {
-    readonly environment: EnvironmentOption;
+    readonly host: SetupHost;
   },
 ) {
-  const { environment, ...row } = props;
+  const { host, ...row } = props;
   const messages = useMessages();
   return (
     <ListRow
       {...row}
       subtitle={
-        canCreateProjectInEnvironment(environment.connectionState)
+        host.readiness === "ready"
           ? undefined
-          : connectionStatusText(
-              {
-                phase: environment.connectionState,
-                error: environment.connectionError,
-                ...(environment.i18nConnectionError === undefined
-                  ? {}
-                  : { i18nError: environment.i18nConnectionError }),
-                traceId: environment.connectionErrorTraceId,
-              },
-              messages,
-            )
+          : isWaitingForHost(host.readiness)
+            ? messages(msg("Connecting..."))
+            : messages(msg("Offline", { $context: "connection status" }))
       }
     />
   );
@@ -294,29 +251,26 @@ function ProjectPathInput(props: {
 }
 
 function useBrowsePathInput(
-  environment: EnvironmentOption | null,
+  host: SetupHost | null,
   pinnedDirectoryName = "",
-  cloneDirectoryPath = pinnedDirectoryName,
   initialPath?: string,
 ) {
-  const environmentId = environment?.environmentId ?? null;
-  const environmentBaseDirectory = environment?.baseDirectory ?? null;
-  const clonePathCaseSensitive = !isWindowsPlatform(environment?.platform ?? "");
+  const hostId = host?.hostId ?? null;
+  const clonePathCaseSensitive = !isWindowsPlatform(host?.platform ?? "");
   const seedPath = getCloneDestinationPath(
-    getAddProjectInitialQuery(initialPath ?? environmentBaseDirectory),
-    cloneDirectoryPath,
+    getAddProjectInitialQuery(initialPath ?? host?.projectsRoot ?? null),
+    pinnedDirectoryName,
   );
   const [paths, setPaths] = useState<{
-    readonly byHost: ReadonlyMap<EnvironmentId, string>;
+    readonly byHost: ReadonlyMap<string, string>;
     readonly last: string;
   }>(() => ({ byHost: new Map(), last: seedPath }));
-  const pathInput =
-    environmentId === null ? paths.last : (paths.byHost.get(environmentId) ?? seedPath);
+  const pathInput = hostId === null ? paths.last : (paths.byHost.get(hostId) ?? seedPath);
   const commitPathInput = (path: string) =>
     setPaths((current) => {
       const byHost = new Map(current.byHost);
-      if (environmentId !== null) {
-        byHost.set(environmentId, path);
+      if (hostId !== null) {
+        byHost.set(hostId, path);
       }
       return { byHost, last: path };
     });
@@ -342,59 +296,37 @@ function useBrowsePathInput(
   return { pathInput, setPathInput, navigateToBrowsePath };
 }
 
-function useEnvironmentOptions(
-  selectedEnvironmentId: EnvironmentId | null = null,
-): ReadonlyArray<EnvironmentOption> {
-  const { environments } = useSolusWorkspace();
-  const facts = useProjectHosts(environments.filter((e) => e.connectionState === "connected").map((e) => e.environmentId));
-  return environments
-    .filter((e) => e.connectionState === "connected" || e.environmentId === selectedEnvironmentId)
-    .map((e) => {
-      const host = facts.get(e.environmentId);
-      return {
-        ...e,
-        label: e.environmentLabel,
-        machine: resolveEnvironmentMachineKind(null),
-        platform: platformFromOs(host?.platform),
-        baseDirectory: host?.projectsRoot ?? null,
-        newProjectsRoot: host?.projectsRoot ?? null,
-        canPublish:
-          !!(host?.github.solusToken || host?.github.ghAuthenticated) &&
-          solus.connections.may(e.environmentId, "host.git.write"),
-        ghqCloneLayout: false,
-        offeredSourceControlProviders: undefined,
-      };
-    })
-    .sort((a, b) => a.label.localeCompare(b.label));
+function useSetupHosts(selectedHostId: string | null = null): ReadonlyArray<SetupHost> {
+  useEffect(() => projectSetup.watchHosts(), []);
+  const hosts = useListened(projectSetup.changes, projectSetup.hosts);
+  return hosts.filter((host) => host.readiness === "ready" || host.hostId === selectedHostId);
 }
 
-function useSelectedEnvironment(requestedEnvironmentId: EnvironmentId | null): {
-  readonly environmentOptions: ReadonlyArray<EnvironmentOption>;
-  readonly selectedEnvironment: EnvironmentOption | null;
-  readonly setSelectedEnvironmentId: (environmentId: EnvironmentId) => void;
+function useSelectedHost(requestedHostId: string | null): {
+  readonly hostOptions: ReadonlyArray<SetupHost>;
+  readonly selectedHost: SetupHost | null;
+  readonly setSelectedHostId: (hostId: string) => void;
 } {
-  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState(requestedEnvironmentId);
-  const [previousRequest, setPreviousRequest] = useState(requestedEnvironmentId);
-  if (previousRequest !== requestedEnvironmentId) {
-    setPreviousRequest(requestedEnvironmentId);
-    setSelectedEnvironmentId(requestedEnvironmentId);
+  const [selectedHostId, setSelectedHostId] = useState(requestedHostId);
+  const [previousRequest, setPreviousRequest] = useState(requestedHostId);
+  if (previousRequest !== requestedHostId) {
+    setPreviousRequest(requestedHostId);
+    setSelectedHostId(requestedHostId);
   }
-  const environmentOptions = useEnvironmentOptions(selectedEnvironmentId);
-  const selectedEnvironment =
-    environmentOptions.find((environment) => environment.environmentId === selectedEnvironmentId) ??
-    environmentOptions.find((environment) =>
-      canCreateProjectInEnvironment(environment.connectionState),
-    ) ??
+  const hostOptions = useSetupHosts(selectedHostId);
+  const selectedHost =
+    hostOptions.find((host) => host.hostId === selectedHostId) ??
+    hostOptions.find((host) => host.readiness === "ready") ??
     null;
 
   return {
-    environmentOptions,
-    selectedEnvironment,
-    setSelectedEnvironmentId,
+    hostOptions,
+    selectedHost,
+    setSelectedHostId,
   };
 }
 
-function EmptyEnvironmentState() {
+function EmptyHostState() {
   const navigation = useNavigation();
   const gt = useGT();
 
@@ -417,7 +349,7 @@ function EmptyEnvironmentState() {
 
 function SourceControlRow(props: {
   readonly source: AddProjectRemoteSource;
-  readonly selectedEnvironmentId: EnvironmentId;
+  readonly selectedHostId: string;
   readonly solusProjectId: string | null;
   readonly ready: boolean;
   readonly hint: string;
@@ -425,20 +357,14 @@ function SourceControlRow(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
-  const messages = useMessages();
   const title =
     props.source === "url"
       ? gt("Git URL")
-      : gt("{provider} repository", {
-          provider: addProjectRemoteSourceLabel(props.source, messages),
-        });
+      : gt("{provider} repository", { provider: "GitHub" });
   const subtitle =
     props.source === "url"
       ? gt("Clone from a remote URL")
-      : gt("Clone {provider} {hint}", {
-          provider: addProjectRemoteSourceLabel(props.source, messages),
-          hint: props.hint,
-        });
+      : gt("Clone {provider} {hint}", { provider: "GitHub", hint: props.hint });
   const icon =
     props.source === "url" ? (
       <SymbolView
@@ -449,7 +375,7 @@ function SourceControlRow(props: {
       />
     ) : (
       <SourceControlIcon
-        icon={sourceControlClients.get(props.source).icon}
+        icon={GITHUB_SOURCE_ICON}
         size={Platform.OS === "android" ? 24 : 18}
         colorClassName="accent-icon"
       />
@@ -470,7 +396,7 @@ function SourceControlRow(props: {
       onPress={() =>
         navigation.dispatch(
           StackActions.push("AddProjectRepository", {
-            environmentId: props.selectedEnvironmentId,
+            environmentId: props.selectedHostId,
             source: props.source,
             solusProjectId: props.solusProjectId ?? undefined,
           }),
@@ -486,14 +412,14 @@ export function AddProjectSourceScreen(props: {
 }) {
   const navigation = useNavigation();
   const solusProjectId = stringParam(props.solusProjectId);
-  const { environmentOptions, selectedEnvironment, setSelectedEnvironmentId } =
-    useSelectedEnvironment(stringParam(props.environmentId) as EnvironmentId | null);
-  const visibleHosts = useHostDisplay().rows(environmentOptions, (host) => host.environmentId);
-  const isConnected = canCreateProjectInEnvironment(selectedEnvironment?.connectionState);
+  const { hostOptions, selectedHost, setSelectedHostId } = useSelectedHost(
+    stringParam(props.environmentId),
+  );
+  const visibleHosts = useHostDisplay().rows(hostOptions, (host) => host.hostId);
+  const isConnected = selectedHost?.readiness === "ready";
   const canCloneProject = isConnected;
   const canCreateProject = isConnected;
-  const offersNewProject = solusProjectId === null && (selectedEnvironment?.newProjectsRoot ?? null) !== null;
-  const messages = useMessages();
+  const offersNewProject = solusProjectId === null && (selectedHost?.projectsRoot ?? null) !== null;
   const readiness = (source: AddProjectRemoteSource) => ({
     ready: source === "url" || source === "github",
     hint: "",
@@ -502,29 +428,29 @@ export function AddProjectSourceScreen(props: {
 
   return (
     <AddProjectShell title={solusProjectId !== null ? gt("Add folder") : gt("Add project")}>
-      {selectedEnvironment === null ? <EmptyEnvironmentState /> : null}
+      {selectedHost === null ? <EmptyHostState /> : null}
 
-      {visibleHosts.length > 0 && (environmentOptions.length > 1 || (selectedEnvironment !== null && !isConnected)) ? (
+      {visibleHosts.length > 0 && (hostOptions.length > 1 || (selectedHost !== null && !isConnected)) ? (
         <>
           <SectionTitle>{gt("Environments")}</SectionTitle>
           <ListSection>
-            {visibleHosts.map((environment, index) => (
-              <EnvironmentOptionRow
-                key={environment.environmentId}
-                environment={environment}
-                title={environment.label}
+            {visibleHosts.map((host, index) => (
+              <HostOptionRow
+                key={host.hostId}
+                host={host}
+                title={host.label}
                 icon={
                   <EnvironmentMachineSymbol
-                    kind={environment.machine}
+                    kind="server"
                     size={Platform.OS === "android" ? 24 : 17}
                     tintColorClassName="accent-icon"
                   />
                 }
-                selected={environment.environmentId === selectedEnvironment?.environmentId}
-                disabled={!canCreateProjectInEnvironment(environment.connectionState)}
+                selected={host.hostId === selectedHost?.hostId}
+                disabled={host.readiness !== "ready"}
                 isFirst={index === 0}
                 right={
-                  environment.environmentId === selectedEnvironment?.environmentId ? (
+                  host.hostId === selectedHost?.hostId ? (
                     <SymbolView
                       name="checkmark"
                       size={Platform.OS === "android" ? 20 : 14}
@@ -533,14 +459,14 @@ export function AddProjectSourceScreen(props: {
                     />
                   ) : null
                 }
-                onPress={() => setSelectedEnvironmentId(environment.environmentId)}
+                onPress={() => setSelectedHostId(host.hostId)}
               />
             ))}
           </ListSection>
         </>
       ) : null}
 
-      {selectedEnvironment ? (
+      {selectedHost ? (
         <>
           <ListSection>
             {offersNewProject ? (
@@ -560,7 +486,7 @@ export function AddProjectSourceScreen(props: {
                 onPress={() =>
                   navigation.dispatch(
                     StackActions.push("AddProjectNew", {
-                      environmentId: selectedEnvironment.environmentId,
+                      environmentId: selectedHost.hostId,
                     }),
                   )
                 }
@@ -586,7 +512,7 @@ export function AddProjectSourceScreen(props: {
               onPress={() =>
                 navigation.dispatch(
                   StackActions.push("AddProjectLocal", {
-                    environmentId: selectedEnvironment.environmentId,
+                    environmentId: selectedHost.hostId,
                     solusProjectId: solusProjectId ?? undefined,
                   }),
                 )
@@ -596,14 +522,14 @@ export function AddProjectSourceScreen(props: {
               <SourceControlRow
                 key={candidate}
                 source={candidate}
-                selectedEnvironmentId={selectedEnvironment.environmentId}
+                selectedHostId={selectedHost.hostId}
                 solusProjectId={solusProjectId}
                 ready={canCloneProject && readiness(candidate).ready}
                 hint={
                   !canCloneProject
                     ? gt("This connection cannot clone projects.")
                     : readiness(candidate).ready
-                      ? addProjectRemoteSourcePathHint(candidate, messages)
+                      ? remoteSourcePathHint(candidate)
                       : (readiness(candidate).hint ?? "")
                 }
                 isFirst={false}
@@ -639,8 +565,8 @@ function useOpenNewTaskDraft() {
   const selectDetail = useSelectWorkspaceDetail();
   return (
     params: {
-      environmentId: EnvironmentId;
-      projectId: ProjectId;
+      environmentId: string;
+      projectId: string;
       title: string;
       cloning?: "1";
       draftId?: string;
@@ -660,22 +586,17 @@ function useOpenNewTaskDraft() {
 }
 
 async function draftWithPrompt(
-  environmentId: EnvironmentId,
-  projectId: ProjectId,
+  environmentId: string,
+  projectId: string,
   prompt: string,
 ): Promise<string> {
-  await waitForComposerDraftsLoaded();
   const draftId = createNewTaskDraft({ environmentId, projectId });
   setComposerDraftText(draftId, prompt);
   return draftId;
 }
 
-function useEnvironmentFromParam(
-  environmentIdParam: string | string[] | undefined,
-): EnvironmentOption | null {
-  const environmentOptions = useEnvironmentOptions();
-  const environmentId = stringParam(environmentIdParam) as EnvironmentId | null;
-  return resolveAddProjectEnvironment(environmentOptions, environmentId);
+function useHostFromParam(hostIdParam: string | string[] | undefined): SetupHost | null {
+  return resolveAddProjectHost(useSetupHosts(), stringParam(hostIdParam));
 }
 
 export function AddProjectRepositoryScreen(props: {
@@ -684,34 +605,27 @@ export function AddProjectRepositoryScreen(props: {
   readonly solusProjectId?: string | string[];
 }) {
   const navigation = useNavigation();
-  const environment = useEnvironmentFromParam(props.environmentId);
+  const host = useHostFromParam(props.environmentId);
   const source = sourceFromParam(props.source);
   const solusProjectId = stringParam(props.solusProjectId) ?? undefined;
   const [repositoryInput, setRepositoryInput] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const gt = useGT();
-  const messages = useMessages();
 
   const lookupRepository = async () => {
-    if (!environment || repositoryInput.trim().length === 0 || isSubmitting) return;
-    const incompleteOwnerMessage = githubIncompleteOwnerRepositoryMessage(
-      source,
-      repositoryInput,
-      m,
-    );
-    if (incompleteOwnerMessage) {
-      setError(incompleteOwnerMessage);
+    if (!host || repositoryInput.trim().length === 0 || isSubmitting) return;
+    if (source === "github" && isIncompleteGithubOwnerPath(repositoryInput)) {
+      setError(m(msg("Enter the full owner/repository name.")));
       return;
     }
     setError(null);
     setIsSubmitting(true);
-    const provider = addProjectRemoteSourceProvider(source);
-    if (!provider) {
+    if (source === "url") {
       const remoteUrl = normalizePastedCloneUrl(repositoryInput);
       navigation.dispatch(
         StackActions.push("AddProjectDestination", {
-          environmentId: environment.environmentId,
+          environmentId: host.hostId,
           source,
           solusProjectId,
           remoteUrl,
@@ -732,7 +646,7 @@ export function AddProjectRepositoryScreen(props: {
     } else {
       navigation.dispatch(
         StackActions.push("AddProjectDestination", {
-          environmentId: environment.environmentId,
+          environmentId: host.hostId,
           source,
           solusProjectId,
           remoteUrl: "https://github.com/" + slug + ".git",
@@ -746,10 +660,10 @@ export function AddProjectRepositoryScreen(props: {
 
   return (
     <AddProjectShell
-      title={source === "url" ? gt("Git URL") : addProjectRemoteSourceLabel(source, messages)}
+      title={source === "url" ? gt("Git URL") : "GitHub"}
     >
       {error ? <ErrorBanner message={error} /> : null}
-      {environment ? (
+      {host ? (
         <>
           <TextInput
             className="h-12 min-h-12 rounded-[24px] px-4 py-0 text-base leading-snug"
@@ -759,8 +673,8 @@ export function AddProjectRepositoryScreen(props: {
             autoCorrect={false}
             placeholder={
               source === "url"
-                ? (defaultHostCloneUrl("org/repo") ?? "https://example.com/org/repo.git")
-                : addProjectRemoteSourcePathHint(source, messages)
+                ? githubCloneUrl("org/repo")
+                : remoteSourcePathHint(source)
             }
             returnKeyType="next"
             onSubmitEditing={() => void lookupRepository()}
@@ -773,14 +687,14 @@ export function AddProjectRepositoryScreen(props: {
           />
         </>
       ) : (
-        <EmptyEnvironmentState />
+        <EmptyHostState />
       )}
     </AddProjectShell>
   );
 }
 
 function FolderBrowser(props: {
-  readonly environment: EnvironmentOption;
+  readonly host: SetupHost;
   readonly pathInput: string;
   readonly setPathInput: (path: string) => void;
   readonly navigateToBrowsePath: (input: {
@@ -788,34 +702,42 @@ function FolderBrowser(props: {
     readonly selectedDirectoryName?: string;
   }) => void;
   readonly pinnedDirectoryName?: string;
-  readonly cloning?: boolean;
 }) {
-  const browsePath = getFilesystemBrowsePath(props.pathInput, props.environment.platform);
-  const browseInput =
-    browsePath.directoryPath.length > 0 ? { partialPath: browsePath.directoryPath } : null;
-  const hostId = props.environment.environmentId;
-  const access = useCheckoutAccess(hostId);
-  const browseState = useEnvironmentQuery(
-    access.canReadFiles && browseInput ? browseProjectFolders({ environmentId: hostId, input: browseInput }) : null,
+  const browsePath = getFilesystemBrowsePath(props.pathInput, props.host.platform);
+  const { hostId, readiness } = props.host;
+  const mayReadFiles = useListened(solus.connections.changes, () =>
+    solus.connections.may(hostId, "host.files.read"),
+  );
+  const canReadFiles = readiness === "ready" && mayReadFiles;
+  const browseState = useHostQuery(
+    projectSetup.folderListings,
+    canReadFiles && browsePath.directoryPath.length > 0
+      ? projectSetup.folderListings.key(hostId, { path: browsePath.directoryPath })
+      : null,
   );
   const pinnedDirectoryName = props.pinnedDirectoryName ?? "";
-  const pinnedDirectoryMatches = isWindowsPlatform(props.environment.platform)
+  const pinnedDirectoryMatches = isWindowsPlatform(props.host.platform)
     ? browsePath.filterQuery.toLowerCase() === pinnedDirectoryName.toLowerCase()
     : browsePath.filterQuery === pinnedDirectoryName;
   const browseFilterQuery = pinnedDirectoryMatches ? "" : browsePath.filterQuery;
-  const { visibleEntries: visibleBrowseEntries } = filterFilesystemBrowseEntries(
-    browseState.data?.entries ?? [],
-    browseFilterQuery,
-  );
+  const shownBrowseEntries = visibleBrowseEntries(browseState.data ?? [], browseFilterQuery);
   const gt = useGT();
 
   return (
     <>
       <SectionTitle>{gt("Browse folders")}</SectionTitle>
-      {!access.canReadFiles && !access.isPending ? <ErrorBanner message={access.error ?? gt("This connection cannot browse host folders.")} /> : null}
-      {browseState.error ? <ErrorBanner message={browseState.error} /> : null}
+      {!canReadFiles && !isWaitingForHost(readiness) ? (
+        <ErrorBanner
+          message={
+            readiness === "ready"
+              ? gt("This connection cannot browse host folders.")
+              : gt("Reconnect to this environment.")
+          }
+        />
+      ) : null}
+      {browseState.error ? <ErrorBanner message={browseState.error.message} /> : null}
       <ListSection>
-        {access.isPending || (browseState.isPending && browseState.data === null) ? (
+        {isWaitingForHost(readiness) || (browseState.isPending && browseState.data === null) ? (
           <View className="items-center py-5">
             <AppActivityIndicator colorClassName="accent-icon-muted" />
           </View>
@@ -842,7 +764,7 @@ function FolderBrowser(props: {
             }}
           />
         ) : null}
-        {visibleBrowseEntries.map((entry, index) => (
+        {shownBrowseEntries.map((entry, index) => (
           <ListRow
             key={entry.fullPath}
             title={entry.name}
@@ -872,13 +794,9 @@ function FolderBrowser(props: {
 export function AddProjectNewScreen(props: { readonly environmentId?: string | string[] }) {
   const openNewTaskDraft = useOpenNewTaskDraft();
   const navigation = useNavigation();
-  const environmentOptions = useEnvironmentOptions().filter(
-    (option) => option.newProjectsRoot !== null,
-  );
-  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState(
-    () => stringParam(props.environmentId) as EnvironmentId | null,
-  );
-  const environment = resolveAddProjectEnvironment(environmentOptions, selectedEnvironmentId);
+  const hostOptions = useSetupHosts().filter((option) => option.projectsRoot !== null);
+  const [selectedHostId, setSelectedHostId] = useState(() => stringParam(props.environmentId));
+  const host = resolveAddProjectHost(hostOptions, selectedHostId);
   const [name, setName] = useState("");
   const [publishes, setPublishes] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -886,24 +804,21 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
   const trimmedName = name.trim();
   const gt = useGT();
   const pathPreview =
-    environment?.newProjectsRoot != null
-      ? getNewProjectPathPreview(environment.newProjectsRoot, trimmedName)
-      : null;
+    host?.projectsRoot != null ? getNewProjectPathPreview(host.projectsRoot, trimmedName) : null;
 
-  const visibleHosts = useHostDisplay().rows(environmentOptions, (host) => host.environmentId);
-  const showMachines =
-    visibleHosts.length > 0 && (environmentOptions.length > 1 || environment === null);
+  const visibleHosts = useHostDisplay().rows(hostOptions, (option) => option.hostId);
+  const showMachines = visibleHosts.length > 0 && (hostOptions.length > 1 || host === null);
   const machineRows = showMachines ? (
     <ListSection>
       {visibleHosts.map((option, index) => {
-        const selected = option.environmentId === environment?.environmentId;
+        const selected = option.hostId === host?.hostId;
         return (
           <ListRow
-            key={option.environmentId}
+            key={option.hostId}
             title={option.label}
             icon={
               <EnvironmentMachineSymbol
-                kind={option.machine}
+                kind="server"
                 size={Platform.OS === "android" ? 24 : 17}
                 tintColorClassName="accent-icon"
               />
@@ -921,7 +836,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
                 />
               ) : null
             }
-            onPress={() => setSelectedEnvironmentId(option.environmentId)}
+            onPress={() => setSelectedHostId(option.hostId)}
           />
         );
       })}
@@ -930,18 +845,22 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
 
   const submittingRef = useRef(false);
   const submit = async () => {
-    if (!environment || trimmedName.length === 0 || submittingRef.current) return;
+    if (!host || trimmedName.length === 0 || submittingRef.current) return;
     const originRoute = getActiveRoute(navigation);
     submittingRef.current = true;
     setError(null);
     setIsSubmitting(true);
     try {
-      const { project, publishError } = await createProject(environment.environmentId, trimmedName, publishes && environment.canPublish);
+      const { project, publishError } = await projectSetup.create(
+        host.hostId,
+        trimmedName,
+        publishes && host.canPublish,
+      );
       if (publishError) Dialog.alert(gt("Project created"), errorMessage(publishError));
       openNewTaskDraft(
         {
-          environmentId: environment.environmentId,
-          projectId: ProjectId.make(project.path),
+          environmentId: host.hostId,
+          projectId: project.path,
           title: trimmedName,
         },
         originRoute,
@@ -957,7 +876,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
   return (
     <AddProjectShell title={gt("New project")}>
       {error ? <ErrorBanner message={error} /> : null}
-      {environment ? (
+      {host ? (
         <>
           <TextInput
             className="h-12 min-h-12 rounded-[24px] px-4 py-0 text-base leading-snug"
@@ -975,26 +894,26 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
                 ? showMachines
                   ? gt("Creates {path} on {environment}", {
                       path: pathPreview,
-                      environment: environment.label,
+                      environment: host.label,
                     })
                   : gt("Creates {path}", { path: pathPreview })
                 : showMachines
                   ? gt("Goes in {path} on {environment}", {
-                      path: environment.newProjectsRoot,
-                      environment: environment.label,
+                      path: host.projectsRoot,
+                      environment: host.label,
                     })
-                  : gt("Goes in {path}", { path: environment.newProjectsRoot })}
+                  : gt("Goes in {path}", { path: host.projectsRoot })}
             </Text>
           ) : null}
           {machineRows}
-          {environment.canPublish && (
+          {host.canPublish && (
             <ListSection>
               <ListRow
                 isFirst
                 title={gt("Create private repository on {provider}", { provider: "GitHub" })}
                 icon={
                   <SourceControlIcon
-                    icon={sourceControlClients.get("github").icon}
+                    icon={GITHUB_SOURCE_ICON}
                     size={18}
                     colorClassName="accent-icon"
                   />
@@ -1039,10 +958,10 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
             />
           </ListSection>
         </>
-      ) : environmentOptions.length > 0 ? (
+      ) : hostOptions.length > 0 ? (
         machineRows
       ) : (
-        <EmptyEnvironmentState />
+        <EmptyHostState />
       )}
     </AddProjectShell>
   );
@@ -1054,27 +973,31 @@ export function AddProjectLocalFolderScreen(props: {
   readonly solusProjectId?: string | string[];
   readonly projectWith?: string | string[];
 }) {
-  const environment = useEnvironmentFromParam(props.environmentId);
+  const host = useHostFromParam(props.environmentId);
   const solusProjectId = stringParam(props.solusProjectId);
   const projectWith = stringParam(props.projectWith);
   const addsFolder = solusProjectId !== null || projectWith !== null;
-  const canCreateProject = environment?.connectionState === "connected";
+  const canCreateProject = host?.readiness === "ready";
   const navigation = useNavigation();
   const openNewTaskDraft = useOpenNewTaskDraft();
   const leaveAddProject = useLeaveAddProject();
-  const { navigateToBrowsePath, pathInput, setPathInput } = useBrowsePathInput(environment, "", "", props.moveSession?.initialPath);
+  const { navigateToBrowsePath, pathInput, setPathInput } = useBrowsePathInput(
+    host,
+    "",
+    props.moveSession?.initialPath,
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const gt = useGT();
 
   const submitPath = async () => {
-    if (!environment || isSubmitting) return;
+    if (!host || isSubmitting) return;
     setError(null);
     const resolved = resolveAddProjectPath(
       {
         rawPath: pathInput,
         currentProjectCwd: null,
-        platform: environment.platform,
+        platform: host.platform,
       },
       m,
     );
@@ -1087,7 +1010,7 @@ export function AddProjectLocalFolderScreen(props: {
       setIsSubmitting(true);
       try {
         const { sessionId, from, onlyIfMissing } = props.moveSession;
-        await moveSessionWorkspace(environment.environmentId, sessionId, { from, folder: resolved.path, onlyIfMissing });
+        await moveSessionWorkspace(host.hostId, sessionId, { from, folder: resolved.path, onlyIfMissing });
         if (navigation.isFocused()) navigation.goBack();
       } catch (failure) {
         setError(errorMessage(failure));
@@ -1098,7 +1021,7 @@ export function AddProjectLocalFolderScreen(props: {
     }
 
     if (projectWith !== null) {
-      const environmentId = environment.environmentId;
+      const { hostId } = host;
       Dialog.prompt({
         title: gt("Project name"),
         initialValue: plainProjectName([
@@ -1108,7 +1031,8 @@ export function AddProjectLocalFolderScreen(props: {
         confirmText: gt("Make", { $context: "verb, makes a new project" }),
         onConfirm: (name) => {
           setIsSubmitting(true);
-          void makeProject(environmentId, name, [projectWith, resolved.path])
+          void projectSetup
+            .makeProject(hostId, name, [projectWith, resolved.path])
             .then(
               () => navigation.goBack(),
               (failure) => setError(errorMessage(failure)),
@@ -1123,15 +1047,19 @@ export function AddProjectLocalFolderScreen(props: {
     const originRoute = getActiveRoute(navigation);
     try {
       if (solusProjectId !== null) {
-        await addProjectFolder(environment.environmentId, solusProjectId, resolved.path);
+        await projectSetup.addProjectFolder(host.hostId, solusProjectId, resolved.path);
         setIsSubmitting(false);
         leaveAddProject();
         return;
       }
-      const project = await addLocalProject(environment.environmentId, resolved.path);
-      if (project)
+      const folder = await projectSetup.addFolder(host.hostId, resolved.path);
+      if (folder)
         openNewTaskDraft(
-          { environmentId: environment.environmentId, projectId: project.id, title: project.title },
+          {
+            environmentId: host.hostId,
+            projectId: folder.path,
+            title: folder.folderName,
+          },
           originRoute,
         );
       else
@@ -1158,7 +1086,7 @@ export function AddProjectLocalFolderScreen(props: {
       }
     >
       {error ? <ErrorBanner message={error} /> : null}
-      {environment ? (
+      {host ? (
         <>
           {!canCreateProject ? (
             <ErrorBanner
@@ -1183,14 +1111,14 @@ export function AddProjectLocalFolderScreen(props: {
             loading={isSubmitting}
           />
           <FolderBrowser
-            environment={environment}
+            host={host}
             navigateToBrowsePath={navigateToBrowsePath}
             pathInput={pathInput}
             setPathInput={setPathInput}
           />
         </>
       ) : (
-        <EmptyEnvironmentState />
+        <EmptyHostState />
       )}
     </AddProjectShell>
   );
@@ -1207,22 +1135,16 @@ export function AddProjectDestinationScreen(props: {
   const openNewTaskDraft = useOpenNewTaskDraft();
   const leaveAddProject = useLeaveAddProject();
   const navigation = useNavigation();
-  const environment = useEnvironmentFromParam(props.environmentId);
-  const canCloneProject = environment?.connectionState === "connected";
+  const host = useHostFromParam(props.environmentId);
+  const canCloneProject = host?.readiness === "ready";
   const remoteUrl = stringParam(props.remoteUrl);
   const repositoryTitle = stringParam(props.repositoryTitle);
   const prompt = stringParam(props.prompt);
   const solusProjectId = stringParam(props.solusProjectId);
   const repositoryName = stringParam(props.repositoryName)?.trim() ?? "";
-  const ghqDirectoryPath =
-    remoteUrl && environment?.ghqCloneLayout
-      ? getCloneDirectoryPath(remoteUrl, true, repositoryName)
-      : null;
-  const cloneDirectoryName = ghqDirectoryPath?.split("/").at(-1) ?? repositoryName;
   const { navigateToBrowsePath, pathInput, setPathInput } = useBrowsePathInput(
-    environment,
-    cloneDirectoryName,
-    ghqDirectoryPath ?? repositoryName,
+    host,
+    repositoryName,
   );
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1230,7 +1152,7 @@ export function AddProjectDestinationScreen(props: {
   const gt = useGT();
 
   const submitPath = async () => {
-    if (!environment || !canCloneProject || !remoteUrl || isSubmitting) {
+    if (!host || !canCloneProject || !remoteUrl || isSubmitting) {
       return;
     }
     setError(null);
@@ -1238,7 +1160,7 @@ export function AddProjectDestinationScreen(props: {
       {
         rawPath: pathInput,
         currentProjectCwd: null,
-        platform: environment.platform,
+        platform: host.platform,
       },
       m,
     );
@@ -1250,22 +1172,21 @@ export function AddProjectDestinationScreen(props: {
     const originRoute = getActiveRoute(navigation);
     setIsSubmitting(true);
     try {
-      const project = await cloneProject(environment.environmentId, remoteUrl, resolved.path);
+      const project = await projectSetup.clone(host.hostId, remoteUrl, resolved.path);
       if (solusProjectId !== null) {
-        await addProjectFolder(environment.environmentId, solusProjectId, project.path);
+        await projectSetup.addProjectFolder(host.hostId, solusProjectId, project.path);
         setIsSubmitting(false);
         leaveAddProject();
         return;
       }
-      const projectId = ProjectId.make(project.path);
+      const environmentId = host.hostId;
+      const projectId = project.path;
       openNewTaskDraft(
         {
-          environmentId: environment.environmentId,
+          environmentId,
           projectId,
           title: inferProjectTitleFromPath(project.path),
-          ...(prompt
-            ? { draftId: await draftWithPrompt(environment.environmentId, projectId, prompt) }
-            : {}),
+          ...(prompt ? { draftId: await draftWithPrompt(environmentId, projectId, prompt) } : {}),
         },
         originRoute,
       );
@@ -1286,7 +1207,7 @@ export function AddProjectDestinationScreen(props: {
           </Text>
         </View>
       ) : null}
-      {environment ? (
+      {host ? (
         <>
           <ProjectPathInput value={pathInput} onChangeText={setPathInput} onSubmit={submitPath} />
           <PrimaryActionButton
@@ -1301,16 +1222,15 @@ export function AddProjectDestinationScreen(props: {
             </Text>
           ) : null}
           <FolderBrowser
-            environment={environment}
+            host={host}
             navigateToBrowsePath={navigateToBrowsePath}
             pathInput={pathInput}
             setPathInput={setPathInput}
-            pinnedDirectoryName={cloneDirectoryName}
-            cloning={Boolean(remoteUrl)}
+            pinnedDirectoryName={repositoryName}
           />
         </>
       ) : (
-        <EmptyEnvironmentState />
+        <EmptyHostState />
       )}
     </AddProjectShell>
   );

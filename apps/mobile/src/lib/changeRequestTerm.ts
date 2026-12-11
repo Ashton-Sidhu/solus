@@ -1,4 +1,4 @@
-import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
+import type { ChangeRequestTerminology } from "@solus-mobile/lib/client/source-control-core/shared/definition";
 
 type ChangeRequestTermKind = "mr" | "cr" | "pr";
 

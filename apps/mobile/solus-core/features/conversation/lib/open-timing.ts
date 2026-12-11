@@ -19,9 +19,6 @@ type Sink = (line: SessionOpenTimingLine) => void
 const defaultSink: Sink = (line) => console.info('[session-open] ' + JSON.stringify(line))
 let sink: Sink | null = process.env.EXPO_PUBLIC_SOLUS_OPEN_TRACE === '1' ? defaultSink : null
 
-export function setOpenTimingSink(next: Sink | null): void {
-  sink = next
-}
 
 const now = () => performance.now()
 const presses = new Map<string, number>()

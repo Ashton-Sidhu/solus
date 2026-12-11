@@ -1,10 +1,8 @@
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAtomValue } from "@effect/atom-react";
 import { AppProvider, useListened } from "@solus-mobile/app/app-context";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import type { McpAppHost } from "@solus/client-core/mcp-app-host";
@@ -13,9 +11,8 @@ import { useSavedMcpApp } from "@solus-mobile/features/threads/use-saved-mcp-app
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { AppBar } from "../../components/ui/AppBar";
-import { mobileHost } from "../../state/mobile-host";
-import { useThreadSession } from "../../solus/use-thread-session";
-import { solus } from "../../solus/runtime";
+import { useThreadSession } from "./use-thread-session";
+import { solus } from "../../runtime";
 
 type McpAppFullscreenScreenProps = StaticScreenProps<{
   readonly environmentId: string;
@@ -46,9 +43,9 @@ export function McpAppFullscreenScreen({ route }: McpAppFullscreenScreenProps) {
   return (
     <McpAppFullscreen
       key={JSON.stringify([environmentId, threadId, itemId])}
-      environmentId={EnvironmentId.make(environmentId)}
-      threadId={ThreadId.make(threadId)}
-      itemId={TurnItemId.make(itemId)}
+      environmentId={environmentId}
+      threadId={threadId}
+      itemId={itemId}
     />
   );
 }
@@ -58,19 +55,22 @@ function McpAppFullscreen({
   threadId,
   itemId,
 }: {
-  environmentId: EnvironmentId;
-  threadId: ThreadId;
-  itemId: TurnItemId;
+  environmentId: string;
+  threadId: string;
+  itemId: string;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
   const session = useThreadSession({ environmentId, threadId });
-  const host = useAtomValue(mobileHost(environmentId));
+  const api = useListened(solus.connections.changes, () => {
+    const connection = solus.connections.existing(environmentId);
+    return connection?.state.readiness === "ready" ? connection.api : null;
+  });
   const request = useMemo(
     () => ({ sessionId: threadId, activityId: itemId.replace(/^activity:/, "") }),
     [threadId, itemId],
   );
-  const { app, reload } = useSavedMcpApp(host?.api, request);
+  const { app, reload } = useSavedMcpApp(api, request);
   const item =
     session.kind === "ready" ? session.store.item("activity:" + request.activityId) : null;
   const title = item?.kind === "mcp_app" ? item.app.title : "App";
@@ -86,7 +86,7 @@ function McpAppFullscreen({
     <AppProvider app={solus}>
       <View className="flex-1 bg-screen">
         <AppBar title={title} onClose={close} closeAccessibilityLabel="Exit full screen" />
-        {!host ? (
+        {!api ? (
           <Text className="m-6">Reconnect to the session to open this app.</Text>
         ) : session.kind === "unavailable" ? (
           <View className="m-6">
@@ -107,7 +107,7 @@ function McpAppFullscreen({
             <CloseOnInputRequest store={session.store} />
             <McpAppWebView
               snapshot={app.snapshot}
-              api={host.api}
+              api={api}
               store={session.store}
               request={request}
               title={title}

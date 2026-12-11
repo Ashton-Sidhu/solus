@@ -1,11 +1,9 @@
-import { composerPullRequests } from "../../state/pull-requests";
+import { changeBreakdown, type ChangeBreakdownPart, type ChangeKind } from "@solus/client-core/change-breakdown";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import type { PullRequestChangeBreakdown } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
-import { memo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { View } from "react-native";
 import Animated from "react-native-reanimated";
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
@@ -18,17 +16,13 @@ import { Menu } from "../../components/ui/Menu";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
-import { useEnvironmentQuery } from "../../state/query";
 import type { ReviewParsedDiff, ReviewRenderableFile } from "../review/reviewModel";
 import { PR_ROW_ENTER, PR_ROW_EXIT, PR_ROW_LAYOUT } from "./pullRequestAnimations";
 import { PullRequestDiffStats, PullRequestReadStatus } from "./PullRequestPresentation";
 import { PullRequestSectionHeading } from "./PullRequestSectionHeading";
-import {
-  pullRequestTarget,
-  usePullRequestDiff,
-  type PullRequestDiffParams,
-  type PullRequestParams,
-} from "./usePullRequestDiff";
+import { usePullRequestDiff, type PullRequestDiffParams, type PullRequestParams } from "./usePullRequestDiff";
+import { usePullRequestDetail } from "./usePullRequestDetail";
+import { usePullRequestRef } from "./pullRequestRef";
 import { usePullRequestFileFilter } from "./usePullRequestFileFilter";
 import { usePullRequestFilesViewed } from "./usePullRequestFilesViewed";
 import { usePullRequestReviewDraft } from "./usePullRequestReviewDraft";
@@ -42,15 +36,13 @@ const BREAKDOWN_LABELS = {
   mocks: msg("Mocks", { $context: "kind of changed file" }),
   generated: msg("Generated", { $context: "kind of changed file" }),
   docs: msg("Docs", { $context: "kind of changed file" }),
-} satisfies Record<keyof NonNullable<PullRequestChangeBreakdown>, string>;
+} satisfies Record<ChangeKind, string>;
 
 function useChangedFiles(params: PullRequestDiffParams) {
-  const detail = useEnvironmentQuery(composerPullRequests.detail(pullRequestTarget(params)));
-  const pr = params.commit ? null : detail.data;
-  const terminology = sourceControlClients.get(
-    (detail.data ?? params.initialSummary)?.provider,
-  ).changeRequest;
-  const diff = usePullRequestDiff(params, terminology, detail.data?.headSha);
+  const detail = usePullRequestDetail(usePullRequestRef(params)).data;
+  const current = detail?.overview.pullRequest ?? null;
+  const pr = params.commit ? null : current;
+  const diff = usePullRequestDiff(params, current);
   const viewed = usePullRequestFilesViewed(params, pr);
   const reviewDraft = usePullRequestReviewDraft(params);
   const filter = usePullRequestFileFilter(
@@ -61,11 +53,12 @@ function useChangedFiles(params: PullRequestDiffParams) {
   );
   const parsed = filter.parsed;
   return {
+    detail,
+    current,
     diff,
     filter,
     viewed,
     pr,
-    terminology,
     parsed,
     loading: diff.isPending && parsed.kind === "empty" && !diff.error,
   };
@@ -300,19 +293,14 @@ function FilesFooter({ files }: { readonly files: ChangedFiles }) {
   );
 }
 
-function ChangeBreakdownLine(props: {
-  readonly breakdown: NonNullable<PullRequestChangeBreakdown>;
-}) {
+function ChangeBreakdownLine(props: { readonly breakdown: readonly ChangeBreakdownPart[] }) {
   const m = useMessages();
-  const parts = (Object.keys(BREAKDOWN_LABELS) as Array<keyof typeof BREAKDOWN_LABELS>).flatMap(
-    (kind) => {
-      const { additions, deletions } = props.breakdown[kind];
-      return additions === 0 && deletions === 0
-        ? []
-        : [
-            `${m(BREAKDOWN_LABELS[kind])} +${additions.toLocaleString()} −${deletions.toLocaleString()}`,
-          ];
-    },
+  const parts = props.breakdown.flatMap(({ kind, additions, deletions }) =>
+    additions === 0 && deletions === 0
+      ? []
+      : [
+          `${m(BREAKDOWN_LABELS[kind])} +${additions.toLocaleString()} −${deletions.toLocaleString()}`,
+        ],
   );
   return (
     <Text textRole="caption" className="tabular-nums text-foreground-muted" numberOfLines={2}>
@@ -327,16 +315,18 @@ export function usePullRequestFilesSection(params: PullRequestParams) {
   const m = useMessages();
   const files = useChangedFiles(params);
   const { diff, filter, viewed, pr, parsed, loading } = files;
-  const breakdown = useEnvironmentQuery(
-    composerPullRequests.changeBreakdown(pullRequestTarget(params)),
-  ).data;
-  const expected = pr ?? params.initialSummary;
+  const changedFiles = files.detail?.files;
+  const breakdown = useMemo(
+    () => (changedFiles?.length ? changeBreakdown(changedFiles) : []),
+    [changedFiles],
+  );
+  const expected = files.current;
   const openFile = (path: string) => navigation.navigate("PullRequestFile", { ...params, path });
   return {
     refresh: diff.refresh,
     header: (
       <>
-        <PullRequestReadStatus pending={false} error={diff.error} terminology={files.terminology} />
+        <PullRequestReadStatus pending={false} error={diff.error} />
         {loading ? (
           <View
             accessibilityLabel={gt("Loading changed files")}
@@ -347,7 +337,7 @@ export function usePullRequestFilesSection(params: PullRequestParams) {
               <PullRequestSectionHeading>
                 <T>Changed files</T>
               </PullRequestSectionHeading>
-              {pr ? (
+              {pr && pr.changedFiles !== null ? (
                 <Text textRole="caption" className="text-foreground-muted">
                   {gt("{count, plural, one {{count} file} other {{count} files}}", {
                     count: pr.changedFiles,
@@ -357,7 +347,7 @@ export function usePullRequestFilesSection(params: PullRequestParams) {
                 <View className="h-2.5 w-28 rounded bg-subtle-strong" />
               )}
             </View>
-            {expected?.additions !== undefined && expected.deletions !== undefined ? (
+            {expected ? (
               <PullRequestDiffStats
                 additions={expected.additions}
                 deletions={expected.deletions}
@@ -381,7 +371,7 @@ export function usePullRequestFilesSection(params: PullRequestParams) {
               <Text textRole="caption" className="text-foreground-muted">
                 {describeFiles(parsed, files, m)}
               </Text>
-              {breakdown ? <ChangeBreakdownLine breakdown={breakdown} /> : null}
+              {breakdown.length ? <ChangeBreakdownLine breakdown={breakdown} /> : null}
             </View>
             <PullRequestDiffStats
               additions={parsed.additions}
@@ -529,11 +519,7 @@ export function PullRequestFilesSheet({ route }: StaticScreenProps<PullRequestDi
           estimatedItemSize={64}
           ListHeaderComponent={
             <>
-              <PullRequestReadStatus
-                pending={false}
-                error={diff.error}
-                terminology={files.terminology}
-              />
+              <PullRequestReadStatus pending={false} error={diff.error} />
               {parsed.kind === "files" ? (
                 <View className="flex-row items-center gap-2 py-2">
                   <Text textRole="caption" className="min-w-0 flex-1 text-foreground-muted">

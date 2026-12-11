@@ -1,8 +1,19 @@
-import { EnvironmentId, ThreadId, type ThreadJumpKeybindingCommand } from "@t3tools/contracts";
 import { useEffect } from "react";
 
+export const SESSION_JUMP_COMMANDS = [
+  "thread.jump.1",
+  "thread.jump.2",
+  "thread.jump.3",
+  "thread.jump.4",
+  "thread.jump.5",
+  "thread.jump.6",
+  "thread.jump.7",
+  "thread.jump.8",
+  "thread.jump.9",
+] as const;
+
 export type HardwareKeyboardCommand =
-  | ThreadJumpKeybindingCommand
+  | (typeof SESSION_JUMP_COMMANDS)[number]
   | "commandPalette"
   | "paletteNext"
   | "palettePrevious"
@@ -11,7 +22,6 @@ export type HardwareKeyboardCommand =
   | "focusSearch"
   | "back"
   | "files"
-  | "terminal"
   | "review"
   | "copyThreadReference"
   | "toggleSidebar"
@@ -27,7 +37,6 @@ export function useHardwareKeyboardCommand(
   command: HardwareKeyboardCommand | ReadonlyArray<HardwareKeyboardCommand>,
   handler: CommandHandler,
 ): void {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the handler in the module-level hardware keyboard command registry
   useEffect(() => {
     const commands = typeof command === "string" ? [command] : command;
     for (const command of commands) {
@@ -75,26 +84,17 @@ export function dispatchHardwareKeyboardCommand(command: HardwareKeyboardCommand
 }
 
 export function parseActiveThreadPath(pathname: string): {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly environmentId: string;
+  readonly threadId: string;
 } | null {
   const match = /^\/threads\/([^/]+)\/([^/]+)(?:\/|$)/.exec(pathname);
   if (!match?.[1] || !match[2]) return null;
   try {
-    return {
-      environmentId: EnvironmentId.make(decodeURIComponent(match[1])),
-      threadId: ThreadId.make(decodeURIComponent(match[2])),
-    };
+    const environmentId = decodeURIComponent(match[1]);
+    const threadId = decodeURIComponent(match[2]);
+    const isId = (value: string) => value !== "" && value.trim() === value;
+    return isId(environmentId) && isId(threadId) ? { environmentId, threadId } : null;
   } catch {
     return null;
   }
-}
-
-export function nextEnvironmentId<T extends { readonly environmentId: string }>(
-  environments: ReadonlyArray<T>,
-  currentId: string | null,
-): T["environmentId"] | null {
-  if (environments.length < 2) return null;
-  const index = environments.findIndex((environment) => environment.environmentId === currentId);
-  return environments[(index + 1) % environments.length]?.environmentId ?? null;
 }

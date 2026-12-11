@@ -1,7 +1,6 @@
 const LISTED_OVERLAY_ROUTES: ReadonlySet<string> = new Set([
   "PullRequestReview",
   "PullRequestInlineComment",
-  "ConnectOnboarding",
   "Connections",
   "ConnectionsNew",
   "GitBranches",

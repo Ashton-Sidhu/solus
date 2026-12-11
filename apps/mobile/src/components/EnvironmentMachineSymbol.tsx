@@ -1,4 +1,3 @@
-import type { EnvironmentMachineKind } from "@t3tools/contracts";
 import { msg, useMessages } from "gt-react-native";
 
 import { SymbolView, type AppSymbolName } from "./ui/AppSymbol";
@@ -11,9 +10,11 @@ export const ENVIRONMENT_MACHINE_SYMBOLS = {
   laptop: "laptopcomputer",
   "mac-mini": "macmini",
   "mac-studio": "macstudio",
-} as const satisfies Record<EnvironmentMachineKind, AppSymbolName>;
+} as const satisfies Record<string, AppSymbolName>;
 
-const ENVIRONMENT_MACHINE_KIND_LABELS: Record<EnvironmentMachineKind, string> = {
+export type HostMachineKind = keyof typeof ENVIRONMENT_MACHINE_SYMBOLS;
+
+const ENVIRONMENT_MACHINE_KIND_LABELS: Record<HostMachineKind, string> = {
   server: msg("Server", { $context: "machine type" }),
   cloud: msg("Cloud VM"),
   linux: msg("Linux/WSL"),
@@ -24,7 +25,7 @@ const ENVIRONMENT_MACHINE_KIND_LABELS: Record<EnvironmentMachineKind, string> = 
 };
 
 export function EnvironmentMachineSymbol(props: {
-  readonly kind: EnvironmentMachineKind;
+  readonly kind: HostMachineKind;
   readonly size: number;
   readonly tintColorClassName: string;
 }) {

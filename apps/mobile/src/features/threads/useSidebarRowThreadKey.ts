@@ -1,26 +1,27 @@
-import { useAtomValue } from "@effect/atom-react";
-import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
-import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
-import { Atom } from "effect/reactivity";
+import { useListened } from "@solus-mobile/app/app-context";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
+import { useCallback } from "react";
 
-import { scopedThreadKey } from "../../lib/scopedEntities";
-import { environmentThreadShells } from "../../state/threads";
+import { parseScopedThreadKey } from "../../lib/scopedEntities";
+import { solus } from "../../runtime";
 
-const NULL_ROW_KEY_ATOM = Atom.make<string | null>(null);
+const MAX_DEPTH = 16;
 
+export function listedRowKeyOf(openScopedKey: string | null): string | null {
+  if (openScopedKey === null) return null;
+  const ref = parseScopedThreadKey(openScopedKey);
+  if (ref === null) return openScopedKey;
+  const hostId = String(ref.environmentId);
+  let key = threadKey(hostId, String(ref.threadId));
+  for (let depth = 0; depth < MAX_DEPTH; depth += 1) {
+    const parentId = solus.sessionList.row(key)?.record.parentSessionId;
+    if (!parentId) return key;
+    key = threadKey(hostId, parentId);
+  }
+  return key;
+}
 
-const sidebarRowThreadKeyAtom = Atom.family((openThreadKey: string) =>
-  Atom.make((get): string | null => {
-    const openThreadRef = parseScopedThreadKey(openThreadKey);
-    if (openThreadRef === null) return openThreadKey;
-    const threads = get(environmentThreadShells.quietThreadShellsAtom);
-    const rowRef = resolveListedAncestorThreadRef(openThreadRef, threads);
-    return scopedThreadKey(rowRef.environmentId, rowRef.threadId);
-  }),
-);
-
-export function useSidebarRowThreadKey(openThreadKey: string | null): string | null {
-  return useAtomValue(
-    openThreadKey === null ? NULL_ROW_KEY_ATOM : sidebarRowThreadKeyAtom(openThreadKey),
-  );
+export function useSelectedRowKey(openScopedKey: string | null): string | null {
+  const read = useCallback(() => listedRowKeyOf(openScopedKey), [openScopedKey]);
+  return useListened(solus.sessionList.changes, read);
 }

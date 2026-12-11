@@ -1,5 +1,5 @@
-import { solus } from "../../../solus/runtime";
-import { createContext, startTransition, use, useMemo, type ReactNode } from "react";
+import { solus } from "../../../runtime";
+import { createContext, use, useMemo, type ReactNode } from "react";
 import { AppState, Appearance, Platform, useColorScheme } from "react-native";
 
 import { manufacturer } from "expo-device";
@@ -8,8 +8,19 @@ import {
   type AndroidNavigationStyle,
 } from "../../../lib/androidNavigationStyle";
 
-import { useAtomValue } from "@effect/atom-react";
-import { Atom, AsyncResult } from "effect/reactivity";
+import { useListened } from "@solus-mobile/app/app-context";
+import {
+  androidNavigationStylePreference,
+  baseFontSizePreference,
+  codeFontSizePreference,
+  codeWordBreakPreference,
+  fontIdPreference,
+  mathRenderingEnabledPreference,
+  monoFontIdPreference,
+  terminalFontSizePreference,
+  themeIdsPreference,
+} from "@solus-mobile/features/preferences/device-preference-fields";
+import { Listeners } from "@solus-mobile/lib/listeners";
 
 import { ScopedTheme, ScopedVariables, Uniwind } from "uniwind";
 
@@ -27,10 +38,6 @@ import {
   type MobileFontId,
   type MobileMonoFontId,
 } from "../../../lib/fontFamilies";
-import { appAtomRegistry } from "../../../state/atom-registry";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
-import { useAtomCommand } from "../../../state/use-atom-command";
-import type { Preferences } from "../../../persistence/mobile-preferences";
 import {
   isSystemColorsAvailable,
   readSystemColorPalettes,
@@ -40,8 +47,6 @@ import { materialYouPaletteToMobileThemeVariables } from "../../../lib/materialY
 import { getMobileThemeRuntimeVariables } from "../../../lib/mobileThemeVariables";
 import type { MobileThemeVariables } from "../../../lib/mobileTheme";
 import {
-  createMobileThemePairPatch,
-  createMobileThemeSelectionPatch,
   normalizeMobileThemeMode,
   resolveMobileThemeIds,
   type MobileThemeAppearance,
@@ -93,30 +98,58 @@ interface AppearancePreferencesContextValue {
 
 const AppearancePreferencesContext = createContext<AppearancePreferencesContextValue | null>(null);
 
-function storedPreferencesOf<E>(result: AsyncResult.AsyncResult<Preferences, E>) {
-  return AsyncResult.isSuccess(result) ? result.value : null;
+function readStoredAppearance() {
+  const preferences = solus.devicePreferences;
+  return {
+    themeIds: preferences.get(themeIdsPreference),
+    androidNavigationStyle: preferences.get(androidNavigationStylePreference),
+    baseFontSize: preferences.get(baseFontSizePreference),
+    fontId: preferences.get(fontIdPreference),
+    monoFontId: preferences.get(monoFontIdPreference),
+    terminalFontSize: preferences.get(terminalFontSizePreference),
+    codeFontSize: preferences.get(codeFontSizePreference),
+    codeWordBreak: preferences.get(codeWordBreakPreference),
+    mathRenderingEnabled: preferences.get(mathRenderingEnabledPreference),
+  };
 }
 
-const systemColorPalettesAtom = Atom.make((get): MaterialYouPalettes | null => {
-  const initial = readSystemColorPalettes();
-  if (!isSystemColorsAvailable) return initial;
-  let current = initial;
-  const refresh = () => {
-    const next = readSystemColorPalettes();
-    if (JSON.stringify(current) === JSON.stringify(next)) return;
-    current = next;
-    get.setSelf(next);
-  };
-  const subscription = AppState.addEventListener("change", (state) => {
-    if (state === "active") refresh();
-  });
-  const focusSubscription = AppState.addEventListener("focus", refresh);
-  get.addFinalizer(() => {
-    subscription.remove();
-    focusSubscription.remove();
-  });
-  return initial;
-}).pipe(Atom.withLabel("mobile:system-color-palettes"));
+type StoredAppearance = ReturnType<typeof readStoredAppearance>;
+
+let shownStoredAppearance: StoredAppearance | null = null;
+
+function storedAppearance(): StoredAppearance {
+  const next = readStoredAppearance();
+  const shown = shownStoredAppearance;
+  if (
+    shown !== null &&
+    shown.themeIds === next.themeIds &&
+    shown.androidNavigationStyle === next.androidNavigationStyle &&
+    shown.baseFontSize === next.baseFontSize &&
+    shown.fontId === next.fontId &&
+    shown.monoFontId === next.monoFontId &&
+    shown.terminalFontSize === next.terminalFontSize &&
+    shown.codeFontSize === next.codeFontSize &&
+    shown.codeWordBreak === next.codeWordBreak &&
+    shown.mathRenderingEnabled === next.mathRenderingEnabled
+  )
+    return shown;
+  shownStoredAppearance = next;
+  return next;
+}
+
+function storedThemeIds(saved: StoredAppearance["themeIds"]): MobileThemeIds {
+  return resolveMobileThemeIds({ lightThemeId: saved?.light, darkThemeId: saved?.dark });
+}
+
+const systemColorPaletteChanges = new Listeners();
+let systemColorPalettes: MaterialYouPalettes | null = readSystemColorPalettes();
+
+function refreshSystemColorPalettes() {
+  const next = readSystemColorPalettes();
+  if (JSON.stringify(systemColorPalettes) === JSON.stringify(next)) return;
+  systemColorPalettes = next;
+  systemColorPaletteChanges.notify();
+}
 
 function resolveThemeVariablesByAppearance(
   themeIds: MobileThemeIds,
@@ -131,40 +164,22 @@ function resolveThemeVariablesByAppearance(
   return { light: resolve("light"), dark: resolve("dark") };
 }
 
-export function resolveThemeAppearance(stored: Preferences | null, override?: MobileThemeMode): MobileThemeAppearance {
-  const themeMode = override ?? normalizeMobileThemeMode(stored?.themeMode);
+function resolveThemeAppearance(themeMode: MobileThemeMode): MobileThemeAppearance {
   if (themeMode !== "system") return themeMode;
   return Appearance.getColorScheme() === "dark" ? "dark" : "light";
 }
 
-function runtimeStateFor(stored: Preferences | null, override?: MobileThemeMode): MobileThemeRuntimeState {
+function storedRuntimeState(): MobileThemeRuntimeState {
+  const stored = storedAppearance();
+  const themeMode = normalizeMobileThemeMode(solus.personal.explicitThemeMode);
   return {
     baseFontSize: resolveAppearancePreferences(stored).baseFontSize,
-    fontId: resolveMobileFontId(stored?.fontId),
-    monoFontId: resolveMobileMonoFontId(stored?.monoFontId),
-    themeMode: override ?? normalizeMobileThemeMode(stored?.themeMode),
-    themeAppearance: resolveThemeAppearance(stored, override),
+    fontId: resolveMobileFontId(stored.fontId),
+    monoFontId: resolveMobileMonoFontId(stored.monoFontId),
+    themeMode,
+    themeAppearance: resolveThemeAppearance(themeMode),
   };
 }
-
-const solusModeAtom = Atom.make((get): MobileThemeMode | undefined => {
-  get.addFinalizer(solus.personal.changes.subscribe(() => get.setSelf(solus.personal.explicitThemeMode)));
-  return solus.personal.explicitThemeMode;
-});
-const themeRuntimeStateAtom = Atom.make((get) =>
-  runtimeStateFor(storedPreferencesOf(get(mobilePreferencesAtom)), get(solusModeAtom)),
-).pipe(
-  Atom.withEquality(
-    (left: MobileThemeRuntimeState, right: MobileThemeRuntimeState) =>
-      left.baseFontSize === right.baseFontSize &&
-      left.fontId === right.fontId &&
-      left.monoFontId === right.monoFontId &&
-      left.themeMode === right.themeMode &&
-      left.themeAppearance === right.themeAppearance,
-  ),
-);
-
-
 
 let appliedRuntimeState: MobileThemeRuntimeState | null = null;
 
@@ -184,50 +199,68 @@ function applyThemeRuntime(next: MobileThemeRuntimeState) {
 }
 
 function currentRuntimeState() {
-  return appliedRuntimeState ?? appAtomRegistry.get(themeRuntimeStateAtom);
+  return appliedRuntimeState ?? storedRuntimeState();
 }
 
 export function installAppearanceRuntime(): () => void {
-  const unsubscribeRuntime = appAtomRegistry.subscribe(themeRuntimeStateAtom, applyThemeRuntime, {
-    immediate: true,
-  });
-  const releasePalettes = appAtomRegistry.mount(systemColorPalettesAtom);
+  let followed = storedRuntimeState();
+  applyThemeRuntime(followed);
+  const follow = () => {
+    const next = storedRuntimeState();
+    if (
+      next.baseFontSize === followed.baseFontSize &&
+      next.fontId === followed.fontId &&
+      next.monoFontId === followed.monoFontId &&
+      next.themeMode === followed.themeMode &&
+      next.themeAppearance === followed.themeAppearance
+    )
+      return;
+    followed = next;
+    applyThemeRuntime(next);
+  };
+  const stops = [
+    solus.devicePreferences.changes.subscribe(follow),
+    solus.personal.changes.subscribe(follow),
+  ];
+  if (isSystemColorsAvailable) {
+    const active = AppState.addEventListener("change", (state) => {
+      if (state === "active") refreshSystemColorPalettes();
+    });
+    const focus = AppState.addEventListener("focus", refreshSystemColorPalettes);
+    stops.push(
+      () => active.remove(),
+      () => focus.remove(),
+    );
+  }
   return () => {
-    unsubscribeRuntime();
-    releasePalettes();
+    for (const stop of stops) stop();
   };
 }
 
 export function AppearancePreferencesProvider(props: { readonly children: ReactNode }) {
-  const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const storedPreferences = useListened(solus.devicePreferences.changes, storedAppearance);
   const systemColorScheme = useColorScheme() === "dark" ? "dark" : "light";
-  const storedPreferences = AsyncResult.isSuccess(preferencesResult)
-    ? preferencesResult.value
-    : null;
   const preferences = useMemo(
     () => resolveAppearancePreferences(storedPreferences),
     [storedPreferences],
   );
   const androidNavigationStyle = resolveAndroidNavigationStyle(
-    storedPreferences?.androidNavigationStyle,
+    storedPreferences.androidNavigationStyle,
     manufacturer,
     process.env.EXPO_PUBLIC_T3_FLOATING_TABS === "1",
   );
-  const themeMode = useAtomValue(solusModeAtom) ?? normalizeMobileThemeMode(storedPreferences?.themeMode);
+  const themeMode = normalizeMobileThemeMode(
+    useListened(solus.personal.changes, () => solus.personal.explicitThemeMode),
+  );
   const themeAppearance = themeMode === "system" ? systemColorScheme : themeMode;
-  const resolvedThemeIds = resolveMobileThemeIds(storedPreferences ?? {});
-  const themeIds = useMemo<MobileThemeIds>(
-    () => ({ light: resolvedThemeIds.light, dark: resolvedThemeIds.dark }),
-    [resolvedThemeIds.dark, resolvedThemeIds.light],
+  const themeIds = useMemo(
+    () => storedThemeIds(storedPreferences.themeIds),
+    [storedPreferences.themeIds],
   );
   const themeId = themeIds[themeAppearance];
   const systemColorsActive = themeId === "material-you" && isSystemColorsAvailable;
-  const systemColorPalettes = useAtomValue(systemColorPalettesAtom);
-  const themeVariablesByAppearance = resolveThemeVariablesByAppearance(
-    themeIds,
-    systemColorPalettes,
-  );
+  const palettes = useListened(systemColorPaletteChanges, () => systemColorPalettes);
+  const themeVariablesByAppearance = resolveThemeVariablesByAppearance(themeIds, palettes);
   const themeVariables = themeVariablesByAppearance[themeAppearance];
   const activeThemeName = getMobileUniwindThemeName(themeId, themeAppearance);
   const { baseFontSize, codeFontSize, codeWordBreak, terminalFontSize } = preferences;
@@ -235,28 +268,13 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     () => resolveAppearance({ baseFontSize, codeFontSize, codeWordBreak, terminalFontSize }),
     [baseFontSize, codeFontSize, codeWordBreak, terminalFontSize],
   );
-  const isReady = AsyncResult.isSuccess(preferencesResult);
-  const updatePreferences = (patch: Partial<Preferences>) => {
-    startTransition(() => {
-      void savePreferences(patch);
-    });
-  };
-
-  const updateThemePreferences = (patch: Partial<Preferences>) => {
-    void savePreferences(patch);
-  };
-
   const setThemeIdForAppearance = (appearance: MobileThemeAppearance, value: MobileThemeId) => {
-    const selected = resolveMobileThemeIds(
-      storedPreferencesOf(appAtomRegistry.get(mobilePreferencesAtom)) ?? {},
-    );
-    updateThemePreferences(
-      createMobileThemeSelectionPatch(selected, themeAppearance, appearance, value),
-    );
+    const selected = storedThemeIds(solus.devicePreferences.get(themeIdsPreference));
+    solus.devicePreferences.set(themeIdsPreference, { ...selected, [appearance]: value });
   };
 
   const setThemeIdForBothAppearances = (value: MobileThemeId) => {
-    updateThemePreferences(createMobileThemePairPatch(value));
+    solus.devicePreferences.set(themeIdsPreference, { light: value, dark: value });
   };
 
   const setThemeMode = (value: MobileThemeMode) => {
@@ -282,40 +300,40 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   };
 
   const setAndroidNavigationStyle = (value: AndroidNavigationStyle) =>
-    updatePreferences({ androidNavigationStyle: value });
+    solus.devicePreferences.set(androidNavigationStylePreference, value);
 
   const setBaseFontSize = (value: number) => {
     applyThemeRuntime({ ...currentRuntimeState(), baseFontSize: value });
-    updatePreferences({ baseFontSize: value });
+    solus.devicePreferences.set(baseFontSizePreference, value);
   };
 
-  const fontId = resolveMobileFontId(storedPreferences?.fontId);
+  const fontId = resolveMobileFontId(storedPreferences.fontId);
   const setFontId = (value: MobileFontId) => {
     applyThemeRuntime({ ...currentRuntimeState(), fontId: value });
-    updatePreferences({ fontId: value });
+    solus.devicePreferences.set(fontIdPreference, value);
   };
 
-  const monoFontId = resolveMobileMonoFontId(storedPreferences?.monoFontId);
+  const monoFontId = resolveMobileMonoFontId(storedPreferences.monoFontId);
   const setMonoFontId = (value: MobileMonoFontId) => {
     applyThemeRuntime({ ...currentRuntimeState(), monoFontId: value });
-    updatePreferences({ monoFontId: value });
+    solus.devicePreferences.set(monoFontIdPreference, value);
   };
 
   const setTerminalFontSize = (value: number | null) => {
-    updatePreferences({ terminalFontSize: value });
+    solus.devicePreferences.set(terminalFontSizePreference, value);
   };
 
   const setCodeFontSize = (value: number | null) => {
-    updatePreferences({ codeFontSize: value });
+    solus.devicePreferences.set(codeFontSizePreference, value);
   };
 
   const setCodeWordBreak = (value: boolean) => {
-    updatePreferences({ codeWordBreak: value });
+    solus.devicePreferences.set(codeWordBreakPreference, value);
   };
 
-  const mathRenderingEnabled = storedPreferences?.mathRenderingEnabled === true;
+  const mathRenderingEnabled = storedPreferences.mathRenderingEnabled === true;
   const setMathRenderingEnabled = (value: boolean) =>
-    updatePreferences({ mathRenderingEnabled: value });
+    solus.devicePreferences.set(mathRenderingEnabledPreference, value);
 
   const value = useMemo(
     (): AppearancePreferencesContextValue => ({
@@ -330,8 +348,8 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       systemColorsActive,
       themeVariables,
       themeVariablesByAppearance,
-      systemColorPalettes,
-      isReady,
+      systemColorPalettes: palettes,
+      isReady: true,
       setThemeIdForAppearance,
       setThemeIdForBothAppearances,
       setThemeMode,
@@ -359,8 +377,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       systemColorsActive,
       themeVariables,
       themeVariablesByAppearance,
-      systemColorPalettes,
-      isReady,
+      palettes,
       setThemeIdForAppearance,
       setThemeIdForBothAppearances,
       setThemeMode,

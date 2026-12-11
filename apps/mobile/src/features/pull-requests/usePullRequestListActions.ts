@@ -1,230 +1,142 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import * as Dialog from "../../components/ui/Dialog";
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
-  executeAtomQuery,
-  settlePromise,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, PullRequestAction } from "@t3tools/contracts";
-import { Atom, AsyncResult } from "effect/reactivity";
+  pullRequestSelectionKey,
+  type PullRequestRow,
+} from "@solus-mobile/features/prs/lib/pull-request-list";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
+import type { PrStateAction, PullRequest } from "@solus/contracts/providers";
 import { useGT, useMessages } from "gt-react-native";
-import { use, useRef, useState } from "react";
-import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import { useRef, useState } from "react";
+import * as Dialog from "../../components/ui/Dialog";
 import type { MenuProps } from "../../components/ui/Menu.types";
-import { composerPullRequests } from "../../state/pull-requests";
-import { useAtomCommand } from "../../state/use-atom-command";
-import {
-  canPerformPullRequestAction,
-  openOnProviderLabel,
-  pullRequestActionLabel,
-} from "./pullRequestActions";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import { scopedPullRequestListKey, type EnvironmentPullRequestListEntry } from "./pullRequestList";
-import { copyPullRequestLink, sharePullRequestLink } from "./pullRequestLink";
-import { pullRequestTarget } from "./usePullRequestDiff";
-import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import { solus } from "../../runtime";
 import { useOpenWorkspaceDetail } from "../layout/useOpenWorkspaceDetail";
-import { m as resolveMessage } from "../../i18n/messages";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { copyPullRequestLink, sharePullRequestLink } from "./pullRequestLink";
+import type { PullRequestParams } from "./pullRequestRef";
 
-export function usePullRequestListActions(
-  environmentIds: readonly EnvironmentId[],
-  onChanged: (
-    entry: EnvironmentPullRequestListEntry,
-    patch: Partial<EnvironmentPullRequestListEntry>,
-  ) => void,
-) {
-  const registry = use(RegistryContext);
+const STATE_ACTIONS: readonly PrStateAction[] = ["close", "reopen", "ready", "draft"];
+
+export function pullRequestRowParams(row: PullRequestRow): PullRequestParams {
+  return {
+    environmentId: row.hostId,
+    projectId: row.projectPath,
+    host: row.pr.baseRepo.host,
+    repository: `${row.pr.baseRepo.owner}/${row.pr.baseRepo.repo}`,
+    number: row.pr.number,
+  };
+}
+
+const allows = (pr: PullRequest, action: PrStateAction) =>
+  pr.capabilities.actions.includes(action) && pr.viewerPermissions.actions.includes(action);
+
+export function usePullRequestListActions(writableHostIds: ReadonlySet<string>) {
   const gt = useGT();
-  const m = useMessages();
+  const messages = useMessages();
   const selectDetail = useSelectWorkspaceDetail();
   const openDetail = useOpenWorkspaceDetail();
-  const permissionKey = JSON.stringify(environmentIds);
-  const permissionAtom = (() => {
-    const ids: readonly EnvironmentId[] = JSON.parse(permissionKey);
-    return Atom.make(
-      (get) => new Set(ids.filter((id) => get(composerPullRequests.runAction.permissionAtom(id)))),
-    );
-  })();
-  const writableEnvironments = useAtomValue(permissionAtom);
-  const run = useAtomCommand(composerPullRequests.runAction, { reportFailure: false });
   const pending = useRef(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const params = (entry: EnvironmentPullRequestListEntry) => ({
-    environmentId: String(entry.environmentId),
-    projectId: String(entry.projectId),
-    host: entry.host,
-    repository: entry.repository,
-    number: entry.number,
-    initialSummary: entry,
-  });
-  const perform = async (
-    entry: EnvironmentPullRequestListEntry,
-    action: PullRequestAction | "request-review",
-  ) => {
-    const { environmentId } = entry;
-    const terminology = sourceControlClients.get(entry.provider).changeRequest;
+  const actionLabel = (action: PrStateAction) =>
+    action === "close"
+      ? gt("Close pull request")
+      : action === "reopen"
+        ? gt("Reopen pull request")
+        : action === "ready"
+          ? gt("Mark ready for review")
+          : gt("Convert to draft");
+  const perform = async (row: PullRequestRow, action: PrStateAction) => {
     if (pending.current) return;
     pending.current = true;
-    setBusyKey(scopedPullRequestListKey(entry));
-    const result = await settlePromise(async () => {
-      const target = pullRequestTarget(params(entry));
-      const response = await executeAtomQuery(registry, composerPullRequests.detail(target), {
-        refresh: true,
-        reportFailure: false,
-      });
-      if (response._tag === "Failure") throw squashAtomCommandFailure(response);
-      const pr = response.value;
-      if (action === "request-review") {
-        if (
-          !registry.get(composerPullRequests.requestReviewers.permissionAtom(environmentId)) ||
-          pr.state !== "open" ||
-          !pr.capabilities.reviewers.request ||
-          !pr.viewerPermissions.requestReviewers
-        )
-          throw new Error(
-            gt(
-              "Review requests aren't available for this {term, select, mr {merge request} cr {change request} other {pull request}}.",
-              {
-                term: changeRequestTermKind(terminology),
-              },
-            ),
-          );
-        openDetail(
-          { name: "PullRequest", params: params(entry) },
-          { name: "PullRequestReviewers", params: params(entry) },
-        );
-        return;
-      }
-      if (
-        !registry.get(composerPullRequests.runAction.permissionAtom(environmentId)) ||
-        !canPerformPullRequestAction(pr, action)
-      )
-        throw new Error(
-          gt(
-            "This action isn't available for this {term, select, mr {merge request} cr {change request} other {pull request}}.",
-            {
-              term: changeRequestTermKind(terminology),
-            },
-          ),
-        );
-      const result = await run({ ...target, input: { ...target.input, action } });
-      if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-      if (result.value !== undefined) return;
-      onChanged(
-        entry,
-        action === "close"
-          ? { state: "closed" }
-          : action === "reopen"
-            ? { state: "open" }
-            : { isDraft: action === "draft" },
-      );
-    });
+    setBusyKey(pullRequestSelectionKey(row.hostId, row.pr));
+    const result = await settle(() =>
+      solus.pullRequestActions.setLifecycle(
+        { hostId: row.hostId, projectPath: row.projectPath, number: row.pr.number },
+        action,
+        row.pr.headSha,
+      ),
+    );
     pending.current = false;
     setBusyKey(null);
-    if (AsyncResult.isFailure(result)) {
-      const cause = squashAtomCommandFailure(result);
+    if (!result.ok)
       Dialog.alert(
-        gt(
-          "Couldn't update this {term, select, mr {merge request} cr {change request} other {pull request}}",
-          { term: changeRequestTermKind(terminology) },
-        ),
-        cause instanceof Error
-          ? (errorDisplayMessage(cause, resolveMessage) ?? cause.message)
-          : gt("Try again."),
+        gt("Couldn't update this pull request"),
+        errorDisplayMessage(result.error, messages) ?? gt("Try again."),
       );
-    }
   };
-  const select = (entry: EnvironmentPullRequestListEntry, action: string) => {
+  const select = (row: PullRequestRow, action: string) => {
+    const params = pullRequestRowParams(row);
     if (action === "open") {
-      selectDetail({ name: "PullRequest", params: params(entry) });
+      selectDetail({ name: "PullRequest", params });
       return;
     }
     if (action === "request-review") {
-      void perform(entry, action);
+      openDetail(
+        { name: "PullRequest", params },
+        { name: "PullRequestReviewers", params },
+      );
       return;
     }
     if (action === "copy") {
-      copyPullRequestLink(entry);
+      copyPullRequestLink(row.pr);
       return;
     }
     if (action === "provider") {
-      void tryOpenExternalUrl(entry.url, "pull-request");
+      void tryOpenExternalUrl(row.pr.url, "pull-request");
       return;
     }
     if (action === "share") {
-      sharePullRequestLink(entry);
+      sharePullRequestLink(row.pr);
       return;
     }
-    const supported = (["close", "reopen", "ready", "draft"] as const).find(
-      (value) => value === action,
-    );
+    const supported = STATE_ACTIONS.find((value) => value === action);
     if (!supported) return;
-    const label = pullRequestActionLabel(
-      supported,
-      sourceControlClients.get(entry.provider).changeRequest,
-      m,
-    );
-    Dialog.alert(gt("{action}?", { action: label }), `#${entry.number} · ${entry.title}`, [
+    const label = actionLabel(supported);
+    Dialog.alert(gt("{action}?", { action: label }), `#${row.pr.number} · ${row.pr.title}`, [
       { text: gt("Cancel"), style: "cancel" },
       {
         text: label,
         style: supported === "close" ? "destructive" : "default",
-        onPress: () => void perform(entry, supported),
+        onPress: () => void perform(row, supported),
       },
     ]);
   };
-  const actions = (entry: EnvironmentPullRequestListEntry): MenuProps["actions"] => {
-    const terminology = sourceControlClients.get(entry.provider).changeRequest;
+  const actions = (row: PullRequestRow): MenuProps["actions"] => {
+    const { pr } = row;
+    const writable = writableHostIds.has(row.hostId);
+    const stateAction: PrStateAction | null =
+      pr.state === "open" ? (pr.draft ? "ready" : "draft") : pr.state === "closed" ? "reopen" : null;
     return [
-      {
-        id: "open",
-        title: gt(
-          "Open {term, select, mr {merge request} cr {change request} other {pull request}}",
-          { term: changeRequestTermKind(terminology) },
-        ),
-        image: "arrow.up.right",
-      },
-      ...(writableEnvironments.has(entry.environmentId) && entry.state === "open"
+      { id: "open", title: gt("Open pull request"), image: "arrow.up.right" },
+      ...(writable &&
+      pr.state === "open" &&
+      pr.capabilities.reviewerRequests &&
+      pr.viewerPermissions.requestReviewers
+        ? [{ id: "request-review", title: gt("Request review"), image: "person.badge.plus" }]
+        : []),
+      ...(writable && stateAction && allows(pr, stateAction)
         ? [
             {
-              id: "request-review",
-              title: gt("Request review"),
-              image: "person.badge.plus",
+              id: stateAction,
+              title: actionLabel(stateAction),
+              image: stateAction === "reopen" ? "arrow.clockwise" : "pencil",
             },
-            {
-              id: entry.isDraft ? "ready" : "draft",
-              title: entry.isDraft ? gt("Mark ready for review") : gt("Convert to draft"),
-              image: "pencil",
-            },
+          ]
+        : []),
+      ...(writable && pr.state === "open" && allows(pr, "close")
+        ? [
             {
               id: "close",
-              title: pullRequestActionLabel("close", terminology, m),
+              title: actionLabel("close"),
               image: "xmark",
               attributes: { destructive: true },
             },
           ]
-        : writableEnvironments.has(entry.environmentId) && entry.state === "closed"
-          ? [
-              {
-                id: "reopen",
-                title: pullRequestActionLabel("reopen", terminology, m),
-                image: "arrow.clockwise",
-              },
-            ]
-          : []),
-      {
-        id: "share",
-        title: gt("Share…"),
-        image: "square.and.arrow.up",
-      },
+        : []),
+      { id: "share", title: gt("Share…"), image: "square.and.arrow.up" },
       { id: "copy", title: gt("Copy link"), image: "link" },
-      {
-        id: "provider",
-        title: openOnProviderLabel(entry.provider, m),
-        image: "safari",
-      },
+      { id: "provider", title: gt("Open on GitHub"), image: "safari" },
     ];
   };
   return { actions, select, busyKey };

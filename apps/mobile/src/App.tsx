@@ -1,4 +1,5 @@
-import { startSolus, useSolusShellCachesRead } from "./solus/runtime";
+import { startSolus, useSolusShellCachesRead } from "./runtime";
+import { hostsState } from "./features/layout/workspace/host-stores";
 import * as Linking from "expo-linking";
 import * as SplashScreen from "expo-splash-screen";
 import { requireNativeModule } from "expo";
@@ -18,16 +19,10 @@ import {
   type NavigationAction,
   type NavigationState,
 } from "@react-navigation/native";
-import { pipe } from "effect/Function";
 
-import { RegistryContext } from "@effect/atom-react";
-import { ProjectChipIconRasterizer } from "./native/ProjectChipIconImages";
 import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet";
 import * as Dialog from "./components/ui/Dialog";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator";
-import { CloudAuthProvider } from "./features/cloud/CloudAuthProvider";
-import { prepareNativeShowcaseCapture } from "./features/showcase/nativeShowcaseScene";
-import { installShowcaseCapture } from "./features/showcase/ShowcaseCaptureCoordinator";
 import {
   presentPendingIncomingShare,
   pruneIncomingShareImports,
@@ -47,14 +42,11 @@ import {
   installAppearanceRuntime,
   useAppearancePreferences,
 } from "./features/settings/appearance/AppearancePreferencesProvider";
-import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
+import { RootStack, workspaceLocationFromState } from "./Stack";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { DEFAULT_LOCALE } from "./i18n/locales";
-import { appAtomRegistry } from "./state/atom-registry";
 import { OverlayPortalHost } from "./components/ui/OverlayPortal";
 import { shouldHandleAppLink, restoreDraftLinkState } from "./lib/appLinking";
-import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
-import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
 import {
   pairingFormLinkAction,
   startDevAutoConnect,
@@ -99,17 +91,11 @@ import {
   linkToRootPath,
   rootNavigationRef,
 } from "./lib/rootNavigation";
-import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
-import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
 import { installAppUpdateChecks } from "./features/updates/app-updates";
 import { appSignInLinkOf } from "@solus-mobile/features/settings/app-sign-in";
-import { AppSignInCoordinator } from "./solus/AppSignInSheet";
+import { AppSignInCoordinator } from "./features/settings/outside-apps/AppSignInSheet";
 
 import "../global.css";
-
-if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
-  prepareNativeShowcaseCapture();
-}
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 markStart("app_module");
@@ -128,22 +114,17 @@ const linkingConfig = {
 } as const;
 
 function getAppStateFromPath(path: string, options: Parameters<typeof getStateFromPath>[1]) {
-  return pipe(
-    getStateFromPath(path, options),
-    (state) => restoreDraftLinkState(state, path),
-    (state) => restoreSettingsLinkState(state, settingsLinkPage()),
-    takeThreadPromptLink,
-    takeNewTaskPromptLink,
-    withoutPairingTarget,
-    startDevAutoConnect,
-    takeScheduledTaskNewLink,
+  const state = restoreSettingsLinkState(
+    restoreDraftLinkState(getStateFromPath(path, options), path),
+    settingsLinkPage(),
   );
+  return startDevAutoConnect(withoutPairingTarget(takeNewTaskPromptLink(takeThreadPromptLink(state))));
 }
 
 const appLinking = {
   prefixes: [Linking.createURL("/"), "solus://", "solus-dev://", "solus-preview://"],
   config: { initialRouteName: "Home" },
-  filter: (url: string) => !appSignInLinkOf(url) && shouldHandleAppLink(url, hasCloudPublicConfig()),
+  filter: (url: string) => !appSignInLinkOf(url) && shouldHandleAppLink(url),
   getInitialURL: async () => {
     const url = await Linking.getInitialURL();
     return url && !appSignInLinkOf(url) ? url : await launchWorkspaceURL();
@@ -184,8 +165,6 @@ function handleNavigationStateChange(state: NavigationState | undefined): void {
   if (state.routes[state.index]?.name !== "Home") settleLaunchSplashHomeRows();
   setAgentNotificationPathname(workspaceLocationFromState(state).pathname);
   recordAppShortcutNavigationState(state);
-  pruneNewTaskFlowStates(state);
-  pruneNewTaskBranchCheckouts(state);
   pruneIncomingShareImports(state);
 }
 
@@ -222,16 +201,13 @@ function installAfterFirstPaint(install: () => () => void): () => void {
 }
 
 const appServiceDisposers = [
-  startSolus(),
+  startSolus((error) => hostsState.settleStartup(error)),
   installUiRuntimeMemoryWarningGc(),
   installAppearanceRuntime(),
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath),
   installAppShortcuts(linkToAppPath),
   installAfterFirstPaint(() => installAppUpdateChecks()),
-  ...(process.env.EXPO_PUBLIC_SHOWCASE === "1"
-    ? [installShowcaseCapture(rootPathnameFromState)]
-    : []),
 ];
 disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.hot, () => {
   for (const dispose of appServiceDisposers) dispose();
@@ -247,13 +223,11 @@ function SplashScreenCoordinator() {
   const [waitEnded, setWaitEnded] = useState(false);
   const hidden = useRef(false);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the limit on how long the native splash screen waits for cached shells and their rows
   useEffect(() => {
     const timer = setTimeout(() => setWaitEnded(true), SPLASH_WAIT_MS);
     return () => clearTimeout(timer);
   }, []);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hides the native splash screen once preferences have loaded and the cached rows are laid out
   useEffect(() => {
     const canHide = splashCanHide({
       preferencesReady: isReady,
@@ -274,7 +248,6 @@ function SplashScreenCoordinator() {
 function QuickActionsLanguage() {
   const locale = useLocale();
   const publishedLocale = useRef(DEFAULT_LOCALE);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the launcher keeps quick action titles from the last publish, so a language switch republishes them
   useEffect(() => {
     if (Platform.OS !== "android" || publishedLocale.current === locale) return;
     publishedLocale.current = locale;
@@ -285,15 +258,11 @@ function QuickActionsLanguage() {
 
 export default function App() {
   return (
-    <RegistryContext.Provider value={appAtomRegistry}>
-      <CloudAuthProvider>
-        <AppearancePreferencesProvider>
-          <I18nProvider>
-            <AppContent />
-          </I18nProvider>
-        </AppearancePreferencesProvider>
-      </CloudAuthProvider>
-    </RegistryContext.Provider>
+    <AppearancePreferencesProvider>
+      <I18nProvider>
+        <AppContent />
+      </I18nProvider>
+    </AppearancePreferencesProvider>
   );
 }
 
@@ -301,7 +270,6 @@ function AppContent() {
   const { themeAppearance } = useAppearancePreferences();
   const navigationTheme = useMobileNavigationTheme();
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- matches the Android navigation bar to the app theme, as StatusBar does for the status bar
   useEffect(() => {
     if (Platform.OS !== "android") return;
     void requireNativeModule<{ setNavigationBarStyle(light: boolean): Promise<void> }>(
@@ -331,7 +299,6 @@ function AppContent() {
                 <ConnectDeviceApprovalCoordinator />
                 <AppSignInCoordinator />
                 <ThreadArrangementHost />
-                <ProjectChipIconRasterizer />
               </NativeLayoutMetricsProvider>
             </GlobalVoiceInputControl>
             <OverlayPortalHost />

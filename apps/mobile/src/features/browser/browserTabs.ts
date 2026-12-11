@@ -1,19 +1,4 @@
-import type { PreviewSessionSnapshot } from "@t3tools/contracts";
-import { isLoopbackHost } from "@t3tools/shared/preview";
-import { msg } from "gt-react-native";
-
-import { m, type MessageResolver } from "../../i18n/messages";
-
-export { browserTabUrl } from "./browserTabValues";
-import { browserTabTitleValue, latestTabBy } from "./browserTabValues";
-
-export function latestBrowserTab(tabs: ReadonlyArray<PreviewSessionSnapshot>) {
-  return latestTabBy(tabs, (tab) => tab.updatedAt);
-}
-
-export function browserTabTitle(tab: PreviewSessionSnapshot, resolve: MessageResolver = m) {
-  return browserTabTitleValue(tab, () => resolve(msg("New tab")));
-}
+import { isLoopbackHost } from "@solus/contracts/outside-apps";
 
 export function loopbackUrlForDevice(value: string): string | null {
   try {

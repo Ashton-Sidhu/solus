@@ -1,13 +1,13 @@
-import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
-import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
+import { findSearchTokenRanges, splitSearchText } from "@solus-mobile/lib/shared/paletteSearch";
 
 import { useGT } from "gt-react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
+import type { SessionSearchMatch } from "../keyboard/session-search";
 
 export function ThreadSearchMatchExcerpt(props: {
-  readonly match: EnvironmentThreadSearchMatch;
+  readonly match: Pick<SessionSearchMatch, "snippet" | "source">;
   readonly query: string;
   readonly selected?: boolean;
   readonly compact?: boolean;

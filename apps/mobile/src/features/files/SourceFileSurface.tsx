@@ -1,10 +1,8 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { T, useGT } from "gt-react-native";
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import { settle } from "@solus-mobile/lib/settle";
 import type { ComponentType } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -26,7 +24,7 @@ import {
 } from "../diffs/nativeReviewDiffSurface";
 import { createNativeReviewDiffTheme } from "../review/nativeReviewDiffAdapter";
 import { renderVisibleWhitespace } from "../review/reviewDiffRendering";
-import type { HighlightedToken } from "../../lib/highlights";
+import type { HighlightedLines, HighlightedToken } from "../../lib/highlights";
 import { cn } from "../../lib/cn";
 import type { ResolvedMobileCodeSurface } from "../../lib/appearancePreferences";
 import { useAppearanceCodeSurface } from "../settings/appearance/useAppearanceCodeSurface";
@@ -44,7 +42,7 @@ import {
   prepareSourceFileDocument,
   selectableSourceHtml,
 } from "./source-file-document";
-import { sourceHighlightAtom } from "./sourceHighlightingState";
+import { useSourceHighlight } from "./sourceHighlightingState";
 
 interface SourceFileSurfaceProps {
   readonly contents: string;
@@ -57,7 +55,20 @@ interface SourceFileSurfaceProps {
   readonly onRefresh?: () => Promise<void> | void;
 }
 
-type SourceHighlightStatus = "highlighting" | "ready" | "error";
+type SourceHighlightStatus = ReturnType<typeof useSourceHighlight>["status"];
+
+const NO_NATIVE_TOKENS_JSON = JSON.stringify(buildNativeSourceTokens(null));
+const nativeTokensJsonByLines = new WeakMap<HighlightedLines, string>();
+
+function nativeSourceTokensJson(tokens: HighlightedLines | null): string {
+  if (tokens === null) return NO_NATIVE_TOKENS_JSON;
+  let json = nativeTokensJsonByLines.get(tokens);
+  if (json === undefined) {
+    json = JSON.stringify(buildNativeSourceTokens(tokens));
+    nativeTokensJsonByLines.set(tokens, json);
+  }
+  return json;
+}
 
 const HighlightedSourceLine = function HighlightedSourceLine(props: {
   readonly codeSurface: ResolvedMobileCodeSurface;
@@ -158,18 +169,11 @@ function useSourceFileModel(props: SourceFileSurfaceProps) {
     props.initialLine !== null && props.initialLine !== undefined && props.initialLine > 0
       ? Math.min(Math.floor(props.initialLine) - 1, Math.max(0, lines.length - 1))
       : null;
-  const highlightAtom = sourceHighlightAtom({
+  const { status, tokens } = useSourceHighlight({
     path: props.path,
     contents: normalizedContents,
     theme,
   });
-  const highlightResult = useAtomValue(highlightAtom);
-  const tokens = AsyncResult.isSuccess(highlightResult) ? highlightResult.value : null;
-  const status: SourceHighlightStatus = AsyncResult.isFailure(highlightResult)
-    ? "error"
-    : AsyncResult.isSuccess(highlightResult)
-      ? "ready"
-      : "highlighting";
 
   return { normalizedContents, lines, rowsJson, status, targetIndex, theme, tokens };
 }
@@ -197,7 +201,7 @@ function useSourceFileRefresh(onRefresh: SourceFileSurfaceProps["onRefresh"]) {
       return;
     }
     setIsPullRefreshing(true);
-    await settlePromise(async () => onRefresh());
+    await settle(async () => onRefresh());
     setIsPullRefreshing(false);
   };
   return { isPullRefreshing, handlePullToRefresh };
@@ -218,12 +222,16 @@ function NativeSourceFileSurface(
   const { width: viewportWidth } = useWindowDimensions();
   const { rowsJson, status, targetIndex, tokens } = useSourceFileModel(props);
   const { isPullRefreshing, handlePullToRefresh } = useSourceFileRefresh(onRefresh);
-  const tokensJson = JSON.stringify(buildNativeSourceTokens(tokens));
-  const selectedRowIdsJson = JSON.stringify(
-    targetIndex === null ? [] : [nativeSourceRowId(targetIndex)],
+  const tokensJson = nativeSourceTokensJson(tokens);
+  const selectedRowIdsJson = useMemo(
+    () => JSON.stringify(targetIndex === null ? [] : [nativeSourceRowId(targetIndex)]),
+    [targetIndex],
   );
-  const themeJson = JSON.stringify(createNativeReviewDiffTheme(themeAppearance, themeId, appTheme));
-  const styleJson = JSON.stringify(nativeSourceStyle);
+  const themeJson = useMemo(
+    () => JSON.stringify(createNativeReviewDiffTheme(themeAppearance, themeId, appTheme)),
+    [themeAppearance, themeId, appTheme],
+  );
+  const styleJson = useMemo(() => JSON.stringify(nativeSourceStyle), [nativeSourceStyle]);
   const contentWidth = codeWordBreak
     ? Math.max(240, viewportWidth - codeSurface.gutterWidth - 24)
     : NATIVE_SOURCE_CONTENT_WIDTH;
@@ -280,7 +288,6 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
   const usesWebSelection = props.selectable === true && Platform.OS === "android";
   const usesTextSelection = props.selectable === true && !usesWebSelection;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list to the target line and cancels a pending jump when the file changes
   useLayoutEffect(() => {
     if (targetIndex === null || !usesLineList) {
       return;

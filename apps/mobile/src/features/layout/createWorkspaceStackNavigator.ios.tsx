@@ -21,7 +21,6 @@ import {
   type NativeStackTypeBag,
 } from "@react-navigation/native-stack";
 import { Fragment, use, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { withKnownPullRequestSummary } from "../../state/use-thread-pr";
 import {
   currentWorkspaceSelections,
   workspaceSelectionCheck,
@@ -31,7 +30,6 @@ import { Platform, StyleSheet, View } from "react-native";
 import { Split, Stack, type SplitHostCommands } from "react-native-screens";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { INSPECTOR_MIN_MAIN_WIDTH, nativeSidebarColumnWidth } from "../../lib/layout";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { WorkspaceTabsProvider, useWorkspaceTabs } from "./workspace/WorkspaceTabsContext";
@@ -303,10 +301,7 @@ function WorkspaceColumns(
     "threadId" in threadParams &&
     typeof threadParams.environmentId === "string" &&
     typeof threadParams.threadId === "string"
-      ? scopedThreadKey(
-          EnvironmentId.make(threadParams.environmentId),
-          ThreadId.make(threadParams.threadId),
-        )
+      ? scopedThreadKey(threadParams.environmentId, threadParams.threadId)
       : null;
   const handleNativeDismiss = (key: string, native: boolean) => {
     setScreens((current) => ({
@@ -513,7 +508,6 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
             ? (workspaceTabPage(props.state, tab, currentWorkspaceSelections(), {
                 columns: workspaceTabColumns(Platform.OS, tab, layout.usesSplitView),
                 check: workspaceSelectionCheck,
-                seedPullRequest: withKnownPullRequestSummary,
               }) as Route | undefined)
             : undefined;
           const detail = headerOnly ? (page ? [page] : []) : projection.detail;

@@ -1,7 +1,7 @@
-import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+import type { VoiceInputState } from "./voice-types";
 
 export type VoiceComposerPresentation = {
   readonly leadingAction: "cancel" | null;
@@ -61,7 +61,6 @@ export function resolveVoiceComposerPresentation(
       };
     }
     case "transcribing":
-    case "post-processing":
       return {
         leadingAction: "cancel",
         trailingAction: "confirm",

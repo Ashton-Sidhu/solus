@@ -1,6 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId } from "@t3tools/contracts";
-import { normalizePreviewUrl } from "@t3tools/shared/preview";
+import { normalizePreviewUrl } from "@solus-mobile/lib/shared/preview";
 import { msg, useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
@@ -11,7 +10,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { m } from "../../i18n/messages";
 
-import { solus } from "../../solus/runtime";
+import { solus } from "../../runtime";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { BrowserChrome } from "./BrowserBar";
 import { localPreviewUrlForDevice } from "./browserTabs";
@@ -26,7 +25,7 @@ export function LocalPreviewRouteScreen({ route }: LocalPreviewRouteScreenProps)
   const navigation = useNavigation();
   return (
     <LocalPreviewScreen
-      environmentId={EnvironmentId.make(route.params.environmentId)}
+      environmentId={route.params.environmentId}
       url={route.params.url}
       onClose={() => navigation.goBack()}
     />
@@ -34,7 +33,7 @@ export function LocalPreviewRouteScreen({ route }: LocalPreviewRouteScreenProps)
 }
 
 export function LocalPreviewScreen(props: {
-  readonly environmentId: EnvironmentId;
+  readonly environmentId: string;
   readonly url: string;
   readonly onClose: () => void;
   readonly onMaximize?: (url: string) => void;

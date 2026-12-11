@@ -1,35 +1,23 @@
-import {
-  resolveProviderSkillSourceKind,
-  type ProviderSkillSourceKind,
-} from "@t3tools/client-runtime/providerSkills";
-import type {
-  EnvironmentId,
-  EnvironmentMachineKind,
-  PullRequestContextMetadata,
-  ScopedThreadRef,
-  ServerProviderSkill,
-  ServerProviderSlashCommand,
-} from "@t3tools/contracts";
-import type { ComposerTriggerKind } from "@t3tools/shared/composerTrigger";
+import type { ComposerTriggerKind } from "@solus-mobile/lib/shared/composerTrigger";
 import { msg, useMessages } from "gt-react-native";
 import { memo } from "react";
 import { Pressable, ScrollView, StyleSheet, View, type ViewStyle } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
-import { ProviderIcon } from "../../components/ProviderIcon";
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
-import type { ModelOption } from "../../lib/modelOptions";
+import type { ComposerPullRequest } from "../../lib/composerPullRequests";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
+import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
+import { useComposerCommandMenu, type ComposerCommandMenuInput } from "./use-composer-command-menu";
 export type ComposerCommandItem =
   | {
       readonly id: string;
       readonly type: "pull-request";
-      readonly pullRequest: PullRequestContextMetadata;
+      readonly pullRequest: ComposerPullRequest;
       readonly label: string;
       readonly description: string;
     }
@@ -44,16 +32,9 @@ export type ComposerCommandItem =
     }
   | {
       readonly id: string;
-      readonly type: "thread";
-      readonly thread: ScopedThreadRef;
-      readonly label: string;
-      readonly description: string;
-    }
-  | {
-      readonly id: string;
-      readonly type: "environment";
-      readonly environmentId: EnvironmentId;
-      readonly machine: EnvironmentMachineKind;
+      readonly type: "session";
+      readonly hostId: string;
+      readonly sessionId: string;
       readonly label: string;
       readonly description: string;
     }
@@ -61,27 +42,6 @@ export type ComposerCommandItem =
       readonly id: string;
       readonly type: "slash-command";
       readonly command: string;
-      readonly label: string;
-      readonly description: string;
-    }
-  | {
-      readonly id: string;
-      readonly type: "provider-slash-command";
-      readonly command: ServerProviderSlashCommand;
-      readonly label: string;
-      readonly description: string;
-    }
-  | {
-      readonly id: string;
-      readonly type: "skill";
-      readonly skill: ServerProviderSkill;
-      readonly label: string;
-      readonly description: string;
-    }
-  | {
-      readonly id: string;
-      readonly type: "model";
-      readonly option: ModelOption;
       readonly label: string;
       readonly description: string;
     };
@@ -112,31 +72,16 @@ function PopoverSurface(props: { readonly children: React.ReactNode; readonly st
   );
 }
 
-const SKILL_SOURCE_SYMBOL_BY_KIND: Record<ProviderSkillSourceKind, AppSymbolName> = {
-  app: "square.grid.2x2",
-  repo: "folder",
-  project: "folder",
-  personal: "person.crop.circle",
-  system: "gearshape",
-  other: "cube",
-};
-
 function itemIcon(item: ComposerCommandItem): AppSymbolName | null {
   switch (item.type) {
     case "pull-request":
       return pullRequestStatus(item.pullRequest).icon;
     case "slash-command":
-    case "provider-slash-command":
       return "terminal";
-    case "skill":
-      return SKILL_SOURCE_SYMBOL_BY_KIND[resolveProviderSkillSourceKind(item.skill)];
     case "path":
-    case "model":
       return null;
-    case "thread":
+    case "session":
       return "text.bubble";
-    case "environment":
-      return ENVIRONMENT_MACHINE_SYMBOLS[item.machine];
   }
 }
 
@@ -150,8 +95,6 @@ function groupLabel(
       return resolve(msg("Pull requests"));
     case "slash-command":
       return resolve(msg("Commands"));
-    case "skill":
-      return resolve(msg("Skills"));
     case "path":
       return items.every((item) => item.type === "path")
         ? resolve(msg("Files"))
@@ -174,8 +117,6 @@ function emptyText(
       return resolve(msg("No matching pull requests."));
     case "path":
       return resolve(msg("No matching mentions."));
-    case "skill":
-      return resolve(msg("No skills found."));
     case "slash-command":
       return resolve(msg("No matching commands."));
     default:
@@ -187,7 +128,6 @@ const CommandRow = memo(function CommandRow(props: {
   readonly item: ComposerCommandItem;
   readonly onPress: () => void;
   readonly isLast: boolean;
-  readonly isSlashSkill: boolean;
 }) {
   const iconName = itemIcon(props.item);
 
@@ -200,12 +140,6 @@ const CommandRow = memo(function CommandRow(props: {
     >
       {props.item.type === "path" ? (
         <PierreEntryIcon path={props.item.path} kind={props.item.kind} size={16} />
-      ) : props.item.type === "model" ? (
-        <ProviderIcon
-          iconUrl={props.item.option.providerIconUrl}
-          provider={props.item.option.providerDriver}
-          size={16}
-        />
       ) : iconName ? (
         <SymbolView
           name={iconName}
@@ -221,18 +155,11 @@ const CommandRow = memo(function CommandRow(props: {
       <Text
         className={cn(
           "shrink-0 text-base font-t3-medium text-foreground",
-          props.item.type === "thread" && "max-w-[45%]",
+          props.item.type === "session" && "max-w-[45%]",
         )}
         numberOfLines={1}
       >
-        {props.isSlashSkill && props.item.type === "skill" ? (
-          <>
-            <Text className="text-foreground-muted">skill:</Text>
-            {props.item.skill.name}
-          </>
-        ) : (
-          props.item.label
-        )}
+        {props.item.label}
       </Text>
       {props.item.description ? (
         <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
@@ -270,7 +197,6 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
               item={item}
               onPress={() => props.onSelect(item)}
               isLast={index === props.items.length - 1}
-              isSlashSkill={props.triggerKind === "slash-command" && item.type === "skill"}
             />
           ))}
         </ScrollView>
@@ -282,5 +208,29 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
         </View>
       )}
     </PopoverSurface>
+  );
+});
+
+export const ComposerCommandMenu = memo(function ComposerCommandMenu(
+  props: ComposerCommandMenuInput & { readonly hidden: boolean },
+) {
+  const menu = useComposerCommandMenu(props);
+  if (
+    props.hidden ||
+    !menu.trigger ||
+    (menu.items.length === 0 && menu.trigger.kind !== "pull-request")
+  ) {
+    return null;
+  }
+  return (
+    <ComposerPopoverAnchor>
+      <ComposerCommandPopover
+        items={menu.items}
+        triggerKind={menu.trigger.kind}
+        isLoading={menu.isLoading}
+        error={menu.error}
+        onSelect={menu.onSelect}
+      />
+    </ComposerPopoverAnchor>
   );
 });

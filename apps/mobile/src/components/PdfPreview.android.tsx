@@ -1,11 +1,7 @@
 import { FilePasswordPrompt } from "../features/files/FilePasswordPrompt";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import { Atom, AsyncResult } from "effect/reactivity";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { msg, useGT } from "gt-react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import Pdf from "react-native-pdf-jsi";
 
@@ -15,35 +11,49 @@ import { m } from "../i18n/messages";
 import { tryOpenExternalUrl } from "../lib/openExternalUrl";
 import { ControlPill } from "./ui/ControlPill";
 
-const preparedPdfAtom = Atom.family((uri: string) =>
-  Atom.make(
-    Effect.acquireRelease(
-      Effect.tryPromise({
-        try: (signal) => {
-          const prepared = preparePdfPreview(uri, signal);
-          signal.addEventListener("abort", () => {
-            void prepared.then(
-              (file) => file?.dispose(),
-              () => undefined,
-            );
-          });
-          return prepared;
-        },
-        catch: (cause) =>
-          cause instanceof Error
-            ? (errorDisplayMessage(cause, m) ?? cause.message)
-            : m(msg("The PDF could not be loaded.")),
-      }).pipe(
-        Effect.filterOrElse(
-          (file) => file !== null,
-          () => Effect.interrupt,
-        ),
-        Effect.interruptible,
-      ),
-      (file) => Effect.sync(file.dispose),
-    ),
-  ).pipe(Atom.withLabel(`android-pdf-preview:${uri}`)),
-);
+type PreparedPdf = NonNullable<Awaited<ReturnType<typeof preparePdfPreview>>>;
+
+interface PdfLoad {
+  readonly attempt: number;
+  readonly file: PreparedPdf | null;
+  readonly error: string | null;
+}
+
+function usePreparedPdf(uri: string) {
+  const [attempt, setAttempt] = useState(0);
+  const [load, setLoad] = useState<PdfLoad | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    let file: PreparedPdf | null = null;
+    void preparePdfPreview(uri, controller.signal).then(
+      (prepared) => {
+        if (controller.signal.aborted) return prepared?.dispose();
+        if (prepared === null) return;
+        file = prepared;
+        setLoad({ attempt, file: prepared, error: null });
+      },
+      (cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setLoad({
+          attempt,
+          file: null,
+          error:
+            cause instanceof Error
+              ? (errorDisplayMessage(cause, m) ?? cause.message)
+              : m(msg("The PDF could not be loaded.")),
+        });
+      },
+    );
+    return () => {
+      controller.abort();
+      file?.dispose();
+    };
+  }, [uri, attempt]);
+  return {
+    load: load?.attempt === attempt ? load : null,
+    retry: () => setAttempt((value) => value + 1),
+  };
+}
 
 export function PdfPreview(props: { readonly uri: string }) {
   return <PdfPreviewSession key={props.uri} uri={props.uri} />;
@@ -51,11 +61,9 @@ export function PdfPreview(props: { readonly uri: string }) {
 
 function PdfPreviewSession(props: { readonly uri: string }) {
   const gt = useGT();
-  const atom = preparedPdfAtom(props.uri);
-  const prepared = useAtomValue(atom);
-  const refresh = useAtomRefresh(atom);
+  const { load, retry } = usePreparedPdf(props.uri);
   const [unrenderable, setUnrenderable] = useState<unknown>(null);
-  const file = prepared._tag === "Success" && !prepared.waiting ? prepared.value : null;
+  const file = load?.file ?? null;
   const [challenge, setChallenge] = useState<{ file: typeof file; incorrect: boolean } | null>(
     null,
   );
@@ -63,9 +71,7 @@ function PdfPreviewSession(props: { readonly uri: string }) {
   const error =
     file !== null && unrenderable === file
       ? gt("The PDF could not be rendered. It may be damaged.")
-      : prepared._tag === "Failure" && !prepared.waiting
-        ? Option.getOrElse(AsyncResult.error(prepared), () => gt("The PDF could not be loaded."))
-        : null;
+      : (load?.error ?? null);
   const localUri = file?.uri ?? null;
 
   if (error) {
@@ -73,7 +79,7 @@ function PdfPreviewSession(props: { readonly uri: string }) {
       <View className="flex-1 gap-4 bg-card">
         <FilePreviewNotice title={gt("Could not load PDF")}>{error}</FilePreviewNotice>
         <View className="items-center">
-          <ControlPill label={gt("Try again")} variant="pill" onPress={refresh} />
+          <ControlPill label={gt("Try again")} variant="pill" onPress={retry} />
         </View>
       </View>
     );

@@ -1,5 +1,5 @@
 import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
-import { clearActiveHistoryLoading } from "@t3tools/client-runtime/state/thread-history-merge"
+import { clearHistoryLoading } from './lib/history-meta'
 import type { MobileSessionCache } from "../threads/session-cache"
 import type { IssueSnapshot } from '@solus/contracts/task-types'
 import { startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPage } from '@solus/contracts/session-history'
@@ -23,7 +23,7 @@ import type { WorkPolicy } from '@solus/contracts/host-policies'
 import { isPermissionModeAbove, isPolicyRefusalCode, type PolicyRefusalCode } from '@solus/contracts/policy'
 import { resourceAllows } from '@solus/contracts/permissions'
 import type { HostConnection } from '../hosts/host-connections'
-import type { User, UserId } from '@solus/contracts/user'
+import { userKey, type User, type UserId } from '@solus/contracts/user'
 import { otherAuthor, requestWaitsOn } from './lib/turn-author'
 import {
   conversationContext,
@@ -44,7 +44,8 @@ import { hasHostCapability } from '@solus/client-core/host-capabilities'
 import type { ClipboardAttachmentRef } from '@solus/client-core/attachment-clipboard'
 import { referencedAttachments, refsOnHost } from './lib/pasted-attachments'
 import type { AgentPlanAwaiting } from './lib/agent-plans'
-import { TranscriptModel, type TranscriptItem } from './lib/transcript-model'
+import { RequestAnswers } from './lib/pending-requests'
+import { TranscriptModel, type TranscriptChanges, type TranscriptItem } from './lib/transcript-model'
 import { OpenTiming, type OpenPaintSource } from './lib/open-timing'
 import { readsThreadGoal, SessionGoal } from './lib/session-goal'
 import { LARGE_SESSION_BYTES } from '../threads/history-prefetch'
@@ -97,7 +98,7 @@ export interface ConversationDeps {
   attachmentIo?: AttachmentIo
   runHosts?: Pick<SessionRunHosts, 'noteMeta' | 'noteTurnSettled' | 'promptFields' | 'opened' | 'prepareNewerCopy'>
   cloudHistory?: Pick<CloudHistory, 'read' | 'readCachedSync' | 'isCopy' | 'readOlder' | 'find' | 'noteFindWindow'>
-  onChange(changes: { items: string[]; order: boolean; meta: boolean }): void
+  onChange(changes: TranscriptChanges): void
 }
 
 const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'activity', 'session_project', 'session_continuation', 'session_workspace', 'goal_updated', 'goal_cleared'])
@@ -138,7 +139,7 @@ interface SendPromptOptions {
   permissionMode?: PermissionMode
   delivery?: 'queue' | 'steer'
   clientPromptId?: string
-  pendingMessage?: { messageId: string; commandId: string; createdAt: string }
+  showsPendingText?: boolean
   onAccepted?: () => void
   onSubmitted?: (clientPromptId: string) => void
   onQueued?: (clientPromptId: string) => void
@@ -173,6 +174,7 @@ export class ConversationController {
   }
 
   model: TranscriptModel
+  private flushedModel: TranscriptModel | null = null
   retained = false
   phase: ConversationPhase = { kind: 'loading' }
   run: ConversationRun
@@ -181,7 +183,7 @@ export class ConversationController {
   private uploads: InFlightUpload[] = []
   private attachmentOrder: string[] = []
   private lastLoadedPage: SessionHistoryPage | null = null
-  pendingText: { messageId: string; commandId: string; createdAt: string; text: string } | null = null
+  pendingText: { messageId: string; createdAt: string; text: string } | null = null
 
   private presentPendingText(): void {
     const pending = this.pendingText
@@ -237,6 +239,7 @@ export class ConversationController {
   private hasHostHistory = false
   private readonly settledTurnIds = new Set<string>()
   readonly threadGoal = new SessionGoal()
+  readonly requestAnswers = new RequestAnswers()
 
   constructor(readonly target: ConversationTarget, private readonly deps: ConversationDeps) {
     this.attachments = target.newSession?.attachments ?? []
@@ -246,6 +249,7 @@ export class ConversationController {
     this.threadProvider = target.record?.provider ?? null
     this.carried = target.record ? target.carriedTranscript ?? null : null
     this.model = this.carried ?? new TranscriptModel(this.run.sessionId)
+    this.flushedModel = this.model
     if (target.record?.execution) this.applyExecution(target.record.execution)
     if (this.carried && deps.cloudHistory?.isCopy(this.carried)) this.cloudRead = { kind: 'ready' }
     const { connection } = deps
@@ -298,6 +302,18 @@ export class ConversationController {
         if (!this.modelPicked) Object.assign(this.run, newSessionModel(this.run.provider, this.settings, this.agents.find((agent) => agent.id === this.run.provider)))
         this.settleRun()
       }
+      this.flush(true)
+    }))
+    const userKeyOf = () => {
+      const id = connection.facts.value('serverInfo')?.user?.id
+      return id ? userKey(id) : null
+    }
+    let userId = userKeyOf()
+    this.cleanups.push(connection.facts.subscribe((key) => {
+      if (key !== 'serverInfo') return
+      const next = userKeyOf()
+      if (next === userId) return
+      userId = next
       this.flush(true)
     }))
     connection.facts.ensure('policy')
@@ -924,7 +940,7 @@ export class ConversationController {
       if (current()) model.history = { ...model.history, error: error instanceof Error ? error.message : 'Could not load activity.' }
       return true
     } finally {
-      model.history = clearActiveHistoryLoading(before, model.history)
+      model.history = clearHistoryLoading(before, model.history)
       if (current()) this.flush(true)
     }
   }
@@ -965,7 +981,7 @@ export class ConversationController {
         model.history = { ...model.history, error: error instanceof Error ? error.message : 'Could not load earlier turns.' }
       }
     } finally {
-      if (!beforeInsert) model.history = clearActiveHistoryLoading(cursor, model.history)
+      if (!beforeInsert) model.history = clearHistoryLoading(cursor, model.history)
       if (!this.closed && generation === this.loadGeneration && this.model === model) this.flush(true)
     }
   }
@@ -1025,7 +1041,8 @@ export class ConversationController {
     const attachments = this.attachments
     const orderRank = new Map(this.attachmentOrder.map((id, index) => [id, index]))
     if (!prompt && attachments.length === 0 && waiting.length === 0) return { messageId: null, delivered: Promise.resolve() }
-    const clientPromptId = options.pendingMessage?.messageId ?? options.clientPromptId ?? this.deps.uuid()
+    const clientPromptId = options.clientPromptId ?? this.deps.uuid()
+    const submittedAt = Date.now()
     const busy = isSessionBusyStatus(this.model.status)
     const statusBefore = this.model.status
     if (options.permissionMode) this.run.permissionMode = options.permissionMode
@@ -1035,10 +1052,10 @@ export class ConversationController {
     this.presentPendingText()
     const waitsForTurn = busy || this.queue.entries.length > 0 || this.queue.held
     const connected = this.deps.connection.state.readiness === 'ready'
-    if (options.pendingMessage && !connected && !waitsForTurn && !attachments.length && !waiting.length) {
-      this.pendingText = { ...options.pendingMessage, text: prompt }
+    if (options.showsPendingText && !connected && !waitsForTurn && !attachments.length && !waiting.length) {
+      this.pendingText = { messageId: clientPromptId, createdAt: new Date(submittedAt).toISOString(), text: prompt }
     } else {
-      const createdAtMs = options.pendingMessage ? Date.parse(options.pendingMessage.createdAt) : undefined
+      const createdAtMs = options.showsPendingText ? submittedAt : undefined
       const initialAttachments = [
         ...uploadedMessageAttachments(attachments),
         ...waiting.flatMap(({ video, preview, file }): MessageAttachment[] => {
@@ -1565,6 +1582,24 @@ export class ConversationController {
     this.flush()
   }
 
+  respondToPermission(questionId: string, optionId: string, feedback?: string): Promise<boolean> {
+    const permission = this.model.permissions.find((request) => request.questionId === questionId)
+    if (!this.mayApprove || !permission || permission.expired || this.requestWaitsOn(permission) ||
+      !permission.options.some((option) => option.id === optionId)) return Promise.resolve(false)
+    return this.requestAnswers.run(questionId, () => this.answerPermission(questionId, optionId, feedback),
+      () => this.model.permissions.some((request) => request.questionId === questionId && !request.expired))
+  }
+
+  respondToQuestion(questionId: string, answers: () => Promise<Record<string, string>>): Promise<boolean> {
+    const question = this.model.questions.find((request) => request.questionId === questionId)
+    if (!this.mayApprove || !question || question.expired || this.requestWaitsOn(question)) return Promise.resolve(false)
+    const isOpen = () => this.model.questions.some((request) => request.questionId === questionId && !request.expired)
+    return this.requestAnswers.run(questionId, async () => {
+      const answered = await answers()
+      return isOpen() && this.answerQuestion(questionId, answered)
+    }, isOpen)
+  }
+
   async answerPermission(questionId: string, optionId: string, feedback?: string): Promise<boolean> {
     const accepted = await this.callWithContext((ctx) =>
       this.answerOrExpire(questionId, this.deps.connection.api.respondPermission(ctx, this.run.sessionId, questionId, optionId, undefined, feedback)))
@@ -2002,11 +2037,15 @@ export class ConversationController {
 
   private setPhase(phase: ConversationPhase): void {
     this.phase = phase
-    this.deps.onChange({ items: [], order: false, meta: true })
+    this.deps.onChange({ items: [], order: null, meta: true })
   }
 
   private flush(meta = false): void {
     const changes = this.model.takeChanges()
+    if (this.model !== this.flushedModel) {
+      this.flushedModel = this.model
+      changes.order = 'reset'
+    }
     if (meta) changes.meta = true
     if (changes.items.length || changes.order || changes.meta) this.deps.onChange(changes)
   }

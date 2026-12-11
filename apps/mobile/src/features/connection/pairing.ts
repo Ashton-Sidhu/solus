@@ -1,19 +1,6 @@
 import { normalizeServerUrl, parsePairLink } from "@solus/client-core/pairing";
-import * as Schema from "effect/Schema";
-import { msg } from "gt-react-native";
-
-import { m } from "../../i18n/messages";
 
 const MOBILE_PAIRING_URL_PARAM = "pairingUrl";
-
-export class PairingQrPayloadEmptyError extends Schema.TaggedError<PairingQrPayloadEmptyError>()(
-  "PairingQrPayloadEmptyError",
-  {},
-) {
-  override get message(): string {
-    return m(msg("Scanned QR code did not contain a pairing URL."));
-  }
-}
 
 export function buildPairingUrl(host: string, code: string): string {
   const h = host.trim();
@@ -54,11 +41,9 @@ export function parsePairingUrl(url: string): { host: string; code: string } {
   }
 }
 
-export function extractPairingUrlFromQrPayload(payload: string): string {
+export function extractPairingUrlFromQrPayload(payload: string): string | null {
   const trimmed = payload.trim();
-  if (!trimmed) {
-    throw new PairingQrPayloadEmptyError({});
-  }
+  if (!trimmed) return null;
 
   try {
     const url = new URL(trimmed);

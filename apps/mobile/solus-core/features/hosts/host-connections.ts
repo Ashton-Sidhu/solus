@@ -155,6 +155,8 @@ export class HostConnections {
     return hostName(this.deps.registry.host(hostId), capabilities?.name, capabilities?.environmentName)
   }
 
+  existing = (hostId: string): HostConnection | null => this.connections.get(hostId) ?? null
+
   connection(hostId: string): HostConnection | null {
     const existing = this.connections.get(hostId)
     if (existing) return existing
@@ -251,6 +253,7 @@ export class HostConnections {
     })
     created.pairings.subscribe(() => this.notifyPairings())
     this.connections.set(host.id, created)
+    this.changes.notify()
     if (this.deps.isCredentialsReady && !this.deps.isCredentialsReady() && this.deps.credentialsReady) {
       void this.deps.credentialsReady().then(() => {
         if (!created.isDisposed && this.connections.get(host.id) === created) link.start()

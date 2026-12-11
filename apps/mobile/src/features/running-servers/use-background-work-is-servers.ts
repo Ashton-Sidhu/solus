@@ -1,13 +1,17 @@
 import { useEffect, useSyncExternalStore } from "react";
-import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts";
 import { agentServersOf, backgroundWorkIsServers } from "@solus/client-core/background-work";
-import { solus } from "../../solus/runtime";
+import { solus } from "../../runtime";
 import { runningServersFor } from "./running-servers-store";
+
+interface PendingWork {
+  readonly kind?: string;
+  readonly awaited?: boolean;
+}
 
 export function useBackgroundWorkIsServers(
   hostId: string,
-  threadId: string,
-  tasks: readonly OrchestrationV2PendingBackgroundTask[],
+  sessionId: string,
+  tasks: readonly PendingWork[],
 ): boolean {
   const hidesServers = useSyncExternalStore(
     solus.personal.changes.subscribe,
@@ -20,6 +24,6 @@ export function useBackgroundWorkIsServers(
   useEffect(() => {
     if (isAsking) return store.retainCheckouts([]);
   }, [isAsking, store]);
-  const serverCount = isAsking ? agentServersOf(store.servers, threadId).length : 0;
+  const serverCount = isAsking ? agentServersOf(store.servers, sessionId).length : 0;
   return isAsking && backgroundWorkIsServers(isAwaited, tasks, serverCount);
 }

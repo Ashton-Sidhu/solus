@@ -16,7 +16,6 @@ export function usePreviewPresentation(
 ): void {
   const navigation = useNavigation();
   const close = useEffectEvent(onRequestClose);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Navigation blur is an external event and the open state belongs to the caller.
   useEffect(() => {
     if (presentationKey === null) return;
     Keyboard.dismiss();

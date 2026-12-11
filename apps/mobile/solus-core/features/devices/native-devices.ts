@@ -7,6 +7,8 @@ export class NativeDevices {
   readonly changes = new Listeners()
   private readonly states = new Map<string, DeviceState>()
   private readonly grants = new Map<string, number>()
+  private readonly lapsed = new Map<string, number>()
+  private readonly expiries = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly errors = new Map<string, string>()
   private readonly watches = new Map<string, { connection: HostConnection; stop: () => void; epoch: number }>()
   constructor(private readonly connectionFor: (hostId: string) => HostConnection | null) {}
@@ -29,7 +31,27 @@ export class NativeDevices {
   }
   private adopt(hostId: string, state: DeviceState) {
     if (state.revision < (this.states.get(hostId)?.revision ?? -1)) return
-    this.states.set(hostId, state); this.errors.delete(hostId); this.changes.notify()
+    this.states.set(hostId, state); this.errors.delete(hostId); this.followLeases(hostId); this.changes.notify()
+  }
+  private followLeases(hostId: string) {
+    for (const control of this.states.get(hostId)?.controls ?? []) {
+      const key = grantKey(hostId, control)
+      const lease = control.lease
+      const expiry = this.expiries.get(key)
+      if (expiry !== undefined) clearTimeout(expiry)
+      this.expiries.delete(key)
+      if (!lease || lease.holder.kind !== 'user' || lease.generation !== this.grants.get(key) || this.lapsed.get(key) === lease.expiresAt) continue
+      const wait = lease.expiresAt - Date.now()
+      if (wait <= 0) {
+        this.lapsed.set(key, lease.expiresAt)
+        continue
+      }
+      this.expiries.set(key, setTimeout(() => {
+        this.expiries.delete(key)
+        this.lapsed.set(key, lease.expiresAt)
+        this.changes.notify()
+      }, wait))
+    }
   }
   async load(hostId: string, discover = false) {
     try { await this.change(hostId, (api) => discover ? api.deviceList() : api.deviceState()) }
@@ -55,15 +77,18 @@ export class NativeDevices {
   }
   async takeControl(hostId: string, target: DeviceTarget, sessionId?: string) {
     const result = await this.connection(hostId).api.deviceControlAcquire({ ...target, sessionId })
-    this.grants.set(`${hostId}/${target.deviceHostId}/${target.deviceId}`, result.lease.generation)
+    this.grants.set(grantKey(hostId, target), result.lease.generation)
+    this.followLeases(hostId)
     await this.load(hostId)
   }
   holdsControl(hostId: string, target: DeviceTarget): boolean {
     const lease = this.states.get(hostId)?.controls.find((control) => control.deviceHostId === target.deviceHostId && control.deviceId === target.deviceId)?.lease
-    return !!lease && lease.holder.kind === 'user' && lease.generation === this.grants.get(`${hostId}/${target.deviceHostId}/${target.deviceId}`) && lease.expiresAt > Date.now()
+    const key = grantKey(hostId, target)
+    return !!lease && lease.holder.kind === 'user' && lease.generation === this.grants.get(key) && this.lapsed.get(key) !== lease.expiresAt
   }
   async release(hostId: string, target: DeviceTarget) {
-    this.grants.delete(`${hostId}/${target.deviceHostId}/${target.deviceId}`)
+    this.grants.delete(grantKey(hostId, target))
+    this.followLeases(hostId)
     await this.connection(hostId).api.deviceControlRelease(target); await this.load(hostId)
   }
   async resume(hostId: string, target: DeviceTarget) {
@@ -88,6 +113,13 @@ export class NativeDevices {
   retryHost(hostId: string, deviceHostId: string) { return this.change(hostId, (api) => api.deviceHostRetry(deviceHostId)) }
   forgetHost(hostId: string) {
     this.watches.get(hostId)?.stop(); this.watches.delete(hostId)
+    for (const [key, expiry] of this.expiries) {
+      if (!key.startsWith(`${hostId}/`)) continue
+      clearTimeout(expiry)
+      this.expiries.delete(key)
+    }
     this.states.delete(hostId); this.errors.delete(hostId); this.changes.notify()
   }
 }
+
+const grantKey = (hostId: string, target: DeviceTarget) => `${hostId}/${target.deviceHostId}/${target.deviceId}`

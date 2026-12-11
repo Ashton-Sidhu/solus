@@ -1,143 +1,192 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { Atom, AsyncResult } from "effect/reactivity";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { isHostUnreachable } from "@solus-mobile/lib/host-query";
+import { settle } from "@solus-mobile/lib/settle";
 import * as Dialog from "../components/ui/Dialog";
 import { msg, useMessages } from "gt-react-native";
 import { m } from "../i18n/messages";
-import { filePreviewDelimiter, parseDelimitedPreview } from "@t3tools/shared/delimitedPreview";
-import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
-import { readFilePreviewResponse } from "@t3tools/client-runtime/file-preview";
-import { filePreviewKind, FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
+import { filePreviewDelimiter, parseDelimitedPreview } from "@solus-mobile/lib/shared/delimitedPreview";
+import { filePreviewKind, FILE_TEXT_PREVIEW_MAX_BYTES } from "@solus-mobile/lib/shared/filePreview";
 import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
+import { readFilePreviewResponse } from "../features/files/filePreviewResponse";
 import type { FileBackedComposerAttachment } from "./composerImages";
-import { localAttachmentPreviewAtom, localAttachmentPreviewState } from "./localAttachmentPreview";
+import { loadLocalAttachmentPreview } from "./localAttachmentPreview";
 import { downloadAndShareAttachment, shareLocalAttachment } from "./attachmentDownload";
-import { refreshAssetUrl, useFreshAssetUrl, useRefreshAssetUrl } from "../state/assets";
+import { useFreshAssetUrl, useRefreshAssetUrl } from "@solus-mobile/app/use-asset-url";
+import type { AssetResource } from "@solus-mobile/lib/client/contracts/assets";
+import { solus } from "../runtime";
 import { attachmentDocumentPresentation } from "./attachmentDocumentPresentation";
 
 const isLocalUri = (uri: string) => /^(file|content):/.test(uri);
 
 const STALE_URL_MS = 5 * 60_000;
 
-interface AttachmentTextKey {
+interface AttachmentTextSource {
   readonly uri: string;
   readonly authorizedAt: number | null;
-  readonly environmentId: EnvironmentId | null;
+  readonly environmentId: string | null;
   readonly resource: AssetResource;
   readonly sizeBytes: number;
   readonly revision: number;
 }
 
-async function readAttachmentText(key: AttachmentTextKey, signal: AbortSignal) {
-  if (isLocalUri(key.uri)) {
-    return readFilePreviewResponse({ ok: true, body: new File(key.uri).readableStream() }, signal);
+async function readAttachmentText(source: AttachmentTextSource, signal: AbortSignal) {
+  if (isLocalUri(source.uri)) {
+    return readFilePreviewResponse(
+      { ok: true, body: new File(source.uri).readableStream() },
+      signal,
+    );
   }
-  let target = key.uri;
-  if (key.authorizedAt === null || Date.now() - key.authorizedAt > STALE_URL_MS) {
+  let target = source.uri;
+  if (source.authorizedAt === null || Date.now() - source.authorizedAt > STALE_URL_MS) {
     const refreshed =
-      key.environmentId === null
+      source.environmentId === null
         ? null
-        : await refreshAssetUrl(key.environmentId, key.resource, signal).catch(() => null);
+        : await solus.assetUrls.refresh(source.environmentId, source.resource, signal).catch(() => null);
     if (!refreshed) throw new Error(m(msg("Reconnect to this environment and try again.")));
     target = refreshed;
   }
   const response = await fetch(target, {
     signal,
     headers: {
-      ...(key.sizeBytes > 0 ? { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } : {}),
-      ...(key.revision > 0 ? { "Cache-Control": "no-cache" } : {}),
+      ...(source.sizeBytes > 0 ? { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } : {}),
+      ...(source.revision > 0 ? { "Cache-Control": "no-cache" } : {}),
     },
   });
   return readFilePreviewResponse(response, signal);
 }
 
-class AttachmentTextReadError extends Schema.TaggedError<AttachmentTextReadError>()(
-  "AttachmentTextReadError",
-  {
-    message: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {}
+interface AttachmentTextRead {
+  readonly source: AttachmentTextSource;
+  readonly content: { readonly text: string; readonly truncated: boolean } | null;
+  readonly error: string | null;
+}
 
+function useAttachmentText(source: AttachmentTextSource | null): AttachmentTextRead | null {
+  const [read, setRead] = useState<AttachmentTextRead | null>(null);
+  useEffect(() => {
+    if (source === null) return;
+    const controller = new AbortController();
+    void settle(() => readAttachmentText(source, controller.signal)).then((result) => {
+      if (controller.signal.aborted) return;
+      setRead(
+        result.ok
+          ? { source, content: result.value, error: null }
+          : {
+              source,
+              content: null,
+              error: errorDisplayMessage(result.error, m) ?? m(msg("Could not read this file.")),
+            },
+      );
+    });
+    return () => controller.abort();
+  }, [source]);
+  return read?.source === source ? read : null;
+}
 
-const attachmentTextAtom = Atom.family((key: AttachmentTextKey) =>
-  Atom.make(
-    Effect.tryPromise({
-      try: (signal) => readAttachmentText(key, signal),
-      catch: (cause) =>
-        new AttachmentTextReadError({
-          message: errorDisplayMessage(cause, m) ?? m(msg("Could not read this file.")),
-          cause,
-        }),
-    }),
-  ).pipe(Atom.withLabel("attachment-text")),
-);
+interface LocalPreviewLoad {
+  readonly key: string;
+  readonly uri: string | null;
+  readonly error: Error | null;
+}
 
-const noAttachmentText = Atom.make(
-  AsyncResult.initial<{ text: string; truncated: boolean }, AttachmentTextReadError>(),
-).pipe(Atom.withLabel("attachment-text:none"));
+function useLocalPreview(attachment: FileBackedComposerAttachment | null) {
+  const [attempt, setAttempt] = useState(0);
+  const [load, setLoad] = useState<LocalPreviewLoad | null>(null);
+  const key = attachment ? `${attachment.id}\u0000${attachment.fileUri}\u0000${attempt}` : null;
+  const loadFile = useEffectEvent((signal: AbortSignal) =>
+    attachment ? loadLocalAttachmentPreview(attachment, signal) : Promise.resolve(null),
+  );
+  useEffect(() => {
+    if (key === null) return;
+    const controller = new AbortController();
+    let dispose: (() => void) | null = null;
+    void loadFile(controller.signal).then(
+      (file) => {
+        if (controller.signal.aborted) return file?.dispose();
+        if (file === null) return;
+        dispose = file.dispose;
+        setLoad({ key, uri: file.uri, error: null });
+      },
+      (cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setLoad({
+          key,
+          uri: null,
+          error: new Error(
+            errorDisplayMessage(cause, m) ?? m(msg("The local file is unavailable.")),
+            { cause },
+          ),
+        });
+      },
+    );
+    return () => {
+      controller.abort();
+      dispose?.();
+    };
+  }, [key]);
+  const current = load?.key === key ? load : null;
+  return {
+    uri: current?.uri ?? null,
+    error: current?.error ?? null,
+    retry: () => setAttempt((value) => value + 1),
+  };
+}
 
 export function useAttachmentDocument(input: {
   readonly name: string;
   readonly mimeType: string;
   readonly sizeBytes: number;
   readonly attachmentId: string;
-  readonly environmentId: EnvironmentId | null;
+  readonly environmentId: string | null;
   readonly attachment: FileBackedComposerAttachment | null;
 }) {
   const resolve = useMessages();
   const kind = filePreviewKind(input, { richDocuments: false });
   const delimiter = filePreviewDelimiter(input);
   const shareController = useRef<AbortController | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- aborts the in-flight attachment share download when the component unmounts
   useEffect(() => () => shareController.current?.abort(), []);
-  const resource = {
-    _tag: "attachment" as const,
-    attachmentId: input.attachmentId,
-    fileName: input.name,
-    mimeType: input.mimeType,
-    disposition: "inline" as const,
-  };
+  const resource = useMemo(
+    () => ({
+      _tag: "attachment" as const,
+      attachmentId: input.attachmentId,
+      fileName: input.name,
+      mimeType: input.mimeType,
+      disposition: "inline" as const,
+    }),
+    [input.attachmentId, input.name, input.mimeType],
+  );
   const environmentId = input.attachment ? null : input.environmentId;
-  const refresh = useRefreshAssetUrl(environmentId, resource);
+  const refresh = useRefreshAssetUrl(solus.assetUrls, environmentId, resource);
   const [rendered, setRendered] = useState(true);
   const [revision, setRevision] = useState(0);
   const [sharing, setSharing] = useState(false);
   const attachment = input.attachment;
-  const localPreviewAtom = localAttachmentPreviewAtom(attachment);
-  const localPreview = localAttachmentPreviewState(useAtomValue(localPreviewAtom));
-  const refreshLocalPreview = useAtomRefresh(localPreviewAtom);
-  const remote = useFreshAssetUrl(environmentId, attachment ? null : resource, revision);
-  const remoteUrl = AsyncResult.isSuccess(remote) && !remote.waiting ? remote.value : null;
-  const uri = attachment ? localPreview.uri : (remoteUrl?.url ?? null);
+  const localPreview = useLocalPreview(attachment);
+  const remote = useFreshAssetUrl(solus.assetUrls, environmentId, attachment ? null : resource);
+  const uri = attachment ? localPreview.uri : remote.url;
   const needsText = kind === "text" || kind === "markdown" || (kind === "html" && !rendered);
-  const text = useAtomValue(
-    uri && needsText
-      ? attachmentTextAtom({
-          uri,
-          authorizedAt: remoteUrl?.authorizedAt ?? null,
-          environmentId,
-          resource,
-          sizeBytes: input.sizeBytes,
-          revision,
-        })
-      : noAttachmentText,
+  const { authorizedAt } = remote;
+  const { sizeBytes } = input;
+  const textSource = useMemo(
+    () =>
+      uri && needsText
+        ? { uri, authorizedAt, environmentId, resource, sizeBytes, revision }
+        : null,
+    [uri, needsText, authorizedAt, environmentId, resource, sizeBytes, revision],
   );
-  const content = AsyncResult.isSuccess(text) ? text.value : null;
-  const contentError = AsyncResult.isFailure(text)
-    ? (Option.getOrNull(AsyncResult.error(text))?.message ??
-      resolve(msg("Could not read this file.")))
-    : null;
-  const table = content && delimiter
-    ? parseDelimitedPreview(content.text, delimiter, { inputComplete: !content.truncated })
-    : null;
+  const text = useAttachmentText(textSource);
+  const content = text?.content ?? null;
+  const contentError = text?.error ?? null;
+  const table = useMemo(
+    () =>
+      content && delimiter
+        ? parseDelimitedPreview(content.text, delimiter, { inputComplete: !content.truncated })
+        : null,
+    [content, delimiter],
+  );
   const presentation = attachmentDocumentPresentation({
     kind,
     hasTable: table !== null,
@@ -147,9 +196,10 @@ export function useAttachmentDocument(input: {
   const error = attachment
     ? localPreview.error &&
       (localPreview.error.message || resolve(msg("The local file is unavailable.")))
-    : AsyncResult.isFailure(remote)
-      ? (Option.getOrNull(AsyncResult.error(remote))?.message ??
-        resolve(msg("The attachment is unavailable.")))
+    : remote.error
+      ? isHostUnreachable(remote.error)
+        ? resolve(msg("Reconnect to this environment and try again."))
+        : (errorDisplayMessage(remote.error, m) ?? resolve(msg("The attachment is unavailable.")))
       : null;
   const share = async () => {
     if (!uri || sharing) return;
@@ -160,18 +210,17 @@ export function useAttachmentDocument(input: {
       attachment: { name: input.name, mimeType: input.mimeType },
       signal: controller.signal,
     };
-    const result = await settlePromise(async () => {
+    const result = await settle(async () => {
       if (isLocalUri(uri)) await shareLocalAttachment({ ...request, uri });
       else await downloadAndShareAttachment({ ...request, url: (await refresh()) ?? uri });
     });
     if (shareController.current === controller) shareController.current = null;
     if (controller.signal.aborted) return;
     setSharing(false);
-    if (AsyncResult.isFailure(result)) {
-      const cause = squashAtomCommandFailure(result);
+    if (!result.ok) {
       Dialog.alert(
         m(msg("Could not share file")),
-        errorDisplayMessage(cause, m) ?? m(msg("Please try again.")),
+        errorDisplayMessage(result.error, m) ?? m(msg("Please try again.")),
       );
     }
   };
@@ -189,7 +238,8 @@ export function useAttachmentDocument(input: {
     revision,
     retry: () => {
       setRevision((value) => value + 1);
-      if (attachment) refreshLocalPreview();
+      if (attachment) localPreview.retry();
+      else remote.refresh();
     },
     share,
     sharing,

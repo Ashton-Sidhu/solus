@@ -3,8 +3,7 @@
   "locales": ["es", "zh", "pt-BR", "fr", "de", "ja", "ko", "ru", "sv"],
   "src": [
     "src/**/*.{ts,tsx}",
-    "./packages/client-runtime/src/**/*.{ts,tsx}",
-    "./packages/shared/src/**/*.{ts,tsx}",
+    "solus-core/**/*.{ts,tsx}",
     "!**/*.test.{ts,tsx}"
   ],
   "files": {

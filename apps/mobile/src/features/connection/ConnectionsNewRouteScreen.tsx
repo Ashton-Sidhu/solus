@@ -1,9 +1,9 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { useListened } from "@solus-mobile/app/app-context";
+import { isPairHostError, pairHost } from "@solus-mobile/features/hosts/pair-host";
+import { settle } from "@solus-mobile/lib/settle";
 import { T, useGT } from "gt-react-native";
-import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { useAuth } from "@clerk/expo";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import {
@@ -12,8 +12,6 @@ import {
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
@@ -25,40 +23,38 @@ import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AppText as Text, AppTextInput, type AppTextInputProps } from "../../components/ui/AppText";
 import { FrostedCutout } from "../../components/ui/FrostedCutout";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
-import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { hasCloudPublicConfig } from "../cloud/publicConfig";
-import { CloudEnvironmentRows } from "./CloudEnvironmentRows";
-import { autoConnectReport, devAutoConnectAttemptAtom } from "./devAutoConnect";
-import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
-import { splitEnvironmentSections } from "./environmentSections";
+import { autoConnectReport, devAutoConnectChanges, readDevAutoConnectAttempt } from "./devAutoConnect";
+import { linkedHostPrefillChanges, readLinkedHostPrefill } from "./linkedEnvironmentPrefill";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
-import { NearbyHosts } from "../../solus/NearbyHosts";
-import { m } from "../../i18n/messages";
-import { SyncSettingsChoice } from "../../solus/SyncSettingsRows";
-import { AddOverSshRow } from "../../solus/AddOverSsh";
+import { NearbyHosts } from "./NearbyHosts";
+import { solus } from "../../runtime";
+import { SyncSettingsChoice } from "./SyncSettingsRows";
+import { AddOverSshRow } from "./AddOverSsh";
 
 type ConnectionsNewRouteParams = {
   readonly mode?: string;
   readonly pairingUrl?: string;
   readonly autoConnect?: string;
-  readonly routeFor?: EnvironmentId;
+  readonly routeFor?: string;
   readonly linked?: string;
 };
+
+let draftPairingUrl = "";
 
 export function ConnectionsNewRouteScreen({
   route,
 }: StaticScreenProps<ConnectionsNewRouteParams | undefined>) {
   const params = route.params ?? {};
   const routePairingUrl = __DEV__ ? (params.pairingUrl?.trim() ?? "") : "";
-  const known = useAtomValue(linkedEnvironmentPrefillAtom);
-  const linked = known !== null && known.environmentId === params.linked ? known : null;
+  const known = useListened(linkedHostPrefillChanges, readLinkedHostPrefill);
+  const linked = known !== null && known.hostId === params.linked ? known : null;
   return (
     <PairingForm
-      key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
+      key={`${routePairingUrl}:${linked?.hostId ?? ""}`}
       routePairingUrl={routePairingUrl}
-      routeFor={params.routeFor ?? linked?.environmentId}
+      routeFor={params.routeFor ?? linked?.hostId}
       linked={linked}
     />
   );
@@ -70,16 +66,14 @@ function PairingForm({
   linked,
 }: {
   readonly routePairingUrl: string;
-  readonly routeFor: EnvironmentId | undefined;
-  readonly linked: { readonly label: string; readonly host: string | null } | null;
+  readonly routeFor: string | undefined;
+  readonly linked: { readonly label: string; readonly address: string | null } | null;
 }) {
   const gt = useGT();
-  const { connectionPairingUrl, onChangeConnectionPairingUrl, onConnectPress } =
-    useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
-  const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
+  const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || draftPairingUrl));
+  const [hostInput, setHostInput] = useState(linked?.address ?? initialPairing.host);
   const [codeInput, setCodeInput] = useState(initialPairing.code);
   const [needsCode, setNeedsCode] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
@@ -88,7 +82,7 @@ function PairingForm({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [ownAttempt, setOwnAttempt] = useState(false);
   const autoConnect = autoConnectReport(
-    useAtomValue(devAutoConnectAttemptAtom),
+    useListened(devAutoConnectChanges, readDevAutoConnectAttempt),
     routePairingUrl,
     ownAttempt,
   );
@@ -150,28 +144,23 @@ function PairingForm({
 
     setScannerLocked(true);
 
-    try {
-      const pairingUrl = extractPairingUrlFromQrPayload(data);
-      const { host, code } = parsePairingUrl(pairingUrl);
-      setSelectedId(undefined);
-      setNeedsCode(false);
-      setHostInput(host);
-      setCodeInput(code);
-      onChangeConnectionPairingUrl(pairingUrl);
-      setScanComplete(true);
-      setScannerLocked(false);
-    } catch (error) {
+    const pairingUrl = extractPairingUrlFromQrPayload(data);
+    if (pairingUrl === null) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Dialog.alert(
-        gt("Invalid QR code"),
-        error instanceof Error
-          ? (errorDisplayMessage(error, m) ?? error.message)
-          : gt("Scanned QR code was not recognized."),
-      );
+      Dialog.alert(gt("Invalid QR code"), gt("Scanned QR code did not contain a pairing URL."));
       setTimeout(() => {
         setScannerLocked(false);
       }, 600);
+      return;
     }
+    const { host, code } = parsePairingUrl(pairingUrl);
+    setSelectedId(undefined);
+    setNeedsCode(false);
+    setHostInput(host);
+    setCodeInput(code);
+    draftPairingUrl = pairingUrl;
+    setScanComplete(true);
+    setScannerLocked(false);
   };
 
   const handleSubmit = async (
@@ -182,11 +171,25 @@ function PairingForm({
     setOwnAttempt(true);
     setSubmitError(null);
     setIsSubmitting(true);
-    onChangeConnectionPairingUrl(pairingUrl);
-    const outcome = await onConnectPress(pairingUrl, routeFor, discoveredId, routeFor ? null : syncSettings);
+    draftPairingUrl = pairingUrl;
+    const { host, code } = parsePairingUrl(pairingUrl);
+    const outcome = await settle(() =>
+      pairHost(solus, {
+        address: host,
+        code,
+        expectedHostId: routeFor,
+        discoveredHostId: discoveredId,
+        syncSettings: routeFor ? null : syncSettings,
+      }),
+    );
+    if (outcome.ok) draftPairingUrl = "";
     setIsSubmitting(false);
-    setSubmitError(outcome.error);
-    setNeedsCode(outcome.needsCode === true);
+    setSubmitError(
+      outcome.ok ? null : outcome.error instanceof Error ? outcome.error.message : null,
+    );
+    setNeedsCode(
+      !outcome.ok && isPairHostError(outcome.error) && outcome.error.kind === "needs-code",
+    );
     void Haptics.notificationAsync(
       outcome.ok
         ? Haptics.NotificationFeedbackType.Success
@@ -317,8 +320,6 @@ function PairingForm({
               />
             </>
           )}
-
-          {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
         </View>
       </ScrollView>
     </SettingsScreen>
@@ -417,41 +418,6 @@ function PairingScanCard(props: {
         </Text>
       </View>
     </Pressable>
-  );
-}
-
-function T3ConnectSection() {
-  const gt = useGT();
-  const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
-  const navigation = useNavigation();
-  const { connectedEnvironments, onSetEnvironmentEnabled, onRemoveEnvironmentPress } =
-    useRemoteConnections();
-  const { connectedCloudEnvironments } = splitEnvironmentSections({
-    connectedEnvironments,
-    cloudEnvironments: null,
-  });
-
-  return (
-    <View collapsable={false} className="gap-2">
-      <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-        <T>Or use the managed relay</T>
-      </Text>
-      {isSignedIn ? (
-        <CloudEnvironmentRows
-          connectedCloudEnvironments={connectedCloudEnvironments}
-          onSetEnvironmentEnabled={onSetEnvironmentEnabled}
-          onRemoveEnvironment={onRemoveEnvironmentPress}
-          showHeader={false}
-        />
-      ) : (
-        <ListRow
-          label={gt("Sign in to {product}", { product: "T3 Connect" })}
-          description={gt("Reach your machines from anywhere, no network setup.")}
-          disabled={!isLoaded}
-          onPress={() => navigation.navigate("SettingsAuth")}
-        />
-      )}
-    </View>
   );
 }
 

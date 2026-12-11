@@ -1,9 +1,8 @@
-import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
-import type { EnvironmentThreadStatus } from "@t3tools/client-runtime/state/threads";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { AwayHostCardModel } from "./awayHostCardContent";
+import type { HostConnectionPhase } from "./floating-working-status";
 
 export type ThreadContentPresentation =
   | { readonly kind: "ready" }
@@ -18,20 +17,12 @@ export type ThreadContentPresentation =
 export function projectThreadContentPresentation(input: {
   readonly hasDetail: boolean;
   readonly detailError: string | null;
-  readonly detailDeleted: boolean;
-  readonly connectionState: EnvironmentConnectionPhase;
+  readonly connectionState: HostConnectionPhase;
   readonly resolve?: MessageResolver;
 }): ThreadContentPresentation {
   const resolve = input.resolve ?? m;
   if (input.hasDetail) {
     return { kind: "ready" };
-  }
-  if (input.detailDeleted) {
-    return {
-      kind: "unavailable",
-      title: resolve(msg("Thread unavailable")),
-      detail: resolve(msg("This thread was deleted or is no longer available.")),
-    };
   }
   if (input.detailError !== null) {
     return {
@@ -40,11 +31,7 @@ export function projectThreadContentPresentation(input: {
       detail: input.detailError,
     };
   }
-  if (
-    input.connectionState === "connected" ||
-    input.connectionState === "connecting" ||
-    input.connectionState === "reconnecting"
-  ) {
+  if (input.connectionState !== "offline") {
     return { kind: "loading" };
   }
   return {
@@ -55,12 +42,10 @@ export function projectThreadContentPresentation(input: {
 }
 
 export function threadSyncStatusLabel(
-  status: EnvironmentThreadStatus,
   presentation: ThreadContentPresentation["kind"],
   hasError: boolean,
   resolve: MessageResolver = m,
 ): string | null {
-  if (status !== "empty" && status !== "cached" && status !== "synchronizing") return null;
   if (presentation === "ready") {
     return hasError ? resolve(msg("Could not sync messages")) : resolve(msg("Syncing messages…"));
   }

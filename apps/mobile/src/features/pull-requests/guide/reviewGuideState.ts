@@ -1,32 +1,10 @@
-import type { MobileGuideResult as PullRequestReviewGuideResult } from "../../../solus/pr-guide";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../../i18n/messages";
+import type { useReviewGuide } from "./useReviewGuide";
 
-export function reviewGuideState(data: PullRequestReviewGuideResult | null) {
-  const guide = data?.guide ?? null;
-  return {
-    guide,
-    running: data?.run?._tag === "Running",
-    stale: guide !== null && data?.currentHeadSha != null && guide.headSha !== data.currentHeadSha,
-    failure:
-      data?.run?._tag === "Failed" && data.run.headSha === data.currentHeadSha
-        ? data.run.detail
-        : null,
-  };
-}
-
-export function guideNoticeState(
-  state: {
-    readonly data: PullRequestReviewGuideResult | null;
-    readonly isPending: boolean;
-    readonly running: boolean;
-    readonly startError: string | null;
-    readonly error: string | null;
-  },
-  resolve: MessageResolver = m,
-) {
-  const { guide, stale, failure } = reviewGuideState(state.data);
+export function guideNoticeState(state: ReturnType<typeof useReviewGuide>, resolve: MessageResolver = m) {
+  const { guide, stale, failure } = state;
   if (state.running) {
     return {
       kind: "writing" as const,

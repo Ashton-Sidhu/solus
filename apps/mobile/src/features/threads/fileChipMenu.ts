@@ -1,9 +1,8 @@
-import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
-import { fileBasename } from "@t3tools/shared/path";
-import type { ThreadId } from "@t3tools/contracts";
+import { formatFilePathForClipboard } from "@solus-mobile/lib/client/mediaActions";
+import { fileBasename } from "@solus-mobile/lib/shared/path";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import type { MarkdownFileContextMenu } from "../../native/SelectableMarkdownText.types";
-import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
+import { hostPreviewMimeTypeFromExtension } from "@solus-mobile/lib/shared/filePreview";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -60,7 +59,7 @@ function fileChipMetadata(target: FileChipTarget) {
     : null;
 }
 
-export function fileChipShareSource(target: FileChipTarget, threadId: ThreadId) {
+export function fileChipShareSource(target: FileChipTarget, threadId: string) {
   const metadata = fileChipMetadata(target);
   return metadata
     ? {

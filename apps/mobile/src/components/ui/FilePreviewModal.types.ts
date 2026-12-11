@@ -1,4 +1,4 @@
-import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
+import type { AssetResource } from "@solus-mobile/lib/client/contracts/assets";
 
 import type { FileBackedComposerAttachment } from "../../lib/composerImages";
 import type { AttachPreviewFile, MediaActionsSource } from "../../lib/mediaActionsSource";
@@ -17,7 +17,7 @@ export type FilePreviewItem = FilePreviewMetadata &
     | { readonly uri: string }
     | { readonly attachment: FileBackedComposerAttachment }
     | {
-        readonly environmentId: EnvironmentId;
+        readonly environmentId: string;
         readonly resource: AssetResource;
         readonly resolveUrl?: (refresh?: boolean) => Promise<string>;
       }
@@ -37,7 +37,7 @@ export interface FilePreviewImage extends FilePreviewMetadata {
   readonly failed?: boolean;
 }
 
-export type AttachPreviewImage = (environmentId: EnvironmentId | undefined, load: (signal: AbortSignal) => Promise<{
+export type AttachPreviewImage = (environmentId: string | undefined, load: (signal: AbortSignal) => Promise<{
   readonly uri: string;
   readonly name: string;
   readonly dispose: () => void;

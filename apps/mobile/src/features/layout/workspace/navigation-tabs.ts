@@ -1,6 +1,10 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import {
+  hiddenNavigationTabsPreference,
+  navigationTabOrderPreference,
+  sharedSlotTabPreference,
+} from "@solus-mobile/features/preferences/device-preference-fields";
 import { msg } from "gt-react-native";
-import { AsyncResult } from "effect/reactivity";
 import { Platform } from "react-native";
 import {
   NAVIGATION_TAB_LABELS,
@@ -9,7 +13,7 @@ import {
   type NavigationTab,
 } from "./navigation-tab-order";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
-import { mobilePreferencesAtom } from "../../../state/preferences";
+import { solus } from "../../../runtime";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { resolveWorkspaceTabOrder } from "./workspace-tabs-state";
@@ -32,18 +36,16 @@ export const NAVIGATION_TAB_ICONS = {
 } as const satisfies Readonly<Record<NavigationTab, AppSymbolName>>;
 
 export function useNavigationTabOrder() {
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const saved = AsyncResult.isSuccess(preferences)
-    ? preferences.value.navigationTabOrder
-    : undefined;
-  return resolveWorkspaceTabOrder(saved);
+  return resolveWorkspaceTabOrder(
+    useDevicePreference(solus.devicePreferences, navigationTabOrderPreference),
+  );
 }
 
 export function useHiddenNavigationTabs() {
-  const preferences = useAtomValue(mobilePreferencesAtom);
+  const hidden = useDevicePreference(solus.devicePreferences, hiddenNavigationTabsPreference);
+  const sharedSlotTab = useDevicePreference(solus.devicePreferences, sharedSlotTabPreference);
   const selected = useWorkspaceTabs()?.state.selectedTab ?? "threads";
-  const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
-  return effectiveHiddenNavigationTabs(saved?.hiddenNavigationTabs, selected, saved?.sharedSlotTab);
+  return effectiveHiddenNavigationTabs(hidden, selected, sharedSlotTab);
 }
 
 export function useEnabledNavigationTabs() {

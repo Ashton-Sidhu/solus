@@ -15,7 +15,7 @@ export function GuideNotice({ state }: { readonly state: ReturnType<typeof useRe
   const messages = useMessages();
   const notice = guideNoticeState(state, messages);
   if (notice.kind === "ready") return null;
-  const compact = state.data?.guide != null;
+  const compact = state.guide !== null;
   const failed = notice.kind === "failed" || notice.kind === "unavailable";
   const busy = notice.kind === "loading" || notice.kind === "writing";
   return (
@@ -58,12 +58,12 @@ export function GuideNotice({ state }: { readonly state: ReturnType<typeof useRe
               : gt("Writing a guide requires a connection and write access.")}
           </Text>
         )}
-        {notice.kind === "writing" && state.data?.run?._tag === "Running" ? (
+        {notice.kind === "writing" && state.startedAt !== null ? (
           <Text className="shrink text-xs text-foreground-muted">
             <T>
               Started{" "}
               <Var>
-                {new Date(state.data.run.startedAt).toLocaleTimeString([], {
+                {new Date(state.startedAt).toLocaleTimeString([], {
                   hour: "2-digit",
                   minute: "2-digit",
                 })}

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { I18nManager, Platform, type ViewStyle } from "react-native";
 import Animated, {
   FadeIn,
@@ -42,10 +42,11 @@ function collapsedEditorInset(text: ScaledTextRole): number {
 const EXPANDED_EDITOR_INSET = 14;
 const EXPANDED_EDITOR_BOTTOM = 52;
 
-export function useCompactComposerEditor(text: ScaledTextRole, value: string, animate: boolean) {
-  const [contentSize, setContentSize] = useState({ width: 0, height: 0 });
-  const [compactWidth, setCompactWidth] = useState(0);
-  const contentHeight = contentSize.height;
+export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean, animate: boolean) {
+  const [contentHeight, setContentHeight] = useState(0);
+  const [overflowsWidth, setOverflowsWidth] = useState(false);
+  const contentWidth = useRef(0);
+  const compactWidth = useRef(0);
   const rowWidth = useSharedValue(0);
   const editorX = useSharedValue(0);
   const editorWidth = useSharedValue(0);
@@ -56,10 +57,7 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
     minimum,
     Math.min(text.lineHeight * 4 + 2 * inset, contentHeight + 2 * inset),
   );
-  const isExpanded =
-    value.length > 0 &&
-    (contentHeight > text.lineHeight * 1.5 ||
-      (compactWidth > 0 && contentSize.width > compactWidth));
+  const isExpanded = hasText && (contentHeight > text.lineHeight * 1.5 || overflowsWidth);
   const compactRowHeight = Math.max(44, minimum);
   const compactBottom = (compactRowHeight - minimum) / 2;
   const isRTL = I18nManager.isRTL;
@@ -111,7 +109,8 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
       if (!isExpanded) {
         editorX.set(event.nativeEvent.layout.x);
         editorWidth.set(event.nativeEvent.layout.width);
-        setCompactWidth(Math.max(0, event.nativeEvent.layout.width - 8));
+        compactWidth.current = Math.max(0, event.nativeEvent.layout.width - 8);
+        setOverflowsWidth(compactWidth.current > 0 && contentWidth.current > compactWidth.current);
       }
     },
     editorProps: {
@@ -119,7 +118,9 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
       scrollEnabled: Platform.OS === "android" || contentHeight >= text.lineHeight * 4,
       contentInsetVertical: inset,
       onContentSizeChange: (size: { width: number; height: number }) => {
-        setContentSize(size);
+        contentWidth.current = size.width;
+        setContentHeight(size.height);
+        setOverflowsWidth(compactWidth.current > 0 && size.width > compactWidth.current);
       },
       style: { flex: 1 },
     },

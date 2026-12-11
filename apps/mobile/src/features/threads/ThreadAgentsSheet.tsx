@@ -1,256 +1,189 @@
-import { useAtomValue } from "@effect/atom-react";
-import {
-  deriveWorkflowGroups,
-  projectedSubagentsToRuntime,
-} from "@t3tools/client-runtime/state/subagentRuntime";
-import type { ThreadTurnSubagents } from "@t3tools/client-runtime/state/thread-subagents";
-import {
-  isOrchestrationV2WorkActive,
-  type EnvironmentId,
-  type OrchestrationV2Subagent,
-  type ThreadId,
-} from "@t3tools/contracts";
-import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
-import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import type { ConversationMeta, ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
+import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
+import { useTranscriptItem } from "@solus-mobile/features/threads/use-transcript-items";
+import { Listeners } from "@solus-mobile/lib/listeners";
 import * as Haptics from "expo-haptics";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useMemo } from "react";
-import { Alert, Pressable, ScrollView, View } from "react-native";
+import { memo, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { AppText as Text } from "../../components/ui/AppText";
-import { sessionAgentsAtom } from "../../solus/session-work";
-import { useSyncExternalStore } from "react";
-import { solus } from "../../solus/runtime";
-import { rememberSession } from "../../solus/session-record";
-import { SubagentRow } from "./SubagentRow";
-import { useVisibleSecondClock } from "./use-visible-second-clock";
-import { SubagentStopButton } from "./SubagentStopButton";
-import { ThreadWorkflowGroup } from "./ThreadWorkflowGroup";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { subagentThreadTarget, type SubagentThreadTarget } from "./threadAgentsPresentation";
-import { useLinkedThreadReach } from "../../state/linkedThread";
-
+import { solus } from "../../runtime";
+import { useSessionStore } from "./use-session-controller";
+import { isWorkAgentActive, workAgentOf } from "./rows/work-agent";
+import { WorkAgentLine } from "./rows/work-agent-line";
+import { SubagentStopButton } from "./SubagentStopButton";
+import {
+  sameTurnAgents,
+  sessionAgentsSegment,
+  sessionTurnAgents,
+  type SessionAgentsSegment,
+  type SessionTurnAgents,
+} from "./threadAgentsPresentation";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
-type AgentsTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+type AgentsTarget = { readonly environmentId: string; readonly threadId: string };
 
-const EMPTY_TURN_SUBAGENTS_ATOM = Atom.make<ThreadTurnSubagents | null>(null).pipe(
-  Atom.withLabel("mobile-thread-turn-subagents:empty"),
-);
+const quiet = new Listeners();
+const NO_AGENTS: readonly string[] = [];
+const selectProvider = (meta: ConversationMeta) => meta.run.provider;
 
-export function useThreadTurnSubagents(target: AgentsTarget | null): ThreadTurnSubagents | null {
-  useSyncExternalStore(solus.account.changes.subscribe, solus.sessionCache.scope);
-  return useAtomValue(
-    target === null
-      ? EMPTY_TURN_SUBAGENTS_ATOM
-      : sessionAgentsAtom(target.environmentId, target.threadId),
-  );
+export function useSessionAgentsSegment(
+  store: ConversationStore | null,
+): SessionAgentsSegment | null {
+  const m = useMessages();
+  const held = useRef<SessionAgentsSegment | null>(null);
+  const read = useCallback(() => {
+    const next = store ? sessionAgentsSegment(sessionTurnAgents(store.controller.model), m) : null;
+    const last = held.current;
+    if (
+      last === next ||
+      (last !== null &&
+        next !== null &&
+        last.label === next.label &&
+        last.accessibilityLabel === next.accessibilityLabel)
+    )
+      return last;
+    held.current = next;
+    return next;
+  }, [store, m]);
+  return useSyncExternalStore(store?.meta.subscribe ?? quiet.subscribe, read, read);
+}
+
+function useSessionTurnAgentIds(store: ConversationStore | null): readonly string[] {
+  const held = useRef<SessionTurnAgents | null>(null);
+  const read = useCallback(() => {
+    const next = store ? sessionTurnAgents(store.controller.model) : null;
+    if (!sameTurnAgents(held.current, next)) held.current = next;
+    return held.current?.agentIds ?? NO_AGENTS;
+  }, [store]);
+  return useSyncExternalStore(store?.meta.subscribe ?? quiet.subscribe, read, read);
+}
+
+function agentChildHost(hostId: string, sessionId: string, serverId: string | undefined): string {
+  const head = solus.cloudSessions.headFor(sessionId);
+  return head?.lastRunServerId ?? head?.lastRunHostId ?? serverId ?? hostId;
 }
 
 export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
   const target = route.params;
   const navigation = useNavigation();
-  const openInspector = useOpenThreadInspector();
-  const openLinkedRead = useOpenLinkedThreadRead();
   const insets = useSafeAreaInsets();
   const gt = useGT();
-  const messages = useMessages();
-  const turn = useThreadTurnSubagents(target);
-  const subagents = turn?.subagents ?? [];
-  const hasLiveAgent = (turn?.liveCount ?? 0) > 0;
-  const workflowGroups = useMemo(
-    () =>
-      new Map(
-        deriveWorkflowGroups(projectedSubagentsToRuntime(subagents), messages).map((group) => [
-          group.workflow.id,
-          group,
-        ]),
-      ),
-    [messages, subagents],
-  );
-
-  const openChildThread = async (child: SubagentThreadTarget, title: string | null = null) => {
-    void Haptics.selectionAsync();
-    if (child.linked !== undefined) {
-      openLinkedRead(child, child.linked, title, { source: target, replace: true });
-      return;
-    }
-    try {
-      await rememberSession(child.environmentId, child.threadId);
-      if (!navigation.isFocused()) return;
-    } catch (error) {
-      Alert.alert("Could not open session", String(error));
-      return;
-    }
-    if (
-      openInspector(target, {
-        type: "thread",
-        environmentId: child.environmentId,
-        threadId: child.threadId,
-      })
-    )
-      return;
-    navigation.dispatch(
-      StackActions.replace("Thread", {
-        environmentId: child.environmentId,
-        threadId: child.threadId,
-      }),
-    );
-  };
-
-  const content = (
-    <ScrollView
-      nestedScrollEnabled
-      className="flex-1"
-      contentInsetAdjustmentBehavior="automatic"
-      contentContainerClassName="px-5 pb-6"
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
-    >
-      {subagents.length === 0 ? (
-        <Text className="pt-6 text-center text-sm text-foreground-muted">
-          <T>No agents in this turn.</T>
-        </Text>
-      ) : (
-        subagents.map((subagent) => {
-          const group = workflowGroups.get(subagent.id);
-          return group === undefined ? (
-            <View key={subagent.id} className="border-b border-border">
-              <AgentRow
-                subagent={subagent}
-                environmentId={target.environmentId}
-                tickSeconds={hasLiveAgent}
-                onOpen={openChildThread}
-              />
-            </View>
-          ) : (
-            <ThreadWorkflowGroup
-              key={subagent.id}
-              environmentId={target.environmentId}
-              subagent={subagent}
-              group={group}
-              onOpen={(threadId) =>
-                openChildThread({ environmentId: target.environmentId, threadId })
-              }
-            />
-          );
-        })
-      )}
-    </ScrollView>
-  );
+  const store = useSessionStore(target);
+  const agentIds = useSessionTurnAgentIds(store);
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <SheetHeader title={gt("Agents")} onClose={() => navigation.goBack()} />
-      <ScreenContent>{content}</ScreenContent>
+      <ScreenContent>
+        <ScrollView
+          nestedScrollEnabled
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerClassName="px-5 pb-6"
+          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
+        >
+          {store === null || agentIds.length === 0 ? (
+            <Text className="pt-6 text-center text-sm text-foreground-muted">
+              <T>No agents in this turn.</T>
+            </Text>
+          ) : (
+            agentIds.map((id) => (
+              <View key={id} className="border-b border-border">
+                <AgentRow store={store} id={id} target={target} />
+              </View>
+            ))
+          )}
+        </ScrollView>
+      </ScreenContent>
     </View>
   );
 }
 
-function AgentRow(props: {
-  readonly environmentId: EnvironmentId;
-  readonly subagent: OrchestrationV2Subagent;
-  readonly tickSeconds: boolean;
-  readonly onOpen: (child: SubagentThreadTarget, title: string | null) => void;
+const AgentRow = memo(function AgentRow(props: {
+  readonly store: ConversationStore;
+  readonly id: string;
+  readonly target: AgentsTarget;
 }) {
-  const { subagent } = props;
-  const navigation = useNavigation();
-  const toolId = subagent.origin === "provider_native" ? subagent.nativeTaskRef?.nativeId : null;
+  const { store, target } = props;
+  const hostId = target.environmentId;
   const gt = useGT();
-  const reach = useLinkedThreadReach(props.environmentId, [subagent]);
-  const target = subagentThreadTarget(
-    subagent,
-    props.environmentId,
-    reach.ownConnection,
-    reach.isLinked,
+  const navigation = useNavigation();
+  const openInspector = useOpenThreadInspector();
+  const openLinkedRead = useOpenLinkedThreadRead();
+  const item = useTranscriptItem(store, props.id);
+  const provider = useConversationMeta(store, selectProvider);
+  const agent = useMemo(
+    () =>
+      item?.kind === "agent" || (item?.kind === "tool" && item.subagent)
+        ? workAgentOf(item, provider)
+        : null,
+    [item, provider],
   );
+  if (agent === null) return null;
+  const { source } = agent;
+  const childHost =
+    source.kind === "agent" ? agentChildHost(hostId, source.sessionId, source.serverId) : hostId;
+  const hostName = childHost === hostId ? null : (solus.connections.nameOf(childHost) ?? childHost);
+  const canOpen = source.kind === "agent" || source.toolId.length > 0;
+  const isLinked =
+    childHost !== hostId && solus.connections.readiness(childHost).readiness !== "ready";
 
-  const row = (
-    <View className="py-3.5">
-      <SubagentRow
-        environmentId={props.environmentId}
-        subagent={subagent}
-        canOpenRemote={target !== null}
-        canReadTranscript={!!toolId}
-        elapsed={<AgentElapsed subagent={subagent} tickSeconds={props.tickSeconds} />}
-      />
-    </View>
-  );
-
-  const content =
-    target === null && !toolId ? (
-      <View
-        accessible
-        className="min-w-0 flex-1"
-        accessibilityHint={gt("Provider-managed agent. Its work appears in the transcript.")}
-      >
-        {row}
-      </View>
-    ) : (
-      <Pressable
-        accessibilityRole="link"
-        accessibilityHint={
-          toolId
-            ? gt("Opens this agent’s transcript")
-            : target?.linked === undefined
-              ? gt("Opens this agent's thread")
-              : gt("Opens a read-only view of this agent's thread on {label}", {
-                  label: target.linked.label,
-                })
-        }
-        onPress={() => {
-          if (target) props.onOpen(target, subagent.title);
-          else if (toolId)
-            navigation.navigate("ProviderAgentTranscript", {
-              environmentId: props.environmentId,
-              threadId: subagent.threadId,
-              toolId,
-              title: subagent.title,
-            });
-        }}
-        className="min-w-0 flex-1 active:opacity-70"
-      >
-        {row}
-      </Pressable>
-    );
+  const open = () => {
+    void Haptics.selectionAsync();
+    if (source.kind !== "agent") {
+      navigation.navigate("ProviderAgentTranscript", {
+        environmentId: hostId,
+        threadId: target.threadId,
+        toolId: source.toolId,
+        title: agent.title,
+      });
+      return;
+    }
+    const child = { environmentId: childHost, threadId: source.sessionId };
+    if (isLinked) {
+      openLinkedRead(
+        child,
+        { viaEnvironmentId: hostId, label: hostName ?? childHost },
+        agent.title,
+        { source: target, replace: true },
+      );
+      return;
+    }
+    if (openInspector(target, { type: "thread", ...child })) return;
+    navigation.dispatch(StackActions.replace("Thread", child));
+  };
 
   return (
     <View className="flex-row items-center">
-      {content}
-      <SubagentStopButton environmentId={props.environmentId} subagent={subagent} />
+      <Pressable
+        accessibilityRole={canOpen ? "link" : undefined}
+        accessibilityHint={
+          source.kind !== "agent"
+            ? canOpen
+              ? gt("Opens this agent’s transcript")
+              : gt("Provider-managed agent. Its work appears in the transcript.")
+            : isLinked
+              ? gt("Opens a read-only view of this agent's thread on {label}", {
+                  label: hostName ?? childHost,
+                })
+              : gt("Opens this agent's thread")
+        }
+        disabled={!canOpen}
+        onPress={open}
+        className="min-w-0 flex-1 py-3.5 active:opacity-70"
+      >
+        <WorkAgentLine agent={agent} hostName={hostName} canOpen={canOpen} />
+      </Pressable>
+      {source.kind === "agent" && childHost === hostId && isWorkAgentActive(agent.status) ? (
+        <SubagentStopButton hostId={hostId} sessionId={source.sessionId} label={agent.title} />
+      ) : null}
     </View>
   );
-}
-
-function AgentElapsed(props: {
-  readonly subagent: OrchestrationV2Subagent;
-  readonly tickSeconds: boolean;
-}) {
-  const elapsed = useSubagentElapsed(props.subagent, props.tickSeconds);
-  return elapsed === null ? null : (
-    <Text className="shrink-0 text-xs tabular-nums text-foreground-muted">{elapsed}</Text>
-  );
-}
-
-function useSubagentElapsed(
-  subagent: Pick<OrchestrationV2Subagent, "status" | "startedAt" | "completedAt">,
-  tickSeconds: boolean,
-): string | null {
-  const running = isOrchestrationV2WorkActive(subagent.status);
-  const nowMs = useVisibleSecondClock(tickSeconds && running);
-  const messages = useMessages();
-  const elapsedMs = deriveSubagentElapsedMs(
-    {
-      status: subagent.status,
-      startedAt: subagent.startedAt === null ? null : DateTime.formatIso(subagent.startedAt),
-      completedAt: subagent.completedAt === null ? null : DateTime.formatIso(subagent.completedAt),
-    },
-    nowMs,
-  );
-  return elapsedMs === null || elapsedMs === 0 ? null : formatDuration(elapsedMs, messages);
-}
+});

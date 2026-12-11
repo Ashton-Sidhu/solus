@@ -1,23 +1,17 @@
-import { useHostDisplay } from "../../solus/use-host-display";
-import { useAtomValue } from "@effect/atom-react";
-import { sortProjectsByGroupOrder } from "@t3tools/client-runtime/state/project-grouping";
-import type { ScopedProjectRef, SidebarProjectGroupingMode } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import {
+  DEFAULT_PULL_REQUEST_LIST_PREFERENCES,
+  type PullRequestListPreferences,
+} from "@solus-mobile/features/workspace/list-preferences";
 import { msg, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Platform, ScrollView } from "react-native";
 import type { MenuProps } from "../../components/ui/Menu.types";
+import { useHostDisplay } from "../../lib/use-host-display";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
-import { environmentProjects } from "../../state/projects";
-import { environmentThreadShells } from "../../state/threads";
-import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
-import { buildHomeProjectScopes, sortHomeProjectScopes } from "../home/homeThreadList";
 import {
-  DEFAULT_PR_LIST_CONTROLS,
   distinctIgnoringCase,
   includesIgnoringCase,
   toggledPullRequestLabels,
-  type PullRequestListControls,
 } from "./pullRequestList";
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -31,6 +25,8 @@ const INVOLVEMENT = {
   all: msg("All PRs"),
   reviewing: msg("Your review"),
   authored: msg("By you"),
+  assigned: msg("Assigned to you"),
+  others: msg("Others' PRs"),
 };
 const DRAFTS = { all: msg("All drafts"), only: msg("Drafts only"), hide: msg("Hide drafts") };
 const REVIEWS = {
@@ -44,8 +40,13 @@ const CHECKS = {
   all: msg("All checks"),
   passing: msg("Passing", { $context: "CI checks filter" }),
   failing: msg("Failing", { $context: "CI checks filter" }),
+  pending: msg("Pending", { $context: "CI checks filter" }),
 };
-const CHECKS_TITLES = { passing: msg("Passing checks"), failing: msg("Failing checks") };
+const CHECKS_TITLES = {
+  passing: msg("Passing checks"),
+  failing: msg("Failing checks"),
+  pending: msg("Pending checks"),
+};
 const SORTS = {
   updated: msg("Recently updated"),
   created: msg("Newest created"),
@@ -69,55 +70,6 @@ function choices(field: string, options: Readonly<Record<string, string>>, selec
   }));
 }
 
-type ProjectOrder = readonly {
-  readonly memberProjectRefs: readonly ScopedProjectRef[];
-  readonly pinned: boolean;
-  readonly archived: boolean;
-}[];
-const sameProjectOrder = (previous: ProjectOrder, next: ProjectOrder) =>
-  previous.length === next.length &&
-  previous.every((group, index) => {
-    const members = next[index]!.memberProjectRefs;
-    return (
-      group.pinned === next[index]!.pinned &&
-      group.archived === next[index]!.archived &&
-      group.memberProjectRefs.length === members.length &&
-      group.memberProjectRefs.every(
-        (ref, member) =>
-          ref.environmentId === members[member]!.environmentId &&
-          ref.projectId === members[member]!.projectId,
-      )
-    );
-  });
-
-
-const sidebarProjectOrderFamily = Atom.family((mode: SidebarProjectGroupingMode) =>
-  Atom.make((get) =>
-    sortHomeProjectScopes({
-      scopes: buildHomeProjectScopes({
-        projects: get(environmentProjects.projectsAtom),
-        environmentId: null,
-        projectGroupingMode: mode,
-      }),
-      threads: get(environmentThreadShells.threadShellsAtom),
-      pendingTasks: [],
-      projectSortOrder: "updated_at",
-    }).map((scope) => ({
-      memberProjectRefs: scope.projectRefs,
-      pinned: scope.pinned,
-      archived: scope.archived,
-    })),
-  ).pipe(Atom.withEquality(sameProjectOrder)),
-);
-
-function useProjectsInSidebarOrder<Project extends { id: string; environmentId: string }>(
-  projects: readonly Project[],
-) {
-  const { sidebarProjectGroupingMode } = useMobileProjectGroupingSettings();
-  const scopes = useAtomValue(sidebarProjectOrderFamily(sidebarProjectGroupingMode));
-  return sortProjectsByGroupOrder(projects, scopes);
-}
-
 export interface PullRequestFilterMenu {
   readonly actions: MenuProps["actions"];
   readonly onSelect: (id: string) => void;
@@ -125,23 +77,29 @@ export interface PullRequestFilterMenu {
 }
 
 export function usePullRequestListFilters(props: {
-  readonly environments: readonly { id: string; label: string }[];
-  readonly environmentId: string | null;
-  readonly onEnvironmentChange: (id: string | null) => void;
-  readonly value: PullRequestListControls;
-  readonly onChange: (value: PullRequestListControls) => void;
+  readonly hosts: readonly { id: string; label: string }[];
+  readonly value: PullRequestListPreferences;
+  readonly solusProjectId: string | null;
+  readonly onChange: (value: PullRequestListPreferences, solusProjectId: string | null) => void;
   readonly authors: readonly string[];
   readonly labels: readonly string[];
   readonly labelColors: Readonly<Record<string, string>>;
-  readonly projects: readonly { id: string; title: string; environmentId: string }[];
+  readonly projects: readonly { id: string; title: string }[];
   readonly onSearch: (kind: "labels" | "authors") => void;
 }) {
-  const { value } = props;
+  const { value, solusProjectId } = props;
   const display = useHostDisplay();
   const m = useMessages();
-  const projects = useProjectsInSidebarOrder(props.projects);
   const selectedLabels = distinctIgnoringCase(value.filters.labels?.flat() ?? []);
   const author = value.filters.author;
+  const change = (next: PullRequestListPreferences) => props.onChange(next, solusProjectId);
+  const changeFilters = (filters: PullRequestListPreferences["filters"]) =>
+    change({ ...value, filters });
+  const selectedProject = value.project
+    ? JSON.stringify([value.project.hostId, value.project.projectPath])
+    : solusProjectId
+      ? JSON.stringify(["", solusProjectId])
+      : "";
   const select = (event: string) => {
     let selection: unknown;
     try {
@@ -158,85 +116,102 @@ export function usePullRequestListFilters(props: {
       return;
     const [field, next] = selection;
     switch (field) {
-      case "environment":
-        if (next === "") props.onEnvironmentChange(null);
-        else if (props.environments.some((environment) => environment.id === next))
-          props.onEnvironmentChange(next);
+      case "host":
+        if (next === "") change({ ...value, hostId: null });
+        else if (props.hosts.some((host) => host.id === next))
+          change({
+            ...value,
+            hostId: next,
+            project: value.project?.hostId === next ? value.project : null,
+          });
         break;
       case "reset":
-        props.onChange(DEFAULT_PR_LIST_CONTROLS);
-        if (next === "environment") props.onEnvironmentChange(null);
+        props.onChange(
+          {
+            ...DEFAULT_PULL_REQUEST_LIST_PREFERENCES,
+            hostId: next === "host" ? null : value.hostId,
+          },
+          null,
+        );
         break;
       case "state":
-        props.onChange({ ...value, state: next as PullRequestListControls["state"] });
+        change({ ...value, state: next as PullRequestListPreferences["state"] });
         break;
       case "involvement":
-        props.onChange({ ...value, involvement: next as PullRequestListControls["involvement"] });
+        change({ ...value, involvement: next as PullRequestListPreferences["involvement"] });
         break;
       case "sort":
-        props.onChange({ ...value, sort: next as PullRequestListControls["sort"] });
+        change({ ...value, sort: next as PullRequestListPreferences["sort"] });
         break;
       case "project": {
-        const project = projects.find(
-          (project) => JSON.stringify([project.environmentId, project.id]) === next,
-        );
-        props.onChange({
-          ...value,
-          projectId: project?.id,
-          projectEnvironmentId: project?.environmentId,
-        });
+        let picked: unknown = null;
+        try {
+          picked = next ? JSON.parse(next) : null;
+        } catch {
+          return;
+        }
+        if (
+          Array.isArray(picked) &&
+          typeof picked[0] === "string" &&
+          typeof picked[1] === "string"
+        ) {
+          if (picked[0] === "") props.onChange({ ...value, project: null }, picked[1]);
+          else
+            props.onChange(
+              { ...value, project: { hostId: picked[0], projectPath: picked[1] } },
+              null,
+            );
+        } else props.onChange({ ...value, project: null }, null);
         break;
       }
       case "label": {
         const labels = toggledPullRequestLabels(selectedLabels, next);
-        props.onChange({
-          ...value,
-          filters: {
-            ...value.filters,
-            labels: labels.length ? labels.map((label) => [label]) : undefined,
-          },
-        });
+        const { labels: _labels, ...rest } = value.filters;
+        changeFilters(labels.length ? { ...rest, labels: labels.map((label) => [label]) } : rest);
         break;
       }
-      case "labels":
-        props.onChange({ ...value, filters: { ...value.filters, labels: undefined } });
+      case "labels": {
+        const { labels: _labels, ...rest } = value.filters;
+        changeFilters(rest);
         break;
-      case "author":
-        props.onChange({ ...value, filters: { ...value.filters, author: next || undefined } });
+      }
+      case "author": {
+        const { author: _author, ...rest } = value.filters;
+        changeFilters(next ? { ...rest, author: next } : rest);
         break;
+      }
       case "search":
         if (next === "labels" || next === "authors") props.onSearch(next);
         break;
-      case "draft":
-        props.onChange({
-          ...value,
-          filters: {
-            ...value.filters,
-            draft: next === "all" ? undefined : (next as "only" | "hide"),
-          },
-        });
+      case "draft": {
+        const { draft: _draft, ...rest } = value.filters;
+        changeFilters(next === "all" ? rest : { ...rest, draft: next as "only" | "hide" });
         break;
-      case "review":
-        props.onChange({
-          ...value,
-          filters: {
-            ...value.filters,
-            review:
-              next === "all"
-                ? undefined
-                : (next as NonNullable<PullRequestListControls["filters"]["review"]>),
-          },
-        });
+      }
+      case "review": {
+        const { review: _review, ...rest } = value.filters;
+        changeFilters(
+          next === "all"
+            ? rest
+            : {
+                ...rest,
+                review: next as NonNullable<PullRequestListPreferences["filters"]["review"]>,
+              },
+        );
         break;
-      case "checks":
-        props.onChange({
-          ...value,
-          filters: {
-            ...value.filters,
-            checks: next === "all" ? undefined : (next as "passing" | "failing"),
-          },
-        });
+      }
+      case "checks": {
+        const { checks: _checks, ...rest } = value.filters;
+        changeFilters(
+          next === "all"
+            ? rest
+            : {
+                ...rest,
+                checks: next as NonNullable<PullRequestListPreferences["filters"]["checks"]>,
+              },
+        );
         break;
+      }
     }
   };
   const count =
@@ -247,7 +222,7 @@ export function usePullRequestListFilters(props: {
     Number(Boolean(value.filters.draft)) +
     Number(Boolean(value.filters.review)) +
     Number(Boolean(value.filters.checks)) +
-    Number(Boolean(value.projectId));
+    Number(selectedProject !== "");
   const more: MenuProps["actions"] = [
     {
       id: "drafts",
@@ -273,20 +248,15 @@ export function usePullRequestListFilters(props: {
     {
       id: "projects",
       title:
-        projects.find(
-          (project) =>
-            project.id === value.projectId && project.environmentId === value.projectEnvironmentId,
-        )?.title ?? m(msg("Project", { $context: "filter menu" })),
+        props.projects.find((project) => project.id === selectedProject)?.title ??
+        m(msg("Project", { $context: "filter menu" })),
       subactions: choices(
         "project",
         Object.fromEntries([
           ["", m(msg("All projects"))],
-          ...projects.map((project) => [
-            JSON.stringify([project.environmentId, project.id]),
-            project.title,
-          ]),
+          ...props.projects.map((project) => [project.id, project.title]),
         ]),
-        value.projectId ? JSON.stringify([value.projectEnvironmentId, value.projectId]) : "",
+        selectedProject,
       ),
     },
     {
@@ -295,14 +265,11 @@ export function usePullRequestListFilters(props: {
       subactions: choices("sort", resolveOptions(SORTS, m), value.sort),
     },
   ];
-  const reset = (withEnvironment: boolean): MenuProps["actions"][number] => ({
-    id: id("reset", withEnvironment ? "environment" : ""),
+  const reset = (withHost: boolean): MenuProps["actions"][number] => ({
+    id: id("reset", withHost ? "host" : ""),
     title: m(msg("Reset filters")),
     attributes: {
-      disabled:
-        count === 0 &&
-        value.sort === "updated" &&
-        (!withEnvironment || props.environmentId === null),
+      disabled: count === 0 && value.sort === "updated" && (!withHost || value.hostId === null),
     },
   });
   const labels = distinctIgnoringCase([...selectedLabels, ...props.labels]).slice(0, 60);
@@ -310,13 +277,13 @@ export function usePullRequestListFilters(props: {
     ...(author && author !== "me" ? [author] : []),
     ...props.authors,
   ]).slice(0, 60);
-  const environmentActions = choices(
-    "environment",
+  const hostActions = choices(
+    "host",
     Object.fromEntries([
       ["", m(msg("All environments"))],
-      ...display.rows(props.environments, (host) => host.id).map((environment) => [environment.id, environment.label]),
+      ...display.rows(props.hosts, (host) => host.id).map((host) => [host.id, host.label]),
     ]),
-    props.environmentId ?? "",
+    value.hostId ?? "",
   );
   const stateActions = choices("state", resolveOptions(STATES, m), value.state);
   const involvementActions = choices(
@@ -354,7 +321,7 @@ export function usePullRequestListFilters(props: {
       author ?? "",
     ),
   ];
-  const customized = count > 0 || value.sort !== "updated" || props.environmentId !== null;
+  const customized = count > 0 || value.sort !== "updated" || value.hostId !== null;
   const headerMenu: PullRequestFilterMenu | null =
     Platform.OS === "android"
       ? {
@@ -362,7 +329,7 @@ export function usePullRequestListFilters(props: {
             {
               id: "environment",
               title: m(msg("Environment", { $context: "filter menu" })),
-              subactions: environmentActions,
+              subactions: hostActions,
             },
             {
               id: "state",
@@ -398,11 +365,11 @@ export function usePullRequestListFilters(props: {
     more,
     reset,
     environmentLabel:
-      props.environments.length > 1
-        ? (props.environments.find((environment) => environment.id === props.environmentId)
-            ?.label ?? m(msg("All environments")))
+      props.hosts.length > 1
+        ? (props.hosts.find((host) => host.id === value.hostId)?.label ??
+          m(msg("All environments")))
         : null,
-    environmentActions,
+    environmentActions: hostActions,
     state: value.state,
     stateActions,
     involvement: value.involvement,

@@ -1,12 +1,12 @@
-import type { PullRequestDetail } from "@t3tools/contracts";
+import type { PullRequest } from "@solus/contracts/providers";
 import { Menu } from "../../components/ui/Menu";
 import { PullRequestCardRow } from "./PullRequestControls";
 import type { PullRequestAgentTask } from "./pullRequestAgentTasks";
 import { usePullRequestAgentActions } from "./usePullRequestAgentActions";
-import type { PullRequestParams } from "./usePullRequestDiff";
+import type { PullRequestParams } from "./pullRequestRef";
 
 export function PullRequestAgentRow(props: {
-  readonly pr: PullRequestDetail;
+  readonly pr: PullRequest;
   readonly params: PullRequestParams;
   readonly task: PullRequestAgentTask;
   readonly title?: string;
@@ -21,7 +21,9 @@ export function PullRequestAgentRow(props: {
       accessibilityLabel={props.title ?? action.title}
       menu={agent.chooseThread && !action.attributes.disabled}
       onPress={
-        action.attributes.disabled || agent.chooseThread ? undefined : () => agent.start(props.task)
+        action.attributes.disabled || agent.chooseThread
+          ? undefined
+          : () => agent.start(props.task)
       }
     />
   );

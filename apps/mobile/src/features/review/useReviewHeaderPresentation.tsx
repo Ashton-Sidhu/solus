@@ -1,7 +1,6 @@
-import { useCheckoutGitControls } from "../../solus/CheckoutGit";
+import { useCheckoutGitControls } from "../threads/git/CheckoutGit";
 import type { ConversationController } from "@solus-mobile/features/conversation/conversation-controller";
 import { useThreadGitMenuDefinition } from "../threads/ThreadGitControls";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { ReviewSectionItem } from "./reviewModel";
 import type { AppBarMenuItem, AppBarMenu } from "../../components/ui/AppBar.types";
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
@@ -17,13 +16,14 @@ interface ReviewHeaderPresentation {
 export function useReviewHeaderPresentation(props: {
   readonly controller: ConversationController;
   readonly draftKey?: string;
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly environmentId: string;
+  readonly threadId: string;
   readonly title: string;
   readonly subtitle: string;
   readonly androidSubtitle: string;
   readonly selectedThreadCwd: string | null;
   readonly selectedSection: ReviewSectionItem | null;
+  readonly isSelectedSectionLoading: boolean;
   readonly onRefresh: () => Promise<void>;
 }): ReviewHeaderPresentation {
   const controls = useCheckoutGitControls(

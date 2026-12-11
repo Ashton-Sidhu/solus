@@ -1,4 +1,4 @@
-import type { WorkspaceSelections } from "../../../persistence/mobile-preferences";
+import type { WorkspaceSelections } from "@solus-mobile/features/preferences/device-preference-fields";
 import {
   SETTINGS_PAGE_TARGETS,
   type SettingsPageTarget,
@@ -183,7 +183,6 @@ function detailRoute(
   tab: "threads" | "pullRequests" | "issues",
   selections: WorkspaceSelections,
   check: WorkspaceSelectionCheck,
-  seedPullRequest?: (identity: Omit<PullRequestSelection, "key">) => object,
 ): RouteLike | undefined {
   if (tab === "threads") {
     const draft = selections.threadsDraft;
@@ -231,7 +230,7 @@ function detailRoute(
     ) ?? {
       key: pullRequest.key,
       name: "PullRequest",
-      params: seedPullRequest?.(identityOf(pullRequest)) ?? identityOf(pullRequest),
+      params: identityOf(pullRequest),
     }
   );
 }
@@ -246,7 +245,6 @@ export function workspaceTabNavigationState<
     readonly columns: boolean;
     readonly check: WorkspaceSelectionCheck;
     readonly overlays?: readonly RouteLike[];
-    readonly seedPullRequest?: (identity: Omit<PullRequestSelection, "key">) => object;
   },
 ) {
   const overlays = options.overlays ?? [];
@@ -269,7 +267,7 @@ export function workspaceTabNavigationState<
   const home = state.routes.find((route) => route.name === "Home") ?? { name: "Home" };
   const detail =
     options.columns && tab !== "usage"
-      ? detailRoute(state, tab, selections, options.check, options.seedPullRequest)
+      ? detailRoute(state, tab, selections, options.check)
       : undefined;
   const routes = [keyed(home), ...(detail ? [keyedPage(detail)] : []), ...overlays];
   return { ...state, index: routes.length - 1, routes };
@@ -282,7 +280,6 @@ export function workspaceTabPage(
   options: {
     readonly columns: boolean;
     readonly check: WorkspaceSelectionCheck;
-    readonly seedPullRequest?: (identity: Omit<PullRequestSelection, "key">) => object;
   },
 ) {
   const page = workspaceTabNavigationState(state, tab, selections, options).routes.find(

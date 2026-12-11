@@ -1,9 +1,7 @@
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { PullRequestReviewGuideExcerpt } from "@t3tools/contracts";
-import { excerptRows, fileDiffRows, rowsToPatch } from "@t3tools/client-runtime/review-guide-tour";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { resolveNativeReviewDiffView } from "../../diffs/nativeReviewDiffSurface";
@@ -12,12 +10,12 @@ import { buildReviewParsedDiff } from "../../review/reviewModel";
 import { useNativeReviewDiffBridge } from "../../review/useNativeReviewDiffBridge";
 import { useAppearanceCodeSurface } from "../../settings/appearance/useAppearanceCodeSurface";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
-import { PullRequestMarkdown } from "../PullRequestMarkdown";
+import { excerptRows, fileDiffRows, rowsToPatch, type GuideExcerpt } from "./reviewGuideTour";
 
 const EMPTY_IDS: readonly string[] = [];
 
 type GuideDiffProps = {
-  readonly excerpt: PullRequestReviewGuideExcerpt;
+  readonly excerpt: GuideExcerpt;
   readonly file: FileDiffMetadata | undefined;
   readonly loading: boolean;
   readonly onOpen: () => void;
@@ -36,15 +34,13 @@ export function ReviewGuideExcerpt(props: GuideDiffProps) {
   const messages = useMessages();
   const { nativeReviewDiffStyle, codeWordBreak } = useAppearanceCodeSurface();
   const { themeAppearance } = useAppearancePreferences();
-  const data = (() => {
-    const parsed = buildNativeReviewDiffData(
-      buildReviewParsedDiff(slice, sectionId, messages),
-    );
+  const data = useMemo(() => {
+    const parsed = buildNativeReviewDiffData(buildReviewParsedDiff(slice, sectionId, messages));
     return {
       ...parsed,
       rows: parsed.rows.filter((row) => row.kind !== "file" && row.kind !== "hunk"),
     };
-  })();
+  }, [slice, sectionId, messages]);
   const bridge = useNativeReviewDiffBridge({
     threadKey: null,
     sectionId,
@@ -62,9 +58,6 @@ export function ReviewGuideExcerpt(props: GuideDiffProps) {
   const [NativeDiff] = useState(() => resolveNativeReviewDiffView());
   return (
     <View className="gap-3">
-      {excerpt?.caption.trim() ? (
-        <PullRequestMarkdown lineBreaks={false} markdown={excerpt.caption} />
-      ) : null}
       <View className="overflow-hidden rounded-lg border border-border-subtle">
         <Pressable
           disabled={!onOpen}
@@ -139,7 +132,7 @@ export function ReviewGuideExcerpt(props: GuideDiffProps) {
 
 function excerptPatch(
   file: FileDiffMetadata | undefined,
-  excerpt: PullRequestReviewGuideExcerpt,
+  excerpt: GuideExcerpt,
 ): string {
   if (!file) return "";
   try {

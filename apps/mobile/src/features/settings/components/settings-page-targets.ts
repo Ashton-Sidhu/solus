@@ -22,8 +22,6 @@ export const SETTINGS_PAGE_TARGETS = [
   "SettingsVoice",
   "SettingsFollowUp",
   "SettingsScheduledTasks",
-  "SettingsProjectGrouping",
-  "SettingsClientStorage",
   "SettingsDiagnostics",
   "SettingsOpenSourceLicenses",
   "SettingsUsage",

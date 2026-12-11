@@ -1,112 +1,111 @@
-import type { ArchivedSnapshotEntry } from "@t3tools/client-runtime/state/threads";
-import {
-  scopeProject,
-  scopeThreadShell,
-  type EnvironmentProject,
-  type EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
-import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
-import * as Arr from "effect/Array";
-import * as Order from "effect/Order";
+import { hostPathBaseName } from "@solus/contracts/host-path";
+import type { SessionRecord } from "@solus/contracts/types";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
+import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@solus-mobile/lib/shared/paletteSearch";
 
-import { scopedProjectKey } from "../../lib/scopedEntities";
+export type ArchivedSessionSortOrder = "newest" | "oldest";
 
-export type ArchivedThreadSortOrder = "newest" | "oldest";
+export interface ArchivedHostRecords {
+  readonly hostId: string;
+  readonly records: ReadonlyArray<SessionRecord>;
+}
 
-export interface ArchivedThreadGroup {
+export interface ArchivedSessionGroup {
   readonly key: string;
-  readonly project: EnvironmentProject;
-  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly hostId: string;
+  readonly hostLabel: string | null;
+  readonly folderPath: string;
+  readonly folderTitle: string;
+  readonly records: ReadonlyArray<SessionRecord>;
 }
 
-function archiveTimestamp(thread: EnvironmentThreadShell): number {
-  const timestamp = Date.parse(thread.archivedAt ?? thread.updatedAt);
-  return Number.isNaN(timestamp) ? 0 : timestamp;
+export function archivedSessionTitle(record: SessionRecord): string {
+  return record.customTitle || record.title || "New session";
 }
 
-function matchesQuery(value: string | null, query: string): boolean {
+export function archivedAtOf(record: SessionRecord): number {
+  return record.view?.archivedAt ?? record.lastActivityAt;
+}
+
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function includesQuery(value: string | null, query: string): boolean {
   return value?.toLocaleLowerCase().includes(query) ?? false;
 }
 
-export function buildArchivedThreadGroups(input: {
-  readonly snapshots: ReadonlyArray<ArchivedSnapshotEntry>;
-  readonly environmentLabels: Readonly<Record<string, string>>;
-  readonly environmentId: EnvironmentId | null;
+export function buildArchivedSessionGroups(input: {
+  readonly hosts: ReadonlyArray<ArchivedHostRecords>;
+  readonly hostLabels: ReadonlyMap<string, string>;
+  readonly folderTitles: ReadonlyMap<string, string>;
+  readonly hostId: string | null;
   readonly searchQuery: string;
-  readonly sortOrder: ArchivedThreadSortOrder;
-}): ReadonlyArray<ArchivedThreadGroup> {
+  readonly sortOrder: ArchivedSessionSortOrder;
+}): ReadonlyArray<ArchivedSessionGroup> {
   const query = input.searchQuery.trim().toLocaleLowerCase();
   const foldedQuery = foldSearchQuery(input.searchQuery);
-  const groups: ArchivedThreadGroup[] = [];
+  const direction = input.sortOrder === "newest" ? -1 : 1;
+  const groups: ArchivedSessionGroup[] = [];
 
-  for (const entry of input.snapshots) {
-    if (input.environmentId !== null && input.environmentId !== entry.environmentId) {
-      continue;
+  for (const host of input.hosts) {
+    if (input.hostId !== null && input.hostId !== host.hostId) continue;
+    const hostLabel = input.hostLabels.get(host.hostId) ?? null;
+    const recordsByFolder = new Map<string, SessionRecord[]>();
+    for (const record of host.records) {
+      const folderPath = record.projectRoot || record.projectPath || "~";
+      const records = recordsByFolder.get(folderPath);
+      if (records) records.push(record);
+      else recordsByFolder.set(folderPath, [record]);
     }
 
-    const environmentLabel = input.environmentLabels[entry.environmentId] ?? null;
-    const threadsByProjectId = new Map<string, EnvironmentThreadShell[]>();
-    for (const thread of entry.snapshot.threads) {
-      if (thread.archivedAt === null) {
-        continue;
-      }
-      const threads = threadsByProjectId.get(thread.projectId) ?? [];
-      threads.push(scopeThreadShell(entry.environmentId, thread));
-      threadsByProjectId.set(thread.projectId, threads);
-    }
-
-    for (const rawProject of entry.snapshot.projects) {
-      const project = scopeProject(entry.environmentId, rawProject);
-      const projectThreads = threadsByProjectId.get(project.id) ?? [];
-      const groupMatches =
+    for (const [folderPath, folderRecords] of recordsByFolder) {
+      const key = threadKey(host.hostId, folderPath);
+      const folderTitle =
+        input.folderTitles.get(key) ??
+        (folderPath === "~" ? "Home folder" : hostPathBaseName(folderPath) || folderPath);
+      const isGroupMatch =
         query.length === 0 ||
-        matchesQuery(project.title, query) ||
-        matchesQuery(project.workspaceRoot, query) ||
-        matchesQuery(environmentLabel, query);
-      const matchingThreads = groupMatches
-        ? projectThreads
-        : rankSearchItems(projectThreads, (thread, options) =>
-            scoreThreadSearch(foldedQuery, threadSearchSubject(thread, null), 0, {
-              ...options,
-              picks: false,
-            }),
+        includesQuery(folderTitle, query) ||
+        includesQuery(folderPath, query) ||
+        includesQuery(hostLabel, query);
+      const matching = isGroupMatch
+        ? folderRecords
+        : rankSearchItems(folderRecords, (record, options) =>
+            scoreThreadSearch(
+              foldedQuery,
+              {
+                id: record.sessionId,
+                title: archivedSessionTitle(record),
+                branch: record.branch,
+                activityAt: record.lastActivityAt,
+              },
+              0,
+              { ...options, picks: false },
+            ),
           ).map(({ item }) => item);
+      if (matching.length === 0) continue;
 
-      if (matchingThreads.length === 0) {
-        continue;
-      }
-
-      const timestampOrder = input.sortOrder === "newest" ? Order.flip(Order.Number) : Order.Number;
       groups.push({
-        key: scopedProjectKey(project.environmentId, project.id),
-        project,
-        threads: Arr.sort(
-          matchingThreads,
-          Order.mapInput(
-            Order.Struct({ timestamp: timestampOrder, title: Order.String, id: Order.String }),
-            (thread: EnvironmentThreadShell) => ({
-              timestamp: archiveTimestamp(thread),
-              title: thread.title,
-              id: thread.id,
-            }),
-          ),
+        key,
+        hostId: host.hostId,
+        hostLabel,
+        folderPath,
+        folderTitle,
+        records: [...matching].sort(
+          (left, right) =>
+            direction * (archivedAtOf(left) - archivedAtOf(right)) ||
+            compareText(archivedSessionTitle(left), archivedSessionTitle(right)) ||
+            compareText(left.sessionId, right.sessionId),
         ),
       });
     }
   }
 
-  const timestampOrder = input.sortOrder === "newest" ? Order.flip(Order.Number) : Order.Number;
-  return Arr.sort(
-    groups,
-    Order.mapInput(
-      Order.Struct({ timestamp: timestampOrder, title: Order.String, key: Order.String }),
-      (group: ArchivedThreadGroup) => ({
-        timestamp: group.threads[0] ? archiveTimestamp(group.threads[0]) : 0,
-        title: group.project.title,
-        key: group.key,
-      }),
-    ),
+  return groups.sort(
+    (left, right) =>
+      direction * (archivedAtOf(left.records[0]!) - archivedAtOf(right.records[0]!)) ||
+      compareText(left.folderTitle, right.folderTitle) ||
+      compareText(left.key, right.key),
   );
 }

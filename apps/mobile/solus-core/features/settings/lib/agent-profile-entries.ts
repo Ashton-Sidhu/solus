@@ -12,8 +12,7 @@ import {
 import { integrationSlug, type IntegrationProbeResult } from '@solus/contracts/integration-types'
 import type { SeatProvider } from '@solus/contracts/seats'
 import { MODEL_PROFILES, type RemoteSkill } from '@solus/contracts/types'
-import type { DocumentSyncUnavailable } from '@solus/client-core/document-sync'
-import { InstalledIntegration, urlHost, type ConnectionListState, type InstalledStatus, type IntegrationListState } from '../integrations'
+import { urlHost } from '../integrations'
 
 
 export const PROVIDER_LABELS = {
@@ -50,17 +49,8 @@ export function integrationEntryFromProbe(url: string, probe: IntegrationProbeRe
   return { kind: 'integration', slug: integrationSlug(name), name, url: url.trim(), auth: probe.auth, disabledTools: [] }
 }
 
-export const PROFILE_PAGE_SIZE = 8
 
-export interface ListPage<T> {
-  rows: readonly T[]
-  hiddenCount: number
-}
 
-export function pageOf<T>(items: readonly T[], expanded: boolean): ListPage<T> {
-  if (expanded || items.length <= PROFILE_PAGE_SIZE) return { rows: items, hiddenCount: 0 }
-  return { rows: items.slice(0, PROFILE_PAGE_SIZE), hiddenCount: items.length - PROFILE_PAGE_SIZE }
-}
 
 export interface HandWrittenSkill {
   name: string
@@ -157,15 +147,7 @@ export function hostProfileText(status: AgentProfileStatus | null, error: string
   return `Copied ${from} ${formatTime(status.syncedAt)}: ${agentProfileCounts(status.counts)}.${kept}${installs}${skipped}`
 }
 
-export function syncUnavailableText(outcome: DocumentSyncUnavailable): string {
-  if (outcome.kind === 'signed-out') return 'Sign in to Solus Cloud again to sync.'
-  if (outcome.kind === 'offline') return 'Solus Cloud did not answer. Check your connection.'
-  return `Solus Cloud refused: ${outcome.message ?? outcome.code}.`
-}
 
-export function skillFileCountText(count: number): string {
-  return count === 1 ? '1 file' : `${count} files`
-}
 
 
 export interface ModelInstructionChoice {
@@ -187,14 +169,3 @@ export function modelInstructionChoices(saved: Readonly<Record<string, string>>)
   return choices
 }
 
-export function profileServerStatus(
-  entry: AgentProfileIntegrationEntry,
-  list: IntegrationListState,
-  connections: ConnectionListState,
-): InstalledStatus | null {
-  if (list.kind === 'loading') return { text: 'Checking…', tone: 'muted', action: null }
-  if (list.kind !== 'loaded') return null
-  const integration = list.integrations.find((item) => item.url === entry.url)
-  if (!integration) return { text: 'Not added yet', tone: 'muted', action: entry.auth.kind === 'none' ? null : 'connect' }
-  return new InstalledIntegration(integration).status(connections)
-}

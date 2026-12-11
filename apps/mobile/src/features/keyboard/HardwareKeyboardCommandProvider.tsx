@@ -1,7 +1,9 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { msg, useMessages } from "gt-react-native";
 import { Platform } from "react-native";
-import { resolveThreadReferenceCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import { useSessionRow } from "@solus-mobile/app/use-session-list";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
+import { threadChipCopyTarget } from "@solus-mobile/lib/client/threadReference";
 import {
   createContext,
   use,
@@ -11,6 +13,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type PropsWithChildren,
   type ReactNode,
 } from "react";
@@ -22,9 +25,9 @@ import {
   workspaceHasColumns,
 } from "../layout/workspace/workspace-selection-store";
 import { T3KeyboardCommands } from "../../native/T3KeyboardCommands";
-import { useThreadShell } from "../../state/entities";
-import type { GitActionProgress } from "../../state/use-vcs-action-state";
+import { solus } from "../../runtime";
 import { GitActionProgressOverlay } from "../threads/GitActionProgressOverlay";
+import { presentSessionPullRequests } from "../threads/session-pull-requests";
 import { CommandPalette } from "./CommandPalette";
 import {
   dispatchHardwareKeyboardCommand,
@@ -36,7 +39,9 @@ import {
 } from "./hardwareKeyboardCommands";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
 
-const EMPTY_COPY_FEEDBACK: GitActionProgress = {
+type CopyFeedback = ComponentProps<typeof GitActionProgressOverlay>["progress"];
+
+const EMPTY_COPY_FEEDBACK: CopyFeedback = {
   phase: "idle",
   label: null,
   description: null,
@@ -58,24 +63,32 @@ export function HardwareKeyboardCommandProvider({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const activeThreadRef = useMemo(() => parseActiveThreadPath(pathname), [pathname]);
-  const activeThread = useThreadShell(activeThreadRef);
-  const copyTarget = useMemo(
-    () =>
-      activeThreadRef === null
-        ? null
-        : resolveThreadReferenceCopyTarget(
-            {
-              threadRef: activeThreadRef,
-              title: activeThread?.title ?? "",
-              pullRequests: activeThread?.pullRequests,
-              linkedPullRequestUrl:
-                (activeThread?.linkedPullRequest ?? activeThread?.branchPullRequest)?.url ?? null,
-            },
-            messages,
-          ),
-    [activeThread, activeThreadRef, messages],
+  const activeRow = useSessionRow(
+    solus.sessionList,
+    activeThreadRef === null ? "" : threadKey(activeThreadRef.environmentId, activeThreadRef.threadId),
   );
-  const [copyFeedback, setCopyFeedback] = useState<GitActionProgress>(EMPTY_COPY_FEEDBACK);
+  const activeTitle = activeRow?.title ?? "";
+  const activePullRequests = activeRow?.pullRequests;
+  const copyTarget = useMemo(() => {
+    if (activeThreadRef === null) return null;
+    const pullRequestUrl = activePullRequests
+      ? (presentSessionPullRequests(activePullRequests, messages)?.url ?? null)
+      : null;
+    return pullRequestUrl
+      ? {
+          value: pullRequestUrl,
+          description: pullRequestUrl,
+          clipboardTarget: "pull request link",
+          successTitle: messages(msg("PR link copied")),
+          failureTitle: messages(msg("Failed to copy PR link")),
+        }
+      : threadChipCopyTarget(
+          { hostId: activeThreadRef.environmentId, sessionId: activeThreadRef.threadId },
+          activeTitle,
+          messages,
+        );
+  }, [activePullRequests, activeThreadRef, activeTitle, messages]);
+  const [copyFeedback, setCopyFeedback] = useState<CopyFeedback>(EMPTY_COPY_FEEDBACK);
   const copyRequestIdRef = useRef(0);
   const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dismissCopyFeedback = useCallback(() => {
@@ -85,7 +98,7 @@ export function HardwareKeyboardCommandProvider({
     }
     setCopyFeedback(EMPTY_COPY_FEEDBACK);
   }, []);
-  const showCopyFeedback = useCallback((feedback: GitActionProgress) => {
+  const showCopyFeedback = useCallback((feedback: CopyFeedback) => {
     if (copyFeedbackTimerRef.current !== null) {
       clearTimeout(copyFeedbackTimerRef.current);
     }
@@ -95,7 +108,6 @@ export function HardwareKeyboardCommandProvider({
       setCopyFeedback(EMPTY_COPY_FEEDBACK);
     }, COPY_FEEDBACK_DISMISS_MS);
   }, []);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the copy feedback timer on unmount
   useEffect(
     () => () => {
       if (copyFeedbackTimerRef.current !== null) {
@@ -121,9 +133,8 @@ export function HardwareKeyboardCommandProvider({
     if (pathname !== "/" || navigation.canGoBack()) commands.add("back");
     if (activeThreadRef !== null) {
       commands.add("files");
-      commands.add("terminal");
       commands.add("review");
-      if (pathname.split("/")[4] !== "terminal") commands.add("copyThreadReference");
+      commands.add("copyThreadReference");
     }
     return [...commands];
     // oxlint-disable-next-line react/memo-dependencies -- registrationVersion invalidates the snapshot of the external keyboard-command registry.
@@ -178,9 +189,6 @@ export function HardwareKeyboardCommandProvider({
       if (!thread) return;
       if (command === "files" && !/\/files(?:\/|$)/.test(pathname)) {
         navigation.navigate("ThreadFiles", thread);
-      }
-      if (command === "terminal" && !/\/terminal(?:\/|$)/.test(pathname)) {
-        navigation.navigate("ThreadTerminal", thread);
       }
       if (command === "review" && !/\/review(?:\/|$)/.test(pathname)) {
         navigation.navigate("ThreadReview", thread);
