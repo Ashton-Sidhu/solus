@@ -1,116 +1,73 @@
-import {
-  accountResponseSchema,
-  directoryResponseSchema,
-  managedHostRestartResponseSchema,
-  managedHostSpecChangeResponseSchema,
-  managedHostStartResponseSchema,
-  managedHostStopResponseSchema,
-  organizationDirectorySchema,
-  type AccountResponse,
-  type ManagedHostLifecycle,
-  type ManagedHostSpecChangeRequest,
-  type ManagedHostSpecRequest,
-  type OrganizationDirectory,
-  type UplinkDirectory,
+import type {
+  AccountResponse,
+  ManagedHostLifecycle,
+  ManagedHostSpecChangeRequest,
+  ManagedHostSpecRequest,
+  OrganizationDirectory,
+  UplinkDirectory,
 } from '@solus/contracts/uplink'
 import type { ConnectionTokenResource } from '@solus/contracts/auth/clients'
 import type { CreateManagedHostOutcome } from '@solus/contracts/account-types'
 import { isSignedOutState } from './account-user'
 import type { ResourceRefusal } from './oauth-session'
 import type { WebTokenSession } from './web-token-session'
-import { httpClient, type HttpRequest } from './http-request'
-import { createManagedHostBody, createManagedHostOutcome } from './cloud-account'
+import { createManagedHost } from './cloud-account'
 import type { KnownHostUplink } from './known-host'
+import { webCloudApi, type ApiResult, type SolusCloudApi } from './sdk/cloud-api'
 
 
-export interface UplinkAccountSource {
+export interface UplinkRequests {
   listDirectory(): Promise<UplinkDirectory | null>
-  accessToken(resource: ConnectionTokenResource, options?: { refused?: string }): Promise<string | null>
-  accessTokenRefusal?(resource: ConnectionTokenResource): ResourceRefusal | null
-  isSignedOut(): boolean
   loadOrganizationDirectory(organizationId: string): Promise<OrganizationDirectory | null>
   startManagedHost(hostId: string): Promise<ManagedHostLifecycle | null>
   stopManagedHost(hostId: string): Promise<ManagedHostLifecycle | null>
   restartManagedHost(hostId: string): Promise<ManagedHostLifecycle | null>
-  updateManagedHostSpec(hostId: string, change: ManagedHostSpecChangeRequest): Promise<boolean | null>
-  deleteManagedHost(hostId: string): Promise<boolean>
+  updateManagedHostSpec(hostId: string, change: ManagedHostSpecChangeRequest): Promise<boolean>
   createManagedHost(organizationId: string, options: { label?: string; spec?: ManagedHostSpecRequest }): Promise<CreateManagedHostOutcome>
   readAccount(): Promise<AccountResponse | null>
   removeHost(hostId: string): Promise<boolean>
   renameHost(hostId: string, label: string): Promise<boolean>
 }
 
+export interface UplinkAccountSource extends UplinkRequests {
+  accessToken(resource: ConnectionTokenResource, options?: { refused?: string }): Promise<string | null>
+  accessTokenRefusal?(resource: ConnectionTokenResource): ResourceRefusal | null
+  isSignedOut(): boolean
+}
+
+const valueOrNull = <T>(result: ApiResult<T>): T | null => result.kind === 'ok' ? result.value : null
+
+export function uplinkRequests(cloud: SolusCloudApi, directoryUrl: () => string): UplinkRequests {
+  return {
+    async listDirectory() {
+      const directory = valueOrNull(await cloud.getHostDirectory())
+      return directory && { directoryUrl: directoryUrl(), ...directory }
+    },
+    loadOrganizationDirectory: async (organizationId) => valueOrNull(await cloud.getOrganizationDirectory({ path: { organizationId } })),
+    startManagedHost: async (hostId) => valueOrNull(await cloud.startHost({ path: { hostId }, body: {} }))?.lifecycle ?? null,
+    stopManagedHost: async (hostId) => valueOrNull(await cloud.stopHost({ path: { hostId } }))?.lifecycle ?? null,
+    restartManagedHost: async (hostId) => valueOrNull(await cloud.restartHost({ path: { hostId } }))?.lifecycle ?? null,
+    updateManagedHostSpec: async (hostId, body) => (await cloud.updateHostSpec({ path: { hostId }, body })).kind === 'ok',
+    createManagedHost: (organizationId, options) => createManagedHost(cloud, organizationId, options),
+    readAccount: async () => valueOrNull(await cloud.getAccount()),
+    async removeHost(hostId) {
+      const result = await cloud.deleteHost({ path: { hostId } })
+      return result.kind === 'ok' || (result.kind === 'problem' && result.status === 404)
+    },
+    renameHost: async (hostId, label) => (await cloud.updateHost({ path: { hostId }, body: { label } })).kind === 'ok',
+  }
+}
+
 export function webUplinkAccountSource(
   origin: string,
   session: Pick<WebTokenSession, 'accessToken' | 'state'> & Partial<Pick<WebTokenSession, 'refusal'>>,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl?: typeof fetch,
 ): UplinkAccountSource {
-  const cloud = httpClient({ baseUrl: origin, token: (options) => session.accessToken({ kind: 'account' }, options), timeoutMs: 8_000, fetch: fetchImpl })
-  const call = async (path: string, init?: HttpRequest): Promise<Response | null> => {
-    const result = await cloud.request(path, init)
-    return result.kind === 'response' ? result.response : null
-  }
   return {
-    async listDirectory() {
-      const response = await call('/v1/hosts')
-      if (!response?.ok) return null
-      const parsed = directoryResponseSchema.safeParse(await response.json().catch(() => null))
-      return parsed.success ? { directoryUrl: origin, ...parsed.data } : null
-    },
+    ...uplinkRequests(webCloudApi(origin, session, { fetch: fetchImpl, timeoutMs: 8_000 }), () => origin),
     accessToken: (resource, options) => session.accessToken(resource, options),
     accessTokenRefusal: (resource) => session.refusal?.(resource) ?? null,
     isSignedOut: () => isSignedOutState(session.state()),
-    async loadOrganizationDirectory(organizationId) {
-      const response = await call(`/v1/orgs/${encodeURIComponent(organizationId)}/directory`)
-      if (!response?.ok) return null
-      const parsed = organizationDirectorySchema.safeParse(await response.json().catch(() => null))
-      return parsed.success ? parsed.data : null
-    },
-    async startManagedHost(hostId) {
-      const response = await call(`/v1/hosts/${encodeURIComponent(hostId)}/start`, { method: 'POST' })
-      if (!response?.ok) return null
-      const parsed = managedHostStartResponseSchema.safeParse(await response.json().catch(() => null))
-      return parsed.success ? parsed.data.lifecycle : null
-    },
-    async stopManagedHost(hostId) {
-      const response = await call(`/v1/hosts/${encodeURIComponent(hostId)}/stop`, { method: 'POST' })
-      if (!response?.ok) return null
-      const parsed = managedHostStopResponseSchema.safeParse(await response.json().catch(() => null))
-      return parsed.success ? parsed.data.lifecycle : null
-    },
-    async restartManagedHost(hostId) {
-      const response = await call(`/v1/hosts/${encodeURIComponent(hostId)}/restart`, { method: 'POST' })
-      if (!response?.ok) return null
-      const parsed = managedHostRestartResponseSchema.safeParse(await response.json().catch(() => null))
-      return parsed.success ? parsed.data.lifecycle : null
-    },
-    async updateManagedHostSpec(hostId, change) {
-      const response = await call(`/v1/hosts/${encodeURIComponent(hostId)}/spec`, { method: 'PATCH', body: change })
-      if (!response?.ok) return null
-      const parsed = managedHostSpecChangeResponseSchema.safeParse(await response.json().catch(() => null))
-      return parsed.success ? parsed.data.changed : null
-    },
-    async deleteManagedHost(hostId) {
-      const response = await call(`/v1/hosts/${encodeURIComponent(hostId)}/machine`, { method: 'DELETE' })
-      return response?.ok === true || response?.status === 404
-    },
-    async createManagedHost(organizationId, options) {
-      return createManagedHostOutcome(await call('/v1/hosts', { method: 'POST', body: createManagedHostBody(organizationId, options) }))
-    },
-    async readAccount() {
-      const response = await call('/v1/account')
-      if (!response?.ok) return null
-      const parsed = accountResponseSchema.safeParse(await response.json().catch(() => null))
-      return parsed.success ? parsed.data : null
-    },
-    async removeHost(hostId) {
-      const response = await call(`/v1/hosts/${encodeURIComponent(hostId)}`, { method: 'DELETE' })
-      return response?.ok === true || response?.status === 404
-    },
-    async renameHost(hostId, label) {
-      const response = await call(`/v1/hosts/${encodeURIComponent(hostId)}`, { method: 'PATCH', body: { label } })
-      return response?.ok === true
-    },
   }
 }
 

@@ -1,5 +1,4 @@
 import { msg } from "gt-react-native";
-import { EnvironmentId } from "@t3tools/contracts";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { OpenPairApproval } from "@solus-mobile/features/settings/pair-approvals";
 import { useEffect } from "react";
@@ -7,7 +6,7 @@ import { useEffect } from "react";
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
 import { rootNavigationRef } from "../../lib/rootNavigation";
-import { solus } from "../../solus/runtime";
+import { solus } from "../../runtime";
 import { openSettings } from "../settings/settings-navigation";
 import {
   type ConnectDeviceApprovalPrompt,
@@ -17,7 +16,6 @@ import {
 
 export function ConnectDeviceApprovalCoordinator() {
   const open = useListened(solus.pairApprovals.changes, () => solus.pairApprovals.open);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a new approval request opens a native alert
   useEffect(() => offerPrompts(open), [open]);
   return null;
 }
@@ -67,7 +65,7 @@ const approvalPrompts = createApprovalPromptQueue<QueuedApprovalPrompt>((prompt,
           answer("done");
           if (rootNavigationRef.isReady())
             openSettings(rootNavigationRef, "SettingsEnvironmentDetail", {
-              environmentId: EnvironmentId.make(prompt.hostId),
+              environmentId: prompt.hostId,
             });
         },
       },

@@ -1,11 +1,8 @@
-import { sanitizeNewRefName } from "@t3tools/shared/git";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import { resolveSendEnvMode } from "@t3tools/shared/projectSettings";
+import { sanitizeNewRefName } from "@solus-mobile/features/git/lib/branch-names";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
-import type { ComposerDraftWorkspaceSelection } from "../../state/use-composer-drafts";
+import type { ComposerDraftWorkspaceSelection } from "./composer-drafts";
 
 type WorkspaceMode = "local" | "worktree";
 
@@ -17,11 +14,7 @@ export function resolveNewTaskWorkspaceSelection(input: {
 }): ComposerDraftWorkspaceSelection {
   const selection = input.selection ?? input.fallback;
   if (input.isGitRepo) return selection;
-  const mode = resolveSendEnvMode({
-    requestedEnvMode: selection.mode,
-    isGitRepo: false,
-    tracksGitRepositories: input.tracksGitRepositories === true,
-  });
+  const mode = input.tracksGitRepositories === true ? selection.mode : "local";
   return {
     mode,
     branch: null,
@@ -90,48 +83,6 @@ export function resolveNewTaskLocalWorkspaceSelection(input: {
   };
 }
 
-export function resolveNewTaskBranchLabel(
-  input: {
-    readonly branchName: string | null;
-    readonly startFromOrigin: boolean;
-    readonly workspaceMode: WorkspaceMode;
-    readonly pullRequestReference?: string;
-  },
-  resolve: MessageResolver = m,
-): string {
-  if (input.workspaceMode === "worktree" && input.pullRequestReference) {
-    const parsed = sourceControlClients.parseChangeRequestUrl(input.pullRequestReference);
-    if (parsed)
-      return resolve(
-        msg(
-          "{term, select, mr {From MR #{number}} cr {From change request #{number}} other {From PR #{number}}}",
-          {
-            term: changeRequestTermKind(parsed.definition.changeRequest),
-            number: parsed.link.number,
-          },
-        ),
-      );
-  }
-  if (!input.branchName) {
-    return resolve(msg("Choose branch"));
-  }
-
-  if (input.workspaceMode === "local") {
-    return input.branchName;
-  }
-
-  return input.startFromOrigin
-    ? resolve(msg("From {branchName} (remote)", { branchName: input.branchName }))
-    : resolve(msg("From {branchName}", { branchName: input.branchName }));
-}
-
-export function shouldCheckoutNewTaskBranch(input: {
-  readonly branchIsCurrent: boolean;
-  readonly branchWorktreePath: string | null | undefined;
-  readonly workspaceMode: WorkspaceMode;
-}): boolean {
-  return input.workspaceMode === "local" && !input.branchIsCurrent && !input.branchWorktreePath;
-}
 
 export function filterNewTaskBranches<T extends { readonly name: string }>(
   branches: ReadonlyArray<T>,

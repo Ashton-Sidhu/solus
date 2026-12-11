@@ -30,9 +30,10 @@
     pageKey: string;
     page: BrowserPage;
     active: boolean;
+    watchOnly?: boolean;
   }
 
-  let { pageKey, page, active }: Props = $props();
+  let { pageKey, page, active, watchOnly = false }: Props = $props();
   const guestViewport = $derived(browserGuestViewport(page));
 
   let canvas = $state<HTMLCanvasElement | null>(null);
@@ -296,6 +297,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     bind:this={surface}
+    inert={watchOnly}
     tabindex="0"
     role="application"
     aria-label="Live browser of {page.label}"
@@ -323,6 +325,7 @@
 
   <input
     bind:this={textBridge}
+    inert={watchOnly}
     class="pointer-events-none absolute bottom-0 left-1/2 size-px opacity-0"
     type="text"
     inputmode="text"
@@ -368,7 +371,7 @@
     </svg>
   {/if}
 
-  {#if active && !streamError && (page.basicAuthChallenge ? connected : hasFrame)}
+  {#if !watchOnly && active && !streamError && (page.basicAuthChallenge ? connected : hasFrame)}
     <BrowserPageRequests {pageKey} {page} />
   {/if}
 

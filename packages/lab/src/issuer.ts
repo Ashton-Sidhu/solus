@@ -16,7 +16,9 @@ import {
   linkHostRequestSchema,
   hostAudience,
   type HostOrganizationsResponse,
+  type DelegationRefusalCode,
   type HostDelegationsResponse,
+  type HostDelegationTokenResponse,
   hostDelegationTokenRequestSchema,
   TOKEN_EXCHANGE_GRANT_TYPE,
   tokenAudiences,
@@ -30,6 +32,8 @@ import {
   type HostRegistration,
   type LinkHostResponse,
 } from '@solus/contracts/uplink'
+import type { CloudApiErrorCode } from '@solus/contracts/cloud-api/errors'
+import { PROBLEM_CONTENT_TYPE, problemOf } from '@solus/contracts/problem'
 import { organizationPolicyTemplate, type PolicyDocument } from '@solus/contracts/policy'
 import { PERSONAS, type Persona } from './personas'
 
@@ -113,6 +117,7 @@ type IssuerReply =
   | TokenAnswer
   | EnrollHostResponse
   | LinkHostResponse
+  | HostDelegationTokenResponse
   | { access_token: string; token_type: 'Bearer'; expires_in: number }
   | { error: string; message?: string; error_description?: string; solus_refusal?: string }
 
@@ -133,6 +138,12 @@ function sendJson(response: ServerResponse, status: number, body: IssuerReply): 
   response.statusCode = status
   response.setHeader('content-type', 'application/json')
   response.end(JSON.stringify(body))
+}
+
+function sendProblem(response: ServerResponse, status: number, code: CloudApiErrorCode, detail = `The Lab answered ${code}.`): void {
+  response.statusCode = status
+  response.setHeader('content-type', PROBLEM_CONTENT_TYPE)
+  response.end(JSON.stringify(problemOf({ status, code, detail })))
 }
 
 export interface MintOptions {
@@ -291,7 +302,7 @@ export class LabIssuer {
     if (organizationsMatch && request.method === 'GET') {
       const hostId = organizationsMatch[1]!
       if (!this.controlCaller(hostId, request.headers.authorization)) {
-        sendJson(response, 401, { error: 'invalid_host_credential' })
+        sendProblem(response, 401, 'invalid_host_credential')
         return
       }
       sendJson(response, 200, this.standingOf(hostId))
@@ -300,9 +311,10 @@ export class LabIssuer {
     const disconnectMatch = /^\/v1\/hosts\/([^/]+)\/delegations\/([^/]+)$/.exec(url.pathname)
     if (disconnectMatch && request.method === 'DELETE') {
       const hostId = decodeURIComponent(disconnectMatch[1]!)
-      if (!this.controlCaller(hostId, request.headers.authorization)) return sendJson(response, 401, { error: 'invalid_host_credential' })
+      if (!this.controlCaller(hostId, request.headers.authorization)) return sendProblem(response, 401, 'invalid_host_credential')
       const deleted = this.delegations.delete(delegationKey(hostId, decodeURIComponent(disconnectMatch[2]!)))
-      response.writeHead(deleted ? 204 : 404).end()
+      if (!deleted) return sendProblem(response, 404, 'delegation_not_found')
+      response.writeHead(204).end()
       return
     }
     const delegationMatch = /^\/v1\/hosts\/([^/]+)\/(delegations|delegation-token)$/.exec(url.pathname)
@@ -318,8 +330,8 @@ export class LabIssuer {
     if (linkMatch) {
       const issued = this.links.get(linkMatch[1]!)
       if (issued && this.controlCaller(linkMatch[1]!, request.headers.authorization)) {
-        if (!issued.organizationId && request.method !== 'GET') return sendJson(response, 404, { error: 'host_not_found' })
-        if (request.method === 'POST') {
+        if (!issued.organizationId && request.method !== 'GET') return sendProblem(response, 404, 'host_not_found')
+        if (request.method === 'PUT') {
           await this.handleLink(issued, request, response)
           return
         }
@@ -332,7 +344,8 @@ export class LabIssuer {
         sendJson(response, 200, issued.link)
         return
       }
-      sendJson(response, issued ? 401 : 404, { error: issued ? 'invalid_host_credential' : 'host_not_found' })
+      if (issued) sendProblem(response, 401, 'invalid_host_credential')
+      else sendProblem(response, 404, 'host_not_found')
       return
     }
     response.statusCode = 404
@@ -352,16 +365,16 @@ export class LabIssuer {
 
   private async handleEnroll(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const parsed = enrollHostRequestSchema.safeParse(JSON.parse((await readBody(request)) || 'null'))
-    if (!parsed.success) return sendJson(response, 400, { error: 'invalid_request' })
+    if (!parsed.success) return sendProblem(response, 400, 'invalid_request')
     const { publicJwk } = parsed.data
     const ticket = this.bootTickets.get(parsed.data.ticket)
-    if (!ticket) return sendJson(response, 401, { error: 'invalid_ticket' })
+    if (!ticket) return sendProblem(response, 401, 'invalid_ticket')
     if (ticket.enrolled) {
       const isSameKey = ticket.enrolled.publicJwk.x === publicJwk.x && ticket.enrolled.publicJwk.y === publicJwk.y
-      return isSameKey ? sendJson(response, 200, ticket.enrolled.answer) : sendJson(response, 401, { error: 'invalid_ticket' })
+      return isSameKey ? sendJson(response, 200, ticket.enrolled.answer) : sendProblem(response, 401, 'invalid_ticket')
     }
     const address = parsed.data.address ?? ticket.address
-    if (address !== undefined && !isMachineAddress(address)) return sendJson(response, 400, { error: 'machine_address_invalid' })
+    if (address !== undefined && !isMachineAddress(address)) return sendProblem(response, 400, 'machine_address_invalid')
     const generation = (this.links.get(ticket.hostId)?.link.generation ?? 0) + 1
     const registration = this.issueRegistration(ticket.hostId, generation, { publicJwk, organizationId: ticket.organizationId, address, link: { desired: 'unlinked', tunnel: null } }, ticket.hasManagedCompute === true)
     const answer: EnrollHostResponse = { registration, oauthClient: { clientId: hostClientId(ticket.hostId) } }
@@ -371,7 +384,7 @@ export class LabIssuer {
 
   private async handleLink(issued: IssuedLink, request: IncomingMessage, response: ServerResponse): Promise<void> {
     const parsed = linkHostRequestSchema.safeParse(JSON.parse((await readBody(request)) || 'null'))
-    if (!parsed.success) return sendJson(response, 400, { error: 'invalid_request' })
+    if (!parsed.success) return sendProblem(response, 400, 'invalid_request')
     const { hostId } = issued.link
     const tunnel = { hostname: issued.address ? new URL(issued.address).host : `h-${hostId}.lab.invalid`, proxiedPort: parsed.data.proxiedPort }
     issued.link = { ...issued.link, desired: 'linked', tunnel }
@@ -411,29 +424,29 @@ export class LabIssuer {
   }
 
   private async handleDelegation(hostId: string, route: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
-    if (!this.controlCaller(hostId, request.headers.authorization)) return sendJson(response, 401, { error: 'invalid_host_credential' })
+    if (!this.controlCaller(hostId, request.headers.authorization)) return sendProblem(response, 401, 'invalid_host_credential')
     if (route === 'delegations' && request.method === 'GET') return sendJson(response, 200, this.delegationsOf(hostId))
-    if (route !== 'delegation-token' || request.method !== 'POST') return sendJson(response, 404, { error: 'not_found' })
+    if (route !== 'delegation-token' || request.method !== 'POST') return sendProblem(response, 404, 'not_found')
     let body = ''
     for await (const chunk of request) body += chunk
     const parsed = hostDelegationTokenRequestSchema.safeParse(JSON.parse(body || 'null'))
-    if (!parsed.success) return sendJson(response, 400, { error: 'invalid_request' })
+    if (!parsed.success) return sendProblem(response, 400, 'invalid_request')
     const { userId, resource } = parsed.data
     const organizationId = parsed.data.organizationId ?? null
     const delegation = this.delegations.get(delegationKey(hostId, userId))
-    if (!delegation) return sendJson(response, 403, { error: 'no_delegation', solus_refusal: 'no_delegation' })
-    if (resource !== SOLUS_API_AUDIENCE && resource !== ACCOUNT_AUDIENCE) return sendJson(response, 403, { error: 'host_not_reachable', solus_refusal: 'host_not_reachable' })
+    if (!delegation) return sendProblem(response, 403, 'no_delegation')
+    if (resource !== SOLUS_API_AUDIENCE && resource !== ACCOUNT_AUDIENCE) return sendProblem(response, 403, 'host_not_reachable')
     const checked = this.liveCheck(delegation, organizationId)
     if ('error' in checked) {
       if (checked.solus_refusal === 'no_delegation') this.delegations.delete(delegationKey(hostId, userId))
-      return sendJson(response, 403, checked)
+      return sendProblem(response, 403, checked.solus_refusal, checked.error_description)
     }
-    sendJson(response, 200, { access_token: this.signDelegated(hostId, checked.persona, organizationId, delegation.grantId), token_type: 'Bearer', expires_in: ACCESS_TOKEN_TTL_SECONDS })
+    sendJson(response, 200, { accessToken: this.signDelegated(hostId, checked.persona, organizationId, delegation.grantId), expiresIn: ACCESS_TOKEN_TTL_SECONDS })
   }
 
   private delegationsOf(hostId: string): HostDelegationsResponse {
     const cloudOrganization = this.links.get(hostId)?.organizationId ?? null
-    const delegations = [...this.delegations.values()].flatMap((delegation) => {
+    const items = [...this.delegations.values()].flatMap((delegation) => {
       if (delegation.hostId !== hostId) return []
       const persona = this.personaOf(delegation.userId)
       if (!persona) return []
@@ -443,7 +456,7 @@ export class LabIssuer {
       if (cloudOrganization && organizations.length === 0) return []
       return [{ userId: delegation.userId, clientId: delegation.clientId, displayName: persona.displayName, email: null, organizations }]
     })
-    return { delegations }
+    return { items, nextCursor: null }
   }
 
   private personaOf(userId: string): SignedInPersona | null {
@@ -451,7 +464,7 @@ export class LabIssuer {
     return personas.find((candidate): candidate is SignedInPersona => candidate.kind !== 'guest' && candidate.userId === userId) ?? null
   }
 
-  private liveCheck(delegation: Delegation, organizationId: string | null): { persona: SignedInPersona } | { error: string; error_description: string; solus_refusal: string } {
+  private liveCheck(delegation: Delegation, organizationId: string | null): { persona: SignedInPersona } | { error: string; error_description: string; solus_refusal: DelegationRefusalCode } {
     const persona = this.personaOf(delegation.userId)
     if (!persona) return { error: 'invalid_grant', error_description: 'Unknown person.', solus_refusal: 'no_delegation' }
     const cloudOrganization = this.links.get(delegation.hostId)?.organizationId

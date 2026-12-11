@@ -8,6 +8,10 @@ import type { ShareChoice } from '../../../contexts/projects/project-drafts'
 
 export type SetupTextPart = 'instructions' | 'setupScript'
 
+export function setupDraftKey(projectId: string, part: SetupTextPart): string {
+  return `project/${projectId}/${part}`
+}
+
 export function folderNamesText(item: Pick<ProjectItem, 'folders'>): string {
   return [...new Set(item.folders.map((folder) => folder.name))].join(', ') || 'No folders'
 }
@@ -18,7 +22,7 @@ export function projectMetaLine(item: ProjectItem, teamName: string | null, now:
   if (shared) {
     if (teamName) parts.push(teamName)
     parts.push(`Made by ${shared.createdByName ?? 'a member'}`)
-    parts.push(`Changed ${relativeTime(shared.updatedAt, now)}`)
+    parts.push(`Changed ${relativeTime(Date.parse(shared.updatedAt), now)}`)
   } else if (item.saved) {
     parts.push(item.isShared ? 'Shared project' : 'Only you')
     parts.push(`Changed ${relativeTime(item.saved.updatedAt, now)}`)

@@ -1,123 +1,102 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { useAtomValue } from "@effect/atom-react";
-import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
-import { AsyncResult } from "effect/reactivity";
+import { useListened } from "@solus-mobile/app/app-context";
+import { useHostQuery } from "@solus-mobile/app/use-host-query";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
+import type { LinkedSession } from "@solus/contracts/linked-sessions";
+import type { PullRequest } from "@solus/contracts/providers";
+import { formatComposerContextReference } from "@solus-mobile/features/composer/context-references";
+import { useNavigationState, useRoute } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import * as Dialog from "../../components/ui/Dialog";
-import {
-  useNavigationState,
-  useRoute,
-} from "@react-navigation/native";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-  ThreadId,
-  type PullRequestDetail,
-  type PullRequestLinkedThreadsResult,
-} from "@t3tools/contracts";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { useRef, useState } from "react";
+import * as Dialog from "../../components/ui/Dialog";
+import { m } from "../../i18n/messages";
+import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { pullRequestComposerContext } from "../../lib/composerContext";
-import { scopedThreadKey } from "../../lib/scopedEntities";
 import { uuidv4 } from "../../lib/uuid";
-import { useEnvironmentServerConfig } from "../../state/entities";
-import { hostQueryScope } from "../../state/host-query-scope";
-import { mobileHost } from "../../state/mobile-host";
-import { relatedSessions } from "../../solus/linked-sessions";
-import { useOpenThread } from "../threads/thread-inspector-navigation";
-import { useEnvironmentQuery } from "../../state/query";
-import { environmentThreadShells } from "../../state/threads";
-import { useEnvironmentScope } from "../../state/session";
+import { solus } from "../../runtime";
 import {
   createNewTaskDraft,
   getComposerDraftSnapshot,
   insertComposerDraftContext,
   setComposerDraftText,
   updateComposerDraftSettings,
-  waitForComposerDraftsLoaded,
-} from "../../state/use-composer-drafts";
-import { usePullRequestConnected } from "./usePullRequestConnected";
-import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
+} from "../threads/composer-drafts";
+import { useOpenThread } from "../threads/thread-inspector-navigation";
+import { GITHUB_TERMS } from "@solus-mobile/lib/source-control/github-links";
 import {
   appendPullRequestAgentPrompt,
   pullRequestAgentPrompt,
   type PullRequestAgentTask,
 } from "./pullRequestAgentTasks";
-import { m } from "../../i18n/messages";
+import type { PullRequestParams } from "./pullRequestRef";
+import { usePullRequestConnected } from "./usePullRequestConnected";
 
-type LinkedThread = PullRequestLinkedThreadsResult["threads"][number];
+const NO_SESSIONS: readonly LinkedSession[] = [];
+
+function sessionScope(hostId: string) {
+  return `${solus.sessionCache.scope()}:${solus.connections.state(hostId)?.sessionGeneration}`;
+}
 
 export function usePullRequestThreads(
   params: PullRequestParams,
-  pr: PullRequestDetail | null,
+  pr: PullRequest | null,
   filePath?: string,
 ) {
-  const target = pullRequestTarget(params);
-  const config = useEnvironmentServerConfig(target.environmentId);
-  const supported = useAtomValue(mobileHost(target.environmentId))?.canReadLinkedSessions;
+  const hostId = params.environmentId;
   const route = useRoute();
-  const focused = useNavigationState((state) => state.routes[state.index]?.key === route.key);
-  const relations = useEnvironmentQuery(
-    pr && supported && focused
-      ? relatedSessions(target.environmentId, { kind: "pull-request", url: pr.url })
-      : null,
+  const focused = useNavigationState(
+    (state) => state.routes[state.index]?.key === route.key,
   );
-  const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
-  const hidingAnywhere = useAtomValue(environmentThreadShells.anyEnvironmentHidingAtom);
-  const loadedThreadRefs = useAtomValue(
-    environmentThreadShells.environmentThreadRefsAtom(target.environmentId),
+  const sessions = solus.pullRequestChoices.sessions;
+  const relations = useHostQuery(
+    sessions,
+    pr && focused ? sessions.key(hostId, { url: pr.url }) : null,
   );
-  const threads = visibleLinkedThreads(
-    relations.data?.threads ?? [],
-    target.environmentId,
-    loadedThreadRefs,
-    hiddenKeys,
-    hidingAnywhere,
+  const threads = relations.data ?? NO_SESSIONS;
+  const connected = usePullRequestConnected(hostId);
+  const canOperate = useListened(solus.connections.changes, () =>
+    solus.connections.may(hostId, "host.use"),
   );
-  const connected = usePullRequestConnected(params.environmentId);
-  const canOperate = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
+  const canCheckout = useListened(solus.connections.changes, () =>
+    solus.connections.may(hostId, "host.git.write"),
+  );
   const canAsk = !connected || canOperate;
-  const canCheckout = useEnvironmentScope(target.environmentId, AuthSourceControlWriteScope);
   const openThreadRoute = useOpenThread();
   const gt = useGT();
   const pending = useRef(false);
   const previousPrompts = useRef(new Map<string, string>());
-  const openThread = (thread: LinkedThread) => {
-    openThreadRoute({ environmentId: params.environmentId, threadId: thread.id });
+  const openThread = (thread: LinkedSession) => {
+    openThreadRoute({ environmentId: hostId, threadId: thread.sessionId });
   };
   const [busy, setBusy] = useState(false);
-  const ask = async (thread?: LinkedThread, task: PullRequestAgentTask = "ask") => {
+  const ask = async (
+    thread?: LinkedSession,
+    task: PullRequestAgentTask = "ask",
+  ) => {
     if (!pr || !canAsk || pending.current) return;
-    const terminology = sourceControlClients.get(pr.provider).changeRequest;
     pending.current = true;
     setBusy(true);
-    const scope = hostQueryScope(target.environmentId);
-    const result = await settlePromise(async () => {
+    const scope = sessionScope(hostId);
+    const result = await settle(async () => {
       if (connected && !thread && !canCheckout)
         throw new Error(
           gt(
             "Starting work from this {term, select, mr {MR} cr {change request} other {PR}} requires source control write access.",
-            {
-              term: changeRequestTermKind(terminology),
-            },
+            { term: changeRequestTermKind(GITHUB_TERMS) },
           ),
         );
-      await waitForComposerDraftsLoaded();
-      if (scope !== hostQueryScope(target.environmentId)) return;
+      if (scope !== sessionScope(hostId)) return;
       const draftKey = thread
-        ? scopedThreadKey(target.environmentId, ThreadId.make(thread.id))
+        ? `${hostId}:${thread.sessionId}`
         : createNewTaskDraft({
-            environmentId: target.environmentId,
-            projectId: target.input.projectId,
+            environmentId: hostId,
+            projectId: params.projectId,
           });
       if (!thread)
         updateComposerDraftSettings(draftKey, {
           workspaceSelection: {
             mode: "worktree",
-            branch: pr.headBranch,
+            branch: pr.headRef,
             worktreePath: null,
             startFromOrigin: false,
             pullRequestReference: pr.url,
@@ -128,10 +107,10 @@ export function usePullRequestThreads(
           number: pr.number,
           title: pr.title,
           url: pr.url,
-          headBranch: pr.headBranch,
-          baseBranch: pr.baseBranch,
+          headBranch: pr.headRef,
+          baseBranch: pr.baseRef,
           state: pr.state,
-          isDraft: pr.isDraft,
+          isDraft: pr.draft,
         },
         uuidv4(),
         filePath,
@@ -152,35 +131,42 @@ export function usePullRequestThreads(
             text: `${formatComposerContextReference(context)} `,
             context: { version: 1, records: [context] },
           },
-          { text: draft.text, start: draft.text.length, end: draft.text.length },
+          {
+            text: draft.text,
+            start: draft.text.length,
+            end: draft.text.length,
+          },
         )
       )
-        throw new Error(gt("Remove some context from this thread's draft, then try again."));
+        throw new Error(
+          gt("Remove some context from this thread's draft, then try again."),
+        );
       const withContext = getComposerDraftSnapshot(draftKey);
       setComposerDraftText(
         draftKey,
         appendPullRequestAgentPrompt(
           withContext.text,
           task,
-          terminology,
           previousPrompts.current.get(draftKey),
         ),
       );
-      previousPrompts.current.set(draftKey, pullRequestAgentPrompt(task, terminology));
+      previousPrompts.current.set(draftKey, pullRequestAgentPrompt(task));
       if (thread) openThread(thread);
       else
         openThreadRoute({
-          draft: { draftId: draftKey, title: gt("Ask about #{number}", { number: pr.number }) },
+          draft: {
+            draftId: draftKey,
+            title: gt("Ask about #{number}", { number: pr.number }),
+          },
         });
     });
     pending.current = false;
     setBusy(false);
-    if (AsyncResult.isFailure(result)) {
-      const cause = squashAtomCommandFailure(result);
+    if (!result.ok) {
       Dialog.alert(
         gt("Couldn't open a thread"),
-        cause instanceof Error
-          ? (errorDisplayMessage(cause, m) ?? cause.message)
+        result.error instanceof Error
+          ? (errorDisplayMessage(result.error, m) ?? result.error.message)
           : gt("Try again."),
       );
     }
@@ -189,7 +175,6 @@ export function usePullRequestThreads(
     ...relations,
     threads,
     canAsk,
-    canWatch: config?.environment.capabilities.threadPullRequestWatch === true,
     busy,
     ask,
     openThread,

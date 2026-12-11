@@ -4,7 +4,8 @@ import { useNavigation, useNavigationState } from "@react-navigation/native";
 import { BackHandler, Keyboard, type TextInputInstance } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
-import { useWorkspaceConnectionState } from "../../../state/workspace";
+import { useListened } from "@solus-mobile/app/app-context";
+import { solus } from "../../../runtime";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 import { useThreadSearchHistory } from "../../home/useThreadSearchHistory";
 import { WorkspaceBrandTitle } from "./WorkspaceBrandTitle";
@@ -22,7 +23,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   const homeFocused = useNavigationState((state) => state.routes[state.index]?.name === "Home");
   const listFocused =
     homeFocused && (workspace === null || workspace.state.selectedTab === "threads");
-  const connectionState = useWorkspaceConnectionState();
+  const hasHosts = useListened(solus.registry.changes, () => solus.registry.hosts().length > 0);
   const { search, sidebar } = props;
   const onSearchQueryChange = search.onChangeText;
   const [searchOpen, setSearchOpen] = useState(false);
@@ -47,7 +48,6 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
     Keyboard.dismiss();
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to BackHandler while searching to close search on Android back
   useEffect(() => {
     if (!searching || !listFocused) return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -87,7 +87,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         onClear: () => searchHistory.remember(search.value),
       }}
       menus={
-        connectionState.hasConnections
+        hasHosts
           ? [
               {
                 title: gt("Projects and hosts"),

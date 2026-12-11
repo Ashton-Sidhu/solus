@@ -9,22 +9,15 @@ import {
 } from '@solus/contracts/cloud-machine-card'
 import {
   MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH,
-  createManagedHostResponseSchema,
-  directoryResponseSchema,
-  enrollmentTicketResponseSchema,
   formatLinkCode,
   managedHostIdleTimeoutSchema,
-  managedHostRestartResponseSchema,
-  managedHostSpecResponseSchema,
-  managedHostStartResponseSchema,
-  managedHostStopResponseSchema,
-  uplinkErrorBodySchema,
   type CreateManagedHostRequest,
   type DirectoryHost,
   type DirectoryResponse,
   type ManagedHostCatalog,
   type ManagedHostSpecChangeRequest,
 } from '@solus/contracts/uplink'
+import { failureError, type ApiResult, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
 import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
 import { LOCAL_ORGANIZATION_ID, isHostOwner } from '../../../admission/principal'
 import { organizationOfSession } from '../../../data/sessions/session-records'
@@ -38,7 +31,7 @@ import { getHostId } from '../../../admission/auth'
 
 
 export interface CloudMachineToolsDeps {
-  reads: Pick<AccountReads, 'fetch'>
+  reads: Pick<AccountReads, 'cloud'>
   people: () => Array<{ userId: string; organizations: Array<{ organizationId: string }> }>
   owner: () => string | null
   listing?: { timeoutMs: number; pollMs: number }
@@ -86,18 +79,19 @@ export async function cloudPerson(context: AgentToolContext): Promise<CloudPerso
 }
 
 
-export type CloudAnswer<T> = { ok: true; value: T } | { ok: false; status: number | null; text: string; body?: unknown }
+export type CloudAnswer<T> = { ok: true; value: T } | { ok: false; code: string | null; text: string }
 
-function refusalText(status: number, code: string | null, message: string | null): string {
+function refusalText(code: string, detail: string | null): string {
+  const message = detail?.replace(/\.$/, '')
   switch (code) {
     case 'acting_host_is_target':
       return 'A host cannot change, stop, restart, or delete itself. Do it from another host, or in Settings → Machines.'
     case 'outside_delegation':
       return 'This host acts for you only in another organization. Do it from a session of that organization, or in Settings → Machines.'
     case 'not_a_member':
-      return message?.includes('owner') ? 'Only an organization owner can do this.' : 'You are not a member of this organization.'
+      return message?.includes('owner') ? 'Only an organization owner or admin can do this.' : 'You are not a member of this organization.'
     case 'not_settings_manager':
-      return 'Only an organization owner can change its settings.'
+      return 'Only an organization owner or admin can change its settings.'
     case 'organization_not_found':
       return 'Solus Cloud does not know this organization.'
     case 'host_not_found':
@@ -112,37 +106,25 @@ function refusalText(status: number, code: string | null, message: string | null
       return `Solus Cloud refused the request${message ? `: ${message}` : ''}.`
     case 'managed_provisioning_failed':
       return 'Solus Cloud could not finish the change. Call the same tool again to finish it.'
-    case 'unauthorized':
+    case 'unauthenticated':
       return SIGN_IN
     default:
-      return `Solus Cloud refused the request (${code ?? `HTTP ${status}`}${message ? `: ${message}` : ''}).`
+      return `Solus Cloud refused the request (${code}${message ? `: ${message}` : ''}).`
   }
 }
 
-export async function cloudRequest<T>(
-  person: CloudPerson,
-  path: string,
-  schema: z.ZodType<T>,
-  init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {},
-): Promise<CloudAnswer<T>> {
-  if (!deps) return { ok: false, status: null, text: SIGN_IN }
-  const request: RequestInit = { method: init.method ?? 'GET' }
-  if (init.body !== undefined) {
-    request.body = JSON.stringify(init.body)
-    request.headers = { 'content-type': 'application/json' }
-  }
-  const response = await deps.reads.fetch(person.userId, person.tokenOrganizationId, path, request)
-  if ('refused' in response) return { ok: false, status: null, text: response.refused === 'NO_DELEGATION' ? SIGN_IN : response.message }
-  const body: unknown = response.status === 204 ? null : await response.json().catch(() => null)
-  if (!response.ok) {
-    const refusal = uplinkErrorBodySchema.safeParse(body)
-    return { ok: false, status: response.status, body, text: refusalText(response.status, refusal.success ? refusal.data.error : null, refusal.success ? refusal.data.message ?? null : null) }
-  }
-  const parsed = schema.safeParse(body)
-  return parsed.success ? { ok: true, value: parsed.data } : { ok: false, status: response.status, text: 'Solus Cloud gave an answer that this host cannot read. Update Solus, then try again.' }
+export async function cloudRequest<T>(person: CloudPerson, send: (cloud: SolusCloudApi) => Promise<ApiResult<T>>): Promise<CloudAnswer<T>> {
+  if (!deps) return { ok: false, code: null, text: SIGN_IN }
+  const cloud = await deps.reads.cloud(person.userId, person.tokenOrganizationId)
+  if ('refused' in cloud) return { ok: false, code: null, text: cloud.refused === 'NO_DELEGATION' ? SIGN_IN : cloud.message }
+  const answer = await send(cloud)
+  if (answer.kind === 'ok') return { ok: true, value: answer.value }
+  if (answer.kind === 'problem') return { ok: false, code: answer.code, text: refusalText(answer.code, answer.detail) }
+  if (answer.kind === 'unreachable') return { ok: false, code: null, text: `Solus Cloud is unreachable: ${failureError(answer).message}` }
+  return { ok: false, code: null, text: 'Solus Cloud gave an answer that this host cannot read. Update Solus, then try again.' }
 }
 
-export const readDirectory = (person: CloudPerson) => cloudRequest(person, '/v1/hosts', directoryResponseSchema)
+export const readDirectory = (person: CloudPerson): Promise<CloudAnswer<DirectoryResponse>> => cloudRequest(person, (cloud) => cloud.getHostDirectory())
 
 export const failed = (text: string): AgentToolResult => ({ ok: false, text })
 export const answered = <T>(value: T): AgentToolResult => ({ ok: true, text: JSON.stringify(value) })
@@ -231,7 +213,6 @@ export async function personAndHost(context: AgentToolContext, named: string, ru
   return 'host' in found ? { person, ...found } : found
 }
 
-export const hostPath = (hostId: string, action: string) => `/v1/hosts/${encodeURIComponent(hostId)}/${action}`
 export const NOT_MADE_BY_SOLUS = 'Solus Cloud does not run this host, so this does not apply to it. solus_host_list shows what applies to each host.'
 
 export const packagesField = z.array(z.string().max(128)).max(64).optional()
@@ -304,7 +285,7 @@ export const createHostAgentTool: AgentTool<typeof createFields> = {
     }
     const spec = { size: choice.size, packages: choice.packages, setupScript: choice.setupScript, idleTimeoutMinutes: choice.idleTimeoutMinutes }
     if (Object.values(spec).some((value) => value !== undefined)) request.spec = Object.fromEntries(Object.entries(spec).filter(([, value]) => value !== undefined))
-    const created = await cloudRequest(person, '/v1/hosts', createManagedHostResponseSchema, { method: 'POST', body: request })
+    const created = await cloudRequest(person, (cloud) => cloud.createManagedHost({ body: request }))
     if (!created.ok) return failed(created.text)
     const listed = await listedSoon(person, (host) => host.hostId === created.value.hostId)
     if (listed) return answered({ created: true, machine: machineFacts(listed), note: 'Use it with solus_session_start.' })
@@ -322,7 +303,7 @@ export function specChange(packages: string[] | undefined, setupScript: string |
 }
 
 export async function changeOnCard(context: AgentToolContext, person: CloudPerson, host: DirectoryHost, directory: DirectoryResponse, reason: string): Promise<CloudMachineChoice | AgentToolResult> {
-  const current = await cloudRequest(person, hostPath(host.hostId, 'spec'), managedHostSpecResponseSchema)
+  const current = await cloudRequest(person, (cloud) => cloud.getHostSpec({ path: { hostId: host.hostId } }))
   if (!current.ok) return failed(current.text)
   const size = current.value.size
   const label = size ? directory.managedHostCatalog?.sizes.find((offered) => offered.id === size)?.label ?? size : null
@@ -339,7 +320,7 @@ export async function changeOnCard(context: AgentToolContext, person: CloudPerso
   })
 }
 
-function lifecycleTool(name: string, action: 'start' | 'stop' | 'restart', description: string, schema: typeof managedHostStartResponseSchema): AgentTool<{ host: typeof hostField }> {
+function lifecycleTool(name: string, action: 'stopHost' | 'restartHost', description: string): AgentTool<{ host: typeof hostField }> {
   return {
     name,
     description,
@@ -350,7 +331,7 @@ function lifecycleTool(name: string, action: 'start' | 'stop' | 'restart', descr
       const found = await personAndHost(context, input.host)
       if ('ok' in found) return found
       if (!found.host.hasManagedCompute) return failed(NOT_MADE_BY_SOLUS)
-      const result = await cloudRequest(found.person, hostPath(found.host.hostId, action), schema, { method: 'POST' })
+      const result = await cloudRequest(found.person, (cloud) => cloud[action]({ path: { hostId: found.host.hostId } }))
       if (!result.ok) return failed(result.text)
       return answered({ machine: { ...machineFacts(found.host), state: result.value.lifecycle } })
     },
@@ -372,25 +353,24 @@ export const startHostAgentTool: AgentTool<typeof startFields> = {
     const found = await personAndHost(context, input.host)
     if ('ok' in found) return found
     if (!found.host.hasManagedCompute) return failed(NOT_MADE_BY_SOLUS)
-    const body = input.idle_timeout_minutes !== undefined ? { idleTimeoutMinutes: input.idle_timeout_minutes } : undefined
-    const result = await cloudRequest(found.person, hostPath(found.host.hostId, 'start'), managedHostStartResponseSchema, { method: 'POST', body })
+    const result = await cloudRequest(found.person, (cloud) => cloud.startHost({ path: { hostId: found.host.hostId }, body: { idleTimeoutMinutes: input.idle_timeout_minutes } }))
     if (!result.ok) return failed(result.text)
     return answered({ machine: { ...machineFacts(found.host), state: result.value.lifecycle } })
   },
 }
-export const stopHostAgentTool = lifecycleTool('solus_host_stop', 'stop', 'Stop a cloud machine that Solus runs, to save cost. It keeps its disk; solus_host_start brings it back. Never this host.', managedHostStopResponseSchema)
-export const restartHostAgentTool = lifecycleTool('solus_host_restart', 'restart', 'Restart a running cloud machine that Solus runs, e.g. when it does not answer. Its disk stays. Never this host.', managedHostRestartResponseSchema)
+export const stopHostAgentTool = lifecycleTool('solus_host_stop', 'stopHost', 'Stop a cloud machine that Solus runs, to save cost. It keeps its disk; solus_host_start brings it back. Never this host.')
+export const restartHostAgentTool = lifecycleTool('solus_host_restart', 'restartHost', 'Restart a running cloud machine that Solus runs, e.g. when it does not answer. Its disk stays. Never this host.')
 
 export const deleteHostAgentTool: AgentTool<{ host: typeof hostField }> = {
   name: 'solus_host_delete',
-  description: 'Delete a cloud machine from its organization. A machine that Solus runs is destroyed with its disk; this cannot be undone. Only when the person asks. Organization owners only. Never this host. To forget a personal host here, use solus_host_remove.',
+  description: 'Delete a cloud machine from its organization. A machine that Solus runs is destroyed with its disk; this cannot be undone. Only when the person asks. Organization owners and admins only. Never this host. To forget a personal host here, use solus_host_remove.',
   inputFields: { host: hostField },
   requiresApproval: true,
   isOffered: isCloudPersonOffered,
   async execute(input, context) {
     const found = await personAndHost(context, input.host)
     if ('ok' in found) return found
-    const result = await cloudRequest(found.person, hostPath(found.host.hostId, 'machine'), z.null(), { method: 'DELETE' })
+    const result = await cloudRequest(found.person, (cloud) => cloud.deleteHost({ path: { hostId: found.host.hostId } }))
     if (!result.ok) return failed(result.text)
     return answered({ deleted: true, machine: { id: found.host.hostId, name: found.host.label } })
   },
@@ -453,7 +433,7 @@ export const joinMachine = {
     }
     const origin = deps.accountOrigin()
     if (!origin || !organizationId) return failed('This host is not linked to Solus Cloud.')
-    const ticket = await cloudRequest(person, '/v1/enrollment-tickets', enrollmentTicketResponseSchema, { method: 'POST', body: { organizationId } })
+    const ticket = await cloudRequest(person, (cloud) => cloud.createEnrollmentTicket({ body: { organizationId } }))
     if (!ticket.ok) return failed(ticket.text)
     const code = formatLinkCode(ticket.value.ticket, origin)
     const known = new Set(directory.value.hosts.map((host) => host.hostId))

@@ -2,20 +2,19 @@ import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type { SessionArtifact } from '@solus/contracts/session-artifacts'
 import { sessionDigestSchema, type SessionDigest, type SessionSubagentExecution, type SessionTree } from '@solus/contracts/session-digest'
-import type { SessionRecord, SessionRecordUpsert } from '@solus/contracts/types'
+import type { SessionRecordUpsert } from '@solus/contracts/types'
 import { attributionSchema } from '@solus/contracts/user'
 import { getDatabase } from '../../db/database'
-import type { RecordScope } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
+import { recordScopeOf, type RecordScope } from '../../admission/principal'
 import { scopeClause } from '../scope'
 import { workTypeSchema } from '../works/work-rows'
-import { session, sessionArtifactCopies, sessionDigests } from './schema'
-import { ancestorsOf, getSessionRecord, organizationOfSession, readSessionMetadataPage, upsertSessionRecord } from './session-records'
+import { sessionArtifactCopies, sessionDigests } from './schema'
+import { ancestorsOf, getSessionRecord, organizationOfSession, upsertSessionRecord } from './session-records'
 import { sessionExecutionSchema } from '@solus/contracts/session-execution'
 import { readSessionExecutions, writeSessionExecution } from './session-executions'
 import { readArtifactsBySession } from './session-artifacts'
-
-
-const MAX_TREE_SESSIONS = 200
+import { readVisibleSessionTree } from './visible-session-tree'
 
 
 const artifactSchema = z.discriminatedUnion('kind', [
@@ -83,16 +82,9 @@ export async function readSessionDigests(scope: RecordScope, sessionIds: readonl
   return new Map(rows.map((row) => [row.session_id, sessionDigestSchema.parse(JSON.parse(row.value))]))
 }
 
-export async function readSessionTree(scope: RecordScope, sessionId: string): Promise<SessionTree> {
-  const records = levelOrder(sessionId, await readSessionMetadataPage(sql`${scopeClause(scope, sql`session_records.organization_id`)} AND session_records.session_id IN (
-    WITH RECURSIVE tree(session_id, depth) AS (
-      SELECT root_row.session_id, 0 FROM ${session} root_row WHERE root_row.session_id = ${sessionId}
-      UNION ALL
-      SELECT child.session_id, tree.depth + 1 FROM ${session} child JOIN tree ON child.parent_session_id = tree.session_id
-      WHERE tree.depth < ${MAX_TREE_SESSIONS}
-    )
-    SELECT session_id FROM tree
-  )`, MAX_TREE_SESSIONS + 1))
+export async function readSessionTree(actor: Actor, sessionId: string): Promise<SessionTree> {
+  const scope = recordScopeOf(actor.principal)
+  const records = await readVisibleSessionTree(actor, sessionId)
   if (records.length === 0) return { nodes: [] }
   const ids = records.map((record) => record.sessionId)
   const localIds = records.filter((record) => !record.runnerHostId).map((record) => record.sessionId)
@@ -155,27 +147,6 @@ async function readArtifactCopies(scope: RecordScope, sessionIds: readonly strin
     WHERE ${scopeClause(scope, sql`${sessionArtifactCopies}.organization_id`)} AND session_id IN (${inList(sessionIds)})
   `))
   return new Map(rows.map((row) => [row.session_id, artifactSchema.array().parse(JSON.parse(row.value))]))
-}
-
-function levelOrder(rootId: string, records: SessionRecord[]): SessionRecord[] {
-  const children = new Map<string, SessionRecord[]>()
-  let root: SessionRecord | undefined
-  for (const record of records) {
-    if (record.sessionId === rootId) root = record
-    else if (record.parentSessionId) children.set(record.parentSessionId, [...children.get(record.parentSessionId) ?? [], record])
-  }
-  if (!root) return []
-  const ordered = [root]
-  const seen = new Set([rootId])
-  for (let level = [root]; level.length > 0;) {
-    const next = level.flatMap((record) => children.get(record.sessionId) ?? [])
-      .filter((record) => !seen.has(record.sessionId))
-      .sort((a, b) => a.createdAt - b.createdAt)
-    for (const record of next) seen.add(record.sessionId)
-    ordered.push(...next)
-    level = next
-  }
-  return ordered
 }
 
 function inList(ids: readonly string[]): ReturnType<typeof sql.join> {

@@ -84,8 +84,10 @@ sessions costs one turn, not one turn for each session.
      a form or a link of an MCP server, a machine) is a question too; its notice
      says what the session needs and that only the person can give it
      (`CARD_ASKS`, `SessionNotice.ask`).
-   - A rate limit wakes nobody. The turn resumes on its own, and the card shows
-     the limit. A parent that waits in its tool call still hears it there.
+   - A rate limit wakes the parent at once, with the time of the reset, so the
+     parent and the person know why the work stopped. The turn resumes on its
+     own. A notice that still waits in the parent's queue is withdrawn when the
+     session continues. Until 2026-12-10 a rate limit woke nobody.
    - A question that does not stop the turn (a Codex async question,
      `responseMode: 'message'`) wakes nobody. The child keeps working, and the
      parent could not answer it. The exchange keeps it in `questions` while it is

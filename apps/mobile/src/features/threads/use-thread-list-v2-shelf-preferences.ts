@@ -1,54 +1,32 @@
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import type { DevicePreferenceField } from "@solus-mobile/features/preferences/device-preferences";
+import {
+  settledShelfExpandedPreference,
+  snoozedShelfExpandedPreference,
+  workingShelfEnabledPreference,
+  workingShelfExpandedPreference,
+} from "@solus-mobile/features/preferences/device-preference-fields";
 
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { solus } from "../../runtime";
+
+const toggle = (field: DevicePreferenceField<boolean>) =>
+  solus.devicePreferences.set(field, solus.devicePreferences.get(field) !== true);
 
 export function useThreadListV2ShelfPreferences() {
-  const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
-  const loaded = AsyncResult.isSuccess(preferencesResult);
-  const snoozedShelfExpanded =
-    loaded && preferencesResult.value.threadListSnoozedShelfExpanded === true;
-  const settledShelfExpanded =
-    loaded && preferencesResult.value.threadListSettledShelfExpanded === true;
-  const workingShelfEnabled = !loaded || preferencesResult.value.workingShelfEnabled !== false;
-  const workingShelfExpanded =
-    loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
-
-  const toggleSnoozedShelf = () => {
-    if (!loaded) return;
-    void savePreferences({
-      transform: (current) => ({
-        threadListSnoozedShelfExpanded: current.threadListSnoozedShelfExpanded !== true,
-      }),
-    });
-  };
-  const toggleSettledShelf = () => {
-    if (!loaded) return;
-    void savePreferences({
-      transform: (current) => ({
-        threadListSettledShelfExpanded: current.threadListSettledShelfExpanded !== true,
-      }),
-    });
-  };
-  const toggleWorkingShelf = () => {
-    if (!loaded) return;
-    void savePreferences({
-      transform: (current) => ({
-        threadListWorkingShelfExpanded: current.threadListWorkingShelfExpanded !== true,
-      }),
-    });
-  };
+  const preferences = solus.devicePreferences;
+  const snoozedShelfExpanded = useDevicePreference(preferences, snoozedShelfExpandedPreference) === true;
+  const settledShelfExpanded = useDevicePreference(preferences, settledShelfExpandedPreference) === true;
+  const workingShelfEnabled = useDevicePreference(preferences, workingShelfEnabledPreference) !== false;
+  const workingShelfExpanded = useDevicePreference(preferences, workingShelfExpandedPreference) === true;
 
   return {
-    loaded,
+    loaded: true,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
-    toggleSettledShelf,
-    toggleSnoozedShelf,
-    toggleWorkingShelf,
+    toggleSettledShelf: () => toggle(settledShelfExpandedPreference),
+    toggleSnoozedShelf: () => toggle(snoozedShelfExpandedPreference),
+    toggleWorkingShelf: () => toggle(workingShelfExpandedPreference),
   } as const;
 }

@@ -1,7 +1,7 @@
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { HostKind, MachineKind } from '@solus/contracts/uplink'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
+import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
 import { LabClient, LabRpcError, type TimelineEntry } from './client'
 import type { LabHost } from './host'
 import type { LabIssuer } from './issuer'
@@ -35,7 +35,7 @@ export async function expectRefused(ctx: ScenarioContext, name: string, call: Pr
     await call
     ctx.check(name, false, 'the call succeeded')
   } catch (error) {
-    const actual = error instanceof LabRpcError || error instanceof WorkspaceRequestError ? error.code : error instanceof Error ? error.message : String(error)
+    const actual = error instanceof LabRpcError || error instanceof ApiRequestError ? error.code : error instanceof Error ? error.message : String(error)
     ctx.check(name, actual === code, actual === code ? undefined : `refused with ${actual}: ${error instanceof Error ? error.message : ''}`)
   }
 }

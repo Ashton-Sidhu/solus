@@ -35,6 +35,7 @@
   import { EMPTY_TOOL_STRIP, hasToolStrip, toolStrip } from "@solus/client-core/tool-outputs";
   import { focusToolLine, toolGroupOf, turnStripTools } from "./lib/tool-output-strip";
   import { getTranscriptDisclosure } from "./lib/transcript-disclosure.svelte";
+  import { getSubagentOwner } from "./lib/subagent-owner";
   import { openToolLine, toolGroupKey } from "./lib/open-tool-lines";
   import McpAppLiveCard from "./McpAppLiveCard.svelte";
   import { mcpAppLiveToolName } from "@solus/contracts/mcp-apps";
@@ -49,7 +50,7 @@
     providerStartup?: ProviderStartup | null;
     setupLabel?: string; turnStart: TurnStartKind | null; attempt: number;
     hasBackgroundWork?: boolean; onStopBackgroundWork?: () => Promise<void>; history: ToolHistoryStore;
-    onToggle: (expanded: boolean) => void; onRetry: () => void;
+    onToggle: (expanded: boolean) => void; onRetry?: () => void;
     transcriptItem: Snippet<[GroupedItem, boolean, UserBurst?, ReplySegment[]?]>;
     serverId?: string;
     settledSetupCard?: StatusCardState;
@@ -61,12 +62,14 @@
   const items = $derived([...body, ...turn.tail]);
   const session = getWorkspaceContext();
   const shell = getClientShellContext();
+  const isSubagentTurn = !!getSubagentOwner();
+  const ownSession = $derived(isSubagentTurn ? undefined : session.sessionFor(tabId));
   const replyCards = $derived(
-    turn.live ? null : turnReplyCards(turn, sessionArtifactsStore.artifactsFor(session.sessionFor(tabId)?.id)?.own ?? [], nextStartedAt),
+    turn.live ? null : turnReplyCards(turn, sessionArtifactsStore.artifactsFor(ownSession?.id)?.own ?? [], nextStartedAt),
   );
   const NO_PLACED_PULL_REQUESTS: ReadonlySet<string> = new Set();
-  const ownSessionId = $derived(session.sessionFor(tabId)?.id);
-  const ownServerId = $derived(runHost(session.sessionFor(tabId)?.run));
+  const ownSessionId = $derived(ownSession?.id);
+  const ownServerId = $derived(runHost(ownSession?.run));
   $effect(() => {
     if (index !== total - 1 || !ownSessionId || !ownServerId) return;
     mcpStore.tasks.follow(ownServerId, ownSessionId);
@@ -77,7 +80,6 @@
     index === total - 1 ? shownBackgroundRecords(RESOURCE_WATCHES, mcpStore.watches.recordsOf(ownSessionId), turn.startedAt) : [],
   );
   const backgroundWorkIsMcpTasks = $derived(mcpTasks.some(MCP_TASKS.isLive) && describeBackgroundWait(turn.body) === null);
-  const ownSession = $derived(session.sessionFor(tabId));
   const backgroundServerStore = $derived(
     hasBackgroundWork && index === total - 1 && ownServerId ? runningServers.forHost(ownServerId) : null,
   );
@@ -170,12 +172,11 @@
             {#if live}
               {#each item.messages as tool (tool.id)}
                 {@const liveToolName = mcpAppLiveToolName(tool.toolName)}
-                {@const liveSession = session.sessionFor(tabId)}
-                {#if liveToolName && liveSession}
+                {#if liveToolName && ownSession}
                   <McpAppLiveCard
                     message={tool}
                     toolName={liveToolName}
-                    sessionId={liveSession.id}
+                    sessionId={ownSession.id}
                     {tabId}
                     onSend={(text) => session.dispatch.sendMessage(text, undefined, tabId, "queue")}
                   />
@@ -207,7 +208,7 @@
   {@render turnContent()}
 {/if}
 <TurnImageGallery messages={turn.images} {serverId} {tabId} />
-{#if !live}
+{#if !live && !isSubagentTurn}
   <TurnArtifacts {turn} {nextStartedAt} {tabId} placedPullRequests={replyCards?.placed ?? NO_PLACED_PULL_REQUESTS} />
 {/if}
 {#if !live && turn.end && turn.end.kind !== "failed"}

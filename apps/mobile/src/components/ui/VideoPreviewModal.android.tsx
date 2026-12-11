@@ -1,5 +1,5 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { videoMimeType } from "@t3tools/shared/video";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { videoMimeType } from "@solus-mobile/lib/shared/video";
 import { T, useGT, useMessages } from "gt-react-native";
 import { Modal, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppActivityIndicator } from "./AppActivityIndicator";
 import { useLocalAttachmentPreview } from "../../lib/localAttachmentPreview";
 import { usePreviewPresentation, videoPreviewKey } from "../../lib/previewPresentation";
-import { useMediaActions } from "../../state/mediaActions";
+import { useMediaActions } from "../../features/media/useMediaActions";
 import { type AttachPreviewFile, type MediaActionsSource } from "../../lib/mediaActionsSource";
 import {
   mediaVideoPreviewUri,
@@ -16,7 +16,8 @@ import {
   type MediaVideoPreviewSource,
   type VideoPreviewSource,
 } from "../../lib/videoPreviewSource";
-import { useAssetConnectionAvailable, useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
+import { useAssetConnectionAvailable, useAssetUrlState, useRefreshAssetUrl } from "@solus-mobile/app/use-asset-url";
+import { solus } from "../../runtime";
 import { AppText } from "./AppText";
 import { MediaPreviewHeader } from "../MediaPreviewHeader";
 import { MediaVideoPlayer } from "../MediaVideoPlayer";
@@ -35,10 +36,10 @@ interface PlaybackState {
 function useMediaPlayback(source: MediaVideoPreviewSource): PlaybackState {
   const environmentId = "environmentId" in source ? source.environmentId : null;
   const resource = "resource" in source ? source.resource : null;
-  const hasConnection = useAssetConnectionAvailable(environmentId, resource);
-  const asset = useAssetUrlState(environmentId, resource);
+  const hasConnection = useAssetConnectionAvailable(solus.assetUrls, environmentId, resource);
+  const asset = useAssetUrlState(solus.assetUrls, environmentId, resource);
   const gt = useGT();
-  const refreshAssetUrl = useRefreshAssetUrl(environmentId, resource);
+  const refreshAssetUrl = useRefreshAssetUrl(solus.assetUrls, environmentId, resource);
   const uri = mediaVideoPreviewUri(source, asset._tag === "Success" ? asset.url : null);
   return {
     uri,

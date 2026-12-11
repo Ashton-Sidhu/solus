@@ -17,11 +17,14 @@ export interface SessionTreeWatchOptions {
   onChange: (view: SessionTreeView) => void
 }
 
+const REFRESH_DEBOUNCE_MS = 300
+
 export class SessionTreeWatch {
   private view: SessionTreeView = EMPTY_SESSION_TREE_VIEW
   private stopEvents: (() => void)[] = []
   private reading = false
   private readAgain = false
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(private readonly options: SessionTreeWatchOptions) {}
 
@@ -29,24 +32,37 @@ export class SessionTreeWatch {
     if (this.running) return
     const { events, sessionId } = this.options
     const named = (payload: { sessionId: string }) => {
-      if (payload.sessionId === sessionId) void this.refresh()
+      if (payload.sessionId === sessionId) this.scheduleRefresh()
     }
     this.stopEvents = [
       events.subscribe('session.digestChanged', named),
       events.subscribe('session.artifactsChanged', named),
       events.subscribe('session.titleChanged', ({ sessionId: renamed }) => {
-        if (this.listsSession(renamed)) void this.refresh()
+        if (this.listsSession(renamed)) this.scheduleRefresh()
       }),
       events.subscribe('works.changed', ({ workId }) => {
-        if (this.listsWork(workId)) void this.refresh()
+        if (this.listsWork(workId)) this.scheduleRefresh()
       }),
     ]
     void this.refresh()
   }
 
   stop(): void {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer)
+      this.debounceTimer = null
+    }
     for (const stop of this.stopEvents) stop()
     this.stopEvents = []
+  }
+
+  private scheduleRefresh(): void {
+    if (!this.running) return
+    if (this.debounceTimer) clearTimeout(this.debounceTimer)
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null
+      void this.refresh()
+    }, REFRESH_DEBOUNCE_MS)
   }
 
   async refresh(): Promise<void> {

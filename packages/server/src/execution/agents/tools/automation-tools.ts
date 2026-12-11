@@ -4,6 +4,7 @@ import { organizationOfSession } from '../../../data/sessions/session-records'
 import { z } from 'zod'
 import { sessionSettings } from '../../sessions/session-settings'
 import { createLogger } from '../../../logger'
+import { resolveHomePath } from '../../../platform/paths'
 import type { AgentTool } from './agent-tool'
 import { toolAgentAttribution } from './agent-attribution'
 import { SESSION_AGENT_IDS, type AgentId, type Automation, type AutomationAction, type AutomationTrigger, type ReasoningEffort } from '@solus/contracts/types'
@@ -20,8 +21,8 @@ import {
 import { roleAllows, type ResourceVerb } from '@solus/contracts/permissions'
 import { roleOf } from '../../../admission/access'
 import { actorFor, type Actor } from '../../../admission/actor'
-import { ANY_ORGANIZATION, INTERNAL_PRINCIPAL } from '../../../admission/principal'
-import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
+import { ANY_ORGANIZATION } from '../../../admission/principal'
+import { requireToolPrincipal } from '../../../admission/workspace-tool-authority'
 import { scheduleHasEnded, validateTrigger } from '../../../data/automations/automation-schedule'
 import { hasActiveRun, triggerAutomationRun } from '../../automations/automation-runner'
 import { linkSessionOutput } from '../../../data/tasks/task-attachments'
@@ -188,7 +189,7 @@ function foreignAutomationError(operation: string, automationId: string): string
 }
 
 function toolActor(): Actor {
-  return actorFor(workspaceToolAuthority() ?? INTERNAL_PRINCIPAL)
+  return actorFor(requireToolPrincipal())
 }
 
 function mayReach(id: string, verb: ResourceVerb): boolean {
@@ -359,11 +360,11 @@ export async function executeAutomationTool(
       if (!id) return { ok: false, text: 'runs needs an automation_id.' }
       if (!mayReach(id, 'read')) return { ok: false, text: `No automation found with id "${id}".` }
       if (args.run_id !== undefined) {
-        const run = await loadRun(id, args.run_id)
+        const run = await loadRun(toolActor(), id, args.run_id)
         if (!run) return { ok: false, text: `No run "${args.run_id}" found for automation "${id}".` }
         return { ok: true, text: describeRun(run) }
       }
-      const runs = await listRuns(id)
+      const runs = await listRuns(toolActor(), id)
       if (runs.length === 0) return { ok: true, text: 'This automation has no runs yet.' }
       return { ok: true, text: `Runs (newest first):\n${runs.map(describeRun).join('\n\n')}` }
     }
@@ -389,7 +390,7 @@ function automationAgentTool(
     execute: async (args, context) => executeAutomationTool(z.enum([...READ_ACTIONS, ...MANAGE_ACTIONS]).parse(args.action), args, {
       ctx: {
         agentProvider: context.provider,
-        cwd: context.cwd,
+        cwd: resolveHomePath(context.cwd),
         sessionId: context.sessionId(),
       },
       onAutomationSaved: (automation) => context.emit({

@@ -1,35 +1,55 @@
-import * as Schema from "effect/Schema";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 
-export class CopyTextClipboardWriteError extends Schema.TaggedError<CopyTextClipboardWriteError>()(
-  "CopyTextClipboardWriteError",
-  {
-    target: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Failed to copy ${this.target} to the clipboard.`;
-  }
+type CopyFeedback = "light-impact" | "selection";
+
+export type CopyTextClipboardWriteError = Error & {
+  readonly _tag: "CopyTextClipboardWriteError";
+  readonly target: string;
+};
+
+export type CopyTextHapticFeedbackError = Error & {
+  readonly _tag: "CopyTextHapticFeedbackError";
+  readonly target: string;
+  readonly feedback: CopyFeedback;
+};
+
+export function CopyTextClipboardWriteError(fields: {
+  readonly target: string;
+  readonly cause: unknown;
+}): CopyTextClipboardWriteError {
+  return Object.assign(
+    new Error(`Failed to copy ${fields.target} to the clipboard.`, { cause: fields.cause }),
+    {
+      name: "CopyTextClipboardWriteError",
+      _tag: "CopyTextClipboardWriteError" as const,
+      target: fields.target,
+    },
+  );
 }
 
-export class CopyTextHapticFeedbackError extends Schema.TaggedError<CopyTextHapticFeedbackError>()(
-  "CopyTextHapticFeedbackError",
-  {
-    target: Schema.String,
-    feedback: Schema.Literals(["light-impact", "selection"]),
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Failed to trigger ${this.feedback} haptic feedback after copying ${this.target}.`;
-  }
+export function CopyTextHapticFeedbackError(fields: {
+  readonly target: string;
+  readonly feedback: CopyFeedback;
+  readonly cause: unknown;
+}): CopyTextHapticFeedbackError {
+  return Object.assign(
+    new Error(
+      `Failed to trigger ${fields.feedback} haptic feedback after copying ${fields.target}.`,
+      { cause: fields.cause },
+    ),
+    {
+      name: "CopyTextHapticFeedbackError",
+      _tag: "CopyTextHapticFeedbackError" as const,
+      target: fields.target,
+      feedback: fields.feedback,
+    },
+  );
 }
 
 interface CopyTextWithHapticOptions {
   readonly target?: string;
-  readonly feedback?: "light-impact" | "selection";
+  readonly feedback?: CopyFeedback;
 }
 
 export async function tryCopyTextWithHaptic(
@@ -44,7 +64,7 @@ export async function tryCopyTextWithHaptic(
       await Clipboard.setStringAsync(value);
       return true;
     } catch (cause) {
-      const error = new CopyTextClipboardWriteError({ target, cause });
+      const error = CopyTextClipboardWriteError({ target, cause });
       console.error(error.message, { _tag: error._tag, target, stack: error.stack });
       return false;
     }
@@ -58,7 +78,7 @@ export async function tryCopyTextWithHaptic(
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       }
     } catch (cause) {
-      const error = new CopyTextHapticFeedbackError({ target, feedback, cause });
+      const error = CopyTextHapticFeedbackError({ target, feedback, cause });
       console.error(error.message, { _tag: error._tag, target, feedback, stack: error.stack });
     }
   })();

@@ -1,12 +1,10 @@
 import { SheetCloseButton } from "../../components/ui/SheetHeader";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
-import { deviceToolVersionLabels } from "@t3tools/client-runtime/state/device";
-import { solus } from "../../solus/runtime";
+import { solus } from "../../runtime";
 import { useListened } from "@solus-mobile/app/app-context";
-import { useDeviceControlRenewal } from "../../solus/devices/useDeviceControlRenewal";
+import { useDeviceControlRenewal } from "./useDeviceControlRenewal";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { msg, useGT } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Haptics from "expo-haptics";
@@ -33,11 +31,12 @@ import { useHardwareBack } from "../../lib/backHandler";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { DeviceStreamWebView, type DeviceStreamRef } from "../../solus/devices/DeviceStreamWebView";
+import { DeviceStreamWebView, type DeviceStreamRef } from "./DeviceStreamWebView";
 import {
   selectedThreadDevicePreview,
   threadDevicePreviews,
-} from "../../solus/devices/threadDevicePreviews";
+} from "./threadDevicePreviews";
+import { deviceToolVersionLabels } from "./device-tool-version-labels";
 import { createShakeDetector } from "./shakeDetector";
 
 const OVERLAY_ENTERING = FadeIn.duration(160).reduceMotion(ReduceMotion.System);
@@ -54,15 +53,14 @@ export function DevicePreviewRouteScreen({ route }: DevicePreviewRouteScreenProp
   const onClose = () => navigation.goBack();
   const { environmentId, threadId } = route.params;
   const isBlankLink = environmentId.trim().length === 0 || threadId.trim().length === 0;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pops a deep-linked route with a blank environment or thread off the navigator
   useEffect(() => {
     if (isBlankLink) onClose();
   }, [isBlankLink, onClose]);
   if (isBlankLink) return null;
   return (
     <DevicePreviewScreen
-      environmentId={EnvironmentId.make(environmentId)}
-      threadId={ThreadId.make(threadId)}
+      environmentId={environmentId}
+      threadId={threadId}
       initialDeviceKey={route.params.deviceKey}
       onClose={onClose}
     />
@@ -76,8 +74,8 @@ export function DevicePreviewScreen({
   onMaximize,
   initialDeviceKey,
 }: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly environmentId: string;
+  readonly threadId: string;
   readonly onClose: () => void;
   readonly onMaximize?: (deviceKey: string | null) => void;
   readonly initialDeviceKey?: string;
@@ -124,7 +122,6 @@ export function DevicePreviewScreen({
       return false;
     }
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the Accelerometer while focused to toggle controls on a shake
   useEffect(() => {
     if (!focused || !foreground || embedded) return;
     const shaken = createShakeDetector();
@@ -187,7 +184,7 @@ export function DevicePreviewScreen({
           m(msg("Device tool versions")),
           state?.hosts
             .map((host) =>
-              [host.label, ...deviceToolVersionLabels(host.tools, m), host.toolInspectionError]
+              [host.label, ...deviceToolVersionLabels(host.tools), host.toolInspectionError]
                 .filter(Boolean)
                 .join("\n"),
             )

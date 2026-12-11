@@ -5,6 +5,7 @@ import type { Duplex } from 'node:stream'
 import { WebSocketServer, createWebSocketStream } from 'ws'
 import { RUNNING_SERVER_TUNNEL_PATH, isRunningServerTunnelPath, type RunningServerTunnel } from '@solus/contracts/running-servers'
 import type { RunningServerRegistry } from './registry'
+import { refuseUpgrade } from '../../transport/upgrade-refusal'
 
 const TICKET_MS = 120_000
 type Target = { kind: 'server'; serverId: string; endpointId: string; address: string; port: number } | { kind: 'port'; port: number }
@@ -67,7 +68,7 @@ export class RunningServerTunnels {
     const path = request.url ?? ''
     if (!path.startsWith(RUNNING_SERVER_TUNNEL_PATH)) return false
     if (!isRunningServerTunnelPath(path)) {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+      refuseUpgrade(socket, 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return true
     }
     void this.accept(path.slice(RUNNING_SERVER_TUNNEL_PATH.length), request, socket, head).catch(() => socket.destroy())
@@ -77,18 +78,21 @@ export class RunningServerTunnels {
   private async accept(key: string, request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const ticket = this.tickets.get(key)
     if (!ticket || !this.mayUpgrade(key, ticket)) {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+      refuseUpgrade(socket, 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
+    const abandon = () => socket.destroy()
+    socket.on('error', abandon)
     const endpoint = await this.endpointFor(ticket.target)
     if (!endpoint || this.isControlPort(endpoint.port)) {
-      socket.end('HTTP/1.1 410 Gone\r\nConnection: close\r\n\r\n')
+      refuseUpgrade(socket, 'HTTP/1.1 410 Gone\r\nConnection: close\r\n\r\n')
       return
     }
     if (!this.mayUpgrade(key, ticket)) {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+      refuseUpgrade(socket, 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
+    socket.off('error', abandon)
     this.upgrades.handleUpgrade(request, socket, head, (webSocket) => {
       const upstream = connect(endpoint)
       const stream = createWebSocketStream(webSocket)

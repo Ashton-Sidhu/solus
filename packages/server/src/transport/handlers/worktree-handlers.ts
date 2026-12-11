@@ -5,7 +5,7 @@ import type { SessionRuntime } from '../../execution/session-runtime'
 import type { IpcContext, GitCheckoutBranchResult } from '@solus/contracts/types'
 import { fetchBranchRefs, readBranchPage } from '../../git/branch-page'
 import { DIFF_STATS_BATCH_LIMIT, gitBranchPageInputSchema } from '@solus/contracts/git-types'
-import { cachedExistingPR, discardChanges, syncWithOrigin, listBranches, listBranchRefs, listProjectWorktrees, getWorkingBranch, getDefaultBranch, buildCommitMessagePrompt, COMMIT_MESSAGE_SYSTEM_PROMPT } from '../../git/worktree-manager'
+import { cachedExistingPR, discardChanges, syncWithOrigin, listBranches, listBranchRefs, listProjectWorktreesAsync, getWorkingBranch, getDefaultBranch, buildCommitMessagePrompt, COMMIT_MESSAGE_SYSTEM_PROMPT } from '../../git/worktree-manager'
 import { runGitAction } from '../../git/git-action-manager'
 import { checkoutBranch } from '../../git/checkout-branch'
 import { runAsync } from '../../git/exec'
@@ -38,8 +38,8 @@ import { listManagedWorktrees, managedWorktreeSizes, removeManagedWorktree, type
 import { findTaskFolderContaining, listTaskFolders } from '../../git/task-folder-store'
 import { listFolders } from '../../project-config/projects-manifest'
 import { projectsVisibleTo } from './setup-handlers'
-import { getSessionRecords } from '../../data/sessions/session-records'
-import { recordScopeOf, type Principal } from '../../admission/principal'
+import { readVisibleSessionRecords } from '../../data/sessions/session-records'
+import { INTERNAL_PRINCIPAL, type Principal } from '../../admission/principal'
 import { worktreeProjectRoot } from '@solus/contracts/types'
 import { projectsFor } from '../../data/projects/projects'
 import { membersOf } from '../../files/project-members'
@@ -165,14 +165,14 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     const dir = ctx.session.workingDirectory
     if (!dir || dir === '~') return []
     assertPathInScope('worktreeListProject', handlerCtx.principal, dir)
-    return listProjectWorktrees(dir)
+    return listProjectWorktreesAsync(dir)
   })
 
   const managedWorktreeHost = (handlerCtx: HandlerCtx): ManagedWorktreeHost => ({
     boundDirectories: () => sessionRuntime.sessionCheckouts.sessionCheckoutPaths.entries(),
     isSessionBusy: (sessionId) => sessionRuntime.statuses.isSessionBusy(sessionId),
     sessionTitles: async (sessionIds) => {
-      const records = await getSessionRecords(recordScopeOf(handlerCtx.principal), sessionIds)
+      const records = await readVisibleSessionRecords(handlerCtx.actor, sessionIds)
       const titles = new Map<string, string>()
       for (const [sessionId, record] of records) {
         const title = record.customTitle || record.title
@@ -446,7 +446,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     }
     const [state, worktrees, branches] = await Promise.all([
       computeGitState(cwd, options),
-      Promise.resolve().then(() => listProjectWorktrees(cwd)),
+      listProjectWorktreesAsync(cwd),
       listBranchRefs(cwd),
     ])
     return state ? { ...state, refs: { worktrees, branches } } : null
@@ -477,8 +477,8 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
 }
 
 async function linkOnHome(sessionId: string, url: string): Promise<void> {
-  const home = await workspaceToolContext(sessionId).catch(() => null)
+  const home = await workspaceToolContext(sessionId, INTERNAL_PRINCIPAL).catch(() => null)
   const identity = pullRequestIdentityOf(url)
   if (!home?.remote || home.context.home.kind !== 'organization' || !identity) return
-  await home.operations.putLink(home.context, { from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url: identity.url } })
+  await home.operations.createLink(home.context, { from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url: identity.url } })
 }

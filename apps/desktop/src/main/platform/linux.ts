@@ -36,7 +36,7 @@ export const linuxPlatform: DesktopPlatform = {
 
   trayIcon: (appPath) => nativeImage.createFromPath(join(appPath, 'resources/icon.png')),
   trayShowsOnClick: false,
-  setActivityBadge(app, _window, count) {
+  setBadge(app, _window, count) {
     app.setBadgeCount(count)
   },
   appBadgesOnOwnWindow: false,

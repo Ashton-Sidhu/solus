@@ -1,5 +1,3 @@
-import * as Effect from "effect/Effect";
-
 const DEFAULT_SCROLL_OWNER = {};
 const activeScrollers = new Set<object>();
 const idleWaiters = new Set<() => void>();
@@ -24,13 +22,9 @@ export function setListScrolling(scrolling: boolean, owner: object = DEFAULT_SCR
   }
 }
 
-export const waitUntilScrollIdle: Effect.Effect<void> = Effect.suspend(() => {
-  if (!isListScrolling()) return Effect.void;
-  return Effect.callback<void>((resume) => {
-    const onIdle = () => resume(Effect.void);
-    idleWaiters.add(onIdle);
-    return Effect.sync(() => {
-      idleWaiters.delete(onIdle);
-    });
+export function waitUntilScrollIdle(): Promise<void> {
+  if (!isListScrolling()) return Promise.resolve();
+  return new Promise((resolve) => {
+    idleWaiters.add(resolve);
   });
-});
+}

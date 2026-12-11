@@ -290,7 +290,7 @@
         variant="outline"
         size="sm"
         class="pointer-coarse:min-h-11"
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={panelItemsMenuOpen}
         onclick={() => (panelItemsMenuOpen = !panelItemsMenuOpen)}
       >

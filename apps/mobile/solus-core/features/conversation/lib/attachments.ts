@@ -3,9 +3,7 @@ import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 import { MAX_VIDEO_UPLOAD_BYTES, attachmentKind, videoMimeType } from '@solus/contracts/media-types'
 import type { IpcContext, PromptImageRef } from '@solus/contracts/types'
 import type { HostApi } from '@solus/client-core/host-api'
-import { EnvironmentId } from '@t3tools/contracts'
-import { attachmentUploadError, createAttachmentUploadRegistry, type AttachmentUploadStatus } from '@t3tools/client-runtime/state/attachment-uploads'
-import * as Effect from 'effect/Effect'
+import { Listeners } from '../../../lib/listeners'
 
 
 export interface PickedFile {
@@ -46,36 +44,107 @@ interface AttachmentTransfer {
   reportProgress: (progress: number) => void
 }
 
-interface AttachmentUploadJob {
-  id: string
-  environmentId: EnvironmentId
-  transfer: (control: AttachmentTransfer) => Promise<string>
+const TRANSFERS_PER_HOST = 3
+
+const transferChanges = new Listeners()
+const transferProgress = new Map<string, number>()
+const hostTransfers = new Map<string, { active: number; waiting: Array<() => void> }>()
+
+function setTransferProgress(key: string, progress: number | undefined): void {
+  if (transferProgress.get(key) === progress) return
+  if (progress === undefined) transferProgress.delete(key)
+  else transferProgress.set(key, progress)
+  transferChanges.notify()
 }
 
-const transferListeners = new Set<() => void>()
-let transferStatuses: Readonly<Record<string, AttachmentUploadStatus>> = {}
-const transfers = createAttachmentUploadRegistry<AttachmentUploadJob>({
-  key: (job) => JSON.stringify([job.environmentId, job.id]),
-  environmentId: (job) => job.environmentId,
-  concurrencyPerEnvironment: 3,
-  upload: (job, reportProgress) => Effect.tryPromise({
-    try: (signal) => job.transfer({ signal, reportProgress }),
-    catch: attachmentUploadError,
-  }),
-  onChange: (statuses) => {
-    transferStatuses = statuses
-    for (const listener of transferListeners) listener()
-  },
-})
+function cancelled(): Error {
+  return new Error('Upload cancelled.')
+}
+
+function untilAborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted) reject(cancelled())
+    else signal.addEventListener('abort', () => reject(cancelled()), { once: true })
+  })
+}
+
+async function takeTransferSlot(hostId: string, signal: AbortSignal): Promise<() => void> {
+  let host = hostTransfers.get(hostId)
+  if (!host) {
+    host = { active: 0, waiting: [] }
+    hostTransfers.set(hostId, host)
+  }
+  const slots = host
+  if (slots.active >= TRANSFERS_PER_HOST) {
+    let wake = () => {}
+    const turn = new Promise<void>((resolve) => { wake = resolve })
+    slots.waiting.push(wake)
+    try {
+      await Promise.race([turn, untilAborted(signal)])
+    } catch (error) {
+      const index = slots.waiting.indexOf(wake)
+      if (index >= 0) slots.waiting.splice(index, 1)
+      else {
+        const next = slots.waiting.shift()
+        if (next) next()
+        else slots.active -= 1
+      }
+      throw error
+    }
+  } else {
+    slots.active += 1
+  }
+  return () => {
+    const next = slots.waiting.shift()
+    if (next) next()
+    else slots.active -= 1
+  }
+}
+
+async function runTransfer(
+  hostId: string,
+  id: string,
+  transfer: (control: AttachmentTransfer) => Promise<string>,
+  signal: AbortSignal | undefined,
+): Promise<string> {
+  const key = JSON.stringify([hostId, id])
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  if (signal?.aborted) controller.abort()
+  else signal?.addEventListener('abort', abort, { once: true })
+  setTransferProgress(key, 0)
+  try {
+    const release = await takeTransferSlot(hostId, controller.signal)
+    try {
+      return await Promise.race([
+        transfer({
+          signal: controller.signal,
+          reportProgress: (progress) => {
+            if (controller.signal.aborted) return
+            setTransferProgress(key, Math.floor(Math.max(0, Math.min(1, progress)) * 20) / 20)
+          },
+        }),
+        untilAborted(controller.signal),
+      ])
+    } finally {
+      controller.abort()
+      release()
+    }
+  } catch (error) {
+    throw error instanceof Error ? error : new Error('Upload failed. Tap to retry.')
+  } finally {
+    signal?.removeEventListener('abort', abort)
+    setTransferProgress(key, undefined)
+  }
+}
 
 export function subscribeAttachmentTransfers(listener: () => void): () => void {
-  transferListeners.add(listener)
-  return () => { transferListeners.delete(listener) }
+  return transferChanges.subscribe(listener)
 }
 
 export function attachmentTransferProgress(hostId: string, attachmentId: string): number | undefined {
-  const status = transferStatuses[JSON.stringify([hostId, attachmentId])]
-  return status?.status === 'uploading' && status.progress > 0 ? status.progress : undefined
+  const progress = transferProgress.get(JSON.stringify([hostId, attachmentId]))
+  return progress !== undefined && progress > 0 ? progress : undefined
 }
 
 export interface AttachmentUploadDeps {
@@ -119,10 +188,7 @@ export async function uploadAttachment(file: PickedFile, deps: AttachmentUploadD
       ? streamUpload(file, mime, deps, inlineUpload, control, (url) => { pendingUrl = url })
       : inlineUpload()
   }
-  const hostPath = await Effect.runPromise(
-    transfers.upload({ id, environmentId: EnvironmentId.make(deps.hostId ?? deps.serverUrl), transfer }),
-    { signal: deps.signal },
-  )
+  const hostPath = await runTransfer(deps.hostId ?? deps.serverUrl, id, transfer, deps.signal)
   const uploaded: UploadedAttachment = {
     id,
     kind: isImage ? 'image' : 'file',

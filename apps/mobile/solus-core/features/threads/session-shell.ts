@@ -649,15 +649,3 @@ export class SessionShells {
   }
 }
 
-export function memorySessionShellStore(): SessionShellStore {
-  const records = new Map<string, Map<string, string>>()
-  return {
-    load: async (hostId, scope) => records.get(hostId)?.get(scope) ?? null,
-    save: async (hostId, scope, payload) => {
-      const host = records.get(hostId) ?? new Map<string, string>()
-      host.set(scope, payload)
-      records.set(hostId, host)
-    },
-    forget: async (hostId) => { records.delete(hostId) },
-  }
-}

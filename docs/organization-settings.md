@@ -4,7 +4,7 @@ Settings → Solus Cloud → Organization shows the settings of an organization 
 
 ## What each role can do
 
-| Setting | Member | Owner |
+| Setting | Member | Owner or admin |
 | --- | --- | --- |
 | Name | Read | Change |
 | URL and your role | Read | Read |
@@ -12,15 +12,19 @@ Settings → Solus Cloud → Organization shows the settings of an organization 
 | Allow cloud hosts, allow personal hosts | Read | Change |
 | Default packages and default setup script for new cloud hosts | Read | Change |
 | Policy | Open Settings → Policy | Open Settings → Policy |
-| Insights visibility: which turns members see in Insights | Read | Change (owners and admins) |
+| Insights visibility: which turns members see in Insights | Read | Change |
 | Open Insights | Open Insights in the organization scope | Open Insights in the organization scope |
-| Audit log | Not shown | Open the Solus console |
+| Audit log | Not shown | Open the Solus console: read and export |
 | Leave organization | Open the Solus console | Open the Solus console |
-| Delete organization | Not shown | Open the Solus console |
+| Delete organization | Not shown | Owner only: open the Solus console |
 
-Solus Cloud checks the role again for each change. The client hides the owner controls only to show you what you can do.
+Solus Cloud checks the role again for each change. The client hides the controls only to show you what you can do.
 
-An organization admin is a member for every setting except Insights visibility, which owners and admins change. The Insights visibility is "Members see their own turns" (the default) or "Members also see their teams' turns". See [Who sees which turn in Insights](insights-visibility.md).
+An organization admin can read and change everything that an owner can, with two exceptions. Only an owner deletes the organization, and only an owner changes who is an owner. One rule decides this in all of Solus Cloud: `administersOrganization(role)` in code, and `memberOf(subject, organizationId, 'admin')` in a query. On a cloud machine of the organization and in the Solus API, an owner and an admin are host administrators.
+
+Only an owner or an admin reads the audit log. A member does not see it in the Solus console, and its address answers 404. The same rule is on the **Activity** tab of a host in the console. The owner of a personal host also reads the activity of that host.
+
+The Insights visibility is "Members see their own turns" (the default) or "Members also see their teams' turns". See [Who sees which turn in Insights](insights-visibility.md).
 
 When you belong to more than one organization, select the organization at the top of the page. This selection does not change the organization of the window.
 
@@ -31,18 +35,18 @@ When you belong to more than one organization, select the organization at the to
 - Packages save when you leave the field or push Enter. Separate the package names with spaces or commas.
 - The setup script saves when you leave the field.
 
-Each host rules change names the revision that you read. If another owner saved first, Solus shows their settings and tells you that your change was not saved. Make your change again.
+Each change names the version of the settings that you read (`If-Match`). If another person saved first, Solus tells you that your change was not saved. Make your change again.
 
 ## API
 
-The page reads and writes `/v1/orgs/:organizationId/settings` on Solus Cloud (`packages/contracts/src/policy-api.ts`). `GET` is for members. `PATCH` is for owners; a `PATCH` of `insightsVisibility` alone is also for admins. The answer has `insightsVisibility`, and `administers`, which is true for an owner or an admin. The statuses are the same as the policy routes: 403 for a person who is not a member or not an owner, 409 with the current settings, and 422 with the reason. Desktop sends the requests from the main process. Web sends them with the page's sign-in.
+The page reads and writes `/v1/organizations/:organizationId` on Solus Cloud (`packages/contracts/src/policy-api.ts`). `GET` is for members. `PATCH` is for owners and admins. The answer has `insightsVisibility`, and `administers`, which is true for an owner or an admin. The statuses are the same as the policy routes: 403 for a person who is not a member, or who is not an owner or an admin, 412 `stale_version` when another person changed the settings first (read them again), and 400 with the reason. Desktop sends the requests from the main process. Web sends them with the page's sign-in.
 
 ## Settings → Policy
 
 The Policy page has three parts, from top to bottom:
 
 1. **On this host.** Each policy that applies on the selected host, in the order it wins: the MDM policy, then the host policy of each organization, then its organization policy. Each policy shows its rules in words. When no policy applies, the page says that you choose every setting.
-2. **Organization policies.** Only when you are signed in. The organization policy and each host policy, with their rules. An owner pushes **Edit** to change one; a member pushes **View JSON** to read it. **Host assignments** shows the host policy that each host follows.
+2. **Organization policies.** Only when you are signed in. The organization policy and each host policy, with their rules. An owner or an admin pushes **Edit** to change one; a member pushes **View JSON** to read it. **Host assignments** shows the host policy that each host follows.
 3. **MDM policy file.** Write a policy and download it for an MDM tool. Nothing here is saved to Solus Cloud.
 
 When you edit a policy, the editor opens on its rules. **Add rule** adds a common rule (for example the highest permission mode, the allowed agents, or remote access), and each rule has a choice and a remove button. Each change writes the JSON. **Show JSON** opens the JSON for the rules that have no building block, such as model lists and instructions. An organization policy offers no host settings.

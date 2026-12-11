@@ -3,6 +3,8 @@ import {
   PERSONAL_SETTING_KEYS,
   executionPreferencesOf,
   knownPersonalSettings,
+  sentPersonalSettingsSchema,
+  type SentPersonalSettings,
   type ExecutionPreferences,
   type HostPersonalSettings,
   type PersonalSettingKey,
@@ -15,7 +17,8 @@ import { hostPolicies } from '../host/policy/host-policy-store'
 import { LOCAL_ORGANIZATION_ID } from '../host/machine-kind'
 import { createLogger } from '../logger'
 import { requireActingScope } from '../connection-credentials/acting-scope'
-import type { AccountReadRefusal } from '../connection-credentials/account-reads'
+import type { AccountReads } from '../connection-credentials/account-reads'
+import { failureError } from '@solus/client-core/sdk/cloud-api'
 import { listPersonalDocuments, writePersonalDocument } from '../data/personal-documents/personal-documents'
 
 const log = createLogger('SessionRuntime', 'person-settings.ts')
@@ -27,13 +30,13 @@ const SCOPE = LOCAL_ORGANIZATION_ID
 
 interface Copy {
   settings: PersonalSettingsDocument
-  accountRevision: number | null
+  accountVersion: string | null
   updatedAt: number
 }
 
 export interface PersonSettingsAccount {
   userFor(personKey: string): string | null
-  read(userId: string): Promise<Response | AccountReadRefusal>
+  reads: Pick<AccountReads, 'cloud'>
 }
 
 const copies = new Map<string, Copy>()
@@ -43,18 +46,10 @@ let account: PersonSettingsAccount | null = null
 let now: () => number = Date.now
 
 
-const sentSettingsSchema = z.looseObject({}).transform((sent) => sent as PersonalSettingsDocument)
-
-const accountAnswerSchema = z.object({
-  revision: z.number().int().positive().nullable(),
-  settings: sentSettingsSchema,
-})
-
-
 const syncSwitchSchema = z.object({ syncSettings: z.boolean() })
 
 const patchSchema = z.object({
-  set: sentSettingsSchema.default({}),
+  set: sentPersonalSettingsSchema.default({}),
   reset: z.array(z.string().max(200)).max(1_000).default([]),
 })
 
@@ -75,7 +70,7 @@ export async function loadPersonSettings(): Promise<void> {
   for (const row of await listPersonalDocuments(SCOPE, 'settings')) {
     const { settings, ignored } = knownPersonalSettings(parseContent(row.content))
     if (ignored.length) log.info('person_settings_stored_keys_ignored', { keys: ignored })
-    copies.set(row.personKey, { settings, accountRevision: row.accountRevision, updatedAt: row.updatedAt })
+    copies.set(row.personKey, { settings, accountVersion: row.accountVersion, updatedAt: row.updatedAt })
   }
 }
 
@@ -88,9 +83,9 @@ function readSyncSwitch(content: string): boolean {
   }
 }
 
-function parseContent(content: string): PersonalSettingsDocument {
+function parseContent(content: string): SentPersonalSettings {
   try {
-    const parsed = sentSettingsSchema.safeParse(JSON.parse(content))
+    const parsed = sentPersonalSettingsSchema.safeParse(JSON.parse(content))
     return parsed.success ? parsed.data : {}
   } catch {
     return {}
@@ -107,9 +102,9 @@ function snapshotOf(personKey: string): HostPersonalSettings {
   const copy = copies.get(personKey)
   return {
     settings: structuredClone(copy?.settings ?? {}),
-    source: copy?.accountRevision != null ? 'account' : 'host',
+    source: copy?.accountVersion != null ? 'account' : 'host',
     followsAccount: account?.userFor(personKey) != null,
-    accountRevision: copy?.accountRevision ?? null,
+    accountVersion: copy?.accountVersion ?? null,
     updatedAt: copy?.updatedAt ?? null,
     syncSettings: syncSwitches.get(personKey) ?? true,
   }
@@ -121,7 +116,7 @@ function store(personKey: string, copy: Copy): Promise<void> {
     personKey,
     kind: 'settings',
     content: JSON.stringify(copy.settings),
-    accountRevision: copy.accountRevision,
+    accountVersion: copy.accountVersion,
     updatedAt: copy.updatedAt,
   }))
   const settled = write.catch((error) => {
@@ -147,7 +142,7 @@ export async function patchActingPersonalSettings(sent: PersonalSettingsPatch | 
   const settings = structuredClone(copies.get(personKey)?.settings ?? {})
   for (const key of reset) delete settings[key]
   Object.assign(settings, set)
-  await store(personKey, { settings, accountRevision: null, updatedAt: now() })
+  await store(personKey, { settings, accountVersion: null, updatedAt: now() })
   if (ignored.length) log.info('person_settings_keys_ignored', { keys: [...new Set(ignored)].sort(), source: 'client' })
   return { settings: snapshotOf(personKey), ignored: [...new Set(ignored)].sort() }
 }
@@ -160,7 +155,7 @@ export async function setActingSettingsSync(sent: boolean | undefined): Promise<
     personKey,
     kind: 'settings-sync',
     content: JSON.stringify({ syncSettings }),
-    accountRevision: null,
+    accountVersion: null,
     updatedAt: now(),
   })
   log.info('person_settings_sync_changed', { syncSettings })
@@ -176,27 +171,23 @@ export async function pullActingPersonalSettings(): Promise<HostPersonalSettings
 export async function pullPersonSettings(personKey: string): Promise<void> {
   const userId = account?.userFor(personKey) ?? null
   if (!account || !userId) return
-  const response = await account.read(userId)
-  if (!(response instanceof Response)) {
-    log.info('person_settings_pull_skipped', { reason: response.refused })
+  const cloud = await account.reads.cloud(userId, null)
+  if ('refused' in cloud) {
+    log.info('person_settings_pull_skipped', { reason: cloud.refused })
     return
   }
-  if (!response.ok) {
-    log.warn('person_settings_pull_refused', { status: response.status })
+  const answer = await cloud.getAccountSettings()
+  if (answer.kind !== 'ok') {
+    log.warn('person_settings_pull_refused', { error: failureError(answer).message })
     return
   }
-  const answer = accountAnswerSchema.safeParse(await response.json().catch(() => null))
-  if (!answer.success) {
-    log.warn('person_settings_pull_unreadable', {})
-    return
-  }
-  if (answer.data.revision === null) return
-  const { settings, ignored } = knownPersonalSettings(answer.data.settings)
-  if (ignored.length) log.info('person_settings_keys_ignored', { keys: ignored, source: 'account' })
+  const { version, updatedAt } = answer.value
+  if (updatedAt === null) return
+  const { settings } = knownPersonalSettings(answer.value.settings)
   const held = copies.get(personKey)
-  if (held?.accountRevision === answer.data.revision && JSON.stringify(held.settings) === JSON.stringify(settings)) return
-  log.info('person_settings_pulled', { revision: answer.data.revision })
-  await store(personKey, { settings, accountRevision: answer.data.revision, updatedAt: now() })
+  if (held?.accountVersion === version && JSON.stringify(held.settings) === JSON.stringify(settings)) return
+  log.info('person_settings_pulled', { version })
+  await store(personKey, { settings, accountVersion: version, updatedAt: now() })
 }
 
 export function startPersonSettingsPulls(alsoFor: () => string[], intervalMs = PERSONAL_SETTINGS_PULL_INTERVAL_MS): () => void {
@@ -224,7 +215,7 @@ export async function personSettingsWritten(): Promise<void> {
 }
 
 export function setPersonSettingsForTests(personKey: string, settings: PersonalSettingsDocument): void {
-  copies.set(personKey, { settings: structuredClone(settings), accountRevision: null, updatedAt: now() })
+  copies.set(personKey, { settings: structuredClone(settings), accountVersion: null, updatedAt: now() })
 }
 
 export function resetPersonSettingsForTests(clock: () => number = Date.now): void {

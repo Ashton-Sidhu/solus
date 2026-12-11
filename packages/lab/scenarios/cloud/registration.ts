@@ -15,8 +15,7 @@ export default cloudModeScenario('registration: register, remove host, register 
   const hostId = first.registration.registration.hostId
   const firstGeneration = first.registration.registration.generation
   ctx.defer('alice removes the host from her account', async () => {
-    const removed = await removeHost(ctx.stack, alice, hostId)
-    if (removed !== 204 && removed !== 404) throw new Error(`Remove host answered ${removed}`)
+    await removeHost(ctx.stack, alice, hostId)
   })
   const withOwner = await ctx.until(() => uplinkStatus(host, persona), (status) => status.registration.registered && status.registration.owner !== null)
   ctx.check('the host learns its owner from the cloud: alice', withOwner.registration.registered && withOwner.registration.owner?.userId === persona.userId, JSON.stringify(withOwner.registration.registered ? withOwner.registration.owner : null))
@@ -30,7 +29,7 @@ export default cloudModeScenario('registration: register, remove host, register 
 
   ctx.step('alice removes the host on the website (Remove host)')
   const removed = await removeHost(ctx.stack, alice, hostId)
-  ctx.check('Remove host is accepted', removed === 204, String(removed))
+  ctx.check('Remove host is accepted', removed === 'removed', removed)
   ctx.check('the directory no longer lists the host', !(await directory(ctx.stack, alice)).some((entry) => entry.hostId === hostId))
   ctx.check('the removed key gets no control token', (await controlTokenWith(ctx.stack, firstKey)).error === 'invalid_client')
   ctx.step('the host restarts and checks its registration')

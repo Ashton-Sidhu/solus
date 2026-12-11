@@ -1,4 +1,5 @@
-import { getSolusDirectory, solus } from "../../solus/runtime";
+import { solus } from "../../runtime";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import { useGT } from "gt-react-native";
 import {
   WorkspaceColumnsRendererContext,
@@ -14,10 +15,13 @@ import {
   useWorkspacePaneState,
   type AdaptiveWorkspaceActions,
 } from "./adaptive-workspace-context";
-import { threadSelectionDeferral } from "./deferred-navigation";
 import { uuidv4 } from "../../lib/uuid";
-import { type SidebarProjectGroupingMode } from "@t3tools/contracts";
-import { useAtomValue } from "@effect/atom-react";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import {
+  lastSessionFolderPreference,
+  sessionListFiltersPreference,
+  useLastProjectForNewSessionsPreference,
+} from "@solus-mobile/features/preferences/device-preference-fields";
 import {
   CommonActions,
   NavigationContext,
@@ -49,7 +53,6 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { AsyncResult } from "effect/reactivity";
 
 import {
   constrainAuxiliaryPaneWidth,
@@ -62,15 +65,6 @@ import {
   isWorkspaceListPath,
   nativeInspectorColumnWidth,
 } from "../../lib/layout";
-import type { ThreadListFilters } from "../../persistence/mobile-preferences";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { useProjects } from "../../state/entities";
-import { withKnownPullRequestSummary } from "../../state/use-thread-pr";
-import { mobilePreferencesAtom } from "../../state/preferences";
-import {
-  DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS,
-  resolveMobileProjectGroupingSettings,
-} from "../../state/project-grouping";
 import {
   parseActiveThreadPath,
   useHardwareKeyboardCommand,
@@ -91,9 +85,10 @@ import {
 import { startOpeningDetail } from "./workspace/useSelectWorkspaceDetail";
 import { useWorkspaceTabs } from "./workspace/WorkspaceTabsContext";
 import { HomeListOptionsProvider } from "../home/home-list-options";
-import { buildHomeProjectScopes, resolveHomeProjectFilterScope } from "../home/homeThreadList";
-import { balanceNewTask, newTaskCheckouts } from "../../solus/balance-new-task";
-import { newTaskDestination, newTaskFilteredProject } from "../threads/new-task-project-selection";
+import { readListFolderScope } from "../home/list-folder-filter";
+import { balanceNewTask, newTaskCheckouts } from "../threads/balance-new-task";
+import { newTaskFolder } from "../threads/new-task-project-selection";
+import { folderChoices } from "./workspace/host-stores";
 import { RenderErrorBoundary, RenderFailureView } from "../../components/RenderErrorBoundary";
 import { PaneContext } from "../../components/ui/Pane";
 import { WORKSPACE_PANE_TIMING } from "./workspace-pane-animation";
@@ -167,7 +162,6 @@ export function Inspector(props: {
     syncRegistration();
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Navigation focus events own the inspector registration lifetime.
   useEffect(() => {
     if (navigation === undefined) return;
     const focus = () => {
@@ -187,7 +181,6 @@ export function Inspector(props: {
     };
   }, [navigation]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Changed column content replaces the focused inspector registration.
   useEffect(() => {
     if (focusedRef.current) {
       syncRegistration();
@@ -199,7 +192,6 @@ export function Inspector(props: {
 
 function useStableActions(actions: Required<AdaptiveWorkspaceActions>): AdaptiveWorkspaceActions {
   const latest = useRef(actions);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- points the stable actions at the handlers this commit rendered
   useLayoutEffect(() => {
     latest.current = actions;
   });
@@ -227,39 +219,8 @@ export function AdaptiveWorkspaceLayout(props: {
   readonly workspaceRouteKey: string | undefined;
   readonly workspaceRouteName: string | undefined;
 }) {
-  const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  if (!AsyncResult.isSuccess(preferencesResult)) {
-    return AsyncResult.isFailure(preferencesResult) ? (
-      <AdaptiveWorkspaceLayoutContent
-        {...props}
-        projectGroupingMode={DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS.sidebarProjectGroupingMode}
-      />
-    ) : null;
-  }
-  const groupingSettings = resolveMobileProjectGroupingSettings(preferencesResult.value);
-  return (
-    <AdaptiveWorkspaceLayoutContent
-      {...props}
-      projectGroupingMode={groupingSettings.sidebarProjectGroupingMode}
-      savedThreadListFilters={preferencesResult.value.threadListFilters}
-    />
-  );
-}
-
-function AdaptiveWorkspaceLayoutContent(
-  props: {
-    readonly children: ReactNode;
-    readonly pathname: string;
-    readonly workspaceRouteKey: string | undefined;
-    readonly workspaceRouteName: string | undefined;
-  } & {
-    readonly projectGroupingMode: SidebarProjectGroupingMode;
-    readonly savedThreadListFilters?: ThreadListFilters | undefined;
-  },
-) {
   const gt = useGT();
   const floatingTabsEnabled = useAndroidFloatingTabs();
-  const projectGroupingMode = props.projectGroupingMode;
   const nativeWorkspace = use(NativeWorkspaceModeContext);
   const usesPresentationHost = use(WorkspacePresentationHostContext);
   const windowDimensions = useWindowDimensions();
@@ -527,7 +488,6 @@ function AdaptiveWorkspaceLayoutContent(
         columns: workspaceTabColumns(Platform.OS, tab, options?.columns ?? layout.usesSplitView),
         check: workspaceSelectionCheck,
         overlays,
-        seedPullRequest: withKnownPullRequestSummary,
       },
     );
     if (layout.variant === "medium") {
@@ -539,20 +499,17 @@ function AdaptiveWorkspaceLayoutContent(
   const handleOpenSettings = () => openWorkspaceTab("settings");
 
   function handleSelectDetail(detail: WorkspaceDetail, sheet?: WorkspaceDetailSheet) {
-    threadSelectionDeferral.run(() => {
-      if (Platform.OS === "android") Keyboard.dismiss();
-      setFileInspectorPreferredVisible(false);
-      setInspectorSheetRoute(null);
-      if (layout.variant === "medium") setPrimarySidebarVisible(false);
-      workspace?.dispatch({ type: "select", tab: workspaceTabOf(detail.name) });
-      startOpeningDetail(detail);
-      navigation.dispatch(selectWorkspaceDetail(detail, sheet));
-    });
+    if (Platform.OS === "android") Keyboard.dismiss();
+    setFileInspectorPreferredVisible(false);
+    setInspectorSheetRoute(null);
+    if (layout.variant === "medium") setPrimarySidebarVisible(false);
+    workspace?.dispatch({ type: "select", tab: workspaceTabOf(detail.name) });
+    startOpeningDetail(detail);
+    navigation.dispatch(selectWorkspaceDetail(detail, sheet));
   }
   const handleSelectThreadRoute = (params: ReactNavigation.RootParamList["Thread"]) =>
     handleSelectDetail({ name: "Thread", params });
 
-  const projects = useProjects();
   const compactAndroidSettings =
     Platform.OS === "android" && androidSettingsOpen && !layout.usesSplitView;
   const latestNewTask = useRef<symbol | null>(null);
@@ -571,60 +528,47 @@ function AdaptiveWorkspaceLayoutContent(
       Array.isArray(value) ? value[0] : value;
     const environmentId = first(params?.environmentId);
     const threadId = first(params?.threadId);
-    const directory = getSolusDirectory();
-    const projectId = directory.threads.find(thread => thread.environmentId === environmentId && thread.id === threadId)?.projectId;
-    const currentProject = environmentId && projectId ? { environmentId, projectId } : undefined;
-    const preferences = appAtomRegistry.get(mobilePreferencesAtom);
-    const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
-    const listFilters = saved?.threadListFilters;
-    const listEnvironmentId =
-      listFilters?.environmentId != null &&
-      directory.hostsById[listFilters.environmentId] !== undefined
-        ? listFilters.environmentId
+    const projectId =
+      environmentId && threadId
+        ? solus.sessionList.row(threadKey(environmentId, threadId))?.placement.folderPath
+        : undefined;
+    const currentFolder = environmentId && projectId ? { hostId: environmentId, folderPath: projectId } : undefined;
+    const listFilters = solus.devicePreferences.get(sessionListFiltersPreference);
+    const listHostId =
+      listFilters?.hostId != null && solus.registry.host(listFilters.hostId) !== undefined
+        ? listFilters.hostId
         : null;
-    const filteredScope = resolveHomeProjectFilterScope(
-      buildHomeProjectScopes({ projects, environmentId: listEnvironmentId, projectGroupingMode }),
-      projects,
-      { selectedProjectKey: listFilters?.projectKey ?? null, projectGroupingMode },
-    );
-    const connectedEnvironmentIds = new Set(
-      directory.environments
-        .filter((environment) => environment.connectionState === "connected" &&
-          solus.connections.may(environment.environmentId, "host.sessions.start"))
-        .map((environment) => environment.environmentId),
-    );
-    const destination = newTaskDestination({
-      projects,
-      requestId: uuidv4(),
-      useLastProject: saved?.useLastProjectForNewThreads,
-      currentProject: filteredScope ? undefined : currentProject,
-      filteredProject: filteredScope
-        ? newTaskFilteredProject(
-            filteredScope,
-            listEnvironmentId,
-            connectedEnvironmentIds,
-            saved?.lastThreadProject,
-            currentProject,
-          )
-        : undefined,
-      lastProject: filteredScope ? undefined : saved?.lastThreadProject,
+    const filteredScope = readListFolderScope(listHostId, listFilters?.folderKey ?? null);
+    const folder = newTaskFolder({
+      hasFolder: (ref) => folderChoices.choice(ref.hostId, ref.folderPath) !== undefined,
+      isReady: (hostId) =>
+        solus.connections.readiness(hostId).readiness === "ready" &&
+        solus.connections.may(hostId, "host.sessions.start"),
+      useLastFolder: solus.devicePreferences.get(useLastProjectForNewSessionsPreference),
+      filter: filteredScope ? { folders: filteredScope.folders, preferredHostId: listHostId } : null,
+      currentFolder,
+      lastFolder: solus.devicePreferences.get(lastSessionFolderPreference) ?? undefined,
     });
-    if (destination.draft.projectId === undefined) {
+    const requestId = uuidv4();
+    if (folder === undefined) {
       navigation.dispatch(CommonActions.navigate("NewTaskProject"));
       return;
     }
-    if (listEnvironmentId === null && solus.personal.current().hostBalancing.enabled) {
-      const { environmentId, projectId } = destination.draft;
-      const chosen = await balanceNewTask(newTaskCheckouts(environmentId, projectId));
+    if (listHostId === null && solus.personal.current().hostBalancing.enabled) {
+      const chosen = await balanceNewTask(newTaskCheckouts(folder.hostId, folder.folderPath));
       if (latestNewTask.current !== request || rootStackState(navigation) !== state) return;
       if (!chosen) {
         navigation.dispatch(CommonActions.navigate("NewTaskProject"));
         return;
       }
-      handleSelectThreadRoute({ draft: { ...destination.draft, ...chosen } });
+      handleSelectThreadRoute({
+        draft: { requestId, environmentId: chosen.hostId, projectId: chosen.folderPath },
+      });
       return;
     }
-    handleSelectThreadRoute(destination);
+    handleSelectThreadRoute({
+      draft: { requestId, environmentId: folder.hostId, projectId: folder.folderPath },
+    });
   };
 
   useHardwareKeyboardCommand("newTask", () => {
@@ -747,7 +691,6 @@ function AdaptiveWorkspaceLayoutContent(
   );
   const renderedRailWidth = useSharedValue(navigationRailWidth);
   const leavingWorkspacePage = useRef(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates the Reanimated rail and sidebar width shared values toward the layout's targets
   useEffect(() => {
     if (nativeWorkspace) return;
     renderedRailWidth.set(withTiming(navigationRailWidth, WORKSPACE_PANE_TIMING));
@@ -787,12 +730,10 @@ function AdaptiveWorkspaceLayoutContent(
   }));
   const floatingSidebarOpen = sidebarFloats && panes.primarySidebarVisible;
   const scrimOpacity = useSharedValue(0);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates the Reanimated scrim with the floating sidebar
   useEffect(() => {
     scrimOpacity.set(withTiming(floatingSidebarOpen ? 0.32 : 0, WORKSPACE_PANE_TIMING));
   }, [floatingSidebarOpen, scrimOpacity]);
   const scrimAnimatedStyle = useAnimatedStyle(() => ({ opacity: scrimOpacity.value }));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Back closes a floating sidebar before it leaves the page
   useEffect(() => {
     if (!floatingSidebarOpen || nativeWorkspace) return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -918,10 +859,7 @@ function AdaptiveWorkspaceLayoutContent(
   );
   if (nativeWorkspace) {
     return (
-      <HomeListOptionsProvider
-        projectGroupingMode={projectGroupingMode}
-        savedFilters={props.savedThreadListFilters}
-      >
+      <HomeListOptionsProvider>
         <AdaptiveWorkspaceContext value={contextValue}>
           <WorkspacePaneStateContext value={paneState}>
             <NativeWorkspaceInspectorContext
@@ -1108,10 +1046,7 @@ function AdaptiveWorkspaceLayoutContent(
   );
 
   return (
-    <HomeListOptionsProvider
-      projectGroupingMode={projectGroupingMode}
-      savedFilters={props.savedThreadListFilters}
-    >
+    <HomeListOptionsProvider>
       <AdaptiveWorkspaceContext value={contextValue}>
         <WorkspacePaneStateContext value={paneState}>
           <WindowHingeContext value={windowHinge}>

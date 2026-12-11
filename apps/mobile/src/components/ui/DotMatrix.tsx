@@ -26,7 +26,6 @@ export function DotMatrix(props: {
   const definition = DOT_MARKS[shown];
   const animating = !reducedMotion && appIsActive && screenIsFocused;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the shown mark until its cycle ends, with one timeout for each change
   useEffect(() => {
     if (props.mark === shown) return;
     if (!animating) {
@@ -44,7 +43,6 @@ export function DotMatrix(props: {
   const phase = useAnimatedValue(0, { useNativeDriver: true });
   const offset = useMemo(() => Animated.modulo(Animated.add(clock, phase), 1), [clock, phase]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the native loop in phase with the shared clock, and stops it on cleanup
   useEffect(() => {
     if (!animating) return;
     phase.setValue(dotMarkPhase(definition.durationMs, performance.now()));

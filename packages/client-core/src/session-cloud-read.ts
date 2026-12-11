@@ -1,7 +1,7 @@
 import type { SessionHistoryPage, SessionHistoryPageRequest } from '@solus/contracts/session-history'
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import type { HostApi } from './host-api'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
+import { ApiRequestError } from './sdk/solus-api'
 import { rpcErrorCode, TransportDisconnectedError } from './rpc-error'
 import type { SessionCloudHead, SessionHostTurn } from './session-heads'
 import { INITIAL_HISTORY_TURNS, type SessionHistoryReader } from './session-history-page'
@@ -37,11 +37,11 @@ export interface SessionCloudReadFailure {
   code: string | null
 }
 
-const SIGN_IN_CODES = new Set(['UNAUTHORIZED', 'UNAUTHENTICATED', 'AUTH_REQUIRED'])
+const SIGN_IN_CODES = new Set(['unauthenticated', 'UNAUTHORIZED', 'UNAUTHENTICATED', 'AUTH_REQUIRED'])
 
 export function sessionCloudReadFailure(error: Error): SessionCloudReadFailure {
   if (error instanceof TransportDisconnectedError) return { cause: 'connection', code: error.code }
-  if (error instanceof WorkspaceRequestError) {
+  if (error instanceof ApiRequestError) {
     return { cause: error.status === 401 || SIGN_IN_CODES.has(error.code) ? 'sign-in' : 'unknown', code: error.code }
   }
   const code = rpcErrorCode(error) ?? null
@@ -136,7 +136,7 @@ export type SessionTurnDiffView =
 export async function readSessionTurnDiff(api: Pick<HostApi, 'sessionTurnDiff'>, sessionId: string, turnIndex: number): Promise<SessionTurnDiff> {
   try { return await api.sessionTurnDiff(sessionId, turnIndex) }
   catch (error) {
-    if (error instanceof WorkspaceRequestError && error.status === 404) return { status: 'not-available' }
+    if (error instanceof ApiRequestError && error.status === 404) return { status: 'not-available' }
     throw error
   }
 }

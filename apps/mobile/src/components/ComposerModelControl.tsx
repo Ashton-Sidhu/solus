@@ -1,22 +1,17 @@
-import type { ModelSelection, ProviderDriverKind } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react-native";
-import {
-  buildTraitsTriggerDisplay,
-  getPromptControlledTraits,
-} from "@t3tools/client-runtime/model-traits";
-import type { ModelOption } from "../lib/modelOptions";
-import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
+import { useGT } from "gt-react-native";
+import type { AgentId, ReasoningEffort } from "@solus/contracts/types";
+import { modelOptionsSummary } from "@solus-mobile/features/conversation/lib/run-settings";
+import { t3DriverFor } from "../features/usage/UsageSettingsViews";
 import { AppText as Text } from "./ui/AppText";
 import { ComposerInlineControl } from "./ComposerToolbar";
-import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "./ProviderIcon";
+import { ProviderIcon } from "./ProviderIcon";
 
 export function ComposerModelControl(props: {
-  readonly modelDisplayName?: string | undefined;
-  readonly modelOption: ModelOption | null;
-  readonly selection: ModelSelection | null;
-  readonly provider: ProviderDriverKind | undefined;
-  readonly reportedSelection?: ModelSelection | null | undefined;
-  readonly prompt: string;
+  readonly provider: AgentId;
+  readonly model: string | null;
+  readonly label: string;
+  readonly reasoningEffort: ReasoningEffort;
+  readonly fastMode: boolean;
   readonly surfaceColor: string;
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
@@ -24,96 +19,25 @@ export function ComposerModelControl(props: {
   readonly onPress: () => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
-  const descriptors = resolveProviderOptionDescriptors({
-    capabilities: props.modelOption?.capabilities,
-    selections: props.selection?.options,
-  });
-  const promptTraits = getPromptControlledTraits(descriptors, props.prompt);
-  const summary = props.provider
-    ? buildTraitsTriggerDisplay(
-        {
-          descriptors,
-          primarySelectDescriptorId: promptTraits.primarySelectDescriptor?.id ?? null,
-          ultrathinkPromptControlled: promptTraits.ultrathinkPromptControlled,
-          modelSelection: props.selection,
-          reportedModelSelection: props.reportedSelection,
-        },
-        m,
-      ).label
-    : "";
-  const badge = props.modelOption?.providerBadge;
-  const label = props.modelDisplayName ?? props.modelOption?.label ?? props.selection?.model ?? gt("Choose model");
-  const providerNameLabel = badge
-    ? providerInstanceNameLabel({
-        provider: props.modelOption?.providerDriver,
-        iconUrl: props.modelOption?.providerIconUrl,
-        displayName: badge.displayName,
-        showBadge: badge.showBadge,
-      })
-    : null;
-  const shortLabel = props.modelDisplayName ?? props.modelOption?.shortName ?? label;
+  const summary = modelOptionsSummary(props);
   return (
     <ComposerInlineControl
-      accessibilityLabel={[
-        gt("Model and reasoning settings"),
-        label,
-        badge?.showBadge ? badge.displayName : null,
-        summary,
-      ]
-        .filter(Boolean)
-        .join(", ")}
+      accessibilityLabel={[gt("Model and reasoning settings"), props.label, summary].join(", ")}
       size={props.size}
       disabled={props.disabled}
       emphasized
-      renderIcon={(size) =>
-        badge?.showBadge ? (
-          <ProviderInstanceIcon
-            iconUrl={props.modelOption?.providerIconUrl}
-            provider={props.modelOption?.providerDriver}
-            displayName={badge.displayName}
-            accentColor={badge.accentColor}
-            showBadge
-            surfaceColor={props.surfaceColor}
-            size={size}
-          />
-        ) : (
-          <ProviderIcon
-            iconUrl={props.modelOption?.providerIconUrl}
-            provider={props.modelOption?.providerDriver}
-            size={size}
-          />
-        )
-      }
-      label={providerNameLabel ?? shortLabel}
-      labelEllipsizeMode={providerNameLabel ? "middle" : undefined}
+      renderIcon={(size) => <ProviderIcon provider={t3DriverFor(props.provider)} size={size} />}
+      label={props.label}
       iconOnly={props.iconOnly}
-      suffixWidth={providerNameLabel ? 96 : undefined}
       suffix={
-        providerNameLabel ? (
-          <Text
-            className={
-              props.size === "large"
-                ? "text-sm text-foreground-muted"
-                : "text-xs text-foreground-muted"
-            }
-            numberOfLines={1}
-          >
-            {shortLabel}
-            {summary ? ` · ${summary}` : ""}
-          </Text>
-        ) : summary ? (
-          <Text
-            className={
-              props.size === "large"
-                ? "text-sm text-foreground-muted"
-                : "text-xs text-foreground-muted"
-            }
-            numberOfLines={1}
-          >
-            {summary}
-          </Text>
-        ) : undefined
+        <Text
+          className={
+            props.size === "large" ? "text-sm text-foreground-muted" : "text-xs text-foreground-muted"
+          }
+          numberOfLines={1}
+        >
+          {summary}
+        </Text>
       }
       maxWidth="100%"
       onPress={props.onPress}

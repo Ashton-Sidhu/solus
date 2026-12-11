@@ -2,9 +2,13 @@ import { Buffer } from 'node:buffer'
 import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import {
-  workspaceInsightAttributesSchema,
-  type WorkspaceInsight, type WorkspaceInsightQuery, type WorkspaceInsightTree,
+  workspaceInsightAttributesSchema, type workspaceInsightQuerySchema,
+  type WorkspaceInsight, type WorkspaceInsightDetail,
 } from '@solus/contracts/solus-api'
+import { apiTime } from '@solus/contracts/solus-api/records'
+import { insightIdentity } from '@solus/contracts/insight-identity'
+import { visibleTo } from '../../admission/access'
+import type { Actor } from '../../admission/actor'
 import { getDatabase } from '../../db/database'
 import { insightLogEvents, insightSpans, insightSpanTexts } from './insight-schema'
 
@@ -19,10 +23,6 @@ const measuresSchema = z.object({ costUsd: z.number().finite().nonnegative().nul
 const PROMPT_PREVIEW_CHARS = 200
 const identitySchema = z.tuple([z.string().min(1).max(256), z.string().min(1).max(256)])
 export interface InsightPosition { time: number; id: string; hostId?: string }
-
-export function insightIdentity(hostId: string, traceId: string): string {
-  return Buffer.from(JSON.stringify([hostId, traceId])).toString('base64url')
-}
 
 export function parseInsightIdentity(id: string): [string, string] | null {
   if (!id || id.length > 1024) return null
@@ -47,17 +47,19 @@ function rowAttributes(row: z.infer<typeof rowSchema>): InsightAttributes {
   return attrs
 }
 
+const endTime = (milliseconds: number) => milliseconds > 0 ? apiTime(milliseconds) : null
+
 function turn(row: z.infer<typeof rowSchema>): WorkspaceInsight {
-  const attrs = rowAttributes(row)
-  const measures = measuresSchema.safeParse(attrs)
-  const attributes = measures.success ? measures.data : {}
+  const attributes = rowAttributes(row)
+  const parsed = measuresSchema.safeParse(attributes)
+  const measures = parsed.success ? parsed.data : {}
   return {
     id: insightIdentity(row.host_id, row.trace_id), traceId: row.trace_id, hostId: row.host_id, sessionId: row.session_id,
     userId: row.user_id, userEmail: row.user_email, provider: row.provider, model: row.model,
-    startedAt: new Date(row.started_at).toISOString(), endedAt: row.ended_at > 0 ? new Date(row.ended_at).toISOString() : null,
+    startedAt: apiTime(row.started_at), endedAt: endTime(row.ended_at),
     durationMs: row.duration_ms, status: row.status,
-    costUsd: attributes.costUsd ?? null, inputTokens: attributes.inputTokens ?? null, outputTokens: attributes.outputTokens ?? null,
-    name: row.name, service: row.service, origin: row.origin, projectRoot: row.project_root, attrs,
+    costUsd: measures.costUsd ?? null, inputTokens: measures.inputTokens ?? null, outputTokens: measures.outputTokens ?? null,
+    name: row.name, service: row.service, origin: row.origin, projectRoot: row.project_root, attributes,
   }
 }
 
@@ -70,11 +72,15 @@ const promptJoin = sql`LEFT JOIN ${insightSpanTexts} AS prompt_text
   AND prompt_text.span_id = ${insightSpans}.span_id AND prompt_text.name = 'prompt'`
 const rootTurn = sql`${insightSpans}.kind = 'turn' AND ${insightSpans}.span_id = ${insightSpans}.trace_id`
 
+const visibleTurn = (actor: Actor) => sql`${rootTurn} AND ${visibleTo(actor, 'insight', {
+  id: sql`${insightSpans}.span_id`, organization: sql`${insightSpans}.organization_id`, owner: sql`${insightSpans}.user_id`,
+})}`
+
 export async function listApiInsights(
-  organizationId: string, query: WorkspaceInsightQuery, since: number, until: number, after?: InsightPosition,
+  actor: Actor, organizationId: string, query: z.output<typeof workspaceInsightQuerySchema>, since: number, until: number, after?: InsightPosition,
 ): Promise<WorkspaceInsight[]> {
   const filters: SQL[] = [
-    sql`${insightSpans}.organization_id = ${organizationId}`, rootTurn,
+    sql`${insightSpans}.organization_id = ${organizationId}`, visibleTurn(actor),
     sql`${insightSpans}.started_at >= ${since}`, sql`${insightSpans}.started_at < ${until}`,
   ]
   if (query.userId) filters.push(sql`${insightSpans}.user_id = ${query.userId}`)
@@ -89,13 +95,13 @@ export async function listApiInsights(
   return rows.map(turn)
 }
 
-export async function getApiInsight(organizationId: string, id: string): Promise<WorkspaceInsight | null> {
+export async function getApiInsight(actor: Actor, organizationId: string, id: string): Promise<WorkspaceInsight | null> {
   const identity = parseInsightIdentity(id)
   if (!identity) return null
   const [hostId, traceId] = identity
   const row = rowSchema.nullish().parse(await getDatabase().get(sql`
     SELECT ${rootColumns} FROM ${insightSpans} ${promptJoin}
-    WHERE ${insightSpans}.organization_id = ${organizationId} AND ${insightSpans}.host_id = ${hostId} AND ${insightSpans}.span_id = ${traceId} AND ${rootTurn}
+    WHERE ${insightSpans}.organization_id = ${organizationId} AND ${insightSpans}.host_id = ${hostId} AND ${insightSpans}.span_id = ${traceId} AND ${visibleTurn(actor)}
   `))
   return row ? turn(row) : null
 }
@@ -111,26 +117,21 @@ const eventRowSchema = z.object({
   span_id: z.string(), occurred_at: z.number(), level: z.enum(['debug', 'info', 'warn', 'error']), name: z.string(), tag: z.string(), file: z.string(), attrs: z.string(),
 })
 
-export async function getApiInsightTree(organizationId: string, id: string): Promise<WorkspaceInsightTree | null> {
-  const identity = parseInsightIdentity(id)
-  if (!identity) return null
-  const [hostId, traceId] = identity
+export async function getApiInsightSteps(actor: Actor, organizationId: string, { hostId, traceId }: Pick<WorkspaceInsight, 'hostId' | 'traceId'>): Promise<Pick<WorkspaceInsightDetail, 'spans' | 'events'>> {
   const db = getDatabase()
-  const root = await db.get(sql`
-    SELECT 1 AS found FROM ${insightSpans}
-    WHERE organization_id = ${organizationId} AND host_id = ${hostId} AND span_id = ${traceId} AND kind = 'turn'
-  `)
-  if (!root) return null
+  const ofVisibleTurn = sql`organization_id = ${organizationId} AND host_id = ${hostId} AND trace_id = ${traceId}
+    AND EXISTS (SELECT 1 FROM ${insightSpans} WHERE ${insightSpans}.organization_id = ${organizationId}
+      AND ${insightSpans}.host_id = ${hostId} AND ${insightSpans}.span_id = ${traceId} AND ${visibleTurn(actor)})`
   const spans = spanRowSchema.array().parse(await db.all(sql`
     SELECT span_id, parent_span_id, trace_id, kind, name, service, session_id, provider, model, project_root, origin,
       user_id, user_email, started_at, ended_at, status, CAST(attrs AS TEXT) AS attrs
-    FROM ${insightSpans} WHERE organization_id = ${organizationId} AND host_id = ${hostId} AND trace_id = ${traceId}
+    FROM ${insightSpans} WHERE ${ofVisibleTurn}
     ORDER BY started_at, span_id
   `))
   const texts = textRowSchema.array().parse(await db.all(sql`
     SELECT span_id, name, text FROM ${insightSpanTexts}
     WHERE organization_id = ${organizationId} AND host_id = ${hostId}
-      AND span_id IN (SELECT span_id FROM ${insightSpans} WHERE organization_id = ${organizationId} AND host_id = ${hostId} AND trace_id = ${traceId})
+      AND span_id IN (SELECT span_id FROM ${insightSpans} WHERE ${ofVisibleTurn})
   `))
   const textsBySpan = new Map<string, InsightAttributes>()
   for (const row of texts) {
@@ -140,19 +141,19 @@ export async function getApiInsightTree(organizationId: string, id: string): Pro
   }
   const events = eventRowSchema.array().parse(await db.all(sql`
     SELECT span_id, occurred_at, level, name, tag, file, CAST(attrs AS TEXT) AS attrs
-    FROM ${insightLogEvents} WHERE organization_id = ${organizationId} AND host_id = ${hostId} AND trace_id = ${traceId}
+    FROM ${insightLogEvents} WHERE ${ofVisibleTurn}
     ORDER BY occurred_at, event_id
   `))
   return {
     spans: spans.map(span => ({
       spanId: span.span_id, parentSpanId: span.parent_span_id, traceId: span.trace_id, kind: span.kind, name: span.name, service: span.service,
       sessionId: span.session_id, provider: span.provider, model: span.model, projectRoot: span.project_root, origin: span.origin,
-      userId: span.user_id, userEmail: span.user_email, startedAt: span.started_at, endedAt: span.ended_at, status: span.status,
-      attrs: { ...parsedAttributes(span.attrs), ...textsBySpan.get(span.span_id) },
+      userId: span.user_id, userEmail: span.user_email, startedAt: apiTime(span.started_at), endedAt: endTime(span.ended_at), status: span.status,
+      attributes: { ...parsedAttributes(span.attrs), ...textsBySpan.get(span.span_id) },
     })),
     events: events.map(event => ({
-      spanId: event.span_id, occurredAt: event.occurred_at, level: event.level, name: event.name, tag: event.tag, file: event.file,
-      attrs: parsedAttributes(event.attrs),
+      spanId: event.span_id, occurredAt: apiTime(event.occurred_at), level: event.level, name: event.name, tag: event.tag, file: event.file,
+      attributes: parsedAttributes(event.attrs),
     })),
   }
 }

@@ -2,10 +2,9 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { normalizePreviewUrl } from "@t3tools/shared/preview";
+import { normalizePreviewUrl } from "@solus-mobile/lib/shared/preview";
 import { useListened } from "@solus-mobile/app/app-context";
-import { solus } from "../../solus/runtime";
+import { solus } from "../../runtime";
 import { AppText } from "../../components/ui/AppText";
 import { msg, useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
@@ -26,12 +25,12 @@ import {
   browserPageUrl,
   followOpenedPage,
   latestBrowserPage,
-} from "../../solus/browser/browserPages";
+} from "./browserPages";
 import {
   PreviewStreamWebView,
   type PreviewPictureInPictureState,
   type PreviewStreamRef,
-} from "../../solus/browser/PreviewStreamWebView";
+} from "./PreviewStreamWebView";
 
 const NO_PICTURE_IN_PICTURE: PreviewPictureInPictureState = { supported: false, active: false };
 
@@ -50,8 +49,8 @@ export function BrowserPreviewRouteScreen({ route }: BrowserPreviewRouteScreenPr
   }
   return (
     <BrowserPreviewScreen
-      environmentId={EnvironmentId.make(environmentId)}
-      threadId={ThreadId.make(threadId)}
+      environmentId={environmentId}
+      threadId={threadId}
       initialTabId={route.params.tabId ?? null}
       onClose={onClose}
     />
@@ -82,8 +81,8 @@ function BrowserPreviewScreen({
   initialTabId,
   onClose,
 }: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly environmentId: string;
+  readonly threadId: string;
   readonly initialTabId: string | null;
   readonly onClose: () => void;
 }) {
@@ -130,8 +129,16 @@ function BrowserPreviewScreen({
   }, [tab]);
   const live = (focused && foreground) || pictureInPicture.active;
 
-  const ready = streaming && !!tab && !tab.devToolsOpen && tab.hostKind !== "none";
+  const watchNotice = useListened(solus.connections.changes, () =>
+    tab ? solus.browser.watchNotice(environmentId, tab) : null,
+  );
+  const ready =
+    streaming && !!tab && watchNotice === null && !tab.devToolsOpen && tab.hostKind !== "none";
   const navigate = (op: import("@solus/contracts/browser-types").BrowserNavigateOp) => {
+    if (watchNotice) {
+      Dialog.alert(m(msg("Could not use this page")), watchNotice);
+      return;
+    }
     const work = tab
       ? solus.browser.navigate(environmentId, tab.browserPageId, op)
       : op.kind === "goto"
@@ -203,7 +210,7 @@ function BrowserPreviewScreen({
                   />
                 </Menu>
               ) : null}
-              {tab ? (
+              {tab && watchNotice === null ? (
                 <BrowserTabMenu
                   hostId={environmentId}
                   page={tab}

@@ -8,9 +8,10 @@ import { listTasks } from '../../../data/tasks/task-store'
 import { loadTaskSources, taskSourceLabel } from '../../../data/tasks/task-source-store'
 import { applyOpToForeignTask, foreignTaskFor } from '../../../data/tasks/foreign-tasks'
 import { formatTaskEpic, formatTaskLink } from '../../../data/tasks/task-context'
-import { recordOutboxOp } from '../../../sync/outbox/outbox-store'
+import { recordOutboxOp, WAITING_WRITE_NOTE } from '../../../sync/outbox/outbox-store'
 import { sessionSettings } from '../../sessions/session-settings'
-import { ANY_ORGANIZATION } from '../../../admission/principal'
+import { actorFor, type Actor } from '../../../admission/actor'
+import { requireToolPrincipal } from '../../../admission/workspace-tool-authority'
 import { hostUserKey } from '../../../host/host-user'
 import { captureActingScope } from '../../../connection-credentials/acting-scope'
 import type { TaskCommentOpPayload, TaskSetStatusOpPayload } from '@solus/contracts/outbox-types'
@@ -135,20 +136,19 @@ interface TaskToolCall {
   args: TaskToolArgs
   deps: TaskToolDeps
   personKey: string
+  actor: Actor
 }
 
 
-const scope = ANY_ORGANIZATION
-
 const NO_TASK_SOURCE = 'You have no issue source. A person adds a GitHub, Jira or Linear issue source on the Issues page of Solus.'
 
-async function listTasksTool({ args, deps, personKey }: TaskToolCall): Promise<TaskToolResult> {
+async function listTasksTool({ args, deps, actor }: TaskToolCall): Promise<TaskToolResult> {
   const input = listTasksInputSchema.parse(args)
   const status = input.status ?? 'all'
   const sources = sessionSettings(deps.ctx.sessionId)?.preferences?.issueSources
   if (sources && !sources.length) return { ok: true, text: NO_TASK_SOURCE }
   const sourceKeys = new Set(input.source ? [input.source.trim()] : sources?.map(issueSourceKey) ?? [])
-  let tasks = await listTasks({ personKey, scope })
+  let tasks = await listTasks(actor)
   if (sourceKeys.size) tasks = tasks.filter((task) => task.placements.some((placement) => sourceKeys.has(placement.sourceKey)))
   if (status !== 'all') tasks = tasks.filter((task) => task.category === status)
   const lines = tasks.slice(0, LIST_LIMIT).map(taskLine)
@@ -157,12 +157,12 @@ async function listTasksTool({ args, deps, personKey }: TaskToolCall): Promise<T
   return { ok: true, text: `${header}${lines.length ? `Issues:\n${lines.join('\n')}${suffix}` : 'No issues matched.'}` }
 }
 
-async function readTaskTool({ args, deps }: TaskToolCall): Promise<TaskToolResult> {
+async function readTaskTool({ args, deps, actor }: TaskToolCall): Promise<TaskToolResult> {
   const input = readTaskInputSchema.parse(args)
   const id = input.issue_id.trim()
   if (!id) return { ok: false, text: 'read_issue requires an issue_id.' }
   const foreign = foreignTaskFor(deps.ctx.sessionId, id)
-  const details = foreign ? foreign.details : await getTask(scope, id)
+  const details = foreign ? foreign.details : await getTask(actor, id)
   return {
     ok: true,
     text: (details.commentAudiences ? 'Jira Service Management: choose internal or public when posting a comment.\n\n' : '') + formatTaskForAgent(details.task, await columnNamesOf(details.task), details.comments.map((comment) => ({
@@ -170,35 +170,35 @@ async function readTaskTool({ args, deps }: TaskToolCall): Promise<TaskToolResul
       body: mentionsAsText(comment.body),
       unsent: comment.unsent === true,
       internal: comment.audience === 'internal',
-    })), details.links, foreign?.sessions ?? (await taskSessions(scope, id))[id] ?? [], details.fromCache === true),
+    })), details.links, foreign?.sessions ?? (await taskSessions(actor, id))[id] ?? [], details.fromCache === true),
   }
 }
 
-async function updateTaskStatusTool({ args, deps }: TaskToolCall): Promise<TaskToolResult> {
+async function updateTaskStatusTool({ args, deps, actor }: TaskToolCall): Promise<TaskToolResult> {
   const input = updateStatusInputSchema.parse(args)
   const id = input.issue_id.trim()
   if (!id) return { ok: false, text: 'update_issue_status requires an issue_id.' }
   const status = input.status.trim()
   if (!status) return { ok: false, text: 'update_issue_status requires a status.' }
   const foreign = foreignTaskFor(deps.ctx.sessionId, id)
-  const named = foreign ? null : await namedTaskStatus(id, status)
+  const named = foreign ? null : await namedTaskStatus(actor, id, status)
   if (!named) {
     const payload: TaskSetStatusOpPayload = { status, actor: await toolAgentAttribution(deps.ctx) }
-    const op = recordOutboxOp({ domain: 'tasks', resourceId: id, name: 'set-status', payload, sessionId: deps.ctx.sessionId })
+    const op = await recordOutboxOp(actor, { domain: 'tasks', resourceId: id, name: 'set-status', payload, sessionId: deps.ctx.sessionId })
     applyOpToForeignTask(deps.ctx.sessionId, op)
-    return { ok: true, text: `Issue ${id} is sent to "${status}". The host that reads the issue makes the move on the provider.` }
+    return { ok: true, text: `The move of issue ${id} to "${status}" is not made yet. ${WAITING_WRITE_NOTE}` }
   }
-  const moved = await moveTask(id, named.target)
+  const moved = await moveTask(actor, id, named.target)
   return { ok: true, text: `Issue ${moved.reference ?? moved.id} is now ${moved.state.name} (${moved.category}) on ${providerName(moved)}.` }
 }
 
-async function createTaskTool({ args, deps, personKey }: TaskToolCall): Promise<TaskToolResult> {
+async function createTaskTool({ args, deps, personKey, actor }: TaskToolCall): Promise<TaskToolResult> {
   const parsed = createTaskInputSchema.parse(args)
   const title = parsed.title.trim()
   if (!title) return { ok: false, text: 'create_issue requires a non-empty title.' }
   const sources = sessionSettings(deps.ctx.sessionId)?.preferences?.issueSources ?? []
   if (!sources.length) return { ok: false, text: NO_TASK_SOURCE }
-  const chosen = await newTaskSource(parsed.source?.trim(), sources, deps.ctx)
+  const chosen = await newTaskSource(parsed.source?.trim(), sources, deps.ctx, actor)
   if ('refusal' in chosen) return { ok: false, text: chosen.refusal }
   const { source } = chosen
   const labels = parsed.labels?.map((label) => label.trim()).filter(Boolean)
@@ -229,8 +229,9 @@ async function newTaskSource(
   named: string | undefined,
   sources: readonly IssueSource[],
   ctx: TaskToolCtx,
+  actor: Actor,
 ): Promise<{ source: IssueSource } | { refusal: string }> {
-  const sourceKey = named || inferIssueSourceKey(sources.map(issueSourceKey), await newTaskHints(ctx))
+  const sourceKey = named || inferIssueSourceKey(sources.map(issueSourceKey), await newTaskHints(ctx, actor))
   const source = sources.find((candidate) => issueSourceKey(candidate) === sourceKey)
   if (source) return { source }
   return {
@@ -240,9 +241,9 @@ async function newTaskSource(
   }
 }
 
-async function newTaskHints(ctx: TaskToolCtx): Promise<IssueSourceHints> {
+async function newTaskHints(ctx: TaskToolCtx, actor: Actor): Promise<IssueSourceHints> {
   const [linked, repository] = await Promise.all([
-    ctx.sessionId ? issuesOfSession(scope, ctx.sessionId) : [],
+    ctx.sessionId ? issuesOfSession(actor, ctx.sessionId) : [],
     ctx.cwd ? resolvePrimaryRepoRef(ctx.cwd).catch(() => null) : null,
   ])
   return {
@@ -258,7 +259,7 @@ async function sourceChoices(sources: readonly IssueSource[]): Promise<string> {
     .join(', ')
 }
 
-async function commentTaskTool({ args, deps }: TaskToolCall): Promise<TaskToolResult> {
+async function commentTaskTool({ args, deps, actor }: TaskToolCall): Promise<TaskToolResult> {
   const input = commentTaskInputSchema.parse(args)
   const id = input.issue_id.trim()
   if (!id) return { ok: false, text: 'comment_issue requires an issue_id.' }
@@ -272,11 +273,11 @@ async function commentTaskTool({ args, deps }: TaskToolCall): Promise<TaskToolRe
     }
     const payload: TaskCommentOpPayload = { body, author, originSessionId: deps.ctx.sessionId, audience: input.audience }
     const name = input.audience ? 'comment-with-audience' : 'comment'
-    const op = recordOutboxOp({ domain: 'tasks', resourceId: id, name, payload, sessionId: deps.ctx.sessionId })
+    const op = await recordOutboxOp(actor, { domain: 'tasks', resourceId: id, name, payload, sessionId: deps.ctx.sessionId })
     applyOpToForeignTask(deps.ctx.sessionId, op)
-    return { ok: true, text: `Comment sent for issue ${id}. The host that reads the issue posts it on the provider.` }
+    return { ok: true, text: `The comment on issue ${id} is not posted yet. ${WAITING_WRITE_NOTE}` }
   }
-  const details = await commentOnTask(scope, id, { body, audience: input.audience, by: author, originSessionId: deps.ctx.sessionId })
+  const details = await commentOnTask(actor, id, { body, audience: input.audience, by: author, originSessionId: deps.ctx.sessionId })
   const unsent = details.comments.findLast((comment) => comment.unsent && comment.body === body)
   if (unsent) {
     return { ok: false, text: `${providerName(details.task)} did not take the comment (${unsent.sendError ?? 'unknown reason'}). Solus holds it as unsent on the issue; a person can send it again from the issue page.` }
@@ -300,7 +301,7 @@ async function executeTaskTool(
   const tool = TASK_TOOLS.get(name)
   if (!tool) return { ok: false, text: `Unknown issue tool: ${name}` }
   try {
-    return await tool({ args, deps, personKey: captureActingScope()?.personKey ?? hostUserKey() })
+    return await tool({ args, deps, personKey: captureActingScope()?.personKey ?? hostUserKey(), actor: actorFor(requireToolPrincipal()) })
   } catch (err: unknown) {
     log.error('task_tool_failed', { tool: name, error: err instanceof Error ? err.message : String(err) })
     return { ok: false, text: `Issue tool error: ${err instanceof Error ? err.message : String(err)}` }

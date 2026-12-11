@@ -151,8 +151,7 @@ Mobile follows the upstream import: the device preference `threadRowLayout`
 (`apps/mobile/src/persistence/mobile-preferences.ts`) with T3's mobile default,
 edited in **Settings → Session rows**. The session list on a phone and the
 items it can show differ from the desktop sidebar, so a layout made for one
-does not fit the other; each surface keeps its own, as upstream does. See
-`apps/mobile/UPSTREAM.md` for the Solus differences.
+does not fit the other; each surface keeps its own.
 
 The mobile editor follows upstream T3 Code (product decision, 2026-11-30). The
 desktop and web additions (one to four lines, a hidden status that keeps its

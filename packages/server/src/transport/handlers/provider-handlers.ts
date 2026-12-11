@@ -31,6 +31,7 @@ import { completeTasksForMergedPullRequest } from '../../data/tasks/done-on-merg
 import { buildPrReviewTarget } from '../../providers/pr-review-target'
 import { emitPullRequestTasksChanged } from '../../data/tasks/task-links'
 import { prIndex, repoKeyOf, type PriorityReads } from '../../prs/pr-index'
+import { duringOwnWrite } from '../../prs/pull-request-events'
 import { noRemoteError, PrUnavailableError, pushHeadFor, repoForScope, type CodeHost } from '../../prs/code-host'
 import { createGithubMediaUrl } from '../../providers/github/media'
 import { invalidateAgentPullRequestReads } from '../../providers/github/agent-pull-requests'
@@ -105,7 +106,7 @@ async function writePullRequest<T>(
   const { repo, provider, number } = reviewTargetForPr(ref)
   await assertMayChangePullRequest(caller, repoKeyOf(repo), number)
   const pullRequest = prIndex.pullRequest(repo, provider, number)
-  const result = await write({ repo, provider, pullRequest }).finally(() => invalidateAgentPullRequestReads(repo))
+  const result = await duringOwnWrite(repo, number, () => write({ repo, provider, pullRequest })).finally(() => invalidateAgentPullRequestReads(repo))
   prIndex.invalidate(repo)
   return result
 }

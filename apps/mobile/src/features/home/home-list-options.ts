@@ -1,126 +1,117 @@
-import type { EnvironmentId, SidebarProjectGroupingMode } from "@t3tools/contracts";
-import { DEFAULT_SIDEBAR_PROJECT_SORT_ORDER } from "@t3tools/contracts";
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
-import type { ThreadListV2Layout } from "../threads/threadListV2";
-import { createContext, createElement, useContext, useLayoutEffect, useState, type PropsWithChildren } from "react";
+import type { SessionListItem } from "@solus-mobile/features/sessions/session-list-layout";
+import { Listeners } from "@solus-mobile/lib/listeners";
+import { useListened } from "@solus-mobile/app/app-context";
+import {
+  sessionListFiltersPreference,
+  type SessionListFilters,
+} from "@solus-mobile/features/preferences/device-preference-fields";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type PropsWithChildren,
+} from "react";
 
-import type { ThreadListFilters } from "../../persistence/mobile-preferences";
-import { saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
-import type { HomeProjectSortOrder } from "./homeThreadList";
+import { solus } from "../../runtime";
 
 export interface HomeListOptions {
-  readonly selectedEnvironmentId: EnvironmentId | null;
-  readonly selectedProjectKey: string | null;
-  readonly projectSortOrder: HomeProjectSortOrder;
+  readonly selectedHostId: string | null;
+  readonly selectedFolderKey: string | null;
 }
 
-export interface ResolvedHomeListOptions extends HomeListOptions {
-  readonly projectGroupingMode: SidebarProjectGroupingMode;
-}
-
-function defaultHomeListOptions(filters?: ThreadListFilters): HomeListOptions {
+function defaultHomeListOptions(filters?: SessionListFilters): HomeListOptions {
   return {
-    selectedEnvironmentId: filters?.environmentId ?? null,
-    selectedProjectKey: filters?.projectKey ?? null,
-    projectSortOrder:
-      DEFAULT_SIDEBAR_PROJECT_SORT_ORDER === "manual"
-        ? "updated_at"
-        : DEFAULT_SIDEBAR_PROJECT_SORT_ORDER,
+    selectedHostId: filters?.hostId ?? null,
+    selectedFolderKey: filters?.folderKey ?? null,
   };
 }
 
+class ListOptionsState {
+  readonly changes = new Listeners();
+  constructor(private value: HomeListOptions) {}
+  read = (): HomeListOptions => this.value;
+  update(patch: Partial<HomeListOptions>): HomeListOptions {
+    const next = { ...this.value, ...patch };
+    if (next.selectedHostId === this.value.selectedHostId && next.selectedFolderKey === this.value.selectedFolderKey)
+      return this.value;
+    this.value = next;
+    this.changes.notify();
+    return next;
+  }
+}
+
 type ListSource = "home" | "sidebar";
-type ListLayouts = Partial<Record<ListSource, { layout: ThreadListV2Layout; visible: boolean }>>;
+export interface DisplayedSessionList {
+  readonly items: readonly SessionListItem[];
+  readonly visible: boolean;
+}
+type DisplayedLists = Partial<Record<ListSource, DisplayedSessionList>>;
+
 interface HomeListOptionsContextValue {
-  readonly layouts: ListLayouts;
-  readonly options: HomeListOptions;
+  readonly displayed: DisplayedLists;
+  readonly state: ListOptionsState;
   readonly updateOptions: (patch: Partial<HomeListOptions>) => void;
-  readonly projectGroupingMode: SidebarProjectGroupingMode;
 }
 
 const HomeListOptionsContext = createContext<HomeListOptionsContextValue | null>(null);
 
-export function HomeListOptionsProvider({
-  children,
-  projectGroupingMode,
-  savedFilters,
-}: PropsWithChildren<{
-  readonly projectGroupingMode: SidebarProjectGroupingMode;
-  readonly savedFilters?: ThreadListFilters | undefined;
-}>) {
-  const registry = useContext(RegistryContext);
-  const [optionsAtom] = useState(() => Atom.make(defaultHomeListOptions(savedFilters)));
-  const options = useAtomValue(optionsAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
-  const updateOptions = (patch: Partial<HomeListOptions>) => {
-    const current = registry.get(optionsAtom);
-    const next = { ...current, ...patch };
-    registry.set(optionsAtom, next);
-    if (
-      next.selectedEnvironmentId !== current.selectedEnvironmentId ||
-      next.selectedProjectKey !== current.selectedProjectKey
-    ) {
-      void savePreferences({
-        threadListFilters: {
-          environmentId: next.selectedEnvironmentId,
-          projectKey: next.selectedProjectKey,
-        },
-      });
-    }
-  };
-  const [layouts] = useState<ListLayouts>(() => ({}));
-  const value = { layouts, options, updateOptions, projectGroupingMode };
+export function HomeListOptionsProvider({ children }: PropsWithChildren) {
+  const [state] = useState(
+    () => new ListOptionsState(defaultHomeListOptions(solus.devicePreferences.get(sessionListFiltersPreference))),
+  );
+  const [displayed] = useState<DisplayedLists>(() => ({}));
+  const value = useMemo(
+    () => ({
+      displayed,
+      state,
+      updateOptions: (patch: Partial<HomeListOptions>) => {
+        const current = state.read();
+        const next = state.update(patch);
+        if (next !== current)
+          solus.devicePreferences.set(sessionListFiltersPreference, {
+            hostId: next.selectedHostId,
+            folderKey: next.selectedFolderKey,
+          });
+      },
+    }),
+    [displayed, state],
+  );
   return createElement(HomeListOptionsContext, { value }, children);
 }
 
-export function useDisplayedThreadLayout(source: ListSource, layout: ThreadListV2Layout, visible: boolean) {
-  const layouts = useContext(HomeListOptionsContext)?.layouts;
+export function useDisplayedSessionList(source: ListSource, items: readonly SessionListItem[], visible: boolean) {
+  const displayed = useContext(HomeListOptionsContext)?.displayed;
   useLayoutEffect(() => {
-    if (!layouts) return;
-    const current = { layout, visible };
-    layouts[source] = current;
-    return () => { if (layouts[source] === current) delete layouts[source]; };
-  }, [layouts, source, layout, visible]);
+    if (!displayed) return;
+    const current = { items, visible };
+    displayed[source] = current;
+    return () => {
+      if (displayed[source] === current) delete displayed[source];
+    };
+  }, [displayed, source, items, visible]);
 }
 
-export function useHomeListOptions(availableEnvironmentIds?: ReadonlySet<EnvironmentId>) {
-  const shared = useContext(HomeListOptionsContext);
-  const [localOptions, setLocalOptions] = useState<HomeListOptions>(defaultHomeListOptions);
-  const options = shared?.options ?? localOptions;
-  const updateOptions =
-    shared?.updateOptions ??
-    ((patch: Partial<HomeListOptions>) => setLocalOptions((current) => ({ ...current, ...patch })));
-  const selectedEnvironmentId =
-    options.selectedEnvironmentId !== null &&
-    (!availableEnvironmentIds?.size ||
-      availableEnvironmentIds.has(options.selectedEnvironmentId))
-      ? options.selectedEnvironmentId
-      : null;
-  const availableOptions =
-    selectedEnvironmentId === options.selectedEnvironmentId
-      ? options
-      : { ...options, selectedEnvironmentId };
-  const resolvedOptions: ResolvedHomeListOptions = {
-    ...availableOptions,
-    projectGroupingMode: shared?.projectGroupingMode ?? "repository",
-  };
+const FALLBACK_STATE = new ListOptionsState(defaultHomeListOptions());
 
-  const setSelectedEnvironmentId = (value: EnvironmentId | null) => {
-    updateOptions({ selectedEnvironmentId: value });
-  };
-  const setSelectedProjectKey = (value: string | null) => {
-    updateOptions({ selectedProjectKey: value });
-  };
-  const setProjectSortOrder = (value: HomeProjectSortOrder) => {
-    updateOptions({ projectSortOrder: value });
-  };
+export function useHomeListOptions(availableHostIds?: ReadonlySet<string>) {
+  const shared = useContext(HomeListOptionsContext);
+  const state = shared?.state ?? FALLBACK_STATE;
+  const options = useListened(state.changes, state.read);
+  const updateOptions = shared?.updateOptions ?? ((patch: Partial<HomeListOptions>) => void state.update(patch));
+  const selectedHostId =
+    options.selectedHostId !== null &&
+    (!availableHostIds?.size || availableHostIds.has(options.selectedHostId))
+      ? options.selectedHostId
+      : null;
+  const resolvedOptions: HomeListOptions = { selectedHostId, selectedFolderKey: options.selectedFolderKey };
   return {
-    layouts: shared?.layouts,
+    displayed: shared?.displayed,
     options: resolvedOptions,
-    setSelectedEnvironmentId,
-    setSelectedProjectKey,
-    setProjectSortOrder,
+    readOptions: state.read,
+    setSelectedHostId: (value: string | null) => updateOptions({ selectedHostId: value }),
+    setSelectedFolderKey: (value: string | null) => updateOptions({ selectedFolderKey: value }),
   } as const;
 }

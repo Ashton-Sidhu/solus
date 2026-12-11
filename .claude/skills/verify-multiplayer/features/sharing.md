@@ -30,7 +30,7 @@ Preconditions:
 
 ## Gotchas
 
-- A link guest holds no token. The record API admits it with the secret alone: `POST /v1/auth/session` with no bearer, with `shareSecret`, `guestId`, and `displayName` (`SolusApiClient` option `guestIdentity`). Its credential reaches only the shared resource, with the link's current role (fixed 2026-10-13, `TRIAGE.md` X1).
+- A link guest holds no token. It sends its record requests over its socket (`solusApiOverSocket`), which the secret alone admits; the HTTP routes refuse it. Its socket reaches only the shared resource, with the link's current role (fixed 2026-10-13, `TRIAGE.md` X1).
 - Only a removed or regenerated link ends guest sockets, on the host and on the Solus API. A role change keeps them connected with the new role, and so do share rows that a runner sends again (X2).
 - A share-manager refusal reaches the client with its code, for example `FORBIDDEN` (X3). `shareSetLink` returns the link as it stands: the same secret on a role change (X4).
 - `ownership` names a session by `created.sessionId`, never the provider thread id (docs/plans/session-identity.md). The mock backend gives every session the same thread id (`mock-session-001`).

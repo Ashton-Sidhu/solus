@@ -72,12 +72,20 @@ export interface ActivityWindow {
   until?: number
 }
 
-export function activityFor(scope: RecordScope, subject: ActivitySubject, options?: { limit?: number; kind?: ActivityKind['kind']; window?: ActivityWindow; db?: Db }): Promise<Activity[]>
+export interface ActivityReadOptions {
+  limit?: number
+  kind?: ActivityKind['kind']
+  window?: ActivityWindow
+  visible?: SQL
+  db?: Db
+}
+
+export function activityFor(scope: RecordScope, subject: ActivitySubject, options?: ActivityReadOptions): Promise<Activity[]>
 export function activityFor(scope: RecordScope, query: ActivityUserQuery, options?: { limit?: number; db?: Db }): Promise<Activity[]>
 export async function activityFor(
   scope: RecordScope,
   target: ActivitySubject | ActivityUserQuery,
-  options: { limit?: number; kind?: ActivityKind['kind']; window?: ActivityWindow; db?: Db } = {},
+  options: ActivityReadOptions = {},
 ): Promise<Activity[]> {
   const where = 'userId' in target
     ? sql`created_by = ${userKey(target.userId)} AND at >= ${target.since}`
@@ -86,6 +94,7 @@ export async function activityFor(
       : sql`subject_kind = ${target.kind} AND subject_id = ${target.id}`
   const filters = [
     ...(options.kind ? [sql`kind = ${options.kind}`] : []),
+    ...(options.visible ? [options.visible] : []),
     ...(options.window?.from !== undefined && Number.isFinite(options.window.from) ? [sql`at >= ${options.window.from}`] : []),
     ...(options.window?.until !== undefined && Number.isFinite(options.window.until) ? [sql`at < ${options.window.until}`] : []),
   ]

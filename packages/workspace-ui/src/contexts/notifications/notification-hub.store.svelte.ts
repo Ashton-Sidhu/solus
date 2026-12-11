@@ -1,21 +1,42 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
-import { untrack } from 'svelte'
-import type { NotificationKind, NotificationView } from '@solus/contracts/notification-hub'
-import { NotificationHubClient, type HubSourceState } from '@solus/client-core/notifications/hub-client'
+import { untrack, type Component } from 'svelte'
+import type { NotificationKind, NotificationSettings, NotificationView, SystemAlert, SystemAlertTarget } from '@solus/contracts/notifications'
+import { NotificationAnnouncer } from '@solus/client-core/notifications/announcer'
+import { NotificationHubClient, type HubCount, type HubEvents, type HubFilter, type HubPlace, type HubSourceState, type NewNotification } from '@solus/client-core/notifications/hub-client'
 import type { HubRow } from '@solus/client-core/notifications/merge'
+import { alertText, type AlertText } from '@solus/client-core/notifications/presentation'
+import { serverConnections } from '@solus/client-core/server-connections'
 import { serverNotificationLink } from '@solus/client-core/notifications/server-link'
 import { notificationSources, type NotificationSourceList } from '@solus/client-core/notifications/sources'
 import { accountStore } from '../account/account.store.svelte'
+import { toasts } from '../../lib/toasts'
 import { serversStore } from '../connections/servers.store.svelte'
+import { claimAlert, isSolusInFront, playAlertSound, showNeedsYouBadge, showSystemAlert } from './device-alerts'
+
+export interface NotificationAlertIcon {
+  toast: Component
+  systemAlert(): Promise<string>
+}
+
+export interface NotificationAlertHost {
+  settings(): NotificationSettings
+  isLookingAt(added: NewNotification): boolean
+  isSnoozed(added: NewNotification): boolean
+  icon(added: NewNotification): Promise<NotificationAlertIcon | null>
+  open(added: NewNotification): void
+}
 
 class NotificationHubStore {
   readonly rows = new SvelteMap<string, HubRow>()
+  readonly events = new SvelteMap<string, HubEvents>()
   readonly sources = new SvelteMap<string, HubSourceState>()
   readonly pending = new SvelteSet<string>()
-  view = $state<NotificationView>('all')
+  place = $state<HubPlace>('inbox')
   kinds = $state<NotificationKind[]>([])
   sourceIds = $state<string[]>([])
   conflicts = $state<string[]>([])
+  spoken = $state.raw({ text: '', count: 0 })
+  private clickedAlert = $state.raw<SystemAlertTarget | null>(null)
   private client: NotificationHubClient | null = null
   private readonly unreadRoseListeners = new Set<(serverId: string) => void>()
   private stopTracking: (() => void) | null = null
@@ -35,8 +56,9 @@ class NotificationHubStore {
     )
   }
 
-  start(): () => void {
+  start(host: NotificationAlertHost): () => void {
     if (this.stopTracking) return this.stopTracking
+    const announcer = this.announcerFor(host)
     accountStore.start()
     const onVisible = () => { if (document.visibilityState === 'visible') void this.client?.refresh() }
     document.addEventListener('visibilitychange', onVisible)
@@ -53,15 +75,25 @@ class NotificationHubStore {
               identity,
               connect: (source) => serverNotificationLink(source),
               rows: this.rows,
+              events: this.events,
               sources: this.sources,
               pending: this.pending,
               onUnreadRose: (source) => { for (const listener of this.unreadRoseListeners) listener(source.serverId) },
+              onAdded: (source, eventIds) => void announcer.announce(source.sourceId, eventIds),
             })
             this.client.setFilter(this.filter)
             this.client.setHistoryVisible(this.historyReaders > 0)
           }
           this.client.setSources(list.sources)
         })
+      })
+      const needsYou = $derived(this.count.needsYou)
+      $effect(() => showNeedsYouBadge(needsYou))
+      $effect(() => {
+        const alert = this.clickedAlert
+        if (!alert || this.sources.get(alert.sourceId)?.status !== 'ready') return
+        this.clickedAlert = null
+        void this.read(alert.sourceId, alert.eventId).then((added) => { if (added) this.open(added, host) }, () => {})
       })
     })
     this.stopTracking = () => {
@@ -70,12 +102,61 @@ class NotificationHubStore {
       this.client?.stop()
       this.client = null
       this.stopTracking = null
+      showNeedsYouBadge(0)
     }
     return this.stopTracking
   }
 
-  private get filter() {
-    return this.kinds.length ? { view: this.view, kinds: [...this.kinds] } : { view: this.view }
+  openAlert(alert: SystemAlertTarget): void {
+    this.clickedAlert = alert
+  }
+
+  private read(sourceId: string, eventId: string): Promise<NewNotification | null> {
+    return this.client?.readEvent(sourceId, eventId) ?? Promise.resolve(null)
+  }
+
+  private open(added: NewNotification, host: NotificationAlertHost): void {
+    host.open(added)
+    void this.client?.setEventRead(added.source.sourceId, added.event.id)
+  }
+
+  private announcerFor(host: NotificationAlertHost): NotificationAnnouncer {
+    return new NotificationAnnouncer({
+      settings: () => host.settings(),
+      isForeground: isSolusInFront,
+      isLookingAt: (added) => host.isLookingAt(added),
+      read: (sourceId, eventId) => this.read(sourceId, eventId),
+      claim: claimAlert,
+      channels: {
+        toast: async (added) => {
+          const { title, body } = textOf(added)
+          const icon = await host.icon(added)
+          toasts.show({
+            id: `notification:${added.source.sourceId}:${added.notification.subjectKey}`,
+            message: title,
+            description: body,
+            icon: icon?.toast,
+            action: { label: 'Open', onAction: () => this.open(added, host) },
+          })
+        },
+        sound: playAlertSound,
+        system: async (added) => {
+          const alert: SystemAlert = { sourceId: added.source.sourceId, eventId: added.event.id, ...textOf(added) }
+          const icon = await host.icon(added)
+          if (icon) alert.icon = await icon.systemAlert().catch(() => undefined)
+          await showSystemAlert(alert, () => this.open(added, host)).catch(() => {})
+        },
+      },
+      speak: (added) => {
+        if (host.isSnoozed(added)) return
+        const { title, body } = textOf(added)
+        this.spoken = { text: `${title}: ${body}`, count: this.spoken.count + 1 }
+      },
+    })
+  }
+
+  private get filter(): HubFilter {
+    return this.kinds.length ? { place: this.place, kinds: [...this.kinds] } : { place: this.place }
   }
 
   onUnreadRose(listener: (serverId: string) => void): () => void {
@@ -94,8 +175,8 @@ class NotificationHubStore {
     }
   }
 
-  setView(view: NotificationView): void {
-    this.view = view
+  setPlace(place: HubPlace): void {
+    this.place = place
     this.client?.setFilter(this.filter)
   }
 
@@ -104,29 +185,30 @@ class NotificationHubStore {
     this.client?.setFilter(this.filter)
   }
 
-  refresh(): Promise<void> {
-    return this.client?.refresh() ?? Promise.resolve()
+  refresh(sourceId?: string): Promise<void> {
+    return this.client?.refresh(sourceId) ?? Promise.resolve()
   }
 
   loadMore(): Promise<void> {
     return this.client?.loadMore() ?? Promise.resolve()
   }
 
-  get entries(): HubRow[] {
+  entries(view: NotificationView): HubRow[] {
     void this.rows.size
     void this.sources.size
     const sourceIds = this.sourceIds.length ? new Set(this.sourceIds) : undefined
-    return this.client?.entries(sourceIds) ?? []
+    return this.client?.entries(view, sourceIds) ?? []
   }
 
-  get unreadCount(): { unread: number; isCapped: boolean; isComplete: boolean } {
+  get count(): HubCount {
     void this.sources.size
-    for (const state of this.sources.values()) void state.count
-    return this.client?.unreadCount() ?? { unread: 0, isCapped: false, isComplete: true }
+    return this.client?.count() ?? { needsYou: 0, unread: 0, isComplete: true }
   }
 
   get hasMore(): boolean {
-    for (const state of this.sources.values()) if (state.hasMore) return true
+    for (const state of this.sources.values()) {
+      for (const page of Object.values(state.pages)) if (page.hasMore) return true
+    }
     return false
   }
 
@@ -145,17 +227,26 @@ class NotificationHubStore {
     return this.client?.setRead(rowKey, read) ?? Promise.resolve(false)
   }
 
-  setArchived(rowKey: string, archived: boolean): Promise<boolean> {
-    return this.client?.setArchived(rowKey, archived) ?? Promise.resolve(false)
+  setDone(rowKey: string, done: boolean): Promise<boolean> {
+    return this.client?.setDone(rowKey, done) ?? Promise.resolve(false)
+  }
+
+  loadEvents(rowKey: string): Promise<void> {
+    return this.client?.loadEvents(rowKey) ?? Promise.resolve()
   }
 
   setReadMany(rowKeys: readonly string[], read: boolean): Promise<number> {
     return this.client?.setReadMany(rowKeys, read) ?? Promise.resolve(rowKeys.length)
   }
 
-  setArchivedMany(rowKeys: readonly string[], archived: boolean): Promise<number> {
-    return this.client?.setArchivedMany(rowKeys, archived) ?? Promise.resolve(rowKeys.length)
+  setDoneMany(rowKeys: readonly string[], done: boolean): Promise<number> {
+    return this.client?.setDoneMany(rowKeys, done) ?? Promise.resolve(rowKeys.length)
   }
+}
+
+function textOf(added: NewNotification): AlertText {
+  const { serverId, label } = added.source
+  return alertText(added, serverConnections.defaultServerId() === serverId ? null : label)
 }
 
 export const notificationHubStore = new NotificationHubStore()

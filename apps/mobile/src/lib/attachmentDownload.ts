@@ -1,4 +1,3 @@
-import type { ChatFileAttachment } from "@t3tools/contracts";
 import type { Directory } from "expo-file-system";
 import type { SharingOptions } from "expo-sharing";
 import { msg } from "gt-react-native";
@@ -55,7 +54,7 @@ function removeDownloadDirectory(directory: Directory): void {
   }
 }
 
-type AttachmentFileMetadata = Pick<ChatFileAttachment, "name" | "mimeType">;
+type AttachmentFileMetadata = { readonly name: string; readonly mimeType: string };
 
 export interface AttachmentPreviewFile {
   readonly uri: string;

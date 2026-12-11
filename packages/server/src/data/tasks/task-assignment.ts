@@ -2,7 +2,7 @@ import type { IssueProviderId } from '@solus/contracts/task-types'
 import { getDatabase } from '../../db/database'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { githubCredentials } from '../../providers/github/credentials'
-import { recordNotification } from '../notifications/store'
+import { notify } from '../notifications/store'
 
 export interface TaskAssignment {
   taskId: string
@@ -29,14 +29,14 @@ export async function notifyTaskAssignments(
   if (!mine.length) return
   await getDatabase().transaction(async (tx) => {
     for (const assignment of mine) {
-      await recordNotification(tx, {
+      await notify(tx, {
         organizationId: LOCAL_ORGANIZATION_ID,
         eventId: `issue.assigned:${assignment.taskId}:${login}:${assignment.updatedAt}`,
         recipients: [personKey],
-        resource: { kind: 'issue', issueId: assignment.taskId },
+        subject: { kind: 'issue', issueId: assignment.taskId },
         by: { kind: 'upstream', provider: 'github' },
         facts: { kind: 'issue.assigned' },
-        summary: { title: assignment.title.slice(0, 300) },
+        title: assignment.title,
       })
     }
   })

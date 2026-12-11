@@ -249,8 +249,19 @@ export class ThreadListState {
       cwd: thread.record.cwd ?? thread.record.projectPath,
       pinnedAt: Date.now(),
     };
-    await connection.api.togglePinnedSession(pin);
-    await this.loadPins(thread.hostId);
+    if (existing) this.pins.delete(thread.key);
+    else this.pins.set(thread.key, pin);
+    this.publish();
+    try {
+      await connection.api.togglePinnedSession(pin);
+    } catch (error) {
+      if (this.connectionFor(thread.hostId) === connection) {
+        if (existing) this.pins.set(thread.key, existing);
+        else this.pins.delete(thread.key);
+        this.publish();
+      }
+      throw error;
+    }
   }
 
   async completeTree(hostId: string, sessionId: string, checkScope?: () => void): Promise<SessionCompletionTarget[]> {
@@ -362,7 +373,21 @@ export class ThreadListState {
   async snooze(hostId: string, sessionId: string, until: number | null): Promise<void> {
     const connection = this.requireConnection(hostId);
     this.watch(hostId, connection);
-    this.write(this.views, hostId, connection, sessionId, (await connection.api.sessionUpdate(sessionId, { snoozedUntil: until })).view ?? null);
+    const key = threadKey(hostId, sessionId);
+    const previousView = this.views.get(key);
+    this.views.set(key, { ...(previousView ?? EMPTY_SESSION_VIEW), snoozedUntil: until });
+    this.publish();
+    try {
+      const { view } = await connection.api.sessionUpdate(sessionId, { snoozedUntil: until });
+      this.write(this.views, hostId, connection, sessionId, view ?? null);
+    } catch (error) {
+      if (this.connectionFor(hostId) === connection) {
+        if (previousView) this.views.set(key, previousView);
+        else this.views.delete(key);
+        this.publish();
+      }
+      throw error;
+    }
   }
 
   async setArchived(hostId: string, sessionId: string, archived: boolean): Promise<ListChangeDelivery> {
@@ -398,10 +423,30 @@ export class ThreadListState {
   async markRead(hostId: string, sessionId: string, read: boolean): Promise<void> {
     const connection = this.requireConnection(hostId);
     this.watch(hostId, connection);
+    const key = threadKey(hostId, sessionId);
+    const hadPrevious = this.viewedAt.has(key);
+    const previous = this.viewedAt.get(key) ?? null;
     const viewedAt = read ? Date.now() : null;
-    const confirmed = await connection.api.setSessionReadState(sessionId, viewedAt);
-    if (this.connectionFor(hostId) !== connection) return;
-    this.publishRead(threadKey(hostId, sessionId), confirmed);
+    this.publishRead(key, viewedAt);
+    try {
+      const confirmed = await connection.api.setSessionReadState(sessionId, viewedAt);
+      if (this.connectionFor(hostId) !== connection) return;
+      this.publishRead(key, confirmed);
+    } catch (error) {
+      if (this.connectionFor(hostId) === connection) {
+        if (hadPrevious) {
+          this.publishRead(key, previous);
+        } else {
+          this.viewedAt.delete(key);
+          const unread = new Map(this.snapshot.unread);
+          unread.delete(key);
+          this.lastRowChange = { previous: this.snapshot, keys: [key] };
+          this.snapshot = { ...this.snapshot, viewedAt: new Map(this.viewedAt), unread };
+          this.changes.notify();
+        }
+      }
+      throw error;
+    }
   }
 
   async setWatching(

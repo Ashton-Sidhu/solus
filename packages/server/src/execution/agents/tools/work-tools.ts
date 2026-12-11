@@ -7,9 +7,10 @@ import { formatOpenThreads } from '../../../annotations/comment-tools'
 import { serializeWorkEmbed } from '@solus/contracts/work-embed'
 import { mentionsAsText, restoreMentions } from '@solus/contracts/mentions'
 import type { AgentId, WorkType } from '@solus/contracts/types'
-import type { WorkspaceRecordHome } from '@solus/contracts/solus-api'
+import type { WorkspaceCreateWork, WorkspaceRecordHome } from '@solus/contracts/solus-api'
 import { createLogger } from '../../../logger'
 import type { AgentTool } from './agent-tool'
+import { resolveHomePath } from '../../../platform/paths'
 import { readWorkFile } from './work-file'
 import { previewArtifactHtml, saveCheckPreview } from '../../../data/works/artifact-preview'
 import { artifactLayoutStore } from '../../../data/works/artifact-layout'
@@ -22,7 +23,9 @@ import {
   foreignLinkedItemsFor,
   foreignTaskIdFor,
 } from '../../../data/tasks/foreign-tasks'
-import { recordOutboxOp } from '../../../sync/outbox/outbox-store'
+import { recordOutboxOp, WAITING_WRITE_NOTE } from '../../../sync/outbox/outbox-store'
+import { actorFor } from '../../../admission/actor'
+import { requireToolPrincipal } from '../../../admission/workspace-tool-authority'
 
 import type { WorkCreateOpPayload, WorkUpdateOpPayload } from '@solus/contracts/outbox-types'
 
@@ -165,19 +168,21 @@ export async function createAgentWork(
       content,
       agentProvider: ctx?.agentProvider ?? 'claude-code',
       originSessionId: ctx?.sessionId,
-      cwd: ctx?.cwd,
     }
-    const op = recordOutboxOp({ domain: 'works', resourceId: workId, name: 'create', payload, sessionId: ctx?.sessionId })
+    if (ctx?.cwd) payload.cwd = resolveHomePath(ctx.cwd)
+    const op = await recordOutboxOp(actorFor(requireToolPrincipal()), { domain: 'works', resourceId: workId, name: 'create', payload, sessionId: ctx?.sessionId })
     applyWorkOpToForeignTask(ctx?.sessionId, op)
     return { workId, title, foreignTaskId, organizationId: null }
   }
 
   const { operations, context } = await workspaceToolContext(ctx?.sessionId)
   if (context.actingAgent) context.actingAgent.linkWorkToTask = linkToTask
-  const created = await operations.createWork(context, {
+  const input: WorkspaceCreateWork = {
     title, type: docType, content, originSessionId: context.actingAgent?.sessionId,
-    agentProvider: ctx?.agentProvider, projectKey: ctx?.cwd,
-  }, randomUUID())
+    agentProvider: ctx?.agentProvider,
+  }
+  if (ctx?.cwd) input.cwd = resolveHomePath(ctx.cwd)
+  const created = await operations.createWork(context, input, randomUUID())
 
   return { workId: created.id, title: created.title, foreignTaskId: null, organizationId: organizationOf(context.home) }
 }
@@ -259,7 +264,7 @@ export async function executeWorkTool(
       if (!workId) return { ok: false, text: 'read_work requires a work_id.' }
       const { operations, context, remote } = await workspaceToolContext(deps.ctx?.sessionId)
       const loaded = await operations.getWork(context, workId).catch(error => {
-        if (error instanceof SolusApiError && error.status === 404 && error.code !== 'MOVED') return null
+        if (error instanceof SolusApiError && error.status === 404 && error.code !== 'moved') return null
         throw error
       })
       const work = loaded ? workRecord(loaded) : null
@@ -293,7 +298,7 @@ export async function executeWorkTool(
       const created = await createAgentWork(title, docType, content, deps.ctx)
       deps.onWorkCreated?.({ workId: created.workId, title: created.title, docType, content, organizationId: created.organizationId })
       const syncNote = created.foreignTaskId
-        ? ` It syncs to the task's host and links to task ${created.foreignTaskId}.`
+        ? ` It belongs on the host of issue ${created.foreignTaskId}. ${WAITING_WRITE_NOTE}`
         : created.organizationId
           ? ' It is saved in the organization\'s Solus API.'
           : ''
@@ -313,7 +318,7 @@ export async function executeWorkTool(
 
       const { operations, context } = await workspaceToolContext(deps.ctx?.sessionId)
       const current = await operations.getWork(context, workId).catch(error => {
-        if (error instanceof SolusApiError && error.status === 404 && error.code !== 'MOVED') return null
+        if (error instanceof SolusApiError && error.status === 404 && error.code !== 'moved') return null
         throw error
       })
       const existing = current ? workRecord(current) : null
@@ -330,7 +335,7 @@ export async function executeWorkTool(
             expectedContentVersion,
           }
           if (title !== undefined) payload.title = title
-          const op = recordOutboxOp({ domain: 'works', resourceId: workId, name: 'update', payload, sessionId: deps.ctx?.sessionId })
+          const op = await recordOutboxOp(actorFor(requireToolPrincipal()), { domain: 'works', resourceId: workId, name: 'update', payload, sessionId: deps.ctx?.sessionId })
           applyWorkOpToForeignTask(deps.ctx?.sessionId, op)
           const foreignLayout = foreign.workType === 'artifact' ? await savedArtifactLayout(workId, foreign.contentVersion, content, deps) : undefined
           deps.onWorkUpdated?.({
@@ -343,19 +348,20 @@ export async function executeWorkTool(
             organizationId: null,
             ...(foreignLayout && { layout: foreignLayout }),
           })
-          return { ok: true, text: `Updated "${title ?? foreign.title}"${foreign.workType === 'artifact' ? ` (artifact, id: ${workId})` : ''}. New content_version: ${foreign.contentVersion}. The change syncs to the task's host.` }
+          return { ok: true, text: `Updated "${title ?? foreign.title}"${foreign.workType === 'artifact' ? ` (artifact, id: ${workId})` : ''}. New content_version: ${foreign.contentVersion}. The change belongs on the issue's host. ${WAITING_WRITE_NOTE}` }
         }
         return { ok: false, text: `No work found with id "${workId}".` }
       }
 
       if (args.html_path && existing.type !== 'artifact') return htmlPathNotArtifact(existing.title)
       if (args.markdown_path && existing.type === 'artifact') return markdownPathOnArtifact(existing.title)
+      if (existing.contentVersion !== expectedContentVersion) return staleWrite(existing.title, expectedContentVersion)
       let saved
       try {
-        saved = await operations.updateWork(context, workId, { content: restoreMentions(content, existing.content), title, expectedContentVersion }, existing.updatedAt)
+        saved = await operations.updateWork(context, workId, { content: restoreMentions(content, existing.content), title }, existing.updatedAt)
       } catch (error) {
-        if (error instanceof SolusApiError && error.code === 'STALE_VERSION') return staleWrite(existing.title, expectedContentVersion)
-        if (error instanceof SolusApiError && error.code === 'INVALID_REQUEST') return { ok: false, text: error.message }
+        if (error instanceof SolusApiError && error.code === 'stale_version') return staleWrite(existing.title, expectedContentVersion)
+        if (error instanceof SolusApiError && error.code === 'invalid_request') return { ok: false, text: error.message }
         throw error
       }
 
@@ -375,7 +381,7 @@ export async function executeWorkTool(
 
     return { ok: false, text: `Unknown work tool: ${name}` }
   } catch (err: any) {
-    if (err instanceof SolusApiError && err.code === 'MOVED') {
+    if (err instanceof SolusApiError && err.code === 'moved') {
       return { ok: false, text: `${err.message} Share moved it there, so this host no longer has it, and ${name} cannot read or change it from this session.` }
     }
     log.error('work_tool_failed', { tool: name, error: err instanceof Error ? err.message : String(err) })
@@ -400,7 +406,7 @@ function workAgentTool(
       ctx: {
         sessionId: context.sessionId(),
         agentProvider: context.provider,
-        cwd: context.cwd,
+        cwd: resolveHomePath(context.cwd),
       },
       onWorkCreated: (work) => context.emit({
         type: 'work_created',

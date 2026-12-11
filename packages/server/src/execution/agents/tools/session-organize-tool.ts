@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { markSessionUnread } from '../../../data/sessions/session-states'
 import { sessionIdentityOf } from '../../../data/sessions/session-identity'
 import { settleFor } from '@solus/contracts/session-state'
+import { sessionRecord } from '@solus/contracts/solus-api/records'
 import { workspaceToolContext } from '../../../data/workspace/tool-context'
 import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
 import { actorFor, ownerKeyOf } from '../../../admission/actor'
@@ -87,7 +88,7 @@ class SessionHome {
     if (await this.isSettled()) {
       return { ok: false, text: `${this.label} is settled. Unsettle it before you snooze it.` }
     }
-    await this.operations.updateSession(this.context, this.sessionId, { snoozedUntil: until, snoozeNote: input.note })
+    await this.operations.updateSession(this.context, this.sessionId, { snoozedUntil: new Date(until).toISOString(), snoozeNote: input.note })
     return { ok: true, text: `${this.label} is snoozed until ${new Date(until).toISOString()}.` }
   }
 
@@ -98,7 +99,7 @@ class SessionHome {
   }
 
   private async isSettled(): Promise<boolean> {
-    const session = await this.operations.getSession(this.context, this.sessionId)
+    const session = sessionRecord(await this.operations.getSession(this.context, this.sessionId))
     return settleFor(session.state, session.view).settledAt != null
   }
 

@@ -2,6 +2,7 @@
   import SvelteMarkdown from "@humanspeak/svelte-markdown";
   import { markdownSanitizeUrl } from "../../lib/markdownSanitize";
   import { assistantMarkdownOptions } from "./lib/assistant-markdown";
+  import { settledMarkdownBlocks, splitSettledThought } from "./lib/settled-markdown";
   import FencedBlock from "./FencedBlock.svelte";
   import MarkdownLink from "./MarkdownLink.svelte";
   import MarkdownList from "./MarkdownList.svelte";
@@ -12,6 +13,7 @@
 
   const markdownRenderers = { code: FencedBlock, codespan: CodeSpan, link: MarkdownLink, list: MarkdownList, blockquote: MarkdownBlockquote };
   const thoughtMarkdownOptions = { ...assistantMarkdownOptions, breaks: true };
+  const emptyExtensions: [] = [];
 </script>
 
 <div
@@ -19,13 +21,38 @@
   data-testid="thought-text"
 >
   {#each thoughts as thought, i (i)}
+    {@const parts = splitSettledThought(thought)}
+    {@const settledBlocks = parts.settled ? settledMarkdownBlocks(parts.settled, emptyExtensions) : null}
     <div class="prose prose-thought response-markdown min-w-0" class:is-step={step}>
-      <SvelteMarkdown
-        source={thought}
-        options={thoughtMarkdownOptions}
-        renderers={markdownRenderers}
-        sanitizeUrl={markdownSanitizeUrl}
-      />
+      {#if settledBlocks}
+        {#each settledBlocks as block, blockIndex (blockIndex)}
+          {#if "html" in block}
+            {@html block.html}
+          {:else}
+            <SvelteMarkdown
+              source={block.tokens}
+              options={thoughtMarkdownOptions}
+              renderers={markdownRenderers}
+              sanitizeUrl={markdownSanitizeUrl}
+            />
+          {/if}
+        {/each}
+      {:else if parts.settled}
+        <SvelteMarkdown
+          source={parts.settled}
+          options={thoughtMarkdownOptions}
+          renderers={markdownRenderers}
+          sanitizeUrl={markdownSanitizeUrl}
+        />
+      {/if}
+      {#if parts.tail}
+        <SvelteMarkdown
+          source={parts.tail}
+          options={thoughtMarkdownOptions}
+          renderers={markdownRenderers}
+          sanitizeUrl={markdownSanitizeUrl}
+        />
+      {/if}
     </div>
   {/each}
 </div>

@@ -100,11 +100,10 @@ function namingClause(actor: Actor, kind: ResourceKind, id: SQL, now: number): S
   if (principal.kind === 'guest') {
     const bound = principal.share.resource
     if (bound.kind === kind) {
-      clauses.push(sql`(acl.subject_kind = 'everyone' AND acl.link_secret_hash = ${principal.share.linkSecretHash} AND ${id} = ${bound.id}
-        AND (acl.expires_at IS NULL OR acl.expires_at > ${now}))`)
+      clauses.push(sql`(acl.subject_kind = 'everyone' AND acl.link_secret_hash = ${principal.share.linkSecretHash} AND ${id} = ${bound.id})`)
     }
   }
-  return clauses.length ? sql`(${sql.join(clauses, sql` OR `)})` : sql`1 = 0`
+  return clauses.length ? sql`((acl.expires_at IS NULL OR acl.expires_at > ${now}) AND (${sql.join(clauses, sql` OR `)}))` : sql`1 = 0`
 }
 
 export function visibleTo(actor: Actor, kind: ResourceKind, columns: ResourceColumns, now = Date.now(), action?: SessionActionLeaf): SQL {

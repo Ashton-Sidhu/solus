@@ -3,11 +3,12 @@ import { z } from 'zod'
 import {
   hostOrganizationsResponseSchema,
   type HostOrganization,
-  type HostOrganizationsResponse,
   type HostOwnerIdentity,
   type HostRegistration,
   type MachineKind,
 } from '@solus/contracts/uplink'
+import { cloudApi, failureError } from '@solus/client-core/sdk/cloud-api'
+import { httpClient } from '@solus/client-core/http-request'
 import { createLogger } from '../logger'
 import type { FetchLike } from '../admission/access-tokens'
 import { HostCredentialError, type HostCredential } from './host-credential'
@@ -27,7 +28,6 @@ export interface HostStanding {
 }
 
 const cachedStandingSchema = z.object({
-  etag: z.string().nullable(),
   standing: hostOrganizationsResponseSchema.extend({ refreshedAt: z.number() }),
 })
 
@@ -51,7 +51,6 @@ const REQUEST_TIMEOUT_MS = 15_000
 
 export class HostOrganizations {
   private standing: HostStanding | null = null
-  private etag: string | null = null
   private nextReadAt = 0
   private inFlight: Promise<void> | null = null
   private stopped = false
@@ -129,65 +128,29 @@ export class HostOrganizations {
       this.forget()
       return
     }
-    let answer: HostOrganizationsResponse | null = null
-    try {
-      const token = await credential.hostAccessToken().catch(refusedAsNull)
-      if (!token) {
-        log.info('host_organizations_unregistered', { status: 'key_refused' })
-        this.forget()
-        this.deps.onRegistrationRefused?.()
-        return
-      }
-      const response = await this.requestStanding(registration, token)
-      if (response.status === 304 && this.keepUnchanged()) return
-      if (response.ok) {
-        const parsed = hostOrganizationsResponseSchema.safeParse(await response.json().catch(() => null))
-        if (parsed.success) {
-          answer = parsed.data
-          this.etag = response.headers.get('etag')
-        } else log.warn('host_organizations_unreadable', { issues: parsed.error.issues.map((issue) => issue.path.join('.')) })
-      } else if (response.status === 401 || response.status === 404) {
-        log.info('host_organizations_unregistered', { status: response.status })
-        this.forget()
-        this.deps.onRegistrationRefused?.()
-        return
-      } else {
-        log.warn('host_organizations_refused', { status: response.status })
-      }
-    } catch (error) {
-      log.warn('host_organizations_unreachable', { error: error instanceof Error ? error.message : String(error) })
+    const cloud = cloudApi(httpClient({ baseUrl: registration.directoryUrl, token: () => credential.hostAccessToken().catch(refusedAsNull), timeoutMs: REQUEST_TIMEOUT_MS, fetch: this.deps.fetchImpl }))
+    const answer = await cloud.getHostOrganizations({ path: { hostId: registration.hostId } })
+    if (answer.kind === 'signed-out' || (answer.kind === 'problem' && (answer.status === 401 || answer.status === 404))) {
+      log.info('host_organizations_unregistered', { status: answer.kind === 'problem' ? answer.status : 'key_refused' })
+      this.forget()
+      this.deps.onRegistrationRefused?.()
+      return
     }
-    if (answer) {
-      this.setStanding({ ...answer, refreshedAt: Date.now() })
-      this.saveCache()
-      this.nextReadAt = this.now() + FRESH_MS
-      for (const listener of this.refreshedListeners) listener()
+    if (answer.kind !== 'ok') {
+      log.warn(answer.kind === 'unreachable' ? 'host_organizations_unreachable' : 'host_organizations_refused', { error: failureError(answer).message })
+      return
     }
+    this.setStanding({ ...answer.value, refreshedAt: Date.now() })
+    this.saveCache()
+    this.nextReadAt = this.now() + FRESH_MS
+    for (const listener of this.refreshedListeners) listener()
   }
 
   private now(): number {
     return this.deps.now?.() ?? Date.now()
   }
 
-  private requestStanding(registration: HostRegistration, token: string): Promise<Response> {
-    const headers = new Headers({ authorization: `Bearer ${token}`, accept: 'application/json' })
-    if (this.etag && this.standing) headers.set('if-none-match', this.etag)
-    return (this.deps.fetchImpl ?? fetch)(`${registration.directoryUrl}/v1/hosts/${registration.hostId}/organizations`, {
-      headers,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    })
-  }
-
-  private keepUnchanged(): boolean {
-    if (!this.standing) return false
-    this.standing.refreshedAt = Date.now()
-    this.nextReadAt = this.now() + FRESH_MS
-    for (const listener of this.refreshedListeners) listener()
-    return true
-  }
-
   private forget(): void {
-    this.etag = null
     this.setStanding(null)
     if (this.deps.cachePath) rmSync(this.deps.cachePath, { force: true })
   }
@@ -201,7 +164,6 @@ export class HostOrganizations {
         log.warn('host_organizations_cache_unreadable', { issues: cached.error.issues.map((issue) => issue.path.join('.')) })
         return
       }
-      this.etag = cached.data.etag
       this.standing = cached.data.standing
       log.info('host_organizations_cache_loaded', { organizations: this.standing.organizations.map((entry) => entry.organizationId), refreshedAt: this.standing.refreshedAt })
     } catch (error) {
@@ -214,7 +176,7 @@ export class HostOrganizations {
     if (!path || !this.standing) return
     try {
       const temporary = `${path}.tmp`
-      writeFileSync(temporary, JSON.stringify({ etag: this.etag, standing: this.standing }), { mode: 0o600 })
+      writeFileSync(temporary, JSON.stringify({ standing: this.standing }), { mode: 0o600 })
       chmodSync(temporary, 0o600)
       renameSync(temporary, path)
     } catch (error) {

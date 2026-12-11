@@ -1,44 +1,39 @@
-import { useAtomValue } from "@effect/atom-react";
-import { issueWriteAccess } from "@t3tools/client-runtime/issue-presentation";
+import { useListened } from "@solus-mobile/app/app-context";
+import { isIssueWriteRefused } from "@solus-mobile/features/issues/issue-records";
 import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { IssueDetail, IssueLabel, IssueState } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+  issueAccess,
+  repositoryOfIssue,
+  type IssueView,
+} from "@solus-mobile/features/issues/lib/issue-view";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { keepEqual } from "@solus/client-core/keep-equal";
+import type { IssueAssigneeCandidate, IssueSummary } from "@solus/contracts/task-types";
 import { msg, useMessages } from "gt-react-native";
+import { useSyncExternalStore } from "react";
 import { View } from "react-native";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { m, type MessageResolver } from "../../i18n/messages";
-import { issueEnvironment } from "../../state/issues";
-import { ENVIRONMENT_REQUEST_INTERRUPTED } from "../../state/query";
-import { pullRequestLabelColor } from "../pull-requests/pullRequestList";
-import { usePullRequestConnected } from "../pull-requests/usePullRequestConnected";
-import { issueTarget, type IssueParams } from "./issueParams";
+import { solus } from "../../runtime";
 
+const WRITE_REFUSED = msg(
+  "This device isn't allowed to change source control on this environment.",
+);
 
-export function issueStatus(state: IssueState): {
+export function issueStatus(task: Pick<IssueSummary, "state" | "category">): {
   readonly label: string;
   readonly icon: AppSymbolName;
   readonly tint: string;
   readonly text: string;
 } {
-  const label = state.name;
-  if (state.category === "open")
+  const label = task.state.name;
+  if (task.category !== "done")
     return {
       label,
       icon: "git.issue",
       tint: "accent-adaptive-emerald-600-400",
       text: "text-adaptive-emerald-600-400",
-    };
-  if (state.closeReason !== undefined && state.closeReason !== "completed")
-    return {
-      label,
-      icon: "git.issue.skipped",
-      tint: "accent-icon-muted",
-      text: "text-foreground-muted",
     };
   return {
     label,
@@ -48,44 +43,103 @@ export function issueStatus(state: IssueState): {
   };
 }
 
-export function useIssueAccess(params: IssueParams, detail: IssueDetail | null | undefined) {
+export function issueActor(person: IssueAssigneeCandidate | null | undefined) {
+  return person ? { login: person.login, name: null, avatarUrl: person.avatarUrl ?? null } : null;
+}
+
+export interface IssueHost {
+  readonly id: string;
+  readonly label: string;
+  readonly isReady: boolean;
+  readonly mayWrite: boolean;
+}
+
+let shownHosts: readonly IssueHost[] = [];
+
+function issueHosts() {
+  shownHosts = keepEqual(
+    solus.registry
+      .hosts()
+      .map((host) => ({
+        id: host.id,
+        label: solus.connections.nameOf(host.id) ?? host.label,
+        isReady: solus.connections.state(host.id)?.readiness === "ready",
+        mayWrite: solus.connections.may(host.id, "host.use"),
+      }))
+      .sort((left, right) => left.id.localeCompare(right.id)),
+    shownHosts,
+  );
+  return shownHosts;
+}
+
+function subscribeHosts(listener: () => void) {
+  const stops = [
+    solus.registry.changes.subscribe(listener),
+    solus.connections.changes.subscribe(listener),
+  ];
+  return () => stops.forEach((stop) => stop());
+}
+
+export function useIssueHosts() {
+  return useSyncExternalStore(subscribeHosts, issueHosts, issueHosts);
+}
+
+export function useHostConnected(hostId: string) {
+  return useListened(
+    solus.connections.changes,
+    () => solus.connections.state(hostId)?.readiness === "ready",
+  );
+}
+
+export function useIssueAccess(hostId: string, view: IssueView | null) {
   const messages = useMessages();
-  const connected = usePullRequestConnected(params.environmentId);
-  const canWrite = useAtomValue(issueEnvironment.update.permissionAtom(issueTarget(params).environmentId));
-  if (!detail) return null;
-  const access = issueWriteAccess(detail, connected && canWrite, messages);
+  const isConnected = useHostConnected(hostId);
+  const mayWrite = useListened(solus.connections.changes, () =>
+    solus.connections.may(hostId, "host.use"),
+  );
+  if (!view) return null;
+  const access = issueAccess(view, isConnected && mayWrite);
   return {
-    ...access,
-    blocked: connected
-      ? canWrite
-        ? access.blocked
-        : messages(msg("This device isn't allowed to change source control on this environment."))
-      : messages(msg("Reconnect to make changes.")),
+    access,
+    blocked: !isConnected
+      ? messages(msg("Reconnect to make changes."))
+      : !mayWrite
+        ? messages(WRITE_REFUSED)
+        : !access.isWritable
+          ? messages(
+              msg("This issue is outside every project's own scope, so it is read-only here."),
+            )
+          : null,
   };
 }
 
-export function issueCommandError(
-  result: AsyncResult.AsyncResult<unknown, unknown>,
-  resolve: MessageResolver = m,
+export function useIssueFolderPath(
+  hostId: string,
+  task: Pick<IssueSummary, "providerId" | "url"> | null,
 ) {
-  if (!AsyncResult.isFailure(result)) return null;
-  if (isAtomCommandInterrupted(result)) return resolve(ENVIRONMENT_REQUEST_INTERRUPTED);
-  const cause = squashAtomCommandFailure(result);
-  return cause instanceof Error ? cause.message : resolve(msg("The tracker refused it."));
+  const repositoryKey = (task && repositoryOfIssue(task)?.key) ?? null;
+  return useListened(solus.threads.changes, () =>
+    repositoryKey === null
+      ? null
+      : (solus.threads
+          .folders()
+          .find(
+            (entry) =>
+              entry.hostId === hostId && entry.folder.repositoryKey?.toLowerCase() === repositoryKey,
+          )?.folder.path ?? null),
+  );
 }
 
-export function IssueLabelPill({ label }: { readonly label: IssueLabel }) {
-  const color = pullRequestLabelColor(label.color);
+export function issueCommandError(error: unknown, resolve: MessageResolver = m) {
+  if (isIssueWriteRefused(error)) return resolve(WRITE_REFUSED);
+  return errorDisplayMessage(error, resolve) ?? resolve(msg("The tracker refused it."));
+}
+
+export function IssueLabelPill({ name }: { readonly name: string }) {
   return (
-    <View
-      className="max-w-full flex-row items-center gap-1.5 rounded-2xl bg-grouped-card px-3 py-1"
-      style={color ? { backgroundColor: `${color}20` } : undefined}
-    >
-      {color ? (
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />
-      ) : null}
+    <View className="max-w-full flex-row items-center gap-1.5 rounded-2xl bg-grouped-card px-3 py-1">
       <Text textRole="caption" className="shrink text-foreground-muted" numberOfLines={1}>
-        {label.name}
+        {name}
       </Text>
     </View>
   );

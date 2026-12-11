@@ -10,7 +10,7 @@
     LogOut as LogOutIcon,
     X as XIcon,
   } from "@lucide/svelte";
-  import { unreadCountLabel } from "@solus/client-core/notifications/presentation";
+  import { needsYouLabel } from "@solus/client-core/notifications/presentation";
   import {
     accountStore,
     getWorkspaceContext,
@@ -29,8 +29,7 @@
   const account = $derived(accountStore.state);
   const signedIn = $derived(account.kind === "signed-in" ? account : null);
   const settingsOpen = $derived(session.router.at("settings"));
-  const notificationCount = $derived(notificationHubStore.unreadCount);
-  const notificationCountLabel = $derived(unreadCountLabel(notificationCount));
+  const needsYouCount = $derived(needsYouLabel(notificationHubStore.count));
   const offersSignIn = $derived(
     accountStore.isAvailable && !signedIn,
   );
@@ -68,7 +67,7 @@
           {#if badge}
             <span
               class="pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] leading-none font-semibold text-primary-foreground tabular-nums"
-              data-testid="notification-unread-count"
+              data-testid="notification-needs-you-count"
               aria-hidden="true">{badge}</span
             >
           {/if}
@@ -87,14 +86,14 @@
   GearIcon,
 )}
 {@render utilityButton(
-  notificationCountLabel
-    ? `Notifications, ${notificationCountLabel} unread`
+  needsYouCount
+    ? `Notifications, ${needsYouCount} ${needsYouCount === "1" ? "needs" : "need"} you`
     : "Notifications",
   comboHint("global.toggle-notifications"),
   session.router.at("notifications"),
   () => session.toggleNotifications(),
   BellIcon,
-  notificationCountLabel,
+  needsYouCount,
 )}
 
 {#if signedIn}

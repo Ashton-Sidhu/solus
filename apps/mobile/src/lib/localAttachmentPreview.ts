@@ -1,14 +1,8 @@
-import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { videoMimeType } from "@t3tools/shared/video";
-import * as Effect from "effect/Effect";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { videoMimeType } from "@solus-mobile/lib/shared/video";
 import { msg } from "gt-react-native";
+import { useEffect, useRef, useState } from "react";
 import { m } from "../i18n/messages";
-import * as Equal from "effect/Equal";
-import * as Hash from "effect/Hash";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { Atom, AsyncResult } from "effect/reactivity";
 
 import type { FileBackedComposerAttachment } from "./composerImages";
 import { resolveOwnedComposerAttachmentFileUri } from "./composerAttachmentFiles";
@@ -72,77 +66,44 @@ export async function loadLocalAttachmentPreview(
   }
 }
 
-class LocalAttachmentPreviewKey implements Equal.Equal {
-  constructor(readonly attachment: FileBackedComposerAttachment) {}
-  [Equal.symbol](that: unknown): boolean {
-    return (
-      that instanceof LocalAttachmentPreviewKey &&
-      that.attachment.id === this.attachment.id &&
-      that.attachment.fileUri === this.attachment.fileUri
-    );
-  }
-  [Hash.symbol](): number {
-    return Hash.string(`${this.attachment.id}\u0000${this.attachment.fileUri}`);
-  }
-}
-
-class LocalAttachmentPreviewLoadError extends Schema.TaggedError<LocalAttachmentPreviewLoadError>()(
-  "LocalAttachmentPreviewLoadError",
-  {
-    message: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {}
-
-const localAttachmentPreviewFamily = Atom.family((key: LocalAttachmentPreviewKey) =>
-  Atom.make(
-    Effect.acquireRelease(
-      Effect.tryPromise({
-        try: (signal) => loadLocalAttachmentPreview(key.attachment, signal),
-        catch: (cause) =>
-          new LocalAttachmentPreviewLoadError({
-            message: errorDisplayMessage(cause, m) ?? m(msg("The local file is unavailable.")),
-            cause,
-          }),
-      }).pipe(
-        Effect.filterOrElse(
-          (file) => file !== null,
-          () => Effect.interrupt,
-        ),
-      ),
-      (file) => Effect.sync(file.dispose),
-    ),
-  ).pipe(Atom.withLabel(`local-attachment-preview:${key.attachment.id}`)),
-);
-
-const noLocalAttachmentPreview = Atom.make(
-  AsyncResult.initial<AttachmentPreviewFile, Error>(),
-).pipe(Atom.withLabel("local-attachment-preview:none"));
-
-export function localAttachmentPreviewAtom(
-  attachment: FileBackedComposerAttachment | null,
-): Atom.Atom<AsyncResult.AsyncResult<AttachmentPreviewFile, Error>> {
-  return attachment === null
-    ? noLocalAttachmentPreview
-    : localAttachmentPreviewFamily(new LocalAttachmentPreviewKey(attachment));
-}
-
 export interface LocalAttachmentPreviewState {
   readonly uri: string | null;
   readonly error: Error | null;
 }
 
-export function localAttachmentPreviewState(
-  result: AsyncResult.AsyncResult<AttachmentPreviewFile, Error>,
-): LocalAttachmentPreviewState {
-  return {
-    uri: result._tag === "Success" && !result.waiting ? result.value.uri : null,
-    error: result._tag === "Failure" ? Option.getOrNull(AsyncResult.error(result)) : null,
-  };
-}
+const NO_PREVIEW: LocalAttachmentPreviewState = { uri: null, error: null };
 
 export function useLocalAttachmentPreview(
   attachment: FileBackedComposerAttachment | null,
 ): LocalAttachmentPreviewState {
-  return localAttachmentPreviewState(useAtomValue(localAttachmentPreviewAtom(attachment)));
+  const [state, setState] = useState<{ readonly key: string; readonly value: LocalAttachmentPreviewState } | null>(null);
+  const key = attachment === null ? null : `${attachment.id}\u0000${attachment.fileUri}`;
+  const current = useRef(attachment);
+  current.current = attachment;
+  useEffect(() => {
+    const loading = current.current;
+    if (key === null || loading === null) return;
+    const controller = new AbortController();
+    let file: AttachmentPreviewFile | null = null;
+    loadLocalAttachmentPreview(loading, controller.signal).then(
+      (loaded) => {
+        if (controller.signal.aborted) {
+          loaded?.dispose();
+          return;
+        }
+        file = loaded;
+        if (loaded) setState({ key, value: { uri: loaded.uri, error: null } });
+      },
+      (cause: unknown) => {
+        if (controller.signal.aborted) return;
+        const message = errorDisplayMessage(cause, m) ?? m(msg("The local file is unavailable."));
+        setState({ key, value: { uri: null, error: new Error(message, { cause }) } });
+      },
+    );
+    return () => {
+      controller.abort();
+      file?.dispose();
+    };
+  }, [key]);
+  return state !== null && state.key === key ? state.value : NO_PREVIEW;
 }

@@ -1,5 +1,8 @@
+import { z } from 'zod'
+import { HOST_CPU_PROFILE_MAX_SECONDS } from '@solus/contracts/host-resources'
 import type { HostLoadWatch } from '../../host/host-load'
 import type { HostResourceReader } from '../../host/host-resources'
+import type { ProcessDiagnostics } from '../../host/process-diagnostics'
 import type { ResourceTelemetry } from '../../host/resource-telemetry'
 import type { HandlerCtx, SolusServer } from '../server'
 
@@ -8,7 +11,10 @@ export interface HostResourceHandlerDeps {
   reader: HostResourceReader
   telemetry: ResourceTelemetry
   load: HostLoadWatch
+  diagnostics: ProcessDiagnostics
 }
+
+const profileSecondsSchema = z.number().int().min(1).max(HOST_CPU_PROFILE_MAX_SECONDS)
 
 export function registerHostResourceHandlers(server: SolusServer, deps: HostResourceHandlerDeps): void {
   function requireClientId(ctx: HandlerCtx): string {
@@ -25,4 +31,6 @@ export function registerHostResourceHandlers(server: SolusServer, deps: HostReso
   server.register('hostLoadUnwatch', async (_args, ctx) => { deps.load.unwatch(requireClientId(ctx)) })
   server.register('hostTelemetrySubscribe', async (_args, ctx) => deps.telemetry.subscribe(requireClientId(ctx)))
   server.register('hostTelemetryUnsubscribe', async (_args, ctx) => { deps.telemetry.unsubscribe(requireClientId(ctx)) })
+  server.register('hostDiagnostics', async () => deps.diagnostics.read())
+  server.register('hostCpuProfile', async ([seconds]) => deps.diagnostics.recordCpuProfile(profileSecondsSchema.parse(seconds)))
 }

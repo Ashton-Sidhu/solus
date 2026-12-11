@@ -33,13 +33,11 @@ function getSnapshot() {
 export function OverlayPortal(props: { readonly children: ReactNode }) {
   const [key] = useState(allocateKey);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- projects children into the out-of-tree overlay host store after every commit
   useEffect(() => {
     entries.set(key, props.children);
     emit();
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- removes this entry from the overlay host store on unmount
   useEffect(
     () => () => {
       entries.delete(key);

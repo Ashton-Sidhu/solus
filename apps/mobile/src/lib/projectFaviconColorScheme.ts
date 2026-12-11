@@ -1,5 +1,4 @@
-import * as Base64 from "effect/encoding/Base64";
-import * as Result from "effect/Result";
+import { decodeBase64String, encodeBase64 } from "@solus-mobile/lib/shared/base64";
 
 import type { MobileThemeAppearance } from "./mobileTheme";
 
@@ -18,9 +17,8 @@ const COLOR_SCHEME_CONDITION_RE = /^\(\s*prefers-color-scheme\s*:\s*(light|dark)
 
 export function resolveProjectFaviconColorScheme(url: string, scheme: MobileThemeAppearance) {
   if (!url.startsWith(SVG_DATA_URL_PREFIX)) return url;
-  const decoded = Base64.decodeString(url.slice(SVG_DATA_URL_PREFIX.length));
-  if (Result.isFailure(decoded)) return url;
-  const svg = decoded.success;
+  const svg = decodeBase64String(url.slice(SVG_DATA_URL_PREFIX.length));
+  if (svg === null) return url;
 
   let stylesheet = "";
   const styled = svg.replace(
@@ -46,7 +44,7 @@ export function resolveProjectFaviconColorScheme(url: string, scheme: MobileThem
   );
   const rootColor = lastRootColor(stylesheet);
   const resolved = rootColor === undefined ? styled : withRootColor(styled, rootColor);
-  return resolved === svg ? url : `${SVG_DATA_URL_PREFIX}${Base64.encode(resolved)}`;
+  return resolved === svg ? url : `${SVG_DATA_URL_PREFIX}${encodeBase64(resolved)}`;
 }
 
 function withRootColor(svg: string, color: string) {

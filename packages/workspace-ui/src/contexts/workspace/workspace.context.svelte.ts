@@ -9,7 +9,7 @@ import { SessionLoader } from './session-loader'
 import { CLOUD_COPY_READ_ONLY_REASON, recordHomeOf } from './machine-references'
 import { splitHostKey } from '@solus/client-core/host-key'
 import { browserStore } from '../browser/browser.store.svelte'
-import type { AgentId, PermissionMode, Tab, Prompt, Session, SessionSpec, RunConfig, RunLocation, Attachment, PlanDescriptor, SessionCtx, IpcContext, ModelConfig, RuntimeSessionInfo, GitCheckout, ThreadGoal, ThreadGoalSetRequest, SessionReference, WatchSessionResult } from '@solus/contracts/types'
+import type { AgentId, PermissionMode, Tab, Prompt, Session, SessionSpec, RunConfig, RunLocation, Attachment, Message, PlanDescriptor, SessionCtx, IpcContext, ModelConfig, RuntimeSessionInfo, GitCheckout, ThreadGoal, ThreadGoalSetRequest, SessionReference, WatchSessionResult } from '@solus/contracts/types'
 import { type RepoRef } from '@solus/contracts/providers'
 import { type ReviewGuideTarget } from '@solus/contracts/review'
 import type { SolusEventMap, Via } from '@solus/contracts/analytics-events'
@@ -17,13 +17,13 @@ import type { SurfaceContext } from '../app/surface-context.svelte'
 import { findOpenTabForSession, hasSessionStarted, sessionTitle } from '../../lib/sessionUtils'
 import { uuid } from '@solus/contracts/uuid'
 import { resolveArtifactTitle, workPreview } from '@solus/contracts/work-preview'
-import { notificationsStore } from '../notifications/notifications.store.svelte'
 import { type PlanStore } from '../plans/plan.store.svelte'
 import { WorksStore, type WorkListing } from '../works/works.store.svelte'
 import { AutomationsStore } from '../automations/automations.store.svelte'
 import { automationDraftSessionRequest } from '../automations/automation-draft-session'
 import { IssuesStore } from '../tasks/tasks.store.svelte'
 import { OutboxStore } from '../outbox/outbox.store.svelte'
+import { issueOfWrite } from '../outbox/issue-writes'
 import type { PullRequestsContext } from '../prs/pull-requests.context.svelte'
 import type { PrReviewTab } from '../prs/pr-view.svelte'
 import { foldersStore } from '../projects/folders.store.svelte'
@@ -97,7 +97,6 @@ import type { WorkspaceFileRef } from '../../components/files/lib/save-file-as-w
 import {
   reviewGuideStore,
 } from '../../components/review/review-guide.store.svelte'
-import { z } from 'zod'
 import { checkoutGit, checkoutPlace, chooseProject, chooseStart, fileTasksOn, folderLocation, runDirectoryName, projectHome, projectRoot, runHost, startsWorktree, usedProject, checkoutHost } from './run-location'
 
 export interface PullRequestOpenTarget {
@@ -109,7 +108,6 @@ export interface PullRequestOpenTarget {
 }
 
 const devSessionLogging = Boolean(import.meta.env.DEV)
-const outboxTaskPayloadSchema = z.object({ issueId: z.string().optional() })
 
 export interface PersistedSessionDrafts {
   version: 2
@@ -268,12 +266,7 @@ export class WorkspaceContext implements SurfaceContext {
     })
     this.outboxStore.registerOwnerResolver('tasks', (taskId) => this.issuesStore.get(taskId).ownerHost())
     this.outboxStore.registerOwnerResolver('works', (_workId, ops) => {
-      const taskId = ops
-        .flatMap((op) => {
-          const parsed = outboxTaskPayloadSchema.safeParse(op.payload)
-          return parsed.success && parsed.data.issueId ? [parsed.data.issueId] : []
-        })
-        .at(0)
+      const taskId = ops.map(issueOfWrite).find((issueId) => issueId !== undefined)
       return taskId ? this.issuesStore.get(taskId).ownerHost() : Promise.resolve(undefined)
     })
     this.goalSync = new GoalSync({
@@ -349,9 +342,6 @@ export class WorkspaceContext implements SurfaceContext {
       onSessionProject: (sessionId) => {
         const active = this.activeSession
         if (active?.id === sessionId) this.rememberLastProject(active.run)
-      },
-      playNotificationIfHidden: (sessionId, trigger) => {
-        void notificationsStore.playSound(sessionId, this.sessions.byId[sessionId]?.agentSessionId ?? null, trigger)
       },
       closePlanModal: () => this.closePlanModal(),
       onTurnSettled: (sessionId, cwd) => this.onTurnSettled?.(sessionId, cwd),
@@ -1755,12 +1745,16 @@ export class WorkspaceContext implements SurfaceContext {
     this.showInsights(spanId ? { organizationId, hostId, traceId, spanId } : { organizationId, hostId, traceId }, via)
   }
 
+  replaceWithOrganizationInsightsTurn(organizationId: string, hostId: string, traceId: string, spanId?: string): void {
+    this.showInsights(spanId ? { organizationId, hostId, traceId, spanId } : { organizationId, hostId, traceId }, 'click', undefined, true)
+  }
+
   openInsightsSession(sessionId: string, via: Via = 'click', target?: OpenTarget): void {
     this.showInsights({ sessionId }, via, target)
   }
 
-  replaceWithInsightsTurn(traceId: string): void {
-    this.showInsights({ traceId }, 'click', undefined, true)
+  replaceWithInsightsTurn(traceId: string, spanId?: string): void {
+    this.showInsights(spanId ? { traceId, spanId } : { traceId }, 'click', undefined, true)
   }
 
   private showInsights(params: RouteParams['insights'], via: Via, target?: OpenTarget, replace = false): void {
@@ -1976,12 +1970,10 @@ export class WorkspaceContext implements SurfaceContext {
     })
   }
 
-  openSubagent(tabId: string, messageId: string): void {
-    const sessionId = this.tabs[tabId]?.sessionId
-    if (!sessionId) return
+  openSubagent(owner: { sessionId: string; serverId?: string }, call: Pick<Message, 'id' | 'toolId'>): void {
     this.router.navigate({
       name: 'subagent',
-      params: { sessionId, messageId, serverId: runHost(this.sessions.byId[sessionId]?.run) },
+      params: call.toolId ? { ...owner, toolId: call.toolId } : { ...owner, messageId: call.id },
     })
   }
 
@@ -1992,8 +1984,10 @@ export class WorkspaceContext implements SurfaceContext {
     )
   }
 
-  openApp(serverId: string, slug: string, target: OpenTarget = 'companion'): void {
-    this.router.navigate({ name: 'app', params: { slug, serverId } }, { target })
+  openApp(serverId: string, slug: string, target: OpenTarget = 'companion', route?: string): void {
+    const params: RouteParams['app'] = { slug, serverId }
+    if (route) params.route = route
+    this.router.navigate({ name: 'app', params }, { target })
   }
 
   openAppManage(serverId: string, slug: string, section?: AppManageSection, target: OpenTarget = 'companion'): void {

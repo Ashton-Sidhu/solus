@@ -1,11 +1,11 @@
-import { resolveLocaleSelection } from "@t3tools/client-runtime/locales";
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import { resolveLocaleSelection } from "@solus-mobile/lib/client/locales";
 import { GTProvider, initializeGT, useLocale } from "gt-react-native";
 import { createContext, use, useDeferredValue, useEffect, useMemo, type ReactNode } from "react";
 import { Platform, TurboModuleRegistry, View, type TurboModule } from "react-native";
 
-import { mobilePreferencesAtom } from "../state/preferences";
+import { languagePreference } from "@solus-mobile/features/preferences/device-preference-fields";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { solus } from "../runtime";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./locales";
 import { setActiveLocale } from "./messages";
 
@@ -70,10 +70,7 @@ function readSystemLocales(): ReadonlyArray<string> {
 }
 
 export function useLanguagePreference(): string {
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  return AsyncResult.isSuccess(preferences)
-    ? (preferences.value.language ?? DEFAULT_LOCALE)
-    : DEFAULT_LOCALE;
+  return useDevicePreference(solus.devicePreferences, languagePreference) ?? DEFAULT_LOCALE;
 }
 
 export function I18nProvider(props: { readonly children: ReactNode }) {
@@ -98,7 +95,6 @@ export function I18nProvider(props: { readonly children: ReactNode }) {
 
 function ActiveLocale() {
   const locale = useLocale();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- call-time m() outside React reads the committed locale, whose catalog GT has loaded
   useEffect(() => setActiveLocale(locale), [locale]);
   return null;
 }

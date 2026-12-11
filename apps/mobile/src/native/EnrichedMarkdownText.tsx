@@ -1,4 +1,3 @@
-import { decodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
   markdownForNativeRendering,
   markdownWithFileEmbeds,
@@ -17,7 +16,6 @@ import {
   type MarkdownImageBlock,
   type MarkdownLinkOccurrence,
   type MarkdownStyle,
-  type SelectionCopyEvent,
   type TextSelectionMenuConfig,
 } from "react-native-enriched-markdown";
 import { codeFenceRenderer } from "./codeBlockMarkdown";
@@ -30,8 +28,6 @@ import { Menu } from "../components/ui/Menu";
 import { useEnrichedLinkVariants } from "./useEnrichedLinkVariants";
 import { useRetryingImageSource } from "./useRetryingImageSource";
 import * as Dialog from "../components/ui/Dialog";
-import { attachComposerContextClipboard } from "../lib/composerContextClipboard";
-import { writeCopiedSelectionComposerContext } from "./selectionCopyComposerContext";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import type { HighlightScheme } from "../lib/highlights";
 import {
@@ -371,19 +367,6 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           }),
         )
       : undefined;
-  const contextClipboardFragment = useMemo(
-    () => decodeComposerContextFragment(props.contextClipboardFragment),
-    [props.contextClipboardFragment],
-  );
-  const onSelectionCopy = contextClipboardFragment
-    ? (event: SelectionCopyEvent) => {
-        writeCopiedSelectionComposerContext(
-          event,
-          contextClipboardFragment,
-          attachComposerContextClipboard,
-        );
-      }
-    : undefined;
   const { fontScale } = useWindowDimensions();
   const baseMarkdownStyle = useMemo(() => {
     const style = enrichedStyle(props.textStyle, themeAppearance === "dark", fontScale);
@@ -474,8 +457,6 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
                 ]
               : undefined
           }
-          copyLinksAs={contextClipboardFragment ? "markdown" : undefined}
-          onSelectionCopy={onSelectionCopy}
           selectionMenuConfig={selectionMenuConfig}
           selectionColor={props.textStyle.selectionColor}
           selectionHandleColor={props.textStyle.selectionHandleColor}

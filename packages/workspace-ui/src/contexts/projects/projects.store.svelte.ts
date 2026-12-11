@@ -311,7 +311,7 @@ class ProjectsStore extends ProjectCopies {
   async save(item: ProjectItem, change: ProjectChange): Promise<ProjectSaveResult> {
     if (item.sharedProject) {
       const { api, organizationId } = this.#organizationApi()
-      const answer = await api.sharedProjectUpdate(organizationId, item.sharedProject.id, item.sharedProject.revision, draftWith(item.sharedProject, change))
+      const answer = await api.sharedProjectUpdate(organizationId, item.sharedProject.id, item.sharedProject.version, draftWith(item.sharedProject, change))
       this.#keep(answer.kind === 'saved' ? answer.project : answer.current)
       if (answer.kind === 'conflict') return { kind: 'conflict', text: SHARED_PROJECT_CONFLICT_TEXT }
       if (item.saved && change.name !== undefined) await this.saveCopy(item.saved.id, { name: change.name })

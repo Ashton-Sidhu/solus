@@ -10,7 +10,8 @@ import {
   type SpanService,
   type SpanStatus,
 } from './registries'
-import { storeTurnMeasures } from './turn-measures'
+import type { TimedSpan } from './trace-timing'
+import { measureTraceAtNextRead, writeTurnMeasures } from './turn-measures'
 
 const log = createLogger('SpanTable', 'span-table.ts')
 
@@ -123,6 +124,8 @@ export function announceTurnRow(row: Pick<OpenSpanRow, 'traceId' | 'sessionId'>,
   }
 }
 
+const openTurnChildren = new Map<string, TimedSpan[]>()
+
 export function writeOpenSpan(row: OpenSpanRow): void {
   const db = getMetricsDb()
   const stored = splitSpanTexts(row.attrs)
@@ -156,6 +159,7 @@ export function writeOpenSpan(row: OpenSpanRow): void {
     if (inserted) upsertSpanTexts(db, row.spanId, stored.texts)
     return inserted
   })
+  if (row.kind === SPAN_KINDS.turn && row.spanId === row.traceId && changed) openTurnChildren.set(row.traceId, [])
   if (row.kind === SPAN_KINDS.turn && changed) announceTurnRow(row, 'unknown')
 }
 
@@ -225,7 +229,27 @@ function insertSpan(db: DatabaseSync, row: SpanRow): void {
     JSON.stringify(stored.attrs),
   )
   upsertSpanTexts(db, row.spanId, stored.texts)
-  storeTurnMeasures(db, row.traceId)
+  measureTurn(db, row)
+}
+
+function measureTurn(db: DatabaseSync, row: SpanRow): void {
+  const children = openTurnChildren.get(row.traceId)
+  if (!children) {
+    measureTraceAtNextRead(row.traceId)
+    return
+  }
+  if (row.spanId !== row.traceId) {
+    children.push({
+      spanId: row.spanId,
+      kind: row.kind,
+      startedAt: row.startedAt,
+      endedAt: row.endedAt,
+      durationMs: row.endedAt - row.startedAt,
+    })
+    return
+  }
+  openTurnChildren.delete(row.traceId)
+  writeTurnMeasures(db, row.traceId, row, children)
 }
 
 function insertLogEvent(db: DatabaseSync, row: LogEventRow): number {
@@ -263,10 +287,8 @@ export function writeSpanRecord(row: SpanRow, events: LogEventRow[]): number[] {
 
 export function rolloverSpans(cutoff: number): number {
   const db = getMetricsDb()
-  const rawRow: unknown = db.prepare('SELECT COUNT(*) AS count FROM spans WHERE started_at < ?').get(cutoff)
-  const removed = Number((rawRow as { count: number }).count)
+  const removed = Number(db.prepare('DELETE FROM spans WHERE started_at < ?').run(cutoff).changes)
   if (removed === 0) return 0
-  db.prepare('DELETE FROM spans WHERE started_at < ?').run(cutoff)
   db.exec('PRAGMA incremental_vacuum')
   return removed
 }

@@ -1,38 +1,34 @@
 import * as QuickActions from "expo-quick-actions";
 import { Platform } from "react-native";
 import type { NavigationState } from "@react-navigation/native";
-import type { ScopedThreadRef } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
+import {
+  recentSessionShortcutsPreference,
+  type RecentSessionShortcut,
+} from "@solus-mobile/features/preferences/device-preference-fields";
 
-import { environmentCatalog } from "../../connection/catalog";
+import { solus } from "../../runtime";
 import {
-  loadRecentThreadShortcuts,
-  saveRecentThreadShortcuts,
-  type RecentThreadShortcut,
-} from "../../persistence/imperative";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentThreadShells } from "../../state/threads";
-import {
-  activeThreadRef,
+  activeSessionRef as activeSessionOf,
   buildShortcutActions,
   shortcutHref,
-  withRecentThreadShortcut,
+  withRecentSessionShortcut,
 } from "./appShortcuts";
 
-export interface RecentThreadShortcutsDependencies {
-  readonly load: () => Promise<ReadonlyArray<RecentThreadShortcut>>;
-  readonly save: (recents: ReadonlyArray<RecentThreadShortcut>) => Promise<void>;
-  readonly publish: (recents: ReadonlyArray<RecentThreadShortcut>) => Promise<void>;
+export interface RecentSessionShortcutsDependencies {
+  readonly load: () => Promise<ReadonlyArray<RecentSessionShortcut>>;
+  readonly save: (recents: ReadonlyArray<RecentSessionShortcut>) => Promise<void>;
+  readonly publish: (recents: ReadonlyArray<RecentSessionShortcut>) => Promise<void>;
 }
 
-export function createRecentThreadShortcuts(dependencies: RecentThreadShortcutsDependencies) {
-  let recents: ReadonlyArray<RecentThreadShortcut> | null = null;
+export function createRecentSessionShortcuts(dependencies: RecentSessionShortcutsDependencies) {
+  let recents: ReadonlyArray<RecentSessionShortcut> | null = null;
   let persistable = false;
-  let active: RecentThreadShortcut | null = null;
-  let savedEnvironmentIds: ReadonlySet<string> | null = null;
+  let active: RecentSessionShortcut | null = null;
+  let savedHostIds: ReadonlySet<string> | null = null;
   let saveQueue: Promise<unknown> = Promise.resolve();
 
-  const commit = (next: ReadonlyArray<RecentThreadShortcut>) => {
+  const commit = (next: ReadonlyArray<RecentSessionShortcut>) => {
     recents = next;
     if (persistable) {
       saveQueue = saveQueue.then(
@@ -46,18 +42,18 @@ export function createRecentThreadShortcuts(dependencies: RecentThreadShortcutsD
     publish(next);
   };
 
-  const publish = (list: ReadonlyArray<RecentThreadShortcut>) => {
+  const publish = (list: ReadonlyArray<RecentSessionShortcut>) => {
     void dependencies.publish(list).catch((error: unknown) => {
       console.warn("[app-shortcuts] failed to update launcher shortcuts", error);
     });
   };
 
-  const isSaved = (thread: RecentThreadShortcut) =>
-    savedEnvironmentIds?.has(thread.environmentId) ?? true;
+  const isSaved = (thread: RecentSessionShortcut) =>
+    savedHostIds?.has(thread.hostId) ?? true;
 
-  const withActive = (list: ReadonlyArray<RecentThreadShortcut>) => {
+  const withActive = (list: ReadonlyArray<RecentSessionShortcut>) => {
     if (active === null || !isSaved(active)) return list;
-    const next = withRecentThreadShortcut(list, active);
+    const next = withRecentSessionShortcut(list, active);
     if (next !== list) persistable = true;
     return next;
   };
@@ -76,14 +72,14 @@ export function createRecentThreadShortcuts(dependencies: RecentThreadShortcutsD
   return {
     loaded,
     saved: () => saveQueue,
-    recordActiveThread(next: RecentThreadShortcut | null): void {
+    recordActiveThread(next: RecentSessionShortcut | null): void {
       active = next;
       if (recents === null || next === null) return;
       const updated = withActive(recents);
       if (updated !== recents) commit(updated);
     },
-    retainEnvironments(next: ReadonlySet<string>): void {
-      savedEnvironmentIds = next;
+    retainHosts(next: ReadonlySet<string>): void {
+      savedHostIds = next;
       if (recents === null) return;
       const kept = recents.filter(isSaved);
       if (kept.length !== recents.length) commit(kept);
@@ -94,42 +90,47 @@ export function createRecentThreadShortcuts(dependencies: RecentThreadShortcutsD
   };
 }
 
-let installedRecents: ReturnType<typeof createRecentThreadShortcuts> | null = null;
+let installedRecents: ReturnType<typeof createRecentSessionShortcuts> | null = null;
 
 export function republishAppShortcuts(): void {
   installedRecents?.republish();
 }
 
-const activeThreadRefAtom = Atom.make<ScopedThreadRef | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("mobile:app-shortcuts-active-thread-ref"),
-);
-
-const activeThreadShortcutAtom = Atom.make((get): RecentThreadShortcut | null => {
-  const ref = get(activeThreadRefAtom);
-  if (ref === null) return null;
-  const title = get(environmentThreadShells.threadShellAtom(ref))?.title ?? "";
-  return { environmentId: ref.environmentId, threadId: ref.threadId, title };
-}).pipe(
-  Atom.withEquality(
-    (left: RecentThreadShortcut | null, right: RecentThreadShortcut | null) =>
-      left === right ||
-      (left !== null &&
-        right !== null &&
-        left.environmentId === right.environmentId &&
-        left.threadId === right.threadId &&
-        left.title === right.title),
-  ),
-);
+let activeSessionRef: { readonly hostId: string; readonly sessionId: string } | null = null;
+let followActiveSession: (() => void) | null = null;
 
 export function recordAppShortcutNavigationState(state: NavigationState): void {
   if (Platform.OS !== "android") return;
-  const next = activeThreadRef(state);
-  const current = appAtomRegistry.get(activeThreadRefAtom);
-  if (next?.environmentId === current?.environmentId && next?.threadId === current?.threadId) {
+  const next = activeSessionOf(state);
+  if (
+    next?.hostId === activeSessionRef?.hostId &&
+    next?.sessionId === activeSessionRef?.sessionId
+  ) {
     return;
   }
-  appAtomRegistry.set(activeThreadRefAtom, next);
+  activeSessionRef = next;
+  followActiveSession?.();
+}
+
+function activeSessionShortcut(): RecentSessionShortcut | null {
+  if (activeSessionRef === null) return null;
+  const { hostId, sessionId } = activeSessionRef;
+  const title = solus.sessionList.row(threadKey(hostId, sessionId))?.title ?? "";
+  return { hostId, sessionId, title };
+}
+
+function isSameShortcut(
+  left: RecentSessionShortcut | null,
+  right: RecentSessionShortcut | null,
+): boolean {
+  return (
+    left === right ||
+    (left !== null &&
+      right !== null &&
+      left.hostId === right.hostId &&
+      left.sessionId === right.sessionId &&
+      left.title === right.title)
+  );
 }
 
 export function installAppShortcuts(navigate: (href: string) => void): () => void {
@@ -142,31 +143,46 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
   if (Platform.OS !== "android") return () => subscription.remove();
 
   let disposed = false;
-  let unsubscribe: (() => void) | undefined;
-  let unsubscribeCatalog: (() => void) | undefined;
-  let recents: ReturnType<typeof createRecentThreadShortcuts> | null = null;
+  let unsubscribeRow: (() => void) | undefined;
+  let unsubscribeHosts: (() => void) | undefined;
+  let recents: ReturnType<typeof createRecentSessionShortcuts> | null = null;
   let frame: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const startRecents = () => {
     if (disposed) return;
-    recents = createRecentThreadShortcuts({
-      load: loadRecentThreadShortcuts,
-      save: saveRecentThreadShortcuts,
+    recents = createRecentSessionShortcuts({
+      load: async () => solus.devicePreferences.get(recentSessionShortcutsPreference) ?? [],
+      save: async (list) => solus.devicePreferences.set(recentSessionShortcutsPreference, list),
       publish: (list) => QuickActions.setItems(buildShortcutActions(list)),
     });
     installedRecents = recents;
-    unsubscribe = appAtomRegistry.subscribe(
-      activeThreadShortcutAtom,
-      (active) => recents?.recordActiveThread(active),
-      { immediate: true },
-    );
-    unsubscribeCatalog = appAtomRegistry.subscribe(
-      environmentCatalog.catalogValueAtom,
-      (catalog) => {
-        if (catalog.isReady) recents?.retainEnvironments(new Set(catalog.entries.keys()));
-      },
-      { immediate: true },
-    );
+    let shown: RecentSessionShortcut | null = null;
+    const recordActive = () => {
+      const next = activeSessionShortcut();
+      if (isSameShortcut(next, shown)) return;
+      shown = next;
+      recents?.recordActiveThread(next);
+    };
+    followActiveSession = () => {
+      unsubscribeRow?.();
+      unsubscribeRow =
+        activeSessionRef === null
+          ? undefined
+          : solus.sessionList.rowChanges.subscribe(
+              threadKey(activeSessionRef.hostId, activeSessionRef.sessionId),
+              recordActive,
+            );
+      recordActive();
+    };
+    followActiveSession();
+    const retainKnownHosts = () => {
+      if (solus.registry.listState() !== "ready" || solus.registry.directoryState() !== "ready") {
+        return;
+      }
+      recents?.retainHosts(new Set(solus.registry.hosts().map((host) => host.id)));
+    };
+    unsubscribeHosts = solus.registry.changes.subscribe(retainKnownHosts);
+    retainKnownHosts();
   };
   if ("requestAnimationFrame" in globalThis) {
     frame = requestAnimationFrame(() => {
@@ -181,8 +197,9 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     if (frame !== undefined && "cancelAnimationFrame" in globalThis) cancelAnimationFrame(frame);
     if (timer !== undefined) clearTimeout(timer);
     if (installedRecents === recents) installedRecents = null;
+    followActiveSession = null;
     subscription.remove();
-    unsubscribe?.();
-    unsubscribeCatalog?.();
+    unsubscribeRow?.();
+    unsubscribeHosts?.();
   };
 }

@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, type Snippet } from "svelte";
+  import type { WorkerModelSelection } from "@solus/contracts/settings";
   import { getWorkspaceContext } from "../../contexts";
   import type { SessionDraft } from "../../contexts/workspace/session-draft.svelte";
+  import { runOnModel } from "../../contexts/workspace/run-config";
   import type { CreateTabOptions } from "../../contexts/workspace/workspace.context.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import type { PaneSurfaceProps } from "../ui/lib/pane-surface";
@@ -18,6 +20,7 @@
     class?: string;
     glyph?: boolean;
     panelClass?: string;
+    actions?: Snippet<[SessionDraft]>;
     expanded?: boolean;
     onOpen?: () => void;
   }
@@ -31,6 +34,7 @@
     class: glyphClass,
     glyph = true,
     panelClass,
+    actions,
     expanded = $bindable(false),
     onAttachFile,
     onScreenshot,
@@ -60,6 +64,12 @@
     floating?.open();
   }
 
+  export function startOnModel(text: string, selection: WorkerModelSelection): void {
+    const docked = session.drafts.openDockedDraft({ ...aim, via: "click" }, cwd);
+    docked.applyRun(runOnModel(docked.run, selection));
+    start(docked, text);
+  }
+
   export function hasUnsentDraft(): boolean {
     return hasUnsent;
   }
@@ -80,7 +90,7 @@
     const besidePage = session.hasCompanionPanes;
     const tabId = session.drafts.startSessionDraft(current.id, { via: "click", activate: !besidePage });
     if (!tabId) return null;
-    draft = null;
+    if (current === draft) draft = null;
     const started = session.sessionFor(tabId);
     if (besidePage) {
       if (started) session.openChatSurface(started.id);
@@ -128,6 +138,11 @@
       onSent={() => (expanded = false)}
       {onAttachFile}
       {onScreenshot}
+      actions={actions ? composerActions : undefined}
     />
   {/if}
 </FloatingComposer>
+
+{#snippet composerActions()}
+  {#if shown}{@render actions?.(shown)}{/if}
+{/snippet}

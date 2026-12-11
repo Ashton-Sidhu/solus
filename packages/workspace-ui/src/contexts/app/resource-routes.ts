@@ -1,5 +1,6 @@
 import type { Via } from '@solus/contracts/analytics-events'
 
+import type { PrReviewTab } from '../prs/pr-view.svelte'
 import type { PullRequestOpenTarget, WorkspaceContext } from '../workspace/workspace.context.svelte'
 import { connectionsNav, type HostPageTab } from '../../components/connections/connections-nav.svelte'
 import { pairCodeRequest } from '../../components/connections/lib/access-tab-requests.svelte'
@@ -12,12 +13,12 @@ import { noticeUnopenableSession } from '../sharing/unopenable-session'
 export type ResourceRoute =
   | { kind: 'workspace' }
   | { kind: 'chat'; workId: string; mode: 'resume' | 'new' }
-  | { kind: 'work'; workId: string; title?: string; serverId?: string; via?: Via }
+  | { kind: 'work'; workId: string; title?: string; serverId?: string; via?: Via; threadId?: string; showsReview?: boolean }
   | { kind: 'task'; taskId: string; serverId?: string }
   | { kind: 'session'; sessionId: string; serverId: string }
-  | { kind: 'pull-request'; target: PullRequestOpenTarget; serverId?: string; projectDirectory?: string }
+  | { kind: 'pull-request'; target: PullRequestOpenTarget; serverId?: string; projectDirectory?: string; tab?: PrReviewTab }
   | { kind: 'automation'; automationId: string; serverId: string }
-  | { kind: 'app'; slug: string; serverId: string }
+  | { kind: 'app'; slug: string; serverId: string; route?: string }
   | { kind: 'connections'; serverId?: string; tab?: HostPageTab; pair?: boolean }
 
 export type ResourceRouteKind = ResourceRoute['kind']
@@ -38,6 +39,8 @@ export function openResourceInWorkspace(session: WorkspaceContext, route: Resour
       return
     case 'work':
       if (route.serverId) session.worksStore.rememberHost(route.workId, route.serverId)
+      if (route.showsReview) session.worksStore.reviews.showReview(route.workId)
+      if (route.threadId) session.worksStore.showThread(route.workId, route.threadId)
       void session.openWorkModal(route.workId, route.title, { via: route.via })
       return
     case 'task':
@@ -50,13 +53,14 @@ export function openResourceInWorkspace(session: WorkspaceContext, route: Resour
       void session.prReview.openPullRequest(route.target, {
         ctx: route.projectDirectory ? session.ctxForDirectory(route.projectDirectory) : session.ctx,
         serverId: route.serverId,
+        tab: route.tab,
       })
       return
     case 'automation':
       session.openAutomations(route.automationId)
       return
     case 'app':
-      session.openApp(route.serverId, route.slug)
+      session.openApp(route.serverId, route.slug, 'companion', route.route)
       return
     case 'connections':
       if (route.serverId && route.pair) {

@@ -41,6 +41,7 @@
     statedViewport: BrowserViewport;
     active: boolean;
     maximized?: boolean;
+    watchOnly?: boolean;
     onViewport: (request: BrowserViewportRequest) => void;
     onScale: (scale: number) => void;
     onSize: (size: StageSize) => void;
@@ -57,6 +58,7 @@
     statedViewport,
     active,
     maximized = false,
+    watchOnly = false,
     onViewport,
     onScale,
     onSize,
@@ -143,6 +145,7 @@
 
   const fillViewport = new FillViewport();
   $effect(() => {
+    if (watchOnly) return;
     const request = fillViewport.update(
       pageKey, active, page.viewport, availableWidth, availableHeight,
     );
@@ -204,7 +207,7 @@
   });
 
   const resizable = $derived(
-    page.viewport.mode !== "fill" && fit.scale > 0 && !nothingRenders,
+    !watchOnly && page.viewport.mode !== "fill" && fit.scale > 0 && !nothingRenders,
   );
 
   const problemCode = $derived(
@@ -258,7 +261,7 @@
     {/if}
 
     {#if !usesNativeSurface}
-      <StreamedSurface {pageKey} {page} {active} />
+      <StreamedSurface {pageKey} {page} {active} {watchOnly} />
     {/if}
 
     {#if usesNativeSurface && page.problem?.kind === "no-surface"}
@@ -308,7 +311,7 @@
                 Reload browser
               </Button>
             {/if}
-            {#if page.problem.kind !== "surface-crashed"}
+            {#if !watchOnly && page.problem.kind !== "surface-crashed"}
               <Button size="sm" onclick={onReload}>Retry</Button>
             {/if}
             {#if page.problem.kind === "target-unreachable"}

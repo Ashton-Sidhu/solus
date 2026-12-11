@@ -1,22 +1,16 @@
-import {
-  ackOutboxOps,
-  applyOutboxOps,
-  listOutboxOps,
-  markOutboxOpsFailed,
-} from '../../sync/outbox/outbox-store'
+import { applyOutboxOps, listOutboxOps, settleOutboxOps } from '../../sync/outbox/outbox-store'
 import type { SolusServer } from '../server'
 
 export function registerOutboxHandlers(server: SolusServer): void {
-  server.register('outboxList', () => listOutboxOps())
+  server.register('outboxList', (_args, ctx) => listOutboxOps(ctx.actor))
 
-  server.register('outboxAck', (args) => {
+  server.register('outboxAck', (args, ctx) => {
     const [appliedIds, failures] = args
-    ackOutboxOps(appliedIds)
-    markOutboxOpsFailed(failures ?? [])
+    return settleOutboxOps(ctx.actor, appliedIds, failures ?? [])
   })
 
-  server.register('outboxApply', (args) => {
+  server.register('outboxApply', (args, ctx) => {
     const [ops] = args
-    return applyOutboxOps(ops)
+    return applyOutboxOps(ops, ctx.actor)
   })
 }

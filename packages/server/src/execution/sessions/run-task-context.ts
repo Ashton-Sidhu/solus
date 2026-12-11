@@ -3,12 +3,13 @@ import { dirname, join } from 'path'
 import { createLogger } from '../../logger'
 import { linkTaskSession } from '../../data/tasks/task-attachments'
 import { workingTaskOfSession } from '../../data/tasks/task-sessions'
-import { loadTask } from '../../data/tasks/task-store'
+import { readTask } from '../../data/tasks/task-store'
 import { formatTaskContext } from '../../data/tasks/task-context'
 import { ANY_ORGANIZATION, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
-import { attributionOf } from '../../admission/actor'
+import { attributionOf, type Actor } from '../../admission/actor'
 import { hostAttribution } from '../../data/stored-attribution'
-import { setForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
+import { clearForeignTaskSnapshot, setForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
+import { outboxOwnerOf } from '../../sync/outbox/outbox-store'
 import type { IssueSnapshot } from '@solus/contracts/task-types'
 import type { AgentId, PromptOptions, SessionRunInput } from '@solus/contracts/types'
 import { solusDir } from '../../platform/paths'
@@ -28,6 +29,7 @@ function csvCell(value: string | null | undefined): string {
 }
 
 export async function taskOfTurn(
+  actor: Actor,
   run: SessionRunRequest,
 ): Promise<{ id: string; title?: string } | null> {
   const { options } = run
@@ -36,18 +38,18 @@ export async function taskOfTurn(
     return { id: task.id, title: task.title }
   }
   if (options.issueId) {
-    return titledTask(options.issueId)
+    return titledTask(actor, options.issueId)
   }
   try {
     const link = await workingTaskOfSession(ANY_ORGANIZATION, run.sessionId)
-    return link ? await titledTask(link.issueId) : null
+    return link ? await titledTask(actor, link.issueId) : null
   } catch {
     return null
   }
 }
 
-async function titledTask(taskId: string): Promise<{ id: string; title?: string }> {
-  const task = await loadTask(taskId).catch(() => null)
+async function titledTask(actor: Actor, taskId: string): Promise<{ id: string; title?: string }> {
+  const task = await readTask(actor, taskId).catch(() => null)
   return task ? { id: taskId, title: task.title } : { id: taskId }
 }
 
@@ -65,17 +67,18 @@ export async function linkPreparedTask(run: SessionRunRequest, sessionId: string
 }
 
 export async function taskSystemContext(
+  actor: Actor,
   taskId: string,
   shipped: IssueSnapshot | null,
   sessionId: string,
 ): Promise<string> {
   if (shipped && shipped.details.task.id === taskId) {
-    setForeignTaskSnapshot(sessionId, shipped)
+    await setForeignTaskSnapshot(sessionId, shipped, await outboxOwnerOf(actor, sessionId))
     return formatTaskContext(shipped.details.task)
   }
-  setForeignTaskSnapshot(sessionId, null)
+  clearForeignTaskSnapshot(sessionId)
   try {
-    const task = await loadTask(taskId)
+    const task = await readTask(actor, taskId)
     if (!task) throw new Error('this host has no copy of the task')
     return formatTaskContext(task)
   } catch (err) {

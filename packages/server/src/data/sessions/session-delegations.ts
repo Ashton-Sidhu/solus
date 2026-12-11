@@ -22,6 +22,14 @@ const parentRowSchema = z.object({
   delegation_depth: z.number().nullable(),
 })
 
+const parentSessionRowSchema = z.object({ parent_session_id: z.string().nullable() })
+
+export function indexedParentSessionId(sessionId: string, db: DatabaseSync = getDb()): string | null {
+  const row = db.prepare('SELECT parent_session_id FROM transcript_index WHERE session_id = ?')
+    .get(activeThreadOf(sessionId, db) ?? sessionId)
+  return parentSessionRowSchema.nullish().parse(row)?.parent_session_id ?? null
+}
+
 export type SessionChildColumns = Pick<SessionDelegationColumns, 'parentSessionId' | 'rootSessionId' | 'depth'>
 
 export function childColumnsFor(parentSessionId: string, db: DatabaseSync = getDb()): SessionChildColumns {

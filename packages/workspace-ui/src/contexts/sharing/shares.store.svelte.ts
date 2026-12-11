@@ -11,7 +11,6 @@ import { uplinkAccountSource } from '@solus/client-core/uplink-account'
 import { workspaceFor, workspaceTarget } from '@solus/client-core/workspace-registry'
 import { serversStore } from '../connections/servers.store.svelte'
 import { toasts } from '../../lib/toasts'
-import { notificationsStore } from '../notifications/notifications.store.svelte'
 import { hostLinkContext, linkPresentation, sameScope, scopeOf, scopeRequestFor, withPersonRole, withoutPerson, type GuestLinkContext, type ShareScope } from '../../components/sharing/lib/share-rows'
 import { provideResourceRoles } from './resource-roles'
 import { accountStore } from '../account/account.store.svelte'
@@ -89,7 +88,7 @@ export class SharesStore {
       }
       const me = this.identities.get(serverId)?.userId
       if (me && change.removedUserIds.includes(me)) {
-        if (notificationsStore.wants('share_revoked')) toasts.info(change.changedBy ? `Access removed by ${change.changedBy.displayName}` : 'Access removed')
+        if (change.resource.kind !== 'session') toasts.info(change.changedBy ? `Access removed by ${change.changedBy.displayName}` : 'Access removed')
         this.lists.delete(key)
       }
     })

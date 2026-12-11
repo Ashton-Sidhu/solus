@@ -4,9 +4,9 @@ import type {
   NativeStackNavigationOptions,
 } from "@react-navigation/native-stack";
 import { useGT } from "gt-react-native";
-import { isValidElement, useEffect, useRef } from "react";
+import { isValidElement, useEffect, useRef, useSyncExternalStore } from "react";
 import { StyleSheet } from "react-native";
-import { KeyboardController, useKeyboardState } from "react-native-keyboard-controller";
+import { KeyboardController, KeyboardEvents } from "react-native-keyboard-controller";
 import { isDuoDevice } from "../lib/device-type";
 import { useMobileNavigationTheme } from "../lib/useMobileNavigationTheme";
 import { useDeviceType, useNativeLayoutMetrics } from "./native-layout-metrics";
@@ -149,6 +149,22 @@ function convertItems(items: NativeStackHeaderItem[], prefix: string): HeaderIte
   });
 }
 
+const KEYBOARD_STATE_EVENTS = ["keyboardWillShow", "keyboardDidShow", "keyboardDidHide"] as const;
+function subscribeKeyboardState(onChange: () => void) {
+  const subscriptions = KEYBOARD_STATE_EVENTS.map((event) =>
+    KeyboardEvents.addListener(event, onChange),
+  );
+  return () => {
+    for (const subscription of subscriptions) subscription.remove();
+  };
+}
+function subscribeNoKeyboardState() {
+  return () => {};
+}
+function readNoKeyboard() {
+  return false;
+}
+
 export function V5StackHeader(props: {
   readonly options: Options;
   readonly canGoBack: boolean;
@@ -161,7 +177,14 @@ export function V5StackHeader(props: {
   const theme = useMobileNavigationTheme();
   const nativeMetrics = useNativeLayoutMetrics();
   const deviceType = useDeviceType();
-  const keyboardVisible = useKeyboardState((state) => state.isVisible);
+  const showsKeyboardDismiss =
+    nativeMetrics !== null &&
+    nativeMetrics.verticalBarEdge !== "none" &&
+    (props.column !== "primary" || nativeMetrics.horizontalSizeClass === "compact");
+  const keyboardVisible = useSyncExternalStore(
+    showsKeyboardDismiss ? subscribeKeyboardState : subscribeNoKeyboardState,
+    showsKeyboardDismiss ? KeyboardController.isVisible : readNoKeyboard,
+  );
   const searchRef = useRef<SearchBarCommands>(null);
   const itemProps = { tintColor: options.headerTintColor, canGoBack: props.canGoBack };
   const leading = convertItems(options.unstable_headerLeftItems?.(itemProps) ?? [], "leading");
@@ -248,12 +271,7 @@ export function V5StackHeader(props: {
       trailing.push({ type: "spacer", id: "compose-group", sizing: "fixed", width: 8 });
     trailing.push(compose);
   }
-  if (
-    keyboardVisible &&
-    nativeMetrics &&
-    nativeMetrics.verticalBarEdge !== "none" &&
-    (props.column !== "primary" || nativeMetrics.horizontalSizeClass === "compact")
-  ) {
+  if (keyboardVisible) {
     trailing.unshift(
       {
         type: "item",
@@ -279,7 +297,6 @@ export function V5StackHeader(props: {
       : undefined;
   const searchOptions = options.headerSearchBarOptions;
   const autofocusRef = searchOptions?.ref ?? searchRef;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- schedules a frame to focus the native SearchBar once after the header mounts, since iOS ignores autoFocus
   useEffect(() => {
     if (!searchOptions?.autoFocus) return;
     const frame = requestAnimationFrame(() => autofocusRef.current?.focus());

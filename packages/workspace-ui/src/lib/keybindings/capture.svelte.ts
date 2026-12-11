@@ -13,52 +13,60 @@ function heldModifiers(e: KeyboardEvent): string[] {
   return formatCombo(combo).slice(0, -1)
 }
 
+interface CaptureActions {
+  commit: (combo: KeyCombo) => void
+  remove?: () => void
+}
+
 class BindingCapture {
   id = $state<string | null>(null)
-  private held = $state<string[]>([])
-  private commit: ((combo: KeyCombo) => void) | null = null
-  private listener: ((e: KeyboardEvent) => void) | null = null
+  heldKeys = $state.raw<string[]>([])
+  private actions: CaptureActions | null = null
+  private readonly onKeydown = (e: KeyboardEvent): void => this.handle(e)
+  private readonly onKeyup = (e: KeyboardEvent): void => { this.heldKeys = heldModifiers(e) }
 
-  start(id: string, commit: (combo: KeyCombo) => void): void {
+  start(id: string, actions: CaptureActions): void {
     this.detach()
     this.id = id
-    this.held = []
-    this.commit = commit
-    this.listener = (e) => this.handle(e)
-    window.addEventListener('keydown', this.listener, { capture: true })
+    this.heldKeys = []
+    this.actions = actions
+    window.addEventListener('keydown', this.onKeydown, { capture: true })
+    window.addEventListener('keyup', this.onKeyup, { capture: true })
   }
 
   cancel(): void {
     this.detach()
     this.id = null
-    this.held = []
-  }
-
-  get pendingText(): string {
-    return this.held.length > 0 ? this.held.join(' ') : 'Press keys'
+    this.heldKeys = []
   }
 
   private detach(): void {
-    if (this.listener) window.removeEventListener('keydown', this.listener, { capture: true })
-    this.listener = null
-    this.commit = null
+    window.removeEventListener('keydown', this.onKeydown, { capture: true })
+    window.removeEventListener('keyup', this.onKeyup, { capture: true })
+    this.actions = null
   }
 
   private handle(e: KeyboardEvent): void {
     e.preventDefault()
     e.stopImmediatePropagation()
+    if (e.repeat) return
     if (e.code === 'Escape') {
       this.cancel()
       return
     }
-    const combo = comboFromEvent(e)
-    if (!combo) {
-      this.held = heldModifiers(e)
+    const actions = this.actions
+    if (e.code === 'Backspace' && heldModifiers(e).length === 0 && actions?.remove) {
+      this.cancel()
+      actions.remove()
       return
     }
-    const commit = this.commit
+    const combo = comboFromEvent(e)
+    if (!combo) {
+      this.heldKeys = heldModifiers(e)
+      return
+    }
     this.cancel()
-    commit?.(combo)
+    actions?.commit(combo)
   }
 }
 

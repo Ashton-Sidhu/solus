@@ -27,6 +27,7 @@
     onDispatch: (text: string, delivery: PromptDelivery) => boolean;
     onDispatchInBackground?: (text: string) => boolean;
     onSent?: () => void;
+    actions?: Snippet;
     projectPickerOpen?: boolean;
     projectPickerAnchor?: HTMLElement | null;
   }
@@ -43,6 +44,7 @@
     onDispatch,
     onDispatchInBackground,
     onSent,
+    actions,
     projectPickerOpen = $bindable(false),
     projectPickerAnchor = null,
     onAttachFile,
@@ -113,6 +115,7 @@
         chatSourceId={!destinationFixed && isChatRun(draft.run) ? draft.id : null}
       >
         {#snippet trailingActions()}
+          {@render actions?.()}
           <PromptStashButton
             sourceId={draft.id}
             serverId={runHost(draft.run) ?? session.fallbackServerId ?? LOCAL_SERVER_ID}

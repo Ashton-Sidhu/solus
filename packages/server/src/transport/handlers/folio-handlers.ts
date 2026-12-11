@@ -1,11 +1,13 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { z } from 'zod'
-import type { SolusServer } from '../server'
+import type { RpcMethod } from '@solus/contracts/rpc'
+import { RpcAccessError } from '../../admission/access-policy'
+import type { HandlerCtx, SolusServer } from '../server'
 import { duplicateWork, loadWork } from '../../data/works/works'
 import { Work } from '../../data/works/work'
 import { expandHome } from '../../files/host-path'
-import { applyWorkComment, loadWorkAnnotations } from '../../data/works/work-annotations'
+import { applyWorkComment, readWorkAnnotations } from '../../data/works/work-annotations'
 import { workCommentCommandSchema, type CommentActor } from '@solus/contracts/comment-commands'
 import { attributionOf, ownerKeyOf, type Actor } from '../../admission/actor'
 import { isHostAdmin, recordScopeOf } from '../../admission/principal'
@@ -14,6 +16,16 @@ import { linkWorkToSessionTasks } from '../../data/works/work-tasks'
 import { createLogger } from '../../logger'
 
 const log = createLogger('main', 'folio-handlers')
+
+function hiddenWork(method: RpcMethod, ctx: HandlerCtx): RpcAccessError {
+  return new RpcAccessError(method, ctx.principal.kind, 'This work is not shared with you')
+}
+
+export async function readableWork(method: RpcMethod, ctx: HandlerCtx, workId: string): Promise<Work> {
+  const work = await Work.openFor(ctx.actor, workId)
+  if (!work) throw hiddenWork(method, ctx)
+  return work
+}
 
 export function registerFolioHandlers(server: SolusServer, deps: { shares?: ShareManager } = {}): void {
   server.register('duplicateWork', async (args, ctx) => {
@@ -45,7 +57,9 @@ export function registerFolioHandlers(server: SolusServer, deps: { shares?: Shar
 
   server.register('loadWorkAnnotations', async (args, ctx) => {
     const [workId] = args
-    return loadWorkAnnotations(recordScopeOf(ctx.principal), workId)
+    const annotations = await readWorkAnnotations(ctx.actor, workId)
+    if (!annotations) throw hiddenWork('loadWorkAnnotations', ctx)
+    return annotations
   })
 
   const commentActor = async (actor: Actor, workId: string): Promise<CommentActor> => ({
@@ -77,12 +91,12 @@ export function registerFolioHandlers(server: SolusServer, deps: { shares?: Shar
 
   server.register('loadWorkRevisions', async (args, ctx) => {
     const [id] = args
-    return (await Work.byId(recordScopeOf(ctx.principal), id)).revisions()
+    return (await readableWork('loadWorkRevisions', ctx, id)).revisions()
   })
 
   server.register('loadWorkRevision', async (args, ctx) => {
     const [id, revisionId] = args
-    return (await Work.byId(recordScopeOf(ctx.principal), id)).revision(z.number().int().parse(revisionId))
+    return (await readableWork('loadWorkRevision', ctx, id)).revision(z.number().int().parse(revisionId))
   })
 
   server.register('restoreWorkRevision', async (args, ctx) => {

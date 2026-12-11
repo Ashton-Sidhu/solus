@@ -4,8 +4,10 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
-import { CLIENT_ASSERTION_TYPE, SOLUS_API_AUDIENCE, hostDelegationTokenResponseSchema } from '@solus/contracts/uplink'
+import { httpClient } from '@solus/client-core/http-request'
+import { cloudApi, valueOf } from '@solus/client-core/sdk/cloud-api'
+import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
+import { CLIENT_ASSERTION_TYPE, SOLUS_API_AUDIENCE } from '@solus/contracts/uplink'
 import { clientCredential } from '@solus/server/host/host-credential'
 import { LabClient } from '../../src/client'
 import { cloudKeepsSessions, hostKeyOf, ownedRegisteredHost, removeHost } from '../../src/cloud-fixtures'
@@ -44,7 +46,7 @@ async function statusOf(call: Promise<unknown>): Promise<number | string> {
     await call
     return 200
   } catch (error) {
-    return error instanceof WorkspaceRequestError ? error.status : String(error)
+    return error instanceof ApiRequestError ? error.status : String(error)
   }
 }
 
@@ -57,11 +59,9 @@ async function machineApiToken(ctx: CloudScenarioContext, machine: CloudHost, ho
     method: 'POST', headers: { accept: 'application/json', connection: 'close' },
     body: new URLSearchParams({ grant_type: 'client_credentials', resource: 'urn:solus:control', scope: 'host:link', client_id: key.clientId, client_assertion_type: CLIENT_ASSERTION_TYPE, client_assertion: await credential.assertion(tokenEndpoint) }),
   })
-  const token = await fetch(`${ctx.stack.origin}/v1/hosts/${hostId}/delegation-token`, {
-    method: 'POST', headers: { authorization: `Bearer ${controlTokenSchema.parse(await control.json()).access_token}`, 'content-type': 'application/json', accept: 'application/json', connection: 'close' },
-    body: JSON.stringify({ userId, organizationId, resource: SOLUS_API_AUDIENCE }),
-  })
-  return hostDelegationTokenResponseSchema.parse(await token.json()).access_token
+  const { access_token: controlToken } = controlTokenSchema.parse(await control.json())
+  const cloud = cloudApi(httpClient({ baseUrl: ctx.stack.origin, token: async () => controlToken, headers: () => ({ connection: 'close' }) }))
+  return valueOf(await cloud.createHostDelegationToken({ path: { hostId }, body: { userId, organizationId, resource: SOLUS_API_AUDIENCE } })).accessToken
 }
 
 // oxlint-disable-next-line eslint/complexity -- One lifecycle owns both machines and every stage of this proof.
@@ -81,7 +81,7 @@ export default cloudModeScenario('move session: a personal session moves to an o
   const aliceApi = apiClient(ctx, alice, lab)
   const bobApi = apiClient(ctx, bob, lab)
   const personal = `person:${alice.persona.userId}`
-  const texts = async (client: LabClient) => JSON.stringify((await client.api.request('listSessionMessages', { id: sessionId, query: { limit: 50 } })).items)
+  const texts = async (client: LabClient) => JSON.stringify((await client.api.listSessionMessages({ path: { sessionId }, query: { limit: 50 } })).items)
 
   ctx.step('alice runs two turns on her computer')
   const cloneA = cloneFor(a.host, project, 'computer')
@@ -94,7 +94,7 @@ export default cloudModeScenario('move session: a personal session moves to an o
   await a.owner.rpc('prompt', promptContext(sessionId, cloneA, THREAD), { prompt: '__MOCK_SLOW__ second turn', clientPromptId: `${sessionId}-2` })
   const running = await ctx.until(rows, (found) => found[0]?.running_host_id === a.hostId, 20_000)
   ctx.check('the cloud knows that the session runs', running[0]?.running_host_id === a.hostId, JSON.stringify(running))
-  const whileRunning = await statusOf(aliceApi.records.sessionMove(sessionId))
+  const whileRunning = await statusOf(aliceApi.records.sessionMove(sessionId, lab))
   ctx.check('a session that runs does not move (409)', whileRunning === 409, String(whileRunning))
   const before = await ctx.until(rows, (found) => found[0]?.synced_turn === 2 && found[0].running_host_id === null, 60_000)
   ctx.check('the cloud has both turns', before[0]?.synced_turn === 2, JSON.stringify(before))
@@ -108,8 +108,7 @@ export default cloudModeScenario('move session: a personal session moves to an o
   if (!status.registration.registered) throw new Error('The machine did not register')
   const machineId = status.registration.registration.hostId
   ctx.defer('alice removes the machine', async () => {
-    const removed = await removeHost(ctx.stack, alice, machineId)
-    if (removed !== 204 && removed !== 404) throw new Error(`Remove host answered ${removed}`)
+    await removeHost(ctx.stack, alice, machineId)
   })
   const onMachine = hostClient(machine, alice, machineId, { asOwner: false, organizationId: lab })
   const bobOnMachine = hostClient(machine, bob, machineId, { asOwner: false, organizationId: lab, organizationRole: 'member' })
@@ -122,22 +121,22 @@ export default cloudModeScenario('move session: a personal session moves to an o
   const delegated = await machineApiToken(ctx, machine, machineId, alice.persona.userId, lab)
   const byMachine = apiClient(ctx, alice, lab, async () => delegated)
   ctx.check('the machine reads the organization with its token for alice', await statusOf(byMachine.records.sessionRecordList({ scope: 'all' })) === 200)
-  ctx.check('the machine cannot move her session (403)', await statusOf(byMachine.records.sessionMove(sessionId)) === 403)
-  ctx.check('bob cannot move it (404)', await statusOf(bobApi.records.sessionMove(sessionId)) === 404)
-  ctx.check('an unknown session answers 404', await statusOf(aliceApi.records.sessionMove(randomUUID())) === 404)
+  ctx.check('the machine cannot move her session (403)', await statusOf(byMachine.records.sessionMove(sessionId, lab)) === 403)
+  ctx.check('bob cannot move it (404)', await statusOf(bobApi.records.sessionMove(sessionId, lab)) === 404)
+  ctx.check('an unknown session answers 404', await statusOf(aliceApi.records.sessionMove(randomUUID(), lab)) === 404)
   ctx.check('it is still personal', rows()[0]?.cloud_scope === personal)
 
   ctx.step('her computer goes off, then she moves the session')
   a.owner.close()
   await a.host.stop()
-  const moved = await aliceApi.records.sessionMove(sessionId)
+  const moved = await aliceApi.records.sessionMove(sessionId, lab)
   ctx.check('the organization owns it and alice stays its owner', moved.organizationId === lab && moved.ownerKey === alice.persona.userId, JSON.stringify({ organizationId: moved.organizationId, ownerKey: moved.ownerKey }))
   ctx.check('the cloud copy moved, with its head', rows().length === 1 && rows()[0]?.cloud_scope === `organization:${lab}` && rows()[0]?.head === before[0]?.head, JSON.stringify(rows()))
   for (const table of ['session_transcripts', 'session_turn_diffs', 'session_digests', 'session_executions', 'session_artifact_copies', 'session_records']) {
     const scopes = scopesOf(table)
     ctx.check(`${table} has no personal row left`, scopes.every((scope) => scope === lab), scopes.join() || 'no rows')
   }
-  ctx.check('a second move changes nothing', await statusOf(aliceApi.records.sessionMove(sessionId)) === 200 && rows().length === 1)
+  ctx.check('a second move changes nothing', await statusOf(aliceApi.records.sessionMove(sessionId, lab)) === 200 && rows().length === 1)
   ctx.check('it left her personal list', !(await aliceApi.records.sessionCloudList([sessionId])).length)
   ctx.check('alice reads the conversation in the organization', (await texts(aliceApi)).includes('first turn'))
   ctx.check('bob does not see it', await bobApi.records.sessionRecordGet(sessionId) === null && !(await bobApi.records.sessionRecordList({ scope: 'all' })).records.some((row) => row.sessionId === sessionId))

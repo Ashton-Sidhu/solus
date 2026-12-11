@@ -39,7 +39,7 @@ import {
   appPublishRequestSchema,
   appTailscaleKeySetRequestSchema,
 } from '@solus/contracts/app-deployments'
-import { ANY_ORGANIZATION } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
 import type { AppDeployPreflights } from '../../apps/app-deploy-preflight'
 import type { AppModelCalls } from '../../apps/app-model-calls'
 import type { AppSchedules } from '../../apps/app-schedules'
@@ -51,7 +51,7 @@ import type { AppDeployments } from '../../apps/deployments/app-deployments'
 import type { HostedAppContainers } from '../../apps/deployments/hosted-app-containers'
 import { setTailscaleAuthKey } from '../../apps/deployments/tailscale-key'
 import { linkSessionItem, readAppSessionLinks, unlinkAppSession } from '../../data/sessions/session-links'
-import { getSessionRecords } from '../../data/sessions/session-records'
+import { readVisibleSessionRecords } from '../../data/sessions/session-records'
 import { hostAttribution } from '../../data/stored-attribution'
 import { workspaceToolContext } from '../../data/workspace/tool-context'
 import type { SolusServer } from '../server'
@@ -246,28 +246,28 @@ export function registerAppHandlers(server: SolusServer, { apps, schedules, webh
 
   server.register('appSessions', async ([input], ctx): Promise<AppSessionLink[]> => {
     const app = await apps.record(ctx, appRequestSchema.parse(input).appId)
-    return appSessionLinks(app.id)
+    return appSessionLinks(ctx.actor, app.id)
   })
   server.register('appSessionLink', async ([input], ctx): Promise<AppSessionLink[]> => {
     const request = appSessionRequestSchema.parse(input)
     const app = await apps.record(ctx, request.appId)
-    const home = await workspaceToolContext(request.sessionId)
+    const home = await workspaceToolContext(request.sessionId, ctx.principal)
     if (home.remote || home.context.home.kind !== 'local') throw new Error('An app cannot be linked to an organization session yet.')
     const { user } = ctx.actor
     await linkSessionItem(request.sessionId, { target: { kind: 'app', targetId: app.id, hostId: home.context.home.hostId }, title: app.name }, user ? { kind: 'user', user } : hostAttribution())
-    return appSessionLinks(app.id)
+    return appSessionLinks(ctx.actor, app.id)
   })
   server.register('appSessionUnlink', async ([input], ctx): Promise<AppSessionLink[]> => {
     const request = appSessionRequestSchema.parse(input)
     const app = await apps.record(ctx, request.appId)
     await unlinkAppSession(app.id, request.sessionId)
-    return appSessionLinks(app.id)
+    return appSessionLinks(ctx.actor, app.id)
   })
 }
 
-async function appSessionLinks(appId: string): Promise<AppSessionLink[]> {
+async function appSessionLinks(actor: Actor, appId: string): Promise<AppSessionLink[]> {
   const links = await readAppSessionLinks(appId)
-  const sessions = await getSessionRecords(ANY_ORGANIZATION, links.map((link) => link.sessionId))
+  const sessions = await readVisibleSessionRecords(actor, links.map((link) => link.sessionId))
   return links.map((link) => {
     const session = sessions.get(link.sessionId)
     return {

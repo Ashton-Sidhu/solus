@@ -1,10 +1,10 @@
 import { once } from 'node:events'
-import { connect, createServer, type AddressInfo } from 'node:net'
+import { connect, createServer } from 'node:net'
 import { foundHostsOf, joinHosts, type CatalogAnswers } from '@solus/client-core/host-join'
 import type { FoundHostAnswer } from '@solus/contracts/settings'
-import { directoryResponseSchema, type DirectoryHost } from '@solus/contracts/uplink'
+import type { DirectoryHost } from '@solus/contracts/uplink'
 import { cloudModeScenario } from '../../src/cloud-mode'
-import { accountApi, asSignedIn, localRpc, removeHost } from '../../src/cloud-fixtures'
+import { asSignedIn, directory, localRpc, removeHost } from '../../src/cloud-fixtures'
 import { hostClient, localOwnerClient, registerHost } from '../../src/cloud-sign-in'
 
 const SITE_ORIGIN = 'https://app.lab.example'
@@ -33,8 +33,9 @@ async function startFunnel(localUrl: string): Promise<{ url: string; close(): vo
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  const { port } = server.address() as AddressInfo
-  return { url: `http://127.0.0.1:${port}`, close: () => server.close() }
+  const address = server.address()
+  if (!(address instanceof Object)) throw new Error('The relay has no port.')
+  return { url: `http://127.0.0.1:${address.port}`, close: () => server.close() }
 }
 
 export default cloudModeScenario('address-sharing: ask, share, find, connect, withdraw', async (ctx) => {
@@ -42,8 +43,7 @@ export default cloudModeScenario('address-sharing: ask, share, find, connect, wi
   const alice = await ctx.signIn('alice')
   const host = await ctx.bootHost()
   const listed = async (): Promise<DirectoryHost> => {
-    const response = await accountApi(ctx.stack, alice, '/v1/hosts')
-    const entry = directoryResponseSchema.parse(await response.json()).hosts.find((candidate) => candidate.hostId === hostId)
+    const entry = (await directory(ctx.stack, alice)).find((candidate) => candidate.hostId === hostId)
     if (!entry) throw new Error('The directory does not list the host')
     return entry
   }
@@ -53,8 +53,7 @@ export default cloudModeScenario('address-sharing: ask, share, find, connect, wi
   if (!status.registration.registered) throw new Error('The host did not register')
   const hostId = status.registration.registration.hostId
   ctx.defer('alice removes the host from her account', () => asSignedIn(ctx, alice, async (signedIn) => {
-    const removed = await removeHost(ctx.stack, signedIn, hostId)
-    if (removed !== 204 && removed !== 404) throw new Error(`Remove host answered ${removed}`)
+    await removeHost(ctx.stack, signedIn, hostId)
   }))
   await localRpc(host, persona, 'configUpdate', { publicAddress: ADDRESS })
   const unasked = await localRpc(host, persona, 'hostAddressSharingGet')
@@ -70,7 +69,7 @@ export default cloudModeScenario('address-sharing: ask, share, find, connect, wi
   ctx.check('the site asks before it connects', foundHostsOf(siteCatalog(withAddress), new Set(), SITE_ORIGIN)[0]?.isReachable === true && joinHosts(siteCatalog(withAddress), 0, SITE_ORIGIN).length === 0)
   ctx.check('Connect gives the site the address to dial', joinHosts(siteCatalog(withAddress, 'connect'), 0, SITE_ORIGIN)[0]?.routes[0]?.url === ADDRESS)
   const carol = await ctx.signIn('carol')
-  const carolHosts = directoryResponseSchema.parse(await (await accountApi(ctx.stack, carol, '/v1/hosts')).json()).hosts
+  const carolHosts = await directory(ctx.stack, carol)
   ctx.check('another person does not see it', !carolHosts.some((entry) => entry.hostId === hostId))
 
   ctx.step('alice connects from another client with only her sign-in')

@@ -3,10 +3,9 @@ import { useMemo } from "react";
 import {
   assistantCitationLabel,
   parseAssistantCitationHref,
-} from "@t3tools/shared/assistantCitations";
+} from "@solus-mobile/lib/shared/assistantCitations";
 import { Image } from "react-native";
 import type { LinkPillContent, MarkdownStyle } from "react-native-enriched-markdown";
-import type { ComposerContextRecord } from "@t3tools/contracts";
 import type { MessageResolver } from "../i18n/messages";
 import { contextChipAccent, contextChipPresentation } from "../lib/composerChipPresentation";
 import { CONTEXT_CHIP_ICON_SOURCES } from "../lib/contextChipIcons.generated";
@@ -26,8 +25,8 @@ import {
   enrichedModelReference,
   enrichedSkillReference,
   enrichedThreadLinkPresentation,
+  type MarkdownContextRecord,
 } from "../lib/enrichedLinkPresentation";
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 
 function chipCustomization(
   chip: ReturnType<typeof enrichedContextLinkPresentation>,
@@ -42,7 +41,7 @@ function chipCustomization(
 
 export function enrichedContextLinkCustomization(
   href: string,
-  records?: ReadonlyArray<ComposerContextRecord>,
+  records?: ReadonlyArray<MarkdownContextRecord>,
   resolve?: MessageResolver,
 ) {
   return chipCustomization(enrichedContextLinkPresentation(href, records, resolve));
@@ -52,18 +51,6 @@ export function enrichedThreadLinkCustomization(href: string) {
   return chipCustomization(enrichedThreadLinkPresentation(href));
 }
 
-export function withChipIcon(
-  customization: MarkdownLinkCustomization | undefined,
-  iconUri: string | undefined,
-): MarkdownLinkCustomization | undefined {
-  return iconUri && customization?.chip
-    ? {
-        ...customization,
-        icon: { uri: iconUri },
-        chip: { ...customization.chip, tintsIcon: false },
-      }
-    : customization;
-}
 
 function presentation(
   url: string,
@@ -83,7 +70,7 @@ function presentation(
   const skill = enrichedSkillReference(url, props.skills);
   if (skill)
     return {
-      label: formatProviderSkillDisplayName(skill),
+      label: skill.displayName?.trim() || skill.name,
       icon: CONTEXT_CHIP_ICON_SOURCES.skill,
       chip: { accent: contextChipPresentation("skill").accent, tintsIcon: true },
     };

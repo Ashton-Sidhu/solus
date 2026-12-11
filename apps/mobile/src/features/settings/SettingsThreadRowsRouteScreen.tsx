@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   MOBILE_DEFAULT_STORED_LAYOUT,
   SIDEBAR_ROW_ITEMS,
@@ -15,9 +14,7 @@ import {
   type SidebarRowItemForm,
   type SidebarRowLayout,
   type SidebarRowToken,
-} from "@t3tools/client-runtime/thread-row-layout";
-import { EnvironmentId, ProviderDriverKind } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+} from "@solus-mobile/lib/client/threadRowLayout";
 import { useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -30,9 +27,10 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { Sheet } from "../../components/ui/Sheet";
 import { cn } from "../../lib/cn";
 import { relativeTime } from "../../lib/time";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { presentThreadPr } from "../../state/thread-pr-presentation";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { sessionRowLayoutPreference } from "@solus-mobile/features/preferences/device-preference-fields";
+import { solus } from "../../runtime";
+import { presentSessionPullRequests } from "../threads/session-pull-requests";
 import { STATE_GLYPHS } from "../threads/state-marks";
 import {
   ThreadRowLines,
@@ -47,7 +45,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { ThreadRowLayoutLanes } from "./ThreadRowLayoutLanes";
 
-const SAMPLE_ENVIRONMENT_ID = EnvironmentId.make("thread-rows-sample");
+const SAMPLE_ENVIRONMENT_ID = "thread-rows-sample";
 const SAMPLE_NOW = Date.parse("2026-01-02T12:00:00Z");
 const HOUR = 3_600_000;
 
@@ -71,23 +69,34 @@ function useSampleContent() {
     },
     branch: "fix/host-selection",
     issues: [{ displayKey: "#41" }, { displayKey: "#42" }],
-    pr: presentThreadPr(
-      {
-        number: 18642,
-        title,
-        url: "https://example.com/pull/18642",
-        baseRef: "main",
-        headRef: "fix/host-selection",
-        state: "merged",
-      },
-      null,
+    pr: presentSessionPullRequests(
+      [
+        {
+          sessionId: "thread-rows-sample",
+          repository: "example.com/solus/solus",
+          number: 18642,
+          url: "https://example.com/pull/18642",
+          title,
+          source: "branch",
+          linkedAt: SAMPLE_NOW,
+          snapshot: {
+            number: 18642,
+            url: "https://example.com/pull/18642",
+            title,
+            state: "merged",
+            draft: false,
+            updatedAt: new Date(SAMPLE_NOW).toISOString(),
+            baseRepo: { host: "example.com", owner: "solus", repo: "solus" },
+          },
+        },
+      ],
       m,
     ),
     environmentLabel: gt("Studio Mac", { $context: "sample machine name" }),
     environmentMachine: "laptop",
     agents: {
       instance: {
-        driverKind: ProviderDriverKind.make("codex"),
+        driverKind: "codex",
         displayName: "Codex",
         showBadge: false,
       },
@@ -144,15 +153,13 @@ function PictureChoice(props: {
   readonly label: string;
   readonly picture: ReactNode;
   readonly selected: boolean;
-  readonly disabled: boolean;
   readonly onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="radio"
       accessibilityLabel={props.label}
-      accessibilityState={{ checked: props.selected, disabled: props.disabled }}
-      disabled={props.disabled}
+      accessibilityState={{ checked: props.selected }}
       onPress={props.onPress}
       className={cn(
         "flex-1 justify-between gap-3 rounded-[22px] border-2 bg-grouped-card p-3 active:opacity-70",
@@ -218,28 +225,25 @@ function HeightSketch(props: { readonly sameHeight: boolean }) {
 export function SettingsThreadRowsRouteScreen() {
   const gt = useGT();
   const insets = useSafeAreaInsets();
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const ready = AsyncResult.isSuccess(preferences) && !preferences.waiting;
-  const save = useAtomCommand(saveMobilePreferences);
+  const stored = useDevicePreference(solus.devicePreferences, sessionRowLayoutPreference);
   const sample = useSampleContent();
   const [dragging, setDragging] = useState(false);
   const [formKey, setFormKey] = useState<string | null>(null);
-  const layout = resolveSidebarRowLayout(
-    AsyncResult.isSuccess(preferences) ? (preferences.value.threadRowLayout ?? {}) : {},
-    MOBILE_DEFAULT_STORED_LAYOUT,
-  );
+  const layout = resolveSidebarRowLayout(stored ?? {}, MOBILE_DEFAULT_STORED_LAYOUT);
   const rowLayout = withoutSidebarRowItem(layout, "terminals");
   const edit = (change: (current: SidebarRowLayout) => SidebarRowLayout) => {
-    void save({
-      transform: (current) => ({
-        threadRowLayout: storedSidebarRowLayout(
-          change(
-            resolveSidebarRowLayout(current.threadRowLayout ?? {}, MOBILE_DEFAULT_STORED_LAYOUT),
+    solus.devicePreferences.set(
+      sessionRowLayoutPreference,
+      storedSidebarRowLayout(
+        change(
+          resolveSidebarRowLayout(
+            solus.devicePreferences.get(sessionRowLayoutPreference) ?? {},
+            MOBILE_DEFAULT_STORED_LAYOUT,
           ),
-          MOBILE_DEFAULT_STORED_LAYOUT,
         ),
-      }),
-    });
+        MOBILE_DEFAULT_STORED_LAYOUT,
+      ),
+    );
   };
   const sameHeight = layout.keepLines.length > 0;
   const formItem = formKey ? findSidebarRowToken(layout, formKey) : null;
@@ -297,7 +301,6 @@ export function SettingsThreadRowsRouteScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt("Add spacer")}
-              disabled={!ready}
               onPress={() =>
                 edit(
                   (current) =>
@@ -305,7 +308,6 @@ export function SettingsThreadRowsRouteScreen() {
                 )
               }
               className="-my-4 flex-row items-center gap-1 px-2 py-4 active:opacity-60"
-              style={{ opacity: ready ? 1 : 0.4 }}
             >
               <SymbolView name="plus" size={14} tintColorClassName="accent-primary-text" />
               <Text className="font-t3-medium text-primary-text">
@@ -319,7 +321,6 @@ export function SettingsThreadRowsRouteScreen() {
         >
           <ThreadRowLayoutLanes
             layout={layout}
-            disabled={!ready}
             edit={edit}
             sample={sample.full}
             onDragActiveChange={setDragging}
@@ -335,14 +336,12 @@ export function SettingsThreadRowsRouteScreen() {
               label={gt("Fit each session")}
               picture={<HeightSketch sameHeight={false} />}
               selected={!sameHeight}
-              disabled={!ready}
               onPress={() => setSameHeight(false)}
             />
             <PictureChoice
               label={gt("Same height", { $context: "every thread row has the same height" })}
               picture={<HeightSketch sameHeight />}
               selected={sameHeight}
-              disabled={!ready}
               onPress={() => setSameHeight(true)}
             />
           </View>
@@ -352,9 +351,9 @@ export function SettingsThreadRowsRouteScreen() {
             label={gt("Reset to default")}
             tone="text"
             fullWidth
-            disabled={!ready || isDefaultSidebarRowLayout(layout, MOBILE_DEFAULT_STORED_LAYOUT)}
+            disabled={isDefaultSidebarRowLayout(layout, MOBILE_DEFAULT_STORED_LAYOUT)}
             onPress={() => {
-              void save({ threadRowLayout: {} });
+              solus.devicePreferences.set(sessionRowLayoutPreference, {});
             }}
           />
         </View>
@@ -364,7 +363,6 @@ export function SettingsThreadRowsRouteScreen() {
           token={formToken}
           form={formToken.form}
           content={sample.full}
-          disabled={!ready}
           onChoose={(form) =>
             edit((current) => setSidebarRowTokenForm(current, formToken.key, form))
           }
@@ -391,7 +389,6 @@ function ItemFormSheet(props: {
   readonly token: SidebarRowToken;
   readonly form: SidebarRowItemForm;
   readonly content: ThreadRowItemContent;
-  readonly disabled: boolean;
   readonly onChoose: (form: SidebarRowItemForm) => void;
   readonly onHide: (() => void) | null;
   readonly onClose: () => void;
@@ -445,7 +442,6 @@ function ItemFormSheet(props: {
                 </View>
               }
               selected={props.form === form}
-              disabled={props.disabled}
               onPress={() => props.onChoose(form)}
             />
           ))}
@@ -456,7 +452,6 @@ function ItemFormSheet(props: {
               label={gt("Hide {item}", { item: name })}
               tone="text"
               fullWidth
-              disabled={props.disabled}
               onPress={props.onHide}
             />
           </View>

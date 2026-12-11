@@ -3,9 +3,8 @@ import { AppState, Platform } from "react-native";
 
 export function createVoiceRecordingPermission(onBackground: () => void) {
   let requesting = false;
-  let disposed = false;
   let resume: (() => void) | null = null;
-  const subscription = AppState.addEventListener("change", (state) => {
+  AppState.addEventListener("change", (state) => {
     if (state === "active") resume?.();
     if (state === "background" && !requesting) onBackground();
   });
@@ -15,7 +14,7 @@ export function createVoiceRecordingPermission(onBackground: () => void) {
       requesting = true;
       try {
         const permission = await requestRecordingPermissionsAsync();
-        if (!disposed && AppState.currentState !== "active") {
+        if (AppState.currentState !== "active") {
           await new Promise<void>((resolve) => {
             resume = resolve;
           });
@@ -25,11 +24,6 @@ export function createVoiceRecordingPermission(onBackground: () => void) {
         requesting = false;
         resume = null;
       }
-    },
-    dispose: () => {
-      disposed = true;
-      subscription.remove();
-      resume?.();
     },
   };
 }

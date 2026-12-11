@@ -1,13 +1,14 @@
 import type { IssueList } from '@solus/contracts/task-types'
 import { getDatabase } from '../../db/database'
 import { readTaskPrLinks } from './task-links'
-import { listTasks, type TaskReader } from './task-store'
+import type { Actor } from '../../admission/actor'
+import { listTasks } from './task-store'
 import { taskSessions } from './task-sessions'
 
-export async function readTaskSidebarSnapshot(reader: TaskReader, taskIds?: readonly string[]): Promise<IssueList> {
+export async function readTaskSidebarSnapshot(actor: Actor, taskIds?: readonly string[]): Promise<IssueList> {
   return {
-    tasks: await listTasks(reader, taskIds),
-    sessionsByTask: await taskSessions(reader.scope, taskIds),
-    prLinkListsByTask: await readTaskPrLinks(getDatabase(), reader.scope, taskIds),
+    tasks: await listTasks(actor, taskIds),
+    sessionsByTask: await taskSessions(actor, taskIds),
+    prLinkListsByTask: await readTaskPrLinks(getDatabase(), actor, taskIds),
   }
 }

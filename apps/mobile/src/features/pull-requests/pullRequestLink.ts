@@ -1,17 +1,14 @@
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { GITHUB_TERMS } from "@solus-mobile/lib/source-control/github-links";
 import { Platform, Share } from "react-native";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 
 interface PullRequestLink {
   readonly url: string;
   readonly title: string;
-  readonly provider: string;
 }
 
 export function copyPullRequestLink(pr: PullRequestLink) {
-  copyTextWithHaptic(pr.url, {
-    target: `${sourceControlClients.get(pr.provider).changeRequest.singular} link`,
-  });
+  copyTextWithHaptic(pr.url, { target: `${GITHUB_TERMS.singular} link` });
 }
 
 export function sharePullRequestLink(pr: PullRequestLink) {

@@ -10,11 +10,13 @@ import { sessionRecordsFor, sessionTitleFor, type SessionRecord } from './host-r
 import { resourceLinks } from '../links/schema'
 import { creatorOf, provenanceOf } from '../links/resource-links'
 import { deleteSessionOutputLinks } from './task-links'
-import { assertTaskKey, emitChanged, loadTask, normalizedOptional } from './task-store'
+import { assertTaskKey, emitChanged, normalizedOptional, readTask } from './task-store'
+import { visibleIssueLink, visibleSessionId } from '../links/visible-links'
+import type { Actor } from '../../admission/actor'
 import { scopeClause } from '../scope'
 import { sessionIdOfThread } from '../sessions/session-lineage'
 import { sessionIdentityOf } from '../sessions/session-identity'
-import type { RecordScope } from '../../admission/principal'
+import { recordScopeOf, type RecordScope } from '../../admission/principal'
 import type {
   SessionExecutionHost,
   IssueForSessionResult,
@@ -169,7 +171,7 @@ export async function deleteSessionLink(
   return true
 }
 
-export async function taskSessions(scope: RecordScope, taskIds?: string | readonly string[]): Promise<TaskSessionsByTask> {
+export async function taskSessions(actor: Actor, taskIds?: string | readonly string[], scope: RecordScope = recordScopeOf(actor.principal)): Promise<TaskSessionsByTask> {
   const ids = taskIds === undefined || Array.isArray(taskIds) ? taskIds : [taskIds]
   if (ids && !ids.length) return {}
   const onlyTasks = ids
@@ -177,7 +179,7 @@ export async function taskSessions(scope: RecordScope, taskIds?: string | readon
     : sql``
   const rowValues = await getDatabase().all(sql`
     SELECT ${ROW_COLUMNS} FROM ${resourceLinks}
-    WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${TASK_SESSION} AND resource_links.status = 'active'${onlyTasks}
+    WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${TASK_SESSION} AND resource_links.status = 'active'${onlyTasks} AND ${visibleIssueLink(actor)}
     ORDER BY resource_links.created_at, resource_links.source_id, resource_links.target_key
   `)
   return linksFromRows(taskSessionLinkRowSchema.array().parse(rowValues))
@@ -221,9 +223,10 @@ const sessionIssueRowSchema = z.object({
   category: z.enum(['open', 'active', 'done']).nullable(),
 })
 
-export async function readSessionIssues(scope: RecordScope, sessionIds: readonly string[]): Promise<Map<string, SessionIssueLink[]>> {
+export async function readSessionIssues(scope: RecordScope, sessionIds: readonly string[], actor?: Actor): Promise<Map<string, SessionIssueLink[]>> {
   const bySession = new Map<string, SessionIssueLink[]>()
   if (!sessionIds.length) return bySession
+  const readable = actor ? sql` AND ${visibleSessionId(actor, sql`resource_links.target_key`, sql`resource_links.organization_id`)}` : sql``
   const rows = sessionIssueRowSchema.array().parse(await getDatabase().all(sql`
     SELECT resource_links.target_key AS session_id, resource_links.source_id AS issue_id, resource_links.relation,
       resource_links.source, resource_links.created_at, issues.provider, issues.reference, issues.url, issues.title,
@@ -231,7 +234,7 @@ export async function readSessionIssues(scope: RecordScope, sessionIds: readonly
     FROM ${resourceLinks}
     LEFT JOIN ${issues} ON issues.id = resource_links.source_id
     WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${TASK_SESSION} AND resource_links.status = 'active'
-      AND resource_links.target_key IN (${sql.join(sessionIds.map((id) => sql`${id}`), sql`, `)})
+      AND resource_links.target_key IN (${sql.join(sessionIds.map((id) => sql`${id}`), sql`, `)})${readable}
     ORDER BY CASE resource_links.relation WHEN 'reference' THEN 1 ELSE 0 END, resource_links.created_at, resource_links.source_id
   `))
   for (const row of rows) {
@@ -285,14 +288,14 @@ export async function workingTaskOfSession(scope: RecordScope, sessionId: string
   return (await readIssuesOfSession(scope, sessionId)).find((link) => link.role === 'working') ?? null
 }
 
-export async function issuesOfSession(scope: RecordScope, sessionId: string): Promise<IssueForSessionResult[]> {
-  const links = await readIssuesOfSession(scope, sessionId)
-  const found = await Promise.all(links.map((link) => taskWithAttempts(scope, link.issueId)))
+export async function issuesOfSession(actor: Actor, sessionId: string): Promise<IssueForSessionResult[]> {
+  const links = await readIssuesOfSession(recordScopeOf(actor.principal), sessionId)
+  const found = await Promise.all(links.map((link) => taskWithAttempts(actor, link.issueId)))
   return found.filter((result) => result !== null)
 }
 
-export async function taskWithAttempts(scope: RecordScope, taskId: string): Promise<IssueForSessionResult | null> {
-  const task = await loadTask(taskId)
+async function taskWithAttempts(actor: Actor, taskId: string): Promise<IssueForSessionResult | null> {
+  const task = await readTask(actor, taskId)
   if (!task) return null
-  return { task, attempts: (await taskSessions(scope, taskId))[taskId] ?? [] }
+  return { task, attempts: (await taskSessions(actor, taskId))[taskId] ?? [] }
 }

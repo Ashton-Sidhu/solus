@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { INTEGRATION_OAUTH_LOOPBACK_PATH, INTEGRATION_OAUTH_LOOPBACK_PORT } from '@solus/contracts/integrations/oauth-callback'
+import { requestUrl } from '../transport/request-url'
 
 export interface LoopbackCallbackPage {
   status: number
@@ -44,8 +45,8 @@ export class LoopbackCallbackListener {
   private bind(port: number): Promise<Server> {
     return new Promise((resolve, reject) => {
       const server = createServer((request, response) => {
-        const url = new URL(request.url ?? '/', 'http://127.0.0.1')
-        if (request.method !== 'GET' || url.pathname !== INTEGRATION_OAUTH_LOOPBACK_PATH) {
+        const url = requestUrl(request, 'http://127.0.0.1')
+        if (request.method !== 'GET' || url?.pathname !== INTEGRATION_OAUTH_LOOPBACK_PATH) {
           response.writeHead(404, { connection: 'close' }).end('Not found')
           return
         }

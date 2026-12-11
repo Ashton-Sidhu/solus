@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { NOTIFICATION_ALERTS, NOTIFICATION_CHANNELS, NOTIFICATION_GROUPS } from "@solus/contracts/notifications";
+  import { NOTIFICATION_ALERT_COPY, NOTIFICATION_CHANNEL_COPY, NOTIFICATION_GROUP_COPY } from "@solus/client-core/notifications/presentation";
   import { settingMatches } from "@solus/client-core/settings-search";
   import { getSettingsContext } from "../../contexts";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -7,12 +9,7 @@
   import { BrowserNotificationPermission } from "./lib/browser-notification-permission.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
-  import {
-    APP_NOTICE_ROWS,
-    DELIVERY_SITUATIONS,
-    NOTIFICATION_CHANNEL_ROWS,
-    SESSION_EVENT_ROWS,
-  } from "./lib/notification-settings";
+  import SettingsSelect from "./SettingsSelect.svelte";
 
   interface Props {
     searchQuery?: string;
@@ -23,80 +20,36 @@
   const settings = getSettingsContext();
   const browserPermission = new BrowserNotificationPermission();
 
-  const channelRows = $derived(
-    NOTIFICATION_CHANNEL_ROWS.filter((row) => settingMatches(searchQuery, row)),
-  );
-  const situations = $derived(
-    DELIVERY_SITUATIONS.map((situation) => ({
-      ...situation,
-      rows: channelRows.filter((row) => row.situation === situation.id),
-    })),
-  );
-  const sessionEventRows = $derived(
-    SESSION_EVENT_ROWS.filter((row) => settingMatches(searchQuery, row)),
-  );
-  const appNoticeRows = $derived(
-    APP_NOTICE_ROWS.filter((row) => settingMatches(searchQuery, row)),
-  );
-  const noChannelOn = $derived(
-    !settings.notifications.channels.sound &&
-      !settings.notifications.channels.toast &&
-      !settings.notifications.channels.system,
-  );
-  const anyVisible = $derived(
-    channelRows.length > 0 || sessionEventRows.length > 0 || appNoticeRows.length > 0,
-  );
+  const channels = $derived(NOTIFICATION_CHANNELS.filter((channel) => settingMatches(searchQuery, NOTIFICATION_CHANNEL_COPY[channel])));
+  const groups = $derived(NOTIFICATION_GROUPS.filter((group) => settingMatches(searchQuery, NOTIFICATION_GROUP_COPY[group])));
+  const hasNoChannel = $derived(!Object.values(settings.notifications.channels).includes(true));
+  const levelOptions = NOTIFICATION_ALERTS.map((value) => ({ value, label: NOTIFICATION_ALERT_COPY[value].label }));
 </script>
 
-{#each situations as situation (situation.id)}
-  <SettingsSection
-    label={situation.label}
-    description={situation.description}
-    visible={situation.rows.length > 0}
-  >
-    {#each situation.rows as row (row.id)}
-      <SettingsRow
-        label={row.label}
-        description={row.id === "system"
-          ? browserPermission.systemAlertDescription(settings.notifications.channels.system, row.description)
-          : row.description}
-      >
-        {#snippet control()}
-          {#if row.id === "system" && settings.notifications.channels.system && browserPermission.state === "default"}
-            <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => void browserPermission.request()}>Allow</Button>
-          {/if}
-          <Switch
-            checked={settings.notifications.channels[row.id]}
-            onCheckedChange={(enabled) => {
-              settings.setNotificationChannel(row.id, enabled);
-              if (row.id === "system" && enabled) void browserPermission.request();
-              requestInputFocus();
-            }}
-            aria-label={row.label}
-          />
-        {/snippet}
-      </SettingsRow>
-    {/each}
-  </SettingsSection>
-{/each}
-
 <SettingsSection
-  label="Session events"
-  description={noChannelOn
-    ? "All channels are off. Session events do not notify you."
-    : "Toasts and alerts show only for approvals, questions, failures, and finished turns."}
-  visible={sessionEventRows.length > 0}
+  label="Channels"
+  description="How Solus alerts you. These switches apply to all notifications."
+  visible={channels.length > 0}
 >
-  {#each sessionEventRows as row (row.id)}
-    <SettingsRow label={row.label} description={row.description}>
+  {#each channels as channel (channel)}
+    {@const { label, description } = NOTIFICATION_CHANNEL_COPY[channel]}
+    {@const isOn = settings.notifications.channels[channel]}
+    <SettingsRow
+      {label}
+      description={channel === "system" ? browserPermission.systemAlertDescription(isOn, description) : description}
+    >
       {#snippet control()}
+        {#if channel === "system" && isOn && browserPermission.state === "default"}
+          <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => void browserPermission.request()}>Allow</Button>
+        {/if}
         <Switch
-          checked={settings.notifications.events[row.id]}
+          checked={isOn}
           onCheckedChange={(enabled) => {
-            settings.setNotificationEvent(row.id, enabled);
+            settings.setNotificationChannel(channel, enabled);
+            if (channel === "system" && enabled) void browserPermission.request();
             requestInputFocus();
           }}
-          aria-label={row.label}
+          aria-label={label}
         />
       {/snippet}
     </SettingsRow>
@@ -104,27 +57,28 @@
 </SettingsSection>
 
 <SettingsSection
-  label="App notices"
-  description="Workspace events. Always an in-app toast."
-  visible={appNoticeRows.length > 0}
+  label="Alerts"
+  description={hasNoChannel
+    ? "All channels are off. No notification alerts you."
+    : "Loud: toast, sound, and system alert. Quiet: toast only. Off: the Inbox only."}
+  visible={groups.length > 0}
 >
-  {#each appNoticeRows as row (row.id)}
-    <SettingsRow label={row.label} description={row.description}>
+  {#each groups as group (group)}
+    {@const { label, description } = NOTIFICATION_GROUP_COPY[group]}
+    <SettingsRow {label} {description}>
       {#snippet control()}
-        <Switch
-          checked={settings.notifications.events[row.id]}
-          onCheckedChange={(enabled) => {
-            settings.setNotificationEvent(row.id, enabled);
-            requestInputFocus();
-          }}
-          aria-label={row.label}
+        <SettingsSelect
+          options={levelOptions}
+          value={settings.notifications.levels[group]}
+          onSelect={(level) => settings.setNotificationLevel(group, level)}
+          ariaLabel="{label} alert"
         />
       {/snippet}
     </SettingsRow>
   {/each}
 </SettingsSection>
 
-{#if !anyVisible}
+{#if channels.length + groups.length === 0}
   <div class="py-8 text-center text-workspace-chrome text-(--solus-text-tertiary)">
     No settings match your search
   </div>

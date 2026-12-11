@@ -1,11 +1,7 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { AssetResource } from "@solus-mobile/lib/client/contracts/assets";
 import { Image } from "expo-image";
 import { T, useGT } from "gt-react-native";
-import { createContext, useContext, useId, useState } from "react";
+import { createContext, useContext, useEffect, useId, useState } from "react";
 import { fetch } from "expo/fetch";
 import { parse, SvgAst, type JsxAST } from "react-native-svg";
 import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
@@ -17,9 +13,10 @@ import { AppText as Text } from "../../components/ui/AppText";
 import type { FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { MediaActionsMenu } from "../../components/MediaActionsMenu";
 import { PresentationSource } from "../../components/ui/NativePresentation";
-import { useMediaActions } from "../../state/mediaActions";
+import { useMediaActions } from "../media/useMediaActions";
 import type { MediaActionsSource } from "../../lib/mediaActionsSource";
-import { useAssetUrlState } from "../../state/assets";
+import { useAssetUrlState } from "@solus-mobile/app/use-asset-url";
+import { solus } from "../../runtime";
 import { WorkspaceMutationIdContext } from "./workspaceMutationIdContext";
 import { ZoomableImagePressable } from "./ZoomableImagePressable";
 import { assetImageCacheKey } from "../../lib/assetImageSource";
@@ -44,10 +41,6 @@ export const MarkdownReplyImageSizesContext = createContext<
 
 type ImageSize = { readonly width: number; readonly height: number };
 
-class SvgLoadError extends Schema.TaggedError<SvgLoadError>()("SvgLoadError", {
-  cause: Schema.Defect(),
-}) {}
-
 async function readSvgXml(uri: string, signal: AbortSignal): Promise<string> {
   if (INLINE_SVG_DATA_URL.test(uri)) {
     const comma = uri.indexOf(",");
@@ -67,32 +60,47 @@ async function readSvgXml(uri: string, signal: AbortSignal): Promise<string> {
 type SvgDocument = { readonly ast: JsxAST; readonly size: ImageSize | null };
 
 
-const parsedSvgDocumentAtom = Atom.family((_uri: string) =>
-  Atom.make<SvgDocument | null>(null).pipe(
-    Atom.setIdleTTL(60_000),
-    Atom.withLabel("mobile:thread-markdown-svg-parsed"),
-  ),
-);
+const SVG_CACHE_LIMIT = 32;
+const parsedSvgDocuments = new Map<string, SvgDocument>();
 
-const svgDocumentAtom = Atom.family((uri: string) =>
-  Atom.make((get) => {
-    const parsed = parsedSvgDocumentAtom(uri);
-    const cached = get(parsed);
-    if (cached !== null) return Effect.succeed(cached);
-    return Effect.tryPromise({
-      try: async (signal): Promise<SvgDocument> => {
-        const xml = await readSvgXml(uri, signal);
-        signal.throwIfAborted();
+function rememberSvgDocument(uri: string, document: SvgDocument) {
+  parsedSvgDocuments.delete(uri);
+  parsedSvgDocuments.set(uri, document);
+  if (parsedSvgDocuments.size > SVG_CACHE_LIMIT) {
+    const oldest = parsedSvgDocuments.keys().next().value;
+    if (oldest !== undefined) parsedSvgDocuments.delete(oldest);
+  }
+}
+
+interface SvgRead {
+  readonly uri: string;
+  readonly document: SvgDocument | null;
+  readonly failed: boolean;
+}
+
+function useSvgDocument(uri: string | null): { readonly document: SvgDocument | null; readonly failed: boolean } {
+  const [read, setRead] = useState<SvgRead | null>(null);
+  const cached = uri === null ? undefined : parsedSvgDocuments.get(uri);
+  useEffect(() => {
+    if (uri === null || parsedSvgDocuments.has(uri)) return;
+    const request = new AbortController();
+    readSvgXml(uri, request.signal)
+      .then((xml) => {
+        request.signal.throwIfAborted();
         const ast = parse(xml);
         if (!ast) throw new Error("SVG has no root element");
-        return { ast, size: resolveSvgImageSize(ast.props) };
-      },
-      catch: (cause) => new SvgLoadError({ cause }),
-    }).pipe(Effect.tap((document) => Effect.sync(() => get.set(parsed, document))));
-  }).pipe(Atom.withLabel("mobile:thread-markdown-svg")),
-);
-
-const noSvgDocumentAtom = Atom.make(AsyncResult.initial<SvgDocument, SvgLoadError>());
+        const document = { ast, size: resolveSvgImageSize(ast.props) };
+        rememberSvgDocument(uri, document);
+        setRead({ uri, document, failed: false });
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setRead({ uri, document: null, failed: true });
+      });
+    return () => request.abort();
+  }, [uri]);
+  if (cached) return { document: cached, failed: false };
+  return read !== null && read.uri === uri ? read : { document: null, failed: false };
+}
 
 export function ThreadMarkdownImageView(props: {
   readonly uri: string | null;
@@ -121,10 +129,8 @@ export function ThreadMarkdownImageView(props: {
     measuredWidth > 0 && contextWidth > 0
       ? Math.min(contextWidth, measuredWidth)
       : contextWidth || measuredWidth;
-  const svg = useAtomValue(
-    props.format === "svg" && props.uri !== null ? svgDocumentAtom(props.uri) : noSvgDocumentAtom,
-  );
-  const svgDocument = AsyncResult.isSuccess(svg) ? svg.value : null;
+  const svg = useSvgDocument(props.format === "svg" ? props.uri : null);
+  const svgDocument = svg.document;
   const [decoded, setDecoded] = useState<{ sourceKey: string; size: ImageSize } | null>(null);
   const decodedSize =
     svgDocument?.size ?? (decoded?.sourceKey === props.sourceKey ? decoded.size : null);
@@ -148,7 +154,7 @@ export function ThreadMarkdownImageView(props: {
   const failed =
     props.unavailable ||
     (props.uri !== null && failure.uri === props.uri && failure.failed) ||
-    AsyncResult.isFailure(svg);
+    svg.failed;
   const placeholderWidth: ViewStyle["width"] =
     availableWidth > 0 ? Math.min(availableWidth, MARKDOWN_IMAGE_MAX_WIDTH) : "100%";
   const frameStyle: ViewStyle = displaySize ?? { width: placeholderWidth, aspectRatio: 16 / 9 };
@@ -282,7 +288,7 @@ function ThreadMarkdownSvg(props: { readonly ast: JsxAST | null }) {
 }
 
 export function ThreadMarkdownImage(props: {
-  readonly environmentId: EnvironmentId;
+  readonly environmentId: string;
   readonly resource: Extract<
     AssetResource,
     { readonly _tag: "attachment" | "media-file" | "draft-workspace-file" | "tool-output-image" }
@@ -297,6 +303,7 @@ export function ThreadMarkdownImage(props: {
   const withGallery = useFilePreviewGallery();
   const workspaceMutationId = useContext(WorkspaceMutationIdContext);
   const assetUrl = useAssetUrlState(
+    solus.assetUrls,
     props.environmentId,
     props.resource,
     props.resource._tag === "media-file" ? workspaceMutationId : undefined,
@@ -307,11 +314,6 @@ export function ThreadMarkdownImage(props: {
       : props.resource._tag === "tool-output-image"
         ? `tool-output:${props.resource.itemId}:${props.resource.index}`
         : `workspace:${props.resource.path}`;
-  const sourceKey =
-    assetUrl._tag === "Success" && assetUrl.fileRevision !== undefined
-      ? `${resourceKey}@${assetUrl.fileRevision}`
-      : resourceKey;
-
   return (
     <ThreadMarkdownImageView
       key={resourceKey}
@@ -319,10 +321,10 @@ export function ThreadMarkdownImage(props: {
       uri={assetUrl._tag === "Success" ? assetUrl.url + (props.srcFragment ?? "") : null}
       cacheKey={
         assetUrl._tag === "Success"
-          ? assetImageCacheKey(props.environmentId, props.resource, assetUrl.fileRevision)
+          ? assetImageCacheKey(props.environmentId, props.resource)
           : undefined
       }
-      sourceKey={sourceKey}
+      sourceKey={resourceKey}
       sourceIdentifier={filePreviewSourceIdentifier({
         kind: "image",
         environmentId: props.environmentId,

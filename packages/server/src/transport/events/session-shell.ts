@@ -6,7 +6,7 @@ import type { HostEvent } from '@solus/contracts/host-events'
 import type { SessionShellChange, SessionShellChanges, SessionShellCursor, SessionShellOpenResult, SessionShellRow, SessionShellSnapshot } from '@solus/contracts/session-shell'
 import { SESSION_LIST_IDLE_MS } from '@solus/contracts/session-state'
 import type { FolderEntry } from '@solus/contracts/types'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
+import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
 import { actorFor, ownerKeyOf } from '../../admission/actor'
 import { isAnyOrganization, recordScopeOf, type Principal } from '../../admission/principal'
 import { createLogger } from '../../logger'
@@ -342,7 +342,7 @@ export class SessionShell {
         changes = await read
       } catch (error) {
         log.warn('session_shell_changes_failed', { clientId, error: error instanceof Error ? error.message : String(error) })
-        if (error instanceof WorkspaceRequestError && (error.status === 429 || error.status === 503)) {
+        if (error instanceof ApiRequestError && (error.status === 429 || error.status === 503)) {
           this.scheduleFlush(error.retryAfter ? error.retryAfter * 1000 : SESSION_SHELL_RETRY_MS)
         }
         return

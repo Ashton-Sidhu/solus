@@ -6,10 +6,8 @@ import { APP_PROTOCOL, appCallerRoleSchema, appCallerUserSchema, appDescriptorSc
 import {
   APP_RUNTIME_PROTOCOLS,
   APP_SIGN_IN_ENTER_PATH,
-  APP_SIGN_IN_ENTRY_PATH,
   appAccessModeSchema,
   appSecretEnvName,
-  appSignInEntrySchema,
   appSignInSchema,
   appVisitorRoleSchema,
   appWebhookSecretEnvName,
@@ -20,6 +18,8 @@ import {
   type AppVersionPush,
   type AppVersionPushReceipt,
 } from '@solus/contracts/app-deployments'
+import { httpClient } from '@solus/client-core/http-request'
+import { cloudApi } from '@solus/client-core/sdk/cloud-api'
 import { actorFor } from '../../admission/actor'
 import { ANY_ORGANIZATION, INTERNAL_PRINCIPAL } from '../../admission/principal'
 import {
@@ -344,18 +344,13 @@ export class AppRuntime {
     const [expectedState, verifier] = (pending ?? '').split('.')
     if (!access || !signIn) return { refusal: 'This app does not use a sign-in.' }
     if (!expectedState || !verifier || expectedState !== state) return { refusal: 'This sign-in did not start in this browser. Open the app again.' }
-    const response = await (this.options.fetchImpl ?? fetch)(new URL(APP_SIGN_IN_ENTRY_PATH, signIn.origin), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ app: signIn.app, code, verifier }),
-      signal: AbortSignal.timeout(SIGN_IN_TIMEOUT_MS),
-    }).catch(() => null)
-    if (!response) return { refusal: 'Solus did not answer. Try again.' }
-    const entry = response.ok ? appSignInEntrySchema.safeParse(await response.json().catch(() => null)) : null
-    if (!entry?.success) return { refusal: response.status === 403 ? 'This app is not shared with you. Ask its owner.' : 'The sign-in did not finish. Open the app again.' }
+    const cloud = cloudApi(httpClient({ baseUrl: signIn.origin, timeoutMs: SIGN_IN_TIMEOUT_MS, fetch: this.options.fetchImpl }))
+    const entry = await cloud.exchangeAppEntry({ body: { app: signIn.app, code, verifier } })
+    if (entry.kind === 'unreachable') return { refusal: 'Solus did not answer. Try again.' }
+    if (entry.kind !== 'ok') return { refusal: entry.kind === 'problem' && entry.status === 403 ? 'This app is not shared with you. Ask its owner.' : 'The sign-in did not finish. Open the app again.' }
     const expiresAt = this.now() + PERSON_SESSION_MS
-    const person = Buffer.from(JSON.stringify(entry.data), 'utf8').toString('base64url')
-    log.info('app_runtime_signed_in', { role: entry.data.role })
+    const person = Buffer.from(JSON.stringify(entry.value), 'utf8').toString('base64url')
+    log.info('app_runtime_signed_in', { role: entry.value.role })
     return { session: `p.${expiresAt}.${person}.${this.mac(`person\n${expiresAt}\n${person}`, access)}`, maxAgeSeconds: Math.floor(PERSON_SESSION_MS / 1000) }
   }
 

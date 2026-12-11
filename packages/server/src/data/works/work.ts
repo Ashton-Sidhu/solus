@@ -9,11 +9,14 @@ import type {
   WorkRevisionSummary,
   WorkType,
 } from '@solus/contracts/types'
+import { subjectKey } from '@solus/contracts/notifications'
 import type { Attribution } from '@solus/contracts/user'
 import { workPreview } from '@solus/contracts/work-preview'
 import { afterDatabaseCommit, getDatabase, type Db } from '../../db/database'
 import { documentContentHash } from '../../docs/content-hash'
-import { type RecordScope } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
+import { recordScopeOf, type RecordScope } from '../../admission/principal'
+import { workspaceResourceVisibility } from '../tasks/resource-visibility'
 import { workRevisions, works, workLiveDocs } from './schema'
 import { resourceLinks } from '../links/schema'
 import { creatorOf, deleteEdgesOf, edgeClause, provenanceOf, sessionOwner } from '../links/resource-links'
@@ -26,10 +29,11 @@ import { workLiveBridge } from './work-live-bridge'
 import { storageForWork } from './work-storage'
 import { deleteActivityFor } from '../activity/activity'
 import { recordNewMentions } from '../activity/mentions'
-import { removeNotificationsFor } from '../notifications/store'
+import { resolve } from '../notifications/store'
 import { hostAttribution } from '../stored-attribution'
 import {
   REVISION_SUMMARY_COLUMNS,
+  WORK_ACCESS_COLUMNS,
   authorJson,
   insertRevision,
   isoTime,
@@ -138,7 +142,7 @@ async function changeBody(db: Db, row: WorkRow, write: WorkBodyWrite, checkpoint
 }
 
 async function writeBody(db: Db, row: WorkRow, body: { content: string; author: Attribution | null; title?: string }): Promise<{ contentVersion: number; contentHash: string }> {
-  await recordNewMentions(db, row.organization_id, { kind: 'work', id: row.id, title: body.title ?? row.title ?? undefined }, body.author ?? hostAttribution(), row.content ?? '', body.content)
+  await recordNewMentions(db, row.organization_id, { kind: 'work', id: row.id, title: body.title || row.title || 'Untitled' }, body.author ?? hostAttribution(), row.content ?? '', body.content)
   const contentVersion = row.content_version + 1
   const contentHash = documentContentHash(body.content)
   await db.run(sql`
@@ -210,6 +214,20 @@ export class Work implements WorkRecord {
     await workLiveBridge()?.flush(workId)
     const row = await workRow(getDatabase(), scope, workId)
     return row ? new Work(row) : null
+  }
+
+  static async readableBy(actor: Actor, workId: string, scope: RecordScope = recordScopeOf(actor.principal)): Promise<Work | null> {
+    await workLiveBridge()?.flush(workId)
+    const row = await workRow(getDatabase(), scope, workId, false, workspaceResourceVisibility(actor.principal, 'work', WORK_ACCESS_COLUMNS))
+    return row ? new Work(row) : null
+  }
+
+  static async openFor(actor: Actor, workId: string): Promise<Work | null> {
+    const work = await Work.readableBy(actor, workId)
+    if (work) return work
+    const location = await workLocation(getDatabase(), recordScopeOf(actor.principal), workId, workspaceResourceVisibility(actor.principal, 'work', WORK_ACCESS_COLUMNS))
+    if (location) throw new WorkMovedError(workId, location)
+    return null
   }
 
   record(): WorkRecord {
@@ -383,7 +401,7 @@ export class Work implements WorkRecord {
     await getDatabase().transaction(async (db) => {
       const row = await workRow(db, this.#organizationId, this.id, true)
       if (!row) throw new Error(`Work not found: ${this.id}`)
-      await removeNotificationsFor(db, row.organization_id, { kind: 'work', workId: this.id })
+      await resolve(db, row.organization_id, subjectKey({ kind: 'work', workId: this.id }))
       await db.run(sql`UPDATE ${works} SET location = ${JSON.stringify(location)} WHERE id = ${this.id}`)
     })
   }
@@ -397,7 +415,7 @@ export class Work implements WorkRecord {
       await deleteEdgesOf(db, 'work', this.id)
       await deleteActivityFor({ kind: 'work', id: this.id }, db)
       await db.run(sql`DELETE FROM ${works} WHERE id = ${this.id}`)
-      await removeNotificationsFor(db, row.organization_id, { kind: 'work', workId: this.id })
+      await resolve(db, row.organization_id, subjectKey({ kind: 'work', workId: this.id }))
     })
   }
 }

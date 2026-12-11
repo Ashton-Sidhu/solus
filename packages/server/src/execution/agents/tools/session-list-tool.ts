@@ -31,8 +31,8 @@ export async function listSessions(input: ListInput, callerSessionId: string | u
   if (input.cursor) query.cursor = input.cursor
   if (input.parent_session_id) query.parentSessionId = input.parent_session_id
   if (projectPath) {
-    query.projectPath = projectPath
-    query.includeWorktrees = 'true'
+    query.cwd = projectPath
+    query.includeWorktrees = true
   }
   const page = await operations.listSessions(context, query)
   const where = input.parent_session_id ? `started by session ${input.parent_session_id}` : projectPath ? `in ${projectPath}` : 'in every project'

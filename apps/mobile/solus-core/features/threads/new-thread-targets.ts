@@ -13,6 +13,3 @@ export function rememberNewThreadTarget(hostId: string, target: NewThreadTarget)
   targets.set(threadKey(hostId, target.sessionId), target)
 }
 
-export function newThreadTarget(hostId: string, sessionId: string): NewThreadTarget | null {
-  return targets.get(threadKey(hostId, sessionId)) ?? null
-}

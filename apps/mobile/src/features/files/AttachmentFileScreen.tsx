@@ -1,10 +1,7 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import {
-  clampFileAttachmentUploadBytes,
-  formatAttachmentSize,
-} from "@t3tools/client-runtime/state/attachments";
+import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@solus/contracts/rpc";
+import { formatAttachmentSize } from "@solus-mobile/lib/client/state/attachments";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
@@ -16,10 +13,10 @@ import { useAttachmentDocument } from "../../lib/attachmentDocument";
 import { nativeViewerErrorMessage } from "../../lib/attachmentDownload";
 import { isFileBackedComposerAttachment } from "../../lib/composerImages";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { removeComposerDraftAttachment, useComposerDraft } from "../../state/use-composer-drafts";
-import { useEnvironmentServerConfig } from "../../state/entities";
-import { useRefreshAssetUrl } from "../../state/assets";
+import { removeComposerDraftAttachment, useComposerDraft } from "../threads/composer-drafts";
+import { refreshAttachmentUrl } from "./attachmentAssetUrl";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { solus } from "../../runtime";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { isZipFile, ZipArchiveView } from "./ZipArchiveView";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
@@ -45,7 +42,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
   const { appearance, setCodeWordBreak } = useAppearancePreferences();
   const params = props.route.params;
   const environmentId = params.environmentId?.trim()
-    ? EnvironmentId.make(params.environmentId)
+    ? params.environmentId
     : null;
   const sizeBytes = Number.parseInt(params.sizeBytes, 10) || 0;
   const draftKey = params.draftKey ?? null;
@@ -104,9 +101,8 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     handleBack();
   };
   const isDraftAttachment = !!(draftKey || params.hostUploadId);
-  const removeFromDraft = async () => {
+  const removeFromDraft = () => {
     if (params.hostUploadId && environmentId && params.threadId) {
-      const { solus } = await import("../../solus/runtime");
       solus.openConversation(environmentId, params.threadId)?.controller.removeAttachment(params.hostUploadId);
     } else if (draftKey) {
       removeComposerDraftAttachment(draftKey, params.attachmentId);
@@ -228,13 +224,12 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
       : isDraftAttachment
         ? gt("Draft attachment")
         : gt("Attachment");
-  const refresh = useRefreshAssetUrl(environmentId, resource);
-  const capabilities = useEnvironmentServerConfig(environmentId)?.environment.capabilities;
+  const refresh = () => refreshAttachmentUrl(environmentId, resource);
 
   if (document.kind === "archive" && isZipFile(params) && !document.error) {
     const threadDraftKey =
       environmentId && params.threadId
-        ? scopedThreadKey(environmentId, ThreadId.make(params.threadId))
+        ? scopedThreadKey(environmentId, params.threadId)
         : null;
     return (
       <ZipArchiveView
@@ -246,11 +241,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
         refresh={refresh}
         environmentId={environmentId}
         draftKey={threadDraftKey ?? draftKey}
-        maxAttachmentBytes={
-          capabilities?.attachmentUploads && capabilities.fileAttachments
-            ? clampFileAttachmentUploadBytes(capabilities.fileAttachments.maxUploadBytes)
-            : undefined
-        }
+        maxAttachmentBytes={MAX_ATTACHMENT_UPLOAD_BYTES}
         onSave={() => void share()}
         onRemove={isDraftAttachment ? removeFromDraft : null}
       />

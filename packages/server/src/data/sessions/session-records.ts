@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import { sql, type SQL } from 'drizzle-orm'
 import { announceWorkspaceThread, provisionWorkspaceThread, resolveSessionLineageById, workspaceThreadWasMoved } from './session-lineage'
 import { z } from 'zod'
@@ -231,6 +232,13 @@ export async function readVisibleSessionRecord(actor: Actor, sessionId: string):
   return record
 }
 
+export async function isSessionHiddenFrom(actor: Actor, sessionId: string): Promise<boolean> {
+  return !!await getDatabase().get(sql`
+    SELECT session_id FROM ${session}
+    WHERE session_id = ${sessionId} AND NOT ${visibleTo(actor, 'session', SESSION_RECORD_ACCESS_COLUMNS, Date.now(), 'read.transcript')}
+  `)
+}
+
 export function isOrganizationWork<T extends Pick<SessionRecord, 'organizationId' | 'publication'>>(record: T | null | undefined): record is T {
   return !!record && record.organizationId !== LOCAL_ORGANIZATION_ID && record.publication === 'published'
 }
@@ -247,12 +255,43 @@ export async function sessionIdsLastActiveBetween(from: number, to: number): Pro
   return rows.map(row => row.session_id)
 }
 
-export async function getSessionRecords(scope: RecordScope, sessionIds: readonly string[]): Promise<Map<string, SessionRecord>> {
+export function readVisibleSessionRecords(actor: Actor, sessionIds: readonly string[]): Promise<Map<string, SessionRecord>> {
+  return recordsWhere(sql`${scopeClause(recordScopeOf(actor.principal))} AND ${visibleTo(actor, 'session', SESSION_RECORD_ACCESS_COLUMNS, Date.now(), 'read.transcript')}`, sessionIds)
+}
+
+const VISIBLE_ID_CHUNK = 500
+
+export async function visibleSessionIds(actor: Actor, sessionIds: readonly string[]): Promise<Set<string>> {
+  const visible = new Set<string>()
+  for (let start = 0; start < sessionIds.length; start += VISIBLE_ID_CHUNK) {
+    const chunk = sessionIds.slice(start, start + VISIBLE_ID_CHUNK)
+    const rows = z.object({ session_id: z.string() }).array().parse(await getDatabase().all(sql`
+      SELECT session_id FROM ${session}
+      WHERE session_id IN (${sql.join(chunk.map((id) => sql`${id}`), sql`, `)})
+        AND ${visibleTo(actor, 'session', SESSION_RECORD_ACCESS_COLUMNS, Date.now(), 'read.transcript')}
+    `))
+    for (const row of rows) visible.add(row.session_id)
+  }
+  return visible
+}
+
+export async function visibleProjectRoots(actor: Actor): Promise<Array<{ projectRoot: string; name: string; count: number }>> {
+  const rows = z.object({ project_root: z.string(), sessions: z.coerce.number() }).array().parse(await getDatabase().all(sql`
+    SELECT project_root, COUNT(*) AS sessions FROM ${session}
+    WHERE project_root IS NOT NULL AND project_root <> '' AND ${STARTED}
+      AND ${visibleTo(actor, 'session', SESSION_RECORD_ACCESS_COLUMNS, Date.now(), 'read.transcript')}
+    GROUP BY project_root
+    ORDER BY MAX(last_activity_at) DESC
+  `))
+  return rows.map((row) => ({ projectRoot: row.project_root, name: basename(row.project_root), count: row.sessions }))
+}
+
+async function recordsWhere(where: SQL, sessionIds: readonly string[]): Promise<Map<string, SessionRecord>> {
   const unique = [...new Set(sessionIds)]
   if (!unique.length) return new Map()
   const rows = recordRowSchema.array().parse(await getDatabase().all(sql`
     SELECT ${RECORD_COLUMNS} FROM ${session}
-    WHERE ${scopeClause(scope)} AND session_id IN (${sql.join(unique.map((id) => sql`${id}`), sql`, `)}) AND ${STARTED}
+    WHERE ${where} AND session_id IN (${sql.join(unique.map((id) => sql`${id}`), sql`, `)}) AND ${STARTED}
   `))
   const records = new Map<string, SessionRecord>()
   for (const row of rows) {

@@ -101,10 +101,7 @@
     const hostId = externalHostId;
     return hostId ? new TaskDataStore(taskId, () => serverConnections.apiFor(hostId)) : undefined;
   });
-  const syncOps = $derived(!externalIssue && taskId ? outbox.pendingOpsFor("tasks", taskId) : []);
-  const failedSyncCount = $derived(
-    syncOps.filter((op) => op.state === "failed").length,
-  );
+  const undeliveredWrites = $derived(!externalIssue && taskId ? outbox.undeliveredWritesOf(taskId) : []);
   const storedTask = $derived(externalIssue ? null : store.peek(taskId));
   const task = $derived(externalIssue?.details.task ?? storedTask);
   const taskData = $derived(externalTaskData ?? storedTask?.data);
@@ -434,8 +431,8 @@
         fromCache={details?.fromCache === true}
         {refreshing}
         onRefresh={() => void refresh()}
-        pendingSyncCount={syncOps.length - failedSyncCount}
-        {failedSyncCount}
+        {undeliveredWrites}
+        onDismissFailed={() => void outbox.dismissFailedWritesOf(taskId).catch((error) => toastTaskError("dismiss the updates", error))}
       />
       <div
         class="mx-auto flex w-full max-w-[1420px] items-start gap-[34px] px-[52px] pt-3 @max-[60rem]:px-6 @max-[42rem]:px-4"

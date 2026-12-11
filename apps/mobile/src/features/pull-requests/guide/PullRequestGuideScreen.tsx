@@ -1,17 +1,17 @@
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Pressable, View } from "react-native";
 import { AppBar } from "../../../components/ui/AppBar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  letterStopNotes,
+  guideSections,
+  sectionExcerpts,
+  sectionFilePaths,
   stepTourPosition,
-  stopFilePaths,
-} from "@t3tools/client-runtime/review-guide-tour";
+} from "./reviewGuideTour";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { GuideOutline } from "./GuideOutline";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -21,14 +21,12 @@ import { PullRequestCardGroup, PullRequestCardRow } from "../PullRequestControls
 import { PullRequestMarkdown, PullRequestMarkdownRepository } from "../PullRequestMarkdown";
 import { usePullRequestDiff, type PullRequestParams } from "../usePullRequestDiff";
 import { ReviewGuideExcerpt } from "./ReviewGuideExcerpt";
-import { reviewGuideState } from "./reviewGuideState";
 import { GuideNotice } from "./GuideNotice";
 import Animated from "react-native-reanimated";
 import { PR_ROW_ENTER, PR_ROW_EXIT, PR_ROW_LAYOUT } from "../pullRequestAnimations";
-import { useEnvironmentQuery } from "../../../state/query";
-import { composerPullRequests } from "../../../state/pull-requests";
 import { usePullRequestPermissions } from "../usePullRequestPermissions";
-import { pullRequestTarget } from "../usePullRequestDiff";
+import { usePullRequestDetail } from "../usePullRequestDetail";
+import { usePullRequestRef } from "../pullRequestRef";
 import { useReviewGuide } from "./useReviewGuide";
 
 export type GuideStopParams = PullRequestParams & {
@@ -53,8 +51,9 @@ export function PullRequestGuideContent({
   readonly visible?: boolean;
 }) {
   const navigation = useNavigation();
-  const state = useReviewGuide(params, visible);
-  const { guide, stale } = reviewGuideState(state.data);
+  const detail = usePullRequestDetail(usePullRequestRef(params));
+  const state = useReviewGuide(params, detail.data?.overview.pullRequest ?? null, visible);
+  const { guide, stale } = state;
   return (
     <Animated.View layout={PR_ROW_LAYOUT} className="w-full max-w-[760px] self-center">
       {!state.enabled ? (
@@ -66,20 +65,24 @@ export function PullRequestGuideContent({
           <GuideNotice state={state} />
           {guide ? (
             <Animated.View
-              key={`outline:${guide.headSha}:${guide.generatedAt}`}
+              key={`outline:${guide.headSha}:${guide.generatedAt ?? ""}`}
               layout={PR_ROW_LAYOUT}
               entering={PR_ROW_ENTER}
               exiting={PR_ROW_EXIT}
             >
               <GuideOutline
-                guide={guide}
+                guide={{
+                  sections: guideSections(guide),
+                  summary: guide.summary,
+                  headSha: guide.headSha,
+                }}
                 onOpen={(position) =>
                   navigation.dispatch(
                     StackActions.push("PullRequestGuideStop", {
                       ...params,
                       position,
                       guideHeadSha: guide.headSha,
-                      guideGeneratedAt: guide.generatedAt,
+                      guideGeneratedAt: guide.generatedAt ?? "",
                     }),
                   )
                 }
@@ -101,26 +104,24 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
-  const state = useReviewGuide(route.params);
-  const detail = useEnvironmentQuery(composerPullRequests.detail(pullRequestTarget(route.params)));
+  const detail = usePullRequestDetail(usePullRequestRef(route.params));
+  const pr = detail.data?.overview.pullRequest ?? null;
+  const state = useReviewGuide(route.params, pr);
   const permissions = usePullRequestPermissions(route.params, detail.data);
-  const canReview =
-    permissions.verdicts.length > 0 && detail.data?.headSha === route.params.guideHeadSha;
-  const { guide, stale } = reviewGuideState(state.data);
-  const position = Math.max(0, Math.min(route.params.position, (guide?.stops.length ?? 1) - 1));
-  const stop = guide?.stops[Math.max(0, position)];
-  const diff = usePullRequestDiff(
-    route.params,
-    sourceControlClients.get((detail.data ?? route.params.initialSummary)?.provider).changeRequest,
-  );
-  const excerptFiles = diffFilesByPath(diff.patch);
-  const wanted = stop ? stopFilePaths(stop) : [];
+  const canReview = permissions.verdicts.length > 0 && pr?.headSha === route.params.guideHeadSha;
+  const { guide, stale } = state;
+  const sections = guide ? guideSections(guide) : [];
+  const position = Math.max(0, Math.min(route.params.position, (sections.length || 1) - 1));
+  const stop = sections[Math.max(0, position)];
+  const excerpts = useMemo(() => (stop ? sectionExcerpts(stop) : []), [stop]);
+  const diff = usePullRequestDiff(route.params, pr);
+  const excerptFiles = useMemo(() => diffFilesByPath(diff.patch), [diff.patch]);
+  const wanted = stop ? sectionFilePaths(stop) : [];
   const loadedPaths = new Set(
     diff.parsed.kind === "files" ? diff.parsed.files.map((file) => file.path) : [],
   );
   const missing = wanted.some((path) => !loadedPaths.has(path));
   const { error: diffError, loadMore } = diff;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- requests the next page of the paged diff query until the stop's files have loaded
   useEffect(() => {
     if (state.enabled && missing && !diffError) loadMore();
   }, [state.enabled, missing, diffError, loadMore]);
@@ -128,15 +129,14 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
   const changedGuide =
     guide !== null &&
     (guide.headSha !== route.params.guideHeadSha ||
-      guide.generatedAt !== route.params.guideGeneratedAt);
+      (guide.generatedAt ?? "") !== route.params.guideGeneratedAt);
   const { appearance, setCodeWordBreak } = useAppearancePreferences();
-  const notes = stop ? letterStopNotes(stop).lettered : [];
   return (
     <View className="flex-1 bg-screen">
       <AppBar
         title={gt("Stop {position} of {total}", {
           position: route.params.position + 1,
-          total: guide?.stops.length ?? "…",
+          total: guide ? sections.length : "…",
         })}
         onBack={() => navigation.goBack()}
         menus={[
@@ -155,7 +155,7 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
           },
         ]}
       />
-      <PullRequestMarkdownRepository params={route.params} changeRequest={detail.data}>
+      <PullRequestMarkdownRepository params={route.params} changeRequest={pr}>
         <ScreenScrollView
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 24, gap: 20 }}
@@ -175,7 +175,7 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
               <>
                 <GuideNotice state={state} />
                 <Text className="text-2xl leading-8 font-t3-semibold">{stop.title}</Text>
-                <PullRequestMarkdown lineBreaks={false} markdown={stop.summary} />
+                <PullRequestMarkdown lineBreaks={false} markdown={stop.explanation} />
                 {stop.attention ? (
                   <View className="gap-3 rounded-xl border border-border bg-grouped-card p-4">
                     <View className="flex-row items-center gap-2">
@@ -192,7 +192,7 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                     <T>Excerpts are hidden until the guide is rewritten for the current head.</T>
                   </Text>
                 ) : (
-                  stop.excerpts.map((excerpt) => (
+                  excerpts.map((excerpt) => (
                     <ReviewGuideExcerpt
                       key={`${guide?.headSha}:${JSON.stringify(excerpt)}`}
                       onOpen={() =>
@@ -211,34 +211,12 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                   ))
                 )}
                 {diff.error ? <Text className="text-danger-foreground">{diff.error}</Text> : null}
-                {notes.length ? (
-                  <View className="gap-4">
-                    <Text className="font-t3-semibold">
-                      <T>Notes on this stop</T>
-                    </Text>
-                    {notes.map(({ marker, note }) => (
-                      <View key={marker} className="flex-row gap-3">
-                        <View className="h-7 w-7 items-center justify-center rounded-lg bg-grouped-card">
-                          <Text className="text-xs font-t3-semibold">{marker}</Text>
-                        </View>
-                        <View className="min-w-0 flex-1 gap-2">
-                          <Text className="font-t3-semibold">{note.title}</Text>
-                          <Text className="text-xs text-foreground-muted">
-                            {note.path.split("/").at(-1)}:{note.line}
-                          </Text>
-                          <PullRequestMarkdown lineBreaks={false} markdown={note.body} />
-                        </View>
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
                 {stop.files.length ? (
                   <PullRequestCardGroup>
                     {stop.files.map((file, index) => (
                       <PullRequestCardRow
                         key={file.path}
                         title={file.path}
-                        detail={file.note}
                         icon="doc"
                         last={index === stop.files.length - 1}
                         onPress={() =>
@@ -251,20 +229,10 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                     ))}
                   </PullRequestCardGroup>
                 ) : null}
-                {stop.questions.length ? (
-                  <View className="gap-3">
-                    <Text className="font-t3-semibold">
-                      <T>Questions to consider</T>
-                    </Text>
-                    {stop.questions.map((question) => (
-                      <PullRequestMarkdown key={question} lineBreaks={false} markdown={question} />
-                    ))}
-                  </View>
-                ) : null}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={
-                    guide && position < guide.stops.length - 1
+                    position < sections.length - 1
                       ? gt("Next stop")
                       : canReview
                         ? gt("Finish review")
@@ -272,11 +240,11 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                   }
                   className="mt-2 flex-row items-center gap-4 border-t border-border-subtle pt-5 pb-2 active:opacity-60"
                   onPress={() =>
-                    guide && position < guide.stops.length - 1
+                    position < sections.length - 1
                       ? navigation.dispatch(
                           StackActions.push("PullRequestGuideStop", {
                             ...route.params,
-                            position: stepTourPosition(position, 1, guide.stops.length),
+                            position: stepTourPosition(position, 1, sections.length),
                           }),
                         )
                       : canReview
@@ -290,16 +258,16 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                 >
                   <View className="min-w-0 flex-1 gap-1">
                     <Text className="text-xs text-foreground-muted">
-                      {guide && position < guide.stops.length - 1
+                      {position < sections.length - 1
                         ? gt("Next · {position} of {total}", {
                             position: position + 2,
-                            total: guide.stops.length,
+                            total: sections.length,
                           })
                         : gt("End of guide")}
                     </Text>
                     <Text className="text-base font-t3-semibold">
-                      {guide && position < guide.stops.length - 1
-                        ? guide.stops[position + 1]?.title
+                      {position < sections.length - 1
+                        ? sections[position + 1]?.title
                         : canReview
                           ? gt("Finish review")
                           : gt("Finish tour")}
@@ -308,7 +276,7 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                   <View className="h-11 w-11 items-center justify-center rounded-full bg-foreground">
                     <SymbolView
                       name={
-                        guide && position < guide.stops.length - 1 ? "arrow.right" : "checkmark"
+                        position < sections.length - 1 ? "arrow.right" : "checkmark"
                       }
                       size={20}
                       tintColorClassName="accent-screen"

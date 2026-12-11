@@ -85,7 +85,7 @@ registered already ignores the code.
   included. Members reach it through Solus with their account.
 - Each session on it is the organization's work, and its records are saved in
   the organization's Solus API.
-- It keeps this kind always. After an organization owner removes it, its data
+- It keeps this kind always. After an owner or an admin removes it, its data
   directory accepts enrollment codes only for that organization.
 - You cannot change its address from the command line. To change the address,
   remove the machine and join it again with a new data directory.
@@ -162,8 +162,8 @@ The reasons are in `plans/provider-terms-compliance.md`.
   from the local records. See the Solus apps or console for live status.
 - `solus update`, `solus policy show`, and `solus host` do not work on a
   running cloud machine, because they use the loopback connection. An
-  organization owner updates the machine from Solus.
-- To remove the machine, an organization owner selects **Remove this machine**
+  organization owner or admin updates the machine from Solus.
+- To remove the machine, an organization owner or admin selects **Remove this machine**
   on its page in Solus or in the console. The Solus server keeps running until
   you stop it. To use the computer again, start with a new data directory.
 
@@ -181,7 +181,7 @@ actions that apply to it.
 | `solus_host_create` | A new cloud machine that Solus makes |
 | `solus_host_start`, `solus_host_stop`, `solus_host_restart` | A cloud machine that Solus makes |
 | `solus_host_update` | `release`: install the newest Solus release, on every host. `packages` and `setup_script`: only a cloud machine that Solus makes |
-| `solus_host_check` | Every host: its self test, and its CPU and memory |
+| `solus_host_check` | Every host: its self test, and its CPU and memory. Also its diagnostics and a CPU profile (docs/host-diagnostics.md) |
 | `solus_host_remove` | Forget a host here. The machine and its sessions stay |
 | `solus_host_delete` | A cloud machine. Solus destroys a machine that it makes, with its disk |
 
@@ -220,7 +220,7 @@ The rules:
   change. The card only collects your choice. Decline closes it, and nothing
   changes.
 - Your role still applies: a member creates a machine, and an organization
-  owner changes, deletes, and sets the host rules. Only the owner of a personal
+  owner or admin changes, deletes, and sets the host rules. Only the owner of a personal
   host shares it.
 
 ## If the command fails
@@ -232,5 +232,5 @@ The rules:
 | This server is registered already | Use a new data directory. |
 | This data directory belongs to a cloud machine | Use an enrollment code from the organization that owns the machine. |
 | This server holds sessions already | Use a new data directory and a user account with no agent history. |
-| That organization does not allow cloud machines | An organization owner must allow cloud hosts in the organization's host rules. |
+| That organization does not allow cloud machines | An organization owner or admin must allow cloud hosts in the organization's host rules. |
 | The account that made the code is no longer a member | Get a new code from a member. |

@@ -17,7 +17,7 @@ import type { AttachmentIo } from '../features/conversation/lib/attachments'
 import { ConversationStore } from '../features/conversation/conversation-store'
 import type { RunSettings } from '../features/conversation/lib/ipc-context'
 import type { SessionDirectoryPage } from '@solus/contracts/host-api'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
+import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
 import { HostConnections, type HostConnection, type HostTransport } from '../features/hosts/host-connections'
 import { KeyboardCommands } from '../features/keyboard/keyboard-commands'
 import { HostRegistry } from '../features/hosts/host-registry'
@@ -32,9 +32,13 @@ import { SessionRunHosts } from '../features/threads/session-run-hosts'
 import { CloudSessions } from '../features/threads/cloud-sessions'
 import { CloudHistory } from '../features/threads/cloud-history'
 import { ThreadListState } from '../features/threads/thread-list-state'
+import { SessionList } from '../features/sessions/session-list'
+import { SessionUndo } from '../features/sessions/session-undo'
 import { SessionShells, shellHostThreads, type SessionShellStore } from '../features/threads/session-shell'
 import { NativeNotificationHub } from '../features/notifications/notification-hub'
 import { DiffFilterPreference } from '../features/review/diff-filter-preference'
+import { HideViewedFilesPreference } from '../features/prs/pull-request-viewed-filter'
+import { ReviewSections } from '../features/review/review-sections'
 import { AppearancePreference, type AppearanceMode } from '../features/settings/appearance'
 import { HostSettings } from '../features/settings/host-settings'
 import { ForwardedHosts } from '../features/hosts/forwarded-hosts'
@@ -48,6 +52,7 @@ import { PairApprovals } from '../features/settings/pair-approvals'
 import { AppSignIns } from '../features/settings/app-sign-in'
 import { continuedKey } from '../features/conversation/lib/session-continuation'
 import { LiveActivityPreference } from '../features/live-activity/live-activity-preference'
+import { DevicePreferences } from '../features/preferences/device-preferences'
 import { PersonalSettingsStore } from '../features/settings/personal-settings'
 import { answerAgentPersonalRequests } from '@solus/client-core/agent-personal-requests'
 import { followPersonalDocumentHosts } from '../features/settings/personal-document-hosts'
@@ -55,13 +60,26 @@ import { SettingsSync } from '../features/settings/settings-sync'
 import { AgentProfileLocalStore } from '../features/settings/agent-profile-local'
 import { AccountSync, alwaysOnlineEnvironment, timerClock, type ReachableHost } from '../features/account/account-sync'
 import { PullRequestDirectory } from '../features/prs/pull-request-directory'
+import { PullRequestListSettings } from '../features/prs/pull-request-list-selection'
 import { PullRequestDiffs } from '../features/prs/pull-request-diffs'
 import { PullRequestGuides } from '../features/prs/pull-request-guides'
 import { PullRequestReviewDrafts } from '../features/prs/pull-request-review-drafts'
+import { PullRequestChoices } from '../features/prs/pull-request-choices'
 import { PullRequestActions } from '../features/prs/pull-request-actions'
+import { IssueDirectory } from '../features/issues/issue-directory'
+import { IssueRecords } from '../features/issues/issue-records'
+import { IssueCommentDrafts } from '../features/issues/comment-drafts'
 import { memoryOfflineCacheDatabase, OfflineCache, type OfflineCacheDatabase } from '@solus/client-core/offline-cache'
 import { rememberNewThreadTarget } from '../features/threads/new-thread-targets'
-import { ProjectFiles } from '../features/files/project-files'
+import { CheckoutFiles } from '../features/files/checkout-files'
+import { AssetUrls } from '../features/files/asset-urls'
+import type { Permission } from '@solus/contracts/permissions'
+import { CheckoutGit } from '../features/git/checkout-git'
+import { JiraConnection } from '../features/git/jira-connection'
+import { AtlassianCliConnection } from '../features/settings/atlassian-cli-connection'
+import { HostSettingsReads } from '../features/settings/host-settings-reads'
+import { SessionRepositoryPins } from '../features/git/repository-pins'
+import { Listeners } from '../lib/listeners'
 import { MobilePersonHistory } from '../features/history/person-history'
 import { removeKeysWithPrefix, type KeyValueStore, type SecretStore } from '../platform/ports'
 
@@ -149,7 +167,7 @@ export class SolusApp {
     const page = connection.api.sessionDirectoryOpen().then(result => {
       if ('error' in result) {
         const { status, code, message, retryAfter } = result.error
-        throw new WorkspaceRequestError(status, code, message, retryAfter)
+        throw new ApiRequestError(status, code, message, retryAfter)
       }
       return result
     }, error => {
@@ -183,10 +201,13 @@ export class SolusApp {
   readonly cloudSessions: CloudSessions
   readonly cloudHistory: CloudHistory
   readonly threadList: ThreadListState
+  readonly sessionList: SessionList
   readonly liveActivity: LiveActivityPreference
+  readonly devicePreferences: DevicePreferences
   readonly outbox: SendOutbox
   readonly notifications: NativeNotificationHub
   readonly keyboard = new KeyboardCommands()
+  readonly sessionUndo = new SessionUndo()
   readonly personal: PersonalSettingsStore
   readonly agentProfile: AgentProfileLocalStore
   readonly accountSync: AccountSync
@@ -203,12 +224,26 @@ export class SolusApp {
   readonly browser: NativeBrowser
   readonly offlineCache: OfflineCache
   readonly pullRequests: PullRequestDirectory
+  readonly pullRequestListSettings: PullRequestListSettings
   readonly diffFilter: DiffFilterPreference
+  readonly hideViewedFiles: HideViewedFilesPreference
   readonly pullRequestDiffs: PullRequestDiffs
   readonly pullRequestGuides: PullRequestGuides
   readonly reviewDrafts: PullRequestReviewDrafts
+  readonly pullRequestChoices: PullRequestChoices
   readonly pullRequestActions: PullRequestActions
-  readonly files: ProjectFiles
+  readonly issues: IssueDirectory
+  readonly issueRecords: IssueRecords
+  readonly issueCommentDrafts = new IssueCommentDrafts()
+  readonly files: CheckoutFiles
+  readonly assetUrls: AssetUrls
+  readonly git: CheckoutGit
+  readonly review: ReviewSections
+  readonly repositoryPins = new SessionRepositoryPins()
+  readonly jira: JiraConnection
+  readonly settingsReads: HostSettingsReads
+  readonly atlassianCli: AtlassianCliConnection
+  readonly resumed = new Listeners()
   readonly history: MobilePersonHistory
   private readonly readers = new Map<ConversationStore, number>()
   private readonly recent = new Map<ConversationStore, () => void>()
@@ -285,7 +320,7 @@ export class SolusApp {
       scope: () => this.sessionCache.scope(),
       connectionFor: (hostId) => this.connections.connection(hostId),
     })
-    this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.connection(hostId), (hostId) => this.connections.nameOf(hostId), this.runHosts, this.cloudSessions, (hostId) => this.threadList.loadPins(hostId), this.sessionCache, (hostId, path) => this.projects.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
+    this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.connection(hostId), (hostId) => this.connections.nameOf(hostId), this.runHosts, this.cloudSessions, this.sessionCache, (hostId, path) => this.projects.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
       restoreSync: (hostId) => {
         const snapshot = this.shells.restoreSync(hostId, this.connections.nameOf(hostId))
         if (!snapshot) return null
@@ -318,7 +353,9 @@ export class SolusApp {
       inForeground: () => this.connections.inForeground,
     })
     this.liveActivity = new LiveActivityPreference(storage)
+    this.devicePreferences = new DevicePreferences(storage)
     this.diffFilter = new DiffFilterPreference(storage)
+    this.hideViewedFiles = new HideViewedFilesPreference(storage)
     this.personal = new PersonalSettingsStore(storage)
     this.appearance = new AppearancePreference(this.personal, (mode) => platform.applyAppearance?.(mode))
     const followFoundHostAnswers = () => this.registry.setFoundHostAnswers(this.personal.current().foundHostAnswers)
@@ -356,7 +393,7 @@ export class SolusApp {
     this.hostSettings = new HostSettings((hostId) => this.connections.connection(hostId), (hostId, patch) => this.settingsSync.hostConfigChanged(hostId, patch))
     this.devices = new NativeDevices((hostId) => this.connections.connection(hostId))
     this.browser = new NativeBrowser((hostId) => this.connections.connection(hostId), platform.attachmentIo?.uploadFile ?? null)
-    this.hostAccess = new HostAccess((hostId) => this.connections.connection(hostId))
+    this.hostAccess = new HostAccess(this.connections.existing)
     this.hostReach = new HostReach({
       connectionFor: (hostId) => this.connections.connection(hostId),
       isOwner: (hostId) => {
@@ -400,20 +437,88 @@ export class SolusApp {
       uuid: platform.uuid,
     })
     this.projects.changes.subscribe(() => this.threads.followContainerRoots())
+    this.sessionList = new SessionList({
+      threads: this.threads,
+      threadList: this.threadList,
+      projects: this.projects,
+      connections: this.connections,
+      shells: this.shells,
+      registry: this.registry,
+      scope: () => this.sessionCache.scope(),
+    })
+    platform.settingsSyncEnvironment?.subscribe((signal) => { if (signal === 'foreground') this.resumed.notify() })
     const connectionFor = (hostId: string) => this.connections.connection(hostId)
     const organizationId = () => this.account.organizationId
-    this.pullRequests = new PullRequestDirectory(connectionFor, organizationId, this.offlineCache)
-    this.pullRequestDiffs = new PullRequestDiffs(connectionFor, this.pullRequests, this.offlineCache)
-    this.pullRequestGuides = new PullRequestGuides(connectionFor, organizationId, this.offlineCache)
+    const hostReads = {
+      connectionFor,
+      connectionChanges: this.connections.changes,
+      scope: () => this.sessionCache.scope(),
+      resumed: this.resumed,
+      may: (hostId: string, permission: Permission) => this.connections.may(hostId, permission),
+    }
+    this.pullRequests = new PullRequestDirectory({ ...hostReads, organizationId, cache: this.offlineCache })
+    this.pullRequestListSettings = new PullRequestListSettings(storage)
+    this.pullRequestDiffs = new PullRequestDiffs({ ...hostReads, directory: this.pullRequests, cache: this.offlineCache })
+    this.pullRequestGuides = new PullRequestGuides({ ...hostReads, organizationId, cache: this.offlineCache })
     this.reviewDrafts = new PullRequestReviewDrafts(this.offlineCache, platform.uuid)
+    this.pullRequestChoices = new PullRequestChoices({ ...hostReads, directory: this.pullRequests })
     this.pullRequestActions = new PullRequestActions({
       connectionFor,
+      may: hostReads.may,
       organizationId,
       directory: this.pullRequests,
       drafts: this.reviewDrafts,
       startSession: (hostId, workingDirectory, prompt) => this.startSession(hostId, workingDirectory, prompt),
     })
-    this.files = new ProjectFiles((hostId) => this.connections.connection(hostId), () => this.account.organizationId)
+    this.issues = new IssueDirectory({
+      connectionFor,
+      connectionChanges: this.connections.changes,
+      scope: () => this.sessionCache.scope(),
+      cache: this.offlineCache,
+      resumed: this.resumed,
+    })
+    this.issueRecords = new IssueRecords({
+      connectionFor,
+      connectionChanges: this.connections.changes,
+      scope: () => this.sessionCache.scope(),
+      cache: this.offlineCache,
+      resumed: this.resumed,
+      may: (hostId, permission) => this.connections.may(hostId, permission),
+      context: (projectPath) => this.pullRequests.context(projectPath),
+      directory: this.issues,
+    })
+    this.files = new CheckoutFiles({
+      connectionFor,
+      connectionChanges: this.connections.changes,
+      scope: () => this.sessionCache.scope(),
+      organizationId,
+      may: (hostId, permission) => this.connections.may(hostId, permission),
+      resumed: this.resumed,
+    })
+    this.assetUrls = new AssetUrls({
+      assets: this.files.assets,
+      signAsset: (hostId, asset) => this.files.signAsset(hostId, asset),
+      connectionChanges: this.connections.changes,
+      isReady: (hostId) => this.connections.readiness(hostId).readiness === 'ready',
+      may: (hostId, permission) => this.connections.may(hostId, permission),
+      sessionDirectory: (hostId, sessionId) => {
+        const record = this.threads.thread(hostId, sessionId)?.record
+        return this.openConversation(hostId, sessionId)?.controller.run.workingDirectory ?? record?.cwd ?? record?.projectPath
+      },
+    })
+    this.git = new CheckoutGit({
+      ...hostReads,
+      organizationId,
+      sessionContext: (hostId, sessionId) => this.openConversation(hostId, sessionId)?.controller.context() ?? null,
+      uuid: platform.uuid,
+    })
+    this.review = new ReviewSections({
+      ...hostReads,
+      sessionContext: (hostId, sessionId) => this.openConversation(hostId, sessionId)?.controller.context() ?? null,
+    })
+    this.jira = new JiraConnection(hostReads)
+    this.settingsReads = new HostSettingsReads(hostReads)
+    this.atlassianCli = new AtlassianCliConnection(hostReads)
     this.history = new MobilePersonHistory({
       account: () => {
         const organizationId = this.account.isSignedIn ? this.account.organizationId : null
@@ -434,7 +539,7 @@ export class SolusApp {
         const account = this.account.view
         return account.kind === 'signed-in' ? `account:${account.identity.sub}` : 'device'
       },
-      onUnreadRose: (hostId) => { void this.threads.load(hostId, 0, 'sessions') },
+      onUnreadRose: (hostId) => this.threads.load(hostId),
     })
     this.registry.onHostRemoved((hostId) => this.cleanUpHost(hostId))
   }
@@ -852,6 +957,19 @@ export class SolusApp {
         this.threadList.forgetHost(hostId)
         this.threadList.forgetQueued(hostId)
       }
+      this.pullRequests.forgetScope()
+      this.pullRequestChoices.forgetScope()
+      this.pullRequestDiffs.forgetScope()
+      this.pullRequestGuides.forgetScope()
+      this.files.forgetScope()
+      this.issues.forgetScope()
+      this.issueRecords.forgetScope()
+      this.git.forgetScope()
+      this.review.forgetScope()
+      this.repositoryPins.forgetScope()
+      this.jira.forgetScope()
+      this.settingsReads.forgetScope()
+      this.atlassianCli.forgetScope()
     }
     this.sessionCacheScope = scope
     this.rememberSessionList()
@@ -909,8 +1027,18 @@ export class SolusApp {
     this.pullRequestDiffs.forgetHost(hostId)
     this.pullRequestGuides.forgetHost(hostId)
     this.reviewDrafts.forgetHost(hostId)
+    this.pullRequestChoices.forgetHost(hostId)
+    this.issues.forgetHost(hostId)
+    this.issueRecords.forgetHost(hostId)
+    this.issueCommentDrafts.forgetHost(hostId)
     void this.offlineCache.forgetHost(hostId)
     this.files.forgetHost(hostId)
+    this.git.forgetHost(hostId)
+    this.review.forgetHost(hostId)
+    this.repositoryPins.forgetHost(hostId)
+    this.jira.forgetHost(hostId)
+    this.settingsReads.forgetHost(hostId)
+    this.atlassianCli.forgetHost(hostId)
     this.modelProfiles.delete(hostId)
     removeKeysWithPrefix(this.platform.storage, conversationOutboxPrefix(hostId))
     removeKeysWithPrefix(this.platform.storage, `solus.mobile.draft.${hostId}/`)

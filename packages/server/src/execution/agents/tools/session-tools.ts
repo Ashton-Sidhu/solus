@@ -3,8 +3,8 @@ import { createLogger } from '../../../logger'
 import type { AgentTool } from './agent-tool'
 import { basename } from 'node:path'
 import { resolveHomePath } from '../../../platform/paths'
-import { listProjectRoots } from '../../../db/session-indexer'
-import { searchSessionIndex } from '../../../db/session-search'
+import { matchSessionIndex, pageSessionMatches } from '../../../db/session-search'
+import { visibleProjectRoots, visibleSessionIds } from '../../../data/sessions/session-records'
 import { formatPendingInputReport } from '../../sessions/pending-input'
 import { plainSnippet } from '@solus/contracts/search-snippet'
 import { MODEL_PROFILES, isLegacyModel } from '@solus/contracts/types'
@@ -12,8 +12,9 @@ import { formatExchangeTag, formatOrchestrationItem, ORCHESTRATION_LIMITS, type 
 import type { AgentId, AgentTarget, NormalizedEvent, PlanDescriptor, PermissionMode, QuestionRequest, SessionMeta, SessionStatus } from '@solus/contracts/types'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 import { readIssuesOfSession } from '../../../data/tasks/task-sessions'
-import { ANY_ORGANIZATION, type Principal } from '../../../admission/principal'
-import { assertToolMay, toolMayRead, workspaceToolAuthority, type ToolCommand } from '../../../admission/workspace-tool-authority'
+import { recordScopeOf, type Principal } from '../../../admission/principal'
+import { actorFor, type Actor } from '../../../admission/actor'
+import { assertToolMay, requireToolPrincipal, toolMayRead, workspaceToolAuthority, type ToolCommand } from '../../../admission/workspace-tool-authority'
 import type { AgentVia } from '../../../admission/actor'
 import type { Exchange } from '../../orchestration/exchange'
 import { MAX_WAIT_MS, type ModelChoice, type RateLimitHold, type SendOrder, type SentMessage, type SpawnOrder } from '../../orchestration/session-orchestrator'
@@ -85,7 +86,7 @@ export interface SessionController {
   pendingInputEvents(sessionId: string): NormalizedEvent[]
   answerPendingQuestion?(sessionId: string, questionId: string, answers: Record<string, string>, agent: AgentVia): Promise<boolean>
   loadPlanContent(provider: AgentId, sessionId: string, projectPath: string, planToolUseId: string): Promise<string | null>
-  listPlans(provider: AgentId, projectPath: string | undefined, allProjects: boolean): Promise<PlanDescriptor[]>
+  listPlans(actor: Actor, provider: AgentId, projectPath: string | undefined, allProjects: boolean): Promise<PlanDescriptor[]>
   invalidatePlanCaches(sessionId: string): void
   awaitBackgroundTasks?(sessionId: string, taskIds: readonly string[], waiting: boolean, needsUserAction: boolean): AwaitedTasksResult | null
   fork?: SessionForkHost
@@ -266,13 +267,15 @@ export function sessionLink(meta: Pick<SessionMeta, 'provider' | 'sessionId' | '
   return `[${label}](session://open?provider=${meta.provider}&sessionId=${meta.sessionId}${serverId}${cwd})`
 }
 
-function resolveProject(
+async function resolveProject(
+  actor: Actor,
   input: string,
-):
+): Promise<
   | { kind: 'one'; projectRoot: string; name: string }
   | { kind: 'candidates'; candidates: Array<{ projectRoot: string; name: string; count: number }> }
-  | { kind: 'none' } {
-  const roots = listProjectRoots()
+  | { kind: 'none' }
+> {
+  const roots = await visibleProjectRoots(actor)
   const q = input.trim().toLowerCase()
   const exact = roots.filter((r) => r.name.toLowerCase() === q || r.projectRoot.toLowerCase() === q)
   const hits = exact.length ? exact
@@ -283,7 +286,7 @@ function resolveProject(
 }
 
 async function taskSummaryForSession(sessionId: string): Promise<string | null> {
-  const links = await readIssuesOfSession(ANY_ORGANIZATION, sessionId)
+  const links = await readIssuesOfSession(recordScopeOf(requireToolPrincipal()), sessionId)
   if (!links.length) return null
   return links.map((link) => (link.category ? `${link.issueId} [${link.category}] ${link.title}` : link.issueId)).join('; ')
 }
@@ -526,13 +529,14 @@ async function searchSessionsTool(args: z.infer<z.ZodObject<typeof searchSession
   const window = searchWindow(args.after?.trim() ?? '', args.before?.trim() ?? '')
   if ('error' in window) return { ok: false, text: window.error }
   const { sinceTs, untilTs, rangeNote } = window
+  const actor = actorFor(requireToolPrincipal())
   const limit = Math.min(args.limit ?? 10, MAX_READ_PAGE)
 
   let projectRoot: string | undefined
   let scopeNote = ''
   const projectArg = args.project?.trim() ?? ''
   if (projectArg) {
-    const resolved = resolveProject(projectArg)
+    const resolved = await resolveProject(actor, projectArg)
     if (resolved.kind === 'one') {
       projectRoot = resolved.projectRoot
       scopeNote = `Scoped to project ${resolved.name} (${resolved.projectRoot}).\n\n`
@@ -546,15 +550,14 @@ async function searchSessionsTool(args: z.infer<z.ZodObject<typeof searchSession
     }
   }
 
-  const found = searchSessionIndex(query, {
+  const match = matchSessionIndex(query, {
     projectRoot,
     role: role === 'any' ? undefined : role,
     sinceTs,
     untilTs,
-    limit,
-  }).results
-  const readable = await Promise.all(found.map((result) => toolMayRead({ kind: 'session', id: result.session.sessionId })))
-  const results = found.filter((_, index) => readable[index])
+  })
+  const sessionIds = await visibleSessionIds(actor, match.matched.map(({ candidate }) => candidate.sessionId))
+  const { results } = pageSessionMatches(match, { sessionIds, limit })
   if (!results.length) return { ok: true, text: `${scopeNote}${rangeNote}No matching sessions.` }
   const lines = results.map(({ session, snippet, ts, target }) => {
     const project = session.projectRoot ? basename(session.projectRoot) : '(unknown)'

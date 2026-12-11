@@ -1,7 +1,7 @@
 import { checkoutStore } from '../git/checkout.store.svelte'
 import { browserPageForCheckout } from '@solus/contracts/browser-checkout'
 import { SvelteMap } from 'svelte/reactivity'
-import { largestFrameCaps, resolveViewport } from '@solus/contracts/browser-types'
+import { browserWatchNotice, largestFrameCaps, resolveViewport } from '@solus/contracts/browser-types'
 import type {
   BrowserAnnotateOp,
   BrowserAnnotationState,
@@ -162,7 +162,8 @@ export class BrowserStore {
       this.collectEndedRecording(serverId, entry.page.browserPageId)
     }
     for (const page of pages) this.adoptPage(serverId, page)
-    if (!this.activeKey && pages[0]) this.activeKey = hostKey(serverId, pages[0].browserPageId)
+    const first = pages.find((page) => !this.watchNotice({ serverId, page })) ?? pages[0]
+    if (!this.activeKey && first) this.activeKey = hostKey(serverId, first.browserPageId)
   }
 
   private adoptPage(serverId: string, page: BrowserPage): void {
@@ -358,6 +359,10 @@ export class BrowserStore {
   get devicePersonKey(): string | undefined {
     const info = hosts.device?.serverInfo
     return info?.state === 'ready' ? info.value.userId : undefined
+  }
+
+  watchNotice({ serverId, page }: BrowserPageEntry): string | null {
+    return browserWatchNotice(page, hosts.get(serverId).serverInfoRecord?.userId)
   }
 
   profileSets = new SvelteMap<string, BrowserProfileSet>()

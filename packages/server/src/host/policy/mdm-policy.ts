@@ -2,7 +2,8 @@ import { execFile } from 'child_process'
 import { createHash } from 'crypto'
 import { existsSync, readFileSync, statSync } from 'fs'
 import { promisify } from 'util'
-import { canonicalPolicyJson, validatePolicyDocument, type PolicyDocument } from '@solus/contracts/policy'
+import { z } from 'zod'
+import { canonicalPolicyJson, policyDocumentSchema, policyValidation, type PolicyDocument } from '@solus/contracts/policy'
 import { isPackagedRuntime } from '../../platform/paths'
 import { createLogger } from '../../logger'
 
@@ -49,7 +50,7 @@ export function systemMdmEnvironment(): MdmPolicyEnvironment {
 }
 
 export function policyFingerprint(document: PolicyDocument): string {
-  return createHash('sha256').update(canonicalPolicyJson(document)).digest('hex').slice(0, 12)
+  return createHash('sha256').update(canonicalPolicyJson(JSON.stringify(document))).digest('hex').slice(0, 12)
 }
 
 export function decodeMdmPolicy(source: string, text: string): MdmPolicy {
@@ -59,7 +60,7 @@ export function decodeMdmPolicy(source: string, text: string): MdmPolicy {
   } catch (error) {
     throw new MdmPolicyError(source, `it is not JSON (${error instanceof Error ? error.message : String(error)})`)
   }
-  const result = validatePolicyDocument(input, 'mdm')
+  const result = policyValidation(policyDocumentSchema('mdm').safeParse(input))
   if (!result.ok) throw new MdmPolicyError(source, result.issues.join('; '))
   return { source, document: result.document, fingerprint: policyFingerprint(result.document) }
 }
@@ -105,9 +106,9 @@ export function loadMachinePolicy(): Promise<MdmPolicy | null> {
 
 function withoutProfileKeys(json: string): string {
   try {
-    const parsed: unknown = JSON.parse(json)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return json
-    return JSON.stringify(Object.fromEntries(Object.entries(parsed).filter(([key]) => !key.startsWith('Payload'))))
+    const parsed = z.looseObject({}).safeParse(JSON.parse(json))
+    if (!parsed.success) return json
+    return JSON.stringify(Object.fromEntries(Object.entries(parsed.data).filter(([key]) => !key.startsWith('Payload'))))
   } catch {
     return json
   }
@@ -128,7 +129,7 @@ function warnWhenUserWritable(source: string, environment: MdmPolicyEnvironment)
   if (environment.platform === 'win32' || !environment.exists(source)) return
   try {
     const stat = statSync(source)
-    const writableByUser = typeof process.getuid === 'function' && stat.uid === process.getuid() && (stat.mode & 0o200) !== 0
+    const writableByUser = stat.uid === process.getuid?.() && (stat.mode & 0o200) !== 0
     if (writableByUser || (stat.mode & 0o002) !== 0) log.warn('mdm_policy_user_writable', { source })
   } catch {
   }

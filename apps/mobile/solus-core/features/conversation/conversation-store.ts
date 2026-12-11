@@ -1,19 +1,25 @@
-import type { ThreadHistoryMeta } from '@t3tools/client-runtime/state/thread-history-merge'
 import type { AgentId, AgentMetadata, PermissionMode, RateLimitInfo, ReasoningEffort, SessionStarterFromHost, SessionStatus, ThreadGoal } from '@solus/contracts/types'
 import type { SessionQueueSnapshot } from '@solus/contracts/session-queue'
 import type { WorkPolicy } from '@solus/contracts/host-policies'
+import { mcpAppLiveFor } from '@solus/client-core/mcp-app-live'
 import { setupActivityLabel } from '@solus/contracts/setup-card'
 import type { SessionCloudReadStatus } from '@solus/client-core/session-cloud-read'
 import type { SessionFolder } from '@solus/contracts/projects'
 import type { SessionContinuation } from '@solus/contracts/session-continuation'
 import { Listeners } from '../../lib/listeners'
 import { ConversationController, type ConversationDeps, type ConversationPhase, type ConversationTarget } from './conversation-controller'
+import { ConversationFeed, storeFeedSource } from './feed/conversation-feed'
 import type { UploadedAttachment } from './lib/attachments'
 import type { AgentCapabilities } from './lib/run-settings'
 import { isHandoffPending } from './lib/provider-handoff'
 import type { AgentPlanAwaiting } from './lib/agent-plans'
-import type { PendingPermission, PendingQuestion, QueuedPrompt, TranscriptItem } from './lib/transcript-model'
+import type { HistoryMeta } from './lib/history-meta'
+import type { OrderChange, PendingPermission, PendingQuestion, QueuedPrompt, TranscriptItem } from './lib/transcript-model'
 
+export interface FeedChange {
+  readonly order: OrderChange | null
+  readonly items: readonly string[]
+}
 
 export interface ConversationMeta {
   isCompacting: boolean
@@ -35,7 +41,7 @@ export interface ConversationMeta {
   canFillOpeningHistory: boolean
   hasOpeningPage: boolean
   historyGapOrdinal: number | null
-  history: ThreadHistoryMeta
+  history: HistoryMeta
   startedBy: SessionStarterFromHost | null
   pendingPlan: Extract<TranscriptItem, { kind: 'plan' }> | null
   setupStep: string | null
@@ -66,7 +72,7 @@ export class ConversationStore {
   readonly controller: ConversationController
   readonly order = new Listeners()
   readonly meta = new Listeners()
-  private readonly feedListeners = new Set<(ids: readonly string[]) => void>()
+  private readonly feedListeners = new Set<(change: FeedChange) => void>()
   private readonly itemListeners = new Map<string, Set<() => void>>()
   private readonly quoteListeners = new Set<(text: string) => void>()
   private readonly remarkListeners = new Set<(remarks: readonly string[]) => void>()
@@ -74,6 +80,8 @@ export class ConversationStore {
   private metaSnapshot: ConversationMeta
   private readonly pendingItemIds = new Set<string>()
   private itemFrame: number | null = null
+  private feedValue: ConversationFeed | null = null
+  private readonly isLiveAppHeld: (toolId: string) => boolean
   scrollOffset = 0
   readerAtEnd = true
   readonly closedMcpApps = new Set<string>()
@@ -89,33 +97,38 @@ export class ConversationStore {
     this.controller = new ConversationController(target, {
       ...deps,
       onChange: (changes) => {
-        if (changes.order) {
+        for (const id of changes.items) {
+          const item = this.item(id)
+          if (this.itemListeners.has(id) || (this.feedListeners.size && (item?.kind === 'assistant' || item?.kind === 'user' || item?.kind === 'tool' || item?.kind === 'agent' || item?.kind === 'setup' || item?.kind === 'compaction' || item?.kind === 'notice'))) this.pendingItemIds.add(id)
+          if (item?.kind !== 'tool' || !item.children) continue
+          for (const childId of item.children.takeChanges().items) {
+            const childKey = `${id}\0${childId}`
+            if (this.itemListeners.has(childKey)) this.pendingItemIds.add(childKey)
+          }
+        }
+        if (changes.meta || changes.order) this.metaSnapshot = this.readMeta(this.metaSnapshot)
+        if (changes.order === 'reset') {
           this.cancelItemFrame()
           this.pendingItemIds.clear()
-          for (const listeners of this.itemListeners.values()) for (const listener of Array.from(listeners)) listener()
+          for (const listener of Array.from(this.feedListeners)) listener({ order: 'reset', items: [] })
+          for (const listeners of Array.from(this.itemListeners.values())) for (const listener of Array.from(listeners)) listener()
           this.order.notify()
-        } else {
-          for (const id of changes.items) {
-            const item = this.item(id)
-            if (this.itemListeners.has(id) || (this.feedListeners.size && (item?.kind === 'assistant' || item?.kind === 'user' || item?.kind === 'tool' || item?.kind === 'agent' || item?.kind === 'setup' || item?.kind === 'compaction' || item?.kind === 'notice'))) this.pendingItemIds.add(id)
-            if (item?.kind !== 'tool' || !item.children) continue
-            for (const childId of item.children.takeChanges().items) {
-              const childKey = `${id}\0${childId}`
-              if (this.itemListeners.has(childKey)) this.pendingItemIds.add(childKey)
-            }
-          }
-          if (changes.meta) this.notifyItems()
-          else if (this.pendingItemIds.size > 0 && this.itemFrame === null) {
-            this.itemFrame = this.frames.request(() => this.notifyItems())
-          }
+        } else if (changes.order) {
+          this.notifyItems(changes.order)
+          this.order.notify()
+        } else if (changes.meta) this.notifyItems(null)
+        else if (this.pendingItemIds.size > 0 && this.itemFrame === null) {
+          this.itemFrame = this.frames.request(() => this.notifyItems(null))
         }
-        if (changes.meta || changes.order) {
-          this.metaSnapshot = this.readMeta()
-          this.meta.notify()
-        }
+        if (changes.meta || changes.order) this.meta.notify()
       },
     })
-    this.metaSnapshot = this.readMeta()
+    this.metaSnapshot = this.readMeta(null)
+    this.isLiveAppHeld = (toolId) => mcpAppLiveFor(deps.connection.api).isHeld(conversationIdOf(this), toolId)
+  }
+
+  get feed(): ConversationFeed {
+    return this.feedValue ??= new ConversationFeed(storeFeedSource(this, this.isLiveAppHeld))
   }
 
   setMcpAppPip(next: { readonly activityId: string; readonly title: string } | null): void {
@@ -130,17 +143,21 @@ export class ConversationStore {
     this.itemFrame = null
   }
 
-  private notifyItems(): void {
+  private notifyItems(order: OrderChange | null): void {
     this.cancelItemFrame()
     const ids = [...this.pendingItemIds]
     this.pendingItemIds.clear()
-    if (ids.length) for (const listener of this.feedListeners) listener(ids)
+    if (ids.length || order) for (const listener of Array.from(this.feedListeners)) listener({ order, items: ids })
     for (const id of ids) for (const listener of Array.from(this.itemListeners.get(id) ?? [])) listener()
   }
 
-  subscribeFeedItems(listener: (ids: readonly string[]) => void): () => void {
+  subscribeFeed(listener: (change: FeedChange) => void): () => void {
     this.feedListeners.add(listener)
     return () => { this.feedListeners.delete(listener) }
+  }
+
+  subscribeFeedItems(listener: (ids: readonly string[]) => void): () => void {
+    return this.subscribeFeed((change) => { if (change.items.length) listener(change.items) })
   }
 
   subscribeItem(id: string, listener: () => void): () => void {
@@ -187,13 +204,15 @@ export class ConversationStore {
 
   orderSnapshot = (): readonly string[] => this.controller.model.visibleOrder
 
+  orderVersion = (): number => this.controller.model.orderVersion
+
   item(id: string): TranscriptItem | undefined {
     return this.controller.model.visibleItem(id)
   }
 
   metaSnapshotOf = (): ConversationMeta => this.metaSnapshot
 
-  private readMeta(): ConversationMeta {
+  private readMeta(previous: ConversationMeta | null): ConversationMeta {
     const { model } = this.controller
     return {
       phase: this.controller.phase,
@@ -222,9 +241,9 @@ export class ConversationStore {
       agentPlans: model.agentPlans.awaiting(),
       attachments: this.controller.attachments,
       mediaOrder: this.controller.mediaOrder,
-      pendingImages: this.controller.pendingImages,
-      failedAttachments: this.controller.failedAttachments,
-      pendingVideos: this.controller.pendingVideos,
+      pendingImages: keepSameItems(previous?.pendingImages, this.controller.pendingImages),
+      failedAttachments: keepSameItems(previous?.failedAttachments, this.controller.failedAttachments, sameFailure),
+      pendingVideos: keepSameItems(previous?.pendingVideos, this.controller.pendingVideos),
       uploading: this.controller.uploading,
       handoffPending: isHandoffPending(this.controller.threadProvider, this.controller.run.provider),
       isSessionDiverged: this.controller.isSessionDiverged,
@@ -263,10 +282,22 @@ export class ConversationStore {
     this.cancelItemFrame()
     this.pendingItemIds.clear()
     this.controller.close()
+    this.feedValue?.close()
     this.itemListeners.clear()
     this.feedListeners.clear()
   }
 }
+
+export function keepSameItems<List extends readonly unknown[]>(
+  previous: List | undefined,
+  next: List,
+  same: (a: List[number], b: List[number]) => boolean = Object.is,
+): List {
+  return previous && previous.length === next.length && next.every((item, index) => same(previous[index]!, item)) ? previous : next
+}
+
+const sameFailure = (a: ConversationMeta['failedAttachments'][number], b: ConversationMeta['failedAttachments'][number]) =>
+  a.id === b.id && a.reason === b.reason && a.file === b.file
 
 export function conversationIdOf(store: ConversationStore): string {
   const { record, newSession } = store.controller.target

@@ -9,7 +9,7 @@ import type { SessionHistoryPage, WireSessionLoadMessage } from '@solus/contract
 import type { Activity } from '@solus/contracts/activity'
 import { uuid } from '@solus/contracts/uuid'
 import { workUpdateFromHistory, loadArtifactFileBodies, worksArtifactHtmlSources } from './artifact-history'
-import { imageRefAttachments, isAgentNotice, splitSentAttachments, nextMsgId, progressFromMessages, toPermissionRequest, toQuestionRequest, recoverQuestionRemarks } from './session.utils'
+import { imageRefAttachments, isAgentNotice, splitSentAttachments, nextMsgId, progressFromMessages, subagentFields, toPermissionRequest, toQuestionRequest, recoverQuestionRemarks } from './session.utils'
 import { TranscriptAgentConversations, isAgentConversationTool } from './agent-conversation-cards'
 import type { WorkspaceContext } from './workspace.context.svelte'
 import type { SurfaceContext } from '../app/surface-context.svelte'
@@ -263,6 +263,7 @@ export function materializeSessionTranscript(
             toolAudio: m.toolAudio,
             toolLeftOut: m.toolLeftOut,
             timestamp: m.timestamp ?? Date.now(),
+            ...subagentFields(m),
           }
           parent.subMessages.push(child)
           if (m.toolId) toolById.set(m.toolId, child)
@@ -339,20 +340,7 @@ export function materializeSessionTranscript(
       if (m.toolLeftOut) msg.toolLeftOut = m.toolLeftOut
     }
 
-    if (m.role === 'tool' && m.isSubagent) {
-      msg.subMessages = []
-      msg.subagentType = m.subagentType
-    } else if (m.role === 'tool' && m.toolName === 'mcp__solus__codex_subagent') {
-      msg.subMessages = []
-      msg.subagentType = 'codex'
-    } else if (m.role === 'tool' && m.toolName?.slice(m.toolName.lastIndexOf('.') + 1) === 'claude_subagent') {
-      msg.subMessages = []
-      msg.subagentType = 'claude'
-      msg.report = m.report
-    } else if (m.role === 'tool' && (m.toolName === 'Task' || m.toolName === 'Agent')) {
-      msg.subMessages = []
-      msg.subagentType = 'claude'
-    }
+    Object.assign(msg, subagentFields(m))
 
     if (m.role === 'plan' && m.planContent) {
       const toolUseId = m.planToolUseId || uuid()

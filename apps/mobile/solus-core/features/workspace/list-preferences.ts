@@ -11,20 +11,7 @@ import {
 } from '../prs/lib/pull-request-list'
 
 
-export const THREAD_LIST_FILTERS_KEY = 'solus.mobile.threadListFilters'
 export const PULL_REQUEST_LIST_FILTERS_KEY = 'solus.mobile.pullRequestListFilters'
-
-export interface ThreadListFilters {
-  environmentId: string | null
-  projectKey: string | null
-}
-
-const ThreadListFiltersSchema = z.object({
-  environmentId: z.string().nullable(),
-  projectKey: z.string().nullable(),
-})
-
-export const DEFAULT_THREAD_LIST_FILTERS: ThreadListFilters = { environmentId: null, projectKey: null }
 
 export interface PullRequestListProject {
   hostId: string
@@ -40,10 +27,10 @@ export interface PullRequestListPreferences {
   sort: PullRequestListSort
 }
 
-const PullRequestListPreferencesSchema = z.object({
+export const PullRequestListPreferencesSchema = z.object({
   state: z.enum(['open', 'closed', 'merged', 'all']),
-  hostId: z.string().nullable(),
-  project: z.object({ hostId: z.string(), projectPath: z.string() }).nullable(),
+  hostId: z.string().min(1).nullable(),
+  project: z.object({ hostId: z.string().min(1), projectPath: z.string() }).nullable(),
   involvement: z.enum(['all', 'authored', 'assigned', 'reviewing', 'others']),
   filters: z.object({
     guide: z.boolean().optional(),
@@ -78,21 +65,10 @@ function readSaved<T>(storage: KeyValueStore, key: string, schema: z.ZodType<T>,
   }
 }
 
-export function readThreadListFilters(storage: KeyValueStore): ThreadListFilters {
-  return readSaved(storage, THREAD_LIST_FILTERS_KEY, ThreadListFiltersSchema, DEFAULT_THREAD_LIST_FILTERS)
-}
-
 export function readPullRequestListPreferences(storage: KeyValueStore): PullRequestListPreferences {
   return readSaved(storage, PULL_REQUEST_LIST_FILTERS_KEY, PullRequestListPreferencesSchema, DEFAULT_PULL_REQUEST_LIST_PREFERENCES)
 }
 
-export function pullRequestPreferencesForHost(preferences: PullRequestListPreferences, hostId: string): PullRequestListPreferences {
-  return {
-    ...preferences,
-    hostId,
-    project: preferences.project?.hostId === hostId ? preferences.project : null,
-  }
-}
 
 export interface PullRequestListScope {
   hostIds: string[]
@@ -113,16 +89,3 @@ export function resolvePullRequestListScope(preferences: PullRequestListPreferen
   return { hostIds: scopeHostId ? [scopeHostId] : [...pairedHostIds], controls, hostId, project }
 }
 
-export function activePullRequestFilterCount(preferences: PullRequestListPreferences): number {
-  const { filters } = preferences
-  return Number(preferences.state !== 'open')
-    + Number(preferences.involvement !== 'all')
-    + (filters.excludedLabels?.length ?? 0)
-    + Number(!!filters.guide) + Number(!!filters.lens)
-    + Number(Boolean(filters.author))
-    + (filters.labels?.flat().length ?? 0)
-    + Number(Boolean(filters.draft))
-    + Number(Boolean(filters.review))
-    + Number(Boolean(filters.checks))
-    + Number(preferences.project !== null)
-}

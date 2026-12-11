@@ -5,11 +5,13 @@ import { accountUser } from './account-user'
 import { webUplinkAccountSource, type UplinkAccountSource } from './uplink-session'
 
 
+declare const window: { solusNative?: NativeSolusAPI }
+
 let configuredSource: UplinkAccountSource | null | undefined
 let startupDirectory: Promise<UplinkDirectory | null> | null = null
 
 function detectSource(): UplinkAccountSource | null {
-  const native = (globalThis as { window?: { solusNative?: NativeSolusAPI } }).window?.solusNative
+  const native = 'window' in globalThis ? window?.solusNative : undefined
   if (!native) return null
   return {
     listDirectory: () => native.uplinkListDirectory(),
@@ -20,7 +22,6 @@ function detectSource(): UplinkAccountSource | null {
     stopManagedHost: (hostId) => native.uplinkStopManagedHost(hostId),
     restartManagedHost: (hostId) => native.uplinkRestartManagedHost(hostId),
     updateManagedHostSpec: (hostId, change) => native.uplinkUpdateManagedHostSpec(hostId, change),
-    deleteManagedHost: (hostId) => native.uplinkDeleteManagedHost(hostId),
     createManagedHost: (organizationId, options) => native.uplinkCreateManagedHost(organizationId, options),
     readAccount: () => native.uplinkReadAccount(),
     removeHost: (hostId) => native.uplinkRemoveHost(hostId),
@@ -62,7 +63,7 @@ export async function adoptAccountOrigin(origin: string, session: CloudAccountSe
   }
   const source = webUplinkAccountSource(origin, session)
   configureUplinkAccountSource(source)
-  configureCloudAccount(webCloudAccount(origin, session, fetch, shell.settingsJson), shell.account)
+  configureCloudAccount(webCloudAccount(origin, session, undefined, shell.settingsJson), shell.account)
   startupDirectory = shell.directory ? Promise.resolve({ directoryUrl: origin, ...shell.directory }) : source.listDirectory()
   return { kind: 'signed-in', directory: await startupDirectory }
 }

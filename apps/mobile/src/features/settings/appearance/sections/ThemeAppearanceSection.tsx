@@ -4,7 +4,7 @@ import { Platform, Pressable, View } from "react-native";
 import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { ScopedTheme, ScopedVariables } from "uniwind";
 
-import { mixThemePreviewBase, THEME_PREVIEW_RENDER_SPECS } from "@t3tools/shared/themePreview";
+import { mixThemePreviewBase, THEME_PREVIEW_RENDER_SPECS } from "@solus-mobile/lib/shared/themePreview";
 
 import { SymbolView } from "../../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../../components/ui/AppText";
@@ -33,7 +33,7 @@ function themeName(
   theme: { readonly id: string; readonly label: string },
   resolve: MessageResolver,
 ) {
-  if (theme.id === DEFAULT_MOBILE_THEME_ID && Platform.OS === "ios") return "T3 Code";
+  if (theme.id === DEFAULT_MOBILE_THEME_ID && Platform.OS === "ios") return "Solus";
   const name = THEME_NAMES[theme.id];
   return name === undefined ? theme.label : resolve(name);
 }

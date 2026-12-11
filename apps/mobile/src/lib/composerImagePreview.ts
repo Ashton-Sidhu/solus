@@ -1,10 +1,4 @@
-import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
-import * as Hash from "effect/Hash";
-import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
-
-import type { DraftComposerImageAttachment } from "./composerImages";
+import { Listeners } from "@solus-mobile/lib/listeners";
 
 const PREVIEW_CACHE_DIRECTORY = "t3-composer-previews";
 
@@ -31,47 +25,25 @@ async function materializeDataUrlPreview(id: string, dataUrl: string): Promise<s
   return file.uri;
 }
 
-const inFlightPreviews = new Map<string, Promise<string | null>>();
+const materializedPreviews = new Map<string, string | null>();
+const startedPreviews = new Set<string>();
 
+export const materializedPreviewChanges = new Listeners();
 
-function materializePreviewOnce(id: string, dataUrl: string): Promise<string | null> {
-  const pending = inFlightPreviews.get(id);
-  if (pending) return pending;
-  const next = materializeDataUrlPreview(id, dataUrl).finally(() => inFlightPreviews.delete(id));
-  inFlightPreviews.set(id, next);
-  return next;
+export function materializedPreview(id: string): string | null | undefined {
+  return materializedPreviews.get(id);
 }
 
-class ImagePreviewCacheError extends Schema.TaggedError<ImagePreviewCacheError>()(
-  "ImagePreviewCacheError",
-  { cause: Schema.Defect() },
-) {
-  override get message(): string {
-    return "Could not cache an image preview.";
-  }
+export function materializePreview(id: string, dataUrl: string): void {
+  if (startedPreviews.has(id)) return;
+  startedPreviews.add(id);
+  materializeDataUrlPreview(id, dataUrl)
+    .catch((error: unknown) => {
+      console.warn("[composer-attachments] could not cache an image preview", error);
+      return null;
+    })
+    .then((uri) => {
+      materializedPreviews.set(id, uri);
+      materializedPreviewChanges.notify();
+    });
 }
-
-export class MaterializedPreviewKey implements Equal.Equal {
-  constructor(readonly attachment: DraftComposerImageAttachment) {}
-  [Equal.symbol](that: unknown): boolean {
-    return that instanceof MaterializedPreviewKey && that.attachment.id === this.attachment.id;
-  }
-  [Hash.symbol](): number {
-    return Hash.string(this.attachment.id);
-  }
-}
-
-export const materializedPreviewAtom = Atom.family(({ attachment }: MaterializedPreviewKey) =>
-  Atom.make(
-    Effect.tryPromise({
-      try: () => materializePreviewOnce(attachment.id, attachment.previewUri),
-      catch: (cause) => new ImagePreviewCacheError({ cause }),
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("[composer-attachments] could not cache an image preview", error).pipe(
-          Effect.as(null),
-        ),
-      ),
-    ),
-  ).pipe(Atom.withLabel(`composer-image-preview:${attachment.id}`)),
-);

@@ -186,7 +186,6 @@ export function NativeStackScreenOptions(props: {
   const latestOptionFunctionsRef = useRef(new Map<string, (...args: unknown[]) => unknown>());
   const optionFunctionWrappersRef = useRef(new Map<string, (...args: unknown[]) => unknown>());
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes stabilized header options to the navigator after commit so discarded renders leave no closures
   useLayoutEffect(() => {
     const normalizedOptions = normalizeScreenOptions(props.options);
     const stableOptions = normalizedOptions
@@ -220,7 +219,6 @@ export function NativeStackScreenOptions(props: {
     );
   }, [setOptions, props.options, props.optionsVersion, tabActive]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the given listeners to navigator events for the screen's lifetime
   useEffect(() => {
     if (!navigation || !props.listeners) {
       return;

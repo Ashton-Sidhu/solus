@@ -1,86 +1,65 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
+import { GITHUB_TERMS } from "@solus-mobile/lib/source-control/github-links";
+import {
+  useNavigation,
+  type StaticScreenProps,
+} from "@react-navigation/native";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { useAtomValue } from "@effect/atom-react";
-import type { PullRequestComment } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
-import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
+import {
+  AppText as Text,
+  AppTextInput as TextInput,
+} from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { composerPullRequests } from "../../state/pull-requests";
-import { useEnvironmentQuery } from "../../state/query";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { solus } from "../../runtime";
 import { PullRequestSheetContent } from "./PullRequestSheetContent";
-import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
-import { usePullRequestPermissions } from "./usePullRequestPermissions";
-import { PullRequestCompletionSuggestions } from "./PullRequestCompletionSuggestions";
-import { usePullRequestCompletions } from "./usePullRequestCompletions";
+import { usePullRequestRef, type PullRequestParams } from "./pullRequestRef";
+import { usePullRequestAccess } from "./usePullRequestAccess";
+import { usePullRequestDetail } from "./usePullRequestDetail";
 import { m } from "../../i18n/messages";
 
-export type PullRequestEditParams = PullRequestParams &
-  (
-    | { readonly field: "title" | "body" }
-    | {
-        readonly field: "comment";
-        readonly comment: Pick<PullRequestComment, "id" | "body" | "author" | "canEdit"> & {
-          readonly kind: "issue-comment" | "review-comment";
-        };
-      }
-  );
+export type PullRequestEditParams = PullRequestParams & {
+  readonly field: "title" | "body";
+};
 
-export function PullRequestEditScreen({ route }: StaticScreenProps<PullRequestEditParams>) {
+const term = changeRequestTermKind(GITHUB_TERMS);
+
+export function PullRequestEditScreen({
+  route,
+}: StaticScreenProps<PullRequestEditParams>) {
   const params = route.params;
   const navigation = useNavigation();
-  const target = pullRequestTarget(params);
-  const detail = useEnvironmentQuery(composerPullRequests.detail(target));
-  const pr = detail.data;
-  const permissions = usePullRequestPermissions(params, pr);
+  const ref = usePullRequestRef(params);
+  const detail = usePullRequestDetail(ref);
+  const pr = detail.data?.overview.pullRequest ?? null;
+  const { connected, canWrite, permissions } = usePullRequestAccess(
+    ref.hostId,
+    pr,
+  );
   const gt = useGT();
-  const update = useAtomCommand(composerPullRequests.update, { reportFailure: false });
-  const updateComment = useAtomCommand(composerPullRequests.updateComment, {
-    reportFailure: false,
-  });
-  const term = changeRequestTermKind(sourceControlClients.get(pr?.provider).changeRequest);
   const original =
-    params.field === "comment"
-      ? params.comment.body
-      : params.field === "title"
-        ? (pr?.title ?? null)
-        : (pr?.body ?? null);
+    params.field === "title" ? (pr?.title ?? null) : (pr?.body ?? null);
   const [draft, setDraft] = useState<string | null>(null);
   const value = draft ?? original ?? "";
-  const completions = usePullRequestCompletions({
-    environmentId: params.environmentId,
-    projectId: params.projectId,
-    value: value,
-    onChangeValue: setDraft,
-    support: params.field === "title" ? null : (pr?.capabilities ?? null),
-  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
-  const allowed =
-    params.field === "comment"
-      ? permissions.canEditComment(params.comment)
-      : permissions.canEditChangeRequest;
-  const canWritePr = useAtomValue(composerPullRequests.update.permissionAtom(target.environmentId));
-  const canWriteComment = useAtomValue(composerPullRequests.updateComment.permissionAtom(target.environmentId));
-  const canWrite = params.field === "comment" ? canWriteComment : canWritePr;
+  const allowed = canWrite && permissions.canEditPullRequest;
   const readOnlyReason =
     !pr || allowed
       ? null
-      : !permissions.connected
+      : !connected
         ? gt("Reconnect to save changes.")
         : !canWrite
-          ? gt("This device isn't allowed to change source control on this environment.")
-          : params.field === "comment"
-            ? gt("You can't edit this comment.")
-            : gt(
-                "You can't edit this {term, select, mr {merge request} cr {change request} other {pull request}}.",
-                { term },
-              );
+          ? gt(
+              "This device isn't allowed to change source control on this environment.",
+            )
+          : gt(
+              "You can't edit this {term, select, mr {merge request} cr {change request} other {pull request}}.",
+              { term },
+            );
   const unchanged = draft === null || draft === original;
   const invalid = params.field === "title" && value.trim().length === 0;
   const save = async () => {
@@ -88,44 +67,25 @@ export function PullRequestEditScreen({ route }: StaticScreenProps<PullRequestEd
     inFlight.current = true;
     setBusy(true);
     setError(null);
-    const result =
-      params.field === "comment"
-        ? await updateComment({
-            ...target,
-            input: {
-              ...target.input,
-              commentId: params.comment.id,
-              kind: params.comment.kind,
-              body: value,
-            },
-          })
-        : await update({
-            ...target,
-            input: {
-              ...target.input,
-              ...(params.field === "title" ? { title: value.trim() } : { body: value }),
-            },
-          });
+    const result = await settle(() =>
+      solus.pullRequestActions.update(
+        ref,
+        params.field === "title" ? { title: value.trim() } : { body: value },
+      ),
+    );
     inFlight.current = false;
     setBusy(false);
-    if (result._tag === "Failure") {
-      const cause = squashAtomCommandFailure(result);
+    if (!result.ok) {
       setError(
-        cause instanceof Error
-          ? (errorDisplayMessage(cause, m) ?? cause.message)
-          : gt("The provider refused the change."),
+        errorDisplayMessage(result.error, m) ??
+          gt("The provider refused the change."),
       );
       return;
     }
-    if (params.field !== "comment") detail.refresh();
     if (navigation.isFocused()) navigation.goBack();
   };
   const title =
-    params.field === "title"
-      ? gt("Edit title")
-      : params.field === "body"
-        ? gt("Edit description")
-        : gt("Edit comment");
+    params.field === "title" ? gt("Edit title") : gt("Edit description");
   return (
     <PullRequestSheetContent
       busy={busy}
@@ -142,12 +102,8 @@ export function PullRequestEditScreen({ route }: StaticScreenProps<PullRequestEd
         />
       }
     >
-      <PullRequestCompletionSuggestions completions={completions} />
       <TextInput
         multiline={params.field !== "title"}
-        selection={completions.selection}
-        onSelectionChange={completions.onSelectionChange}
-        onBlur={completions.onBlur}
         editable={!busy && original !== null}
         autoFocus
         accessibilityLabel={
@@ -156,12 +112,10 @@ export function PullRequestEditScreen({ route }: StaticScreenProps<PullRequestEd
                 "{term, select, mr {Merge request} cr {Change request} other {Pull request}} title",
                 { term },
               )
-            : params.field === "body"
-              ? gt(
-                  "{term, select, mr {Merge request} cr {Change request} other {Pull request}} description",
-                  { term },
-                )
-              : gt("Comment", { $context: "noun, field label" })
+            : gt(
+                "{term, select, mr {Merge request} cr {Change request} other {Pull request}} description",
+                { term },
+              )
         }
         placeholder={
           params.field === "title"
@@ -173,20 +127,24 @@ export function PullRequestEditScreen({ route }: StaticScreenProps<PullRequestEd
         value={value}
         onChangeText={setDraft}
         returnKeyType={params.field === "title" ? "done" : undefined}
-        onSubmitEditing={params.field === "title" ? () => void save() : undefined}
+        onSubmitEditing={
+          params.field === "title" ? () => void save() : undefined
+        }
         className={
           params.field === "title"
             ? "min-h-12 rounded-[20px] bg-grouped-card px-4 text-base text-foreground"
             : "min-h-48 rounded-[20px] bg-grouped-card p-4 text-base text-foreground"
         }
-        style={params.field === "title" ? undefined : { textAlignVertical: "top" }}
+        style={
+          params.field === "title" ? undefined : { textAlignVertical: "top" }
+        }
       />
       {readOnlyReason ? (
         <Text className="text-xs text-foreground-muted">{readOnlyReason}</Text>
       ) : null}
       {error || detail.error ? (
         <Text selectable className="text-sm text-danger-foreground">
-          {error ?? detail.error}
+          {error ?? detail.error?.message}
         </Text>
       ) : null}
     </PullRequestSheetContent>

@@ -38,6 +38,8 @@
     "lint:surfaces": "bun scripts/check-surface-boundary.ts",
     "api:generate": "bun scripts/generate-solus-api.ts",
     "api:check": "bun scripts/generate-solus-api.ts --check",
+    "sdk:generate": "bun run api:generate && KUBB_DISABLE_TELEMETRY=1 kubb generate --config packages/client-core/kubb.config.ts --no-lockfile",
+    "sdk:check": "KUBB_DISABLE_TELEMETRY=1 kubb generate --config packages/client-core/kubb.config.ts --no-lockfile --check",
     "db:generate": "bun scripts/generate-db-migrations.ts",
     "test:ui": "bun run playwright test --ui",
     "test:headed": "bun run playwright test --headed",
@@ -53,7 +55,7 @@
     "dist:win": "bun run build:desktop && bun run build:client && electron-builder --win --x64",
     "voice:build": "bun scripts/build-transcription.ts",
     "monitor:build": "bun scripts/build-resource-monitor.ts",
-    "mobile:install": "cd apps/mobile && npm exec --yes --package=pnpm@12.14.0 -- pnpm --filter @t3tools/mobile... install --frozen-lockfile"
+    "mobile:install": "cd apps/mobile && npm exec --yes --package=pnpm@12.14.0 -- pnpm --filter @solus/mobile... install --frozen-lockfile"
   },
   "dependencies": {
     "@1password/sdk": "0.6.0",
@@ -287,6 +289,8 @@
     "@iconify-json/simple-icons": "^1.2.94",
     "@iconify/svelte": "^5.2.2",
     "@internationalized/date": "^3.12.4",
+    "@kubb/plugin-fetch": "6.8.0",
+    "@kubb/plugin-ts": "6.0.13",
     "@lucide/svelte": "^1.42.0",
     "@oxlint/plugins": "1.81.0",
     "@pierre/diffs": "1.6.1",
@@ -340,6 +344,7 @@
     "geist": "^1.7.2",
     "hast-util-to-html": "^9.0.5",
     "jsdom": "^29.1.1",
+    "kubb": "5.40.1",
     "layerchart": "^2.4.0",
     "lowlight": "^3.3.0",
     "oxlint": "1.81.0",

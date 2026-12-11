@@ -1,12 +1,11 @@
-import { imageMimeType } from "@t3tools/shared/image";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { imageMimeType } from "@solus-mobile/lib/shared/image";
 import type { FilePreviewItem } from "../components/ui/FilePreviewModal.types";
 import { isFileBackedComposerAttachment, type DraftComposerAttachment } from "./composerImages";
 import { remoteAttachmentImageSource } from "./filePreviewGallery";
 
 export function composerImageGallery(
   attachments: readonly DraftComposerAttachment[],
-  environmentId?: EnvironmentId,
+  environmentId?: string,
 ): FilePreviewItem[] {
   return attachments.flatMap((attachment): FilePreviewItem[] => {
     if (attachment.type !== "image" && imageMimeType(attachment) === null) return [];

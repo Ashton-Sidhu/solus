@@ -51,13 +51,13 @@ export function hostListAccountSource(documents: AccountDocumentCall): HostListS
         if (read.kind !== 'ok') throw new Error(`The account host list could not be read: ${read.kind}.`)
         current = read.document
       }
-      const result = await documents({ name: 'hosts', method: 'PATCH', body: { generation: current.generation, expectedRevision: current.revision, set: change(current), reset } })
+      const result = await documents({ name: 'hosts', method: 'PATCH', version: current.version, body: { set: change(current), reset } })
       if (result.kind === 'ok') {
         current = result.document
         return result.document
       }
       if (result.kind !== 'conflict') throw new Error(`The account host list was not written: ${result.kind}.`)
-      current = result.current
+      current = null
     }
     throw new Error('The account host list kept changing. Try again.')
   }

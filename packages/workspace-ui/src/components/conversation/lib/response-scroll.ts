@@ -113,7 +113,9 @@ export function createEndFollow(element: HTMLElement, startAtEnd: boolean) {
     get moving() { return moving },
     get isReaderScrolling() { return performance.now() < readerScrollUntil },
     measure() {
-      if (!moving) atEnd = distanceFromEnd() < AT_END_PX
+      if (moving) return
+      const isLeavingEnd = !atEnd && element.scrollTop < lastScrollTop
+      atEnd = !isLeavingEnd && distanceFromEnd() < AT_END_PX
     },
     follow(smooth: boolean) {
       if (isGlideAfterPaintPending || !atEnd || performance.now() < heldUntil || performance.now() < readerScrollUntil) return

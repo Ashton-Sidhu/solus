@@ -12,8 +12,9 @@ import { attributionOf, type Actor, type AgentVia } from '../../admission/actor'
 import { mayAnswerFor } from './turn-organization'
 import type { SessionRuntime } from '../session-runtime'
 import { declineSecretRequests } from './secret-requests'
+import { permissionAsk, questionAsk, requestText } from './pending-input'
 import { sameUser, userKey } from '@solus/contracts/user'
-import { recordNotification } from '../../data/notifications/store'
+import { notify } from '../../data/notifications/store'
 import { getDatabase } from '../../db/database'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 
@@ -107,17 +108,25 @@ export class InputRequests {
     const organizationId = await this.rt.turnOrganization(sessionId) ?? LOCAL_ORGANIZATION_ID
     if (organizationId === LOCAL_ORGANIZATION_ID) return false
     const meta = await this.rt.history.sessionInfoOrRecord(sessionId)
-    const created = await recordNotification(getDatabase(), {
+    if (!this.pendingQuestion(sessionId, questionId)) return false
+    await notify(getDatabase(), {
       organizationId,
       eventId: `session.answer_requested:${questionId}:${userKey(actor.user.id)}`,
       recipients: [userKey(author.id)],
-      facts: { kind: 'session.answer_requested', request: event.type === 'permission_request' ? 'permission' : 'question' },
-      resource: { kind: 'session', sessionId },
+      facts: { kind: 'session.answer_requested', request: event.type === 'permission_request' ? permissionAsk(event) : questionAsk(event) },
+      subject: { kind: 'session', sessionId, requestId: questionId },
       by: { kind: 'user', user: actor.user },
-      summary: { title: (meta?.customTitle ?? meta?.firstMessage ?? 'A session').slice(0, 300) },
+      title: meta?.customTitle ?? meta?.firstMessage ?? 'A session',
+      text: requestText(event),
     })
-    log.info('turn_author_reminded', { sessionId, questionId, created: created.length })
+    log.info('turn_author_reminded', { sessionId, questionId })
     return true
+  }
+
+  pendingRequestIds(sessionId: string): string[] {
+    const ids = this.pendingInputEventsForSession(sessionId).flatMap((event) => 'questionId' in event ? [event.questionId] : [])
+    const userAction = this.rt.backgroundTasks.userAction(sessionId)
+    return userAction ? [...ids, userAction.taskId] : ids
   }
 
   nameDecision(event: Extract<NormalizedEvent, { type: 'permission_resolved' }>): void {

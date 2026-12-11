@@ -1,13 +1,14 @@
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { useAtomValue } from "@effect/atom-react";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
-import { AsyncResult } from "effect/reactivity";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../../components/ui/AppText";
 import { ListChoiceRow } from "../../../../components/ui/ListChoiceRow";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../../../state/preferences";
-import { useAtomCommand } from "../../../../state/use-atom-command";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import {
+  toolCallVisibilityPreference,
+  type ToolCallVisibility,
+} from "@solus-mobile/features/preferences/device-preference-fields";
+import { solus } from "../../../../runtime";
 import { SettingsSection } from "../../components/SettingsSection";
 
 const TOOL_CALL_VISIBILITY_OPTIONS: ReadonlyArray<{
@@ -17,17 +18,13 @@ const TOOL_CALL_VISIBILITY_OPTIONS: ReadonlyArray<{
   { value: "showAll", label: msg("Show all") },
   { value: "hideSuccessful", label: msg("Hide successful") },
   { value: "hideAll", label: msg("Hide all") },
-  { value: "zen", label: msg("Zen", { $context: "tool call visibility: only final answers" }) },
 ];
 
 export function ToolCallsAppearanceSection() {
   const gt = useGT();
   const m = useMessages();
-  const savePreferences = useAtomCommand(saveMobilePreferences);
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const selected = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.toolCallVisibility ?? "showAll")
-    : null;
+  const selected =
+    useDevicePreference(solus.devicePreferences, toolCallVisibilityPreference) ?? "showAll";
 
   return (
     <View className="gap-3">
@@ -38,17 +35,16 @@ export function ToolCallsAppearanceSection() {
             label={m(option.label)}
             selected={selected === option.value}
             separated={index > 0}
-            disabled={selected === null}
             onPress={() => {
-              void savePreferences({ toolCallVisibility: option.value });
+              solus.devicePreferences.set(toolCallVisibilityPreference, option.value);
             }}
           />
         ))}
       </SettingsSection>
       <Text className="px-2 text-sm text-foreground-muted">
         <T>
-          Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen
-          shows only final answers. Approvals, questions, and errors always show.
+          Hide the commands, edits, and searches agents run. Hide successful keeps failures.
+          Approvals, questions, and errors always show.
         </T>
       </Text>
     </View>

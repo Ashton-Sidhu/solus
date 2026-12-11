@@ -1,3 +1,4 @@
+import { keysIn } from '@solus/contracts/keys'
 import { RPC_INVOKE_METHODS } from '@solus/contracts/rpc'
 
 const RPC_METHODS = new Set<string>(RPC_INVOKE_METHODS)
@@ -17,10 +18,9 @@ export const NATIVE_ONLY_SOLUS_METHODS = [
   'serverForwardStart',
   'serverForwardStop',
   'serverForwardList',
-  'showNotification',
-  'setActivityBadge',
-  'onActivityAcknowledged',
-  'logNotificationSound',
+  'showSystemAlert',
+  'setNeedsYouBadge',
+  'onSystemAlertClick',
   'logShareDialog',
   'setQuoteContext',
   'onQuoteSelection',
@@ -61,16 +61,17 @@ export const NATIVE_ONLY_SOLUS_METHODS = [
   'organizationPolicyGet',
   'organizationPolicyPut',
   'hostPoliciesGet',
+  'organizationHostsGet',
   'hostPolicyCreate',
   'hostPolicyPut',
   'hostPolicyDelete',
   'hostPolicyAssign',
   'hostPolicyUnassign',
-  'organizationSettingsGet',
-  'organizationSettingsPatch',
+  'organizationGet',
+  'organizationPatch',
   'organizationInsightsSummary',
   'organizationInsightsTurns',
-  'organizationInsightsTrace',
+  'organizationInsightsTurn',
   'updateStatus',
   'checkForUpdate',
   'downloadUpdate',
@@ -105,19 +106,19 @@ export function mergeNativeOnlySolusApi<TransportApi extends object, NativeApi e
   nativeApi: NativeApi,
   nativeMethods: readonly string[] = NATIVE_ONLY_SOLUS_METHODS,
 ): TransportApi & Partial<NativeApi> {
-  const nativeEntries = Object.entries(nativeApi).filter(([method]) =>
-    nativeMethods.includes(method)
-    && (!RPC_METHODS.has(method) || CLIENT_LOCAL_RPC_METHODS.has(method)))
-
-  const nativeMethodsApi = Object.fromEntries(nativeEntries) as Partial<NativeApi>
+  const nativeMethodsApi: Partial<NativeApi> = {}
+  for (const method of keysIn(nativeApi)) {
+    if (nativeMethods.includes(method) && (!RPC_METHODS.has(method) || CLIENT_LOCAL_RPC_METHODS.has(method))) nativeMethodsApi[method] = nativeApi[method]
+  }
   return { ...transportApi, ...nativeMethodsApi }
 }
 
+declare const window: { solus?: object }
+
 export function installWindowSolusApi<Api extends object>(api: Api): void {
-  const target = window as Window & { solus?: Api }
   try {
-    target.solus = api
-    if (target.solus === api) return
+    window.solus = api
+    if (window.solus === api) return
   } catch {}
 
   try {
@@ -126,10 +127,10 @@ export function installWindowSolusApi<Api extends object>(api: Api): void {
       configurable: true,
       writable: true,
     })
-    if (target.solus === api) return
+    if (window.solus === api) return
   } catch {}
 
-  const existing = target.solus
+  const existing = window.solus
   if (existing) {
     for (const [key, value] of Object.entries(api)) {
       try {

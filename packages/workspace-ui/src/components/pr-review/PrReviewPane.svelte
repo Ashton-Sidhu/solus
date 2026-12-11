@@ -56,6 +56,8 @@
   import { readsPendingWorkflowRuns } from "./lib/workflow-approval";
   import { isFailing, orderedChecks } from "../prs/lib/checks";
   import PrStackMenu from "./PrStackMenu.svelte";
+  import PrAgentReviewMenu from "./PrAgentReviewMenu.svelte";
+  import SaveReviewButton from "./SaveReviewButton.svelte";
   import PageComposer from "../page-composer/PageComposer.svelte";
   import LensSurface from "../review/LensSurface.svelte";
   import { reviewLensStore, type LensSubject } from "../review/review-lens.store.svelte";
@@ -66,6 +68,7 @@
   import { setMarkdownImageContext } from "../conversation/lib/markdown-image";
   import { prMentionAccounts, warmPrMentions } from "./lib/pr-mentions";
   import {
+    buildPrAgentReviewPrompt,
     buildPrChecksFixPrompt,
     buildPrCommentsFixPrompt,
     buildPrGuideSectionQuestionDraft,
@@ -724,6 +727,15 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
+{#snippet agentReview()}
+  <PrAgentReviewMenu
+    {serverId}
+    isUnsent={pageComposerRef?.hasUnsentDraft() ?? false}
+    onRun={({ prompt, runsOn }) => pageComposerRef?.startOnModel(prompt, runsOn)}
+    onCustom={() => pageComposerRef?.open()}
+  />
+{/snippet}
+
 {#snippet detailMasthead()}
   <PrIdentityLink
     repo={targetRepo ? `${targetRepo.owner}/${targetRepo.repo}` : null}
@@ -980,12 +992,14 @@
         paneId={paneId ?? session.router.focusedPaneId}
         aim={{ withoutTask: true, serverId }}
         cwd={projectScopeOf(review.ctx.session) || undefined}
-        sendFirstPrompt={sendAfterCheckout}
+        sendFirstPrompt={(tabId, text) => sendAfterCheckout(tabId, buildPrAgentReviewPrompt(target, text))}
         destinationFixed
         {onAttachFile}
         {onScreenshot}
-        label="Work with this pull request"
-      />
+        label="Describe what to review"
+      >
+        {#snippet actions(draft)}<SaveReviewButton {draft} />{/snippet}
+      </PageComposer>
     {/if}
     {#if !headless}
       <PrActionCapsule
@@ -996,9 +1010,8 @@
         composerOpen={commentOpen || agentOpen}
         commentUnsent={commentComposerRef?.hasUnsentComment() ??
           (commentDraftKey !== null && prCommentDrafts.get(commentDraftKey).trim().length > 0)}
-        agentUnsent={pageComposerRef?.hasUnsentDraft() ?? false}
         onComment={openCommentComposer}
-        onAgent={pr ? () => pageComposerRef?.open() : undefined}
+        agentReview={pr ? agentReview : undefined}
       />
     {/if}
   </div>

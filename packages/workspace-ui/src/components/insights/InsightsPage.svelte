@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { fly } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
+  import { fade, fly } from "svelte/transition";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { getWorkspaceContext, runtime, serversStore } from "../../contexts";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -25,7 +26,8 @@
     readSavedDetailPanelWidth,
     saveDetailPanelWidth,
   } from "../ui/list-page/detail-panel-width";
-  import { formatRowCount } from "./lib/format";
+  import { waitingNote } from "./lib/answer-status";
+  import { formatDuration, formatRowCount } from "./lib/format";
   import { presetsFor, type InsightsPreset } from "./lib/insights-queries";
   import { rangeHeading, type TimeRange } from "./lib/time-range";
   import type { SqlEditorSources } from "./lib/sql-editor-extensions";
@@ -74,12 +76,15 @@
   import InsightsCondensedCrumbs from "./InsightsCondensedCrumbs.svelte";
   import InsightsResultSkeleton from "./InsightsResultSkeleton.svelte";
   import QueryConsole from "./QueryConsole.svelte";
+  import AwaitedResult from "./AwaitedResult.svelte";
+  import QuestionBar from "./QuestionBar.svelte";
+  import QuestionFailure from "./QuestionFailure.svelte";
   import ResultTable from "./ResultTable.svelte";
   import SaveQueryDialog from "./SaveQueryDialog.svelte";
   import SchemaSheet from "./SchemaSheet.svelte";
   import QueryResultChart from "./QueryResultChart.svelte";
-  import TurnDetailPanel from "./TurnDetailPanel.svelte";
-  import TurnDetailSkeleton from "./TurnDetailSkeleton.svelte";
+  import TurnPage from "./turn/TurnPage.svelte";
+  import TurnSkeleton from "./turn/TurnSkeleton.svelte";
   import { lastCompleteTurn } from "./lib/session-summary";
   import TurnList from "./TurnList.svelte";
   import VolumeChart from "./VolumeChart.svelte";
@@ -106,7 +111,7 @@
 
   const organizationId = $derived(params.organizationId ?? null);
   const isOrganization = $derived(organizationId !== null);
-  const listingSummary = $derived(isOrganization ? organization.summary : store.turnListingSummary);
+  const listingSummary = $derived(isOrganization ? organization.listingSummary : store.turnListingSummary);
   const hostRow = (hostId: string | null, label: string) =>
     hostRowForId(hostId === null ? store.serverId : turnHostServerId(hostId, serversStore.servers), label, serversStore);
   const hostChoices = $derived(
@@ -144,6 +149,9 @@
   let saveQueryOpen = $state(false);
   let queryChartExpanded = $state(true);
   let queryConsole = $state<ReturnType<typeof QueryConsole> | null>(null);
+  let queryArea = $state<HTMLElement | null>(null);
+  const dissolve = { duration: reduceMotion ? 0 : 280, easing: cubicOut };
+  const dissolveBar = { duration: reduceMotion ? 0 : 240, delay: reduceMotion ? 0 : 80 };
 
   const TURN_SORT_FIELDS = {
     startedAt: "started_at",
@@ -182,7 +190,7 @@
     if (!workspace.router.at("insights")) store.reset();
   });
 
-  const rows = $derived(isOrganization ? (organization.page?.rows ?? []) : toTurnRows(store.result));
+  const rows = $derived(isOrganization ? organization.rows : toTurnRows(store.result));
   const pagedTurns = $derived(isOrganization || store.hasPagedTurnListing);
   const rendering = $derived<ResultRendering>(
     isOrganization ? { rendering: "turns" } : resultRendering(store.result, store.schema, measure),
@@ -237,20 +245,23 @@
   const presets = $derived(presetsFor(store.form, store.range));
 
   const resultNote = $derived(
-    store.bootstrapping && !store.running
-      ? "Loading…"
-      : store.running
-        ? store.compiling
-          ? "Compiling the question…"
-          : "Running…"
-        : store.error
-          ? "Query failed"
-          : store.result
-            ? `${formatRowCount(store.turnListingSummary?.totalRows ?? store.result.rows.length)} · ${store.lastRunMs} ms${
-                store.answerWindowStale ? " · asked over the previous range — run again" : ""
-              }`
-            : "No query has run yet",
+    store.running || store.bootstrapping
+      ? waitingNote({
+          isUserSql: store.running && store.form === "sql" && !store.generated,
+          isUpdate: store.running && !store.generated,
+        })
+      : store.error
+        ? store.asked
+          ? "No answer"
+          : "Query failed"
+        : store.result
+          ? `${formatRowCount(store.turnListingSummary?.totalRows ?? store.result.rows.length)} · ${formatDuration(store.lastRunMs)}${
+              store.answerWindowStale ? " · asked over the previous range — run again" : ""
+            }`
+          : "No query has run yet",
   );
+  const askedQuestion = $derived(isOrganization ? null : store.asked);
+  const answering = $derived(askedQuestion !== null && store.running);
 
   const awaitingAnswer = $derived(
     isOrganization ? organization.status === "loading" && !organization.summary : store.running || store.bootstrapping,
@@ -277,8 +288,34 @@
   };
 
   function run(form: QueryForm = store.form): void {
-    if (form === "nl") void store.compileAndRun(workspace.ctx, store.question);
+    if (form === "nl") void ask(store.question);
     else void store.runSql(store.sqlText);
+  }
+
+  async function ask(question: string): Promise<void> {
+    await store.compileAndRun(workspace.ctx, question);
+    if (!answering) await focusIdleConsole();
+  }
+
+  async function focusIdleConsole(): Promise<void> {
+    await tick();
+    if (!open || runtime.shouldSuppressFocus) return;
+    const focused = document.activeElement;
+    if (focused === document.body || queryArea?.contains(focused)) queryConsole?.focusQuery();
+  }
+
+  function stopQuestion(): void {
+    void store.stopQuestion();
+    void focusIdleConsole();
+  }
+
+  function askAgain(): void {
+    if (askedQuestion) void ask(askedQuestion.question);
+  }
+
+  function writeSqlInstead(): void {
+    store.form = "sql";
+    void tick().then(() => queryConsole?.focusQuery());
   }
 
   function applyPreset(preset: InsightsPreset): void {
@@ -399,12 +436,13 @@
   const panelOpen = $derived(openTraceId !== null || openSessionId !== null);
 
   let pageWidth = $state(0);
-  let panelFullScreenChoice = $state(false);
+  let showsListBeside = $state(false);
+  let turnPage = $state<ReturnType<typeof TurnPage> | null>(null);
   const roomForSplit = $derived(canSplitDetailPanel(pageWidth));
   let savedPanelWidth = $state(readSavedDetailPanelWidth("insights"));
   const panelWidth = $derived(detailPanelWidth("insights", savedPanelWidth, pageWidth));
   const maxPanelWidth = $derived(clampDetailPanelWidth(Number.POSITIVE_INFINITY, pageWidth));
-  const panelFullScreen = $derived(panelOpen && (panelFullScreenChoice || !roomForSplit));
+  const panelFullScreen = $derived(panelOpen && !(showsListBeside && roomForSplit));
   const splitList = $derived(panelOpen && !panelFullScreen);
 
   const railTurns = $derived.by(() => {
@@ -459,7 +497,7 @@
       read: organization.traceFor(host, trace),
       rows,
       onOpenTurn: (traceId: string) => workspace.openOrganizationInsightsTurn(id, host, traceId),
-      onOpenSpan: (spanId: string) => workspace.openOrganizationInsightsTurn(id, host, trace, spanId),
+      onOpenSpan: (spanId: string | null) => workspace.replaceWithOrganizationInsightsTurn(id, host, trace, spanId ?? undefined),
     };
   });
 
@@ -474,7 +512,6 @@
   }
 
   function closePanel(): void {
-    panelFullScreenChoice = false;
     if (organizationId) workspace.openOrganizationInsights(organizationId);
     else workspace.openInsights();
   }
@@ -482,10 +519,6 @@
   function closePage(): void {
     workspace.router.close("insights");
     requestInputFocus();
-  }
-
-  function toggleFullScreen(): void {
-    panelFullScreenChoice = !panelFullScreenChoice;
   }
 
   useScope("insights", { active: () => open });
@@ -501,17 +534,20 @@
         return;
       }
       if (panelOpen) {
-        if (panelFullScreenChoice && roomForSplit) panelFullScreenChoice = false;
-        else closePanel();
+        if (!turnPage?.closeTopLayer()) closePanel();
+        return;
+      }
+      if (answering) {
+        stopQuestion();
         return;
       }
       closePage();
     },
     { enabled: () => open },
   );
-  useKeybinding("insights.natural-language", () => (store.form = "nl"), { enabled: () => open && !isOrganization });
-  useKeybinding("insights.sql", () => (store.form = "sql"), { enabled: () => open && !isOrganization });
-  useKeybinding("insights.refresh", refresh, { enabled: () => open });
+  useKeybinding("insights.natural-language", () => (store.form = "nl"), { enabled: () => open && !isOrganization && !answering });
+  useKeybinding("insights.sql", () => (store.form = "sql"), { enabled: () => open && !isOrganization && !answering });
+  useKeybinding("insights.refresh", refresh, { enabled: () => open && !answering });
   useKeybinding(
     "insights.schema",
     () => {
@@ -611,36 +647,45 @@
       : ''}"
     inert={panelFullScreen}
   >
-    <QueryConsole
-      bind:this={queryConsole}
-      form={store.form}
-      onFormChange={(form: QueryForm) => (store.form = form)}
-      question={store.question}
-      onQuestionChange={(value) => (store.question = value)}
-      sqlText={store.sqlText}
-      onSqlChange={(value) => store.setUserSql(value)}
-      onRun={run}
-      running={store.running}
-      {range}
-      onRangeChange={changeRange}
-      {resultNote}
-      {schemaRevision}
-      {schemaOpen}
-      onOpenSchema={() => (schemaOpen = true)}
-      {sources}
-      savedQueries={store.savedQueries}
-      history={store.history}
-      {presets}
-      onPreset={applyPreset}
-      onSaved={applySaved}
-      onDeleteSaved={(id) => void store.deleteSaved(id)}
-      onSaveCurrent={() => (saveQueryOpen = true)}
-      onHistory={applyHistory}
-      organizationQuestions={isOrganization ? ORGANIZATION_QUESTIONS : null}
-      onOrganizationQuestion={(question) => void organization.setSort(question.sort)}
-    />
+    <div bind:this={queryArea} class="group/query relative shrink-0" data-answering={answering}>
+      {#if askedQuestion && answering}
+        <div class="z-10 group-data-[answering=false]/query:absolute group-data-[answering=false]/query:inset-x-0 group-data-[answering=false]/query:top-0" out:fade={dissolveBar}>
+          <QuestionBar asked={askedQuestion} {range} onStop={stopQuestion} />
+        </div>
+      {/if}
+      <div class={answering ? "hidden" : "contents"}>
+        <QueryConsole
+          bind:this={queryConsole}
+          form={store.form}
+          onFormChange={(form: QueryForm) => (store.form = form)}
+          question={store.question}
+          onQuestionChange={(value) => (store.question = value)}
+          sqlText={store.sqlText}
+          onSqlChange={(value) => store.setUserSql(value)}
+          onRun={run}
+          running={store.running}
+          {range}
+          onRangeChange={changeRange}
+          {resultNote}
+          {schemaRevision}
+          {schemaOpen}
+          onOpenSchema={() => (schemaOpen = true)}
+          {sources}
+          savedQueries={store.savedQueries}
+          history={store.history}
+          {presets}
+          onPreset={applyPreset}
+          onSaved={applySaved}
+          onDeleteSaved={(id) => void store.deleteSaved(id)}
+          onSaveCurrent={() => (saveQueryOpen = true)}
+          onHistory={applyHistory}
+          organizationQuestions={isOrganization ? ORGANIZATION_QUESTIONS : null}
+          onOrganizationQuestion={(question) => void organization.setSort(question.sort)}
+        />
+      </div>
+    </div>
 
-    {#if answerError}
+    {#if answerError && !askedQuestion}
       <p
         class="shrink-0 rounded-lg px-3 py-2 text-insights-chrome leading-relaxed"
         style="background:color-mix(in oklch, var(--failure) 8%, transparent);color:var(--failure)"
@@ -650,87 +695,107 @@
       </p>
     {/if}
 
-    {#if awaitingAnswer}
-      <InsightsResultSkeleton />
-    {:else}
-      {#if showVolume}
-        <VolumeChart
-          points={chartPoints}
-          aggregateBuckets={pagedTurns ? listingSummary?.volume : undefined}
-          aggregateStats={pagedTurns ? listingSummary?.stats : undefined}
-          heading={chartHeading}
-          countLabel={chartCountLabel}
-          from={chartWindow.from}
-          to={chartWindow.to}
-          {selection}
-          onSelectionChange={changeSelection}
-        />
-      {/if}
-
-      {#if rendering.rendering === "turns" || !store.result}
-        {#key organizationId}
-        <TurnList
-          rows={visibleRows}
-          {sort}
-          onSortChange={changeTurnSort}
-          {statusFilter}
-          onStatusFilterChange={changeTurnStatus}
-          {grouped}
-          onGroupedChange={(next) => (grouped = next)}
-          selectedTraceId={openTraceId}
-          onOpenTurn={openTurn}
-          onOpenSession={isOrganization ? undefined : (sessionId) => void openSession(sessionId)}
-          sessionName={isOrganization ? undefined : (sessionId) => store.sessionName(sessionId)}
-          flags={isOrganization ? undefined : store.turnFlags}
-          {emptyHint}
-          totalRows={pagedTurns ? listingSummary?.totalRows : undefined}
-          pageIndex={isOrganization ? organization.pageIndex : pagedTurns ? store.turnPageIndex : undefined}
-          pageSize={isOrganization ? organization.pageSize : pagedTurns ? store.turnPageSize : undefined}
-          onPageChange={isOrganization ? (page) => void organization.setPage(page) : pagedTurns ? (page) => void store.setTurnPage(page) : undefined}
-          onPageSizeChange={isOrganization
-            ? (size) => void organization.setPageSize(size)
-            : pagedTurns
-              ? (size) => void store.setTurnPageSize(size)
-              : undefined}
-          rowsLoading={isOrganization ? organization.pageLoading : pagedTurns && store.turnRowsLoading}
-          fullStatusCounts={pagedTurns ? listingSummary?.statusCounts : undefined}
-          fullP95DurationMs={pagedTurns ? listingSummary?.stats.p95DurationMs : undefined}
-          search={turnSearch}
-          onSearchChange={changeTurnSearch}
-          {hostLabel}
-          hostChoices={pagedTurns ? visibleHostChoices : []}
-          hostFilterLabel={hostChoices.find((choice) => choice.hostId === (isOrganization ? organization.hostId ?? undefined : store.turnHost))?.label}
-          hostFilter={isOrganization ? (organization.hostId ?? undefined) : store.turnHost}
-          onHostFilterChange={changeTurnHost}
-          showUser={isOrganization}
-          userChoices={isOrganization ? organizationMemberChoices(organization.summary) : []}
-          userFilter={organization.userId}
-          onUserFilterChange={isOrganization ? (userId) => void organization.setMember(userId ?? null) : undefined}
-          pulling={!isOrganization && pagedTurns && (store.insightPull?.pulling ?? false)}
-          pullError={isOrganization ? null : (store.insightPull?.error ?? null)}
-        />
-        {/key}
-      {:else if rendering.rendering === "events" && eventTable}
-        <EventList
-          table={eventTable}
-          view={rendering.view}
-          kind={rendering.kind}
-          rows={visibleEventRows}
-          onOpenSpan={openSpan}
-          {emptyHint}
-        />
-      {:else if rendering.rendering === "trend" || rendering.rendering === "ranking"}
-        <QueryResultChart
-          {rendering}
-          chartId={`query-${rendering.rendering}-chart-${paneId}`}
-          bind:expanded={queryChartExpanded}
-          onMeasureChange={(name) => (measure = name)}
-        />
-        <ResultTable result={store.result} />
+    <div class="group/answer relative flex min-h-0 flex-1 flex-col" data-waiting={answering || awaitingAnswer}>
+      {#if askedQuestion && answering}
+        <div class="flex min-h-0 flex-1 flex-col group-data-[waiting=false]/answer:absolute group-data-[waiting=false]/answer:inset-0" out:fade={dissolve}>
+          <AwaitedResult columnNames={askedQuestion.columns} />
+        </div>
+      {:else if askedQuestion}
+        <div class="shrink-0" in:fade={dissolve}>
+          <QuestionFailure
+            asked={askedQuestion}
+            {range}
+            error={store.error ?? "The question has no answer."}
+            onAskAgain={askAgain}
+            onWriteSql={writeSqlInstead}
+          />
+        </div>
+      {:else if awaitingAnswer}
+        <div class="flex min-h-0 flex-1 flex-col gap-3 group-data-[waiting=false]/answer:absolute group-data-[waiting=false]/answer:inset-0" out:fade={dissolve}>
+          <InsightsResultSkeleton />
+        </div>
       {:else}
-        <ResultTable result={store.result} />
+        <div class="flex min-h-0 flex-1 flex-col gap-3" in:fade={dissolve}>
+          {#if showVolume}
+            <VolumeChart
+              points={chartPoints}
+              aggregateBuckets={pagedTurns ? listingSummary?.volume : undefined}
+              aggregateStats={pagedTurns ? listingSummary?.stats : undefined}
+              heading={chartHeading}
+              countLabel={chartCountLabel}
+              from={chartWindow.from}
+              to={chartWindow.to}
+              {selection}
+              onSelectionChange={changeSelection}
+            />
+          {/if}
+
+          {#if rendering.rendering === "turns" || !store.result}
+            {#key organizationId}
+            <TurnList
+              rows={visibleRows}
+              {sort}
+              onSortChange={changeTurnSort}
+              {statusFilter}
+              onStatusFilterChange={changeTurnStatus}
+              {grouped}
+              onGroupedChange={(next) => (grouped = next)}
+              selectedTraceId={openTraceId}
+              onOpenTurn={openTurn}
+              onOpenSession={isOrganization ? undefined : (sessionId) => void openSession(sessionId)}
+              sessionName={isOrganization ? undefined : (sessionId) => store.sessionName(sessionId)}
+              flags={isOrganization ? undefined : store.turnFlags}
+              {emptyHint}
+              totalRows={pagedTurns ? listingSummary?.totalRows : undefined}
+              pageIndex={isOrganization ? organization.pageIndex : pagedTurns ? store.turnPageIndex : undefined}
+              pageSize={isOrganization ? organization.pageSize : pagedTurns ? store.turnPageSize : undefined}
+              onPageChange={isOrganization ? (page) => void organization.setPage(page) : pagedTurns ? (page) => void store.setTurnPage(page) : undefined}
+              onPageSizeChange={isOrganization
+                ? (size) => void organization.setPageSize(size)
+                : pagedTurns
+                  ? (size) => void store.setTurnPageSize(size)
+                  : undefined}
+              rowsLoading={isOrganization ? organization.pageLoading : pagedTurns && store.turnRowsLoading}
+              fullStatusCounts={pagedTurns ? listingSummary?.statusCounts : undefined}
+              fullP95DurationMs={pagedTurns ? listingSummary?.stats.p95DurationMs : undefined}
+              search={turnSearch}
+              onSearchChange={changeTurnSearch}
+              {hostLabel}
+              hostChoices={pagedTurns ? visibleHostChoices : []}
+              hostFilterLabel={hostChoices.find((choice) => choice.hostId === (isOrganization ? organization.hostId ?? undefined : store.turnHost))?.label}
+              hostFilter={isOrganization ? (organization.hostId ?? undefined) : store.turnHost}
+              onHostFilterChange={changeTurnHost}
+              showUser={isOrganization}
+              userChoices={isOrganization ? organizationMemberChoices(organization.summary) : []}
+              userFilter={organization.userId}
+              onUserFilterChange={isOrganization ? (userId) => void organization.setMember(userId ?? null) : undefined}
+              pulling={!isOrganization && pagedTurns && (store.insightPull?.pulling ?? false)}
+              pullError={isOrganization ? null : (store.insightPull?.error ?? null)}
+            />
+            {/key}
+          {:else if rendering.rendering === "events" && eventTable}
+            <EventList
+              table={eventTable}
+              view={rendering.view}
+              kind={rendering.kind}
+              rows={visibleEventRows}
+              onOpenSpan={openSpan}
+              {emptyHint}
+            />
+          {:else if rendering.rendering === "trend" || rendering.rendering === "ranking"}
+            <QueryResultChart
+              {rendering}
+              chartId={`query-${rendering.rendering}-chart-${paneId}`}
+              bind:expanded={queryChartExpanded}
+              onMeasureChange={(name) => (measure = name)}
+            />
+            <ResultTable result={store.result} />
+          {:else}
+            <ResultTable result={store.result} />
+          {/if}
+        </div>
       {/if}
-    {/if}
+    </div>
   </div>
 
   {#if splitList}
@@ -772,11 +837,13 @@
     >
       {#if !panelFullScreen}{@render resizeHandle()}{/if}
       {#if openTraceId}
-        <TurnDetailPanel
+        <TurnPage
+          bind:this={turnPage}
+          {paneId}
           traceId={openTraceId}
           spanId={openSpanId}
           fullScreen={panelFullScreen}
-          onToggleFullScreen={roomForSplit ? toggleFullScreen : undefined}
+          onToggleList={roomForSplit ? () => (showsListBeside = !showsListBeside) : undefined}
           {listLabel}
           onClose={closePanel}
           position={railIndex + 1}
@@ -785,7 +852,7 @@
           organization={organizationTurn}
         />
       {:else}
-        <TurnDetailSkeleton />
+        <div class="px-8 pt-16 @max-[34rem]:px-4"><TurnSkeleton /></div>
       {/if}
     </div>
   {/if}

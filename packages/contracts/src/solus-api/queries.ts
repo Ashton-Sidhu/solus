@@ -1,88 +1,96 @@
 import { z } from 'zod'
-import { NOTIFICATION_KINDS } from '../notification-hub'
-import { workspaceIdSchema } from './schemas'
+import { NOTIFICATION_PAGE_DEFAULT, NOTIFICATION_PAGE_MAX, notificationKindSchema, notificationViewSchema } from '../notifications'
+import { workspaceIdSchema, workspaceWorkTypeSchema } from './schemas'
 import { agentIdSchema } from '../types'
 
-export const WORKSPACE_TOKEN_TTL_MS = 8 * 60 * 60 * 1000
 export const INSIGHT_MAX_WINDOW_MS = 31 * 24 * 60 * 60 * 1000
 export const INSIGHT_DEFAULT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 
-const page = {
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-  cursor: z.string().min(1).max(2048).optional(),
-}
+export const apiBooleanSchema = z.preprocess(
+  (value: boolean | 'true' | 'false') => value === 'true' ? true : value === 'false' ? false : value,
+  z.boolean(),
+)
+export const apiListSchema = <T extends z.ZodType>(item: T, max: number) => z.preprocess(
+  (value: string | z.input<T>[]) => Array.isArray(value) ? value : value.split(','),
+  z.array(item).min(1).max(max),
+)
+const datetime = z.iso.datetime({ offset: true })
+
+export const pageLimitSchema = z.coerce.number<number | string>().int().min(1).max(200).default(50)
+  .meta({ description: 'The largest number of items in the page. A page can have fewer items, also when there are more pages.' })
+export const pageCursorSchema = z.string().min(1).max(2048).optional()
+  .meta({ description: 'The `nextCursor` of the page before this one. Send the same filters with it.' })
+const page = { limit: pageLimitSchema, cursor: pageCursorSchema }
+
 export const workspacePageQuerySchema = z.strictObject(page)
+
+const repositoryKey = z.string().min(1).max(512).optional().meta({ description: 'The repository, as `host/owner/repo` in lower case.' })
+const provider = agentIdSchema.optional().meta({ description: 'The provider of the agent.' })
+const place = z.literal('chat').optional().meta({ description: '`chat` gives only the sessions that have no project folder.' })
+
 export const workspaceWorkQuerySchema = z.strictObject({
   ...page,
-  projectKey: z.string().min(1).max(4096).optional(),
-  sessionId: workspaceIdSchema.optional(),
-  type: z.enum(['doc', 'slides', 'artifact']).optional(),
+  cwd: z.string().min(1).max(4096).optional().meta({ description: 'Only the works that were made in this folder.' }),
+  sessionId: workspaceIdSchema.optional().meta({ description: 'Only the works of this session.' }),
+  type: workspaceWorkTypeSchema.optional(),
 })
 export const workspaceWorkSearchQuerySchema = z.strictObject({
-  q: z.string().trim().min(1).max(500),
-  type: z.enum(['doc', 'slides', 'artifact']).optional(),
-  limit: z.coerce.number().int().min(1).max(20).default(10),
+  ...page,
+  q: z.string().trim().min(1).max(500).meta({ description: 'The words to find in the title and the content.' }),
+  type: workspaceWorkTypeSchema.optional(),
 })
+
 export const WORKSPACE_SESSION_IDS_MAX = 100
-export const workspaceSessionPullRequestQuerySchema = z.strictObject({
-  includePullRequestDismissals: z.literal('true').optional(),
-})
-export const workspaceSessionGetQuerySchema = workspaceSessionPullRequestQuerySchema.extend({
-  includeProviderHistory: z.literal('true').optional(),
+export const workspaceSessionIncludeSchema = z.enum(['earlierProviders', 'dismissedPullRequests'])
+export const workspaceSessionGetQuerySchema = z.strictObject({
+  include: apiListSchema(workspaceSessionIncludeSchema, workspaceSessionIncludeSchema.options.length).optional()
+    .meta({ description: 'More fields to read. `earlierProviders` has the providers that ran the session before. `dismissedPullRequests` has the pull requests that a person removed.' }),
 })
 export const workspaceSessionQuerySchema = workspaceSessionGetQuerySchema.extend({
-  projectPath: z.string().max(4096).optional(),
-  includeWorktrees: z.enum(['true', 'false']).optional(),
-  chats: z.enum(['true', 'false']).optional(),
-  scope: z.enum(['list', 'all', 'pinned']).default('list'),
-  home: z.literal('person').optional(),
-  parentSessionId: workspaceIdSchema.optional(),
-  sessionIds: z.string().max(WORKSPACE_SESSION_IDS_MAX * 257).regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*(,[A-Za-z0-9][A-Za-z0-9_.:-]*)*$/)
-    .refine(value => value.split(',').length <= WORKSPACE_SESSION_IDS_MAX, `At most ${WORKSPACE_SESSION_IDS_MAX} session ids.`).optional(),
   ...page,
-  repositoryKey: z.string().min(1).max(512).optional(),
-  provider: agentIdSchema.optional(),
-  order: z.enum(['created', 'activity']).optional(),
+  scope: z.enum(['list', 'all', 'pinned']).default('list')
+    .meta({ description: '`list` gives the sessions of the caller’s list. `all` also gives the archived and settled sessions. `pinned` gives the pinned sessions.' }),
+  home: z.literal('person').optional()
+    .meta({ description: '`person` gives the copies of the caller’s personal sessions in Solus Cloud, not the sessions of the organization.' }),
+  order: z.enum(['created', 'activity']).default('created').meta({ description: 'The time that sorts the list, newest first.' }),
+  cwd: z.string().max(4096).optional().meta({ description: 'Only the sessions of this folder.' }),
+  includeWorktrees: apiBooleanSchema.default(false).meta({ description: 'With `cwd`: also give the sessions in the worktrees of the folder.' }),
+  repositoryKey, provider, place,
+  parentSessionId: workspaceIdSchema.optional().meta({ description: 'Only the sessions that this session started.' }),
+  sessionIds: apiListSchema(workspaceIdSchema, WORKSPACE_SESSION_IDS_MAX).optional().meta({ description: 'Only these sessions.' }),
 })
-export const workspaceSessionSearchQuerySchema = workspaceSessionPullRequestQuerySchema.extend({
-  q: z.string().trim().min(1).max(500),
-  projectRoot: z.string().max(4096).optional(),
-  repositoryKey: z.string().min(1).max(512).optional(),
-  provider: agentIdSchema.optional(),
-  chats: z.enum(['true', 'false']).optional(),
-  namesOnly: z.enum(['true', 'false']).optional(),
-  activeSince: z.coerce.number().int().min(0).optional(),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
-  offset: z.coerce.number().int().min(0).default(0),
+export const workspaceSessionSearchQuerySchema = workspaceSessionGetQuerySchema.extend({
+  ...page,
+  q: z.string().trim().min(1).max(500).meta({ description: 'The words to find in the names and the messages.' }),
+  namesOnly: apiBooleanSchema.default(false).meta({ description: 'Find the words only in the names, not in the messages.' }),
+  projectRoot: z.string().max(4096).optional().meta({ description: 'Only the sessions of this project folder.' }),
+  repositoryKey, provider, place,
+  activeSince: datetime.optional().meta({ description: 'Only the sessions with activity at or after this time.' }),
 })
+
 export const workspaceInsightQuerySchema = z.strictObject({
   ...page,
-  since: z.iso.datetime({ offset: true }).optional(),
-  until: z.iso.datetime({ offset: true }).optional(),
+  since: datetime.optional().meta({ description: 'The first start time, inclusive. The default is seven days before `until`.' }),
+  until: datetime.optional().meta({ description: 'The last start time, exclusive. The default is now.' }),
   userId: workspaceIdSchema.optional(),
   hostId: workspaceIdSchema.optional(),
   sessionId: workspaceIdSchema.optional(),
-  provider: agentIdSchema.optional(),
+  provider,
 })
-export const workspaceActivityQuerySchema = z.strictObject({
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-})
-export const workspaceMyActivityQuerySchema = z.strictObject({
-  since: z.iso.datetime({ offset: true }).optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-})
+
 export const workspaceNotificationQuerySchema = z.strictObject({
-  view: z.enum(['unread', 'all', 'archived']).default('all'),
-  kind: z.enum(NOTIFICATION_KINDS).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-  cursor: z.string().min(1).max(2048).optional(),
+  view: notificationViewSchema,
+  kind: notificationKindSchema.optional().meta({ description: 'Only the notifications that have an event of this kind.' }),
+  limit: z.coerce.number<number | string>().int().min(1).max(NOTIFICATION_PAGE_MAX).default(NOTIFICATION_PAGE_DEFAULT)
+    .meta({ description: 'The largest number of items in the page.' }),
+  cursor: pageCursorSchema,
 })
+
 export type WorkspaceNotificationQuery = z.input<typeof workspaceNotificationQuerySchema>
-export type WorkspacePageQuery = z.infer<typeof workspacePageQuerySchema>
-export type WorkspaceWorkQuery = z.infer<typeof workspaceWorkQuerySchema>
+export type WorkspacePageQuery = z.input<typeof workspacePageQuerySchema>
+export type WorkspaceWorkQuery = z.input<typeof workspaceWorkQuerySchema>
 export type WorkspaceWorkSearchQuery = z.input<typeof workspaceWorkSearchQuerySchema>
-export type WorkspaceSessionQuery = z.infer<typeof workspaceSessionQuerySchema>
+export type WorkspaceSessionGetQuery = z.input<typeof workspaceSessionGetQuerySchema>
+export type WorkspaceSessionQuery = z.input<typeof workspaceSessionQuerySchema>
 export type WorkspaceSessionSearchQuery = z.input<typeof workspaceSessionSearchQuerySchema>
-export type WorkspaceInsightQuery = z.infer<typeof workspaceInsightQuerySchema>
-export type WorkspaceActivityQuery = z.input<typeof workspaceActivityQuerySchema>
-export type WorkspaceMyActivityQuery = z.input<typeof workspaceMyActivityQuerySchema>
+export type WorkspaceInsightQuery = z.input<typeof workspaceInsightQuerySchema>

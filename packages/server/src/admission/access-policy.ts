@@ -36,10 +36,6 @@ const sessionIdAt = (index: number): ArgLocator => (args) => {
   const id = idSchema.safeParse(args[index])
   return id.success ? { kind: 'session', id: id.data } : null
 }
-const singleSessionIdAt = (index: number): ArgLocator => (args) => {
-  const ids = z.array(idSchema).length(1).safeParse(args[index])
-  return ids.success ? { kind: 'session', id: ids.data[0]! } : null
-}
 const workIdAt = (index: number): ArgLocator => (args) => {
   const id = idSchema.safeParse(args[index])
   return id.success ? { kind: 'work', id: id.data } : null
@@ -95,7 +91,6 @@ export const RESOURCE_LOCATORS = {
   loadSessionMessageWindow: sessionFieldAt(0, 'sessionId'),
   getSessionInfo: sessionIdAt(0),
   sessionRepositoryBundle: sessionFieldAt(0, 'sessionId'),
-  getSessionInfos: singleSessionIdAt(0),
   describeSession: sessionIdAt(0),
   loadPlanContent: sessionIdAt(0),
   loadPlanAnnotations: sessionIdAt(0),
@@ -222,8 +217,16 @@ export const RESOURCE_LOCATORS = {
   webhookReplay: ownedIdAt('webhook', 0),
   webhookSendTest: ownedIdAt('webhook', 0),
   notificationsSetRead: notificationFieldAt(0),
-  notificationsSetArchived: notificationFieldAt(0),
+  notificationsSetDone: notificationFieldAt(0),
+  notificationsRunAction: notificationFieldAt(0),
 } satisfies Record<ResourceMethod, ArgLocator>
+
+export const RECORD_READS_DECIDED_IN_QUERY: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
+  'loadWorkRevisions', 'loadWorkRevision', 'loadWorkAnnotations', 'workReviewGet',
+  'automationRead', 'automationListRuns', 'automationReadRun',
+  'webhookRead', 'webhookListDeliveries', 'webhookReadDelivery',
+  'sessionTree', 'sessionArtifactsList',
+])
 
 const PERSON_PERMISSIONS: readonly Permission[] = [
   'host.connect', 'host.agents', 'host.models', 'host.sessions', 'host.projects', 'host.git', 'host.files', 'host.terminal', 'host.usage', 'host.use',

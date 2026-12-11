@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { MessageSquareText as CommentIcon, Sparkles as AgentIcon } from "@lucide/svelte";
-  import * as Tooltip from "../ui/tooltip";
+  import type { Snippet } from "svelte";
+  import { MessageSquareText as CommentIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import { PAGE_PILL_GROUP } from "../../lib/page-chrome";
   import type { PullRequest } from "../../contexts/prs/pull-request.svelte";
@@ -14,9 +14,8 @@
     onAgentAction,
     composerOpen,
     commentUnsent,
-    agentUnsent,
     onComment,
-    onAgent,
+    agentReview,
   }: {
     number: number;
     pullRequest: PullRequest | null;
@@ -24,9 +23,8 @@
     onAgentAction: (move: MergeAction) => Promise<void>;
     composerOpen: boolean;
     commentUnsent: boolean;
-    agentUnsent: boolean;
     onComment: () => void;
-    onAgent?: () => void;
+    agentReview?: Snippet;
   } = $props();
 </script>
 
@@ -57,27 +55,6 @@
       <PrPrimaryAction {number} {pullRequest} {readiness} {onAgentAction} layout="capsule" />
     {/if}
 
-    {#if onAgent}
-      <Tooltip.Root>
-        <Tooltip.Trigger onclick={onAgent}>
-          {#snippet child({ props })}
-            <Button
-              {...props}
-              type="button"
-              variant="ghost"
-              class="relative size-[34px] shrink-0 cursor-pointer rounded-full p-0 text-(--solus-accent) hover:bg-[var(--wash-1)] hover:text-(--solus-accent) pointer-coarse:size-[42px]"
-              aria-label={agentUnsent ? "Work with this pull request, unsent draft" : "Work with this pull request"}
-              data-testid="open-page-composer"
-            >
-              <AgentIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
-              {#if agentUnsent}
-                <span class="absolute top-1 right-1 size-1.5 rounded-full bg-(--solus-accent)" aria-hidden="true"></span>
-              {/if}
-            </Button>
-          {/snippet}
-        </Tooltip.Trigger>
-        <Tooltip.Content side="top" value="Work with this pull request" />
-      </Tooltip.Root>
-    {/if}
+    {#if agentReview}{@render agentReview()}{/if}
   </div>
 </div>

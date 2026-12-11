@@ -7,7 +7,7 @@ import { readSessionExecution } from '../../data/sessions/session-executions'
 import { readSessionTree } from '../../data/sessions/session-digests'
 import { sessionTreeRelations } from '../../data/sessions/session-tree-relations'
 import { hostStarterOf } from '@solus/contracts/session-starter'
-import { agentIdSchema, type AgentId, type ExchangeProgress, type IpcContext, type SessionMeta } from '@solus/contracts/types'
+import { agentIdSchema, type AgentId, type ExchangeProgress, type IpcContext, type SessionMeta, type SessionRecord } from '@solus/contracts/types'
 import { loadAnnotations, saveAnnotations, toggleBookmarkAnnotations } from '../../plans/annotations'
 import { listRecentProjects, trackRecentProject } from '../../recent-projects'
 import { addMemberProject } from '../../project-config/projects-manifest'
@@ -17,13 +17,15 @@ import { recordOtelDuration } from '../../otel'
 import type { HandlerCtx, SolusServer } from '../server'
 import { organizationForNew, recordScopeOf } from '../../admission/principal'
 import { attributionOf } from '../../admission/actor'
-import { assertRpcAccess } from '../../admission/access-policy'
+import { assertRpcAccess, type ResourceAccess } from '../../admission/access-policy'
 import { stampComments } from '../../annotations/stored-comments'
 import { notifyAnnotationsChanged } from '../../annotations/annotation-events'
 import { getSessionMessageWindow, setSessionBranch } from '../../db/session-indexer'
 import { sessionMetaFromRecord } from '@solus/contracts/session-record-meta'
-import { getSessionRecord, organizationOfSession, upsertSessionRecord } from '../../data/sessions/session-records'
+import { machineSessionHome } from '../../data/sessions/session-identity'
+import { getSessionRecord, organizationOfSession, readVisibleSessionRecords, upsertSessionRecord } from '../../data/sessions/session-records'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
+import { seesWholeScope } from '../../data/links/visible-links'
 import { readSessionStorage } from '../../data/sessions/session-storage'
 import { findTranscriptHistory, readTranscript, readTranscriptPage, readTranscriptMessageWindow } from '../../data/sessions/transcript-reads'
 import { isApiMode } from '../../host/api-mode'
@@ -64,10 +66,11 @@ export interface HistoryDeps {
   events: HostEventPublisher
   agentIdFromContext(ctx?: IpcContext): AgentId
   exchangeProgress(exchangeId: string): ExchangeProgress | undefined
+  resources: ResourceAccess
 }
 
 export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps): void {
-  const { sessionRuntime, events, agentIdFromContext, exchangeProgress } = deps
+  const { sessionRuntime, events, agentIdFromContext, exchangeProgress, resources } = deps
   async function forkHistory(
     handlerCtx: HandlerCtx, sessionId: string, turnLimit: number, before?: string,
   ): Promise<ProviderHistoryPage | null> {
@@ -98,8 +101,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
   }
   const sessionActivityOf = (handlerCtx: HandlerCtx, sessionId: string, window: ActivityWindow) =>
     activityFor(recordScopeOf(handlerCtx.principal), { kind: 'session', id: sessionId }, { window })
-  const withRecord = async (handlerCtx: HandlerCtx, sessionId: string, meta: SessionMeta | null): Promise<SessionMeta | null> => {
-    const record = await getSessionRecord(recordScopeOf(handlerCtx.principal), sessionId)
+  const withRecord = async (sessionId: string, meta: SessionMeta | null, record: SessionRecord | null): Promise<SessionMeta | null> => {
     if (!meta) meta = record ? sessionMetaFromRecord(record) : null
     if (!meta) return null
     const storage = !isApiMode() ? readSessionStorage(sessionId) : null
@@ -111,19 +113,16 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     return described
   }
   const sessionInfoOf = async (handlerCtx: HandlerCtx, sessionId: string): Promise<SessionMeta | null> =>
-    withRecord(handlerCtx, sessionId, await sessionRuntime.history.getSessionInfo(sessionId))
+    withRecord(sessionId, await sessionRuntime.history.getSessionInfo(sessionId), await getSessionRecord(recordScopeOf(handlerCtx.principal), sessionId))
 
   server.register('sessionTree', async (args, ctx) => {
     const [sessionId, includeRelations] = args
-    const scope = await organizationOfSession(sessionId)
-    const tree = await readSessionTree(scope, sessionId)
+    const tree = await readSessionTree(ctx.actor, sessionId)
+    if (tree.nodes.length === 0) await assertRpcAccess('sessionTree', ctx.principal, [sessionId], resources)
     if (includeRelations !== true) return tree
     const root = tree.nodes[0]?.record
     if (!root || root.sessionId !== sessionId) return tree
-    const relations = await sessionTreeRelations(scope, root)
-    const visible = await Promise.all(relations.map((relation) =>
-      server.handle('getSessionInfo', [relation.sessionId], ctx).then(Boolean, () => false)))
-    const links = relations.filter((_, index) => visible[index])
+    const links = await sessionTreeRelations(ctx.actor, root)
     const origin = hostStarterOf(root.startedBy)
     if (origin && origin.sessionId !== sessionId && !links.some((link) => link.sessionId === origin.sessionId)) {
       links.unshift({
@@ -384,9 +383,13 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
 
   server.register('getSessionInfos', async (args, handlerCtx) => {
     const [sessionIds] = args
+    const records = await readVisibleSessionRecords(handlerCtx.actor, sessionIds)
+    const readsUnrecorded = seesWholeScope(handlerCtx.actor)
     return Promise.all(sessionIds.map(async (sessionId) => {
+      const record = records.get(sessionId) ?? null
+      if (!record && !readsUnrecorded) return null
       try {
-        return await sessionInfoOf(handlerCtx, sessionId)
+        return await withRecord(sessionId, await sessionRuntime.history.getSessionInfo(sessionId), record)
       } catch (err) {
         log.error('get_session_info_failed', { error: String(err), sessionId })
         return null
@@ -398,7 +401,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     const [sessionId] = args
     try {
       const description = await sessionRuntime.history.describeSession(sessionId)
-      return { ...description, meta: await withRecord(handlerCtx, sessionId, description.meta) }
+      return { ...description, meta: await withRecord(sessionId, description.meta, await getSessionRecord(recordScopeOf(handlerCtx.principal), sessionId)) }
     } catch (err) {
       log.error('describe_session_failed', { error: String(err), sessionId })
       return { lineage: null, meta: null }
@@ -407,7 +410,9 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
 
   server.register('generateSessionMetadata', async (args, ctx) => {
     const [promptText, cwd, context] = args
-    const organizationId = context?.sessionId ? await organizationOfSession(context.sessionId) : LOCAL_ORGANIZATION_ID
+    const organizationId = context?.sessionId
+      ? (await getSessionRecord(recordScopeOf(ctx.principal), context.sessionId))?.organizationId ?? machineSessionHome().organizationId
+      : LOCAL_ORGANIZATION_ID
     return generateSessionMetadata(sessionRuntime, promptText, cwd, context, (provider) => sessionRuntime.seatForTurn(ctx.actor, provider), organizationId, actingPreferences(organizationId))
   })
 
@@ -433,12 +438,12 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     await emitSessionTasksChanged(recordScopeOf(ctx.principal), sessionId)
   })
 
-  server.register('listPlans', async (args) => {
+  server.register('listPlans', async (args, handlerCtx) => {
     const [projectPath, allProjects] = args
     log.info('rpc_list_plans', { projectPath, allProjects: !!allProjects })
     const t0 = Date.now()
     try {
-      const plans = await sessionRuntime.history.listPlansForProviders(sessionRuntime.getBackendIds(), projectPath, !!allProjects)
+      const plans = await sessionRuntime.history.listPlansForProviders(handlerCtx.actor, sessionRuntime.getBackendIds(), projectPath, !!allProjects)
       recordOtelDuration('list_plans', Date.now() - t0, { count: plans.length, allProjects: !!allProjects })
       return plans
     } catch (err) {

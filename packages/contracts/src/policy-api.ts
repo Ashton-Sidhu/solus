@@ -3,12 +3,15 @@
 
 
 import { z } from 'zod'
-import { directoryMemberSchema, organizationRoleSchema } from './uplink'
+import { apiDatetimeSchema, apiCompleteListSchema, apiVersionSchema } from './api-fields'
+import { organizationRoleSchema } from './uplink'
+
+export const policyDocumentValueSchema = z.unknown().meta({ $ref: '#/components/schemas/PolicyDocument' })
 
 const documentEnvelope = {
-  revision: z.number().int().nonnegative(),
-  document: z.unknown(),
-  updatedAt: z.number(),
+  version: apiVersionSchema,
+  document: policyDocumentValueSchema,
+  updatedAt: apiDatetimeSchema,
 }
 
 export const organizationPolicyResponseSchema = z.object({
@@ -35,51 +38,27 @@ export const policyHostSchema = z.object({
 })
 export type PolicyHost = z.infer<typeof policyHostSchema>
 
-export const hostPoliciesResponseSchema = z.object({
-  organizationId: z.string().min(1),
-  canManage: z.boolean(),
-  policies: z.array(hostPolicySummarySchema),
-  hosts: z.array(policyHostSchema),
-})
-export type HostPoliciesResponse = z.infer<typeof hostPoliciesResponseSchema>
+export const hostPolicyListSchema = apiCompleteListSchema(hostPolicySummarySchema)
+export type HostPolicyList = z.infer<typeof hostPolicyListSchema>
+export const policyHostListSchema = apiCompleteListSchema(policyHostSchema)
+export type PolicyHostList = z.infer<typeof policyHostListSchema>
 
 export const policyWriteRequestSchema = z.object({
-  expectedRevision: z.number().int().nonnegative(),
-  document: z.unknown(),
+  document: policyDocumentValueSchema,
 }).strict()
 export type PolicyWriteRequest = z.infer<typeof policyWriteRequestSchema>
 
 export const hostPolicyCreateRequestSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  document: z.unknown(),
+  document: policyDocumentValueSchema,
 }).strict()
 export type HostPolicyCreateRequest = z.infer<typeof hostPolicyCreateRequestSchema>
 
 export const hostPolicyAssignRequestSchema = z.object({ policyId: z.string().min(1) }).strict()
 export type HostPolicyAssignRequest = z.infer<typeof hostPolicyAssignRequestSchema>
 
-export const policyConflictBodySchema = z.object({
-  error: z.literal('policy_conflict'),
-  revision: z.number().int().nonnegative(),
-  document: z.unknown(),
-})
-
-export const policyRejectedBodySchema = z.object({
-  error: z.enum(['policy_invalid', 'host_owned_by_other_organization']),
-  issues: z.array(z.string()),
-})
-
-export const organizationPolicyPath = (organizationId: string): string => `/v1/orgs/${encodeURIComponent(organizationId)}/policy`
-export const hostPoliciesPath = (organizationId: string): string => `/v1/orgs/${encodeURIComponent(organizationId)}/host-policies`
-export const hostPolicyPath = (organizationId: string, policyId: string): string => `${hostPoliciesPath(organizationId)}/${encodeURIComponent(policyId)}`
-export const hostPolicyAssignmentPath = (organizationId: string, hostId: string): string => `/v1/orgs/${encodeURIComponent(organizationId)}/hosts/${encodeURIComponent(hostId)}/policy`
-
-
-
-
-
 export const organizationHostRulesSchema = z.object({
-  allowCloudHosts: z.boolean(),
+  allowsCloudHosts: z.boolean(),
   defaultPackages: z.array(z.string().min(1)),
   defaultSetupScript: z.string().nullable(),
 })
@@ -89,31 +68,26 @@ export const INSIGHTS_VISIBILITIES = ['own', 'teams'] as const
 export const insightsVisibilitySchema = z.enum(INSIGHTS_VISIBILITIES)
 export type InsightsVisibility = z.infer<typeof insightsVisibilitySchema>
 
-export const organizationSettingsResponseSchema = z.object({
+export const organizationResponseSchema = z.object({
   organizationId: z.string().min(1),
+  version: apiVersionSchema,
   name: z.string(),
   slug: z.string(),
   role: organizationRoleSchema,
-  members: z.array(directoryMemberSchema),
   hostRules: organizationHostRulesSchema,
-  hostRulesRevision: z.number().int().nonnegative(),
   insightsVisibility: insightsVisibilitySchema,
   administers: z.boolean(),
 })
-export type OrganizationSettingsResponse = z.infer<typeof organizationSettingsResponseSchema>
+export type OrganizationResponse = z.infer<typeof organizationResponseSchema>
 
 export const MAX_ORGANIZATION_NAME_LENGTH = 80
 
-export const organizationSettingsPatchRequestSchema = z
+export const updateOrganizationRequestSchema = z
   .object({
     name: z.string().trim().min(1).max(MAX_ORGANIZATION_NAME_LENGTH).optional(),
     hostRules: organizationHostRulesSchema.optional(),
-    expectedRevision: z.number().int().nonnegative().optional(),
     insightsVisibility: insightsVisibilitySchema.optional(),
   })
   .strict()
   .refine((request) => request.name !== undefined || request.hostRules !== undefined || request.insightsVisibility !== undefined, { message: 'nothing to change' })
-  .refine((request) => request.hostRules === undefined || request.expectedRevision !== undefined, { message: 'host rules need the revision they were read at', path: ['expectedRevision'] })
-export type OrganizationSettingsPatchRequest = z.infer<typeof organizationSettingsPatchRequestSchema>
-
-export const organizationSettingsPath = (organizationId: string): string => `/v1/orgs/${encodeURIComponent(organizationId)}/settings`
+export type UpdateOrganizationRequest = z.infer<typeof updateOrganizationRequestSchema>

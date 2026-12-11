@@ -1,10 +1,13 @@
-import { sql } from 'drizzle-orm'
+import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDatabase, type Db } from '../../db/database'
 import type { WorkAnnotations } from '@solus/contracts/types'
 import type { CommentActor, WorkCommentCommand } from '@solus/contracts/comment-commands'
 import { notifyAnnotationsChanged } from '../../annotations/annotation-events'
-import type { RecordScope } from '../../admission/principal'
+import { recordScopeOf, type RecordScope } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
+import { workspaceResourceVisibility } from '../tasks/resource-visibility'
+import { WORK_ACCESS_COLUMNS } from './work-rows'
 import { scopeClause } from '../scope'
 import { works } from './schema'
 import { recordThreadMentions } from '../activity/mentions'
@@ -19,24 +22,24 @@ import {
 } from '../comments/comment-threads'
 
 
-const stateRowSchema = z.object({ organization_id: z.string() })
+const stateRowSchema = z.object({ organization_id: z.string(), title: z.string().nullable() })
 
 interface WorkCommentState {
   organizationId: string
+  title: string
 }
 
 function threadsOf(organizationId: string, workId: string): ThreadSubject {
   return { organizationId, kind: 'work', id: workId }
 }
 
-async function commentState(db: Db, scope: RecordScope, workId: string, forWrite = false): Promise<WorkCommentState | null> {
-  const here = forWrite ? sql` AND location IS NULL` : sql``
+async function commentState(db: Db, scope: RecordScope, workId: string, condition: SQL = sql`1 = 1`): Promise<WorkCommentState | null> {
   const row = stateRowSchema.nullish().parse(await db.get(sql`
-    SELECT organization_id FROM ${works}
-    WHERE id = ${workId} AND ${scopeClause(scope)}${here}
+    SELECT organization_id, title FROM ${works}
+    WHERE id = ${workId} AND ${scopeClause(scope)} AND ${condition}
   `))
   if (!row) return null
-  return { organizationId: row.organization_id }
+  return { organizationId: row.organization_id, title: row.title || 'Untitled' }
 }
 
 async function annotationsOf(db: Db, workId: string, state: WorkCommentState): Promise<WorkAnnotations> {
@@ -55,6 +58,12 @@ export async function loadWorkAnnotations(scope: RecordScope, workId: string): P
   return state ? annotationsOf(db, workId, state) : null
 }
 
+export async function readWorkAnnotations(actor: Actor, workId: string): Promise<WorkAnnotations | null> {
+  const db = getDatabase()
+  const state = await commentState(db, recordScopeOf(actor.principal), workId, workspaceResourceVisibility(actor.principal, 'work', WORK_ACCESS_COLUMNS))
+  return state ? annotationsOf(db, workId, state) : null
+}
+
 export async function applyWorkComment(
   scope: RecordScope,
   workId: string,
@@ -62,10 +71,10 @@ export async function applyWorkComment(
   actor: CommentActor,
 ): Promise<WorkAnnotations> {
   const next = await getDatabase().transaction(async (db) => {
-    const state = await commentState(db, scope, workId, true)
+    const state = await commentState(db, scope, workId, sql`location IS NULL`)
     if (!state) throw new Error(`Work not found: ${workId}`)
     const change = await applyThreadCommand(db, threadsOf(state.organizationId, workId), command, actor)
-    await recordThreadMentions(db, state.organizationId, { kind: 'work', id: workId }, actor.by, change.before, change.after)
+    await recordThreadMentions(db, state.organizationId, { kind: 'work', id: workId, title: state.title }, actor.by, change.before, change.after)
     return annotationsOf(db, workId, state)
   })
   notifyAnnotationsChanged({ kind: 'work', targetId: workId })

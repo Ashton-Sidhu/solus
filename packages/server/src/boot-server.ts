@@ -30,6 +30,7 @@ import { detectTerminalEditors } from './platform/terminal-editors'
 import { installWorkspaceToolOperations, type RemoteToolOperations } from './data/workspace/tool-context'
 import { solusApiSettings } from './host/solus-api-settings'
 import { createWorkspaceOperations } from './data/workspace/service'
+import type { AppActionRunner } from './data/notifications/run-action'
 import { refreshingSessionIndexOnList } from './transport/solus-api/session-index-refresh'
 import { AccountReads, PresentedTokens, useAccountReads } from './connection-credentials/account-reads'
 import { useConnectionCredentials, ConnectionCredentials } from './connection-credentials/connection-credentials'
@@ -92,7 +93,8 @@ import { TranscriptMirror, listOwnInterruptedSessions, listUnmirroredCloudSessio
 import { mirrorTurnDiff } from './sync/mirror/turn-diff-mirror'
 import { applyApiMode, isApiMode, apiModeConfig } from './host/api-mode'
 import type { HostCredential } from './host/host-credential'
-import { SOLUS_API_AUDIENCE, directoryResponseSchema, hostAudience, type HostKind, type HostRegistration } from '@solus/contracts/uplink'
+import { workspaceInsightQuerySchema } from '@solus/contracts/solus-api/queries'
+import { SOLUS_API_AUDIENCE, hostAudience, type HostKind, type HostRegistration } from '@solus/contracts/uplink'
 import { registerUplinkHandlers } from './transport/handlers/uplink-handlers'
 import { registerSharingHandlers } from './transport/handlers/sharing-handlers'
 import { registerCloudUploadHandlers } from './transport/solus-api/cloud-uploads'
@@ -130,6 +132,7 @@ import { AppRepositories } from './apps/app-repository'
 import { AppRunners } from './apps/app-runners'
 import { AppSchedules } from './apps/app-schedules'
 import { AppDeployPreflights } from './apps/app-deploy-preflight'
+import { appNotificationActions } from './apps/app-notification-actions'
 import { appSignalDeps } from './apps/app-signal-runtime'
 import { setAppTelemetry } from './apps/app-telemetry'
 import { otelAppTelemetry } from './execution/observability/app-emitter'
@@ -177,7 +180,6 @@ import { hostUserKey, isHostUserKey, useHostUser } from './host/host-user'
 import { account } from './host/account'
 import type { HostAccountConnection } from '@solus/contracts/host-account'
 import { parseUserKey } from '@solus/contracts/user'
-import { ACCOUNT_SETTINGS_PATH } from '@solus/contracts/settings'
 import { MemberFolders, useMemberFolders } from './host/member-folders'
 import { memberUsers as installedMemberUsers, WorkspacePreparingError } from './host/member-users'
 import { useMemberSwitch } from './cli-env'
@@ -195,7 +197,7 @@ import { closeDatabaseForShutdown, getDatabase } from './db/database'
 import { announceSessionRecordChanged, assignSessionOrganization, markOwnRunningSessionRecordsInterrupted, onSessionRecordChanged, onSessionRecordDeleted, ownPublishedSessionIds, useSessionIndexState } from './data/sessions/session-records'
 import { sessionSettings } from './execution/sessions/session-settings'
 import { sessionIndexComplete } from './db/session-indexer'
-import { assertRpcAccess } from './admission/access-policy'
+import { assertRpcAccess, RECORD_READS_DECIDED_IN_QUERY } from './admission/access-policy'
 import { LOCAL_ORGANIZATION_ID } from './admission/principal'
 import { resolveRoles, type SolusRole } from './host/roles'
 import { hostOperatingSystem } from './platform/host-operating-system'
@@ -212,6 +214,7 @@ import { remoteAddressAdmission } from './transport/private-network-access'
 import type { RemoteAccessMode, TailscaleServeStatus } from '@solus/contracts/host-api'
 import { readBootLinkCode } from './host/boot-link-code'
 import { attachWebSocketTransport, isHostSocketPath } from './transport/websocket'
+import { refuseUpgrade } from './transport/upgrade-refusal'
 import { ResponseReceiptBudget } from './transport/response-receipt-cache'
 import { ClientEventRegistry } from './transport/events/client-event-registry'
 import { renameSession } from './execution/sessions/session-rename'
@@ -280,7 +283,7 @@ import { publishNotificationChanges } from './notifications/hub-events'
 import { PersonConnections } from './transport/events/person-connections'
 import { publishSessionViewChanges } from './transport/events/session-view-events'
 import { StreamedProse } from './transport/events/streamed-prose'
-import { hostPrObserver } from './notifications/pr-observer'
+import { hostSessionNotifications } from './notifications/session-notifications'
 import { registerWorkLiveHandlers } from './transport/handlers/work-live-handlers'
 import { WorkLiveManager } from './work-live/work-live-manager'
 import { installWorkLiveBridge } from './data/works/work-live-bridge'
@@ -298,6 +301,7 @@ import { registerProviderHandlers } from './transport/handlers/provider-handlers
 import { PrSync } from './prs/pr-sync'
 import { liveCheckouts, sessionFolderCheckouts } from './prs/pr-sync-interest'
 import { PrWatcher } from './prs/pr-watcher'
+import { PullRequestEvents } from './prs/pull-request-events'
 import { isPullRequestMergeWake, SessionWake } from './execution/sessions/session-wake'
 import { registerAtlassianHandlers } from './transport/handlers/atlassian-handlers'
 import { registerKeyConnectionHandlers } from './transport/handlers/key-connection-handlers'
@@ -317,6 +321,8 @@ import { registerHostResourceHandlers } from './transport/handlers/host-resource
 import { HostResourceReader } from './host/host-resources'
 import { ResourceMonitor, resolveResourceMonitorPath } from './host/resource-monitor'
 import { ResourceTelemetry } from './host/resource-telemetry'
+import { hostCpuProfiler } from './host/event-loop-stalls'
+import { ProcessDiagnostics } from './host/process-diagnostics'
 import { HostLoadWatch } from './host/host-load'
 import { registerSkillsHandlers } from './transport/handlers/skills-handlers'
 import { registerPinnedSessionsHandlers } from './transport/handlers/pinned-sessions-handlers'
@@ -408,6 +414,12 @@ export interface BootOptions {
   transcribeAudio?: (samples: Float32Array, options?: VoiceTranscriptionOptions) => Promise<{ error: string | null; transcript: string | null }>
   startupEnrollment?: Promise<HostRegistration | null>
   mdmPolicy?: Awaited<ReturnType<typeof loadMachinePolicy>>
+}
+
+interface HostStandingSource {
+  registration: () => HostRegistration | null
+  credential: () => HostCredential | null
+  registrationRefused: () => void
 }
 
 export interface BootedServer {
@@ -615,17 +627,18 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     membersReachable: () => apiMode || registrar.current() !== null,
   })
   installToolAccess((principal, resource) => shares.roleFor(principal, resource), shares)
-  server.useResourceAccess(shares)
+  server.useResourceAccess(shares, RECORD_READS_DECIDED_IN_QUERY)
   const mirrorShareRows = async (resource: ShareResource): Promise<void> => {
     const destination = await publishedDestination(resource.id)
     if (!destination) return
     appendDelivery(destination, 'shares', [{ key: `${resource.kind}:${resource.id}`, payload: { resource, rows: await shares.mirroredRows(resource) } }])
   }
-  const workspaceOperations = createWorkspaceOperations(shares)
+  const runAppAction: AppActionRunner = (actor, run) => appNotificationActions({ apps, deployments: appDeployments })(actor, run)
+  const workspaceOperations = createWorkspaceOperations(shares, runAppAction)
   let remoteToolOperations: RemoteToolOperations | undefined
   const stopWorkspaceToolOperations = installWorkspaceToolOperations(workspaceOperations, apiSettings.serviceId, (run) => remoteToolOperations?.(run) ?? null)
   useSessionIndexState(sessionIndexComplete)
-  const hostOrganizationsDeps: { registration: () => HostRegistration | null; credential: () => HostCredential | null; registrationRefused: () => void } = { registration: () => null, credential: () => null, registrationRefused: () => {} }
+  const hostOrganizationsDeps: HostStandingSource = { registration: () => null, credential: () => null, registrationRefused: () => {} }
   const hostOrganizations = new HostOrganizations({
     registration: () => hostOrganizationsDeps.registration(),
     credential: () => hostOrganizationsDeps.credential(),
@@ -793,14 +806,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onTurnRowWritten((change) => events.broadcast('metrics.turnsChanged', change)),
     onOutboxChanged(() => events.broadcast('outbox.changed', {})),
   ]
-  const prObserver = hostPrObserver()
   const isBusyForPullRequestSettlement = (sessionId: string) =>
     opts.sessionRuntime.statuses.isSessionBusy(sessionId)
     || opts.sessionRuntime.scheduler.requestQueue.hasPromptMatching(sessionId, isPullRequestMergeWake)
   const prSync = new PrSync({
     publish: (change) => events.broadcast('pr.changed', change),
     isSessionBusy: isBusyForPullRequestSettlement,
-    observeNeedingAttention: (repo, viewer, pullRequests) => prObserver.observe(repo, viewer, pullRequests),
     liveCheckouts: (now, ofLiveTasks) => liveCheckouts(now, ofLiveTasks, sessionFolderCheckouts(
       opts.sessionRuntime.sessionFolders.gitFolders().map(({ sessionId, folder }) => ({
         sessionId, path: folder.path, repositoryPath: folder.repositoryPath, branch: opts.sessionRuntime.checkouts.get(folder.path)?.checkout?.branch ?? null,
@@ -813,6 +824,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     },
   })
   const prWatcher = new PrWatcher({ sessionWake })
+  const stopPullRequestEvents = new PullRequestEvents().start()
   const hasDesktopHandlers = !!opts.windowDeps && !!opts.registerHostHandlers
 
   if (opts.windowDeps) registerWindowHandlers(server, opts.windowDeps)
@@ -889,7 +901,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (event.type === 'turn_settled') worktreeMover.turnSettled(sessionId, event.outcome)
   })
   const executionRecorder = new SessionExecutionRecorder((sessionId, toolId, execution) => {
-    events.broadcast('session.executionChanged', { sessionId, ...(toolId ? { toolId } : {}), execution })
+    events.broadcast('session.executionChanged', { sessionId, toolId: toolId || undefined, execution })
     if (!toolId) void announceSessionRecordChanged(sessionId, execution).catch((error) => {
       log.warn('session_execution_report_failed', { sessionId, error: String(error) })
     })
@@ -944,6 +956,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     events,
     agentIdFromContext: opts.agentIdFromContext,
     exchangeProgress: (exchangeId) => orchestrator.progressOf(exchangeId),
+    resources: shares,
   })
   opts.sessionRuntime.on('session-started', (request: BackgroundSessionTitleRequest) => {
     void ensureBackgroundSessionTitle(opts.sessionRuntime, events, request).catch((error) => {
@@ -960,7 +973,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   phaseDone('host_handlers_registered')
   registerFolioHandlers(server, { shares })
   registerWorkReviewHandlers(server, { shares })
-  registerNotificationHubHandlers(server, { shares })
+  registerNotificationHubHandlers(server, { shares, runAppAction })
   registerWorkLiveHandlers(server, { live: workLive, shares })
   registerSharingHandlers(server, { shares })
   registerCloudUploadHandlers(server, { shares })
@@ -1015,10 +1028,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const appRuntimeImage = () => process.env.SOLUS_APPS_RUNTIME_IMAGE || `ghcr.io/ashton-sidhu/solus-apps-runtime:${packageJson.version}`
   const cloudApps = new SolusCloudApps({
     isSignedIn: () => account.accountId() !== null,
-    request: async (path, init) => {
+    cloud: async () => {
       const userId = account.accountId()
-      if (!userId) return { refused: 'NO_DELEGATION', message: 'Sign in to Solus on the host of the app.' }
-      return accountReadsOfServer.fetch(userId, null, path, { method: init.method, body: init.body, headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(120_000) })
+      return userId ? accountReadsOfServer.cloud(userId, null) : { refused: 'NO_DELEGATION', message: 'Sign in to Solus on the host of the app.' }
     },
   })
   const tunnelOrigin = (): string | null => {
@@ -1149,7 +1161,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       const holdsToken = presentedTokens?.tokenFor(userId) != null || account.person(userId) !== null
       return holdsToken ? userId : null
     },
-    read: (userId) => accountReadsOfServer.fetch(userId, null, ACCOUNT_SETTINGS_PATH),
+    reads: accountReadsOfServer,
   })
   const connectionCredentials = new ConnectionCredentials({ reads: accountReadsOfServer })
   useConnectionCredentials(connectionCredentials)
@@ -1273,10 +1285,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (apiMode || !held) return null
     return {
       hosts: async () => {
-        const response = await accountReadsOfServer.fetch(actor.userId, actor.organizationId, '/v1/hosts')
-        if ('refused' in response || !response.ok) return null
-        const parsed = directoryResponseSchema.safeParse(await response.json().catch(() => null))
-        return parsed.success ? parsed.data.hosts : null
+        const cloud = await accountReadsOfServer.cloud(actor.userId, actor.organizationId)
+        if ('refused' in cloud) return null
+        const directory = await cloud.getHostDirectory()
+        return directory.kind === 'ok' ? directory.value.hosts : null
       },
       accessToken: async (hostId) => {
         try {
@@ -1411,7 +1423,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       opts.sessionRuntime.inputRequests.respondToQuestion(sessionId, questionId, answers, toolCallActor() ?? HOST_ACTOR, agent),
     loadPlanContent: (provider, sessionId, projectPath, planToolUseId) =>
       opts.sessionRuntime.history.loadPlanContent(provider, sessionId, projectPath, planToolUseId),
-    listPlans: (provider, projectPath, allProjects) => opts.sessionRuntime.history.listPlans(provider, projectPath, allProjects),
+    listPlans: (actor, provider, projectPath, allProjects) => opts.sessionRuntime.history.listPlans(actor, provider, projectPath, allProjects),
     invalidatePlanCaches: (sessionId) => opts.sessionRuntime.history.invalidatePlanCaches(sessionId),
     renameSession: (callerSessionId, sessionId, title) => {
       const actor = opts.sessionRuntime.actorOfSession(callerSessionId) ?? HOST_ACTOR
@@ -1440,7 +1452,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   server.register('stopSessionTurn', async ([sessionId, expectedTurnId], ctx) => {
     if (expectedTurnId === undefined) return opts.sessionRuntime.stopTarget(sessionId)
-    if (typeof expectedTurnId !== 'string' || !expectedTurnId) return null
+    if (!z.string().min(1).safeParse(expectedTurnId).success) return null
     if (!opts.sessionRuntime.stopSession(sessionId, ctx.actor, undefined, expectedTurnId)) return null
     await stopSessionPullRequestWatches(sessionId)
     return expectedTurnId
@@ -1465,7 +1477,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     reads: sessionShellReads(server),
     publish: (clientId, changes) => { void events.publish(clientId, 'sessionShell.changed', changes) },
     hostFolders: listFolders,
-    sessionsStartedBy: async (automationId) => (await listRuns(automationId)).flatMap(run => run.sessionId ? [run.sessionId] : []),
+    sessionsStartedBy: async (automationId) => (await listRuns(HOST_ACTOR, automationId)).flatMap(run => run.sessionId ? [run.sessionId] : []),
     sessionsLastActiveBetween: sessionIdsLastActiveBetween,
   })
   const sessionShellIdleCheck = setInterval(() => { void sessionShell.checkIdleSessions() }, 60 * 60_000)
@@ -1485,10 +1497,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (event.status === 'completed' || event.status === 'failed' || event.status === 'interrupted') historyPrewarm.afterTurn(event.sessionId)
   })
   registerProjectHandlers(server, opts.sessionRuntime.sessionFolders, opts.sessionRuntime.taskFolders)
-  registerTasksHandlers(server)
+  registerTasksHandlers(server, { resources: shares })
   registerOutboxHandlers(server)
   registerTaskOutboxApplier()
-  registerWorkOutboxApplier()
+  registerWorkOutboxApplier(shares)
   registerAtlassianHandlers(server)
   registerKeyConnectionHandlers(server)
   setAtlassianOAuthCompletedListener((event) => events.broadcast('atlassian.oauthCompleted', event))
@@ -1566,7 +1578,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   const hostLoad = new HostLoadWatch({ publish: (clientIds, load) => { events.publish(clientIds, 'host.loadChanged', load) } })
   const uptime = new HostUptime(join(dataDir(), 'host-uptime.json'))
-  registerHostResourceHandlers(server, { uptime, reader: new HostResourceReader(), telemetry: resourceTelemetry, load: hostLoad })
+  const processDiagnostics = new ProcessDiagnostics(hostCpuProfiler)
+  registerHostResourceHandlers(server, { uptime, reader: new HostResourceReader(), telemetry: resourceTelemetry, load: hostLoad, diagnostics: processDiagnostics })
   registerSkillsHandlers(server, { sessionRuntime: opts.sessionRuntime, seats, events })
   registerPinnedSessionsHandlers(server)
   domainEventUnsubscribes.push(registerHostListHandlers(server, { broadcast: (topic, payload) => events.broadcast(topic, payload) }))
@@ -1698,6 +1711,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       shareLinkOrigin: (args, caller) => server.handle('shareLinkOrigin', args, caller),
       hostSelfTest: (args, caller) => server.handle('hostSelfTest', args, caller),
       hostResources: (args, caller) => server.handle('hostResources', args, caller),
+      hostDiagnostics: (args, caller) => server.handle('hostDiagnostics', args, caller),
+      hostCpuProfile: (args, caller) => server.handle('hostCpuProfile', args, caller),
       serverGetCapabilities: (args, caller) => server.handle('serverGetCapabilities', args, caller),
     },
   })
@@ -1777,7 +1792,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       ? { ok: false, isLocal: true, checks: [{ name: 'ssh', ok: false, detail: 'This target is this Solus host. Its devices already appear under This machine.' }] }
       : new SshDeviceHost(config, { run: runDeviceCommand, spawn: spawnHelper }).test()),
   })
-  const browserRegistry = registerBrowserHandlers(server, { events, frames: browserFrames, checkouts: opts.sessionRuntime.checkouts, resources: shares })
+  const browserRegistry = registerBrowserHandlers(server, {
+    events,
+    clients: { ids: () => clientEvents.routableClientIds(), principalOf: (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL },
+    frames: browserFrames,
+    checkouts: opts.sessionRuntime.checkouts,
+    resources: shares,
+  })
+  domainEventUnsubscribes.push(onSessionRecordDeleted((sessionId) => void browserRegistry.sessionAudienceChanged(sessionId)))
   opts.sessionRuntime.checkouts.onChange((change) => {
     void events.broadcast('git.checkoutChanged', change)
   })
@@ -1800,11 +1822,16 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       await events.publish(clientId, 'attention.snapshotChanged', { entries: visible })
     }))).then(() => {}, (error) => { log.warn('attention_publish_failed', { error: String(error) }) })
   })
+  const sessionNotifications = hostSessionNotifications(opts.sessionRuntime)
+  opts.sessionRuntime.attention.onSessionChange((change) => sessionNotifications.changed(change))
+  sessionNotifications.resolveAfterRestart()
+  domainEventUnsubscribes.push(onSessionRecordDeleted((sessionId) => sessionNotifications.sessionDeleted(sessionId)))
   setVoiceModelStatusListener((status) => events.broadcast('voice.modelStatusChanged', status))
 
   const streamedProse = new StreamedProse()
   opts.sessionRuntime.on('event', (sessionId: string, event: NormalizedEvent, to?: { only?: string }) => {
     if (!to) touchTranscript(sessionId)
+    if (!to && event.type === 'error') sessionNotifications.errorSeen(sessionId, event.message)
     const wireEvent = projectSessionEvent(event)
     if (!wireEvent) return
     let clients = opts.sessionRuntime.watchers.clientsWatching(sessionId)
@@ -1825,6 +1852,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }
   })
   opts.sessionRuntime.on('error', (sessionId: string, error: EnrichedError) => {
+    sessionNotifications.errorSeen(sessionId, error.message)
     const clients = opts.sessionRuntime.watchers.clientsWatching(sessionId)
     if (clients.length) events.publishToRoom({ kind: 'session', id: sessionId }, clients, 'session.errorReceived', { sessionId, error })
   })
@@ -2018,8 +2046,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       source: async (userId, organizationId) => {
         const client = hostDelegations.apiClient(userId, organizationId)
         return {
-          listInsights: (query) => client.request('listInsights', { query }),
-          getInsightSpans: (insightId) => client.request('getInsightSpans', { id: insightId }),
+          listInsights: (query) => client.listInsights({ query: workspaceInsightQuerySchema.parse(query) }),
+          getInsight: (insightId) => client.getInsight({ path: { insightId } }),
         }
       },
     })
@@ -2094,7 +2122,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onWebhookDelivery((summary) => {
       if (summary.outcome === 'pending') return
       void (async () => {
-        const [webhook, delivery] = await Promise.all([webhookService.read(summary.webhookId), readDelivery(summary.id)])
+        const [webhook, delivery] = await Promise.all([webhookService.read(HOST_ACTOR, summary.webhookId), readDelivery(HOST_ACTOR, summary.id)])
         if (webhook && delivery) mirrorWebhookDelivery(webhook, delivery, { registered: registrar.current() !== null })
       })().catch((err) => log.warn('webhook_mirror_failed', { webhookId: summary.webhookId, deliveryId: summary.id, error: err instanceof Error ? err.message : String(err) }))
     }),
@@ -2219,7 +2247,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const responseReceiptBudget = new ResponseReceiptBudget()
   domainEventUnsubscribes.push(shares.onChanged((change) => {
     events.forgetRoomAdmissions()
-    if (change.resource.kind === 'session') void mirrorShareRows(change.resource)
+    if (change.resource.kind === 'session') {
+      void mirrorShareRows(change.resource)
+      void browserRegistry.sessionAudienceChanged(change.resource.id)
+    }
     void workLive.revalidate((principal, resource) => shares.roleFor(principal, resource))
     const { guestsRevoked, organizationId, organizationSharedBy, ...payload } = change
     if (organizationSharedBy && change.resource.kind === 'session') {
@@ -2291,7 +2322,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   seatSweepTimer.unref()
   http.on('upgrade', (request, socket, head) => {
     if (!isHostSocketPath(request.url) && !allowRemoteAddress(request.socket.remoteAddress)) {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+      refuseUpgrade(socket, 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
     if (!isHostSocketPath(request.url) && !serverTunnels.handleUpgrade(request, socket, head) && !devices.hubProxy.handleUpgrade(request, socket, head)) socket.destroy()
@@ -2732,7 +2763,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         stopMetricsRollover()
         prSync.stop()
         prWatcher.stop()
+        stopPullRequestEvents()
         resourceTelemetry.stop()
+        processDiagnostics.stop()
         serverRegistry.stop()
         serverTunnels.close()
         hostUpdates.stop()
@@ -2762,6 +2795,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         hostOrganizations.stop()
         await shutdownStep('managed_host_activity', () => managedHostActivity.stop())
         liveActivityRelay.stop()
+        await shutdownStep('session_notifications', () => sessionNotifications.flush())
         await shutdownStep('session_digests', () => sessionDigests.settled())
         await shutdownStep('execution_recorder', () => executionRecorder.settled())
         await shutdownStep('runner_delivery', () => runnerDelivery?.stop())

@@ -1,7 +1,7 @@
-import { z } from 'zod'
 import {
   MAX_PERSONAL_SETTINGS_BYTES,
   PERSONAL_SETTING_KEYS,
+  personalSettingKeySchema,
   personalSettingsByteLength,
   personalSettingsDocumentSchema,
   type AccountSettingsResponse,
@@ -32,11 +32,9 @@ export interface SettingsSyncPorts extends Omit<DocumentSyncPorts<PersonalSettin
   requests: Pick<SettingsCloudRequests, 'accountSettingsGet' | 'accountSettingsPatch' | 'accountSettingsDelete'>
 }
 
-const settingKeySchema = z.enum(PERSONAL_SETTING_KEYS as [PersonalSettingKey, ...PersonalSettingKey[]])
-
 const PERSONAL_SETTINGS_CONTRACT: SyncedDocumentContract<PersonalSettingsDocument, PersonalSettingKey> = {
   storageKey: (accountKey) => `solus.settings-sync.v1:${accountKey}`,
-  keySchema: settingKeySchema,
+  keySchema: personalSettingKeySchema,
   documentSchema: personalSettingsDocumentSchema,
   keysOf: () => [...PERSONAL_SETTING_KEYS],
   empty: () => ({}),
@@ -46,24 +44,17 @@ const PERSONAL_SETTINGS_CONTRACT: SyncedDocumentContract<PersonalSettingsDocumen
 }
 
 function syncedSettings(response: AccountSettingsResponse): SyncedDocument<PersonalSettingsDocument> {
-  return { generation: response.generation, revision: response.revision, document: response.settings, updatedAt: response.updatedAt }
+  return { generation: response.generation, version: response.version, document: response.settings }
 }
 
 function settingsResult(result: AccountSettingsResult): DocumentSyncResult<PersonalSettingsDocument> {
-  switch (result.kind) {
-    case 'ok':
-      return { kind: 'ok', document: syncedSettings(result.settings) }
-    case 'conflict':
-      return { kind: 'conflict', reason: result.reason === 'settings_conflict' ? 'revision' : 'generation', code: result.reason, current: syncedSettings(result.current) }
-    default:
-      return result
-  }
+  return result.kind === 'ok' ? { kind: 'ok', document: syncedSettings(result.settings) } : result
 }
 
 export function settingsDocumentRequests(requests: SettingsSyncPorts['requests']): DocumentSyncRequests<PersonalSettingsDocument, PersonalSettingKey> {
   return {
     get: async () => settingsResult(await requests.accountSettingsGet()),
-    patch: async (request) => settingsResult(await requests.accountSettingsPatch(request)),
+    patch: async (version, change) => settingsResult(await requests.accountSettingsPatch(version, change)),
     delete: async () => settingsResult(await requests.accountSettingsDelete()),
   }
 }

@@ -98,3 +98,35 @@ export type HostTelemetry =
 export type HostTelemetryEvent =
   | { state: 'live'; sample: HostTelemetrySample }
   | { state: 'unavailable'; reason: HostTelemetryUnavailableReason }
+
+export interface HostCpuHotspot {
+  name: string
+  place: string | null
+  inside: string | null
+  durationMs: number
+}
+
+export interface HostFreeze {
+  endedAt: number
+  durationMs: number
+  hotspots: HostCpuHotspot[]
+}
+
+export interface HostDiagnostics {
+  sampledAt: number
+  startedAt: number
+  mainThreadPercent: number
+  gcPercent: number
+  heapUsedBytes: number
+  heapLimitBytes: number
+  residentBytes: number
+  freezes: HostFreeze[]
+}
+
+export const HOST_CPU_PROFILE_MAX_SECONDS = 10
+
+export interface HostCpuProfile {
+  durationMs: number
+  hotspots: HostCpuHotspot[]
+  filePath: string
+}

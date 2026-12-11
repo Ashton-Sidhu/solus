@@ -9,7 +9,7 @@ import type { AgentId, Work, WorkMeta, WorkPrevious, WorkType } from '@solus/con
 import { attributionSchema, type Attribution } from '@solus/contracts/user'
 import { documentContentHash } from '../../docs/content-hash'
 import { workRevisions, works } from './schema'
-import { type RecordScope } from '../../admission/principal'
+import type { RecordScope } from '../../admission/principal'
 import { scopeClause } from '../scope'
 import { Work as WorkEntity } from './work'
 import { workLiveBridge } from './work-live-bridge'
@@ -56,6 +56,7 @@ const workRefRowSchema = z.object({
 
 const database = getDatabase
 
+
 async function insertOriginMembership(db: Db, organizationId: string, workId: string, sessionId: string, ownerKey: string, author: Attribution | null, now: number): Promise<void> {
   await ensureSessionRow(sessionId, db)
   const createdBy = await sessionOwner(db, sessionId) ?? ownerKey
@@ -73,7 +74,7 @@ async function insertNewWork(organizationId: string, ownerKey: string, id: strin
     await insertWorkRow(db, organizationId, ownerKey, id, meta, body)
     if (meta.sessionId) await insertOriginMembership(db, organizationId, id, meta.sessionId, ownerKey, author, epochMs(meta.createdAt))
     await insertBaseline(db, organizationId, id, body, epochMs(meta.updatedAt))
-    await recordNewMentions(db, organizationId, { kind: 'work', id, title: meta.title }, author ?? hostAttribution(), '', content)
+    await recordNewMentions(db, organizationId, { kind: 'work', id, title: meta.title || 'Untitled' }, author ?? hostAttribution(), '', content)
     emitWorkChanged({ workId: id, version: meta.updatedAt, contentVersion: body.contentVersion })
   })
   return { id, ...meta, ...body }

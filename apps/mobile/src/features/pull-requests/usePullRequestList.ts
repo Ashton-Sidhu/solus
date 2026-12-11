@@ -1,262 +1,136 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { useHostQueryStates } from "@solus-mobile/app/use-host-query";
 import {
-  editHeldPullRequestListEntries,
-  pullRequestPendingEditsFor,
-} from "@t3tools/client-runtime/state/pull-requests";
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, PullRequestListInput } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
-import * as Effect from "effect/Effect";
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
-import { msg, useMessages } from "gt-react-native";
-import { use, useMemo } from "react";
-import { useHostQueryTargets } from "../../state/host-query-scope";
-import { m } from "../../i18n/messages";
-import { composerPullRequests, pullRequestListPagesFamily, pullRequestListPagesKey } from "../../state/pull-requests";
-import {
-  appendPullRequestListPage,
-  mergeEnvironmentPullRequestPages,
-  nextPullRequestListInput,
-  patchPullRequestListEntry,
-  pullRequestListHead,
-  shownPullRequestListPages,
-  type EnvironmentPullRequestListEntry,
-  type PullRequestListPages,
-} from "./pullRequestList";
+  continuablePullRequestFolders,
+  filterPullRequestRows,
+  pullRequestListFolders,
+  pullRequestListNotices,
+  rowsInFolders,
+  type PullRequestListControls,
+} from "@solus-mobile/features/prs/lib/pull-request-list";
+import type { PullRequestListFilter } from "@solus-mobile/features/prs/pull-request-directory";
+import { PullRequestListSelection } from "@solus-mobile/features/prs/pull-request-list-selection";
+import { shownValue } from "@solus-mobile/lib/host-query";
+import { keepEqual } from "@solus/client-core/keep-equal";
+import { useMemo, useState, useSyncExternalStore } from "react";
 
-type ListTarget = { readonly environmentId: EnvironmentId; readonly input: PullRequestListInput };
-type Read = <A>(atom: Atom.Atom<A>) => A;
+import { solus } from "../../runtime";
 
-function currentHead(read: Read, target: ListTarget) {
-  return AsyncResult.getOrElse(read(composerPullRequests.list(target)), () => null);
+export interface PullRequestHost {
+  readonly id: string;
+  readonly label: string;
+  readonly isReady: boolean;
+  readonly mayWrite: boolean;
 }
 
-function currentPages(read: Read, target: ListTarget): PullRequestListPages | null {
-  return shownPullRequestListPages(
-    read(pullRequestListPagesFamily(pullRequestListPagesKey(target))),
-    currentHead(read, target),
+let shownHosts: readonly PullRequestHost[] = [];
+
+function pullRequestHosts() {
+  shownHosts = keepEqual(
+    solus.registry
+      .hosts()
+      .map((host) => ({
+        id: host.id,
+        label: solus.connections.nameOf(host.id) ?? host.label,
+        isReady: solus.connections.state(host.id)?.readiness === "ready",
+        mayWrite: solus.connections.may(host.id, "host.git.write"),
+      }))
+      .sort((left, right) => left.id.localeCompare(right.id)),
+    shownHosts,
   );
+  return shownHosts;
 }
 
-const sourcesFamily = Atom.family((key: string) => {
-  const targets: readonly ListTarget[] = JSON.parse(key);
-  return Atom.make((get) =>
-    targets.map((target) => {
-      const pages = currentPages(get, target);
-      return {
-        target,
-        result: get(composerPullRequests.list(target)),
-        pages:
-          pages === null
-            ? null
-            : {
-                ...pages,
-                entries: editHeldPullRequestListEntries(target.input, pages.entries, (entry) =>
-                  get(pullRequestPendingEditsFor(target.environmentId, entry)),
-                ),
-              },
-      };
-    }),
-  );
-});
-
-function continuations(registry: AtomRegistry.AtomRegistry, targets: readonly ListTarget[]) {
-  return targets.flatMap((target) => {
-    const pages = currentPages((atom) => registry.get(atom), target);
-    const input = pages && nextPullRequestListInput(pages, target.input);
-    return pages && input ? [{ target, pages, input }] : [];
-  });
+function subscribeHosts(listener: () => void) {
+  const stops = [
+    solus.registry.changes.subscribe(listener),
+    solus.connections.changes.subscribe(listener),
+  ];
+  return () => stops.forEach((stop) => stop());
 }
 
-async function loadNextPages(
-  registry: AtomRegistry.AtomRegistry,
-  targets: readonly ListTarget[],
-  retry: boolean,
-  signal: AbortSignal,
-) {
-  const responses = await Promise.allSettled(
-    continuations(registry, targets).map(async ({ target, pages, input }) => {
-      const response = await executeAtomQuery(registry, composerPullRequests.list({ ...target, input }), {
-        signal,
-        refresh: retry,
-        reportFailure: false,
-      });
-      if (signal.aborted) return;
-      if (response._tag === "Failure") throw squashAtomCommandFailure(response);
-      const pagesAtom = pullRequestListPagesFamily(pullRequestListPagesKey(target));
-      const next = appendPullRequestListPage(
-        currentPages((atom) => registry.get(atom), target) ?? pages,
-        response.value,
-        input,
-      );
-      const sameAsSent =
-        JSON.stringify(Object.entries(input.cursors ?? pages.nextCursors).sort()) ===
-        JSON.stringify(Object.entries(next.nextCursors).sort());
-      if (response.value.errors.length) {
-        if (response.value.entries.length || !sameAsSent || next.truncated !== pages.truncated)
-          registry.set(pagesAtom, next);
-        throw new Error(response.value.errors.map((error) => error.message).join("\n"));
-      }
-      registry.set(pagesAtom, next);
-      if (input.cursors && Object.keys(next.nextCursors).length && sameAsSent)
-        throw new Error(m(msg("Couldn't advance the list. Try again.")));
-    }),
-  );
-  return requestErrors(responses);
+export function usePullRequestHosts() {
+  return useSyncExternalStore(subscribeHosts, pullRequestHosts, pullRequestHosts);
 }
 
-async function refreshHeads(
-  registry: AtomRegistry.AtomRegistry,
-  targets: readonly ListTarget[],
-  signal: AbortSignal,
-) {
-  const responses = await Promise.allSettled(
-    targets.map(async (target) => {
-      if (signal.aborted) return;
-      const response = await executeAtomQuery(registry, composerPullRequests.list(target), {
-        refresh: true,
-        signal,
-        reportFailure: false,
-      });
-      if (signal.aborted) return;
-      if (response._tag === "Failure") throw squashAtomCommandFailure(response);
-      registry.set(
-        pullRequestListPagesFamily(pullRequestListPagesKey(target)),
-        pullRequestListHead(null, response.value),
-      );
-    }),
+export function usePullRequestList(input: {
+  readonly hostIds: readonly string[];
+  readonly filter: PullRequestListFilter;
+  readonly controls: PullRequestListControls;
+  readonly foldersByHost: ReadonlyMap<string, readonly string[]> | null;
+  readonly connectedHostIds: ReadonlySet<string>;
+}) {
+  const { hostIds, filter, controls, foldersByHost, connectedHostIds } = input;
+  const [selection] = useState(() => new PullRequestListSelection(solus.pullRequests));
+  const keys = useMemo(
+    () => hostIds.map((hostId) => solus.pullRequests.listKey(hostId, filter)),
+    [hostIds, filter],
   );
-  return requestErrors(responses);
-}
-
-
-const pageLoadFamily = Atom.family((scopeKey: string) => {
-  const targets: readonly ListTarget[] = JSON.parse(scopeKey);
-  return Atom.fn((retry: boolean, get) =>
-    Effect.promise((signal) => loadNextPages(get.registry, targets, retry, signal)),
+  const states = useHostQueryStates(solus.pullRequests.lists, keys);
+  const listings = useMemo(
+    () => hostIds.map((hostId, index) => ({ hostId, listing: states[index] ? shownValue(states[index]) : null })),
+    [hostIds, states],
   );
-});
-const refreshLoadFamily = Atom.family((scopeKey: string) => {
-  const targets: readonly ListTarget[] = JSON.parse(scopeKey);
-  return Atom.fn((_: void, get) =>
-    Effect.promise((signal) => refreshHeads(get.registry, targets, signal)),
+  const rows = useMemo(
+    () => (states.length ? selection.rows(hostIds, filter) : []),
+    [selection, states, hostIds, filter],
   );
-});
-
-const settledError = (result: AsyncResult.AsyncResult<string | null, never>) =>
-  AsyncResult.isSuccess(result) && !result.waiting ? result.value : null;
-
-export function usePullRequestList(requests: readonly ListTarget[]) {
-  const messages = useMessages();
-  const registry = use(RegistryContext);
-  const targets = useHostQueryTargets(requests);
-  const scopeKey = JSON.stringify(targets);
-  const sources = useAtomValue(sourcesFamily(scopeKey));
-  const pageAtom = pageLoadFamily(scopeKey);
-  const refreshAtom = refreshLoadFamily(scopeKey);
-  const page = useAtomValue(pageAtom);
-  const refresh = useAtomValue(refreshAtom);
-  const loadError = settledError(page);
-
-  const loadMore = (retry = false) => {
-    const pageResult = registry.get(pageAtom);
-    const refreshResult = registry.get(refreshAtom);
-    if (pageResult.waiting || refreshResult.waiting) return;
-    if (!retry && settledError(pageResult)) return;
-    if (!continuations(registry, targets).length) return;
-    registry.set(refreshAtom, Atom.Reset);
-    registry.set(pageAtom, retry);
-  };
-
-  const onRefresh = () => {
-    if (!targets.length || registry.get(refreshAtom).waiting) return;
-    registry.set(pageAtom, Atom.Reset);
-    registry.set(refreshAtom, undefined);
-  };
-
-  const data = useMemo(
+  const shownRows = useMemo(
     () =>
-      mergeEnvironmentPullRequestPages(
-        sources.flatMap(({ target, pages }) =>
-          pages ? [{ environmentId: target.environmentId, pages }] : [],
-        ),
+      filterPullRequestRows(
+        rowsInFolders(rows, foldersByHost),
+        controls,
+        (hostId) => listings.find((entry) => entry.hostId === hostId)?.listing?.viewerLogin ?? null,
+        connectedHostIds,
       ),
-    [sources],
+    [rows, foldersByHost, controls, listings, connectedHostIds],
   );
-  const entries = data.entries;
-
-  const updateEntry = (
-    entry: EnvironmentPullRequestListEntry,
-    patch: Partial<EnvironmentPullRequestListEntry>,
-  ) => {
-    const target = targets.find((target) => target.environmentId === entry.environmentId);
-    if (!target) return;
-    const pagesAtom = pullRequestListPagesFamily(pullRequestListPagesKey(target));
-    const read = <A>(atom: Atom.Atom<A>) => registry.get(atom);
-    const patched = patchPullRequestListEntry(
-      read(pagesAtom),
-      currentHead(read, target),
-      entry,
-      patch,
-      Date.now(),
-    );
-    if (patched) registry.set(pagesAtom, patched);
-    registry.refresh(composerPullRequests.list(target));
-  };
-  const errors = useMemo(
-    () =>
-      sources.flatMap(({ target, result }) => {
-        if (result._tag !== "Failure") return [];
-        const cause = Cause.squash(result.cause);
-        return [
-          {
-            environmentId: target.environmentId,
-            projectTitle: "",
-            message:
-              cause instanceof Error
-                ? (errorDisplayMessage(cause, messages) ?? cause.message)
-                : messages(msg("Couldn't load pull requests.")),
-          },
-        ];
+  const folders = useMemo(() => pullRequestListFolders(listings), [listings]);
+  const notices = useMemo(() => pullRequestListNotices(listings), [listings]);
+  const failures = hostIds.flatMap((hostId, index) => {
+    const state = states[index];
+    return state?.kind === "failed" ? [{ hostId, error: state.error, shown: state.value !== null }] : [];
+  });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<{ readonly keys: string; readonly error: Error } | null>(null);
+  const keysJoined = keys.join("\n");
+  const loadMoreError = moreError?.keys === keysJoined ? moreError.error : null;
+  const continuable = listings.flatMap(({ hostId, listing }) => {
+    const paths = continuablePullRequestFolders(listing);
+    return paths.length ? [{ hostId, paths }] : [];
+  });
+  const loadMore = async (isRetry = false) => {
+    if (loadingMore || (loadMoreError && !isRetry) || continuable.length === 0) return;
+    setLoadingMore(true);
+    setMoreError(null);
+    await Promise.all(
+      continuable.map(async ({ hostId, paths }) => {
+        for (const path of paths) await solus.pullRequests.loadMore(hostId, filter, path);
       }),
-    [sources, messages],
-  );
-  const listing = useMemo(
-    () => ({ ...data, entries, errors: [...data.errors, ...errors] }),
-    [data, entries, errors],
-  );
-  return {
-    data: listing,
-    entries,
-    targets,
-    error: errors.map((error) => error.message).join("\n") || null,
-    isPending: sources.some(({ result }) => result.waiting) && !data.entries.length,
-    continued: data.continued,
-    loadMore,
-    onRefresh,
-    updateEntry,
-    refreshing: refresh.waiting,
-    loadingMore: page.waiting,
-    loadMoreError: loadError,
-    hasMore: sources.some(
-      ({ pages, target }) => pages && nextPullRequestListInput(pages, target.input),
-    ),
+    );
+    const failed = keys.map(solus.pullRequests.lists.stateOf).find((state) => state.kind === "failed");
+    if (failed?.kind === "failed") setMoreError({ keys: keysJoined, error: failed.error });
+    setLoadingMore(false);
   };
-}
-
-function requestErrors(results: readonly PromiseSettledResult<unknown>[]) {
-  return (
-    results
-      .flatMap((result) =>
-        result.status === "rejected"
-          ? [
-              result.reason instanceof Error
-                ? (errorDisplayMessage(result.reason, m) ?? result.reason.message)
-                : m(msg("Couldn't load pull requests.")),
-            ]
-          : [],
-      )
-      .join("\n") || null
-  );
+  const [isRefreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    if (isRefreshing) return;
+    setRefreshing(true);
+    setMoreError(null);
+    await Promise.all(keys.map((key) => solus.pullRequests.lists.refresh(key)));
+    setRefreshing(false);
+  };
+  return {
+    rows,
+    shownRows,
+    folders,
+    notices,
+    failures,
+    isPending: rows.length === 0 && states.some((state) => state.kind === "loading" || state.kind === "idle"),
+    hasMore: continuable.length > 0,
+    loadingMore,
+    loadMoreError,
+    loadMore,
+    isRefreshing,
+    refresh,
+  };
 }

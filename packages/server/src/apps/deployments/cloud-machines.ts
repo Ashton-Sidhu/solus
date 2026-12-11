@@ -1,5 +1,7 @@
 import { z } from 'zod'
-import { appSignInSchema, type AppAccessSubject, type AppSignIn } from '@solus/contracts/app-deployments'
+import { failureError, type ApiResult, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
+import type { AppAccessSubject, AppSignIn } from '@solus/contracts/app-deployments'
+import type { AccountReadRefusal } from '../../connection-credentials/account-reads'
 import type { AppDeploymentSpec } from './app-platform'
 
 
@@ -13,33 +15,33 @@ export interface CloudMachines {
   remove(appId: string): Promise<void>
 }
 
-export type CloudRequest = (path: string, init: { method: 'GET' | 'PUT' | 'POST' | 'DELETE'; body?: string }) => Promise<Response | { refused: string; message: string }>
-
-type CloudBody = { slug: string; env: AppDeploymentSpec['env'] } | { env: AppDeploymentSpec['env'] } | { slug: string; address: string; subjects: readonly AppAccessSubject[] }
-
 const machineSchema = z.object({ address: z.string().url() })
 const machineStateSchema = z.object({ exists: z.boolean() })
 const problemSchema = z.object({ error: z.object({ message: z.string() }) })
 
-async function answerOf(response: Response | { refused: string; message: string } | null): Promise<z.infer<ReturnType<typeof z.json>>> {
+async function answerOf(response: Response | null): Promise<z.infer<ReturnType<typeof z.json>>> {
   if (!response) throw new Error('Solus Cloud did not answer.')
-  if ('refused' in response) throw new Error(response.message)
   const body = z.json().safeParse(await response.json().catch(() => null))
   if (!response.ok) throw new Error(problemSchema.safeParse(body.data).data?.error.message ?? `Solus Cloud refused the request for this app (${response.status}).`)
   return body.data ?? null
 }
 
 export interface SolusCloudAppsOptions {
-  request: CloudRequest
+  cloud: () => Promise<SolusCloudApi | AccountReadRefusal>
   isSignedIn: () => boolean
 }
 
 export class SolusCloudApps implements CloudMachines {
   constructor(private readonly options: SolusCloudAppsOptions) {}
 
-  private ask(method: 'GET' | 'PUT' | 'POST' | 'DELETE', appId: string, part: string, body?: CloudBody): Promise<z.infer<ReturnType<typeof z.json>>> {
+  private async ask<T>(appId: string, send: (cloud: SolusCloudApi) => Promise<ApiResult<T>>): Promise<T> {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(appId)) throw new Error('This app has no name that Solus Cloud takes.')
-    return this.options.request(`/v1/apps/${appId}/${part}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }).then(answerOf)
+    const cloud = await this.options.cloud()
+    if ('refused' in cloud) throw new Error(cloud.message)
+    const answer = await send(cloud)
+    if (answer.kind === 'ok') return answer.value
+    if (answer.kind === 'unreachable') throw new Error(`Solus Cloud is unreachable: ${answer.error.message}`)
+    throw failureError(answer)
   }
 
   isSignedIn(): boolean {
@@ -51,28 +53,28 @@ export class SolusCloudApps implements CloudMachines {
   }
 
   async run(appId: string, slug: string, env: AppDeploymentSpec['env']): Promise<{ address: string }> {
-    return machineSchema.parse(await this.ask('PUT', appId, 'machine', { slug, env }))
+    return this.ask(appId, (cloud) => cloud.startAppMachine({ path: { appId }, body: { slug, env }, timeoutMs: TIMEOUT_MS }))
   }
 
   async exists(appId: string): Promise<boolean> {
-    return machineStateSchema.parse(await this.ask('GET', appId, 'machine')).exists
+    return (await this.ask(appId, (cloud) => cloud.getAppMachine({ path: { appId }, timeoutMs: TIMEOUT_MS }))).exists
   }
 
   async sleep(appId: string): Promise<void> {
-    await this.ask('POST', appId, 'machine/sleep')
+    await this.ask(appId, (cloud) => cloud.sleepAppMachine({ path: { appId }, timeoutMs: TIMEOUT_MS }))
   }
 
   async remove(appId: string): Promise<void> {
-    await this.ask('DELETE', appId, 'machine')
+    await this.ask(appId, (cloud) => cloud.deleteAppMachine({ path: { appId }, timeoutMs: TIMEOUT_MS }))
   }
 
-  async setAccess(appId: string, access: { slug: string; address: string; subjects: readonly AppAccessSubject[] }): Promise<AppSignIn> {
+  async setAccess(appId: string, access: { slug: string; address: string; subjects: AppAccessSubject[] }): Promise<AppSignIn> {
     if (!this.isSignedIn()) throw new Error('Sign in to Solus on the host of the app to name the people who open it.')
-    return appSignInSchema.parse(await this.ask('PUT', appId, 'access', access))
+    return this.ask(appId, (cloud) => cloud.setAppAccess({ path: { appId }, body: access, timeoutMs: TIMEOUT_MS }))
   }
 
   async removeAccess(appId: string): Promise<void> {
-    await this.ask('DELETE', appId, 'access')
+    await this.ask(appId, (cloud) => cloud.deleteAppAccess({ path: { appId }, timeoutMs: TIMEOUT_MS }))
   }
 }
 
@@ -89,7 +91,7 @@ export function workerMachines(options: WorkerMachinesOptions): CloudMachines {
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name)) throw new Error('This app has no name that the app Worker takes.')
     return name
   }
-  const ask = (method: 'GET' | 'PUT' | 'POST' | 'DELETE', appId: string, operation = '', body?: CloudBody) =>
+  const ask = (method: 'GET' | 'PUT' | 'POST' | 'DELETE', appId: string, operation = '', body?: { env: AppDeploymentSpec['env'] }) =>
     (options.fetch ?? fetch)(`${options.url.replace(/\/$/, '')}/_cloud/v1/apps/${machine(appId)}${operation}`, {
       method,
       headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },

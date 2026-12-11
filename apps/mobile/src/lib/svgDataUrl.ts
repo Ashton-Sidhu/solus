@@ -1,4 +1,4 @@
-import * as Base64 from "effect/encoding/Base64";
+import { encodeBase64 } from "@solus-mobile/lib/shared/base64";
 
 export const INLINE_SVG_DATA_URL = /^data:image\/svg\+xml(?=[;,])[^,]*,/i;
 export const SVG_BASE64_MARKER = /;base64[\t\n\f\r ]*$/i;
@@ -22,7 +22,7 @@ export function nativeSvgPreviewUri(uri: string): string {
   try {
     const base64 = SVG_BASE64_MARKER.test(header.slice(0, -1))
       ? decodeURIComponent(content.split("#", 1)[0]!)
-      : Base64.encode(decodeDataUriComponent(content));
+      : encodeBase64(decodeDataUriComponent(content));
     return `data:image/svg+xml;base64,${base64}`;
   } catch {
     return uri;

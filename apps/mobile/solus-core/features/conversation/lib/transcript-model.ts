@@ -1,6 +1,6 @@
 import { providerStartupAfter } from '@solus/client-core/provider-startup'
 import type { ProviderStartup } from '@solus/contracts/provider-startup'
-import { EMPTY_THREAD_HISTORY_META, applyHistoryPageMeta, type ThreadHistoryMeta } from "@t3tools/client-runtime/state/thread-history-merge"
+import { EMPTY_HISTORY_META, historyMetaAfterPage, type HistoryMeta } from './history-meta'
 import { backgroundCommandWake, type BackgroundCommandWake } from '@solus/client-core/background-command-wake'
 import { agentActivityOfTool, type AgentActivity } from '@solus/contracts/agent-activity'
 import type { BrowserRecordingRef, BrowserSnapshotRef } from '@solus/contracts/browser-types'
@@ -67,20 +67,37 @@ export type TranscriptItem =
   | { kind: 'setup'; id: string; card: StatusCardState }
   | { kind: 'mcp_app'; id: string; activityId: string; sessionId: string; app: McpAppReference }
 
+export type OrderChange = 'append' | 'prepend' | 'reset'
+
 export interface TranscriptChanges {
   items: string[]
-  order: boolean
+  order: OrderChange | null
   meta: boolean
 }
 
 type PermissionDecision = Extract<WireNormalizedEvent, { type: 'permission_resolved' }>['decision']
 
 export class TranscriptModel {
-  order: readonly string[] = []
+  private orderIds: string[] = []
+  orderVersion = 0
   readonly items = new Map<string, TranscriptItem>()
   private changedItems = new Set<string>()
-  private orderChanged = false
+  private orderChange: OrderChange | null = null
   private metaChanged = false
+
+  get order(): readonly string[] { return this.orderIds }
+
+  private noteOrder(change: OrderChange): void {
+    this.orderVersion += 1
+    this.orderChange = this.orderChange === null || this.orderChange === change ? change : 'reset'
+  }
+
+  private removeFromOrder(id: string): void {
+    const index = this.orderIds.lastIndexOf(id)
+    if (index === -1) return
+    this.orderIds.splice(index, 1)
+    this.noteOrder('reset')
+  }
 
   status: SessionStatus = 'idle'
   providerStartup: ProviderStartup | null = null
@@ -141,10 +158,10 @@ export class TranscriptModel {
   rateLimit: RateLimitInfo | null = null
   queued: readonly QueuedPrompt[] = []
   readonly agentPlans = new AgentPlans()
-  history: ThreadHistoryMeta = EMPTY_THREAD_HISTORY_META
+  history: HistoryMeta = EMPTY_HISTORY_META
   get olderCursor(): string | null { return this.history.historyCursor }
   private detached: { window: HistoryFindWindow; rows: WireSessionLoadMessage[]; model: TranscriptModel } | null = null
-  private recentOrder: readonly string[] | undefined
+  private combinedVersion = -1
   private combinedOrder: readonly string[] = []
   historySearchAnchor: { key: string; id: string } | null = null
   get historyWindow(): HistoryFindWindow | null { return this.detached?.window ?? null }
@@ -153,9 +170,9 @@ export class TranscriptModel {
   }
   get visibleOrder(): readonly string[] {
     if (!this.detached) return this.order
-    if (this.recentOrder !== this.order) {
-      this.recentOrder = this.order
-      this.combinedOrder = this.detached.model.order.concat(this.order)
+    if (this.combinedVersion !== this.orderVersion) {
+      this.combinedVersion = this.orderVersion
+      this.combinedOrder = this.detached.model.order.concat(this.orderIds)
     }
     return this.combinedOrder
   }
@@ -173,8 +190,7 @@ export class TranscriptModel {
     const window = direction && current ? { ...current.window, [direction]: page.findWindow[direction] } : page.findWindow
     const model = TranscriptModel.fromHistory(this.sessionId, { messages: rows, before: window.older }, 'find:')
     this.detached = { rows, window, model }
-    this.recentOrder = undefined
-    this.orderChanged = true
+    this.noteOrder('reset')
     this.metaChanged = true
   }
 
@@ -204,10 +220,10 @@ export class TranscriptModel {
 
   static fromHistory(sessionId: string, page: SessionHistoryPage, idPrefix?: string): TranscriptModel {
     const model = new TranscriptModel(sessionId, idPrefix)
-    model.order = model.rowsToItems(page)
-    model.indexPageTurns(model.order)
-    model.history = { ...EMPTY_THREAD_HISTORY_META, historyCursor: page.before, hasMoreHistory: page.before !== null }
-    model.orderChanged = true
+    model.orderIds = model.rowsToItems(page)
+    model.indexPageTurns(model.orderIds)
+    model.history = historyMetaAfterPage(page.before)
+    model.noteOrder('reset')
     model.proseSinceUser = true
     return model
   }
@@ -220,9 +236,9 @@ export class TranscriptModel {
     this.indexPageTurns(older)
     if (this.latestPromptId) for (const [id] of unassigned) this.agentTurnIds.set(id, this.latestPromptId)
     this.latestPromptId = latest ?? this.latestPromptId
-    this.order = [...older, ...this.order]
-    this.history = applyHistoryPageMeta(this.history, { nextCursor: page.before, hasMoreHistory: page.before !== null })
-    this.orderChanged = true
+    this.orderIds = older.concat(this.orderIds)
+    this.history = historyMetaAfterPage(page.before)
+    this.noteOrder(this.detached ? 'reset' : 'prepend')
     this.metaChanged = true
   }
 
@@ -244,7 +260,9 @@ export class TranscriptModel {
       if (row.parentToolUseId) {
         const { parentToolUseId, ...message } = row
         this.childTranscript(parentToolUseId, (child) => {
-          child.order = [...child.order, ...child.rowsToItems({ messages: [message], before: null })]
+          const added = child.rowsToItems({ messages: [message], before: null })
+          child.orderIds.push(...added)
+          child.noteOrder('append')
         })
       } else if (row.role === 'tool_result') this.applyHistoryResult(row)
       else if (row.activity?.kind === 'worktree_offer_decided') this.setWorktreeOfferResolution(row.activity.offerId, row.activity.resolution)
@@ -592,8 +610,7 @@ export class TranscriptModel {
       const shown = this.items.get(id)
       if (shown?.kind === 'host_question' && shown.answers) continue
       this.items.delete(id)
-      this.order = this.order.filter(key => key !== id)
-      this.orderChanged = true
+      this.removeFromOrder(id)
     }
     for (const question of next) {
       if (!hasOwnCard(question)) continue
@@ -825,8 +842,7 @@ export class TranscriptModel {
     const item = this.items.get(clientPromptId)
     if (item?.kind !== 'user' || item.delivery !== 'sending') return
     this.items.delete(clientPromptId)
-    this.order = this.order.filter((each) => each !== clientPromptId)
-    this.orderChanged = true
+    this.removeFromOrder(clientPromptId)
   }
 
   markDelivery(clientPromptId: string, delivery: Delivery, error: string | null = null): void {
@@ -907,8 +923,7 @@ export class TranscriptModel {
     if (!id) return
     this.runningCompactionId = null
     this.items.delete(id)
-    this.order = this.order.filter((each) => each !== id)
-    this.orderChanged = true
+    this.removeFromOrder(id)
   }
 
   setRateLimit(info: RateLimitInfo | null): void {
@@ -955,9 +970,9 @@ export class TranscriptModel {
   }
 
   takeChanges(): TranscriptChanges {
-    const changes = { items: [...this.changedItems], order: this.orderChanged, meta: this.metaChanged }
+    const changes = { items: [...this.changedItems], order: this.orderChange, meta: this.metaChanged }
     this.changedItems.clear()
-    this.orderChanged = false
+    this.orderChange = null
     this.metaChanged = false
     return changes
   }
@@ -974,8 +989,9 @@ export class TranscriptModel {
       const existing = this.items.get(event.clientPromptId)
       if (existing?.kind === 'user') {
         if (existing.waitsForTurn) {
-          this.order = [...this.order.filter(id => id !== existing.id), existing.id]
-          this.orderChanged = true
+          this.removeFromOrder(existing.id)
+          this.orderIds.push(existing.id)
+          this.noteOrder('reset')
           this.replace({ ...existing, sender: event.sender, via: event.via, ...(event.author && { author: event.author }), text: splitAttachedFiles(event.text).text, waitsForTurn: false })
         } else if (event.sender || event.via || event.author) {
           this.replace({ ...existing, sender: event.sender, via: event.via, ...(event.author && { author: event.author }) })
@@ -1038,8 +1054,8 @@ export class TranscriptModel {
       return id
     }
     this.items.set(id, item)
-    this.order = [...this.order.slice(0, -1), id, lastId]
-    this.orderChanged = true
+    this.orderIds.splice(this.orderIds.length - 1, 0, id)
+    this.noteOrder('reset')
     return id
   }
 
@@ -1095,8 +1111,8 @@ export class TranscriptModel {
     if (next.status === 'error' && this.heldTools.delete(id)) {
       if (this.collecting) this.collecting.push(id)
       else {
-        this.order = [...this.order, id]
-        this.orderChanged = true
+        this.orderIds.push(id)
+        this.noteOrder('append')
       }
     }
   }
@@ -1176,8 +1192,8 @@ export class TranscriptModel {
     this.items.set(item.id, item)
     this.trackAgent(item)
     this.indexAgentTurn(item)
-    this.order = [...this.order, item.id]
-    this.orderChanged = true
+    this.orderIds.push(item.id)
+    this.noteOrder('append')
   }
 
   private replace(item: TranscriptItem, id = item.id): void {

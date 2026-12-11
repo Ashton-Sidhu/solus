@@ -138,15 +138,15 @@ function groupedMeters(groups: AgentUsageModelGroup[], modelId: string | null, n
   return { visible, claudeAndGpt, checkedAt }
 }
 
-const QUOTA_PROVIDERS: ReadonlySet<string> = new Set(['claude-code', 'codex', 'antigravity'])
+export const QUOTA_PROVIDER_IDS = ['claude-code', 'codex', 'antigravity'] as const
 
 export function usageProviderLabel(agent: Pick<AgentMetadata, 'id' | 'label'>): string {
   return agent.id === 'antigravity' ? 'Antigravity' : agent.label
 }
 
-export function usageProviderChoices(agents: readonly AgentMetadata[]): { id: string; label: string }[] {
+export function usageProviderChoices(agents: readonly AgentMetadata[]): { id: AgentMetadata['id']; label: string }[] {
   return agents
-    .filter((agent) => agent.available !== false && QUOTA_PROVIDERS.has(agent.id))
+    .filter((agent) => agent.available !== false && QUOTA_PROVIDER_IDS.some((id) => id === agent.id))
     .map((agent) => ({ id: agent.id, label: usageProviderLabel(agent) }))
 }
 

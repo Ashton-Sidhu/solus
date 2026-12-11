@@ -1,4 +1,3 @@
-import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
@@ -34,7 +33,7 @@ export function AttachmentDocumentBody(props: {
     | "revision"
   >;
   readonly name: string;
-  readonly environmentId: EnvironmentId | null;
+  readonly environmentId: string | null;
   readonly htmlRender: boolean;
   readonly nativeViewer: "pending" | "open" | "unavailable" | null;
   readonly nativeError: string | null;

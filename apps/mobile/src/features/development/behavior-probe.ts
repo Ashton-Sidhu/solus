@@ -26,9 +26,6 @@ interface Feed {
   readonly list: { readonly current: { getState?: () => ListState } | null } | undefined;
   following: boolean | null;
 }
-interface Atom {
-  readonly _atom: true;
-}
 
 const roots = new Set<{ current: Fiber }>();
 
@@ -56,13 +53,6 @@ function walk<C>(fiber: Fiber | null, context: C, enter: (fiber: Fiber, context:
     node = node.sibling;
   }
 }
-
-const readAtom = <T>(atom: Atom): T => {
-  const { appAtomRegistry } = require("../../state/atom-registry") as {
-    appAtomRegistry: { get: (atom: Atom) => unknown };
-  };
-  return appAtomRegistry.get(atom) as T;
-};
 
 function scanTree() {
   const feeds = new Map<string, Feed>();
@@ -172,47 +162,15 @@ function route() {
 
 function snapshot() {
   const scan = scanTree();
-  const at = route();
-  const threadId = typeof at?.params.threadId === "string" ? at.params.threadId : null;
-  const environmentId =
-    typeof at?.params.environmentId === "string" ? at.params.environmentId : null;
-  const threadKey = threadId && environmentId ? `${environmentId}:${threadId}` : null;
-  const { composerDraftsAtom } = require("../../state/use-composer-drafts") as {
-    composerDraftsAtom: Atom;
-  };
-  const { threadComposerErrorsAtom } = require("../../state/thread-composer-error") as {
-    threadComposerErrorsAtom: Atom;
-  };
-  const drafts = readAtom<Record<string, { text?: string }>>(composerDraftsAtom);
-  const errors = readAtom<Record<string, { message: string }>>(threadComposerErrorsAtom);
   const { KeyboardController } = require("react-native-keyboard-controller") as {
     KeyboardController: { isVisible: () => boolean };
   };
   const feed = visibleFeed(scan.feeds);
-  const { environmentThreadShells } = require("../../state/threads") as {
-    environmentThreadShells: { threadShellsAtom: Atom };
-  };
-  const { resolveThreadListV2Status } = require("../threads/threadListV2") as {
-    resolveThreadListV2Status: (thread: unknown) => string;
-  };
-  const shells = readAtom<ReadonlyArray<{ id: string; environmentId: string }>>(
-    environmentThreadShells.threadShellsAtom,
-  );
   return {
-    environments: [...new Set(shells.map((shell) => shell.environmentId))],
-    threads: Object.fromEntries(
-      shells.map((shell) => [shell.id, resolveThreadListV2Status(shell)]),
-    ),
-    route: at,
+    route: route(),
     feed: feed ? feedState(feed) : null,
     composer: {
-      key: threadKey,
-      draft: threadKey ? (drafts[threadKey]?.text ?? "") : null,
-      drafts: Object.fromEntries(
-        Object.entries(drafts).map(([key, draft]) => [key, draft.text ?? ""]),
-      ),
       editors: scan.editors,
-      error: threadKey ? (errors[threadKey]?.message ?? null) : null,
       keyboard: KeyboardController.isVisible(),
     },
     floatingStatus: scan.floatingStatus,
@@ -278,27 +236,6 @@ Object.assign(globalThis, {
       return true;
     },
     state: () => JSON.stringify(snapshot()),
-    async forgetEnvironments(ids: ReadonlyArray<string>) {
-      const { runAtomCommand } = require("@t3tools/client-runtime/state/runtime") as {
-        runAtomCommand: (
-          registry: unknown,
-          command: unknown,
-          value: unknown,
-          options: object,
-        ) => Promise<unknown>;
-      };
-      const { appAtomRegistry } = require("../../state/atom-registry") as {
-        appAtomRegistry: unknown;
-      };
-      const { environmentCatalog } = require("../../connection/catalog") as {
-        environmentCatalog: { remove: unknown };
-      };
-      for (const id of ids)
-        await runAtomCommand(appAtomRegistry, environmentCatalog.remove, id, {
-          label: "behavior probe",
-        });
-      return true;
-    },
     recordStart(withFeed: boolean) {
       const { scheduleOnUI } =
         require("react-native-worklets") as typeof import("react-native-worklets");

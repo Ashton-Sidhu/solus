@@ -1,20 +1,37 @@
-import { parsePullRequestAnchor } from "@t3tools/shared/pullRequestAnchor";
-import { resolveChangeRequestLinkTarget } from "@t3tools/client-runtime/change-request-links";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, type IssueRef, type ThreadPullRequestLink } from "@t3tools/contracts";
+import type { FolderEntry } from "@solus/contracts/types";
+import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
+import { parsePullRequestAnchor } from "@solus-mobile/lib/shared/pullRequestAnchor";
+import { parsePullRequestLink, pullRequestLinkFolder } from "@solus-mobile/lib/shared/pull-request-link";
 
 export interface PullRequestContext {
   readonly environmentId: string;
   readonly projectId: string;
-  readonly pullRequests?: readonly Pick<ThreadPullRequestLink, "url" | "host" | "repository" | "number">[];
+  readonly pullRequests?: readonly {
+    readonly url: string;
+    readonly host: string;
+    readonly repository: string;
+    readonly number: number;
+  }[];
+}
+
+export function sessionPullRequestContext(row: SessionRow): PullRequestContext {
+  return {
+    environmentId: row.hostId,
+    projectId: row.placement.folderPath,
+    pullRequests: row.pullRequests.flatMap((link) => {
+      if (link.missing) return [];
+      const [host, owner, repo] = link.repository.split("/");
+      if (!host || !owner || !repo) return [];
+      return [{ url: link.url, host, repository: owner + "/" + repo, number: link.number }];
+    }),
+  };
 }
 
 export function linkedPullRequestDestination(
   url: string,
   context: PullRequestContext | null,
 ): ReturnType<typeof nativePullRequestDestination> {
-  const link = context?.pullRequests?.find(candidate => candidate.url === url);
+  const link = context?.pullRequests?.find((candidate) => candidate.url === url);
   if (!link || !context) return null;
   return {
     environmentId: context.environmentId,
@@ -28,43 +45,18 @@ export function linkedPullRequestDestination(
 export function nativePullRequestDestination(
   url: string,
   context: { environmentId: string; projectId: string } | null,
-  projects: ReadonlyArray<Pick<EnvironmentProject, "id" | "environmentId" | "repositoryIdentity">>,
-  configLoaded: (environmentId: EnvironmentId) => boolean,
+  folders: readonly Pick<FolderEntry, "path" | "repositoryKey">[],
 ) {
   if (!context) return null;
-  const target = resolveChangeRequestLinkTarget({
-    url,
-    projects,
-    configLoaded,
-    environmentId: EnvironmentId.make(context.environmentId),
-    projectId: ProjectId.make(context.projectId),
-    lendHostProject: true,
-  });
-  if (target === null) return null;
+  const link = parsePullRequestLink(url);
+  const folder = link && pullRequestLinkFolder(link, folders, context.projectId);
+  if (!link || !folder) return null;
   return {
     environmentId: context.environmentId,
-    projectId: String(target.project.id),
-    repository: target.repository,
-    number: target.number,
+    projectId: folder.path,
+    repository: link.repository,
+    number: link.number,
+    host: link.host,
     ...(parsePullRequestAnchor(url) ? { navigationUrl: url } : {}),
-    ...(target.host === undefined ? {} : { host: target.host }),
-  };
-}
-
-export function pullRequestCandidateForIssueLink(
-  url: string,
-  ref: Pick<IssueRef, "projectId" | "host" | "scope" | "key">,
-) {
-  const candidateUrl = sourceControlClients.changeRequestUrlFromReferenceAutolink(url);
-  const number = Number(ref.key);
-  if (candidateUrl === null || !Number.isInteger(number) || number <= 0) return null;
-  return {
-    target: {
-      projectId: ref.projectId,
-      ...(ref.host === undefined ? {} : { host: ref.host }),
-      repository: ref.scope,
-      number,
-    },
-    navigationUrl: parsePullRequestAnchor(candidateUrl) ? candidateUrl : undefined,
   };
 }

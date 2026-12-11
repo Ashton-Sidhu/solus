@@ -34,8 +34,6 @@ import { resolveHomePath } from '../../../platform/paths'
 import { loadAllAnnotations } from '../../../plans/annotations'
 import { ANY_ORGANIZATION } from '../../../admission/principal'
 import {
-  isPlanIndexComplete,
-  listIndexedPlans,
   loadIndexedPlanContent,
   replaceIndexedPlansForProvider,
   replaceIndexedPlansForThread,
@@ -47,7 +45,7 @@ import type { ThreadFile } from '../../../sync/sessions/session-archive-writer'
 import type { ThreadImportRequest, ThreadImportResult } from '../thread-import'
 import { importCodexThread } from './codex-thread-import'
 import { codexThreadFiles } from './codex-thread-files'
-import type { AgentBackend, PermissionResponder, ProviderPageRequest, RunHandle } from '../agent-backend'
+import type { AgentBackend, ProviderPageRequest, RunHandle } from '../agent-backend'
 import { type AgentRunRequest, type AgentRunSessionState } from '../agent-runner'
 import type { SessionFolderGate } from '../session-folder-gate'
 import type {
@@ -137,6 +135,7 @@ import { codexSolusServers, isSolusMcpServer, SolusCallItems } from './codex-sol
 import { CodexLoadedThreads, codexToolsDigest, unloadThread } from './codex-loaded-threads'
 import { CodexNativeChildren, type ChildStop, type ChildTurn, type SettledChild } from './codex-native-children'
 import type { Turn } from './generated/v2/Turn'
+import type { UserInput } from './generated/v2/UserInput'
 import { z } from 'zod'
 import type { ThreadCompactStartParams } from './generated/v2/ThreadCompactStartParams'
 
@@ -192,8 +191,8 @@ async function bareThreadConfig(client: CodexAppServerClient, cwd: string, webAc
     web_search: webAccess ? 'live' : 'disabled',
   }
   try {
-    const servers = (await client.request('config/read', { cwd })).config.mcp_servers
-    if (servers && typeof servers === 'object' && !Array.isArray(servers)) {
+    const servers = (await client.request('config/read', { cwd: resolveHomePath(cwd) })).config.mcp_servers
+    if (servers instanceof Object && !Array.isArray(servers)) {
       for (const name of Object.keys(servers)) config[`mcp_servers.${name}.enabled`] = false
     }
   } catch (err) {
@@ -222,8 +221,8 @@ const THREAD_IDLE_UNLOAD_MS = 10 * 60_000
 const BACKGROUND_COMMAND_CHECK_MS = 10_000
 const STOP_CONFIRM_TIMEOUT_MS = 15_000
 
-function isBackgroundTerminalThreadGone(error: unknown): boolean {
-  return error instanceof CodexRpcError && /^thread not (found|loaded)\b/i.test(error.message)
+function isBackgroundTerminalThreadGone(cause: unknown): boolean {
+  return cause instanceof CodexRpcError && /^thread not (found|loaded)\b/i.test(cause.message)
 }
 
 async function listBackgroundTerminalItems(client: CodexAppServerClient, threadId: string): Promise<Set<string>> {
@@ -322,11 +321,6 @@ interface CodexSkill {
   }
 }
 
-type CodexTurnInputItem =
-  | { type: 'text'; text: string; text_elements: unknown[] }
-  | { type: 'image'; url: string }
-  | { type: 'skill'; name: string; path: string }
-
 type CodexImageAttachment = NonNullable<PromptOptions['imageAttachments']>[number]
 
 export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements AgentBackend {
@@ -338,7 +332,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   }
   private liveModels: Model[] = []
   private liveModelsRead: Promise<void> | null = null
-  readonly permissions: PermissionResponder
+  readonly permissions: CodexPermissionResponder
 
   private client = getCodexAppServerClient()
   private seatClients = new Map<string, SeatClient>()
@@ -396,7 +390,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     handle.sawPermissionRequest = true
     const questionId = `solus-tool-${randomUUID()}`
     return new Promise((resolve) => {
-      this.permissionResponder().add(questionId, { id: questionId, method: 'item/tool/call', params: {}, sessionId, execute: async (approved: boolean) => resolve(approved) }, handle.client)
+      this.permissions.add(questionId, { id: questionId, method: 'item/tool/call', params: {}, sessionId, execute: async (approved: boolean) => resolve(approved) }, handle.client)
       const toolInput = z.record(z.string(), z.json()).safeParse(input ?? {})
       this.emit('normalized', sessionId, {
         type: 'permission_request',
@@ -604,13 +598,9 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     }
   }
 
-  private permissionResponder(): CodexPermissionResponder {
-    return this.permissions as CodexPermissionResponder
-  }
-
   useSessionFolders(folders: SessionFolderGate): void {
     this.sessionFolders = folders
-    this.permissionResponder().onAcceptedForSession = (req) => {
+    this.permissions.onAcceptedForSession = (req) => {
       const handle = req.sessionId ? this.activeRuns.get(req.sessionId) : undefined
       const paths = handle?.sessionId ? this.approvalPathsOf(req.method, req.params, handle) : null
       if (handle?.sessionId && paths) folders.attachAllowed(handle.sessionId, paths)
@@ -808,7 +798,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       }
       this.promoteToActive(handle, threadId)
 
-      this.permissionResponder().setCurrentSessionId(threadId)
+      this.permissions.setCurrentSessionId(threadId)
       if (!handle.isCompaction || !handle.abortController.signal.aborted) {
         this.emitThreadSessionInit(threadId, threadId, model, response)
       }
@@ -825,11 +815,13 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         return
       }
 
-      if (handle.checkpoint) await beginTurnCheckpoint(handle.checkpoint)
-
-      const summary = await handle.client.request('config/read', { cwd: resolveHomePath(request.cwd) })
-        .then(response => response?.config?.model_reasoning_summary ?? 'auto' as const)
-        .catch(() => 'auto' as const)
+      const [, summary, input] = await Promise.all([
+        handle.checkpoint ? beginTurnCheckpoint(handle.checkpoint) : Promise.resolve(),
+        handle.client.request('config/read', { cwd: resolveHomePath(request.cwd) })
+          .then(response => response?.config?.model_reasoning_summary ?? 'auto' as const)
+          .catch(() => 'auto' as const),
+        this.buildTurnInput(request.prompt, [request.cwd, ...handle.skillFolders], request.imageAttachments),
+      ])
 
       if (handle.abortController.signal.aborted) {
         this.finishRun(handle)
@@ -841,7 +833,6 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       const isPlanMode = request.permissionMode === 'plan' && !request.unattended
       const collaborationMode = isPlanMode ? 'plan' : 'default'
       const collaborationReasoningEffort = isPlanMode ? 'medium' : reasoningEffort
-      const input = await this.buildTurnInput(request.prompt, [request.cwd, ...handle.skillFolders], request.imageAttachments)
       const turnParams: CodexTurnStartParams = {
         threadId,
         input,
@@ -1005,7 +996,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         options.prompt,
         [handle.cwd, ...handle.skillFolders],
         options.imageAttachments,
-      ) as CodexTurnSteerParams['input'],
+      ),
     }
 
     try {
@@ -1044,7 +1035,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       || this.unansweredStops.values().some((owner) => owner === client)
       || this.runningCommands.values().some((command) => command.client === client)
       || this.nativeChildren.hasWorkOn(client)
-      || this.permissionResponder().hasPendingOn(client)
+      || this.permissions.hasPendingOn(client)
   }
 
   async activateRelease(update: CodexReleaseUpdate): Promise<void> {
@@ -1478,9 +1469,6 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   }
 
   async listPlans(projectPath: string | undefined, allProjects: boolean): Promise<PlanDescriptor[]> {
-    if (await isPlanIndexComplete('codex')) {
-      return listIndexedPlans(ANY_ORGANIZATION, 'codex', projectPath, allProjects)
-    }
     const cacheKey = allProjects ? 'all' : projectPath || process.cwd()
     return this.planListCache.getOrLoad(cacheKey, async () => {
       const projectRoot = projectPath === undefined ? undefined : trimTrailingSeparators(projectPath)
@@ -1630,7 +1618,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       const requestId = params?.requestId ?? params?.id
       const resolved = requestId === undefined || requestId === null
         ? null
-        : this.permissionResponder().resolveServerRequest(this.questionIdFor(client, requestId))
+        : this.permissions.resolveServerRequest(this.questionIdFor(client, requestId))
       if (resolved) {
         this.emit('normalized', resolved.sessionId, {
           type: 'permission_resolved',
@@ -1789,7 +1777,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
     if (msg.method === 'item/tool/requestUserInput' || msg.method === 'mcpServer/elicitation/request') {
       const questionId = this.questionIdFor(client, msg.id)
-      this.permissionResponder().add(questionId, { id: msg.id, method: msg.method, params, sessionId }, client)
+      this.permissions.add(questionId, { id: msg.id, method: msg.method, params, sessionId }, client)
       const elicitation = msg.method === 'mcpServer/elicitation/request'
         ? normalizeMcpElicitationRequest(params)
         : null
@@ -1823,7 +1811,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     if (handle) handle.sawPermissionRequest = true
 
     const questionId = this.questionIdFor(client, msg.id)
-    this.permissionResponder().add(questionId, { id: msg.id, method: msg.method, params, sessionId }, client)
+    this.permissions.add(questionId, { id: msg.id, method: msg.method, params, sessionId }, client)
     const request: Extract<NormalizedEvent, { type: 'permission_request' }> = {
       type: 'permission_request',
       questionId,
@@ -1863,13 +1851,13 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     return changes?.length ? { ...params, changes } : params
   }
 
-  private async finishCompletedTurn<T>(
+  private async finishCompletedTurn(
     handle: CodexRunHandle,
     normalized: NormalizedEvent[],
     partial: boolean,
     exitCode: 0 | 1 | null,
     exitSignal: 'SIGINT' | null,
-    turnId: T,
+    turnId: string | null,
   ): Promise<void> {
     const sessionId = handle.agentSessionId
     if (!partial) {
@@ -1891,7 +1879,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       this.emit('normalized', sessionId, { type: 'session_changed_files_updated', paths: changedFiles })
     }
     for (const event of normalized) {
-      if (event.type === 'task_complete' && exitCode === 0 && typeof turnId === 'string') event.forkPointId = turnId
+      if (event.type === 'task_complete' && exitCode === 0 && turnId !== null) event.forkPointId = turnId
       this.emit('normalized', sessionId, event)
     }
     if (sessionId) this.nativeChildren.release(sessionId)
@@ -2134,14 +2122,14 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     return this.metadata.defaultModel
   }
 
-  private async buildTurnInput(prompt: string, folders: readonly string[], imageAttachments?: CodexImageAttachment[]): Promise<CodexTurnInputItem[]> {
+  private async buildTurnInput(prompt: string, folders: readonly string[], imageAttachments?: CodexImageAttachment[]): Promise<UserInput[]> {
     const skill = await this.skillForPrompt(prompt, folders)
     const textItem = {
       type: 'text' as const,
       text: skill ? this.codexSkillPrompt(prompt, skill.name) : prompt,
       text_elements: [],
     }
-    const input: CodexTurnInputItem[] = [
+    const input: UserInput[] = [
       textItem,
       ...this.imageInputItems(imageAttachments),
     ]
@@ -2151,14 +2139,14 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     return input
   }
 
-  private imageInputItems(imageAttachments: CodexImageAttachment[] | undefined): CodexTurnInputItem[] {
+  private imageInputItems(imageAttachments: CodexImageAttachment[] | undefined): UserInput[] {
     if (!imageAttachments?.length) return []
     return imageAttachments
       .map((image) => this.imageInputItem(image))
-      .filter((item): item is CodexTurnInputItem => !!item)
+      .filter((item): item is UserInput => !!item)
   }
 
-  private imageInputItem(image: CodexImageAttachment): CodexTurnInputItem | null {
+  private imageInputItem(image: CodexImageAttachment): UserInput | null {
     const match = image.dataUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i)
     if (!match) return null
     return {

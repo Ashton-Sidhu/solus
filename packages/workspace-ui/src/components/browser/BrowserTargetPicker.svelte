@@ -2,6 +2,7 @@
   import {
     ChevronLeft,
     ChevronRight,
+    Eye,
     GitBranch,
     Globe,
     RefreshCw,
@@ -10,7 +11,7 @@
   } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import type { BrowserDiscoveredTarget } from "@solus/contracts/browser-types";
-  import type { BrowserPageEntry } from "../../contexts/browser/browser.store.svelte";
+  import { browserStore, type BrowserPageEntry } from "../../contexts/browser/browser.store.svelte";
   import * as TooltipUI from "../ui/tooltip";
   import { MiddleTruncate } from "../ui/middle-truncate";
   import { addressProblem, navigableAddress } from "@solus/client-core/browser-address";
@@ -159,18 +160,25 @@
           <ul class="flex flex-col">
             {#each pageGroups as group (group.key)}
               {#each group.entries as candidate (`${candidate.serverId}/${candidate.page.browserPageId}`)}
+                {@const notice = browserStore.watchNotice(candidate)}
                 <li>
                   <button
                     type="button"
                     class="flex h-9 w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-lg px-2.5 text-left transition-colors hover:bg-[var(--wash-2)] focus-visible:bg-[var(--wash-2)] focus-visible:outline-none disabled:hover:bg-transparent"
                     disabled={openingUrl !== null}
-                    title={candidate.page.url}
+                    title={notice ?? candidate.page.url}
                     onclick={() => onShowPage(candidate)}
                   >
                     <Globe class="size-4 shrink-0 text-(--solus-text-tertiary)" strokeWidth={1.5} aria-hidden="true" />
                     <span class="min-w-0 flex-1 truncate text-(--solus-text-primary)">
                       {pageLabel(candidate.page, group.entries)}
                     </span>
+                    {#if notice}
+                      <span class="flex shrink-0 items-center gap-1 text-(--solus-text-tertiary)">
+                        <Eye class="size-3 shrink-0" aria-hidden="true" />
+                        Watch only
+                      </span>
+                    {/if}
                     {#if group.key !== UNTRACKED_GROUP}
                       <span class="flex max-w-[35%] shrink-0 items-center gap-1 text-(--solus-text-tertiary)">
                         <GitBranch class="size-3 shrink-0" aria-hidden="true" />

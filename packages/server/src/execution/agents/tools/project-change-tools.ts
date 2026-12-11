@@ -310,7 +310,7 @@ function audienceOfShared(catalog: ProjectCatalog, project: CatalogProject, inpu
 
 async function saveSharedDraft(call: PersonCall, organizationId: string, shared: SharedProject | null, draft: SharedProjectDraft): Promise<SharedProject> {
   if (!shared) return call('sharedProjectCreate', organizationId, draft)
-  const answer = await call('sharedProjectUpdate', organizationId, shared.id, shared.revision, draft)
+  const answer = await call('sharedProjectUpdate', organizationId, shared.id, shared.version, draft)
   if (answer.kind === 'conflict') throw new Error(READ_AGAIN)
   return answer.project
 }

@@ -1,5 +1,5 @@
-import { mediaReferenceFileName } from "@t3tools/client-runtime/media-reference";
-import { splitPullRequestBody } from "@t3tools/client-runtime/pull-request-markdown";
+import { mediaReferenceFileName } from "@solus-mobile/lib/client/mediaReference";
+import { splitPullRequestBody } from "@solus-mobile/lib/source-control/pull-request-markdown";
 import {
   PullRequestImageAttachment,
   PullRequestMedia,
@@ -7,7 +7,7 @@ import {
 } from "./PullRequestMedia";
 import { PullRequestSectionHeading } from "./PullRequestSectionHeading";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useContext, useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { useContext, useMemo, useState, type ComponentProps } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { pullRequestImageSource } from "./pullRequestMediaSource";
@@ -29,7 +29,6 @@ export function PullRequestDescription(props: {
     readonly onExpandedChange: (expanded: boolean) => void;
     readonly onCollapse: () => void;
   };
-  readonly footer?: ReactNode;
   readonly onTaskListChange?: ComponentProps<typeof PullRequestMarkdown>["onTaskListChange"];
 }) {
   const { collapse } = props;
@@ -155,7 +154,6 @@ export function PullRequestDescription(props: {
             <T>No description provided.</T>
           </Text>
         )}
-        {props.footer}
       </View>
       {content.attachments.length ? (
         <View className="gap-3">

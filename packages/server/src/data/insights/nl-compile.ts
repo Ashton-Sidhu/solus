@@ -79,7 +79,7 @@ export async function compileNlToSql(question: string, deps: NlCompileDeps): Pro
       continue
     }
     const validation = deps.validate(sql)
-    if (validation.ok) return { sql, ok: true, attempts: attempt }
+    if (validation.ok) return { sql, columns: validation.columns, ok: true, attempts: attempt }
     error = validation.error
   }
   return { sql, ok: false, error, attempts: MAX_ATTEMPTS }

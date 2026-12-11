@@ -1,4 +1,5 @@
 import { sharedProjectDraftSchema } from '@solus/contracts/shared-projects'
+import { apiVersionSchema } from '@solus/contracts/api-fields'
 import { z } from 'zod'
 import type { SolusServer } from '../server'
 import type { SharedProjects } from '../../sync/shared-projects/shared-projects'
@@ -11,11 +12,11 @@ export function registerSharedProjectHandlers(server: SolusServer, projects: Sha
     projects.directory(projects.readerFor(ctx.principal, organizationIdSchema.parse(organizationId)), { refresh: options?.refresh === true }))
   server.register('sharedProjectCreate', async ([organizationId, draft], ctx) =>
     projects.create(projects.readerFor(ctx.principal, organizationIdSchema.parse(organizationId)), sharedProjectDraftSchema.parse(draft)))
-  server.register('sharedProjectUpdate', async ([organizationId, projectId, expectedRevision, draft], ctx) =>
+  server.register('sharedProjectUpdate', async ([organizationId, projectId, version, draft], ctx) =>
     projects.update(
       projects.readerFor(ctx.principal, organizationIdSchema.parse(organizationId)),
       projectIdSchema.parse(projectId),
-      z.number().int().nonnegative().parse(expectedRevision),
+      apiVersionSchema.parse(version),
       sharedProjectDraftSchema.parse(draft),
     ))
   server.register('sharedProjectDelete', async ([organizationId, projectId], ctx) =>

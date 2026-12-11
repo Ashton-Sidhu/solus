@@ -126,6 +126,7 @@ export default defineConfig(({ command, mode }) => {
           resolve(__dirname, 'apps/desktop/src/renderer/main.ts'),
           resolve(__dirname, 'apps/desktop/src/renderer/App.svelte'),
           resolve(__dirname, 'packages/workspace-ui/src/components/layout/WorkspaceLayout.svelte'),
+          resolve(__dirname, 'packages/workspace-ui/src/components/conversation/ConversationView.svelte'),
         ],
       },
       fs: {

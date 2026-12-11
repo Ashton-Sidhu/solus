@@ -14,7 +14,7 @@
 {:then subagentModule}
   {@const SubagentPane = subagentModule.default}
   {#key params.toolId ?? params.messageId}
-    <SubagentPane sessionId={params.sessionId} serverId={params.serverId} messageId={params.messageId} requestedToolId={params.toolId} />
+    <SubagentPane sessionId={params.sessionId} serverId={params.serverId} messageId={params.messageId} requestedToolId={params.toolId} {paneId} />
   {/key}
 {/await}
 <PaneChrome

@@ -10,6 +10,7 @@ import MarkdownBlockquote from "../MarkdownBlockquote.svelte";
 import MarkdownLink from "../MarkdownLink.svelte";
 import MarkdownList from "../MarkdownList.svelte";
 import ReplyImage from "../ReplyImage.svelte";
+import ReplyParagraph from "../ReplyParagraph.svelte";
 import TranscriptTable from "../TranscriptTable.svelte";
 import { ALERT_TOKEN, FILE_CHIP_GROUP_TOKEN, FOOTNOTE_REF_TOKEN, FOOTNOTE_SECTION_TOKEN } from "./markdown-extensions";
 import { RAW_HTML_TOKEN } from "./raw-html";
@@ -25,6 +26,7 @@ export const replyMarkdownRenderers: Partial<Renderers> & { [token in SolusToken
   code: FencedBlock,
   codespan: CodeSpan,
   image: ReplyImage,
+  paragraph: ReplyParagraph,
   link: MarkdownLink,
   table: TranscriptTable,
   list: MarkdownList,

@@ -142,6 +142,7 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
   private readonly snapshotOffsets = new Map<string, number>()
   private readonly snapshotBases = new Map<string, number>()
   private readonly lastThoughtUpdate = new Map<string, number>()
+  private readonly lastThoughtLength = new Map<string, number>()
   private readonly thinkingBlocks = new Map<number, string>()
   private readonly childThinkingBlocks = new Map<string, Map<number, string>>()
   private readonly partialInputs: ClaudePartialToolInputs
@@ -204,6 +205,7 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
       if (sub?.type === 'message_start' && !frame.parent_tool_use_id) {
         this.thinkingMessageId = sub.message.id
         this.thoughtIds.clear()
+        this.lastThoughtLength.clear()
       } else if (sub && 'index' in sub && this.thinkingMessageId && !frame.parent_tool_use_id) {
         if (sub.type === 'content_block_start' && sub.content_block.type === 'thinking') {
           this.thoughtIds.set(sub.index, this.thinkingMessageId + ':' + this.thoughtIds.size)
@@ -212,9 +214,15 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
         if (id) {
           for (const event of normalized) if (event.type === 'thinking') event.thoughtId = id
           const text = this.thinkingBlocks.get(sub.index)
-          if (text && Date.now() - (this.lastThoughtUpdate.get(id) ?? 0) >= 100) {
+          const sentLen = this.lastThoughtLength.get(id) ?? 0
+          if (text && text.length > sentLen && Date.now() - (this.lastThoughtUpdate.get(id) ?? 0) >= 100) {
             this.lastThoughtUpdate.set(id, Date.now())
-            normalized.push({ type: 'thinking', state: 'update', thoughtId: id, text })
+            this.lastThoughtLength.set(id, text.length)
+            if (sentLen > 0) {
+              normalized.push({ type: 'thinking', state: 'update', thoughtId: id, text: text.slice(sentLen), delta: true })
+            } else {
+              normalized.push({ type: 'thinking', state: 'update', thoughtId: id, text })
+            }
           }
         }
       }

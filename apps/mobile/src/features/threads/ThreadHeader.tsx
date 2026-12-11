@@ -1,4 +1,4 @@
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
@@ -8,17 +8,12 @@ import {
 } from "../layout/AdaptiveWorkspaceLayout";
 import type { ThreadInspectorMode } from "./thread-inspector-navigation";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
-import {
-  threadTerminalMenu,
-  useThreadGitMenuDefinition,
-  type ThreadGitControlsProps,
-  type ThreadGitMenuProps,
-} from "./ThreadGitControls";
+import { useThreadGitMenuDefinition, type ThreadGitMenuProps } from "./ThreadGitControls";
 
 export function ThreadHeader(props: {
   readonly title: string;
   readonly subtitle: string;
-  readonly gitControls: ThreadGitControlsProps | (ThreadGitMenuProps & { readonly canOpenFiles: boolean });
+  readonly gitControls: ThreadGitMenuProps & { readonly canOpenFiles: boolean };
   readonly onReturnToThread?: () => void;
   readonly onOpenRunningServers?: () => void;
   readonly draft?: boolean;
@@ -30,11 +25,9 @@ export function ThreadHeader(props: {
   readonly continueAction?: AppBarAction | null;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
-  const terminalMenu = "canOpenTerminal" in props.gitControls ? threadTerminalMenu(props.gitControls, m) : null;
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const fileActions: AppBarAction[] = props.hasThreadCwd && props.gitControls.canOpenFiles
     ? [
@@ -48,7 +41,7 @@ export function ThreadHeader(props: {
       ]
     : [];
   const actions = props.continueAction ? [...fileActions, props.continueAction] : fileActions;
-  const menus = [gitMenu, terminalMenu, props.mcpMenu ?? null, props.workspaceMenu ?? null].filter((menu): menu is AppBarMenu => menu !== null);
+  const menus = [gitMenu, props.mcpMenu ?? null, props.workspaceMenu ?? null].filter((menu): menu is AppBarMenu => menu !== null);
 
   return (
     <ThreadNavigationHeader

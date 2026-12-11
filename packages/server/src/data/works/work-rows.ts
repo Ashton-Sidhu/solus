@@ -116,11 +116,13 @@ export function workFromRow(row: WorkRow): WorkRecord {
   }
 }
 
-export async function workRow(db: Db, scope: RecordScope, id: string, lock = false): Promise<WorkRow | undefined> {
+export const WORK_ACCESS_COLUMNS = { id: sql`works.id`, organization: sql`works.organization_id`, owner: sql`works.created_by` }
+
+export async function workRow(db: Db, scope: RecordScope, id: string, lock = false, visible: SQL = sql`1 = 1`): Promise<WorkRow | undefined> {
   const row = workRowSchema.nullish().parse(await db.get(sql`
     SELECT ${workColumns(db.engine)}
     FROM ${works}
-    WHERE id = ${id} AND ${scopeClause(scope)} AND location IS NULL
+    WHERE id = ${id} AND ${scopeClause(scope)} AND ${visible} AND location IS NULL
     ${lock && db.engine === 'postgres' ? sql`FOR UPDATE` : sql``}
   `)) ?? undefined
   if (row) row.content = await (await storageForWork(db, row.organization_id, row.id)).read(db, { organizationId: row.organization_id, workId: row.id, contentHash: row.content_hash, revisionId: null }, row.content)
@@ -130,9 +132,9 @@ export async function workRow(db: Db, scope: RecordScope, id: string, lock = fal
 export const workLocationSchema = z.strictObject({ organizationId: z.string().min(1) })
 export type WorkLocation = z.infer<typeof workLocationSchema>
 
-export async function workLocation(db: Db, scope: RecordScope, id: string): Promise<WorkLocation | null> {
+export async function workLocation(db: Db, scope: RecordScope, id: string, visible: SQL = sql`1 = 1`): Promise<WorkLocation | null> {
   const row = z.object({ location: z.string().nullable() }).nullish().parse(await db.get(sql`
-    SELECT location FROM ${works} WHERE id = ${id} AND ${scopeClause(scope)}
+    SELECT location FROM ${works} WHERE id = ${id} AND ${scopeClause(scope)} AND ${visible}
   `))
   return row?.location ? workLocationSchema.parse(JSON.parse(row.location)) : null
 }

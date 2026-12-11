@@ -3,21 +3,20 @@ import type { ShareManager } from '../../sharing/share-manager'
 import { WorkApiOperations } from '../works/api-operations'
 import { SessionApiOperations } from '../sessions/api-operations'
 import { LinkApiOperations } from '../links/api-operations'
-import { readInsight, readInsightPage, readInsightTree } from '../insights/api-operations'
-import { ActivityApiOperations } from '../activity/api-operations'
+import { readInsight, readInsightPage } from '../insights/api-operations'
 import { NotificationApiOperations } from '../notifications/api-operations'
+import type { AppActionRunner } from '../notifications/run-action'
 import type { WorkspaceOperations } from './operations'
 
-export function createWorkspaceOperations(shares: ShareManager): WorkspaceOperations {
+export function createWorkspaceOperations(shares: ShareManager, runAppAction?: AppActionRunner): WorkspaceOperations {
   const works = new WorkApiOperations(shares)
   const sessions = new SessionApiOperations(shares)
   const links = new LinkApiOperations(shares)
-  const activity = new ActivityApiOperations(shares)
-  const notifications = new NotificationApiOperations(shares)
+  const notifications = new NotificationApiOperations(shares, runAppAction)
   return {
     listWorks: withWorkspaceBudget((context, query) => works.list(context, query)),
     searchWorks: withWorkspaceBudget((context, query) => works.search(context, query)),
-    requestWorkReview: withWorkspaceBudget((context, workId, input) => works.requestReview(context, workId, input)),
+    requestWorkReview: withWorkspaceBudget((context, workId, input, key) => works.requestReview(context, workId, input, key)),
     getWorkVersion: withWorkspaceBudget((context, workId) => works.version(context, workId)),
     getWork: withWorkspaceBudget((context, workId) => works.get(context, workId)),
     createWork: withWorkspaceBudget((context, input, key) => works.create(context, input, key)),
@@ -25,26 +24,21 @@ export function createWorkspaceOperations(shares: ShareManager): WorkspaceOperat
     deleteWork: withWorkspaceBudget((context, workId, version) => works.delete(context, workId, version)),
     listSessions: withWorkspaceBudget((context, query) => sessions.list(context, query)),
     searchSessions: withWorkspaceBudget((context, query) => sessions.search(context, query)),
-    admitSession: withWorkspaceBudget((context, input) => sessions.admit(context, input)),
-    getSession: withWorkspaceBudget((context, sessionId, includeProviderHistory, includeDismissals) => sessions.get(context, sessionId, includeProviderHistory, includeDismissals)),
-    moveSession: withWorkspaceBudget((context, sessionId) => sessions.move(context, sessionId)),
-    admitSessionTurn: withWorkspaceBudget((context, sessionId) => sessions.admitTurn(context, sessionId)),
+    getSession: withWorkspaceBudget((context, sessionId, query) => sessions.get(context, sessionId, query)),
     updateSession: withWorkspaceBudget((context, sessionId, input) => sessions.update(context, sessionId, input)),
-    listSessionLinks: withWorkspaceBudget((context, sessionId) => sessions.links(context, sessionId)),
-    listSessionPullRequests: withWorkspaceBudget((context, sessionId, includeDismissals) => sessions.pullRequests(context, sessionId, includeDismissals)),
-    putLink: withWorkspaceBudget((context, input) => links.put(context, input)),
-    deleteLink: withWorkspaceBudget((context, input) => links.delete(context, input)),
     listSessionMessages: withWorkspaceBudget((context, sessionId, query) => sessions.messages(context, sessionId, query)),
-    sessionTurnDiff: withWorkspaceBudget((context, sessionId, turnIndex) => sessions.turnDiff(context, sessionId, turnIndex)),
+    getSessionTurnDiff: withWorkspaceBudget((context, sessionId, turnIndex) => sessions.turnDiff(context, sessionId, turnIndex)),
+    listSessionLinks: withWorkspaceBudget((context, sessionId, query) => sessions.links(context, sessionId, query)),
+    createLink: withWorkspaceBudget((context, input) => links.create(context, input)),
+    deleteLink: withWorkspaceBudget((context, linkId) => links.delete(context, linkId)),
+    admitSession: withWorkspaceBudget((context, sessionId, input) => sessions.admit(context, sessionId, input)),
+    admitSessionTurn: withWorkspaceBudget((context, sessionId) => sessions.admitTurn(context, sessionId)),
     listInsights: withWorkspaceBudget((context, query) => readInsightPage(context, query)),
     getInsight: withWorkspaceBudget((context, insightId) => readInsight(context, insightId)),
-    getInsightSpans: withWorkspaceBudget((context, insightId) => readInsightTree(context, insightId)),
-    listWorkActivity: withWorkspaceBudget((context, workId, query) => activity.forRecord(context, { kind: 'work', id: workId }, query)),
-    listSessionActivity: withWorkspaceBudget((context, sessionId, query) => activity.forRecord(context, { kind: 'session', id: sessionId }, query)),
-    listMyActivity: withWorkspaceBudget((context, query) => activity.namingCaller(context, query)),
     listMyNotifications: withWorkspaceBudget((context, query) => notifications.list(context, query)),
     countMyNotifications: withWorkspaceBudget((context) => notifications.count(context)),
-    setMyNotificationRead: withWorkspaceBudget((context, notificationId, input) => notifications.setRead(context, notificationId, input)),
-    setMyNotificationArchived: withWorkspaceBudget((context, notificationId, input) => notifications.setArchived(context, notificationId, input)),
+    getMyNotification: withWorkspaceBudget((context, notificationId) => notifications.get(context, notificationId)),
+    updateMyNotification: withWorkspaceBudget((context, notificationId, input) => notifications.update(context, notificationId, input)),
+    runMyNotificationAction: withWorkspaceBudget((context, notificationId, input) => notifications.runAction(context, notificationId, input)),
   }
 }

@@ -3,19 +3,22 @@ import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDatabase, type Db } from '../../db/database'
 import { createLogger } from '../../logger'
+import { subjectKey } from '@solus/contracts/notifications'
 import { parseGitHubPullRequestUrl } from '@solus/contracts/providers'
 import { parseIssueKey, issueKey } from '@solus/contracts/task-sources'
 import { issueSourceAccess, issueSourceItems, issueSources, issues } from './schema'
 import { commentThreads } from '../comments/schema'
 import { resourceLinks } from '../links/schema'
+import { resolve } from '../notifications/store'
 import { personalResourceState } from '../personal-state/schema'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
-import { scopeClause } from '../scope'
 import { recordTaskChange } from './task-revisions'
 import { taskCategory } from './status-category'
-import type { RecordScope } from '../../admission/principal'
+import { ownerKeyOf, type Actor } from '../../admission/actor'
+import { hostUserKey } from '../../host/host-user'
+import { linkedToVisibleSession, seesWholeScope } from '../links/visible-links'
 import type { ProviderTask, TaskHome } from './providers/types'
-import type { Issue, IssueColumn, IssuePlacement, IssueSummary } from '@solus/contracts/task-types'
+import type { Issue, IssueAssigneeCandidate, IssueColumn, IssuePlacement, IssueSummary } from '@solus/contracts/task-types'
 
 
 const log = createLogger('main', 'task-store')
@@ -225,32 +228,43 @@ export async function taskHomeOf(id: string, db: Db = database()): Promise<TaskH
   return row ? jsonValue(row.home, taskHomeSchema) ?? null : null
 }
 
-export interface TaskReader {
-  personKey: string
-  scope: RecordScope
+export function issueReaderKey(actor: Actor): string {
+  return ownerKeyOf(actor) ?? hostUserKey()
 }
 
-function linkedToSession(scope: RecordScope): SQL {
-  return sql`EXISTS (SELECT 1 FROM ${resourceLinks} WHERE resource_links.source_kind = 'issue' AND resource_links.source_id = issues.id
-    AND resource_links.target_kind = 'session' AND resource_links.status = 'active' AND ${scopeClause(scope, sql`resource_links.organization_id`)})`
+export function listedIssue(actor: Actor, issueId: SQL): SQL {
+  return sql`(
+      EXISTS (SELECT 1 FROM ${issueSourceItems} JOIN ${issueSourceAccess} ON issue_source_access.source_key = issue_source_items.source_key
+        WHERE issue_source_items.issue_id = ${issueId} AND issue_source_access.user_id = ${issueReaderKey(actor)} AND issue_source_access.checked_at IS NOT NULL)
+      OR ${linkedToVisibleSession(actor, issueId)}
+    )`
 }
 
-export async function listTasks(reader: TaskReader, taskIds?: readonly string[]): Promise<IssueSummary[]> {
+export function readableIssue(actor: Actor, issueId: SQL): SQL {
+  return seesWholeScope(actor) ? sql`1 = 1` : listedIssue(actor, issueId)
+}
+
+export async function readTask(actor: Actor, id: string): Promise<Issue | null> {
+  const db = database()
+  const row = taskRowSchema.nullish().parse(await db.get(sql`
+    ${taskSelect(issueReaderKey(actor))} WHERE issues.id = ${id} AND ${readableIssue(actor, sql`issues.id`)}
+  `))
+  if (!row) return null
+  return taskFromRow(row, (await placementsOf(db, [id])).get(id) ?? [])
+}
+
+export async function listTasks(actor: Actor, taskIds?: readonly string[]): Promise<IssueSummary[]> {
   if (taskIds && !taskIds.length) return []
   const db = database()
   const named = taskIds
     ? sql`issues.id IN (${sql.join(taskIds.map((taskId) => sql`${taskId}`), sql`, `)}) AND `
     : sql``
   const rows = taskSummaryRowSchema.array().parse(await db.all(sql`
-    ${taskSummarySelect(reader.personKey)}
-    WHERE ${named}(
-      EXISTS (SELECT 1 FROM ${issueSourceItems} JOIN ${issueSourceAccess} ON issue_source_access.source_key = issue_source_items.source_key
-        WHERE issue_source_items.issue_id = issues.id AND issue_source_access.user_id = ${reader.personKey} AND issue_source_access.checked_at IS NOT NULL)
-      OR ${linkedToSession(reader.scope)}
-    )
+    ${taskSummarySelect(issueReaderKey(actor))}
+    WHERE ${named}${listedIssue(actor, sql`issues.id`)}
     ORDER BY issues.updated_at DESC, issues.id
   `))
-  const placements = await placementsOf(db, rows.map((row) => row.id), reader.personKey)
+  const placements = await placementsOf(db, rows.map((row) => row.id), issueReaderKey(actor))
   return rows.map((row) => taskSummaryFromRow(row, placements.get(row.id) ?? []))
 }
 
@@ -292,9 +306,13 @@ const storedFactsRowSchema = z.object({
   updated_at: z.coerce.number(),
 })
 
-function assigneesJsonOf(task: ProviderTask): string {
-  const people = task.assignees ?? (task.assignee ? [{ login: task.assignee, avatarUrl: task.assigneeAvatarUrl }] : [])
-  return JSON.stringify(people)
+function assigneesOf(task: ProviderTask): IssueAssigneeCandidate[] {
+  return task.assignees ?? (task.assignee ? [{ login: task.assignee, avatarUrl: task.assigneeAvatarUrl }] : [])
+}
+
+async function resolveAssignment(db: Db, task: ProviderTask, previousAssignee: string | null): Promise<void> {
+  if (!previousAssignee || assigneesOf(task).some((person) => person.login === previousAssignee)) return
+  await resolve(db, LOCAL_ORGANIZATION_ID, subjectKey({ kind: 'issue', issueId: issueKey(task.ref) }))
 }
 
 export async function upsertProviderTask(db: Db, task: ProviderTask, now: number): Promise<TaskUpsert> {
@@ -307,7 +325,7 @@ export async function upsertProviderTask(db: Db, task: ProviderTask, now: number
   const heldEpic = existing ? jsonValue(existing.epic, taskEpicSchema) : undefined
   if (epic && !epic.body && heldEpic?.externalId === epic.externalId) epic = { ...epic, body: heldEpic.body }
   const labels = JSON.stringify(task.labels)
-  const assignees = assigneesJsonOf(task)
+  const assignees = JSON.stringify(assigneesOf(task))
   const author = task.author ? JSON.stringify(task.author) : null
   const commentCount = task.commentCount ?? null
   const stateId = task.stateId ?? null
@@ -333,12 +351,14 @@ export async function upsertProviderTask(db: Db, task: ProviderTask, now: number
       created_at = COALESCE(excluded.created_at, issues.created_at), updated_at = excluded.updated_at, fetched_at = excluded.fetched_at
   `)
   if (!existing) return { changed: true, previousAssignee: undefined }
+  const previousAssignee = jsonValue(existing.assignees, assigneesSchema)?.[0]?.login ?? null
+  await resolveAssignment(db, task, previousAssignee)
   const changed = listFactsOf(existing) !== JSON.stringify([
     task.title, task.body, task.state.name, task.state.category, stateId, assignees, labels,
     task.priority ?? null, task.dueDate ?? null, task.reference ?? null, task.updatedAt,
     author ?? existing.author, commentCount ?? existing.comment_count,
   ])
-  return { changed, previousAssignee: jsonValue(existing.assignees, assigneesSchema)?.[0]?.login ?? null }
+  return { changed, previousAssignee }
 }
 
 function listFactsOf(stored: z.infer<typeof storedFactsRowSchema>): string {
@@ -377,6 +397,7 @@ export async function refreshTaskCategories(db: Db, taskIds: readonly string[], 
     const isNew = created.has(fact.id)
     if (category === fact.category && !isNew) continue
     if (category !== fact.category) await db.run(sql`UPDATE ${issues} SET category = ${category} WHERE id = ${fact.id}`)
+    if (category === 'done') await resolve(db, LOCAL_ORGANIZATION_ID, subjectKey({ kind: 'issue', issueId: fact.id }))
     changes.push({ taskId: fact.id, from: isNew ? null : fact.category, to: category })
   }
   return changes

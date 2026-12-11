@@ -17,6 +17,7 @@ import {
   columnIndex,
   numericColumns,
 } from './result-columns'
+import type { GridColumn } from './table-grid'
 import { isTurnResult } from './turn-rows'
 import { isFailedStatus, type TimeSelection, type VolumePoint } from './volume'
 
@@ -106,6 +107,15 @@ function columnFormat(column: MetricsResultColumn): CellFormat {
   if (column.name === 'status') return 'status'
   if (column.type === 'duration' || column.name.endsWith('_ms')) return 'duration'
   return 'raw'
+}
+
+export function awaitedColumns(names: string[]): GridColumn[] {
+  return names
+    .filter((name) => !EVENT_HIDDEN_COLUMNS.has(name))
+    .map((name) => {
+      const format = columnFormat({ name })
+      return { name, format, numeric: format === 'duration' }
+    })
 }
 
 export function toEventTable(result: MetricsQueryResult): EventTable {

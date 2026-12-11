@@ -1,6 +1,4 @@
-
-
-
+import type { z } from 'zod'
 
 export type MetricsValue = string | number | boolean | null
 
@@ -176,6 +174,7 @@ export type MetricsSqlValidation =
 
 export interface MetricsNlCompileResult {
   sql: string
+  columns?: string[]
   ok: boolean
   error?: string
   attempts: number
@@ -281,6 +280,10 @@ export interface MetricsSpanAttrs {
 
   category?: MetricsGapCategory
   description?: string
+}
+
+export function isMetricsSpanAttrs(value: MetricsSpanAttrs | z.core.util.JSONType): value is MetricsSpanAttrs {
+  return value instanceof Object && !Array.isArray(value)
 }
 
 export type MetricsGapCategory =

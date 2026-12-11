@@ -4,15 +4,16 @@ import {
   CLIENT_ASSERTION_TYPE,
   TOKEN_EXCHANGE_GRANT_TYPE,
   delegationRefusalBodySchema,
-  hostDelegationTokenResponseSchema,
-  hostDelegationsResponseSchema,
-  type HostDelegationTokenRequest,
+  delegationRefusalSchema,
+  type DelegationRefusalCode,
   type PersonAccessTokenClaims,
   type HostRegistration,
 } from '@solus/contracts/uplink'
 import { tokenResourceUri, type TokenResource } from '@solus/contracts/auth/clients'
-import { SolusApiClient, SolusApiHttp, WorkspaceRequestError, type SolusApiHttpOptions } from '@solus/contracts/solus-api/client'
-import type { WorkspaceSessionAdmissionRequest } from '@solus/contracts/solus-api'
+import { httpClient } from '@solus/client-core/http-request'
+import { cloudApi, failureError, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
+import { ApiRequestError, solusApi, type SolusApi } from '@solus/client-core/sdk/solus-api'
+import type { WorkspaceAdmitSession } from '@solus/contracts/solus-api'
 import type { FetchLike, TokenVerdict } from '../admission/access-tokens'
 import type { HostCredential } from '../host/host-credential'
 import { account } from '../host/account'
@@ -48,11 +49,18 @@ export interface DelegationsDeps {
 export type PresentToken = (verdict: TokenVerdict, token: string) => Promise<boolean>
 
 const REQUEST_TIMEOUT_MS = 15_000
+const API_REQUEST_TIMEOUT_MS = 30_000
 const RENEWAL_MARGIN_MS = 60_000
 
-const tokenAnswerSchema = hostDelegationTokenResponseSchema.pick({ access_token: true, expires_in: true })
-const refusalSchema = delegationRefusalBodySchema.extend({ solus_refusal: z.string().optional() })
-type Refusal = z.infer<typeof refusalSchema>
+const tokenAnswerSchema = z.object({ access_token: z.string().min(1), expires_in: z.number().int().positive() })
+const oauthRefusalSchema = delegationRefusalBodySchema.extend({ solus_refusal: delegationRefusalSchema.optional().catch(undefined) })
+
+interface Refusal {
+  status: number
+  error: string
+  reason: DelegationRefusalCode | null
+  message: string | null
+}
 
 interface HeldToken {
   token: string
@@ -150,32 +158,19 @@ export class Delegations {
     }
     const generation = this.generation
     const establishments = this.establishments
-    try {
-      const control = await this.deps.controlToken()
-      const response = await (this.deps.fetchImpl ?? fetch)(`${registration.directoryUrl}/v1/hosts/${encodeURIComponent(registration.hostId)}/delegations`, {
-        headers: { authorization: `Bearer ${control}`, accept: 'application/json' },
-        redirect: 'error',
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      })
-      if (!response.ok) {
-        log.warn('delegations_list_failed', { status: response.status })
-        return
-      }
-      const parsed = hostDelegationsResponseSchema.safeParse(await response.json().catch(() => null))
-      if (!parsed.success) {
-        log.warn('delegations_list_unreadable', {})
-        return
-      }
-      if (generation !== this.generation || establishments !== this.establishments) return
-      const listed = new Set(parsed.data.delegations.map((delegation) => delegation.userId))
-      const known = new Set(account.everyone().map((person) => person.userId))
-      for (const userId of known) if (!listed.has(userId)) log.info('delegation_unlisted', { userId })
-      account.replaceAll(parsed.data.delegations)
-      log.info('delegations_listed', { people: parsed.data.delegations.length })
-      if ([...listed].some((userId) => !known.has(userId))) this.deps.onJoined?.()
-    } catch (error) {
-      log.warn('delegations_list_failed', { error: error instanceof Error ? error.message : String(error) })
+    const answer = await this.cloud(registration).listHostDelegations({ path: { hostId: registration.hostId } })
+    if (answer.kind !== 'ok') {
+      log.warn('delegations_list_failed', { error: failureError(answer).message })
+      return
     }
+    if (generation !== this.generation || establishments !== this.establishments) return
+    const people = answer.value.items
+    const listed = new Set(people.map((delegation) => delegation.userId))
+    const known = new Set(account.everyone().map((person) => person.userId))
+    for (const userId of known) if (!listed.has(userId)) log.info('delegation_unlisted', { userId })
+    account.replaceAll(people)
+    log.info('delegations_listed', { people: people.length })
+    if ([...listed].some((userId) => !known.has(userId))) this.deps.onJoined?.()
   }
 
   async accessToken(userId: string, organizationId: string | null, resource: DelegatedResource): Promise<string> {
@@ -210,7 +205,7 @@ export class Delegations {
     return pending
   }
 
-  async actFor(input: { sessionId: string; userId: string; organizationId: string; admit: boolean; record?: WorkspaceSessionAdmissionRequest['record'] }): Promise<void> {
+  async actFor(input: { sessionId: string; userId: string; organizationId: string; admit: boolean; record?: WorkspaceAdmitSession['record'] }): Promise<void> {
     try {
       await this.accessToken(input.userId, input.organizationId, { kind: 'api' })
     } catch (error) {
@@ -221,30 +216,36 @@ export class Delegations {
     this.bindSession(input.sessionId, { userId: input.userId, organizationId: input.organizationId })
   }
 
-  private async admit(userId: string, organizationId: string, sessionId: string, record: WorkspaceSessionAdmissionRequest['record']): Promise<void> {
+  private async admit(userId: string, organizationId: string, sessionId: string, record: WorkspaceAdmitSession['record']): Promise<void> {
     try {
-      await this.apiClient(userId, organizationId).request('admitSession', { body: { sessionId, record } })
+      await this.apiClient(userId, organizationId).admitSession({ path: { sessionId }, body: { record } })
     } catch (error) {
       if (error instanceof DelegationError) throw error
-      if (error instanceof WorkspaceRequestError && (error.status === 401 || error.status === 403 || error.status === 409)) {
+      if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403 || error.status === 409)) {
         throw new DelegationError('ORGANIZATION_ACCESS_REFUSED', `The Solus API refused this session: ${error.message}`)
       }
       throw new DelegationError('ORGANIZATION_API_UNAVAILABLE', `The Solus API is not reachable: ${error instanceof Error ? error.message : String(error)}. Your message was not sent; try again.`)
     }
   }
 
-  apiClient(userId: string, organizationId: string | null): SolusApiClient {
+  apiClient(userId: string, organizationId: string | null): SolusApi {
     const apiUrl = this.deps.registration()?.apiUrl
-    const options: SolusApiHttpOptions = {
-      baseUrl: () => {
+    return solusApi(httpClient({
+      baseUrl: apiUrl ? new URL(apiUrl).origin : '',
+      token: async () => {
         if (!apiUrl) throw new DelegationError('ORGANIZATION_API_UNAVAILABLE', "This machine's registration names no Solus API. Sign in to Solus on this machine again to run organization work.")
-        return new URL(apiUrl).origin
+        return this.accessToken(userId, organizationId, { kind: 'api' })
       },
-      contextKey: () => keyOf(userId, organizationId),
-      acquireSource: () => this.accessToken(userId, organizationId, { kind: 'api' }),
-    }
-    if (this.deps.fetchImpl) options.fetchImpl = this.deps.fetchImpl
-    return new SolusApiClient(new SolusApiHttp(options))
+      timeoutMs: API_REQUEST_TIMEOUT_MS,
+      fetch: this.deps.fetchImpl,
+    }))
+  }
+
+  private cloud(registration: HostRegistration): SolusCloudApi {
+    const token = () => this.deps.controlToken().catch((error) => {
+      throw new DelegationError('ORGANIZATION_API_UNAVAILABLE', `This machine could not prove itself to Solus: ${error instanceof Error ? error.message : String(error)}`)
+    })
+    return cloudApi(httpClient({ baseUrl: registration.directoryUrl, token, timeoutMs: REQUEST_TIMEOUT_MS, redirect: 'error', fetch: this.deps.fetchImpl }))
   }
 
   bindSession(sessionId: string, actor: { userId: string; organizationId: string }): void {
@@ -264,18 +265,9 @@ export class Delegations {
     account.remove(userId)
     const registration = this.deps.registration()
     if (!registration) return
-    try {
-      const control = await this.deps.controlToken()
-      const response = await (this.deps.fetchImpl ?? fetch)(`${registration.directoryUrl}/v1/hosts/${encodeURIComponent(registration.hostId)}/delegations/${encodeURIComponent(userId)}`, {
-        method: 'DELETE',
-        headers: { authorization: `Bearer ${control}`, accept: 'application/json' },
-        redirect: 'error',
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      })
-      log.info('delegation_disconnected', { userId, status: response.status })
-    } catch (error) {
-      log.warn('delegation_disconnect_failed', { userId, error: error instanceof Error ? error.message : String(error) })
-    }
+    const answer = await this.cloud(registration).deleteHostDelegation({ path: { hostId: registration.hostId, userId } })
+    if (answer.kind === 'ok') log.info('delegation_disconnected', { userId })
+    else log.warn('delegation_disconnect_failed', { userId, error: failureError(answer).message })
   }
 
   release(userId: string, organizationIds: readonly string[]): string[] {
@@ -297,7 +289,26 @@ export class Delegations {
   private async exchange(userId: string, subjectToken: string): Promise<z.infer<typeof tokenAnswerSchema>> {
     const credential = this.deps.credential()
     if (!credential) throw notRegistered()
-    const response = await this.send(userId, null, async () => (this.deps.fetchImpl ?? fetch)(credential.tokenEndpoint, {
+    const { response, body } = await this.sendExchange(credential, subjectToken).catch((error) => {
+      throw unreachable(error instanceof Error ? error : new Error(String(error)))
+    })
+    if (response.ok) {
+      const answer = tokenAnswerSchema.safeParse(body)
+      if (answer.success) return answer.data
+      throw unreadable()
+    }
+    const parsed = oauthRefusalSchema.safeParse(body)
+    const refusal: Refusal = {
+      status: response.status, error: parsed.data?.error ?? `http_${response.status}`,
+      reason: parsed.data?.solus_refusal ?? null, message: parsed.data?.error_description ?? null,
+    }
+    this.throwUnlessRefused(userId, null, refusal)
+    log.info('delegation_exchange_refused', { userId, status: refusal.status, error: refusal.error, refusal: refusal.reason })
+    throw new DelegationError(refusalCode(refusal), refusal.message ?? 'Solus refused to let this machine act for you here.')
+  }
+
+  private async sendExchange(credential: Pick<HostCredential, 'clientId' | 'tokenEndpoint' | 'assertion'>, subjectToken: string): Promise<{ response: Response; body: unknown }> {
+    const response = await (this.deps.fetchImpl ?? fetch)(credential.tokenEndpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body: new URLSearchParams({
@@ -310,89 +321,62 @@ export class Delegations {
       }),
       redirect: 'error',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    }))
-    if ('refusal' in response) {
-      log.info('delegation_exchange_refused', { userId, status: response.status, error: response.refusal.error, refusal: response.refusal.solus_refusal ?? null })
-      throw new DelegationError(refusalCode(response.refusal, response.status), response.refusal.error_description ?? 'Solus refused to let this machine act for you here.')
-    }
-    return response.answer
+    })
+    return { response, body: await response.json().catch(() => null) }
   }
 
   private async delegationToken(userId: string, organizationId: string | null, audience: string): Promise<string> {
     const registration = this.deps.registration()
     if (!registration) throw notRegistered()
     const generation = this.generation
-    const body: HostDelegationTokenRequest = organizationId ? { userId, organizationId, resource: audience } : { userId, resource: audience }
-    const response = await this.send(userId, organizationId, async () => {
-      let control: string
-      try {
-        control = await this.deps.controlToken()
-      } catch (error) {
-        throw new DelegationError('ORGANIZATION_API_UNAVAILABLE', `This machine could not prove itself to Solus: ${error instanceof Error ? error.message : String(error)}`)
-      }
-      return (this.deps.fetchImpl ?? fetch)(`${registration.directoryUrl}/v1/hosts/${encodeURIComponent(registration.hostId)}/delegation-token`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${control}`, 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify(body),
-        redirect: 'error',
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      })
+    const answer = await this.cloud(registration).createHostDelegationToken({
+      path: { hostId: registration.hostId },
+      body: { userId, resource: audience, ...(organizationId && { organizationId }) },
     })
+    if (answer.kind === 'unreachable') throw unreachable(answer.error)
+    if (answer.kind === 'invalid-response') throw unreadable()
     const current = generation === this.generation && account.person(userId) !== null
-    if ('answer' in response) {
+    if (answer.kind === 'ok') {
       if (current) {
         const key = keyOf(userId, organizationId)
         const held = this.tokens.get(key) ?? new Map<string, HeldToken>()
-        held.set(audience, { token: response.answer.access_token, expiresAt: this.now() + response.answer.expires_in * 1000 })
+        held.set(audience, { token: answer.value.accessToken, expiresAt: this.now() + answer.value.expiresIn * 1000 })
         this.tokens.set(key, held)
       }
-      return response.answer.access_token
+      return answer.value.accessToken
     }
-    throw this.refused(userId, organizationId, audience, response.refusal, response.status, current)
+    if (answer.kind !== 'problem') throw notRegistered()
+    const refusal: Refusal = { status: answer.status, error: answer.code, reason: delegationRefusalSchema.safeParse(answer.code).data ?? null, message: answer.detail }
+    this.throwUnlessRefused(userId, organizationId, refusal)
+    throw this.refused(userId, organizationId, audience, refusal, current)
   }
 
-  private async send(userId: string, organizationId: string | null, request: () => Promise<Response>): Promise<{ answer: z.infer<typeof tokenAnswerSchema> } | { refusal: Refusal; status: number }> {
-    let response: Response
-    try {
-      response = await request()
-    } catch (error) {
-      if (error instanceof DelegationError) throw error
-      throw new DelegationError('ORGANIZATION_API_UNAVAILABLE', `Solus is not reachable: ${error instanceof Error ? error.message : String(error)}. Try again.`)
+  private throwUnlessRefused(userId: string, organizationId: string | null, { status, error, reason }: Refusal): void {
+    if (status >= 500 || status === 408 || status === 429) {
+      log.warn('delegation_account_plane_unavailable', { userId, organizationId, status, error })
+      throw new DelegationError('ORGANIZATION_API_UNAVAILABLE', `Solus could not authorize this (${status}). Try again.`)
     }
-    const body: unknown = await response.json().catch(() => null)
-    if (response.ok) {
-      const answer = tokenAnswerSchema.safeParse(body)
-      if (answer.success) return { answer: answer.data }
-      throw new DelegationError('ORGANIZATION_API_UNAVAILABLE', 'Solus answered with an unreadable token.')
-    }
-    const parsed = refusalSchema.safeParse(body)
-    const refusal = parsed.success ? parsed.data : { error: `http_${response.status}` }
-    if (response.status >= 500 || response.status === 408 || response.status === 429) {
-      log.warn('delegation_account_plane_unavailable', { userId, organizationId, status: response.status, error: refusal.error })
-      throw new DelegationError('ORGANIZATION_API_UNAVAILABLE', `Solus could not authorize this (${response.status}). Try again.`)
-    }
-    if (response.status === 401 || refusal.solus_refusal === 'host_not_registered') {
-      log.warn('delegation_host_unrecognized', { userId, organizationId, status: response.status, error: refusal.error })
+    if (status === 401 || reason === 'host_not_registered') {
+      log.warn('delegation_host_unrecognized', { userId, organizationId, status, error })
       throw new DelegationError('ORGANIZATION_API_UNAVAILABLE', 'Solus did not recognize this machine. Link it again.')
     }
-    return { refusal, status: response.status }
   }
 
-  private refused(userId: string, organizationId: string | null, audience: string, refusal: Refusal, status: number, current: boolean): DelegationError {
-    const reason = refusal.solus_refusal ?? null
+  private refused(userId: string, organizationId: string | null, audience: string, refusal: Refusal, current: boolean): DelegationError {
+    const { reason, status, message } = refusal
     if (HOST_REACH_REFUSALS.has(reason ?? '')) {
       log.info('host_reach_refused', { userId, organizationId, audience, refusal: reason })
-      return new DelegationError('HOST_NOT_REACHABLE', refusal.error_description ?? 'You cannot reach that host from here.')
+      return new DelegationError('HOST_NOT_REACHABLE', message ?? 'You cannot reach that host from here.')
     }
-    const code = refusalCode(refusal, status)
+    const code = refusalCode(refusal)
     log.info('delegation_refused', { userId, organizationId, status, error: refusal.error, refusal: reason, code })
     if (current && (reason === 'grant_revoked' || reason === 'no_delegation')) account.remove(userId)
     if (current && reason === 'not_a_member' && organizationId) account.removeOrganization(userId, organizationId)
-    if (reason === 'no_delegation') return new DelegationError('ORGANIZATION_AUTHORITY_MISSING', refusal.error_description ?? 'Solus does not let this machine act for you here yet. Reconnect and send again.')
+    if (reason === 'no_delegation') return new DelegationError('ORGANIZATION_AUTHORITY_MISSING', message ?? 'Solus does not let this machine act for you here yet. Reconnect and send again.')
     const fallback = code === 'GRANT_REVOKED'
       ? 'The sign-in that let this machine act for you has ended. Sign in to Solus again.'
       : code === 'ORGANIZATION_AUTHORITY_MISSING' ? 'Solus did not let this machine act for you here. Reconnect and send again.' : 'Solus refused to let this machine act for you here.'
-    return new DelegationError(code, refusal.error_description ?? fallback)
+    return new DelegationError(code, message ?? fallback)
   }
 
   private now(): number {
@@ -404,7 +388,15 @@ function notRegistered(): DelegationError {
   return new DelegationError('ORGANIZATION_API_UNAVAILABLE', 'This machine is not registered to a Solus account. Sign in to Solus on this machine to run organization work.')
 }
 
-function refusalCode(refusal: Refusal, status: number): DelegationRefusal {
-  if (refusal.solus_refusal === 'grant_revoked') return 'GRANT_REVOKED'
-  return status === 403 && !refusal.solus_refusal ? 'ORGANIZATION_AUTHORITY_MISSING' : 'ORGANIZATION_ACCESS_REFUSED'
+function unreachable(error: Error): DelegationError {
+  return error instanceof DelegationError ? error : new DelegationError('ORGANIZATION_API_UNAVAILABLE', `Solus is not reachable: ${error.message}. Try again.`)
+}
+
+function unreadable(): DelegationError {
+  return new DelegationError('ORGANIZATION_API_UNAVAILABLE', 'Solus answered with an unreadable token.')
+}
+
+function refusalCode({ reason, status }: Refusal): DelegationRefusal {
+  if (reason === 'grant_revoked') return 'GRANT_REVOKED'
+  return status === 403 && !reason ? 'ORGANIZATION_AUTHORITY_MISSING' : 'ORGANIZATION_ACCESS_REFUSED'
 }

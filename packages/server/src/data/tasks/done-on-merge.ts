@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { worktreeProjectRoot } from '@solus/contracts/types'
+import { HOST_ACTOR } from '../../admission/actor'
 import type { RecordScope } from '../../admission/principal'
 import { getDatabase } from '../../db/database'
 import { resolveRepoRef } from '../../git/git-helpers'
@@ -53,13 +54,13 @@ export async function completeTasksForMergedPullRequest(
   for (const { issue_id: taskId } of rows) {
     const task = await loadTask(taskId)
     if (!task || task.category === 'done') continue
-    const working = ((await taskSessions(scope, taskId))[taskId] ?? []).filter((link) => link.role !== 'referenced')
+    const working = ((await taskSessions(HOST_ACTOR, taskId, scope))[taskId] ?? []).filter((link) => link.role !== 'referenced')
     const sessionIds = working.map((link) => link.sessionId)
     if (sessionIds.some((id) => completion.isSessionBusy(id) || isDeliveringPullRequestMergeWake(id))) continue
     if (await isPullRequestWatchedBySessions(repository, number, sessionIds)) continue
     if (sessionIds.some((id) => completion.isSessionBusy(id) || isDeliveringPullRequestMergeWake(id))) continue
     if (await projectTurnedRuleOff(repository, working.flatMap((link) => link.checkoutPath && !link.executionServerId ? [link.checkoutPath] : []))) continue
-    const others = (await readTaskLinks(db, scope, taskId)).flatMap((link) => {
+    const others = (await readTaskLinks(db, HOST_ACTOR, taskId, scope)).flatMap((link) => {
       if (link.kind !== 'pr') return []
       const linkedNumber = Number(link.targetKey)
       if (!Number.isSafeInteger(linkedNumber) || linkedNumber <= 0) return []
@@ -74,7 +75,7 @@ export async function completeTasksForMergedPullRequest(
     }
     if (!allMerged) continue
     try {
-      await moveTask(taskId, { category: 'done' })
+      await moveTask(HOST_ACTOR, taskId, { category: 'done' })
       completed.push(taskId)
     } catch (error) {
       log.warn('task_done_on_merge_failed', { taskId, repository, number, mergedAt: completion.mergedAt, error: error instanceof Error ? error.message : String(error) })

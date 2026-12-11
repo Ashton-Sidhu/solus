@@ -1,6 +1,6 @@
 import { SOLUS_API_AUDIENCE } from '@solus/contracts/uplink'
 import type { HostOrganizationsStatus } from '@solus/contracts/organization-scope'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
+import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
 import { LabClient } from '../src/client'
 import { bootLabHost, type LabHost } from '../src/host'
 import { ORGANIZATION_ID, PERSONAS, personaForHost } from '../src/personas'
@@ -44,7 +44,7 @@ async function prove(ctx: ScenarioContext, engine: SolusApiEngine, databaseUrl?:
     const firstBody = history[0] ? (await alice.rpc('loadWorkRevision', localWork.id, history[0].revisionId)).content : null
     ctx.check(`${engine}: cloud push retains history`, firstBody === 'before' && history.length >= 2)
     const cloudCopy = await alice.records.loadWork(localWork.id)
-    const movedTo = await source.records.loadWork(localWork.id).then(() => null, (error: unknown) => error instanceof WorkspaceRequestError && error.code === 'MOVED' ? error.message : null)
+    const movedTo = await source.records.loadWork(localWork.id).then(() => null, (cause: unknown) => cause instanceof ApiRequestError && cause.code === 'moved' ? cause.message : null)
     const sourceLists = (await source.records.listWorks()).some((row) => row.id === localWork.id)
     ctx.check(`${engine}: pushed work has one cloud home`, cloudCopy?.content === 'after' && !!movedTo?.includes(ORGANIZATION_ID) && !sourceLists, JSON.stringify({ movedTo, sourceLists }))
     const work = await alice.records.createWork('Shared cloud work', 'doc', '# Offline safe', '', undefined, 'claude-code', ctx.cwd)
@@ -57,8 +57,8 @@ async function prove(ctx: ScenarioContext, engine: SolusApiEngine, databaseUrl?:
       if (resource.kind === 'work') {
         const guestRead = await expectOk(ctx, `${engine}: guest loads the work`, guest.records.loadWork(work.id))
         ctx.check(`${engine}: guest reads work`, guestRead?.content === '# Offline safe')
-        await expectRefused(ctx, 'viewer cannot edit work', guest.records.saveWork(work.id, { content: 'wrong' }, work), 'NOT_FOUND')
-        await expectRefused(ctx, 'other organization cannot read work', carol.api.request('getWork', { id: work.id }), 'NOT_FOUND')
+        await expectRefused(ctx, 'viewer cannot edit work', guest.records.saveWork(work.id, { content: 'wrong' }, work), 'not_found')
+        await expectRefused(ctx, 'other organization cannot read work', carol.api.getWork({ path: { workId: work.id } }), 'not_found')
         await alice.rpc('shareSetLink', { resource, role: 'editor' })
         const viewedVersion = (await alice.records.loadWork(work.id))?.updatedAt
         await expectOk(ctx, `${engine}: guest saves as an editor`, guest.records.saveWork(work.id, { content: 'Guest edit' }, work))
@@ -68,7 +68,7 @@ async function prove(ctx: ScenarioContext, engine: SolusApiEngine, databaseUrl?:
         try { await alice.records.saveWork(work.id, { content: 'Stale draft' }, work) }
         catch { refused = true }
         ctx.check(`${engine}: stale copy cannot overwrite the saved change`, refused)
-        await expectRefused(ctx, 'other organization cannot check work version', carol.api.request('getWork', { id: work.id, ifNoneMatch: work.updatedAt }), 'NOT_FOUND')
+        await expectRefused(ctx, 'other organization cannot check work version', carol.api.getWork({ path: { workId: work.id }, knownVersion: work.updatedAt }), 'not_found')
         ctx.check(`${engine}: role upgrade applies to live guest`, (await alice.records.loadWork(work.id))?.content === 'Guest edit')
       }
       await alice.rpc('shareSetLink', { resource, role: 'viewer', regenerate: true })

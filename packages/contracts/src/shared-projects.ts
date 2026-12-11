@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { apiDatetimeSchema, apiCompleteListSchema, apiVersionSchema } from './api-fields'
 import { projectBadgeSchema } from './project-badge'
 import { MAX_ISSUE_SOURCES, issueSourceSchema } from './task-sources'
 
@@ -86,11 +87,14 @@ export const sharedProjectSchema = z.object({
   badge: projectBadgeSchema.optional(),
   repositories: z.array(projectRepositorySchema).max(PROJECT_REPOSITORIES_MAX),
   setup: projectSetupSchema,
-  revision: z.number().int().nonnegative(),
-  updatedAt: z.number().int().nonnegative(),
+  version: apiVersionSchema,
+  updatedAt: apiDatetimeSchema,
   canEdit: z.boolean(),
 }).strict()
 export type SharedProject = z.infer<typeof sharedProjectSchema>
+
+export const sharedProjectListSchema = apiCompleteListSchema(sharedProjectSchema)
+export type SharedProjectList = z.infer<typeof sharedProjectListSchema>
 
 export interface ProjectTeam {
   id: string

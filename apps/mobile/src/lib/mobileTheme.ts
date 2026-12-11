@@ -9,8 +9,8 @@ import {
   type MobileThemeId as SharedMobileThemeId,
   type ThemeAppearance,
   type ThemeColors,
-} from "@t3tools/shared/themePalettes";
-import type { ThemePreviewColors } from "@t3tools/shared/themePreview";
+} from "../../solus-core/lib/shared/themePalettes.ts";
+import type { ThemePreviewColors } from "@solus-mobile/lib/shared/themePreview";
 
 import { SOLUS_THEME_COLORS } from "./solusThemeColors.ts";
 
@@ -61,30 +61,7 @@ export function resolveMobileThemeIds(preferences: {
   };
 }
 
-export function createMobileThemeSelectionPatch(
-  themeIds: MobileThemeIds,
-  activeAppearance: MobileThemeAppearance,
-  selectedAppearance: MobileThemeAppearance,
-  value: MobileThemeId,
-) {
-  const nextThemeIds: MobileThemeIds = {
-    light: selectedAppearance === "light" ? value : themeIds.light,
-    dark: selectedAppearance === "dark" ? value : themeIds.dark,
-  };
-  return {
-    lightThemeId: nextThemeIds.light,
-    darkThemeId: nextThemeIds.dark,
-    themeId: nextThemeIds[activeAppearance],
-  };
-}
 
-export function createMobileThemePairPatch(value: MobileThemeId) {
-  return {
-    lightThemeId: value,
-    darkThemeId: value,
-    themeId: value,
-  };
-}
 
 const OKLCH_PATTERN = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+(-?[\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/;
 

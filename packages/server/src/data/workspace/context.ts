@@ -1,4 +1,4 @@
-import type { ResourceVerb } from '@solus/contracts/permissions'
+import type { ResourceActionPath } from '@solus/contracts/permissions'
 import type { SolusApiScope } from '@solus/contracts/solus-api'
 import { recordScopeOf, organizationForNew, type RecordScope } from '../../admission/principal'
 import { requestAttribution, type WorkspaceRequestContext } from '../../admission/workspace-credentials'
@@ -19,9 +19,9 @@ export function writerAttribution(context: WorkspaceRequestContext, sessionId: s
   return requestAttribution(context)
 }
 export function requireScope(context: WorkspaceRequestContext, scope: SolusApiScope): void {
-  if (!context.scopes.includes(scope)) throw new SolusApiError(403, 'FORBIDDEN', 'This credential does not permit that operation.')
+  if (!context.scopes.includes(scope)) throw new SolusApiError(403, 'forbidden', 'This credential does not permit that operation.')
 }
-export async function requireResource(resources: ResourceAccess, context: WorkspaceRequestContext, resource: AccessResource, verb: ResourceVerb): Promise<void> {
+export async function requireResource(resources: ResourceAccess, context: WorkspaceRequestContext, resource: AccessResource, verb: ResourceActionPath): Promise<void> {
   const refusal = await authorize(context.principal, verb, resource, { name: `${resource.kind}.${verb}`, resources })
-  if (refusal) throw new SolusApiError(404, 'NOT_FOUND', 'Resource not found.')
+  if (refusal) throw new SolusApiError(404, 'not_found', 'Resource not found.')
 }

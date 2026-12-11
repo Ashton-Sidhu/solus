@@ -1,4 +1,4 @@
-import type { RecordScope } from '../../admission/principal'
+import type { SQL } from 'drizzle-orm'
 import { getDatabase } from '../../db/database'
 import { searchIndexFor } from '../../db/search-index'
 import { createLogger } from '../../logger'
@@ -27,17 +27,18 @@ function oneLine(text: string): string {
 }
 
 export async function searchWorks(
-  scope: RecordScope,
+  visible: SQL,
   query: string,
-  opts: { type?: WorkType; limit: number },
+  opts: { type?: WorkType; limit: number; offset: number },
 ): Promise<WorkSearchHit[]> {
   const db = getDatabase()
   try {
     const rows = await searchIndexFor(db.engine).searchWorks(db, {
-      scope,
+      visible,
       query,
       type: opts.type,
       limit: opts.limit,
+      offset: opts.offset,
     })
     return rows.map((row) => ({
       id: row.id,

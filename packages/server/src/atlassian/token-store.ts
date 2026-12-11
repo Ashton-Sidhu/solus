@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { currentPersonKey } from '../connection-credentials/acting-scope'
 import { connectionCredentials } from '../connection-credentials/connection-credentials'
+import { apiDatetimeSchema } from '@solus/contracts/api-fields'
 import type { ProviderRef } from '@solus/contracts/vault'
 import { atlassianApiTokenCredentialSchema, type AtlassianApiTokenCredential } from '@solus/contracts/atlassian-api-token'
 
@@ -28,7 +29,7 @@ const atlassianStoredCredentialSchema = z.union([
     products: z.array(z.literal('jira')),
     accessToken: z.string(),
     refreshToken: z.string(),
-    expiresAt: z.number(),
+    expiresAt: z.number().or(apiDatetimeSchema.transform((time) => Date.parse(time))),
     scopes: z.array(z.string()),
   }),
 ])

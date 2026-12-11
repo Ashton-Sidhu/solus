@@ -3,8 +3,8 @@ import { z } from 'zod'
 export const SESSION_REPOSITORY_TOKEN_PATH = '/runner/session-repositories/token'
 export const SESSION_REPOSITORY_HEAD_PATH = '/runner/session-repositories/head'
 export const SESSION_CODE_URL_PATH = '/runner/session-repositories/code'
+export const SESSION_CODE_OBJECT_PATH = '/runner/session-code'
 export const SESSION_CODE_CHECKSUM_HEADER = 'x-amz-checksum-sha256'
-export const SESSION_TURN_DIFF_OPERATION_PATH = '/sessions/:sessionId/turns/:turnIndex/diff'
 
 export const sessionCloudScopeSchema = z.templateLiteral([
   z.enum(['person', 'organization']), ':', z.string().min(1).max(256).regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/),
@@ -30,6 +30,11 @@ export const sessionRepositoryFactsSchema = z.strictObject({
 })
 export type SessionRepositoryFacts = z.infer<typeof sessionRepositoryFactsSchema>
 
+export const sessionRepositoryRefusalSchema = z.strictObject({
+  code: z.enum(['unauthorized', 'forbidden', 'no_repository', 'storage_unavailable', 'too_large', 'rate_limited', 'unavailable']),
+})
+export type SessionRepositoryRefusal = z.infer<typeof sessionRepositoryRefusalSchema>
+
 export const sessionRepositoryTokenRequestSchema = z.strictObject({ hostId: id, sessionId: id, access: z.enum(['read', 'write']), format: z.literal(2) })
 export type SessionRepositoryTokenRequest = z.infer<typeof sessionRepositoryTokenRequestSchema>
 export const sessionRepositoryTokenResponseSchema = sessionRepositoryFactsSchema.extend({
@@ -41,8 +46,6 @@ export const sessionRepositoryTokenResponseSchema = sessionRepositoryFactsSchema
   isPrivate: z.literal(true).optional(),
 })
 export type SessionRepositoryTokenResponse = z.infer<typeof sessionRepositoryTokenResponseSchema>
-export const sessionRepositoryTokenRefusalSchema = z.strictObject({ code: z.enum(['unauthorized', 'forbidden', 'no_repository', 'storage_unavailable']) })
-export type SessionRepositoryTokenRefusal = z.infer<typeof sessionRepositoryTokenRefusalSchema>
 
 export const sessionCodeUrlRequestSchema = z.strictObject({
   hostId: id,
@@ -55,6 +58,13 @@ export type SessionCodeUrlRequest = z.infer<typeof sessionCodeUrlRequestSchema>
 export const sessionCodeUrlResponseSchema = z.strictObject({ url: z.string().min(1), expiresAt: z.iso.datetime({ offset: true }) })
 export type SessionCodeUrlResponse = z.infer<typeof sessionCodeUrlResponseSchema>
 
+export const sessionCodeObjectKeySchema = z.string()
+  .regex(/^sessions\/(?:person|organization):[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*\/[a-f0-9]{64}$/)
+export const sessionCodeObjectParamsSchema = z.object({ key: sessionCodeObjectKeySchema, token: z.string().min(1) })
+export type SessionCodeObjectParams = z.infer<typeof sessionCodeObjectParamsSchema>
+export const sessionCodeObjectRefusalSchema = z.strictObject({ code: z.enum(['forbidden', 'bad_digest', 'not_found']) })
+export type SessionCodeObjectRefusal = z.infer<typeof sessionCodeObjectRefusalSchema>
+
 export const sessionRepositoryHeadRequestSchema = z.discriminatedUnion('event', [
   z.strictObject({ hostId: id, sessionId: id, event: z.literal('running') }),
   z.strictObject({ hostId: id, sessionId: id, event: z.literal('idle') }),
@@ -63,15 +73,15 @@ export const sessionRepositoryHeadRequestSchema = z.discriminatedUnion('event', 
 export type SessionRepositoryHeadRequest = z.infer<typeof sessionRepositoryHeadRequestSchema>
 export const sessionRepositoryHeadResponseSchema = sessionRepositoryFactsSchema
 export type SessionRepositoryHeadResponse = z.infer<typeof sessionRepositoryHeadResponseSchema>
-export const sessionRepositoryHeadRefusalSchema = z.strictObject({ head: head.nullable() })
-export type SessionRepositoryHeadRefusal = z.infer<typeof sessionRepositoryHeadRefusalSchema>
+export const sessionRepositoryHeadConflictSchema = z.strictObject({ head: head.nullable() })
+export type SessionRepositoryHeadConflict = z.infer<typeof sessionRepositoryHeadConflictSchema>
 export const sessionHeadChangedSchema = sessionRepositoryFactsSchema.extend({ sessionId: id })
 export type SessionHeadChanged = z.infer<typeof sessionHeadChangedSchema>
 export const sessionTurnDiffSchema = z.discriminatedUnion('status', [
-  z.strictObject({ status: z.literal('available'), patch: z.string() }),
-  z.strictObject({ status: z.literal('too-large'), filesChanged: z.number().int().nonnegative(), additions: z.number().int().nonnegative(), deletions: z.number().int().nonnegative() }),
-  z.strictObject({ status: z.literal('not-available') }),
-])
+  z.object({ status: z.literal('available'), patch: z.string() }),
+  z.object({ status: z.literal('too-large'), filesChanged: z.number().int().nonnegative(), additions: z.number().int().nonnegative(), deletions: z.number().int().nonnegative() }),
+  z.object({ status: z.literal('not-available') }),
+]).meta({ description: 'The changes of one turn as a Git patch. A change that is too large has only its counts.' })
 export type SessionTurnDiff = z.infer<typeof sessionTurnDiffSchema>
 
 export const SESSION_DIVERGED = 'SESSION_DIVERGED' as const

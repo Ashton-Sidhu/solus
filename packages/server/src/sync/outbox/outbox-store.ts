@@ -1,9 +1,13 @@
-import { getDb, withTx } from '../../db'
+import { sql, type SQL } from 'drizzle-orm'
 import { getDatabase } from '../../db/database'
+import { outboxOps } from '../../db/host-tables'
 import { claimAppliedOperation } from '../../data/receipts/operation-receipts'
+import { getSessionRecord } from '../../data/sessions/session-records'
+import { scopeClause } from '../../data/scope'
 import { ulid } from '@solus/contracts/ulid'
 import { createLogger } from '../../logger'
-import { LOCAL_ORGANIZATION_ID } from '../../admission/principal'
+import { ownerKeyOf, type Actor } from '../../admission/actor'
+import { ANY_ORGANIZATION, organizationForNew, recordScopeOf } from '../../admission/principal'
 import { hostUserKey } from '../../host/host-user'
 import { z } from 'zod'
 import type { OutboxApplyResult, OutboxDomain, OutboxOp } from '@solus/contracts/outbox-types'
@@ -60,12 +64,12 @@ function emitChanged(): void {
   }
 }
 
-export interface OutboxHome {
+export interface OutboxOwner {
   organizationId: string
   ownerKey: string
 }
 
-export type OutboxApplier = (op: OutboxOp, home: OutboxHome) => Promise<void>
+export type OutboxApplier = (op: OutboxOp, actor: Actor) => Promise<void>
 
 export class PermanentApplyError extends Error {}
 
@@ -75,13 +79,29 @@ export function registerOutboxApplier(domain: OutboxDomain, applier: OutboxAppli
   appliers.set(domain, applier)
 }
 
-export function recordOutboxOp(input: {
+export const WAITING_WRITE_NOTE = 'It waits on this host and has not arrived yet: a desktop or web client of this person delivers it when it is connected to both hosts, and the host that receives it can refuse it.'
+
+export async function outboxOwnerOf(actor: Actor, sessionId: string | undefined): Promise<OutboxOwner> {
+  const ownerKey = ownerKeyOf(actor)
+  if (ownerKey) return { organizationId: organizationForNew(actor.principal), ownerKey }
+  const session = sessionId ? await getSessionRecord(ANY_ORGANIZATION, sessionId) : null
+  return session
+    ? { organizationId: session.organizationId, ownerKey: session.ownerKey }
+    : { organizationId: organizationForNew(actor.principal), ownerKey: hostUserKey() }
+}
+
+function ownedBy(actor: Actor): SQL {
+  return sql`created_by = ${ownerKeyOf(actor)} AND ${scopeClause(recordScopeOf(actor.principal))}`
+}
+
+export async function recordOutboxOp(actor: Actor, input: {
   domain: OutboxDomain
   resourceId: string
   name: string
   payload: unknown
   sessionId?: string
-}): OutboxOp {
+}): Promise<OutboxOp> {
+  const owner = await outboxOwnerOf(actor, input.sessionId)
   const now = Date.now()
   const op: OutboxOp = {
     id: ulid(now),
@@ -93,69 +113,51 @@ export function recordOutboxOp(input: {
     state: 'pending',
   }
   if (input.sessionId !== undefined) op.sessionId = input.sessionId
-  getDb().prepare(`
-    INSERT INTO outbox_ops(id, domain, resource_id, name, payload, session_id, recorded_at, state)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')
-  `).run(op.id, op.domain, op.resourceId, op.name, JSON.stringify(op.payload), op.sessionId ?? null, now)
+  await getDatabase().run(sql`
+    INSERT INTO ${outboxOps} (id, organization_id, created_by, domain, resource_id, name, payload, session_id, recorded_at, state)
+    VALUES (${op.id}, ${owner.organizationId}, ${owner.ownerKey}, ${op.domain}, ${op.resourceId}, ${op.name}, ${JSON.stringify(op.payload)}, ${op.sessionId ?? null}, ${now}, 'pending')
+  `)
   log.info('outbox_op_recorded', { opId: op.id, domain: op.domain, resourceId: op.resourceId, name: op.name })
   emitChanged()
   return op
 }
 
-export function listOutboxOps(): OutboxOp[] {
-  const rows = z.array(outboxOpRowSchema).parse(getDb().prepare(`
-    SELECT * FROM outbox_ops ORDER BY id
-  `).all())
+async function readOps(condition: SQL): Promise<OutboxOp[]> {
+  const rows = z.array(outboxOpRowSchema).parse(await getDatabase().all(sql`SELECT * FROM ${outboxOps} WHERE ${condition} ORDER BY id`))
   return rows.map(opFromRow)
 }
 
-export function pendingOutboxOpsFor(domain: OutboxDomain, resourceId: string): OutboxOp[] {
-  const rows = z.array(outboxOpRowSchema).parse(getDb().prepare(`
-    SELECT * FROM outbox_ops
-    WHERE domain = ? AND resource_id = ? AND state = 'pending'
-    ORDER BY id
-  `).all(domain, resourceId))
-  return rows.map(opFromRow)
+export function listOutboxOps(actor: Actor): Promise<OutboxOp[]> {
+  return readOps(ownedBy(actor))
 }
 
-export function pendingOutboxOpsForDomain(domain: OutboxDomain): OutboxOp[] {
-  const rows = z.array(outboxOpRowSchema).parse(getDb().prepare(`
-    SELECT * FROM outbox_ops
-    WHERE domain = ? AND state = 'pending'
-    ORDER BY id
-  `).all(domain))
-  return rows.map(opFromRow)
+export function pendingOutboxOps(owner: OutboxOwner, domain: OutboxDomain): Promise<OutboxOp[]> {
+  return readOps(sql`created_by = ${owner.ownerKey} AND organization_id = ${owner.organizationId} AND domain = ${domain} AND state = 'pending'`)
 }
 
-export function ackOutboxOps(opIds: string[]): void {
-  if (!opIds.length) return
-  withTx(() => {
-    const remove = getDb().prepare('DELETE FROM outbox_ops WHERE id = ?')
-    for (const opId of opIds) remove.run(opId)
+export async function settleOutboxOps(actor: Actor, appliedIds: string[], failures: Array<{ id: string; error: string }>): Promise<void> {
+  if (!appliedIds.length && !failures.length) return
+  await getDatabase().transaction(async (tx) => {
+    for (const id of appliedIds) await tx.run(sql`DELETE FROM ${outboxOps} WHERE id = ${id} AND ${ownedBy(actor)}`)
+    for (const failure of failures) {
+      await tx.run(sql`UPDATE ${outboxOps} SET state = 'failed', error = ${failure.error} WHERE id = ${failure.id} AND ${ownedBy(actor)}`)
+    }
   })
-  log.info('outbox_ops_acked', { count: opIds.length })
+  log.info('outbox_ops_settled', { applied: appliedIds.length, failed: failures.map((failure) => failure.id) })
   emitChanged()
 }
 
-export function markOutboxOpsFailed(failures: Array<{ id: string; error: string }>): void {
-  if (!failures.length) return
-  withTx(() => {
-    const update = getDb().prepare("UPDATE outbox_ops SET state = 'failed', error = ? WHERE id = ?")
-    for (const failure of failures) update.run(failure.error, failure.id)
-  })
-  log.warn('outbox_ops_dead_lettered', { count: failures.length, opIds: failures.map((f) => f.id) })
-  emitChanged()
-}
-
-export async function applyOutboxOps(ops: OutboxOp[]): Promise<OutboxApplyResult> {
+export async function applyOutboxOps(ops: OutboxOp[], actor: Actor): Promise<OutboxApplyResult> {
+  const ownerKey = ownerKeyOf(actor)
+  if (!ownerKey) throw new Error('Only a person can deliver a write.')
   const result: OutboxApplyResult = { applied: [], failed: [] }
   for (const op of ops) {
     try {
       await getDatabase().transaction(async (tx) => {
-        if (!(await claimAppliedOperation(tx, op.id, op.resourceId))) return
+        if (!(await claimAppliedOperation(tx, ownerKey, op.id, op.resourceId))) return
         const applier = appliers.get(op.domain)
         if (!applier) throw new Error(`No applier registered for domain "${op.domain}".`)
-        await applier(op, { organizationId: LOCAL_ORGANIZATION_ID, ownerKey: hostUserKey() })
+        await applier(op, actor)
       })
       result.applied.push(op.id)
     } catch (error) {

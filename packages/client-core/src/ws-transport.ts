@@ -1,5 +1,5 @@
 import { encodeVoiceUpload, VOICE_UPLOAD_CONTENT_TYPE, type VoiceTranscriptionOptions } from '@solus/contracts/voice-dictionary'
-import { SolusApiClient } from '@solus/contracts/solus-api/client'
+import { solusApiOverSocket } from './sdk/solus-api'
 import { workspaceRecordMethods } from './workspace-records'
 import { HostSocket, type HostEventEnvelope, type HostRequestHandler, type HostSocketClose } from './host-socket'
 import { RPC_INVOKE_METHODS } from '@solus/contracts/rpc'
@@ -319,16 +319,16 @@ export class WsTransport {
   buildSolusApi() {
     const api = {}
 
-    for (const method of RPC_INVOKE_METHODS) {
-      Reflect.set(api, method, (...args: unknown[]) => this.invoke(method, args as Parameters<SolusAPI[typeof method]>))
-    }
+    const callOf = <M extends RpcInvokeMethod>(method: M) => (...args: Parameters<SolusAPI[M]>) => this.invoke(method, args)
+
+    for (const method of RPC_INVOKE_METHODS) Reflect.set(api, method, callOf(method))
 
     Reflect.set(api, 'transcribeAudio', (audio: Float32Array | string, options?: VoiceTranscriptionOptions, ctx?: IpcContext) =>
       audio instanceof Float32Array
         ? this.transcribeAudio(audio, options, ctx)
         : this.invoke('transcribeAudio', [audio, options, ctx]))
 
-    const records = workspaceRecordMethods(new SolusApiClient({
+    const records = workspaceRecordMethods(solusApiOverSocket({
       contextKey: () => JSON.stringify([this.opts.serverUrl, this.opts.serverId, this.opts.organizationId?.() ?? null]),
       send: request => this.invoke('solusApiRequest', [request]),
     }))

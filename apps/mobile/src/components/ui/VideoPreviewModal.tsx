@@ -1,8 +1,7 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
 import * as Dialog from "./Dialog";
 import { requireNativeModule } from "expo";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react-native";
 import { useEffect, useEffectEvent, useId } from "react";
 
@@ -12,7 +11,8 @@ import { loadLocalAttachmentPreview } from "../../lib/localAttachmentPreview";
 import { usePreviewPresentation, videoPreviewKey } from "../../lib/previewPresentation";
 import { fullscreenVideoClosed, fullscreenVideoOpened } from "../../lib/videoAudioSession";
 import { mediaVideoPreviewUri, type VideoPreviewSource } from "../../lib/videoPreviewSource";
-import { refreshAssetUrl, useAssetConnectionAvailable } from "../../state/assets";
+import { useAssetConnectionAvailable } from "@solus-mobile/app/use-asset-url";
+import { solus } from "../../runtime";
 import {
   acquireAudioSession,
   activateAudioSession,
@@ -47,6 +47,7 @@ function NativeVideoPreview(props: {
   const environmentId =
     source.type === "media" && "environmentId" in source ? source.environmentId : null;
   const hasConnection = useAssetConnectionAvailable(
+    solus.assetUrls,
     environmentId,
     source.type === "media" && "resource" in source ? source.resource : null,
   );
@@ -54,7 +55,7 @@ function NativeVideoPreview(props: {
   const resolvePlaybackUrl = useEffectEvent(async (signal: AbortSignal): Promise<string> => {
     if (source.type !== "media") throw new Error(m(msg("Could not load this video.")));
     if (!("resource" in source)) return source.uri;
-    const url = await refreshAssetUrl(source.environmentId, source.resource, signal).catch(() => null);
+    const url = await solus.assetUrls.refresh(source.environmentId, source.resource, signal).catch(() => null);
     const playbackUrl = mediaVideoPreviewUri(source, url);
     if (playbackUrl !== null) return playbackUrl;
     throw new Error(
@@ -65,11 +66,10 @@ function NativeVideoPreview(props: {
   });
   const reauthorize = useEffectEvent(() => {
     if (source.type === "media" && "resource" in source) {
-      void refreshAssetUrl(source.environmentId, source.resource).catch(() => {});
+      void solus.assetUrls.refresh(source.environmentId, source.resource).catch(() => {});
     }
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- presents the native fullscreen video and owns its audio session and file lease until cleanup
   useEffect(() => {
     const controller = new AbortController();
     let token: ReturnType<typeof acquireAudioSession> | null = null;
@@ -120,12 +120,12 @@ function NativeVideoPreview(props: {
         return;
       }
       ready = true;
-      const presented = await settlePromise(() =>
+      const presented = await settle(() =>
         NativeControls.presentVideo(uri, name, source.sourceIdentifier ?? "", identifier),
       );
       file?.dispose();
       release();
-      if (AsyncResult.isFailure(presented)) throw squashAtomCommandFailure(presented);
+      if (!presented.ok) throw presented.error;
       if (!controller.signal.aborted) onRequestClose();
     })().catch((error: unknown) => {
       release();

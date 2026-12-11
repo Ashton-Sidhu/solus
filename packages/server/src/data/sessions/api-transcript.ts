@@ -1,12 +1,16 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
-import type { WorkspacePageQuery, WorkspaceTranscriptPage, WorkspaceTranscriptPart } from '@solus/contracts/solus-api'
+import type { workspacePageQuerySchema, WorkspaceTranscriptPage, WorkspaceTranscriptPart } from '@solus/contracts/solus-api'
 import type { WorkspaceRequestContext } from '../../admission/workspace-credentials'
 import { SolusApiError } from '../../admission/workspace-error'
 import { getDatabase } from '../../db/database'
 import { apiScope } from '../workspace/context'
 import { readCursor, writeCursor, type PageCursor } from '../workspace/page'
 import { scopeClause } from '../scope'
+import { visibleTo } from '../../admission/access'
+import { actorFor } from '../../admission/actor'
+import { session } from './schema'
+import { SESSION_RECORD_ACCESS_COLUMNS } from './session-records'
 import { sessionTranscripts } from './transcript-schema'
 import { resolveSessionLineageById } from './session-lineage'
 
@@ -21,11 +25,13 @@ interface TextSource {
 async function transcriptSource(context: WorkspaceRequestContext, sessionId: string): Promise<TextSource> {
   const db = getDatabase()
   const scope = apiScope(context)
+  const readable = sql`EXISTS (SELECT 1 FROM ${session} WHERE ${scopeClause(scope, sql`session_records.organization_id`)} AND session_records.session_id = ${sessionId}
+    AND session_records.started_at IS NOT NULL AND ${visibleTo(actorFor(context.principal), 'session', SESSION_RECORD_ACCESS_COLUMNS, Date.now(), 'read.transcript')})`
   const mirrored = await db.get(sql`SELECT position FROM ${sessionTranscripts} WHERE session_id = ${sessionId} AND ${scopeClause(scope)} LIMIT 1`)
   if (mirrored || db.engine === 'postgres') {
     const field = (name: string): SQL => db.engine === 'postgres' ? sql`message::jsonb->>${name}` : sql`json_extract(message, ${'$.' + name})`
     return {
-      table: sql`${sessionTranscripts}`, predicate: sql`session_id = ${sessionId} AND ${scopeClause(scope)}`,
+      table: sql`${sessionTranscripts}`, predicate: sql`session_id = ${sessionId} AND ${scopeClause(scope)} AND ${readable}`,
       sequence: sql`position`, revision: sql`CAST(updated_at AS TEXT)`,
       messageId: sql`COALESCE(${field('messageId')}, CAST(position AS TEXT))`,
       role: field('role'), timestamp: sql`CAST(${field('timestamp')} AS BIGINT)`,
@@ -35,13 +41,13 @@ async function transcriptSource(context: WorkspaceRequestContext, sessionId: str
   const lineage = resolveSessionLineageById(sessionId)
   const ids = [...new Set([sessionId, ...lineage?.members.flatMap(member => member.providerSessionId ? [member.providerSessionId] : []) ?? []])]
   return {
-    table: sql`session_messages`, predicate: sql`session_id IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)})`,
+    table: sql`session_messages`, predicate: sql`session_id IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)}) AND ${readable}`,
     sequence: sql`id`, revision: sql`CAST(id AS TEXT)`, messageId: sql`COALESCE(uuid, CAST(id AS TEXT))`,
     role: sql`role`, timestamp: sql`ts`, content: sql`text`, toolName: sql`NULL`, parentToolUseId: sql`NULL`,
   }
 }
 
-export async function readApiTranscript(context: WorkspaceRequestContext, sessionId: string, query: WorkspacePageQuery): Promise<WorkspaceTranscriptPage> {
+export async function readApiTranscript(context: WorkspaceRequestContext, sessionId: string, query: z.output<typeof workspacePageQuerySchema>): Promise<WorkspaceTranscriptPage> {
   const db = getDatabase()
   const { table, predicate, sequence, revision, messageId, role, timestamp, content, toolName, parentToolUseId } = await transcriptSource(context, sessionId)
   const after = readCursor(query.cursor)
@@ -56,7 +62,7 @@ export async function readApiTranscript(context: WorkspaceRequestContext, sessio
     ORDER BY ${sequence} LIMIT ${Math.min(query.limit, 16) + 1}
   `))
   if (after && offset && (rows[0]?.sequence !== after.time || rows[0]?.revision !== after.id)) {
-    throw new SolusApiError(400, 'INVALID_CURSOR', 'The message changed. Start a new transcript read.')
+    throw new SolusApiError(400, 'invalid_cursor', 'The message changed. Start a new transcript read.')
   }
   const { items, next } = transcriptParts(rows.slice(0, Math.min(query.limit, 16)), after)
   const more = next && (next.offset !== undefined || rows.length > items.length)

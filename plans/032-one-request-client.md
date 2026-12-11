@@ -1,8 +1,8 @@
 # 032 One request client
 
-Status: PARTLY BUILT (2026-11-03), not committed. Built: D1; D3 for the four web
-copies in `client-core`; D5 except `probeServer`; D7. Waiting: D3 for desktop and mobile
-(§4 step 2). Dropped after reading the code: D4 and D6 (see each).
+Status: BUILT (2026-12-10), not committed. Built: D1; D3 on web, desktop, and mobile;
+D5 except `probeServer`; D7. D2 changed: the generated SDKs are now the route layer (see
+D2). Dropped after reading the code: D4 and D6 (see each).
 
 There are no users, so no step keeps an old shape working. Each step deletes the
 copies it replaces in the same change.
@@ -110,6 +110,11 @@ rather than a new `cloud-api.ts`: settings, agent profile, account, and the host
 directory each keep their decoder, and each takes an `httpClient` in place of its
 own `send`.
 
+Changed on 2026-12-10: two SDKs that are generated from the OpenAPI documents are the
+route layer (`docs/api/README.md`, "The TypeScript SDKs"). They send through the
+`httpClient` of D1 and decode with the schemas of the contracts. The route tables and
+their decoders are deleted.
+
 ### D3 Clients build one cloud client each
 
 | Client | Token source |
@@ -120,12 +125,8 @@ own `send`.
 
 The seven copies in §1 are deleted.
 
-Built: the four web copies in `client-core` (`webSettingsRequests`,
-`webAgentProfileRequests`, `webCloudAccount`, `webUplinkAccountSource`). `sentOf`
-maps a result to the `Response | null | 'signed-out'` that the route tables' send
-ports take. Waiting: `webAccountDocumentSend`, desktop `AccountSession.cloudRequest`
-with its three callers (`settings-client.ts`, `agent-profile-client.ts`, `ipc.ts`),
-and mobile `accountRequest`. These files carry uncommitted plans/031 work.
+Built: each client holds one `SolusCloudApi`. On desktop and mobile, a request now
+also tries one time more with a new token after a 401, as on web.
 
 ### D4 The server builds one control-plane client — DROPPED
 

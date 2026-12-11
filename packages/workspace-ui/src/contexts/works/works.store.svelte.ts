@@ -8,7 +8,7 @@ import { workPreview } from '@solus/contracts/work-preview'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { HostApi } from '@solus/client-core/host-api'
 import { rpcErrorCode } from '@solus/client-core/rpc-error'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
+import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
 import { hosts } from '../hosts/hosts.svelte'
 import { organizationSelection } from '../connections/organization-selection.store.svelte'
 import { LOCAL_ORGANIZATION_ID, recordVisibleInWindow } from '../../lib/organization-filter'
@@ -32,6 +32,7 @@ export class WorksStore {
   saved = $state<Record<string, Work>>({})
   pendingWorkDelete = $state<WorkListing | null>(null)
   annotations = $state<Record<string, WorkAnnotations>>({})
+  pendingThread = $state<{ workId: string; threadId: string } | null>(null)
   streaming = $state<Record<string, boolean>>({})
   private hostByWorkId = new SvelteMap<string, string>()
   private savedFrom = new Map<string, string>()
@@ -233,6 +234,17 @@ export class WorksStore {
 
   annotationComments(workId: string): PlanComment[] {
     return this.annotations[workId]?.comments ?? []
+  }
+
+  showThread(workId: string, threadId: string): void {
+    this.pendingThread = { workId, threadId }
+  }
+
+  takePendingThread(workId: string): string | null {
+    const pending = this.pendingThread
+    if (pending?.workId !== workId || !this.annotationComments(workId).some((comment) => comment.id === pending.threadId)) return null
+    this.pendingThread = null
+    return pending.threadId
   }
 
   async loadAnnotations(workId: string, serverId?: string): Promise<WorkAnnotations | null> {
@@ -612,7 +624,7 @@ function applyRecord(work: Work, next: Work): void {
 }
 
 function isMovedError(error: Parameters<typeof String>[0]): boolean {
-  if (error instanceof WorkspaceRequestError) return error.code === 'MOVED'
+  if (error instanceof ApiRequestError) return error.code === 'moved'
   return error instanceof Error && rpcErrorCode(error) === 'MOVED'
 }
 

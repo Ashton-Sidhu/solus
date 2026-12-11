@@ -1,17 +1,14 @@
 import type { NotificationResponse } from "expo-notifications";
-import * as Schema from "effect/Schema";
 
-export class NotificationNavigationError extends Schema.TaggedError<NotificationNavigationError>()(
-  "NotificationNavigationError",
-  {
-    operation: Schema.Literals(["read", "route", "clear"]),
-    notificationId: Schema.optional(Schema.String),
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Failed to ${this.operation} the last notification response.`;
-  }
+function reportFailure(
+  operation: "read" | "route" | "clear",
+  cause: unknown,
+  notificationId?: string,
+): void {
+  console.error(`Failed to ${operation} the last notification response.`, {
+    notificationId,
+    cause,
+  });
 }
 
 export async function consumeLastAgentNotificationResponse(input: {
@@ -23,7 +20,7 @@ export async function consumeLastAgentNotificationResponse(input: {
   try {
     response = await input.getLastResponse();
   } catch (cause) {
-    console.error(new NotificationNavigationError({ operation: "read", cause }));
+    reportFailure("read", cause);
     return;
   }
 
@@ -34,25 +31,13 @@ export async function consumeLastAgentNotificationResponse(input: {
   try {
     input.handleResponse(response);
   } catch (cause) {
-    console.error(
-      new NotificationNavigationError({
-        operation: "route",
-        notificationId: response.notification.request.identifier,
-        cause,
-      }),
-    );
+    reportFailure("route", cause, response.notification.request.identifier);
     return;
   }
 
   try {
     await input.clearLastResponse();
   } catch (cause) {
-    console.error(
-      new NotificationNavigationError({
-        operation: "clear",
-        notificationId: response.notification.request.identifier,
-        cause,
-      }),
-    );
+    reportFailure("clear", cause, response.notification.request.identifier);
   }
 }

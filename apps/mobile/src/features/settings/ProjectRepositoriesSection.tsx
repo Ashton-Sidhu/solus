@@ -1,91 +1,75 @@
+import { keepEqual } from "@solus/client-core/keep-equal";
+import type { Project, ProjectFolderSuggestion } from "@solus/contracts/projects";
+import { useListened } from "@solus-mobile/app/app-context";
 import {
-  appendTrackedFolders,
-  suggestedTrackedFolders,
-} from "@t3tools/client-runtime/state/projects";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { PROJECT_TRACKED_FOLDERS_MAX, type ProjectTrackedFolder } from "@t3tools/contracts";
-import { useAtomValue } from "@effect/atom-react";
+  projectFolderSection,
+  type ProjectFolderRow,
+  type ProjectFolderSection,
+} from "@solus-mobile/features/settings/lib/project-folder-section";
+import { settle } from "@solus-mobile/lib/settle";
 import { T, useGT } from "gt-react-native";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
-import { projectFolders } from "../../solus/project-folders";
-import { projectFolderRowKey, type ProjectFolderRow } from "../../solus/project-rows";
-import { useEnvironmentQuery } from "../../state/query";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { solus } from "../../runtime";
 import { SettingsSection } from "./components/SettingsSection";
 
+function useProjectFolderSection(solusProjectId: string, hostId: string): ProjectFolderSection {
+  const shown = useRef<{
+    readonly solusProjectId: string;
+    readonly hostId: string;
+    readonly revision: number;
+    readonly section: ProjectFolderSection;
+  } | null>(null);
+  return useListened(solus.projects.changes, () => {
+    const held = shown.current;
+    const isSame = held?.solusProjectId === solusProjectId && held.hostId === hostId;
+    const revision = solus.projects.revision;
+    if (held && isSame && held.revision === revision) return held.section;
+    const next = projectFolderSection(solus.projects.membersOf(solusProjectId), hostId);
+    const section = held && isSame ? keepEqual(next, held.section) : next;
+    shown.current = { solusProjectId, hostId, revision, section };
+    return section;
+  });
+}
+
 export function ProjectRepositoriesSection(props: {
-  readonly member: Pick<EnvironmentProject, "environmentId" | "trackedFolders">;
+  readonly member: { readonly environmentId: string };
   readonly solusProjectId: string;
   readonly title: string;
   readonly trailing?: ReactNode;
   readonly children?: ReactNode;
 }) {
-  const { member, solusProjectId } = props;
+  const { solusProjectId } = props;
+  const hostId = props.member.environmentId;
   const gt = useGT();
-  const tracked = member.trackedFolders ?? [];
-  const canEdit = useAtomValue(projectFolders.update.permissionAtom(member.environmentId));
-  const canReadFiles = canEdit;
-  const listQuery = useEnvironmentQuery(
-    canReadFiles
-      ? projectFolders.listFolders({
-          environmentId: member.environmentId,
-          input: { solusProjectId },
-        })
-      : null,
+  const canEdit = useListened(solus.connections.changes, () =>
+    solus.connections.may(hostId, "host.use"),
   );
-  const folders: ReadonlyArray<ProjectFolderRow> = listQuery.data?.folders ?? tracked;
-  const onMember = folders.filter((folder) => folder.otherHost === undefined);
-  const scanQuery = useEnvironmentQuery(
-    canReadFiles
-      ? projectFolders.scanFolders({
-          environmentId: member.environmentId,
-          input: { solusProjectId },
-        })
-      : null,
-  );
-  const suggested = suggestedTrackedFolders(onMember, scanQuery.data?.folders ?? []);
-  const updateProject = useAtomCommand(projectFolders.update, { reportFailure: false });
+  useEffect(() => {
+    if (canEdit) return solus.projects.watchMembers(solusProjectId);
+  }, [canEdit, solusProjectId]);
+  const section = useProjectFolderSection(solusProjectId, hostId);
   const [isSaving, setIsSaving] = useState(false);
-  const isBusy = isSaving || listQuery.isPending;
-  const added = onMember.filter((folder) => folder.discovered !== true);
+  const isBusy = isSaving || (canEdit && section.isLoading);
 
-  const save = async (
-    change: { readonly track: ProjectTrackedFolder } | { readonly untrack: ProjectFolderRow },
-  ) => {
+  const save = async (change: () => Promise<Project>) => {
     setIsSaving(true);
-    const result = await updateProject({
-      environmentId: member.environmentId,
-      input: {
-        solusProjectId,
-        ...("track" in change
-          ? { trackFolders: [{ path: change.track.path, name: change.track.name }] }
-          : {
-              untrackFolders: [{ path: change.untrack.path, otherHost: change.untrack.otherHost }],
-            }),
-      },
+    const result = await settle(() => {
+      if (!solus.connections.may(hostId, "host.use"))
+        throw new Error("This connection can no longer make this change.");
+      return change();
     });
     setIsSaving(false);
-    if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) {
-        const error = squashAtomCommandFailure(result);
-        Dialog.alert(
-          gt("Failed to update repositories"),
-          error instanceof Error ? error.message : gt("An error occurred."),
-        );
-      }
-      return;
-    }
-    listQuery.refresh();
+    if (!result.ok)
+      Dialog.alert(
+        gt("Failed to update repositories"),
+        result.error instanceof Error ? result.error.message : gt("An error occurred."),
+      );
   };
 
   const remove = (folder: ProjectFolderRow) =>
@@ -97,26 +81,22 @@ export function ProjectRepositoriesSection(props: {
       ),
       confirmText: gt("Remove", { $context: "verb, removes a folder from the project" }),
       destructive: true,
-      onConfirm: () => void save({ untrack: folder }),
+      onConfirm: () =>
+        void save(() => {
+          if (!folder.otherHost && !solus.projects.hostOf(hostId)?.isReady)
+            throw new Error("This host is not ready. Wait until it is connected, then try again.");
+          return solus.projects.removeRoot(solusProjectId, folder);
+        }),
     });
 
-  const add = (folder: ProjectTrackedFolder) => {
-    const next = appendTrackedFolders(added, [folder]);
-    if (next === null) {
-      Dialog.alert(
-        gt("Too many folders"),
-        gt("A project has at most {max} folders.", { max: PROJECT_TRACKED_FOLDERS_MAX }),
-      );
-      return;
-    }
-    void save({ track: folder });
-  };
+  const add = (folder: ProjectFolderSuggestion) =>
+    void save(() => solus.projects.addRoot(solusProjectId, { hostId, path: folder.path }));
 
   return (
     <SettingsSection title={props.title} trailing={props.trailing}>
-      {folders.map((folder) => (
+      {section.rows.map((folder) => (
         <ListRowLayout
-          key={projectFolderRowKey(folder)}
+          key={folder.key}
           icon="folder"
           label={folder.name}
           description={
@@ -128,7 +108,7 @@ export function ProjectRepositoriesSection(props: {
               : undefined
           }
           accessory={
-            folder.discovered === true ? undefined : (
+            folder.isFound ? undefined : (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={gt("Remove {name} from the project", { name: folder.name })}
@@ -144,7 +124,7 @@ export function ProjectRepositoriesSection(props: {
           }
         />
       ))}
-      {suggested.map((folder) => (
+      {section.suggestions.map((folder) => (
         <ListActionRow
           key={folder.path}
           icon="plus"

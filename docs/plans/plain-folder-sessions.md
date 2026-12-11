@@ -179,7 +179,6 @@ Facts that follow:
   on list rows of decision 15 (`components/servers/lib/run-on-hosts.ts`,
   `RunOnPicker.svelte`). The one-line notice of decision 5.
 - **Mobile.** The same diff, the same notice, and the Environment screen rows.
-  Record the change in `apps/mobile/UPSTREAM.md`.
 
 ## 7. Order of work
 

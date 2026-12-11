@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Check as CheckIcon, Flag as FlagIcon, X as ClearIcon } from "@lucide/svelte";
   import type { TurnFlag, TurnFlagKind } from "@solus/contracts/observability-types";
+  import { PAGE_PILL_ICON_BTN } from "../../lib/page-chrome";
   import { Button } from "../ui/button";
   import * as Popover from "../ui/popover";
   import { runtime } from "../../contexts";
@@ -60,10 +61,8 @@
       <Button
         {...props}
         variant="ghost"
-        size="sm"
-        class="h-6.5 max-w-56 gap-2 overflow-hidden rounded-full px-3 text-insights-chrome bg-background shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_2px_10px_color-mix(in_oklch,var(--foreground)_7%,transparent)] transition-[color,background-color,scale] hover:bg-[var(--wash-1)] active:scale-[0.96] aria-expanded:bg-[var(--wash-3)] pointer-coarse:h-10 @max-[30rem]:w-6.5 @max-[30rem]:px-0 @max-[30rem]:pointer-coarse:w-10 {flag
-          ? ''
-          : 'text-foreground'}"
+        size="icon-sm"
+        class="{PAGE_PILL_ICON_BTN} aria-expanded:bg-[var(--wash-3)]"
         style={flag ? `color:${flagColor(flag.kind)}` : undefined}
         title={readOnly
           ? "Shared with you to view. Commenters and editors can mark it."
@@ -74,11 +73,9 @@
         disabled={readOnly}
       >
         {#if chosen}
-          <chosen.icon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-          <span class="truncate @max-[30rem]:hidden">{chosen.label}</span>
+          <chosen.icon class="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         {:else}
           <FlagIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-          <span class="truncate @max-[30rem]:hidden">Mark</span>
         {/if}
       </Button>
     {/snippet}

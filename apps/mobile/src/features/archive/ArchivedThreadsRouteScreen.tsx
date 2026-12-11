@@ -1,70 +1,80 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import * as Arr from "effect/Array";
-import * as Order from "effect/Order";
-import { useMemo, useState } from "react";
+import { useListened } from "@solus-mobile/app/app-context";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
+import { useCallback, useMemo, useState } from "react";
 
-import { useSolusWorkspace } from "../../solus/runtime";
-import { useArchivedThreadSnapshots } from "./useArchivedThreadSnapshots";
-import { listActions } from "../../solus/list-actions";
+import * as Dialog from "../../components/ui/Dialog";
+import { m } from "../../i18n/messages";
+import { solus } from "../../runtime";
 import {
-  ArchivedThreadsScreen,
-  type ArchivedThreadsHeaderEnvironment,
-} from "./ArchivedThreadsScreen";
-import { buildArchivedThreadGroups, type ArchivedThreadSortOrder } from "./archivedThreadList";
+  forgetArchivedSession,
+  refreshArchivedSessions,
+  useArchivedSessions,
+  useArchiveHosts,
+} from "./archived-sessions";
+import { ArchivedThreadsScreen } from "./ArchivedThreadsScreen";
+import { buildArchivedSessionGroups, type ArchivedSessionSortOrder } from "./archivedThreadList";
+
+async function unarchiveSession(hostId: string, sessionId: string): Promise<void> {
+  solus.sessionList.noteRowAction(hostId);
+  const result = await settle(() => solus.threadList.setArchived(hostId, sessionId, false));
+  if (result.ok) forgetArchivedSession(hostId, sessionId);
+  else {
+    Dialog.alert(
+      "Could not update the session",
+      errorDisplayMessage(result.error, m) ?? String(result.error),
+    );
+  }
+}
+
 export function ArchivedThreadsRouteScreen() {
-  const { hostsById: savedConnectionsById, listHosts } = useSolusWorkspace();
+  const hosts = useArchiveHosts();
+  const folders = useListened(solus.threads.changes, solus.threads.folders);
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<EnvironmentId | null>(null);
-  const [sortOrder, setSortOrder] = useState<ArchivedThreadSortOrder>("newest");
-  const environments = useMemo<ReadonlyArray<ArchivedThreadsHeaderEnvironment>>(
-    () =>
-      Arr.sort(
-        Object.values(savedConnectionsById).map((connection) => ({
-          environmentId: connection.environmentId,
-          label: connection.environmentLabel,
-        })),
-        Order.mapInput(Order.String, (environment: ArchivedThreadsHeaderEnvironment) =>
-          environment.label.toLocaleLowerCase(),
-        ),
-      ),
-    [savedConnectionsById],
+  const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
+  const [sortOrder, setSortOrder] = useState<ArchivedSessionSortOrder>("newest");
+  const connectedHostIds = useMemo(
+    () => hosts.filter((host) => host.isConnected).map((host) => host.hostId),
+    [hosts],
   );
-  const environmentLabels = useMemo(
-    () =>
-      Object.fromEntries(
-        environments.map((environment) => [environment.environmentId, environment.label]),
-      ),
-    [environments],
+  const hostLabels = useMemo(() => new Map(hosts.map((host) => [host.hostId, host.label])), [hosts]);
+  const folderTitles = useMemo(
+    () => new Map(folders.map((folder) => [folder.key, folder.folder.folderName])),
+    [folders],
   );
-  const connectedIds = useMemo(() => [...listHosts.connectedEnvironmentIds], [listHosts.connectedEnvironmentIds]);
-  const { error, isLoading, refresh, snapshots } = useArchivedThreadSnapshots(connectedIds);
+  const archived = useArchivedSessions(connectedHostIds);
   const groups = useMemo(
     () =>
-      buildArchivedThreadGroups({
-        snapshots,
-        environmentLabels,
-        environmentId: selectedEnvironmentId,
+      buildArchivedSessionGroups({
+        hosts: archived.hosts,
+        hostLabels,
+        folderTitles,
+        hostId: selectedHostId,
         searchQuery,
         sortOrder,
       }),
-    [environmentLabels, searchQuery, selectedEnvironmentId, snapshots, sortOrder],
+    [archived.hosts, folderTitles, hostLabels, searchQuery, selectedHostId, sortOrder],
   );
+  const refresh = useCallback(() => refreshArchivedSessions(connectedHostIds), [connectedHostIds]);
+  const error =
+    connectedHostIds.length === 0
+      ? "Connect to a host to see archived sessions."
+      : archived.hasFailed
+        ? "Failed to load archived threads."
+        : null;
   return (
     <ArchivedThreadsScreen
-      environments={environments}
-      error={connectedIds.length ? error : "Connect to a host to see archived sessions."}
+      hosts={hosts}
+      error={error}
       groups={groups}
-      isLoading={isLoading}
-      connectedHosts={listHosts.connectedEnvironmentIds}
-      onEnvironmentChange={setSelectedEnvironmentId}
+      isLoading={archived.isLoading}
+      onHostChange={setSelectedHostId}
       onRefresh={refresh}
       onSearchQueryChange={setSearchQuery}
       onSortOrderChange={setSortOrder}
-      onUnarchiveThread={async (thread) => {
-        if (await listActions.unarchiveThread(thread)) refresh();
-      }}
+      onUnarchive={unarchiveSession}
       searchQuery={searchQuery}
-      selectedEnvironmentId={selectedEnvironmentId}
+      selectedHostId={selectedHostId}
       sortOrder={sortOrder}
     />
   );

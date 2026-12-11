@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { SOLUS_API_AUDIENCE } from '@solus/contracts/uplink'
-import type { IpcContext, SessionCtx, SettingsCtx, StatusBarCtx } from '@solus/contracts/types'
+import { sessionContext } from '../../src/session-context'
 import { LabClient, LabRpcError } from '../../src/client'
 import { cloudModeScenario, type CloudScenarioContext } from '../../src/cloud-mode'
 import { removeHost } from '../../src/cloud-fixtures'
@@ -10,13 +10,6 @@ import { hostClient, localOwnerClient, registerHost, type SignedIn } from '../..
 
 
 const WORK_TITLE = 'Runner work from the mock agent'
-
-function promptContext(sessionId: string, cwd: string, organizationId: string): IpcContext {
-  const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: null, status: 'idle', workingDirectory: cwd, projectPath: cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null, organizationId }
-  const settings: Partial<SettingsCtx> = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
-  const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
-  return { session, settings, statusBar } as IpcContext
-}
 
 async function outcomeOf<T>(call: Promise<T>): Promise<string> {
   try {
@@ -59,8 +52,7 @@ export default cloudModeScenario('organization work: a cloud machine runs an org
   if (!registration) return
   const hostId = registration.hostId
   ctx.defer('alice removes the machine from her organization', async () => {
-    const removed = await removeHost(ctx.stack, alice, hostId)
-    if (removed !== 204 && removed !== 404) throw new Error(`Remove host answered ${removed}`)
+    await removeHost(ctx.stack, alice, hostId)
   })
   const local = localOwnerClient(host, persona)
   const localDial = await local.connect()
@@ -100,11 +92,11 @@ export default cloudModeScenario('organization work: a cloud machine runs an org
   mkdirSync(cwd, { recursive: true })
   const strayId = randomUUID()
   await member.rpc('watchSession', { sessionId: strayId })
-  const stray = await outcomeOf(member.rpc('prompt', promptContext(strayId, cwd, ctx.stack.organizations.elsewhere), { prompt: 'work for another organization', clientPromptId: `${strayId}-1` }))
+  const stray = await outcomeOf(member.rpc('prompt', sessionContext(cwd, { sessionId: strayId, organizationId: ctx.stack.organizations.elsewhere }), { prompt: 'work for another organization', clientPromptId: `${strayId}-1` }))
   ctx.check('a window that selected another organization is refused (ORGANIZATION_REQUIRED)', stray.startsWith('ORGANIZATION_REQUIRED:'), stray)
   const sessionId = randomUUID()
   await member.rpc('watchSession', { sessionId })
-  const sent = await outcomeOf(member.rpc('prompt', promptContext(sessionId, cwd, lab), { prompt: 'organization work __MOCK_AGENT_TOOLS__', clientPromptId: `${sessionId}-1` }))
+  const sent = await outcomeOf(member.rpc('prompt', sessionContext(cwd, { sessionId, organizationId: lab }), { prompt: 'organization work __MOCK_AGENT_TOOLS__', clientPromptId: `${sessionId}-1` }))
   ctx.check('the machine admits the turn for the organization', sent === 'ok', sent)
 
   ctx.step('bob reads what the agent made, on the Solus API')

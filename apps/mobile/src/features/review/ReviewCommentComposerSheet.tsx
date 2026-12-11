@@ -1,7 +1,6 @@
-import { useSessionController } from "../../solus/use-session-controller";
+import { useSessionController } from "../threads/use-session-controller";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { TextInputWrapper } from "expo-paste-input";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";
@@ -17,9 +16,8 @@ import { cn } from "../../lib/cn";
 import type { DraftComposerImageAttachment } from "../../lib/composerImages";
 import { convertPastedImagesToAttachments, pickComposerImages } from "../../lib/composerImages";
 import { useNativePaste } from "../../lib/useNativePaste";
-import { scheduleUnusedComposerAttachmentCleanup } from "../../state/use-composer-drafts";
-import { setPendingConnectionError } from "../../state/use-remote-environment-registry";
-import { appendReviewCommentToDraft } from "../../state/use-thread-composer-state";
+import { scheduleUnusedComposerAttachmentCleanup } from "../threads/composer-drafts";
+import { appendReviewCommentToDraft } from "../threads/review-comment-draft";
 import {
   clearReviewCommentTarget,
   formatReviewCommentContext,
@@ -38,8 +36,8 @@ const NO_HIGHLIGHTS: ReturnType<typeof highlightReviewSelectedLines> = {};
 
 type ReviewCommentComposerSheetProps = StaticScreenProps<{
   readonly draftKey?: string;
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
+  readonly environmentId: string;
+  readonly threadId: string;
 }>;
 
 export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProps) {
@@ -59,7 +57,6 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
     attachmentsRef.current = next;
     setAttachments(next);
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases owned image files when the sheet unmounts
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
@@ -141,7 +138,7 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
     const result = await pickComposerImages({ existingCount: attachmentsRef.current.length });
     appendImages(result.images);
     if (result.error && isMountedRef.current) {
-      setPendingConnectionError(result.error);
+      Dialog.alert(gt("Could not add image"), result.error);
     }
   }
 

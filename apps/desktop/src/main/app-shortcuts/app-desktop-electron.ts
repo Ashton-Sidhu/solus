@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, shell, systemPreferences, Tray, webContents, type NativeImage } from 'electron'
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, shell, systemPreferences, Tray, webContents, type NativeImage } from 'electron'
 import { existsSync } from 'fs'
 import { release } from 'os'
 import { z } from 'zod'
@@ -19,7 +19,6 @@ const log = createLogger('main', 'app-desktop')
 
 const LOGIN_ITEMS_SETTINGS_URL = 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension'
 const SCREEN_RECORDING_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
-const NOTIFICATIONS_KEPT = 20
 const TRAY_ICON_SIZE = 16
 
 export const SOLUS_LOGIN_ARGUMENT = '--solus-login'
@@ -102,7 +101,6 @@ export function createAppWindowsRuntime(deps: AppWindowsRuntimeDeps): AppWindows
 function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
   const { records, launchers, platform } = deps
   const isMac = platform.id === 'darwin'
-  const notifications: Notification[] = []
   let solusMenu: Menu | null = null
   let isAppMenuShown = false
   const windowMenus = new Map<BrowserWindow, Menu>()
@@ -247,14 +245,6 @@ function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
       deps.windows().togglePopover({ ...target, name }, page, tray && !tray.isDestroyed() ? tray.getBounds() : null)
     },
     closePopover: (target) => deps.windows().closePopover(target),
-    notify({ title, body, onClick }) {
-      if (!Notification.isSupported()) return
-      const notification = new Notification({ title, body })
-      notification.on('click', onClick)
-      notifications.push(notification)
-      if (notifications.length > NOTIFICATIONS_KEPT) notifications.shift()
-      notification.show()
-    },
     readClipboard: () => clipboard.readText(),
     async setOpenAtLogin(isOn) {
       const outcome = await platform.setOpenAtLogin(app, isOn, deps.loginItem)
@@ -316,7 +306,7 @@ function createAppDesktop(deps: AppDesktopElectronDeps): AppDesktopParts {
         return
       }
       const window = deps.windows().windowOf(target)
-      if (window) platform.setActivityBadge(app, window, count ?? 0, count ? `${window.getTitle()}: ${count}` : '')
+      if (window) platform.setBadge(app, window, count ?? 0, count ? `${window.getTitle()}: ${count}` : '')
     },
     grantsChanged: () => broadcast('solus:app-permissions-changed'),
   })

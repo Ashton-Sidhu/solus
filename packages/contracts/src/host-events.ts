@@ -53,7 +53,7 @@ import type { HostOrganizationsStatus } from './organization-scope'
 import type { UplinkStatus } from './uplink'
 import type { TailscaleServeStatus } from './host-api'
 import type { WorkReviewsChanged } from './work-review'
-import type { NotificationsChanged } from './notification-hub'
+import type { NotificationsChanged } from './notifications'
 import type { WorkLiveAwarenessEvent, WorkLiveStateEvent, WorkLiveUpdateEvent } from './work-live'
 import { z } from 'zod'
 
@@ -127,7 +127,7 @@ export interface HostEventMap {
   'connection.memberWorkspaceReady': { userId: string }
   'browser.pageChanged': { page: BrowserPage }
   'browser.pageClosed': { browserPageId: string }
-  'browser.surfaceRequested': { browserPageId: string; sessionId?: string }
+  'browser.surfaceRequested': { browserPageId: string; ownerKey: string | null; sessionId?: string }
   'browser.profilesChanged': { ownerKey: string; profiles: BrowserProfileSet }
   'device.stateChanged': { state: DeviceState }
   'host.sshProgress': SshAddProgress

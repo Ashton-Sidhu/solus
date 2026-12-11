@@ -1,15 +1,10 @@
-import {
-  createPreviewFramePainter,
-  createPreviewStreamClient,
-  previewStreamModifiers,
-  type PreviewStreamClient,
-  type PreviewStreamControl,
-  type PreviewStreamInput,
-  type PreviewStreamPointer,
-  type PreviewStreamViewport,
-} from "@t3tools/client-runtime/preview/server-browser-stream";
 
-import type { PreviewStreamConfiguration, PreviewStreamMessage } from "./preview-stream-document";
+
+import type {
+  PreviewStreamConfiguration,
+  PreviewStreamInput,
+  PreviewStreamMessage,
+} from "./preview-stream-document";
 
 declare global {
   interface Window {
@@ -22,28 +17,35 @@ interface PresentationVideo extends HTMLVideoElement {
   webkitPresentationMode?: string;
 }
 
-type WheelInput = Extract<PreviewStreamInput, { type: "wheel" }>;
-type MouseInput = Extract<PreviewStreamInput, { type: "mouse" }>;
-const mouseButton = (button: number): MouseInput["button"] =>
-  button === 0 ? "left" : button === 1 ? "middle" : button === 2 ? "right" : "none";
-
 const RESIZE_DEBOUNCE_MS = 150;
 const TAP_SLOP_PX = 8;
-const MULTI_CLICK_MS = 500;
-const MULTI_CLICK_SLOP_PX = 4;
 const WHEEL_LINE_PX = 16;
-const SCROLL_REPORT_PX = 24;
 const MAX_PIXEL_RATIO = 2;
 const PROBE_REUSE_PX = 24;
 const PROBE_REUSE_MS = 10_000;
-const SENTINEL = "\u200b";
-const AGENT_CURSOR_ACTIVE_MS = 700;
-const AGENT_CURSOR_SVG =
-  '<svg width="20" height="20" viewBox="0 0 24 24" fill="#fff" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></svg>';
+const SENTINEL = "​";
+const NAMED_KEYS = new Set([
+  "Enter",
+  "Tab",
+  "Escape",
+  "Backspace",
+  "Delete",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
 
 interface Viewer {
   readonly stop: () => void;
-  readonly command: (input: PreviewStreamInput) => void;
+  readonly frame: (seq: number, base64: string) => void;
+  readonly viewport: (width: number, height: number) => void;
+  readonly enabled: (value: boolean) => void;
+  readonly probeResult: (x: number, y: number, editable: boolean) => void;
   readonly togglePictureInPicture: () => void;
 }
 
@@ -54,8 +56,20 @@ export function stop() {
   activeViewer = null;
 }
 
-export function command(input: PreviewStreamInput) {
-  activeViewer?.command(input);
+export function frame(seq: number, base64: string) {
+  activeViewer?.frame(seq, base64);
+}
+
+export function viewport(width: number, height: number) {
+  activeViewer?.viewport(width, height);
+}
+
+export function enabled(value: boolean) {
+  activeViewer?.enabled(value);
+}
+
+export function probeResult(x: number, y: number, editable: boolean) {
+  activeViewer?.probeResult(x, y, editable);
 }
 
 export function pictureInPicture() {
@@ -73,35 +87,26 @@ export function start(configuration: PreviewStreamConfiguration) {
   const container = document.createElement("div");
   const canvas = document.createElement("canvas");
   canvas.setAttribute("role", "img");
-  canvas.setAttribute("aria-label", configuration.labels.page);
-  const agentCursor = document.createElement("div");
-  agentCursor.className = "agent-cursor";
-  agentCursor.setAttribute("aria-hidden", "true");
-  agentCursor.innerHTML = AGENT_CURSOR_SVG;
-  container.append(canvas, agentCursor);
+  canvas.setAttribute("aria-label", "Browser page");
+  container.append(canvas);
   const input = document.createElement("textarea");
-  input.setAttribute("aria-label", configuration.labels.pageInput);
+  input.setAttribute("aria-label", "Browser page input");
   input.autocapitalize = "off";
   input.autocomplete = "off";
   input.spellcheck = false;
   input.setAttribute("autocorrect", "off");
   input.disabled = true;
   document.body.replaceChildren(container, ...(interactive ? [input] : []));
+  const context = canvas.getContext("2d");
 
   let stopped = false;
   let streaming = false;
-  let viewport: PreviewStreamViewport | null = null;
+  let mayDrive = false;
+  let pageViewport: { width: number; height: number } | null = null;
   let size: { width: number; height: number } | null = null;
-  let cap: { width: number; height: number } | null = null;
-  let client: PreviewStreamClient | null = null;
-  let control: PreviewStreamControl | null = null;
   let resizeTimer: ReturnType<typeof setTimeout> | null = null;
   let wheelFrame: number | null = null;
-  let pendingWheel: WheelInput | null = null;
-  let mouseFrame: number | null = null;
-  let pendingMouse: MouseInput | null = null;
-  let mouseButtons = 0;
-  const mouseClicks = { left: 1, middle: 1, right: 1, none: 1 };
+  let pendingWheel: Extract<PreviewStreamInput, { kind: "scrollAt" }> | null = null;
   let probe: {
     readonly x: number;
     readonly y: number;
@@ -117,131 +122,54 @@ export function start(configuration: PreviewStreamConfiguration) {
     readonly time: number;
   } | null = null;
   let keySent = false;
-  let touch: {
-    start: PointerEvent;
-    last: PointerEvent;
-    panning: boolean;
-  } | null = null;
-  let lastTap: {
-    time: number;
-    x: number;
-    y: number;
-    count: number;
-    button: MouseInput["button"];
-  } | null = null;
+  let touch: { start: PointerEvent; last: PointerEvent; panning: boolean } | null = null;
 
-  const reportStatus = (status: "connecting" | "streaming") => {
-    streaming = status === "streaming";
-    post({ type: "status", status });
+  const send = (message: PreviewStreamInput) => {
+    if (mayDrive) post({ type: "input", input: message });
   };
-  const painter = createPreviewFramePainter(canvas, () => {
-    if (!streaming && !stopped) reportStatus("streaming");
-    sendPictureInPictureFrame();
-  });
-  const send = (message: PreviewStreamInput) => client?.send(message) ?? false;
   const clearInput = () => {
     if (wheelFrame !== null) cancelAnimationFrame(wheelFrame);
-    if (mouseFrame !== null) cancelAnimationFrame(mouseFrame);
-    wheelFrame = mouseFrame = null;
-    pendingWheel = pendingMouse = null;
-    mouseButtons = 0;
-    Object.assign(mouseClicks, { left: 1, middle: 1, right: 1, none: 1 });
-    probe = probeCache = touch = lastTap = null;
+    wheelFrame = null;
+    pendingWheel = null;
+    probe = probeCache = touch = null;
     keySent = false;
     input.value = SENTINEL;
     input.disabled = true;
     input.blur();
   };
 
-  const connect = () => {
-    if (client) reportStatus("connecting");
-    client?.stop();
-    control = null;
-    clearInput();
-    if (!cap || stopped) return;
-    const next = createPreviewStreamClient(
-      {
-        access: configuration.access,
-        threadId: configuration.threadId,
-        tabId: configuration.tabId,
-        maxWidth: cap.width,
-        maxHeight: cap.height,
-        interactive,
-      },
-      {
-        onFrame: (jpeg) => painter.paint(jpeg),
-        onPointer: showAgentCursor,
-        onClipboard: (text) => post({ type: "clipboard", text }),
-        onDownload: (download) => post({ type: "download", ...download }),
-        onFileChooser: (chooser) => post({ type: "fileChooser", chooser }),
-        onViewport: (page) => {
-          if (viewport?.width === page.width && viewport.height === page.height) return;
-          viewport = page;
-          post({ type: "viewport", width: page.width, height: page.height });
-        },
-        onProbe: (result) => {
-          if (control?.controller !== "you") return;
-          const current = probe;
-          if (!current || current.x !== result.x || current.y !== result.y) return;
-          probeCache = {
-            clientX: current.clientX,
-            clientY: current.clientY,
-            editable: result.editable,
-            time: performance.now(),
-          };
-          if (current.end === "touching") {
-            current.editable = result.editable;
-            return;
-          }
-          probe = null;
-          if (current.end === "panned") return;
-          if (current.end === "acted" && current.editable === result.editable) return;
-          if (result.editable) input.focus({ preventScroll: true });
-          else input.blur();
-        },
-        onControl: (nextControl) => {
-          const previous = control;
-          control = nextControl;
-          post({ type: "control", ...nextControl });
-          if (nextControl.controller === "you") agentCursor.style.opacity = "0";
-          if (nextControl.controller !== "you") clearInput();
-          else {
-            input.disabled = !interactive;
-            if (interactive && size && previous?.controller !== "you")
-              next.send({ type: "resize", ...size });
-          }
-        },
-        onConnectedChange: (connected) => {
-          if (!connected) {
-            control = null;
-            clearInput();
-            if (streaming) reportStatus("connecting");
-            return;
-          }
-        },
-        onUnauthorized: () => post({ type: "unauthorized" }),
-        onGone: () => post({ type: "gone" }),
-        onHostSetup: (setup) => post({ type: "hostSetup", ...setup }),
-      },
-    );
-    client = next;
+  const image = new Image();
+  const paint = (seq: number, base64: string) => {
+    if (stopped || !context) return;
+    image.onload = () => {
+      if (stopped) return;
+      if (canvas.width !== image.naturalWidth || canvas.height !== image.naturalHeight) {
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+      }
+      context.drawImage(image, 0, 0);
+      post({ type: "painted", seq });
+      if (!streaming) {
+        streaming = true;
+        post({ type: "status", status: "streaming" });
+      }
+      sendPictureInPictureFrame();
+    };
+    image.onerror = () => post({ type: "painted", seq });
+    image.src = `data:image/jpeg;base64,${base64}`;
   };
 
   const measure = () => {
     resizeTimer = null;
-    const rect = container.getBoundingClientRect();
-    if (rect.width < 1 || rect.height < 1) return;
-    const next = { width: Math.round(rect.width), height: Math.round(rect.height) };
+    const next = { width: Math.round(window.innerWidth), height: Math.round(window.innerHeight) };
+    if (next.width < 1 || next.height < 1) return;
     if (size?.width === next.width && size.height === next.height) return;
     size = next;
-    if (interactive) send({ type: "resize", ...next });
-    const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
-    const side = Math.max(next.width, next.height);
-    const width = Math.round((interactive ? next.width : side) * ratio);
-    const height = Math.round((interactive ? next.height : side) * ratio);
-    if (cap && cap.width >= width && cap.height >= height) return;
-    cap = { width: Math.max(width, cap?.width ?? 0), height: Math.max(height, cap?.height ?? 0) };
-    connect();
+    post({
+      type: "size",
+      ...next,
+      pixelRatio: Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO),
+    });
   };
   const observer = new ResizeObserver(() => {
     if (resizeTimer !== null) clearTimeout(resizeTimer);
@@ -260,129 +188,51 @@ export function start(configuration: PreviewStreamConfiguration) {
     visualViewport?.addEventListener("scroll", followVisualViewport);
   }
 
-  let agentCursorTimer: ReturnType<typeof setTimeout> | null = null;
-  const showAgentCursor = (pointer: PreviewStreamPointer) => {
-    if (!viewport || canvas.width === 0 || canvas.height === 0 || control?.controller === "you")
-      return;
-    const box = { width: canvas.clientWidth, height: canvas.clientHeight };
-    const fit = Math.min(box.width / canvas.width, box.height / canvas.height);
-    const width = canvas.width * fit;
-    const height = canvas.height * fit;
-    const left = (box.width - width) / 2 + (pointer.x * width) / viewport.width;
-    const top = (box.height - height) / 2 + (pointer.y * height) / viewport.height;
-    agentCursor.style.transform = `translate3d(${left}px, ${top}px, 0)`;
-    agentCursor.style.opacity = "1";
-    if (pointer.phase === "click") {
-      agentCursor.querySelector(".ping")?.remove();
-      const ping = document.createElement("span");
-      ping.className = "ping";
-      agentCursor.prepend(ping);
-    }
-    if (agentCursorTimer !== null) clearTimeout(agentCursorTimer);
-    agentCursorTimer = setTimeout(() => {
-      agentCursor.style.opacity = control?.controller === "agent" ? "0.35" : "0";
-    }, AGENT_CURSOR_ACTIVE_MS);
-  };
-
   const pagePoint = (clientX: number, clientY: number, clamp: boolean) => {
-    if (!viewport || canvas.width === 0 || canvas.height === 0 || control?.controller !== "you")
-      return null;
+    if (!mayDrive || !pageViewport || canvas.width === 0 || canvas.height === 0) return null;
     const rect = canvas.getBoundingClientRect();
     const fit = Math.min(rect.width / canvas.width, rect.height / canvas.height);
     const width = canvas.width * fit;
     const height = canvas.height * fit;
     if (!(width > 0 && height > 0)) return null;
-    const scale = viewport.width / width;
+    const scale = pageViewport.width / width;
     const x = (clientX - rect.left - (rect.width - width) / 2) * scale;
-    const y = (clientY - rect.top - (rect.height - height) / 2) * (viewport.height / height);
-    const inside = x >= 0 && y >= 0 && x <= viewport.width && y <= viewport.height;
+    const y = (clientY - rect.top - (rect.height - height) / 2) * (pageViewport.height / height);
+    const inside = x >= 0 && y >= 0 && x <= pageViewport.width && y <= pageViewport.height;
     if (!inside && !clamp) return null;
     return {
-      x: Math.min(Math.max(x, 0), viewport.width),
-      y: Math.min(Math.max(y, 0), viewport.height),
+      x: Math.round(Math.min(Math.max(x, 0), pageViewport.width)),
+      y: Math.round(Math.min(Math.max(y, 0), pageViewport.height)),
       scale,
     };
   };
 
-  let scrolled = 0;
   const flushWheel = () => {
     if (wheelFrame !== null) cancelAnimationFrame(wheelFrame);
     wheelFrame = null;
     const wheel = pendingWheel;
     pendingWheel = null;
-    if (!wheel) return;
-    send(wheel);
-    scrolled =
-      Math.sign(scrolled) === Math.sign(wheel.deltaY) ? scrolled + wheel.deltaY : wheel.deltaY;
-    if (Math.abs(scrolled) < SCROLL_REPORT_PX) return;
-    post({ type: "scroll", direction: scrolled > 0 ? "down" : "up" });
-    scrolled = 0;
+    if (wheel && wheel.deltaY !== 0) send(wheel);
   };
-  const queueWheel = (point: { x: number; y: number }, deltaX: number, deltaY: number) => {
+  const queueWheel = (point: { x: number; y: number }, deltaY: number) => {
     pendingWheel = {
-      type: "wheel",
+      kind: "scrollAt",
       x: point.x,
       y: point.y,
-      deltaX: (pendingWheel?.deltaX ?? 0) + deltaX,
-      deltaY: (pendingWheel?.deltaY ?? 0) + deltaY,
-      modifiers: 0,
+      deltaY: Math.round((pendingWheel?.deltaY ?? 0) + deltaY),
     };
     wheelFrame ??= requestAnimationFrame(flushWheel);
   };
 
-  const flushMouse = () => {
-    if (mouseFrame !== null) cancelAnimationFrame(mouseFrame);
-    mouseFrame = null;
-    if (pendingMouse) send(pendingMouse);
-    pendingMouse = null;
-  };
-  const countClick = (event: PointerEvent, button: MouseInput["button"]) => {
-    const last = lastTap;
-    const count =
-      last &&
-      last.button === button &&
-      event.timeStamp - last.time < MULTI_CLICK_MS &&
-      Math.hypot(event.clientX - last.x, event.clientY - last.y) < MULTI_CLICK_SLOP_PX
-        ? last.count + 1
-        : 1;
-    lastTap = { time: event.timeStamp, x: event.clientX, y: event.clientY, count, button };
-    return count;
-  };
-  const mouseInput = (
-    event: PointerEvent,
-    point: { x: number; y: number },
-    action: MouseInput["action"],
-    button: MouseInput["button"],
-    buttons = event.buttons,
-    clickCount = mouseClicks[button],
-  ): MouseInput => ({
-    type: "mouse",
-    action,
-    x: point.x,
-    y: point.y,
-    button,
-    buttons,
-    clickCount,
-    modifiers: previewStreamModifiers(event),
-  });
   const onPointerDown = (event: PointerEvent) => {
-    if (control?.controller !== "you") return;
-    if (!event.isPrimary) return;
+    if (!mayDrive || !event.isPrimary) return;
     event.preventDefault();
+    touch = { start: event, last: event, panning: false };
     if (event.pointerType !== "touch") {
-      const point = pagePoint(event.clientX, event.clientY, false);
-      if (!point) return;
       canvas.setPointerCapture(event.pointerId);
       input.focus({ preventScroll: true });
-      flushMouse();
-      flushWheel();
-      mouseButtons = event.buttons & 7;
-      const button = mouseButton(event.button);
-      mouseClicks[button] = countClick(event, button);
-      send(mouseInput(event, point, "down", button));
       return;
     }
-    touch = { start: event, last: event, panning: false };
     const point = pagePoint(event.clientX, event.clientY, false);
     if (!point) {
       probe = null;
@@ -401,39 +251,10 @@ export function start(configuration: PreviewStreamConfiguration) {
       editable: reuse ? cached.editable : null,
       end: "touching",
     };
-    send({ type: "probe", x: point.x, y: point.y });
+    post({ type: "probe", x: point.x, y: point.y });
   };
   const onPointerMove = (event: PointerEvent) => {
-    if (control?.controller !== "you") return;
-    if (event.pointerType !== "touch") {
-      const point = pagePoint(event.clientX, event.clientY, mouseButtons !== 0);
-      if (!point) return;
-      const changed = mouseButtons ^ (event.buttons & 7);
-      if (mouseButtons !== 0 && changed !== 0) {
-        flushMouse();
-        flushWheel();
-        for (const bit of [1, 2, 4]) {
-          if (!(changed & bit)) continue;
-          const button = bit === 1 ? "left" : bit === 2 ? "right" : "middle";
-          const down = (event.buttons & bit) !== 0;
-          mouseButtons ^= bit;
-          if (down) mouseClicks[button] = countClick(event, button);
-          send(mouseInput(event, point, down ? "down" : "up", button, mouseButtons));
-        }
-      }
-      const button =
-        mouseButtons & 1
-          ? "left"
-          : mouseButtons & 2
-            ? "right"
-            : mouseButtons & 4
-              ? "middle"
-              : "none";
-      pendingMouse = mouseInput(event, point, "move", button, event.buttons, 0);
-      mouseFrame ??= requestAnimationFrame(flushMouse);
-      return;
-    }
-    if (!touch || touch.start.pointerId !== event.pointerId) return;
+    if (!mayDrive || !touch || touch.start.pointerId !== event.pointerId) return;
     if (
       !touch.panning &&
       Math.hypot(event.clientX - touch.start.clientX, event.clientY - touch.start.clientY) <
@@ -442,56 +263,32 @@ export function start(configuration: PreviewStreamConfiguration) {
       return;
     }
     touch.panning = true;
-    const point = pagePoint(event.clientX, event.clientY, true);
-    if (point) {
-      queueWheel(
-        point,
-        (touch.last.clientX - event.clientX) * point.scale,
-        (touch.last.clientY - event.clientY) * point.scale,
-      );
+    if (event.pointerType === "touch") {
+      const point = pagePoint(event.clientX, event.clientY, true);
+      if (point) queueWheel(point, (touch.last.clientY - event.clientY) * point.scale);
     }
     touch.last = event;
   };
-  const releaseMouse = (event: PointerEvent, cancelled: boolean) => {
-    let buttons = mouseButtons;
-    if (buttons === 0) return;
-    mouseButtons = cancelled ? 0 : event.buttons & 7;
-    flushMouse();
-    flushWheel();
-    const point = pagePoint(event.clientX, event.clientY, true);
-    if (!point) return;
-    for (const bit of [1, 2, 4]) {
-      if (!(buttons & bit) || (mouseButtons & bit) !== 0) continue;
-      buttons &= ~bit;
-      const button = bit === 1 ? "left" : bit === 2 ? "right" : "middle";
-      send(mouseInput(event, point, "up", button, buttons));
-    }
-  };
   const onPointerEnd = (event: PointerEvent) => {
     const cancelled = event.type === "pointercancel";
-    if (event.pointerType !== "touch") {
-      releaseMouse(event, cancelled);
-      return;
-    }
     const ended = touch;
     if (!ended || ended.start.pointerId !== event.pointerId) return;
     touch = null;
     const answered = probe;
     if (cancelled || ended.panning) {
       if (answered) answered.end = "panned";
+      flushWheel();
       return;
     }
     const point = pagePoint(event.clientX, event.clientY, false);
     if (!point) return;
-    if (answered?.editable === true) input.focus({ preventScroll: true });
-    else if (answered?.editable === false) input.blur();
-    if (answered) answered.end = answered.editable === null ? "late" : "acted";
+    if (event.pointerType === "touch") {
+      if (answered?.editable === true) input.focus({ preventScroll: true });
+      else if (answered?.editable === false) input.blur();
+      if (answered) answered.end = answered.editable === null ? "late" : "acted";
+    }
     flushWheel();
-    const clickCount = countClick(event, "left");
-    const at = { x: point.x, y: point.y, modifiers: 0 };
-    send({ type: "mouse", action: "move", ...at, button: "none", buttons: 0, clickCount: 0 });
-    send({ type: "mouse", action: "down", ...at, button: "left", buttons: 1, clickCount });
-    send({ type: "mouse", action: "up", ...at, button: "left", buttons: 0, clickCount });
+    send({ kind: "clickAt", x: point.x, y: point.y });
   };
   const onWheel = (event: WheelEvent) => {
     const point = pagePoint(event.clientX, event.clientY, false);
@@ -501,72 +298,48 @@ export function start(configuration: PreviewStreamConfiguration) {
       event.deltaMode === WheelEvent.DOM_DELTA_LINE
         ? WHEEL_LINE_PX
         : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-          ? (viewport?.height ?? 0)
+          ? (pageViewport?.height ?? 0)
           : 1;
-    queueWheel(point, event.deltaX * unit, event.deltaY * unit);
+    queueWheel(point, event.deltaY * unit);
   };
   const preventDefault = (event: Event) => event.preventDefault();
 
-  const onKey = (action: "down" | "up", event: KeyboardEvent) => {
-    if (control?.controller !== "you") return;
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (!mayDrive) return;
     if (
       event.isComposing ||
       event.keyCode === 229 ||
       event.key === "Process" ||
       event.key === "Unidentified"
-    ) {
+    )
       return;
-    }
-    const shortcut = event.ctrlKey || event.metaKey;
-    if (shortcut && event.key.toLowerCase() === "v") return;
-    if (event.shiftKey && event.key === "Insert") return;
-    const text = shortcut
-      ? undefined
-      : [...event.key].length === 1
-        ? event.key
-        : event.key === "Enter"
-          ? "\r"
-          : undefined;
-    send({
-      type: "key",
-      action,
-      key: event.key,
-      code: event.code,
-      keyCode: event.keyCode,
-      ...(action === "down" && text !== undefined ? { text } : {}),
-      modifiers: previewStreamModifiers(event),
-    });
-    keySent =
-      action === "down" &&
-      !shortcut &&
-      (text !== undefined || event.key === "Backspace" || event.key === "Delete");
-    if (!shortcut) event.preventDefault();
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!NAMED_KEYS.has(event.key)) return;
+    send({ kind: "press", key: event.key });
+    keySent = event.key === "Backspace" || event.key === "Delete";
+    event.preventDefault();
   };
   const resetInput = () => {
     input.value = SENTINEL;
-    input.setSelectionRange(SENTINEL.length, SENTINEL.length);
-  };
-  const pressKey = (key: "Backspace" | "Delete", keyCode: number) => {
-    for (const action of ["down", "up"] as const) {
-      send({ type: "key", action, key, code: key, keyCode, modifiers: 0 });
-    }
+    if (document.activeElement === input) input.setSelectionRange(SENTINEL.length, SENTINEL.length);
   };
   const onInput = (event: Event) => {
     if (event instanceof InputEvent && event.isComposing) return;
     const inputType = event instanceof InputEvent ? event.inputType : "";
     if (keySent) keySent = false;
-    else if (inputType === "deleteContentBackward") pressKey("Backspace", 8);
-    else if (inputType === "deleteContentForward") pressKey("Delete", 46);
+    else if (inputType === "deleteContentBackward") send({ kind: "press", key: "Backspace" });
+    else if (inputType === "deleteContentForward") send({ kind: "press", key: "Delete" });
+    else if (inputType === "insertLineBreak") send({ kind: "press", key: "Enter" });
     else {
       const value = input.value;
       const text = value.startsWith(SENTINEL) ? value.slice(SENTINEL.length) : value;
-      if (text) send({ type: "text", text });
+      if (text) send({ kind: "insertText", text });
     }
     resetInput();
   };
   const onCompositionEnd = (event: CompositionEvent) => {
     const text = event.data.startsWith(SENTINEL) ? event.data.slice(SENTINEL.length) : event.data;
-    if (text) send({ type: "text", text });
+    if (text) send({ kind: "insertText", text });
     resetInput();
   };
 
@@ -578,8 +351,7 @@ export function start(configuration: PreviewStreamConfiguration) {
     canvas.addEventListener("wheel", onWheel, { passive: false });
     canvas.addEventListener("mousedown", preventDefault);
     canvas.addEventListener("contextmenu", preventDefault);
-    input.addEventListener("keydown", (event) => onKey("down", event));
-    input.addEventListener("keyup", (event) => onKey("up", event));
+    input.addEventListener("keydown", onKeyDown);
     input.addEventListener("input", onInput);
     input.addEventListener("compositionend", onCompositionEnd);
     input.addEventListener("focus", resetInput);
@@ -591,24 +363,25 @@ export function start(configuration: PreviewStreamConfiguration) {
   const videoPrototype: PresentationVideo = HTMLVideoElement.prototype;
   const pictureInPictureSupported =
     interactive &&
-    typeof canvas.captureStream === "function" &&
-    typeof CanvasCaptureMediaStreamTrack === "function" &&
-    ((document.pictureInPictureEnabled === true &&
-      typeof videoPrototype.requestPictureInPicture === "function") ||
-      typeof videoPrototype.webkitSetPresentationMode === "function");
+    "captureStream" in canvas &&
+    "CanvasCaptureMediaStreamTrack" in window &&
+    ((document.pictureInPictureEnabled === true && "requestPictureInPicture" in videoPrototype) ||
+      "webkitSetPresentationMode" in videoPrototype);
   let video: PresentationVideo | null = null;
   let track: CanvasCaptureMediaStreamTrack | null = null;
   const pictureInPictureActive = () =>
     video !== null &&
     (document.pictureInPictureElement === video ||
       video.webkitPresentationMode === "picture-in-picture");
-  const reportPictureInPicture = (detail?: string) =>
-    post({
+  const reportPictureInPicture = (detail?: string) => {
+    const message: PreviewStreamMessage = {
       type: "pictureInPicture",
       supported: pictureInPictureSupported,
       active: pictureInPictureActive(),
-      ...(detail ? { detail } : {}),
-    });
+    };
+    if (detail) message.detail = detail;
+    post(message);
+  };
   const sendPictureInPictureFrame = () => {
     if (video && (video.readyState === HTMLMediaElement.HAVE_NOTHING || pictureInPictureActive())) {
       track?.requestFrame();
@@ -645,16 +418,14 @@ export function start(configuration: PreviewStreamConfiguration) {
       return;
     }
     if (element.readyState === HTMLMediaElement.HAVE_NOTHING) {
-      reportPictureInPicture(configuration.labels.pictureInPictureNotReady);
+      reportPictureInPicture("The page has not shown yet. Try again in a moment.");
       return;
     }
     track?.requestFrame();
     canvas.getContext("2d")?.drawImage(canvas, 0, 0);
-    const fail = (error: unknown) => {
+    const fail = (error: Error) => {
       element.pause();
-      reportPictureInPicture(
-        error instanceof Error ? error.message : configuration.labels.pictureInPictureUnavailable,
-      );
+      reportPictureInPicture(error.message || "Picture in picture is unavailable.");
     };
     if (document.pictureInPictureEnabled) {
       const entering = element.requestPictureInPicture();
@@ -673,20 +444,41 @@ export function start(configuration: PreviewStreamConfiguration) {
       visualViewport?.removeEventListener("scroll", followVisualViewport);
       if (resizeTimer !== null) clearTimeout(resizeTimer);
       if (wheelFrame !== null) cancelAnimationFrame(wheelFrame);
-      if (mouseFrame !== null) cancelAnimationFrame(mouseFrame);
-      if (agentCursorTimer !== null) clearTimeout(agentCursorTimer);
-      painter.stop();
-      client?.stop();
-      client = null;
       track?.stop();
       if (video) video.srcObject = null;
     },
-    command: (message) => {
-      send(message);
+    frame: paint,
+    viewport: (width, height) => {
+      pageViewport = { width, height };
+    },
+    enabled: (value) => {
+      if (value === mayDrive) return;
+      mayDrive = value && interactive;
+      if (mayDrive) input.disabled = false;
+      else clearInput();
+    },
+    probeResult: (x, y, editable) => {
+      const current = probe;
+      if (!mayDrive || !current || current.x !== x || current.y !== y) return;
+      probeCache = {
+        clientX: current.clientX,
+        clientY: current.clientY,
+        editable,
+        time: performance.now(),
+      };
+      if (current.end === "touching") {
+        current.editable = editable;
+        return;
+      }
+      probe = null;
+      if (current.end === "panned") return;
+      if (current.end === "acted" && current.editable === editable) return;
+      if (editable) input.focus({ preventScroll: true });
+      else input.blur();
     },
     togglePictureInPicture,
   };
   window.addEventListener("pagehide", stop, { once: true });
-  reportStatus("connecting");
+  post({ type: "status", status: "connecting" });
   if (interactive) reportPictureInPicture();
 }

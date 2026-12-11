@@ -1,80 +1,54 @@
-
-
-
-
-
 import { z } from 'zod'
-import {
-  TURN_VOLUME_BUCKET_COUNT,
-  type MetricsGapCategory,
-  type MetricsSpanAttrs,
-  type MetricsTurnSortField,
-  type MetricsTurnStatus,
-  type MetricsTurnTrace,
-} from './observability-types'
+import { apiDatetimeSchema, apiPageSchema } from './api-fields'
+import { TURN_VOLUME_BUCKET_COUNT, type MetricsGapCategory, type MetricsTurnStatus } from './observability-types'
+import { pageCursorSchema, pageLimitSchema } from './solus-api/queries'
+import { workspaceInsightEventSchema, workspaceInsightIdSchema, workspaceInsightSpanSchema } from './solus-api/schemas'
 
-export const ORGANIZATION_INSIGHTS_MAX_PAGE_SIZE = 100
-
-const TURN_STATUSES = ['ok', 'error', 'interrupted'] as const satisfies readonly MetricsTurnStatus[]
-
-export const ORGANIZATION_INSIGHTS_SORT_FIELDS = [
-  'started_at',
-  'duration_ms',
-  'cost_usd',
-  'tokens',
-  'model',
-  'session_id',
-  'prompt',
-  'host',
-  'user',
-] as const satisfies readonly MetricsTurnSortField[]
+export const organizationInsightsTurnStatusSchema = z.enum(['ok', 'error', 'interrupted'] as const satisfies readonly MetricsTurnStatus[])
 
 const idSchema = z.string().min(1).max(128)
 
 const turnFilterFields = {
-  from: z.coerce.number(),
-  to: z.coerce.number(),
-  status: z.enum(TURN_STATUSES).optional(),
-  search: z.string().max(200).optional(),
-  hostId: idSchema.optional(),
-  userId: idSchema.optional(),
+  since: apiDatetimeSchema.meta({ description: 'The first start time, inclusive.' }),
+  until: apiDatetimeSchema.meta({ description: 'The last start time, exclusive.' }),
+  status: organizationInsightsTurnStatusSchema.optional().meta({ description: 'Only the turns with this status.' }),
+  search: z.string().max(200).optional().meta({ description: 'Words in the prompt, the session id, the model, the provider, or the person.' }),
+  hostId: idSchema.optional().meta({ description: 'Only the turns of this host.' }),
+  userId: idSchema.optional().meta({ description: 'Only the turns of this person.' }),
 }
 
-const orderedWindow = (filter: { from: number; to: number }) => filter.to > filter.from
-const orderedWindowIssue = { message: 'to must be after from', path: ['to'] }
+const orderedWindow = (filter: { since: string; until: string }) => Date.parse(filter.until) > Date.parse(filter.since)
+const orderedWindowIssue = { message: '`until` must be after `since`.', path: ['until'] }
 
-export const organizationInsightsFilterSchema = z.object(turnFilterFields).refine(orderedWindow, orderedWindowIssue)
-export type OrganizationInsightsFilter = z.infer<typeof organizationInsightsFilterSchema>
+export const organizationInsightsFilterSchema = z.strictObject(turnFilterFields).refine(orderedWindow, orderedWindowIssue)
+export type OrganizationInsightsFilter = z.input<typeof organizationInsightsFilterSchema>
 
-export const organizationInsightsPageRequestSchema = z
-  .object({
-    ...turnFilterFields,
-    pageIndex: z.coerce.number().int().nonnegative(),
-    pageSize: z.coerce.number().int().min(1).max(ORGANIZATION_INSIGHTS_MAX_PAGE_SIZE),
-    sortField: z.enum(ORGANIZATION_INSIGHTS_SORT_FIELDS),
-    sortDir: z.enum(['asc', 'desc']),
-  })
-  .refine(orderedWindow, orderedWindowIssue)
-export type OrganizationInsightsPageRequest = z.infer<typeof organizationInsightsPageRequestSchema>
+export const organizationInsightsSortSchema = z.enum([
+  'startedAt', 'durationMs', 'costUsd', 'tokens', 'model', 'sessionId', 'prompt', 'host', 'user',
+])
+export type OrganizationInsightsSort = z.infer<typeof organizationInsightsSortSchema>
 
-export const organizationInsightsTraceRequestSchema = z.object({
-  hostId: idSchema,
-  traceId: z.string().min(1).max(128),
-})
-export type OrganizationInsightsTraceRequest = z.infer<typeof organizationInsightsTraceRequestSchema>
-
+export const organizationInsightsPageRequestSchema = z.strictObject({
+  ...turnFilterFields,
+  limit: pageLimitSchema,
+  cursor: pageCursorSchema,
+  sort: organizationInsightsSortSchema.default('startedAt').meta({ description: 'The value that sorts the list.' }),
+  direction: z.enum(['asc', 'desc']).default('desc').meta({ description: 'The direction of the sort.' }),
+}).refine(orderedWindow, orderedWindowIssue)
+export type OrganizationInsightsPageRequest = Omit<z.input<typeof organizationInsightsPageRequestSchema>, 'limit'> & { limit?: number }
 
 export const organizationInsightsTurnSchema = z.object({
+  id: workspaceInsightIdSchema,
   traceId: z.string(),
   sessionId: z.string().nullable(),
-  startedAt: z.number(),
+  startedAt: apiDatetimeSchema,
   durationMs: z.number().nullable(),
   status: z.string(),
   model: z.string().nullable(),
   provider: z.string().nullable(),
   origin: z.string().nullable(),
   promptSource: z.string().nullable(),
-  prompt: z.string(),
+  prompt: z.string().meta({ description: 'The first 200 characters of the prompt.' }),
   taskTitle: z.string().nullable(),
   costUsd: z.number().nullable(),
   inputTokens: z.number().nullable(),
@@ -83,14 +57,10 @@ export const organizationInsightsTurnSchema = z.object({
   hostId: z.string(),
   hostname: z.string().nullable(),
   userEmail: z.string().nullable(),
-})
+}).meta({ description: 'One agent turn. A cost or a count that is not known is null.' })
 export type OrganizationInsightsTurn = z.infer<typeof organizationInsightsTurnSchema>
 
-export const organizationInsightsPageSchema = z.object({
-  rows: z.array(organizationInsightsTurnSchema),
-  pageIndex: z.number().int().nonnegative(),
-  pageSize: z.number().int().positive(),
-})
+export const organizationInsightsPageSchema = apiPageSchema(organizationInsightsTurnSchema)
 export type OrganizationInsightsPage = z.infer<typeof organizationInsightsPageSchema>
 
 export const organizationInsightsChoiceSchema = z.object({
@@ -101,7 +71,7 @@ export const organizationInsightsChoiceSchema = z.object({
 export type OrganizationInsightsChoice = z.infer<typeof organizationInsightsChoiceSchema>
 
 export const organizationInsightsSummarySchema = z.object({
-  totalRows: z.number().int().nonnegative(),
+  totalCount: z.number().int().nonnegative(),
   statusCounts: z.object({ ok: z.number(), error: z.number(), interrupted: z.number() }),
   stats: z.object({
     counted: z.number(),
@@ -113,8 +83,8 @@ export const organizationInsightsSummarySchema = z.object({
   }),
   volume: z.array(
     z.object({
-      at: z.number(),
-      endAt: z.number(),
+      startedAt: apiDatetimeSchema,
+      endedAt: apiDatetimeSchema,
       total: z.number(),
       claudeCode: z.number(),
       codex: z.number(),
@@ -139,75 +109,20 @@ const GAP_CATEGORIES = [
   'provider_wait',
 ] as const satisfies readonly MetricsGapCategory[]
 
-const anyObject = z.looseObject({})
-const spanAttributesSchema = z.custom<MetricsSpanAttrs>((value) => anyObject.safeParse(value).success)
+export const organizationInsightsGapSchema = z.object({
+  category: z.enum(GAP_CATEGORIES),
+  startedAt: apiDatetimeSchema,
+  endedAt: apiDatetimeSchema,
+  durationMs: z.number(),
+}).meta({ description: 'A time in the turn when no step ran.' })
 
-const traceSchema = z.object({
-  traceId: z.string(),
-  spans: z.array(
-    z.object({
-      spanId: z.string(),
-      parentSpanId: z.string().nullable(),
-      traceId: z.string(),
-      kind: z.string(),
-      name: z.string(),
-      service: z.string(),
-      sessionId: z.string().nullable(),
-      provider: z.string().nullable(),
-      model: z.string().nullable(),
-      projectRoot: z.string().nullable(),
-      origin: z.string().nullable(),
-      startedAt: z.number(),
-      endedAt: z.number().nullable(),
-      durationMs: z.number().nullable(),
-      status: z.string(),
-      attrs: spanAttributesSchema,
-      hostId: z.string().nullable().optional(),
-    }),
-  ),
-  logEvents: z.array(
-    z.object({
-      traceId: z.string(),
-      spanId: z.string(),
-      occurredAt: z.number(),
-      level: z.enum(['debug', 'info', 'warn', 'error']),
-      name: z.string(),
-      tag: z.string(),
-      file: z.string(),
-      attrs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
-    }),
-  ),
+export const organizationInsightsTurnDetailSchema = organizationInsightsTurnSchema.extend({
+  spans: z.array(workspaceInsightSpanSchema),
+  events: z.array(workspaceInsightEventSchema),
+  gaps: z.array(organizationInsightsGapSchema),
   providerWaitMs: z.number().nullable(),
-  gapSegments: z.array(
-    z.object({ category: z.enum(GAP_CATEGORIES), startedAt: z.number(), endedAt: z.number(), durationMs: z.number() }),
-  ),
-}) satisfies z.ZodType<MetricsTurnTrace>
-
-export const organizationInsightsTraceSchema = z.object({
-  turn: organizationInsightsTurnSchema,
-  trace: traceSchema,
-})
-export type OrganizationInsightsTrace = z.infer<typeof organizationInsightsTraceSchema>
-
-
-const base = (organizationId: string): string => `/v1/orgs/${encodeURIComponent(organizationId)}/insights`
-
-function query(values: { [name: string]: string | number | undefined }): string {
-  const params = new URLSearchParams()
-  for (const [name, value] of Object.entries(values)) {
-    if (value !== undefined && value !== '') params.set(name, String(value))
-  }
-  return params.toString()
-}
-
-export const organizationInsightsSummaryPath = (organizationId: string, filter: OrganizationInsightsFilter): string =>
-  `${base(organizationId)}/summary?${query(filter)}`
-
-export const organizationInsightsTurnsPath = (organizationId: string, request: OrganizationInsightsPageRequest): string =>
-  `${base(organizationId)}/turns?${query(request)}`
-
-export const organizationInsightsTracePath = (organizationId: string, request: OrganizationInsightsTraceRequest): string =>
-  `${base(organizationId)}/trace?${query(request)}`
+}).meta({ description: 'One agent turn with all its steps, log entries, and times when no step ran.' })
+export type OrganizationInsightsTurnDetail = z.infer<typeof organizationInsightsTurnDetailSchema>
 
 export const organizationInsightsPagePath = (organizationId: string): string =>
   `/insights/org/${encodeURIComponent(organizationId)}`

@@ -9,7 +9,7 @@ import type { LinkReadiness } from '@solus/client-core/host-readiness'
 
 type SolusApi = HostApi
 type ReviewScope = 'branch'
-type ReadyListener = (serverId: string, event: ReviewGuideStatusEvent) => void
+type ChangeListener = (serverId: string, event: ReviewGuideStatusEvent) => void
 type ConnectionListener = (serverId: string, readiness: LinkReadiness, attempt: number) => void
 
 interface TrackedGuide {
@@ -111,8 +111,7 @@ export class ReviewGuideStore {
   private loadErrors = new SvelteMap<string, string>()
   private disconnectedServers = new SvelteSet<string>()
   private connectionUnsubscribe: (() => void) | null = null
-  private readyListeners = new Set<ReadyListener>()
-  private changeListeners = new Set<ReadyListener>()
+  private changeListeners = new Set<ChangeListener>()
   private openedReadyEventsByServer = new SvelteMap<string, SvelteSet<string>>()
 
   constructor(
@@ -140,21 +139,10 @@ export class ReviewGuideStore {
       }
       for (const [ctx, { api, guides }] of listedProbes) void this.loadPrs(api, host, ctx, guides)
     })
-    this.eventsFor(serverId).subscribe('review.guideStatusChanged', (event) => {
-      const previous = this.statusesByServer.get(serverId)?.get(statusKey(event))
-      if (!this.set(serverId, event)) return
-      if (event.status === 'ready' && (previous?.status !== 'ready' || previous.generatedAt !== event.generatedAt)) {
-        for (const listener of this.readyListeners) listener(serverId, event)
-      }
-    })
+    this.eventsFor(serverId).subscribe('review.guideStatusChanged', (event) => { this.set(serverId, event) })
   }
 
-  onReady(listener: ReadyListener): () => void {
-    this.readyListeners.add(listener)
-    return () => this.readyListeners.delete(listener)
-  }
-
-  onChange(listener: ReadyListener): () => void {
+  onChange(listener: ChangeListener): () => void {
     this.changeListeners.add(listener)
     return () => this.changeListeners.delete(listener)
   }

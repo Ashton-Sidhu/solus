@@ -31,6 +31,7 @@ import { userKey } from '@solus/contracts/user'
 import type { AccessRevocation } from '@solus/contracts/access-revocation'
 import { Revocations, revocationNames } from './admission/revocations'
 import { actorFor } from './admission/actor'
+import { RECORD_READS_DECIDED_IN_QUERY } from './admission/access-policy'
 import { SessionRooms } from './transport/solus-api/session-rooms'
 import { createWorkspaceOperations } from './data/workspace/service'
 import { applyRunnerDelivery } from './sync/runner-intake'
@@ -96,7 +97,7 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
   const shares = new ShareManager({ db })
   const server = new SolusServer()
   server.useRoles(new Set(['collaboration']))
-  server.useResourceAccess(shares, SESSION_READS_DECIDED_IN_QUERY)
+  server.useResourceAccess(shares, new Set([...SESSION_READS_DECIDED_IN_QUERY, ...RECORD_READS_DECIDED_IN_QUERY]))
   let socket: ReturnType<typeof attachWebSocketTransport> | undefined
   const sessionRooms = new SessionRooms(clientId => socket?.principalOf(clientId), async (principal, sessionId) => !!await readVisibleSessionRecord(actorFor(principal), sessionId))
   const clients = new ClientEventRegistry(async (clientId, event) => {

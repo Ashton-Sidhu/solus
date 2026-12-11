@@ -3,7 +3,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+import { settle } from "@solus-mobile/lib/settle";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -65,7 +65,7 @@ function AppSettingsSection() {
   async function checkForUpdate() {
     if (updateInFlight.current) return;
     updateInFlight.current = true;
-    await settlePromise(() =>
+    await settle(() =>
       runAppUpdateCheck({
         applyMode: "immediate",
         onFailure: (message) => Dialog.alert(gt("Update failed"), message),
@@ -124,11 +124,6 @@ function AppSettingsSection() {
 
   return (
     <SettingsSection title={gt("App", { $context: "settings section about this mobile app" })}>
-      <SettingsRow
-        icon="internaldrive"
-        label={gt("Client Storage")}
-        target="SettingsClientStorage"
-      />
       <SettingsRow icon="stethoscope" label={gt("Diagnostics")} target="SettingsDiagnostics" />
       <SettingsRow
         icon="doc.on.doc"

@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { httpClient } from '@solus/client-core/http-request'
+import { cloudApi, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
 import type { FetchLike } from '../admission/access-tokens'
 import { DelegationError, type Delegations } from '../sync/delegations'
 import { cloudOrganizationId } from '../host/machine-kind'
@@ -63,24 +65,13 @@ function ownTokenClaimsOf(token: string): z.infer<typeof ownTokenClaimsSchema> |
 export class AccountReads {
   constructor(private readonly deps: AccountReadsDeps) {}
 
-  async fetch(userId: string, organizationId: string | null, path: string, init: RequestInit = {}): Promise<Response | AccountReadRefusal> {
+  async cloud(userId: string, organizationId: string | null): Promise<SolusCloudApi | AccountReadRefusal> {
     const origin = this.deps.origin()
     if (!origin) return NOT_LINKED
     const own = this.deps.ownToken?.(userId)
     const bearer = own ? { token: own } : await this.delegatedToken(userId, organizationId ?? cloudOrganizationId())
     if ('refused' in bearer) return bearer
-    const headers = new Headers(init.headers)
-    headers.set('authorization', `Bearer ${bearer.token}`)
-    try {
-      return await (this.deps.fetchImpl ?? fetch)(new URL(path, origin).toString(), {
-        ...init,
-        headers,
-        redirect: 'error',
-        signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      })
-    } catch (error) {
-      return { refused: 'UNREACHABLE', message: `Solus Cloud is unreachable: ${error instanceof Error ? error.message : String(error)}` }
-    }
+    return cloudApi(httpClient({ baseUrl: origin, token: async () => bearer.token, timeoutMs: REQUEST_TIMEOUT_MS, redirect: 'error', fetch: this.deps.fetchImpl }))
   }
 
   private async delegatedToken(userId: string, organizationId: string | null): Promise<{ token: string } | AccountReadRefusal> {

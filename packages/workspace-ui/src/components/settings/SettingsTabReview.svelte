@@ -9,11 +9,14 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Switch } from "../ui/switch";
   import { Button } from "../ui/button";
-  import EditorField from "../code-editor/EditorField.svelte";
+  import { MAX_INSTRUCTIONS } from "@solus/contracts/settings";
+  import SavedTextField from "../code-editor/SavedTextField.svelte";
+  import { savedOrProblem } from "./lib/unsaved-settings";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import { managedSetting } from "./policy/managed-setting.svelte";
   import SavedLensesSetting from "./SavedLensesSetting.svelte";
+  import SavedReviewsSetting from "./SavedReviewsSetting.svelte";
   import { hostSettingsStore } from "../../contexts/app/host-settings.store.svelte";
 
   interface Props {
@@ -210,6 +213,10 @@
   </SettingsRow>
 </SettingsSection>
 
+<SettingsSection {...settingsDefinitions["review.section-agent-reviews"]} visible={isVisible("review-saved-reviews")}>
+  <SavedReviewsSetting />
+</SettingsSection>
+
 <SettingsSection {...settingsDefinitions["review.section-customization"]} visible={isVisible("review-instructions")}>
   <SettingsRow
     {...settingsDefinitions["review.review-instructions"]}
@@ -217,11 +224,13 @@
     visible={isVisible("review-instructions")}
   >
     {#snippet body()}
-      <EditorField language="markdown"
+      <SavedTextField
+        draftKey="settings/review-guide-instructions"
+        language="markdown"
         label="Review guide instructions"
         value={theme.reviewGuideInstructions}
-        onChange={(value) => theme.setPersonal("reviewGuideInstructions", value)}
-        onBlur={() => requestInputFocus()}
+        onSave={(text) => savedOrProblem(theme.setPersonal("reviewGuideInstructions", text))}
+        maxLength={MAX_INSTRUCTIONS}
         placeholder="Focus on data flow, call out migration risks, and group tests with the behavior they verify."
       />
     {/snippet}
@@ -229,14 +238,7 @@
 </SettingsSection>
 
 <SettingsSection {...settingsDefinitions["review.section-lenses"]} visible={isVisible("review-lenses")}>
-  <SettingsRow
-    {...settingsDefinitions["review.review-lenses"]}
-    visible={isVisible("review-lenses")}
-  >
-    {#snippet body()}
-      <SavedLensesSetting />
-    {/snippet}
-  </SettingsRow>
+  <SavedLensesSetting />
 </SettingsSection>
 
 {#if !anyVisible}

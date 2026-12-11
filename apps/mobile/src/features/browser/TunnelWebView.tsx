@@ -1,12 +1,11 @@
-import type { EnvironmentId } from "@t3tools/contracts";
 import type { BrowserNavigateOp } from "@solus/contracts/browser-types";
 import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { View, type ViewProps } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { useListened } from "@solus-mobile/app/app-context";
-import { solus } from "../../solus/runtime";
+import { solus } from "../../runtime";
 import { useAppForeground } from "../../lib/appState";
-import { PreviewStreamWebView } from "../../solus/browser/PreviewStreamWebView";
+import { PreviewStreamWebView } from "./PreviewStreamWebView";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 
 export interface TunnelNavigation {
@@ -39,7 +38,7 @@ export function TunnelWebView({
   topInset,
   ...props
 }: ViewProps & {
-  readonly environmentId: EnvironmentId;
+  readonly environmentId: string;
   readonly url: string;
   readonly ref?: Ref<TunnelWebViewRef>;
   readonly onNavigationChange: (navigation: TunnelNavigation) => void;

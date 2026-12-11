@@ -1,9 +1,9 @@
-import type { WorkspaceError } from '@solus/contracts/solus-api'
+import type { SolusApiErrorCode } from '@solus/contracts/solus-api'
 
 export class SolusApiError extends Error {
   constructor(
-    readonly status: 400 | 401 | 403 | 404 | 409 | 412 | 413 | 429 | 500 | 503,
-    readonly code: WorkspaceError['error']['code'],
+    readonly status: 400 | 401 | 403 | 404 | 409 | 412 | 413 | 428 | 429 | 500 | 501 | 503,
+    readonly code: SolusApiErrorCode,
     message: string,
     readonly retryAfter?: number,
   ) {

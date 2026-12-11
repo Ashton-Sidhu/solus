@@ -38,6 +38,7 @@ import { createLogger } from '../logger'
 import { ResponseReceiptBudget, ResponseReceiptCache } from './response-receipt-cache'
 import type { z } from 'zod'
 import { couldBeForgedByWebPage, isProxiedRequest } from './web-page-requests'
+import { refuseUpgrade } from './upgrade-refusal'
 
 const log = createLogger('main', 'ws-transport')
 const STREAM_TTL_MS = 6 * 60_000
@@ -100,6 +101,17 @@ interface Connection {
   connectedAt: number
 }
 
+const serializedEventPayloads = new WeakMap<HostEvent, string>()
+
+function serializedEventPayload(event: HostEvent): string {
+  let json = serializedEventPayloads.get(event)
+  if (json === undefined) {
+    json = JSON.stringify(event)
+    serializedEventPayloads.set(event, json)
+  }
+  return json
+}
+
 class ClientEventLog {
   readonly epoch = randomBytes(8).toString('hex')
   private seq = 0
@@ -111,7 +123,7 @@ class ClientEventLog {
 
   append(event: HostEvent): string {
     const seq = ++this.seq
-    const frame = JSON.stringify({ t: 'event', seq, event } satisfies ServerFrameInput)
+    const frame = `{"t":"event","seq":${seq},"event":${serializedEventPayload(event)}}`
     const at = Date.now()
     this.entries.push({ seq, at, frame })
     while (this.entries.length > MAX_REPLAY_EVENTS || (this.entries[0] && this.entries[0].at < at - STREAM_TTL_MS)) this.entries.shift()
@@ -184,11 +196,11 @@ export function attachWebSocketTransport(
 
   const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
     if (opts.allowRemoteAddress?.(request.socket.remoteAddress) === false) {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+      refuseUpgrade(socket, 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return
     }
     if (opts.isVerifyingUpdate?.()) {
-      socket.end('HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\n\r\n')
+      refuseUpgrade(socket, 'HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\n\r\n')
       return
     }
     if (opts.isTunnelRequest?.(request)) request.headers[VIA_TUNNEL_HEADER] = '1'

@@ -10,7 +10,7 @@ import type {
   MetricsTurnVolumeBucket,
 } from '@solus/contracts/observability-types'
 import { TURN_VOLUME_BUCKET_COUNT } from '@solus/contracts/observability-types'
-import { getReadOnlyMetricsDb } from './metrics-db'
+import { readMetrics, type MetricsRead, type MetricsRow } from './metrics-reader'
 import { runCompiledSql } from './sql-guard'
 import type { InsightFilter } from './visibility'
 
@@ -53,42 +53,6 @@ const SORT_SQL = {
 interface WhereClause {
   sql: string
   params: Array<string | number>
-}
-
-interface HostRow {
-  host_id: string | null
-  hostname: string | null
-  count: number
-}
-
-interface CountRow {
-  total: number
-}
-
-interface StatusRow {
-  ok: number
-  error: number
-  interrupted: number
-}
-
-interface StatsRow {
-  counted: number
-  failed: number
-  total_cost_usd: number | null
-  costed_count: number
-  p50_duration_ms: number | null
-  p95_duration_ms: number | null
-}
-
-interface VolumeRow {
-  bucket_index: number
-  total: number
-  claude_code: number
-  codex: number
-  antigravity: number
-  unknown_provider: number
-  cost_usd: number
-  costed_count: number
 }
 
 function normalizedFilter<Filter extends MetricsTurnFilter>(filter: Filter): Filter {
@@ -149,24 +113,22 @@ function whereClause(request: MetricsTurnFilter, visible: InsightFilter, include
   return { sql: conditions.join(' AND '), params }
 }
 
-function countRows(where: WhereClause): number {
-  const rawRow: unknown = getReadOnlyMetricsDb()
-    .prepare(`SELECT COUNT(*) AS total FROM turns WHERE ${where.sql}`)
-    .get(...where.params)
-  const row = rawRow as CountRow
-  return Number(row.total)
+function countRead(where: WhereClause): MetricsRead {
+  return { sql: `SELECT COUNT(*) AS total FROM turns WHERE ${where.sql}`, params: where.params }
 }
 
-function statusCounts(where: WhereClause): MetricsTurnStatusCounts {
-  const rawRow: unknown = getReadOnlyMetricsDb().prepare(`
+function statusCountsRead(where: WhereClause): MetricsRead {
+  return { sql: `
     SELECT
       SUM(CASE WHEN status = 'ok' THEN 1 ELSE 0 END) AS ok,
       SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS error,
       SUM(CASE WHEN status = 'interrupted' THEN 1 ELSE 0 END) AS interrupted
     FROM turns
     WHERE ${where.sql}
-  `).get(...where.params)
-  const row = rawRow as StatusRow
+  `, params: where.params }
+}
+
+function toStatusCounts(row: MetricsRow): MetricsTurnStatusCounts {
   return {
     ok: Number(row.ok ?? 0),
     error: Number(row.error ?? 0),
@@ -174,8 +136,8 @@ function statusCounts(where: WhereClause): MetricsTurnStatusCounts {
   }
 }
 
-function stats(where: WhereClause): MetricsTurnStats {
-  const rawRow: unknown = getReadOnlyMetricsDb().prepare(`
+function statsRead(where: WhereClause): MetricsRead {
+  return { sql: `
     WITH filtered AS (
       SELECT status, cost_usd, duration_ms
       FROM turns
@@ -198,8 +160,10 @@ function stats(where: WhereClause): MetricsTurnStats {
       (SELECT duration_ms FROM ranked
         WHERE duration_count >= 4
           AND rank = CAST(duration_count * 0.95 AS INTEGER) + 1 LIMIT 1) AS p95_duration_ms
-  `).get(...where.params)
-  const row = rawRow as StatsRow
+  `, params: where.params }
+}
+
+function toStats(row: MetricsRow): MetricsTurnStats {
   const counted = Number(row.counted ?? 0)
   const failed = Number(row.failed ?? 0)
   return {
@@ -212,9 +176,8 @@ function stats(where: WhereClause): MetricsTurnStats {
   }
 }
 
-function volume(where: WhereClause, from: number, to: number): MetricsTurnVolumeBucket[] {
-  const width = (to - from) / TURN_VOLUME_BUCKET_COUNT
-  const rawRows: unknown = getReadOnlyMetricsDb().prepare(`
+function volumeRead(where: WhereClause, from: number, to: number): MetricsRead {
+  return { sql: `
     SELECT
       MIN(${TURN_VOLUME_BUCKET_COUNT - 1}, CAST((started_at - ?) / ? AS INTEGER)) AS bucket_index,
       COUNT(*) AS total,
@@ -228,8 +191,11 @@ function volume(where: WhereClause, from: number, to: number): MetricsTurnVolume
     WHERE ${where.sql}
     GROUP BY bucket_index
     ORDER BY bucket_index
-  `).all(from, width, ...where.params)
-  const rows = rawRows as VolumeRow[]
+  `, params: [from, (to - from) / TURN_VOLUME_BUCKET_COUNT, ...where.params] }
+}
+
+function toVolume(rows: MetricsRow[], from: number, to: number): MetricsTurnVolumeBucket[] {
+  const width = (to - from) / TURN_VOLUME_BUCKET_COUNT
   return rows.map((row) => ({
     at: from + Number(row.bucket_index) * width,
     endAt: from + (Number(row.bucket_index) + 1) * width,
@@ -243,43 +209,59 @@ function volume(where: WhereClause, from: number, to: number): MetricsTurnVolume
   }))
 }
 
-function hosts(where: WhereClause): MetricsTurnHost[] {
-  const rawRows: unknown = getReadOnlyMetricsDb().prepare(`
+function hostsRead(where: WhereClause): MetricsRead {
+  return { sql: `
     SELECT host_id, MAX(hostname) AS hostname, COUNT(*) AS count
     FROM turns
     WHERE ${where.sql}
     GROUP BY host_id
     ORDER BY count DESC, host_id IS NOT NULL, host_id
-  `).all(...where.params)
-  const rows = rawRows as HostRow[]
-  return rows.map((row) => ({ hostId: row.host_id, hostname: row.hostname, count: Number(row.count) }))
+  `, params: where.params }
 }
 
-export function turnPage(input: MetricsTurnPageRequest, visible: InsightFilter): MetricsTurnPageResult {
+function toHosts(rows: MetricsRow[]): MetricsTurnHost[] {
+  return rows.map((row) => ({
+    hostId: row.host_id === null ? null : String(row.host_id),
+    hostname: row.hostname === null ? null : String(row.hostname),
+    count: Number(row.count),
+  }))
+}
+
+export async function turnPage(input: MetricsTurnPageRequest, visible: InsightFilter): Promise<MetricsTurnPageResult> {
   const request = normalizedRequest(input)
   const where = whereClause(request, visible, true)
-  const lastPage = Math.max(0, Math.ceil(countRows(where) / request.pageSize) - 1)
-  const pageIndex = Math.min(request.pageIndex, lastPage)
   const sortSql = SORT_SQL[request.sort.field]
   const direction = request.sort.dir.toUpperCase()
-  const page = runCompiledSql(`
+  const readPage = (pageIndex: number) => runCompiledSql(`
     SELECT ${TURN_COLUMNS.join(', ')}
     FROM turns
     WHERE ${where.sql}
     ORDER BY ${sortSql} ${direction}, started_at DESC, span_id DESC
     LIMIT ? OFFSET ?
   `, [...where.params, request.pageSize, pageIndex * request.pageSize], 'turns')
-  return { page, pageIndex, pageSize: request.pageSize }
+  const page = await readPage(request.pageIndex)
+  if (page.rows.length > 0 || request.pageIndex === 0) return { page, pageIndex: request.pageIndex, pageSize: request.pageSize }
+  const [count] = await readMetrics([countRead(where)])
+  const lastPage = Math.max(0, Math.ceil(Number(count.rows[0].total) / request.pageSize) - 1)
+  return { page: await readPage(lastPage), pageIndex: lastPage, pageSize: request.pageSize }
 }
 
-export function turnListingSummary(input: MetricsTurnFilter, visible: InsightFilter): Omit<MetricsTurnListingSummary, 'pull'> {
+export async function turnListingSummary(input: MetricsTurnFilter, visible: InsightFilter): Promise<Omit<MetricsTurnListingSummary, 'pull'>> {
   const filter = normalizedFilter(input)
+  const { from, to } = filter.timeRange
   const filteredWhere = whereClause(filter, visible, true)
+  const [count, statusCounts, stats, volume, hosts] = await readMetrics([
+    countRead(filteredWhere),
+    statusCountsRead(whereClause(filter, visible, false)),
+    statsRead(filteredWhere),
+    volumeRead(filteredWhere, from, to),
+    hostsRead(whereClause(filter, visible, false, false)),
+  ])
   return {
-    totalRows: countRows(filteredWhere),
-    statusCounts: statusCounts(whereClause(filter, visible, false)),
-    stats: stats(filteredWhere),
-    volume: volume(filteredWhere, filter.timeRange.from, filter.timeRange.to),
-    hosts: hosts(whereClause(filter, visible, false, false)),
+    totalRows: Number(count.rows[0].total),
+    statusCounts: toStatusCounts(statusCounts.rows[0]),
+    stats: toStats(stats.rows[0]),
+    volume: toVolume(volume.rows, from, to),
+    hosts: toHosts(hosts.rows),
   }
 }

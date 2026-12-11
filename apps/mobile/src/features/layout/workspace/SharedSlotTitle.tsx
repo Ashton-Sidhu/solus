@@ -1,5 +1,5 @@
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { hiddenNavigationTabsPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { Platform, Pressable } from "react-native";
 
@@ -7,7 +7,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Menu } from "../../../components/ui/Menu";
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
-import { mobilePreferencesAtom } from "../../../state/preferences";
+import { solus } from "../../../runtime";
 import {
   isSharedSlotTab,
   resolveHiddenNavigationTabs,
@@ -25,9 +25,8 @@ export function SharedSlotTitle(props: { readonly tab: SharedSlotTab }) {
   const messages = useMessages();
   const selectTab = useSelectWorkspaceTab();
   const { scale } = useAndroidControlSizing();
-  const preferences = useAtomValue(mobilePreferencesAtom);
   const hidden = resolveHiddenNavigationTabs(
-    AsyncResult.isSuccess(preferences) ? preferences.value.hiddenNavigationTabs : undefined,
+    useDevicePreference(solus.devicePreferences, hiddenNavigationTabsPreference),
   );
   const otherTab = props.tab === "issues" ? "pullRequests" : "issues";
   const title = (

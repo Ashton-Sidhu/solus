@@ -1,6 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity'
 import type { PolicyApiResult } from '@solus/contracts/host-api'
-import type { HostPoliciesResponse, OrganizationPolicyResponse } from '@solus/contracts/policy-api'
+import type { HostPolicySummary, OrganizationPolicyResponse, PolicyHost } from '@solus/contracts/policy-api'
 import type { PolicyCloudRequests } from '@solus/client-core/settings-requests'
 import { accountSettingsRequests } from '../../../contexts/account/account-sync.store.svelte'
 import { checkPolicyText, newPolicyDocument, policyResultMessage, policyText, readPolicy, type ReadPolicy } from './lib/policy-editor'
@@ -14,7 +14,7 @@ export type OrganizationPoliciesView =
   | {
       status: 'ready'
       organization: OrganizationPolicyResponse
-      hostPolicies: HostPoliciesResponse | null
+      hostPolicies: { policies: HostPolicySummary[]; hosts: PolicyHost[] } | null
       hostPoliciesError: string | null
       assigning: string | null
       assignmentError: string | null
@@ -59,7 +59,11 @@ export class PolicyStore {
     const load = Symbol()
     this.loads.set(key, load)
     if (this.views.get(key)?.status !== 'ready') this.views.set(key, { status: 'loading' })
-    const [organization, hostPolicies] = await Promise.all([requests.organizationPolicyGet(organizationId), requests.hostPoliciesGet(organizationId)])
+    const [organization, policies, hosts] = await Promise.all([
+      requests.organizationPolicyGet(organizationId),
+      requests.hostPoliciesGet(organizationId),
+      requests.organizationHostsGet(organizationId),
+    ])
     if (this.loads.get(key) !== load) return
     if (organization.kind !== 'ok') {
       const previous = this.views.get(key)
@@ -71,15 +75,15 @@ export class PolicyStore {
     const ready = $state<ReadyView>({
       status: 'ready',
       organization: organization.value,
-      hostPolicies: hostPolicies.kind === 'ok' ? hostPolicies.value : previous?.status === 'ready' ? previous.hostPolicies : null,
-      hostPoliciesError: hostPolicies.kind === 'ok' ? null : policyResultMessage(hostPolicies),
+      hostPolicies: policies.kind === 'ok' && hosts.kind === 'ok' ? { policies: policies.value.items, hosts: hosts.value.items } : previous?.status === 'ready' ? previous.hostPolicies : null,
+      hostPoliciesError: policyResultMessage(policies) ?? policyResultMessage(hosts),
       assigning: null,
       assignmentError: null,
     })
     this.views.set(key, ready)
     this.reconcileDraft(origin, organizationId, { kind: 'organization' }, readPolicy(organization.value, 'organization'))
-    if (hostPolicies.kind === 'ok') {
-      for (const policy of hostPolicies.value.policies) {
+    if (policies.kind === 'ok') {
+      for (const policy of policies.value.items) {
         this.reconcileDraft(origin, organizationId, { kind: 'host', policyId: policy.policyId }, readPolicy(policy, 'host'))
       }
     }
@@ -121,10 +125,10 @@ export class PolicyStore {
     }
     draft.saving = true
     draft.error = null
-    const request = { expectedRevision: draft.saved.revision, document: checked.document }
-    const result: PolicyApiResult<Pick<OrganizationPolicyResponse, 'revision' | 'document'>> = target.kind === 'organization'
-      ? await requests.organizationPolicyPut(organizationId, request)
-      : await requests.hostPolicyPut(organizationId, target.policyId, request)
+    const request = { document: checked.document }
+    const result: PolicyApiResult<Pick<OrganizationPolicyResponse, 'version' | 'document'>> = target.kind === 'organization'
+      ? await requests.organizationPolicyPut(organizationId, draft.saved.version, request)
+      : await requests.hostPolicyPut(organizationId, target.policyId, draft.saved.version, request)
     draft.saving = false
     if (result.kind === 'ok') {
       draft.saved = readPolicy(result.value, target.kind)
@@ -133,7 +137,8 @@ export class PolicyStore {
       return
     }
     if (result.kind === 'conflict') {
-      draft.conflict = readPolicy(result, target.kind)
+      await this.load(origin, organizationId)
+      if (!draft.conflict) draft.error = policyResultMessage(result)
       return
     }
     if (result.kind === 'forbidden') {
@@ -180,9 +185,8 @@ export class PolicyStore {
       current.assignmentError = policyResultMessage(result)
       return
     }
-    const hosts = current.hostPolicies?.hosts
-    const index = hosts?.findIndex((host) => host.hostId === hostId) ?? -1
-    if (hosts && index >= 0) hosts[index] = result.value
+    const host = current.hostPolicies?.hosts.find((candidate) => candidate.hostId === hostId)
+    if (host) host.policyId = policyId
     void this.load(origin, organizationId)
   }
 
@@ -199,7 +203,7 @@ export class PolicyStore {
       this.drafts.set(key, created)
       return
     }
-    if (draft.saving || draft.saved.revision === read.revision) return
+    if (draft.saving || draft.saved.version === read.version) return
     if (draft.text !== draft.saved.text) {
       draft.conflict = read
       return

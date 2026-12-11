@@ -107,6 +107,8 @@ Open an image in a conversation and select **Add to chat** from the preview
 toolbar or menu. Solus adds the current image to the draft and keeps the
 preview open. Move to another image in the gallery to add that image. Adding
 the same image again keeps one copy in the draft.
+On desktop and web, a double click on an image only opens the preview. The
+second click does not select a control in the preview.
 
 On desktop and web, open an image in your draft and select **Annotate** (D).
 The bar below the image changes to the drawing tools: **Draw** (D), **Arrow** (A), **Text** (T), **Erase** (E), a

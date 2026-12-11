@@ -17,7 +17,9 @@ import { videoMimeType } from '@solus/contracts/media-types'
 import { writeAssetUpload } from '../data/assets/assets'
 import { storedAssetPath } from '../data/assets/asset-paths'
 import { commentOnTask } from '../data/tasks/task'
-import { ANY_ORGANIZATION } from '../admission/principal'
+import { attributionOf, type Actor } from '../admission/actor'
+import type { Principal } from '../admission/principal'
+import { browserPageVisibleTo } from './page-audience'
 import { currentPersonKey } from '../connection-credentials/acting-scope'
 import { browserRegistry } from './browser-registry'
 import { browserCaptureChatRef } from './capture-attachment'
@@ -28,7 +30,7 @@ import { recordingRetention } from './recording-retention'
 
 const log = createLogger('browser', 'browser-evidence.ts')
 
-export async function captureEvidence(request: BrowserCaptureRequest, by: Attribution): Promise<BrowserEvidence> {
+export async function captureEvidence(request: BrowserCaptureRequest, actor: Actor): Promise<BrowserEvidence> {
   const { screenshot, page } = await browserRegistry().capture(request.browserPageId)
   const stored = await writeAssetUpload({
     name: `browser-${request.browserPageId}.png`,
@@ -50,7 +52,8 @@ export async function captureEvidence(request: BrowserCaptureRequest, by: Attrib
   const attached = await attachEvidence(stored.id, request.attach, {
     page,
     caption: request.caption,
-    by,
+    by: attributionOf(actor),
+    actor,
   })
   evidence.attachedTo = attached.attachedTo
   if (attached.publishedUrl) evidence.publishedUrl = attached.publishedUrl
@@ -66,6 +69,7 @@ interface EvidenceContext {
   page?: BrowserPage
   caption?: string | undefined
   by: Attribution
+  actor: Actor
 }
 
 export async function attachEvidence(
@@ -75,7 +79,7 @@ export async function attachEvidence(
 ): Promise<{ attachedTo: string; publishedUrl?: string }> {
   const caption = context.caption?.trim() || (context.page ? describeCapture(context.page) : 'Browser capture')
   const isVideo = videoMimeType({ name: assetId }) !== null
-  const filed = await fileEvidence(assetId, target, caption, isVideo, context.by)
+  const filed = await fileEvidence(assetId, target, caption, isVideo, context)
   if (isVideo) {
     await recordingRetention().markFiled(assetId).catch((error) => {
       log.warn('browser_recording_mark_filed_failed', {
@@ -92,10 +96,10 @@ async function fileEvidence(
   target: BrowserEvidenceTarget,
   caption: string,
   isVideo: boolean,
-  by: Attribution,
+  { by, actor }: EvidenceContext,
 ): Promise<{ attachedTo: string; publishedUrl?: string }> {
   if (target.kind === 'task') {
-    const details = await commentOnTask(ANY_ORGANIZATION, target.issueId, { body: `![${caption}](asset://${assetId})\n\n${caption}`, by })
+    const details = await commentOnTask(actor, target.issueId, { body: `![${caption}](asset://${assetId})\n\n${caption}`, by })
     return { attachedTo: `task ${details.task.reference ?? target.issueId}` }
   }
 
@@ -117,6 +121,7 @@ export async function stopAndFileRecording(
   recorder: BrowserRecorder,
   request: BrowserRecordingStopRequest,
   by: Attribution,
+  actor: Actor,
 ): Promise<BrowserRecordingResult> {
   const recording = await recorder.stop(request.browserPageId, currentPersonKey())
   const result: BrowserRecordingResult = { recording }
@@ -125,6 +130,7 @@ export async function stopAndFileRecording(
     const attached = await attachEvidence(recording.assetId, request.attach, {
       caption: request.caption?.trim() || `${recording.title || recording.url} — ${recording.viewport}`,
       by,
+      actor,
     })
     result.attachedTo = attached.attachedTo
     if (attached.publishedUrl) result.publishedUrl = attached.publishedUrl
@@ -143,9 +149,9 @@ function describeCapture(page: BrowserPage): string {
   return `${page.title || page.url} — ${snapshotViewportLabel(page.viewport)}`
 }
 
-export async function evidenceOptions(browserPageId: string): Promise<BrowserEvidenceOptions> {
+export async function evidenceOptions(browserPageId: string, principal: Principal): Promise<BrowserEvidenceOptions> {
   const page = browserRegistry().get(browserPageId)
-  if (!page || page.target.kind !== 'url') return {}
+  if (!page || !await browserPageVisibleTo(principal, page) || page.target.kind !== 'url') return {}
   const { worktreePath, branch } = page.target
   const options: BrowserEvidenceOptions = {}
   if (worktreePath) options.worktreePath = worktreePath

@@ -76,9 +76,14 @@ export class SessionMetadata {
   }
 
   async markSessionUnread(serverId: string, sessionId: string): Promise<void> {
-    await serverConnections.apiFor(serverId).setSessionReadState(sessionId, null)
-    if (runHost(this.workspace.sessions.byId[sessionId]?.run) === serverId) {
-      this.applySessionReadState(sessionId, null)
+    const matchesHost = runHost(this.workspace.sessions.byId[sessionId]?.run) === serverId
+    const wasUnread = this.heldUnreadSessionIds.has(sessionId)
+    if (matchesHost) this.applySessionReadState(sessionId, null)
+    try {
+      await serverConnections.apiFor(serverId).setSessionReadState(sessionId, null)
+    } catch (error) {
+      if (matchesHost && !wasUnread) this.applySessionReadState(sessionId, Date.now())
+      throw error
     }
   }
 

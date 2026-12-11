@@ -1,6 +1,7 @@
 import { serializeTaskWrite } from './task-writes'
 import type { TaskInvolvement } from '@solus/contracts/task-data'
 import { sql } from 'drizzle-orm'
+import { subjectKey } from '@solus/contracts/notifications'
 import { parseIssueKey, issueKey, issueSourceKey, supportsAssigneeSearch, type IssueRef, type IssueSource, type IssueStatusCategory } from '@solus/contracts/task-sources'
 import type {
   Issue,
@@ -14,14 +15,14 @@ import type {
   IssueSummary,
   IssueUpdatePatch,
 } from '@solus/contracts/task-types'
-import type { RecordScope } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
 import { createLogger } from '../../logger'
 import { deleteActivityFor } from '../activity/activity'
 import { deleteThreadsOf } from '../comments/comment-threads'
 import { deleteEdgesOf } from '../links/resource-links'
-import { removeNotificationsFor } from '../notifications/store'
+import { resolve } from '../notifications/store'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
-import { taskWriteError } from './providers/failures'
+import { classifyProviderFailure, taskWriteError } from './providers/failures'
 import { taskAdapters } from './providers/registry'
 import type { ProviderTask, ProviderTaskDetails, TaskHome } from './providers/types'
 import { issueSourceItems, issues } from './schema'
@@ -46,7 +47,7 @@ import {
 import { taskSessions } from './task-sessions'
 import { loadTaskSource, loadTaskSources, sourceItemsOfTask, type StoredTaskSource } from './task-source-store'
 import { readTaskSource } from './task-sources'
-import { database, emitChanged, loadTask, loadTaskSummaries, taskHomeOf } from './task-store'
+import { database, emitChanged, issueReaderKey, loadTask, loadTaskSummaries, readTask, taskHomeOf } from './task-store'
 
 
 const log = createLogger('main', 'task')
@@ -68,61 +69,69 @@ async function storeTaskDetails(answer: ProviderTaskDetails): Promise<Issue> {
   return task
 }
 
-export async function cachedTask(taskId: string): Promise<Issue> {
-  return await loadTask(taskId) ?? await fetchTask(taskId)
+export async function cachedTask(actor: Actor, taskId: string): Promise<Issue> {
+  return await readTask(actor, taskId) ?? await fetchTask(taskId)
 }
 
-async function writableTask(taskId: string): Promise<{ task: Issue; home: TaskHome }> {
-  const task = await cachedTask(taskId)
+async function writableTask(actor: Actor, taskId: string): Promise<{ task: Issue; home: TaskHome }> {
+  const task = await cachedTask(actor, taskId)
   const home = await taskHomeOf(taskId)
   if (!home) throw new Error(`Solus cannot write to task ${task.reference ?? taskId}: read it again.`)
   return { task, home }
 }
 
-export async function taskDetails(scope: RecordScope, taskId: string, personKey: string | null = null): Promise<IssueDetails> {
-  const task = await loadTask(taskId, database(), personKey)
+export async function taskDetails(actor: Actor, taskId: string): Promise<IssueDetails> {
+  return detailsOf(actor, await readTask(actor, taskId), taskId)
+}
+
+async function acceptedTaskDetails(actor: Actor, taskId: string): Promise<IssueDetails> {
+  return detailsOf(actor, await loadTask(taskId, database(), issueReaderKey(actor)), taskId)
+}
+
+async function detailsOf(actor: Actor, task: Issue | null, taskId: string): Promise<IssueDetails> {
   if (!task) throw new Error(`Task ${taskId} not found.`)
   const home = task.providerId === 'jira' ? await taskHomeOf(taskId) : null
   return {
     task,
     ...(home?.provider === 'jira' && home.commentAudiences !== undefined && { commentAudiences: home.commentAudiences }),
     comments: await commentsForTask(taskId),
-    ...await taskAttachments(scope, taskId),
+    ...await taskAttachments(actor, taskId),
   }
 }
 
 export async function getTask(
-  scope: RecordScope, taskId: string, personKey?: string,
+  actor: Actor, taskId: string,
   options?: { resolved?: ProviderTaskDetails; providerMetadata?: boolean }
 ): Promise<IssueDetails> {
   const before = await loadTask(taskId)
+  const personKey = issueReaderKey(actor)
   try {
     const ref = refOf(taskId)
     const answer = options?.resolved ?? await taskAdapters().provider(ref.provider).fetch(ref, options)
     const task = await storeTaskDetails(answer)
     if (!before || before.updatedAt !== task.updatedAt || before.category !== task.category || before.state.name !== task.state.name || before.state.id !== task.state.id) emitChanged(taskId)
-    if (personKey && before && task.assignee && task.assignee !== before.assignee) {
+    if (before && task.assignee && task.assignee !== before.assignee) {
       const assignment = { taskId, title: task.title, provider: task.providerId, assignee: task.assignee, updatedAt: task.updatedAt }
       await notifyTaskAssignments([assignment], personKey).catch((error) => {
         log.warn('task_assignment_notify_failed', { taskId, error: error instanceof Error ? error.message : String(error) })
       })
     }
-    const details = await taskDetails(scope, taskId, personKey ?? null)
+    const details = await acceptedTaskDetails(actor, taskId)
     return {
       ...details,
       ...(answer.providerMetadata && { providerMetadata: answer.providerMetadata }),
       ...(answer.statusOptions && { statusOptions: answer.statusOptions }),
     }
   } catch (error) {
-    if (!before) throw taskWriteError(error)
+    const cached = await readTask(actor, taskId)
+    if (!cached) throw taskWriteError(error)
     log.warn('task_read_from_cache', { taskId, error: error instanceof Error ? error.message : String(error) })
-    return { ...await taskDetails(scope, taskId, personKey ?? null), fromCache: true }
+    return { ...await detailsOf(actor, cached, taskId), fromCache: true }
   }
 }
 
-export async function taskSnapshot(scope: RecordScope, taskId: string): Promise<IssueSnapshot> {
-  await cachedTask(taskId)
-  return { details: await taskDetails(scope, taskId), sessions: (await taskSessions(scope, taskId))[taskId] ?? [] }
+export async function taskSnapshot(actor: Actor, taskId: string): Promise<IssueSnapshot> {
+  return { details: await detailsOf(actor, await cachedTask(actor, taskId), taskId), sessions: (await taskSessions(actor, taskId))[taskId] ?? [] }
 }
 
 const PATCH_FIELDS: IssueField[] = ['title', 'body', 'labels', 'assignee', 'priority', 'dueDate']
@@ -149,12 +158,12 @@ async function publishedBody(home: TaskHome, body: string): Promise<string> {
   return provider.publishAssets(home, body)
 }
 
-export function updateTask(taskId: string, patch: IssueUpdatePatch): Promise<Issue> {
-  return serializeTaskWrite(taskId, () => updateTaskNow(taskId, patch))
+export function updateTask(actor: Actor, taskId: string, patch: IssueUpdatePatch): Promise<Issue> {
+  return serializeTaskWrite(taskId, () => updateTaskNow(actor, taskId, patch))
 }
 
-async function updateTaskNow(taskId: string, patch: IssueUpdatePatch): Promise<Issue> {
-  const { task, home } = await writableTask(taskId)
+async function updateTaskNow(actor: Actor, taskId: string, patch: IssueUpdatePatch): Promise<Issue> {
+  const { task, home } = await writableTask(actor, taskId)
   if (patch.assignees && (patch.assignees.length > 100 || patch.assignees.some((login) => !login.trim()))) throw new Error('Invalid assignees.')
   if (patch.assignees !== undefined && !task.writableFields.includes('assignee')) throw new Error('This provider does not accept assignee changes.')
   const fields = PATCH_FIELDS.filter((field) => patch[field] !== undefined || field === 'assignee' && patch.assignees !== undefined)
@@ -204,12 +213,12 @@ function firstColumnOf(source: StoredTaskSource, category: IssueStatusCategory):
   return source.columns.find((column) => column.category === category)?.id ?? null
 }
 
-export function moveTask(taskId: string, target: IssueMoveTarget): Promise<Issue> {
-  return serializeTaskWrite(taskId, () => moveTaskNow(taskId, target))
+export function moveTask(actor: Actor, taskId: string, target: IssueMoveTarget): Promise<Issue> {
+  return serializeTaskWrite(taskId, () => moveTaskNow(actor, taskId, target))
 }
 
-async function moveTaskNow(taskId: string, target: IssueMoveTarget): Promise<Issue> {
-  const { task, home } = await writableTask(taskId)
+async function moveTaskNow(actor: Actor, taskId: string, target: IssueMoveTarget): Promise<Issue> {
+  const { task, home } = await writableTask(actor, taskId)
   const items = await sourceItemsOfTask(taskId)
   const sources = await loadTaskSources(items.map((item) => item.sourceKey))
   const adapters = taskAdapters()
@@ -267,11 +276,11 @@ export interface NamedTaskStatus {
   category: IssueStatusCategory
 }
 
-export async function namedTaskStatus(taskId: string, status: string): Promise<NamedTaskStatus> {
+export async function namedTaskStatus(actor: Actor, taskId: string, status: string): Promise<NamedTaskStatus> {
   const wanted = status.trim().toLowerCase()
   const category = STATUS_CATEGORIES.find((candidate) => candidate === wanted)
   if (category) return { target: { category }, category }
-  await cachedTask(taskId)
+  await cachedTask(actor, taskId)
   const items = await sourceItemsOfTask(taskId)
   const sources = await loadTaskSources(items.map((item) => item.sourceKey))
   for (const item of items) {
@@ -282,8 +291,8 @@ export async function namedTaskStatus(taskId: string, status: string): Promise<N
   throw new Error(`"${status}" is not a status of this task. Use open, active or done${names.length ? `, or a column: ${names.join(', ')}` : ''}.`)
 }
 
-export async function moveTaskToStatus(taskId: string, status: string): Promise<Issue> {
-  return moveTask(taskId, (await namedTaskStatus(taskId, status)).target)
+export async function moveTaskToStatus(actor: Actor, taskId: string, status: string): Promise<Issue> {
+  return moveTask(actor, taskId, (await namedTaskStatus(actor, taskId, status)).target)
 }
 
 export async function createTask(input: IssueCreateInput, personKey: string): Promise<Issue> {
@@ -317,8 +326,8 @@ export async function createTask(input: IssueCreateInput, personKey: string): Pr
   return task
 }
 
-export async function deleteTask(taskId: string): Promise<boolean> {
-  const { task, home } = await writableTask(taskId)
+export async function deleteTask(actor: Actor, taskId: string): Promise<boolean> {
+  const { task, home } = await writableTask(actor, taskId)
   if (task.kind !== 'draft') throw new Error(`${task.reference ?? 'This task'} is an issue. Close it or move it; Solus deletes only a draft item.`)
   try {
     await taskAdapters().provider(home.provider).remove(home)
@@ -331,20 +340,20 @@ export async function deleteTask(taskId: string): Promise<boolean> {
     await deleteEdgesOf(db, 'issue', taskId)
     await deleteThreadsOf(db, taskThreads(taskId))
     await deleteActivityFor({ kind: 'issue', id: taskId }, db)
-    await removeNotificationsFor(db, LOCAL_ORGANIZATION_ID, { kind: 'issue', issueId: taskId })
+    await resolve(db, LOCAL_ORGANIZATION_ID, subjectKey({ kind: 'issue', issueId: taskId }))
     await db.run(sql`DELETE FROM ${personalResourceState} WHERE resource_kind = 'issue' AND resource_id = ${taskId}`)
   })
   emitChanged()
   return true
 }
 
-export async function markTaskRead(taskId: string, personKey: string, read: boolean): Promise<Issue> {
+export async function markTaskRead(actor: Actor, taskId: string, read: boolean): Promise<Issue> {
   await database().run(sql`
     INSERT INTO ${personalResourceState} (organization_id, resource_kind, resource_id, created_by, viewed_at)
-    VALUES (${LOCAL_ORGANIZATION_ID}, 'issue', ${taskId}, ${personKey}, ${read ? Date.now() : null})
+    VALUES (${LOCAL_ORGANIZATION_ID}, 'issue', ${taskId}, ${issueReaderKey(actor)}, ${read ? Date.now() : null})
     ON CONFLICT (organization_id, resource_kind, resource_id, created_by) DO UPDATE SET viewed_at = excluded.viewed_at
   `)
-  const task = await loadTask(taskId, database(), personKey)
+  const task = await readTask(actor, taskId)
   if (!task) throw new Error(`Task ${taskId} not found.`)
   emitChanged(taskId)
   return task
@@ -357,41 +366,46 @@ async function sendComment(home: TaskHome, body: string, audience?: IssueComment
   return provider.comment(home, await publishedBody(home, body))
 }
 
+interface CommentFailureOptions {
+  keepDraftOnFailure?: boolean
+  refuseWithoutAccess?: boolean
+}
+
 export function commentOnTask(
-  scope: RecordScope,
+  actor: Actor,
   taskId: string,
   input: NewTaskComment,
-  { keepDraftOnFailure = false }: { keepDraftOnFailure?: boolean } = {},
+  onFailure: CommentFailureOptions = {},
 ): Promise<IssueDetails> {
-  return serializeTaskWrite(taskId, () => commentOnTaskNow(scope, taskId, input, keepDraftOnFailure))
+  return serializeTaskWrite(taskId, () => commentOnTaskNow(actor, taskId, input, onFailure))
 }
 
 async function commentOnTaskNow(
-  scope: RecordScope, taskId: string, input: NewTaskComment, keepDraftOnFailure: boolean,
+  actor: Actor, taskId: string, input: NewTaskComment, { keepDraftOnFailure, refuseWithoutAccess }: CommentFailureOptions,
 ): Promise<IssueDetails> {
   const body = input.body.trim()
   if (!body) throw new Error('Task comment cannot be empty.')
-  const { home } = await writableTask(taskId)
-  if (input.id && await hasComment(taskId, input.id)) return taskDetails(scope, taskId)
+  const { home } = await writableTask(actor, taskId)
+  if (input.id && await hasComment(taskId, input.id)) return acceptedTaskDetails(actor, taskId)
   assertPublishable(home, body)
   try {
     await storeSentComment(taskId, { ...input, body }, await sendComment(home, body, input.audience))
   } catch (error) {
     const failure = taskWriteError(error)
     log.warn('task_comment_not_sent', { taskId, error: failure.message })
-    if (keepDraftOnFailure) throw failure
+    if (keepDraftOnFailure || (refuseWithoutAccess && classifyProviderFailure(error).health === 'no_access')) throw failure
     await storeUnsentComment(taskId, { ...input, body }, failure.message)
   }
   emitChanged(taskId)
-  return taskDetails(scope, taskId)
+  return acceptedTaskDetails(actor, taskId)
 }
 
-export function retryTaskComment(scope: RecordScope, taskId: string, commentId: string): Promise<IssueDetails> {
-  return serializeTaskWrite(taskId, () => retryTaskCommentNow(scope, taskId, commentId))
+export function retryTaskComment(actor: Actor, taskId: string, commentId: string): Promise<IssueDetails> {
+  return serializeTaskWrite(taskId, () => retryTaskCommentNow(actor, taskId, commentId))
 }
 
-async function retryTaskCommentNow(scope: RecordScope, taskId: string, commentId: string): Promise<IssueDetails> {
-  const { home } = await writableTask(taskId)
+async function retryTaskCommentNow(actor: Actor, taskId: string, commentId: string): Promise<IssueDetails> {
+  const { home } = await writableTask(actor, taskId)
   const thread = await requireUnsentComment(taskId, commentId)
   try {
     await markCommentSent(taskId, thread, await sendComment(home, thread.body, thread.review.issueCommentAudience))
@@ -401,23 +415,24 @@ async function retryTaskCommentNow(scope: RecordScope, taskId: string, commentId
     await markCommentFailed(taskId, thread, sendError)
   }
   emitChanged(taskId)
-  return taskDetails(scope, taskId)
+  return acceptedTaskDetails(actor, taskId)
 }
 
-export function deleteTaskComment(scope: RecordScope, taskId: string, commentId: string): Promise<IssueDetails> {
-  return serializeTaskWrite(taskId, () => deleteTaskCommentNow(scope, taskId, commentId))
+export function deleteTaskComment(actor: Actor, taskId: string, commentId: string): Promise<IssueDetails> {
+  return serializeTaskWrite(taskId, () => deleteTaskCommentNow(actor, taskId, commentId))
 }
 
-async function deleteTaskCommentNow(scope: RecordScope, taskId: string, commentId: string): Promise<IssueDetails> {
+async function deleteTaskCommentNow(actor: Actor, taskId: string, commentId: string): Promise<IssueDetails> {
+  await cachedTask(actor, taskId)
   await requireUnsentComment(taskId, commentId)
   if (await discardUnsentComment(taskId, commentId)) emitChanged(taskId)
-  return taskDetails(scope, taskId)
+  return acceptedTaskDetails(actor, taskId)
 }
 
-export async function listTaskAssignees(target: { issueId: string } | { source: IssueSource; query?: string }): Promise<IssueAssigneeCandidate[]> {
+export async function listTaskAssignees(actor: Actor, target: { issueId: string } | { source: IssueSource; query?: string }): Promise<IssueAssigneeCandidate[]> {
   try {
     if ('issueId' in target) {
-      const { home } = await writableTask(target.issueId)
+      const { home } = await writableTask(actor, target.issueId)
       return await taskAdapters().provider(home.provider).assignees(home)
     }
     if (target.query && !supportsAssigneeSearch(target.source)) return []

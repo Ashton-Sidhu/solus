@@ -1,4 +1,3 @@
-import { hostReadinessCopy, type HostReadinessState } from '@solus/client-core/host-readiness'
 import { mergeHostConfig, type HostConfig, type HostConfigPatch } from '@solus/contracts/host-config'
 import { Listeners } from '../../lib/listeners'
 import type { HostConnection } from '../hosts/host-connections'
@@ -12,9 +11,6 @@ export type HostSettingsState =
 
 const IDLE = { kind: 'idle' } as const
 
-export function hostSettingsErrorText(message: string, readiness: HostReadinessState, hostLabel: string): string {
-  return readiness.readiness === 'ready' ? `Settings could not be read: ${message}` : hostReadinessCopy(readiness, hostLabel).headline
-}
 
 export class HostSettings {
   readonly changes = new Listeners()

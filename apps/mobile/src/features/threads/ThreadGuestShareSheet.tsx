@@ -1,7 +1,6 @@
 import { useCallback, useState } from "react";
 import { Platform, ScrollView, Share, View } from "react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { type EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import { cloudShareUrl } from "@solus/contracts/sharing";
 import type { HostApi } from "@solus/client-core/host-api";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,12 +11,12 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { useDeadlinePassed } from "../../lib/clock";
-import { useHostSettingsRead } from "../../solus/use-host-settings-read";
-import { useSettingsAction } from "../../solus/SettingsFeedback";
+import { useHostSettingsRead } from "../settings/use-host-settings-read";
+import { useSettingsAction } from "../settings/SettingsFeedback";
 
 export function ThreadGuestShareSheet({
   route,
-}: StaticScreenProps<{ environmentId: EnvironmentId; threadId: ThreadId }>) {
+}: StaticScreenProps<{ environmentId: string; threadId: string }>) {
   const { environmentId, threadId } = route.params;
   const navigation = useNavigation();
   const gt = useGT();

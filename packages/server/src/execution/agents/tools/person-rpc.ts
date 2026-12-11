@@ -9,7 +9,7 @@ export type PersonRpcMethod =
   | 'sharedProjectDirectory' | 'sharedProjectCreate' | 'sharedProjectUpdate' | 'sharedProjectDelete' | 'projectSetUp'
   | 'personalSettingsGet'
   | 'shareGet' | 'shareSet' | 'shareSetLink' | 'shareLinkOrigin'
-  | 'hostSelfTest' | 'hostResources' | 'serverGetCapabilities'
+  | 'hostSelfTest' | 'hostResources' | 'hostDiagnostics' | 'hostCpuProfile' | 'serverGetCapabilities'
 
 export type PersonRpcHost = { [M in PersonRpcMethod]: (args: Parameters<SolusAPI[M]>, caller: ProjectToolCaller) => ReturnType<SolusAPI[M]> }
 

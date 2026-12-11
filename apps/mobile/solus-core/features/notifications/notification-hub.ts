@@ -1,5 +1,5 @@
-import type { NotificationView } from '@solus/contracts/notification-hub'
-import { NotificationHubClient, type HubSourceState, type HubUnreadCount, type NotificationSource, type NotificationSourceLink } from '@solus/client-core/notifications/hub-client'
+import type { NotificationView } from '@solus/contracts/notifications'
+import { NotificationHubClient, type HubCount, type HubEvents, type HubPlace, type HubSourceState, type NotificationSource, type NotificationSourceLink } from '@solus/client-core/notifications/hub-client'
 import type { HubRow } from '@solus/client-core/notifications/merge'
 import { Listeners } from '../../lib/listeners'
 import type { HostConnection, HostConnections } from '../hosts/host-connections'
@@ -52,10 +52,10 @@ class ObservedSet<V> extends Set<V> {
 }
 
 export interface NotificationHubSnapshot {
-  view: NotificationView
-  entries: HubRow[]
+  place: HubPlace
+  entries: Record<NotificationView, HubRow[]>
   sources: HubSourceState[]
-  unread: HubUnreadCount
+  count: HubCount
   hasMore: boolean
 }
 
@@ -69,10 +69,11 @@ export interface NativeNotificationHubDeps {
 export class NativeNotificationHub {
   readonly changes = new Listeners()
   private readonly rows = new ObservedMap<string, HubRow>(() => this.changed())
+  private readonly events = new ObservedMap<string, HubEvents>(() => this.changed())
   private readonly sources = new ObservedMap<string, HubSourceState>(() => this.changed())
   private readonly pending = new ObservedSet<string>(() => this.changed())
   private client: NotificationHubClient | null = null
-  private view: NotificationView = 'all'
+  private place: HubPlace = 'inbox'
   private cached: NotificationHubSnapshot | null = null
   private historyReaders = 0
 
@@ -117,9 +118,9 @@ export class NativeNotificationHub {
     }
   }
 
-  setView(view: NotificationView): void {
-    this.view = view
-    this.client?.setFilter({ view })
+  setPlace(place: HubPlace): void {
+    this.place = place
+    this.client?.setFilter({ place })
     this.changed()
   }
 
@@ -131,25 +132,29 @@ export class NativeNotificationHub {
     return this.client?.setRead(rowKey, read) ?? Promise.resolve(false)
   }
 
-  setArchived(rowKey: string, archived: boolean): Promise<boolean> {
-    return this.client?.setArchived(rowKey, archived) ?? Promise.resolve(false)
+  setDone(rowKey: string, done: boolean): Promise<boolean> {
+    return this.client?.setDone(rowKey, done) ?? Promise.resolve(false)
   }
 
   setReadMany(rowKeys: readonly string[], read: boolean): Promise<number> {
     return this.client?.setReadMany(rowKeys, read) ?? Promise.resolve(rowKeys.length)
   }
 
-  setArchivedMany(rowKeys: readonly string[], archived: boolean): Promise<number> {
-    return this.client?.setArchivedMany(rowKeys, archived) ?? Promise.resolve(rowKeys.length)
+  setDoneMany(rowKeys: readonly string[], done: boolean): Promise<number> {
+    return this.client?.setDoneMany(rowKeys, done) ?? Promise.resolve(rowKeys.length)
   }
 
   snapshot = (): NotificationHubSnapshot => {
     this.cached ??= {
-      view: this.view,
-      entries: this.client?.entries() ?? [],
+      place: this.place,
+      entries: {
+        needs_you: this.client?.entries('needs_you') ?? [],
+        updates: this.client?.entries('updates') ?? [],
+        done: this.client?.entries('done') ?? [],
+      },
       sources: [...this.sources.values()],
-      unread: this.client?.unreadCount() ?? { unread: 0, isCapped: false, isComplete: true },
-      hasMore: [...this.sources.values()].some((state) => state.hasMore),
+      count: this.client?.count() ?? { needsYou: 0, unread: 0, isComplete: true },
+      hasMore: [...this.sources.values()].some((state) => Object.values(state.pages).some((page) => page.hasMore)),
     }
     return this.cached
   }
@@ -165,11 +170,12 @@ export class NativeNotificationHub {
       identity: this.deps.identity(),
       connect: (source) => this.link(source.serverId),
       rows: this.rows,
+      events: this.events,
       sources: this.sources,
       pending: this.pending,
       onUnreadRose: (source) => this.deps.onUnreadRose?.(source.serverId),
     })
-    this.client.setFilter({ view: this.view })
+    this.client.setFilter({ place: this.place })
     this.client.setHistoryVisible(this.historyReaders > 0)
     this.client.setSources(this.hostSources())
   }
@@ -179,7 +185,7 @@ export class NativeNotificationHub {
   }
 
   private link(hostId: string): NotificationSourceLink {
-    const changed: (() => void)[] = []
+    const changed: Parameters<NotificationSourceLink['onChanged']>[0][] = []
     const reconnected: ((initialConnection?: boolean) => void)[] = []
     let hasConnected = this.deps.connections.state(hostId)?.readiness === 'ready'
     let attachedTo: HostConnection | null = null
@@ -189,7 +195,7 @@ export class NativeNotificationHub {
       if (found && found !== attachedTo) {
         for (const stop of detach) stop()
         detach = [
-          ...changed.map((listener) => found.events.subscribe('notifications.changed', () => listener())),
+          ...changed.map((listener) => found.events.subscribe('notifications.changed', listener)),
           found.onAccepted(() => {
             const initialConnection = !hasConnected
             hasConnected = true
@@ -205,7 +211,7 @@ export class NativeNotificationHub {
       if (!found) throw new Error('This host has no connection yet.')
       return found
     }
-    const listen = (list: (() => void)[], listener: () => void) => {
+    const listen = <Listener>(list: Listener[], listener: Listener) => {
       list.push(listener)
       attachedTo = null
       attach()
@@ -215,9 +221,10 @@ export class NativeNotificationHub {
       api: {
         notificationsCapability: () => connection().api.notificationsCapability(),
         notificationsList: (request) => connection().api.notificationsList(request),
+        notificationsEvents: (request) => connection().api.notificationsEvents(request),
         notificationsCount: () => connection().api.notificationsCount(),
         notificationsSetRead: (request) => connection().api.notificationsSetRead(request),
-        notificationsSetArchived: (request) => connection().api.notificationsSetArchived(request),
+        notificationsSetDone: (request) => connection().api.notificationsSetDone(request),
       },
       onChanged: (listener) => listen(changed, listener),
       onReconnected: (listener) => {

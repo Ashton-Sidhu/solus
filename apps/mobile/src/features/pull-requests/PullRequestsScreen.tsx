@@ -1,14 +1,21 @@
+import { useListened } from "@solus-mobile/app/app-context";
+import {
+  pullRequestHostQuery,
+  pullRequestListFacets,
+  pullRequestRowLabelColors,
+  pullRequestSelectionKey,
+  type PullRequestRow,
+} from "@solus-mobile/features/prs/lib/pull-request-list";
+import type { PullRequestListFilter } from "@solus-mobile/features/prs/pull-request-directory";
+import { resolvePullRequestListScope } from "@solus-mobile/features/workspace/list-preferences";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { projectIdFromScope, projectScopeKey } from "@solus/client-core/projects";
 import { usePaneRole } from "../../components/ui/Pane";
 import { Button } from "../../components/ui/Button";
-import {
-  applyPullRequestFilterChange,
-  parsePullRequestQuery,
-  pullRequestMenuFilters,
-} from "@t3tools/client-runtime/pull-request-query";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { use, useMemo, useRef, useState, type ReactNode } from "react";
 import { Keyboard, Platform, Pressable, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
@@ -21,37 +28,29 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
-import { useWorkspaceState } from "../../state/workspace";
-import { useProjects } from "../../state/entities";
-import { usePullRequestProject } from "../../solus/project-folders";
-import { solus } from "../../solus/runtime";
+import { usePullRequestProject } from "../../lib/project-folders";
+import { solus } from "../../runtime";
 import { PullRequestListRow } from "./PullRequestListRow";
 import {
   PullRequestListFilters,
   usePullRequestListFilters,
   type PullRequestFilterMenu,
 } from "./PullRequestListFilters";
+import { pullRequestSavedViewsPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { SavedViewsMenu } from "../layout/workspace/SavedViewsMenu";
-import { pullRequestViewMatches } from "./pullRequestSavedViews";
-import { usePullRequestList } from "./usePullRequestList";
-import { usePullRequestListControls } from "./usePullRequestListControls";
-import { usePullRequestListActions } from "./usePullRequestListActions";
 import {
-  distinctIgnoringCase,
-  filterPullRequestList,
-  pullRequestListFacets,
-  pullRequestFilterScope,
-  pullRequestListInput,
-  pullRequestListRowsAreEqual,
-  scopedPullRequestListKey as pullRequestKey,
-  type EnvironmentPullRequestListEntry,
-  withoutScratchProjectScope,
-  pullRequestProjectChoices,
-} from "./pullRequestList";
-import { useDebouncedValue } from "../../state/queries";
+  pullRequestSavedViewScope,
+  pullRequestViewMatches,
+} from "./pullRequestSavedViews";
+import { usePullRequestHosts, usePullRequestList } from "./usePullRequestList";
+import { pullRequestRowParams, usePullRequestListActions } from "./usePullRequestListActions";
+import { distinctIgnoringCase } from "./pullRequestList";
+import { useDebouncedValue } from "../files/useDebouncedValue";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+
+const rowKey = (row: PullRequestRow) => pullRequestSelectionKey(row.hostId, row.pr);
 
 function PullRequestListError(props: { readonly message: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -95,9 +94,10 @@ export function PullRequestsScreen(
 ) {
   const navigation = useNavigation();
   const gt = useGT();
+  const messages = useMessages();
   const primaryColumn = use(NativePrimaryColumnContext);
   const workspace = useWorkspaceTabs()!;
-  const { environments } = useWorkspaceState();
+  const hosts = usePullRequestHosts();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
   const columnSafeBottom = useNativeColumnLayoutMetrics()?.safeArea.bottom;
@@ -112,93 +112,79 @@ export function PullRequestsScreen(
       animated: false,
     });
   });
-  const maintainVisiblePosition = {
-    data: tab.searchMode === "resting",
-    shouldRestorePosition: () => workspace.getScrollOffset("pullRequests") > 0,
-  };
   const debouncedQuery = useDebouncedValue(tab.query.trim(), 180);
   const query = tab.searchMode === "resting" ? "" : debouncedQuery;
-  const typedQuery = tab.searchMode === "resting" ? "" : tab.query;
-  const listControls = usePullRequestListControls();
-  const selectedEnvironmentId = listControls.environmentId;
-  const environmentId = environments.some((item) => item.environmentId === selectedEnvironmentId)
-    ? selectedEnvironmentId
-    : null;
+  const settings = solus.pullRequestListSettings;
+  const preferences = useListened(settings.changes, settings.current);
+  const solusProjectId = useListened(settings.changes, settings.solusProjectId);
   const selectDetail = useSelectWorkspaceDetail();
-  const selectPullRequest = (item: EnvironmentPullRequestListEntry) => {
+  const selectPullRequest = (row: PullRequestRow) => {
     Keyboard.dismiss();
-    const params = {
-      environmentId: String(item.environmentId),
-      projectId: String(item.projectId),
-      repository: item.repository,
-      number: item.number,
-      host: item.host,
-      initialSummary: item,
-    };
-    selectDetail({ name: "PullRequest", params });
+    selectDetail({ name: "PullRequest", params: pullRequestRowParams(row) });
   };
-  const allProjects = useProjects();
-  const savedControls = listControls.controlsFor(environmentId);
-  const controls = useMemo(
-    () => withoutScratchProjectScope(savedControls, allProjects),
-    [allProjects, savedControls],
+  const hostIdsKey = hosts.map((host) => host.id).join("\n");
+  const scope = useMemo(
+    () => resolvePullRequestListScope(preferences, hostIdsKey ? hostIdsKey.split("\n") : []),
+    [preferences, hostIdsKey],
   );
-  const project = usePullRequestProject(controls.projectId, environmentId, environments);
-  const targets = useMemo(
+  const projectHosts = useMemo(
     () =>
-      environments
-        .filter(
-          (environment) =>
-            environment.isEnabled &&
-            (environmentId === null || environment.environmentId === environmentId) &&
-            (!controls.projectEnvironmentId ||
-              environment.environmentId === controls.projectEnvironmentId),
-        )
-        .sort((left, right) => left.environmentId.localeCompare(right.environmentId))
-        .flatMap((environment) => {
-          const projectIds = project.pathsByHost.get(environment.environmentId);
-          if (project.solusProjectId && !projectIds) return [];
-          return [{
-            environmentId: environment.environmentId,
-            input: { ...pullRequestListInput(controls, query), ...(projectIds && { projectIds }) },
-          }];
-        }),
-    [environments, environmentId, controls, query, project],
+      (hostIdsKey ? hostIdsKey.split("\n") : []).map((id) => ({
+        environmentId: id,
+        isEnabled: true,
+      })),
+    [hostIdsKey],
   );
-  const result = usePullRequestList(targets);
+  const project = usePullRequestProject(
+    solusProjectId ? projectScopeKey(solusProjectId) : undefined,
+    scope.hostId,
+    projectHosts,
+  );
+  const hostIds = useMemo(
+    () =>
+      project.solusProjectId
+        ? scope.hostIds.filter((hostId) => project.pathsByHost.has(hostId))
+        : scope.hostIds,
+    [scope.hostIds, project],
+  );
+  const foldersByHost = project.solusProjectId ? project.pathsByHost : null;
+  const hostQuery = pullRequestHostQuery(query, preferences.filters);
+  const filter = useMemo<PullRequestListFilter>(
+    () => ({ state: preferences.state, query: hostQuery }),
+    [preferences.state, hostQuery],
+  );
+  const connectedKey = hosts
+    .filter((host) => host.isReady)
+    .map((host) => host.id)
+    .join("\n");
+  const connectedHostIds = useMemo(() => new Set(connectedKey.split("\n")), [connectedKey]);
+  const writableKey = hosts
+    .filter((host) => host.isReady && host.mayWrite)
+    .map((host) => host.id)
+    .join("\n");
+  const writableHostIds = useMemo(() => new Set(writableKey.split("\n")), [writableKey]);
+  const result = usePullRequestList({
+    hostIds,
+    filter,
+    controls: scope.controls,
+    foldersByHost,
+    connectedHostIds,
+  });
   const refresh = () => {
     if (project.solusProjectId) void solus.projects.refreshMembers(project.solusProjectId);
-    result.onRefresh();
+    void result.refresh();
   };
-  const connectedTargets = targets.filter((target) =>
-    environments.some(
-      (environment) =>
-        environment.environmentId === target.environmentId &&
-        environment.connectionState === "connected",
-    ),
-  );
-  const { actions, select, busyKey } = usePullRequestListActions(
-    connectedTargets.map((target) => target.environmentId),
-    result.updateEntry,
-  );
+  const connectedTargets = hostIds.filter((hostId) => connectedHostIds.has(hostId));
+  const { actions, select, busyKey } = usePullRequestListActions(writableHostIds);
   const paneRole = usePaneRole();
   const sidebar = props.sidebar === true || (primaryColumn !== null && paneRole === "sidebar");
   const selectedKey = props.selectedPullRequestKey ?? primaryColumn?.selectedPullRequestKey;
-  const connectedKey = connectedTargets.map((target) => target.environmentId).join("\n");
-  const entries = useMemo(
-    () =>
-      filterPullRequestList(
-        result.entries,
-        controls,
-        result.data?.viewers ?? {},
-        query,
-        result.data.localSearchHosts,
-        new Set(connectedKey.split("\n")),
-      ),
-    [result.entries, controls, query, result.data, connectedKey],
+  const entries = result.shownRows;
+  const facets = useMemo(
+    () => ({ ...pullRequestListFacets(result.rows), labelColors: pullRequestRowLabelColors(result.rows) }),
+    [result.rows],
   );
-  const facets = pullRequestListFacets(result.entries);
-  const filterScope = pullRequestFilterScope(controls.projectId, result.targets);
+  const filterScope = JSON.stringify([hostIds, preferences.project, solusProjectId]);
   const [knownFacets, setKnownFacets] = useState({ filterScope, source: facets, ...facets });
   const currentFacets = knownFacets.filterScope === filterScope ? knownFacets : facets;
   if (knownFacets.filterScope !== filterScope || knownFacets.source !== facets) {
@@ -220,30 +206,24 @@ export function PullRequestsScreen(
     }));
   }
   const labelColors = currentFacets.labelColors;
-  const projects = pullRequestProjectChoices(allProjects, {
-    environmentId,
-    controls,
-    environmentLabels: new Map(
-      environments.map((item) => [item.environmentId, item.environmentLabel]),
-    ),
-    servesPullRequests: (id) => environments.some(env => env.environmentId === id && env.connectionState === "connected"),
-  });
+  const hostLabel = (hostId: string) =>
+    hosts.find((host) => host.id === hostId)?.label ??
+    gt("Environment", { $context: "fallback name for a server" });
+  const multipleHosts = hosts.length > 1;
+  const folderChoices = result.folders.map((folder) => ({
+    id: JSON.stringify([folder.hostId, folder.projectPath]),
+    title: multipleHosts ? `${folder.folderName} (${hostLabel(folder.hostId)})` : folder.folderName,
+  }));
+  const projectChoices = project.choices.map((choice) => ({
+    id: JSON.stringify(["", projectIdFromScope(choice.id) ?? ""]),
+    title: choice.title,
+  }));
   const filters = usePullRequestListFilters({
-    environments: environments.map((item) => ({
-      id: String(item.environmentId),
-      label: item.environmentLabel,
-    })),
-    environmentId,
-    onEnvironmentChange: listControls.setEnvironmentId,
-    value: {
-      ...controls,
-      filters: pullRequestMenuFilters(parsePullRequestQuery(typedQuery).filters, controls.filters),
-    },
-    onChange: (next) => {
-      const update = applyPullRequestFilterChange(typedQuery, controls.filters, next.filters);
-      listControls.setControls(environmentId, { ...next, filters: update.filters });
-      if (update.query !== typedQuery)
-        workspace.dispatch({ type: "query", tab: "pullRequests", query: update.query });
+    hosts,
+    value: preferences,
+    solusProjectId,
+    onChange: (next, nextProjectId) => {
+      settings.set(next, nextProjectId);
       void listRef.current?.scrollToOffset({
         offset: -contentTopInset,
         animated: false,
@@ -252,28 +232,43 @@ export function PullRequestsScreen(
     authors: currentFacets.authors,
     labels: currentFacets.labels,
     labelColors,
-    projects: [...projects, ...project.choices],
+    projects: [...folderChoices, ...projectChoices],
     onSearch: (kind) =>
       navigation.navigate("PullRequestFilterSearch", {
         kind,
-        environmentId,
-        environmentIds: targets.map((target) => String(target.environmentId)),
-        ...(project.solusProjectId && {
-          projectIdsByEnvironment: Object.fromEntries(project.pathsByHost),
-        }),
+        folders: result.folders.map(({ hostId, projectPath }) => ({ hostId, projectPath })),
         suggestions: currentFacets[kind],
-        filterScope,
         labelColors,
       }),
   });
-  const renderPullRequest = ({ item }: { readonly item: EnvironmentPullRequestListEntry }) => (
+  const notices = [
+    ...result.notices.map(
+      (notice) => `${notice.folderName} (${hostLabel(notice.hostId)}): ${notice.message}`,
+    ),
+    ...result.failures
+      .filter((failure) => failure.shown && failure.error !== result.loadMoreError)
+      .map(
+        (failure) =>
+          `${hostLabel(failure.hostId)}: ${errorDisplayMessage(failure.error, messages) ?? failure.error.message}`,
+      ),
+    ...project.errors.map(({ hostId, message }) => `${hostLabel(hostId)}: ${message}`),
+  ];
+  const listFailure = result.failures.find((failure) => !failure.shown);
+  const listError = listFailure
+    ? (errorDisplayMessage(listFailure.error, messages) ?? listFailure.error.message)
+    : null;
+  const maintainVisiblePosition = {
+    data: tab.searchMode === "resting",
+    shouldRestorePosition: () => workspace.getScrollOffset("pullRequests") > 0,
+  };
+  const renderPullRequest = ({ item }: { readonly item: PullRequestRow }) => (
     <PullRequestListRow
       item={item}
       onSelect={selectPullRequest}
       getActions={actions}
       onAction={select}
-      busy={busyKey === pullRequestKey(item)}
-      selected={selectedKey === pullRequestKey(item)}
+      busy={busyKey === rowKey(item)}
+      selected={selectedKey === rowKey(item)}
       sidebar={sidebar}
     />
   );
@@ -283,16 +278,15 @@ export function PullRequestsScreen(
         ref={listRef}
         data={entries}
         extraData={`${selectedKey}:${busyKey}`}
-        keyExtractor={pullRequestKey}
-        itemsAreEqual={pullRequestListRowsAreEqual}
+        keyExtractor={rowKey}
         estimatedItemSize={88}
         drawDistance={1_000}
-        maintainVisibleContentPosition={result.continued ? maintainVisiblePosition : false}
+        maintainVisibleContentPosition={maintainVisiblePosition}
         onEndReached={() => void result.loadMore()}
         onEndReachedThreshold={0.5}
         refreshControl={
           <RefreshControl
-            refreshing={result.refreshing || project.loading}
+            refreshing={result.isRefreshing || project.loading}
             onRefresh={refresh}
             progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
           />
@@ -325,20 +319,19 @@ export function PullRequestsScreen(
               sidebar={sidebar}
               savedViewsMenu={
                 <SavedViewsMenu
-                  read={(preferences) => preferences.pullRequestSavedViews}
-                  write={(pullRequestSavedViews) => ({ pullRequestSavedViews })}
+                  field={pullRequestSavedViewsPreference}
                   list="pullRequest"
                   suggestedName={
-                    controls.involvement === "reviewing" ? gt("PRs Requesting My Review") : ""
+                    preferences.involvement === "reviewing" ? gt("PRs Requesting My Review") : ""
                   }
                   matches={pullRequestViewMatches}
-                  scope={{
-                    environmentId,
-                    controls,
-                    query: tab.searchMode === "resting" ? "" : tab.query,
-                  }}
-                  onApply={async (view) => {
-                    await listControls.applyView(view);
+                  scope={pullRequestSavedViewScope(
+                    preferences,
+                    solusProjectId,
+                    tab.searchMode === "resting" ? "" : tab.query,
+                  )}
+                  onApply={(view) => {
+                    settings.set(view.list, view.projectId);
                     workspace.dispatch(
                       view.query.trim()
                         ? { type: "search", tab: "pullRequests" }
@@ -358,21 +351,8 @@ export function PullRequestsScreen(
               }
               filters={filters}
             />
-            {result.data?.errors.length ? (
-              <View key={JSON.stringify(targets)}>
-                {result.data.errors.map((error) => (
-                  <PullRequestListError
-                    key={`${error.environmentId} ${error.projectTitle} ${error.message}`}
-                    message={`${error.projectTitle || environments.find((environment) => environment.environmentId === error.environmentId)?.environmentLabel || gt("Environment", { $context: "fallback name for a server" })}: ${error.message}`}
-                  />
-                ))}
-              </View>
-            ) : null}
-            {project.errors.map(({ hostId, message }) => (
-              <PullRequestListError
-                key={hostId}
-                message={`${environments.find((environment) => environment.environmentId === hostId)?.environmentLabel ?? hostId}: ${message}`}
-              />
+            {notices.map((notice) => (
+              <PullRequestListError key={notice} message={notice} />
             ))}
           </>
         }
@@ -386,7 +366,10 @@ export function PullRequestsScreen(
             </View>
           ) : result.loadMoreError ? (
             <View className="items-center gap-2 px-8 py-4">
-              <Text className="text-xs text-foreground-muted">{result.loadMoreError}</Text>
+              <Text className="text-xs text-foreground-muted">
+                {errorDisplayMessage(result.loadMoreError, messages) ??
+                  gt("Couldn't load more pull requests.")}
+              </Text>
               <Button
                 label={gt("Try again")}
                 accessibilityLabel={gt("Retry loading more pull requests")}
@@ -412,31 +395,33 @@ export function PullRequestsScreen(
             <View className="px-8 py-12">
               <EmptyState
                 title={
-                  result.error || project.errors.length
+                  listError || project.errors.length
                     ? gt("Couldn't load pull requests")
                     : project.solusProjectId
                       ? !project.exists
                         ? gt("Project unavailable")
                         : !project.hasReachableHost
                           ? gt("No project hosts are connected")
-                          : query ? gt("No results") : gt("No matching pull requests")
-                      : targets.length && connectedTargets.length === 0
-                      ? gt("Environment offline")
-                      : targets.length
-                        ? query
-                          ? gt("No results")
-                          : gt("No matching pull requests")
-                        : gt("Connect an environment")
+                          : query
+                            ? gt("No results")
+                            : gt("No matching pull requests")
+                      : hostIds.length && connectedTargets.length === 0
+                        ? gt("Environment offline")
+                        : hostIds.length
+                          ? query
+                            ? gt("No results")
+                            : gt("No matching pull requests")
+                          : gt("Connect an environment")
                 }
                 detail={
-                  result.error ??
+                  listError ??
                   (project.solusProjectId
                     ? gt("Pull requests from the selected project's repositories appear here.")
-                    : targets.length && connectedTargets.length === 0
-                    ? gt("Reconnect to load pull requests that aren't saved on this device.")
-                    : targets.length
-                      ? gt("Pull requests from the selected environments' projects appear here.")
-                      : gt("Add an environment in Settings to browse its pull requests."))
+                    : hostIds.length && connectedTargets.length === 0
+                      ? gt("Reconnect to load pull requests that aren't saved on this device.")
+                      : hostIds.length
+                        ? gt("Pull requests from the selected environments' projects appear here.")
+                        : gt("Add an environment in Settings to browse its pull requests."))
                 }
                 variant="plain"
               />

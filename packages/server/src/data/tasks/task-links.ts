@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm'
+import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { parseGitHubPullRequestUrl, type PullRequest } from '@solus/contracts/providers'
 import type { Db } from '../../db/database'
@@ -29,9 +29,11 @@ import {
   recordObservation,
 } from '../links/pull-request-observations'
 import { emitSessionPullRequestsChanged } from '../sessions/session-pull-requests'
-import { assertTaskKey, database, emitChanged } from './task-store'
+import { assertTaskKey, database, emitChanged, readableIssue } from './task-store'
+import { visibleIssueLink, visibleSessionId } from '../links/visible-links'
+import type { Actor } from '../../admission/actor'
 import { scopeClause } from '../scope'
-import type { RecordScope } from '../../admission/principal'
+import { recordScopeOf, type RecordScope } from '../../admission/principal'
 import type {
   IssueLink,
   IssueLinkInput,
@@ -142,7 +144,7 @@ function taskEdge(taskId: string, target: IssueLinkTarget): LinkEdge {
   return { sourceKind: 'issue', sourceId: taskId, targetKind: target.kind, targetScope: canonicalTargetScope(target.kind, target.targetScope), targetKey: target.targetKey }
 }
 
-async function readSessionOwnedPrRows(db: Db, scope: RecordScope, taskIds?: readonly string[]): Promise<SessionOwnedPrRow[]> {
+async function readSessionOwnedPrRows(db: Db, actor: Actor, taskIds?: readonly string[], scope: RecordScope = recordScopeOf(actor.principal)): Promise<SessionOwnedPrRow[]> {
   if (taskIds && !taskIds.length) return []
   const onlyTasks = taskIds
     ? sql` AND works_on.source_id IN (${sql.join(taskIds.map((taskId) => sql`${taskId}`), sql`, `)})`
@@ -155,9 +157,13 @@ async function readSessionOwnedPrRows(db: Db, scope: RecordScope, taskIds?: read
       AND works_on.relation = 'works-on' AND works_on.status = 'active'
       AND works_on.target_key = resource_links.source_id AND works_on.organization_id = resource_links.organization_id
     ${OBSERVATION_JOIN}
-    WHERE ${scopeClause(scope, sql`works_on.organization_id`)} AND ${SESSION_PR}${onlyTasks}
+    WHERE ${scopeClause(scope, sql`works_on.organization_id`)} AND ${SESSION_PR}${onlyTasks} AND ${visibleSessionId(actor, sql`works_on.target_key`, sql`works_on.organization_id`)}
     ORDER BY resource_links.created_at DESC, resource_links.repository, resource_links.number DESC
   `))
+}
+
+function sessionIdIfVisible(actor: Actor, sessionId: SQL): SQL {
+  return sql`CASE WHEN ${visibleSessionId(actor, sessionId, sql`resource_links.organization_id`)} THEN ${sessionId} END`
 }
 
 function pullRequestKey(scope: string, number: number | string): string {
@@ -324,13 +330,14 @@ export async function deleteTaskLink(
   return true
 }
 
-export async function readTaskLinks(db: Db, scope: RecordScope, taskId: string): Promise<IssueLink[]> {
+export async function readTaskLinks(db: Db, actor: Actor, taskId: string, scope: RecordScope = recordScopeOf(actor.principal)): Promise<IssueLink[]> {
   const rows = taskLinkRowSchema.array().parse(await db.all(sql`
     SELECT resource_links.source_id AS issue_id, resource_links.target_kind AS kind, resource_links.target_scope, resource_links.target_key,
-      resource_links.title, resource_links.url, resource_links.author, resource_links.origin_session_id, resource_links.owner_session_id,
+      resource_links.title, resource_links.url, resource_links.author, ${sessionIdIfVisible(actor, sql`resource_links.origin_session_id`)} AS origin_session_id,
+      ${sessionIdIfVisible(actor, sql`resource_links.owner_session_id`)} AS owner_session_id,
       resource_links.created_at, resource_links.pinned, o.state AS pr_state, o.title AS pr_title
     FROM ${resourceLinks} ${OBSERVATION_JOIN}
-    WHERE ${TASK_LINK} AND resource_links.source_id = ${taskId} AND ${scopeClause(scope, sql`resource_links.organization_id`)}
+    WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${TASK_LINK} AND resource_links.source_id = ${taskId} AND ${visibleIssueLink(actor)}
     ORDER BY resource_links.created_at DESC, resource_links.target_kind, resource_links.target_key
   `))
   const live = await linkTargetRecordsFor(
@@ -339,7 +346,7 @@ export async function readTaskLinks(db: Db, scope: RecordScope, taskId: string):
   )
   const links = rows.map((row) => linkFromRow(row, live))
   const held = new Set(rows.filter((row) => row.kind === 'pr').map((row) => pullRequestKey(row.target_scope, row.target_key)))
-  for (const row of await readSessionOwnedPrRows(db, scope, [taskId])) {
+  for (const row of await readSessionOwnedPrRows(db, actor, [taskId], scope)) {
     const key = pullRequestKey(row.repository, row.number)
     if (held.has(key)) continue
     held.add(key)
@@ -362,7 +369,7 @@ export async function readTaskLinks(db: Db, scope: RecordScope, taskId: string):
 
 export async function readTasksLinkingTargets(
   db: Db,
-  scope: RecordScope,
+  actor: Actor,
   targets: IssueLinkTarget[],
 ): Promise<IssueLinkedIssue[]> {
   const wanted = targets.slice(0, LINKED_TASKS_TARGET_CAP)
@@ -374,8 +381,8 @@ export async function readTasksLinkingTargets(
       resource_links.source_id AS issue_id, resource_links.target_kind AS kind, resource_links.target_scope, resource_links.target_key,
       issues.title, issues.category, issues.reference
     FROM ${resourceLinks}
-    LEFT JOIN ${issues} ON issues.id = resource_links.source_id
-    WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${TASK_LINK} AND (${clause})
+    LEFT JOIN ${issues} ON issues.id = resource_links.source_id AND ${readableIssue(actor, sql`issues.id`)}
+    WHERE ${TASK_LINK} AND (${clause}) AND ${visibleIssueLink(actor)}
     ORDER BY resource_links.created_at DESC
   `))
   return rows.map((row) => {
@@ -445,16 +452,16 @@ function linkSnapshotOf(
   }
 }
 
-export async function readTaskPrLinks(db: Db, scope: RecordScope, taskIds?: readonly string[]): Promise<TaskSidebarPrLinks> {
+export async function readTaskPrLinks(db: Db, actor: Actor, taskIds?: readonly string[]): Promise<TaskSidebarPrLinks> {
   if (taskIds && !taskIds.length) return {}
   const onlyTasks = taskIds
     ? sql` AND resource_links.source_id IN (${sql.join(taskIds.map((taskId) => sql`${taskId}`), sql`, `)})`
     : sql``
   const rows = taskPrLinkRowSchema.array().parse(await db.all(sql`
     SELECT resource_links.source_id AS issue_id, resource_links.target_scope, resource_links.target_key, resource_links.title, resource_links.url,
-      resource_links.author, resource_links.origin_session_id, resource_links.created_at, ${OBSERVATION_COLUMNS}
+      resource_links.author, ${sessionIdIfVisible(actor, sql`resource_links.origin_session_id`)} AS origin_session_id, resource_links.created_at, ${OBSERVATION_COLUMNS}
     FROM ${resourceLinks} ${OBSERVATION_JOIN}
-    WHERE ${TASK_PR} AND ${scopeClause(scope, sql`resource_links.organization_id`)}${onlyTasks}
+    WHERE ${TASK_PR}${onlyTasks} AND ${visibleIssueLink(actor)}
     ORDER BY resource_links.created_at DESC, resource_links.source_id, resource_links.target_scope, resource_links.target_key DESC
   `))
   const dated = new Map<string, Array<{ link: IssueSidebarPrLink; linkedAt: number }>>()
@@ -481,7 +488,7 @@ export async function readTaskPrLinks(db: Db, scope: RecordScope, taskIds?: read
     held.add(`${row.issue_id}\0${pullRequestKey(row.target_scope, number)}`)
     add(row.issue_id, link, row.created_at)
   }
-  for (const row of await readSessionOwnedPrRows(db, scope, taskIds)) {
+  for (const row of await readSessionOwnedPrRows(db, actor, taskIds)) {
     const key = `${row.issue_id}\0${pullRequestKey(row.repository, row.number)}`
     if (held.has(key)) continue
     held.add(key)

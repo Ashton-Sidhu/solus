@@ -16,6 +16,7 @@ import { personMirrorScope, personOfMirrorScope } from '../data/sessions/mirror-
 import type { ShareManager } from '../sharing/share-manager'
 import type { Principal } from '../admission/principal'
 import type { SessionRecordUpsert } from '@solus/contracts/types'
+import { unknownKindError, type RunnerDeliverItem, type RunnerDeliverRequest, type RunnerDeliverResponse } from '@solus/contracts/runner-delivery'
 import { webhookAdminMirrorPayloadSchema, type WebhookAdminPort } from '@solus/contracts/webhook-admin'
 import {
   activityMirrorPayloadSchema,
@@ -23,13 +24,9 @@ import {
   personalSessionPayloadSchema,
   type PersonalSessionPayload,
   sessionRecordUpsertWireSchema,
-  unknownKindError,
   type DeliveryKind,
   transcriptMirrorPayloadSchema,
   turnDiffMirrorPayloadSchema,
-  type RunnerDeliverItem,
-  type RunnerDeliverRequest,
-  type RunnerDeliverResponse,
 } from './runner-protocol'
 
 

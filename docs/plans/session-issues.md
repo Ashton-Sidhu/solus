@@ -113,9 +113,9 @@ This follows T3 Code's thread issue links (`ThreadIssueService`,
   on each read and the count only on a detail read; Linear gives the creator
   and no count. A read that does not give a value keeps the value that an
   earlier read gave.
-- **Mobile.** The host's `issues` fill upstream `thread.issues`
-  (`ThreadIssueLink`, `sessionIssueLinks` in `apps/mobile/src/solus/session.ts`),
-  so the upstream issue badge on the thread row shows. A GitHub issue goes by
+- **Mobile.** The session row reads the host's `issues` from the session record
+  (`sessionIssueKeys` in `apps/mobile/src/features/threads/threadListV2.ts`),
+  and the issue badge on the session row shows. A GitHub issue goes by
   its number; another tracker's issue by its reference. A link with no URL has
   no upstream identity and is left out. The session shell reads the row again on
   `session.issuesChanged`. No custom mobile UI.

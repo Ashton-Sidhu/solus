@@ -29,7 +29,7 @@ import type { SessionExchanges } from '../../execution/orchestration/session-exc
 import { planIsolatedWorkspace } from '../../execution/sessions/isolated-workspace'
 import type { SessionChildColumns } from '../../data/sessions/session-delegations'
 import { enforce, hostPolicies } from '../../host/policy/host-policy-store'
-import { getSessionRecord, organizationOfSession } from '../../data/sessions/session-records'
+import { getSessionRecord, organizationOfSession, readVisibleSessionRecord } from '../../data/sessions/session-records'
 import { forkSessionFromResponse, mayFork, responseForkStart } from '../../execution/sessions/session-forks'
 import { sessionReadsFor } from './session-reads'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
@@ -250,10 +250,11 @@ export async function enrichAgentMetadata(hostMetadata: AgentMetadata, runtime: 
 
 async function claudeSettingsContext(
   runtime: SessionRuntime,
-  principal: Principal,
+  actor: Actor,
   { cwd: requestedPath, sessionId }: z.infer<typeof claudeAutoModeTargetSchema>,
 ) {
-  const record = sessionId ? await getSessionRecord(recordScopeOf(principal), sessionId) : null
+  const { principal } = actor
+  const record = sessionId ? await readVisibleSessionRecord(actor, sessionId) : null
   const active = record ? runtime.activeSessions.get(record.sessionId) : undefined
   const path = active?.runInput?.workingDirectory ?? record?.cwd ?? requestedPath
   const cwd = path && isAbsolute(path) ? await realPathOf(path) : undefined
@@ -287,7 +288,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const scope = captureActingScope()
     if (!scope?.personKey || ctx.principal.kind === 'guest') return null
     const request = claudeAutoModeTargetSchema.parse(input)
-    const { record, cwd, scopeRoot } = await claudeSettingsContext(sessionRuntime, ctx.principal, request)
+    const { record, cwd, scopeRoot } = await claudeSettingsContext(sessionRuntime, ctx.actor, request)
     const organizationId = record?.organizationId ?? organizationForNew(ctx.principal)
     const projectRoot = record?.projectRoot ?? (cwd ? resolveProjectRoot(cwd) : undefined)
     const { instance } = privateProviderInstances().forRun(scope.personKey, 'claude-code',

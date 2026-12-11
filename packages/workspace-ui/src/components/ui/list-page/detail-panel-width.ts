@@ -8,6 +8,7 @@ export const DETAIL_PANEL_WIDTH_KEYS = {
   tasks: 'solus.tasks.panel-width',
   insights: 'solus.insights.panel-width',
   projects: 'solus.projects.panel-width',
+  notifications: 'solus.notifications.panel-width',
 } as const
 
 export type DetailPanelPage = keyof typeof DETAIL_PANEL_WIDTH_KEYS
@@ -17,6 +18,7 @@ const DETAIL_PANEL_DEFAULT_PERCENT = {
   tasks: 50,
   insights: 65,
   projects: 50,
+  notifications: 50,
 } as const satisfies Record<DetailPanelPage, number>
 
 export function canSplitDetailPanel(pageWidth: number): boolean {

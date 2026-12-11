@@ -162,6 +162,11 @@ export const KEYBINDINGS = {
   'prs.current-project':          { combo: { alt: true, code: 'KeyC' },                    scope: 'prs',                label: 'Current project',          group: 'Pull Requests' },
 
   'notifications.clear-selection': { combo: { code: 'Escape' },                            scope: 'notifications',      label: 'Clear selection',          group: 'Notifications' },
+  'notifications.open':           { combo: { alt: true, code: 'Enter' },                   scope: 'notifications',      label: 'Open notification',        group: 'Notifications' },
+  'notifications.primary-action': { combo: { alt: true, code: 'KeyA' },                    scope: 'notifications',      label: 'Run the main action',      group: 'Notifications' },
+  'notifications.done':           { combo: { alt: true, code: 'KeyD' },                    scope: 'notifications',      label: 'Done / return to Inbox',   group: 'Notifications' },
+  'notifications.unread':         { combo: { alt: true, code: 'KeyU' },                    scope: 'notifications',      label: 'Mark as unread / read',    group: 'Notifications' },
+  'notifications.mute':           { combo: { alt: true, code: 'KeyS' },                    scope: 'notifications',      label: 'Mute / unmute',            group: 'Notifications' },
 
   'pr-review.approve':            { combo: { alt: true, code: 'KeyA' },                    scope: 'pr-review',          label: 'Approve pull request',     group: 'Pull Requests' },
   'pr-review.copy-link':          { combo: { mod: true, ctrl: true, code: 'KeyC' }, nonMac: { mod: true, shift: true, code: 'KeyC' }, scope: 'pr-review',          label: 'Copy GitHub link',         group: 'Pull Requests' },

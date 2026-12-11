@@ -7,7 +7,8 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { useDeadlinePassed } from "../../lib/clock";
-import { useWorkspaceState } from "../../state/workspace";
+import { useListened } from "@solus-mobile/app/app-context";
+import { hostsState } from "../layout/workspace/host-stores";
 import {
   workspaceConnectionStatusPresentation,
   type WorkspaceConnectionStatusPresentation,
@@ -24,9 +25,9 @@ type ConnectionStatus = WorkspaceConnectionStatusPresentation & {
 const ConnectionStatusContext = createContext<ConnectionStatus | null>(null);
 
 export function WorkspaceConnectionStatusProvider(props: { readonly children: ReactNode }) {
-  const { state } = useWorkspaceState();
+  const summary = useListened(hostsState.changes, hostsState.summary);
   const m = useMessages();
-  const presentation = workspaceConnectionStatusPresentation(state, m);
+  const presentation = workspaceConnectionStatusPresentation(summary, m);
   const hasStatus = presentation !== null;
   const [statusSince, setStatusSince] = useState<number | null>(() => (hasStatus ? Date.now() : null));
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
@@ -47,14 +48,16 @@ export function WorkspaceConnectionStatusProvider(props: { readonly children: Re
   const fadeOutDone = useDeadlinePassed(dismissedAt === null ? null : dismissedAt + FADE_OUT_MS);
 
   const activePresentation = hasStatus && fadeStarted ? presentation : null;
+  const activeLabel = activePresentation?.label;
+  const activeShowsProgress = activePresentation?.showsProgress;
   useEffect(() => {
-    if (activePresentation) {
-      setLastShown(activePresentation);
+    if (activeLabel !== undefined && activeShowsProgress !== undefined) {
+      setLastShown({ label: activeLabel, showsProgress: activeShowsProgress });
     } else if (fadeOutDone) {
       setLastShown(null);
       setDismissedAt(null);
     }
-  }, [activePresentation, fadeOutDone]);
+  }, [activeLabel, activeShowsProgress, fadeOutDone]);
 
   const status: ConnectionStatus | null = activePresentation
     ? { ...activePresentation, visible: true }

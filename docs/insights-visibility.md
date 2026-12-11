@@ -13,9 +13,13 @@ Signed out, Insights has one scope, **This machine**: the metrics of the Run on 
 The host rule is `visibleInsights(actor)` in `packages/server/src/data/insights/visibility.ts`. It is `visibleTo(actor, 'insight')` in `packages/server/src/admission/access.ts`:
 
 - A person sees the turns that they ran.
-- A host administrator sees every turn in their scope, the host's own work included. The owner of a personal host is its administrator. On a managed host, an organization owner is.
+- A host administrator sees every turn in their scope, the host's own work included. The owner of a personal host is its administrator. On a cloud machine, an owner or an admin of its organization is.
 
 The SQL console reads all of `metrics.db`, so only a host administrator can use it (`metricsRunSql` needs `host.admin`).
+
+The Solus API stores the turns of organization sessions too, and it uses the same rule (`GET /v1/insights`). There, an owner or an admin of the organization sees every turn of the organization. A member sees the turns that they ran. The setting for teams (below) is only in Solus Cloud: a host and the Solus API do not read it.
+
+So an owner and an admin see the same turns on a cloud machine, in the Solus API, and in Solus Cloud.
 
 ## Signed in: each organization
 
@@ -33,9 +37,9 @@ The roles are the organization roles in Solus Cloud: owner, admin, and member. T
 
 The rule is `visibleInsights(reader)` in Solus Cloud (`src/lib/server/observability.ts`). It reads the caller's role, their team memberships, and the organization setting. These routes use it:
 
-- `GET /v1/orgs/:organizationId/insights/turns`: one page of turns.
-- `GET /v1/orgs/:organizationId/insights/summary`: the totals, the chart, and the Member and Host filter choices. A filter lists only the members and hosts of turns that the caller can see.
-- `GET /v1/orgs/:organizationId/insights/trace`: one turn and its spans. A turn that the caller cannot see answers 404 (`turn_not_found`), as a turn that does not exist. It does not answer 403, because 403 would tell the caller that the turn exists.
+- `GET /v1/organizations/:organizationId/insights/turns`: one page of turns.
+- `GET /v1/organizations/:organizationId/insights/summary`: the totals, the chart, and the Member and Host filter choices. A filter lists only the members and hosts of turns that the caller can see.
+- `GET /v1/organizations/:organizationId/insights/turns/:turnId`: one turn and its spans. A turn that the caller cannot see answers 404 (`turn_not_found`), as a turn that does not exist. It does not answer 403, because 403 would tell the caller that the turn exists.
 
 ## The organization setting
 
@@ -46,7 +50,7 @@ The rule is `visibleInsights(reader)` in Solus Cloud (`src/lib/server/observabil
 
 The setting does not change what owners and admins see.
 
-Only an owner or an admin can change the setting. Change it in Settings → Organization in Solus, or on the Settings page of the organization in the Solus console. Both use `PATCH /v1/orgs/:organizationId/settings` with `insightsVisibility`. Solus Cloud checks the role at each change and writes an audit row (`insights_visibility_changed`).
+Only an owner or an admin can change the setting. Change it in Settings → Organization in Solus, or on the Settings page of the organization in the Solus console. Both use `PATCH /v1/organizations/:organizationId` with `insightsVisibility`. Solus Cloud checks the role at each change and writes an audit row (`insights_visibility_changed`).
 
 ## Clients
 

@@ -1,30 +1,39 @@
-import * as Schema from "effect/Schema";
 import { Linking } from "react-native";
 
-const ExternalUrlTarget = Schema.Literals([
-  "file-preview",
-  "markdown-link",
-  "pull-request",
-  "provider-auth",
-  "mcp-app",
-  "secret-request",
-  "external-link",
-]);
+export type ExternalUrlTarget =
+  | "file-preview"
+  | "markdown-link"
+  | "pull-request"
+  | "provider-auth"
+  | "mcp-app"
+  | "secret-request"
+  | "external-link";
 
-export type ExternalUrlTarget = typeof ExternalUrlTarget.Type;
+export type ExternalUrlOpenError = Error & {
+  readonly _tag: "ExternalUrlOpenError";
+  readonly target: ExternalUrlTarget;
+  readonly scheme: string;
+  readonly host?: string;
+};
 
-export class ExternalUrlOpenError extends Schema.TaggedError<ExternalUrlOpenError>()(
-  "ExternalUrlOpenError",
-  {
-    target: ExternalUrlTarget,
-    scheme: Schema.String,
-    host: Schema.optional(Schema.String),
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Failed to open ${this.target} URL with the ${this.scheme} scheme.`;
-  }
+export function ExternalUrlOpenError(fields: {
+  readonly target: ExternalUrlTarget;
+  readonly scheme: string;
+  readonly host?: string;
+  readonly cause: unknown;
+}): ExternalUrlOpenError {
+  return Object.assign(
+    new Error(`Failed to open ${fields.target} URL with the ${fields.scheme} scheme.`, {
+      cause: fields.cause,
+    }),
+    {
+      name: "ExternalUrlOpenError",
+      _tag: "ExternalUrlOpenError" as const,
+      target: fields.target,
+      scheme: fields.scheme,
+      ...(fields.host === undefined ? {} : { host: fields.host }),
+    },
+  );
 }
 
 function externalUrlMetadata(url: string): { readonly scheme: string; readonly host?: string } {
@@ -49,7 +58,7 @@ export async function tryOpenExternalUrl(
     await Linking.openURL(url);
     return true;
   } catch (cause) {
-    const error = new ExternalUrlOpenError({ target, ...externalUrlMetadata(url), cause });
+    const error = ExternalUrlOpenError({ target, ...externalUrlMetadata(url), cause });
     console.error(error.message, {
       _tag: error._tag,
       target: error.target,

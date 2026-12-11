@@ -1,7 +1,9 @@
-import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
+import type { ThreadGoal } from "@solus/contracts/types";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+
+export type HostConnectionPhase = "connected" | "connecting" | "offline";
 
 export interface FloatingStatusAction {
   readonly label: string;
@@ -42,35 +44,13 @@ export type FloatingWorkingStatus =
       readonly onPress: () => void;
     };
 
-export function connectionRetryLabel(
-  input: {
-    readonly connectionError: string | null;
-    readonly connectionState: EnvironmentConnectionPhase;
-    readonly connectionAwaitingApproval?: boolean;
-  },
-  resolve: MessageResolver = m,
-): string | null {
-  if (input.connectionState === "reconnecting" && input.connectionAwaitingApproval) {
-    return resolve(msg("Awaiting device approval"));
-  }
-  if (input.connectionState !== "connecting" && input.connectionState !== "reconnecting") {
-    return null;
-  }
-  return input.connectionError === null
-    ? resolve(msg("Reconnecting…"))
-    : resolve(msg("Retrying connection…"));
-}
-
 export function connectionFloatingStatus(
   input: {
-    readonly connectionError: string | null;
-    readonly connectionState: EnvironmentConnectionPhase;
-    readonly environmentLabel: string | null;
+    readonly connectionState: HostConnectionPhase;
     readonly onReconnect: () => void;
   },
   resolve: MessageResolver = m,
 ): FloatingWorkingStatus | null {
-  const environmentLabel = input.environmentLabel ?? resolve(msg("Environment"));
   const unavailable = (label: string): FloatingWorkingStatus => ({
     kind: "connection",
     label,
@@ -80,24 +60,25 @@ export function connectionFloatingStatus(
   switch (input.connectionState) {
     case "offline":
       return unavailable(resolve(msg("You are offline")));
-    case "unsupported":
-      return unavailable(resolve(msg("Client not supported")));
-    case "error":
-      return unavailable(
-        input.connectionError
-          ? resolve(
-              msg("Failed to connect to {environmentLabel}: {connectionError}", {
-                environmentLabel,
-                connectionError: input.connectionError,
-              }),
-            )
-          : resolve(msg("Failed to connect to {environmentLabel}", { environmentLabel })),
-      );
-    case "available":
-      return unavailable(resolve(msg("{environmentLabel} is not connected", { environmentLabel })));
     case "connecting":
-    case "reconnecting":
     case "connected":
       return null;
   }
+}
+
+const GOAL_TITLES = {
+  active: msg("Pursuing goal"),
+  paused: msg("Goal paused"),
+  blocked: msg("Goal blocked"),
+  usageLimited: msg("Goal hit a usage limit"),
+  budgetLimited: msg("Goal reached its token budget"),
+  complete: msg("Goal complete"),
+} satisfies Record<ThreadGoal["status"], string>;
+
+export function goalFloatingTitle(goal: ThreadGoal, resolve: MessageResolver = m): string {
+  return goal.status === "active" ? resolve(msg("Goal set")) : resolve(GOAL_TITLES[goal.status]);
+}
+
+export function goalCanResume(goal: ThreadGoal): boolean {
+  return goal.status !== "active" && goal.status !== "complete";
 }

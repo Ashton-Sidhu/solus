@@ -1,14 +1,12 @@
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useGT } from "gt-react-native";
 import { useLanguagePreference } from "../../i18n/I18nProvider";
-import { SYSTEM_LANGUAGE, nativeLanguageName } from "@t3tools/client-runtime/locales";
+import { SYSTEM_LANGUAGE, nativeLanguageName } from "@solus-mobile/lib/client/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { languagePreference } from "@solus-mobile/features/preferences/device-preference-fields";
+import { solus } from "../../runtime";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -34,9 +32,6 @@ export function LanguageSettingsSection() {
 export function SettingsLanguageRouteScreen() {
   const gt = useGT();
   const insets = useSafeAreaInsets();
-  const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
-  const preferencesReady = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
   const language = useLanguagePreference();
   const options = [
     { language: SYSTEM_LANGUAGE, label: gt("System default") },
@@ -57,11 +52,10 @@ export function SettingsLanguageRouteScreen() {
             <SettingsChoiceRow
               key={option.language}
               label={option.label}
-              selected={preferencesReady && language === option.language}
+              selected={language === option.language}
               separated={index > 0}
-              disabled={!preferencesReady}
               onPress={() => {
-                void savePreferences({ language: option.language });
+                solus.devicePreferences.set(languagePreference, option.language);
               }}
             />
           ))}

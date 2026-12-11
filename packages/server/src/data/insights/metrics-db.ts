@@ -5,25 +5,25 @@ import { solusDir } from '../../platform/paths'
 import { cacheStatements } from '../../db'
 import { runSqliteSchemaMigrations } from '../../db/sqlite-migrations'
 import { createMetricsViews } from './field-registry'
-import { storeTurnMeasures } from './turn-measures'
+import { storeDeferredMeasures, storeTurnMeasures } from './turn-measures'
 
 let metricsDb: DatabaseSync | null = null
 let readOnlyMetricsDb: DatabaseSync | null = null
-let abandonedTurnsClosed = false
+const processStartedAt = Date.now() - process.uptime() * 1_000
 
-export function closeAbandonedTurns(db: DatabaseSync): number {
+export function closeAbandonedTurns(db: DatabaseSync, startedBefore: number): number {
   const lastChildEnd = `MAX(started_at, COALESCE((
     SELECT MAX(child.ended_at) FROM spans AS child
     WHERE child.trace_id = spans.trace_id AND child.span_id != spans.span_id
   ), started_at))`
   const rawRows: unknown = db.prepare(`
-    UPDATE spans SET
+    UPDATE spans INDEXED BY spans_turn_open SET
       status = 'interrupted',
       ended_at = ${lastChildEnd},
       duration_ms = ${lastChildEnd} - started_at
-    WHERE kind = 'turn' AND ended_at IS NULL
+    WHERE kind = 'turn' AND ended_at IS NULL AND started_at < ?
     RETURNING trace_id
-  `).all()
+  `).all(startedBefore)
   const closed = rawRows as Array<{ trace_id: string }>
   for (const { trace_id } of closed) storeTurnMeasures(db, trace_id)
   return closed.length
@@ -47,10 +47,6 @@ export function getMetricsDb(): DatabaseSync {
     openedDb.exec('PRAGMA synchronous = NORMAL')
     runSqliteSchemaMigrations(openedDb, 'metrics', 'metrics.db')
     createMetricsViews(openedDb)
-    if (!abandonedTurnsClosed) {
-      abandonedTurnsClosed = true
-      closeAbandonedTurns(openedDb)
-    }
     cacheStatements(openedDb)
   } catch (error) {
     openedDb.close()
@@ -62,9 +58,10 @@ export function getMetricsDb(): DatabaseSync {
 }
 
 export function getReadOnlyMetricsDb(): DatabaseSync {
+  storeDeferredMeasures(getMetricsDb())
   if (readOnlyMetricsDb) return readOnlyMetricsDb
 
-  getMetricsDb()
+  closeAbandonedTurns(getMetricsDb(), processStartedAt)
 
   const openedDb = new DatabaseSync(metricsDbPath(), { readOnly: true })
   try {

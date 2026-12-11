@@ -1,10 +1,11 @@
 import { AgentProfileSync, type AgentProfileSyncPorts, type AgentProfileSyncStatus } from '@solus/client-core/agent-profile-sync'
-import { webAgentProfileRequests, type AgentProfileCloudRequests } from '@solus/client-core/agent-profile-requests'
-import { accountDocumentCall, webAccountDocumentSend, type AccountDocumentCall } from '@solus/client-core/account-documents'
+import { agentProfileCloudRequests, type AgentProfileCloudRequests } from '@solus/client-core/agent-profile-requests'
+import { accountDocumentCall, type AccountDocumentCall } from '@solus/client-core/account-documents'
 import { cloudAccount } from '@solus/client-core/cloud-account'
 import { accountUser, type AccountUser } from '@solus/client-core/account-user'
 import {
   syncAccountKey,
+  type ClearOutcome,
   type DocumentSyncBroadcast,
   type DocumentSyncClock,
   type DocumentSyncEnvironment,
@@ -15,7 +16,8 @@ import {
   type SyncAccount,
 } from '@solus/client-core/document-sync'
 import { localApi } from '@solus/client-core/local-api'
-import { webSettingsRequests, type SettingsCloudRequests } from '@solus/client-core/settings-requests'
+import { webCloudApi } from '@solus/client-core/sdk/cloud-api'
+import { settingsCloudRequests, type SettingsCloudRequests } from '@solus/client-core/settings-requests'
 import { SettingsSync, type SettingsSyncPorts, type SettingsSyncStatus } from '@solus/client-core/settings-sync'
 import type { AgentProfileKey } from '@solus/contracts/agent-profile'
 import type { PersonalSettingKey } from '@solus/contracts/settings'
@@ -29,19 +31,19 @@ import { browserSyncBroadcast, browserSyncClock, browserSyncEnvironment } from '
 export function accountSettingsRequests(): SettingsCloudRequests | null {
   if (localApi.accountSettingsGet !== undefined) return localApi
   const account = cloudAccount()
-  return account ? webSettingsRequests(account.consoleUrl, account.session, fetch, () => account.takeShellSettings()) : null
+  return account ? settingsCloudRequests(webCloudApi(account.consoleUrl, account.session), () => account.takeShellSettings()) : null
 }
 
 export function accountDocuments(): AccountDocumentCall | null {
   if (localApi.accountDocument !== undefined) return (request) => localApi.accountDocument!(request)
   const account = cloudAccount()
-  return account ? accountDocumentCall(webAccountDocumentSend(account.consoleUrl, account.session)) : null
+  return account ? accountDocumentCall(webCloudApi(account.consoleUrl, account.session)) : null
 }
 
 export function accountAgentProfileRequests(): AgentProfileCloudRequests | null {
   if (localApi.accountAgentProfileGet !== undefined) return localApi
   const account = cloudAccount()
-  return account ? webAgentProfileRequests(account.consoleUrl, account.session) : null
+  return account ? agentProfileCloudRequests(webCloudApi(account.consoleUrl, account.session)) : null
 }
 
 
@@ -54,6 +56,10 @@ export interface AccountSyncPorts {
   environment: DocumentSyncEnvironment
   clock: DocumentSyncClock
   broadcast: (channel: string) => DocumentSyncBroadcast | undefined
+}
+
+interface ClearableDocument<Key extends string> {
+  clearCloud(options: { discardUnsent: boolean }): Promise<ClearOutcome<Key>>
 }
 
 export type AccountSyncNotice =
@@ -203,11 +209,11 @@ export class AccountSyncStore {
   }
 
   clearSettings(discardUnsent = false): Promise<void> {
-    return this.clear('settings', this.settingsEngine, discardUnsent)
+    return this.clear('settings', this.settingsEngine, discardUnsent, (keys) => ({ document: 'settings', kind: 'has-unsent', keys }))
   }
 
   clearProfile(discardUnsent = false): Promise<void> {
-    return this.clear('profile', this.profileEngine, discardUnsent)
+    return this.clear('profile', this.profileEngine, discardUnsent, (keys) => ({ document: 'profile', kind: 'has-unsent', keys }))
   }
 
   resolveSettingConflict(key: PersonalSettingKey, choice: 'keep-mine' | 'take-theirs'): void {
@@ -232,15 +238,19 @@ export class AccountSyncStore {
     this.profileEngine?.pause()
   }
 
-  private async clear(document: SyncedDocumentName, engine: SettingsSync | AgentProfileSync | null, discardUnsent: boolean): Promise<void> {
+  private async clear<Key extends string>(
+    document: SyncedDocumentName,
+    engine: ClearableDocument<Key> | null,
+    discardUnsent: boolean,
+    unsentNotice: (keys: Key[]) => AccountSyncNotice,
+  ): Promise<void> {
     if (!engine || this.busy) return
     this.busy = true
     try {
       const outcome = await engine.clearCloud({ discardUnsent })
       if (outcome.kind === 'cleared') this.notice = { document, kind: 'cleared' }
-      else if (outcome.kind === 'has-unsent') {
-        this.notice = { document, kind: 'has-unsent', keys: outcome.keys } as AccountSyncNotice
-      } else if (outcome.kind !== 'cancelled') this.noteUnavailable(document, outcome)
+      else if (outcome.kind === 'has-unsent') this.notice = unsentNotice(outcome.keys)
+      else if (outcome.kind !== 'cancelled') this.noteUnavailable(document, outcome)
     } finally {
       this.busy = false
     }

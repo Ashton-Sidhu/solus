@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { managedHostIdleTimeoutSchema, managedHostSpecChangeResponseSchema, type DirectoryHost, type DirectoryResponse } from '@solus/contracts/uplink'
+import { managedHostIdleTimeoutSchema, type DirectoryHost, type DirectoryResponse } from '@solus/contracts/uplink'
 import type { ListedRemoteHost } from '../../orchestration/remote-hosts'
 import {
   NOT_THIS_HOST,
@@ -11,7 +11,6 @@ import {
   cloudRequest,
   failed,
   hostField,
-  hostPath,
   isThisHost,
   machineFacts,
   namesThisHost,
@@ -25,7 +24,7 @@ import {
   specProblem,
 } from './cloud-machine-tools'
 import type { DiscoveredServer, HostCapabilities } from '@solus/contracts/types'
-import type { HostResources } from '@solus/contracts/host-resources'
+import { HOST_CPU_PROFILE_MAX_SECONDS, type HostResources } from '@solus/contracts/host-resources'
 import { asPerson, personCall } from './person-rpc'
 import { mayPairHosts } from './host-pairing-tools'
 import { connectRemoteHost, listedRemoteHosts, reachCallerOf, type ReachCaller } from './session-tools'
@@ -172,7 +171,7 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
     return answered({
       thisHost: { id: self, machine: ownMachine, actions: ['solus_host_check'], note: 'This host never stops, restarts, updates, or deletes itself.' },
       hosts,
-      ...(nearby ? { nearby } : {}),
+      nearby,
       ...(directory ? {
         organizations: organizationsOf(directory),
         sizes: catalog?.sizes.map(({ id, label, detail }) => ({ id, label, detail, isDefault: id === catalog.defaultSize })) ?? [],
@@ -225,9 +224,12 @@ async function updateSetup(input: z.output<z.ZodObject<typeof updateFields>>, co
     change = specChange(onCard.packages, onCard.setupScript, onCard.idleTimeoutMinutes)
     if (!change) return answered({ changed: false, note: 'The person chose nothing to change.' })
   }
-  const result = await cloudRequest(person, hostPath(host.hostId, 'spec'), managedHostSpecChangeResponseSchema, { method: 'PATCH', body: change })
-  if (!result.ok) return failed(result.text)
-  if (!result.value.changed) return answered({ changed: false, note: 'The machine has these already. Nothing changed.' })
+  const path = { hostId: host.hostId }
+  const before = await cloudRequest(person, (cloud) => cloud.getHostSpec({ path }))
+  if (!before.ok) return failed(before.text)
+  const after = await cloudRequest(person, (cloud) => cloud.updateHostSpec({ path, body: change }))
+  if (!after.ok) return failed(after.text)
+  if (JSON.stringify(before.value) === JSON.stringify(after.value)) return answered({ changed: false, note: 'The machine has these already. Nothing changed.' })
   const running = host.managedState === 'ready' || host.managedState === 'starting'
   return answered({ changed: true, machine: machineFacts(host), note: running ? 'The machine restarts to take the change.' : 'The machine takes the change when it next starts.' })
 }
@@ -257,27 +259,37 @@ export const updateHostAgentTool: AgentTool<typeof updateFields> = {
 
 const checkFields = {
   host: z.string().max(200).optional().describe('The host: its id or exact name from solus_host_list. This host when absent.'),
+  diagnostics: z.boolean().optional().describe('Also read the Solus server process: how busy its main thread is, its heap and garbage collection, and its recent freezes with the code behind each one. Needs a host admin.'),
+  cpu_profile_seconds: z.number().int().min(1).max(HOST_CPU_PROFILE_MAX_SECONDS).optional().describe('Also record a CPU profile of the Solus server for this time. Returns the functions that used the most time and the profile file on the host.'),
 }
 
 export const checkHostAgentTool: AgentTool<typeof checkFields> = {
   name: 'solus_host_check',
-  description: 'Check the health of a host: its self test (can people and other hosts reach it) and its CPU, memory, and disk space now. This host when host is absent.',
+  description: 'Check the health of a host: its self test (can people and other hosts reach it) and its CPU, memory, and disk space now. To find why Solus is slow, add diagnostics or cpu_profile_seconds. This host when host is absent.',
   inputFields: checkFields,
   requiresApproval: false,
   async execute(input, context) {
     const named = input.host?.trim()
     if (!named || namesThisHost(named)) {
       return asPerson('solus_host_check', context, async (call) => {
-        const [selfTest, resources] = await Promise.all([call('hostSelfTest'), call('hostResources')])
-        return answered({ host: 'this host', selfTest, resources })
+        const [selfTest, resources, diagnostics, cpuProfile] = await Promise.all([
+          call('hostSelfTest'),
+          call('hostResources'),
+          input.diagnostics ? call('hostDiagnostics') : undefined,
+          input.cpu_profile_seconds ? call('hostCpuProfile', input.cpu_profile_seconds) : undefined,
+        ])
+        return answered({ host: 'this host', selfTest, resources, diagnostics, cpuProfile })
       })
     }
     const remote = await connectRemoteHost(named, toolReachCaller(context))
     if ('error' in remote) return failed(remote.error)
-    const [selfTest, resources] = await Promise.all([
+    const { diagnostics: wantsDiagnostics, cpu_profile_seconds: profileSeconds } = input
+    const [selfTest, resources, diagnostics, cpuProfile] = await Promise.all([
       remote.call('the self test', () => remote.api.hostSelfTest()),
       remote.call('the resources', () => remote.api.hostResources()),
+      wantsDiagnostics ? remote.call('the diagnostics', () => remote.api.hostDiagnostics()) : undefined,
+      profileSeconds ? remote.call('the CPU profile', () => remote.api.hostCpuProfile(profileSeconds)) : undefined,
     ])
-    return answered({ host: remote.label, selfTest, resources })
+    return answered({ host: remote.label, selfTest, resources, diagnostics, cpuProfile })
   },
 }

@@ -1,5 +1,6 @@
-import * as Base64 from "effect/encoding/Base64";
-import * as Result from "effect/Result";
+import { KeyedListeners } from "@solus-mobile/lib/listeners";
+import { decodeBase64, decodeBase64String } from "@solus-mobile/lib/shared/base64";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 const SVG_DATA_URL_PREFIX = "data:image/svg+xml;base64,";
 const HEX_COLOR_RE = /#(?:[\da-f]{6}|[\da-f]{3})(?![\da-f])/gi;
@@ -27,9 +28,8 @@ export function svgMainColor(svg: string): string | null {
 }
 
 export function thumbhashAverageColor(thumbhash: string): string | null {
-  const decoded = Base64.decode(thumbhash);
-  if (Result.isFailure(decoded)) return null;
-  const bytes = decoded.success;
+  const bytes = decodeBase64(thumbhash);
+  if (bytes === null) return null;
   const header = (bytes[0] ?? 0) | ((bytes[1] ?? 0) << 8) | ((bytes[2] ?? 0) << 16);
   const hasAlpha = header >> 23 !== 0;
   if (bytes.length < 5 || (hasAlpha && ((bytes[5] ?? 0) & 15) === 0)) return null;
@@ -44,9 +44,34 @@ export function thumbhashAverageColor(thumbhash: string): string | null {
 
 export async function readProjectFaviconColor(url: string): Promise<string | null> {
   if (url.startsWith(SVG_DATA_URL_PREFIX)) {
-    const svg = Base64.decodeString(url.slice(SVG_DATA_URL_PREFIX.length));
-    return Result.isFailure(svg) ? null : svgMainColor(svg.success);
+    const svg = decodeBase64String(url.slice(SVG_DATA_URL_PREFIX.length));
+    return svg === null ? null : svgMainColor(svg);
   }
   const { Image } = await import("expo-image");
   return thumbhashAverageColor(await Image.generateThumbhashAsync(url));
+}
+
+const MAX_COLORS = 64;
+const colors = new Map<string, string | null>();
+const loadingColors = new Set<string>();
+const colorChanges = new KeyedListeners();
+
+function loadProjectFaviconColor(url: string) {
+  if (colors.has(url) || loadingColors.has(url)) return;
+  loadingColors.add(url);
+  void readProjectFaviconColor(url)
+    .catch(() => null)
+    .then((color) => {
+      loadingColors.delete(url);
+      colors.set(url, color);
+      if (colors.size > MAX_COLORS) colors.delete(colors.keys().next().value!);
+      colorChanges.notify(url);
+    });
+}
+
+export function useProjectFaviconColor(url: string): string | null {
+  const subscribe = useCallback((listener: () => void) => colorChanges.subscribe(url, listener), [url]);
+  const color = useSyncExternalStore(subscribe, () => colors.get(url) ?? null);
+  useEffect(() => loadProjectFaviconColor(url), [url]);
+  return color;
 }

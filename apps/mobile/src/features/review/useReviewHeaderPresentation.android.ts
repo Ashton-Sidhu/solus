@@ -14,7 +14,7 @@ export function useReviewHeaderPresentation(
     refreshAction: {
       id: "refresh",
       title: gt("Refresh current diff"),
-      disabled: !props.selectedSection || props.selectedSection.isLoading,
+      disabled: !props.selectedSection || props.isSelectedSectionLoading,
       onPress: () => {
         void props.onRefresh();
       },

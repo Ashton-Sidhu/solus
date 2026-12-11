@@ -1,7 +1,7 @@
 import { readArtifactPageAttachmentId } from '@solus/contracts/artifact-page'
 import { SOLUS_THEME_SNAPSHOT, sandboxThemeCss, wrapSandboxDocument } from '@solus/contracts/artifact-sandbox'
 import type { AssetCreateUrlResult } from '@solus/contracts/rpc'
-import type { RecordScope } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
 import { createPageAssetUrl, writeAssetBytes } from '../assets/assets'
 import { Work } from './work'
 
@@ -57,18 +57,18 @@ export function artifactPageDocument(html: string): string {
   return wrapSandboxDocument(viewport + PHONE_BRIDGE + html, LIGHT_THEME_CSS)
 }
 
-async function artifactVersionBody(scope: RecordScope, workId: string, contentVersion: number): Promise<string | null> {
-  const work = await Work.find(scope, workId)
+async function artifactVersionBody(actor: Actor, workId: string, contentVersion: number): Promise<string | null> {
+  const work = await Work.readableBy(actor, workId)
   if (work?.type !== 'artifact') return null
   if (work.contentVersion === contentVersion) return work.content
   const revision = (await work.revisions()).find((entry) => entry.sourceContentVersion === contentVersion)
   return revision ? (await work.revision(revision.revisionId)).content : null
 }
 
-export async function createArtifactPageUrl(scope: RecordScope, attachmentId: string): Promise<AssetCreateUrlResult | null> {
+export async function createArtifactPageUrl(actor: Actor, attachmentId: string): Promise<AssetCreateUrlResult | null> {
   const version = readArtifactPageAttachmentId(attachmentId)
   if (!version) return null
-  const html = await artifactVersionBody(scope, version.workId, version.contentVersion)
+  const html = await artifactVersionBody(actor, version.workId, version.contentVersion)
   if (html === null) throw new Error('This artifact version is not on this host.')
   const stored = await writeAssetBytes(Buffer.from(artifactPageDocument(html)), 'html')
   return createPageAssetUrl(stored.id)

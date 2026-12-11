@@ -3,7 +3,7 @@ import type { HostEventMap, HostEventName } from '@solus/contracts/host-events'
 import type { HostApi } from '@solus/client-core/host-api'
 import type { HostReadiness, LinkReadiness } from '@solus/client-core/host-readiness'
 import { rpcErrorCode } from '@solus/client-core/rpc-error'
-import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
+import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
 
 export type OpenWorkStatus = 'loading' | 'ready' | 'error' | 'unavailable'
 export type UnavailableReason = 'deleted' | 'no-access'
@@ -157,10 +157,10 @@ export class OpenWork {
 }
 
 export function unavailableReasonOf(error: Parameters<typeof String>[0]): UnavailableReason | null {
-  if (error instanceof WorkspaceRequestError) return error.status === 404 ? 'deleted' : error.status === 403 ? 'no-access' : null
+  if (error instanceof ApiRequestError) return error.status === 404 ? 'deleted' : error.status === 403 ? 'no-access' : null
   return error instanceof Error && rpcErrorCode(error) === 'FORBIDDEN' ? 'no-access' : null
 }
 
 export function isStaleWrite(error: Parameters<typeof String>[0]): boolean {
-  return error instanceof WorkspaceRequestError && error.status === 412
+  return error instanceof ApiRequestError && error.status === 412
 }

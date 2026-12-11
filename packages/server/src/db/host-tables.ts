@@ -129,6 +129,8 @@ export const asyncQuestions = defineTable('async_questions', {
 
 export const outboxOps = defineTable('outbox_ops', {
   id: text({ primaryKey: true }),
+  organization_id: text({ notNull: true }),
+  created_by: text({ notNull: true }),
   domain: text({ notNull: true }),
   resource_id: text({ notNull: true }),
   name: text({ notNull: true }),
@@ -139,7 +141,7 @@ export const outboxOps = defineTable('outbox_ops', {
   error: text(),
 }, {
   indexes: [
-    { name: 'outbox_ops_by_resource', columns: ['domain', 'resource_id', 'id'] },
+    { name: 'outbox_ops_by_creator', columns: ['created_by', 'domain', 'resource_id', 'id'] },
   ],
 })
 
@@ -376,13 +378,13 @@ export const integrationConnection = defineTable('integration_connection', {
   updated_at: text({ notNull: true }),
 }, { primaryKey: ['integration_id', 'user_id'] })
 
-export const notificationPrObservations = defineTable('notification_pr_observations', {
-  authority: text({ notNull: true }),
-  repo: text({ notNull: true }),
+export const pullRequestFacts = defineTable('pull_request_facts', {
+  viewer: text({ notNull: true }),
+  repository: text({ notNull: true }),
   user_id: text({ notNull: true }),
-  pending: json({ notNull: true }),
-  observed_at: bigint({ notNull: true }),
-}, { primaryKey: ['authority', 'repo', 'user_id'] })
+  facts: json({ notNull: true }),
+  updated_at: bigint({ notNull: true }),
+}, { primaryKey: ['viewer', 'repository', 'user_id'] })
 
 
 export const savedMetricsQueries = defineTable('saved_metrics_queries', {
@@ -446,6 +448,6 @@ export const HOST_TABLES = [
   runs, runQueue, runExchanges, asyncQuestions,
   outboxOps, deliveryQueue, transcriptMirrorRows, activityMirrorRows,
   kv, projects, taskFolders, memberFolder, memberProjects, vaultItems, automations, automationRuns, browserProfiles,
-  integration, integrationConnection, integrationServerFacts, mcpTask, integrationResourceWatch, notificationPrObservations, savedMetricsQueries, turnFlags,
+  integration, integrationConnection, integrationServerFacts, mcpTask, integrationResourceWatch, pullRequestFacts, savedMetricsQueries, turnFlags,
   sessionStorage, sessionStorageTurns, sessionContinuations,
 ] as const

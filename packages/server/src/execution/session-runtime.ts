@@ -796,13 +796,18 @@ export class SessionRuntime extends EventEmitter {
 
   private _recordTurnEvent(sessionId: string, event: NormalizedEvent): void {
     if (event.type === 'tool_call_update' && event.inputPartial) return
+    const storedEvent: NormalizedEvent =
+      event.type === 'user_message' && event.imageAttachments?.length && event.imageAttachmentRefs?.length === event.imageAttachments.length
+        ? { ...event, imageAttachments: undefined }
+        : event
     let turnEvents = this.turnLog.get(sessionId)
     if (!turnEvents) this.turnLog.set(sessionId, turnEvents = [])
     let epoch = this.turnEpochs.get(turnEvents)
     if (!epoch) this.turnEpochs.set(turnEvents, epoch = crypto.randomUUID())
     this.eventCursors.set(event, epoch + '.' + ++this.nextEvent)
-    if (isTurnPrompt(event)) this.promptTimes.set(event, Date.now())
-    turnEvents.push(event)
+    if (storedEvent !== event) this.eventCursors.set(storedEvent, this.eventCursors.get(event)!)
+    if (isTurnPrompt(storedEvent)) this.promptTimes.set(storedEvent, Date.now())
+    turnEvents.push(storedEvent)
     if (turnEvents.length > TURN_LOG_MAX_EVENTS) {
       const prompt = turnEvents.findLast(isTurnPrompt)
       const dropped = turnEvents.splice(0, turnEvents.length - TURN_LOG_MAX_EVENTS)

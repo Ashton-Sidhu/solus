@@ -215,7 +215,7 @@ export function initializeRuntime(
     }
   })
 
-  const stopUnreadRose = notificationHubStore.onUnreadRose(() => { void sessionListStore.load() })
+  const stopUnreadRose = notificationHubStore.onUnreadRose((serverId) => { void sessionListStore.loadConnected(serverId) })
 
   const stopStallToasts = startHostStallToasts()
   const stopAvailabilityPrompts = startHostAvailabilityPrompts({

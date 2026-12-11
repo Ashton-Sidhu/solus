@@ -1,8 +1,10 @@
-import { useWorkspaceEnvironments } from "../../state/workspace";
+import { useListened } from "@solus-mobile/app/app-context";
 
-export function usePullRequestConnected(environmentId: string) {
-  return useWorkspaceEnvironments().some(
-    (environment) =>
-      environment.environmentId === environmentId && environment.connectionState === "connected",
+import { solus } from "../../runtime";
+
+export function usePullRequestConnected(hostId: string) {
+  return useListened(
+    solus.connections.changes,
+    () => solus.connections.state(hostId)?.readiness === "ready",
   );
 }

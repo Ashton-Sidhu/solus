@@ -12,7 +12,12 @@ export const app = App.layer({
   appIntegrations: ['github'],
   config: { repository: { type: 'text', label: 'Repository (owner/name)', default: '' } },
   schedules: { morning: { cron: '0 9 * * *', timezone: 'UTC', run: 'start' } },
-  signals: { 'digest.ready': signal({ description: 'A daily count was recorded.', payload: Digest }) },
+  signals: {
+    'digest.ready': signal({
+      description: 'A daily count was recorded.', payload: Digest,
+      notification: { thread: '{{payload.day}}', title: 'Digest of {{payload.day}}', text: 'Count: {{payload.count}}' },
+    }),
+  },
   operations: {
     start: mutation({
       description: 'Start the digest for the current UTC day.', input: z.object({}), output: z.string(),

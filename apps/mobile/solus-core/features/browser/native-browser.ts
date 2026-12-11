@@ -1,6 +1,7 @@
 import { addressProblem, navigableAddress } from "@solus/client-core/browser-address"
 import type { BrowserFrameListener } from '@solus/client-core/browser-frame-subscriber'
 import {
+  browserWatchNotice,
   largestFrameCaps,
   type BrowserAppearance,
   type BrowserBasicAuthAnswer,
@@ -67,6 +68,10 @@ export class NativeBrowser {
   pagesOf = (hostId: string): readonly BrowserPage[] => this.hosts.get(hostId)?.pages ?? NO_PAGES
   belongsToSession(hostId: string, page: BrowserPage, sessionId: string): boolean {
     return this.hosts.get(hostId)?.sessionsByPage.get(page.browserPageId)?.has(sessionId) ?? false
+  }
+
+  watchNotice(hostId: string, page: BrowserPage): string | null {
+    return browserWatchNotice(page, this.connectionFor(hostId)?.facts.value('serverInfo')?.userId)
   }
 
   private associate(host: HostBrowser, pageId: string, sessionId?: string): void {

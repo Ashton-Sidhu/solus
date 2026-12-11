@@ -126,10 +126,10 @@
     return () => clearInterval(interval);
   });
 
-  function onKey(event: KeyboardEvent, queryForm: QueryForm): void {
+  function onKey(event: KeyboardEvent, isPopout: boolean, queryForm: QueryForm): void {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
-      onRun(queryForm);
+      runFrom(isPopout, queryForm);
     }
   }
 
@@ -151,6 +151,11 @@
     popoutForm = form;
     editorPopoutOpen = true;
     queueMicrotask(() => popoutSqlEditor?.focus());
+  }
+
+  function runFrom(isPopout: boolean, queryForm: QueryForm): void {
+    if (isPopout && queryForm === "nl") editorPopoutOpen = false;
+    onRun(queryForm);
   }
 
   function closeEditorPopout(): void {
@@ -206,7 +211,7 @@
       type="button"
       class="flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-(--primary) text-(--primary-foreground) transition-[scale,opacity] active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-30 disabled:active:scale-100"
       disabled={!canRun(activeForm)}
-      onclick={() => onRun(activeForm)}
+      onclick={() => runFrom(isPopout, activeForm)}
       title={`Run — ${formatComboText({ mod: true, code: "Enter" })}`}
       aria-label="Run the query"
     >
@@ -242,7 +247,7 @@
             placeholder="Which sessions were slowest after 21:00?"
             value={question}
             oninput={(event) => onQuestionChange(event.currentTarget.value)}
-            onkeydown={(event) => onKey(event, activeForm)}
+            onkeydown={(event) => onKey(event, isPopout, activeForm)}
             onfocus={() => (focused = true)}
             onblur={() => (focused = false)}
             aria-label="Ask a question about your sessions"

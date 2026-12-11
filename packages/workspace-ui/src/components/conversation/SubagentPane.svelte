@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { tick } from "svelte";
   import { SubagentHistoryStore, type SubagentHistoryState } from "@solus/client-core/subagent-history-store";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { providerSubagentMessages } from "./lib/subagent-history";
   import { getSessionRecords, getSurfaceContext } from "../../contexts";
+  import type { PaneId } from "../../contexts/workspace/routing/location";
   import CopyButton from "../ui/CopyButton.svelte";
   import { underStrip } from "../ui/lib/pane-strip";
-  import RecordTranscript from "../session/record/RecordTranscript.svelte";
-  import { subagentConversation } from "./lib/subagent-view";
+  import SubagentTranscript from "./SubagentTranscript.svelte";
+  import { findSubagentCall, subagentBrief, subagentConversation, subagentReport } from "./lib/subagent-view";
   import { subagentLiveStep, subagentRow } from "./lib/subagent-group";
   import { subagentLinkStatus } from "./lib/agent-link";
   import AgentStateMark from "./AgentStateMark.svelte";
@@ -22,8 +22,9 @@
     serverId?: string;
     messageId?: string;
     requestedToolId?: string;
+    paneId?: PaneId;
   }
-  let { sessionId, serverId, messageId, requestedToolId }: Props = $props();
+  let { sessionId, serverId, messageId, requestedToolId, paneId }: Props = $props();
 
   const sessions = getSessionRecords();
   const surface = getSurfaceContext();
@@ -36,9 +37,11 @@
   const node = $derived(requestedToolId && serverId && !currentSession
     ? sessionTreeStore.viewFor(sessionId, serverId).tree?.nodes[0] : undefined);
   const message = $derived(
-    currentSession?.messages.find((m) => requestedToolId ? m.toolId === requestedToolId : m.id === messageId),
+    currentSession ? findSubagentCall(currentSession.messages, { toolId: requestedToolId, messageId }) : undefined,
   );
 
+  const running = $derived(message?.toolStatus === "running");
+  const hasLiveMessages = $derived(!!message?.subMessages?.length);
   const toolId = $derived(requestedToolId ?? message?.toolId);
   const provider = $derived((requestedToolId ? currentSession?.threadProvider : null) ?? currentSession?.run.provider ?? node?.record.provider);
   const projectPath = $derived(currentSession ? (workingPlace(currentSession.run)?.path ?? runDirectoryName(currentSession.run)) : node?.record.projectPath);
@@ -48,20 +51,38 @@
       : null,
   );
   let saved = $state<SubagentHistoryState | null>(null);
+  const hasOlder = $derived(!hasLiveMessages && !!saved?.page.before);
+  let readError = $state("");
+  let hasRead = $state(false);
+  async function refresh(source: SubagentHistoryStore) {
+    readError = "";
+    await source.load();
+    readError = source.read().error ?? "";
+    hasRead = true;
+  }
+  async function loadOlder() {
+    if (!history) return;
+    await history.load(true);
+    const { phase, error } = history.read();
+    if (phase === "error") throw new Error(error);
+  }
+  async function loadAllOlder() {
+    while (hasOlder) await loadOlder();
+  }
   $effect(() => {
-    if (!history || message?.subMessages?.length) return;
+    if (!history || hasLiveMessages) return;
+    void running;
     const source = history;
     const read = () => {
       saved = source.read();
     };
     const unsubscribe = source.subscribe(read);
     read();
-    void source.load();
+    void refresh(source);
     return unsubscribe;
   });
 
   let now = $state(Date.now());
-  const running = $derived(message?.toolStatus === "running");
   $effect(() => {
     if (!running) return;
     return liveActivityClock.subscribe((value) => { now = value; });
@@ -81,40 +102,25 @@
   );
   const restored = $derived(saved ? providerSubagentMessages(saved.page.messages) : []);
   const childMessages = $derived(message?.subMessages?.length ? message.subMessages : restored);
-  const messages = $derived(
-    !message ? restored
-      : message.subMessages?.length ? subagentConversation(message)
-        : subagentConversation({ ...message, subMessages: restored }),
-  );
+  const brief = $derived(message ? subagentBrief(message) : null);
+  const report = $derived(message ? subagentReport(message, childMessages) : null);
+  const messages = $derived(subagentConversation(brief, childMessages, report));
   const link = $derived(row ? subagentLinkStatus(row) : null);
-  const liveStep = $derived(message && running ? subagentLiveStep(message) : null);
+  const activityLabel = $derived(
+    message && running && message.backgroundTaskProgress?.description?.trim() ? subagentLiveStep(message).activity : undefined,
+  );
   const copyText = $derived(
     message ? subagentTranscriptText(childMessages) : "",
   );
-
-  let scroller = $state<HTMLDivElement | null>(null);
-  let followsEnd = true;
-  function onScroll() {
-    if (!scroller) return;
-    followsEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
-  }
-  $effect(() => {
-    void messages.length;
-    void liveStep?.activity;
-    if (!scroller || !followsEnd) return;
-    void tick().then(() => {
-      if (scroller) scroller.scrollTop = scroller.scrollHeight;
-    });
-  });
 </script>
 
 <div
-  class="text-sm flex h-full min-h-0 min-w-0 flex-col bg-(--solus-container-bg) {isUnderStrip()
+  class="flex h-full min-h-0 min-w-0 flex-col bg-(--solus-container-bg) {isUnderStrip()
     ? ''
     : 'border-l border-(--solus-container-border)'}"
 >
   <div
-    class="workspace-titlebar flex h-(--solus-chrome-row-h,2.5rem) min-w-0 shrink-0 items-center gap-2.5 mr-[max(0.75rem,var(--solus-pane-chrome-inset,0px))] pl-[max(0.75rem,var(--solus-chrome-lead-inset,0px))]"
+    class="workspace-titlebar text-sm flex h-(--solus-chrome-row-h,2.5rem) min-w-0 shrink-0 items-center gap-2.5 mr-[max(0.75rem,var(--solus-pane-chrome-inset,0px))] pl-[max(0.75rem,var(--solus-chrome-lead-inset,0px))]"
   >
     {#if row && link}
       <span class="inline-flex size-4 shrink-0 items-center justify-center">
@@ -133,53 +139,44 @@
   </div>
 
   {#if message || history}
-    <div class="min-h-0 flex-1 overflow-y-auto" bind:this={scroller} onscroll={onScroll}>
-      <div class="mx-auto flex w-full max-w-(--solus-reading-max) flex-col px-6 pt-4 pb-8">
-        {#if !message?.subMessages?.length && history}
-          <div class="mb-3 flex min-h-11 items-center gap-4 text-workspace-chrome text-(--solus-text-tertiary)">
-            <button
-              type="button"
-              class="min-h-11 hover:text-(--solus-text-primary)"
-              disabled={saved?.phase === "loading"}
-              onclick={() => void history?.load()}
-            >
-              {saved?.phase === "loading" ? "Loading activity…" : "Refresh activity"}
-            </button>
-            {#if saved?.page.before}
+    <SubagentTranscript
+      {messages}
+      {running}
+      {activityLabel}
+      {sessionId}
+      serverId={serverId ?? runHost(currentSession?.run)}
+      {projectPath}
+      {paneId}
+      callId={requestedToolId ?? messageId ?? sessionId}
+      waitingForHistory={!!history && !hasLiveMessages && !hasRead}
+      {hasOlder}
+      {loadOlder}
+      {loadAllOlder}
+    >
+      {#snippet header()}
+        {#if history && !hasLiveMessages}
+          {#if !message || running || readError}
+            <div class="mb-3 flex min-h-11 items-center text-workspace-chrome text-(--solus-text-tertiary)">
               <button
                 type="button"
                 class="min-h-11 hover:text-(--solus-text-primary)"
-                disabled={saved.phase === "loading"}
-                onclick={() => void history?.load(true)}
+                disabled={saved?.phase === "loading"}
+                onclick={() => void refresh(history)}
               >
-                Load earlier
+                {saved?.phase === "loading" ? "Loading activity…" : "Refresh activity"}
               </button>
-            {/if}
-          </div>
-          {#if saved?.phase === "error"}
-            <p role="alert" class="mb-3 text-(--solus-status-error)">{saved.error}</p>
+            </div>
+          {/if}
+          {#if readError}
+            <p role="alert" class="mb-3 text-sm text-(--solus-status-error)">{readError}</p>
           {:else if !message && saved?.phase === "ready" && !messages.length}
-            <p class="mb-3 text-(--solus-text-tertiary)">No sub-agent activity is available.</p>
+            <p class="mb-3 text-sm text-(--solus-text-tertiary)">No sub-agent activity is available.</p>
           {/if}
         {/if}
-        <RecordTranscript
-          {messages}
-          serverId={serverId ?? runHost(currentSession?.run) ?? ""}
-          planFor={() => undefined}
-          workFor={() => undefined}
-        />
-        {#if liveStep}
-          <div class="flex min-w-0 items-baseline gap-2 py-2" data-testid="subagent-live-step">
-            <span class="activity-shimmer shrink-0">{liveStep.activity}</span>
-            {#if liveStep.target}
-              <span class="min-w-0 truncate text-xs text-(--solus-text-tertiary)">{liveStep.target}</span>
-            {/if}
-          </div>
-        {/if}
-      </div>
-    </div>
+      {/snippet}
+    </SubagentTranscript>
   {:else}
-    <div class="px-4 py-6 text-(--solus-text-tertiary)">
+    <div class="px-4 py-6 text-sm text-(--solus-text-tertiary)">
       {requestedToolId && serverId && !currentSession && sessionTreeStore.viewFor(sessionId, serverId).loading
         ? "Loading sub-agent…" : "This sub-agent is no longer available."}
     </div>

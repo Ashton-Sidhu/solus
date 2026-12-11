@@ -25,7 +25,6 @@
   import type { PullRequest } from "../../contexts/prs/pull-request.svelte";
   import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
-  import { notificationsStore } from "../../contexts/notifications/notifications.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { copyText, toasts } from "../../lib/toasts";
   import { isFailing, orderedChecks, type ChecksPresentation } from "../prs/lib/checks";
@@ -201,31 +200,7 @@
     try {
       await pullRequests.guides.request(api, serverId, ctx, [number], {
         onSettled: ({ failed }) => {
-          if (failed > 0) {
-            toasts.error(
-              `Couldn't generate the review guide for PR #${number}`,
-            );
-            return;
-          }
-          if (mounted && pr.number === number) {
-            openPr("guide");
-            return;
-          }
-          if (!notificationsStore.wants("review_guide_ready")) return;
-          toasts.success(`Review guide ready for PR #${number}`, {
-            action: {
-              label: "View",
-              onAction: () =>
-                void session.prReview.openPullRequest(
-                  { number },
-                  {
-                    ctx,
-                    serverId,
-                    tab: "guide",
-                  },
-                ),
-            },
-          });
+          if (failed === 0 && mounted && pr.number === number) openPr("guide");
         },
       });
     } catch (error) {

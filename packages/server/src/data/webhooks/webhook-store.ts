@@ -19,6 +19,8 @@ import {
 } from '@solus/contracts/webhooks'
 import type { Attribution } from '@solus/contracts/user'
 import { HOST_ADDRESS_SOURCES, type HostAddressSource } from '@solus/contracts/host-addresses'
+import type { Actor } from '../../admission/actor'
+import { visibleTo } from '../../admission/access'
 import { getDatabase, type Db } from '../../db/database'
 import { attributionJson, parseStoredAttribution, hostAttribution } from '../stored-attribution'
 import { deleteWebhookReceipts } from '../receipts/operation-receipts'
@@ -126,8 +128,16 @@ function flag(db: Db, value: boolean): boolean | number {
   return db.engine === 'postgres' ? value : value ? 1 : 0
 }
 
-export async function loadWebhook(id: string, db: Db = getDatabase()): Promise<WebhookRecord | null> {
-  const row = await db.get(sql`SELECT * FROM ${webhooks} WHERE id = ${id}`)
+export function visibleWebhook(actor: Actor): SQL {
+  return visibleTo(actor, 'webhook', { id: sql`webhooks.id`, organization: sql`webhooks.organization_id`, owner: sql`webhooks.created_by` })
+}
+
+function ofVisibleWebhook(actor: Actor): SQL {
+  return sql`EXISTS (SELECT 1 FROM ${webhooks} WHERE webhooks.id = webhook_deliveries.webhook_id AND ${visibleWebhook(actor)})`
+}
+
+export async function loadWebhook(id: string, db: Db = getDatabase(), visible: SQL = sql`1 = 1`): Promise<WebhookRecord | null> {
+  const row = await db.get(sql`SELECT * FROM ${webhooks} WHERE id = ${id} AND ${visible}`)
   return row ? recordFromRow(webhookRowSchema.parse(row)) : null
 }
 
@@ -241,12 +251,16 @@ async function pruneDeliveries(webhookId: string, now: number, db: Db): Promise<
   `)
 }
 
-export async function finishDelivery(id: string, outcome: WebhookDeliveryOutcome, reason: string | null, actions: WebhookActionResult[], db: Db = getDatabase()): Promise<void> {
-  await db.run(sql`UPDATE ${webhookDeliveries} SET outcome = ${outcome}, reason = ${reason}, actions = ${JSON.stringify(actions)} WHERE id = ${id}`)
+export async function finishDelivery(id: string, outcome: WebhookDeliveryOutcome, reason: string | null, actions: WebhookActionResult[], db: Db = getDatabase()): Promise<WebhookDeliverySummary | null> {
+  const row = await db.get(sql`
+    UPDATE ${webhookDeliveries} SET outcome = ${outcome}, reason = ${reason}, actions = ${JSON.stringify(actions)}
+    WHERE id = ${id} RETURNING ${deliverySummaryColumns}
+  `)
+  return row ? summaryFromRow(deliverySummaryRowSchema.parse(row)) : null
 }
 
-export async function readDelivery(id: string, db: Db = getDatabase()): Promise<WebhookDelivery | null> {
-  const row = await db.get(sql`SELECT * FROM ${webhookDeliveries} WHERE id = ${id}`)
+export async function readDelivery(actor: Actor, id: string, db: Db = getDatabase()): Promise<WebhookDelivery | null> {
+  const row = await db.get(sql`SELECT * FROM ${webhookDeliveries} WHERE id = ${id} AND ${ofVisibleWebhook(actor)}`)
   if (!row) return null
   const parsed = deliveryRowSchema.parse(row)
   return {
@@ -264,7 +278,7 @@ export interface DeliveryQuery {
   limit?: number
 }
 
-export async function listDeliveries(webhookId: string, query: DeliveryQuery = {}, db: Db = getDatabase()): Promise<WebhookDeliverySummary[]> {
+export async function listDeliveries(actor: Actor, webhookId: string, query: DeliveryQuery = {}, db: Db = getDatabase()): Promise<WebhookDeliverySummary[]> {
   const outcomes = query.outcomes?.length ? sql`AND outcome IN (${sql.join(query.outcomes.map((outcome) => sql`${outcome}`), sql`, `)})` : sql``
   const before = query.before === undefined
     ? sql``
@@ -272,7 +286,7 @@ export async function listDeliveries(webhookId: string, query: DeliveryQuery = {
   const limit = Math.min(Math.max(query.limit ?? 50, 1), MAX_DELIVERIES_PER_WEBHOOK)
   const rows = await db.all(sql`
     SELECT ${deliverySummaryColumns} FROM ${webhookDeliveries}
-    WHERE webhook_id = ${webhookId} ${outcomes} ${before}
+    WHERE webhook_id = ${webhookId} AND ${ofVisibleWebhook(actor)} ${outcomes} ${before}
     ORDER BY arrived_at DESC, id DESC
     LIMIT ${limit}
   `)

@@ -1,12 +1,13 @@
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { Button } from "../../components/ui/Button";
 import { LegendList } from "@legendapp/list/react-native";
-import type { ProjectEntry } from "@t3tools/contracts";
+import type { CheckoutTree, CheckoutTreeView } from "@solus-mobile/features/files/checkout-tree";
+import type { TreeRow } from "@solus-mobile/features/files/lib/file-tree";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Menu } from "../../components/ui/Menu";
 import { T, useGT } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 
@@ -15,134 +16,97 @@ import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { cn } from "../../lib/cn";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
-import {
-  buildFileTree,
-  flattenFileTree,
-  type FileTreeNode,
-  type VisibleFileTreeNode,
-} from "./fileTree";
 import { resolveWorkspaceFilePath } from "./filePath";
-import type { FolderSearchEntry } from "../../solus/checkout-files";
 
-const fileTreeCache = new WeakMap<ReadonlyArray<ProjectEntry>, ReadonlyArray<FileTreeNode>>();
 const OPTIMISTIC_SELECTION_TIMEOUT_MS = 1_000;
 
-function cachedFileTree(entries: ReadonlyArray<ProjectEntry>): ReadonlyArray<FileTreeNode> {
-  const cached = fileTreeCache.get(entries);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const tree = buildFileTree(entries);
-  fileTreeCache.set(entries, tree);
-  return tree;
-}
-
-const FileTreeRow = function FileTreeRow(props: {
-  readonly item: VisibleFileTreeNode;
+const FileTreeRow = memo(function FileTreeRow(props: {
+  readonly row: TreeRow;
   readonly cwd: string;
   readonly selected: boolean;
   readonly expanded: boolean;
   readonly loading: boolean;
-  readonly onPressDirectory: (path: string, expand: boolean) => void;
-  readonly onPreviewFile?: (path: string) => void;
+  readonly onPressDirectory: (path: string) => void;
+  readonly onPreviewFile: (path: string) => void;
   readonly onPressFile: (path: string) => void;
 }) {
-  const { node, depth } = props.item;
+  const { row } = props;
   const gt = useGT();
 
-  const row = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={node.path}
-      accessibilityState={{ selected: props.selected }}
-      onPressIn={() => {
-        if (node.kind === "file") {
-          props.onPreviewFile?.(node.path);
-        }
-      }}
-      onPress={() => {
-        if (node.kind === "directory") {
-          props.onPressDirectory(node.path, !props.expanded);
-          return;
-        }
-        props.onPressFile(node.path);
-      }}
-      className={cn(
-        "mx-2 min-h-[46px] flex-row items-center gap-2 rounded-[12px] px-2 active:bg-subtle android:min-h-[48px]",
-        props.selected && "bg-thread-selected",
-      )}
-      style={{ paddingLeft: 8 + depth * 18 }}
-    >
-      {node.kind === "directory" ? (
-        <SymbolView
-          name={props.expanded ? "chevron.down" : "chevron.right"}
-          size={12}
-          tintColorClassName="accent-icon-muted"
-          type="monochrome"
-        />
-      ) : (
-        <View className="w-3" />
-      )}
-      <PierreEntryIcon path={node.path} kind={node.kind} size={17} />
-      <Text
-        className={cn(
-          "min-w-0 flex-1 text-sm leading-normal",
-          props.selected
-            ? "font-t3-bold text-thread-selected-foreground"
-            : node.ignored
-              ? "font-t3-medium text-foreground-tertiary"
-              : "font-t3-medium text-foreground-secondary",
-        )}
-        numberOfLines={1}
-      >
-        {node.name}
-      </Text>
-      {node.kind === "directory" && props.expanded && props.loading ? (
-        <AppActivityIndicator
-          size="small"
-          accessibilityLabel={gt("Loading {name}", { name: node.name })}
-        />
-      ) : null}
-    </Pressable>
-  );
   return (
     <Menu
       shouldOpenOnLongPress
       actions={[{ id: "copy-path", title: gt("Copy path"), image: "doc.on.doc" }]}
       onPressAction={({ nativeEvent }) => {
         if (nativeEvent.event === "copy-path") {
-          copyTextWithHaptic(resolveWorkspaceFilePath(props.cwd, node.path));
+          copyTextWithHaptic(resolveWorkspaceFilePath(props.cwd, row.path));
         }
       }}
     >
-      {row}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={row.path}
+        accessibilityState={{ selected: props.selected }}
+        onPressIn={() => {
+          if (!row.isDir) props.onPreviewFile(row.path);
+        }}
+        onPress={() => {
+          if (row.isDir) props.onPressDirectory(row.path);
+          else props.onPressFile(row.path);
+        }}
+        className={cn(
+          "mx-2 min-h-[46px] flex-row items-center gap-2 rounded-[12px] px-2 active:bg-subtle android:min-h-[48px]",
+          props.selected && "bg-thread-selected",
+        )}
+        style={{ paddingLeft: 8 + row.depth * 18 }}
+      >
+        {row.isDir ? (
+          <SymbolView
+            name={props.expanded ? "chevron.down" : "chevron.right"}
+            size={12}
+            tintColorClassName="accent-icon-muted"
+            type="monochrome"
+          />
+        ) : (
+          <View className="w-3" />
+        )}
+        <PierreEntryIcon path={row.path} kind={row.isDir ? "directory" : "file"} size={17} />
+        <Text
+          className={cn(
+            "min-w-0 flex-1 text-sm leading-normal",
+            props.selected
+              ? "font-t3-bold text-thread-selected-foreground"
+              : "font-t3-medium text-foreground-secondary",
+          )}
+          numberOfLines={1}
+        >
+          {row.name}
+        </Text>
+        {row.isDir && props.expanded && props.loading ? (
+          <AppActivityIndicator
+            size="small"
+            accessibilityLabel={gt("Loading {name}", { name: row.name })}
+          />
+        ) : null}
+      </Pressable>
     </Menu>
   );
-};
+});
 
 export function FileTreeBrowser(props: {
   readonly cwd: string;
-  readonly revealSelection: (path: string | null) => void;
-  readonly expandedPaths: ReadonlySet<string>;
-  readonly setExpandedPaths: (
-    update: (current: ReadonlySet<string>) => ReadonlySet<string>,
-  ) => void;
-  readonly entries: ReadonlyArray<ProjectEntry>;
+  readonly tree: CheckoutTree | null;
+  readonly view: CheckoutTreeView;
   readonly error: string | null;
   readonly isPending: boolean;
-  readonly isRefreshing: boolean;
   readonly searchQuery: string;
-  readonly searchResultPaths: ReadonlySet<string> | null;
-  readonly folderEntries?: ReadonlyArray<FolderSearchEntry>;
-  readonly searchTruncated: boolean;
   readonly selectedPath: string | null;
-  readonly loadingDirectories: ReadonlySet<string>;
-  readonly onLoadDirectory: (path: string, retry?: boolean) => void;
   readonly onPreviewFile?: (path: string) => void;
-  readonly onRefresh: () => void;
   readonly onSelectFile: (path: string) => void;
 }) {
-  const { expandedPaths, setExpandedPaths } = props;
+  const { tree, view, onPreviewFile, onSelectFile, selectedPath: controlledSelectedPath } = props;
+  const { expandedPaths, loadingPaths } = view;
+  const isSearching = props.searchQuery.trim().length > 0;
   const gt = useGT();
   const [pendingSelection, setPendingSelection] = useState<{
     readonly path: string;
@@ -150,53 +114,17 @@ export function FileTreeBrowser(props: {
   } | null>(null);
   const headerInset = useContentTopInset();
   const bottomInset = useContentBottomInset();
-  const {
-    onLoadDirectory,
-    onPreviewFile,
-    onSelectFile,
-    loadingDirectories,
-    selectedPath: controlledSelectedPath,
-  } = props;
   const pendingSelectionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const selectedPath =
     pendingSelection?.selectedPathAtPress === controlledSelectedPath
       ? pendingSelection.path
       : controlledSelectedPath;
-  const tree = cachedFileTree(props.entries);
-  const visibleNodes = [
-    ...flattenFileTree({
-      nodes: tree,
-      expanded: expandedPaths,
-      searchResultPaths: props.searchResultPaths,
-    }),
-    ...(props.folderEntries ?? []).map(
-      (entry): VisibleFileTreeNode => ({
-        node: { path: entry.path, name: entry.label, kind: "file", children: [] },
-        depth: 0,
-      }),
-    ),
-  ];
 
-  const { revealSelection } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands the controlled selection's ancestor directories in the file tree state
   useEffect(() => {
-    revealSelection(controlledSelectedPath);
-  }, [controlledSelectedPath, revealSelection]);
+    tree?.reveal(controlledSelectedPath);
+  }, [tree, controlledSelectedPath]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- requests listings for expanded directories that are not yet loaded or pending
-  useEffect(() => {
-    const visit = (nodes: ReadonlyArray<FileTreeNode>) => {
-      for (const node of nodes) {
-        if (node.kind !== "directory" || !expandedPaths.has(node.path)) continue;
-        onLoadDirectory(node.path);
-        visit(node.children);
-      }
-    };
-    visit(tree);
-  }, [tree, expandedPaths, onLoadDirectory]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the pending selection timer on unmount
   useEffect(
     () => () => {
       if (pendingSelectionTimeoutRef.current !== null) {
@@ -206,46 +134,44 @@ export function FileTreeBrowser(props: {
     [],
   );
 
-  const toggleDirectory = (path: string, expand: boolean) => {
-    if (expand) onLoadDirectory(path, true);
-    setExpandedPaths((current) => {
-      const next = new Set(current);
-      if (next.has(path)) {
-        next.delete(path);
-      } else {
-        next.add(path);
-      }
-      return next;
-    });
-  };
-  const handleSelectFile = (path: string) => {
+  const latest = useRef({ controlledSelectedPath, onPreviewFile, onSelectFile });
+  useLayoutEffect(() => {
+    latest.current = { controlledSelectedPath, onPreviewFile, onSelectFile };
+  });
+  const toggleDirectory = useCallback((path: string) => tree?.toggle(path), [tree]);
+  const previewFile = useCallback((path: string) => latest.current.onPreviewFile?.(path), []);
+  const handleSelectFile = useCallback((path: string) => {
     if (pendingSelectionTimeoutRef.current !== null) {
       clearTimeout(pendingSelectionTimeoutRef.current);
     }
     setPendingSelection({
       path,
-      selectedPathAtPress: controlledSelectedPath,
+      selectedPathAtPress: latest.current.controlledSelectedPath,
     });
     pendingSelectionTimeoutRef.current = setTimeout(() => {
       pendingSelectionTimeoutRef.current = null;
       setPendingSelection((current) => (current?.path === path ? null : current));
     }, OPTIMISTIC_SELECTION_TIMEOUT_MS);
-    onSelectFile(path);
-  };
-  const renderItem = ({ item }: { readonly item: VisibleFileTreeNode }) => (
+    latest.current.onSelectFile(path);
+  }, []);
+  const renderItem = ({ item }: { readonly item: TreeRow }) => (
     <FileTreeRow
       cwd={props.cwd}
-      item={item}
-      selected={item.node.kind === "file" && item.node.path === selectedPath}
-      expanded={expandedPaths.has(item.node.path)}
-      loading={loadingDirectories.has(item.node.path)}
+      row={item}
+      selected={!item.isDir && item.path === selectedPath}
+      expanded={item.isDir && (isSearching || expandedPaths.has(item.path))}
+      loading={loadingPaths.has(item.path)}
       onPressDirectory={toggleDirectory}
-      onPreviewFile={onPreviewFile}
+      onPreviewFile={previewFile}
       onPressFile={handleSelectFile}
     />
   );
 
-  const extraData = { expandedPaths, loadingDirectories, selectedPath };
+  const extraData = useMemo(
+    () => ({ expandedPaths, loadingPaths, selectedPath, isSearching }),
+    [expandedPaths, loadingPaths, selectedPath, isSearching],
+  );
+  const refresh = () => void tree?.refresh();
 
   return (
     <LegendList
@@ -254,8 +180,8 @@ export function FileTreeBrowser(props: {
       contentInset={{ top: headerInset, bottom: bottomInset }}
       alwaysBounceVertical
       className="flex-1"
-      data={visibleNodes}
-      keyExtractor={(item) => item.node.path}
+      data={view.rows}
+      keyExtractor={(item) => item.path}
       contentInsetAdjustmentBehavior="never"
       automaticallyAdjustsScrollIndicatorInsets
       keyboardDismissMode="on-drag"
@@ -266,17 +192,17 @@ export function FileTreeBrowser(props: {
       extraData={extraData}
       contentContainerStyle={{ paddingTop: 8, paddingBottom: 8 }}
       refreshControl={
-        <RefreshControl refreshing={props.isRefreshing} onRefresh={props.onRefresh} />
+        <RefreshControl refreshing={view.isRefreshing} onRefresh={refresh} />
       }
       renderItem={renderItem}
       ListHeaderComponent={
         <>
-          {props.error && props.entries.length > 0 ? (
+          {props.error && view.rows.length > 0 ? (
             <Text accessibilityRole="alert" className="mx-4 my-2 text-xs text-foreground-muted">
               {props.error}
             </Text>
           ) : null}
-          {props.searchTruncated ? (
+          {view.isSearchTruncated ? (
             <Text className="mx-4 my-2 text-xs text-foreground-muted">
               <T>More search results available. Refine your search to see them.</T>
             </Text>
@@ -285,7 +211,7 @@ export function FileTreeBrowser(props: {
       }
       ListEmptyComponent={
         <View className="px-4 py-5">
-          {props.error && props.entries.length === 0 ? (
+          {props.error ? (
             <>
               <Text className="text-sm font-t3-bold text-foreground">
                 <T>Files unavailable</T>
@@ -300,7 +226,7 @@ export function FileTreeBrowser(props: {
                 <Button
                   label={gt("Try again")}
                   tone="secondary"
-                  onPress={props.onRefresh}
+                  onPress={refresh}
                   disabled={props.isPending}
                 />
               </View>
@@ -313,7 +239,7 @@ export function FileTreeBrowser(props: {
                 <T>No files found</T>
               </Text>
               <Text className="mt-1 text-xs leading-normal text-foreground-muted">
-                {props.searchQuery.trim().length > 0
+                {isSearching
                   ? gt("Try a different search.")
                   : gt("The workspace is empty.")}
               </Text>

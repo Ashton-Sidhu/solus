@@ -1,5 +1,5 @@
 import { hostPolicies } from '../host/policy/host-policy-store'
-import { normalizeDisplayName, type AccessTokenClaims, type HandshakeCredential, type HostKind } from '@solus/contracts/uplink'
+import { normalizeDisplayName, type AccessTokenClaims, type HandshakeCredential, type HostKind, type OrganizationRole } from '@solus/contracts/uplink'
 import { cloudOrganizationId, machineKind } from '../host/machine-kind'
 import type { ResolvedLinkShare } from '../sharing/share-manager'
 import type { TokenVerdict } from './access-tokens'
@@ -32,7 +32,7 @@ export type AdmissionPlace = 'host' | 'api'
 
 interface MemberStanding {
   id: string
-  role: 'owner' | 'member'
+  role: OrganizationRole
   teamIds: string[]
 }
 

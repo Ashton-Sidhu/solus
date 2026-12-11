@@ -1,22 +1,159 @@
 # Solus API
 
-The implemented contract is [openapi.json](openapi.json). It is generated from
-`packages/contracts/src/solus-api/` and served at `GET /v1/openapi.json`.
-Run `bun run api:generate` after a contract change and `bun run api:check` to
-check for drift. The JSON file is self-contained.
+Two generated contracts describe the HTTP APIs of Solus:
+
+| Document | Served by | Content | Source |
+| --- | --- | --- | --- |
+| [openapi.json](openapi.json) | A Solus host and the Solus API, at `GET /v1/openapi.json` | Works, sessions, links, notifications, session admissions, Insights | `packages/contracts/src/solus-api/` |
+| [cloud-openapi.json](cloud-openapi.json) | Solus Cloud, at `GET /v1/cloud-openapi.json` | Account, vault, hosts, organizations, policies, shared projects, organization Insights, published apps | `packages/contracts/src/cloud-api/` |
+
+Run `bun run sdk:generate` after a contract change: it makes the documents and
+[the TypeScript SDKs](#the-typescript-sdks). `bun run api:generate` makes only the
+documents, and `bun run api:check` finds a document that is not up to date. Do not
+edit the JSON files by hand. See
+[routes](routes.md) for the list of operations.
+
+## The contract rules
+
+Both documents are OpenAPI 3.1. `packages/contracts/src/openapi-document.ts`
+makes them from a registry of operations, and it stops when a body or a response
+has no named schema.
+
+- **Paths** name resources with plural nouns. An action that is not a change of a
+  resource is a `POST` to a noun or to a verb below the resource
+  (`/hosts/{hostId}/start`).
+- **Operation ids** are verb and noun, and they are the method names of an SDK:
+  `listWorks`, `getWork`, `createWork`, `updateWork`, `deleteWork`.
+- **Errors** are RFC 9457 problem details with the media type
+  `application/problem+json`: `type`, `title`, `status`, `detail`, `code`,
+  `requestId`, and `errors` for the fields that are not valid. A program reads
+  `code`. The codes are in lower case with `_`, and each document has the list of
+  its codes.
+- **Lists** answer `{ items, nextCursor }`. Send `nextCursor` back as `cursor` to
+  get the next page. `nextCursor` is `null` on the last page. A cursor is opaque.
+- **Times** are RFC 3339 strings in UTC. Two fields of the host directory,
+  `lastConnected` and `seenAt`, are still milliseconds: the host list that a
+  device saves has the same fields.
+- **Versions.** A record that clients change has an opaque `version`, and the
+  answer has the same value in `ETag`. A change sends it in `If-Match`. A request
+  with no version answers 428 `version_required`. An old version answers 412
+  `stale_version`.
+- **Creates** need an `Idempotency-Key` of 16 to 128 characters. The same key with
+  the same body answers the same record for 24 hours. The same key with a
+  different body answers 409 `idempotency_conflict`.
+- **Strict input.** A body or a query with an unknown field answers 400
+  `invalid_request`.
+- **Security** is declared for each operation: an OAuth 2 access token, and in
+  the Solus Cloud document also the browser session, the delegated token of a
+  host, and the control token of a host. In the Solus Cloud registry, `access`
+  is the one source for this. It has the kind of caller, the scope, the boundary
+  (the organization or the host that the path names), and the minimum role. The
+  document shows the scope as `x-required-scope` and the role as
+  `x-required-role`, and the hook of Solus Cloud denies from the same `access`.
+
+### Where the Solus Cloud contract lives
+
+The source is in this repository, and not in `solus-cloud`, for three reasons.
+The schemas of these routes were already here, because the clients and the hosts
+use them. Solus never imports `solus-cloud`, so a client can only use a contract
+that is here. And `solus-cloud` can read the public contracts of Solus. The
+server hook of `solus-cloud` reads the access, the headers, the query, and the body
+of each operation from this registry before a route runs, and `bun run check:api`
+there compares the registry with the route files.
+
+## The TypeScript SDKs
+
+Each document has one generated TypeScript SDK in `packages/client-core/src/sdk/`.
+`solus` and `solus-cloud` call the two APIs only through these SDKs.
+
+| API | Import | Class | A failure |
+| --- | --- | --- | --- |
+| Solus API | `@solus/client-core/sdk/solus-api` | `SolusApi` | Throws `ApiRequestError` |
+| Solus Cloud | `@solus/client-core/sdk/cloud-api` | `SolusCloudApi` | Is a value: `{ kind: 'problem' \| 'invalid-response' \| 'signed-out' \| 'unreachable' }` |
+
+`valueOf` from `sdk/cloud-api` gives the value of a Solus Cloud result, or throws
+`ApiRequestError`.
+
+```ts
+import { httpClient } from '@solus/client-core/http-request'
+import { pages, solusApi } from '@solus/client-core/sdk/solus-api'
+
+const solus = solusApi(httpClient({ baseUrl, token: async () => accessToken }))
+for await (const { items } of pages((cursor) => solus.listWorks({ query: { limit: 50, cursor } }))) show(items)
+await solus.updateWork({ path: { workId }, body: { title: 'Plan' }, version: work.version })
+```
+
+```ts
+import { cloudApi } from '@solus/client-core/sdk/cloud-api'
+
+const cloud = cloudApi(httpClient({ baseUrl: cloudOrigin, token: async () => accessToken }))
+const renamed = await cloud.updateOrganization({ path: { organizationId }, body: { name }, version })
+if (renamed.kind === 'ok') show(renamed.value)
+else if (renamed.kind === 'problem' && renamed.code === 'stale_version') readAgain()
+```
+
+### Generate and check
+
+| Command | Use |
+| --- | --- |
+| `bun run sdk:generate` | After a contract change. It makes the two documents again, and then the two SDKs. |
+| `bun run sdk:check` | Fails when a generated SDK is not the same as its document. |
+
+The generator is [Kubb](https://kubb.dev) with its TypeScript and fetch plugins, at
+exact versions. Its configuration is `packages/client-core/kubb.config.ts`. It needs
+Node 22.22 or later. Do not edit the files in `src/sdk/generated/`. If a method has the
+wrong shape, change the contract source and generate again.
+
+The generated files are in Git. The consumers read them as source, so an install of
+the repository, the separate install of the mobile app, and `solus-cloud` do not need
+the generator or its Node version. A contract change shows its SDK change in the same
+review.
+
+### The binding
+
+The hand-written files are `api-client.ts` (the shared rules), `throwing-client.ts` (the
+client of the Solus API), `result-client.ts` (the client of Solus Cloud), `solus-api.ts`,
+and `cloud-api.ts`. They have no type assertion. They have these rules:
+
+- The caller supplies the transport. Over HTTP it is `httpClient`, which has the
+  token, the time limit, the abort signal, and one retry with a new token after a
+  401. `solusApiOverSocket` sends the same requests through `solusApiRequest` on the
+  socket of a host.
+- `version` becomes `If-Match`, and `knownVersion` becomes `If-None-Match`. A call
+  with `knownVersion` can answer `{ kind: 'not-modified' }`.
+- A create gets a random `Idempotency-Key`. A caller that can send the same create
+  again after a restart supplies its own `idempotencyKey`.
+- The client finds the operation in the registry by its method and path. The contract
+  schema of the operation decodes each answer, so a field that is not in the contract
+  does not reach the caller. A wrong answer is `invalid-response`.
+- `pages` reads all pages of a list.
+
+### Requests that are not in the SDKs
+
+These protocols are between two parts of Solus, and no document describes them: the
+delivery of a host (`/runner/*`), the session repositories, the OAuth token endpoint,
+the app Worker, the control API of the cloud machine Worker in `solus-cloud`, and the
+member list that this Worker reads (`/internal/host-worker/…` in `solus-cloud`).
+
+The host and the Solus API use one schema for each `/runner/*` route. The path, the
+request, the answer, and the refusal are in `runner-delivery.ts` and
+`session-repositories.ts` of `@solus/contracts`. The server parses the request with it,
+and the host parses the answer with it.
 
 ## Scope and ownership
 
-There are **33 operations on 28 paths**: work CRUD, work search, and
-the import, publish, and pull of an external document; stored-session
-list/get/update, text messages, links, and pull requests; the links of a task
-or a session; a session admission and a turn admission for an execution host's
-organization run; activity; notifications; Insights list/get; capabilities; and
-OpenAPI discovery. There are no task record routes: GitHub and Jira own every
-task ([tasks](../tasks.md)), and the API stores only what Solus attaches to a
-task. `PUT /v1/links` and `DELETE /v1/links` name a task by its task key. See [routes](routes.md) and [Plan 008](../../plans/008-workspace-http-api.md).
+There are no task record routes: GitHub and Jira own every task
+([tasks](../tasks.md)), and the API stores only what Solus attaches to a task.
+`POST /v1/links` names a task by its task key. See [Plan 008](../../plans/008-workspace-http-api.md).
 There is no GitHub PR proxy, automation API, SQL endpoint, aggregate query, or
-caller-supplied organization selector.
+caller-supplied organization selector. The API has no activity routes: no client used them.
+
+The notifications of a person are below `/v1/me/notifications`. A notification is one
+subject, such as a session, with its events. `GET /v1/me/notifications/{notificationId}`
+has the events, and a `PATCH` sets `read` and `done`. A notification of a session or a
+work shows only when the caller can open the record and the credential has the read scope
+of it. The Solus clients read notifications with the RPC methods of the host
+([notifications](../plans/notifications.md)).
 
 Covered record methods now use HTTP in the shared desktop/web/mobile connection
 client. Their previous RPC handlers and registry entries are removed. Agent work
@@ -60,6 +197,13 @@ operations; the operation itself checks them, so an in-process agent tool and an
 HTTP caller cannot differ. Scopes do not replace resource ownership, sharing, or
 parent access checks.
 
+The query of each read decides what the caller sees (plans/038-access-in-the-query.md).
+A record that the caller cannot see answers `404`, as a record that does not exist.
+An owner or an admin of the organization sees all its records. A list and the record
+behind it use the same rule, so each item of a list opens. A share with custom
+permissions shows a session only when it holds `read.transcript`, and shows the
+patch of a turn only when it also holds `read.diffs`.
+
 An execution host does organization work with a **delegated token**
 (plans/010-standard-oauth.md): the first time a person's organization work reaches
 the host, the host trades the access token the person's client presented there for
@@ -68,7 +212,7 @@ its own tokens (OAuth token exchange, RFC 8693). The access token names the pers
 the refresh token and refreshes about every five minutes, only while it has work for
 that person; each refresh is the live check that the person is still a member and
 that the host still reaches the organization. A prompt carries no token. The
-credential acts as that person's agent on that host: `POST /v1/session-admissions`
+credential acts as that person's agent on that host: `PUT /v1/session-admissions/{sessionId}`
 admits the Solus session before the provider starts, and the host's first report of
 that session takes its owner from the admission. The runner routes accept only a
 delegated token, and they deliver as the person it names.
@@ -97,7 +241,8 @@ curl "$SOLUS_URL/v1/works?limit=50" \
 ## Reads, writes, and scale
 
 Lists use keyset cursors: default 50 and maximum 200 items, and an opaque
-`nextCursor` that names the last row. Work lists omit bodies. Resource
+`nextCursor` that names the last row. The two searches are ranked, so their cursor
+holds a position: at most 50 sessions and 20 works on a page. Work lists omit bodies. Resource
 access is checked again on every page, so a cursor grants nothing by itself.
 Repeating a page is safe, but pages are not a database snapshot of later edits
 or deletions.
@@ -106,10 +251,14 @@ Insights has only GET list/get. The default range is seven days; a request may
 cover at most 31 days. Filters match user, host, session, and provider exactly.
 The returned window stays fixed across pages. SQL seeks by
 `started_at DESC, host_id DESC, trace_id DESC`, with organization-prefixed indexes.
-There is no OFFSET, COUNT, SUM, or scan into application memory. Only scalar
+There is no COUNT, SUM, or scan into application memory. `getInsight` answers the
+turn with its spans and events. Only scalar
 measurements leave the attributes JSON. The individual Insight ID is an opaque
 encoding of host and trace identity; use the returned `id`, not `traceId` alone.
-Insights requires an organization member. It grants no transcript access.
+Insights requires an organization member. A member gets the turns that they ran; an
+owner or an admin gets every turn ([who sees which turn](../insights-visibility.md)).
+It grants no transcript access. A host
+that is not the Solus API answers 501 `not_supported`.
 Local metrics retain the existing host Insights path.
 
 Stored text is sliced in SQL and returned as ordered fragments. A continuation
@@ -117,14 +266,12 @@ includes sequence, offset, and revision. Clients reconstruct fragments in order;
 a changed partial message requires a fresh read. Rich transcript hydration stays
 on its existing authenticated RPC path.
 
-Creates require `Idempotency-Key` (16–128 characters). Receipt and record commit
-in one transaction; the same key and input return the current authorized record,
-while changed input conflicts. Receipts last 24 hours. PATCH/DELETE require the
-quoted `version` in `If-Match`; stale writes return 412. Work polling uses
+The receipt of an `Idempotency-Key` and the record commit in one transaction.
+The same key and input return the current authorized record. Work polling uses
 `If-None-Match`: unchanged content returns
 304 without loading or transmitting the document body.
 
-Resource errors have a stable code, message, and request ID. Data responses are
+Data responses are
 `Cache-Control: no-store`. The HTTP body is capped before JSON parsing (16 MiB
 for works, with smaller limits on the other routes and additional field bounds). Each replica admits
 at most 32 concurrent API requests and eight per actor, with a minute budget of

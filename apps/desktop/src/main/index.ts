@@ -1,4 +1,3 @@
-import { DesktopActivityBadges } from './activity-badges'
 import { loadSummonShortcut, saveSummonShortcut } from './summon-shortcut-file'
 import { ServerForwards, serverForwardRequestSchema } from './server-forwards'
 import { registerFileDrag } from './file-drag'
@@ -11,7 +10,7 @@ import { HtmlFullscreen } from './html-fullscreen'
 import { secureStorage } from './secure-storage'
 import { desktopPlatform } from './platform/desktop-platform'
 
-import { app, BrowserWindow, ipcMain, screen, globalShortcut, Tray, Menu, nativeTheme, safeStorage, session, shell, powerSaveBlocker, protocol } from 'electron'
+import { app, BrowserWindow, ipcMain, screen, globalShortcut, Tray, Menu, nativeTheme, safeStorage, session, shell, powerSaveBlocker, protocol, type WebContents } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
 import { readFileSync, statSync } from 'fs'
@@ -22,7 +21,8 @@ import { isSignedAssetPath } from '@solus/contracts/signed-asset-path'
 import { clampZoomFactor } from '@solus/contracts/zoom'
 import { comboToAccelerator } from '@solus/workspace-ui/lib/keybindings/match'
 import type { BootCore } from '@solus/server/boot-core'
-import { clientNotificationRequestSchema, showDesktopNotification } from '@solus/desktop-main/desktop-notifications'
+import { systemAlertSchema } from '@solus/contracts/notifications'
+import { showDesktopNotification } from '@solus/desktop-main/desktop-notifications'
 import type { WindowDeps } from '@solus/server/transport/handlers/window-handlers'
 import type { FileDeps } from '@solus/desktop-main/server/handlers/file-handlers'
 import { registerBrowserHeadlessHost } from './browser/headless-window'
@@ -158,7 +158,7 @@ let guestShortcuts: GuestShortcut[] = []
 let hiddenUntilTrayShow = false
 let startedByAppShortcut = false
 const pendingAppLinks: AppLinkAction[] = []
-let sessionIndexerStartTimer: ReturnType<typeof setTimeout> | null = null
+let backgroundWorkTimer: ReturnType<typeof setTimeout> | null = null
 
 let analytics: Promise<typeof import('@solus/server/analytics')> | null = null
 
@@ -282,12 +282,12 @@ function createTray(menu: Menu): Tray {
   return created
 }
 
-let activityCount = 0
+let needsYouCount = 0
 
-function setActivityBadge(count: number): void {
-  activityCount = count
+function setNeedsYouBadge(count: number): void {
+  needsYouCount = count
   const appCounts = desktopPlatform.appBadgesOnOwnWindow ? 0 : appRuntime?.desktop.badgeTotal() ?? 0
-  desktopPlatform.setActivityBadge(app, workspaceWindow(), count + appCounts)
+  desktopPlatform.setBadge(app, workspaceWindow(), count + appCounts)
 }
 
 function workspaceWindow(): BrowserWindow | null {
@@ -582,59 +582,23 @@ ipcMain.handle('solus:open-external', async (_event, input, options?: { hideAppA
   }
 })
 
-const activityBadges = new DesktopActivityBadges()
-const activityBadgeSenders = new Set<number>()
-const activityBadgeSchema = z.array(z.string().max(1024)).max(100000)
-ipcMain.handle('solus:set-activity-badge', (event, input) => {
-  const parsed = activityBadgeSchema.safeParse(input)
-  if (!parsed.success) return
-  if (parsed.data.length > 0 && isLive(mainWindow) && (mainWindow.isFocused() || sessionWindows.focused)) {
-    event.sender.send('solus:activity-acknowledged')
-    return
-  }
-  if (!activityBadgeSenders.has(event.sender.id)) {
-    const senderId = event.sender.id
-    activityBadgeSenders.add(senderId)
-    event.sender.once('destroyed', () => {
-      activityBadgeSenders.delete(senderId)
-      setActivityBadge(activityBadges.remove(senderId))
-    })
-  }
-  setActivityBadge(activityBadges.update(event.sender.id, parsed.data))
+function isMainRenderer(sender: WebContents): boolean {
+  return isLive(mainWindow) && sender === mainWindow.webContents
+}
+
+ipcMain.handle('solus:set-needs-you-badge', (event, input) => {
+  const count = z.number().int().min(0).safeParse(input)
+  if (count.success && isMainRenderer(event.sender)) setNeedsYouBadge(count.data)
 })
 
-ipcMain.handle('solus:show-notification', (_event, request) => {
-  const parsed = clientNotificationRequestSchema.safeParse(request)
-  if (!parsed.success) return false
-  return showDesktopNotification(parsed.data, (route) => {
+ipcMain.handle('solus:show-system-alert', (event, input) => {
+  const alert = systemAlertSchema.safeParse(input)
+  if (!alert.success || !isMainRenderer(event.sender)) return false
+  const { sourceId, eventId } = alert.data
+  return showDesktopNotification(alert.data, () => {
     showMainWindow({ fromTrayShow: true })
-    sendNativeEvent('solus:open-route', route)
+    sendNativeEvent('solus:system-alert-clicked', { sourceId, eventId })
   })
-})
-
-const notificationSoundLogSchema = z.object({
-  event: z.enum(['notification_sound_play_requested', 'notification_sound_play_failed']),
-  sessionId: z.string(),
-  agentSessionId: z.string().nullable(),
-  trigger: z.enum([
-    'turn_settled',
-    'permission_request',
-    'question_request',
-    'plan',
-    'work_created',
-    'artifact_created',
-    'automation_saved',
-    'task_created',
-    'agent_conversation_new_card',
-    'agent_conversation_needs_attention',
-  ]),
-  error: z.string().optional(),
-})
-
-ipcMain.on('solus:log-notification-sound', (_event, row) => {
-  const parsed = notificationSoundLogSchema.safeParse(row)
-  if (!parsed.success) return
-  log.info(parsed.data.event, parsed.data)
 })
 
 ipcMain.on('solus:log-share-dialog', (_event, row) => {
@@ -683,18 +647,21 @@ ipcMain.handle('solus:read-attachment-bytes', async (_event, rawPath, rawMime) =
   }
 })
 
-function scheduleSessionIndexer(): void {
-  if (sessionIndexerStartTimer) return
-  sessionIndexerStartTimer = setTimeout(() => {
-    sessionIndexerStartTimer = null
-    core?.startSessionIndex()
-  }, 750)
-  sessionIndexerStartTimer.unref?.()
+const BACKGROUND_WORK_AFTER_MOUNT_MS = 750
+const BACKGROUND_WORK_DEADLINE_MS = 10_000
+
+function scheduleBackgroundWork(delayMs: number): void {
+  if (backgroundWorkTimer) clearTimeout(backgroundWorkTimer)
+  backgroundWorkTimer = setTimeout(() => {
+    backgroundWorkTimer = null
+    core?.startBackgroundWork()
+  }, delayMs)
+  backgroundWorkTimer.unref?.()
 }
 
 ipcMain.on('solus:renderer-mounted', () => {
   markStartup('renderer.mounted')
-  scheduleSessionIndexer()
+  scheduleBackgroundWork(BACKGROUND_WORK_AFTER_MOUNT_MS)
 })
 
 ipcMain.on('solus:renderer-ready', (event) => {
@@ -769,7 +736,7 @@ const appRuntime = isHeadless ? null : createAppWindowsRuntime({
   bringToFront: (window) => desktopPlatform.bringToFront(app, window),
   isQuitting: () => forceQuit,
   solusTrayIcon: () => desktopPlatform.trayIcon(app.getAppPath()),
-  badgesChanged: () => setActivityBadge(activityCount),
+  badgesChanged: () => setNeedsYouBadge(needsYouCount),
 })
 const appWindows = appRuntime?.windows ?? null
 if (appWindows && startedByOwnLoginItem({
@@ -818,9 +785,24 @@ ipcMain.on('solus:app-window-workspace-request', (_event, rawRequest) => {
   sendNativeEvent('solus:workspace-request', request)
 })
 
+function loadLocalHostGraph() {
+  return Promise.all([
+    import('@solus/server/boot-core'),
+    import('@solus/desktop-main/transcription'),
+    import('@solus/desktop-main/server/handlers/file-handlers'),
+    import('@solus/server/host/policy/mdm-policy'),
+    import('@solus/server/admission/auth'),
+    import('@solus/server/db'),
+    import('@solus/server/db/database'),
+    import('@solus/server/transport/server'),
+    import('@solus/server/files/file-finder'),
+  ])
+}
+
 async function bootLocalHost(
   windowDeps: WindowDeps | undefined,
   fileDeps: FileDeps | undefined,
+  graphPromise: ReturnType<typeof loadLocalHostGraph> = loadLocalHostGraph(),
 ): Promise<boolean> {
   const serverGraphLoadStartedAt = performance.now()
   const [
@@ -833,17 +815,7 @@ async function bootLocalHost(
     databaseModule,
     serverModule,
     finderModule,
-  ] = await Promise.all([
-    import('@solus/server/boot-core'),
-    import('@solus/desktop-main/transcription'),
-    import('@solus/desktop-main/server/handlers/file-handlers'),
-    import('@solus/server/host/policy/mdm-policy'),
-    import('@solus/server/admission/auth'),
-    import('@solus/server/db'),
-    import('@solus/server/db/database'),
-    import('@solus/server/transport/server'),
-    import('@solus/server/files/file-finder'),
-  ])
+  ] = await graphPromise
   localHostModules = {
     getHostId: authModule.getHostId,
     issueSessionToken: authModule.issueSessionToken,
@@ -868,7 +840,7 @@ async function bootLocalHost(
       port: desktopServerPort(),
       staticDir: join(__dirname, '../client'),
       transcribeAudio,
-      deferSessionIndex: !isHeadless,
+      deferBackgroundWork: !isHeadless,
     })
   } catch (err) {
     rejectBoot(err instanceof Error ? err : new Error(String(err)))
@@ -879,6 +851,7 @@ async function bootLocalHost(
   if (accountSession) presentAccountToLocalHost(accountSession, bootedCore.booted.localClient)
   markStartup('core.booted')
   resolveBoot(bootedCore)
+  if (!isHeadless) scheduleBackgroundWork(BACKGROUND_WORK_DEADLINE_MS)
   bootedCore.sessionRuntime.on('active-work-changed', syncPowerSaveBlocker)
   syncPowerSaveBlocker()
   if (!isTestMode) void prepareTranscriptionModel()
@@ -944,11 +917,12 @@ app.whenReady().then(async () => {
       for (const action of pendingAppLinks.splice(0)) openAppLink(action)
     }
 
-    await loginShellEnv
-    const { hostPolicyStore, HostPolicyStore, useHostPolicyStore } = await import('@solus/server/host/policy/host-policy-store')
+    const localHostGraph = isLocalHostEnabled ? loadLocalHostGraph() : null
+    const policyStoreImport = import('@solus/server/host/policy/host-policy-store')
+    const [, { hostPolicyStore, HostPolicyStore, useHostPolicyStore }] = await Promise.all([loginShellEnv, policyStoreImport])
 
     if (isLocalHostEnabled) {
-      if (!await bootLocalHost(windowDeps, fileDeps)) return
+      if (!await bootLocalHost(windowDeps, fileDeps, localHostGraph!)) return
     } else {
       try {
         const { readMdmPolicy } = await import('@solus/server/host/policy/mdm-policy')
@@ -965,13 +939,6 @@ app.whenReady().then(async () => {
     if (!isHeadless) {
       nativeTheme.on('updated', () => {
         sendNativeEvent('solus:theme-changed', nativeTheme.shouldUseDarkColors)
-      })
-
-      app.on('browser-window-focus', (_e, win) => {
-        if (!isLive(mainWindow) || (win !== mainWindow && !sessionWindows.has(win))) return
-        activityBadges.acknowledge()
-        setActivityBadge(0)
-        sendNativeEvent('solus:activity-acknowledged')
       })
 
       const { registerUpdateIpc } = await import('@solus/desktop-main/updates/ipc')
@@ -1017,9 +984,9 @@ app.on('before-quit', (event) => {
 })
 
 app.on('will-quit', () => {
-  if (sessionIndexerStartTimer) {
-    clearTimeout(sessionIndexerStartTimer)
-    sessionIndexerStartTimer = null
+  if (backgroundWorkTimer) {
+    clearTimeout(backgroundWorkTimer)
+    backgroundWorkTimer = null
   }
   if (localHostModules) {
     void localHostModules.closeDatabase()

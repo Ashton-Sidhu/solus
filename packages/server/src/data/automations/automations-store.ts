@@ -21,10 +21,11 @@ import type {
   AutomationTrigger,
 } from '@solus/contracts/types'
 import { executionPreferenceSnapshotSchema, type ExecutionPreferences } from '@solus/contracts/settings'
+import { subjectKey } from '@solus/contracts/notifications'
 import { attributionSchema, userKey, type Attribution } from '@solus/contracts/user'
 import { followHostUser, hostAttribution } from '../stored-attribution'
-import { announceNotifications, recordNotificationSync } from '../notifications/store'
-import { resolveEngine } from '../../db/engine'
+import { notify, resolve } from '../notifications/store'
+import { getDatabase } from '../../db/database'
 import { SESSION_AGENT_IDS, agentIdSchema } from '@solus/contracts/types'
 
 const log = createLogger('automations', 'automations-store.ts')
@@ -348,6 +349,12 @@ export function automationHomeOf(id: string): { ownerKey: string; organizationId
   return row ? { ownerKey: row.created_by, organizationId: row.organization_id } : null
 }
 
+export async function readAutomation(actor: Actor, id: string): Promise<Automation | null> {
+  const visible = visibleAutomations(actor)
+  const row = automationRowSchema.nullish().parse(database().prepare(`SELECT * FROM automations WHERE id = ? AND ${visible.text}`).get(id, ...visible.params))
+  return row ? { ...automationFromRow(row), role: roleOf(actor, automationResource(row.id, { ownerKey: row.created_by, organizationId: row.organization_id })) } : null
+}
+
 export async function loadAutomation(id: string): Promise<Automation | null> {
   const row = automationRowSchema.nullish().parse(
     database().prepare('SELECT * FROM automations WHERE id = ?').get(id),
@@ -422,10 +429,12 @@ export async function creatorKeyOf(createdBy: Attribution): Promise<string | nul
 }
 
 export async function deleteAutomation(id: string): Promise<boolean> {
-  const db = database()
-  const deleted = withTx(() => {
-    const result = db.prepare('DELETE FROM automations WHERE id = ?').run(id)
-    return result.changes > 0
+  const automation = await loadAutomation(id)
+  if (!automation) return false
+  const deleted = await getDatabase().transaction(async (tx) => {
+    if (database().prepare('DELETE FROM automations WHERE id = ?').run(id).changes === 0) return false
+    await resolve(tx, automation.organizationId ?? LOCAL_ORGANIZATION_ID, subjectKey({ kind: 'automation', automationId: id }))
+    return true
   })
   if (deleted) emitChanged({ kind: 'deleted', automationId: id })
   return deleted
@@ -479,13 +488,14 @@ export function nextAutomationDueAt(isRunning?: (automationId: string) => boolea
 }
 
 
-export async function listRuns(id: string): Promise<AutomationRun[]> {
+export async function listRuns(actor: Actor, id: string): Promise<AutomationRun[]> {
+  const visible = visibleAutomations(actor)
   const rows = automationRunRowSchema.array().parse(database().prepare(`
     SELECT *
     FROM automation_runs
-    WHERE automation_id = ?
+    WHERE automation_id = ? AND automation_id IN (SELECT id FROM automations WHERE ${visible.text})
     ORDER BY started_at DESC, rowid DESC
-  `).all(id))
+  `).all(id, ...visible.params))
   return rows.map(runFromRow)
 }
 
@@ -508,7 +518,7 @@ export async function listRecentRuns(perAutomation: number, actor: Actor): Promi
     automationId: row.automation_id,
     startedAt: isoTime(row.started_at),
     status: row.status,
-    ...(row.finished_at === null ? {} : { finishedAt: isoTime(row.finished_at) }),
+    finishedAt: row.finished_at === null ? undefined : isoTime(row.finished_at),
   }))
 }
 
@@ -573,6 +583,10 @@ export async function attachRunSession(
   }
 }
 
+function firstLine(text: string | undefined): string | undefined {
+  return text?.split('\n').find((line) => line.trim())
+}
+
 export async function finishRun(
   automationId: string,
   runId: string,
@@ -585,7 +599,7 @@ export async function finishRun(
   const db = database()
   const responsible = await loadAutomation(automationId)
   const recipient = responsible ? await creatorKeyOf(responsible.createdBy) : null
-  const result = withTx(() => {
+  const result = await getDatabase().transaction(async (tx) => {
     const runRow = automationRunRowSchema.nullish().parse(db.prepare(`
       SELECT *
       FROM automation_runs
@@ -613,41 +627,41 @@ export async function finishRun(
       }
       writeAutomation(db, automation)
     }
-    const notified = finished && responsible && recipient && outcome.status !== 'running' && resolveEngine().kind === 'sqlite'
-      ? recordNotificationSync(db, {
-        organizationId: responsible.organizationId ?? LOCAL_ORGANIZATION_ID,
-        eventId: `automation.finished:${runId}`,
-        recipients: [recipient],
-        facts: { kind: 'automation.finished', status: outcome.status },
-        resource: { kind: 'automation', automationId, runId, ...(finished.sessionId ? { sessionId: finished.sessionId } : {}) },
+    if (finished && responsible && outcome.status !== 'running') {
+      const organizationId = responsible.organizationId ?? LOCAL_ORGANIZATION_ID
+      const subject = { kind: 'automation' as const, automationId, runId, sessionId: finished.sessionId || undefined }
+      if (outcome.status === 'succeeded') await resolve(tx, organizationId, subjectKey(subject))
+      if (recipient) await notify(tx, {
+        organizationId, eventId: `automation.finished:${runId}`, recipients: [recipient],
+        facts: { kind: 'automation.finished', status: outcome.status }, subject,
         by: { kind: 'automation', automationId, name: responsible.name },
-        summary: { title: responsible.name.slice(0, 300) },
+        title: responsible.name, text: firstLine(outcome.error ?? outcome.output),
       })
-      : []
-    return { automation, finished, notified }
+    }
+    return { automation, finished }
   })
   if (result.automation && result.finished) {
     emitChanged({ kind: 'run-finished', automation: result.automation, run: result.finished })
   }
-  if (responsible) announceNotifications(responsible.organizationId ?? LOCAL_ORGANIZATION_ID, result.notified)
 }
 
-export async function loadRun(automationId: string, runId: string): Promise<AutomationRun | null> {
+export async function loadRun(actor: Actor, automationId: string, runId: string): Promise<AutomationRun | null> {
+  const visible = visibleAutomations(actor)
   const row = automationRunRowSchema.nullish().parse(database().prepare(`
     SELECT *
     FROM automation_runs
-    WHERE automation_id = ? AND id = ?
-  `).get(automationId, runId))
+    WHERE automation_id = ? AND id = ? AND automation_id IN (SELECT id FROM automations WHERE ${visible.text})
+  `).get(automationId, runId, ...visible.params))
   return row ? runFromRow(row) : null
 }
 
-export function deleteExpiredArchivedAutomations(retentionDays: number, now = new Date(), isRunning?: (id: string) => boolean): number {
+export async function deleteExpiredArchivedAutomations(retentionDays: number, now = new Date(), isRunning?: (id: string) => boolean): Promise<number> {
   if (!Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > 3650) {
     throw new Error('Archive retention must be between 1 and 3650 days.')
   }
   const cutoff = new Date(now.getTime() - retentionDays * 86_400_000).toISOString()
   const db = database()
-  const deleted = withTx(() => {
+  const deleted = await getDatabase().transaction(async (tx) => {
     const rows = automationRowSchema.array().parse(db.prepare(`
       SELECT * FROM automations WHERE enabled = 0
       AND json_extract(last_run, '$.archivedAt') <= ?
@@ -657,6 +671,7 @@ export function deleteExpiredArchivedAutomations(retentionDays: number, now = ne
       const automation = automationFromRow(row)
       if (automation.lastRunStatus === 'running' || isRunning?.(automation.id)) continue
       db.prepare('DELETE FROM automations WHERE id = ?').run(automation.id)
+      await resolve(tx, automation.organizationId ?? LOCAL_ORGANIZATION_ID, subjectKey({ kind: 'automation', automationId: automation.id }))
       ids.push(automation.id)
     }
     return ids

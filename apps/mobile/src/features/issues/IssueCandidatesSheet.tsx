@@ -30,7 +30,7 @@ export function IssueCandidatesSheet(props: {
   readonly pending: boolean;
   readonly loadError: string | null;
   readonly onRetry: () => void;
-  readonly truncated: boolean;
+  readonly truncated?: boolean;
   readonly onToggle: (key: string) => void;
 }) {
   const gt = useGT();
@@ -117,9 +117,7 @@ export function IssueCandidatesSheet(props: {
           ListFooterComponent={
             props.truncated ? (
               <Text className="py-4 text-xs text-foreground-muted">
-                {labels
-                  ? gt("More labels exist than are listed here.")
-                  : gt("More people exist than are listed here.")}
+                {gt("More labels exist than are listed here.")}
               </Text>
             ) : undefined
           }

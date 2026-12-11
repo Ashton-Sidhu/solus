@@ -1,38 +1,23 @@
-function dataFromNotificationResponse(response: unknown): Record<string, unknown> | null {
-  if (typeof response !== "object" || response === null) {
-    return null;
-  }
-  const notification = (response as { readonly notification?: unknown }).notification;
-  if (typeof notification !== "object" || notification === null) {
-    return null;
-  }
-  const request = (notification as { readonly request?: unknown }).request;
-  if (typeof request !== "object" || request === null) {
-    return null;
-  }
-  const content = (request as { readonly content?: unknown }).content;
-  if (typeof content !== "object" || content === null) {
-    return null;
-  }
-  const data = (content as { readonly data?: unknown }).data;
-  return typeof data === "object" && data !== null ? (data as Record<string, unknown>) : null;
-}
+import { z } from "zod";
 
-function identifierFromNotificationResponse(response: unknown): string | null {
-  if (typeof response !== "object" || response === null) {
-    return null;
-  }
-  const notification = (response as { readonly notification?: unknown }).notification;
-  if (typeof notification !== "object" || notification === null) {
-    return null;
-  }
-  const request = (notification as { readonly request?: unknown }).request;
-  if (typeof request !== "object" || request === null) {
-    return null;
-  }
-  const identifier = (request as { readonly identifier?: unknown }).identifier;
-  return typeof identifier === "string" ? identifier : null;
-}
+const optionalText = z.string().optional().catch(undefined);
+
+const notificationResponseSchema = z.object({
+  notification: z.object({
+    request: z.object({
+      identifier: optionalText,
+      content: z
+        .object({
+          data: z
+            .object({ deepLink: optionalText, environmentId: optionalText, threadId: optionalText })
+            .optional()
+            .catch(undefined),
+        })
+        .optional()
+        .catch(undefined),
+    }),
+  }),
+});
 
 function encodeThreadDeepLink(input: {
   readonly environmentId: string;
@@ -82,19 +67,17 @@ export function threadDeepLinkOnScreen(pathname: string): string | null {
 }
 
 export function extractAgentNotificationDeepLink(response: unknown): string | null {
-  const data = dataFromNotificationResponse(response);
-  const deepLink = data?.deepLink;
-  if (typeof deepLink === "string") {
-    const normalizedDeepLink = normalizeThreadDeepLink(deepLink);
+  const data = notificationResponseSchema.safeParse(response).data?.notification.request.content
+    ?.data;
+  if (data?.deepLink !== undefined) {
+    const normalizedDeepLink = normalizeThreadDeepLink(data.deepLink);
     if (normalizedDeepLink) {
       return normalizedDeepLink;
     }
   }
 
-  const environmentId = data?.environmentId;
-  const threadId = data?.threadId;
-  if (typeof environmentId === "string" && typeof threadId === "string") {
-    return encodeThreadDeepLink({ environmentId, threadId });
+  if (data?.environmentId !== undefined && data.threadId !== undefined) {
+    return encodeThreadDeepLink({ environmentId: data.environmentId, threadId: data.threadId });
   }
   return null;
 }
@@ -104,7 +87,8 @@ export function routeAgentNotificationResponseOnce(input: {
   readonly response: unknown;
   readonly navigate: (deepLink: string) => void;
 }): void {
-  const responseId = identifierFromNotificationResponse(input.response);
+  const responseId = notificationResponseSchema.safeParse(input.response).data?.notification.request
+    .identifier;
   if (responseId && input.handledResponseIds.has(responseId)) {
     return;
   }

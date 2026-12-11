@@ -6,7 +6,6 @@ import { solusApiOpenApi } from '@solus/contracts/solus-api/openapi'
 import { createServer, type RequestListener, type Server as HttpServer, type IncomingMessage, type ServerResponse } from 'http'
 import { createReadStream, existsSync, realpathSync } from 'fs'
 import { stat as readFileStat } from 'fs/promises'
-import { Readable } from 'stream'
 import { randomBytes } from 'crypto'
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
@@ -42,8 +41,8 @@ import { ATLASSIAN_CALLBACK_PATH, answerOAuthCallback as answerAtlassianOAuthCal
 import { listFolders } from '../project-config/projects-manifest'
 import { readWav } from '../transcription/wav'
 import { MAX_VOICE_WAV_BYTES } from '@solus/contracts/voice-audio'
-import { HOST_SOCKET_PROTOCOL_VERSION } from '@solus/contracts/host-socket'
 import { parseByteRange } from '../data/assets/byte-range'
+import { webStreamOf } from '../files/web-stream'
 import { serveAssetToken } from '../data/assets/assets'
 import { getAssetSigningSecret } from '../admission/signed-token'
 import { readGithubMediaToken, serveGithubMedia } from '../providers/github/media'
@@ -133,7 +132,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
 
   const publicCors = cors({
     origin: '*',
-    allowMethods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['authorization', 'content-type', 'if-match', 'if-none-match', 'idempotency-key', 'solus-organization'],
     exposeHeaders: ['etag', 'location', 'retry-after', 'x-request-id'],
     maxAge: 7200,
@@ -190,9 +189,6 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
     const spec = JSON.stringify(solusApiOpenApi())
     solusApiRouter = createSolusApiRouter({
       admission: workspaceAdmissionFor(opts, doors), operations: opts.solusApi.operations,
-      capabilities: { serviceId: opts.solusApi.serviceId, mode: opts.isApiMode ? 'solus-api' : 'combined-host',
-        apiVersion: '1', capabilities: ['works', 'session-records', 'notifications', ...(opts.isApiMode ? ['insights' as const] : [])],
-        events: { transport: 'websocket', relativePath: '/ws', protocolVersion: HOST_SOCKET_PROTOCOL_VERSION } },
       openApi: () => spec,
     })
     app.route('/v1', solusApiRouter)
@@ -444,7 +440,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
       'content-security-policy': "default-src 'none'; img-src data: *; style-src 'unsafe-inline'",
     }
     if (range) Object.assign(headers, { 'content-range': `bytes ${start}-${end}/${stat.size}` })
-    return new Response(Readable.toWeb(fileStream) as ReadableStream<Uint8Array>, {
+    return new Response(webStreamOf(fileStream), {
       status: range ? 206 : 200,
       headers,
     })

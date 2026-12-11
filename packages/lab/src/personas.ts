@@ -1,8 +1,8 @@
-import type { HostKind } from '@solus/contracts/uplink'
+import type { HostKind, OrganizationRole } from '@solus/contracts/uplink'
 
 export type Persona =
   | { id: string; kind: 'host-owner'; userId: string; displayName: string }
-  | { id: string; kind: 'org-member'; userId: string; displayName: string; organizationId: string; organizationRole: 'owner' | 'member'; teamIds: string[] }
+  | { id: string; kind: 'org-member'; userId: string; displayName: string; organizationId: string; organizationRole: OrganizationRole; teamIds: string[] }
   | { id: string; kind: 'guest'; guestId: string; displayName: string }
 
 export const ORGANIZATION_ID = 'org-lab'

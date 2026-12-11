@@ -1,10 +1,7 @@
 import {
   SOURCE_CONTROL_MEDIA_ASSET,
   type AssetResource,
-  type ChatFileAttachment,
-  type EnvironmentId,
-} from "@t3tools/contracts";
-import { videoMimeType } from "@t3tools/shared/video";
+} from "@solus-mobile/lib/client/contracts/assets";
 
 import type { DraftComposerFileAttachment } from "./composerImages";
 import type { MediaActionsSource } from "./mediaActionsSource";
@@ -19,7 +16,7 @@ export type MediaVideoPreviewSource = {
 } & (
   | { readonly uri: string }
   | {
-      readonly environmentId: EnvironmentId;
+      readonly environmentId: string;
       readonly resource: Extract<
         AssetResource,
         {
@@ -83,32 +80,3 @@ export interface LocalVideoPreviewSource {
 }
 
 export type VideoPreviewSource = LocalVideoPreviewSource | MediaVideoPreviewSource;
-
-export function attachmentVideoPreviewSource(
-  environmentId: EnvironmentId,
-  attachment: ChatFileAttachment,
-  sourceIdentifier?: string,
-): MediaVideoPreviewSource {
-  const mimeType = videoMimeType(attachment) ?? attachment.mimeType;
-  const resource = {
-    _tag: "attachment" as const,
-    attachmentId: attachment.id,
-    fileName: attachment.name,
-    mimeType,
-  };
-  return {
-    type: "media",
-    name: attachment.name,
-    mimeType,
-    ...(sourceIdentifier ? { sourceIdentifier } : {}),
-    environmentId,
-    resource,
-    actionsSource: {
-      name: attachment.name,
-      mimeType,
-      ...(sourceIdentifier ? { sourceIdentifier } : {}),
-      environmentId,
-      resource,
-    },
-  };
-}

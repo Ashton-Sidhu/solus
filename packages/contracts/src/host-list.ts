@@ -1,11 +1,12 @@
 
 import { z } from 'zod'
+import { apiDatetimeSchema, apiVersionSchema } from './api-fields'
 import { hostIdentityKeySchema } from './host-identity'
 import { hostRouteSchema } from './host-routes'
+import { hostOperatingSystemSchema } from './uplink'
 
 export const HOST_LIST_MAX_ENTRIES = 500
 export const HOST_LIST_MAX_BYTES = 512 * 1024
-export const HOST_LIST_SCHEMA_VERSION = 1
 export const HOST_LABEL_MAX_LENGTH = 200
 
 export const hostListingSchema = z.object({
@@ -13,7 +14,7 @@ export const hostListingSchema = z.object({
   label: z.string().max(HOST_LABEL_MAX_LENGTH),
   hasUserLabel: z.boolean().optional(),
   hostId: z.string().min(1).max(200),
-  os: z.enum(['macos', 'windows', 'linux']).optional(),
+  os: hostOperatingSystemSchema.optional(),
   routes: z.array(hostRouteSchema).max(32),
   identityKey: hostIdentityKeySchema.optional(),
   lastConnected: z.number().int().nonnegative(),
@@ -31,26 +32,16 @@ export function hostListByteLength(list: HostList): number {
   return new TextEncoder().encode(JSON.stringify(list)).byteLength
 }
 
-export const HOST_LIST_PATH = '/v1/account/hosts'
-
 export const accountHostListResponseSchema = z.object({
-  schemaVersion: z.literal(HOST_LIST_SCHEMA_VERSION),
-  generation: z.number().int().nonnegative(),
-  revision: z.number().int().positive().nullable(),
+  version: apiVersionSchema,
+  generation: z.number().int().nonnegative().meta({ description: 'It goes up when the document is deleted. A copy with an older generation is not valid.' }),
   hosts: hostListSchema,
-  updatedAt: z.number().nullable(),
+  updatedAt: apiDatetimeSchema.nullable(),
 })
 export type AccountHostListResponse = z.infer<typeof accountHostListResponseSchema>
 
 export const accountHostListPatchRequestSchema = z.object({
-  generation: z.number().int().nonnegative(),
-  expectedRevision: z.number().int().positive().nullable(),
   set: hostListSchema,
   reset: z.array(hostListKeySchema).max(HOST_LIST_MAX_ENTRIES).default([]),
 }).strict()
 export type AccountHostListPatchRequest = z.input<typeof accountHostListPatchRequestSchema>
-
-export const accountHostListConflictBodySchema = z.object({
-  error: z.enum(['host_list_conflict', 'host_list_generation_changed']),
-  current: accountHostListResponseSchema,
-})

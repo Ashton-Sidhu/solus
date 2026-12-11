@@ -3,17 +3,15 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import {
-  AGENT_PROFILE_PATH,
-  accountAgentProfileResponseSchema,
   agentProfileFrom,
   agentProfileKeyOf,
   agentProfileSkipSchema,
   agentProfileSourceSchema,
   EMPTY_AGENT_PROFILE_STATUS,
+  accountAgentProfileResponseSchema,
   type AccountAgentProfileResponse,
   type AgentProfile,
   type AgentProfileCopy,
-  type AgentProfileEntriesWrite,
   type AgentProfileEntry,
   type AgentProfileFileEntry,
   type AgentProfileIntegrationEntry,
@@ -26,7 +24,7 @@ import {
   PROFILE_PROVIDERS,
 } from '@solus/contracts/agent-profile'
 import type { Integration } from '@solus/contracts/integration-types'
-import { VAULT_PATH, vaultConnectionListSchema, type VaultConnection } from '@solus/contracts/vault'
+import type { VaultConnection } from '@solus/contracts/vault'
 import type { SeatProvider } from '@solus/contracts/seats'
 import type { SkillListResult } from '@solus/contracts/skill-types'
 import { createLogger } from '../../logger'
@@ -35,6 +33,7 @@ import { planProfileFiles, readProfileFiles, resolvedHome, sha256Hex, writeProfi
 import { applyMemberFiles } from './member-files'
 import type { ProcessUser } from '../../cli-env'
 import { hostClaudeDir, hostCodexHome } from './seat-login'
+import { failureError, type ApiResult } from '@solus/client-core/sdk/cloud-api'
 import type { AccountReads } from '../../connection-credentials/account-reads'
 
 
@@ -47,7 +46,7 @@ export const AGENT_PROFILE_PULL_INTERVAL_MS = 5 * 60_000
 const manifestSchema = z.object({
   version: z.literal(2),
   source: agentProfileSourceSchema,
-  revision: z.number().int().nullable(),
+  revision: z.string().or(z.number().int().transform(String)).nullable(),
   syncedAt: z.number(),
   files: z.array(z.string()),
   skills: z.array(z.string()),
@@ -72,7 +71,7 @@ export function hostProfileHomes(provider: SeatProvider): string[] {
 
 export type AgentProfileTarget = { kind: 'member'; userId: string; organizationId: string; name?: string } | { kind: 'owner' }
 
-export type AgentProfileOrigin = { kind: 'computer' } | { kind: 'account'; revision: number }
+export type AgentProfileOrigin = { kind: 'computer' } | { kind: 'account'; version: string }
 
 export class AgentProfileRefused extends Error {
   constructor(readonly code: 'NOT_LINKED' | 'NO_TOKEN' | 'UNREACHABLE' | 'REFUSED', message: string) {
@@ -100,7 +99,7 @@ export interface ProfileIntegrations {
 }
 
 export interface ProfileAccount {
-  reads: Pick<AccountReads, 'fetch'>
+  reads: Pick<AccountReads, 'cloud'>
   userFor: (target: AgentProfileTarget) => string | null
   reconcile?: (owner: ProfileIntegrationOwner, cloudConnections: VaultConnection[]) => Promise<void>
 }
@@ -139,6 +138,16 @@ function byKind(profile: AgentProfile) {
     if (files.some((file) => file.path.startsWith(`skills/${skill.name}/`))) throw new Error(`"${skill.name}" is both a registry skill and a hand-written skill.`)
   }
   return { files, skills, integrations }
+}
+
+const WRITE_UNREACHABLE = 'Solus Cloud is unreachable, so your agent profile cannot change right now. Try again.'
+
+function readAnswer<T>(answer: ApiResult<T>): T {
+  if (answer.kind === 'ok') return answer.value
+  log.warn('agent_profile_pull_refused', { error: failureError(answer).message })
+  if (answer.kind === 'unreachable') throw new AgentProfileRefused('UNREACHABLE', 'Solus Cloud is unreachable.')
+  if (answer.kind === 'problem') throw new AgentProfileRefused('REFUSED', `Solus Cloud refused the read (${answer.status}).`)
+  throw new AgentProfileRefused('REFUSED', 'Solus Cloud answered with something that is not a profile.')
 }
 
 export class AgentProfileManager {
@@ -199,7 +208,7 @@ export class AgentProfileManager {
       const manifest: Manifest = {
         version: 2,
         source: origin.kind,
-        revision: origin.kind === 'account' ? origin.revision : null,
+        revision: origin.kind === 'account' ? origin.version : null,
         syncedAt,
         files: ownFiles,
         skills: registry.placed,
@@ -224,7 +233,7 @@ export class AgentProfileManager {
     return {
       syncedAt: Math.max(...manifests.map((manifest) => manifest.syncedAt)),
       source: first.source,
-      revision: first.revision,
+      version: first.revision,
       counts: {
         files: manifests.reduce((count, manifest) => count + manifest.files.filter((path) => !manifest.skills.includes(path.split('/')[1] ?? '') || !path.startsWith('skills/')).length, 0),
         skills: first.skills.length,
@@ -248,11 +257,11 @@ export class AgentProfileManager {
     if (adopted.length > 0) log.info('agent_profile_adopted_integrations', { target: target.kind, count: adopted.length })
     if (retired.length > 0) log.info('agent_profile_removed_retired_entries', { target: target.kind, count: retired.length })
     let status: AgentProfileStatus
-    if (!profile || profile.revision === null) status = this.status(target)
-    else if (held?.source === 'account' && held.revision === profile.revision) status = this.status(target)
+    if (!profile || profile.updatedAt === null) status = this.status(target)
+    else if (held?.source === 'account' && held.revision === profile.version) status = this.status(target)
     else {
-      log.info('agent_profile_pulled', { target: target.kind, revision: profile.revision })
-      status = await this.apply(target, { profile: profile.entries, skipped: [] }, { kind: 'account', revision: profile.revision })
+      log.info('agent_profile_pulled', { target: target.kind, version: profile.version })
+      status = await this.apply(target, { profile: profile.entries, skipped: [] }, { kind: 'account', version: profile.version })
     }
     await account.reconcile?.(this.deps.integrationOwnerFor(target), connections).catch((error) => {
       log.warn('agent_profile_reconcile_failed', { target: target.kind, error: error instanceof Error ? error.message : String(error) })
@@ -263,27 +272,15 @@ export class AgentProfileManager {
   private async readAccount(account: ProfileAccount, target: AgentProfileTarget): Promise<AccountRead> {
     const userId = account.userFor(target)
     if (!userId) throw new AgentProfileRefused('NO_TOKEN', 'This host cannot read your account right now. Sign in again.')
-    const read = async <T>(path: string, schema: z.ZodType<T>): Promise<T> => {
-      const response = await account.reads.fetch(userId, null, path)
-      if (!(response instanceof Response)) {
-        if (response.refused === 'NOT_LINKED') throw new AgentProfileRefused('NOT_LINKED', 'This host is not linked to Solus Cloud.')
-        if (response.refused === 'NO_DELEGATION') throw new AgentProfileRefused('NO_TOKEN', 'This host cannot read your account right now. Sign in again.')
-        log.warn('agent_profile_pull_unreachable', { error: response.message })
-        throw new AgentProfileRefused('UNREACHABLE', 'Solus Cloud is unreachable.')
-      }
-      if (!response.ok) {
-        log.warn('agent_profile_pull_refused', { status: response.status })
-        throw new AgentProfileRefused('REFUSED', `Solus Cloud refused the read (${response.status}).`)
-      }
-      const parsed = schema.safeParse(await response.json().catch(() => null))
-      if (!parsed.success) throw new AgentProfileRefused('REFUSED', 'Solus Cloud answered with something that is not a profile.')
-      return parsed.data
+    const cloud = await account.reads.cloud(userId, null)
+    if ('refused' in cloud) {
+      if (cloud.refused === 'NOT_LINKED') throw new AgentProfileRefused('NOT_LINKED', 'This host is not linked to Solus Cloud.')
+      if (cloud.refused === 'NO_DELEGATION') throw new AgentProfileRefused('NO_TOKEN', 'This host cannot read your account right now. Sign in again.')
+      log.warn('agent_profile_pull_unreachable', { error: cloud.message })
+      throw new AgentProfileRefused('UNREACHABLE', 'Solus Cloud is unreachable.')
     }
-    const [profile, vault] = await Promise.all([
-      read(AGENT_PROFILE_PATH, accountAgentProfileResponseSchema),
-      read(VAULT_PATH, vaultConnectionListSchema),
-    ])
-    return { profile: profile.revision === null ? null : profile, connections: vault.connections }
+    const [profile, vault] = await Promise.all([cloud.getAgentProfile().then(readAnswer), cloud.listVaultCredentials().then(readAnswer)])
+    return { profile: profile.updatedAt === null ? null : accountAgentProfileResponseSchema.parse(profile), connections: vault.items }
   }
 
   async integrationSaved(target: AgentProfileTarget, integration: Integration): Promise<void> {
@@ -321,20 +318,16 @@ export class AgentProfileManager {
     const account = this.deps.account
     const userId = account?.userFor(target)
     if (!account || !userId) return null
-    const body: AgentProfileEntriesWrite = { set, reset }
-    const response = await account.reads.fetch(userId, null, AGENT_PROFILE_PATH, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    if (!(response instanceof Response)) {
-      if (response.refused === 'NOT_LINKED' || response.refused === 'NO_DELEGATION') return null
-      throw new AgentProfileRefused('UNREACHABLE', 'Solus Cloud is unreachable, so your agent profile cannot change right now. Try again.')
+    const cloud = await account.reads.cloud(userId, null)
+    const answer = 'refused' in cloud ? cloud : await cloud.updateAgentProfile({ body: { set, reset } })
+    if ('refused' in answer) {
+      if (answer.refused === 'NOT_LINKED' || answer.refused === 'NO_DELEGATION') return null
+      throw new AgentProfileRefused('UNREACHABLE', WRITE_UNREACHABLE)
     }
-    if (!response.ok) throw new AgentProfileRefused('REFUSED', `Solus Cloud refused the change to your agent profile (${response.status}).`)
-    const parsed = accountAgentProfileResponseSchema.safeParse(await response.json().catch(() => null))
-    if (!parsed.success) throw new AgentProfileRefused('REFUSED', 'Solus Cloud answered with something that is not a profile.')
-    return parsed.data
+    if (answer.kind === 'unreachable') throw new AgentProfileRefused('UNREACHABLE', WRITE_UNREACHABLE)
+    if (answer.kind === 'problem') throw new AgentProfileRefused('REFUSED', `Solus Cloud refused the change to your agent profile (${answer.status}).`)
+    if (answer.kind !== 'ok') throw new AgentProfileRefused('REFUSED', 'Solus Cloud answered with something that is not a profile.')
+    return accountAgentProfileResponseSchema.parse(answer.value)
   }
 
   async pullQuietly(target: AgentProfileTarget): Promise<void> {

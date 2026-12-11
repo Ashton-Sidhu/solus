@@ -1,7 +1,7 @@
 import { SettingsEnvironmentFilterProvider } from "../../settings/settings-environment-filter";
 import { type NavigationTab } from "./navigation-tab-order";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
-import { UsageSettings } from "../../../solus/UsageVoiceSettings";
+import { UsageSettings } from "../../settings/UsageVoiceSettings";
 
 export function WorkspaceExtraTab(_props: { tab: Extract<NavigationTab, "usage"> }) {
   return (

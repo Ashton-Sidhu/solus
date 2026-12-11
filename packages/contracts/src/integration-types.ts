@@ -4,16 +4,19 @@ import { resourceRoleSchema } from './sharing'
 import { firstPartyClientIdSchema } from './first-party-clients'
 import type { FoundPortPlace, FoundPortScan, IntegrationReachable } from './integrations/local-servers'
 
-const noAuthSchema = z.object({
+export const noAuthSchema = z.object({
   kind: z.literal('none'),
   oauth: z.object({ discover: z.string().min(1) }).optional(),
 })
+
+export const keySchemeSchema = z.enum(['bearer', 'basic', 'other', 'unspecified'])
+export type KeyScheme = z.infer<typeof keySchemeSchema>
 
 export const oauthScopeSchema = z.string().min(1).max(256).regex(/^[\x21\x23-\x5B\x5D-\x7E]+$/, 'A scope has no spaces, quotes, or backslashes')
 
 export const oauthScopesSchema = z.array(oauthScopeSchema).min(1).max(64)
 
-const oauthAuthSchema = z.object({
+export const oauthAuthSchema = z.object({
   kind: z.literal('oauth'),
   discover: z.string().min(1),
   scopes: oauthScopesSchema.optional(),
@@ -25,9 +28,9 @@ const oauthAuthSchema = z.object({
   firstParty: firstPartyClientIdSchema.optional(),
 })
 
-const bearerAuthSchema = z.object({
+export const bearerAuthSchema = z.object({
   kind: z.literal('bearer'),
-  scheme: z.enum(['bearer', 'basic', 'other', 'unspecified']),
+  scheme: keySchemeSchema,
 })
 
 export const integrationEnvNameSchema = z.string().max(128).regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Use letters, digits, and underscores, and do not start with a digit')

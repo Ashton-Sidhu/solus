@@ -1,7 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
-import type { RecordScope } from '../admission/principal'
-import { scopeClause } from '../data/scope'
 import type { WorkType } from '@solus/contracts/types'
 import type { Db } from './database'
 import { sanitizeFtsQuery } from './fts'
@@ -12,10 +10,11 @@ import type { SessionSearchReason, SessionSearchTarget } from '@solus/contracts/
 
 
 export interface WorkSearchQuery {
-  scope: RecordScope
+  visible: SQL
   query: string
   type?: WorkType
   limit: number
+  offset: number
 }
 
 export const workSearchRowSchema = z.object({
@@ -72,10 +71,10 @@ const fts5SearchIndex: SearchIndex = {
       JOIN works_fts_rows ON works_fts_rows.rowid = works_fts.rowid
       JOIN ${works} ON works.id = works_fts_rows.work_id
       WHERE works_fts MATCH ${ftsQuery} AND works.location IS NULL
-        AND ${scopeClause(request.scope, sql`works.organization_id`)}
+        AND ${request.visible}
         ${typeFilter(request.type)}
-      ORDER BY rank ASC
-      LIMIT ${request.limit}
+      ORDER BY rank ASC, works.id
+      LIMIT ${request.limit} OFFSET ${request.offset}
     `))
   },
   searchSessions: searchMirroredSessions,
@@ -91,10 +90,10 @@ const tsvectorSearchIndex: SearchIndex = {
         ts_headline('english', COALESCE(works.content, ''), query, 'StartSel=,StopSel=,MaxWords=64,MinWords=24') AS snippet
       FROM ${works}, websearch_to_tsquery('english', ${query}) AS query
       WHERE works.search @@ query AND works.location IS NULL
-        AND ${scopeClause(request.scope, sql`works.organization_id`)}
+        AND ${request.visible}
         ${typeFilter(request.type)}
-      ORDER BY ts_rank(works.search, query) DESC, works.updated_at DESC
-      LIMIT ${request.limit}
+      ORDER BY ts_rank(works.search, query) DESC, works.updated_at DESC, works.id
+      LIMIT ${request.limit} OFFSET ${request.offset}
     `))
   },
   searchSessions: searchMirroredSessions,

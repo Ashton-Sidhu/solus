@@ -38,7 +38,7 @@ Native layout: iPhone uses a navigation stack; iPad uses a persistent session si
 | Source | What it provides / constraint |
 | --- | --- |
 | `packages/contracts/src/rpc.ts`, `host-api.ts`, `host-events.ts` | Shared commands, response types, and normalized events for both agent providers. |
-| `packages/contracts/src/solus-api/client.ts` | Fetch-based record API client with credential exchange and stale-context checks. Native fetch/abort compatibility still needs proof. |
+| `packages/client-core/src/sdk/solus-api.ts` | The generated Solus API SDK, over HTTP or over the socket of a host (`docs/api/README.md`). It has no Node import. |
 | `packages/client-core/src/host-supervisor.ts`, `host-event-subscriber.ts` | Connection lifecycle and typed subscriptions. Reuse the policy and single-owner model. |
 | `packages/client-core/src/ws-transport.ts` | Socket.IO, authenticated host calls, request tracking, and event delivery. Its API construction also includes DOM file selection, `FileReader`, `window.open`, and document visibility. |
 | `packages/client-core/src/server-connection.ts`, `server-registry.ts`, `workspace-registry.ts` | Host identity, routing, saved connections, and record homes. Current integration includes browser globals and storage. |
@@ -64,9 +64,8 @@ export interface SupervisedTransport {
   probe(): Promise<void>
 }
 
-// packages/contracts/src/solus-api/client.ts
-// One client for desktop, web, mobile, external HTTP callers, and an execution host's agent runs.
-export class SolusApiClient {
+// packages/client-core/src/sdk/solus-api.ts
+export const solusApi = (http: HttpClient): SolusApi => new SolusApi({ http, operations })
 
 // packages/client-core/src/host-api.ts — browser file types need a native boundary
 uploadFiles(files: File[], ctx: IpcContext): Promise<Attachment[] | null>

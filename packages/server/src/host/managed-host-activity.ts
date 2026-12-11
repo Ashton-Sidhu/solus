@@ -1,6 +1,9 @@
 import { writeFile, rename } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import type { HostActivityReport, HostRegistration } from '@solus/contracts/uplink'
+import { cloudApi, failureError } from '@solus/client-core/sdk/cloud-api'
+import { httpClient } from '@solus/client-core/http-request'
+import { apiTime } from '@solus/contracts/solus-api/records'
 import type { FetchLike } from '../admission/access-tokens'
 import type { HostCredential } from './host-credential'
 import { createLogger } from '../logger'
@@ -109,7 +112,7 @@ export class ManagedHostActivity {
       }
     } else if (hold) await this.hold(now)
     else await this.release()
-    await this.report({ busy: facts.busy, nextWakeAt: facts.nextDueAt }, now)
+    await this.report({ busy: facts.busy, nextWakeAt: facts.nextDueAt === null ? null : apiTime(facts.nextDueAt) }, now)
   }
 
   private async hold(now: number): Promise<void> {
@@ -138,23 +141,14 @@ export class ManagedHostActivity {
     const registration = this.deps.registration()
     const credential = registration ? this.deps.credential() : null
     if (!registration || !credential) return
-    try {
-      const token = await credential.hostAccessToken()
-      const response = await (this.deps.fetchImpl ?? fetch)(`${registration.directoryUrl}/v1/hosts/${registration.hostId}/activity`, {
-        method: 'PUT',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify(next),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      })
-      if (!response.ok) {
-        log.warn('host_activity_report_refused', { status: response.status })
-        return
-      }
-      this.reported = next
-      this.reportedAt = now
-    } catch (error) {
-      log.warn('host_activity_report_failed', { error: error instanceof Error ? error.message : String(error) })
+    const cloud = cloudApi(httpClient({ baseUrl: registration.directoryUrl, token: () => credential.hostAccessToken(), timeoutMs: REQUEST_TIMEOUT_MS, fetch: this.deps.fetchImpl }))
+    const answer = await cloud.reportHostActivity({ path: { hostId: registration.hostId }, body: next })
+    if (answer.kind !== 'ok') {
+      log.warn(answer.kind === 'unreachable' ? 'host_activity_report_failed' : 'host_activity_report_refused', { error: failureError(answer).message })
+      return
     }
+    this.reported = next
+    this.reportedAt = now
   }
 
   private async task(method: 'PUT' | 'DELETE', path: string, body?: string): Promise<number> {

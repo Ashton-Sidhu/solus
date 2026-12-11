@@ -1,9 +1,9 @@
-import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import { continuationFailureReason } from "@solus/client-core/session-sync-card";
 import type { SessionContinuation } from "@solus/contracts/session-continuation";
 import { AGENT_LABELS } from "@solus/contracts/types";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ConversationMeta, ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
+import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
@@ -11,47 +11,40 @@ import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
-import { solus } from "../../solus/runtime";
-import { sessionDetailAtom } from "../../solus/session-detail";
-import { useSessionContinuation } from "../../solus/session-continuation";
+import { solus } from "../../runtime";
 import { cn } from "../../lib/cn";
 
-export function ContinueOnHostNotice({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
-  return threadRef ? <ThreadContinuation threadRef={threadRef} /> : null;
-}
+const selectContinuation = (meta: ConversationMeta) => meta.continuation;
 
-function ThreadContinuation({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const { environmentId, threadId } = threadRef;
-  const store = useAtomValue(sessionDetailAtom(environmentId, threadId));
-  const continuation = useSessionContinuation(environmentId, threadId);
+export function ContinueOnHostNotice({ store }: { readonly store: ConversationStore }) {
+  const continuation = useConversationMeta(store, selectContinuation);
   const navigation = useNavigation();
   const focused = useIsFocused();
+  const sessionId = store.controller.run.sessionId;
   const follow = useEffectEvent(() => {
-    if (!store || !focused) return;
+    if (!focused) return;
     const moved = solus.followContinuation(store);
-    if (moved) navigation.dispatch(StackActions.replace("Thread", { environmentId: moved.controller.hostId, threadId }));
+    if (moved) navigation.dispatch(StackActions.replace("Thread", { environmentId: moved.controller.hostId, threadId: sessionId }));
   });
   const continuedAt = continuation?.state === "continued" ? continuation.at : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a continuation the host reports takes the screen to the session on its target host
   useEffect(() => {
     if (continuedAt !== null) follow();
   }, [continuedAt, focused]);
-  if (!store || !continuation) return null;
+  if (!continuation) return null;
   const targetHostId =
     continuation.state === "continued" ? solus.knownHostId(continuation.targetHostId) : null;
   const open = targetHostId
     ? () => {
         solus.followContinuation(store);
-        navigation.dispatch(StackActions.replace("Thread", { environmentId: targetHostId, threadId }));
+        navigation.dispatch(StackActions.replace("Thread", { environmentId: targetHostId, threadId: sessionId }));
       }
     : null;
-  return <ContinuationNotice threadRef={threadRef} continuation={continuation} store={store} onOpen={open} />;
+  return <ContinuationNotice continuation={continuation} store={store} onOpen={open} />;
 }
 
 function ContinuationNotice(props: {
-  readonly threadRef: ScopedThreadRef;
   readonly continuation: SessionContinuation;
-  readonly store: NonNullable<ReturnType<typeof solus.openConversation>>;
+  readonly store: ConversationStore;
   readonly onOpen: (() => void) | null;
 }) {
   const gt = useGT();
@@ -135,7 +128,9 @@ function ContinuationNotice(props: {
           <Button
             label={gt("Try again")}
             size="compact"
-            onPress={() => navigation.navigate("NewTaskEnvironment", { continueOn: props.threadRef })}
+            onPress={() => navigation.navigate("NewTaskEnvironment", {
+              continueOn: { environmentId: controller.hostId, threadId: controller.run.sessionId },
+            })}
           />
           {dismiss}
         </View>

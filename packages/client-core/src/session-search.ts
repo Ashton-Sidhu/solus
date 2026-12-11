@@ -13,7 +13,7 @@ export interface SessionSearchState {
   loadingMore: boolean
   errors: Array<{ serverId: string; message: string }>
 }
-interface HostPage extends SessionSearchHome { next: number; total: number }
+interface HostPage extends SessionSearchHome { cursor: string | null; read: number; total: number }
 const empty = (): SessionSearchState => ({ query: '', hits: [], total: 0, remaining: 0, indexing: false, loading: false, loadingMore: false, errors: [] })
 export const SESSION_SEARCH_PAGE_SIZE = 30
 const SETTLE_MS = 250
@@ -38,7 +38,7 @@ export class SessionSearch {
   private orderLocked = false
   private generation = 0
   private pages: HostPage[] = []
-  private options: Omit<SessionRecordSearchQuery, 'query' | 'offset' | 'limit'> = {}
+  private options: Omit<SessionRecordSearchQuery, 'query' | 'cursor' | 'limit'> = {}
   constructor(
     private readonly apiFor: (serverId: string) => Pick<HostApi, 'sessionRecordSearch'>,
     private readonly changed: () => void,
@@ -50,7 +50,7 @@ export class SessionSearch {
     const trimmed = query.trim().slice(0, 500)
     if (trimmed.length < 2) return
     this.options = options
-    this.pages = homes.map(home => ({ ...home, next: 0, total: 0 }))
+    this.pages = homes.map(home => ({ ...home, cursor: null, read: 0, total: 0 }))
     this.state.query = trimmed
     this.state.loading = true
     this.changed()
@@ -88,7 +88,7 @@ export class SessionSearch {
     this.state.loadingMore = true
     this.changed()
     const generation = this.generation
-    await Promise.all(this.pages.filter(page => page.next < page.total).map(page => this.read(page, generation)))
+    await Promise.all(this.pages.filter(page => page.cursor).map(page => this.read(page, generation)))
     if (generation !== this.generation) return
     this.state.loadingMore = false
     this.changed()
@@ -97,10 +97,11 @@ export class SessionSearch {
   private async read(page: HostPage, generation: number): Promise<void> {
     const query = this.state.query
     try {
-      const answer = await this.apiFor(page.serverId).sessionRecordSearch({ ...this.options, ...page.scope, query, offset: page.next, limit: SESSION_SEARCH_PAGE_SIZE })
+      const answer = await this.apiFor(page.serverId).sessionRecordSearch({ ...this.options, ...page.scope, query, cursor: page.cursor ?? undefined, limit: SESSION_SEARCH_PAGE_SIZE })
       if (generation !== this.generation) return
       page.total = answer.total
-      page.next = answer.results.length ? page.next + answer.results.length : page.total
+      page.cursor = answer.nextCursor
+      page.read += answer.results.length
       const seen = new Set(this.state.hits.map(hit => `${hit.serverId}\0${hit.result.record.sessionId}`))
       const added: HostSessionSearchHit[] = []
       for (const result of answer.results) {
@@ -118,13 +119,13 @@ export class SessionSearch {
       this.state.indexing ||= answer.indexing
     } catch (error) {
       if (generation !== this.generation) return
-      page.next = page.total
+      page.cursor = null
       if (!this.state.errors.some(failure => failure.serverId === page.serverId)) {
         this.state.errors.push({ serverId: page.serverId, message: error instanceof Error ? error.message : String(error) })
       }
     }
     this.state.total = this.pages.reduce((sum, home) => sum + home.total, 0)
-    this.state.remaining = this.pages.reduce((sum, home) => sum + Math.max(0, home.total - home.next), 0)
+    this.state.remaining = this.pages.reduce((sum, home) => sum + (home.cursor ? Math.max(1, home.total - home.read) : 0), 0)
     this.changed()
   }
 }

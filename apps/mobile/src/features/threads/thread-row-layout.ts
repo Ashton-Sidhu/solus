@@ -1,22 +1,18 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { sessionRowLayoutPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import {
   MOBILE_DEFAULT_STORED_LAYOUT,
   resolveSidebarRowLayout,
   withoutSidebarRowItem,
-} from "@t3tools/client-runtime/thread-row-layout";
-import { AsyncResult } from "effect/reactivity";
+} from "@solus-mobile/lib/client/threadRowLayout";
 import { useMemo } from "react";
 
-import { mobilePreferencesAtom } from "../../state/preferences";
+import { solus } from "../../runtime";
 
 const EMPTY_LAYOUT = {};
 
 export function useThreadRowLayout() {
-  const stored = useAtomValue(mobilePreferencesAtom, (preferences) =>
-    AsyncResult.isSuccess(preferences)
-      ? (preferences.value.threadRowLayout ?? EMPTY_LAYOUT)
-      : EMPTY_LAYOUT,
-  );
+  const stored = useDevicePreference(solus.devicePreferences, sessionRowLayoutPreference) ?? EMPTY_LAYOUT;
   return useMemo(
     () =>
       withoutSidebarRowItem(

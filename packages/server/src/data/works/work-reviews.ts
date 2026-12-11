@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm'
+import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   deriveWorkReviewState,
@@ -12,13 +12,16 @@ import {
   type WorkReviewsChanged,
   type WorkReviewStateEntry,
 } from '@solus/contracts/work-review'
+import { subjectKey } from '@solus/contracts/notifications'
 import { ulid } from '@solus/contracts/ulid'
 import { userColorIndex, userKey, userSchema, type Attribution, type User } from '@solus/contracts/user'
 import { afterDatabaseCommit, getDatabase, type Db } from '../../db/database'
-import type { Principal, RecordScope } from '../../admission/principal'
+import { recordScopeOf, type Principal, type RecordScope } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
+import { workspaceResourceVisibility } from '../tasks/resource-visibility'
 import type { ShareManager } from '../../sharing/share-manager'
 import { scopeClause } from '../scope'
-import { recordNotification } from '../notifications/store'
+import { notify, resolve } from '../notifications/store'
 import { workReviewers, works } from './schema'
 import { Work } from './work'
 import { isoTime, workTypeSchema } from './work-rows'
@@ -86,18 +89,13 @@ function attributionOfUser(user: User | null): Attribution {
   return user ? { kind: 'user', user } : { kind: 'system' }
 }
 
-function reviewSummary(title: string) {
-  return { title: (title || 'Untitled').slice(0, 300) }
-}
-
 async function reviewerRows(db: Db, workId: string): Promise<ReviewerRow[]> {
   return reviewerRowSchema.array().parse(await db.all(sql`
     SELECT ${REVIEWER_COLUMNS} FROM ${workReviewers} WHERE work_id = ${workId} ORDER BY COALESCE(requested_at, decided_at), reviewer_id
   `))
 }
 
-export async function loadWorkReview(scope: RecordScope, workId: string): Promise<WorkReview> {
-  const work = await Work.byId(scope, workId)
+export async function reviewOfWork(work: Work): Promise<WorkReview> {
   const reviewers = (await reviewerRows(getDatabase(), work.id)).map((row) => reviewerFromRow(row, work.contentHash))
   return { workId: work.id, state: deriveWorkReviewState(reviewers), reviewers }
 }
@@ -123,24 +121,25 @@ export async function requestWorkReview(scope: RecordScope, workId: string, inpu
       `)
     }
     const reviewerIds = input.reviewers.map((reviewer) => hostKeyOf(reviewer.userId))
-    const resource = { kind: 'work' as const, workId: work.id, revisionId: revision.revisionId }
-    await recordNotification(db, {
-      organizationId: work.organizationId, eventId, recipients: reviewerIds, resource, by: attributionOfUser(by),
-      facts: input.message ? { kind: 'work.review_requested', message: input.message } : { kind: 'work.review_requested' },
-      summary: reviewSummary(work.title),
+    await notify(db, {
+      organizationId: work.organizationId, eventId, recipients: reviewerIds, by: attributionOfUser(by),
+      facts: { kind: 'work.review_requested' },
+      subject: { kind: 'work', workId: work.id, revisionId: revision.revisionId },
+      title: work.title || 'Untitled', text: input.message,
     })
     emitReviewsChanged({ workId: work.id, change: 'requested', reviewerIds, by })
   })
-  return loadWorkReview(scope, workId)
+  return reviewOfWork(await Work.byId(scope, workId))
 }
 
 export async function removeWorkReviewer(scope: RecordScope, workId: string, reviewerId: string, by: User | null): Promise<WorkReview> {
   const work = await Work.byId(scope, workId)
   await getDatabase().transaction(async (db) => {
     await db.run(sql`DELETE FROM ${workReviewers} WHERE work_id = ${work.id} AND reviewer_id = ${reviewerId}`)
+    await resolve(db, work.organizationId, subjectKey({ kind: 'work', workId: work.id }), { recipients: [reviewerId] })
     emitReviewsChanged({ workId: work.id, change: 'removed', reviewerIds: [reviewerId], by })
   })
-  return loadWorkReview(scope, workId)
+  return reviewOfWork(await Work.byId(scope, workId))
 }
 
 export async function decideWorkReview(scope: RecordScope, workId: string, input: WorkReviewDecide, reviewer: User): Promise<WorkReview> {
@@ -164,18 +163,20 @@ export async function decideWorkReview(scope: RecordScope, workId: string, input
         decided_rev = excluded.decided_rev,
         decided_content_hash = excluded.decided_content_hash
     `)
-    const resource = { kind: 'work' as const, workId: work.id, revisionId: revision.revisionId }
+    await resolve(db, work.organizationId, subjectKey({ kind: 'work', workId: work.id }), { recipients: [reviewerId] })
     const requester = prior?.requested_by ? parseUser(prior.requested_by) : null
     if (requester) {
-      await recordNotification(db, {
+      await notify(db, {
         organizationId: work.organizationId, eventId: `work.review_decided:${work.id}:${reviewerId}:${now}`,
-        recipients: [userKey(requester.id)], resource, by: { kind: 'user', user: reviewer },
-        facts: { kind: 'work.review_decided', decision: input.decision }, summary: reviewSummary(work.title),
+        recipients: [userKey(requester.id)], by: { kind: 'user', user: reviewer },
+        facts: { kind: 'work.review_decided', decision: input.decision },
+        subject: { kind: 'work', workId: work.id, revisionId: revision.revisionId },
+        title: work.title || 'Untitled', text: input.summary,
       })
     }
     emitReviewsChanged({ workId: work.id, change: 'decided', reviewerIds: [reviewerId], by: reviewer })
   })
-  return loadWorkReview(scope, workId)
+  return reviewOfWork(await Work.byId(scope, workId))
 }
 
 const inboxRowSchema = z.object({
@@ -189,13 +190,17 @@ const inboxRowSchema = z.object({
   decided_rev: z.number().nullable(),
 })
 
-export async function workReviewInbox(scope: RecordScope, reviewerId: string): Promise<WorkReviewInboxItem[]> {
+function visibleReviewedWork(actor: Actor): SQL {
+  return sql`${scopeClause(recordScopeOf(actor.principal), sql`w.organization_id`)} AND ${workspaceResourceVisibility(actor.principal, 'work', { id: sql`w.id`, organization: sql`w.organization_id`, owner: sql`w.created_by` })}`
+}
+
+export async function workReviewInbox(actor: Actor, reviewerId: string): Promise<WorkReviewInboxItem[]> {
   const rows = inboxRowSchema.array().parse(await getDatabase().all(sql`
     SELECT r.work_id, w.title, w.type, r.requested_by, r.requested_at, r.request_message, r.requested_rev, r.decided_rev
     FROM ${workReviewers} r JOIN ${works} w ON w.id = r.work_id
     WHERE r.reviewer_id = ${reviewerId} AND r.requested_at IS NOT NULL
       AND (r.decided_at IS NULL OR r.requested_at > r.decided_at)
-      AND ${scopeClause(scope, sql.raw('w.organization_id'))}
+      AND ${visibleReviewedWork(actor)}
     ORDER BY r.requested_at DESC
   `))
   return rows.map((row) => ({
@@ -212,12 +217,12 @@ export async function workReviewInbox(scope: RecordScope, reviewerId: string): P
 
 const stateRowSchema = reviewerRowSchema.extend({ work_id: z.string(), content_hash: z.string() })
 
-export async function workReviewStates(scope: RecordScope): Promise<WorkReviewStateEntry[]> {
+export async function workReviewStates(actor: Actor): Promise<WorkReviewStateEntry[]> {
   const rows = stateRowSchema.array().parse(await getDatabase().all(sql`
     SELECT r.work_id, w.content_hash, r.reviewer_id, r.display_name, r.color_index, r.requested_by, r.requested_at, r.request_message,
       r.requested_rev, r.decision, r.decision_summary, r.decided_at, r.decided_rev, r.decided_content_hash
     FROM ${workReviewers} r JOIN ${works} w ON w.id = r.work_id
-    WHERE ${scopeClause(scope, sql.raw('w.organization_id'))}
+    WHERE ${visibleReviewedWork(actor)}
     ORDER BY COALESCE(r.requested_at, r.decided_at), r.reviewer_id
   `))
   const byWork = new Map<string, WorkReviewerSummary[]>()

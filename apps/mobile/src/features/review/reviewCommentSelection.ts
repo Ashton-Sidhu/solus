@@ -1,10 +1,14 @@
 import { useSyncExternalStore } from "react";
-import type { OrchestrationMessageContext } from "@t3tools/contracts";
-import { diffChangeMarker, formatDiffExcerpt } from "@t3tools/shared/diffExcerpt";
+import { diffChangeMarker, formatDiffExcerpt } from "@solus-mobile/lib/source-control/diff-excerpt";
 import {
   collectComposerContextReferences,
   replaceComposerContextReferences,
-} from "@t3tools/shared/composerContextReferences";
+} from "@solus-mobile/features/composer/context-references";
+import type {
+  ComposerContext,
+  ComposerContextRecord,
+  ReviewCommentContextRecord,
+} from "@solus-mobile/features/composer/composer-context";
 
 import type { ReviewRenderableLineRow } from "./reviewModel";
 import { msg } from "gt-react-native";
@@ -30,6 +34,12 @@ export interface ReviewInlineComment {
   readonly text: string;
   readonly diff: string;
   readonly fenceLanguage?: string;
+}
+
+export type ReviewCommentContext = Pick<ComposerContext, "records">;
+
+function isReviewCommentRecord(record: ComposerContextRecord): record is ReviewCommentContextRecord {
+  return record.kind === "review-comment" && !("payload" in record);
 }
 
 export type ReviewCommentMessageSegment =
@@ -274,15 +284,6 @@ export function reviewCommentRangeText(rangeLabel: string, resolve: MessageResol
       );
 }
 
-export function reviewCommentChipLabel(
-  label: string,
-  rangeLabel: string,
-  resolve: MessageResolver,
-): string {
-  return label.endsWith(` ${rangeLabel}`)
-    ? `${label.slice(0, -rangeLabel.length)}${reviewCommentRangeText(rangeLabel, resolve)}`
-    : label;
-}
 
 function parseReviewInlineComment(
   rawAttributes: string,
@@ -355,7 +356,7 @@ export function formatReviewCommentBlock(target: Omit<ReviewInlineComment, "id">
 
 export function parseReviewInlineComments(
   value: string,
-  context?: OrchestrationMessageContext,
+  context?: ReviewCommentContext,
   resolve: MessageResolver = m,
 ): ReadonlyArray<ReviewInlineComment> {
   const comments: ReviewInlineComment[] = [];
@@ -381,15 +382,14 @@ export function parseReviewInlineComments(
 
     comments.push(comment);
   }
-  const referencedIds = new Set(
+  const referencedIds = new Set<string>(
     collectComposerContextReferences(value)
       .filter((reference) => reference.kind === "review-comment")
       .map((reference) => reference.contextId),
   );
   for (const record of context?.records ?? []) {
     if (
-      record.kind !== "review-comment" ||
-      "payload" in record ||
+      !isReviewCommentRecord(record) ||
       record.sectionId.startsWith("pull-request:") ||
       !referencedIds.has(record.contextId)
     ) {

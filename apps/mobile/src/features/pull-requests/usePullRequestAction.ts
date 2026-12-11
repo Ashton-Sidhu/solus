@@ -1,88 +1,86 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { AsyncResult } from "effect/reactivity";
-import * as Dialog from "../../components/ui/Dialog";
-import { useAtomRefresh } from "@effect/atom-react";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
+import { useListened } from "@solus-mobile/app/app-context";
+import type { PullRequestActionKind } from "@solus-mobile/features/prs/pull-request-actions";
 import type {
-  PullRequestAction,
   PullRequestDetail,
-  PullRequestUpdateMethod,
-} from "@t3tools/contracts";
+  PullRequestRef,
+} from "@solus-mobile/features/prs/pull-request-directory";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
+import type { PrStateAction } from "@solus/contracts/providers";
 import { useGT, useMessages } from "gt-react-native";
-import { useRef, useState } from "react";
-import { composerPullRequests } from "../../state/pull-requests";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { canPerformPullRequestAction, pullRequestActionLabel } from "./pullRequestActions";
-import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
-import { usePullRequestPermissions } from "./usePullRequestPermissions";
-import { m as resolveMessage } from "../../i18n/messages";
+import { useMemo } from "react";
 
-export function usePullRequestAction(params: PullRequestParams, pr: PullRequestDetail | null) {
-  const target = pullRequestTarget(params);
+import * as Dialog from "../../components/ui/Dialog";
+import { solus } from "../../runtime";
+import { pullRequestActionLabel } from "./pullRequestActions";
+import type { PullRequestParams } from "./pullRequestRef";
+import type { PullRequestScreenPermissions } from "./usePullRequestPermissions";
+
+export type PullRequestStateAction = PrStateAction | "approve-workflows";
+
+export type PullRequestAction = {
+  readonly running: PullRequestActionKind | null;
+  readonly available: (action: PullRequestStateAction) => boolean;
+  readonly perform: (action: PullRequestStateAction) => Promise<void>;
+  readonly confirm: (action: PullRequestStateAction, title: string, message: string) => void;
+  readonly confirmClose: () => void;
+};
+
+export type PullRequestScreen = {
+  readonly params: PullRequestParams;
+  readonly target: PullRequestRef;
+  readonly detail: PullRequestDetail;
+  readonly permissions: PullRequestScreenPermissions;
+  readonly action: PullRequestAction;
+};
+
+export function usePullRequestAction(
+  target: PullRequestRef,
+  detail: PullRequestDetail | null,
+  permissions: PullRequestScreenPermissions,
+): PullRequestAction {
   const gt = useGT();
   const m = useMessages();
-  const permissions = usePullRequestPermissions(params, pr);
-  const run = useAtomCommand(composerPullRequests.runAction, { reportFailure: false });
-  const refreshActivity = useAtomRefresh(composerPullRequests.activity(target));
-  const pending = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const available = (action: PullRequestAction) =>
-    pr !== null && !busy && permissions.canWrite && canPerformPullRequestAction(pr, action);
-  const perform = async (action: PullRequestAction, updateMethod?: PullRequestUpdateMethod) => {
-    if (pending.current || !available(action)) return;
-    pending.current = true;
-    setBusy(true);
-    const response = await run({
-      ...target,
-      input: {
-        ...target.input,
-        action,
-        updateMethod,
-        expectedHeadSha: action === "approve-workflows" ? pr?.headSha : undefined,
-      },
-    });
-    pending.current = false;
-    setBusy(false);
-    if (AsyncResult.isFailure(response)) {
-      const cause = squashAtomCommandFailure(response);
-      Dialog.alert(
-        gt(
-          "Couldn't update this {term, select, mr {merge request} cr {change request} other {pull request}}",
-          {
-            term: changeRequestTermKind(sourceControlClients.get(pr?.provider).changeRequest),
-          },
-        ),
-        cause instanceof Error
-          ? (errorDisplayMessage(cause, resolveMessage) ?? cause.message)
-          : gt("Try again."),
+  const running = useListened(solus.pullRequestActions.changes, () =>
+    solus.pullRequestActions.runningOf(target),
+  );
+  const pr = detail?.overview.pullRequest ?? null;
+  const waitingRuns = detail?.workflowRuns?.runs.length ?? 0;
+  return useMemo(() => {
+    const allowed = (action: PullRequestStateAction) =>
+      pr !== null &&
+      (action === "approve-workflows"
+        ? permissions.canApproveWorkflows && waitingRuns > 0
+        : permissions.lifecycle.includes(action));
+    const available = (action: PullRequestStateAction) => running === null && allowed(action);
+    const perform = async (action: PullRequestStateAction) => {
+      if (!pr || !allowed(action) || solus.pullRequestActions.runningOf(target) !== null) return;
+      const result = await settle(async (): Promise<unknown> =>
+        action === "approve-workflows"
+          ? solus.pullRequestActions.approveWorkflowRuns(target, pr.headSha)
+          : solus.pullRequestActions.setLifecycle(target, action, pr.headSha),
       );
-      return;
-    }
-    refreshActivity();
-  };
-  const confirm = (action: PullRequestAction, title: string, message: string) =>
-    Dialog.alert(title, message, [
-      { text: gt("Cancel"), style: "cancel" },
-      {
-        text: title,
-        style: action === "close" || action === "delete-branch" ? "destructive" : "default",
-        onPress: () => void perform(action),
-      },
-    ]);
-  const confirmClose = () => {
-    const terminology = sourceControlClients.get(pr?.provider).changeRequest;
-    confirm(
-      "close",
-      pullRequestActionLabel("close", terminology, m),
-      gt(
-        "Close this {term, select, mr {merge request} cr {change request} other {pull request}} without merging its changes?",
+      if (!result.ok)
+        Dialog.alert(
+          gt("Couldn't update this pull request"),
+          errorDisplayMessage(result.error, m) ?? gt("Try again."),
+        );
+    };
+    const confirm = (action: PullRequestStateAction, title: string, message: string) =>
+      Dialog.alert(title, message, [
+        { text: gt("Cancel"), style: "cancel" },
         {
-          term: changeRequestTermKind(terminology),
+          text: title,
+          style: action === "close" ? "destructive" : "default",
+          onPress: () => void perform(action),
         },
-      ),
-    );
-  };
-  return { available, perform, confirm, confirmClose, busy };
+      ]);
+    const confirmClose = () =>
+      confirm(
+        "close",
+        pullRequestActionLabel("close", m),
+        gt("Close this pull request without merging its changes?"),
+      );
+    return { running, available, perform, confirm, confirmClose };
+  }, [gt, m, running, pr, waitingRuns, permissions, target]);
 }

@@ -89,7 +89,7 @@ export class SessionWatchers {
     this.dropWatch(sessionId, clientId)
     if (this.watches.has(sessionId)) return
     const agentSessionId = this.rt.agentSessionIdFor(sessionId)
-    if (agentSessionId) this.rt.attention.resolve(agentSessionId)
+    if (agentSessionId) this.rt.attention.resolve(agentSessionId, sessionId, 'viewed')
   }
 
   clientsWatching(sessionId: string): readonly string[] {

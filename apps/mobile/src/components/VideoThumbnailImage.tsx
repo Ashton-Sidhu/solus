@@ -1,61 +1,59 @@
-import { useAtomValue } from "@effect/atom-react";
-import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
-import * as Hash from "effect/Hash";
-import { Atom, AsyncResult } from "effect/reactivity";
 import { Image } from "expo-image";
 import { useIsFocused } from "@react-navigation/native";
 import type { VideoThumbnail } from "expo-video";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Platform, StyleSheet } from "react-native";
 
 import type { DraftComposerFileAttachment } from "../lib/composerImages";
 import { loadLocalAttachmentPreview } from "../lib/localAttachmentPreview";
 import { cachedVideoThumbnail, loadVideoThumbnail } from "../lib/videoThumbnails";
 
-class VideoThumbnailTarget implements Equal.Equal {
-  constructor(
-    readonly cacheKey: string,
-    readonly source: string | DraftComposerFileAttachment,
-  ) {}
+type ThumbnailSource = string | DraftComposerFileAttachment;
 
-  private sourceKey(): string {
-    return typeof this.source === "string"
-      ? `uri:${this.source}`
-      : `draft:${this.source.id}:${this.source.fileUri ?? ""}`;
-  }
-
-  [Equal.symbol](that: unknown): boolean {
-    return (
-      that instanceof VideoThumbnailTarget &&
-      that.cacheKey === this.cacheKey &&
-      that.sourceKey() === this.sourceKey()
-    );
-  }
-
-  [Hash.symbol](): number {
-    return Hash.string(`${this.cacheKey}\u0000${this.sourceKey()}`);
-  }
+interface ThumbnailLoad {
+  readonly promise: Promise<VideoThumbnail | null>;
+  readonly controller: AbortController;
+  users: number;
 }
 
-const videoThumbnailAtom = Atom.family((target: VideoThumbnailTarget) =>
-  Atom.make(
-    Effect.promise((signal) =>
-      loadVideoThumbnail(
-        target.cacheKey,
-        async (sourceSignal) =>
-          typeof target.source === "string"
-            ? { uri: target.source, dispose: () => undefined }
-            : loadLocalAttachmentPreview(target.source, sourceSignal),
-        signal,
-      ),
-    ),
-  ).pipe(Atom.withLabel(`video-thumbnail:${target.cacheKey}`)),
-);
+const thumbnailLoads = new Map<string, ThumbnailLoad>();
 
-const noVideoThumbnail = Atom.make(AsyncResult.initial<VideoThumbnail | null>()).pipe(
-  Atom.withLabel("video-thumbnail:none"),
-);
+function thumbnailTargetKey(cacheKey: string, source: ThumbnailSource): string {
+  const sourceKey =
+    typeof source === "string" ? `uri:${source}` : `draft:${source.id}:${source.fileUri ?? ""}`;
+  return `${cacheKey}\u0000${sourceKey}`;
+}
+
+function retainVideoThumbnail(targetKey: string, cacheKey: string, source: ThumbnailSource) {
+  let load = thumbnailLoads.get(targetKey);
+  if (!load) {
+    const controller = new AbortController();
+    load = {
+      controller,
+      users: 0,
+      promise: loadVideoThumbnail(
+        cacheKey,
+        async (sourceSignal) =>
+          typeof source === "string"
+            ? { uri: source, dispose: () => undefined }
+            : loadLocalAttachmentPreview(source, sourceSignal),
+        controller.signal,
+      ),
+    };
+    thumbnailLoads.set(targetKey, load);
+  }
+  const retained = load;
+  retained.users += 1;
+  return {
+    promise: retained.promise,
+    release: () => {
+      retained.users -= 1;
+      if (retained.users > 0) return;
+      retained.controller.abort();
+      if (thumbnailLoads.get(targetKey) === retained) thumbnailLoads.delete(targetKey);
+    },
+  };
+}
 
 export function VideoThumbnailImage(props: {
   readonly cacheKey: string;
@@ -64,11 +62,29 @@ export function VideoThumbnailImage(props: {
 }) {
   const { cacheKey, source } = props;
   const isFocused = useIsFocused();
-  const loaded = useAtomValue(
-    source && isFocused ? videoThumbnailAtom(new VideoThumbnailTarget(cacheKey, source)) : noVideoThumbnail,
+  const targetKey = source && isFocused ? thumbnailTargetKey(cacheKey, source) : null;
+  const [loaded, setLoaded] = useState<{
+    readonly targetKey: string;
+    readonly thumbnail: VideoThumbnail | null;
+  } | null>(null);
+  const retain = useEffectEvent((key: string) =>
+    source ? retainVideoThumbnail(key, cacheKey, source) : null,
   );
+  useEffect(() => {
+    if (targetKey === null) return;
+    const retained = retain(targetKey);
+    if (retained === null) return;
+    let active = true;
+    void retained.promise.then((thumbnail) => {
+      if (active) setLoaded({ targetKey, thumbnail });
+    });
+    return () => {
+      active = false;
+      retained.release();
+    };
+  }, [targetKey]);
   const thumbnail =
-    (loaded._tag === "Success" ? loaded.value : null) ?? cachedVideoThumbnail(cacheKey);
+    (loaded?.targetKey === targetKey ? loaded.thumbnail : null) ?? cachedVideoThumbnail(cacheKey);
 
   const [laidOut, setLaidOut] = useState(Platform.OS === "android");
   return (

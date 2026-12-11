@@ -4,18 +4,17 @@ import { assertPathInScope, pathScopeOf } from '../../data/sessions/guest-path-s
 import { projectRootForRequest } from '../../files/file-preview'
 import { createAssetUrl, createFileDownloadUrl, createSessionAttachmentUrl, findAssetUrl, NotAttachedError, writeAssetUpload } from '../../data/assets/assets'
 import { createArtifactPageUrl } from '../../data/works/artifact-page'
-import { recordScopeOf } from '../../admission/principal'
 import type { SolusServer } from '../server'
 
 const sessionAttachmentUrlRequestSchema = z.object({ path: z.string().min(1), name: z.string().optional(), download: z.boolean().optional() })
 
 export function registerAssetHandlers(server: SolusServer, resources?: ResourceAccess): void {
   server.register('assetUpload', async (args) => writeAssetUpload(args[0]))
-  server.register('assetCreateUrl', async (args, { principal }) => {
+  server.register('assetCreateUrl', async (args, { actor, principal }) => {
     const [ctx, request] = args
-    const page = request.assetId ? await createArtifactPageUrl(recordScopeOf(principal), request.assetId) : null
+    const page = request.assetId ? await createArtifactPageUrl(actor, request.assetId) : null
     if (page) return page
-    if (!request.download) return createAssetUrl(ctx, request)
+    if (!request.download) return createAssetUrl(actor, ctx, request)
     if (!server.servesExecution()) throw new Error('This host does not serve checkout files.')
     await assertRpcAccess('readProjectFile', principal, [], resources)
     const sessionId = ctx?.session.sessionId
@@ -25,7 +24,7 @@ export function registerAssetHandlers(server: SolusServer, resources?: ResourceA
     }
     assertPathInScope('readProjectFile', principal, ctx ? projectRootForRequest(ctx, request.cwd) : null)
     if (request.assetId) throw new Error('The download needs a session file path.')
-    return createFileDownloadUrl(ctx, request, { scope: pathScopeOf(principal) })
+    return createFileDownloadUrl(actor, ctx, request, { scope: pathScopeOf(principal) })
   })
   server.register('sessionAttachmentUrl', async ([ctx, request], { principal }) => {
     try {
@@ -35,8 +34,8 @@ export function registerAssetHandlers(server: SolusServer, resources?: ResourceA
       throw error
     }
   })
-  server.register('assetFindUrl', async (args) => {
+  server.register('assetFindUrl', async (args, { actor }) => {
     const [ctx, request] = args
-    return findAssetUrl(ctx, request)
+    return findAssetUrl(actor, ctx, request)
   })
 }

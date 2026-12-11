@@ -1,20 +1,14 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { agentProfileKeyOf, type AgentProfileCopy } from '@solus/contracts/agent-profile'
-import type { IpcContext, SessionCtx } from '@solus/contracts/types'
-import {
-  VAULT_CONNECT_PATH,
-  VAULT_PATH,
-  VAULT_SIGN_IN_CALLBACK_PATH,
-  vaultConnectResultSchema,
-  vaultConnectionListSchema,
-  type CredentialRef,
-  type VaultConnection,
-} from '@solus/contracts/vault'
+import { VAULT_SIGN_IN_CALLBACK_PATH, refKeyOf, type CredentialRef, type VaultConnection } from '@solus/contracts/vault'
+import { httpClient } from '@solus/client-core/http-request'
+import { cloudApi, valueOf } from '@solus/client-core/sdk/cloud-api'
+import { sessionContext } from '../../src/session-context'
 import type { LabClient } from '../../src/client'
 import { cloudModeScenario, type CloudHost, type CloudScenarioContext } from '../../src/cloud-mode'
-import { accountApi, deferVaultRemoval, localRpc, profileMcpServer, removeHost } from '../../src/cloud-fixtures'
-import { hostClient, registerHost, type SignedIn } from '../../src/cloud-sign-in'
+import { deferVaultRemoval, localRpc, profileMcpServer, removeHost, statusOf } from '../../src/cloud-fixtures'
+import { accountCloud, hostClient, registerHost, type SignedIn } from '../../src/cloud-sign-in'
 import { cookieOf, LAB_PROVIDER_CLIENT } from '../../src/local-cloud'
 
 
@@ -32,25 +26,18 @@ function personSecrets(host: CloudHost): string[] {
 }
 
 async function vaultOf(ctx: CloudScenarioContext, alice: SignedIn): Promise<VaultConnection[]> {
-  const response = await accountApi(ctx.stack, alice, VAULT_PATH)
-  return vaultConnectionListSchema.parse(await response.json()).connections
+  return valueOf(await accountCloud(ctx.stack, alice).listVaultCredentials()).items
 }
 
 const holds = (connections: VaultConnection[], match: (ref: CredentialRef) => boolean) =>
   connections.some((connection) => match(connection.ref) && connection.status === 'connected')
-
-function noProject(): IpcContext {
-  const session: Partial<SessionCtx> = { projectPath: '', workingDirectory: '' }
-  return { session } as IpcContext
-}
 
 async function signInOn(ctx: CloudScenarioContext, alice: SignedIn, host: CloudHost): Promise<{ hostId: string; owner: LabClient }> {
   const status = await registerHost(ctx, host, alice)
   if (!status.registration.registered) throw new Error('The host did not register')
   const hostId = status.registration.registration.hostId
   ctx.defer(`alice removes host ${hostId} from her account`, async () => {
-    const removed = await removeHost(ctx.stack, alice, hostId)
-    if (removed !== 204 && removed !== 404) throw new Error(`Remove host answered ${removed}`)
+    await removeHost(ctx.stack, alice, hostId)
   })
   const owner = hostClient(host, alice, hostId, { asOwner: true })
   ctx.defer('alice closes her socket', async () => owner.close())
@@ -109,8 +96,7 @@ export default cloudModeScenario('vault: signed in means the account', async (ct
 
   ctx.step('alice connects GitHub on the website; it reaches her host')
   deferVaultRemoval(ctx, alice, 'GitHub leaves alice\'s vault', GITHUB)
-  const started = await accountApi(ctx.stack, alice, VAULT_CONNECT_PATH, { method: 'POST', body: { ref: GITHUB } })
-  const start = vaultConnectResultSchema.parse(await started.json())
+  const start = valueOf(await accountCloud(ctx.stack, alice).startVaultSignIn({ body: { ref: GITHUB } }))
   if (start.kind !== 'browser') throw new Error(`GitHub's sign-in did not start in a browser: ${JSON.stringify(start)}`)
   const opened = await fetch(new URL(start.url, ctx.stack.origin), { headers: { cookie: alice.websiteCookie }, redirect: 'manual' })
   const authorize = new URL(opened.headers.get('location') ?? '', ctx.stack.origin)
@@ -121,37 +107,34 @@ export default cloudModeScenario('vault: signed in means the account', async (ct
   const finished = await fetch(callback, { headers: { cookie: `${alice.websiteCookie}; ${cookieOf(opened)}` }, redirect: 'manual' })
   ctx.check('the callback finishes the sign-in', finished.status < 400, String(finished.status))
   ctx.check('her vault holds GitHub', holds(await vaultOf(ctx, alice), (ref) => ref.kind === 'provider' && ref.provider === 'github'))
-  const github = await ownerA.rpc('providerStatus', noProject())
+  const github = await ownerA.rpc('providerStatus', sessionContext('', {}))
   ctx.check('her host reads GitHub from the account', github.connected && github.login === LAB_PROVIDER_CLIENT.githubLogin, JSON.stringify(github))
   ctx.check('host A still keeps no copy', personSecrets(hostA).length === 0, JSON.stringify(personSecrets(hostA)))
 
   ctx.step('a token that is not her delegated token reads no provider or MCP key')
+  const asHosts = cloudApi(httpClient({ baseUrl: ctx.stack.origin, token: async () => 'lab-hosts-token' }))
   for (const ref of [GITHUB, mcpRef]) {
-    const response = await fetch(new URL(VAULT_PATH, ctx.stack.origin), {
-      method: 'POST',
-      headers: { authorization: 'Bearer lab-hosts-token', 'content-type': 'application/json' },
-      body: JSON.stringify({ ref }),
-    })
-    ctx.check(`the executor route refuses the hosts token for ${ref.kind}`, response.status === 401, String(response.status))
+    const delivery = statusOf(await asHosts.deliverVaultCredential({ path: { credentialKey: refKeyOf(ref) }, body: {} }))
+    ctx.check(`the delivery route refuses the hosts token for ${ref.kind}`, delivery === 401, String(delivery))
   }
 
   ctx.step('the vault keeps no agent login')
   ctx.check('her vault has no agent login', (await vaultOf(ctx, alice)).every((connection) => ['provider', 'mcp'].includes(connection.ref.kind)))
-  const seatSave = await accountApi(ctx.stack, alice, VAULT_PATH, { method: 'PUT', body: { ref: { kind: 'seat', provider: 'claude-code' }, key: '{}' } })
-  ctx.check('the vault refuses a seat ref', seatSave.status >= 400 && seatSave.status < 500, String(seatSave.status))
+  const seatSave = statusOf(await accountCloud(ctx.stack, alice).saveVaultApiKey({ body: JSON.parse('{"ref":{"kind":"seat","provider":"claude-code"},"key":"{}"}') }))
+  ctx.check('the vault refuses a seat ref', seatSave === 400, String(seatSave))
   const seatRoute = await fetch(new URL('/v1/vault/seats', ctx.stack.origin), { headers: { authorization: 'Bearer lab-hosts-token' } })
   ctx.check('Solus Cloud serves no seat route to the host worker', !seatRoute.ok, String(seatRoute.status))
 
   ctx.step('the account removes host A; after its restart it keeps nothing for alice')
   ownerA.close()
   const removed = await removeHost(ctx.stack, alice, hostIdA)
-  ctx.check('Remove host answers 204', removed === 204, String(removed))
+  ctx.check('Remove host removes it', removed === 'removed', removed)
   const restarted = await ctx.restartHost(hostA)
   const unlinked = await ctx.until(() => restarted.log().some((entry) => entry.msg === 'host_user_unlinked'), (yes) => yes, 30_000)
   ctx.check('host A\'s user is local again', unlinked)
   ctx.check('host A keeps no credential of hers', personSecrets(restarted).length === 0, JSON.stringify(personSecrets(restarted)))
   const rows = await localRpc(restarted, persona, 'integrationConnectionList')
   ctx.check('the local owner has no MCP connection on host A', rows.length === 0, JSON.stringify(rows))
-  const githubAfter = await localRpc(restarted, persona, 'providerStatus', noProject())
+  const githubAfter = await localRpc(restarted, persona, 'providerStatus', sessionContext('', {}))
   ctx.check('the local owner has no GitHub login on host A', !githubAfter.connected, JSON.stringify(githubAfter))
 })

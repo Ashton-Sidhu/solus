@@ -1,5 +1,6 @@
 
 import { z } from 'zod'
+import { apiDatetimeSchema, apiVersionSchema } from './api-fields'
 import { remoteIntegrationAuthSchema } from './integration-types'
 import { SEAT_PROVIDERS, seatProviderSchema, type SeatProvider } from './seats'
 
@@ -22,7 +23,6 @@ export function isAgentProfilePath(provider: SeatProvider, path: string): boolea
 export const AGENT_PROFILE_MAX_FILE_BYTES = 1024 * 1024
 export const AGENT_PROFILE_MAX_TOTAL_BYTES = 16 * 1024 * 1024
 export const AGENT_PROFILE_MAX_ENTRIES = 5000
-export const AGENT_PROFILE_SCHEMA_VERSION = 1
 
 const PATH_MAX_LENGTH = 512
 const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
@@ -70,9 +70,16 @@ export function agentProfileKeyOf(entry: AgentProfileEntry): AgentProfileKey {
   }
 }
 
-export const agentProfileKeySchema = z.string().regex(/^(file:(claude-code|codex)\/.+|skill:.+|integration:.+)$/).max(PATH_MAX_LENGTH + 24)
+const AGENT_PROFILE_KEY = /^(file:(claude-code|codex)\/.+|skill:.+|integration:.+)$/
+const agentProfileKeyTextSchema = z.string().regex(AGENT_PROFILE_KEY).max(PATH_MAX_LENGTH + 24)
 
-export const agentProfileSchema = z.record(agentProfileKeySchema, agentProfileEntrySchema)
+export function isAgentProfileKey(key: string): key is AgentProfileKey {
+  return AGENT_PROFILE_KEY.test(key)
+}
+
+export const agentProfileKeySchema = agentProfileKeyTextSchema.refine(isAgentProfileKey)
+
+export const agentProfileSchema = z.record(agentProfileKeyTextSchema, agentProfileEntrySchema)
   .refine((entries) => Object.keys(entries).length <= AGENT_PROFILE_MAX_ENTRIES, 'The agent profile has more entries than a host accepts.')
 export type AgentProfile = z.infer<typeof agentProfileSchema>
 
@@ -121,33 +128,22 @@ export type AgentProfileCopy = z.infer<typeof agentProfileCopySchema>
 export const agentProfileStatusSchema = z.object({
   syncedAt: z.number().nullable(),
   source: agentProfileSourceSchema.nullable(),
-  revision: z.number().int().nullable(),
+  version: z.string().nullable(),
   counts: z.object({ files: z.number().int(), skills: z.number().int(), integrations: z.number().int() }),
   skipped: z.array(agentProfileSkipSchema),
 })
 export type AgentProfileStatus = z.infer<typeof agentProfileStatusSchema>
 
-export const EMPTY_AGENT_PROFILE_STATUS: AgentProfileStatus = Object.freeze({ syncedAt: null, source: null, revision: null, counts: { files: 0, skills: 0, integrations: 0 }, skipped: [] })
+export const EMPTY_AGENT_PROFILE_STATUS: AgentProfileStatus = Object.freeze({ syncedAt: null, source: null, version: null, counts: { files: 0, skills: 0, integrations: 0 }, skipped: [] })
 
-
-export const AGENT_PROFILE_PATH = '/v1/agent-profile'
 
 export const accountAgentProfileResponseSchema = z.object({
-  schemaVersion: z.literal(AGENT_PROFILE_SCHEMA_VERSION),
-  generation: z.number().int().nonnegative(),
-  revision: z.number().int().positive().nullable(),
+  version: apiVersionSchema,
+  generation: z.number().int().nonnegative().meta({ description: 'It goes up when the document is deleted. A copy with an older generation is not valid.' }),
   entries: agentProfileSchema,
-  updatedAt: z.number().nullable(),
+  updatedAt: apiDatetimeSchema.nullable(),
 })
 export type AccountAgentProfileResponse = z.infer<typeof accountAgentProfileResponseSchema>
-
-export const accountAgentProfilePatchRequestSchema = z.object({
-  generation: z.number().int().nonnegative(),
-  expectedRevision: z.number().int().positive().nullable(),
-  set: agentProfileSchema,
-  reset: z.array(agentProfileKeySchema).max(AGENT_PROFILE_MAX_ENTRIES).default([]),
-}).strict()
-export type AccountAgentProfilePatchRequest = z.input<typeof accountAgentProfilePatchRequestSchema>
 
 export const agentProfileEntriesWriteSchema = z.object({
   set: agentProfileSchema,
@@ -164,8 +160,3 @@ export interface AgentProfileDocumentPatch {
   set: AgentProfile
   reset: AgentProfileKey[]
 }
-
-export const accountAgentProfileConflictBodySchema = z.object({
-  error: z.enum(['profile_conflict', 'profile_generation_changed']),
-  current: accountAgentProfileResponseSchema,
-})

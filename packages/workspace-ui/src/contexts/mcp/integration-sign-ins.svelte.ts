@@ -5,7 +5,7 @@ import { SvelteMap } from 'svelte/reactivity'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { localApi } from '@solus/client-core/local-api'
 import type { AgentProfileCloudRequests } from '@solus/client-core/agent-profile-requests'
-import type { VaultSaveKeyRequest } from '@solus/contracts/vault'
+import { refKeyOf, type VaultSaveKeyRequest } from '@solus/contracts/vault'
 
 export type IntegrationConnectFlow =
   | { kind: 'starting' }
@@ -212,7 +212,7 @@ export abstract class IntegrationSignIns {
     try {
       if (cloud && integration) {
         const requests = cloud.requests()
-        const result = requests ? await requests.accountVaultDisconnect({ ref: { kind: 'mcp', slug: integration.slug, serverUrl: integration.url } }) : { kind: 'signed-out' as const }
+        const result = requests ? await requests.accountVaultDisconnect(refKeyOf({ kind: 'mcp', slug: integration.slug, serverUrl: integration.url })) : { kind: 'signed-out' as const }
         if (result.kind !== 'ok') throw new Error(cloudFailureText(result))
         await cloud.pullHosts(serverId)
       } else {

@@ -1,33 +1,42 @@
-import type { MessageId } from "@t3tools/contracts";
 
 
 
 const PENDING_JUMP_MS = 30_000;
 let pending: {
   readonly threadKey: string;
-  readonly messageId: MessageId;
-  readonly at: number;
+  readonly messageId: string;
 } | null = null;
+let expiry: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
 function notify() {
   for (const listener of listeners) listener();
 }
 
-export function requestThreadMessageJump(threadKey: string, messageId: MessageId): void {
-  pending = { threadKey, messageId, at: Date.now() };
+function clearExpiry() {
+  if (expiry !== null) clearTimeout(expiry);
+  expiry = null;
+}
+
+export function requestThreadMessageJump(threadKey: string, messageId: string): void {
+  pending = { threadKey, messageId };
+  clearExpiry();
+  expiry = setTimeout(() => {
+    expiry = null;
+    pending = null;
+    notify();
+  }, PENDING_JUMP_MS);
   notify();
 }
 
-export function pendingThreadMessageJump(threadKey: string): MessageId | null {
-  return pending?.threadKey === threadKey && Date.now() - pending.at < PENDING_JUMP_MS
-    ? pending.messageId
-    : null;
+export function pendingThreadMessageJump(threadKey: string): string | null {
+  return pending?.threadKey === threadKey ? pending.messageId : null;
 }
 
 export function finishThreadMessageJump(threadKey: string): void {
   if (pending?.threadKey !== threadKey) return;
   pending = null;
+  clearExpiry();
   notify();
 }
 

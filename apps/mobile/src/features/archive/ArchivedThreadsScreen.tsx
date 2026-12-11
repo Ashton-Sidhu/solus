@@ -1,22 +1,17 @@
-import { useHostDisplay } from "../../solus/use-host-display";
+import { defaultHostDisplay, displayHosts } from "@solus/client-core/host-display";
+import type { SessionRecord } from "@solus/contracts/types";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { hostDisplayPreference } from "@solus-mobile/features/preferences/device-preference-fields";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { Button } from "../../components/ui/Button";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
 import { LegendList } from "@legendapp/list/react-native";
-import {
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  resolveEnvironmentMachineKind,
-} from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { T, useGT } from "gt-react-native";
-import { useMemo, useRef, type ComponentProps } from "react";
+import { memo, useCallback, useMemo, useRef, type ComponentProps } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
@@ -28,31 +23,33 @@ import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSym
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { RelativeTime } from "../../components/RelativeTime";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
-import { useServerConfigs } from "../../state/entities";
+import { solus } from "../../runtime";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
-import type { ArchivedThreadGroup, ArchivedThreadSortOrder } from "./archivedThreadList";
+import type { ArchiveHost } from "./archived-sessions";
+import {
+  archivedAtOf,
+  archivedSessionTitle,
+  type ArchivedSessionGroup,
+  type ArchivedSessionSortOrder,
+} from "./archivedThreadList";
 import { SettingsScreenContent } from "../settings/components/SettingsScreen";
 
-export interface ArchivedThreadsHeaderEnvironment {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-}
-
 function ArchivedThreadsHeader(props: {
-  readonly environments: ReadonlyArray<ArchivedThreadsHeaderEnvironment>;
+  readonly hosts: ReadonlyArray<ArchiveHost>;
   readonly searchQuery: string;
-  readonly selectedEnvironmentId: EnvironmentId | null;
-  readonly sortOrder: ArchivedThreadSortOrder;
-  readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
+  readonly selectedHostId: string | null;
+  readonly sortOrder: ArchivedSessionSortOrder;
+  readonly onHostChange: (hostId: string | null) => void;
   readonly onRefresh: () => void;
   readonly onSearchQueryChange: (query: string) => void;
-  readonly onSortOrderChange: (sortOrder: ArchivedThreadSortOrder) => void;
+  readonly onSortOrderChange: (sortOrder: ArchivedSessionSortOrder) => void;
 }) {
-  const display = useHostDisplay();
+  const display =
+    useDevicePreference(solus.devicePreferences, hostDisplayPreference) ?? defaultHostDisplay;
   const navigation = useNavigation();
   const gt = useGT();
   const { width } = useWindowDimensions();
-  const hasCustomFilter = props.selectedEnvironmentId !== null || props.sortOrder !== "newest";
+  const hasCustomFilter = props.selectedHostId !== null || props.sortOrder !== "newest";
   return (
     <AppBar
       title={gt("Archived threads")}
@@ -79,14 +76,14 @@ function ArchivedThreadsHeader(props: {
                 {
                   id: "all-environments",
                   title: gt("All environments"),
-                  selected: props.selectedEnvironmentId === null,
-                  onPress: () => props.onEnvironmentChange(null),
+                  selected: props.selectedHostId === null,
+                  onPress: () => props.onHostChange(null),
                 },
-                ...display.rows(props.environments, (host) => host.environmentId).map((environment) => ({
-                  id: `environment:${environment.environmentId}`,
-                  title: environment.label,
-                  selected: props.selectedEnvironmentId === environment.environmentId,
-                  onPress: () => props.onEnvironmentChange(environment.environmentId),
+                ...displayHosts(display, props.hosts, (host) => host.hostId).map((host) => ({
+                  id: `environment:${host.hostId}`,
+                  title: host.label,
+                  selected: props.selectedHostId === host.hostId,
+                  onPress: () => props.onHostChange(host.hostId),
                 })),
               ],
             },
@@ -120,53 +117,48 @@ function ArchivedThreadsHeader(props: {
   );
 }
 
-type ArchivedThreadListItem =
+type ArchivedListItem =
   | {
-      readonly kind: "project";
+      readonly kind: "folder";
       readonly key: string;
-      readonly environmentLabel: string | null;
-      readonly environmentMachine: EnvironmentMachineKind;
-      readonly project: EnvironmentProject;
+      readonly group: ArchivedSessionGroup;
     }
   | {
-      readonly kind: "thread";
+      readonly kind: "session";
       readonly key: string;
-      readonly environmentLabel: string | null;
+      readonly hostId: string;
+      readonly hostLabel: string | null;
+      readonly canOperate: boolean;
       readonly isFirst: boolean;
       readonly isLast: boolean;
-      readonly thread: EnvironmentThreadShell;
+      readonly record: SessionRecord;
     };
 
-function ProjectGroupLabel(props: {
-  readonly environmentLabel: string | null;
-  readonly environmentMachine: EnvironmentMachineKind;
-  readonly project: EnvironmentProject;
-}) {
+function FolderGroupLabel(props: { readonly group: ArchivedSessionGroup }) {
+  const { group } = props;
   return (
     <View className="flex-row items-center gap-2.5 px-1 pb-2">
       <ProjectFavicon
-        environmentId={props.project.environmentId}
-        faviconPath={props.project.faviconPath}
-        projectIcon={props.project.projectIcon}
-        projectTitle={props.project.title}
+        environmentId={group.hostId}
+        projectTitle={group.folderTitle}
         size={18}
-        workspaceRoot={props.project.workspaceRoot}
+        workspaceRoot={group.folderPath}
       />
       <Text
         className="flex-1 text-xs font-t3-medium tracking-[0.5px] uppercase text-foreground-muted"
         numberOfLines={1}
       >
-        {props.project.title}
+        {group.folderTitle}
       </Text>
-      {props.environmentLabel ? (
+      {group.hostLabel ? (
         <View className="max-w-[42%] flex-row items-center gap-1">
           <EnvironmentMachineSymbol
-            kind={props.environmentMachine}
+            kind="server"
             size={10}
             tintColorClassName="accent-foreground-tertiary"
           />
           <Text className="shrink text-2xs text-foreground-tertiary" numberOfLines={1}>
-            {props.environmentLabel}
+            {group.hostLabel}
           </Text>
         </View>
       ) : null}
@@ -174,22 +166,26 @@ function ProjectGroupLabel(props: {
   );
 }
 
-function ArchivedThreadRow(props: {
-  readonly canOperateThread: boolean;
-  readonly environmentLabel: string | null;
+const ArchivedSessionRow = memo(function ArchivedSessionRow(props: {
+  readonly canOperate: boolean;
+  readonly cardColor: ComponentProps<typeof ThreadSwipeable>["backgroundColor"];
+  readonly fullSwipeWidth: number;
+  readonly hostId: string;
+  readonly hostLabel: string | null;
   readonly isFirst: boolean;
   readonly isLast: boolean;
   readonly onSwipeableClose: (methods: SwipeableMethods) => void;
   readonly onSwipeableWillOpen: (methods: SwipeableMethods) => void;
   readonly simultaneousSwipeGesture?: ComponentProps<typeof ThreadSwipeable>["simultaneousWith"];
-  readonly onUnarchive: () => void;
-  readonly thread: EnvironmentThreadShell;
+  readonly onUnarchive: (hostId: string, sessionId: string) => void;
+  readonly record: SessionRecord;
 }) {
-  const { width: windowWidth } = useWindowDimensions();
   const gt = useGT();
-  const cardColor = useUniwindTheme()["--color-grouped-card"];
+  const { hostId, record } = props;
+  const title = archivedSessionTitle(record);
+  const rowKey = threadKey(hostId, record.sessionId);
 
-  const subtitle = [props.environmentLabel, props.thread.branch].filter((part): part is string =>
+  const subtitle = [props.hostLabel, record.branch].filter((part): part is string =>
     Boolean(part),
   );
   const rowContent = (
@@ -211,10 +207,10 @@ function ArchivedThreadRow(props: {
             className="min-w-0 flex-1 text-base font-t3-bold leading-snug text-foreground"
             numberOfLines={1}
           >
-            {props.thread.title}
+            {title}
           </Text>
           <Text className="min-w-[30px] text-right text-xs tabular-nums text-foreground-tertiary">
-            <RelativeTime timestamp={props.thread.archivedAt ?? props.thread.updatedAt} />
+            <RelativeTime timestamp={new Date(archivedAtOf(record)).toISOString()} />
           </Text>
         </View>
         {subtitle.length > 0 ? (
@@ -243,31 +239,31 @@ function ArchivedThreadRow(props: {
     borderBottomRightRadius: props.isLast ? 20 : 0,
     overflow: "hidden" as const,
   };
-  if (!props.canOperateThread) return <View style={containerStyle}>{rowContent}</View>;
+  if (!props.canOperate) return <View style={containerStyle}>{rowContent}</View>;
 
   return (
     <ThreadSwipeable
-      resetKey={`${props.thread.environmentId}:${props.thread.id}`}
-      threadKey={`${props.thread.environmentId}:${props.thread.id}`}
-      backgroundColor={cardColor}
+      resetKey={rowKey}
+      threadKey={rowKey}
+      backgroundColor={props.cardColor}
       containerStyle={containerStyle}
-      fullSwipeWidth={windowWidth - 32}
+      fullSwipeWidth={props.fullSwipeWidth}
       secondaryAction={null}
       onSwipeableClose={props.onSwipeableClose}
       onSwipeableWillOpen={props.onSwipeableWillOpen}
       primaryAction={{
-        accessibilityLabel: gt("Unarchive {title}", { title: props.thread.title }),
+        accessibilityLabel: gt("Unarchive {title}", { title }),
         icon: "arrow.uturn.backward",
         label: gt("Unarchive", { $context: "verb, swipe action" }),
-        onPress: props.onUnarchive,
+        onPress: () => props.onUnarchive(hostId, record.sessionId),
       }}
       simultaneousWith={props.simultaneousSwipeGesture}
-      threadTitle={props.thread.title}
+      threadTitle={title}
     >
       {() => rowContent}
     </ThreadSwipeable>
   );
-}
+});
 
 function ArchiveError(props: { readonly message: string; readonly onRetry: () => void }) {
   const gt = useGT();
@@ -285,96 +281,82 @@ function ArchiveError(props: { readonly message: string; readonly onRetry: () =>
 }
 
 export function ArchivedThreadsScreen(props: {
-  readonly connectedHosts: ReadonlySet<EnvironmentId>;
-  readonly environments: ReadonlyArray<ArchivedThreadsHeaderEnvironment>;
+  readonly hosts: ReadonlyArray<ArchiveHost>;
   readonly error: string | null;
-  readonly groups: ReadonlyArray<ArchivedThreadGroup>;
+  readonly groups: ReadonlyArray<ArchivedSessionGroup>;
   readonly isLoading: boolean;
   readonly searchQuery: string;
-  readonly selectedEnvironmentId: EnvironmentId | null;
-  readonly sortOrder: ArchivedThreadSortOrder;
-  readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
+  readonly selectedHostId: string | null;
+  readonly sortOrder: ArchivedSessionSortOrder;
+  readonly onHostChange: (hostId: string | null) => void;
   readonly onRefresh: () => void;
   readonly onSearchQueryChange: (query: string) => void;
-  readonly onSortOrderChange: (sortOrder: ArchivedThreadSortOrder) => void;
-  readonly onUnarchiveThread: (thread: EnvironmentThreadShell) => void;
+  readonly onSortOrderChange: (sortOrder: ArchivedSessionSortOrder) => void;
+  readonly onUnarchive: (hostId: string, sessionId: string) => void;
 }) {
-  const { onUnarchiveThread } = props;
   const gt = useGT();
+  const { width: windowWidth } = useWindowDimensions();
+  const cardColor = useUniwindTheme()["--color-grouped-card"];
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const archiveScrollGesture = useNativeGesture();
-  const environmentLabelsById = useMemo(
-    () =>
-      new Map(
-        props.environments.map((environment) => [environment.environmentId, environment.label]),
-      ),
-    [props.environments],
-  );
-  const serverConfigs = useServerConfigs();
-  const listItems = useMemo<ReadonlyArray<ArchivedThreadListItem>>(() => {
-    const items: ArchivedThreadListItem[] = [];
+  const listItems = useMemo<ReadonlyArray<ArchivedListItem>>(() => {
+    const connectedHostIds = new Set(
+      props.hosts.filter((host) => host.isConnected).map((host) => host.hostId),
+    );
+    const items: ArchivedListItem[] = [];
     for (const group of props.groups) {
-      const environmentLabel = environmentLabelsById.get(group.project.environmentId) ?? null;
-      items.push({
-        kind: "project",
-        key: `${group.key}:project`,
-        environmentLabel,
-        environmentMachine: resolveEnvironmentMachineKind(
-          serverConfigs.get(group.project.environmentId) ?? null,
-        ),
-        project: group.project,
-      });
-
-      group.threads.forEach((thread, index) => {
+      items.push({ kind: "folder", key: `${group.key}:folder`, group });
+      group.records.forEach((record, index) => {
         items.push({
-          kind: "thread",
-          key: `${thread.environmentId}:${thread.id}`,
-          environmentLabel,
+          kind: "session",
+          key: threadKey(group.hostId, record.sessionId),
+          hostId: group.hostId,
+          hostLabel: group.hostLabel,
+          canOperate: connectedHostIds.has(group.hostId),
           isFirst: index === 0,
-          isLast: index === group.threads.length - 1,
-          thread,
+          isLast: index === group.records.length - 1,
+          record,
         });
       });
     }
     return items;
-  }, [environmentLabelsById, props.groups, serverConfigs]);
-  const handleSwipeableWillOpen = (methods: SwipeableMethods) => {
+  }, [props.groups, props.hosts]);
+  const handleSwipeableWillOpen = useCallback((methods: SwipeableMethods) => {
     if (openSwipeableRef.current && openSwipeableRef.current !== methods) {
       openSwipeableRef.current.close();
     }
     openSwipeableRef.current = methods;
-  };
-  const handleSwipeableClose = (methods: SwipeableMethods) => {
+  }, []);
+  const handleSwipeableClose = useCallback((methods: SwipeableMethods) => {
     if (openSwipeableRef.current === methods) {
       openSwipeableRef.current = null;
     }
-  };
+  }, []);
   const isInitialLoad = props.isLoading && props.groups.length === 0 && props.error === null;
-  const isFiltered = props.searchQuery.trim().length > 0 || props.selectedEnvironmentId !== null;
-  const renderListItem = ({ item }: { item: ArchivedThreadListItem }) => {
-    if (item.kind === "project") {
+  const isFiltered = props.searchQuery.trim().length > 0 || props.selectedHostId !== null;
+  const renderListItem = ({ item }: { item: ArchivedListItem }) => {
+    if (item.kind === "folder") {
       return (
         <View className="pt-4">
-          <ProjectGroupLabel
-            environmentLabel={item.environmentLabel}
-            environmentMachine={item.environmentMachine}
-            project={item.project}
-          />
+          <FolderGroupLabel group={item.group} />
         </View>
       );
     }
 
     return (
-      <ArchivedThreadRow
-        canOperateThread={props.connectedHosts.has(item.thread.environmentId)}
-        environmentLabel={item.environmentLabel}
+      <ArchivedSessionRow
+        canOperate={item.canOperate}
+        cardColor={cardColor}
+        fullSwipeWidth={windowWidth - 32}
+        hostId={item.hostId}
+        hostLabel={item.hostLabel}
         isFirst={item.isFirst}
         isLast={item.isLast}
         onSwipeableClose={handleSwipeableClose}
         onSwipeableWillOpen={handleSwipeableWillOpen}
-        onUnarchive={() => onUnarchiveThread(item.thread)}
+        onUnarchive={props.onUnarchive}
         simultaneousSwipeGesture={archiveScrollGesture}
-        thread={item.thread}
+        record={item.record}
       />
     );
   };
@@ -405,13 +387,13 @@ export function ArchivedThreadsScreen(props: {
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <ArchivedThreadsHeader
-        environments={props.environments}
+        hosts={props.hosts}
         searchQuery={props.searchQuery}
-        onEnvironmentChange={props.onEnvironmentChange}
+        onHostChange={props.onHostChange}
         onRefresh={props.onRefresh}
         onSearchQueryChange={props.onSearchQueryChange}
         onSortOrderChange={props.onSortOrderChange}
-        selectedEnvironmentId={props.selectedEnvironmentId}
+        selectedHostId={props.selectedHostId}
         sortOrder={props.sortOrder}
       />
 

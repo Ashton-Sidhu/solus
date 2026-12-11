@@ -28,9 +28,13 @@ export async function completeSessionTree(
       scope: 'all',
     })
     completion.checkScope?.()
+    const unseen: SessionRecord[] = []
     for (const child of records) {
       if (seen.has(child.sessionId)) continue
       seen.add(child.sessionId)
+      unseen.push(child)
+    }
+    await Promise.all(unseen.map(async (child) => {
       const serverId = completion.childHome(parent.serverId, child)
       const target = { serverId, sessionId: child.sessionId }
       const record = serverId === parent.serverId
@@ -39,14 +43,12 @@ export async function completeSessionTree(
       if (!record) throw new Error('Could not read a child session from its host.')
       await collectChildren(target)
       if (settleFor(record.state, record.view).settledAt == null) targets.push(target)
-    }
+    }))
   }
 
   await collectChildren(root)
   targets.push(root)
-  for (const target of targets) {
-    completion.checkScope?.()
-    await completion.settle(target)
-  }
+  completion.checkScope?.()
+  await Promise.all(targets.map((target) => completion.settle(target)))
   return targets
 }

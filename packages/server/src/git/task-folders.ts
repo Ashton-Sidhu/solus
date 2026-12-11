@@ -107,7 +107,7 @@ export async function taskFolderBaseRef(repositoryPath: string, baseBranch: stri
   return exists ? baseBranch : undefined
 }
 
-async function sharedGitDirectoryOf(folder: string): Promise<string | null> {
+export async function sharedGitDirectoryOf(folder: string): Promise<string | null> {
   const output = await runAsync('git', ['rev-parse', '--git-common-dir'], folder).catch(() => null)
   if (!output) return null
   try { return realpathSync(gitOutputPath(folder, output)) } catch { return null }

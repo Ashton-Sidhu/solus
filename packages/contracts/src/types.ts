@@ -488,10 +488,15 @@ export interface ModelProfilesStatus {
 
 const CLAUDE_STANDARD_CONTEXT_WINDOW = 200_000
 
+export interface RuntimeModelVariant {
+  modelId: string
+  contextWindow: number | null
+}
+
 export function runtimeModelVariant(
   provider: string | null | undefined,
   runtimeModelId: string,
-): { modelId: string; contextWindow: number | null } {
+): RuntimeModelVariant {
   if (provider !== 'claude-code') return { modelId: runtimeModelId, contextWindow: null }
   return runtimeModelId.endsWith('[1m]')
     ? { modelId: runtimeModelId.slice(0, -4), contextWindow: 1_000_000 }
@@ -1415,7 +1420,7 @@ export type NormalizedEvent =
   | { type: 'session_init'; sessionId: string; model: string; skills: string[]; handoffFrom?: SessionHandoffLineage; claudeAutoFallback?: { restriction: import('./claude-auto-mode').ClaudeAutoRestriction | null } }
   | { type: 'text_pending' }
   | { type: 'text_chunk'; text: string; parentToolUseId?: string; streaming?: boolean }
-  | { type: 'thinking'; state: 'start' | 'update' | 'stop'; thoughtId?: string; savedThoughtId?: string; parentToolUseId?: string; text?: string }
+  | { type: 'thinking'; state: 'start' | 'update' | 'stop'; thoughtId?: string; savedThoughtId?: string; parentToolUseId?: string; text?: string; delta?: boolean }
   | { type: 'tool_call'; toolName: string; toolId: string; index: number; toolInput?: string; content?: string; parentToolUseId?: string; isSubagent?: boolean; subagentType?: string; startedAtMs?: number }
   | { type: 'tool_call_update'; toolId: string; index?: number; toolInput?: string; content?: string; parentToolUseId?: string; toolImages?: ToolResultImage[]; toolAudio?: ToolResultAudio[]; toolLeftOut?: string[]; inputPartial?: true }
   | { type: 'tool_call_complete'; index: number; toolId: string; toolInput?: string; parentToolUseId?: string; completedAtMs?: number; outcome?: { status?: string; exitCode?: number; error?: string; declined?: boolean; durationMs?: number } }
@@ -1949,7 +1954,7 @@ export interface SessionRecordSearchQuery {
   namesOnly?: boolean
   activeSince?: number
   limit?: number
-  offset?: number
+  cursor?: string
 }
 
 export interface SessionRecordSearchResult extends SessionSearchHit {
@@ -1960,6 +1965,7 @@ export interface SessionRecordSearchResult extends SessionSearchHit {
 export interface SessionRecordSearch {
   results: SessionRecordSearchResult[]
   total: number
+  nextCursor: string | null
   indexing: boolean
 }
 

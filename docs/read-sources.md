@@ -93,14 +93,14 @@ size of their output and not the output, and turn diffs.
 | One work | One host: the owner of the work, and the client follows a move | None | `works.store.svelte.ts` `apiForWork` |
 | Tasks | Fan out | One row for each task key; the first host in catalog order owns the row; links from each host are added | `tasks.store.svelte.ts` `load` |
 | Insights and traces | One host. That host pulls the person's turns on other hosts from the Solus API. | The host does the merge, not the client | `insights.store.svelte.ts`; `server/src/sync/insight-pull.ts` |
-| Presence, notifications | Fan out, with events from each host | People are merged by person | `presence.store.svelte.ts`; `notifications.store.svelte.ts` |
+| Presence, notifications | Fan out, with events from each host | People are merged by person | `presence.store.svelte.ts`; `notification-hub.store.svelte.ts` |
 | Shares and members of a session | One host: the host of the tab | None | `shares.store.svelte.ts` |
 | Automations | Fan out to hosts, not the Solus API | None: each automation has one host | `automations.store.svelte.ts` |
 | Projects | Fan out to hosts that run work | Newest `updatedAt`; the client sends the newest copy back to each host | `client-core/src/projects.ts` `mergeProjects` |
 | Projects of a host | Fan out to hosts that run work | None | `projects.store.svelte.ts` |
 | Projects of an organization | Solus Cloud, through the host | None | `projects.store.svelte.ts` |
 | Settings, agent profile | The account | None; each host pulls from the account | `account-sync.store.svelte.ts` |
-| Host directory | The account (`GET /v1/hosts`) | None | `client-core/src/host-catalog.ts` |
+| Host directory | The account (`GET /v1/host-directory`) | None | `client-core/src/host-catalog.ts` |
 | Facts of a host | One host | None | `client-core/src/host-facts.ts` |
 
 An agent reads too. `solus_session_read` reads its own host first. On a miss it asks

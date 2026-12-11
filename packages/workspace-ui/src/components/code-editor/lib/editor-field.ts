@@ -20,9 +20,3 @@ export function shownFieldStatus(owner: EditorFieldStatus | null, length: Editor
   if (length?.tone === 'problem') return length
   return owner ?? length
 }
-
-export function wordsLabel(text: string): string | null {
-  const count = text.match(/\S+/g)?.length ?? 0
-  if (count === 0) return null
-  return count === 1 ? '1 word' : `${count.toLocaleString('en-US')} words`
-}

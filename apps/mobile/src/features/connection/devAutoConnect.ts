@@ -1,22 +1,33 @@
 import type { NavigationState, PartialState } from "@react-navigation/native";
 import { CommonActions, StackActions } from "@react-navigation/native";
-import { Atom } from "effect/reactivity";
+import { pairHost } from "@solus-mobile/features/hosts/pair-host";
+import { Listeners } from "@solus-mobile/lib/listeners";
+import { settle } from "@solus-mobile/lib/settle";
 
 import { findLinkedRoute, updateLinkedRoute } from "../../lib/appLinking";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
-import { appAtomRegistry } from "../../state/atom-registry";
+import { solus } from "../../runtime";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
-import { pairEnvironment } from "../../state/use-remote-environment-registry";
+import { parsePairingUrl } from "./pairing";
 
 export type DevAutoConnectAttempt =
   | { readonly pairingUrl: string; readonly status: "connecting" }
   | { readonly pairingUrl: string; readonly status: "failed"; readonly error: string | null };
 
-export const devAutoConnectAttemptAtom = Atom.make<DevAutoConnectAttempt | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("mobile:dev-auto-connect-attempt"),
-);
+export const devAutoConnectChanges = new Listeners();
+
+let devAutoConnectAttempt: DevAutoConnectAttempt | null = null;
+
+export function readDevAutoConnectAttempt(): DevAutoConnectAttempt | null {
+  return devAutoConnectAttempt;
+}
+
+function setDevAutoConnectAttempt(attempt: DevAutoConnectAttempt | null): void {
+  if (attempt === devAutoConnectAttempt) return;
+  devAutoConnectAttempt = attempt;
+  devAutoConnectChanges.notify();
+}
 
 export function autoConnectReport(
   attempt: DevAutoConnectAttempt | null,
@@ -38,20 +49,21 @@ function isAutoConnectFlag(value: unknown): boolean {
 
 async function connect(pairingUrl: string) {
   const attempt: DevAutoConnectAttempt = { pairingUrl, status: "connecting" };
-  appAtomRegistry.set(devAutoConnectAttemptAtom, attempt);
-  const outcome = await pairEnvironment(pairingUrl);
-  if (appAtomRegistry.get(devAutoConnectAttemptAtom) !== attempt) return;
+  setDevAutoConnectAttempt(attempt);
+  const { host, code } = parsePairingUrl(pairingUrl);
+  const outcome = await settle(() => pairHost(solus, { address: host, code, syncSettings: null }));
+  if (devAutoConnectAttempt !== attempt) return;
   if (!outcome.ok) {
-    appAtomRegistry.set(devAutoConnectAttemptAtom, {
+    setDevAutoConnectAttempt({
       pairingUrl,
       status: "failed",
-      error: outcome.error,
+      error: outcome.error instanceof Error ? outcome.error.message : null,
     });
     return;
   }
   whenRootNavigationReady(() => {
-    if (appAtomRegistry.get(devAutoConnectAttemptAtom) !== attempt) return;
-    appAtomRegistry.set(devAutoConnectAttemptAtom, null);
+    if (devAutoConnectAttempt !== attempt) return;
+    setDevAutoConnectAttempt(null);
     const current = rootNavigationRef.getCurrentRoute()?.name;
     if (current === undefined || !PAIRING_FORM_ROUTES.includes(current)) return;
     if (!rootNavigationRef.canGoBack()) rootNavigationRef.dispatch(StackActions.replace("Home"));
@@ -83,7 +95,7 @@ export function startDevAutoConnect(
   if (isAutoConnectFlag(params.autoConnect) && pairingUrl.length > 0) {
     void connect(pairingUrl);
   } else {
-    appAtomRegistry.set(devAutoConnectAttemptAtom, null);
+    setDevAutoConnectAttempt(null);
   }
   return state;
 }

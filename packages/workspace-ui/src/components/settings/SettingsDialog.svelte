@@ -7,6 +7,8 @@
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import SettingsPageSkeleton from "./SettingsPageSkeleton.svelte";
   import { toastSurface } from "../ui/sonner/toast-surface.svelte";
+  import ActionConfirm from "../ui/ActionConfirm.svelte";
+  import { dropUnsavedSettings, unsavedSettingLabels } from "./lib/unsaved-settings";
   import { ModalResizeHandles, ResizableModal } from "../ui/modal-resize";
 
   const session = getWorkspaceContext();
@@ -17,12 +19,22 @@
   const resizable = new ResizableModal("settings");
   useScope("settings-dialog", { exclusive: true, pre: true });
 
+  let unsavedLabels = $state.raw<string[]>([]);
+  let isAskingDiscard = $state(false);
+
   function close() {
+    unsavedLabels = unsavedSettingLabels();
+    if (unsavedLabels.length > 0) isAskingDiscard = true;
+    else open = false;
+  }
+
+  function discard() {
+    dropUnsavedSettings();
     open = false;
   }
 </script>
 
-<Dialog.Root bind:open onOpenChangeComplete={(isOpen) => { if (!isOpen) session.router.close("settings"); }}>
+<Dialog.Root bind:open={() => open, (isOpen) => { if (!isOpen) close(); }} onOpenChangeComplete={(isOpen) => { if (!isOpen) session.router.close("settings"); }}>
   <Dialog.Portal>
     <Dialog.Overlay onclick={close} class="fixed inset-0 z-[10000] modal-backdrop duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none" />
     <Dialog.Content
@@ -54,3 +66,13 @@
     </Dialog.Content>
   </Dialog.Portal>
 </Dialog.Root>
+
+<ActionConfirm
+  bind:open={isAskingDiscard}
+  isOverModal
+  title="Discard unsaved text?"
+  description="You did not save: {unsavedLabels.join(', ')}."
+  confirmLabel="Discard"
+  onConfirm={discard}
+  onClosed={() => { if (open) content?.focus(); else requestInputFocus(); }}
+/>

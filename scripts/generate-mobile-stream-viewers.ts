@@ -2,8 +2,8 @@ import { build } from 'esbuild'
 import { writeFile } from 'node:fs/promises'
 
 const viewers = [
-  { entry: 'apps/mobile/src/solus/devices/device-stream.browser.ts', output: 'apps/mobile/src/solus/devices/device-stream-source.generated.ts', name: 'deviceStreamSource', globalName: 'SolusDeviceStream' },
-  { entry: 'apps/mobile/src/solus/browser/preview-stream.browser.ts', output: 'apps/mobile/src/solus/browser/preview-stream-source.generated.ts', name: 'previewStreamSource', globalName: 'SolusPreviewStream' },
+  { entry: 'apps/mobile/src/features/devices/device-stream.browser.ts', output: 'apps/mobile/src/features/devices/device-stream-source.generated.ts', name: 'deviceStreamSource', globalName: 'SolusDeviceStream' },
+  { entry: 'apps/mobile/src/features/browser/preview-stream.browser.ts', output: 'apps/mobile/src/features/browser/preview-stream-source.generated.ts', name: 'previewStreamSource', globalName: 'SolusPreviewStream' },
 ]
 for (const viewer of viewers) {
   const result = await build({ entryPoints: [viewer.entry], bundle: true, write: false, minify: true, format: 'iife', globalName: viewer.globalName, target: 'es2022' })

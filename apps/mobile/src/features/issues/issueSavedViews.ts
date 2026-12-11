@@ -1,6 +1,4 @@
-import type { IssueSavedView } from "../../persistence/mobile-preferences";
-
-export type IssueSavedViewScope = Omit<IssueSavedView, "id" | "name">;
+import type { IssueSavedViewScope } from "@solus-mobile/features/preferences/device-preference-fields";
 
 export function issueViewMatches(view: IssueSavedViewScope, scope: IssueSavedViewScope) {
   const key = (value: IssueSavedViewScope) =>

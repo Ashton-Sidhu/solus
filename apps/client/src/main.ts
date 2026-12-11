@@ -14,7 +14,8 @@ import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { hostListSourceFor } from '@solus/client-core/host-list-source'
-import { accountDocumentCall, webAccountDocumentSend, type AccountDocumentCall } from '@solus/client-core/account-documents'
+import { webCloudApi } from '@solus/client-core/sdk/cloud-api'
+import { accountDocumentCall, type AccountDocumentCall } from '@solus/client-core/account-documents'
 import { cloudAccount, configureCloudAccount, webCloudAccount } from '@solus/client-core/cloud-account'
 import { appPairLink, pairServer } from '@solus/client-core/pairing'
 import { defaultDeviceLabel } from '@solus/client-core/device-label'
@@ -36,11 +37,9 @@ import { keepLoadingMarkInPhase } from '@solus/workspace-ui/lib/loading-mark'
 import { installWindowSolusApi } from '@solus/client-core/native-api-overlay'
 import { createNoHostSolusApi } from '@solus/client-core/no-host-api'
 import { z } from 'zod'
+import { systemAlertTargetSchema, type SystemAlertTarget } from '@solus/contracts/notifications'
 
-const serviceWorkerMessageSchema = z.object({
-  type: z.string().optional(),
-  route: z.string().nullable().optional(),
-})
+const alertClickSchema = systemAlertTargetSchema.extend({ type: z.literal('solus:notification-click') })
 
 window.addEventListener('unhandledrejection', (event) => {
   if (event.reason instanceof TransportDisconnectedError) event.preventDefault()
@@ -50,15 +49,16 @@ window.addEventListener('solus:open-server-connect', () => webState.openServerSe
 
 startScrollReveal()
 
-let pendingNotificationRoute = consumeColdNotificationRoute()
+let openedAlert = consumeColdAlert()
 
-function consumeColdNotificationRoute(): string | null {
+function consumeColdAlert(): SystemAlertTarget | undefined {
   const url = new URL(location.href)
-  const route = url.searchParams.get('notificationRoute')
-  if (!route) return null
-  url.searchParams.delete('notificationRoute')
+  const alert = systemAlertTargetSchema.safeParse({ sourceId: url.searchParams.get('alertSource'), eventId: url.searchParams.get('alertEvent') })
+  if (!alert.success) return undefined
+  url.searchParams.delete('alertSource')
+  url.searchParams.delete('alertEvent')
   history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
-  return route
+  return alert.data
 }
 
 const root = document.getElementById('root')!
@@ -120,13 +120,12 @@ function installServiceWorkerMessageBridge(): void {
   serviceWorkerBridgeInstalled = true
   registerServiceWorker()
   navigator.serviceWorker.addEventListener('message', (event) => {
-    const parsed = serviceWorkerMessageSchema.safeParse(event.data)
-    if (!parsed.success) return
-    const { type, route } = parsed.data
-    if (type !== 'solus:notification-click' || !route) return
+    const click = alertClickSchema.safeParse(event.data)
+    if (!click.success) return
+    const { sourceId, eventId } = click.data
     window.focus()
-    if (solusApp) window.dispatchEvent(new CustomEvent('solus:open-route', { detail: route }))
-    else history.replaceState(null, '', route.replace(/^#/, ''))
+    if (solusApp) window.dispatchEvent(new CustomEvent('solus:open-alert', { detail: { sourceId, eventId } }))
+    else openedAlert = { sourceId, eventId }
   })
 }
 
@@ -145,11 +144,6 @@ async function connectToServer(serverId: string, intent?: BootIntent): Promise<v
   serverConnections.startCatalogSupervisors()
   hostCatalog.touchLastConnected(serverId)
 
-  if (pendingNotificationRoute) {
-    history.replaceState(null, '', pendingNotificationRoute.replace(/^#/, ''))
-    pendingNotificationRoute = null
-  }
-
   await mountWorkspace(generation)
 }
 
@@ -158,7 +152,8 @@ async function mountWorkspace(generation: number, servingHostPairAddress?: strin
     const [{ default: App }] = await Promise.all([loadWorkspaceApp(), pageStyled])
     if (generation !== connectionGeneration) return
     removeBootSplash()
-    solusApp = mount(App, { target: root, props: { servingHostPairAddress } })
+    solusApp = mount(App, { target: root, props: { servingHostPairAddress, openedAlert } })
+    openedAlert = undefined
   } catch (error) {
     if (generation !== connectionGeneration) return
     revealPage()
@@ -219,7 +214,7 @@ async function adoptCloudDirectory(): Promise<void> {
 
 function webAccountDocuments(): AccountDocumentCall | null {
   const account = cloudAccount()
-  return account ? accountDocumentCall(webAccountDocumentSend(account.consoleUrl, account.session)) : null
+  return account ? accountDocumentCall(webCloudApi(account.consoleUrl, account.session)) : null
 }
 
 async function bootFromCatalog(intent?: BootIntent): Promise<void> {
@@ -242,10 +237,18 @@ async function bootFromCatalog(intent?: BootIntent): Promise<void> {
       : null,
     deviceStorage: localStorage,
   }))
-  if (!servingHost) await Promise.all([directory, list])
-  const chosenId = serverConnections.chosenPrimaryId()
-  const catalog = serverConnections.catalogServerIds()
-  const firstId = catalog.find((serverId) => serverId === chosenId) ?? servingHost?.id ?? catalog[0]
+  const pickPrimary = () => {
+    const chosenId = serverConnections.chosenPrimaryId()
+    const catalog = serverConnections.catalogServerIds()
+    return catalog.find((serverId) => serverId === chosenId) ?? servingHost?.id ?? catalog[0]
+  }
+  let firstId = pickPrimary()
+  if (!servingHost && !firstId) {
+    await Promise.all([directory, list])
+    firstId = pickPrimary()
+  } else if (!servingHost) {
+    void Promise.all([directory, list]).then(() => serverConnections.startCatalogSupervisors())
+  }
   if (firstId) void connectToServer(firstId, intent)
   else if (webSession && intent?.hostlessPage) {
     const [{ default: AccountSettings }] = await Promise.all([import('./routes/AccountSettings.svelte'), pageStyled])

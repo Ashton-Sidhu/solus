@@ -17,15 +17,15 @@ import { AppTextInput } from "../../../src/components/ui/AppText";
 import { SecretTextInput } from "../../../src/components/ui/SecretTextInput";
 import type { SecretTextInputHandle } from "../../../src/components/ui/SecretTextInput.types";
 import { ThemedSwitch } from "../../../src/components/ui/ThemedSwitch";
-import { VaultChoiceSheet } from "../../../src/solus/VaultChoiceSheet";
-import { useVault } from "../../../src/solus/vault";
+import { VaultChoiceSheet } from "../../../src/features/settings/vault/VaultChoiceSheet";
+import { useVault } from "../../../src/features/settings/vault/vault";
 import {
   appSecretLine,
   chooseItem,
   isSecretCardReady,
   pickerLabel,
   withSuggestedItems,
-} from "../../../src/solus/vault-settings";
+} from "../../../src/features/settings/vault/vault-settings";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
@@ -92,7 +92,6 @@ function SecretCard(
   const isReady = isSecretCardReady(fields, items);
 
   // The item the agent named is picked once, when the list comes, unless the person started typing.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the vault list arrives after the card mounts
   useEffect(() => {
     if (hasSuggested.current || !props.isVaultRead) return;
     hasSuggested.current = true;

@@ -1,49 +1,35 @@
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { pullRequestShowResolvedPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { useState } from "react";
-import type { PullRequestActivityVisibility } from "../../persistence/mobile-preferences";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { solus } from "../../runtime";
 import { DEFAULT_ACTIVITY_FILTER, type ActivityFilter } from "./pullRequestActivityFilter";
 
-const SHOW_EVERYTHING: PullRequestActivityVisibility = { bots: true, resolved: true };
-
 export function usePullRequestActivityFilter(link: string | undefined) {
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const savedResolved = useDevicePreference(solus.devicePreferences, pullRequestShowResolvedPreference);
   const [view, setView] = useState(() => ({
     kind: link === "commits" ? ("commits" as const) : DEFAULT_ACTIVITY_FILTER.kind,
     newestFirst: DEFAULT_ACTIVITY_FILTER.newestFirst,
-    linkVisibility: link === "timeline" ? SHOW_EVERYTHING : null,
+    showResolved: link === "timeline" ? true : null,
   }));
-  const saved = AsyncResult.isSuccess(preferences)
-    ? preferences.value.pullRequestActivityVisibility
-    : undefined;
-  const visibility = view.linkVisibility ?? saved ?? DEFAULT_ACTIVITY_FILTER;
   const filter: ActivityFilter = {
     kind: view.kind,
     newestFirst: view.newestFirst,
-    bots: visibility.bots,
-    resolved: visibility.resolved,
+    resolved: view.showResolved ?? savedResolved ?? DEFAULT_ACTIVITY_FILTER.resolved,
   };
-  const visibilityChanged = (next: ActivityFilter) =>
-    next.bots !== filter.bots || next.resolved !== filter.resolved;
   return {
     filter,
     setFilter: (next: ActivityFilter) => {
-      if (visibilityChanged(next)) {
-        void savePreferences({
-          pullRequestActivityVisibility: { bots: next.bots, resolved: next.resolved },
-        });
+      const resolvedChanged = next.resolved !== filter.resolved;
+      if (resolvedChanged) {
+        solus.devicePreferences.set(pullRequestShowResolvedPreference, next.resolved);
       }
       setView((current) => ({
         kind: next.kind,
         newestFirst: next.newestFirst,
-        linkVisibility: visibilityChanged(next) ? null : current.linkVisibility,
+        showResolved: resolvedChanged ? null : current.showResolved,
       }));
     },
-    showTimeline: () =>
-      setView((current) => ({ ...current, kind: "all", linkVisibility: SHOW_EVERYTHING })),
+    showTimeline: () => setView((current) => ({ ...current, kind: "all", showResolved: true })),
     showCommits: () => setView((current) => ({ ...current, kind: "commits" })),
   };
 }

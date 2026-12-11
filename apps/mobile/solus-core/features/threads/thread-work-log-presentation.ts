@@ -1,12 +1,12 @@
 
 import { z } from 'zod'
 import { commandText, isCommandTool } from '@solus/contracts/session-feed-item'
+import { solusAgentToolName } from '@solus/contracts/agent-tools'
 import { hostPathBaseName } from '@solus/contracts/host-path'
 import { isSecretTool, secretReceiptRows, secretReceiptText } from '@solus/contracts/secret-request'
 import { pullRequestBatchOf } from '@solus/contracts/session-pull-requests'
 import { toolCallCode, type ToolCallCode } from '@solus/client-core/tool-call-code'
 import { integrationAgentToolLabel, mcpToolLabel } from '@solus/client-core/mcp-tool-label'
-import type { ToolCallOutputs } from '@solus/client-core/tool-outputs'
 import type { TranscriptItem } from '../conversation/lib/transcript-model'
 
 
@@ -246,9 +246,6 @@ export function toolGroupSummaryKind(tools: ReadonlyArray<Pick<ToolTranscriptIte
   return actions.size === 1 ? actions.values().next().value! : 'mixed'
 }
 
-export function toolCallOutputs(tool: ToolTranscriptItem): ToolCallOutputs {
-  return { id: tool.id, toolName: tool.toolName, toolInput: tool.input, toolStatus: tool.status, toolImages: tool.images, toolAudio: tool.audio, toolLeftOut: tool.leftOut }
-}
 
 export function toolDetailImages(tool: Pick<ToolTranscriptItem, 'status' | 'images'>): NonNullable<ToolTranscriptItem['images']> {
   return tool.status === 'running' ? [] : tool.images ?? []
@@ -278,15 +275,50 @@ export function toolExpandedBody(tool: Pick<ToolTranscriptItem, 'toolName' | 'in
   return { code, text: code ? tool.errorHead?.trim() || null : toolFullDetail(tool) }
 }
 
-export interface ToolRowView {
-  readonly label: string
-  readonly body: ToolExpandedBody | null
+
+
+export type ToolIconKind = ToolGroupAction | 'mixed' | 'solus' | 'pull-request'
+
+function toolLogo(toolName: string): 'solus' | 'pull-request' | null {
+  const name = solusAgentToolName(toolName)
+  if (!name) return null
+  return /pull_request|^(?:link|unlink)$/.test(name) ? 'pull-request' : 'solus'
 }
 
-export function toolRowView(
-  tool: Pick<ToolTranscriptItem, 'toolName' | 'input' | 'status' | 'errorHead' | 'secretOutcomes'>,
-  expanded: boolean,
-): ToolRowView {
-  const body = expanded ? toolExpandedBody(tool) : null
-  return { label: toolRowLabel(tool, expanded && !body?.code), body }
+export function toolIconKind(tools: ReadonlyArray<Pick<ToolTranscriptItem, 'toolName'>>): ToolIconKind {
+  if (tools.length === 0) return 'other'
+  const kind = toolGroupSummaryKind(tools)
+  if (kind !== 'other') return kind
+  const logos = new Set(tools.map((tool) => toolLogo(tool.toolName)))
+  return (logos.size === 1 ? logos.values().next().value : null) ?? 'other'
+}
+
+export function toolHasDetail(tool: ToolTranscriptItem): boolean {
+  return !!(
+    tool.input?.trim() || tool.errorHead || tool.toolInputKey || tool.report || tool.childCount
+    || tool.leftOut?.length || tool.secretOutcomes?.length || tool.images?.length || tool.audio?.length || tool.progress?.message
+  )
+}
+
+export function toolReplyText(tool: ToolTranscriptItem, includesError = true): string | null {
+  const lines: string[] = []
+  if (includesError && tool.errorHead) lines.push(tool.errorHead)
+  if (tool.secretOutcomes?.length) lines.push(secretReceiptText(secretReceiptRows(tool.secretOutcomes, tool.input ?? undefined)))
+  if (tool.leftOut) lines.push(...tool.leftOut)
+  for (const id of tool.children?.order ?? []) {
+    const child = tool.children?.items.get(id)
+    if (child?.kind === 'assistant' || child?.kind === 'user' || child?.kind === 'notice') lines.push(child.text)
+    if (child?.kind === 'tool') {
+      lines.push(child.toolName)
+      if (child.input) lines.push(child.input)
+      const reply = toolReplyText(child)
+      if (reply) lines.push(reply)
+    }
+  }
+  if (tool.report && tool.report !== lines.at(-1)) lines.push(tool.report)
+  return lines.join('\n\n') || null
+}
+
+export function toolCopyText(tool: ToolTranscriptItem, label: string): string {
+  return [label, toolFullDetail(tool), toolReplyText(tool, false)].filter((part): part is string => !!part).join('\n\n')
 }

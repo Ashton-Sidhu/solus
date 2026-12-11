@@ -59,7 +59,6 @@ export interface AppDesktopPorts {
   createTray(target: AppShortcutTarget, onClick: () => void): AppTrayHandle
   togglePopover(target: AppShortcutTarget, name: string, page: AppMenuBarPage): void
   closePopover(target: AppShortcutTarget): void
-  notify(notification: { title: string; body: string; onClick: () => void }): void
   readClipboard(): Promise<string>
   setOpenAtLogin(isOn: boolean): Promise<void>
   personOpensAtLogin(): boolean
@@ -80,7 +79,6 @@ interface RunningApp {
 }
 
 export function requestedAppPermissions(permission: string, mediaTypes: readonly string[] | undefined): AppDesktopPermission[] | null {
-  if (permission === 'notifications') return ['notifications']
   if (permission === 'clipboard-read') return ['clipboardRead']
   if (permission === 'display-capture') return ['systemAudio']
   if (permission !== 'media') return null
@@ -167,7 +165,6 @@ export class AppDesktop {
       camera: state('camera'),
       systemAudio: state('systemAudio'),
       clipboardRead: state('clipboardRead'),
-      notifications: state('notifications'),
     }
   }
 
@@ -280,7 +277,6 @@ export class AppDesktop {
       case 'floating': return this.floating(running, request.args.on)
       case 'window': return Promise.resolve(windowAction(window, request.args.action))
       case 'badge': return Promise.resolve(this.setBadge(running, request.args.count))
-      case 'notify': return this.notify(target, request.args)
       case 'clipboard-read': return this.ensure(target, 'clipboardRead').then(() => this.ports.readClipboard())
       case 'system-audio': return this.systemAudio(target)
     }
@@ -328,12 +324,6 @@ export class AppDesktop {
     return null
   }
 
-  private async notify(target: AppShortcutTarget, { title, body, route }: { title: string; body: string; route: string | null }): Promise<null> {
-    await this.ensure(target, 'notifications')
-    this.ports.notify({ title, body, onClick: () => this.openAt(target, route) })
-    return null
-  }
-
   private async registerShortcut(running: RunningApp, accelerator: string): Promise<string> {
     const problem = shortcutProblem(accelerator)
     if (problem) throw invalidInput(problem)
@@ -377,16 +367,6 @@ export class AppDesktop {
   private setFloating(running: RunningApp, isOn: boolean): void {
     running.isFloating = isOn
     this.ports.windowOf(running.target)?.setAlwaysOnTop(isOn)
-  }
-
-  private openAt(target: AppShortcutTarget, route: string | null): void {
-    const window = this.ports.windowOf(target)
-    if (!window) {
-      this.ports.openWindow(target, this.nameOf(target), { isHidden: false })
-      return
-    }
-    window.reveal()
-    if (route) window.send({ event: 'open-route', detail: { route } })
   }
 
 

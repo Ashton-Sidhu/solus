@@ -1,57 +1,42 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   descriptionDraftInForce,
   settleDescriptionSave,
   startDescriptionSave,
   type DescriptionDraft,
-} from "@t3tools/client-runtime/pull-request-editing";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { PullRequestDetail } from "@t3tools/contracts";
-import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
-import { AsyncResult } from "effect/reactivity";
+} from "@solus-mobile/features/prs/lib/description-draft";
+import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
+import { settle } from "@solus-mobile/lib/settle";
+import { setMarkdownTaskChecked } from "@solus-mobile/lib/shared/markdownTaskEdits";
+import type { PullRequest } from "@solus/contracts/providers";
 import { useGT } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import * as Dialog from "../../components/ui/Dialog";
-import { composerPullRequests } from "../../state/pull-requests";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
+import { solus } from "../../runtime";
+import { usePullRequestRef, type PullRequestParams } from "./pullRequestRef";
 import { m } from "../../i18n/messages";
 
 export function usePullRequestDescription(
   params: PullRequestParams,
-  pr: PullRequestDetail | null,
+  pr: PullRequest | null,
   canEdit: boolean,
 ) {
-  const target = pullRequestTarget(params);
+  const ref = usePullRequestRef(params);
   const gt = useGT();
-  const update = useAtomCommand(composerPullRequests.update, { reportFailure: false });
-  const refreshDetail = useAtomRefresh(composerPullRequests.detail(target));
-  const reading = useAtomValue(composerPullRequests.detailReadVersion(target));
-  const savesRunning = useRef(0);
   const [draft, setDraft] = useState<DescriptionDraft | null>(null);
-  const kept = descriptionDraftInForce(draft, pr?.url ?? "", reading);
+  const observedAt = pr ? Date.parse(pr.updatedAt) : undefined;
+  const kept = descriptionDraftInForce(draft, pr?.url ?? "", observedAt);
   if (kept !== draft) setDraft(kept);
   const body = kept?.body ?? pr?.body ?? "";
-  const save = async (detail: PullRequestDetail, next: string) => {
-    setDraft((current) =>
-      startDescriptionSave(current, { url: detail.url, observedAt: reading }, next),
-    );
-    savesRunning.current += 1;
-    const response = await update({ ...target, input: { ...target.input, body: next } });
-    savesRunning.current -= 1;
-    const saved = !AsyncResult.isFailure(response);
-    setDraft((current) => settleDescriptionSave(current, detail.url, saved));
-    if (AsyncResult.isFailure(response)) {
-      const cause = squashAtomCommandFailure(response);
+  const save = async (current: PullRequest, next: string) => {
+    setDraft((shown) => startDescriptionSave(shown, { url: current.url, observedAt }, next));
+    const result = await settle(() => solus.pullRequestActions.update(ref, { body: next }));
+    setDraft((shown) => settleDescriptionSave(shown, current.url, result.ok));
+    if (!result.ok) {
       Dialog.alert(
         gt("Could not save the description"),
-        cause instanceof Error
-          ? (errorDisplayMessage(cause, m) ?? cause.message)
-          : gt("Try again."),
+        errorDisplayMessage(result.error, m) ?? gt("Try again."),
       );
     }
-    if (savesRunning.current === 0) refreshDetail();
   };
   return {
     body,

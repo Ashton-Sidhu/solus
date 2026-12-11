@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { pages } from '@solus/client-core/sdk/solus-api'
 import { WORKSPACE_SESSION_IDS_MAX } from '@solus/contracts/solus-api/queries'
 import { sessionRecord } from '@solus/contracts/solus-api/records'
 import type { SessionShellRow } from '@solus/contracts/session-shell'
@@ -8,7 +9,7 @@ import { settleFor } from '@solus/contracts/session-state'
 import { selectPrewarmSessionIds, type HistoryPrewarm } from '../../execution/sessions/history-prewarm'
 import type { SessionShell, SessionShellReads } from '../events/session-shell'
 import type { SolusServer } from '../server'
-import { listSessionRows, readAutomationNames, readPinnedOutOfList, readSessionMarks, sessionApiClient } from './session-directory-handler'
+import { readAutomationNames, readPinnedOutOfList, readSessionMarks, sessionApiClient } from './session-directory-handler'
 
 type SessionMarks = Awaited<ReturnType<typeof readSessionMarks>>
 type AutomationNames = Awaited<ReturnType<typeof readAutomationNames>>
@@ -41,22 +42,19 @@ function shellRow(record: SessionRecord, facts: RowFactsIndex): SessionShellRow 
 export function sessionShellReads(server: SolusServer): SessionShellReads {
   return {
     async snapshot(caller) {
-      const client = sessionApiClient(server, caller)
+      const api = sessionApiClient(server, caller)
       const listing = (async () => {
         const records: SessionRecord[] = []
         const seen = new Set<string>()
-        let cursor: string | undefined
         let indexing = false
-        do {
-          const page = await listSessionRows(client, { includeWorktrees: 'true', order: 'activity', limit: 200, cursor })
+        for await (const page of pages(cursor => api.listSessions({ query: { includeWorktrees: true, order: 'activity', limit: 200, cursor, include: ['earlierProviders'] } }))) {
           indexing = page.indexing
           for (const item of page.items) {
             if (seen.has(item.id)) continue
             seen.add(item.id)
             records.push(sessionRecord(item))
           }
-          cursor = page.nextCursor ?? undefined
-        } while (cursor)
+        }
         return { records, seen, indexing }
       })()
       const [listed, folders, projects, marks, automations] = await Promise.all([
@@ -66,7 +64,7 @@ export function sessionShellReads(server: SolusServer): SessionShellReads {
         readSessionMarks(server, caller),
         readAutomationNames(server, caller),
       ])
-      const pinnedRecords = await readPinnedOutOfList(client, marks.pins.map(pin => pin.sessionId), listed.seen)
+      const pinnedRecords = await readPinnedOutOfList(api, marks.pins.map(pin => pin.sessionId), listed.seen)
       const indexedFacts = indexRowFacts(marks, automations)
       return {
         rows: [...listed.records, ...pinnedRecords].map(record => shellRow(record, indexedFacts)),
@@ -75,13 +73,13 @@ export function sessionShellReads(server: SolusServer): SessionShellReads {
     },
 
     async sessions(caller, sessionIds) {
-      const client = sessionApiClient(server, caller)
+      const api = sessionApiClient(server, caller)
       const marksRead = readSessionMarks(server, caller)
       void marksRead.catch(() => {})
       const records: SessionRecord[] = []
       for (let start = 0; start < sessionIds.length; start += WORKSPACE_SESSION_IDS_MAX) {
         const ids = sessionIds.slice(start, start + WORKSPACE_SESSION_IDS_MAX)
-        const page = await listSessionRows(client, { scope: 'all', sessionIds: ids.join(','), limit: ids.length })
+        const page = await api.listSessions({ query: { scope: 'all', sessionIds: [...ids], limit: ids.length, include: ['earlierProviders'] } })
         for (const item of page.items) records.push(sessionRecord(item))
       }
       const startedByAutomation = records.some(record => record.startedBy?.kind === 'automation')

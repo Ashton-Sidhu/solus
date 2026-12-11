@@ -1,8 +1,6 @@
-import { cutLineNoteStart } from "@t3tools/shared/diffCutLines";
+import { cutLineNoteStart } from "@solus-mobile/lib/source-control/diff-cut-lines";
 import type { NativeReviewDiffRow, NativeReviewDiffTheme } from "../diffs/nativeReviewDiffSurface";
 import type { NativeReviewDiffFile } from "../diffs/nativeReviewDiffTypes";
-import * as Arr from "effect/Array";
-import { pipe } from "effect/Function";
 import type { ResolvedMobileCodeSurface } from "../../lib/appearancePreferences";
 import { resolveHighlightLanguage } from "../../lib/highlightLanguage";
 import { type MobileThemeId, type MobileThemeVariables } from "../../lib/mobileTheme";
@@ -317,22 +315,19 @@ function trimWordDiffRanges(
   content: string,
   ranges: NonNullable<NativeReviewDiffRow["wordDiffRanges"]>,
 ): NonNullable<NativeReviewDiffRow["wordDiffRanges"]> {
-  return pipe(
-    ranges,
-    Arr.flatMap((range) => {
-      let start = Math.max(0, range.start);
-      let end = Math.min(content.length, range.end);
+  return ranges.flatMap((range) => {
+    let start = Math.max(0, range.start);
+    let end = Math.min(content.length, range.end);
 
-      while (start < end && /\s/.test(content[start] ?? "")) {
-        start += 1;
-      }
-      while (end > start && /\s/.test(content[end - 1] ?? "")) {
-        end -= 1;
-      }
+    while (start < end && /\s/.test(content[start] ?? "")) {
+      start += 1;
+    }
+    while (end > start && /\s/.test(content[end - 1] ?? "")) {
+      end -= 1;
+    }
 
-      return end > start ? [{ start, end }] : [];
-    }),
-  );
+    return end > start ? [{ start, end }] : [];
+  });
 }
 
 function nonWhitespaceLength(value: string) {
@@ -597,7 +592,7 @@ function buildCommentedNativeReviewDiffData(
     }
   }
   return {
-    rows: Arr.flatMap(prepared.fileRows, (file) =>
+    rows: prepared.fileRows.flatMap((file) =>
       insertFileComments(file, commentsByFilePath.get(file.filePath) ?? []),
     ),
     files: prepared.files,

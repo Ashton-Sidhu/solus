@@ -1,6 +1,11 @@
-import { Button } from "../../components/ui/Button";
-import deviceStreamScript from "@t3tools/mobile-device-stream";
+import type {
+  DeviceButton,
+  DeviceHostSummary,
+  DevicePlatform,
+  DeviceTarget,
+} from "@solus/contracts/device-types";
 import {
+  useEffect,
   useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
@@ -8,83 +13,54 @@ import {
   useState,
   type Ref,
 } from "react";
-import { decodeOptions, msg, useGT } from "gt-react-native";
-import { Platform, View } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 import { WebView } from "react-native-webview";
-import type { DeviceStreamStatus } from "@t3tools/client-runtime/device/stream";
 
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { solus as app } from "../../runtime";
 import { AppText } from "../../components/ui/AppText";
-import { m, type MessageResolver } from "../../i18n/messages";
-
+import { ControlPill } from "../../components/ui/ControlPill";
 import {
   deviceStreamBaseUrl,
   deviceStreamDocument,
   deviceStreamMessage,
   type DeviceStreamConfiguration,
 } from "./device-stream-document";
-
-function streamDetailText(detail: string, resolve: MessageResolver): string {
-  const options = decodeOptions(detail);
-  if (typeof options?.$_source !== "string") return detail;
-  const { $_source: source, ...variables } = options;
-  return resolve(
-    source,
-    Object.fromEntries(
-      Object.entries(variables).map(([key, value]) => [
-        key,
-        typeof value === "string" && !key.startsWith("$")
-          ? streamDetailText(value, resolve)
-          : value,
-      ]),
-    ),
-  );
-}
+import { deviceStreamSource } from "./device-stream-source.generated";
 
 export interface DeviceStreamRef {
-  home: () => void;
-  back: () => void;
-  appSwitcher: () => void;
-  rotate: () => void;
+  readonly press: (button: DeviceButton | "rotate") => void;
+  readonly type: (text: string) => void;
 }
 
-type NativeStreamBridge = {
+type DeviceStreamProps = {
   readonly ref?: Ref<DeviceStreamRef>;
-  readonly onUnauthorized: () => Promise<void>;
-  readonly onInputConnected: (connected: boolean) => Promise<void>;
+  readonly hostId: string;
+  readonly target: DeviceTarget;
+  readonly platform: DevicePlatform;
+  readonly kind: DeviceHostSummary["kind"];
+  readonly enabled: boolean;
+  readonly onTakeControl: () => Promise<boolean>;
+  readonly colors: DeviceStreamConfiguration["colors"];
+  readonly onStreamingChange: (streaming: boolean) => void;
 };
 
-export function DeviceStreamWebView({
-  ref,
-  ...props
-}: Omit<DeviceStreamConfiguration, "labels"> & NativeStreamBridge) {
-  const gt = useGT();
+export function DeviceStreamWebView({ ref, ...props }: DeviceStreamProps) {
   const [attempt, setAttempt] = useState(0);
   const processRetried = useRef(false);
   const configuration = JSON.stringify({
-    access: props.access,
     platform: props.platform,
-    deviceId: props.deviceId,
-    ...(props.serveSimOnly ? { serveSimOnly: true } : {}),
+    kind: props.kind,
     colors: props.colors,
-    labels: {
-      screen: props.platform === "ios" ? gt("iOS Simulator screen") : gt("Android Emulator screen"),
-      reconnectingControls: gt("Reconnecting device controls..."),
-    },
   } satisfies DeviceStreamConfiguration);
   return (
     <DeviceStreamDocumentView
       key={`${attempt}:${configuration}`}
+      {...props}
       ref={ref}
       configuration={configuration}
-      baseUrl={deviceStreamBaseUrl(Platform.OS, props.platform, props.access.httpBase)}
-      background={props.colors.background}
-      onUnauthorized={props.onUnauthorized}
-      onInputConnected={props.onInputConnected}
       onRetry={() => {
         processRetried.current = false;
-        setAttempt((attempt) => attempt + 1);
-        void props.onUnauthorized();
+        setAttempt((current) => current + 1);
       }}
       onStreaming={() => {
         processRetried.current = false;
@@ -92,8 +68,7 @@ export function DeviceStreamWebView({
       onRecoverProcess={() => {
         if (processRetried.current) return false;
         processRetried.current = true;
-        setAttempt((attempt) => attempt + 1);
-        void props.onUnauthorized();
+        setAttempt((current) => current + 1);
         return true;
       }}
     />
@@ -102,29 +77,31 @@ export function DeviceStreamWebView({
 
 function DeviceStreamDocumentView({
   ref,
+  hostId,
+  target,
+  platform,
+  kind,
+  enabled,
+  onTakeControl,
+  colors,
   configuration,
-  baseUrl,
-  background,
-  onUnauthorized,
-  onInputConnected,
+  onStreamingChange,
   onRetry,
   onStreaming,
   onRecoverProcess,
-}: NativeStreamBridge & {
+}: DeviceStreamProps & {
   readonly configuration: string;
-  readonly baseUrl: string;
-  readonly background: string;
   readonly onRetry: () => void;
   readonly onStreaming: () => void;
   readonly onRecoverProcess: () => boolean;
 }) {
   const webView = useRef<WebView<object>>(null);
-  const gt = useGT();
   const active = useRef(false);
   const failed = useRef(false);
   const bootstrapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [status, setStatus] = useState<DeviceStreamStatus>("connecting");
+  const [status, setStatus] = useState<"connecting" | "streaming" | "error">("connecting");
   const [error, setError] = useState<string | null>(null);
+  const inject = (script: string) => webView.current?.injectJavaScript(`${script}; true;`);
   const clearBootstrapTimer = () => {
     if (bootstrapTimer.current === null) return;
     clearTimeout(bootstrapTimer.current);
@@ -134,55 +111,45 @@ function DeviceStreamDocumentView({
     if (!active.current || failed.current) return;
     failed.current = true;
     clearBootstrapTimer();
-    void onInputConnected(false);
-    webView.current?.injectJavaScript("window.T3DeviceStream?.stop(); true;");
+    onStreamingChange(false);
+    inject("window.SolusDeviceStream?.stop()");
     setError(message);
     setStatus("error");
   };
   const bootstrapTimedOut = useEffectEvent(() =>
-    fail(m(msg("Device viewer could not start. Reconnect to try again."))),
+    fail("Device viewer could not start. Reconnect to try again."),
   );
-  const resetInput = useEffectEvent(() => void onInputConnected(false));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the bootstrap timeout and stops the WebView device stream when this view unmounts
+  const streamEnded = useEffectEvent(() => onStreamingChange(false));
   useLayoutEffect(() => {
     active.current = true;
-    resetInput();
     const view = webView.current;
     bootstrapTimer.current = setTimeout(bootstrapTimedOut, 15_000);
     return () => {
       if (bootstrapTimer.current !== null) clearTimeout(bootstrapTimer.current);
       bootstrapTimer.current = null;
       active.current = false;
-      view?.injectJavaScript("window.T3DeviceStream?.stop(); true;");
-      resetInput();
+      view?.injectJavaScript("window.SolusDeviceStream?.stop(); true;");
+      streamEnded();
     };
   }, []);
-  const source = {
-    html: deviceStreamDocument(
-      configuration,
-      deviceStreamScript,
-      gt("Device viewer stopped unexpectedly."),
-    ),
-    baseUrl,
-  };
-  const command = (button: keyof DeviceStreamRef) => {
-    webView.current?.injectJavaScript(
-      `window.T3DeviceStream?.command(${JSON.stringify(button)}); true;`,
-    );
-  };
+  useEffect(() => {
+    inject(`window.SolusDeviceStream?.enabled(${JSON.stringify(enabled)})`);
+  }, [enabled]);
+  const [source] = useState(() => ({
+    html: deviceStreamDocument(configuration, deviceStreamSource),
+    baseUrl: deviceStreamBaseUrl(Platform.OS, { platform, kind }, app.devices.httpBaseOf(hostId)),
+  }));
   useImperativeHandle(ref, () => ({
-    home: () => command("home"),
-    back: () => command("back"),
-    appSwitcher: () => command("appSwitcher"),
-    rotate: () => command("rotate"),
+    press: (button) => inject(`window.SolusDeviceStream?.command(${JSON.stringify(button)})`),
+    type: (text) => inject(`window.SolusDeviceStream?.text(${JSON.stringify(text)})`),
   }));
   const processTerminated = () => {
     if (!active.current || failed.current) return;
-    void onInputConnected(false);
-    if (!onRecoverProcess()) fail(m(msg("Device viewer stopped. Reconnect to try again.")));
+    onStreamingChange(false);
+    if (!onRecoverProcess()) fail("Device viewer stopped. Reconnect to try again.");
   };
   return (
-    <View className="flex-1" style={{ backgroundColor: background }}>
+    <View className="flex-1" style={{ backgroundColor: colors.background }}>
       <WebView<object>
         ref={webView}
         source={source}
@@ -193,9 +160,12 @@ function DeviceStreamDocumentView({
         allowUniversalAccessFromFileURLs
         contentInsetAdjustmentBehavior="never"
         setSupportMultipleWindows={false}
-        style={{ flex: 1, backgroundColor: background }}
-        onError={() => fail(m(msg("Device viewer could not load. Reconnect to try again.")))}
-        onHttpError={() => fail(m(msg("Device viewer could not load. Reconnect to try again.")))}
+        allowsInlineMediaPlayback
+        mediaPlaybackRequiresUserAction={false}
+        style={{ flex: 1, backgroundColor: colors.background }}
+        onLoad={() => inject(`window.SolusDeviceStream?.enabled(${JSON.stringify(enabled)})`)}
+        onError={() => fail("Device viewer could not load. Reconnect to try again.")}
+        onHttpError={() => fail("Device viewer could not load. Reconnect to try again.")}
         onContentProcessDidTerminate={processTerminated}
         onRenderProcessGone={processTerminated}
         onShouldStartLoadWithRequest={(request) =>
@@ -204,40 +174,51 @@ function DeviceStreamDocumentView({
         onMessage={(event) => {
           if (!active.current || failed.current) return;
           const message = deviceStreamMessage(event.nativeEvent.data);
-          if (message?.type === "unauthorized") void onUnauthorized();
-          else if (message?.type === "input") void onInputConnected(message.connected);
-          else if (message?.type === "retry") onRetry();
-          else if (message?.type === "status") {
-            clearBootstrapTimer();
-            if (message.status === "error")
-              fail(
-                message.detail === undefined
-                  ? m(msg("Device stream failed."))
-                  : streamDetailText(message.detail, m),
-              );
-            else {
-              setStatus(message.status);
-              if (message.status === "streaming") onStreaming();
-            }
+          if (message === null) return;
+          if (message.type === "control") {
+            void onTakeControl().then(
+              (granted) =>
+                inject(
+                  granted
+                    ? "window.SolusDeviceStream?.enabled(true)"
+                    : "window.SolusDeviceStream?.controlRefused()",
+                ),
+              () => inject("window.SolusDeviceStream?.controlRefused()"),
+            );
+            return;
           }
+          if (message.type === "url") {
+            const { requestId } = message;
+            void app.devices.streamUrl(hostId, target).then(
+              (url) => inject(`window.SolusDeviceStream?.url(${requestId},${JSON.stringify(url)})`),
+              () => inject(`window.SolusDeviceStream?.url(${requestId},null)`),
+            );
+            return;
+          }
+          if (message.status !== "connecting") clearBootstrapTimer();
+          if (message.status === "error") {
+            fail(message.detail ?? "Device stream failed.");
+            return;
+          }
+          setStatus(message.status);
+          onStreamingChange(message.status === "streaming");
+          if (message.status === "streaming") onStreaming();
         }}
       />
       {status !== "streaming" ? (
         <View
           className="absolute inset-0 items-center justify-center gap-4 px-6"
-          style={{ backgroundColor: background }}
+          style={{ backgroundColor: colors.background }}
         >
-          {status === "connecting" ? <AppActivityIndicator colorClassName="accent-icon" /> : null}
+          {status === "connecting" ? <ActivityIndicator colorClassName="accent-icon" /> : null}
           <AppText
             accessibilityLiveRegion="polite"
             className="text-center text-sm text-foreground-muted"
           >
-            {status === "error" ? error : gt("Connecting to device...")}
+            {status === "error" ? error : "Connecting to device..."}
           </AppText>
           {status === "error" ? (
-            <View className="items-center">
-              <Button label={gt("Reconnect")} tone="secondary" onPress={onRetry} />
-            </View>
+            <ControlPill variant="pill" label="Reconnect" onPress={onRetry} />
           ) : null}
         </View>
       ) : null}

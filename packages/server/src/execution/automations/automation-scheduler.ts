@@ -20,13 +20,13 @@ let ticking = false
 let lastCleanupAt = 0
 let lastRetentionDays: number | undefined
 
-function cleanUpArchives(): void {
+async function cleanUpArchives(): Promise<void> {
   const retentionDays = getHostConfig().config.archivedAutomationRetentionDays
   const now = Date.now()
   if (now - lastCleanupAt < CLEANUP_EVERY_MS && retentionDays === lastRetentionDays) return
   lastCleanupAt = now
   lastRetentionDays = retentionDays
-  deleteExpiredArchivedAutomations(retentionDays, new Date(now), hasActiveRun)
+  await deleteExpiredArchivedAutomations(retentionDays, new Date(now), hasActiveRun)
 }
 
 function arm(retryLater = false): void {
@@ -55,7 +55,7 @@ async function tick(): Promise<void> {
   ticking = true
   let failed = false
   try {
-    cleanUpArchives()
+    await cleanUpArchives()
     const due = await claimDueAutomations(new Date(), hasActiveRun)
     for (const a of due) {
       log.info('automation_scheduled_fire', { automationId: a.id, automationName: a.name, triggerType: a.trigger.type })

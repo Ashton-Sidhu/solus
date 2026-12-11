@@ -1,12 +1,11 @@
-import { fileBasename } from "@t3tools/shared/path";
-import { fileLinkLabel } from "@t3tools/shared/fileLinks";
+import { fileBasename } from "@solus-mobile/lib/shared/path";
+import { fileLinkLabel } from "@solus-mobile/lib/shared/fileLinks";
 import {
-  inlineCodeFilePathCandidate,
   normalizeMarkdownLinkDestination,
   parseMarkdownFileLink,
-} from "@t3tools/shared/markdownLinks";
-import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
-import { videoMimeType } from "@t3tools/shared/video";
+} from "@solus-mobile/lib/shared/markdownLinks";
+import { parseThreadLinkHref } from "@solus-mobile/lib/shared/threadLinks";
+import { videoMimeType } from "@solus-mobile/lib/shared/video";
 
 import type { MARKDOWN_FILE_ICON_SOURCES } from "./markdownFileIcons.generated";
 
@@ -286,11 +285,3 @@ export function resolveMarkdownLinkPresentation(href: string): MarkdownLinkPrese
   };
 }
 
-export function resolveMarkdownInlineCodePresentation(
-  content: string,
-): Extract<MarkdownLinkPresentation, { readonly kind: "file" }> | null {
-  const candidate = inlineCodeFilePathCandidate(content);
-  if (candidate === null) return null;
-  const presentation = resolveMarkdownLinkPresentation(candidate);
-  return presentation.kind === "file" ? presentation : null;
-}

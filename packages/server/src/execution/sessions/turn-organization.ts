@@ -1,5 +1,5 @@
 import { encodePathAsFolder, type AgentId, type SessionCtx } from '@solus/contracts/types'
-import type { WorkspaceSessionAdmissionRequest } from '@solus/contracts/solus-api'
+import type { WorkspaceAdmitSession } from '@solus/contracts/solus-api'
 import { isHostOwner, LOCAL_ORGANIZATION_ID, type Principal } from '../../admission/principal'
 import { ANY_ORGANIZATION } from '../../admission/principal'
 import { assignSessionOrganization, getSessionRecord, isOrganizationWork } from '../../data/sessions/session-records'
@@ -27,7 +27,7 @@ export interface DelegationPort {
   presented(userId: string): Promise<void>
 }
 
-type AdmittedRecord = NonNullable<WorkspaceSessionAdmissionRequest['record']>
+type AdmittedRecord = NonNullable<WorkspaceAdmitSession['record']>
 
 export interface TurnOrganizationDeps {
   delegations?: DelegationPort

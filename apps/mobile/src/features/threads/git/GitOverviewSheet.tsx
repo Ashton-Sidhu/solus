@@ -2,21 +2,20 @@ import { Linking } from "react-native";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { FilePreviewLoading } from "../../files/FilePreviewFeedback";
 import type { ConversationController } from "@solus-mobile/features/conversation/conversation-controller";
-import { useSessionController } from "../../../solus/use-session-controller";
-import { useCheckoutGit, useCheckoutGitTarget } from "../../../solus/CheckoutGit";
-import { sessionFolderActions, sessionFolderMark } from "../../../solus/session-repositories";
-import { useHostSettingsRead } from "../../../solus/use-host-settings-read";
+import { useSessionController } from "../use-session-controller";
+import { useCheckoutGit, useCheckoutGitTarget } from "./CheckoutGit";
+import { solus } from "../../../runtime";
+import { sessionFolderActions, sessionFolderMark } from "./session-repositories";
 import { ThreadRepositoryRows } from "./ThreadRepositoryRows";
-import type { HostApi } from "@solus/client-core/host-api";
+import { useHostQuery } from "@solus-mobile/app/use-host-query";
+import type { GitActionInput } from "@solus-mobile/features/git/checkout-git";
 import { isTaskFolderPath, type SessionFolder } from "@solus/contracts/projects";
 import * as Dialog from "../../../components/ui/Dialog";
 import {
-  type GitActionRequestInput,
   buildMenuItems,
   getGitActionDisabledReason,
   requiresDefaultBranchConfirmation,
-} from "@t3tools/client-runtime/state/vcs";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+} from "./git-actions";
 import {
   CommonActions,
   StackActions,
@@ -41,7 +40,7 @@ import {
   gitRepositoryRouteParams,
   type GitRepositoryRouteParams,
   type GitRepositoryTarget,
-} from "../../../state/thread-git-target";
+} from "./git-repository-target";
 import { menuItemIconName, statusSummary } from "./gitSheetComponents";
 
 type GitOverviewSheetProps = StaticScreenProps<
@@ -60,7 +59,6 @@ export function GitOverviewSheet(props: GitOverviewSheetProps) {
   const gt = useGT();
   const controller = useSessionController(props.route.params);
   const isBlankLink = environmentId.trim().length === 0 || threadId.trim().length === 0;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pops the navigator when the route link names a blank environment or thread
   useEffect(() => {
     if (isBlankLink) navigation.goBack();
   }, [isBlankLink, navigation]);
@@ -156,16 +154,13 @@ function isolatedWorktreePath(folder: SessionFolder | undefined): string | null 
   return folder && sessionFolderMark(folder) === "worktree" ? folder.path : null;
 }
 
-function LinkedFolderNotice(props: { readonly environmentId: string; readonly cwd: string }) {
+function LinkedFolderNotice(props: { readonly hostId: string; readonly cwd: string }) {
   const gt = useGT();
-  const { cwd } = props;
-  const isInTaskFolder = isTaskFolderPath(cwd);
-  const taskFolder = useHostSettingsRead(
-    props.environmentId,
-    useCallback(
-      async (api: HostApi) => (isInTaskFolder ? api.taskFolderOf(cwd) : null),
-      [isInTaskFolder, cwd],
-    ),
+  const taskFolder = useHostQuery(
+    solus.git.taskFolders,
+    isTaskFolderPath(props.cwd)
+      ? solus.git.taskFolders.key(props.hostId, { path: props.cwd })
+      : null,
   );
   if (!taskFolder.data || taskFolder.data.primaryIsWorktree) return null;
   return (
@@ -189,18 +184,33 @@ function GitOverviewSheetContent(
   const closeInspectorSheet = use(InspectorSheetContext);
   const presentRoute = (present: () => void) =>
     closeInspectorSheet ? closeInspectorSheet(present) : present();
-  const environmentId = EnvironmentId.make(props.route.params.environmentId);
-  const threadId = ThreadId.make(props.route.params.threadId);
+  const environmentId = props.route.params.environmentId;
+  const threadId = props.route.params.threadId;
   const { controller } = props;
+  const openRepository = useCallback(
+    (repository: GitRepositoryTarget) => {
+      const present = () =>
+        navigation.dispatch(
+          StackActions.push("GitOverview", {
+            environmentId: String(environmentId),
+            threadId: String(threadId),
+            ...gitRepositoryRouteParams(repository),
+          }),
+        );
+      if (closeInspectorSheet) closeInspectorSheet(present);
+      else present();
+    },
+    [closeInspectorSheet, navigation, environmentId, threadId],
+  );
   const target = useCheckoutGitTarget(controller, props.route.params);
   const { repository, folder } = target;
   const repositoryParams = gitRepositoryRouteParams(repository);
   const git = useCheckoutGit(controller, target.cwd, target);
   const currentBranchLabel =
-    git.repositoryStatus?.refName ??
-    (git.repositoryStatus?.isRepo
+    git.status?.refName ??
+    (git.status?.isRepo
       ? gt("Detached HEAD")
-      : git.error || git.repositoryStatus
+      : git.error || git.status
         ? gt("Git unavailable")
         : gt("Loading branches…"));
   const { isDismissed, setLinked } = git.pullRequest;
@@ -212,7 +222,7 @@ function GitOverviewSheetContent(
   const busy = git.busy,
     canWriteSourceControl = git.canWrite,
     canChangeThreadBranch = git.canWrite && controller.canChooseStart;
-  const isRepo = !!git.repositoryStatus?.isRepo,
+  const isRepo = !!git.status?.isRepo,
     hasPrimaryRemote = !!git.status?.hasPrimaryRemote;
   const menuItems = git.status?.isRepo
     ? buildMenuItems(git.status, busy, hasPrimaryRemote, m).filter((item) => !isDismissed || item.kind !== "open_pr")
@@ -225,7 +235,9 @@ function GitOverviewSheetContent(
     disabledReason:
       !canWriteSourceControl && item.kind !== "open_pr"
         ? gt("This connection cannot change source control.")
-        : getGitActionDisabledReason(
+        : item.disabled && git.work?.phase
+          ? git.work.phase
+          : getGitActionDisabledReason(
             {
               item,
               gitStatus: git.status,
@@ -242,7 +254,7 @@ function GitOverviewSheetContent(
     Linking.openURL(git.status.pr.url).catch((error) =>
       Dialog.alert(gt("Could not open pull request"), String(error)),
     );
-  const runActionWithPrompt = (input: GitActionRequestInput) => {
+  const runActionWithPrompt = (input: GitActionInput) => {
     if (
       git.status?.refName &&
       requiresDefaultBranchConfirmation(input.action, git.status.isDefaultRef)
@@ -271,8 +283,8 @@ function GitOverviewSheetContent(
       await runActionWithPrompt({ action: "push" });
       return;
     }
-    if (item.dialogAction === "create_pr") {
-      await runActionWithPrompt({ action: "create_pr" });
+    if (item.dialogAction === "create_pull_request") {
+      await runActionWithPrompt({ action: "create_pull_request" });
     }
   };
 
@@ -445,21 +457,10 @@ function GitOverviewSheetContent(
             />
           </ListSection>
           <ThreadRepositoryRows
-            threadRef={{ environmentId, threadId }}
             controller={controller}
-            onOpen={(section) =>
-              presentRoute(() =>
-                navigation.dispatch(
-                  StackActions.push("GitOverview", {
-                    environmentId: String(environmentId),
-                    threadId: String(threadId),
-                    ...gitRepositoryRouteParams(section),
-                  }),
-                ),
-              )
-            }
+            onOpen={openRepository}
           />
-          <LinkedFolderNotice environmentId={environmentId} cwd={controller.run.workingDirectory} />
+          <LinkedFolderNotice hostId={controller.hostId} cwd={controller.run.workingDirectory} />
         </>
       )}
       {currentWorktreePath ? (
