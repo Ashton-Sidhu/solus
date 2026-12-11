@@ -74,7 +74,6 @@
     dictation?: boolean;
     micPlacement?: "inside" | "beside";
     maxHeight?: number;
-    scrollMarginBottom?: number;
     enterInsertsNewline?: boolean;
     referenceChips?: boolean;
     referenceKinds?: ReadonlySet<ReferenceToken["kind"]>;
@@ -108,7 +107,6 @@
     dictation,
     micPlacement = "inside",
     maxHeight = 140,
-    scrollMarginBottom = 0,
     enterInsertsNewline = false,
     referenceChips = false,
     referenceKinds,
@@ -270,7 +268,6 @@
       history(),
       drawSelection({ drawRangeCursor: false }),
       EditorView.lineWrapping,
-      EditorView.scrollMargins.of(() => ({ bottom: scrollMarginBottom })),
       new LanguageSupport(markdownLanguage, pasteURLAsLink),
       syntaxHighlighting(composerHighlightStyle),
       editorTheme,

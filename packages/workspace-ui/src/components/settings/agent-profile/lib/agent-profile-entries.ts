@@ -11,7 +11,7 @@ import {
 } from '@solus/contracts/agent-profile'
 import { integrationSlug, type Integration, type IntegrationAuth, type IntegrationConnection } from '@solus/contracts/integration-types'
 import type { SeatProvider } from '@solus/contracts/seats'
-import type { AgentMetadata, RemoteSkill } from '@solus/contracts/types'
+import type { AgentId, AgentMetadata, RemoteSkill } from '@solus/contracts/types'
 import type { AgentProfileConflict } from '@solus/client-core/agent-profile-sync'
 import { IntegrationLabels } from '../../lib/integration-labels'
 
@@ -180,6 +180,7 @@ export function agentProfileSearchWords(entries: AgentProfile): string[] {
 
 
 export interface ModelInstructionGroup {
+  provider: AgentId
   agentLabel: string
   models: Array<{ id: string; label: string }>
 }
@@ -192,7 +193,30 @@ export function modelInstructionGroups(agents: readonly AgentMetadata[], metadat
     if (current.available !== true) continue
     const models = current.models.filter((model) => !seen.has(model.id))
     for (const model of models) seen.add(model.id)
-    if (models.length > 0) groups.push({ agentLabel: current.label, models })
+    if (models.length > 0) groups.push({ provider: agent.id, agentLabel: current.label, models })
   }
   return groups
+}
+
+export interface ModelInstructionRow {
+  id: string
+  label: string
+  provider: AgentId | null
+  hasInstructions: boolean
+}
+
+export function modelsWithInstructions(
+  groups: readonly ModelInstructionGroup[],
+  instructions: Record<string, string>,
+  isInEdit: (modelId: string) => boolean,
+): ModelInstructionRow[] {
+  const hasText = (modelId: string) => !!instructions[modelId]?.trim()
+  const offered = groups.flatMap((group) => group.models.map((model) => ({ ...model, provider: group.provider })))
+  const offeredIds = new Set(offered.map((model) => model.id))
+  const notOffered = Object.keys(instructions)
+    .filter((modelId) => !offeredIds.has(modelId))
+    .map((modelId) => ({ id: modelId, label: modelId, provider: null }))
+  return [...offered, ...notOffered]
+    .filter((model) => hasText(model.id) || isInEdit(model.id))
+    .map((model) => ({ ...model, hasInstructions: hasText(model.id) }))
 }

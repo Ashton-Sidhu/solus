@@ -1,6 +1,6 @@
 <script lang="ts">
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
-  import type { WorkerModelSelection } from "@solus/contracts/settings";
+  import { MAX_INSTRUCTIONS, type WorkerModelSelection } from "@solus/contracts/settings";
   import { Switch } from "../ui/switch";
   import SessionChip from "../pickers/SessionChip.svelte";
   import {
@@ -8,11 +8,11 @@
     type PickerSelection,
   } from "../pickers/lib/picker-selection";
   import { getAgentContext, getSettingsContext } from "../../contexts";
-  import { requestInputFocus } from "../../lib/inputFocus";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import { managedSetting } from "./policy/managed-setting.svelte";
-  import EditorField from "../code-editor/EditorField.svelte";
+  import SavedTextField from "../code-editor/SavedTextField.svelte";
+  import { savedOrProblem } from "./lib/unsaved-settings";
   import {
     workerModelAgents,
     workerModelFor,
@@ -71,17 +71,6 @@
     if (fallbackModel) theme.setPersonal("fallbackModel", fallbackModel);
   }
 
-  let delegationInstructionsDraft = $state("");
-  $effect(() => {
-    delegationInstructionsDraft = theme.delegationInstructions;
-  });
-
-  function commitDelegationInstructions() {
-    if (delegationInstructionsDraft !== theme.delegationInstructions) {
-      theme.setPersonal("delegationInstructions", delegationInstructionsDraft);
-    }
-    requestInputFocus();
-  }
 </script>
 
 <SettingsSection
@@ -152,11 +141,13 @@
     visible={isVisible("delegation-instructions")}
   >
     {#snippet body()}
-      <EditorField language="markdown"
+      <SavedTextField
+        draftKey="settings/delegation-instructions"
+        language="markdown"
         label="Delegation instructions"
-        value={delegationInstructionsDraft}
-        onChange={(text) => (delegationInstructionsDraft = text)}
-        onBlur={commitDelegationInstructions}
+        value={theme.delegationInstructions}
+        onSave={(text) => savedOrProblem(theme.setPersonal("delegationInstructions", text))}
+        maxLength={MAX_INSTRUCTIONS}
         placeholder="Send frontend work to Claude Opus and backend work to Codex. Ask before you start more than three workers."
       />
     {/snippet}

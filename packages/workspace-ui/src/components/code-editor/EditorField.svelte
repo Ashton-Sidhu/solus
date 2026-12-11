@@ -3,6 +3,7 @@
   import { Dialog } from "bits-ui";
   import type { CompletionSource } from "@codemirror/autocomplete";
   import {
+    Check as CheckIcon,
     CircleAlert as ProblemIcon,
     Lock as LockIcon,
     Maximize2 as ExpandIcon,
@@ -10,17 +11,14 @@
     X as XIcon,
   } from "@lucide/svelte";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
-  import { PAGE_PILL_GROUP } from "../../lib/page-chrome";
   import { Button } from "../ui/button";
   import CopyButton from "../ui/CopyButton.svelte";
   import PlainTextEditor from "../ui/plain-text-editor/plain-text-editor.svelte";
   import CodeEditor from "./CodeEditor.svelte";
-  import { FIELD_CONTROLS_HEIGHT } from "./lib/code-editor-theme";
   import type { CodeProblem } from "./lib/code-marks";
   import {
     lengthStatus,
     shownFieldStatus,
-    wordsLabel,
     type EditorFieldLanguage,
     type EditorFieldStatus,
   } from "./lib/editor-field";
@@ -37,10 +35,11 @@
     problems?: readonly CodeProblem[];
     complete?: CompletionSource;
     autofocus?: boolean;
-    onBlur?: () => void;
     onSubmit?: () => void;
     onCancel?: () => void;
-    heading?: Snippet;
+    showsLabel?: boolean;
+    hasUnsavedText?: boolean;
+    notice?: string | null;
     actions?: Snippet;
     testId?: string;
   }
@@ -57,42 +56,46 @@
     problems = [],
     complete,
     autofocus = false,
-    onBlur,
     onSubmit,
     onCancel,
-    heading,
+    showsLabel = false,
+    hasUnsavedText = false,
+    notice = null,
     actions,
     testId,
   }: Props = $props();
 
   const isReadOnly = $derived(!onChange);
-  const isProse = $derived(language === "markdown");
   const shownStatus = $derived(shownFieldStatus(status, lengthStatus(value.length, maxLength)));
-  const words = $derived(isProse ? wordsLabel(value) : null);
 
-  let isFocused = $state(false);
-  let cursor = $state<{ line: number; column: number } | null>(null);
+  let isActive = $state(false);
+  let isPointerDown = false;
   let expanded = $state(false);
   let inlineEditor = $state<{ focus(): void } | null>(null);
   let dialogEditor = $state<{ focus(): void } | null>(null);
+
+  const showsBar = $derived(isReadOnly || isActive || hasUnsavedText || !!shownStatus || !!notice);
 
   export function focus(): void {
     inlineEditor?.focus();
   }
 
+  export function collapse(): void {
+    expanded = false;
+  }
+
   onMount(() => {
-    if (autofocus && isProse) inlineEditor?.focus();
+    if (autofocus && language === "markdown") inlineEditor?.focus();
   });
 
   function leave(event: FocusEvent & { currentTarget: HTMLElement }) {
-    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-    isFocused = false;
-    if (!expanded) onBlur?.();
-  }
-
-  function setExpanded(next: boolean) {
-    expanded = next;
-    if (!next) onBlur?.();
+    const field = event.currentTarget;
+    if (event.relatedTarget instanceof Node && field.contains(event.relatedTarget)) return;
+    if (!isPointerDown) {
+      isActive = false;
+      return;
+    }
+    window.addEventListener("click", () => { isActive = field.contains(document.activeElement); }, { once: true });
   }
 
   function submitKey(event: KeyboardEvent) {
@@ -111,111 +114,124 @@
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => expanded });
 </script>
 
+<svelte:window
+  onpointerdowncapture={() => (isPointerDown = true)}
+  onpointerupcapture={() => (isPointerDown = false)}
+  onpointercancelcapture={() => (isPointerDown = false)}
+/>
+
+{#snippet expandButton()}
+  <Button
+    variant="ghost"
+    size="sm"
+    aria-label="Expand {label}"
+    class="text-muted-foreground pointer-coarse:min-h-11"
+    onpointerdown={(event) => event.preventDefault()}
+    onclick={() => (expanded = true)}
+  >
+    <ExpandIcon aria-hidden="true" />
+    Expand
+  </Button>
+{/snippet}
+
+{#snippet fieldNote()}
+  <div class="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] leading-[1.45] text-(--solus-text-secondary)">
+    {#if shownStatus}
+      <span
+        role={shownStatus.tone === "problem" ? "alert" : "status"}
+        class={["flex min-w-0 items-start gap-1.5 tabular-nums", shownStatus.tone === "problem" ? "text-destructive" : "text-(--warning)"]}
+      >
+        {#if shownStatus.tone === "problem"}
+          <ProblemIcon size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
+        {:else}
+          <WarningIcon size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
+        {/if}
+        <span class="min-w-0 text-pretty wrap-anywhere">{shownStatus.text}</span>
+      </span>
+    {:else if isReadOnly}
+      <LockIcon size={13} class="shrink-0" aria-hidden="true" />
+      <span class="min-w-0 text-pretty">{readOnlyReason}</span>
+    {:else if notice}
+      <span role="status" class="flex items-center gap-1.5"><CheckIcon size={14} class="shrink-0" aria-hidden="true" />{notice}</span>
+    {/if}
+  </div>
+{/snippet}
+
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   role="group"
+  aria-label={label}
   data-testid={testId}
-  class={[
-    "group/editor-field relative flex min-w-0 flex-col overflow-hidden rounded-lg border transition-[border-color,box-shadow]",
-    isReadOnly
-      ? "border-(--solus-tool-border) bg-(--wash-1)"
-      : "bg-white focus-within:shadow-[0_0_0_0.125rem_color-mix(in_srgb,var(--solus-accent)_30%,transparent)] dark:bg-input/30",
-    !isReadOnly && (shownStatus?.tone === "problem" ? "border-destructive" : "border-input focus-within:border-(--solus-accent)"),
-  ]}
-  onfocusin={() => (isFocused = true)}
+  class="flex min-w-0 flex-col gap-2"
+  onfocusin={() => (isActive = true)}
   onfocusout={leave}
   onkeydowncapture={submitKey}
   onkeydown={cancelKey}
 >
-  {#if heading}
-    <div class="flex min-w-0 px-4 pt-3">{@render heading()}</div>
-  {/if}
-
-  {#if language === "markdown"}
-    <PlainTextEditor
-      bind:this={inlineEditor}
-      {value}
-      onValueChange={(next) => onChange?.(next)}
-      disabled={isReadOnly}
-      ariaLabel={label}
-      enterInsertsNewline
-      hidePlaceholderOnFocus
-      maxHeight={264}
-      scrollMarginBottom={FIELD_CONTROLS_HEIGHT}
-      dictation={!isReadOnly}
-      {placeholder}
-      class="px-4 [--plain-editor-font-size:var(--text-workspace-chrome)] [--plain-editor-line-height:1.5] {heading ? '[--plain-editor-padding:0.25rem_0_2.25rem]' : '[--plain-editor-padding:0.75rem_0_2.25rem]'} [&_.cm-content]:![min-height:4.5rem] [&_.cm-content]:![font-weight:400] [&_.cm-placeholder]:text-workspace-chrome"
-    />
-  {:else}
-    <CodeEditor
-      bind:this={inlineEditor}
-      {value}
-      {onChange}
-      readOnly={isReadOnly}
-      {autofocus}
-      {language}
-      size="field"
-      ariaLabel={label}
-      {placeholder}
-      {complete}
-      {problems}
-      onCursor={(line, column) => (cursor = { line, column })}
-    />
+  {#if showsLabel}
+    <div class="flex min-h-7 items-center justify-between gap-3">
+      <span class="text-[13px] font-medium text-foreground">{label}</span>
+      {@render expandButton()}
+    </div>
   {/if}
 
   <div
     class={[
-      PAGE_PILL_GROUP,
-      "absolute right-1.5 bottom-1.5 z-10 max-w-[calc(100%-0.75rem)] min-w-0 text-chrome-dense text-(--solus-text-tertiary) transition-opacity duration-150 motion-reduce:transition-none",
-      !shownStatus && !isReadOnly && "opacity-0 group-focus-within/editor-field:opacity-100 group-hover/editor-field:opacity-100 pointer-coarse:opacity-100",
+      "min-w-0 overflow-hidden rounded-lg border transition-[border-color,box-shadow]",
+      isReadOnly
+        ? "border-(--solus-tool-border) bg-(--wash-1)"
+        : "bg-(--solus-form-input-bg) focus-within:shadow-[0_0_0_0.125rem_color-mix(in_srgb,var(--solus-accent)_30%,transparent)]",
+      !isReadOnly && (shownStatus?.tone === "problem" ? "border-destructive" : "border-input focus-within:border-(--solus-accent)"),
     ]}
   >
-    {#if isReadOnly}
-      <span class="flex min-w-0 items-center gap-1 pr-1 pl-2">
-        <LockIcon size={12} class="shrink-0" aria-hidden="true" />
-        <span class="truncate">{readOnlyReason}</span>
-      </span>
+    {#if language === "markdown"}
+      <PlainTextEditor
+        bind:this={inlineEditor}
+        {value}
+        onValueChange={(next) => onChange?.(next)}
+        disabled={isReadOnly}
+        ariaLabel={label}
+        enterInsertsNewline
+        hidePlaceholderOnFocus
+        maxHeight={264}
+        dictation={!isReadOnly}
+        {placeholder}
+        class="px-3 [--plain-editor-font-size:var(--text-workspace-chrome)] [--plain-editor-line-height:1.5] [--plain-editor-padding:0.625rem_0] [&_.cm-content]:![min-height:4rem] [&_.cm-content]:![font-weight:400] [&_.cm-placeholder]:text-workspace-chrome"
+      />
+    {:else}
+      <CodeEditor
+        bind:this={inlineEditor}
+        {value}
+        {onChange}
+        readOnly={isReadOnly}
+        {autofocus}
+        {language}
+        size="field"
+        ariaLabel={label}
+        {placeholder}
+        {complete}
+        {problems}
+      />
     {/if}
-    {#if shownStatus}
-      <span
-        role={shownStatus.tone === "problem" ? "alert" : "status"}
-        class={["flex shrink-0 items-center gap-1.5 pr-1 pl-2 font-medium tabular-nums", shownStatus.tone === "problem" ? "text-destructive" : "text-(--warning)"]}
-      >
-        {#if shownStatus.tone === "problem"}
-          <ProblemIcon size={14} aria-hidden="true" />
-        {:else}
-          <WarningIcon size={14} aria-hidden="true" />
-        {/if}
-        {shownStatus.text}
-      </span>
-    {:else if cursor && isFocused && !isProse}
-      <span class="shrink-0 pr-1 pl-2 font-mono tabular-nums">Ln {cursor.line}, Col {cursor.column}</span>
-    {:else if words}
-      <span class="shrink-0 pr-1 pl-2 tabular-nums">{words}</span>
-    {/if}
-    {#if actions}
-      {@render actions()}
-    {/if}
-    <CopyButton text={value} iconOnly title="Copy {label}" refocusInput={false} />
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      aria-label="Expand {label}"
-      title="Expand"
-      class="rounded-full text-(--solus-text-tertiary) pointer-coarse:tap-area"
-      onpointerdown={(event) => event.preventDefault()}
-      onclick={() => setExpanded(true)}
-    >
-      <ExpandIcon size={14} />
-    </Button>
   </div>
+
+  {#if showsBar && !showsLabel}
+    <div class="flex min-h-7 flex-wrap items-center justify-end gap-2">
+      {@render fieldNote()}
+      {@render expandButton()}
+      {@render actions?.()}
+    </div>
+  {:else if showsLabel && shownStatus}
+    {@render fieldNote()}
+  {/if}
 </div>
 
-<Dialog.Root open={expanded} onOpenChange={setExpanded}>
+<Dialog.Root bind:open={expanded}>
   <Dialog.Portal>
     <Dialog.Overlay class="fixed inset-0 z-[10001] modal-backdrop" />
     <Dialog.Content
       class="text-workspace-chrome fixed top-1/2 left-1/2 z-[10001] flex h-[min(48rem,calc(100dvh-2rem))] w-[min(56rem,calc(100vw-2rem))] -translate-1/2 flex-col overflow-hidden rounded-2xl border border-(--solus-tool-border) bg-(--solus-container-bg) shadow-(--solus-popover-shadow)"
+      onkeydowncapture={submitKey}
       onOpenAutoFocus={(event) => {
         event.preventDefault();
         dialogEditor?.focus();
@@ -223,11 +239,14 @@
     >
       <div class="flex shrink-0 items-center justify-between gap-3 border-b border-(--solus-tool-border) px-4 py-2.5">
         <Dialog.Title class="min-w-0 truncate font-medium text-(--solus-text-primary)">{label}</Dialog.Title>
+        <div class="flex items-center gap-1">
+        <CopyButton text={value} iconOnly title="Copy {label}" refocusInput={false} />
         <Dialog.Close>
           {#snippet child({ props })}
             <Button {...props} variant="ghost" size="icon-sm" class="text-muted-foreground pointer-coarse:tap-area" aria-label="Close {label}"><XIcon size={16} /></Button>
           {/snippet}
         </Dialog.Close>
+        </div>
       </div>
       {#if language === "markdown"}
         <div class="min-h-0 flex-1 overflow-hidden px-5">
@@ -257,6 +276,12 @@
           {problems}
           class="min-h-0 flex-1 overflow-hidden [&_.cm-editor]:h-full"
         />
+      {/if}
+      {#if actions || shownStatus}
+        <div class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-(--solus-tool-border) px-4 py-2.5">
+          {@render fieldNote()}
+          {@render actions?.()}
+        </div>
       {/if}
     </Dialog.Content>
   </Dialog.Portal>
