@@ -5,12 +5,8 @@ import { prosemirrorToYXmlFragment, updateYFragment, yXmlFragmentToProseMirrorRo
 import { documentExtensions } from '@solus/document-model/schema'
 import { parseDocumentMarkdown, serializeDocumentMarkdown } from '@solus/document-model/markdown'
 import { DOCUMENT_LIVE_FIELD } from '@solus/contracts/work-live'
-import type { WorkType } from '@solus/contracts/types'
 
-
-export function isLiveWorkType(type: WorkType): boolean {
-  return type === 'doc'
-}
+export { DOCUMENT_SCHEMA_VERSION } from '@solus/document-model/schema'
 
 let schema: Schema | null = null
 

@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { solusDir } from '../platform/paths'
@@ -31,12 +32,24 @@ export function getDb(): DatabaseSync {
   if (isClosedForShutdown) throw new Error('The database is closed because the host shut down')
 
   const dataDir = solusDir()
-  assertTestDatabase({ kind: 'sqlite', path: join(dataDir, 'solus.db') })
+  const path = join(dataDir, 'solus.db')
+  assertTestDatabase({ kind: 'sqlite', path })
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
 
-  const openedDb = new DatabaseSync(join(dataDir, 'solus.db'))
+  const template = process.env.SOLUS_SQLITE_TEMPLATE
+  if (template && !existsSync(path)) {
+    const staging = join(dataDir, `.solus-${randomUUID()}.db`)
+    try {
+      copyFileSync(template, staging)
+      chmodSync(staging, 0o600)
+      linkSync(staging, path)
+    } finally {
+      rmSync(staging, { force: true })
+    }
+  }
+  const openedDb = new DatabaseSync(path)
   try {
-    chmodSync(join(dataDir, 'solus.db'), 0o600)
+    chmodSync(path, 0o600)
     openedDb.exec('PRAGMA journal_mode = WAL')
     openedDb.exec('PRAGMA foreign_keys = ON')
     openedDb.exec('PRAGMA busy_timeout = 5000')

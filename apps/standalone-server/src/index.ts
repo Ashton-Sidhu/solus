@@ -143,6 +143,27 @@ async function startEarlyBootEnrollment(): Promise<{ pending: Promise<HostRegist
   return { pending: enrollment }
 }
 
+async function warmupCache(): Promise<void> {
+  const template = process.env.SOLUS_SQLITE_TEMPLATE
+  if (template) {
+    const { DatabaseSync } = await import('node:sqlite')
+    const { runSqliteSchemaMigrations } = await import('@solus/server/db/sqlite-migrations')
+    const empty = new DatabaseSync(':memory:')
+    try {
+      runSqliteSchemaMigrations(empty, 'sqlite', 'solus.db')
+      empty.prepare('VACUUM INTO ?').run(template)
+    } finally {
+      empty.close()
+    }
+  }
+  await Promise.all([
+    import('@solus/server/platform/secrets'),
+    import('@solus/server/boot-core'),
+    import('@solus/server/browser/playwright-host'),
+    import('@solus/server/browser/recording-encoder-playwright'),
+  ])
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2))
   if (args.dataDir) process.env.SOLUS_DATA_DIR = args.dataDir
@@ -153,15 +174,7 @@ async function main(): Promise<void> {
   }
   nameServerEntry()
 
-  if (args.command === 'warmup-cache') {
-    await Promise.all([
-      import('@solus/server/platform/secrets'),
-      import('@solus/server/boot-core'),
-      import('@solus/server/browser/playwright-host'),
-      import('@solus/server/browser/recording-encoder-playwright'),
-    ])
-    return
-  }
+  if (args.command === 'warmup-cache') return warmupCache()
 
   if (args.command === 'auth-session-create') {
     const auth = await import('@solus/server/admission/auth')
@@ -170,6 +183,10 @@ async function main(): Promise<void> {
     return
   }
 
+  await serve(args)
+}
+
+async function serve(args: StandaloneArgs): Promise<void> {
   // Before any secret is read: the key store of the OS, or files (docs/plans/password-vault.md §4.2).
   const { chooseSecretStore } = await import('@solus/server/platform/secrets')
   log.info('secret_store_chosen', { protection: chooseSecretStore() })
