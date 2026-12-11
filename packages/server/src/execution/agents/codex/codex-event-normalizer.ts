@@ -238,7 +238,7 @@ function normalizeCodexNotification(method: string, params: any, opts?: { planMo
 }
 
 export class CodexTurnNormalizer implements TurnNormalizer<{ method: string; params: any }> {
-  private readonly reasoning = new Map<string, { summary: string[]; content: string[]; publishedAt: number }>()
+  private readonly reasoning = new Map<string, { summary: string[]; content: string[]; publishedAt: number; publishedText: string }>()
   private interrupted = false
   private streamedPlanText = ''
   private completedPlan: { id: string; text: string } | null = null
@@ -279,14 +279,28 @@ export class CodexTurnNormalizer implements TurnNormalizer<{ method: string; par
     if (stream && typeof params?.itemId === 'string' && typeof params.delta === 'string') {
       const index = stream === 'summary' ? params.summaryIndex : params.contentIndex
       if (!Number.isSafeInteger(index) || index < 0) return []
-      const parts = this.reasoning.get(params.itemId) ?? { summary: [], content: [], publishedAt: 0 }
+      const parts = this.reasoning.get(params.itemId) ?? { summary: [], content: [], publishedAt: 0, publishedText: '' }
       parts[stream][index] = (parts[stream][index] ?? '') + params.delta
       this.reasoning.set(params.itemId, parts)
       const now = Date.now()
       if (now - parts.publishedAt < 100) return []
       parts.publishedAt = now
+      const fullText = codexReasoningText({ type: 'reasoning', summary: parts.summary.filter(Boolean), content: parts.content.filter(Boolean) })
+      if (fullText === parts.publishedText) return []
+      const previousText = parts.publishedText
+      parts.publishedText = fullText
+      if (previousText.length > 0 && fullText.startsWith(previousText)) {
+        return [{
+          type: 'thinking',
+          state: 'update',
+          thoughtId: params.itemId,
+          parentToolUseId: codexParentToolUseId(params),
+          text: fullText.slice(previousText.length),
+          delta: true,
+        }]
+      }
       return [{ type: 'thinking', state: 'update', thoughtId: params.itemId,
-        parentToolUseId: codexParentToolUseId(params), text: codexReasoningText({ type: 'reasoning', summary: parts.summary.filter(Boolean), content: parts.content.filter(Boolean) }) }]
+        parentToolUseId: codexParentToolUseId(params), text: fullText }]
     }
     if (method === 'item/completed' && params?.item?.type === 'reasoning' && params.item.id) {
       const item = params.item

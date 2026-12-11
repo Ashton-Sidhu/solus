@@ -141,16 +141,3 @@ export function subagentLinkStatus(row: { state: SubagentRowState; liveMark: Dot
       return { standing: 'failed', mark: { kind: 'glyph', status: 'error' }, label: 'Failed' }
   }
 }
-
-export function subagentStatusLine(states: SubagentRowState[]): string {
-  const working = states.filter((state) => state === 'running').length
-  const failed = states.filter((state) => state === 'failed').length
-  const done = states.length - working - failed
-  return [
-    working > 0 ? `${working} working` : '',
-    done > 0 ? `${done} done` : '',
-    failed > 0 ? `${failed} failed` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ')
-}

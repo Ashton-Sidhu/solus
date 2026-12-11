@@ -158,7 +158,7 @@ let guestShortcuts: GuestShortcut[] = []
 let hiddenUntilTrayShow = false
 let startedByAppShortcut = false
 const pendingAppLinks: AppLinkAction[] = []
-let sessionIndexerStartTimer: ReturnType<typeof setTimeout> | null = null
+let backgroundWorkTimer: ReturnType<typeof setTimeout> | null = null
 
 let analytics: Promise<typeof import('@solus/server/analytics')> | null = null
 
@@ -647,18 +647,21 @@ ipcMain.handle('solus:read-attachment-bytes', async (_event, rawPath, rawMime) =
   }
 })
 
-function scheduleSessionIndexer(): void {
-  if (sessionIndexerStartTimer) return
-  sessionIndexerStartTimer = setTimeout(() => {
-    sessionIndexerStartTimer = null
-    core?.startSessionIndex()
-  }, 750)
-  sessionIndexerStartTimer.unref?.()
+const BACKGROUND_WORK_AFTER_MOUNT_MS = 750
+const BACKGROUND_WORK_DEADLINE_MS = 10_000
+
+function scheduleBackgroundWork(delayMs: number): void {
+  if (backgroundWorkTimer) clearTimeout(backgroundWorkTimer)
+  backgroundWorkTimer = setTimeout(() => {
+    backgroundWorkTimer = null
+    core?.startBackgroundWork()
+  }, delayMs)
+  backgroundWorkTimer.unref?.()
 }
 
 ipcMain.on('solus:renderer-mounted', () => {
   markStartup('renderer.mounted')
-  scheduleSessionIndexer()
+  scheduleBackgroundWork(BACKGROUND_WORK_AFTER_MOUNT_MS)
 })
 
 ipcMain.on('solus:renderer-ready', (event) => {
@@ -782,9 +785,24 @@ ipcMain.on('solus:app-window-workspace-request', (_event, rawRequest) => {
   sendNativeEvent('solus:workspace-request', request)
 })
 
+function loadLocalHostGraph() {
+  return Promise.all([
+    import('@solus/server/boot-core'),
+    import('@solus/desktop-main/transcription'),
+    import('@solus/desktop-main/server/handlers/file-handlers'),
+    import('@solus/server/host/policy/mdm-policy'),
+    import('@solus/server/admission/auth'),
+    import('@solus/server/db'),
+    import('@solus/server/db/database'),
+    import('@solus/server/transport/server'),
+    import('@solus/server/files/file-finder'),
+  ])
+}
+
 async function bootLocalHost(
   windowDeps: WindowDeps | undefined,
   fileDeps: FileDeps | undefined,
+  graphPromise: ReturnType<typeof loadLocalHostGraph> = loadLocalHostGraph(),
 ): Promise<boolean> {
   const serverGraphLoadStartedAt = performance.now()
   const [
@@ -797,17 +815,7 @@ async function bootLocalHost(
     databaseModule,
     serverModule,
     finderModule,
-  ] = await Promise.all([
-    import('@solus/server/boot-core'),
-    import('@solus/desktop-main/transcription'),
-    import('@solus/desktop-main/server/handlers/file-handlers'),
-    import('@solus/server/host/policy/mdm-policy'),
-    import('@solus/server/admission/auth'),
-    import('@solus/server/db'),
-    import('@solus/server/db/database'),
-    import('@solus/server/transport/server'),
-    import('@solus/server/files/file-finder'),
-  ])
+  ] = await graphPromise
   localHostModules = {
     getHostId: authModule.getHostId,
     issueSessionToken: authModule.issueSessionToken,
@@ -832,7 +840,7 @@ async function bootLocalHost(
       port: desktopServerPort(),
       staticDir: join(__dirname, '../client'),
       transcribeAudio,
-      deferSessionIndex: !isHeadless,
+      deferBackgroundWork: !isHeadless,
     })
   } catch (err) {
     rejectBoot(err instanceof Error ? err : new Error(String(err)))
@@ -843,6 +851,7 @@ async function bootLocalHost(
   if (accountSession) presentAccountToLocalHost(accountSession, bootedCore.booted.localClient)
   markStartup('core.booted')
   resolveBoot(bootedCore)
+  if (!isHeadless) scheduleBackgroundWork(BACKGROUND_WORK_DEADLINE_MS)
   bootedCore.sessionRuntime.on('active-work-changed', syncPowerSaveBlocker)
   syncPowerSaveBlocker()
   if (!isTestMode) void prepareTranscriptionModel()
@@ -908,11 +917,12 @@ app.whenReady().then(async () => {
       for (const action of pendingAppLinks.splice(0)) openAppLink(action)
     }
 
-    await loginShellEnv
-    const { hostPolicyStore, HostPolicyStore, useHostPolicyStore } = await import('@solus/server/host/policy/host-policy-store')
+    const localHostGraph = isLocalHostEnabled ? loadLocalHostGraph() : null
+    const policyStoreImport = import('@solus/server/host/policy/host-policy-store')
+    const [, { hostPolicyStore, HostPolicyStore, useHostPolicyStore }] = await Promise.all([loginShellEnv, policyStoreImport])
 
     if (isLocalHostEnabled) {
-      if (!await bootLocalHost(windowDeps, fileDeps)) return
+      if (!await bootLocalHost(windowDeps, fileDeps, localHostGraph!)) return
     } else {
       try {
         const { readMdmPolicy } = await import('@solus/server/host/policy/mdm-policy')
@@ -974,9 +984,9 @@ app.on('before-quit', (event) => {
 })
 
 app.on('will-quit', () => {
-  if (sessionIndexerStartTimer) {
-    clearTimeout(sessionIndexerStartTimer)
-    sessionIndexerStartTimer = null
+  if (backgroundWorkTimer) {
+    clearTimeout(backgroundWorkTimer)
+    backgroundWorkTimer = null
   }
   if (localHostModules) {
     void localHostModules.closeDatabase()

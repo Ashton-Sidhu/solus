@@ -73,6 +73,8 @@ function questionIdsOf(exchange: Exchange): string {
   return (exchange.questions ?? []).map((question) => question.questionId).join(' ')
 }
 
+const RATE_LIMIT_NOTICE = 'rate_limited'
+
 export class SessionOrchestrator {
   private readonly ledger: ExchangeLedger
   private readonly exchanges: Map<string, Exchange>
@@ -606,6 +608,7 @@ export class SessionOrchestrator {
       shown.stops = exchange.stops
       this.publish(exchange, { phase: 'stopped', sessionId: exchange.targetSessionId })
     }
+    if (from === 'rate_limited' && next.state !== 'rate_limited') this.withdrawNotice(exchange, RATE_LIMIT_NOTICE)
     if (moved) this.showState(exchange, from, waited)
   }
 
@@ -634,7 +637,7 @@ export class SessionOrchestrator {
         if (exchange.rateLimitResetsAt) update.resetsAt = notice.resetsAt = exchange.rateLimitResetsAt
         if (exchange.rateLimitType) update.limitType = notice.limitType = exchange.rateLimitType
         this.publish(exchange, update)
-        this.endWait(exchange, { type: 'notice', notice })
+        this.notify(exchange, notice, RATE_LIMIT_NOTICE)
         return
       }
       case 'settled':

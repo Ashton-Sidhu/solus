@@ -122,7 +122,7 @@ export function startSolus(onSettled: (error: string | null) => void) {
       if (!connection) continue;
       let generation: number | undefined;
       let disposed = false;
-      let followsShell = false;
+      let followsShell: boolean | undefined;
       const startList = (hasShell: boolean) => {
         nearby.onHostReady();
         if (followsShell === hasShell) return;

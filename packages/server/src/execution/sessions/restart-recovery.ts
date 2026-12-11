@@ -20,9 +20,11 @@ function optionsToResend(request: SessionRunRequest): PromptOptions | undefined 
 
 export class RestartRecovery {
   readonly restartRuns: ActiveRuns | undefined
+  private readonly interruptedRuns: RestartRun[]
 
   constructor(private readonly rt: SessionRuntime, runLedger: RunLedger | undefined) {
     this.restartRuns = runLedger?.activeRuns
+    this.interruptedRuns = this.restartRuns?.list() ?? []
   }
 
   saveRestartRun(request: SessionRunRequest, isOrganizationWork: boolean, state: 'starting' | 'running' = 'starting'): void {
@@ -43,12 +45,15 @@ export class RestartRecovery {
     })
   }
 
-  async recoverSessionsAfterRestart(): Promise<void> {
-    if (this.rt.isShuttingDown) return
+  async restoreMovedCheckouts(): Promise<void> {
     await this.rt.sessionCheckouts.restoreMovedCheckouts()
       .catch((error) => log.warn('moved_checkouts_restore_failed', { error: String(error) }))
+  }
+
+  async recoverSessionsAfterRestart(): Promise<void> {
     if (!this.restartRuns || this.rt.isShuttingDown) return
-    for (const saved of this.restartRuns.list()) {
+    for (const saved of this.interruptedRuns.splice(0)) {
+      if (this.restartRuns.get(saved.sessionId)?.runId !== saved.runId) continue
       if (!restartRecoveryEnabled()) {
         this.restartRuns.remove(saved.sessionId, saved.runId)
         continue

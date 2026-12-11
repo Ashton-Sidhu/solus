@@ -5,6 +5,7 @@ import type { ToastRow } from '../../lib/toasts'
 export interface UpdateLine { target: HostUpdateItem['target']; version: string; host: string }
 export type UpdateOutcome = { phase: 'running'; detail: string | null } | { phase: 'succeeded' } | { phase: 'failed'; error: string }
 interface ToastText { message: string; description?: string }
+interface UpdateNoticeToast { message: string; rows?: ToastRow[] }
 
 export function updateTargetLabel(target: HostUpdateItem['target']): string {
   return target === 'solus' ? 'Solus' : setupAgentLabel(target)
@@ -12,9 +13,9 @@ export function updateTargetLabel(target: HostUpdateItem['target']): string {
 
 function lineText(line: UpdateLine): string { return `${updateTargetLabel(line.target)} ${line.version} on ${line.host}` }
 
-export function updateNoticeText(lines: UpdateLine[]): ToastText {
+export function updateNoticeText(lines: UpdateLine[]): UpdateNoticeToast {
   if (lines.length === 1) return { message: `${lineText(lines[0])} is available` }
-  return { message: `${lines.length} updates available`, description: lines.map(lineText).join(' · ') }
+  return { message: `${lines.length} updates available`, rows: lines.map((line) => ({ label: line.host, status: `${updateTargetLabel(line.target)} ${line.version}` })) }
 }
 
 export type ProgressEntry = UpdateLine & { outcome: UpdateOutcome; fraction?: number; step?: string; cancel?: () => void }

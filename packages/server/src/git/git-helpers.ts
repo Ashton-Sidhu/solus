@@ -259,10 +259,21 @@ function branchOfHeadRef(headRef: string): string | null {
   return headRef === 'HEAD' ? null : headRef
 }
 
+const REPO_ROOT_CACHE_SIZE = 512
+const repoRootCache = new Map<string, string>()
+
 export async function resolveRepoRoot(workTree: string): Promise<string | null> {
+  const cached = repoRootCache.get(workTree)
+  if (cached !== undefined) return cached
   try {
     const commonDir = await runAsync('git', ['rev-parse', '--git-common-dir'], workTree)
-    return path.dirname(gitOutputPath(workTree, commonDir))
+    const root = path.dirname(gitOutputPath(workTree, commonDir))
+    if (repoRootCache.size >= REPO_ROOT_CACHE_SIZE) {
+      const oldest = repoRootCache.keys().next().value
+      if (oldest !== undefined) repoRootCache.delete(oldest)
+    }
+    repoRootCache.set(workTree, root)
+    return root
   } catch (err: any) {
     if (err instanceof GitUnavailableError) return null
     const parsedError = gitCommandErrorSchema.safeParse(err)

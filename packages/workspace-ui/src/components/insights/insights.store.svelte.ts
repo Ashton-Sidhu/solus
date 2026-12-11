@@ -2,6 +2,7 @@ import { SvelteMap } from 'svelte/reactivity'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import type { HostApi } from '@solus/client-core/host-api'
+import { randomId } from '@solus/client-core/random-id'
 import type { IpcContext, TurnSnapshot } from '@solus/contracts/types'
 import type {
   InsightPullState,
@@ -37,6 +38,7 @@ import {
   sameRange,
   type TimeRange,
 } from './lib/time-range'
+import type { QuestionStep } from './lib/answer-status'
 import { toTurnRows, type TurnRow } from './lib/turn-rows'
 import { repoFileLoader } from '../diff/lib/repo-file-loader'
 
@@ -86,6 +88,19 @@ async function formatGeneratedSqlLazily(sql: string): Promise<string> {
 }
 
 
+export interface AskedQuestion {
+  question: string
+  step: QuestionStep
+  startedAt: number
+  sql: string
+  columns: string[]
+}
+
+interface HostRun {
+  id: string
+  api: HostApi
+}
+
 export type TurnChangeReading =
   | { status: 'loading' }
   | { status: 'ready'; patch: string }
@@ -122,7 +137,7 @@ export class InsightsStore {
 
   running = $state(false)
   bootstrapping = $state(false)
-  compiling = $state(false)
+  asked = $state.raw<AskedQuestion | null>(null)
   error = $state<string | null>(null)
   result = $state.raw<MetricsQueryResult | null>(null)
   turnListingSummary = $state.raw<MetricsTurnListingSummary | null>(null)
@@ -163,6 +178,8 @@ export class InsightsStore {
   private turnChangeReads = new Map<string, Promise<void>>()
   private lastRun: LastRun | null = null
   private loadToken = 0
+  private runToken = 0
+  private hostRun: HostRun | null = null
   private turnAnswerToken = 0
   private turnRowsToken = 0
   private insightPullRevision = 0
@@ -225,6 +242,7 @@ export class InsightsStore {
     this.serverId = serverId
     this.result = null
     this.clearTurnListing()
+    this.dropRun()
     this.error = null
     this.compiledSql = ''
     this.answerWindowStale = false
@@ -260,8 +278,7 @@ export class InsightsStore {
     this.history = []
     this.volumeRows = []
     this.lastRun = null
-    this.running = false
-    this.compiling = false
+    this.dropRun()
     this.bootstrapping = false
     this.resetTurnControls()
   }
@@ -288,6 +305,34 @@ export class InsightsStore {
 
   get hasPagedTurnListing(): boolean {
     return this.turnPage !== null && this.turnListingSummary !== null && this.generatedTurnScope() !== null
+  }
+
+  private dropRun(): void {
+    this.runToken += 1
+    this.running = false
+    this.asked = null
+    const run = this.hostRun
+    this.hostRun = null
+    if (run) void run.api.metricsStopRun(run.id).catch(() => {})
+  }
+
+  private beginRun(): number {
+    this.dropRun()
+    this.running = true
+    this.error = null
+    return this.runToken
+  }
+
+  private beginHostRun(): HostRun {
+    const run = { id: randomId(), api: this.api }
+    this.hostRun = run
+    return run
+  }
+
+  private endRun(run: number): void {
+    if (run !== this.runToken) return
+    this.running = false
+    this.hostRun = null
   }
 
   private clearTurnListing(): void {
@@ -369,7 +414,7 @@ export class InsightsStore {
       if (token !== this.loadToken) return
       if (schema) this.schema = schema
       this.savedQueries = saved
-      await this.refresh()
+      if (!this.asked) await this.refresh()
     } finally {
       if (token === this.loadToken) this.bootstrapping = false
     }
@@ -460,6 +505,7 @@ export class InsightsStore {
     if (this.turnHost !== undefined) filter.hostId = this.turnHost
     this.turnFilter = filter
     if (!quiet) {
+      this.dropRun()
       this.running = true
       this.runningTurnAnswer = answerToken
       this.error = null
@@ -479,7 +525,7 @@ export class InsightsStore {
       this.answerWindowStale = false
       if (!quiet) this.lastRunMs = Math.round(performance.now() - startedAt)
     } catch (cause) {
-      if (answerToken !== this.turnAnswerToken || quiet) return
+      if (answerToken !== this.turnAnswerToken || this.runningTurnAnswer !== answerToken) return
       this.failTurnListing(cause)
     } finally {
       if (this.runningTurnAnswer === answerToken) {
@@ -560,79 +606,95 @@ export class InsightsStore {
     const text = sql.trim()
     if (!text) return
     this.clearTurnListing()
-    this.running = true
-    this.error = null
+    const run = this.beginRun()
     const startedAt = performance.now()
     try {
-      const result = await this.api.metricsRunSql(text)
+      const hostRun = this.beginHostRun()
+      const result = await hostRun.api.metricsRunSql(text, hostRun.id)
+      if (run !== this.runToken) return
       this.result = result
       this.answerWindowStale = false
       this.lastRun = { form: 'sql', sql: text }
       this.lastRunMs = Math.round(performance.now() - startedAt)
       this.record('sql', text, result.rows.length, this.lastRunMs)
     } catch (cause) {
+      if (run !== this.runToken) return
       this.result = null
       this.error = cause instanceof Error ? cause.message : String(cause)
     } finally {
-      this.running = false
+      this.endRun(run)
     }
   }
 
   async runSpec(spec: MetricsQuerySpec): Promise<void> {
     this.clearTurnListing()
-    this.running = true
-    this.error = null
+    const run = this.beginRun()
     const startedAt = performance.now()
     try {
-      this.result = await this.api.metricsQuery(spec)
+      const result = await this.api.metricsQuery(spec)
+      if (run !== this.runToken) return
+      this.result = result
       this.answerWindowStale = false
       this.lastRun = { form: 'spec', spec }
       this.lastRunMs = Math.round(performance.now() - startedAt)
     } catch (cause) {
+      if (run !== this.runToken) return
       this.result = null
       this.error = cause instanceof Error ? cause.message : String(cause)
     } finally {
-      this.running = false
+      this.endRun(run)
     }
   }
 
   async compileAndRun(ctx: IpcContext, question: string): Promise<void> {
     const text = question.trim()
     if (!text) return
-    this.clearTurnListing()
-    this.running = true
-    this.compiling = true
-    this.error = null
+    const run = this.beginRun()
+    this.runningTurnAnswer = 0
+    const asked: AskedQuestion = { question: text, step: 'writing', startedAt: Date.now(), sql: '', columns: [] }
+    this.asked = asked
     const startedAt = performance.now()
     try {
-      const compiled = await this.api.metricsCompileNl(
-        ctx,
-        `${text}\n\n${rangeInstruction(this.range)}`,
-      )
-      this.compiling = false
+      const hostRun = this.beginHostRun()
+      const compiled = await hostRun.api.metricsCompileNl(ctx, `${text}\n\n${rangeInstruction(this.range)}`, hostRun.id)
       const sql = await formatGeneratedSqlLazily(compiled.sql)
-      this.compiledSql = sql
-      this.sqlText = sql
-      this.generated = null
+      if (run !== this.runToken) return
       this.compileAttempts = compiled.attempts
-      if (!compiled.ok) {
-        this.result = null
-        this.error = compiled.error ?? 'The generated query did not compile'
-        return
-      }
-      const result = await this.api.metricsRunSql(sql)
-      this.result = result
+      this.asked = { ...asked, sql, columns: compiled.columns ?? [] }
+      if (!compiled.ok) throw new Error(compiled.error ?? 'The written query is not valid SQL.')
+      this.asked = { ...this.asked, step: 'reading' }
+      const result = await hostRun.api.metricsRunSql(sql, hostRun.id)
+      if (run !== this.runToken) return
+      this.settleQuestion(sql, result)
+      this.asked = null
       this.answerWindowStale = false
       this.lastRun = { form: 'nl', range: this.range, sql }
       this.lastRunMs = Math.round(performance.now() - startedAt)
       this.record('nl', text, result.rows.length, this.lastRunMs)
     } catch (cause) {
-      this.result = null
+      if (run !== this.runToken) return
+      this.settleQuestion(this.asked?.sql ?? '', null)
       this.error = cause instanceof Error ? cause.message : String(cause)
     } finally {
-      this.running = false
-      this.compiling = false
+      this.endRun(run)
     }
+  }
+
+  private settleQuestion(sql: string, result: MetricsQueryResult | null): void {
+    this.clearTurnListing()
+    this.result = result
+    if (!sql) return
+    this.compiledSql = sql
+    this.sqlText = sql
+    this.generated = null
+  }
+
+  async stopQuestion(): Promise<void> {
+    if (!this.asked || !this.running) return
+    this.dropRun()
+    if (this.result) return
+    if (this.generated || this.lastRun) await this.refresh()
+    else await this.runGenerated({ kind: 'explore' }, 'nl')
   }
 
   validateSql(sql: string): Promise<MetricsSqlValidation> {

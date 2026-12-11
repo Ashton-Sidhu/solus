@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { SPAN_KINDS } from './registries'
-import { turnMeasures, type TimedSpan } from './trace-timing'
+import { turnMeasures, type TimedRoot, type TimedSpan } from './trace-timing'
 
 
 
@@ -25,15 +25,30 @@ function toTimedSpan(row: TimedRow): TimedSpan {
   }
 }
 
-export function storeTurnMeasures(db: DatabaseSync, traceId: string): boolean {
+const tracesToMeasure = new Set<string>()
+
+export function measureTraceAtNextRead(traceId: string): void {
+  tracesToMeasure.add(traceId)
+}
+
+export function storeDeferredMeasures(db: DatabaseSync): void {
+  for (const traceId of tracesToMeasure) storeTurnMeasures(db, traceId)
+  tracesToMeasure.clear()
+}
+
+export function storeTurnMeasures(db: DatabaseSync, traceId: string): void {
   const rawRows: unknown = db.prepare(`
     SELECT span_id, kind, started_at, ended_at, duration_ms FROM spans WHERE trace_id = ?
   `).all(traceId)
   const rows = rawRows as TimedRow[]
   const root = rows.find((row) => row.span_id === traceId && row.kind === SPAN_KINDS.turn)
-  if (!root || root.ended_at === null) return false
+  if (!root || root.ended_at === null) return
   const children = rows.filter((row) => row.span_id !== traceId).map(toTimedSpan)
-  const measures = turnMeasures({ startedAt: root.started_at, endedAt: root.ended_at }, children)
+  writeTurnMeasures(db, traceId, toTimedSpan(root), children)
+}
+
+export function writeTurnMeasures(db: DatabaseSync, traceId: string, root: TimedRoot, children: TimedSpan[]): void {
+  const measures = turnMeasures(root, children)
   db.prepare(`
     UPDATE spans SET
       provider_wait_ms = ?, thinking_time_ms = ?, tool_time_ms = ?, streaming_time_ms = ?,
@@ -54,5 +69,4 @@ export function storeTurnMeasures(db: DatabaseSync, traceId: string): boolean {
     measures.settlementTimeMs,
     traceId,
   )
-  return true
 }

@@ -3,8 +3,9 @@
   import type { Message } from "@solus/contracts/types";
   import { getWorkspaceContext } from "../../contexts";
   import { formatActivityDuration } from "./lib/activity-summary";
-  import { agentExecutionElapsedMs, agentExecutionLink, agentGroupElapsedMs, agentMarkShowsElapsed, summarizeAgentLinks } from "./lib/agent-link";
-  import { subagentRow } from "./lib/subagent-group";
+  import { agentExecutionElapsedMs, agentExecutionLink, agentGroupElapsedMs, agentMarkShowsElapsed, subagentDotMark, subagentLinkStatus, summarizeAgentLinks } from "./lib/agent-link";
+  import { subagentRow, subagentState } from "./lib/subagent-group";
+  import { getSubagentOwner } from "./lib/subagent-owner";
   import { runHost } from "../../contexts/workspace/run-location";
   import { sessionTreeStore } from "../../contexts/sessions/session-tree.store.svelte";
   import AgentStateMark from "./AgentStateMark.svelte";
@@ -29,6 +30,8 @@
   const isBatch = $derived(messages.length > 1);
 
   const serverId = $derived(runHost(sess?.run));
+  const parentAgent = getSubagentOwner();
+  const owner = $derived(parentAgent?.() ?? (sess ? { sessionId: sess.id, serverId } : undefined));
   const onScreen = conversationIsVisible();
   $effect(() => {
     if (sess?.id && serverId && onScreen()) return sessionTreeStore.retain(serverId, sess.id);
@@ -37,7 +40,12 @@
   const executions = $derived(messages.map((message) =>
     sess ? session.sessions.executionFor(serverId, sess.id, message.toolId ?? message.id) : undefined,
   ));
-  const links = $derived(executions.map((execution) => agentExecutionLink(execution, { providerSubagent: true })));
+  const links = $derived(executions.map((execution, index) => {
+    if (execution || !parentAgent) return agentExecutionLink(execution, { providerSubagent: true });
+    const message = messages[index];
+    const state = subagentState(message);
+    return subagentLinkStatus({ state, liveMark: state === "running" ? subagentDotMark(message) : null });
+  }));
   const summary = $derived(summarizeAgentLinks(links));
   const title = $derived(`${messages.length} agents`);
   let now = $state(Date.now());
@@ -52,8 +60,8 @@
       model: (sess?.sessionModel || sess?.run.modelConfig.modelId || "").trim(),
       effort: (sess?.run.modelConfig.reasoningEffort || "").trim(),
     });
-    const elapsedMs = agentExecutionElapsedMs(executions[index], now);
-    return { row, link: links[index], elapsed: elapsedMs !== null && elapsedMs > 0 ? formatActivityDuration(elapsedMs) : "" };
+    const elapsedMs = agentExecutionElapsedMs(executions[index], now) ?? (parentAgent ? row.elapsedMs : null);
+    return { row, message, link: links[index], elapsed: elapsedMs !== null && elapsedMs > 0 ? formatActivityDuration(elapsedMs) : "" };
   }));
 
   const disclosure = getTranscriptDisclosure();
@@ -66,7 +74,7 @@
     <div
       class="rounded-(--tx-card-radius) bg-(--solus-tx-card-bg) p-1 shadow-[shadow:var(--solus-tx-quiet-shadow)]"
     >
-      <SubagentLink {...rows[0]} {tabId} />
+      <SubagentLink {...rows[0]} {owner} />
     </div>
   </div>
 {:else}
@@ -102,7 +110,7 @@
     {/snippet}
     {#snippet body()}
       {#each rows as entry (entry.row.id)}
-        <SubagentLink {...entry} {tabId} />
+        <SubagentLink {...entry} {owner} />
       {/each}
     {/snippet}
   </TranscriptCard>

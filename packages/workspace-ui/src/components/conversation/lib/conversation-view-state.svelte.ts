@@ -24,6 +24,13 @@ export class ConversationViewState {
     () => this.position === null,
     (ownerDocument) => [this.mcpApps.pipTurnKey, pictureInPictureVideoTurnKey(ownerDocument)].filter((key) => key !== null),
   )
+  private readonly subagents = new Map<string, ConversationViewState>()
+
+  forSubagent(callId: string): ConversationViewState {
+    let state = this.subagents.get(callId)
+    if (!state) this.subagents.set(callId, (state = new ConversationViewState()))
+    return state
+  }
 }
 
 interface ViewStateOwner {

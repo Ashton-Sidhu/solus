@@ -9,7 +9,7 @@ import type {
   MetricsTurnSummary,
   MetricsTurnTrace,
 } from '@solus/contracts/observability-types'
-import { getMetricsDb } from './metrics-db'
+import { getReadOnlyMetricsDb } from './metrics-db'
 import { SPAN_KINDS } from './registries'
 import { isSpanTextName } from './span-table'
 import {
@@ -30,7 +30,7 @@ interface SpanTextRow {
 }
 
 function traceTexts(traceId: string): Map<string, Array<{ name: string; text: string }>> {
-  const rawRows: unknown = getMetricsDb().prepare(`
+  const rawRows: unknown = getReadOnlyMetricsDb().prepare(`
     SELECT span_texts.span_id, span_texts.name, span_texts.text FROM span_texts
     WHERE span_texts.span_id IN (SELECT span_id FROM spans WHERE trace_id = ?)
   `).all(traceId)
@@ -254,7 +254,7 @@ export function gapSegments(root: MetricsSpan, children: MetricsSpan[]): Metrics
 }
 
 export function turnTrace(traceId: string): MetricsTurnTrace {
-  const rawRows: unknown = getMetricsDb().prepare(`
+  const rawRows: unknown = getReadOnlyMetricsDb().prepare(`
     SELECT * FROM spans WHERE trace_id = ? ORDER BY started_at, span_id
   `).all(traceId)
   const rows = rawRows as SpanRow[]
@@ -264,7 +264,7 @@ export function turnTrace(traceId: string): MetricsTurnTrace {
     span.attrs = withTexts(span.attrs, texts.get(row.span_id))
     return span
   })
-  const rawLogRows: unknown = getMetricsDb().prepare(`
+  const rawLogRows: unknown = getReadOnlyMetricsDb().prepare(`
     SELECT trace_id, span_id, occurred_at, level, name, tag, file, attrs
     FROM log_events WHERE trace_id = ? ORDER BY occurred_at, event_id
   `).all(traceId)
@@ -295,7 +295,7 @@ function summaryPrompt(prompt: string | null): string | null {
 }
 
 export function sessionSummary(sessionId: string): MetricsSessionSummary {
-  const rawRows: unknown = getMetricsDb().prepare(`
+  const rawRows: unknown = getReadOnlyMetricsDb().prepare(`
     SELECT spans.*, prompt_text.text AS prompt FROM spans
     LEFT JOIN span_texts AS prompt_text ON prompt_text.span_id = spans.span_id AND prompt_text.name = 'prompt'
     WHERE kind = ? AND session_id = ?

@@ -15,7 +15,7 @@ export interface ToastAction {
 export interface ToastRow {
   label: string
   status: string
-  tone: "running" | "done" | "failed"
+  tone?: "running" | "done" | "failed"
   action?: ToastAction
 }
 

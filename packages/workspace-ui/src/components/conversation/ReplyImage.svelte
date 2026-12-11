@@ -4,4 +4,6 @@
   let { href = "", title = undefined, text = "" }: { href?: string; title?: string; text?: string } = $props();
 </script>
 
-<Media {href} {title} {text} variant="reply" />
+<span data-reply-image class="block min-w-0">
+  <Media {href} {title} {text} caption={text} variant="reply" />
+</span>

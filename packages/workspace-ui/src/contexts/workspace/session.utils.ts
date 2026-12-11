@@ -4,6 +4,7 @@ import { formatReviewComment } from '@solus/contracts/review-comment'
 import { attributionLabel } from '@solus/contracts/user'
 import { draftWithUnsentRemarks } from '@solus/contracts/question-answer'
 import { storedAttachmentImageMime, videoMimeType } from '@solus/contracts/media-types'
+import type { WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { z } from 'zod'
 import { pendingHandoffProvider } from '../../components/conversation/lib/pending-handoff'
 import { hostPathBaseName, isAbsoluteHostPath, UPLOAD_NAME_PREFIX } from '@solus/contracts/host-path'
@@ -24,6 +25,19 @@ export function isNoReplyNotice(content: string): boolean {
 
 export function isAgentNotice(content: string): boolean {
   return AGENT_NOTICE_RE.test(content) || NO_REPLY_RE.test(content)
+}
+
+export function subagentFields(
+  row: Pick<WireSessionLoadMessage, 'role' | 'toolName' | 'isSubagent' | 'subagentType'>,
+): Pick<Message, 'subMessages' | 'subagentType'> | undefined {
+  if (row.role !== 'tool') return undefined
+  if (row.isSubagent) return { subMessages: [], subagentType: row.subagentType }
+  if (row.toolName === 'mcp__solus__codex_subagent') return { subMessages: [], subagentType: 'codex' }
+  const baseToolName = row.toolName?.slice(row.toolName.lastIndexOf('.') + 1)
+  if (baseToolName === 'claude_subagent' || row.toolName === 'Task' || row.toolName === 'Agent') {
+    return { subMessages: [], subagentType: 'claude' }
+  }
+  return undefined
 }
 
 const SOLUS_TOOL_LABELS = new Map([

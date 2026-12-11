@@ -62,11 +62,12 @@ function searchableTextNodes(root: HTMLElement): Text[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement;
+      const excluded = parent?.closest(
+        ".solus-token__copy-only, [data-solus-ui], [aria-hidden='true']",
+      );
       if (
         !node.data ||
-        parent?.closest(
-          ".solus-token__copy-only, [data-solus-ui], [aria-hidden='true']",
-        ) ||
+        (excluded && root.contains(excluded)) ||
         (parent?.closest("button") && !parent.closest(".solus-token"))
       ) {
         return NodeFilter.FILTER_REJECT;

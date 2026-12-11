@@ -9,14 +9,14 @@ import { sessionListStore } from '../contexts/workspace/session-list.store.svelt
 import { presentedStatusCard } from '../components/conversation/lib/session-sync-view'
 
 export function bindAgentEventSubscriptions(session: WorkspaceContext): () => void {
-  const isOwnHost = (serverId: string, sessionId: string): boolean => {
-    const sessionServerId = runHost(session.sessions.byId[sessionId]?.run)
-    return !!sessionServerId && serverConnections.resolveId(sessionServerId) === serverId
-  }
+  const isSameHost = (serverId: string, sessionServerId: string | undefined): boolean =>
+    !!sessionServerId && serverConnections.resolveId(sessionServerId) === serverId
+  const isOwnHost = (serverId: string, sessionId: string): boolean =>
+    isSameHost(serverId, runHost(session.sessions.byId[sessionId]?.run))
 
   const unsubEvent = subscribeAllHosts('session.eventReceived', (serverId, { sessionId, event, cursor }) => {
-    if (!isOwnHost(serverId, sessionId)) return
     const opened = session.sessions.byId[sessionId]
+    if (!isSameHost(serverId, opened ? runHost(opened.run) : session.eventReducer.heldHostOf(sessionId))) return
     session.eventReducer.apply(sessionId, event.type === 'status_card' && opened
       ? { ...event, card: presentedStatusCard(opened, event.card) }
       : event, cursor)

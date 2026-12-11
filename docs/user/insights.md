@@ -2,7 +2,7 @@
 
 Insights shows the turns that your agents ran: what each turn cost, how long it took, and what happened in it. Insights has two scopes.
 
-- **This machine.** The turns in the metrics of the Run on host. You can ask questions in words or in SQL, and you can save questions.
+- **This machine.** The turns in the metrics of the Run on host. You can ask questions in words or in SQL, and you can save questions. The text-generation model in Settings → General changes a question in words into SQL.
 - **Organization.** The turns of an organization that you belong to, from all hosts that send Insights to Solus Cloud. You see the turns that the organization lets you see: see [Who sees which turn in Insights](../insights-visibility.md).
 
 ## Change the scope
@@ -19,6 +19,16 @@ A link to the organization scope has this form:
 ```
 
 The second form opens one turn, and with a span id, that span in its waterfall. The old Solus console link, `/organizations/<organization id>/observability`, goes to the first form.
+
+## Ask a question
+
+While Solus answers a question in words, the query bar changes to a dark bar (a light bar in dark mode). You cannot type in it. It shows your question, what Solus does now, and the time since you asked. Solus first works out where to look: it turns your question into a query. Then it looks through the time range, and the table below shows the columns of the answer. **Show the query** opens the query.
+
+**Stop**, or Esc, ends the question on the host. The query bar comes back with your question in it, and the page shows the answer that was there before.
+
+If a step fails, the page shows which step and why. **Ask again** repeats the question. **Write SQL instead** opens the SQL tab, with the written query if there is one.
+
+Solus reads the metrics in a separate process, so a slow query does not stop your sessions. Solus stops a query that runs for more than 60 seconds.
 
 ## The turn list
 

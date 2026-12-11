@@ -504,7 +504,7 @@ export class SessionEnvironmentStore {
     const now = Date.now()
     const refreshTimes = includeDetails ? this.detailsLastRefresh : this.lastRefresh
     const last = refreshTimes.get(key) ?? 0
-    if (!opts.force && !includeRefs && now - last < 2_000) return { ok: true }
+    if (!opts.force && !includeRefs && now - last < 10_000) return { ok: true }
     if (!opts.force && !includeDetails && this.isLive(serverId, cwd)) return { ok: true }
     const level = includeRefs ? 'details+refs' : includeDetails ? 'details' : 'summary'
     const inflightKey = `${key}\0${level}`

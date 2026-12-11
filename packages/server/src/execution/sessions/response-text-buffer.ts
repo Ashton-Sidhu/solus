@@ -8,36 +8,48 @@ const SECTION_TITLE = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|\*\*(?:[^*]|\*(?!\*))+\*\*:?$
 
 const TOP_LEVEL_HEADING = /^#{1,6}(?:[ \t]|$)/
 
-export function splitResponseText(text: string) {
-  let fence: { marker: string; indent: number } | undefined
-  let boundary = 0
-  let start = 0
-  let titleAwaitingContent = false
+interface SplitState {
+  fence: { marker: string; indent: number } | undefined
+  boundary: number
+  start: number
+  titleAwaitingContent: boolean
+}
+
+function advanceSplitState(text: string, state: SplitState): void {
   for (;;) {
-    const end = text.indexOf('\n', start)
+    const end = text.indexOf('\n', state.start)
     if (end < 0) break
-    const line = text.slice(start, end).replace(/[ \t\r]+$/, '')
+    const line = text.slice(state.start, end).replace(/[ \t\r]+$/, '')
     const match = /^( *)(`{3,}|~{3,})/.exec(line)
     if (match) {
       const indent = match[1].length
       const marker = match[2]
-      if (!fence) {
-        fence = { marker, indent }
-        titleAwaitingContent = false
-      } else if (marker[0] === fence.marker[0] && marker.length >= fence.marker.length &&
-        indent <= fence.indent + 3 && line.length === indent + marker.length) {
-        fence = undefined
-        boundary = end + 1
+      if (!state.fence) {
+        state.fence = { marker, indent }
+        state.titleAwaitingContent = false
+      } else if (marker[0] === state.fence.marker[0] && marker.length >= state.fence.marker.length &&
+        indent <= state.fence.indent + 3 && line.length === indent + marker.length) {
+        state.fence = undefined
+        state.boundary = end + 1
       }
-    } else if (!fence && /^[ \t]*$/.test(line) && start > 0) {
-      if (!titleAwaitingContent) boundary = end + 1
-    } else if (!fence) {
-      if (start > 0 && !titleAwaitingContent && TOP_LEVEL_HEADING.test(line)) boundary = start
-      titleAwaitingContent = SECTION_TITLE.test(line)
+    } else if (!state.fence && /^[ \t]*$/.test(line) && state.start > 0) {
+      if (!state.titleAwaitingContent) state.boundary = end + 1
+    } else if (!state.fence) {
+      if (state.start > 0 && !state.titleAwaitingContent && TOP_LEVEL_HEADING.test(line)) state.boundary = state.start
+      state.titleAwaitingContent = SECTION_TITLE.test(line)
     }
-    start = end + 1
+    state.start = end + 1
   }
-  return { ready: text.slice(0, boundary), rest: text.slice(boundary) }
+}
+
+function createSplitState(): SplitState {
+  return { fence: undefined, boundary: 0, start: 0, titleAwaitingContent: false }
+}
+
+export function splitResponseText(text: string) {
+  const state = createSplitState()
+  advanceSplitState(text, state)
+  return { ready: text.slice(0, state.boundary), rest: text.slice(state.boundary) }
 }
 
 type TextChunk = Extract<NormalizedEvent, { type: 'text_chunk' }>
@@ -46,6 +58,7 @@ interface BufferedResponse {
   mode: ResponseStreamingMode
   lastDeliveredAt?: number
   parentToolUseId?: string
+  split: SplitState
 }
 
 export class ResponseTextBuffer {
@@ -59,21 +72,27 @@ export class ResponseTextBuffer {
     let entry = entries.get(key)
     const output: NormalizedEvent[] = []
     if (!entry) {
-      entry = { text: '', mode }
+      entry = { text: '', mode, split: createSplitState() }
       if (event.parentToolUseId) entry.parentToolUseId = event.parentToolUseId
       entries.set(key, entry)
       if (!event.parentToolUseId) output.push({ type: 'text_pending' })
     }
     entry.text += event.text
     if (entry.mode === 'buffered') return output
-    const { ready, rest } = splitResponseText(entry.text)
-    if (ready.trim() && (entry.lastDeliveredAt === undefined || now - entry.lastDeliveredAt >= DELIVERY_INTERVAL_MS) && rest.length <= MAX_BUFFERED_CHARS) {
-      entry.text = rest
+    advanceSplitState(entry.text, entry.split)
+    const boundary = entry.split.boundary
+    const ready = boundary > 0 ? entry.text.slice(0, boundary) : ''
+    const restLength = entry.text.length - boundary
+    if (ready.trim() && (entry.lastDeliveredAt === undefined || now - entry.lastDeliveredAt >= DELIVERY_INTERVAL_MS) && restLength <= MAX_BUFFERED_CHARS) {
+      entry.text = entry.text.slice(boundary)
+      entry.split = createSplitState()
+      advanceSplitState(entry.text, entry.split)
       entry.lastDeliveredAt = now
       output.push(this.chunk(entry, ready, true))
     } else if (entry.text.length > MAX_BUFFERED_CHARS) {
       output.push(this.chunk(entry, entry.text, true))
       entry.text = ''
+      entry.split = createSplitState()
     }
     return output
   }

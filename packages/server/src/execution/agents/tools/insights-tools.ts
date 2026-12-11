@@ -40,7 +40,7 @@ export const queryInsightsAgentTool: AgentTool = {
       return { ok: false, text: 'query_insights reads every person\'s turns, so only a host administrator\'s turn may use it. Open Insights to see your own turns.' }
     }
     try {
-      const result = runGuardedSql(sql, AGENT_INSIGHTS_ROW_CAP + 1)
+      const result = await runGuardedSql(sql, AGENT_INSIGHTS_ROW_CAP + 1)
       const truncated = result.rows.length > AGENT_INSIGHTS_ROW_CAP
       const rows = truncated ? result.rows.slice(0, AGENT_INSIGHTS_ROW_CAP) : result.rows
       return {

@@ -373,8 +373,8 @@ export class SessionOpening {
     let openingDescription: SessionDescription | undefined
     let resumedWatch: WatchSessionResult | undefined
     const descriptionStartedAt = performance.now()
-    this.workspace.eventReducer.holdEvents(resumedSessionId)
     const initialTarget = this.targetFor(meta)
+    this.workspace.eventReducer.holdEvents(resumedSessionId, initialTarget.serverId)
     const opened = this.workspace.sessionLoader.fetchPage(initialTarget, {
       allowCold: !intoTabId,
       openSession: true,

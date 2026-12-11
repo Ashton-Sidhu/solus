@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { Pencil as PencilIcon, RotateCcw as ArrowCounterClockwiseIcon, X as XIcon } from "@lucide/svelte";
   import Kbd from "../ui/Kbd.svelte";
   import { Button } from "../ui/button";
   import { SearchField } from "../ui/search-field";
   import { KEYBINDINGS, bindingsForScope, type BindingId } from "../../lib/keybindings/manifest";
-  import { comboToAccelerator, defaultCombo, formatCombo, isMac } from "../../lib/keybindings/match";
+  import { comboEquals, comboToAccelerator, defaultCombo, isMac } from "../../lib/keybindings/match";
   import { CURRENT_KEYS } from "../../lib/keybindings/key-platform";
   import {
     ALL_LISTED_SCOPES,
@@ -15,18 +14,16 @@
     isOverridden,
     matchesQuery,
     scopeLabel,
-    withBinding,
-    withBindingRemoved,
-    withoutBinding,
   } from "../../lib/keybindings/editing";
   import { bindingCapture } from "../../lib/keybindings/capture.svelte";
   import type { BindingDef } from "../../lib/keybindings/types";
   import type { AppGlobalShortcuts, AppShortcutCombo } from "@solus/contracts/types";
   import { getSettingsContext, getClientShellContext } from "../../contexts";
   import { toasts } from "../../lib/toasts";
-  import { requestInputFocus } from "../../lib/inputFocus";
   import { serverConnections } from "@solus/client-core/server-connections";
   import SettingsSection from "./SettingsSection.svelte";
+  import KeybindingRow from "./KeybindingRow.svelte";
+  import { KeybindingEdits } from "./lib/keybinding-edits.svelte";
 
   let { settingsQuery }: { settingsQuery: string } = $props();
   let shortcutQuery = $state("");
@@ -42,38 +39,24 @@
   const settings = getSettingsContext();
   const shell = getClientShellContext();
 
-
   const conflicts = $derived(conflictLabels(settings.keybindings));
+  const edits = new KeybindingEdits({
+    read: () => settings.keybindings,
+    write: (overrides) => settings.setLayout("keybindings", overrides),
+  });
+  let editedInSearch = $state<{ rowId: string; query: string } | null>(null);
 
-  function startBindingCapture(id: BindingId): void {
-    bindingCapture.start(id, (combo) => {
-      settings.setLayout("keybindings", withBinding(id, combo, settings.keybindings));
-      requestInputFocus();
-    });
-  }
-
-  function resetBinding(id: BindingId): void {
-    if (!isOverridden(id, settings.keybindings)) return;
-    settings.setLayout("keybindings", withoutBinding(id, settings.keybindings));
-    requestInputFocus();
-  }
-
-  function removeBinding(id: BindingId): void {
-    settings.setLayout("keybindings", withBindingRemoved(id, settings.keybindings));
-    requestInputFocus();
+  function editBinding(id: BindingId, edit: () => void): void {
+    editedInSearch = { rowId: id, query: searchQuery };
+    edit();
   }
 
   function resetAll(): void {
     bindingCapture.cancel();
-    settings.setLayout("keybindings", {});
-    requestInputFocus();
+    const { isSaved, undo } = edits.resetAll();
+    if (isSaved) toasts.undo("Shortcuts reset", undo);
+    else toasts.error("Could not save the reset");
   }
-
-  function cancelCapture(): void {
-    bindingCapture.cancel();
-    requestInputFocus();
-  }
-
 
   const DEFAULT_APP_SHORTCUTS: AppGlobalShortcuts = {
     toggle: CURRENT_KEYS.summonCombo,
@@ -83,6 +66,7 @@
   let appFailed = $state(false);
 
   const APP_SHORTCUT_LABEL = "Show / hide Solus";
+  const APP_SHORTCUT_ROW = "app:toggle";
 
   $effect(() => {
     if (!shell.supportsNativeSettings) return;
@@ -97,7 +81,9 @@
   async function commitAppShortcut(combo: AppShortcutCombo): Promise<void> {
     const localHostApi = serverConnections.localHostApi();
     if (!localHostApi) return;
+    if (!appFailed && comboEquals(appShortcuts.toggle, combo)) return;
     const next: AppGlobalShortcuts = { toggle: combo };
+    edits.clear();
     appShortcuts = next;
     try {
       const result = await localHostApi.setAppGlobalShortcuts($state.snapshot(next));
@@ -109,6 +95,8 @@
           message: "Shortcut unavailable. Choose another key or check desktop shortcut permissions.",
           variant: "error",
         });
+      } else {
+        edits.show({ rowId: APP_SHORTCUT_ROW, isSaved: true });
       }
     } catch (error) {
       appFailed = true;
@@ -117,14 +105,6 @@
       });
     }
   }
-
-  function startAppCapture(): void {
-    bindingCapture.start("app:toggle", (combo) => {
-      void commitAppShortcut(combo);
-      requestInputFocus();
-    });
-  }
-
 
   let selectedCategory = $state<string>(KEYBINDING_CATEGORIES[0].key);
 
@@ -170,38 +150,27 @@
         label: scopeLabel(scope),
         rows: bindingsForScope(scope)
           .map(([id, def]) => ({ id, def }))
-          .filter(({ id, def }) => matchesQuery(def, effectiveCombo(id, overrides), searchQuery)),
+          .filter(({ id, def }) =>
+            matchesQuery(def, effectiveCombo(id, overrides), searchQuery)
+            || (editedInSearch?.rowId === id && editedInSearch.query === searchQuery)),
       }))
       .filter((section) => section.rows.length > 0);
   });
 
   const hasSearchResults = $derived(searchSections.length > 0);
   const overrideCount = $derived(Object.keys(settings.keybindings).length);
-  const changedNote = $derived(
-    overrideCount === 0
-      ? "All shortcuts match the defaults on this device."
-      : `${overrideCount} shortcut${overrideCount === 1 ? "" : "s"} differ${overrideCount === 1 ? "s" : ""} from the defaults on this device.`,
-  );
 
-  $effect(() => () => bindingCapture.cancel());
+  $effect(() => () => {
+    bindingCapture.cancel();
+    edits.clear();
+  });
 
   function selectCategory(key: string): void {
     bindingCapture.cancel();
+    edits.clear();
     selectedCategory = key;
-    requestInputFocus();
   }
 </script>
-
-{#snippet captureChip()}
-  <button
-    type="button"
-    class="kb-record inline-flex items-center gap-2 rounded-[0.625rem] bg-[color-mix(in_oklch,var(--primary)_13%,transparent)] px-2.5 py-1 font-mono text-micro font-medium tracking-[0.04em] text-[color:color-mix(in_oklch,var(--primary)_82%,var(--foreground))] shadow-[shadow:0_0_0_0.03125rem_color-mix(in_oklch,var(--primary)_45%,transparent)]"
-    onclick={cancelCapture}
-  >
-    {bindingCapture.pendingText}
-    <span class="kb-caret h-[0.6875rem] w-px bg-(--solus-accent)"></span>
-  </button>
-{/snippet}
 
 {#snippet ruledSection(label: string)}
   <div class="-mb-3 flex items-center gap-3 px-0.5">
@@ -211,109 +180,21 @@
 {/snippet}
 
 {#snippet bindingRow(id: BindingId, def: BindingDef)}
-  {@const combo = effectiveCombo(id, settings.keybindings)}
-  {@const recording = bindingCapture.id === id}
-  {@const conflict = conflicts.get(id)}
-  {@const custom = isOverridden(id, settings.keybindings)}
-  <div
-    class="kb-row flex min-h-11 items-center justify-between gap-4 px-0.5 py-2 text-xs
- {recording ? 'bg-(--solus-accent)/8' : ''}"
-  >
-    <span class="min-w-0 truncate text-sm tracking-[-0.005em] text-(--solus-text-primary)">{def.label}</span>
-    <div class="flex shrink-0 items-center gap-1.5">
-      {#if recording}
-        {@render captureChip()}
-      {:else}
-        {#if conflict}
-          <span class="min-w-0 truncate text-[color:color-mix(in_oklch,var(--destructive)_62%,var(--foreground))]">conflicts with {conflict}</span>
-        {/if}
-        {#if custom}
-          <span
-            class="flex shrink-0 items-center text-[color:color-mix(in_oklch,var(--primary)_82%,var(--foreground))]"
-            role="img"
-            aria-label="Changed from default"
-            title="Changed from default"
-          >
-            <PencilIcon size={12} />
-          </span>
-        {/if}
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 rounded-md border border-transparent px-1.5 py-1 [transition:border-color_var(--duration-base)_var(--ease-premium),background_var(--duration-base)_var(--ease-premium)] hover:border-(--solus-container-border) hover:bg-(--solus-surface-hover)"
-          aria-label={combo ? `Rebind ${def.label}` : `Assign a shortcut to ${def.label}`}
-          onclick={() => startBindingCapture(id)}
-        >
-          {#if combo}
-            {#each formatCombo(combo) as k}
-              <Kbd variant="keycap">{k}</Kbd>
-            {/each}
-          {:else}
-            <span class="px-0.5 text-muted-foreground">Unassigned</span>
-          {/if}
-        </button>
-      {/if}
-      <span class="flex size-6 shrink-0 items-center justify-center">
-        {#if combo && !recording}
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            class="text-muted-foreground hover:text-destructive pointer-coarse:tap-area"
-            aria-label={`Remove the shortcut for ${def.label}`}
-            title="Remove shortcut"
-            onclick={() => removeBinding(id)}
-          >
-            <XIcon size={13} />
-          </Button>
-        {/if}
-      </span>
-      <span class="flex size-6 shrink-0 items-center justify-center">
-        {#if custom && !recording && defaultCombo(KEYBINDINGS[id]) !== null}
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            class="text-muted-foreground pointer-coarse:tap-area"
-            aria-label={`Reset ${def.label} to default`}
-            title="Reset to default"
-            onclick={() => resetBinding(id)}
-          >
-            <ArrowCounterClockwiseIcon size={13} />
-          </Button>
-        {/if}
-      </span>
-    </div>
-  </div>
-{/snippet}
-
-{#snippet appBindingRow()}
-  {@const combo = appShortcuts.toggle}
-  {@const recording = bindingCapture.id === "app:toggle"}
-  {@const failed = appFailed}
-  <div class="kb-row flex min-h-11 items-center justify-between gap-4 px-0.5 py-2 text-xs
- {recording ? 'bg-(--solus-accent)/8' : ''}">
-    <span class="min-w-0 truncate text-sm tracking-[-0.005em] text-(--solus-text-primary)">{APP_SHORTCUT_LABEL}</span>
-    <div class="flex shrink-0 items-center gap-1.5">
-      {#if recording}
-        {@render captureChip()}
-      {:else}
-        {#if failed}
-          <span class="text-muted-foreground">Shortcut unavailable</span>
-        {/if}
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 rounded-md border border-transparent px-1.5 py-1 [transition:border-color_var(--duration-base)_var(--ease-premium),background_var(--duration-base)_var(--ease-premium)] hover:border-(--solus-container-border) hover:bg-(--solus-surface-hover)"
-          aria-label={`Rebind ${APP_SHORTCUT_LABEL}`}
-          onclick={startAppCapture}
-        >
-          {#each formatCombo(combo) as k}
-            <Kbd variant="keycap">{k}</Kbd>
-          {/each}
-        </button>
-      {/if}
-    </div>
-  </div>
+  <KeybindingRow
+    rowId={id}
+    label={def.label}
+    combo={effectiveCombo(id, settings.keybindings)}
+    notice={edits.noticeFor(id)}
+    conflictLabel={conflicts.get(id)}
+    resetCombo={defaultCombo(KEYBINDINGS[id])}
+    onAssign={(combo) => editBinding(id, () => edits.assign(id, combo))}
+    onRemove={() => editBinding(id, () => edits.remove(id))}
+    onReset={isOverridden(id, settings.keybindings) ? () => editBinding(id, () => edits.reset(id)) : undefined}
+  />
 {/snippet}
 
 <div class="flex flex-col gap-1 text-xs">
+  <span class="sr-only" role="status">{edits.notice ? (edits.notice.isSaved ? "Shortcut saved" : "Shortcut not saved") : ""}</span>
   <div class="flex items-center gap-4 pb-3">
     <SearchField
       bind:value={shortcutQuery}
@@ -326,7 +207,7 @@
 
   {#if !shell.supportsNativeSettings}
     <p class="flex flex-wrap items-center gap-1.5 pb-3 text-(--solus-text-tertiary)">
-      Some <Kbd variant="keycap">{isMac ? "⌘" : "Ctrl"}</Kbd> combinations are reserved by your browser and can't be rebound to those keys.
+      Your browser keeps some <Kbd variant="keycap">{isMac ? "⌘" : "Ctrl"}</Kbd> shortcuts for itself.
     </p>
   {/if}
 
@@ -350,9 +231,9 @@
         </button>
       {/each}
 
-      <p class="px-3 pt-4 leading-relaxed text-(--solus-text-tertiary) text-pretty">
-        {changedNote} Your other Solus clients keep their own.
-      </p>
+      {#if overrideCount > 0}
+        <p class="px-3 pt-4 text-(--solus-text-tertiary)">{overrideCount} changed</p>
+      {/if}
     </nav>
 
     <div class="flex min-w-0 flex-1 flex-col gap-6">
@@ -372,9 +253,16 @@
       {:else if selectedCategory === "system"}
         {@render ruledSection("System")}
         <div class="-mt-3 flex flex-col gap-2.5">
-          <p class="px-0.5 text-(--solus-text-tertiary)">Global shortcuts that summon Solus from anywhere on your computer.</p>
+          <p class="px-0.5 text-(--solus-text-tertiary)">Works from any app on this computer.</p>
           <SettingsSection>
-            {@render appBindingRow()}
+            <KeybindingRow
+              rowId={APP_SHORTCUT_ROW}
+              label={APP_SHORTCUT_LABEL}
+              combo={appShortcuts.toggle}
+              notice={edits.noticeFor(APP_SHORTCUT_ROW)}
+              isUnavailable={appFailed}
+              onAssign={(combo) => void commitAppShortcut(combo)}
+            />
           </SettingsSection>
         </div>
       {:else}
@@ -390,19 +278,3 @@
     </div>
   </div>
 </div>
-
-<style>
-  .kb-caret {
-    animation: kb-caret-blink 1.1s step-end infinite;
-  }
-
-  @keyframes kb-caret-blink {
-    50% { opacity: 0; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .kb-caret {
-      animation: none;
-    }
-  }
-</style>

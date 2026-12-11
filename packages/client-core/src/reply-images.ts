@@ -33,6 +33,7 @@ export function toolResultImages(images: readonly ToolResultImage[] | undefined)
 
 interface ImageReference {
   image: ReplyImage
+  alt: string
   start: number
   end: number
   isEmbed: boolean
@@ -57,7 +58,7 @@ function imageReferences(markdown: string): ImageReference[] {
     const start = node.position?.start.offset
     const end = node.position?.end.offset
     if (start === undefined || end === undefined) return
-    images.push({ image: replyImage(reference.href, reference.alt), start, end, isEmbed: node.type === 'image' || node.type === 'imageReference' })
+    images.push({ image: replyImage(reference.href, reference.alt), alt: reference.alt, start, end, isEmbed: node.type === 'image' || node.type === 'imageReference' })
   })
   return images
 }
@@ -69,6 +70,14 @@ export function replyImages(markdown: string): ReplyImage[] {
     seen.add(image.href)
     return [image]
   })
+}
+
+export function embeddedReplyImages(markdown: string): { href: string; name: string }[] {
+  const names = new Map<string, string>()
+  for (const { image, alt, isEmbed } of imageReferences(markdown)) {
+    if (isEmbed && !names.has(image.href)) names.set(image.href, alt || image.label)
+  }
+  return [...names].map(([href, name]) => ({ href, name }))
 }
 
 export function imageFileChips(markdown: string): string {
@@ -101,7 +110,7 @@ function collectSpacedImages(node: Root | RootContent, markdown: string, images:
   for (const match of raw.matchAll(/!\[([^\]\n]*)\]\(((?:\/|file:)[^\n()]*?)(?:\s+"([^"\n]*)")?\)/g)) {
     const href = match[2].trim()
     if (mediaTypeFor(href)?.kind === 'video') continue
-    images.push({ image: replyImage(href, match[1]), start: offset + match.index, end: offset + match.index + match[0].length, isEmbed: true })
+    images.push({ image: replyImage(href, match[1]), alt: match[1], start: offset + match.index, end: offset + match.index + match[0].length, isEmbed: true })
   }
 }
 

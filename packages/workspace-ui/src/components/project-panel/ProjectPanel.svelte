@@ -451,7 +451,7 @@
       type="button"
       aria-label="Choose what the panel shows"
       title="Choose what the panel shows"
-      aria-haspopup="menu"
+      aria-haspopup="dialog"
       aria-expanded={itemsMenuOpen}
       onclick={toggleItemsMenu}
     >

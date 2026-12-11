@@ -69,23 +69,28 @@ export class SessionEventReducer {
   private settledTurnIds = new WeakMap<Session, string>()
   private agentConversations = new AgentConversationCards()
 
-  private heldEvents = new Map<string, Array<{ event: WireNormalizedEvent; cursor?: string }>>()
+  private heldEvents = new Map<string, { serverId: string; events: Array<{ event: WireNormalizedEvent; cursor?: string }> }>()
   private appliedCursors = new Map<string, string>()
 
   constructor(private deps: SessionEventReducerDeps) {}
 
-  holdEvents(sessionId: string): void {
-    this.heldEvents.set(sessionId, [])
+  holdEvents(sessionId: string, serverId: string): void {
+    this.heldEvents.set(sessionId, { serverId, events: [] })
+  }
+
+  heldHostOf(sessionId: string): string | undefined {
+    return this.heldEvents.get(sessionId)?.serverId
   }
 
   dropHeldEvents(sessionId: string): void {
-    if (this.heldEvents.has(sessionId)) this.heldEvents.set(sessionId, [])
+    const held = this.heldEvents.get(sessionId)
+    if (held) held.events = []
   }
 
   releaseEvents(sessionId: string): void {
     const held = this.heldEvents.get(sessionId)
     this.heldEvents.delete(sessionId)
-    for (const { event, cursor } of held ?? []) this.apply(sessionId, event, cursor)
+    for (const { event, cursor } of held?.events ?? []) this.apply(sessionId, event, cursor)
   }
 
   cursorOf(sessionId: string): string | undefined {
@@ -243,7 +248,7 @@ export class SessionEventReducer {
   apply(sessionId: string, event: WireNormalizedEvent, cursor?: string): void {
     const held = this.heldEvents.get(sessionId)
     if (held) {
-      held.push({ event, cursor })
+      held.events.push({ event, cursor })
       return
     }
     if (cursor) this.appliedCursors.set(sessionId, cursor)
@@ -269,7 +274,7 @@ export class SessionEventReducer {
       return
     }
     if (event.type === 'subagent_running') {
-      const target = this.findToolMsg(session.messages, event.toolUseId)
+      const target = this.findToolMsgAtAnyDepth(session.messages, event.toolUseId)
       if (target) {
         target.toolStatus = 'running'
         target.toolCompletedAt = undefined
@@ -302,7 +307,7 @@ export class SessionEventReducer {
         span.pendingMs += Date.now() - span.startedAt
         span.startedAt = undefined
       }
-      if (event.thoughtId && event.text?.trim()) {
+      if (event.thoughtId && (event.delta ? !!event.text : !!event.text?.trim())) {
         let indexes = this.thoughtIndexes.get(session)
         if (!indexes) {
           indexes = new Map()
@@ -321,8 +326,8 @@ export class SessionEventReducer {
         const row = index === undefined ? undefined : session.messages[index]
         if (row?.thoughts && index !== undefined) {
           indexes.set(id, index)
-          row.thoughts[0] = event.text
-        } else {
+          row.thoughts[0] = event.delta ? (row.thoughts[0] ?? '') + event.text! : event.text!
+        } else if (event.text?.trim()) {
           indexes.set(id, session.messages.length)
           session.messages.push({ id, role: 'system', content: '', thoughts: [event.text], timestamp: Date.now() })
         }
@@ -1155,7 +1160,7 @@ export class SessionEventReducer {
   }
 
   private applyToolProgress(session: Session, event: Extract<WireNormalizedEvent, { type: 'tool_progress' }>): void {
-    const msg = this.findToolMsg(session.messages, event.toolUseId) ?? this.findNestedToolMsg(session.messages, event.toolUseId)
+    const msg = this.findToolMsgAtAnyDepth(session.messages, event.toolUseId)
     if (!msg || msg.contentBytes !== undefined) return
     if (msg.toolStatus !== 'running') {
       msg.toolStatus = 'running'
@@ -1167,17 +1172,19 @@ export class SessionEventReducer {
     msg.toolProgress = progress
   }
 
-  private findNestedToolMsg(list: Message[], toolId: string): Message | undefined {
+  private findToolMsgAtAnyDepth(list: Message[], toolId: string): Message | undefined {
+    const direct = this.findToolMsg(list, toolId)
+    if (direct) return direct
     for (let i = list.length - 1; i >= 0; i--) {
       const nested = list[i].subMessages
-      const found = nested ? this.findToolMsg(nested, toolId) : undefined
+      const found = nested ? this.findToolMsgAtAnyDepth(nested, toolId) : undefined
       if (found) return found
     }
     return undefined
   }
 
   private applyToolResult(session: Session, event: Extract<WireNormalizedEvent, { type: 'tool_result' }>): void {
-    const parent = event.parentToolUseId ? this.findToolMsg(session.messages, event.parentToolUseId) : undefined
+    const parent = event.parentToolUseId ? this.findToolMsgAtAnyDepth(session.messages, event.parentToolUseId) : undefined
     const list = parent?.subMessages ?? session.messages
     const target = this.findToolMsg(list, event.toolUseId)
     if (!target) return
@@ -1197,7 +1204,7 @@ export class SessionEventReducer {
   }
 
   private applySubagentReport(session: Session, event: Extract<WireNormalizedEvent, { type: 'subagent_report' }>): void {
-    const target = this.findToolMsg(session.messages, event.toolUseId)
+    const target = this.findToolMsgAtAnyDepth(session.messages, event.toolUseId)
     if (!target) return
     target.report = event.text
     target.toolStatus = event.isError ? 'error' : 'completed'
@@ -1212,16 +1219,22 @@ export class SessionEventReducer {
       message.toolStatus = 'error'
       if (message.subMessages) message.report ??= 'Interrupted'
       message.toolCompletedAt = now
-      if (!message.subMessages) continue
-      for (const child of message.subMessages) {
-        if (child.role === 'tool' && child.toolStatus === 'running') child.toolStatus = 'error'
-      }
+      if (message.subMessages) this.settleInterruptedChildren(message.subMessages)
+    }
+  }
+
+  private settleInterruptedChildren(children: Message[]): void {
+    for (const child of children) {
+      if (child.isStreaming) delete child.isStreaming
+      if (child.role !== 'tool' || child.toolStatus !== 'running') continue
+      child.toolStatus = 'error'
+      if (child.subMessages) this.settleInterruptedChildren(child.subMessages)
     }
   }
 
   private findBackgroundTaskMsg(session: Session, taskId: string, toolUseId?: string): Message | undefined {
     if (toolUseId) {
-      const byTool = this.findToolMsg(session.messages, toolUseId)
+      const byTool = this.findToolMsgAtAnyDepth(session.messages, toolUseId)
       if (byTool) return byTool
     }
     for (let i = session.messages.length - 1; i >= 0; i--) {
@@ -1232,19 +1245,19 @@ export class SessionEventReducer {
   }
 
   private applyChildEvent(session: Session, parentToolUseId: string, event: WireNormalizedEvent): void {
-    const parent = this.findToolMsg(session.messages, parentToolUseId)
+    const parent = this.findToolMsgAtAnyDepth(session.messages, parentToolUseId)
     if (!parent) return
     if (!parent.subMessages) parent.subMessages = []
     const subs = parent.subMessages
 
     switch (event.type) {
       case 'thinking': {
-        const thought = event.text?.trim()
-        if (!thought || (event.state !== 'stop' && !event.thoughtId)) break
+        const hasText = event.delta ? !!event.text : !!event.text?.trim()
+        if (!hasText || (event.state !== 'stop' && !event.thoughtId)) break
         const id = event.thoughtId ? 'thought:' + event.thoughtId : nextMsgId()
         const row = event.thoughtId ? subs.find((m) => m.id === id) : undefined
-        if (row?.thoughts) row.thoughts[0] = thought
-        else subs.push({ id, role: 'system', content: '', thoughts: [thought], timestamp: Date.now() })
+        if (row?.thoughts) row.thoughts[0] = event.delta ? (row.thoughts[0] ?? '') + event.text! : event.text!.trim()
+        else if (event.text?.trim()) subs.push({ id, role: 'system', content: '', thoughts: [event.text.trim()], timestamp: Date.now() })
         break
       }
 
@@ -1275,6 +1288,8 @@ export class SessionEventReducer {
           toolId: event.toolId,
           toolInput: event.toolInput ?? '',
           toolStatus: 'running',
+          subMessages: event.isSubagent ? [] : undefined,
+          subagentType: event.subagentType,
           timestamp: Date.now(),
         })
         break

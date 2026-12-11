@@ -181,7 +181,7 @@ actions that apply to it.
 | `solus_host_create` | A new cloud machine that Solus makes |
 | `solus_host_start`, `solus_host_stop`, `solus_host_restart` | A cloud machine that Solus makes |
 | `solus_host_update` | `release`: install the newest Solus release, on every host. `packages` and `setup_script`: only a cloud machine that Solus makes |
-| `solus_host_check` | Every host: its self test, and its CPU and memory |
+| `solus_host_check` | Every host: its self test, and its CPU and memory. Also its diagnostics and a CPU profile (docs/host-diagnostics.md) |
 | `solus_host_remove` | Forget a host here. The machine and its sessions stay |
 | `solus_host_delete` | A cloud machine. Solus destroys a machine that it makes, with its disk |
 

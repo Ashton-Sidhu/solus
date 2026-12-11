@@ -17,7 +17,7 @@ import type { ProviderInstancesSnapshot, ProviderInstancesWrite, ProviderInstanc
 import type { SessionSuggestion, SessionSuggestRequest, SuggestionDecision } from './session-suggestions'
 import type { SessionQueueMutation, SessionQueueSnapshot } from './session-queue'
 import type { CheckoutSnapshot } from './checkout'
-import type { HostLoad, HostResources, HostTelemetry } from './host-resources'
+import type { HostCpuProfile, HostDiagnostics, HostLoad, HostResources, HostTelemetry } from './host-resources'
 import type { WorktreeOfferResolution } from './activity'
 import type { BrowserRuntimeStatus } from './browser-runtime'
 import type { WorkCommentCommand } from './comment-commands'
@@ -744,13 +744,16 @@ export interface SolusAPI {
   runningServerStop(serverId: string): Promise<StopRunningServerResult>
   hostTelemetrySubscribe(): Promise<HostTelemetry>
   hostTelemetryUnsubscribe(): Promise<void>
+  hostDiagnostics(): Promise<HostDiagnostics>
+  hostCpuProfile(seconds: number): Promise<HostCpuProfile>
 
   metricsQuery(spec: MetricsQuerySpec): Promise<MetricsQueryResult>
-  metricsRunSql(sql: string): Promise<MetricsQueryResult>
+  metricsRunSql(sql: string, runId?: string): Promise<MetricsQueryResult>
   metricsTurnPage(request: MetricsTurnPageRequest): Promise<MetricsTurnPageResult>
   metricsTurnListingSummary(filter: MetricsTurnFilter): Promise<MetricsTurnListingSummary>
   metricsValidateSql(sql: string): Promise<MetricsSqlValidation>
-  metricsCompileNl(ctx: IpcContext, question: string): Promise<MetricsNlCompileResult>
+  metricsCompileNl(ctx: IpcContext, question: string, runId?: string): Promise<MetricsNlCompileResult>
+  metricsStopRun(runId: string): Promise<boolean>
   metricsSchema(): Promise<MetricsSchema>
   metricsDistinctValues(column: string): Promise<MetricsValue[]>
   metricsListSavedQueries(): Promise<SavedMetricsQuery[]>

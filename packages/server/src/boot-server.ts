@@ -320,6 +320,8 @@ import { registerHostResourceHandlers } from './transport/handlers/host-resource
 import { HostResourceReader } from './host/host-resources'
 import { ResourceMonitor, resolveResourceMonitorPath } from './host/resource-monitor'
 import { ResourceTelemetry } from './host/resource-telemetry'
+import { hostCpuProfiler } from './host/event-loop-stalls'
+import { ProcessDiagnostics } from './host/process-diagnostics'
 import { HostLoadWatch } from './host/host-load'
 import { registerSkillsHandlers } from './transport/handlers/skills-handlers'
 import { registerPinnedSessionsHandlers } from './transport/handlers/pinned-sessions-handlers'
@@ -1569,7 +1571,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   const hostLoad = new HostLoadWatch({ publish: (clientIds, load) => { events.publish(clientIds, 'host.loadChanged', load) } })
   const uptime = new HostUptime(join(dataDir(), 'host-uptime.json'))
-  registerHostResourceHandlers(server, { uptime, reader: new HostResourceReader(), telemetry: resourceTelemetry, load: hostLoad })
+  const processDiagnostics = new ProcessDiagnostics(hostCpuProfiler)
+  registerHostResourceHandlers(server, { uptime, reader: new HostResourceReader(), telemetry: resourceTelemetry, load: hostLoad, diagnostics: processDiagnostics })
   registerSkillsHandlers(server, { sessionRuntime: opts.sessionRuntime, seats, events })
   registerPinnedSessionsHandlers(server)
   domainEventUnsubscribes.push(registerHostListHandlers(server, { broadcast: (topic, payload) => events.broadcast(topic, payload) }))
@@ -1701,6 +1704,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       shareLinkOrigin: (args, caller) => server.handle('shareLinkOrigin', args, caller),
       hostSelfTest: (args, caller) => server.handle('hostSelfTest', args, caller),
       hostResources: (args, caller) => server.handle('hostResources', args, caller),
+      hostDiagnostics: (args, caller) => server.handle('hostDiagnostics', args, caller),
+      hostCpuProfile: (args, caller) => server.handle('hostCpuProfile', args, caller),
       serverGetCapabilities: (args, caller) => server.handle('serverGetCapabilities', args, caller),
     },
   })
@@ -2743,6 +2748,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         prWatcher.stop()
         stopPullRequestEvents()
         resourceTelemetry.stop()
+        processDiagnostics.stop()
         serverRegistry.stop()
         serverTunnels.close()
         hostUpdates.stop()

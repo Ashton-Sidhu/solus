@@ -310,7 +310,21 @@ export class SessionArchiveWriter {
       const row = pendingRowSchema.nullish().parse(db.prepare(
         'SELECT operation_id, facts FROM session_storage_turns WHERE session_id = ? ORDER BY created_at, rowid LIMIT 1').get(sessionId))
       if (!storage || !row) return
-      const pending = pendingTurnSchema.parse(JSON.parse(row.facts))
+      let pending: PendingTurn
+      try {
+        pending = pendingTurnSchema.parse(JSON.parse(row.facts))
+      } catch (error) {
+        if (error instanceof SyntaxError || error instanceof z.ZodError) {
+          log.warn('session_turn_unparseable_dropped', {
+            sessionId,
+            operationId: row.operation_id,
+            error: error.message,
+          })
+          db.prepare('DELETE FROM session_storage_turns WHERE operation_id = ?').run(row.operation_id)
+          continue
+        }
+        throw error
+      }
       const repository = this.deps.repositories.named(storage.repository)
       const head = await repository.head()
       const manifest = head ? await repository.readManifest(head) : emptySessionManifest(sessionId, pending.organizationId)

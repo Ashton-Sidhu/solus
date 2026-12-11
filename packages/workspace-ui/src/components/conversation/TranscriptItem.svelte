@@ -36,7 +36,10 @@
   import ArtifactGroupCard from "./ArtifactGroupCard.svelte";
   import { getArtifactRevisions, provideArtifactMessage } from "./lib/artifact-revisions-context";
   import { artifactGroupTabs } from "./lib/artifact-group";
+  import { getSubagentOwner } from "./lib/subagent-owner";
   import { setReplyFrameMessage } from "./lib/reply-frame-layout";
+  import { embeddedReplyImages } from "@solus/client-core/reply-images";
+  import { setMediaGallery } from "../media/lib/media-gallery";
   import ReviewGuideCard from "../review/ReviewGuideCard.svelte";
   import McpAppCard from "./McpAppCard.svelte";
   import { replyMarkdownRenderers } from "./lib/reply-markdown-renderers";
@@ -67,10 +70,13 @@
   const session = getWorkspaceContext();
   const planStore = getPlanStore();
   const sess = $derived(session.sessionFor(tabId));
-  const rendersSettled = untrack(() => !(!skipMotion && !!sess?.isStreamingText));
+  const isSubagentItem = !!getSubagentOwner();
+  const isStreamingText = $derived(isSubagentItem ? "message" in item && !!item.message.isStreaming : !!sess?.isStreamingText);
+  const rendersSettled = untrack(() => skipMotion || !isStreamingText);
   const artifactRevisions = getArtifactRevisions();
   provideArtifactMessage(() => "message" in item ? item.message.id : undefined);
   setReplyFrameMessage(() => "message" in item ? item.message : undefined);
+  setMediaGallery(() => item.kind === "assistant" ? embeddedReplyImages(item.message.content) : []);
   function documentStackEntries(messages: Message[]): DocumentStackEntry[] {
     const entries: DocumentStackEntry[] = [];
     for (const message of messages) {
@@ -195,7 +201,7 @@
         data-conversation-message-content
         data-conversation-message-id={item.message.id}
       >
-        {@render assistantBody(displayContent, !skipMotion && !!sess?.isStreamingText)}
+        {@render assistantBody(displayContent, !skipMotion && isStreamingText)}
       </div>
     </div>
   {/if}

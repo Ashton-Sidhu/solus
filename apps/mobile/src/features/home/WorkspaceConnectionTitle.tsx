@@ -48,14 +48,16 @@ export function WorkspaceConnectionStatusProvider(props: { readonly children: Re
   const fadeOutDone = useDeadlinePassed(dismissedAt === null ? null : dismissedAt + FADE_OUT_MS);
 
   const activePresentation = hasStatus && fadeStarted ? presentation : null;
+  const activeLabel = activePresentation?.label;
+  const activeShowsProgress = activePresentation?.showsProgress;
   useEffect(() => {
-    if (activePresentation) {
-      setLastShown(activePresentation);
+    if (activeLabel !== undefined && activeShowsProgress !== undefined) {
+      setLastShown({ label: activeLabel, showsProgress: activeShowsProgress });
     } else if (fadeOutDone) {
       setLastShown(null);
       setDismissedAt(null);
     }
-  }, [activePresentation, fadeOutDone]);
+  }, [activeLabel, activeShowsProgress, fadeOutDone]);
 
   const status: ConnectionStatus | null = activePresentation
     ? { ...activePresentation, visible: true }

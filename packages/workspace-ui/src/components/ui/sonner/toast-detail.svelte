@@ -33,14 +33,14 @@
 </script>
 
 {#if list}
-  <ul class="-mb-1 flex min-w-0 flex-col">
+  <ul class="-mb-1 flex min-w-0 flex-col [[data-sonner-toast]:has(>[data-button])_&]:mb-1">
     {#each list.rows as row, index (index)}
       <li class="flex h-7 min-w-0 items-center gap-2">
         {#if row.tone === "done"}
           <CheckIcon class="size-3.5 shrink-0 text-(--solus-status-complete)" aria-hidden="true" />
         {:else if row.tone === "failed"}
           <XIcon class="size-3.5 shrink-0 text-(--solus-status-error)" aria-hidden="true" />
-        {:else}
+        {:else if row.tone === "running"}
           <span class="flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
             <span class="size-1.5 rounded-full bg-(--solus-status-running)"></span>
           </span>

@@ -825,11 +825,13 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         return
       }
 
-      if (handle.checkpoint) await beginTurnCheckpoint(handle.checkpoint)
-
-      const summary = await handle.client.request('config/read', { cwd: resolveHomePath(request.cwd) })
-        .then(response => response?.config?.model_reasoning_summary ?? 'auto' as const)
-        .catch(() => 'auto' as const)
+      const [, summary, input] = await Promise.all([
+        handle.checkpoint ? beginTurnCheckpoint(handle.checkpoint) : Promise.resolve(),
+        handle.client.request('config/read', { cwd: resolveHomePath(request.cwd) })
+          .then(response => response?.config?.model_reasoning_summary ?? 'auto' as const)
+          .catch(() => 'auto' as const),
+        this.buildTurnInput(request.prompt, [request.cwd, ...handle.skillFolders], request.imageAttachments),
+      ])
 
       if (handle.abortController.signal.aborted) {
         this.finishRun(handle)
@@ -841,7 +843,6 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       const isPlanMode = request.permissionMode === 'plan' && !request.unattended
       const collaborationMode = isPlanMode ? 'plan' : 'default'
       const collaborationReasoningEffort = isPlanMode ? 'medium' : reasoningEffort
-      const input = await this.buildTurnInput(request.prompt, [request.cwd, ...handle.skillFolders], request.imageAttachments)
       const turnParams: CodexTurnStartParams = {
         threadId,
         input,

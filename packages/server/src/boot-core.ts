@@ -26,12 +26,12 @@ const log = createLogger('main', 'boot-core.ts')
 export interface BootCore {
   booted: BootedServer
   sessionRuntime: SessionRuntime
-  startSessionIndex(): void
+  startBackgroundWork(): void
   shutdown(options?: { isRestarting?: boolean }): Promise<void>
 }
 
 export type BootCoreOptions = Omit<BootOptions, 'sessionRuntime' | 'agentIdFromContext'> & {
-  deferSessionIndex?: boolean
+  deferBackgroundWork?: boolean
 }
 
 function agentIdFromContext(ctx?: IpcContext): AgentId {
@@ -58,9 +58,8 @@ async function bootCoreAsHost(opts: BootCoreOptions): Promise<BootCore> {
   const memberUsers = usersFile ? new MemberUsers(usersFile) : null
   useMemberUsers(memberUsers)
   useMemberSwitch(memberUsers?.layout()?.switch ?? null)
-  await syncBundledPlugins()
+  const [, mdmPolicy] = await Promise.all([syncBundledPlugins(), loadMachinePolicy()])
   phaseDone('plugins_synced')
-  const mdmPolicy = await loadMachinePolicy()
   useHostPolicyStore(new HostPolicyStore({ mdm: mdmPolicy, standing: () => null }))
   await configureOtel(getHostConfig().config.otel, hostPolicies().hostSetting('otel') !== null)
   useGitCommandMeter((measurement) => {
@@ -78,24 +77,27 @@ async function bootCoreAsHost(opts: BootCoreOptions): Promise<BootCore> {
     agentIdFromContext,
   })
   phaseDone('server_booted')
-  void sessionRuntime.restarts.recoverSessionsAfterRestart().catch((error) => {
-    log.error('restart_recovery_failed', { error: String(error) })
-  }).finally(() => sessionRuntime.continuations?.recover())
-
-  let sessionIndexStarted = false
-  const startSessionIndex = () => {
-    if (sessionIndexStarted) return
-    sessionIndexStarted = true
-    withHostScope(startSessionIndexer)
-  }
-  if (!opts.deferSessionIndex) startSessionIndex()
+  const checkoutsRestored = sessionRuntime.restarts.restoreMovedCheckouts()
 
   let shutdownPromise: Promise<void> | null = null
+  let backgroundWorkStarted = false
+  const startBackgroundWork = () => {
+    if (backgroundWorkStarted || shutdownPromise) return
+    backgroundWorkStarted = true
+    withHostScope(() => {
+      startSessionIndexer()
+      void checkoutsRestored
+        .then(() => sessionRuntime.restarts.recoverSessionsAfterRestart())
+        .catch((error) => log.error('restart_recovery_failed', { error: String(error) }))
+        .finally(() => sessionRuntime.continuations?.recover())
+    })
+  }
+  if (!opts.deferBackgroundWork) startBackgroundWork()
 
   return {
     booted,
     sessionRuntime,
-    startSessionIndex,
+    startBackgroundWork,
     shutdown: (options?: { isRestarting?: boolean }) => {
       if (shutdownPromise) return shutdownPromise
       shutdownPromise = (async () => {

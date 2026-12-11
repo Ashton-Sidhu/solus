@@ -34,6 +34,21 @@ as missing.
 A desktop or standalone host that quits or rebinds still cuts its sockets. Its clients
 treat that as a lost host, as before.
 
+### Interrupted turns
+
+With **continue sessions after a host restart** on, a host that starts again
+continues the turns that its last process did not finish (`RestartRecovery`). This
+does not apply to a cloud machine.
+
+- The desktop app continues them after its window mounts, together with the session
+  index (`startBackgroundWork` in `boot-core.ts`). The first turn of a process can
+  block the host for more than a second, and the window waits for the host. If no
+  window mounts, the turns continue 10 seconds after the host is ready.
+- A standalone or headless host continues them as soon as it listens.
+- The host continues only the runs that were saved before it started. A turn that
+  starts before the recovery is not an interrupted turn, and a new turn in an
+  interrupted session replaces its recovery.
+
 ## The client
 
 `client-core` does this for desktop, web, and mobile (`HostSupervisor`):

@@ -640,6 +640,8 @@ export const RPC_PLANES = {
   runningServerStop: 'execution',
   hostTelemetrySubscribe: 'execution',
   hostTelemetryUnsubscribe: 'execution',
+  hostDiagnostics: 'execution',
+  hostCpuProfile: 'execution',
 
   browserListTargets: 'execution',
   browserRuntimeStatus: 'execution',
@@ -716,6 +718,7 @@ export const RPC_PLANES = {
   metricsTurnListingSummary: 'execution',
   metricsValidateSql: 'execution',
   metricsCompileNl: 'execution',
+  metricsStopRun: 'execution',
   metricsSchema: 'execution',
   metricsDistinctValues: 'execution',
   metricsListSavedQueries: 'execution',
