@@ -5,6 +5,7 @@
   import {
     ArrowUpDown as ArrowUpDownIcon,
     ListFilter as ListFilterIcon,
+    LoaderCircle,
     Search as SearchIcon,
     X as XIcon,
   } from "@lucide/svelte";
@@ -75,7 +76,11 @@
   <div
     class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-card px-2.5 @max-[32rem]/listpage:basis-full shadow-[shadow:var(--elev-ring)] focus-within:shadow-[0_0_0_1px_color-mix(in_oklch,var(--primary)_45%,transparent)] @max-[30rem]/pane:h-10 @max-[30rem]/pane:text-base"
   >
-    <SearchIcon size={16} class="shrink-0 text-muted-foreground" />
+    {#if pending}
+      <LoaderCircle size={16} class="shrink-0 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />
+    {:else}
+      <SearchIcon size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />
+    {/if}
     <input
       bind:this={searchEl}
       bind:value={query}
@@ -103,9 +108,6 @@
       onfocus={() => onSearchFocusChange?.(true)}
       onblur={() => onSearchFocusChange?.(false)}
     />
-    {#if pending}
-      <span role="status" class="shrink-0 text-xs text-muted-foreground">Opening…</span>
-    {/if}
   </div>
 
   <DropdownMenu.Root bind:open={sortOpen}>
