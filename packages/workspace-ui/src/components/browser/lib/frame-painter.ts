@@ -3,6 +3,8 @@ import type { BrowserFrameCaps } from '@solus/contracts/browser-types'
 export class FramePainter {
   private readonly ctx: CanvasRenderingContext2D | null
   private lastPaintedSeq = 0
+  private decoding = false
+  private waiting: { seq: number; data: ArrayBuffer } | null = null
   private disposed = false
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -10,16 +12,29 @@ export class FramePainter {
   }
 
   async paint(seq: number, data: ArrayBuffer): Promise<void> {
-    if (this.disposed || seq <= this.lastPaintedSeq) return
-    const bitmap = await decodeFrame(data)
-    if (!bitmap) return
-    if (this.disposed || seq <= this.lastPaintedSeq || !this.ctx) {
-      bitmap.close()
-      return
+    if (this.disposed || !this.ctx || seq <= this.lastPaintedSeq) return
+    if (this.waiting && this.waiting.seq >= seq) return
+    this.waiting = { seq, data }
+    if (this.decoding) return
+    this.decoding = true
+    try {
+      while (this.waiting) {
+        const frame = this.waiting
+        this.waiting = null
+        if (frame.seq <= this.lastPaintedSeq) continue
+        const bitmap = await decodeFrame(frame.data)
+        if (!bitmap) continue
+        try {
+          if (this.disposed) return
+          this.draw(bitmap)
+          this.lastPaintedSeq = frame.seq
+        } finally {
+          bitmap.close()
+        }
+      }
+    } finally {
+      this.decoding = false
     }
-    this.lastPaintedSeq = seq
-    this.draw(bitmap)
-    bitmap.close()
   }
 
   async restore(data: ArrayBuffer): Promise<void> {
@@ -46,6 +61,7 @@ export class FramePainter {
 
   dispose(): void {
     this.disposed = true
+    this.waiting = null
   }
 }
 

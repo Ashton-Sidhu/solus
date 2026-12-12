@@ -39,8 +39,11 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
   let current = handlers
   let loadState: BrowserLoadState = 'loading'
   let failure: string | undefined
+  let titleFrame: number | null = null
 
   const report = (failedUrl?: string): void => {
+    if (titleFrame !== null) cancelAnimationFrame(titleFrame)
+    titleFrame = null
     const url = failedUrl || safe(() => node.getURL(), '')
     if (!url || url === BROWSER_BLANK_URL) return
     const payload: BrowserSurfaceReport = {
@@ -76,7 +79,12 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
     report()
   }
   const onNavigate = (): void => report()
-  const onTitle = (): void => report()
+  const onTitle = (): void => {
+    titleFrame ??= requestAnimationFrame(() => {
+      titleFrame = null
+      report()
+    })
+  }
   const onFail = (event: Event): void => {
     const detail = event as Event & { errorDescription?: string; isMainFrame?: boolean; validatedURL?: string }
     if (detail.isMainFrame === false) return
@@ -115,6 +123,7 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
       node.removeEventListener('did-navigate-in-page', onNavigate)
       node.removeEventListener('page-title-updated', onTitle)
       node.removeEventListener('did-fail-load', onFail)
+      if (titleFrame !== null) cancelAnimationFrame(titleFrame)
       current.detach()
     },
   }

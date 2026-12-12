@@ -114,6 +114,11 @@ interface PageRecord {
   selectMenu?: { id: string; clientId: string }
   streamDeferredForAuth?: boolean
   driverQueue: Promise<void>
+  pendingScroll?: {
+    clientId: string
+    op: Extract<BrowserInteractOp, { kind: 'scrollAt' }>
+    result: Promise<BrowserInteractResult>
+  }
   closing: boolean
   livenessTimer: NodeJS.Timeout | null
   loadStartedAt: number | null
@@ -630,7 +635,18 @@ export class BrowserRegistry {
 
   async interact(browserPageId: string, op: BrowserInteractOp, clientId?: string): Promise<BrowserInteractResult> {
     const record = this.require(browserPageId)
-    return this.withDriver(record, async (driver) => {
+    if (clientId && op.kind === 'scrollAt') {
+      const pending = record.pendingScroll
+      if (pending?.clientId === clientId && pending.op.x === op.x && pending.op.y === op.y
+        && Math.sign(pending.op.deltaY) === Math.sign(op.deltaY)) {
+        pending.op.deltaY += op.deltaY
+        return pending.result
+      }
+      op = { ...op }
+    }
+    const interaction = this.queueDriver(record, async () => {
+      if (record.pendingScroll?.op === op) delete record.pendingScroll
+      const driver = await this.ensureDriver(record)
       const dialogBefore = driver.dialogs().last?.sequence
       const pagesBefore = new Set(this.records.keys())
       try {
@@ -645,6 +661,8 @@ export class BrowserRegistry {
         throw withOpenDialog(error, driver.dialogs())
       }
     })
+    if (clientId && op.kind === 'scrollAt') record.pendingScroll = { clientId, op, result: interaction }
+    return interaction
   }
 
   private withLinkNote(result: BrowserInteractResult, browserPageId: string, pagesBefore: ReadonlySet<string>): BrowserInteractResult {
@@ -1087,7 +1105,6 @@ export class BrowserRegistry {
     }
     this.frameWatchers.delete(browserPageId)
     this.frameCaps.delete(browserPageId)
-    this.frameSeq.delete(browserPageId)
     this.latestFrames.delete(browserPageId)
     if (record) {
       await this.queueDriver(record, async () => {
@@ -1277,6 +1294,7 @@ export class BrowserRegistry {
   }
 
   private queueDriver<T>(record: PageRecord, operation: () => Promise<T>): Promise<T> {
+    delete record.pendingScroll
     const result = record.driverQueue.catch(() => {}).then(operation)
     record.driverQueue = result.then(() => {}, () => {})
     return result
