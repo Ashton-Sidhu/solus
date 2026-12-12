@@ -75,6 +75,7 @@
   import { toasts } from "../../lib/toasts";
   import { serversStore } from "../../contexts/connections/servers.store.svelte";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
+  import { changedFileIndex, linkedChange } from "@solus/client-core/linked-change";
   import { setMarkdownImageContext } from "./lib/markdown-image";
   import { setSessionLinkContext } from "./lib/session-link-context";
   import { setHtmlBlockOrigin } from "./lib/html-block-origin";
@@ -159,7 +160,22 @@
     if (!provider || !modelId) return null;
     return modelLabelFor(provider, modelId);
   });
+  const changes = $derived(changedFileIndex(checkoutPlace(sess?.run)?.path ?? "", sess?.sessionChangedFiles ?? []));
   setMarkdownImageContext({
+    tabId: () => tabId,
+    diffFor: (path) => {
+      const owner = sess;
+      const sourceTabId = tabId;
+      const cwd = checkoutPlace(owner?.run)?.path;
+      const file = cwd && linkedChange(cwd, path, changes);
+      if (!owner || !file) return;
+      const host = runHost(owner.run);
+      return () => {
+        if (session.sessionFor(sourceTabId) !== owner || runHost(owner.run) !== host ||
+            checkoutPlace(owner.run)?.path !== cwd || linkedChange(cwd, path, changes) !== file) return;
+        session.showDiff(sourceTabId, { kind: "session" }, file);
+      };
+    },
     cwd: () => checkoutPlace(sess?.run)?.path,
     serverId: () => runHost(sess?.run),
     ctx: () => (sess ? session.ctxFor(tabId) : undefined),
@@ -386,7 +402,6 @@
     session.dispatch.retryLastMessage(tabId);
   }
 
-  const sessionChangedFiles = $derived(sess?.sessionChangedFiles ?? []);
   const turnSnapshots = $derived(
     sess ? (session.lifecycle.turnSnapshots[sess.id] ?? []) : [],
   );

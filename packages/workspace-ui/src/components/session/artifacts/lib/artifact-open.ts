@@ -40,7 +40,7 @@ export function openArtifact(
     case 'image':
       workspace.router.navigate({
         name: 'files',
-        params: fileRouteParams(artifact, serverId, root),
+        params: { ...fileRouteParams(artifact, serverId, root), sessionId: ownerSessionId },
       })
       return
     case 'automation':

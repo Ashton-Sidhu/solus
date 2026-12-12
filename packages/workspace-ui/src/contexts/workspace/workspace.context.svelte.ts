@@ -1953,7 +1953,7 @@ export class WorkspaceContext implements SurfaceContext {
     const run = this.runFor(sourceId)
     const cwd = folderPath ?? this.environment.environmentFor(run).cwd
     if (!cwd || cwd === '~') return
-    const params = { serverId: this.serverIdForRun(run), cwd }
+    const params = { serverId: this.serverIdForRun(run), sessionId: this.sessionFor(sourceId)?.id, cwd }
     const panes = this.windowPanesFor(sourceId)
     if (panes) return panes.showFiles(params)
     this.router.navigate({ name: 'files', params })
@@ -1963,7 +1963,7 @@ export class WorkspaceContext implements SurfaceContext {
     const run = this.runFor(sourceId)
     const cwd = folder ?? this.environment.environmentFor(run).cwd
     if (!cwd || cwd === '~') return
-    const params = { serverId: this.serverIdForRun(run), cwd, path: file.path, line: file.line }
+    const params = { serverId: this.serverIdForRun(run), sessionId: this.sessionFor(sourceId)?.id, cwd, path: file.path, line: file.line }
     const panes = this.windowPanesFor(sourceId)
     if (panes) return panes.showFiles(params)
     this.router.navigate({ name: 'files', params })

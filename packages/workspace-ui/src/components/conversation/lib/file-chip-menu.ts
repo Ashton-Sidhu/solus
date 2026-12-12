@@ -6,6 +6,7 @@ interface FileChipMenuInput {
   route: FileOpenRoute | null
   editors: readonly { id: EditorId; name: string }[]
   isFolder: boolean
+  openDiff?: () => void
   canSave: boolean
   open: (action: FileOpenAction) => void
   save: () => void
@@ -14,6 +15,7 @@ interface FileChipMenuInput {
 
 export function fileChipMenuEntries(input: FileChipMenuInput): ContextMenuEntry[] {
   const entries: ContextMenuEntry[] = []
+  if (input.openDiff) entries.push({ label: 'Open diff', run: input.openDiff })
   const { route } = input
   if (route?.kind === 'local') {
     entries.push(

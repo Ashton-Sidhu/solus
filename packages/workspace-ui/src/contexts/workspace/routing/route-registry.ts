@@ -133,7 +133,7 @@ export interface RouteParams {
     expectedRepo?: { host: string; owner: string; repo: string }
   }
   prDiff: { number: number; cwd?: string; serverId?: string }
-  files: { serverId: string; cwd: string; path?: string; line?: number }
+  files: { serverId: string; sessionId?: string; cwd: string; path?: string; line?: number }
   subagent: { sessionId: string; serverId?: string } &
     ({ messageId: string; toolId?: never } | { toolId: string; messageId?: never })
   browser: { browserPageId?: string; serverId?: string }
@@ -498,22 +498,31 @@ export const ROUTES: RouteTable = {
   files: {
     parse: (s) => {
       const [serverId, ...rest] = s.split('/')
+      let owner: Pick<RouteParams['files'], 'sessionId'> = {}
+      if (rest[0] === '@session') {
+        if (!rest[1]) return null
+        try { owner = { sessionId: decodeURIComponent(rest[1]) } } catch { return null }
+        rest.splice(0, 2)
+      }
       if (rest[0] === '@file') {
         const [, encodedCwd, marker, ...segments] = rest
         let cwd: string
         try { cwd = decodeURIComponent(encodedCwd ?? '') } catch { return null }
         const path = segments.join('/')
         if (!serverId || !cwd || !path || (marker !== '-' && !/^[1-9]\d*$/.test(marker ?? ''))) return null
-        return marker === '-' ? { serverId, cwd, path } : { serverId, cwd, path, line: Number(marker) }
+        return { serverId, ...owner, cwd, path, ...(marker !== '-' && { line: Number(marker) }) }
       }
       const cwd = rest.join('/')
-      return serverId && cwd ? { serverId, cwd } : null
+      return serverId && cwd ? { serverId, ...owner, cwd } : null
     },
-    serialize: (p) => p.path
-      ? `${p.serverId}/@file/${encodeURIComponent(p.cwd)}/${p.line ?? '-'}/${p.path}`
-      : `${p.serverId}/${p.cwd}`,
+    serialize: (p) => {
+      const owner = p.sessionId ? `${p.serverId}/@session/${encodeURIComponent(p.sessionId)}` : p.serverId
+      return p.path
+        ? `${owner}/@file/${encodeURIComponent(p.cwd)}/${p.line ?? '-'}/${p.path}`
+        : `${owner}/${p.cwd}`
+    },
     placement: 'surface',
-    surfaceKey: (p) => [p.serverId, p.cwd, p.path ?? ''].join('/'),
+    surfaceKey: (p) => JSON.stringify([p.serverId, p.sessionId, p.cwd, p.path]),
     defaultWeight: 0.6,
     component: () => import('../../../components/files/FilesTreePane.svelte'),
   },

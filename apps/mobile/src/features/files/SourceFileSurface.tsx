@@ -1,3 +1,4 @@
+import type { SourceRange } from "@solus/client-core/source-excerpt";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { T, useGT } from "gt-react-native";
 import { settle } from "@solus-mobile/lib/settle";
@@ -51,6 +52,8 @@ interface SourceFileSurfaceProps {
   readonly initialLine?: number | null;
   readonly headerInsetTop?: number;
   readonly selectable?: boolean;
+  readonly range?: SourceRange | null;
+  readonly onPressLine?: (line: number) => void;
   readonly onLongPressLine?: (line: number) => void;
   readonly onRefresh?: () => Promise<void> | void;
 }
@@ -77,10 +80,11 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
   readonly tokens: ReadonlyArray<HighlightedToken> | null;
   readonly highlighted: boolean;
   readonly wordBreak: boolean;
+  readonly onPress?: () => void;
   readonly onLongPress?: () => void;
 }) {
   const gt = useGT();
-  const selectable = props.onLongPress === undefined;
+  const selectable = !props.onLongPress && !props.onPress;
   const row = (
     <View
       className={cn("flex-row", props.highlighted && "bg-primary/10")}
@@ -146,12 +150,15 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
     </View>
   );
   const onLongPress = props.onLongPress;
-  return onLongPress ? (
+  return onLongPress || props.onPress ? (
     <Pressable
+      onPress={props.onPress}
+      accessibilityRole={props.onPress ? "button" : undefined}
+      accessibilityState={{ selected: props.highlighted }}
       onLongPress={onLongPress}
-      accessibilityActions={[{ name: "longpress", label: gt("Select text") }]}
+      accessibilityActions={onLongPress ? [{ name: "longpress", label: gt("Select text") }] : undefined}
       onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "longpress") onLongPress();
+        if (event.nativeEvent.actionName === "longpress") onLongPress?.();
       }}
     >
       {row}
@@ -223,9 +230,13 @@ function NativeSourceFileSurface(
   const { rowsJson, status, targetIndex, tokens } = useSourceFileModel(props);
   const { isPullRefreshing, handlePullToRefresh } = useSourceFileRefresh(onRefresh);
   const tokensJson = nativeSourceTokensJson(tokens);
+  const start = props.range?.startLine;
+  const end = props.range?.endLine;
   const selectedRowIdsJson = useMemo(
-    () => JSON.stringify(targetIndex === null ? [] : [nativeSourceRowId(targetIndex)]),
-    [targetIndex],
+    () => JSON.stringify(start && end
+      ? Array.from({ length: end - start + 1 }, (_, index) => nativeSourceRowId(start - 1 + index))
+      : targetIndex === null ? [] : [nativeSourceRowId(targetIndex)]),
+    [start, end, targetIndex],
   );
   const themeJson = useMemo(
     () => JSON.stringify(createNativeReviewDiffTheme(themeAppearance, themeId, appTheme)),
@@ -256,9 +267,9 @@ function NativeSourceFileSurface(
         themeJson={themeJson}
         tokensJson={tokensJson}
         onPressLine={({ nativeEvent }) => {
-          if (nativeEvent.gesture === "longPress" && nativeEvent.newLineNumber !== undefined) {
-            onLongPressLine?.(nativeEvent.newLineNumber);
-          }
+          if (nativeEvent.newLineNumber === undefined) return;
+          if (nativeEvent.gesture === "longPress") onLongPressLine?.(nativeEvent.newLineNumber);
+          else props.onPressLine?.(nativeEvent.newLineNumber);
         }}
         {...(onRefresh
           ? {
@@ -303,14 +314,15 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Opening another file at the same line index, or leaving selection mode, scrolls the remounted list to it.
   }, [props.path, targetIndex, usesLineList]);
 
-  const { onLongPressLine } = props;
+  const { onLongPressLine, onPressLine, range } = props;
   const renderLine = ({ item, index }: { item: string; index: number }) => (
     <HighlightedSourceLine
       codeSurface={codeSurface}
       index={index}
       line={item}
       tokens={tokens?.[index] ?? null}
-      highlighted={index === targetIndex}
+      highlighted={range ? index + 1 >= range.startLine && index + 1 <= range.endLine : index === targetIndex}
+      onPress={onPressLine ? () => onPressLine(index + 1) : undefined}
       wordBreak={codeWordBreak}
       onLongPress={onLongPressLine ? () => onLongPressLine(index + 1) : undefined}
     />
@@ -400,7 +412,7 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
       refreshControl={refreshControl}
       data={lines}
       keyExtractor={(_line, index) => String(index)}
-      extraData={{ tokens, targetIndex, codeSurface, codeWordBreak, onLongPressLine }}
+      extraData={{ tokens, targetIndex, codeSurface, codeWordBreak, onLongPressLine, onPressLine, range }}
       estimatedItemSize={codeSurface.rowHeight}
       getFixedItemSize={codeWordBreak ? undefined : () => codeSurface.rowHeight}
       drawDistance={codeSurface.rowHeight * 40}
