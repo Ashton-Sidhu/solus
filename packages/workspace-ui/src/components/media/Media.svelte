@@ -48,10 +48,11 @@
     if (path) return replyImageSizeOf(replyMessage?.(), path, location.cwd);
     return /^\s*data:image\//i.test(href) ? (dataUrlPixelSize(href.trim()) ?? undefined) : undefined;
   });
-  let loadedSize = $state.raw<{ href: string; width: number; height: number } | null>(null);
-  const imageSize = $derived(knownSize ?? (loadedSize?.href === href ? loadedSize : undefined));
-  const isTall = $derived(!!imageSize && imageSize.height > imageSize.width);
+  const isTall = $derived(!!knownSize && knownSize.height > knownSize.width);
   const maxHeightRem = $derived(variant === "reply" ? (isTall ? 30 : 40) : undefined);
+  const reservePreview = $derived(variant === "reply" && !knownSize && !attributes.width && !attributes.height);
+  const imageWidth = $derived(knownSize ? knownImageWidth(knownSize, maxHeightRem) : reservePreview ? "min(100%, 40rem)" : undefined);
+  const imageRatio = $derived(knownSize ? `${knownSize.width} / ${knownSize.height}` : reservePreview ? "16 / 9" : undefined);
   const playsInline = $derived(variant !== "document" && !source.isOtherKind);
   const isMissing = $derived(
     source.isMissing || (source.kind === "video" && !playsInline && source.hostRefused && !source.url),
@@ -67,12 +68,6 @@
       images: shownUrl ? [] : gallery?.(),
       location,
     });
-  }
-
-  function measure(event: Event) {
-    if (variant !== "reply" || !(event.currentTarget instanceof HTMLImageElement)) return;
-    const { naturalWidth, naturalHeight } = event.currentTarget;
-    loadedSize = { href, width: naturalWidth, height: naturalHeight };
   }
 
   function viewImage(event: Event & { currentTarget: HTMLImageElement }) {
@@ -110,13 +105,13 @@
   {#if source.url}
     <VideoTile url={source.url} {href} label={name} onOpen={() => view()} onLoadError={() => source.loadFailed()} />
   {/if}
-{:else if !source.url && knownSize}
+{:else if !source.url && (knownSize || reservePreview)}
   <span
     role="img"
     aria-label={text || "Image"}
     aria-busy="true"
-    style:width={knownImageWidth(knownSize, maxHeightRem)}
-    style:aspect-ratio={`${knownSize.width} / ${knownSize.height}`}
+    style:width={imageWidth}
+    style:aspect-ratio={imageRatio}
     class={["block max-w-full", variant === "reply" && "rounded-lg border border-border/40"]}
   ></span>
 {:else if source.url || variant === "document"}
@@ -133,15 +128,15 @@
     tabindex={canView ? 0 : undefined}
     aria-haspopup={canView ? "dialog" : undefined}
     aria-label={canView ? (text ? `Expand image: ${text}` : "Expand image") : undefined}
-    style:width={knownSize ? knownImageWidth(knownSize, maxHeightRem) : undefined}
-    style:aspect-ratio={knownSize ? `${knownSize.width} / ${knownSize.height}` : undefined}
+    style:width={imageWidth}
+    style:aspect-ratio={imageRatio}
     class={[
       variant === "reply" && "block h-auto max-w-full rounded-lg border border-border/40",
       variant === "reply" && (isTall ? "max-h-[30rem]" : "max-h-[40rem]"),
+      reservePreview && "object-contain",
       variant === "plain" && "block h-auto max-w-full",
       canView && "cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
     ]}
-    onload={measure}
     onerror={() => source.loadFailed()}
     onclick={canView ? viewImage : undefined}
     onkeydown={canView ? (event) => {

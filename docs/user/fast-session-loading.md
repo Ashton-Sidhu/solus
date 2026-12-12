@@ -17,7 +17,8 @@ Solus sends only what the visible conversation needs right away.
 
 - **Deferred tool bodies and artifacts:** Large tool outputs stay on the host; the initial page sends only status, byte size, and short error previews. Full tool inputs and saved HTML artifacts load on demand when you expand a tool card or mount an artifact preview.
 - **Host-stored prompt images:** Inline prompt images are stored as assets on the host and fetched by URL instead of being re-sent inline on every open.
-- **Remembered preview heights:** The host stores the rendered height of HTML replies and artifacts, caches those measurements in memory, and loads them in parallel so opening a session reserves the right space immediately without layout shifts or extra disk reads.
+- Solus reserves space for screenshots before they load. The host checks up to 64 local images per page, starting with the most recent replies. If the size is unknown, Solus fits the full image inside a 16∶9 preview. Open the preview to see the full-size image.
+- Solus uses saved heights for HTML replies and artifacts. The first time you open an artifact, its height can change as the content loads.
 - **Compressed transport:** Remote WebSocket connections compress frames (`perMessageDeflate`), reducing transcript transfer size over slower links.
 
 ## 3. Device cache and delta sync

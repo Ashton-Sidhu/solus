@@ -21,7 +21,7 @@ export class ConversationViewState {
   gitRepositoriesExpanded = $state(false)
   claudeAndGptQuotaExpanded = $state(false)
   readonly virtualizer = new TranscriptVirtualizer(
-    () => this.position === null,
+    () => this.position,
     (ownerDocument) => [this.mcpApps.pipTurnKey, pictureInPictureVideoTurnKey(ownerDocument)].filter((key) => key !== null),
   )
   private readonly subagents = new Map<string, ConversationViewState>()

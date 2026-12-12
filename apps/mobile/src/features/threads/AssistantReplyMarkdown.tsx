@@ -31,6 +31,12 @@ function hasUnclosedTrailingFence(markdown: string): boolean {
   return openMarker !== null;
 }
 
+function measuredReplyHeight(layout: ReplyHtmlLayout | undefined, width: number | undefined) {
+  if (!layout || !width) return undefined;
+  if (layout.height === UNMEASURED_REPLY_HEIGHT && !layout.heights?.length) return undefined;
+  return htmlRenderFrameHeight(layout, width);
+}
+
 export function AssistantReplyMarkdown({
   markdown,
   definitions,
@@ -92,22 +98,16 @@ export function AssistantReplyMarkdown({
           </InlinePreviewFrame>
         );
       }
-      const hasHostMeasuredHeight =
-        matchedLayout !== undefined &&
-        frameWidth !== undefined &&
-        matchedLayout.height !== UNMEASURED_REPLY_HEIGHT;
-      const heightCacheKey = `${Math.round(frameWidth ?? 0)}:${segment.html.length}:${segment.html.slice(0, 128)}`;
+      const height = measuredReplyHeight(matchedLayout, frameWidth);
+      const frameId = matchedLayout?.attachmentId ?? `${segment.html.length}:${segment.html.slice(0, 128)}`;
+      const heightCacheKey = `${Math.round(frameWidth ?? 0)}:${frameId}`;
       return (
         <InlineHtmlRender
           key={segment.key}
           html={segment.html}
           title={title}
-          height={hasHostMeasuredHeight ? htmlRenderFrameHeight(matchedLayout, frameWidth) : undefined}
-          initialHeight={
-            matchedLayout && frameWidth
-              ? htmlRenderFrameHeight(matchedLayout, frameWidth)
-              : UNMEASURED_REPLY_HEIGHT
-          }
+          height={height}
+          initialHeight={height ?? UNMEASURED_REPLY_HEIGHT}
           heightCacheKey={heightCacheKey}
           reportTarget={segment.layout ? { attachmentId: segment.layout.attachmentId } : undefined}
           storedHeights={segment.layout?.heights}

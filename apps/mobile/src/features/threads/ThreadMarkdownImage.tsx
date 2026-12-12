@@ -216,13 +216,14 @@ export function ThreadMarkdownImageView(props: {
                 <ThreadMarkdownImageRequest
                   uri={props.uri}
                   cacheKey={props.cacheKey}
-                  onLoad={(size) =>
+                  onLoad={(size) => {
+                    if (props.keepInitialFrame) return;
                     setDecoded((current) =>
                       current?.sourceKey === props.sourceKey
                         ? current
                         : { sourceKey: props.sourceKey, size },
-                    )
-                  }
+                    );
+                  }}
                   onError={() => setFailure({ uri: props.uri, failed: true })}
                 />
               )}

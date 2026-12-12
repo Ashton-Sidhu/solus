@@ -120,9 +120,11 @@
     return key === undefined ? undefined : lastReportedHeight(key);
   });
   let contentHeight = $state(rememberedHeight ?? 120);
-  let hasHeight = $state(rememberedHeight !== undefined);
+  let hasHeight = $state(false);
   let frameWidth = $state(0);
-  const storedHeight = $derived(hasHeight ? undefined : storedHeightAt(storedSizes?.heights, frameWidth));
+  const storedHeight = $derived(hasHeight ? undefined : (
+    storedHeightAt(storedSizes?.heights, frameWidth) ?? rememberedHeight ?? storedSizes?.heights[0]?.[1]
+  ));
   const frameHeight = $derived(storedHeight ?? contentHeight);
   $effect(() => {
     if (!hasHeight && storedHeight === undefined && !isApp && html !== undefined && frameEl) return holdFrameHeight(frameEl);
@@ -177,8 +179,10 @@
       contentHeight = Math.max(40, Math.ceil(parsed.data.h));
       hasHeight = true;
       const key = heightKey ?? html;
-      if (key !== undefined) rememberReportedHeight(key, contentHeight);
-      if (!expanded && !isWide && frameWidth > 0) storedSizes?.report?.(frameWidth, contentHeight);
+      if (!expanded && !isWide && frameWidth > 0) {
+        if (key !== undefined) rememberReportedHeight(key, contentHeight);
+        storedSizes?.report?.(frameWidth, contentHeight);
+      }
     }
     ownerWindow.addEventListener("message", onMessage);
     return () => ownerWindow.removeEventListener("message", onMessage);
@@ -393,7 +397,7 @@
         title="Rendered artifact"
         class="artifact-iframe"
         class:is-pending={!frameSettled || frameResult?.failed}
-        class:animates-height={frameSettled && !isApp}
+        class:animates-height={frameSettled && !isApp && !origin}
         class:is-app={isApp}
         class:fill-available={fillAvailable}
         data-testid="artifact-iframe"

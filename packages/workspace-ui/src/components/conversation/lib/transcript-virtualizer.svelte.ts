@@ -31,7 +31,7 @@ export class TranscriptVirtualizer {
   private followingEnd: () => boolean = () => false
 
   constructor(
-    private readonly opensAtEnd: () => boolean = () => false,
+    private readonly openingPosition: () => TranscriptPosition | null,
     private readonly keptRows: (ownerDocument: Document) => readonly string[] = () => [],
   ) {}
 
@@ -84,7 +84,13 @@ export class TranscriptVirtualizer {
     for (const event of READER_SCROLL_EVENTS) scroll.addEventListener(event, this.readerScrolled, { passive: true })
     content.ownerDocument.addEventListener('selectionchange', this.schedule)
     content.addEventListener('focusout', this.schedule)
-    if (this.geometry.keys.length && !(this.isOpeningAtEnd && this.nodes.size > 0)) this.refresh()
+    if (this.geometry.keys.length && !(this.isOpeningAtEnd && this.nodes.size > 0)) {
+      const position = this.openingPosition()
+      const top = position && this.geometry.top(position.key)
+      if (position && top != null) scroll.scrollTop = this.contentTop(content) + top + position.offset
+      else scroll.scrollTop = scroll.scrollHeight
+      this.refresh()
+    }
     return () => {
       scroll.removeEventListener('scroll', this.scrolled)
       for (const event of READER_SCROLL_EVENTS) scroll.removeEventListener(event, this.readerScrolled)
@@ -107,7 +113,7 @@ export class TranscriptVirtualizer {
 
   setKeys(keys: string[], estimates?: readonly number[]): void {
     if (keys.length === this.geometry.keys.length && keys.every((key, index) => key === this.geometry.keys[index])) return
-    if (!this.geometry.keys.length && keys.length && this.opensAtEnd()) this.isOpeningAtEnd = true
+    if (!this.geometry.keys.length && keys.length && this.openingPosition() === null) this.isOpeningAtEnd = true
     const anchorKey = this.anchorKey()
     const before = anchorKey === undefined ? undefined : this.geometry.top(anchorKey)
     this.geometry.setKeys(keys, estimates)
@@ -138,6 +144,7 @@ export class TranscriptVirtualizer {
   }
 
   rendered(): void {
+    if (!this.scroll) return
     let changed = false
     let arrived = false
     for (const [node, key] of this.nodes) {
@@ -153,7 +160,7 @@ export class TranscriptVirtualizer {
     }
     const keysMoved = this.pendingShift !== 0
     this.pendingShift = 0
-    if (this.isOpeningAtEnd && this.scroll) {
+    if (this.isOpeningAtEnd) {
       this.anchor = null
       this.scroll.scrollTop = this.scroll.scrollHeight
       if (this.coversViewport()) {

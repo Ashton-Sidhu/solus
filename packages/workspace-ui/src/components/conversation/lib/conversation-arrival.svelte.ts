@@ -8,46 +8,39 @@ interface ConversationArrivalOptions {
   scroll: () => HTMLElement | null
   follower: () => ReturnType<typeof createEndFollow> | undefined
   openingSearch: () => boolean
-  pendingRowData: () => Promise<unknown> | undefined
+  pendingRowData: () => Promise<void> | undefined
   onSettled: () => void
 }
 
 const ROW_DATA_WAIT_MS = 20
 
 export class ConversationArrival {
-  pending = $state(false)
+  pending = $state(true)
   isAwayFromEnd = $state(false)
   jumpingToEnd = $state(false)
 
-  constructor(private readonly options: ConversationArrivalOptions) {
-    this.pending = options.viewState.position !== null
-  }
-
-  private settleAtEndImmediately(element: HTMLElement): void {
-    this.options.viewState.position = null
-    const end = Math.max(0, element.scrollHeight - element.clientHeight)
-    if (Math.abs(element.scrollTop - end) > 1) this.options.follower()?.jump()
-    this.isAwayFromEnd = false
-    this.pending = false
-    this.options.onSettled()
-  }
+  constructor(private readonly options: ConversationArrivalOptions) {}
 
   open(): () => void {
     let cancelled = false
     const { viewState, follower } = this.options
     const position = viewState.position
     const needsHiddenSettle = position !== null || this.options.openingSearch()
-    this.pending = needsHiddenSettle
     if (position) follower()?.release()
     void tick().then(async () => {
       if (cancelled) return
       const element = this.options.scroll()
       if (!element) return
-      if (!needsHiddenSettle && !hasFrameWithoutHeightIn(element)) {
-        this.settleAtEndImmediately(element)
-        return
+      if (!needsHiddenSettle) {
+        const end = Math.max(0, element.scrollHeight - element.clientHeight)
+        if (Math.abs(element.scrollTop - end) > 1) follower()?.jump()
+        if (!hasFrameWithoutHeightIn(element)) {
+          this.isAwayFromEnd = false
+          this.pending = false
+          this.options.onSettled()
+          return
+        }
       }
-      this.pending = true
       await this.waitForRowData()
       if (cancelled) return
       const target = await this.resolveScrollTarget(element, position, () => cancelled)
@@ -61,7 +54,7 @@ export class ConversationArrival {
     })
     return () => {
       cancelled = true
-      this.pending = this.options.viewState.position !== null || this.options.openingSearch()
+      this.pending = true
     }
   }
 
