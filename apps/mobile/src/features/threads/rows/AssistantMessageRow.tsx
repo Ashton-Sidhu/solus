@@ -128,7 +128,7 @@ export const AssistantMessageRow = memo(function AssistantMessageRow(props: {
         showsActions ? "mb-5 px-1" : "mb-1 px-1",
         hasWideMarkdownBlock(text, WIDE_MARKDOWN_BLOCK_OPTIONS) && "w-full",
       )}
-      {...(isFreshMessage(item.timestamp) ? { entering: REPLY_ENTERING } : {})}
+      {...(isFreshMessage(item.timestamp, scope) ? { entering: REPLY_ENTERING } : {})}
     >
       <MarkdownImageAvailableWidthContext value={env.markdownContentWidth}>
         <MarkdownReplyImageSizesContext value={item.replyImageSizes}>

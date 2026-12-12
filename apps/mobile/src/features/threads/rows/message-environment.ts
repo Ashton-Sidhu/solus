@@ -1,3 +1,4 @@
+import type { FeedRowScope } from "./feed-row-scope";
 import type { CodexArtifactTemplate } from "@solus-mobile/lib/shared/codexArtifactTemplates";
 import type { ColorValue } from "react-native";
 import type { FilePreviewSource } from "../../../components/ui/FilePreviewModal.types";
@@ -81,6 +82,8 @@ export function messageTimeLabel(env: MessageRowEnvironment, timestamp: number |
 
 const FRESH_MESSAGE_WINDOW_MS = 3_000;
 
-export function isFreshMessage(timestamp: number | undefined): boolean {
-  return !!timestamp && timestamp > 0 && Date.now() - timestamp < FRESH_MESSAGE_WINDOW_MS;
+export function isFreshMessage(timestamp: number | undefined, scope: FeedRowScope): boolean {
+  if (!timestamp || !scope.store || !scope.openedAt) return false;
+  const age = Date.now() - timestamp;
+  return timestamp > scope.openedAt && timestamp > scope.store.liveSince && age >= 0 && age < FRESH_MESSAGE_WINDOW_MS;
 }

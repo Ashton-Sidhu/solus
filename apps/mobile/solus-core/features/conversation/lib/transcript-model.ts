@@ -77,7 +77,14 @@ export interface TranscriptChanges {
 
 type PermissionDecision = Extract<WireNormalizedEvent, { type: 'permission_resolved' }>['decision']
 
+interface PendingItems {
+  optimisticQueued: readonly Extract<TranscriptItem, { kind: 'user' }>[]
+  pendingPlan: Extract<TranscriptItem, { kind: 'plan' }> | null
+  activeSetupCard: StatusCardState | null
+}
+
 export class TranscriptModel {
+  private pendingSnapshot: PendingItems | null = null
   private orderIds: string[] = []
   orderVersion = 0
   readonly items = new Map<string, TranscriptItem>()
@@ -88,6 +95,7 @@ export class TranscriptModel {
   get order(): readonly string[] { return this.orderIds }
 
   private noteOrder(change: OrderChange): void {
+    if (change !== 'append') this.pendingSnapshot = null
     this.orderVersion += 1
     this.orderChange = this.orderChange === null || this.orderChange === change ? change : 'reset'
   }
@@ -810,15 +818,19 @@ export class TranscriptModel {
   }
 
 
-  get optimisticQueued(): readonly Extract<TranscriptItem, { kind: 'user' }>[] {
-    const result: Extract<TranscriptItem, { kind: 'user' }>[] = []
+  get pendingItems(): PendingItems {
+    if (this.pendingSnapshot) return this.pendingSnapshot
+    const optimisticQueued: Extract<TranscriptItem, { kind: 'user' }>[] = []
+    let pendingPlan: PendingItems['pendingPlan'] = null
+    let activeSetupCard: StatusCardState | null = null
     for (const id of this.order) {
       const item = this.items.get(id)
-      if (item?.kind === 'user' && item.waitsForTurn && (item.delivery === 'sending' || item.delivery === 'queued')) {
-        result.push(item)
-      }
+      if (item?.kind === 'user' && item.waitsForTurn && (item.delivery === 'sending' || item.delivery === 'queued')) optimisticQueued.push(item)
+      if (item?.kind === 'plan' && item.decision === 'pending') pendingPlan = item
+      if (item?.kind === 'setup' && item.card.status === 'active') activeSetupCard = item.card
     }
-    return result
+    this.pendingSnapshot = { optimisticQueued, pendingPlan, activeSetupCard }
+    return this.pendingSnapshot
   }
 
   addOptimisticUser(clientPromptId: string, text: string, delivery: Delivery = 'sending', attachments: readonly MessageAttachment[] = [], waitsForTurn = false, timestamp?: number): void {
@@ -951,22 +963,6 @@ export class TranscriptModel {
     for (const [id, item] of this.items) {
       if (item.kind === 'worktree_offer' && item.offerId === offerId) this.replace({ ...item, resolution }, id)
     }
-  }
-
-  activeSetupCard(): StatusCardState | null {
-    for (let index = this.order.length - 1; index >= 0; index -= 1) {
-      const item = this.items.get(this.order[index] ?? '')
-      if (item?.kind === 'setup' && item.card.status === 'active') return item.card
-    }
-    return null
-  }
-
-  pendingPlan(): Extract<TranscriptItem, { kind: 'plan' }> | null {
-    for (let index = this.order.length - 1; index >= 0; index -= 1) {
-      const item = this.items.get(this.order[index] ?? '')
-      if (item?.kind === 'plan' && item.decision === 'pending') return item
-    }
-    return null
   }
 
   takeChanges(): TranscriptChanges {
@@ -1187,7 +1183,14 @@ export class TranscriptModel {
     return id
   }
 
+  private invalidatePending(item: TranscriptItem): void {
+    if (item.kind !== 'user' && item.kind !== 'plan' && item.kind !== 'setup') return
+    this.pendingSnapshot = null
+    this.metaChanged = true
+  }
+
   private append(item: TranscriptItem): void {
+    this.invalidatePending(item)
     if ((item.kind === 'user' || item.kind === 'assistant' || item.kind === 'tool') && item.timestamp === undefined) item.timestamp = Date.now()
     this.items.set(item.id, item)
     this.trackAgent(item)
@@ -1197,6 +1200,7 @@ export class TranscriptModel {
   }
 
   private replace(item: TranscriptItem, id = item.id): void {
+    this.invalidatePending(item)
     this.items.set(id, item)
     this.trackAgent(item)
     this.changedItems.add(id)

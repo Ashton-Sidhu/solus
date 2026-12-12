@@ -5,7 +5,7 @@ import { retainedReplyId, type TurnFoldStep } from './turn-fold'
 export interface Turn {
   readonly key: string
   readonly promptId: string | null
-  readonly ids: readonly string[]
+  readonly ids: string[]
 }
 
 export interface TurnContext {
@@ -287,7 +287,7 @@ export function buildTurnRows(turn: Turn, context: TurnContext, previous: readon
 
 function appendToolRows(rows: FeedRow[], step: Extract<Step, { type: 'tools' }>, tools: Tools, context: TurnContext, isActiveTail: boolean, canBeLive: boolean): void {
   const showsRunning = context.isWorking && canBeLive
-  const ids = step.ids.filter((id) => tools.get(id)!.status !== 'running' || showsRunning)
+  const ids = showsRunning ? step.ids : step.ids.filter((id) => tools.get(id)!.status !== 'running')
   if (ids.length === 0) return
   const groupId = toolGroupId(step.ids[0]!)
   const activeId = showsRunning ? ids.findLast((id) => tools.get(id)!.status === 'running') : undefined
@@ -298,8 +298,9 @@ function appendToolRows(rows: FeedRow[], step: Extract<Step, { type: 'tools' }>,
   if (ids.length === 1) rows.push({ kind: 'tool', key, groupId, itemId: latestId, isLive: isShimmering, continuesWorkLog: true })
   else {
     const isExpanded = context.isOpen(groupId)
-    rows.push({ kind: 'tool-group', key, groupId, itemIds: ids, isExpanded, isLive, isShimmering, continuesWorkLog: false })
-    if (isExpanded) rows.push({ kind: 'tool-group-details', key: `work-details:${groupId}`, groupId, itemIds: ids, liveItemId: activeId === latestId ? latestId : null, continuesWorkLog: false })
+    const hasFailure = tools.get(ids.at(-1)!)!.status === 'error'
+    rows.push({ kind: 'tool-group', key, groupId, itemIds: ids, isExpanded, liveItemId: isLive ? latestId : null, hasFailure, isShimmering, continuesWorkLog: false })
+    if (isExpanded) rows.push({ kind: 'tool-group-details', key: `work-details:${groupId}`, groupId, itemIds: ids, liveItemId: activeId ?? null, continuesWorkLog: false })
   }
   const imageIds = ids.filter((id) => tools.get(id)!.viewsImage)
   if (imageIds.length > 0) rows.push({ kind: 'viewed-images', key: `${groupId}:viewed-images`, itemIds: imageIds })

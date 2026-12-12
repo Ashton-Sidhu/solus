@@ -4,6 +4,7 @@ import type { TranscriptItemSource } from "@solus-mobile/features/threads/use-tr
 import { createContext, useContext } from "react";
 
 export interface FeedRowScope {
+  readonly openedAt?: number;
   readonly hostId: string;
   readonly sessionId: string;
   readonly items: TranscriptItemSource;

@@ -200,7 +200,8 @@ export function useSessionSendActions(
   );
   const feedScope = useMemo<FeedRowScope>(
     () => ({
-      hostId: hostId,
+      openedAt: Date.now(),
+      hostId,
       sessionId: store.controller.run.sessionId,
       items: store,
       feed: store.feed,

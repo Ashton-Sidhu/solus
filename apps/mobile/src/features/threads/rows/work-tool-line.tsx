@@ -22,13 +22,14 @@ import {
 } from "../thread-work-log";
 import { WorkLogIconSlot, WorkLogLabel, WorkLogPressable } from "../work-log-layout";
 import { useFeedRowScope } from "./feed-row-scope";
+import { isFreshMessage } from "./message-environment";
 import type { WorkRowEnvironment } from "./work-environment";
 import { toolDetailKey } from "./work-sizing";
 import { WorkToolDetail } from "./work-tool-detail";
 import { workShimmerIcon, WorkToolIcon } from "./work-tool-icon";
 
 const LINE_LAYOUT_TRANSITION = LinearTransition.duration(THREAD_DISCLOSURE_TRANSITION_MS);
-const FRESH_LINE_WINDOW_MS = 3_000;
+const LINE_ENTER_TRANSITION = FadeIn.duration(200);
 const COPIED_MARK_MS = 1_200;
 
 export const WorkToolLine = memo(function WorkToolLine(props: {
@@ -41,7 +42,8 @@ export const WorkToolLine = memo(function WorkToolLine(props: {
 }) {
   const { item, env } = props;
   const gt = useGT();
-  const { feed } = useFeedRowScope();
+  const scope = useFeedRowScope();
+  const { feed } = scope;
   const detailKey = toolDetailKey(item.id);
   const isExpanded = useFeedOpen(feed.expansion, detailKey);
   const [copiedItemId, setCopiedItemId] = useState<string | null>(null);
@@ -55,14 +57,13 @@ export const WorkToolLine = memo(function WorkToolLine(props: {
   const canExpand = toolHasDetail(item);
   const hasFailed = item.status === "error";
   const iconKind = toolIconKind([item]);
-  const isFresh =
-    item.timestamp !== undefined && Date.now() - item.timestamp < FRESH_LINE_WINDOW_MS;
+  const isFresh = isFreshMessage(item.timestamp, scope);
 
   return (
     <Animated.View
       layout={LINE_LAYOUT_TRANSITION}
       className="overflow-hidden"
-      {...(isFresh ? { entering: FadeIn.duration(200) } : {})}
+      {...(isFresh ? { entering: LINE_ENTER_TRANSITION } : {})}
     >
       <WorkLogPressable
         accessibilityRole={canExpand ? "button" : undefined}

@@ -47,7 +47,8 @@ export interface ToolGroupRow {
   readonly groupId: string
   readonly itemIds: readonly string[]
   readonly isExpanded: boolean
-  readonly isLive: boolean
+  readonly liveItemId: string | null
+  readonly hasFailure: boolean
   readonly isShimmering: boolean
   readonly continuesWorkLog: boolean
 }
@@ -153,7 +154,7 @@ function fieldsOf(row: FeedRow): readonly RowField[] {
     case 'assistant': return [row.itemId, row.turnKey, row.isTerminal]
     case 'notification': return [row.itemId, row.source]
     case 'tool': return [row.groupId, row.itemId, row.isLive, row.continuesWorkLog]
-    case 'tool-group': return [row.groupId, row.itemIds, row.isExpanded, row.isLive, row.isShimmering, row.continuesWorkLog]
+    case 'tool-group': return [row.groupId, row.itemIds, row.isExpanded, row.liveItemId, row.hasFailure, row.isShimmering, row.continuesWorkLog]
     case 'tool-group-details': return [row.groupId, row.itemIds, row.liveItemId, row.continuesWorkLog]
     case 'viewed-images':
     case 'agent-group': return [row.itemIds]

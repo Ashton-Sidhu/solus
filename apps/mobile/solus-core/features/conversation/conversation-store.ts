@@ -82,6 +82,7 @@ export class ConversationStore {
   private itemFrame: number | null = null
   private feedValue: ConversationFeed | null = null
   private readonly isLiveAppHeld: (toolId: string) => boolean
+  liveSince = 0
   scrollOffset = 0
   readerAtEnd = true
   readonly closedMcpApps = new Set<string>()
@@ -97,21 +98,14 @@ export class ConversationStore {
     this.controller = new ConversationController(target, {
       ...deps,
       onChange: (changes) => {
-        for (const id of changes.items) {
-          const item = this.item(id)
-          if (this.itemListeners.has(id) || (this.feedListeners.size && (item?.kind === 'assistant' || item?.kind === 'user' || item?.kind === 'tool' || item?.kind === 'agent' || item?.kind === 'setup' || item?.kind === 'compaction' || item?.kind === 'notice'))) this.pendingItemIds.add(id)
-          if (item?.kind !== 'tool' || !item.children) continue
-          for (const childId of item.children.takeChanges().items) {
-            const childKey = `${id}\0${childId}`
-            if (this.itemListeners.has(childKey)) this.pendingItemIds.add(childKey)
-          }
-        }
+        if (this.metaSnapshot.phase.kind !== 'ready' && this.controller.phase.kind === 'ready') this.liveSince = Date.now()
+        this.collectItemChanges(changes.items, changes.order === 'reset')
         if (changes.meta || changes.order) this.metaSnapshot = this.readMeta(this.metaSnapshot)
         if (changes.order === 'reset') {
           this.cancelItemFrame()
           this.pendingItemIds.clear()
           for (const listener of Array.from(this.feedListeners)) listener({ order: 'reset', items: [] })
-          for (const listeners of Array.from(this.itemListeners.values())) for (const listener of Array.from(listeners)) listener()
+          this.notifyItemListeners(this.itemListeners.keys())
           this.order.notify()
         } else if (changes.order) {
           this.notifyItems(changes.order)
@@ -143,12 +137,39 @@ export class ConversationStore {
     this.itemFrame = null
   }
 
+  private collectItemChanges(ids: readonly string[], reset: boolean): void {
+    for (const id of ids) {
+      const item = this.item(id)
+      if (!reset && (this.itemListeners.has(id) || (this.feedListeners.size && item && affectsFeed(item)))) this.pendingItemIds.add(id)
+      if (item?.kind !== 'tool' || !item.children) continue
+      const children = item.children.takeChanges()
+      if (reset) continue
+      for (const childId of children.items) {
+        const childKey = `${id}\0${childId}`
+        if (this.itemListeners.has(childKey)) this.pendingItemIds.add(childKey)
+      }
+    }
+  }
+
+  private notifyItemListeners(ids: Iterable<string>): void {
+    const pending = new Set<() => void>()
+    for (const id of ids) {
+      const listeners = this.itemListeners.get(id)
+      if (listeners) for (const listener of listeners) pending.add(listener)
+    }
+    for (const listener of pending) listener()
+  }
+
   private notifyItems(order: OrderChange | null): void {
     this.cancelItemFrame()
     const ids = [...this.pendingItemIds]
     this.pendingItemIds.clear()
     if (ids.length || order) for (const listener of Array.from(this.feedListeners)) listener({ order, items: ids })
-    for (const id of ids) for (const listener of Array.from(this.itemListeners.get(id) ?? [])) listener()
+    if (ids.length > 1) this.notifyItemListeners(ids)
+    else if (ids.length === 1) {
+      const listeners = this.itemListeners.get(ids[0]!)
+      if (listeners) for (const listener of Array.from(listeners)) listener()
+    }
   }
 
   subscribeFeed(listener: (change: FeedChange) => void): () => void {
@@ -214,6 +235,7 @@ export class ConversationStore {
 
   private readMeta(previous: ConversationMeta | null): ConversationMeta {
     const { model } = this.controller
+    const { optimisticQueued, pendingPlan, activeSetupCard } = model.pendingItems
     return {
       phase: this.controller.phase,
       status: model.status,
@@ -228,7 +250,7 @@ export class ConversationStore {
       questions: model.questions,
       rateLimit: model.rateLimit,
       queued: model.queued,
-      optimisticQueued: model.optimisticQueued,
+      optimisticQueued,
       queue: this.controller.queue,
       hasUnsentPrompts: this.controller.hasUnsentPrompts,
       canFillOpeningHistory: this.controller.canFillOpeningHistory,
@@ -236,8 +258,8 @@ export class ConversationStore {
       history: model.history,
       historyGapOrdinal: model.historyGapOrdinal,
       startedBy: this.controller.startedBy,
-      pendingPlan: model.pendingPlan(),
-      setupStep: setupActivityLabel(model.activeSetupCard()),
+      pendingPlan,
+      setupStep: setupActivityLabel(activeSetupCard),
       agentPlans: model.agentPlans.awaiting(),
       attachments: this.controller.attachments,
       mediaOrder: this.controller.mediaOrder,
@@ -286,6 +308,11 @@ export class ConversationStore {
     this.itemListeners.clear()
     this.feedListeners.clear()
   }
+}
+
+function affectsFeed(item: TranscriptItem): boolean {
+  return item.kind === 'assistant' || item.kind === 'user' || item.kind === 'tool' || item.kind === 'agent'
+    || item.kind === 'setup' || item.kind === 'compaction' || item.kind === 'notice'
 }
 
 export function keepSameItems<List extends readonly unknown[]>(

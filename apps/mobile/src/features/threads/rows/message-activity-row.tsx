@@ -17,6 +17,7 @@ import {
   WorkLogPressable,
   WorkLogRows,
 } from "../work-log-layout";
+import { useFeedRowScope } from "./feed-row-scope";
 import { isFreshMessage } from "./message-environment";
 
 const COPY_FEEDBACK_DURATION_MS = 1200;
@@ -36,6 +37,7 @@ export function MessageActivityRow(props: {
   readonly timestamp: number | undefined;
 }) {
   const gt = useGT();
+  const scope = useFeedRowScope();
   const { expansion, expansionKey, label, detail, isFailed } = props;
   const canExpand = detail !== null;
   const expanded = useFeedOpen(expansion, expansionKey) && canExpand;
@@ -50,7 +52,7 @@ export function MessageActivityRow(props: {
         <Animated.View
           layout={LAYOUT_TRANSITION}
           className="overflow-hidden"
-          {...(isFreshMessage(props.timestamp) ? { entering: ROW_ENTER_TRANSITION } : {})}
+          {...(isFreshMessage(props.timestamp, scope) ? { entering: ROW_ENTER_TRANSITION } : {})}
         >
           <WorkLogPressable
             accessibilityRole={canExpand ? "button" : undefined}

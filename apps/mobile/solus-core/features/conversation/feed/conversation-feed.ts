@@ -125,7 +125,7 @@ export class ConversationFeed {
   readonly changes = new Listeners()
   readonly expansion = new FeedExpansion()
   private readonly entries = new WeakMap<TranscriptItem, FeedEntry>()
-  private readonly signatures = new Map<string, string>()
+  private readonly indexedEntries = new Map<string, FeedEntry>()
   private readonly turnOfItem = new Map<string, BuiltTurn>()
   private readonly queuedRows = new Map<string, QueuedPromptRow>()
   private turns: BuiltTurn[] = []
@@ -140,7 +140,7 @@ export class ConversationFeed {
   constructor(private readonly source: FeedSource, visibility: ToolCallVisibility = 'showAll') {
     this.visibility = visibility
     this.state = source.state()
-    this.resegment(0)
+    this.indexTurns('reset')
     this.stops = [
       source.subscribeFeed((change) => this.onFeedChange(change)),
       source.subscribeState(() => this.onStateChange()),
@@ -170,7 +170,9 @@ export class ConversationFeed {
     for (const stop of this.stops) stop()
   }
 
-  private entryOf = (id: string): FeedEntry => {
+  private entryOf = (id: string): FeedEntry => this.indexedEntries.get(id) ?? NONE_ENTRY
+
+  private readEntry(id: string): FeedEntry {
     const item = this.source.item(id)
     if (!item) return NONE_ENTRY
     let entry = this.entries.get(item)
@@ -187,27 +189,29 @@ export class ConversationFeed {
   }
 
   private onFeedChange(change: FeedChange): void {
+    const previous = this.state
     this.state = this.source.state()
-    if (change.order === 'reset' || change.order === 'prepend') {
-      this.resegment(0)
+    if (change.order === 'reset' || change.order === 'prepend' || previous.historyGapOrdinal !== this.state.historyGapOrdinal) {
+      this.indexTurns('reset')
       return
     }
-    let fromTurn = this.turns.length
-    let startsOrEndsTurn = false
+    let changed = previous !== this.state
     for (const id of change.items) {
       const built = this.turnOfItem.get(id)
       if (!built) continue
-      const entry = this.entryOf(id)
-      const before = this.signatures.get(id)
-      if (entry.signature === before) continue
-      startsOrEndsTurn ||= (entry.type === 'prompt') !== (before?.startsWith('prompt:') ?? false)
-      this.signatures.set(id, entry.signature)
+      const entry = this.readEntry(id)
+      const before = this.entryOf(id)
+      if (entry.signature === before.signature) continue
+      if ((entry.type === 'prompt') !== (before.type === 'prompt')) {
+        this.indexTurns('reset')
+        return
+      }
+      this.indexedEntries.set(id, entry)
       built.isStale = true
-      fromTurn = Math.min(fromTurn, this.turns.indexOf(built))
+      changed = true
     }
-    if (startsOrEndsTurn) this.resegment(0)
-    else if (change.order === 'append') this.resegment(Math.min(fromTurn, Math.max(0, this.turns.length - 1)))
-    else if (fromTurn < this.turns.length) this.rebuildTurns()
+    if (change.order === 'append') this.indexTurns('append')
+    else if (changed) this.rebuildTurns()
   }
 
   private onStateChange(): void {
@@ -215,7 +219,7 @@ export class ConversationFeed {
     if (next === this.state) return
     const gapChanged = next.historyGapOrdinal !== this.state.historyGapOrdinal
     this.state = next
-    if (gapChanged) this.resegment(0)
+    if (gapChanged) this.indexTurns('reset')
     else this.rebuildTurns()
   }
 
@@ -228,52 +232,41 @@ export class ConversationFeed {
     this.rebuildTurns()
   }
 
-  private resegment(fromTurn: number): void {
+  private indexTurns(mode: 'reset' | 'append'): void {
     const order = this.source.order()
-    const gap = this.state.historyGapOrdinal
-    const kept = this.turns.slice(0, fromTurn)
-    let start = 0
-    for (const built of kept) start += built.turn.ids.length
-    const previousByKey = new Map<string, BuiltTurn>()
-    for (let index = fromTurn; index < this.turns.length; index += 1) previousByKey.set(this.turns[index]!.turn.key, this.turns[index]!)
-    const segments: { key: string; promptId: string | null; ids: string[]; isChanged: boolean }[] = []
-    let segment: (typeof segments)[number] | null = null
-    for (let index = start; index < order.length; index += 1) {
-      const id = order[index]!
-      const entry = this.entryOf(id)
-      if (entry.type === 'prompt' || segment === null || index === gap) {
-        segment = entry.type === 'prompt'
-          ? { key: turnKeyOfPrompt(id), promptId: id, ids: [], isChanged: false }
-          : { key: `leading-work:${id}`, promptId: null, ids: [], isChanged: false }
-        segments.push(segment)
-      }
-      segment.ids.push(id)
-      if (this.signatures.get(id) === entry.signature) continue
-      this.signatures.set(id, entry.signature)
-      segment.isChanged = true
-    }
-    if (fromTurn === 0) {
+    const previous = mode === 'reset' ? new Map(this.turns.map(built => [built.turn.key, built])) : null
+    if (previous) {
       this.turnOfItem.clear()
-      if (order.length < this.orderLength) {
-        const present = new Set(order)
-        for (const id of this.signatures.keys()) if (!present.has(id)) this.signatures.delete(id)
+      this.turns = []
+      this.orderLength = 0
+    }
+    let current = this.turns.at(-1)
+    for (let index = this.orderLength; index < order.length; index += 1) {
+      const id = order[index]!
+      const entry = this.readEntry(id)
+      if (!current || entry.type === 'prompt' || index === this.state.historyGapOrdinal) {
+        const promptId = entry.type === 'prompt' ? id : null
+        const key = promptId === null ? `leading-work:${id}` : turnKeyOfPrompt(id)
+        const held = previous?.get(key)
+        const turn = { key, promptId, ids: [] }
+        current = held ? { ...held, turn } : {
+          turn, isLastTurn: false, isWorking: false, workingPromptId: null, visibility: this.visibility, isStale: true,
+          isOwnPrompt: false, isCompactablePrompt: false, groupedHead: null, rowStart: 0,
+          built: { rows: NO_ROWS, hasRunningWork: false },
+        }
+        this.turns.push(current)
       }
+      current.isStale ||= this.indexedEntries.get(id) !== entry
+      current.turn.ids.push(id)
+      this.turnOfItem.set(id, current)
+      this.indexedEntries.set(id, entry)
+    }
+    if (previous) {
+      for (const built of this.turns) built.isStale ||= !sameIds(previous.get(built.turn.key)?.turn.ids, built.turn.ids)
+      for (const id of this.indexedEntries.keys()) if (!this.turnOfItem.has(id)) this.indexedEntries.delete(id)
     }
     this.orderLength = order.length
-    this.turns = kept
-    for (const { isChanged, ...turn } of segments) {
-      const held = previousByKey.get(turn.key)
-      const built: BuiltTurn = held && sameIds(held.turn.ids, turn.ids)
-        ? held
-        : {
-            turn, isLastTurn: false, isWorking: false, workingPromptId: null, visibility: this.visibility, isStale: true,
-            isOwnPrompt: false, isCompactablePrompt: false, built: held?.built ?? { rows: NO_ROWS, hasRunningWork: false }, groupedHead: null, rowStart: 0,
-          }
-      built.isStale ||= isChanged
-      this.turns.push(built)
-      for (const id of turn.ids) this.turnOfItem.set(id, built)
-    }
-    this.rebuildTurns(fromTurn)
+    this.rebuildTurns(previous ? 0 : this.turns.length)
   }
 
   private rebuildTurns(resegmentedFrom = this.turns.length): void {
@@ -373,8 +366,8 @@ export class ConversationFeed {
       return this.tail
     }
     const shown = queued.filter(({ key }) => {
-      const signature = this.turnOfItem.has(key) ? this.signatures.get(key) : undefined
-      return !signature || signature === 'none'
+      const entry = this.indexedEntries.get(key)
+      return !entry || entry.type === 'none'
     })
     const lastTurn = this.turns.at(-1)
     const lastTurnRow = lastTurn?.built.rows.at(-1)
@@ -401,9 +394,8 @@ export class ConversationFeed {
   }
 }
 
-function sameIds(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false
+function sameIds(a: readonly string[] | undefined, b: readonly string[]): boolean {
+  if (!a || a.length !== b.length) return false
   for (let index = 0; index < a.length; index += 1) if (a[index] !== b[index]) return false
   return true
 }
-

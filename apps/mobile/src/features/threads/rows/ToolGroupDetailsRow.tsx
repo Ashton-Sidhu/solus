@@ -1,8 +1,7 @@
 import type { ConversationFeed } from "@solus-mobile/features/conversation/feed/conversation-feed";
 import type { FeedExpansion } from "@solus-mobile/features/conversation/feed/feed-expansion";
 import type { ToolGroupDetailsRow as ToolGroupDetailsFeedRow } from "@solus-mobile/features/conversation/feed/feed-rows";
-import type { ToolItem } from "@solus-mobile/features/conversation/lib/tool-item";
-import { useTranscriptItems } from "@solus-mobile/features/threads/use-transcript-items";
+import { useTranscriptItem } from "@solus-mobile/features/threads/use-transcript-items";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import {
@@ -53,13 +52,10 @@ function scrollPositionsOf(feed: ConversationFeed): Map<string, ThreadWorkGroupS
 
 function useOpenToolDetails(expansion: FeedExpansion, itemIds: readonly string[]): string {
   const subscribe = useCallback(
-    (listener: () => void) => {
-      const stops = itemIds.map((itemId) => expansion.subscribeKey(toolDetailKey(itemId), listener));
-      return () => {
-        for (const stop of stops) stop();
-      };
-    },
-    [expansion, itemIds],
+    (listener: () => void) => expansion.subscribe((key) => {
+      if (key.startsWith("tool-detail:")) listener();
+    }),
+    [expansion],
   );
   const read = useCallback(
     () => itemIds.filter((itemId) => expansion.isOpen(toolDetailKey(itemId))).join("\n"),
@@ -91,29 +87,33 @@ function EdgeFade(props: { readonly color: string; readonly direction: "up" | "d
   );
 }
 
-function toolKey(tool: ToolItem): string {
-  return tool.id;
+function toolKey(itemId: string): string {
+  return itemId;
 }
+
+const ToolLine = memo(function ToolLine(props: {
+  readonly itemId: string;
+  readonly env: WorkRowEnvironment;
+  readonly anchorRowKey: string;
+  readonly isLive: boolean;
+}) {
+  const { items } = useFeedRowScope();
+  const item = useTranscriptItem(items, props.itemId);
+  if (item?.kind !== "tool") return null;
+  return <WorkToolLine item={item} env={props.env} anchorRowKey={props.anchorRowKey} isLive={props.isLive} />;
+});
 
 export const ToolGroupDetailsRow = memo(function ToolGroupDetailsRow(props: {
   readonly row: ToolGroupDetailsFeedRow;
   readonly env: WorkRowEnvironment;
 }) {
   const { row, env } = props;
-  const { feed, items } = useFeedRowScope();
-  const groupItems = useTranscriptItems(items, row.itemIds);
-  const tools = useMemo(
-    () => groupItems.filter((item): item is ToolItem => item.kind === "tool"),
-    [groupItems],
-  );
+  const { feed } = useFeedRowScope();
   const openDetails = useOpenToolDetails(feed.expansion, row.itemIds);
   const { estimatedRowHeight, fixedRowHeight, textSizeKey } = env.rowSizing;
   const scrollPositions = scrollPositionsOf(feed);
   const savedPosition = scrollPositions.get(row.groupId);
-  const initialPosition = tools.some((tool) => tool.id === savedPosition?.rowId)
-    ? savedPosition
-    : undefined;
-  const initialScrollIndex = resolveThreadWorkGroupInitialScroll(tools, initialPosition);
+  const initialScrollIndex = resolveThreadWorkGroupInitialScroll(row.itemIds, savedPosition);
   const listRef = useRef<LegendListRef>(null);
   const previousTextSize = useRef(textSizeKey);
   useLayoutEffect(() => {
@@ -126,7 +126,7 @@ export const ToolGroupDetailsRow = memo(function ToolGroupDetailsRow(props: {
     workLogRowsHeight(row.itemIds.length, estimatedRowHeight),
   );
   const height = Math.min(contentHeight, WORK_GROUP_MAX_HEIGHT);
-  const scrollOffset = useSharedValue(initialPosition?.scrollOffset ?? 0);
+  const scrollOffset = useSharedValue(initialScrollIndex && savedPosition ? savedPosition.scrollOffset : 0);
   const sharedValues = useMemo(() => ({ scrollOffset }), [scrollOffset]);
 
   const topFadeStyle = useAnimatedStyle(() => ({
@@ -138,7 +138,7 @@ export const ToolGroupDetailsRow = memo(function ToolGroupDetailsRow(props: {
       Math.max(0, contentHeight - height - scrollOffset.value) / EDGE_FADE_HEIGHT,
     ),
   }));
-  const handleMetricsChange = () => {
+  const handleMetricsChange = useCallback(() => {
     const metrics = listRef.current?.getState();
     if (!metrics) return;
     setContentHeight(Math.max(1, metrics.contentLength));
@@ -150,7 +150,7 @@ export const ToolGroupDetailsRow = memo(function ToolGroupDetailsRow(props: {
       offsetWithinRow: position.offset,
       scrollOffset: metrics.scroll,
     });
-  };
+  }, [scrollPositions, row.groupId]);
   const handleReady = () => {
     isLoaded.current = true;
     handleMetricsChange();
@@ -173,29 +173,29 @@ export const ToolGroupDetailsRow = memo(function ToolGroupDetailsRow(props: {
     () => ({ env, openDetails, liveItemId: row.liveItemId }),
     [env, openDetails, row.liveItemId],
   );
-  const lastIndex = tools.length - 1;
-  const getFixedItemSize = (tool: ToolItem, index: number) =>
-    fixedRowHeight === undefined || feed.expansion.isOpen(toolDetailKey(tool.id))
+  const lastIndex = row.itemIds.length - 1;
+  const getFixedItemSize = (itemId: string, index: number) =>
+    fixedRowHeight === undefined || feed.expansion.isOpen(toolDetailKey(itemId))
       ? undefined
       : fixedRowHeight + (index < lastIndex ? WORK_ROW_GAP : 0);
-  const renderItem = ({ item, index }: { item: ToolItem; index: number }) => (
+  const renderItem = ({ item, index }: { item: string; index: number }) => (
     <View className={index < lastIndex ? "pb-px" : undefined}>
-      <WorkToolLine
-        item={item}
+      <ToolLine
+        itemId={item}
         env={env}
         anchorRowKey={row.key}
-        isLive={item.id === row.liveItemId}
+        isLive={item === row.liveItemId}
       />
     </View>
   );
 
-  if (tools.length === 0) return null;
+  if (row.itemIds.length === 0) return null;
   return (
     <WorkLogBlock continues={row.continuesWorkLog}>
       <View style={{ height, overflow: "hidden" }}>
         <AnimatedLegendList
           ref={listRef}
-          data={tools}
+          data={row.itemIds}
           dataKey={row.groupId}
           keyExtractor={toolKey}
           estimatedItemSize={estimatedRowHeight + WORK_ROW_GAP}
