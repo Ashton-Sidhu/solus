@@ -56,35 +56,55 @@ export const webUpstream: DeviceUpstream = {
 const MAX_JPEG_BYTES = 8 * 1024 * 1024
 
 export class MjpegSplitter {
-  private buffer = new Uint8Array(0)
+  private buffer = new Uint8Array(64 * 1024)
+  private used = 0
+  private start = -1
+  private length: number | null = null
 
   push(chunk: Uint8Array): Uint8Array[] {
-    const next = new Uint8Array(this.buffer.length + chunk.length)
-    next.set(this.buffer)
-    next.set(chunk, this.buffer.length)
-    this.buffer = next
-    const images: Uint8Array[] = []
-    for (;;) {
-      const start = indexOfPair(this.buffer, 0xff, 0xd8, 0)
-      if (start < 0) {
-        this.buffer = this.buffer.slice(Math.max(0, this.buffer.length - 256))
-        break
-      }
-      const length = contentLengthBefore(this.buffer, start)
-      let end = -1
-      if (length !== null && start + length <= this.buffer.length) end = start + length
-      else if (length === null) {
-        const eoi = indexOfPair(this.buffer, 0xff, 0xd9, start + 2)
-        if (eoi >= 0) end = eoi + 2
-      }
-      if (end < 0) {
-        if (this.buffer.length - start > MAX_JPEG_BYTES) this.buffer = new Uint8Array(0)
-        else if (start > 0) this.buffer = this.buffer.slice(start - Math.min(start, 256))
-        break
-      }
-      images.push(this.buffer.slice(start, end))
-      this.buffer = this.buffer.slice(end)
+    const size = this.used + chunk.length
+    if (size > this.buffer.length) {
+      const grown = new Uint8Array(Math.max(size, this.buffer.length * 2))
+      grown.set(this.buffer.subarray(0, this.used))
+      this.buffer = grown
     }
+    this.buffer.set(chunk, this.used)
+    const bytes = this.buffer.subarray(0, size)
+    const images: Uint8Array[] = []
+    let offset = 0
+    for (;;) {
+      if (this.start < 0) {
+        this.start = indexOfPair(bytes, 0xff, 0xd8, offset)
+        if (this.start < 0) {
+          offset = Math.max(offset, size - 256)
+          break
+        }
+        this.length = contentLengthBefore(bytes, this.start)
+      }
+      let end: number
+      if (this.length !== null) {
+        end = this.start + this.length
+        if (end > size) break
+      } else {
+        const marker = indexOfPair(bytes, 0xff, 0xd9, Math.max(this.start + 2, this.used - 1))
+        if (marker < 0) {
+          if (size - this.start > MAX_JPEG_BYTES) {
+            this.start = -1
+            offset = size
+          }
+          break
+        }
+        end = marker + 2
+      }
+      if (end - this.start <= MAX_JPEG_BYTES) images.push(bytes.slice(this.start, end))
+      this.start = -1
+      offset = end
+    }
+    if (offset > 0) {
+      bytes.copyWithin(0, offset)
+      if (this.start >= 0) this.start -= offset
+    }
+    this.used = size - offset
     return images
   }
 }
