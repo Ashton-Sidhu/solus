@@ -138,8 +138,9 @@
 </script>
 
 <div
-  class="@container/toolbar relative flex h-[2.625rem] shrink-0 items-center gap-1.5 border-b border-[var(--hairline)] pr-2 pl-1.5"
+  class="@container/toolbar relative flex shrink-0 flex-wrap items-center gap-x-1.5 border-b border-[var(--hairline)] pr-2 pl-1.5"
 >
+  <div class="flex h-[2.625rem] min-w-0 flex-1 items-center gap-1.5 @max-[53rem]/toolbar:basis-full">
   <TooltipUI.Root>
     <TooltipUI.Trigger>
       {#snippet child({ props })}
@@ -260,13 +261,15 @@
   <BrowserLibrary bind:this={library} {location} {page} onOpen={onGoto} />
   <button aria-label="Find in page" title="Find in page" class="flex size-6.5 shrink-0 items-center justify-center rounded-full text-(--solus-text-secondary) hover:bg-[var(--wash-2)]" onclick={find}><Search class="size-3.5" /></button>
   {/if}
+  </div>
+  <div class="flex min-w-0 items-center gap-1.5 @max-[53rem]/toolbar:h-9 @max-[53rem]/toolbar:basis-full @max-[53rem]/toolbar:pb-1.5">
   <BrowserViewportChip
     viewport={statedViewport}
     {scale}
     {onViewport}
   />
 
-  <span class="inline-flex min-w-0 shrink">
+  <span class="inline-flex min-w-0 shrink @max-[53rem]/toolbar:mr-auto">
     {@render profile?.()}
   </span>
 
@@ -401,6 +404,7 @@
   {/if}
 
   <BrowserPageMenu {pageKey} {page} {copyPage} />
+  </div>
 
   {#if loading}
     <div

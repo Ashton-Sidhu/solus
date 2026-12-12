@@ -91,11 +91,15 @@
     nextProfileId ?? profileSet?.defaultProfileId ?? BROWSER_DEFAULT_PROFILE_ID,
   );
 
+  const libraryProfileId = $derived(entry?.page.profileId ?? nextPageProfileId);
+  const libraryProjectId = $derived(
+    profileHostId === runHost(session.activeRun) ? projectIdOf(session.activeRun) ?? undefined : undefined,
+  );
   const libraryLocation = $derived({
     serverId: profileHostId,
     projectRoot,
-    profileId: entry?.page.profileId ?? nextPageProfileId,
-    projectId: profileHostId === runHost(session.activeRun) ? projectIdOf(session.activeRun) ?? undefined : undefined,
+    profileId: libraryProfileId,
+    projectId: libraryProjectId,
   });
   let toolbar = $state<BrowserToolbar>();
   const focused = () => surfaceVisible && !watchNotice && session.router.focusedPaneId === paneId;

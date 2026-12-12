@@ -100,7 +100,7 @@
 
 <Popover.Root bind:open>
   <Popover.Trigger
-    class="text-workspace-chrome flex h-6.5 shrink-0 items-center gap-1.5 rounded-full px-2.5 tabular-nums shadow-[shadow:0_0_0_0.5px_var(--hairline-strong)] transition-colors {open
+    class="text-workspace-chrome flex h-6.5 shrink-0 items-center gap-1.5 rounded-full px-2.5 tabular-nums shadow-[shadow:0_0_0_0.5px_var(--hairline-strong)] transition-colors @max-[29rem]/toolbar:px-2 {open
       ? 'bg-[var(--card)] shadow-[shadow:0_0_0_0.5px_var(--hairline-strongest)]'
       : 'hover:bg-[var(--wash-2)]'}"
     aria-label="Viewport size"
@@ -109,13 +109,13 @@
       class="size-3 shrink-0 text-(--solus-text-tertiary)"
       aria-hidden="true"
     />
-    <span class="text-(--solus-text-primary)">
+    <span class="text-(--solus-text-primary) @max-[29rem]/toolbar:hidden">
       {viewport.width} × {viewport.height}
     </span>
     {#if scaleLabel}
-      <span class="text-(--solus-text-tertiary)">{scaleLabel}</span>
+      <span class="text-(--solus-text-tertiary) @max-[29rem]/toolbar:hidden">{scaleLabel}</span>
     {/if}
-    <ChevronDown class="size-2.5 text-(--solus-text-tertiary)" />
+    <ChevronDown class="size-2.5 text-(--solus-text-tertiary) @max-[29rem]/toolbar:hidden" />
   </Popover.Trigger>
 
   <Popover.Content

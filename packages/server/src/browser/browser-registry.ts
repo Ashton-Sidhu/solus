@@ -1405,7 +1405,7 @@ export class BrowserRegistry {
     page.loadState = 'loading'
     this.publish(record)
 
-    let driver: BrowserSurfaceDriver
+    let driver: BrowserSurfaceDriver | undefined
     try {
       driver = await host.open({
         url: page.url,
@@ -1413,7 +1413,11 @@ export class BrowserRegistry {
         emulation: this.emulationFor(page),
         report: (report) => { this.reportSurface(page.browserPageId, report) },
       })
+      record.driver = driver
+      await this.applyEmulation(record)
     } catch (error) {
+      record.driver = null
+      await driver?.dispose().catch(() => {})
       page.hostKind = 'none'
       page.problem = {
         kind: 'load-failed',
@@ -1424,7 +1428,6 @@ export class BrowserRegistry {
       throw error
     }
 
-    record.driver = driver
     page.hostKind = driver.kind
     this.watchGuest(record, driver)
     if (page.problem?.kind === 'no-surface' || page.problem?.kind === 'surface-crashed') {
