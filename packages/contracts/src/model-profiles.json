@@ -121,8 +121,9 @@
   "codex": {
     "gpt-6.3-astra": {
       "label": "Gpt 6.3 Astra",
+      "isDefault": true,
       "reasoningLevels": ["low", "medium", "high", "xhigh", "max", "ultra"],
-      "defaultReasoningEffort": "low",
+      "defaultReasoningEffort": "high",
       "supportsFastMode": true,
       "contextWindows": [272000],
       "defaultContextWindow": 272000
@@ -138,7 +139,6 @@
     },
     "gpt-6.2-sol": {
       "label": "Gpt 6.2 Sol",
-      "isDefault": true,
       "reasoningLevels": ["low", "medium", "high", "xhigh", "max", "ultra"],
       "defaultReasoningEffort": "high",
       "supportsFastMode": true,
@@ -182,7 +182,6 @@
     },
     "gpt-6-luna": {
       "label": "Gpt 6 Luna",
-      "isDefault": true,
       "reasoningLevels": ["low", "medium", "high", "xhigh", "max"],
       "defaultReasoningEffort": "medium",
       "supportsFastMode": true,
@@ -218,7 +217,6 @@
     },
     "gpt-5.5": {
       "label": "Gpt 5.5",
-      "isDefault": true,
       "isLegacy": true,
       "reasoningLevels": ["low", "medium", "high", "xhigh"],
       "defaultReasoningEffort": "medium",
