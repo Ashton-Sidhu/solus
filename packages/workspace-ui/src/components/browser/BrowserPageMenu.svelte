@@ -1,20 +1,28 @@
 <script lang="ts">
-  import { Download, Ellipsis, RotateCcw, ZoomIn, ZoomOut } from "@lucide/svelte";
+  import { Download, Ellipsis, KeyRound, RotateCcw, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { browserZoomOf, stepBrowserZoom, type BrowserPage } from "@solus/contracts/browser-types";
+  import { loginOrigin } from "@solus/contracts/browser-passwords";
   import { downloadSizeLabel } from "@solus/client-core/browser-page-requests";
   import { browserStore } from "../../contexts/browser/browser.store.svelte";
   import { toasts } from "../../lib/toasts";
   import * as DropdownMenu from "../ui/dropdown-menu";
+  import * as Popover from "../ui/popover";
+  import BrowserPasswords from "./BrowserPasswords.svelte";
   import * as TooltipUI from "../ui/tooltip";
 
 
   interface Props {
     pageKey: string;
+    serverId: string;
+    signIn: () => void;
     page: BrowserPage;
     copyPage: (temporary: boolean) => void;
   }
 
-  let { pageKey, page, copyPage }: Props = $props();
+  let { pageKey, serverId, page, copyPage, signIn }: Props = $props();
+  let trigger = $state<HTMLButtonElement | null>(null);
+  let passwordsOpen = $state(false);
+  const origin = $derived(loginOrigin(page.url));
 
   const zoom = $derived(browserZoomOf(page));
   const zoomLabel = $derived(`${Math.round(zoom * 100)}%`);
@@ -46,7 +54,7 @@
 {/if}
 
 <DropdownMenu.Root>
-  <DropdownMenu.Trigger>
+  <DropdownMenu.Trigger bind:ref={trigger}>
     {#snippet child({ props })}
       <button
         {...props}
@@ -58,11 +66,26 @@
       </button>
     {/snippet}
   </DropdownMenu.Trigger>
-  <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-[min(16rem,calc(100vw-2rem))]">
+  <DropdownMenu.Content
+    side="bottom"
+    align="end"
+    sideOffset={6}
+    class="w-[min(16rem,calc(100vw-2rem))]"
+    onCloseAutoFocus={(event) => { if (passwordsOpen) event.preventDefault(); }}
+  >
     <DropdownMenu.Item onSelect={() => act("Couldn't reload the page", () => browserStore.navigate(pageKey, { kind: "reload", ignoreCache: true }))}>
       <RotateCcw class="size-3.5" />
       Hard reload
     </DropdownMenu.Item>
+    {#if !page.temporaryId && origin}
+      <DropdownMenu.Item onSelect={() => {
+        if (page.loginOnly) passwordsOpen = true;
+        else signIn();
+      }}>
+        <KeyRound class="size-3.5" />
+        Passwords
+      </DropdownMenu.Item>
+    {/if}
     <DropdownMenu.Separator />
     {#if !page.loginOnly}
       <DropdownMenu.Item onSelect={() => copyPage(!!page.temporaryId)}>Duplicate tab</DropdownMenu.Item>
@@ -92,3 +115,19 @@
     {/if}
   </DropdownMenu.Content>
 </DropdownMenu.Root>
+
+{#if page.loginOnly && origin && trigger}
+  <Popover.Root bind:open={passwordsOpen}>
+    <Popover.Content
+      customAnchor={trigger}
+      align="end"
+      aria-label="Passwords"
+      class="text-workspace-chrome max-h-[70vh] w-[min(23rem,90vw)] overflow-y-auto p-3"
+      onCloseAutoFocus={(event) => { event.preventDefault(); trigger?.focus(); }}
+    >
+      {#key origin}
+        <BrowserPasswords {pageKey} {serverId} {origin} />
+      {/key}
+    </Popover.Content>
+  </Popover.Root>
+{/if}

@@ -65,14 +65,14 @@ does not copy saved passwords or change the source browser.
 
 ### Password autofill
 
-1. Open the HTTPS sign-in page. Choose the key icon or **Sign in privately**.
+1. Open the HTTPS sign-in page. Choose **⋯ → Passwords**.
    Solus opens a separate tab in the same browser profile. The sign-in tab
    starts a fresh copy of the page. It does not copy unsent form data.
-2. Select **Passwords** and check the site address. Enter a username and
-   password and select **Save login**, or link an item with a password field
-   from the Solus Vault. A linked 1Password item needs a working Vault
-   connection. For a new account, **Generate and fill** saves the generated
-   login before the site accepts it.
+2. In the sign-in tab, choose **⋯ → Passwords** again. Check the site address.
+   Enter a username and password and select **Save login**, or link an item
+   with a password field from the Solus Vault. A linked 1Password item needs a
+   working Vault connection. For a new account, **Generate and fill** saves
+   the generated login before the site accepts it.
 3. Select **Fill** for the account. Review and submit the form yourself.
    For a two-step login, select the account again at the password step.
 4. Close all sign-in tabs when done. Reload the original page to use the

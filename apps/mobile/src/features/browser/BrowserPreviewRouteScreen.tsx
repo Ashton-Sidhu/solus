@@ -20,7 +20,6 @@ import { useAppForeground } from "../../lib/appState";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { useCopyReferenceTarget } from "../keyboard/copyReferenceTarget";
 import { loginOrigin } from "@solus/contracts/browser-passwords";
-import { BrowserPasswords } from "./BrowserPasswords";
 import { BrowserLibrary } from "./BrowserLibrary";
 import { BrowserChrome } from "./BrowserBar";
 import { BrowserTabMenu } from "./BrowserTabMenu";
@@ -85,9 +84,7 @@ function BrowserTools({ hostId, sessionId, page, onOpen }: {
   page: import("@solus/contracts/browser-types").BrowserPage | null | undefined;
   onOpen: (url: string) => void;
 }) {
-  if (page?.loginOnly) {
-    return <BrowserPasswords key={hostId + page.browserPageId + loginOrigin(page.url)} hostId={hostId} page={page} />;
-  }
+  if (page?.loginOnly) return null;
   return <BrowserLibrary key={hostId + sessionId + page?.browserPageId} hostId={hostId} sessionId={sessionId} page={page} onOpen={onOpen} />;
 }
 
@@ -230,6 +227,7 @@ function BrowserPreviewScreen({
               ) : null}
               {tab && watchNotice === null ? (
                 <BrowserTabMenu
+                  key={environmentId + tab.browserPageId + loginOrigin(tab.url)}
                   hostId={environmentId}
                   page={tab}
                   selectTab={selectTab}

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { loginOrigin } from "@solus/contracts/browser-passwords";
 import type { MenuAction } from "@react-native-menu/menu";
 import {
@@ -15,6 +16,7 @@ import { ControlPill } from "../../components/ui/ControlPill";
 import { Menu as ControlPillMenu } from "../../components/ui/Menu";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { saveDownload } from "./BrowserPageRequests";
+import { BrowserPasswords } from "./BrowserPasswords";
 import { browserPageUrl } from "./browserPages";
 
 function copyOptions(page: BrowserPage, id: string) {
@@ -77,6 +79,7 @@ export function BrowserTabMenu({
   readonly onPaste?: () => void;
 }) {
   const { browserPageId } = page;
+  const [passwordsOpen, setPasswordsOpen] = useState(false);
   const viewportId =
     page.viewport.mode === "preset" ? `preset:${page.viewport.presetId}` : page.viewport.mode;
   const zoomFactor = browserZoomOf(page);
@@ -94,7 +97,9 @@ export function BrowserTabMenu({
     : [];
   const actions: MenuAction[] = [
     ...copyUrlActions,
-    ...(!page.temporaryId && !page.loginOnly && loginOrigin(page.url) ? [{ id: "signin", title: "Sign in privately", image: "key" }] : []),
+    ...(!page.temporaryId && loginOrigin(page.url)
+      ? [{ id: page.loginOnly ? "passwords" : "signin", title: "Passwords", image: "key" }]
+      : []),
     { id: "permissions", title: "Site permissions", image: "lock" },
     ...(page.loginOnly ? [] : [{ id: "duplicate", title: page.temporaryId ? "Duplicate private tab" : "Duplicate tab" }]),
     ...(page.loginOnly || page.temporaryId ? [] : [{ id: "private", title: "Open in a private tab" }]),
@@ -231,16 +236,24 @@ export function BrowserTabMenu({
   };
 
   return (
-    <ControlPillMenu
-      key={streaming ? "streaming" : "idle"}
-      accessible
-      accessibilityLabel="Browser tab options"
-      accessibilityRole="button"
-      isAnchoredToRight
-      actions={streaming ? actions : [...copyUrlActions, closeAction]}
-      onPressAction={({ nativeEvent }) => onAction(nativeEvent.event)}
-    >
-      <ControlPill icon="ellipsis" accessibilityLabel="Browser tab options" />
-    </ControlPillMenu>
+    <>
+      <ControlPillMenu
+        key={streaming ? "streaming" : "idle"}
+        accessible
+        accessibilityLabel="Browser tab options"
+        accessibilityRole="button"
+        isAnchoredToRight
+        actions={streaming ? actions : [...copyUrlActions, closeAction]}
+        onPressAction={({ nativeEvent }) => {
+          if (nativeEvent.event === "passwords") setPasswordsOpen(true);
+          else onAction(nativeEvent.event);
+        }}
+      >
+        <ControlPill icon="ellipsis" accessibilityLabel="Browser tab options" />
+      </ControlPillMenu>
+      {passwordsOpen && page.loginOnly && (
+        <BrowserPasswords hostId={hostId} page={page} dismiss={() => setPasswordsOpen(false)} />
+      )}
+    </>
   );
 }

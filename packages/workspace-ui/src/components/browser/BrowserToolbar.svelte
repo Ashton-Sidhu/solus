@@ -27,7 +27,6 @@
 
 
   import BrowserSite from "./BrowserSite.svelte";
-  import BrowserPasswords from "./BrowserPasswords.svelte";
   import BrowserLibrary from "./BrowserLibrary.svelte";
   import BrowserSuggestions from "./BrowserSuggestions.svelte";
   import { browserStore } from "../../contexts/browser/browser.store.svelte";
@@ -252,11 +251,6 @@
     </TooltipUI.Root>
   {/if}
 
-  {#if !page.temporaryId}
-  {#key pageKey}
-    <BrowserPasswords {pageKey} {page} serverId={location.serverId} {signIn} />
-  {/key}
-  {/if}
   {#if !page.loginOnly}
   <BrowserLibrary bind:this={library} {location} {page} onOpen={onGoto} />
   <button aria-label="Find in page" title="Find in page" class="flex size-6.5 shrink-0 items-center justify-center rounded-full text-(--solus-text-secondary) hover:bg-[var(--wash-2)]" onclick={find}><Search class="size-3.5" /></button>
@@ -403,7 +397,9 @@
     </TooltipUI.Root>
   {/if}
 
-  <BrowserPageMenu {pageKey} {page} {copyPage} />
+  {#key pageKey}
+    <BrowserPageMenu {pageKey} {page} {copyPage} {signIn} serverId={location.serverId} />
+  {/key}
   </div>
 
   {#if loading}
