@@ -22,6 +22,20 @@ Without `head`, the tool uses the current branch of the selected checkout.
 The result gives the local branch as `headBranch` and links the pull request to
 the calling session.
 
+## Open a GitHub pull request from search
+
+On desktop and web, paste a link such as
+`https://github.com/owner/repo/pull/42` into the **Pull requests** search
+field. The pull request opens immediately. If you type the link, press Enter.
+On iOS and Android, paste or type the link, then press **Search**.
+
+Solus uses the selected host. If you did not select a host, Solus prefers
+a connected host with a checkout of the repository. It can also open the
+link through a connected host without a checkout. If the selected host is
+offline, reconnect it and submit the link again.
+
+Text, numbers, and filters such as `label:bug` still search the list.
+
 ## Write a pull request description
 
 On desktop or web, open **Settings → Source control → Commit and pull request

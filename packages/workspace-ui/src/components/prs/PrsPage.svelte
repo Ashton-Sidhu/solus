@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { flattenQualifiedProjects, qualifiedKeyOf, type PrTarget } from "./lib/pr-cross-project";
+  import { createPrOpener } from "./lib/pr-opener.svelte";
   import PrUrlInspector from "./PrUrlInspector.svelte";
   import PrSavedViews from "./PrSavedViews.svelte";
   import { capturePrView, applyPrView } from "./lib/pr-saved-views";
@@ -40,7 +42,6 @@
   import type { PrChecksState, PrSortMode } from "./lib/pr-utils";
   import { arrangePrList } from "./lib/pr-list-arrange";
   import {
-    showsPrDetailPanel,
     prHostAnswered,
     showsPrPageSkeleton,
     type ScopeSwitchPhase,
@@ -49,12 +50,6 @@
   import { PrListSearch } from "./lib/pr-list-search.svelte";
   import { prListPreferencesOf, writePrListPreferences } from "./lib/pr-list-memory";
   import type { PrListRead, ProjectPrs } from "../../contexts/prs/prs.store.svelte";
-  import type { PrReviewTab } from "../../contexts/prs/pr-view.svelte";
-  import { flattenQualifiedProjects, qualifiedKeyOf, qualifiedPrKey, type PrTarget } from "./lib/pr-cross-project";
-  import { prUrlTarget } from "./lib/pr-url-project";
-  import { repositoryContext } from "../../contexts/prs/linked-pr";
-  import { serverConnections } from "@solus/client-core/server-connections";
-  import { isSolusApiId } from "@solus/contracts/uplink";
   import {
     prInboxFailure,
     type PrInboxFailure,
@@ -338,33 +333,10 @@
     });
   });
 
-  let aggregateSelectedKey = $state<string | null>(null);
-  let aggregateOpenKey = $state<string | null>(null);
-
-  const selectedKey = $derived(
-    pageScope.aggregate
-      ? aggregateSelectedKey
-      : (listView.selectedNumber !== null ? String(listView.selectedNumber) : null),
-  );
-  let unlistedOpen = $state.raw<{ key: string; pr: PullRequest; target: PrTarget } | null>(null);
-  const openKey = $derived(
-    pageScope.aggregate
-      ? aggregateOpenKey
-      : (listView.openNumber !== null ? String(listView.openNumber) : (unlistedOpen?.key ?? null)),
-  );
-
-  function prByKey(key: string): PullRequest | undefined {
-    return pageScope.aggregate
-      ? qualified.byKey.get(key)?.pr
-      : (shown?.items ?? []).find((pr) => String(pr.number) === key);
-  }
-
-  function targetFor(pr: PullRequest): PrTarget | null {
-    const owner = pageScope.aggregate ? qualified.byPr.get(pr) : undefined;
-    if (owner) return { api: owner.api, serverId: owner.serverId, ctx: owner.ctx }
-    if (!pageScope.api || !pageScope.serverId) return null;
-    return { api: pageScope.api, serverId: pageScope.serverId, ctx: pageScope.ctx() };
-  }
+  const opener = createPrOpener(session, pullRequests, pageScope, () => qualified);
+  const { selectPr, openStackLayer, prByKey, targetFor, storedPullRequest, openPrUrl } = opener;
+  const selectedKey = $derived(opener.selectedKey);
+  const openPanel = $derived(opener.openPanel);
 
   const lookupCtx = $derived.by(() => {
     void pageScope.projectPath;
@@ -380,18 +352,7 @@
   const selectedPr = $derived(selectedKey ? (prByKey(selectedKey) ?? null) : null);
   const mergePr = $derived(mergeKey ? (prByKey(mergeKey) ?? null) : null);
 
-  const openPr = $derived(
-    openKey ? (prByKey(openKey) ?? (unlistedOpen?.key === openKey ? unlistedOpen.pr : null)) : null,
-  );
-  const openTarget = $derived(
-    openPr && unlistedOpen?.pr === openPr ? unlistedOpen.target : openPr ? targetFor(openPr) : null,
-  );
-  const openPanel = $derived(
-    openPr && openTarget && openKey ? { pr: openPr, target: openTarget, key: openKey } : null,
-  );
-  const panelOpen = $derived(
-    showsPrDetailPanel(openPr !== null, openTarget !== null),
-  );
+  const panelOpen = $derived(opener.panelOpen);
   const roomForSplit = $derived(canSplitDetailPanel(pageWidth));
   let savedPanelWidth = $state(readSavedDetailPanelWidth("prs"));
   const panelWidth = $derived(detailPanelWidth("prs", savedPanelWidth, pageWidth));
@@ -420,9 +381,7 @@
   }
 
   function clearPanelState() {
-    if (pageScope.aggregate) aggregateOpenKey = null;
-    else listView.openNumber = null;
-    unlistedOpen = null;
+    opener.close();
     listView.panelFullScreen = false;
   }
 
@@ -433,8 +392,7 @@
   function openPrContextMenu(event: MouseEvent, pr: PullRequest) {
     event.preventDefault();
     event.stopPropagation();
-    if (pageScope.aggregate) aggregateSelectedKey = keyOf(pr);
-    else listView.selectedNumber = pr.number;
+    opener.highlight(pr);
     prContextMenu = { pr, x: event.clientX, y: event.clientY };
   }
 
@@ -627,8 +585,7 @@
     pullRequests.view.hostFilterId = null;
     pullRequests.view.projectId = null;
     session.scopePageToProject(option.key);
-    aggregateSelectedKey = null;
-    aggregateOpenKey = null;
+    opener.reset();
     void tick().then(() => searchEl?.focus());
   }
 
@@ -654,9 +611,7 @@
     const nextKey = pageScope.pageKey ?? "all";
     if (observedPageScopeKey === nextKey) return;
     observedPageScopeKey = nextKey;
-    aggregateSelectedKey = null;
-    aggregateOpenKey = null;
-    unlistedOpen = null;
+    opener.reset();
     reviewSelection.clear();
     if (!runtime.shouldSuppressFocus) void tick().then(() => searchEl?.focus());
   });
@@ -675,101 +630,6 @@
     );
   });
 
-  function selectPr(pr: PullRequest, tab?: PrReviewTab) {
-    if (!workspace) {
-      void localApi.openExternal(pr.url);
-      return;
-    }
-    const key = keyOf(pr);
-    if (pageScope.aggregate) {
-      aggregateSelectedKey = key;
-      aggregateOpenKey = key;
-    } else {
-      listView.selectedNumber = pr.number;
-      listView.openNumber = pr.number;
-    }
-    pullRequests.view.tab = tab ?? "activity";
-    const target = targetFor(pr);
-    if (target && pullRequests.view.tab === "activity") {
-      store.get(target.api, target.serverId, target.ctx).get(pr.number).prefetchActivity();
-    }
-  }
-
-  function storedPullRequest(pr: PullRequest) {
-    const owner = pageScope.aggregate ? qualified.byPr.get(pr) : undefined;
-    const project = owner ? store.at(owner.serverId, owner.projectRoot) : shown;
-    return project?.prFor(pr.number) ?? null;
-  }
-
-  async function openPullRequest(target: PrTarget, key: string, number: number, outsideList = false): Promise<void> {
-    const listed = prByKey(key);
-    if (listed) return selectPr(listed);
-    const layer = store.get(target.api, target.serverId, target.ctx).get(number);
-    const pr = await layer.loadDetail();
-    if (!workspace) return void localApi.openExternal(pr.url);
-    unlistedOpen = { key, pr, target };
-    if (pageScope.aggregate) aggregateSelectedKey = aggregateOpenKey = key;
-    else if (outsideList) listView.openNumber = null;
-    else listView.selectedNumber = listView.openNumber = number;
-    pullRequests.view.tab = "activity";
-    layer.prefetchActivity();
-  }
-
-  async function openStackLayer(from: PullRequest, number: number) {
-    const target = targetFor(from);
-    const owner = pageScope.aggregate ? qualified.byPr.get(from) : undefined;
-    if (!target) return;
-    const key = owner ? qualifiedPrKey(owner.serverId, owner.projectRoot, number) : String(number);
-    await openPullRequest(target, key, number).catch(() => toasts.error(`Couldn't open PR #${number}`));
-  }
-
-  async function openPrUrl(address: string): Promise<void> {
-    const isReachable = (serverId: string) =>
-      !isSolusApiId(serverId) && serversStore.readinessFor(serverId).readiness === "ready";
-    const memberOptions = pageScope.projectTargets.flatMap((target) =>
-      target.repositoryKey
-        ? [{ key: target.repositoryKey, projectKey: target.projectRoot, serverId: target.serverId, available: true }]
-        : [],
-    );
-    const { number, url, repository, project } = prUrlTarget(address, [...memberOptions, ...pageScope.projectOptions], isReachable);
-    if (!workspace) return void localApi.openExternal(url);
-    let target: PrTarget | null;
-    let key: string;
-    let outsideList = false;
-    if (project && pageScope.aggregate) {
-      target = {
-        api: serverConnections.apiFor(project.serverId),
-        serverId: project.serverId,
-        ctx: pageScope.projectId
-          ? repositoryContext(session.ctx, project.projectKey)
-          : session.ctxForDirectory(project.projectKey),
-      };
-      key = qualifiedPrKey(project.serverId, project.projectKey, number);
-    } else if (project && project.key === pageScope.pageKey) {
-      target = pageScope.api && pageScope.serverId ? { api: pageScope.api, serverId: pageScope.serverId, ctx: pageScope.ctx() } : null;
-      key = String(number);
-    } else {
-      const serverId = project?.serverId
-        ?? [pageScope.serverId, pullRequests.view.hostFilterId, ...pageScope.projectTargets.map((target) => target.serverId)]
-          .find((candidate): candidate is string => !!candidate && isReachable(candidate));
-      target = serverId
-        ? {
-            api: serverConnections.apiFor(serverId),
-            serverId,
-            ctx: project ? session.ctxForDirectory(project.projectKey) : repositoryContext(session.ctx, repository),
-          }
-        : null;
-      key = qualifiedPrKey(serverId ?? "", project?.projectKey ?? repository, number);
-      outsideList = true;
-    }
-    if (!target) throw new Error("Connect a host to open this pull request.");
-    try {
-      await openPullRequest(target, key, number, outsideList);
-    } catch (error) {
-      throw new Error(`Couldn't open PR #${number}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
   const restPrefetch = new RestPrefetch<PullRequest>((pr) => {
     const target = targetFor(pr);
     if (target) void store.get(target.api, target.serverId, target.ctx).get(pr.number).loadDetail().catch(() => {});
@@ -777,8 +637,7 @@
   onDestroy(() => restPrefetch.cancel());
 
   function highlightPr(pr: PullRequest) {
-    if (pageScope.aggregate) aggregateSelectedKey = keyOf(pr);
-    else listView.selectedNumber = pr.number;
+    opener.highlight(pr);
     restPrefetch.rest(pr);
   }
 
@@ -904,6 +763,7 @@
 {#snippet filterBar()}
   <PrListToolbar
     bind:query={listView.query}
+    onOpenUrl={openPrUrl}
     bind:searchEl
     bind:sortMode={listView.sortMode}
     sortOptions={SORT_OPTIONS}

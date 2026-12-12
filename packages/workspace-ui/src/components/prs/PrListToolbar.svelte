@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onDestroy, type Snippet } from "svelte";
+  import { prSearchUrl } from "@solus/client-core/pr-host-query";
+  import { toasts } from "../../lib/toasts";
   import {
     ArrowUpDown as ArrowUpDownIcon,
     ListFilter as ListFilterIcon,
@@ -13,6 +15,7 @@
 
   interface Props {
     query: string;
+    onOpenUrl: (address: string, current: () => boolean) => Promise<void>;
     searchEl?: HTMLInputElement | null;
     placeholder?: string;
     sortMode: PrSortMode;
@@ -27,8 +30,9 @@
 
   let {
     query = $bindable(),
+    onOpenUrl,
     searchEl = $bindable(null),
-    placeholder = "Search pull requests, or label:bug",
+    placeholder = "Search pull requests or paste a PR URL",
     sortMode = $bindable(),
     sortOptions,
     filterGroups,
@@ -38,6 +42,25 @@
     onClearFilters,
     onSearchFocusChange,
   }: Props = $props();
+
+  let pending = $state(false);
+  let request = 0;
+  onDestroy(() => { request++; });
+
+  async function openUrl(address: string) {
+    if (pending) return;
+    const id = ++request;
+    const current = () => request === id && query === address;
+    pending = true;
+    try {
+      await onOpenUrl(address, current);
+      if (current()) query = "";
+    } catch (error) {
+      if (current()) toasts.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (id === request) pending = false;
+    }
+  }
 
   let sortOpen = $state(false);
   let filtersOpen = $state(false);
@@ -61,9 +84,28 @@
       {placeholder}
       class="w-full min-w-0 border-0 bg-transparent caret-[var(--primary)] outline-none placeholder:text-muted-foreground"
       aria-label={placeholder}
+      aria-busy={pending}
+      oninput={(event) => {
+        request++;
+        pending = false;
+        const value = event.currentTarget.value;
+        if (event instanceof InputEvent && event.inputType === "insertFromPaste" && prSearchUrl(value)) {
+          query = value;
+          void openUrl(value);
+        }
+      }}
+      onkeydown={(event) => {
+        if (event.key !== "Enter" || event.isComposing || !prSearchUrl(query)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) void openUrl(query);
+      }}
       onfocus={() => onSearchFocusChange?.(true)}
       onblur={() => onSearchFocusChange?.(false)}
     />
+    {#if pending}
+      <span role="status" class="shrink-0 text-xs text-muted-foreground">Opening…</span>
+    {/if}
   </div>
 
   <DropdownMenu.Root bind:open={sortOpen}>

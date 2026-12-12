@@ -1,3 +1,4 @@
+import { usePullRequestSearch } from "../../pull-requests/usePullRequestSearch";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../threads/active-new-task";
 import { Toolbar } from "../../../components/ui/Toolbar";
@@ -26,7 +27,7 @@ import { useThreadSearchHistory } from "../../home/useThreadSearchHistory";
 
 const SEARCH_LABELS = {
   threads: msg("Search threads"),
-  pullRequests: msg("Search pull requests"),
+  pullRequests: msg("Search PRs or paste a PR URL"),
   issues: msg("Search issues"),
   settings: msg("Search settings"),
 } as const;
@@ -38,6 +39,7 @@ export function WorkspaceToolbar(props: {
   const gt = useGT();
   const m = useMessages();
   const workspace = useWorkspaceTabs()!;
+  const submitPullRequest = usePullRequestSearch();
   const activeNewTask = useActiveNewTask();
   const deviceType = useDeviceType();
   const sidebarTabs = useSidebarWorkspaceTabs();
@@ -181,7 +183,10 @@ export function WorkspaceToolbar(props: {
                   cancelButtonHidden: foldedSearch,
                   onFocus: searchFocused,
                   onBlur: () => workspace.dispatch({ type: "expand", tab: selectedTab }),
-                  onSearchButtonPress: () => {
+                  onSearchButtonPress: ({ nativeEvent }) => {
+                    if (selectedTab === "pullRequests" && submitPullRequest(nativeEvent.text)) {
+                      searchRef.current?.setText("");
+                    }
                     if (selectedTab === "threads") searchHistory.remember(tab.query);
                     searchRef.current?.blur();
                   },
