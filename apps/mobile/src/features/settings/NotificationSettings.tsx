@@ -125,7 +125,7 @@ export function NotificationSettingsScreen() {
           </SettingsSection>
           <Text className="px-2 text-sm text-foreground-muted">
             Loud uses all channels. Quiet uses only an in-app banner. This device alerts you about
-            questions and runs. Desktop and web use all groups.
+            questions, session completions, and session failures. Desktop and web use all groups.
           </Text>
         </View>
       </ScrollView>

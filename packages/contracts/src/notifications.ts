@@ -73,7 +73,8 @@ export function subjectKey(subject: NotificationSubject): string {
 export const NOTIFICATION_ALERTS = ['loud', 'quiet', 'none'] as const
 export type NotificationAlert = (typeof NOTIFICATION_ALERTS)[number]
 
-export const NOTIFICATION_GROUPS = ['questions', 'runs', 'reviews', 'assigned', 'pull_requests', 'mentions', 'results', 'shares', 'apps'] as const
+export const INBOX_NOTIFICATION_GROUPS = ['reviews', 'assigned', 'pull_requests', 'mentions', 'results', 'shares', 'apps'] as const
+export const NOTIFICATION_GROUPS = ['questions', 'completions', 'failures', ...INBOX_NOTIFICATION_GROUPS] as const
 export type NotificationGroup = (typeof NOTIFICATION_GROUPS)[number]
 
 export const NOTIFICATION_CHANNELS = ['toast', 'sound', 'system'] as const
@@ -89,9 +90,15 @@ export const notificationSettingsSchema = z.object({
     sound: z.boolean().default(true),
     system: z.boolean().default(true),
   }).prefault({}),
-  levels: z.object({
+  levels: z.preprocess((levels) => {
+    if (z.util.isPlainObject(levels) && 'runs' in levels && !('failures' in levels)) {
+      return { ...levels, failures: levels.runs }
+    }
+    return levels
+  }, z.object({
     questions: notificationAlertSchema.default('quiet'),
-    runs: notificationAlertSchema.default('quiet'),
+    completions: notificationAlertSchema.default('none'),
+    failures: notificationAlertSchema.default('quiet'),
     reviews: notificationAlertSchema.default('loud'),
     assigned: notificationAlertSchema.default('quiet'),
     pull_requests: notificationAlertSchema.default('quiet'),
@@ -99,7 +106,7 @@ export const notificationSettingsSchema = z.object({
     results: notificationAlertSchema.default('quiet'),
     shares: notificationAlertSchema.default('quiet'),
     apps: notificationAlertSchema.default('quiet'),
-  } satisfies Record<NotificationGroup, z.ZodType>).prefault({}),
+  } satisfies Record<NotificationGroup, z.ZodType>)).prefault({}),
   muted: z.array(z.string().min(1).max(1000)).max(NOTIFICATION_MUTED_MAX).default([]),
 })
 export type NotificationSettings = z.output<typeof notificationSettingsSchema>
@@ -166,11 +173,11 @@ export const NOTIFICATION_KINDS = defineNotificationKinds({
   },
   'session.failed': {
     facts: z.object({ kind: z.literal('session.failed') }),
-    subjects: ['session'], asks: true, group: 'runs', actorCanReceive: true,
+    subjects: ['session'], asks: true, group: 'failures', actorCanReceive: true,
   },
   'session.finished': {
     facts: z.object({ kind: z.literal('session.finished') }),
-    subjects: ['session'], asks: false, group: 'runs', actorCanReceive: true,
+    subjects: ['session'], asks: false, group: 'completions', actorCanReceive: true,
   },
   'session.shared': {
     facts: z.object({ kind: z.literal('session.shared'), role: shareRoleSchema, teamId: z.string().optional() }),

@@ -91,7 +91,7 @@ Behaviour:
 
 - **Head.** The newest row of a subject for a person is the head of the notification.
 - **Inbox.** A notification is in the Inbox when its head is not done.
-- **Sessions.** A maintainer decision, 2026-12-11. The asks and runs of a session are alerts only: they are not in the Inbox and do not count. Their rows stay, because the alert reads them and the session resolves them. Questions and Runs are Quiet by default, so the alert is a toast. The Inbox has no session actions.
+- **Sessions.** A maintainer decision, 2026-12-11. The asks and runs of a session are alerts only: they are not in the Inbox and do not count. Their rows stay, because the alert reads them and the session resolves them. Questions and session failures default to Quiet. Session completions default to Off. The previous Runs level applies to failures. The Inbox has no session actions.
 - **Shared sessions.** A share notification is not in the Inbox, and does not count, while the session is completed or archived for that person. A share that is newer than the completion or the archive returns it. The read applies these two rules (`IN_INBOX` in `data/notifications/store.ts`), so no row changes and a session that returns to the list has its notification again.
 - **Read and done.** `setRead` and `setDone` change the rows of the subject for that person, up to and including the event that the client sends. An event that the person did not see stays in the Inbox. A new row is unread and not done, so a new event returns a done notification.
 - **Needs you.** True when a row has `asks` and no `resolved_at`.
@@ -315,7 +315,7 @@ Settings:
 
 - **Level.** The default level is on the group and not on the kind, because one control for each group must show the true state.
 - **Groups.** There is one more group, `results`, for guides, lenses, and automations.
-- **Loud.** Questions, runs, reviews, and mentions. The others are quiet. A finished run thus gets a system alert, which it did not have.
+- **Loud.** Reviews and mentions. Session completions are off. The other groups are quiet.
 - **Toast.** The toast channel is on by default, because quiet uses only the toast.
 
 Sites that were not from a kind:
@@ -332,7 +332,7 @@ Mobile:
 Answers to the questions of stage 3:
 
 1. The three notices with no kind (a lens for a local change, lost access to a work or an issue, a Solus update) stay plain toasts. There is no new kind.
-2. Runs stays loud. `deliveryFor` gives a system alert only when Solus is not in the foreground, and that is when a finished run must reach the person.
+2. Session completions and session failures have separate levels. A person can now get system alerts for failures alone.
 
 ### Stage 4 — Apps
 

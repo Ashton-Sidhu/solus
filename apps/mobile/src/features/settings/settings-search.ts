@@ -34,6 +34,8 @@ const SETTINGS_SEARCH_TERMS = {
   SettingsNotifications: [
     msg("push", { $context: "settings search keyword" }),
     msg("alerts", { $context: "settings search keyword" }),
+    "session completions",
+    "session failures",
     msg("live activity", { $context: "settings search keyword" }),
     msg("agent activity", { $context: "settings search keyword" }),
   ],

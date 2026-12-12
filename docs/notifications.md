@@ -116,7 +116,8 @@ Open **Settings → Notifications**. These settings are yours, and they apply to
 | Group | What it has | First level |
 | --- | --- | --- |
 | Questions | An agent waits for your approval, your answer, or your decision on a plan | Quiet |
-| Runs | A session finishes or fails | Quiet |
+| Session completions | A session finishes successfully | Off |
+| Session failures | A session fails | Quiet |
 | Reviews | Someone asks for your review, reviews your pull request, or decides on a work that you sent for review | Loud |
 | Assigned to you | An issue or a pull request gets you as its assignee | Quiet |
 | Your pull requests | Checks fail, the branch conflicts, someone comments, or the pull request is ready to merge, merged, or closed | Quiet |
@@ -125,7 +126,9 @@ Open **Settings → Notifications**. These settings are yours, and they apply to
 | Shared with you | Someone shares a session with you, or removes your access | Quiet |
 | Apps | An app sends you a signal | Quiet |
 
-A level changes only the alert. The notification still comes to the Inbox, except for Questions and Runs, which have an alert only.
+If you had a **Runs** setting, **Session failures** keeps its level. **Session completions** starts at **Off**.
+
+Questions, session completions, and session failures give alerts only. For all other groups, the level changes the alert and the notification still goes to the Inbox.
 
 ## Keys
 
@@ -146,6 +149,6 @@ These keys operate when the Inbox has the focus. On Windows and Linux, Option is
 
 The phone app has no Inbox and no actions on notifications. It alerts you about your sessions only: an approval, a question, a failed run, and a finished run. Select the alert to open the session.
 
-The phone uses the same settings as desktop and web. **Settings → Notifications** in the app shows the same channels and groups, but only **Questions** and **Runs** change the alerts of the phone. An alert that comes while the app is open is a banner, which the **Toast** channel controls. Questions and Runs are Quiet at first, so the phone shows only a banner while the app is open. To get alerts when the app is closed, set them to **Loud**. A session that you muted in the Inbox gives no alert on the phone.
+The phone uses the same settings as desktop and web. **Settings → Notifications** in the app shows the same channels and groups, but only **Questions**, **Session completions**, and **Session failures** change the alerts of the phone. An alert that comes while the app is open is a banner, which the **Toast** channel controls. To get a system alert for failures while Solus is in the background, set **Session failures** to **Loud** and enable system notifications. A session that you muted in the Inbox gives no alert on the phone.
 
 The phone gives these alerts while the app can reach your hosts. On iOS, a linked host can also update a Live Activity while the app is closed. On Android, an ongoing notification shows the work of your agents while the phone is connected.

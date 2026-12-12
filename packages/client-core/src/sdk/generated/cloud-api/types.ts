@@ -438,9 +438,13 @@ export type PersonalSettings = {
        */
       questions?: NotificationAlertKey;
       /**
+       * @default 'none'
+       */
+      completions?: NotificationAlertKey;
+      /**
        * @default 'quiet'
        */
-      runs?: NotificationAlertKey;
+      failures?: NotificationAlertKey;
       /**
        * @default 'loud'
        */

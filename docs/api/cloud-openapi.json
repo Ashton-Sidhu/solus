@@ -9033,7 +9033,11 @@
                     "default": "quiet",
                     "$ref": "#/components/schemas/NotificationAlert"
                   },
-                  "runs": {
+                  "completions": {
+                    "default": "none",
+                    "$ref": "#/components/schemas/NotificationAlert"
+                  },
+                  "failures": {
                     "default": "quiet",
                     "$ref": "#/components/schemas/NotificationAlert"
                   },

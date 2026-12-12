@@ -83,7 +83,7 @@
   const agentContext = getAgentContext();
 
   const sourceSession = $derived(session.sessionFor(sourceTabId));
-  const environment = $derived(environmentStore.environmentFor(sourceSession?.run));
+  const environment = $derived(environmentStore.environmentFor(session.runFor(sourceTabId)));
   const targetPullRequest = $derived(target?.kind === "pr" ? target : null);
   const targetLabel = $derived(
     targetPullRequest
