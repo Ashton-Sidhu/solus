@@ -7,6 +7,8 @@ import { isWindowsHostPath, joinHostPath } from "@solus/contracts/host-path";
 const MARKDOWN_IMAGE_CONTEXT = Symbol("markdown-image-context");
 
 export interface MarkdownImageContext {
+  tabId?: () => string;
+  diffFor?: (path: string) => (() => void) | undefined;
   cwd: () => string | undefined;
   serverId: () => string | undefined;
   ctx: () => IpcContext | undefined;

@@ -4,6 +4,16 @@ Open **Files** from the project panel, or select a file link in chat to open its
 
 You can browse and preview files with paths up to 4,096 characters when the host file system supports those paths. Host file permissions and operating system limits still apply.
 
+## Quote source lines in chat
+
+Open **Files** from a conversation. In the source view, select text or drag across line numbers and choose **Quote**. On mobile, tap the first and last lines, then tap **Quote**. Tap **Cancel** to clear the selection.
+
+Solus adds the complete lines, the file path on the host, and the line range to the draft in the original conversation. You can edit the draft before you send it. Quote is unavailable in partial or paged previews.
+
+## Open a changed file in the diff
+
+Right-click a file link in chat or touch and hold it on mobile. Select **Open diff** to show the file in the session changes. This action appears when the link matches a changed path in that session. A normal click or tap still opens the file.
+
 ## Copy a file or folder path
 
 Open the **Files** tree. On desktop or web, open the file or folder context menu. On mobile, touch and hold the row. Select **Copy path**.

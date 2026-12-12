@@ -1,3 +1,6 @@
+import type { SourceRange } from "@solus/client-core/source-excerpt";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ControlPill } from "../../components/ui/ControlPill";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@solus-mobile/lib/shared/delimitedPreview";
 import {
@@ -31,7 +34,17 @@ import {
 
 export type FileViewMode = "preview" | "source";
 
-function FileSourceSurface(props: ComponentProps<typeof SourceFileSurface>) {
+function FileSourceSurface(props: ComponentProps<typeof SourceFileSurface> & {
+  readonly onQuote?: (range: SourceRange) => void;
+}) {
+  const gt = useGT();
+  const insets = useSafeAreaInsets();
+  const [picked, setPicked] = useState<{ contents: string; anchor: number; end?: number } | null>(null);
+  const pick = props.onQuote && !props.selectable && picked?.contents === props.contents ? picked : null;
+  const range = pick && {
+    startLine: Math.min(pick.anchor, pick.end ?? pick.anchor),
+    endLine: Math.max(pick.anchor, pick.end ?? pick.anchor),
+  };
   const navigation = useNavigation();
   const [selection, setSelection] = useState<{
     readonly line: number;
@@ -44,14 +57,32 @@ function FileSourceSurface(props: ComponentProps<typeof SourceFileSurface>) {
     }
   });
   return (
-    <SourceFileSurface
-      {...props}
-      initialLine={selection?.line ?? props.initialLine}
-      selectable={props.selectable === true || selection?.active === true}
-      onLongPressLine={
-        Platform.OS === "android" ? (line) => setSelection({ line, active: true }) : undefined
-      }
-    />
+    <>
+      <SourceFileSurface
+        {...props}
+        initialLine={selection?.line ?? props.initialLine}
+        selectable={props.selectable === true || selection?.active === true}
+        range={range}
+        onPressLine={props.onQuote ? (line) => {
+          setPicked(pick && pick.end === undefined
+            ? { ...pick, end: line }
+            : { contents: props.contents, anchor: line });
+        } : undefined}
+        onLongPressLine={Platform.OS === "android" ? (line) => {
+          setPicked(null);
+          setSelection({ line, active: true });
+        } : undefined}
+      />
+      {range && props.onQuote ? (
+        <View className="flex-row items-center justify-end gap-2 border-t border-border bg-sheet px-3 pt-2"
+          style={{ paddingBottom: insets.bottom + 8 }}>
+          <ControlPill variant="pill" label={gt("Cancel")} onPress={() => setPicked(null)} />
+          <ControlPill variant="primary" label={gt("Quote {lines}", {
+            lines: range.startLine === range.endLine ? `L${range.startLine}` : `L${range.startLine}–L${range.endLine}`,
+          })} onPress={() => props.onQuote?.(range)} />
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -72,6 +103,7 @@ export function FileContent(props: {
   readonly truncated: boolean;
   readonly paged?: boolean;
   readonly selectable: boolean;
+  readonly onQuote?: (range: SourceRange) => void;
   readonly onRefresh?: () => Promise<void> | void;
 }) {
   const gt = useGT();
@@ -169,6 +201,7 @@ export function FileContent(props: {
       ) : (
         <FileSourceSurface
           key={props.initialLine}
+          onQuote={props.onQuote}
           contents={props.fileContents}
           path={props.relativePath}
           initialLine={props.initialLine}

@@ -52,6 +52,7 @@ function formatHeaderDiffSummary(parsedDiff: ReviewParsedDiff): {
 const EMPTY_REVIEW_FILES: ReadonlyArray<ReviewRenderableFile> = [];
 
 export function useReviewDiffData(input: {
+  readonly includePath?: string;
   readonly sectionId: string;
   readonly patch: ReviewSectionPatch | null;
   readonly draftMessage: string;
@@ -87,8 +88,8 @@ export function useReviewDiffData(input: {
     return inlineReviewComments.filter((comment) => comment.sectionId === selectedSectionId);
   }, [inlineReviewComments, selectedSectionId]);
   const shownDiff = useMemo(
-    () => filterPullRequestTestFiles(parsedDiff, hideTestFiles),
-    [parsedDiff, hideTestFiles],
+    () => filterPullRequestTestFiles(parsedDiff, hideTestFiles, input.includePath),
+    [parsedDiff, hideTestFiles, input.includePath],
   );
   const fileFilter = {
     ...hideTestFilesPreference,

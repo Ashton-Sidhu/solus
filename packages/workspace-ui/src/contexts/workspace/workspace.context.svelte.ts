@@ -1955,6 +1955,7 @@ export class WorkspaceContext implements SurfaceContext {
       name: 'files',
       params: {
         serverId: this.serverIdForRun(run),
+        sessionId: this.sessionFor(sourceId)?.id,
         cwd,
       },
     })
@@ -1966,7 +1967,7 @@ export class WorkspaceContext implements SurfaceContext {
     if (!cwd || cwd === '~') return
     this.router.navigate({
       name: 'files',
-      params: { serverId: this.serverIdForRun(run), cwd, path: file.path, line: file.line },
+      params: { serverId: this.serverIdForRun(run), sessionId: this.sessionFor(sourceId)?.id, cwd, path: file.path, line: file.line },
     })
   }
 

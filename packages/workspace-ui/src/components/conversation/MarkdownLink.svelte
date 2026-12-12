@@ -120,7 +120,7 @@
       : fileRef ? fileReferenceText(fileRef.line ? `${fileRef.path}:${fileRef.line}` : fileRef.path) : undefined,
   );
   const fileLinkWorkingDirectory = $derived(
-    checkoutPlace(session?.sessionFor(session.focusedChatTabId ?? session.activeTabId)?.run)?.path,
+    assetContext?.cwd() ?? checkoutPlace(session?.sessionFor(session.focusedChatTabId ?? session.activeTabId)?.run)?.path,
   );
   const linkRoute = $derived(
     routeForHref(href, { title, serverId: sessionLinkContext?.serverId() }),
@@ -158,7 +158,7 @@
       requestFilePreview({
         path: fileRef?.path ?? href,
         mediaKind,
-        tabId: session.focusedChatTabId ?? session.activeTabId,
+        tabId: assetContext?.tabId?.() ?? session.focusedChatTabId ?? session.activeTabId,
         source: { serverId: assetContext?.serverId(), cwd: assetContext?.cwd(), ctx: assetContext?.ctx() },
       });
     } else if (assetId) {
@@ -193,7 +193,7 @@
       if (!session) return;
       requestFilePreview({
         ...fileRef,
-        tabId: session.focusedChatTabId ?? session.activeTabId,
+        tabId: assetContext?.tabId?.() ?? session.focusedChatTabId ?? session.activeTabId,
       });
     } else if (href) {
       e.preventDefault();

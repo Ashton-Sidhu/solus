@@ -1,3 +1,6 @@
+import { appendSourceQuote } from "@solus/client-core/source-excerpt";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import { getComposerDraftSnapshot, rememberComposerDraftSelection, setComposerDraftText } from "../threads/composer-drafts";
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
 import { fileSizeLabel } from "@solus-mobile/features/files/lib/file-tree";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
@@ -139,7 +142,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     readonly mode: FileViewMode;
   } | null>(null);
   const [textSelectionPath, setTextSelectionPath] = useState<string | null>(null);
-  const previewKey = JSON.stringify([environmentId, cwd, relativePath, previewRevision]);
+  const previewKey = JSON.stringify([environmentId, threadId, cwd, relativePath, previewRevision]);
   const [fullScreenPreview, setFullScreenPreview] = useState<FilePreviewSource | null>(null);
   const isVideoFile = relativePath !== null && isVideoPreviewFile(relativePath);
   const isAudioFile = relativePath !== null && !isVideoFile && isAudioPreviewFile(relativePath);
@@ -553,6 +556,17 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             truncated={fullText === null && (fileData?.truncated ?? false)}
             paged={!!page}
             selectable={selectingText}
+            onQuote={threadId && fileData && fileContents !== null && !page && (fullText !== null || !fileData.truncated)
+              ? (range) => {
+                  const key = scopedThreadKey(environmentId, threadId);
+                  const draft = getComposerDraftSnapshot(key);
+                  const text = appendSourceQuote(draft.text, fileData.path, fileContents, range);
+                  if (text === draft.text) return;
+                  setComposerDraftText(key, text);
+                  rememberComposerDraftSelection(key, text, { start: text.length, end: text.length });
+                  handleReturnToThread();
+                }
+              : undefined}
             onRefresh={refreshFile}
           />
         )}

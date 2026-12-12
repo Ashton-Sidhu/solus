@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { mount, onMount, unmount, untrack } from "svelte";
+  import { appendSourceQuote, type SourceRange } from "@solus/client-core/source-excerpt";
+  import { isAbsoluteHostPath, joinHostPath } from "@solus/contracts/host-path";
+  import { requestInputFocus } from "../../lib/inputFocus";
+  import { quoteButton, selectedReadOnlyLines, selectedSourceLines } from "../files/lib/quote-selection";
+  import { Button } from "../ui/button";
+  import { mount, onMount, tick, unmount, untrack } from "svelte";
   import { rememberReadingPosition } from "../files/lib/reading-position";
   import {
     File as PierreFile,
@@ -87,6 +92,19 @@
     :host {
       --diffs-editor-match-bg: var(--solus-diff-find-active-bg);
       --diffs-editor-match-highlight-bg: var(--solus-diff-find-bg);
+    }
+    [data-solus-quote] {
+      background: var(--solus-popover-bg);
+      color: var(--solus-text-primary);
+      border: 1px solid var(--solus-popover-border);
+      box-shadow: var(--solus-popover-shadow);
+      border-radius: 0.5rem;
+      padding: 0.375rem 0.75rem;
+      font: 500 14px var(--solus-font-family);
+      cursor: pointer;
+    }
+    [data-solus-quote]:hover {
+      color: var(--solus-accent);
     }
     [data-search-panel] {
       position: fixed;
@@ -312,8 +330,8 @@
   const sessions = getSessionRecords();
   const targetSessionId = $derived(ctx.session.sessionId);
   const targetTabId = $derived(workspace.tabIdForSession(targetSessionId) ?? "");
-  const targetTab = $derived(workspace.tabs[targetTabId]);
   const targetSession = $derived(sessions.byId[targetSessionId]);
+  const canQuote = $derived(!!targetTabId && !!targetSession && !targetSession.readOnlyReason && workspace.apiFor(targetTabId) === api);
   const commentPath = $derived(displayPath || filePath);
   const comments = $derived<DiffComment[]>(targetSession?.diffComments ?? []);
   const fileComments = $derived(
@@ -462,6 +480,32 @@
       editingCommentId: draft.editingCommentId,
       value: draft.value,
     });
+  }
+
+  let readOnlySelection = $state<SourceRange | null>(null);
+  function readSelection() {
+    const root = rootEl?.firstElementChild?.shadowRoot;
+    readOnlySelection = root && canQuote ? selectedReadOnlyLines(root) : null;
+  }
+
+  function quoteLines(range: SourceRange) {
+    const tabId = targetTabId;
+    const owner = workspace.sessionFor(tabId);
+    if (!canQuote || !owner || owner !== targetSession) {
+      toasts.error("Reopen the file from its conversation.");
+      return;
+    }
+    const path = isAbsoluteHostPath(filePath) ? filePath : joinHostPath(cwd, filePath);
+    const next = appendSourceQuote(owner.prompt.text, path, latestContents, range);
+    if (next === owner.prompt.text) {
+      toasts.error("Select the lines again.");
+      return;
+    }
+    owner.prompt.text = next;
+    readOnlySelection = null;
+    if (draft.range && !draft.value && !draft.editingCommentId) resetDraft();
+    workspace.selectTab(tabId);
+    void tick().then(() => requestInputFocus({ tabId }));
   }
 
   function openDraftForRange(range: SelectedLineRange) {
@@ -700,6 +744,7 @@
     if (position) readingPosition = rememberReadingPosition(rootEl, position, line !== undefined);
     const visibilityObserver = readingPosition ? new ResizeObserver(() => readingPosition?.restore()) : null;
     visibilityObserver?.observe(rootEl);
+    if (isReadOnly) document.addEventListener("selectionchange", readSelection);
     rootEl.addEventListener("pointerdown", dismissLinkedLine);
     rootEl.addEventListener("mousedown", preserveFileFindNavigationFocus);
     rootEl.addEventListener("keydown", isolateFileFindEvents);
@@ -741,6 +786,12 @@
         if (!isReadOnly) {
           editor = new Editor<"file", AnnotationMeta>("file", {
             onAttach: installFileEditorFindStyles,
+            enabledSelectionAction: canQuote,
+            renderSelectionAction: (action) => quoteButton(() => {
+              const range = selectedSourceLines(action.selection);
+              action.close();
+              quoteLines(range);
+            }),
             onChange: ({ file, lineAnnotations }) => {
               scheduleSave(file.contents);
               applyRemappedAnnotations(
@@ -765,6 +816,7 @@
       visibilityObserver?.disconnect();
       readingPosition?.destroy();
       readingPosition = undefined;
+      document.removeEventListener("selectionchange", readSelection);
       rootEl?.removeEventListener("pointerdown", dismissLinkedLine);
       rootEl?.removeEventListener("mousedown", preserveFileFindNavigationFocus);
       rootEl?.removeEventListener("keydown", isolateFileFindEvents);
@@ -843,8 +895,12 @@
 
   <div bind:this={draftFormWrapper} class="solus-inline-draft-portal">
     {#if draft.filePath === commentPath && draft.range}
+      {#snippet quoteAction()}
+        <Button size="xs" variant="ghost" onclick={() => draft.range && quoteLines(draft.range)}>Quote</Button>
+      {/snippet}
       <CommentComposer
         bind:this={draftForm}
+        secondaryActions={canQuote && !draft.editingCommentId ? quoteAction : undefined}
         onSave={saveComment}
         onCancel={resetDraft}
         anchorLabel={draft.rangeLabel}
@@ -858,6 +914,14 @@
     {/if}
   </div>
 
+  {#if isReadOnly && canQuote && readOnlySelection}
+    {@const range = readOnlySelection}
+    <div class="absolute top-2 right-4 z-10">
+      <Button size="sm" variant="outline" onmousedown={(event) => event.preventDefault()} onclick={() => quoteLines(range)}>
+        Quote L{range.startLine}{range.endLine > range.startLine ? `–L${range.endLine}` : ""}
+      </Button>
+    </div>
+  {/if}
   <DiffActionBar tabId={targetTabId} filePath={commentPath} />
 </div>
 

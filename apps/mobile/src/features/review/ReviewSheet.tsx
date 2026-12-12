@@ -399,6 +399,7 @@ function ReviewFileNavigator({ files, sectionId, onSelectFile, ref }: ReviewFile
 }
 
 type ReviewSheetProps = StaticScreenProps<{
+  readonly filePath?: string;
   readonly draftKey?: string;
   readonly environmentId: string;
   readonly threadId: string;
@@ -430,7 +431,8 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
   const hostRow = useListened(hostRows.changes, () => hostRows.row(environmentId));
   const hostReadiness = useListened(solus.connections.changes, () => solus.connections.readiness(environmentId));
   const isEnvironmentReady = hostRow?.readiness === "ready";
-  const { draftKey } = props.route.params;
+  const { draftKey, filePath } = props.route.params;
+  const linkedPath = useRef<string | null>(null);
   const { text: draftMessage, context: draftContext } = useComposerDraft(
     draftKey ?? scopedThreadKey(environmentId, threadId),
   );
@@ -467,6 +469,7 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
     pendingReviewCommentCount,
     sectionFiles,
   } = useReviewDiffData({
+    includePath: selectedSection.kind === "session" ? filePath : undefined,
     sectionId: selectedSection.id,
     patch,
     draftMessage,
@@ -532,6 +535,14 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
       : null;
   const handleNativeDebug = (event: NativeSyntheticEvent<Record<string, unknown>>) => {
     nativeBridge.onDebug(event);
+    if (filePath && selectedSection.kind === "session" && linkedPath.current !== filePath &&
+        (event.nativeEvent.message === "rows-decoded" || isNativeReviewDiffDrawEvent(event.nativeEvent))) {
+      const file = reviewFiles.find((entry) => entry.path === filePath);
+      if (file && nativeReviewDiffViewRef.current) {
+        linkedPath.current = filePath;
+        void handleSelectFile(file.id);
+      }
+    }
     if (
       showcaseReviewKey === null ||
       showcasedReviewDrawRef.current === showcaseReviewKey ||

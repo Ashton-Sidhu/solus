@@ -1,3 +1,4 @@
+import { keepEqual } from '@solus/client-core/keep-equal'
 import type { SessionChangeSummary } from '@solus/contracts/session-digest'
 import type { IpcContext } from '@solus/contracts/types'
 import { HostQuery } from '../../lib/host-query'
@@ -104,7 +105,10 @@ export class ReviewSections {
     }
     this.summaries = new HostQuery({
       ...host,
-      read: async (connection, input) => (await connection.api.sessionTree(input.sessionId)).nodes[0]?.digest?.changes ?? null,
+      retain: keepEqual,
+      read: async (connection, input) => (await connection.api.sessionTree(input.sessionId)).nodes
+        .find((node) => node.record.sessionId === input.sessionId)?.digest?.changes ?? null,
+      follow: (connection, changed) => connection.events.subscribe('session.turnSnapshotsChanged', ({ sessionId }) => changed((input) => input.sessionId === sessionId)),
     })
     this.turns = new HostQuery({
       ...host,
