@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ChevronRight as CaretRightIcon } from "@lucide/svelte";
-  import SidebarPrCount from "./SidebarPrCount.svelte";
+  import PrChip from "./PrChip.svelte";
   import type { SidebarShelf } from "./lib/sidebar-list-items";
 
   interface Props {
@@ -24,7 +24,7 @@
     >
       {text}
       <span class="h-px min-w-4 flex-1 bg-sidebar-border/50" aria-hidden="true"></span>
-      <SidebarPrCount count={prCount} />
+      <PrChip sessionCount={prCount} />
       <span class="flex shrink-0 items-center gap-1.5">
         <span class="tabular-nums opacity-60">{count}</span>
         <span class="flex size-4 shrink-0 items-center justify-center">
@@ -38,7 +38,7 @@
     >
       {text}
       <span class="h-px min-w-4 flex-1 bg-sidebar-border/50" aria-hidden="true"></span>
-      <SidebarPrCount count={prCount} />
+      <PrChip sessionCount={prCount} />
       <span class="tabular-nums opacity-60">{count}</span>
     </div>
   {/if}

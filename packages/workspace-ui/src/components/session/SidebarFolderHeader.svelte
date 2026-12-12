@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ChevronRight as CaretRightIcon, Plus as PlusIcon } from "@lucide/svelte";
-  import SidebarPrCount, { prCountLabel } from "./SidebarPrCount.svelte";
+  import PrChip, { prCountLabel } from "./PrChip.svelte";
   import ProjectFavicon from "../ui/ProjectFavicon.svelte";
   import type { SidebarFolder } from "./lib/sidebar-project-folders";
 
@@ -44,7 +44,7 @@
   >
     <ProjectFavicon projectKey={folder.key} class="size-4 shrink-0 pointer-fine:[&_.lucide-icon]:size-[82%]" />
     <span class="min-w-0 flex-1 truncate text-left text-workspace-chrome font-medium">{folder.label}</span>
-    <SidebarPrCount count={prCount} />
+    <PrChip sessionCount={prCount} />
     {#if !folder.isOpen}
       <span class="shrink-0 text-chrome-shelf text-muted-foreground tabular-nums">{folder.count}</span>
     {/if}
