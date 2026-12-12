@@ -16,6 +16,16 @@ export function instanceModelCatalog(
   }
   const order = new Map(instance.modelOrder.map((id, index) => [id, index]))
   const hidden = new Set(instance.hiddenModels)
+  if (instance.provider === 'codex') {
+    for (const id of hidden) {
+      if (modelProfiles[id]?.isDefault) modelProfiles[id] = { ...modelProfiles[id], isDefault: false }
+    }
+    if (!Object.values(modelProfiles).some((profile) => profile.isDefault)) {
+      const available = Object.keys(base).filter((id) => !hidden.has(id) && !custom.has(id))
+      const fallback = available.find((id) => !modelProfiles[id]?.isLegacy) ?? available[0]
+      if (fallback) modelProfiles[fallback] = { ...modelProfiles[fallback]!, isDefault: true }
+    }
+  }
   const models = Object.entries(modelProfiles)
     .filter(([id]) => includeHidden || custom.has(id) || !hidden.has(id))
     .map(([id, profile], index) => ({ id, label: profile.label, index }))
@@ -105,7 +115,8 @@ export function agentForProject(metadata: AgentMetadata, cwd?: string): AgentMet
       && !instance.hiddenModels.includes(id) && !catalog.models.some((model) => model.id === id)))
   }
   const enabled = project?.enabled[instance.id] ?? instance.enabled
-  const builtin = Object.entries(catalog.modelProfiles).find(([, profile]) => profile.isDefault)?.[0] ?? metadata.defaultModel
+  const builtin = Object.entries(catalog.modelProfiles).find(([, profile]) => profile.isDefault)?.[0]
+    ?? (provider === 'codex' ? '' : metadata.defaultModel)
   const connected = metadata.needsConnection !== true
   return { ...metadata, ...catalog, defaultModel: builtin, available: enabled && instance.binaryAvailable && connected && !metadata.runtimeRefusal,
     unavailableReason: !enabled ? `${instance.displayName} is disabled for this project` : !instance.binaryAvailable ? 'Provider binary not found' : metadata.runtimeRefusal ?? (!connected ? NOT_CONNECTED_REASON : undefined) }

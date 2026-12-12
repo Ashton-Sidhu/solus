@@ -112,6 +112,7 @@ Solus resolves the primary working directory and granted folders for each turn. 
 ## 5. Models and prices
 
 - Add the models to `model-profiles.json`. Mark one model `isDefault`.
+- New Codex sessions use GPT-6.3 Astra unless the user has a saved model choice that is available. If the instance hides the built-in default or its catalog omits it, Solus uses the first visible built-in model in catalog order, with current models before legacy models. Custom models require an explicit choice. Existing sessions keep their model.
 - An ACP agent's own model list is the picker's list after its first session (`modelsOffered` in the metadata): the published list only gives a model's label, effort levels, legacy flag, and default, and is the list only before that session. A provider instance's controls (hide, order, groups, custom models) then apply to the offered models (`offeredModelProfiles`).
 - Insights prices tokens from LiteLLM's price list (`docs/model-prices.md`). A provider that reports no cost gets its cost from that list, by the model maker's own API name. Add the provider to `applyTaskCompleteAttrs` (`execution/observability/session-emitter-support.ts`) when it reports tokens but no cost.
 
