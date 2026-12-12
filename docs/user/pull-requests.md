@@ -33,6 +33,11 @@ template or a summary of changed files.
 
 ## View images and videos
 
+To compare screenshots in a pull request description or comment, put their
+images on consecutive lines. Solus shows them side by side when space permits
+and uses the image descriptions as captions. Put text between images to start
+a new group.
+
 In pull requests and issues, select an image in a description or comment to
 open it in a viewer. Use the Left and Right arrow keys to see the other images
 in the same description or comment. Select the image to see its actual size.

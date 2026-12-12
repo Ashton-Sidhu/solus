@@ -539,6 +539,11 @@ export function markdownForNativeParsing(markdown: string): string {
   return markdownWithImageParagraphs(normalizedMarkdown(markdown));
 }
 
+export function nativeMarkdownDocument(markdown: string) {
+  const [, source] = splitLeadingBom(markdownForNativeParsing(markdown));
+  return { source, document: parser.parse(source) };
+}
+
 export function parseMarkdownDocument(markdown: string): Root {
   return parser.parse(normalizedMarkdown(markdown));
 }
