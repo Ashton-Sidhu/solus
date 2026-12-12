@@ -1,6 +1,5 @@
 import { untrack } from 'svelte'
 import type { WorkspaceContext } from '../../../contexts/workspace/workspace.context.svelte'
-import { FILE_PREVIEW_EVENT } from '../../../lib/filePreview'
 import { onEveryDocument } from '../../../lib/owner-window'
 
 const COMMAND_SETTLE_MS = 1_500
@@ -36,10 +35,5 @@ export function revealMainWindowForItsSurfaces(workspace: WorkspaceContext, open
     shownLocation = location
     hadDialog = hasDialog
     if (opensSurface) untrack(reveal)
-  })
-
-  $effect(() => {
-    window.addEventListener(FILE_PREVIEW_EVENT, reveal)
-    return () => window.removeEventListener(FILE_PREVIEW_EVENT, reveal)
   })
 }

@@ -2,9 +2,12 @@ import { flushSync, tick } from 'svelte'
 import { SvelteMap } from 'svelte/reactivity'
 import { localApi } from '@solus/client-core/local-api'
 import { addSessionWindow, type OwnerWindow } from '../../../lib/owner-window'
+import type { RouteRef } from '../routing/route-registry'
+import { WindowPanes } from './window-panes.svelte'
 import { prepareSessionWindowDocument } from './session-window-document'
 
 export interface SessionWindow {
+  readonly panes: WindowPanes
   readonly sessionId: string
   readonly name: string
   readonly ownerWindow: OwnerWindow
@@ -13,6 +16,7 @@ export interface SessionWindow {
 }
 
 class OpenSessionWindow implements SessionWindow {
+  readonly panes = new WindowPanes()
   isVisible = $state(true)
 
   constructor(
@@ -51,6 +55,19 @@ export class SessionWindows {
 
   get all(): SessionWindow[] {
     return [...this.windows.values()]
+  }
+
+  openRoute(ref: RouteRef, tabId: string | null): boolean {
+    const panes = this.panesFor(this.focusedSessionId ?? undefined)
+    if (!panes || !tabId) return false
+    if (ref.name === 'files') panes.showFiles(ref.params)
+    else if (ref.name === 'review') panes.showDiff({ ...ref.params, sourceTabId: tabId })
+    else return false
+    return true
+  }
+
+  panesFor(sessionId: string | undefined): WindowPanes | undefined {
+    return sessionId ? this.windows.get(sessionId)?.panes : undefined
   }
 
   isOpen(sessionId: string | undefined): boolean {

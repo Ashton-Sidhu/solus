@@ -334,6 +334,7 @@ import { publishPersonalDocumentChanges } from './transport/events/personal-docu
 import { loadPersonSettings, startPersonSettingsPulls, usePersonSettingsAccount } from './execution/person-settings'
 import { registerLiveActivityHandlers } from './transport/handlers/live-activity-handlers'
 import { registerSessionDirectoryHandler } from './transport/handlers/session-directory-handler'
+import { registerTerminalHandler } from './transport/handlers/terminal-handler'
 import { registerSessionShellHandler, sessionShellReads } from './transport/handlers/session-shell-handler'
 import { SessionShell } from './transport/events/session-shell'
 import { onPinnedSessionChanged } from './data/sessions/pinned-sessions'
@@ -1494,6 +1495,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onPinnedSessionChanged((change) => sessionShell.sessionChanged(change.sessionId)),
     () => clearInterval(sessionShellIdleCheck),
   )
+  const terminals = registerTerminalHandler(server)
   registerSessionShellHandler(server, sessionShell, historyPrewarm)
   opts.sessionRuntime.on('session-status', (event: HostEventMap['session.statusChanged']) => {
     if (event.status === 'completed' || event.status === 'failed' || event.status === 'interrupted') historyPrewarm.afterTurn(event.sessionId)
@@ -2345,6 +2347,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       opts.sessionRuntime.requestSessionIndexRefresh()
     },
     onClientDisconnected: ({ clientId }) => {
+      terminals.disconnect(clientId)
       sessionShell.disconnected(clientId)
       prSync.dropConnection(clientId)
       handlePresenceDisconnected(clientId)
@@ -2569,6 +2572,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         opts.sessionRuntime.requestSessionIndexRefresh()
       },
       onClientDisconnected: ({ clientId }) => {
+        terminals.disconnect(clientId)
         sessionShell.disconnected(clientId)
         prSync.dropConnection(clientId)
         handlePresenceDisconnected(clientId)
@@ -2769,6 +2773,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         resourceTelemetry.stop()
         processDiagnostics.stop()
         serverRegistry.stop()
+        terminals.dispose()
         serverTunnels.close()
         hostUpdates.stop()
         modelProfiles.stop()

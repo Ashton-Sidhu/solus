@@ -142,6 +142,7 @@ export const RPC_INVOKE_METHODS = [
   'openInFileManager',
   'openDesktopFile',
   'openWorkspaceTarget',
+  'terminal',
   'resolveTerminal',
   'attachFiles',
   'pickAttachmentFolder',

@@ -306,7 +306,7 @@
     });
     wrap.addEventListener("click", (event) => {
       if (event.target instanceof Element && event.target.closest("button")) return;
-      if (window.getSelection()?.toString()) return;
+      if (wrap.ownerDocument.getSelection()?.toString()) return;
       toggleCollapse(filePath);
     });
     wrap.appendChild(buildCollapseButton(filePath));

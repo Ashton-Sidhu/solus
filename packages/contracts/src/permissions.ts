@@ -179,6 +179,7 @@ const PERMISSION_OF_METHOD = {
   prEnableStackAutoMerge: 'host.git.write',
   prDisableStackAutoMerge: 'host.git.write',
   prApproveWorkflowRuns: 'host.git.write',
+  terminal: 'host.admin',
   openWorkspaceTarget: 'host.terminal',
   usageLimits: 'host.usage.read',
   usageWatch: 'host.usage.read',

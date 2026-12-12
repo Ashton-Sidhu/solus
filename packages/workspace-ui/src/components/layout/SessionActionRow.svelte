@@ -61,6 +61,7 @@
   const tab = $derived(session.tabs[tabId]);
   const sess = $derived(session.sessionFor(tabId));
 
+  const windowPanes = $derived(session.sessionWindows.panesFor(sess?.id));
   const sessionChangedFiles = $derived(sess?.sessionChangedFiles ?? []);
   const gitCwd = $derived(
     workingPlace(sess?.run)?.path,
@@ -80,6 +81,7 @@
   );
   const sessionServerId = $derived(runHost(sess?.run));
   const openState = $derived(workspaceOpenState(sessionServerId, { readTools: false }));
+  const hasWindowTerminal = $derived(windowPanes && gitCwd && gitCwd !== "~" && workingPlace(sess?.run)?.serverId === sessionServerId);
   const canOpenSessionTerminal = $derived(
     !!sess?.agentSessionId && !sess.forked && (openState.canOpenTerminal || openState.canCopySshCommand),
   );
@@ -218,11 +220,19 @@
         id: "files",
         label: `Show ${sessionChangedFiles.length} changed file${sessionChangedFiles.length !== 1 ? "s" : ""}`,
         icon: FilesIcon,
-        shortcut: comboHint("conversation.open-files"),
+        shortcut: windowPanes ? "" : comboHint("conversation.open-files"),
         run: () => (reviewFilesOpen = true),
       });
     }
-    if (canOpenSessionTerminal) {
+    if (hasWindowTerminal) {
+      actions.push({
+        id: "terminal",
+        label: "Open terminal in this window",
+        icon: TerminalIcon,
+        shortcut: comboHint("orb.open-terminal"),
+        run: () => windowPanes?.select("terminal"),
+      });
+    } else if (canOpenSessionTerminal) {
       actions.push({
         id: "terminal",
         label: terminalLabel,
@@ -280,7 +290,13 @@
     return actions;
   });
 
-  const listActions = $derived(jumpToEndAction ? [jumpToEndAction, ...rowActions] : rowActions);
+  const listActions = $derived.by(() => {
+    const actions = jumpToEndAction ? [jumpToEndAction, ...rowActions] : [...rowActions];
+    if (hasWindowTerminal && canOpenSessionTerminal) {
+      actions.push({ id: "resume-external", label: terminalLabel, icon: TerminalIcon, shortcut: "", run: handleOpenTerminal });
+    }
+    return actions;
+  });
 
   function openActionList() {
     stepsOpen = false;
@@ -385,7 +401,7 @@
           <Popover.Root
             bind:open={reviewFilesOpen}
             onOpenChange={(open) => {
-              if (!open) requestInputFocus();
+              if (!open && !windowPanes?.active) requestInputFocus();
             }}
           >
             <Popover.Content
