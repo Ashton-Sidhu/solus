@@ -3,7 +3,7 @@ import { routeClaudeTaskReplies } from './claude-subagent-protocol'
 import { createReadStream } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
-import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
+import { historyPageMustCut, startsHistoryTurn, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
 import { claudeHistoryRows } from './claude-session-helpers'
 import {
   buildJsonlAnchor,
@@ -51,7 +51,7 @@ export async function loadClaudeHistoryPages(filePath: string, turnLimits: reado
       }
       const startsTurn = rows.some(startsHistoryTurn)
       if (startsTurn) turns++
-      const fullOnTurn = startsTurn && historyPageIsFull(messages.length, bytes)
+      const fullOnTurn = startsTurn && budget.isFull(messages.length, turns)
       const mustStop = historyPageMustCut(messages.length, bytes) || lineBytes >= TURN_READ_BYTES
       let computedAnchor: string | null | undefined
       while (nextLimitIndex < sortedLimits.length) {
@@ -108,7 +108,7 @@ export async function loadClaudeHistoryPage(filePath: string, turnLimit: number,
         messages.push(row)
         bytes = budget.add(row)
       }
-      const pageEnds = rows.some(startsHistoryTurn) && (++turns >= turnLimit || historyPageIsFull(messages.length, bytes))
+      const pageEnds = rows.some(startsHistoryTurn) && (++turns >= turnLimit || budget.isFull(messages.length, cursor ? 0 : turns))
       if (pageEnds || historyPageMustCut(messages.length, bytes) || lineBytes >= TURN_READ_BYTES) {
         nextBefore = line.offset > 0 ? JSON.stringify(buildJsonlAnchor(line.offset, inode, line.bytes)) : null
         return true
