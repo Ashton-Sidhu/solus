@@ -128,6 +128,7 @@ function fitsOpeningPage(page: SessionHistoryPage): boolean {
 interface HistoryPreview {
   resumedWatch?: WatchSessionResult | Promise<WatchSessionResult>
   acceptsCachedPage?(page: SessionHistoryPage): boolean
+  loaded?: SessionHistoryPage
   shown: SessionHistoryPage | null
   saved: SessionHistoryPage | null
   timing: OpenTiming | null
@@ -517,19 +518,12 @@ export class ConversationController {
     if (afterEvent) {
       this.held = []
       this.setPhase({ kind: 'loading' })
-      const watched = await this.deps.connection.api.watchSession({
-        sessionId: this.run.sessionId, attachRuntime: true, afterEvent,
-      }).catch(() => null)
+      const watched = await this.watch(afterEvent).catch(() => null)
       if (this.closed || generation !== this.loadGeneration) return
       if (watched?.resumed) {
-        this.watching = true
         this.applyWatch(watched)
-        const held = this.held
-        this.held = null
-        for (const event of held) this.receive(event)
-        this.appliedCursor = this.bufferedCursor ?? afterEvent
-        this.bufferedCursor = undefined
-        this.setPhase({ kind: 'ready' })
+        this.releaseEvents(afterEvent)
+        this.phase = { kind: 'ready' }
         this.flush(true)
         void this.suggestions.refresh()
         void this.mcpTasks.refresh()
@@ -539,13 +533,15 @@ export class ConversationController {
       }
     }
     this.bufferedCursor = undefined
-    let receivedHistory = false
+    let receivedHistory: TranscriptModel | null = null
     const preview: HistoryPreview = {
       shown: null,
       saved: null,
       timing: generation === 1 && this.target.record ? OpenTiming.start(this.hostId, this.run.sessionId) : null,
       paint: (page: SessionHistoryPage | null, source: OpenPaintSource) => {
         if (!page || this.closed || generation !== this.loadGeneration || receivedHistory || (this.phase.kind === 'error' && this.phase.noAccess) || this.model.order.length) return
+        if (this.phase.kind === 'loading' && this.deps.connection.state.readiness === 'ready' &&
+            (isSessionBusyStatus(this.hostStatus) || page.runningTurnStartedAt !== undefined || this.held?.length)) return
         this.model = preview.timing ? preview.timing.build(() => TranscriptModel.fromHistory(this.run.sessionId, page)) : TranscriptModel.fromHistory(this.run.sessionId, page)
         preview.shown = page
         preview.timing?.shown(source)
@@ -598,31 +594,24 @@ export class ConversationController {
       })
       void this.runOptionsLoaded.catch(() => {})
       const model = await history
-      if (!model) return
-      receivedHistory = true
-      const alreadyPainted = model === this.model
-      if (!alreadyPainted) {
+      if (!model || generation !== this.loadGeneration) return
+      receivedHistory = model
+      const [watched] = await Promise.all([preview.resumedWatch ?? this.watch(), settings])
+      if (generation !== this.loadGeneration) return
+      if (model !== this.model) {
         this.keepUnsentPrompts(model)
         model.sessionFolders = this.model.sessionFolders
+        if (this.executionRevision) model.setStatus(this.hostStatus)
         this.model = model
       }
+      this.lastLoadedPage = preview.loaded ?? null
       if (!this.awaitsHostCopy && model !== this.carried) {
         this.hasHostHistory = true
         this.cloudRead = { kind: 'idle' }
       }
-      const held = this.held ?? []
-      this.held = null
-      for (const event of held) this.receive(event)
-      this.appliedCursor = this.bufferedCursor
-      this.bufferedCursor = undefined
-      preview.timing?.shown('host')
-
-      if (!alreadyPainted || held.length > 0 || this.openingTurnsLeft > 0) {
-        this.flush(this.openingTurnsLeft > 0)
-      }
+      this.releaseEvents()
       if (generation !== this.loadGeneration || this.closed) return
-      const [watched] = await Promise.all([preview.resumedWatch ?? this.watch(), settings])
-      if (generation !== this.loadGeneration) return
+      preview.timing?.shown('host')
       this.applyWatch(watched)
       this.phase = { kind: 'ready' }
       void this.deps.connection.api.setSessionReadState(this.run.sessionId, Date.now()).catch(() => undefined)
@@ -648,6 +637,12 @@ export class ConversationController {
         return
       }
       this.setPhase({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
+      if (receivedHistory && !this.model.order.length) {
+        this.model = receivedHistory
+        this.flush(true)
+      } else {
+        preview.paint(preview.saved, 'saved')
+      }
     }
   }
 
@@ -725,18 +720,6 @@ export class ConversationController {
     }
     const connectionGeneration = this.deps.connection.state.sessionGeneration
     const firstSource = this.historySource
-    const acceptWatch = (watched: WatchSessionResult) => {
-      if (this.closed) {
-        if (!this.deps.hasReplacement?.() && connectionGeneration === this.deps.connection.state.sessionGeneration) {
-          void api.unwatchSession(this.run.sessionId).catch(() => undefined)
-        }
-        return
-      }
-      if (generation === this.loadGeneration) {
-        this.watching = true
-        preview.resumedWatch = watched
-      }
-    }
     const opens = !this.target.movedFrom && !this.target.fromCloud
     let openingDescription: SessionDescription | undefined
     const adoptedPrefetch = opens && !largeOpening
@@ -749,10 +732,7 @@ export class ConversationController {
     let descriptionPromise: Promise<SessionDescription | null> | null = null
     if (adoptedPrefetch) {
       descriptionPromise = api.describeSession(this.run.sessionId).catch(() => null)
-      const pendingWatch = this.watch().then(watched => {
-        acceptWatch(watched)
-        return watched
-      })
+      const pendingWatch = this.watch()
       void pendingWatch.catch(() => {})
       preview.resumedWatch = pendingWatch
     }
@@ -784,7 +764,10 @@ export class ConversationController {
               } : undefined,
               onOpened: opens ? opened => {
                 openingDescription = opened.openingDescription
-                if (opened.resumedWatch) acceptWatch(opened.resumedWatch)
+                if (opened.resumedWatch) {
+                  this.acceptWatch(generation, connectionGeneration)
+                  preview.resumedWatch = opened.resumedWatch
+                }
               } : undefined,
             })
     let waitingForDescription = true
@@ -816,15 +799,9 @@ export class ConversationController {
     if (page.before) this.openingTurnsLeft = INITIAL_HISTORY_TURNS - turnLimit
     if (page.messages.at(-1)?.loginRefused) this.offerSignInAgain()
     if (!preview.saved || preview.saved.historyRevision !== page.historyRevision || !sameHistoryPage(preview.saved, page)) void this.deps.sessionCache?.saveHistory(this.run.sessionId, page)
-    if (preview.shown && sameHistoryPage(preview.shown, page)) {
-      this.lastLoadedPage = page
-      return this.model
-    }
-    if (this.model.order.length > 0 && this.lastLoadedPage && sameHistoryPage(this.lastLoadedPage, page)) {
-      this.lastLoadedPage = page
-      return this.model
-    }
-    this.lastLoadedPage = page
+    preview.loaded = page
+    if (preview.shown && sameHistoryPage(preview.shown, page)) return this.model
+    if (this.model.order.length > 0 && this.lastLoadedPage && sameHistoryPage(this.lastLoadedPage, page)) return this.model
     return timing ? timing.build(() => TranscriptModel.fromHistory(this.run.sessionId, page)) : TranscriptModel.fromHistory(this.run.sessionId, page)
   }
 
@@ -1711,6 +1688,18 @@ export class ConversationController {
       this.held.push(event)
       return
     }
+    this.applyEvent(event, true)
+  }
+
+  private releaseEvents(afterEvent?: string): void {
+    const held = this.held ?? []
+    this.held = null
+    this.appliedCursor = this.bufferedCursor ?? afterEvent
+    this.bufferedCursor = undefined
+    for (const event of held) this.applyEvent(event, false)
+  }
+
+  private applyEvent(event: WireNormalizedEvent, live: boolean): void {
     this.lastLoadedPage = null
     if (event.type === 'session_init') this.run.agentSessionId = event.sessionId
     if (event.type === 'error' && event.kind === 'auth') this.offerSignInAgain()
@@ -1733,7 +1722,7 @@ export class ConversationController {
     this.model.apply(event)
     this.run.status = this.model.status
     this.threadGoal.apply(event)
-    this.flush(changedLegacyStatus || RUN_CHANGING_EVENTS.has(event.type))
+    if (live) this.flush(changedLegacyStatus || RUN_CHANGING_EVENTS.has(event.type))
     if (event.type === 'status_card') this.followStatusCard(event.card)
   }
 
@@ -1774,12 +1763,25 @@ export class ConversationController {
     if (result?.state === 'current') this.adoptHostHistory()
   }
 
-  private async watch(): Promise<WatchSessionResult> {
+  private acceptWatch(generation: number, connectionGeneration: number): void {
+    const { connection } = this.deps
+    if (connectionGeneration !== connection.state.sessionGeneration) return
+    if (this.closed) {
+      if (!this.deps.hasReplacement?.()) void connection.api.unwatchSession(this.run.sessionId).catch(() => undefined)
+    } else if (generation === this.loadGeneration) {
+      this.watching = true
+    }
+  }
+
+  private async watch(afterEvent?: string): Promise<WatchSessionResult> {
+    const generation = this.loadGeneration
+    const connectionGeneration = this.deps.connection.state.sessionGeneration
     const watched = await this.deps.connection.api.watchSession({
       sessionId: this.run.sessionId,
       attachRuntime: true,
+      afterEvent,
     })
-    this.watching = true
+    if (!afterEvent || watched.resumed) this.acceptWatch(generation, connectionGeneration)
     return watched
   }
 
