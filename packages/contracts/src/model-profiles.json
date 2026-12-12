@@ -123,7 +123,7 @@
       "label": "Gpt 6.3 Astra",
       "isDefault": true,
       "reasoningLevels": ["low", "medium", "high", "xhigh", "max", "ultra"],
-      "defaultReasoningEffort": "low",
+      "defaultReasoningEffort": "high",
       "supportsFastMode": true,
       "contextWindows": [272000],
       "defaultContextWindow": 272000
