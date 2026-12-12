@@ -19,6 +19,9 @@ import { useAppForeground } from "../../lib/appState";
 
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { useCopyReferenceTarget } from "../keyboard/copyReferenceTarget";
+import { loginOrigin } from "@solus/contracts/browser-passwords";
+import { BrowserPasswords } from "./BrowserPasswords";
+import { BrowserLibrary } from "./BrowserLibrary";
 import { BrowserChrome } from "./BrowserBar";
 import { BrowserTabMenu } from "./BrowserTabMenu";
 import {
@@ -74,6 +77,18 @@ function BrowserUnavailableScreen({ onClose }: { readonly onClose: () => void })
       />
     </View>
   );
+}
+
+function BrowserTools({ hostId, sessionId, page, onOpen }: {
+  hostId: string;
+  sessionId: string;
+  page: import("@solus/contracts/browser-types").BrowserPage | null | undefined;
+  onOpen: (url: string) => void;
+}) {
+  if (page?.loginOnly) {
+    return <BrowserPasswords key={hostId + page.browserPageId + loginOrigin(page.url)} hostId={hostId} page={page} />;
+  }
+  return <BrowserLibrary key={hostId + sessionId + page?.browserPageId} hostId={hostId} sessionId={sessionId} page={page} onOpen={onOpen} />;
 }
 
 function BrowserPreviewScreen({
@@ -179,6 +194,7 @@ function BrowserPreviewScreen({
           },
           trailing: (
             <>
+              {!watchNotice && <BrowserTools hostId={environmentId} sessionId={threadId} page={tab} onOpen={url => navigate({ kind: "goto", url })} />}
               {showPictureInPicture ? (
                 <ControlPill
                   icon={{
@@ -200,7 +216,7 @@ function BrowserPreviewScreen({
                   accessibilityRole="button"
                   actions={tabs.map((entry) => ({
                     id: entry.browserPageId,
-                    title: browserPageTitle(entry),
+                    title: (entry.temporaryId ? "Private · " : "") + browserPageTitle(entry),
                     subtitle: browserPageUrl(entry),
                     state: entry.browserPageId === tabId ? "on" : "off",
                   }))}
@@ -216,6 +232,7 @@ function BrowserPreviewScreen({
                 <BrowserTabMenu
                   hostId={environmentId}
                   page={tab}
+                  selectTab={selectTab}
                   viewerSize={viewerSize}
                   streaming={streaming}
                   onPaste={ready ? () => streamRef.current?.paste() : undefined}

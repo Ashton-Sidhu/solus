@@ -38,7 +38,7 @@ function ownedResourceOf(event: HostEvent): { kind: 'automation' | 'webhook'; id
 }
 
 function personalEventVisibleTo(principal: Principal, event: HostEvent): boolean | Promise<boolean> | null {
-  if (event.type === 'browser.profilesChanged') return principal.kind !== 'system' && ownerKeyOf(actorFor(principal)) === event.payload.ownerKey
+  if (event.type === 'browser.profilesChanged' || event.type === 'browser.libraryChanged') return principal.kind !== 'system' && ownerKeyOf(actorFor(principal)) === event.payload.ownerKey
   if (event.type === 'browser.pageChanged') return browserPageVisibleTo(principal, event.payload.page)
   if (event.type === 'browser.surfaceRequested') return ownsBrowserPage(principal, event.payload)
   if (event.type === 'connection.memberWorkspaceReady') return principal.kind === 'org-member' && principal.userId === event.payload.userId

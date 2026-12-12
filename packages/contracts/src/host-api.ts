@@ -1019,6 +1019,10 @@ export interface SolusAPI {
   deviceRunCancel(runId: string): Promise<void>
   deviceRunLog(runId: string): Promise<DeviceRunLog>
 
+  browserBookmarkSources(request: import('./browser-library').BookmarkImport): Promise<import('./browser-library').BookmarkSources>
+  browserSitePermissions(pageId: string, change?: import('./browser-types').SiteChange): Promise<import('./browser-types').SitePermissions | null>
+  browserPasswords(request: import('./browser-passwords').BrowserPasswordRequest): Promise<import('./browser-passwords').BrowserAccounts>
+  browserLibrary(request: import('./browser-library').LibraryRequest): Promise<import('./browser-library').LibraryResult>
   browserListProfiles(projectRoot?: string): Promise<BrowserProfileSet>
   browserCreateProfile(projectRoot: string | undefined, name: string): Promise<BrowserProfileSet>
   browserRenameProfile(projectRoot: string | undefined, profileId: string, name: string): Promise<BrowserProfileSet>

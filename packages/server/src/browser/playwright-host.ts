@@ -1,3 +1,4 @@
+import { fillForm, loginReply, type LoginCommand } from './login-form'
 import { rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { release } from 'node:os'
@@ -42,7 +43,6 @@ import {
   type BrowserProfileCookie,
   type BrowserScreencastOptions,
   type BrowserSurfaceDriver,
-  browserUrlForLog,
 } from './surface-driver'
 
 
@@ -126,6 +126,7 @@ interface PlaywrightChromium {
 }
 
 type CdpCommandParams =
+  | LoginCommand
   | BasicAuthCommandParams
   | { width: number; height: number; deviceScaleFactor: number; mobile: boolean; screenWidth: number; screenHeight: number }
   | { enabled: boolean; maxTouchPoints?: number }
@@ -211,6 +212,13 @@ export async function registerPlaywrightBrowserHost(
     open: (request) => openPlaywrightGuest(chromium, contexts, request),
   })
   setBrowserProfileHost({
+    discardTemporary: async partition => {
+      if (!partition.startsWith(BROWSER_UNSAVED_PARTITION_PREFIX)) return
+      const pending = contexts.get(partition)
+      contexts.delete(partition)
+      const context = await pending?.catch(() => null)
+      await context?.close()
+    },
     clearProfile: async (partition) => {
       const directory = profileDirectory(partition)
       const pending = contexts.get(partition)
@@ -373,7 +381,7 @@ async function openPlaywrightGuest(
   }
   if (!driver.basicAuth.challenge) report()
 
-  log.info('browser_playwright_opened', { url: browserUrlForLog(request.url), partition: request.partition })
+  log.info('browser_playwright_opened', { partition: request.partition })
   return driver
 }
 
@@ -542,6 +550,10 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     this.screencastFrame = null
     if (this.page.isClosed()) return
     await this.send('Page.stopScreencast').catch(() => {})
+  }
+
+  fillLogin(origin: string, account: string, password: string, signup: boolean): Promise<string> {
+    return fillForm(async (method, params) => loginReply.parse(await withTimeout(this.cdp.send(method, params), method, CDP_TIMEOUT_MS)), origin, account, password, signup)
   }
 
   async evaluate(expression: string): Promise<string> {

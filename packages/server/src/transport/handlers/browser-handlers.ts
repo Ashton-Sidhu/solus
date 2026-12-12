@@ -1,4 +1,10 @@
 import { z } from 'zod'
+import { BookmarkMirrors } from '../../browser/bookmark-sources'
+import { isHostOwner } from '../../admission/principal'
+import { browserPasswordSchema } from '@solus/contracts/browser-passwords'
+import { browserPasswords, deleteProfilePasswords } from '../../browser/browser-passwords'
+import { assertMachineOwner } from './vault-handlers'
+import { browserLibrary, recordVisit } from '../../browser/browser-library'
 import { assertRpcAccess, type ResourceAccess } from '../../admission/access-policy'
 import { attributionOf } from '../../admission/actor'
 import type { CheckoutService } from '../../git/checkout-service'
@@ -25,7 +31,7 @@ import {
   setBrowserDefaultProfile,
 } from '../../browser/browser-profiles'
 import { discoverCookieSources, requestCookieAccess } from '../../browser/cookie-sources'
-import { browserProfilePartition, type BrowserProfileSet } from '@solus/contracts/browser-types'
+import { BROWSER_DEFAULT_PROFILE_ID, browserProfilePartition, type BrowserProfileSet } from '@solus/contracts/browser-types'
 import { setBrowserSpanRecorder } from '../../browser/browser-emitter'
 import { endSolusSpan, startSolusSpan } from '../../execution/observability/tracer'
 import { currentPersonKey } from '../../connection-credentials/acting-scope'
@@ -47,6 +53,11 @@ export function registerBrowserHandlers(
   server.register('browserRuntimeStatus', () => runtimeInstaller.status())
   server.register('browserRuntimeInstall', async () => runtimeInstaller.install())
   const registry = initBrowserRegistry({
+    visit(page, collection) {
+      const ownerKey = recordVisit(page, collection)
+      if (ownerKey) deps.events.broadcast('browser.libraryChanged', { ownerKey, historyOnly: true })
+    },
+    libraryChanged: ownerKey => deps.events.broadcast('browser.libraryChanged', { ownerKey }),
     pageChanged: (page) => publisher.changed(page),
     audienceChanged: (pages, hideFrom) => publisher.audienceChanged(pages, hideFrom),
     pageClosed: (browserPageId) => deps.events.broadcast('browser.pageClosed', { browserPageId }),
@@ -82,6 +93,36 @@ export function registerBrowserHandlers(
     if (ownerKey === null) throw new Error("The host's own work has no browser profiles.")
     return ownerKey
   }
+
+  server.register('browserSitePermissions', async ([pageId, change], ctx) => {
+    await drives(pageId, ctx)
+    return registry.sitePermissions(pageId, z.object({
+      origin: z.string().max(2048), device: z.enum(['camera','microphone','clipboard','all']), decision: z.enum(['ask','block']),
+    }).optional().parse(change))
+  })
+
+  server.register('browserPasswords', async ([input], ctx) => {
+    assertMachineOwner(ctx)
+    const request = browserPasswordSchema.parse(input)
+    await drives(request.browserPageId, ctx)
+    return browserPasswords(registry, profileOwner(), request)
+  })
+
+  const mirrors = new BookmarkMirrors(owner => registry.libraryChanged(owner))
+  server.register('browserBookmarkSources', ([request], ctx) => {
+    assertMachineOwner(ctx)
+    const owner = profileOwner()
+    mirrors.resume(owner)
+    return mirrors.request(owner, request)
+  })
+
+  server.register('browserLibrary', ([request], ctx) => {
+    if (isHostOwner(ctx.principal)) mirrors.resume(profileOwner())
+    const ownerKey = profileOwner()
+    const result = browserLibrary(ownerKey, request)
+    if (request.action.kind !== 'list') registry.libraryChanged(ownerKey)
+    return result
+  })
 
   server.register('browserListTargets', async () => {
     return discoverBrowserTargets()
@@ -206,6 +247,9 @@ export function registerBrowserHandlers(
   server.register('browserDeleteProfile', async (args) => {
     const [projectRoot, profileId] = args
     const ownerKey = profileOwner()
+    if (profileId === BROWSER_DEFAULT_PROFILE_ID || !browserProfileExists(ownerKey, projectRoot, profileId)) {
+      throw new Error('Select a custom browser profile to delete.')
+    }
     const partition = browserProfilePartition(projectRoot, profileId, ownerKey)
     const open = registry.pagesOnPartition(partition)
     if (open.length > 0) {
@@ -215,6 +259,9 @@ export function registerBrowserHandlers(
       )
     }
     await registry.clearProfile(partition)
+    deleteProfilePasswords(ownerKey, partition)
+    browserLibrary(ownerKey, { projectRoot, profileId, action: { kind: 'clearHistory' } })
+    registry.libraryChanged(ownerKey)
     return publishProfiles(ownerKey, deleteBrowserProfileRow(ownerKey, projectRoot, profileId))
   })
 

@@ -66,6 +66,6 @@ async function openHeadlessGuest(request: BrowserHeadlessOpenRequest): Promise<B
   }
   navigation.publish()
 
-  log.info('browser_headless_opened', { url: request.url, partition: request.partition })
+  log.info('browser_headless_opened', { partition: request.partition })
   return driver
 }

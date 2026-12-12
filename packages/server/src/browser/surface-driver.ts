@@ -20,6 +20,7 @@ export interface BrowserSurfaceDriver {
   captureScreenshot(): Promise<string>
   startScreencast(options: BrowserScreencastOptions, onFrame: BrowserFrameListener): Promise<void>
   stopScreencast(): Promise<void>
+  fillLogin?(origin: string, account: string, password: string, signup: boolean): Promise<string>
   evaluate(expression: string): Promise<string>
   clickAt(x: number, y: number): Promise<void>
   dispatchMouse(type: 'move' | 'down' | 'up', x: number, y: number): Promise<void>
@@ -222,10 +223,13 @@ export function emulationChanges(applied: AppliedEmulation | null, next: Applied
 }
 
 export interface BrowserWebviewHost {
+  readonly platformPasskeys?: boolean
   attach(webContentsId: number): Promise<BrowserSurfaceDriver>
 }
 
 export interface BrowserProfileHost {
+  sitePermissions?(partition: string, origin: string, change?: import('@solus/contracts/browser-types').SiteChange): import('@solus/contracts/browser-types').SitePermissions | null
+  discardTemporary?(partition: string): Promise<void>
   clearProfile(partition: string): Promise<void>
   importCookies(partition: string, cookies: BrowserProfileCookie[]): Promise<{ imported: number; failed: number }>
 }
@@ -308,6 +312,8 @@ export function browserUrlForLog(url: string): string {
   if (url.startsWith('data:')) return `${url.slice(0, url.indexOf(',') + 1)}…`
   try {
     const parsed = new URL(url)
+    parsed.username = ''
+    parsed.password = ''
     parsed.search = ''
     parsed.hash = ''
     return parsed.href

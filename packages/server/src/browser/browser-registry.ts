@@ -131,6 +131,8 @@ export interface BrowserRecordingSink {
 }
 
 export interface BrowserEventSink {
+  visit?(page: BrowserPage, collection: 'history' | 'closed'): void
+  libraryChanged?(ownerKey: string): void
   pageChanged(page: BrowserPage): void
   pageClosed(browserPageId: string): void
   audienceChanged(pages: readonly BrowserPage[], hideFrom: (browserPageId: string, clientId: string) => Promise<void>): Promise<void>
@@ -201,7 +203,7 @@ export class BrowserRegistry {
       automaticLabel: request.label == null,
       createdAt: Date.now(),
     }
-    if (requestingSessionId) page.openedBySessionId = requestingSessionId
+    this.applyPrivacy(page, request, link?.source, requestingSessionId)
     if (link) {
       page.viewport = { ...link.source.viewport }
       if (link.source.zoomFactor) page.zoomFactor = link.source.zoomFactor
@@ -231,6 +233,20 @@ export class BrowserRegistry {
     return page
   }
 
+  private applyPrivacy(page: BrowserPage, request: BrowserOpenRequest, source?: BrowserPage, requestingSessionId?: string): void {
+    if (source?.temporaryId) page.temporaryId = source.temporaryId
+    else if (request.temporary) page.temporaryId = randomUUID()
+    if (!request.loginOnly && !source?.loginOnly) {
+      if (requestingSessionId && !page.temporaryId) page.openedBySessionId = requestingSessionId
+      return
+    }
+    if (!page.ownerKey || page.temporaryId) throw new Error('Sign in from your own browser profile.')
+    if (this.pagesOnPartition(this.partitionOf(page)).some(entry => entry.recording || entry.agentUse?.running)) {
+      throw new Error('Wait for browser actions and recordings to finish before signing in.')
+    }
+    page.loginOnly = true
+  }
+
   private assertPageRoom(sessionId: string | undefined): void {
     if (this.records.size >= BROWSER_PAGES_PER_HOST) {
       throw new Error(`This host has ${BROWSER_PAGES_PER_HOST} browser pages open, the most it allows. Close a page with browser_close, then open again.`)
@@ -251,6 +267,7 @@ export class BrowserRegistry {
       return { closed: false, reason: 'agent-use', agentUse: { ...use } }
     }
     record.closing = true
+    this.events.visit?.(record.page, 'closed')
     this.stopLiveness(record)
     this.stopAgentUseExpiry(browserPageId)
     this.recorders.get(browserPageId)?.pageClosing()
@@ -266,6 +283,12 @@ export class BrowserRegistry {
     if (this.records.get(browserPageId) !== record) return { closed: true }
     this.records.delete(browserPageId)
     this.events.pageClosed(browserPageId)
+    if (record.page.temporaryId) {
+      const partition = this.partitionOf(record.page)
+      if (!this.pagesOnPartition(partition).length) {
+        await browserProfileHost()?.discardTemporary?.(partition).catch(() => log.warn('browser_temporary_cleanup_failed'))
+      }
+    }
     log.info('browser_page_closed', { browserPageId, forced: options.force === true })
     for (const popup of this.records.values()) {
       if (popup.page.openerPageId === browserPageId) void this.close(popup.page.browserPageId, { force: true })
@@ -404,13 +427,13 @@ export class BrowserRegistry {
     if (!record) return
     const { page } = record
     if (report.url === BROWSER_BLANK_URL) return
-    if (report.url && report.url !== page.url) this.invalidateSelectMenu(record)
-    if (page.recording && report.loadState === 'ready' && page.loadState !== 'ready') {
-      this.showRecordingOverlay(record, true)
-    }
+    const changed = !!report.url && report.url !== page.url
+    if (changed) this.invalidateSelectMenu(record)
+    const ready = report.loadState === 'ready' && page.loadState !== 'ready'
+    if (page.recording && ready) this.showRecordingOverlay(record, true)
     page.url = report.url || page.url
     page.title = report.title
-    if (report.loadState === 'ready' && page.loadState !== 'ready' && record.loadStartedAt) {
+    if (ready && record.loadStartedAt) {
       log.info('browser_page_load', {
         browserPageId: page.browserPageId,
         stage: 'ready',
@@ -420,8 +443,20 @@ export class BrowserRegistry {
       record.loadStartedAt = null
     }
     page.loadState = report.loadState
+    if (ready || changed) this.events.visit?.(page, 'history')
     page.canGoBack = report.canGoBack
     page.canGoForward = report.canGoForward
+    this.updateLoadProblem(record, report)
+    this.publish(record)
+    if (report.loadState === 'ready' && record.streamDeferredForAuth && !page.basicAuthChallenge) {
+      void this.queueDriver(record, async () => {
+        if (record.streamDeferredForAuth) await this.startStreamingOnCurrentDriver(record)
+      }).catch(() => {})
+    }
+  }
+
+  private updateLoadProblem(record: PageRecord, report: BrowserSurfaceReport): void {
+    const { page } = record
     if (report.loadState === 'failed') {
       page.problem = {
         kind: 'target-unreachable',
@@ -440,12 +475,6 @@ export class BrowserRegistry {
     } else if (page.problem?.kind !== 'no-surface') {
       delete page.problem
       this.stopLiveness(record)
-    }
-    this.publish(record)
-    if (report.loadState === 'ready' && record.streamDeferredForAuth && !page.basicAuthChallenge) {
-      void this.queueDriver(record, async () => {
-        if (record.streamDeferredForAuth) await this.startStreamingOnCurrentDriver(record)
-      }).catch(() => {})
     }
   }
 
@@ -489,8 +518,14 @@ export class BrowserRegistry {
     if (record.driver) await this.queueDriver(record, async () => this.applyEmulation(record))
   }
 
-  async snapshot(browserPageId: string, options: BrowserSnapshotOptions = {}): Promise<BrowserSnapshot> {
+  private inspectable(browserPageId: string) {
     const record = this.require(browserPageId)
+    if (record.page.loginOnly) throw new Error('Inspection and captures are off during sign-in.')
+    return record
+  }
+
+  async snapshot(browserPageId: string, options: BrowserSnapshotOptions = {}): Promise<BrowserSnapshot> {
+    const record = this.inspectable(browserPageId)
     const stage = stageTimer(browserPageId)
     const startedAt = Date.now()
 
@@ -553,7 +588,7 @@ export class BrowserRegistry {
   }
 
   async settle(browserPageId: string): Promise<BrowserSettleResult> {
-    const record = this.require(browserPageId)
+    const record = this.inspectable(browserPageId)
     return this.withDriver(record, async (driver) => {
       const read = async () => parseJson(settleSchema, await driver.evaluate(settleExpression(SETTLE_QUIET_MS, SETTLE_TIMEOUT_MS)))
       const settled = await read().catch(() => null) ?? await read().catch(() => null)
@@ -562,7 +597,7 @@ export class BrowserRegistry {
   }
 
   async capture(browserPageId: string): Promise<{ screenshot: string; page: BrowserPage }> {
-    const record = this.require(browserPageId)
+    const record = this.inspectable(browserPageId)
     return this.withDriver(record, async (driver) => ({
       screenshot: await driver.captureScreenshot(),
       page: record.page,
@@ -570,7 +605,7 @@ export class BrowserRegistry {
   }
 
   async openDevTools(browserPageId: string): Promise<void> {
-    const record = this.require(browserPageId)
+    const record = this.inspectable(browserPageId)
     await this.withDriver(record, async (driver) => {
       this.invalidateSelectMenu(record)
       await driver.openDevTools(() => {
@@ -594,7 +629,7 @@ export class BrowserRegistry {
   }
 
   async setAnnotationTool(browserPageId: string, tool: BrowserAnnotationTool | null): Promise<BrowserAnnotationState> {
-    const record = this.require(browserPageId)
+    const record = this.inspectable(browserPageId)
     return this.withDriver(record, async (driver) => {
       const state = await this.readAnnotations(driver, browserPageId, annotationSyncExpression(tool))
       if (tool) this.invalidateSelectMenu(record)
@@ -605,7 +640,7 @@ export class BrowserRegistry {
   }
 
   async annotationState(browserPageId: string): Promise<BrowserAnnotationState> {
-    const record = this.require(browserPageId)
+    const record = this.inspectable(browserPageId)
     return this.withDriver(record, async (driver) => this.readAnnotations(
         driver,
         browserPageId,
@@ -614,7 +649,7 @@ export class BrowserRegistry {
   }
 
   async annotate(browserPageId: string, op: BrowserAnnotateOp): Promise<BrowserAnnotationState> {
-    const record = this.require(browserPageId)
+    const record = this.inspectable(browserPageId)
     return this.withDriver(record, async (driver) =>
       this.readAnnotations(driver, browserPageId, annotationOpExpression(op)))
   }
@@ -628,8 +663,17 @@ export class BrowserRegistry {
     return { browserPageId, annotations: parsed?.annotations ?? [] }
   }
 
+  async fillLogin(browserPageId: string, origin: string, account: string, password: string, signup: boolean): Promise<string> {
+    const record = this.require(browserPageId)
+    return this.withDriver(record, async driver => {
+      if (!record.page.loginOnly || record.page.devToolsOpen || record.page.recording || !driver.fillLogin) throw new Error('Open a sign-in page first.')
+      return driver.fillLogin(origin, account, password, signup)
+    })
+  }
+
   async interact(browserPageId: string, op: BrowserInteractOp, clientId?: string): Promise<BrowserInteractResult> {
     const record = this.require(browserPageId)
+    if (record.page.loginOnly && (op.kind === 'evaluate' || op.kind === 'waitFor')) throw new Error('Inspection is off during sign-in.')
     if (clientId && op.kind === 'scrollAt') {
       const pending = record.pendingScroll
       if (pending?.clientId === clientId && pending.op.x === op.x && pending.op.y === op.y
@@ -784,6 +828,8 @@ export class BrowserRegistry {
       appearance: openerPage.appearance,
       profileId: openerPage.profileId,
       ownerKey: openerPage.ownerKey,
+      loginOnly: openerPage.loginOnly,
+      temporaryId: openerPage.temporaryId,
       hostKind: popup.driver.kind,
       loadState: 'loading',
       canGoBack: false,
@@ -996,7 +1042,7 @@ export class BrowserRegistry {
     page.loadState = 'loading'
     record.loadStartedAt = Date.now()
     this.publish(record)
-    log.info('browser_page_load', { browserPageId: page.browserPageId, stage: 'navigating', url: browserUrlForLog(page.url) })
+    log.info('browser_page_load', { browserPageId: page.browserPageId, stage: 'navigating', url: page.loginOnly || page.temporaryId ? undefined : browserUrlForLog(page.url) })
     void driver.navigate({ kind: 'goto', url: page.url }).catch((error) => {
       log.warn('browser_initial_load_failed', {
         browserPageId: page.browserPageId,
@@ -1219,7 +1265,24 @@ export class BrowserRegistry {
       page.target.kind === 'url' ? page.target.projectRoot : undefined,
       page.profileId,
       page.ownerKey,
+      page.temporaryId,
     )
+  }
+
+  sitePermissions(browserPageId: string, change?: import('@solus/contracts/browser-types').SiteChange) {
+    const { page } = this.require(browserPageId)
+    if (!/^https?:\/\//i.test(page.url)) return null
+    const origin = new URL(page.url).origin
+    if (change && change.origin !== origin) throw new Error('The site changed. Check its address first.')
+    return browserProfileHost()?.sitePermissions?.(this.partitionOf(page), origin, change) ?? null
+  }
+
+  assertAgentAccess(browserPageId: string): void {
+    const page = this.records.get(browserPageId)?.page
+    if (page?.temporaryId) throw new Error('This is a private tab.')
+    if (page && this.pagesOnPartition(this.partitionOf(page)).some(entry => entry.loginOnly)) {
+      throw new Error('Sign-in is in progress. Wait for the user to close the sign-in tab.')
+    }
   }
 
   async assertDrivableBy(browserPageId: string, personKey: string | null, principal: Principal | undefined): Promise<void> {
@@ -1238,6 +1301,10 @@ export class BrowserRegistry {
 
   pagesOnPartition(partition: string): BrowserPage[] {
     return this.list().filter((page) => this.partitionOf(page) === partition)
+  }
+
+  libraryChanged(ownerKey: string): void {
+    this.events.libraryChanged?.(ownerKey)
   }
 
   async clearProfile(partition: string): Promise<void> {

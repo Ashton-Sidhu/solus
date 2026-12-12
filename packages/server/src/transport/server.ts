@@ -19,7 +19,7 @@ export function logClientRequest(method: RpcMethod, args: RpcInvocationArgs, cli
   if (method === 'solusApiRequest') {
     const request = args[0] as Partial<SolusApiRequest> | undefined
     log.debug('rpc_method_invoked', { method, clientId, apiMethod: request?.method, apiRoute: request?.path?.split('?')[0] })
-  } else if (['vaultKeySave', 'atlassianConnectApiToken', 'browserAnswerBasicAuth', 'browserAttachCapture', 'hostsPair', 'hostsAddOverSsh', 'hostsUnlockForwarded', 'transcribeAudio', 'voiceStreamFeed', 'integrationUpdate', 'integrationConnectSubmit', 'mcpAppCallTool', 'appCall', 'appSecretSet', 'vaultItemSave', 'vaultItemReveal', 'vaultOnePasswordConnect', 'vaultImport', 'writeReviewState', 'authRenew', 'accountPresent'].includes(method)) {
+  } else if (['vaultKeySave', 'atlassianConnectApiToken', 'browserBookmarkSources', 'browserPasswords', 'browserLibrary', 'browserInteract', 'browserReportSurface', 'browserOpen', 'browserNavigate', 'browserAnswerBasicAuth', 'browserAttachCapture', 'hostsPair', 'hostsAddOverSsh', 'hostsUnlockForwarded', 'transcribeAudio', 'voiceStreamFeed', 'integrationUpdate', 'integrationConnectSubmit', 'mcpAppCallTool', 'appCall', 'appSecretSet', 'vaultItemSave', 'vaultItemReveal', 'vaultOnePasswordConnect', 'vaultImport', 'writeReviewState', 'authRenew', 'accountPresent'].includes(method)) {
     log.debug('rpc_method_invoked', { method, clientId })
   } else {
     log.debug('rpc_method_invoked', { method, clientId, args })

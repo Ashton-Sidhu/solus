@@ -126,6 +126,7 @@ export interface HostEventMap {
   'connection.connectNeeded': ConnectionConnectNeeded
   'connection.memberWorkspaceReady': { userId: string }
   'browser.pageChanged': { page: BrowserPage }
+  'browser.libraryChanged': { ownerKey: string; historyOnly?: boolean }
   'browser.pageClosed': { browserPageId: string }
   'browser.surfaceRequested': { browserPageId: string; ownerKey: string | null; sessionId?: string }
   'browser.profilesChanged': { ownerKey: string; profiles: BrowserProfileSet }
@@ -249,6 +250,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'connection.connectNeeded': { owner: 'connections', category: 'delta', recovery: 'reset', description: 'An agent tool needs the user to connect an external account.' },
   'connection.memberWorkspaceReady': { owner: 'connections', category: 'delta', recovery: 'reload', description: "A member's workspace on this host is ready: their Linux user and folders exist." },
   'browser.pageChanged': { owner: 'browser', category: 'delta', recovery: 'reload', description: 'A browser page changed target, viewport, host, or load state.' },
+  'browser.libraryChanged': { owner: 'browser', category: 'delta', recovery: 'reload', description: 'Refresh the open browser library.' },
   'browser.pageClosed': { owner: 'browser', category: 'delta', recovery: 'reload', description: 'A browser page was closed.' },
   'browser.surfaceRequested': { owner: 'browser', category: 'targeted', recovery: 'reset', description: 'A browser page was explicitly asked to be given a client surface.' },
   'browser.profilesChanged': { owner: 'browser', category: 'snapshot', recovery: 'reload', description: "One person's named browser profiles in a project changed." },

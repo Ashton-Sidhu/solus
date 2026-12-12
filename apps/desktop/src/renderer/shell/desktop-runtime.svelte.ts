@@ -204,6 +204,15 @@ export function installDesktopRuntime(core: DesktopAppCore) {
 
   onMount(() => {
     return localApi.onWorkspaceRequest?.((request) => {
+      if (request.kind === "browser") {
+        const hostId = hosts.device?.id;
+        if (!hostId) {
+          toasts.error("Connect the local host to open this address.");
+          return;
+        }
+        void session.openUrlInBrowser(request.url, hostId).catch(() => toasts.error("Could not open this address."));
+        return;
+      }
       if (request.kind === "add-host") serversStore.openAddServer(request.address ?? "", "address");
       else session.openRoute({ name: "settings", params: { tab: "account" } });
     });

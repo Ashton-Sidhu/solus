@@ -242,6 +242,19 @@ export class BrowserStore {
     }
   }
 
+  sitePermissions(key: string, change?: import('@solus/contracts/browser-types').SiteChange) {
+    const { serverId, path } = splitHostKey(key)
+    return serverConnections.apiFor(serverId).browserSitePermissions(path, change)
+  }
+
+  async passwords(key: string, origin: string, action: import('@solus/contracts/browser-passwords').PasswordAction) {
+    const { serverId, path } = splitHostKey(key)
+    const api = serverConnections.apiFor(serverId)
+    const result = await api.browserPasswords({ browserPageId: path, origin, action })
+    if (this.pages.get(key)?.page.loginOnly !== true) throw new Error('This sign-in tab closed.')
+    return result
+  }
+
   async open(serverId: string, request: BrowserOpenRequest): Promise<string> {
     const page = await serverConnections.apiFor(serverId).browserOpen(request)
     const key = hostKey(serverId, page.browserPageId)

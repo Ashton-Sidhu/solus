@@ -1,3 +1,4 @@
+import { fillForm, loginReply } from '@solus/server/browser/login-form'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { unlink } from 'node:fs/promises'
@@ -460,6 +461,13 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
     if (!parsed.success) return
     void this.send('Page.screencastFrameAck', { sessionId: parsed.data.sessionId }).catch(() => {})
     listener(Buffer.from(parsed.data.data, 'base64'))
+  }
+
+  fillLogin(origin: string, account: string, password: string, signup: boolean): Promise<string> {
+    return fillForm(async (method, params) => {
+      this.refuseWhileInspected(method)
+      return loginReply.parse(await withTimeout(this.cdp.sendCommand(method, params), method, CDP_TIMEOUT_MS))
+    }, origin, account, password, signup)
   }
 
   async evaluate(expression: string): Promise<string> {

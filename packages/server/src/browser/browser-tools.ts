@@ -1,3 +1,7 @@
+import { bookmarkFields, findInBrowser } from '@solus/contracts/browser-library'
+import { projectIdOfSession } from '../execution/agents/tools/project-catalog'
+import { browserLibrary } from './browser-library'
+import { browserWebviewHost } from './surface-driver'
 import { MAX_VIDEO_UPLOAD_BYTES } from '@solus/contracts/media-types'
 import { toolAgentAttribution } from '../execution/agents/tools/agent-attribution'
 import { statSync } from 'node:fs'
@@ -54,6 +58,7 @@ function browserTool<Fields extends BrowserToolFields>(spec: {
   description: string
   inputFields: Fields
   deadlineMs?: number
+  requiresApproval?: boolean
   pageOf?: (input: z.output<z.ZodObject<Fields>>) => string
   execute: (
     input: z.output<z.ZodObject<Fields>>,
@@ -66,7 +71,7 @@ function browserTool<Fields extends BrowserToolFields>(spec: {
     name: spec.name,
     description: spec.description,
     inputFields: spec.inputFields,
-    requiresApproval: false,
+    requiresApproval: spec.requiresApproval ?? false,
     execute: async (input, context) => {
       let timer: ReturnType<typeof setTimeout> | undefined
       let releaseAgentUse: (() => void) | null = null
@@ -74,6 +79,7 @@ function browserTool<Fields extends BrowserToolFields>(spec: {
         const parsed = inputSchema.parse(input)
         if (spec.pageOf) {
           await browserRegistry().assertDrivableBy(spec.pageOf(parsed), currentPersonKey(), workspaceToolAuthority())
+          browserRegistry().assertAgentAccess(spec.pageOf(parsed))
           releaseAgentUse = browserRegistry()
             .beginAgentUse(spec.pageOf(parsed), spec.name, context.sessionId())
         }
@@ -150,6 +156,137 @@ function describePage(page: BrowserPage): string {
   return lines.join('\n')
 }
 
+export const browserHistoryAgentTool = browserTool({
+  name: 'browser_history',
+  description: 'With approval, search the signed-in person’s history for one open page’s profile. Specify a narrow query.',
+  requiresApproval: true,
+  inputFields: { browserPageId: z.string(), query: z.string().trim().min(2).max(256) },
+  pageOf: input => input.browserPageId,
+  execute: async input => {
+    const page = browserRegistry().get(input.browserPageId)
+    const owner = currentPersonKey()
+    if (!owner || page?.target.kind !== 'url') return fail('Choose a browser page.')
+    const result = browserLibrary(owner, { action: { kind: 'list' }, collection: 'history',
+      query: input.query, projectRoot: page.target.projectRoot, profileId: page.profileId })
+    return ok(JSON.stringify(result.items.slice(0, 10)))
+  },
+})
+
+export const browserTabsAgentTool = browserTool({
+  name: 'browser_tabs',
+  description: 'Find an open browser tab by title or address. Private tabs and sign-in tabs are excluded.',
+  inputFields: { query: z.string().trim().max(512).optional() },
+  execute: async ({ query }) => {
+    const owner = currentPersonKey()
+    const term = query?.toLowerCase() ?? ''
+    const pages = browserRegistry().list().filter(page => page.ownerKey === owner && !page.loginOnly && !page.temporaryId
+      && (page.title + ' ' + page.url).toLowerCase().includes(term))
+    return ok(JSON.stringify(pages.map(({ browserPageId, title, url, profileId }) => ({ browserPageId, title, url, profileId }))))
+  },
+})
+
+export const browserProfilesAgentTool = browserTool({
+  name: 'browser_profiles',
+  description: 'List the available browser profiles for this page. Specify the profile id with browser_open.',
+  inputFields: { browserPageId: z.string() },
+  pageOf: input => input.browserPageId,
+  execute: async ({ browserPageId }) => {
+    const owner = currentPersonKey()
+    const page = browserRegistry().get(browserPageId)
+    if (!owner || page?.target.kind !== 'url') return fail('Choose a browser page.')
+    return ok(JSON.stringify(browserProfiles(owner, page.target.projectRoot)))
+  },
+})
+
+export const browserDownloadsAgentTool = browserTool({
+  name: 'browser_downloads',
+  description: 'Inspect completed downloads from the specified page. This returns file names, sizes, times and download ids.',
+  inputFields: { browserPageId: z.string() },
+  pageOf: input => input.browserPageId,
+  execute: async input => ok(JSON.stringify(browserRegistry().get(input.browserPageId)?.downloads?.map(
+    ({ fileName, sizeBytes, at, downloadId }) => ({ fileName, sizeBytes, at, downloadId })) ?? [])),
+})
+
+export const browserPermissionsAgentTool = browserTool({
+  name: 'browser_permissions',
+  description: 'Inspect this site’s remembered camera, microphone and clipboard decisions on the browser host.',
+  inputFields: { browserPageId: z.string() },
+  pageOf: input => input.browserPageId,
+  execute: async input => ok(JSON.stringify(browserRegistry().sitePermissions(input.browserPageId))),
+})
+
+export const browserAuthenticateAgentTool = browserTool({
+  name: 'browser_authenticate',
+  description: 'Ask the user to sign in privately in a separate tab with this page’s profile. Wait for the user to finish and close the sign-in tab, then reload the original page. Never request passwords in chat.',
+  requiresApproval: true,
+  inputFields: { browserPageId: z.string() },
+  execute: async ({ browserPageId }) => {
+    const registry = browserRegistry()
+    const owner = currentPersonKey()
+    await registry.assertDrivableBy(browserPageId, owner, workspaceToolAuthority())
+    registry.assertAgentAccess(browserPageId)
+    const page = registry.get(browserPageId)
+    if (!owner || page?.target.kind !== 'url' || !page.url.startsWith('https://')) return fail('Open an HTTPS page first.')
+    registry.open({ target: { ...page.target, url: page.url }, profileId: page.profileId, loginOnly: true, requestSurface: true }, owner)
+    return ok('Authentication requested. Wait for the user to close the sign-in tab.')
+  },
+})
+
+export const browserCapabilitiesAgentTool = browserTool({
+  name: 'browser_capabilities',
+  description: 'Check which browser features this host offers before using them.',
+  inputFields: {},
+  execute: async () => ok(JSON.stringify({
+    platform: process.platform,
+    nativeBrowser: !!browserWebviewHost(),
+    projectBookmarks: currentPersonKey() !== null,
+    findInPage: true,
+    temporaryTabs: true,
+    loginTakeover: currentPersonKey() !== null,
+    passkeys: browserWebviewHost()?.platformPasskeys ? 'Configured, requires site and system support' : process.platform === 'win32' && browserWebviewHost() ? 'Requires Windows verification' : 'Unavailable',
+  })),
+})
+
+export const browserFindAgentTool = browserTool({
+  name: 'browser_find',
+  description: 'Select and scroll to the next or previous match in the open browser page.',
+  inputFields: { browserPageId: z.string(), text: z.string().min(1).max(512), backwards: z.boolean().optional() },
+  pageOf: input => input.browserPageId,
+  execute: async input => interact(input.browserPageId, findInBrowser(input.text, input.backwards)),
+})
+
+export const browserBookmarksAgentTool = browserTool({
+  name: 'browser_bookmarks',
+  description: 'List or search the current project bookmarks, save or replace a bookmark by URL, or remove one. Use browser_open with the returned URL to visit it. Only use a URL without secrets.',
+  requiresApproval: true,
+  inputFields: {
+    action: z.enum(['list', 'save', 'remove']),
+    query: z.string().max(512).optional(),
+    offset: z.number().int().min(0).optional(),
+    url: bookmarkFields.url.optional(),
+    title: bookmarkFields.title.optional(),
+    description: bookmarkFields.description.optional(),
+    folder: bookmarkFields.folder.optional(),
+    favorite: z.boolean().optional(),
+  },
+  execute: async (input, context) => {
+    const owner = currentPersonKey()
+    const projectId = await projectIdOfSession(context.sessionId())
+    if (!owner || !projectId) return fail('Open a session in a project to use project bookmarks.')
+    if (input.action !== 'list' && !input.url) return fail('Specify a bookmark URL.')
+    const result = browserLibrary(owner, {
+      projectId, collection: 'project', query: input.query, offset: input.offset,
+      action: input.action === 'list' ? { kind: 'list' } : input.action === 'remove'
+        ? { kind: 'remove', collection: 'project', url: input.url ?? '' }
+        : { kind: 'save', collection: 'project', url: input.url ?? '', title: input.title ?? '',
+            folder: input.folder ?? '', description: input.description ?? '', favorite: input.favorite ?? false },
+    })
+    if (input.action === 'list') return ok(JSON.stringify(result))
+    browserRegistry().libraryChanged(owner)
+    return ok(input.action === 'save' ? 'Bookmark saved.' : 'Bookmark removed.')
+  },
+})
+
 export const browserStatusAgentTool = browserTool({
   name: 'browser_status',
   description:
@@ -160,7 +297,7 @@ export const browserStatusAgentTool = browserTool({
   inputFields: {},
   execute: async () => {
     const personKey = currentPersonKey()
-    const pages = browserRegistry().list().filter((page) => page.ownerKey === personKey)
+    const pages = browserRegistry().list().filter((page) => page.ownerKey === personKey && !page.loginOnly && !page.temporaryId)
     const targets = await discoverBrowserTargets()
     return ok([
       pages.length
@@ -231,6 +368,7 @@ export const browserOpenAgentTool = browserTool({
     const personKey = currentPersonKey()
     request.profileId = profileForOpen(personKey, target.projectRoot, input.profile)
 
+    if (browserRegistry().list().some(page => page.loginOnly && page.ownerKey === personKey)) return fail('Wait for the user to finish signing in before opening a new page.')
     const sessionId = context.sessionId()
     const page = browserRegistry().open(request, personKey, sessionId)
     browserRegistry().noteAgentUse(page.browserPageId, 'browser_open', sessionId)
@@ -246,6 +384,7 @@ export const browserCloseAgentTool = browserTool({
   execute: async (input, context) => {
     const registry = browserRegistry()
     await registry.assertDrivableBy(input.browserPageId, currentPersonKey(), workspaceToolAuthority())
+    registry.assertAgentAccess(input.browserPageId)
     const user = registry.get(input.browserPageId)?.agentUse?.sessionId
     const own = !user || user === context.sessionId()
     const result = await registry.close(input.browserPageId, { force: own })
@@ -648,6 +787,7 @@ export const browserDialogAgentTool = browserTool({
     const answer: BrowserDialogAnswer = { accept: input.accept }
     if (input.promptText !== undefined) answer.promptText = input.promptText
     await browserRegistry().assertDrivableBy(input.browserPageId, currentPersonKey(), workspaceToolAuthority())
+    browserRegistry().assertAgentAccess(input.browserPageId)
     const answered = await browserRegistry().answerDialog(input.browserPageId, answer)
     const verb = input.accept ? 'Accepted' : 'Dismissed'
     return ok(answered

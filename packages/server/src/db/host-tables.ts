@@ -274,6 +274,22 @@ export const automationRuns = defineTable('automation_runs', {
   indexes: [{ name: 'runs_by_automation', columns: ['automation_id', 'started_at'], descending: ['started_at'] }],
 })
 
+export const browserLibrary = defineTable('browser_library', {
+  created_by: text({ notNull: true }),
+  collection: text({ notNull: true }),
+  scope: text({ notNull: true }),
+  url: text({ notNull: true }),
+  title: text({ notNull: true }),
+  folder: text({ notNull: true }),
+  description: text({ notNull: true }),
+  favorite: integer({ notNull: true }),
+  visits: integer({ notNull: true }),
+  updated_at: bigint({ notNull: true }),
+}, {
+  primaryKey: ['created_by', 'collection', 'scope', 'url'],
+  indexes: [{ name: 'browser_library_recent', columns: ['created_by', 'collection', 'scope', 'updated_at'] }],
+})
+
 export const browserProfiles = defineTable('browser_profiles', {
   created_by: text({ notNull: true }),
   project_root: text({ notNull: true }),
@@ -447,7 +463,7 @@ export const HOST_TABLES = [
   transcriptIndex, sessionMessages, sessionFiles, sessionKeys, sessionLineageMembers, sessionThreadAliases,
   runs, runQueue, runExchanges, asyncQuestions,
   outboxOps, deliveryQueue, transcriptMirrorRows, activityMirrorRows,
-  kv, projects, taskFolders, memberFolder, memberProjects, vaultItems, automations, automationRuns, browserProfiles,
+  kv, projects, taskFolders, memberFolder, memberProjects, vaultItems, automations, automationRuns, browserProfiles, browserLibrary,
   integration, integrationConnection, integrationServerFacts, mcpTask, integrationResourceWatch, pullRequestFacts, savedMetricsQueries, turnFlags,
   sessionStorage, sessionStorageTurns, sessionContinuations,
 ] as const

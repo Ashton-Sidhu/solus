@@ -1,3 +1,4 @@
+import { loginOrigin } from "@solus/contracts/browser-passwords";
 import type { MenuAction } from "@react-native-menu/menu";
 import {
   DEVICE_PRESETS,
@@ -15,6 +16,13 @@ import { Menu as ControlPillMenu } from "../../components/ui/Menu";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { saveDownload } from "./BrowserPageRequests";
 import { browserPageUrl } from "./browserPages";
+
+function copyOptions(page: BrowserPage, id: string) {
+  if (page.loginOnly) return null;
+  if (id === "signin" && !page.temporaryId) return { temporary: false, loginOnly: true };
+  if (id === "duplicate" || id === "private") return { temporary: id === "private" || !!page.temporaryId, loginOnly: false };
+  return null;
+}
 
 const APPEARANCES = [
   { id: "system", title: "System" },
@@ -35,14 +43,34 @@ const PRESETS = (["phone", "tablet", "desktop"] as const).flatMap((group) => {
     : [];
 });
 
+async function showSitePermissions(hostId: string, pageId: string, change?: import("@solus/contracts/browser-types").SiteChange) {
+  try {
+    const site = await app.browser.sitePermissions(hostId, pageId, change);
+    if (!site) return Alert.alert("Site permissions unavailable on this host");
+    const devices = ["camera", "microphone", "clipboard"] as const;
+    Alert.alert(site.origin, devices.map(device => device + " · " + site[device]).join("\n"), [
+      { text: "Reset all", onPress: () => void showSitePermissions(hostId, pageId, {origin:site.origin, device:"all", decision:"ask"}) },
+      { text: "Block a device", onPress: () => Alert.alert("Block access", site.origin, devices.map(device => ({
+        text: device,
+        onPress: () => void showSitePermissions(hostId, pageId, { origin:site.origin, device, decision:"block" }),
+      })), {cancelable:true}) },
+      { text: "Done" },
+    ]);
+  } catch (cause) {
+    Alert.alert("Site permissions", cause instanceof Error ? cause.message : "Could not load permissions.");
+  }
+}
+
 export function BrowserTabMenu({
   hostId,
   page,
   streaming,
   viewerSize,
+  selectTab,
   onPaste,
 }: {
   readonly hostId: string;
+  readonly selectTab: (id: string) => void;
   readonly page: BrowserPage;
   readonly streaming: boolean;
   readonly viewerSize: { readonly width: number; readonly height: number } | null;
@@ -66,6 +94,10 @@ export function BrowserTabMenu({
     : [];
   const actions: MenuAction[] = [
     ...copyUrlActions,
+    ...(!page.temporaryId && !page.loginOnly && loginOrigin(page.url) ? [{ id: "signin", title: "Sign in privately", image: "key" }] : []),
+    { id: "permissions", title: "Site permissions", image: "lock" },
+    ...(page.loginOnly ? [] : [{ id: "duplicate", title: page.temporaryId ? "Duplicate private tab" : "Duplicate tab" }]),
+    ...(page.loginOnly || page.temporaryId ? [] : [{ id: "private", title: "Open in a private tab" }]),
     ...(onPaste ? [{ id: "paste", title: "Paste", image: "doc.on.clipboard" }] : []),
     { id: "hard-reload", title: "Hard reload", image: "arrow.clockwise.circle" },
     {
@@ -152,6 +184,9 @@ export function BrowserTabMenu({
     });
 
   const onAction = (id: string) => {
+    const copy = copyOptions(page, id);
+    if (copy) return run("Could not open this tab", () => app.browser.openCopy(hostId, page, copy.temporary, copy.loginOnly).then(selectTab));
+    if (id === "permissions") return void showSitePermissions(hostId, browserPageId);
     if (id === "close") return close(false);
     if (id === "copy-url") return copyTextWithHaptic(url, { target: "page URL" });
     if (id === "paste") return onPaste?.();

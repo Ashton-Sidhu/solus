@@ -13,11 +13,10 @@ a blank popup. The opener lost its state, the popup had no `window.opener`,
 and the sign-in stopped. The standalone (Playwright) host did not track a
 popup at all, so nobody could see it.
 
-Passkeys are out of scope. Electron has no passkey window of its own, and the
-only native option (`app.configureWebAuthn` with Touch ID) needs a team-signed
-keychain group and makes new device-bound passkeys. A custom Solus prompt and
-test passkeys were built and then removed (2026-12-01): the product does not
-want a custom passkey UI.
+Passkeys use the system prompt when the host supports it. See the
+[browser support matrix and release checks](../browser.md). A popup
+inherits its opener's private or sign-in state. Browser tools cannot
+drive these pages.
 
 ## Vocabulary
 

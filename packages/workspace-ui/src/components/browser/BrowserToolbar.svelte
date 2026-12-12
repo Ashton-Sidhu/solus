@@ -5,7 +5,7 @@
     Eraser,
     ExternalLink,
     Highlighter,
-    Lock,
+    Search,
     RotateCw,
     Moon,
     Sun,
@@ -26,7 +26,18 @@
   import BrowserViewportChip from "./BrowserViewportChip.svelte";
 
 
+  import BrowserSite from "./BrowserSite.svelte";
+  import BrowserPasswords from "./BrowserPasswords.svelte";
+  import BrowserLibrary from "./BrowserLibrary.svelte";
+  import BrowserSuggestions from "./BrowserSuggestions.svelte";
+  import { browserStore } from "../../contexts/browser/browser.store.svelte";
+  import { findInBrowser } from "@solus/contracts/browser-library";
+  import type { LibraryLocation } from "../../contexts/browser/library.store.svelte";
+
   interface Props {
+    location: LibraryLocation;
+    signIn: () => void;
+    copyPage: (temporary: boolean) => void;
     pageKey: string;
     page: BrowserPage;
     statedViewport: BrowserViewport;
@@ -46,6 +57,9 @@
   }
 
   let {
+    location,
+    signIn,
+    copyPage,
     pageKey,
     page,
     statedViewport,
@@ -69,19 +83,48 @@
   const parts = $derived(addressParts(page.url));
   const loading = $derived(page.loadState === "loading");
 
-  function beginEditing() {
+  let suggestions = $state<BrowserSuggestions>();
+  let library = $state<BrowserLibrary>();
+  let finding = $state(false);
+  let text = $state("");
+  let notice = $state("");
+  let search = $state<HTMLInputElement>();
+
+  export function bookmark() { library?.bookmark(); }
+  export function history() { library?.history(); }
+  function focusFind(input: HTMLInputElement) { input.select(); }
+  export function find() {
+    editing = false;
+    finding = true;
+    search?.select();
+  }
+
+  async function match(backwards = false) {
+    if (!text) return;
+    try {
+      const result = await browserStore.interact(pageKey, findInBrowser(text, backwards));
+      notice = !result.ok ? result.message ?? "Find failed" : result.value === "true" ? "" : "No match";
+    } catch {
+      notice = "Find failed";
+    }
+    search?.focus();
+  }
+
+  export function beginEditing() {
+    finding = false;
     draft = page.url;
     editing = true;
   }
 
   function commit(event: SubmitEvent) {
     event.preventDefault();
-    const problem = addressProblem(draft);
+    const value = suggestions?.choice() ?? draft;
+    const problem = addressProblem(value);
     if (problem) {
       onRefused(problem);
       return;
     }
-    const url = navigableAddress(draft);
+    const url = navigableAddress(value);
     editing = false;
     if (url && url !== page.url) onGoto(url);
   }
@@ -153,6 +196,7 @@
     <TooltipUI.Content side="bottom" value="Reload browser" />
   </TooltipUI.Root>
 
+  {#key pageKey + page.url}<BrowserSite {pageKey} secure={parts.secure} />{/key}
   {#if editing}
     <form
       class="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[0.625rem] px-2.5 shadow-[0_0_0_.5px_color-mix(in_oklch,var(--primary)_45%,transparent)]"
@@ -167,8 +211,13 @@
         aria-label="Browser address"
         bind:value={draft}
         onfocus={(event) => event.currentTarget.select()}
-        onblur={() => (editing = false)}
+        onblur={(event) => { if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest("[data-browser-suggestions]"))) editing = false; }}
         onkeydown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            suggestions?.move(event.key === "ArrowDown" ? 1 : -1);
+            return;
+          }
           if (event.key !== "Escape") return;
           // Spent here: the same press would otherwise close the pane too.
           event.stopPropagation();
@@ -187,12 +236,6 @@
             aria-label="Browser address: {page.url}. Click to edit."
             onclick={beginEditing}
           >
-            <Lock
-              class="size-3 shrink-0 text-(--solus-text-tertiary) {parts.secure
-                ? ''
-                : 'opacity-50'}"
-              aria-hidden="true"
-            />
             <span class="text-workspace-chrome min-w-0 truncate">
               <span class="text-(--solus-text-tertiary)">{parts.scheme}</span><span
                 class="text-(--solus-text-primary)">{parts.host}</span
@@ -208,6 +251,15 @@
     </TooltipUI.Root>
   {/if}
 
+  {#if !page.temporaryId}
+  {#key pageKey}
+    <BrowserPasswords {pageKey} {page} serverId={location.serverId} {signIn} />
+  {/key}
+  {/if}
+  {#if !page.loginOnly}
+  <BrowserLibrary bind:this={library} {location} {page} onOpen={onGoto} />
+  <button aria-label="Find in page" title="Find in page" class="flex size-6.5 shrink-0 items-center justify-center rounded-full text-(--solus-text-secondary) hover:bg-[var(--wash-2)]" onclick={find}><Search class="size-3.5" /></button>
+  {/if}
   <BrowserViewportChip
     viewport={statedViewport}
     {scale}
@@ -248,6 +300,7 @@
   {/if}
 
   {@render capture?.()}
+  {#if !page.loginOnly}
 
   <TooltipUI.Root>
     <TooltipUI.Trigger>
@@ -271,6 +324,7 @@
       value="Annotate this page"
     />
   </TooltipUI.Root>
+  {/if}
 
   <div
     class="mx-0.5 h-4 w-px shrink-0 bg-[var(--hairline-strong)] @max-[34rem]/toolbar:hidden"
@@ -302,6 +356,7 @@
     />
   </TooltipUI.Root>
 
+  {#if !page.temporaryId}
   <TooltipUI.Root>
     <TooltipUI.Trigger>
       {#snippet child({ props })}
@@ -322,6 +377,7 @@
     />
   </TooltipUI.Root>
 
+  {/if}
   {#if onOpenExternal}
     <TooltipUI.Root>
       <TooltipUI.Trigger>
@@ -344,7 +400,7 @@
     </TooltipUI.Root>
   {/if}
 
-  <BrowserPageMenu {pageKey} {page} />
+  <BrowserPageMenu {pageKey} {page} {copyPage} />
 
   {#if loading}
     <div
@@ -383,3 +439,25 @@
     }
   }
 </style>
+{#if page.loginOnly}
+  <div class="text-chrome-dense flex items-center justify-between gap-2 border-b border-[var(--hairline)] px-3 py-1.5">
+    <span>Browser tools paused for this profile. Close sign-in tabs to resume.</span>
+    <button class="font-medium" onclick={() => browserStore.close(pageKey).catch((error: Error) => onRefused(error.message))}>Done</button>
+  </div>
+{/if}
+{#if !page.loginOnly && !page.temporaryId && editing && draft && draft !== page.url}
+  <div data-browser-suggestions class="max-h-44 shrink-0 overflow-y-auto bg-[var(--popover)] px-2">
+    <BrowserSuggestions bind:this={suggestions} {location} query={draft} onOpen={(url) => { editing = false; onGoto(url); }} />
+  </div>
+{:else if finding}
+  <form class="text-workspace-chrome flex shrink-0 items-center gap-3 border-b border-[var(--hairline)] px-3 py-1.5" onsubmit={(event) => { event.preventDefault(); void match(); }}>
+    <input bind:this={search} class="min-w-0 flex-1 rounded-md bg-[var(--wash-1)] px-2 py-1" placeholder="Find in page" aria-label="Find in page" maxlength="512" bind:value={text} use:focusFind onkeydown={(event) => {
+      if (event.key === "Escape") { event.stopPropagation(); finding = false; }
+      if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); void match(true); }
+    }} />
+    <span aria-live="polite">{notice}</span>
+    <button type="button" onclick={() => match(true)}>Previous</button>
+    <button>Next</button>
+    <button type="button" onclick={() => finding = false}>Done</button>
+  </form>
+{/if}

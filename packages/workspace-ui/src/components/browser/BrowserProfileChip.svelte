@@ -232,10 +232,10 @@
                     ? 'h-6 bg-[color-mix(in_oklch,var(--failure)_14%,transparent)] text-[var(--failure)] opacity-100'
                     : 'size-6 text-(--solus-text-tertiary) hover:bg-[var(--wash-3)] hover:text-[var(--failure)]'}"
                   aria-label={deleteArmedFor === profile.id
-                    ? `Confirm deleting ${profile.name} and everything it is signed in to`
+                    ? `Confirm deleting ${profile.name} and its saved passwords, history and site data`
                     : `Delete ${profile.name}`}
                   title={deleteArmedFor === profile.id
-                    ? "This signs the profile out for good"
+                    ? "Delete saved passwords, history and site data for this profile"
                     : "Delete"}
                   onclick={() => {
                     if (deleteArmedFor === profile.id) {

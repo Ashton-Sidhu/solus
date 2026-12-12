@@ -1,3 +1,4 @@
+import type { LibraryRequest } from '@solus/contracts/browser-library'
 import { addressProblem, navigableAddress } from "@solus/client-core/browser-address"
 import type { BrowserFrameListener } from '@solus/client-core/browser-frame-subscriber'
 import {
@@ -29,6 +30,7 @@ interface HostBrowser {
   readonly connection: HostConnection
   readonly sessionsByPage: Map<string, Set<string>>
   pages: readonly BrowserPage[]
+  libraryRevision: number
   loaded: boolean
   error: string | null
   reveal: BrowserReveal | null
@@ -85,14 +87,38 @@ export class NativeBrowser {
   errorOf = (hostId: string): string | null => this.hosts.get(hostId)?.error ?? null
   revealOf = (hostId: string): BrowserReveal | null => this.hosts.get(hostId)?.reveal ?? null
 
+  libraryRevision(hostId: string) {
+    return this.hosts.get(hostId)?.libraryRevision ?? 0
+  }
+
+  async bookmarks(hostId: string, request: import('@solus/contracts/browser-library').BookmarkImport) {
+    const host = this.host(hostId)
+    const epoch = host.epoch
+    const result = await host.connection.api.browserBookmarkSources(request)
+    if (this.hosts.get(hostId) !== host || epoch !== host.epoch) throw new Error('Browser connection changed.')
+    return result
+  }
+
+  async library(hostId: string, request: LibraryRequest) {
+    const host = this.host(hostId)
+    const epoch = host.epoch
+    const result = await host.connection.api.browserLibrary(request)
+    if (this.hosts.get(hostId) !== host || epoch !== host.epoch || host.connection !== this.connectionFor(hostId)) throw new Error('Browser connection changed.')
+    return result
+  }
+
   private host(hostId: string): HostBrowser {
     const connection = this.connectionFor(hostId)
     if (!connection) throw new Error('This host is not connected.')
     const current = this.hosts.get(hostId)
     if (current?.connection === connection) return current
     this.forgetHost(hostId)
-    const host: HostBrowser = { connection, sessionsByPage: new Map(), pages: NO_PAGES, loaded: false, error: null, reveal: null, epoch: 0, stop: () => {} }
+    const host: HostBrowser = { connection, sessionsByPage: new Map(), pages: NO_PAGES, libraryRevision: 0, loaded: false, error: null, reveal: null, epoch: 0, stop: () => {} }
     const stops = [
+      connection.events.subscribe('browser.libraryChanged', () => {
+        host.libraryRevision++
+        this.changes.notify()
+      }),
       connection.events.subscribe('browser.pageChanged', ({ page }) => this.adopt(host, page)),
       connection.events.subscribe('browser.pageClosed', ({ browserPageId }) => {
         host.sessionsByPage.delete(browserPageId)
@@ -106,10 +132,13 @@ export class NativeBrowser {
       }),
       connection.onReset(() => {
         host.epoch++
+        host.libraryRevision++
         host.loaded = false
         this.changes.notify()
       }),
       connection.onAccepted(() => {
+        host.libraryRevision++
+        this.changes.notify()
         void this.load(hostId)
         this.restoreFrames(hostId)
       }),
@@ -148,6 +177,30 @@ export class NativeBrowser {
   }
 
   private api(hostId: string) { return this.host(hostId).connection.api }
+
+  async openCopy(hostId: string, page: BrowserPage, temporary: boolean, loginOnly = false) {
+    if (page.target.kind !== 'url') throw new Error('Open a website first.')
+    const host = this.host(hostId)
+    const opened = await host.connection.api.browserOpen({ target: { ...page.target, url: page.url }, profileId: page.profileId, loginOnly, temporary, requestSurface: true })
+    if (this.hosts.get(hostId) === host) this.adopt(host, opened)
+    return opened.browserPageId
+  }
+
+  async sitePermissions(hostId: string, pageId: string, change?: import('@solus/contracts/browser-types').SiteChange) {
+    const host = this.host(hostId)
+    const epoch = host.epoch
+    const result = await host.connection.api.browserSitePermissions(pageId,change)
+    if (host.epoch !== epoch || this.hosts.get(hostId) !== host) throw new Error('Browser connection changed.')
+    return result
+  }
+
+  async passwords(hostId: string, request: import('@solus/contracts/browser-passwords').BrowserPasswordRequest) {
+    const host = this.host(hostId)
+    const epoch = host.epoch
+    const result = await host.connection.api.browserPasswords(request)
+    if (this.hosts.get(hostId) !== host || epoch !== host.epoch) throw new Error('Browser connection changed.')
+    return result
+  }
 
   async open(hostId: string, address: string): Promise<string> {
     const problem = addressProblem(address)

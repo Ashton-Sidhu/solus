@@ -50,6 +50,7 @@ import { z } from 'zod'
 import { remoteEditorFileUrl } from '@solus/contracts/local-editor-links'
 import { outsideAppLinkUrl } from './outside-app-links'
 import { hostAddressOf, type AppWindowWorkspaceRequest } from '@solus/contracts/app-shortcuts'
+import { browserWebUrl } from '@solus/contracts/browser-library'
 import { parseAppLinkAction, type AppLinkAction } from '@solus/contracts/app-shortcut-links'
 import { appLinkActionIn, appWindowRequestFor, queueAppLink } from '@solus/desktop-main/app-shortcuts/app-links'
 import { openAppShortcutRecords } from '@solus/desktop-main/app-shortcuts/app-shortcut-records'
@@ -157,6 +158,8 @@ let contextMenuItems: NativeContextMenuItem[] = []
 let guestShortcuts: GuestShortcut[] = []
 let hiddenUntilTrayShow = false
 let startedByAppShortcut = false
+const waitingBrowserUrls: string[] = []
+let browserLinksReady = false
 const pendingAppLinks: AppLinkAction[] = []
 let backgroundWorkTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -337,6 +340,7 @@ function createMainWindow(): BrowserWindow {
   }
   mainWindow = new BrowserWindow(windowOptions)
   const mainContents = mainWindow.webContents
+  mainContents.on('did-start-loading', () => { browserLinksReady = false })
   mainContents.once('dom-ready', () => markStartup('renderer.domReady'))
   mainContents.once('did-finish-load', () => markStartup('renderer.didFinishLoad'))
   mainContents.on('render-process-gone', (_event, details) => {
@@ -371,7 +375,7 @@ function createMainWindow(): BrowserWindow {
     webPreferences.disableHtmlFullscreenWindowResize = true
   })
   mainContents.on('did-attach-webview', (_event, browserContents) => {
-    preserveApplicationReloadShortcut(browserContents, reloadMain)
+    preserveApplicationReloadShortcut(browserContents, () => browserContents.reload())
     forwardGuestShortcuts(browserContents, () => guestShortcuts, (shortcut) => {
       sendNativeEvent('solus:guest-shortcut', shortcut)
     })
@@ -674,6 +678,8 @@ ipcMain.on('solus:renderer-mounted', () => {
 ipcMain.on('solus:renderer-ready', (event) => {
   if (!isLive(mainWindow) || mainWindow.webContents !== event.sender) return
   markStartup('renderer.ready')
+  browserLinksReady = true
+  for (const url of waitingBrowserUrls.splice(0)) sendNativeEvent('solus:workspace-request', { kind: 'browser', url })
   traceRendererMarks(mainWindow.webContents)
   clearBootShellDeadline()
   if (!isTestMode && !startedByAppShortcut && !mainWindow.isVisible()) {
@@ -771,6 +777,14 @@ if (launchAppLink && !isHeadless) {
 }
 
 app.on('open-url', (event, url) => {
+  const address = browserWebUrl(url)
+  if (address && !isHeadless) {
+    event.preventDefault()
+    if (isLive(mainWindow)) showMainWindow({ fromTrayShow: true })
+    if (browserLinksReady && isLive(mainWindow)) sendNativeEvent('solus:workspace-request', { kind: 'browser', url: address })
+    else if (waitingBrowserUrls.length < 16) waitingBrowserUrls.push(address)
+    return
+  }
   const action = parseAppLinkAction(url)
   if (!action) return
   event.preventDefault()

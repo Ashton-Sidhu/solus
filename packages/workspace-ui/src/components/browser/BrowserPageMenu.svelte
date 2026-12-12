@@ -11,9 +11,10 @@
   interface Props {
     pageKey: string;
     page: BrowserPage;
+    copyPage: (temporary: boolean) => void;
   }
 
-  let { pageKey, page }: Props = $props();
+  let { pageKey, page, copyPage }: Props = $props();
 
   const zoom = $derived(browserZoomOf(page));
   const zoomLabel = $derived(`${Math.round(zoom * 100)}%`);
@@ -63,6 +64,11 @@
       Hard reload
     </DropdownMenu.Item>
     <DropdownMenu.Separator />
+    {#if !page.loginOnly}
+      <DropdownMenu.Item onSelect={() => copyPage(!!page.temporaryId)}>Duplicate tab</DropdownMenu.Item>
+      {#if !page.temporaryId}<DropdownMenu.Item onSelect={() => copyPage(true)}>Open in a private tab</DropdownMenu.Item>{/if}
+      <DropdownMenu.Separator />
+    {/if}
     <DropdownMenu.Label>Zoom {zoomLabel}</DropdownMenu.Label>
     <DropdownMenu.Item disabled={stepBrowserZoom(zoom, 1) === zoom} closeOnSelect={false} onSelect={() => setZoom(stepBrowserZoom(zoom, 1))}>
       <ZoomIn class="size-3.5" />

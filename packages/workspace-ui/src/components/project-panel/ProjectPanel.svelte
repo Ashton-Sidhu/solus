@@ -31,6 +31,7 @@
   import GoalSection from "./GoalSection.svelte";
   import AgentsSection from "./AgentsSection.svelte";
   import { getClientShellContext } from "../../contexts/app/client-shell.svelte";
+  import ProjectBookmarks from "./ProjectBookmarks.svelte";
   import RunningServers from "./RunningServers.svelte";
   import ServerUrlsEditor from "./ServerUrlsEditor.svelte";
   import { runningServerFolderPaths } from "@solus/client-core/running-servers";
@@ -202,6 +203,7 @@
   $effect(() => {
     if (webhooksShown) return untrack(() => webhooksStore.watch());
   });
+  const bookmarkProject = $derived(projectIdOf(panelRun));
   const projectPath = $derived(projectRoot(panelRun));
   const projectServerId = $derived(projectHome(panelRun)?.serverId);
   const projectWebhooks = $derived(
@@ -556,6 +558,11 @@
           card={gitCard}
         />
       </PanelSection>
+    {/if}
+    {#if active && open && bookmarkProject && hosts.get(serverHostId).me.may("host.use")}
+      {#key bookmarkProject}
+        <ProjectBookmarks serverId={serverHostId} projectId={bookmarkProject} projectRoot={projectPath ?? undefined} />
+      {/key}
     {/if}
     {#if visibleServerRows?.length && serverRows}
       {#key isShowingOtherServers}

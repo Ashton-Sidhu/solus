@@ -23,12 +23,17 @@
   } from "./lib/page-tabs";
 
 
+  import BrowserLibrary from "./BrowserLibrary.svelte";
+  import BrowserSuggestions from "./BrowserSuggestions.svelte";
+  import type { LibraryLocation } from "../../contexts/browser/library.store.svelte";
+
   interface Props {
+    location: LibraryLocation;
     targets: BrowserDiscoveredTarget[];
     loading: boolean;
     onRefresh: () => void;
     onOpen: (target: BrowserDiscoveredTarget) => void;
-    onOpenUrl: (url: string) => void;
+    onOpenUrl: (url: string, temporary?: boolean) => void;
     onRefused: (problem: string) => void;
     openingUrl?: string | null;
     pageGroups: BrowserPageGroup[];
@@ -37,6 +42,7 @@
   }
 
   let {
+    location,
     targets,
     loading,
     onRefresh,
@@ -51,6 +57,7 @@
 
   let addressDraft = $state("");
   let searchDraft = $state("");
+  let temporary = $state(false);
 
   function submit(event: SubmitEvent, input: string) {
     event.preventDefault();
@@ -64,7 +71,7 @@
     if (!url) return;
     addressDraft = "";
     searchDraft = "";
-    onOpenUrl(url);
+    onOpenUrl(url, temporary);
   }
 </script>
 
@@ -111,6 +118,8 @@
         aria-label="Toolbar address"
       />
     </div>
+    <label class="text-chrome-dense flex items-center gap-1"><input type="checkbox" bind:checked={temporary} /> Private</label>
+    <BrowserLibrary {location} onOpen={(url) => onOpenUrl(url, temporary)} />
     <span class="inline-flex min-w-0 shrink">
       {@render profile?.()}
     </span>
@@ -151,6 +160,12 @@
           />
         </form>
       </div>
+
+      {#if temporary}
+        <p class="text-chrome-dense text-center text-(--solus-text-secondary)">Open an address without saved logins or history. Close all related tabs to discard site data.</p>
+      {:else}
+        <BrowserSuggestions {location} query={searchDraft || addressDraft} onOpen={onOpenUrl} />
+      {/if}
 
       {#if pageGroups.length}
         <section class="flex flex-col gap-1.5">

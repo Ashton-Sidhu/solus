@@ -47,7 +47,9 @@
   import BrowserToolbar from "./BrowserToolbar.svelte";
   import BrowserWatchBar from "./BrowserWatchBar.svelte";
   import BrowserTargetPicker from "./BrowserTargetPicker.svelte";
-  import { checkoutGit } from "../../contexts/workspace/run-location";
+  import { useScope, useKeybinding } from "../../lib/keybindings/use-keybinding.svelte";
+  import { restoreClosed } from "../../contexts/browser/library.store.svelte";
+  import { checkoutGit, projectIdOf, runHost } from "../../contexts/workspace/run-location";
 
 
   let { params, paneId, surfaceVisible = true }: RouteSurfaceProps<"browser"> =
@@ -78,7 +80,7 @@
   const targets = $derived(browserStore.targetsFor(serverId));
 
   const projectRoot = $derived(
-    entry ? projectRootOf(entry.page) : checkoutGit(session.activeRun)?.repoRoot,
+    entry ? projectRootOf(entry.page) : serverId === runHost(session.activeRun) ? checkoutGit(session.activeRun)?.repoRoot : undefined,
   );
   const profileHostId = $derived(entry?.serverId ?? serverId);
   const profileSet = $derived(
@@ -88,6 +90,37 @@
   const nextPageProfileId = $derived(
     nextProfileId ?? profileSet?.defaultProfileId ?? BROWSER_DEFAULT_PROFILE_ID,
   );
+
+  const libraryLocation = $derived({
+    serverId: profileHostId,
+    projectRoot,
+    profileId: entry?.page.profileId ?? nextPageProfileId,
+    projectId: profileHostId === runHost(session.activeRun) ? projectIdOf(session.activeRun) ?? undefined : undefined,
+  });
+  let toolbar = $state<BrowserToolbar>();
+  const focused = () => surfaceVisible && !watchNotice && session.router.focusedPaneId === paneId;
+  useScope("browser-pane", { active: focused });
+  useKeybinding("browser-pane.address", () => {
+    if (toolbar) toolbar.beginEditing();
+    else paneElement?.querySelector<HTMLInputElement>('input[aria-label="Toolbar address"]')?.focus();
+  }, { enabled: focused });
+  useKeybinding("browser-pane.new", () => session.openBrowser(undefined, serverId), { enabled: focused });
+  useKeybinding("browser-pane.restore", () => {
+    const location = libraryLocation;
+    void restoreClosed(location, async (url) => {
+      const key = await browserStore.open(location.serverId, {
+        target: { kind: "url", url, projectRoot: location.projectRoot }, profileId: location.profileId,
+      });
+      const opened = browserStore.pages.get(key);
+      if (opened) showPage(opened);
+    }).then((restored) => { if (!restored) toasts.info("No recently closed pages"); }).catch(failed("Could not reopen the page"));
+  }, { enabled: focused });
+  useKeybinding("browser-pane.find", () => toolbar?.find(), { enabled: () => focused() && !!toolbar && !entry?.page.loginOnly });
+  useKeybinding("browser-pane.bookmark", () => toolbar?.bookmark(), { enabled: () => focused() && !!toolbar });
+  useKeybinding("browser-pane.history", () => toolbar?.history(), { enabled: () => focused() && !!toolbar });
+  useKeybinding("browser-pane.hard-reload", () => {
+    if (activeKey) void browserStore.navigate(activeKey, { kind: "reload", ignoreCache: true }).catch(failed("Could not reload"));
+  }, { enabled: () => focused() && !!activeKey });
 
   let paneElement = $state<HTMLDivElement | null>(null);
   const offersCookiePrompt = $derived(
@@ -210,13 +243,13 @@
     void localApi.openExternal(entry.page.url);
   }
 
-  function openBrowser(target: BrowserTarget) {
+  function openBrowser(target: BrowserTarget, temporary = false) {
     if (isOpeningTarget) return;
     isOpeningTarget = true;
     pageGroupsBeforeOpen = pageGroups;
     openingUrl = target.kind === "url" ? target.url : null;
     void browserStore
-      .open(serverId, openRequestFor(target, projectRoot, nextProfileId))
+      .open(serverId, { ...openRequestFor(target, projectRoot, nextProfileId), temporary })
       .then((key) => {
         openingPageKey = key;
       })
@@ -238,10 +271,10 @@
     void toasts.error("Couldn't open that address", { description: problem });
   }
 
-  function openUrl(url: string) {
+  function openUrl(url: string, temporary = false) {
     const target: BrowserTarget = { kind: "url", url };
     if (projectRoot) target.projectRoot = projectRoot;
-    openBrowser(target);
+    openBrowser(target, temporary);
   }
 
   function setViewport(request: BrowserViewportRequest) {
@@ -496,17 +529,17 @@
   }
 
   function clearProfile() {
-    if (!entry) return;
+    if (!entry || entry.page.temporaryId) return;
     void browserStore
       .clearProfile(entry.serverId, projectRootOf(entry.page), entry.page.profileId)
       .catch(failed("Couldn't clear the browser profile"));
   }
 
-  function openAsProfile(profileId: string) {
+  function openAsProfile(profileId: string, loginOnly = false, temporary = false) {
     const current = entry;
     if (!current) return;
     void browserStore
-      .open(current.serverId, { target: current.page.target, profileId })
+      .open(current.serverId, { target: current.page.target.kind === "url" ? { ...current.page.target, url: current.page.url } : current.page.target, profileId, loginOnly, temporary })
       .then((key) => {
         const opened = browserStore.pages.get(key);
         if (opened) showPage(opened);
@@ -618,6 +651,10 @@
     <BrowserWatchBar page={entry.page} notice={watchNotice} />
     {:else}
     <BrowserToolbar
+      bind:this={toolbar}
+      copyPage={(temporary) => entry && openAsProfile(entry.page.profileId, false, temporary)}
+      signIn={() => entry && openAsProfile(entry.page.profileId, true)}
+      location={libraryLocation}
       pageKey={activeKey}
       page={entry.page}
       statedViewport={statedViewport ?? entry.page.viewport}
@@ -634,12 +671,15 @@
       onRefused={refuseAddress}
       onAppearance={setAppearance}
       onClearProfile={clearProfile}
-      onOpenDevTools={canInspect ? openDevTools : undefined}
+      onOpenDevTools={canInspect && !entry.page.loginOnly ? openDevTools : undefined}
       onOpenExternal={canInspect ? openExternally : undefined}
       {annotating}
       onToggleAnnotating={toggleAnnotating}
     >
       {#snippet profile()}
+        {#if entry.page.temporaryId}
+          <span class="text-chrome-dense rounded-full bg-[var(--wash-2)] px-2 py-1">Private</span>
+        {:else}
         <BrowserProfileChip
           set={profileSet}
           selectedId={entry.page.profileId}
@@ -648,8 +688,10 @@
           serverId={entry.serverId}
           {projectRoot}
         />
+        {/if}
       {/snippet}
       {#snippet capture()}
+        {#if !entry.page.loginOnly}
         <BrowserRecordControl
           {entry}
           {paneId}
@@ -667,6 +709,7 @@
           onOpen={loadEvidenceOptions}
           onCapture={captureEvidence}
         />
+        {/if}
       {/snippet}
     </BrowserToolbar>
     {/if}
@@ -730,6 +773,7 @@
     {/snippet}
   {:else}
     <BrowserTargetPicker
+      location={libraryLocation}
       {targets}
       loading={browserStore.loadingTargets}
       onRefresh={() =>

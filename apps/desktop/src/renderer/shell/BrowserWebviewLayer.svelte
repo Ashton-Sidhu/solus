@@ -92,6 +92,7 @@
                 : undefined,
               entry.page.profileId,
               entry.page.ownerKey,
+              entry.page.temporaryId,
             )}
             class="absolute top-0 left-0 flex origin-top-left"
             style:width="{entry.page.viewport.width}px"

@@ -279,7 +279,22 @@ export interface BrowserNetworkEntry {
 
 export const BROWSER_RING_LIMIT = 200
 
+export type SiteDecision = 'ask' | 'block' | 'allow'
+export interface SitePermissions {
+  origin: string
+  camera: SiteDecision
+  microphone: SiteDecision
+  clipboard: SiteDecision
+}
+export interface SiteChange {
+  origin: string
+  device: 'camera' | 'microphone' | 'clipboard' | 'all'
+  decision: 'ask' | 'block'
+}
+
 export interface BrowserPage {
+  temporaryId?: string
+  loginOnly?: boolean
   browserPageId: string
   target: BrowserTarget
   url: string
@@ -643,6 +658,8 @@ export interface BrowserSelectMenu {
 }
 
 export interface BrowserOpenRequest {
+  temporary?: boolean
+  loginOnly?: boolean
   target: BrowserTarget
   presetId?: string
   orientation?: BrowserOrientation
@@ -701,7 +718,9 @@ export function browserProfilePartition(
   projectRoot: string | undefined,
   profileId: string | undefined,
   personKey: string | null,
+  temporaryId?: string,
 ): string {
+  if (temporaryId) return BROWSER_UNSAVED_PARTITION_PREFIX + '-' + temporaryId
   const base = browserPartition(projectRoot)
   if (personKey === null) return base.replace(BROWSER_PARTITION_PREFIX, BROWSER_UNSAVED_PARTITION_PREFIX)
   const person = `${base}-${BROWSER_PERSON_SEGMENT}-${personSegment(personKey)}`

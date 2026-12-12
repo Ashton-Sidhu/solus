@@ -17,7 +17,7 @@ export function guestShortcuts(overrides: BindingOverrides, mac: boolean): Guest
     const combos = overrides[id] === null ? [] : [combo, ...(def.aliases ?? [])]
     for (const candidate of combos) {
       if (!candidate) continue
-      if (!candidate.alt && (!GUEST_BINDINGS_WITHOUT_ALT.has(id) || comboIsTextInput(candidate))) continue
+      if (!candidate.alt && (comboIsTextInput(candidate) || (def.scope !== 'browser-pane' && !GUEST_BINDINGS_WITHOUT_ALT.has(id)))) continue
       const shortcut = resolve(candidate, mac)
       const key = JSON.stringify(shortcut)
       if (seen.has(key)) continue

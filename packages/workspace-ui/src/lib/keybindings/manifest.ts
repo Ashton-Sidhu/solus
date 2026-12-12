@@ -190,6 +190,13 @@ export const KEYBINDINGS = {
   'project-search.regex':         { combo: { alt: true, code: 'KeyR' },                    scope: 'project-search',     label: 'Use regular expression',   group: 'Search' },
 
 
+  'browser-pane.address': { combo: { mod: true, code: 'KeyL' }, scope: 'browser-pane', label: 'Focus address', group: 'Browser' },
+  'browser-pane.find': { combo: { mod: true, code: 'KeyF' }, scope: 'browser-pane', label: 'Find in page', group: 'Browser' },
+  'browser-pane.bookmark': { combo: { mod: true, code: 'KeyD' }, scope: 'browser-pane', label: 'Bookmark page', group: 'Browser' },
+  'browser-pane.new': { combo: { mod: true, code: 'KeyT' }, scope: 'browser-pane', label: 'New browser tab', group: 'Browser' },
+  'browser-pane.restore': { combo: { mod: true, shift: true, code: 'KeyT' }, scope: 'browser-pane', label: 'Reopen closed page', group: 'Browser' },
+  'browser-pane.history': { combo: { mod: true, code: 'KeyY' }, scope: 'browser-pane', label: 'Show history', group: 'Browser' },
+  'browser-pane.hard-reload': { combo: { mod: true, shift: true, code: 'KeyR' }, scope: 'browser-pane', label: 'Hard reload', group: 'Browser' },
   'browser-pane.toggle-recording': { combo: { alt: true, code: 'KeyR' },                   scope: 'browser-pane',       label: 'Start or stop recording',  group: 'Browser' },
 
   'app-surface.toggle-manage':     { combo: { alt: true, code: 'KeyG' },                   scope: 'app-surface',        label: 'Switch between the app and Manage', group: 'App' },

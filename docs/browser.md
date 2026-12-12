@@ -1,4 +1,151 @@
-# Select menus in streamed browser tabs
+# Solus browser
+
+## Browser support by host
+
+The host runs the browser and stores its data. A web or mobile client can
+use a browser on a different host. The table describes the code in this
+release. Windows and Linux still need checks on real installations.
+
+| Feature | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Personal and project bookmarks, history, recently closed pages | Yes | Yes | Yes |
+| Copy or follow a Chrome, Edge or Firefox profile | Yes | Yes | Yes |
+| Copy or follow a Safari profile | If macOS permits file access | Unavailable | Unavailable |
+| Bookmark HTML import and export on desktop and web | Yes | Yes | Yes |
+| Private tabs, duplicate tabs and find in page | Yes | Yes | Yes |
+| Password fill on an Electron host | System encryption | System encryption | Requires a secure desktop keyring |
+| Password fill on a standalone host | Requires Keychain | Unavailable with file storage | Requires Secret Service |
+| System passkeys for arbitrary sites | Pending Apple approval and signed app tests | Windows Hello unverified | Unsupported |
+| Site permission controls | Electron host | Electron host | Electron host |
+| Open HTTP and HTTPS links sent to Solus by the OS | Packaged app, unverified | Unavailable | Unavailable |
+
+The desktop and web clients share the toolbar and shortcuts. On mobile,
+open the star for bookmarks and history. Open the tab menu for site
+permissions, sign-in and tab actions. Mobile can control imports on the
+host. Use desktop or web for HTML files. A streamed page uses the host's
+browser. It does not use the phone's passkeys.
+
+### Bookmarks and history
+
+Open **Bookmarks and history**. Select **Bookmark page**. Choose **Personal**
+or **Project**. You can edit the title, address, folder, description and
+favorite setting. Use a slash between folder names. Favorites appear first.
+A project bookmark appears in the project panel on desktop and web. The
+bookmark belongs to you on this host. Other members of a shared project do
+not get a copy. An agent in this project can request access to these links.
+Check the URL for private parameters before you save it.
+
+History and recently closed pages belong to one person, project folder and
+browser profile on a host. Solus keeps up to 5,000 distinct addresses and
+25 recently closed addresses per profile. It skips popups, private tabs,
+sign-in tabs and common authentication URLs. Other addresses can contain
+sensitive data. Select **History** and **Clear history** to remove both lists.
+Reopening a page loads its address again. It does not restore form contents.
+
+### Import bookmarks
+
+1. As the machine owner, open **Import and sync**. On mobile, select
+   **Imported** first. Select a browser profile on the host.
+2. Select **Copy to personal bookmarks** for a single import. Existing
+   personal bookmarks with the same URL keep their details.
+3. To follow changes instead, select **Keep a read-only copy in sync**.
+   Solus follows one profile at a time. Edit the originals in that browser.
+   Solus reads the source again when it changes and when you reopen the
+   library after a host restart. **Refresh** retries the import.
+4. Select **Disconnect and remove copy** to stop updates and delete the
+   synced copy. The original bookmarks and one-time imports stay in place.
+
+If the host cannot read the profile, export bookmarks as HTML in the source
+browser. Select **Import bookmarks from HTML** in Solus. To export from
+Solus, select a bookmark collection and **Export HTML**. Import accepts
+HTTP and HTTPS addresses with no embedded credentials. It keeps one entry
+per URL in each collection. The limits are 20,000 entries per import,
+16 MB for a Chrome, Edge or Safari file, and 1 MB for HTML. The import
+does not copy saved passwords or change the source browser.
+
+### Password autofill
+
+1. Open the HTTPS sign-in page. Choose the key icon or **Sign in privately**.
+   Solus opens a separate tab in the same browser profile. The sign-in tab
+   starts a fresh copy of the page. It does not copy unsent form data.
+2. Select **Passwords** and check the site address. Enter a username and
+   password and select **Save login**, or link an item with a password field
+   from the Solus Vault. A linked 1Password item needs a working Vault
+   connection. For a new account, **Generate and fill** saves the generated
+   login before the site accepts it.
+3. Select **Fill** for the account. Review and submit the form yourself.
+   For a two-step login, select the account again at the password step.
+4. Close all sign-in tabs when done. Reload the original page to use the
+   new session. Browser tools for that profile can use the session again.
+
+Fill requires an explicit selection. It supports visible fields in the
+main document at the saved HTTPS origin, including the port. It skips
+cross-origin form actions. It does not inspect embedded frames or closed
+shadow roots. Sites can read the fields you fill. Solus does not collect
+passwords on form submission. To update a password, save the same username
+again. Remove a login or choose **Never save on this site** in **Passwords**.
+This setting does not delete existing logins.
+
+The machine owner controls saved logins. The host stores them in its
+protected secret store, separate from project bookmarks. Solus refuses
+file-only storage and the Linux basic text backend. Deleting a custom
+profile removes its browser logins, history and site data. Linked Vault
+items stay in the Vault. **Clear browser data** signs out of sites and
+keeps saved logins and history.
+
+Sign-in tabs have no browser agent access, capture, recording or DevTools.
+A private tab uses temporary site storage and skips history and saved logins.
+Close its related tabs to discard the site data. Bookmarks you save and
+files you download can remain. These controls apply to the Solus browser
+tools. Use a trusted host and a trusted connection.
+
+### Shortcuts
+
+Use Command on macOS or Ctrl on Windows and Linux while the browser pane
+has focus.
+
+| Key with Command or Ctrl | Action |
+| --- | --- |
+| L | Edit the address. Use the arrow keys and Enter to choose a suggestion. |
+| D | Save a bookmark |
+| Y | Open history |
+| T | Open a browser tab |
+| Shift+T | Reopen the last closed address |
+| F | Find text. Use Enter for next and Shift+Enter for previous. |
+| Shift+R | Reload without the cache |
+
+### Agent tools
+
+Claude and Codex use the same browser tools. The host limits page actions
+to the person who owns the page.
+
+| Tool | Access |
+| --- | --- |
+| `browser_capabilities` | Check the host and browser features. |
+| `browser_tabs`, `browser_profiles` | Search ordinary tabs and list the profiles for a page. |
+| `browser_bookmarks` | Request approval to list, search, save or remove bookmarks in the current project. |
+| `browser_history` | Request approval to search a page's profile. Returns at most ten matches. |
+| `browser_find` | Find text on the current page. |
+| `browser_downloads`, `browser_permissions` | Inspect completed download details or site decisions. |
+| `browser_authenticate` | Request approval to open a sign-in tab for the user. The result contains no login fields. |
+
+### Passkey release checks
+
+Solus uses system prompts. On macOS the organization's Apple Developer
+Account Holder must [request the browser passkey entitlement](https://developer.apple.com/contact/request/macos-browsers-passkeys/)
+for `com.solus.app`. After approval, add the
+[managed entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential)
+to the main app signature. Embed the matching provisioning profile.
+The packaged app checks for the profile and signed entitlement before it
+configures [Electron platform passkeys](https://www.electronjs.org/docs/latest/api/app#appconfigurewebauthnoptions-macos).
+
+Electron documents support for associated domains. Test registration,
+sign-in, cancellation and denied access on an unrelated site before
+claiming browser-wide support. Apple approval alone does not verify that
+Electron uses the browser authorization API. Check Windows Hello on a
+Windows host separately. A headless host has no supported system prompt.
+
+## Select menus in streamed browser tabs
 
 Click or tap a native single-choice dropdown in an interactive streamed tab.
 Desktop and web show the choices next to the control. The mobile browser and

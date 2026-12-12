@@ -26,6 +26,7 @@ export const member_projects = host.memberProjects.sqlite
 export const vault_items = host.vaultItems.sqlite
 export const automations = host.automations.sqlite
 export const automation_runs = host.automationRuns.sqlite
+export const browser_library = host.browserLibrary.sqlite
 export const browser_profiles = host.browserProfiles.sqlite
 export const integration = host.integration.sqlite
 export const integration_connection = host.integrationConnection.sqlite
