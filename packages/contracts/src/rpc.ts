@@ -558,6 +558,7 @@ export const RPC_INVOKE_METHODS = [
   'prGenerateGuides',
   'prMerge',
   'prEnableAutoMerge',
+  'prSetMergeQueue',
   'prDisableAutoMerge',
   'prUpdateBranch',
   'prRevert',

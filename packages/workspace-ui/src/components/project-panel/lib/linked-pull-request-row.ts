@@ -65,6 +65,7 @@ export function checksPopover(summary: PrChecksSummary | undefined): ChecksPopov
 export function nextMoveLabel(kind: MergeAction['kind']): string {
   switch (kind) {
     case 'merge': return 'Merge'
+    case 'enqueue': return 'Queue'
     case 'enable-auto-merge': return 'Auto-merge'
     case 'mark-ready': return 'Ready'
     case 'resolve-conflicts': return 'Resolve'

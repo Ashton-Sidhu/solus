@@ -52,6 +52,10 @@ export class PullRequestActions {
     return result
   }
 
+  setMergeQueue(ref: PullRequestRef, action: 'enqueue' | 'dequeue', headSha: string): Promise<PullRequest> {
+    return this.write(ref, 'merge', true, (api, { pr }) => api.prSetMergeQueue(pr, action, headSha))
+  }
+
   enableAutoMerge(ref: PullRequestRef, method: MergeMethod, expectedHeadSha: string): Promise<PullRequest> {
     return this.write(ref, 'auto-merge', false, (api, { pr }) => api.prEnableAutoMerge(pr, method, expectedHeadSha))
   }

@@ -38,6 +38,9 @@ export function withBranchRules(row: Contracts.PullRequest, held: Contracts.Pull
   delete capabilities.defaultMergeMethod
   if (held.capabilities.defaultMergeMethod) capabilities.defaultMergeMethod = held.capabilities.defaultMergeMethod
   const merged: Contracts.PullRequest = { ...row, capabilities, requiredApprovingReviewCount: held.requiredApprovingReviewCount }
+  if (row.viewerApproval === undefined && row.headSha === held.headSha && row.viewer === held.viewer && row.updatedAt === held.updatedAt) {
+    merged.viewerApproval = held.viewerApproval
+  }
   if (row.reactions === undefined && held.reactions) merged.reactions = held.reactions
   return merged
 }
@@ -107,7 +110,7 @@ export class PullRequest {
 
   seed(detail: Contracts.PullRequest): void {
     const held = this.pullRequestField.seed(withBranchRules(detail, this.pullRequestField.peek()))
-    if (held.requiredApprovingReviewCount === undefined) this.pullRequestField.clear()
+    if (held.requiredApprovingReviewCount === undefined || held.viewerApproval === undefined) this.pullRequestField.clear()
     this.onRead({ kind: 'pull-request', pullRequest: detail })
   }
 

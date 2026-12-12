@@ -52,6 +52,8 @@
   import PrOverflowMenu from "./PrOverflowMenu.svelte";
   import PrViewTabs from "./PrViewTabs.svelte";
   import PrReviewButton from "./PrReviewButton.svelte";
+  import { viewerMayApprove } from "@solus/contracts/pull-request-merge";
+  import PrApproveAction from "./PrApproveAction.svelte";
   import PrActionCapsule from "./PrActionCapsule.svelte";
   import { mergeReadiness, type MergeAction } from "./lib/merge-readiness";
   import { readsPendingWorkflowRuns } from "./lib/workflow-approval";
@@ -765,6 +767,21 @@
 {/snippet}
 
 {#snippet reviewActions()}
+  {#if reviewDetail && pr && pr.number === reviewDetail.number && pr.headSha === reviewDetail.headSha && reviewDrafts.ready && viewerMayApprove(reviewDetail) && reviewDetail.canWriteGit}
+    {@const hasDraft = reviewDrafts.drafts.length > 0 || !!reviewDrafts.summary.trim()}
+    {#key JSON.stringify([serverId, reviewDetail.url, reviewDetail.viewer, reviewDetail.viewerApproval, pr.headSha, hasDraft])}
+      <PrApproveAction
+        detail={reviewDetail}
+        baseSha={pr.baseSha}
+        {hasDraft}
+        finishReview={() => {
+          submitEvent = "COMMENT";
+          showSubmit = true;
+        }}
+        onSubmitted={onReviewSubmitted}
+      />
+    {/key}
+  {/if}
   {@render reviewButton()}
   <PrStackMenu pullRequest={reviewDetail} {serverId} {projectCtx} onOpen={onOpenPullRequest} />
 {/snippet}

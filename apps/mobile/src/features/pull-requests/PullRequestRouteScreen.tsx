@@ -84,6 +84,7 @@ import {
   PullRequestBranchRow,
   PullRequestReviewersRow,
 } from "./PullRequestStatusRows";
+import { PullRequestApproveAction } from "./PullRequestApproveAction";
 import { PullRequestMergeControls } from "./PullRequestMergeControls";
 import { PullRequestStackCard } from "./PullRequestStackCard";
 import { PullRequestOverviewLoading } from "./PullRequestOverviewLoading";
@@ -153,6 +154,7 @@ function PullRequestIdentity(props: { readonly screen: PullRequestScreen }) {
     <View className="gap-3">
       <View className="flex-row flex-wrap items-center gap-2">
         <PullRequestStatusMenu screen={props.screen} />
+        <PullRequestApproveAction screen={props.screen} />
         <PullRequestDiffStats additions={pr.additions} deletions={pr.deletions} compact />
         {pr.changedFiles !== null ? (
           <Text className="text-2xs text-foreground-muted">

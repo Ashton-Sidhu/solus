@@ -27,7 +27,7 @@ export interface StackMergePlan {
 }
 
 export function stackMergePlan(detail: PullRequest, stack: PrStack | null): StackMergePlan | null {
-  if (detail.stack === null || !stack || detail.state !== 'open' || !prActionAllowed(detail, 'merge-stack')) return null
+  if (detail.mergeQueue?.entry || detail.stack === null || !stack || detail.state !== 'open' || !prActionAllowed(detail, 'merge-stack')) return null
   const position = stackPosition(stack, detail.number)
   if (position === 0) return null
   const layers = stack.layers.slice(0, position).filter((layer) => layer.state === 'open')

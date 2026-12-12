@@ -1,6 +1,7 @@
 import { hasMergeConflicts } from "@solus-mobile/features/prs/lib/pull-request-permissions";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { settle } from "@solus-mobile/lib/settle";
+import { queueAction } from "@solus/contracts/pull-request-merge";
 import type { PrMergeMethod } from "@solus/contracts/providers";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -247,6 +248,18 @@ export function PullRequestMergeControls({ screen }: { readonly screen: PullRequ
       },
     ]);
   };
+  const entry = pr.mergeQueue?.entry;
+  if (pr.state === "open" && (entry || (pr.mergeQueue?.required && !pr.draft && !stack))) {
+    return (
+      <PullRequestQueueControls
+        screen={screen}
+        canMergeSingle={canMergeSingle}
+        reason={reason}
+        retryStack={stackFailed && stackActions}
+        onAutoMerge={canAutoMerge ? () => confirm(autoAction) : undefined}
+      />
+    );
+  }
   return (
     <View className="gap-2 border-t border-border-subtle p-3">
       <SplitButton
@@ -330,6 +343,68 @@ export function PullRequestMergeControls({ screen }: { readonly screen: PullRequ
             void solus.pullRequests.details.refresh(solus.pullRequests.detailKey(target))
           }
         />
+      ) : null}
+    </View>
+  );
+}
+
+function PullRequestQueueControls({
+  screen, canMergeSingle, reason, retryStack, onAutoMerge,
+}: {
+  screen: PullRequestScreen;
+  canMergeSingle: boolean;
+  reason: string | null | undefined;
+  retryStack: boolean;
+  onAutoMerge?: () => void;
+}) {
+  const { target, permissions, action: { running } } = screen;
+  const pr = screen.detail.overview.pullRequest;
+  const entry = pr.mergeQueue?.entry;
+  const gt = useGT();
+  const m = useMessages();
+  const busy = running === "merge" || running === "auto-merge";
+  const change = permissions.connected ? queueAction(pr) : null;
+  const enqueue = change === "enqueue" && canMergeSingle;
+  const label = entry ? gt("Remove from queue") : gt("Add to merge queue");
+  const updateQueue = async () => {
+    if (!change || solus.pullRequestActions.runningOf(target)) return;
+    const result = await settle(() => solus.pullRequestActions.setMergeQueue(target, change, pr.headSha));
+    if (!result.ok) Dialog.alert(gt("Couldn't change the merge queue"), errorDisplayMessage(result.error, m) ?? gt("Try again."));
+  };
+  return (
+    <View className="gap-2 border-t border-border-subtle p-3">
+      {entry ? (
+        <Text className="px-1 text-sm font-t3-medium">
+          {entry.position === null ? gt("In merge queue") : gt("Queued (#{position})", { position: entry.position })}
+        </Text>
+      ) : null}
+      {enqueue || change === "dequeue" ? (
+        <Button
+          label={label}
+          tone={enqueue ? "primary" : "secondary"}
+          fullWidth
+          loading={busy}
+          disabled={running !== null}
+          onPress={() => Dialog.alert(
+            enqueue ? gt("Add to merge queue?") : gt("Remove from queue?"),
+            gt("Pull request #{number} at {sha}", { number: pr.number, sha: pr.headSha.slice(0, 7) }),
+            [{ text: gt("Cancel"), style: "cancel" }, { text: label, onPress: () => void updateQueue() }],
+          )}
+        />
+      ) : !entry ? (
+        <Text className="px-1 text-xs text-foreground-muted">
+          {pr.autoMergeEnabled ? gt("Auto-merge pending") : reason ?? gt("Waiting for merge requirements")}
+        </Text>
+      ) : null}
+      {!entry && onAutoMerge && !enqueue ? (
+        <Button
+          label={pr.autoMergeEnabled ? gt("Disable auto-merge") : gt("Enable auto-merge")}
+          fullWidth
+          onPress={onAutoMerge}
+        />
+      ) : null}
+      {!entry && retryStack ? (
+        <Button label={gt("Retry stack lookup")} tone="text" onPress={() => void solus.pullRequests.details.refresh(solus.pullRequests.detailKey(target))} />
       ) : null}
     </View>
   );

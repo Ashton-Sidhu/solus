@@ -13,6 +13,7 @@ export class PullRequestReviewDrafts {
   saveError: string | null = null
   private readonly drafts = new Map<string, ReviewDraft>()
   private readonly loads = new Map<string, Promise<void>>()
+  private readonly loaded = new Set<string>()
   private readonly edited = new Set<string>()
   private writes: Promise<void> = Promise.resolve()
 
@@ -23,15 +24,22 @@ export class PullRequestReviewDrafts {
 
   draftOf = (ref: PullRequestRef): ReviewDraft => this.drafts.get(detailKey(ref)) ?? EMPTY_REVIEW_DRAFT
 
+  isLoaded(ref: PullRequestRef): boolean {
+    return this.loaded.has(detailKey(ref))
+  }
+
   load(ref: PullRequestRef): Promise<void> {
     const key = detailKey(ref)
     let loading = this.loads.get(key)
     if (!loading) {
       loading = this.cache.readDraft<ReviewDraft>(ref.hostId, draftCacheKey(ref)).then((kept) => {
-        if (!kept || this.edited.has(key)) return
-        this.drafts.set(key, { ...EMPTY_REVIEW_DRAFT, ...kept })
+        if (this.loads.get(key) !== loading) return
+        this.loaded.add(key)
+        if (kept && !this.edited.has(key)) this.drafts.set(key, { ...EMPTY_REVIEW_DRAFT, ...kept })
         this.changes.notify()
-      }, () => undefined)
+      }, () => {
+        if (this.loads.get(key) === loading) this.loads.delete(key)
+      })
       this.loads.set(key, loading)
     }
     return loading
@@ -81,6 +89,7 @@ export class PullRequestReviewDrafts {
 
   forgetHost(hostId: string): void {
     for (const key of Array.from(this.drafts.keys())) if (key.startsWith(`${hostId}\u0000`)) this.drafts.delete(key)
+    for (const key of Array.from(this.loaded)) if (key.startsWith(`${hostId}\u0000`)) this.loaded.delete(key)
     for (const key of Array.from(this.loads.keys())) if (key.startsWith(`${hostId}\u0000`)) this.loads.delete(key)
     for (const key of Array.from(this.edited)) if (key.startsWith(`${hostId}\u0000`)) this.edited.delete(key)
     this.changes.notify()

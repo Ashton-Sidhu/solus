@@ -174,6 +174,7 @@ const PERMISSION_OF_METHOD = {
   prUnresolveThread: 'host.git.write',
   prMerge: 'host.git.write',
   prEnableAutoMerge: 'host.git.write',
+  prSetMergeQueue: 'host.git.write',
   prDisableAutoMerge: 'host.git.write',
   prUpdateBranch: 'host.git.write',
   prRevert: 'host.git.write',
