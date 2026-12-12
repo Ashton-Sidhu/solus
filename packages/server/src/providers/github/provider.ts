@@ -70,6 +70,7 @@ import {
   AUTO_MERGE_REFUSAL_HINT,
   disableGithubAutoMerge,
   enableGithubAutoMerge,
+  setGithubMergeQueue,
   githubAutoMergeMethod,
   githubPullRequestAccessFor,
   githubWriteRefusal,
@@ -1226,6 +1227,15 @@ export class GitHubProvider implements ReviewProvider {
     }
   }
 
+  async setMergeQueue(repo: RepoRef, number: number, action: 'enqueue' | 'dequeue', expectedHeadSha: string): Promise<PullRequest> {
+    try {
+      return await this.writeMergeSettings('set_merge_queue', repo, number, (client, nodeId) =>
+        setGithubMergeQueue(client, nodeId, action, expectedHeadSha), expectedHeadSha)
+    } catch (err) {
+      throw githubWriteRefusal(err, 'GitHub could not change the merge queue', 'Refresh the pull request and check its merge requirements.')
+    }
+  }
+
   async enablePullRequestAutoMerge(
     repo: RepoRef,
     number: number,
@@ -1233,7 +1243,7 @@ export class GitHubProvider implements ReviewProvider {
     expectedHeadSha: string,
   ): Promise<PullRequest> {
     try {
-      return await this.writeAutoMerge('enable_pull_request_auto_merge', repo, number, (client, nodeId) =>
+      return await this.writeMergeSettings('enable_pull_request_auto_merge', repo, number, (client, nodeId) =>
         enableGithubAutoMerge(client, nodeId, method, expectedHeadSha))
     } catch (err) {
       throw githubWriteRefusal(err, 'GitHub could not turn on auto-merge', AUTO_MERGE_REFUSAL_HINT)
@@ -1242,7 +1252,7 @@ export class GitHubProvider implements ReviewProvider {
 
   async disablePullRequestAutoMerge(repo: RepoRef, number: number, stackNumber?: number): Promise<PullRequest> {
     try {
-      return await this.writeAutoMerge('disable_pull_request_auto_merge', repo, number, async (client, nodeId) => {
+      return await this.writeMergeSettings('disable_pull_request_auto_merge', repo, number, async (client, nodeId) => {
         if (stackNumber !== undefined) {
           if (repo.host !== 'github.com') throw new GithubStackMergeRefusal('This code host cannot auto-merge a stack.')
           const stack = await readPullRequestStack(client, repo, number)
@@ -1342,15 +1352,17 @@ export class GitHubProvider implements ReviewProvider {
     }
   }
 
-  private writeAutoMerge(
+  private writeMergeSettings(
     operation: string,
     repo: RepoRef,
     number: number,
     write: (client: GitHubClient, nodeId: string) => Promise<PrAutoMergeUpdate>,
+    expectedHeadSha?: string,
   ): Promise<PullRequest> {
     return this.withClient(operation, repo.host, async (client) => {
       const { data: raw } = await client.rest.pulls.get({ owner: repo.owner, repo: repo.repo, pull_number: number })
       if (!raw.node_id) throw new Error('GitHub did not return the pull request node ID.')
+      if (expectedHeadSha && expectedHeadSha !== raw.head.sha) throw new Error('This pull request changed. Refresh before changing its merge queue.')
       const current = toPullRequest(raw, repo, await accessFor(client, repo, raw.user?.login ?? ''))
       return { ...current, ...(await write(client, raw.node_id)) }
     })

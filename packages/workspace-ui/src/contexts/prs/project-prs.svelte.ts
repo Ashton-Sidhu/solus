@@ -169,6 +169,7 @@ export class ProjectPrs {
       item.updatedAt = source.updatedAt
       item.headSha = source.headSha
       item.labels = source.labels
+      if (source.mergeQueue !== undefined) item.mergeQueue = source.mergeQueue
     }
     for (const page of this.mirrors.list.values('')) patch(page.items)
     patch(this.items)

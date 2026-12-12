@@ -468,6 +468,7 @@ export const RPC_PLANES = {
   prGenerateGuides: 'execution',
   prMerge: 'collaboration',
   prEnableAutoMerge: 'collaboration',
+  prSetMergeQueue: 'collaboration',
   prDisableAutoMerge: 'collaboration',
   prUpdateBranch: 'collaboration',
   prRevert: 'collaboration',

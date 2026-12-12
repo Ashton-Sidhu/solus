@@ -1,4 +1,5 @@
 import type { PullRequest } from '@solus/contracts/providers'
+import { queueAction } from '@solus/contracts/pull-request-merge'
 import type { MergeMethod } from '@solus/contracts/types'
 import { MERGE_METHOD_OPTIONS, defaultMergeMethod } from './merge-method'
 import {
@@ -24,6 +25,7 @@ export interface PrPrimaryAction {
 
 export interface PrPrimaryMenu {
   methods: MergeMethod[]
+  dequeue: boolean
   mergeNow: boolean
   enableAutoMerge: boolean
   disableAutoMerge: boolean
@@ -45,6 +47,7 @@ export function pickedMethod(detail: PullRequest, picked: MergeMethod | null): M
 }
 
 const MOVE_TITLES = {
+  enqueue: 'Add this pull request to the merge queue',
   merge: 'Merge this pull request now',
   'enable-auto-merge': 'Turn on auto-merge',
   'mark-ready': 'Mark the pull request ready for review',
@@ -55,6 +58,7 @@ const MOVE_TITLES = {
 } satisfies { [Kind in MergeAction['kind']]: string }
 
 const MOVE_SHORT = {
+  enqueue: 'Queue',
   merge: 'Merge',
   'enable-auto-merge': 'Auto-merge',
   'mark-ready': 'Mark ready',
@@ -65,6 +69,7 @@ const MOVE_SHORT = {
 } satisfies { [Kind in MergeAction['kind']]: string }
 
 const MOVE_GLYPH = {
+  enqueue: 'merge',
   merge: 'merge',
   'enable-auto-merge': 'auto-merge',
   'mark-ready': 'ready',
@@ -92,7 +97,7 @@ export function prPrimaryAction(
       label: move.label,
       short: MOVE_SHORT[move.kind],
       glyph: MOVE_GLYPH[move.kind],
-      tone: move.kind === 'resolve-conflicts' ? 'negative' : move.kind === 'merge' ? 'positive' : 'primary',
+      tone: move.kind === 'resolve-conflicts' ? 'negative' : move.kind === 'merge' || move.kind === 'enqueue' ? 'positive' : 'primary',
       title: MOVE_TITLES[move.kind],
     }
   }
@@ -122,6 +127,7 @@ export function prPrimaryMenu(detail: PullRequest, action: PrPrimaryAction): PrP
   const choosesMethod = action.move?.kind === 'merge' || action.move?.kind === 'enable-auto-merge'
   return {
     methods: choosesMethod && detail.capabilities.mergeMethods.length > 1 ? detail.capabilities.mergeMethods : [],
+    dequeue: queueAction(detail) === 'dequeue',
     mergeNow: host.mergeNow,
     enableAutoMerge: host.enableAutoMerge,
     disableAutoMerge: host.disableAutoMerge,
@@ -130,5 +136,5 @@ export function prPrimaryMenu(detail: PullRequest, action: PrPrimaryAction): PrP
 }
 
 export function hasPrimaryMenuItems(menu: PrPrimaryMenu): boolean {
-  return menu.methods.length > 0 || menu.mergeNow || menu.enableAutoMerge || menu.disableAutoMerge
+  return menu.dequeue || menu.methods.length > 0 || menu.mergeNow || menu.enableAutoMerge || menu.disableAutoMerge
 }

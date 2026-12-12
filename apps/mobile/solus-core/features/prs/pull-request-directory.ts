@@ -500,7 +500,19 @@ export class PullRequestDirectory {
       const isNewer = pr !== undefined && isNotOlder(pr, shown)
       if (!isNewer && !summary) return detail
       const next = { ...detail }
-      if (isNewer) next.overview = { ...detail.overview, pullRequest: pr.reactions === undefined && shown.reactions ? { ...pr, reactions: shown.reactions } : pr }
+      if (isNewer) {
+        const sameHead = shown.headSha === pr.headSha && shown.baseRef === pr.baseRef
+        next.overview = {
+          ...detail.overview,
+          pullRequest: {
+            ...pr,
+            reactions: pr.reactions ?? shown.reactions,
+            ...(sameHead && pr.viewer === shown.viewer && pr.viewerApproval === undefined && { viewerApproval: shown.viewerApproval }),
+            ...(sameHead && pr.mergeQueue === undefined && { mergeQueue: shown.mergeQueue }),
+            ...(sameHead && pr.mergeStateStatus === null && { mergeStateStatus: shown.mergeStateStatus }),
+          },
+        }
+      }
       if (summary) {
         next.checks = summary
         next.missing = detail.missing.filter((part) => part !== 'checks')

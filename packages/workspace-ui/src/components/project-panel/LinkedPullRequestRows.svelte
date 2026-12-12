@@ -19,6 +19,7 @@
   import { onDestroy, untrack } from "svelte";
   import type { HostApi } from "@solus/client-core/host-api";
   import { localApi } from "@solus/client-core/local-api";
+  import { queueAction } from "@solus/contracts/pull-request-merge";
   import type { SessionPullRequestLink } from "@solus/contracts/session-pull-requests";
   import { projectScopeOf, type IpcContext, type MergeMethod } from "@solus/contracts/types";
   import { getPullRequestsContext, getWorkspaceContext } from "../../contexts";
@@ -127,7 +128,7 @@
       (readiness?.action?.kind === "fix-checks" ||
         readiness?.action?.kind === "resolve-conflicts"),
   );
-  const primary = $derived(handoffNeedsCheckout ? null : (readiness?.action ?? null));
+  const primary = $derived(handoffNeedsCheckout || (readiness?.action?.kind === "enqueue" && !detail?.canWriteGit) ? null : (readiness?.action ?? null));
   const blockerNote = $derived(
     handoffNeedsCheckout
       ? `Open a checkout of ${otherRepository} to hand this to an agent.`
@@ -273,6 +274,21 @@
     }
   }
 
+  async function changeMergeQueue(action: "enqueue" | "dequeue") {
+    if (!detail || merging || !detail.canWriteGit || queueAction(detail) !== action) return;
+    merging = true;
+    try {
+      await detail.setMergeQueue(action);
+    } catch (error) {
+      toasts.error("Couldn't change the merge queue", {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      merging = false;
+      requestInputFocus();
+    }
+  }
+
   async function enableAutoMerge(method: MergeMethod) {
     if (!detail || merging) return;
     merging = true;
@@ -346,6 +362,7 @@
   function runNextMove() {
     if (!primary || merging || merged) return;
     if (primary.kind === "merge") void merge(primary.method);
+    else if (primary.kind === "enqueue") void changeMergeQueue("enqueue");
     else if (primary.kind === "enable-auto-merge") void enableAutoMerge(primary.method);
     else if (primary.kind === "mark-ready") void markReady();
     else if (primary.kind === "resolve-conflicts") resolveConflicts();
@@ -533,6 +550,11 @@
       requestInputFocus();
     }}
   >
+    {#if detail?.canWriteGit && queueAction(detail) === "dequeue"}
+      <DropdownMenu.Item disabled={merging} onSelect={() => void changeMergeQueue("dequeue")}>
+        Remove from queue
+      </DropdownMenu.Item>
+    {/if}
     <DropdownMenu.Item onSelect={openInSolus}>
       <PanelRightIcon />
       <span class="min-w-0 flex-1 truncate">Open in Solus</span>

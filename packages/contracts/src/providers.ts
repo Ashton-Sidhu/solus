@@ -167,6 +167,11 @@ export interface PullRequest {
   reviewAttention?: 'requested' | 'assigned'
   needsMyReview?: boolean
   reviewStatus?: 'approved' | 'changes-requested' | 'review-required' | 'no-reviews' | 'reviewed'
+  viewerApproval?: 'available' | 'approved' | null
+  mergeQueue?: {
+    required: boolean
+    entry: { position: number | null; state: string | null } | null
+  }
   autoMergeEnabled?: boolean
   autoMergeMethod?: PrMergeMethod
   stack?: PrStackMembership | null

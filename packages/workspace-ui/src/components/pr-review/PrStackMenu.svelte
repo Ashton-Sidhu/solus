@@ -58,7 +58,7 @@
     && !pullRequest.autoMergeEnabled && !!pullRequest.capabilities.mergeMethods.length
     && !stack?.layers.slice(0, position).some((layer) => layer.state === "closed" || (layer.state === "open" && layer.draft))
     && prActionAllowed(pullRequest, "enable-stack-auto-merge"));
-  const canCancel = $derived(!!pullRequest && pullRequest.state === "open" && pullRequest.autoMergeEnabled
+  const canCancel = $derived(!!pullRequest && pullRequest.state === "open" && !pullRequest.mergeQueue?.entry && pullRequest.autoMergeEnabled
     && prActionAllowed(pullRequest, "disable-stack-auto-merge"));
 
   function confirmMerge(auto: boolean) {

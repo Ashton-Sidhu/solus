@@ -1,3 +1,4 @@
+import { queueAction } from '@solus/contracts/pull-request-merge'
 import { z } from 'zod'
 import { changePrReaction } from '../../providers/github/pr-social'
 import { createLogger } from '../../logger'
@@ -534,6 +535,7 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
       if (detail.headSha !== expectedHeadSha) {
         throw new Error('This pull request changed. Refresh it before merging.')
       }
+      if (detail.mergeQueue?.required || detail.mergeQueue?.entry) throw new Error('Open this pull request to manage its merge queue.')
       if (!detail.viewerPermissions.actions.includes('merge')) throw new Error('You do not have permission to merge this pull request.')
       if (!detail.capabilities.mergeMethods.includes(method)) throw new Error(`The repository does not allow ${method} merges.`)
       const result = await provider.review.mergePullRequest(repo, number, method, expectedHeadSha)
@@ -777,6 +779,18 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     })
   })
 
+  server.register('prSetMergeQueue', async ([ref, action, expectedHeadSha], { principal }) => {
+    return writePullRequest({ principal, resources: deps.resources }, ref, async ({ repo, provider, pullRequest }) => {
+      const current = await pullRequest.readFresh()
+      if (!provider.review.setMergeQueue || !action || current.headSha !== expectedHeadSha || queueAction(current) !== action) {
+        throw new Error('The merge queue action is unavailable. Refresh the pull request and check your permissions.')
+      }
+      const updated = await provider.review.setMergeQueue(repo, ref.number, action, expectedHeadSha)
+      await deps.prSync.apply({ repo, provider }, updated)
+      return updated
+    })
+  })
+
   server.register('prEnableAutoMerge', async (args, handlerCtx) => {
     const [ref, method, expectedHeadSha] = args
     const { number } = ref
@@ -786,6 +800,7 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
         throw new Error('This pull request changed. Refresh it before turning on auto-merge.')
       }
       if (current.state !== 'open' || current.draft) throw new Error('Only an open pull request that is ready for review can merge on its own.')
+      if (current.mergeQueue?.entry) throw new Error('This pull request is already in the merge queue.')
       if (current.mergeStateStatus && ['clean', 'unstable', 'has_hooks'].includes(current.mergeStateStatus)) {
         throw new Error('This pull request can merge now, so auto-merge has nothing to wait for. Merge it instead.')
       }
@@ -803,6 +818,12 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     const { number } = ref
     return writePullRequest({ principal, resources: deps.resources }, ref, async ({ repo, provider, pullRequest }) => {
       const current = await pullRequest.readFresh()
+      if (stackNumber === undefined && current.mergeQueue?.entry) {
+        if (queueAction(current) !== 'dequeue' || !provider.review.setMergeQueue) throw new Error('You cannot remove this pull request from the merge queue.')
+        const removed = await provider.review.setMergeQueue(repo, number, 'dequeue', current.headSha)
+        await deps.prSync.apply({ repo, provider }, removed)
+        return removed
+      }
       const action = stackNumber === undefined ? 'disable-auto-merge' : 'disable-stack-auto-merge'
       if (stackNumber !== undefined && (current.state !== 'open' || !current.autoMergeEnabled || !current.capabilities.actions.includes(action))) {
         throw new Error('Stack auto-merge is not active on this pull request.')
@@ -969,10 +990,11 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
         : review.event === 'REQUEST_CHANGES'
           ? 'request-changes'
           : 'comment'
-      if (!detail.viewerPermissions.reviewVerdicts.includes(verdict)) {
+      if (!detail.capabilities.reviewVerdicts.includes(verdict) || !detail.viewerPermissions.reviewVerdicts.includes(verdict)) {
         throw new Error('You do not have permission to submit this review verdict.')
       }
       if (review.event === 'APPROVE') {
+        if (detail.state !== 'open' || detail.draft) throw new Error('Only an open pull request that is ready for review can be approved.')
         const viewer = await provider.review.getViewer(repo)
         if (detail.author.toLowerCase() === viewer.toLowerCase()) {
           throw new Error("GitHub doesn't allow you to approve your own pull request")

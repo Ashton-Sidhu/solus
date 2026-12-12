@@ -714,6 +714,7 @@ export interface SolusAPI {
   prRefresh(repo: RepoRef): Promise<void>
   prMerge(pr: PrRef, method: MergeMethod, expectedHeadSha: string): Promise<PrMergeResult>
   prEnableAutoMerge(pr: PrRef, method: MergeMethod, expectedHeadSha: string): Promise<PullRequest>
+  prSetMergeQueue(pr: PrRef, action: 'enqueue' | 'dequeue', expectedHeadSha: string): Promise<PullRequest>
   prDisableAutoMerge(pr: PrRef): Promise<PullRequest>
   prUpdateBranch(pr: PrRef, expectedHeadSha: string): Promise<PullRequest>
   prRevert(pr: PrRef): Promise<PrRevertResult>
