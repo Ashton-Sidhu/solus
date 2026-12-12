@@ -1,3 +1,4 @@
+import { imagePixelSize } from '@solus/contracts/image-size'
 import { imageSizeFromFile } from 'image-size/fromFile'
 import { isInsideRoot } from '../../paths'
 import type { Actor } from '../../admission/actor'
@@ -73,12 +74,12 @@ export function audioAssetMime(assetId: string): string | null {
   return AUDIO_TYPES.find((candidate) => candidate.extension === extension)?.mime ?? null
 }
 
-async function sniffRasterImageMime(path: string): Promise<string | null> {
+async function readImageHeader(path: string): Promise<Buffer> {
   const handle = await open(path, 'r')
   try {
-    const head = Buffer.alloc(12)
+    const head = Buffer.alloc(32)
     const { bytesRead } = await handle.read(head, 0, head.length, 0)
-    return rasterImageMimeOf(head.subarray(0, bytesRead))
+    return head.subarray(0, bytesRead)
   } finally {
     await handle.close()
   }
@@ -212,6 +213,12 @@ export async function writeAssetFile(
 
 export async function imageFrame(target: string, mime: string | undefined) {
   if (!mime?.startsWith('image/')) return {}
+  if (mime === 'image/png' || mime === 'image/gif' || mime === 'image/webp') {
+    const header = await readImageHeader(target).catch(() => null)
+    if (!header) return {}
+    const imageDimensions = rasterImageMimeOf(header) === mime ? imagePixelSize(header) : null
+    if (imageDimensions) return { imageDimensions }
+  }
   const dimensions = await imageSizeFromFile(target).catch(() => undefined)
   if (!dimensions?.width || !dimensions.height) return {}
   const { width, height, orientation } = dimensions
@@ -250,7 +257,7 @@ export async function createAssetUrl(
   const mediaType = mediaTypeFor(target)
   let hostMime: string | undefined
   if (!assetId && !mediaType) {
-    hostMime = (await sniffRasterImageMime(target)) ?? undefined
+    hostMime = rasterImageMimeOf(await readImageHeader(target)) ?? undefined
     if (!hostMime) {
       const sessionId = ctx?.session.sessionId || ctx?.session.draftId
       const root = sessionId ? await realpath(attachmentsRoot()).catch(() => null) : null
@@ -297,7 +304,7 @@ export async function createSessionAttachmentUrl(
 ): Promise<AssetCreateUrlResult> {
   const { target, file } = await sessionUploadOf(sessionId, request.path, options.attachmentsDir ?? attachmentsRoot())
   const mediaType = request.download ? null : mediaTypeFor(target)
-  const sniffed = request.download || mediaType ? null : await sniffRasterImageMime(target)
+  const sniffed = request.download || mediaType ? null : rasterImageMimeOf(await readImageHeader(target))
   const mime = mediaType ? undefined : sniffed ?? 'application/octet-stream'
   return {
     ...signAssetUrl({

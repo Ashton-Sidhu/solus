@@ -42,6 +42,9 @@ function artifactLayoutOf(sizes: ArtifactMeasurements | undefined): ArtifactLayo
 
 export class ArtifactLayoutStore {
   private readonly cache = new Map<string, ArtifactMeasurements | null>()
+  private revision = 0
+
+  get layoutRevision(): number { return this.revision }
 
   constructor(private readonly resolveRoot: () => string = dataDir) {}
 
@@ -63,12 +66,13 @@ export class ArtifactLayoutStore {
     const cacheKey = `${root}\0${id}`
     const cached = this.cache.get(cacheKey)
     if (cached !== undefined) return cached ?? undefined
+    const revision = this.revision
     try {
       const parsed = measurements.parse(JSON.parse(await readFile(join(root, 'artifact-layout', id), 'utf8')))
-      this.cacheSet(cacheKey, parsed)
+      if (revision === this.revision) this.cacheSet(cacheKey, parsed)
       return parsed
     } catch {
-      this.cacheSet(cacheKey, null)
+      if (revision === this.revision) this.cacheSet(cacheKey, null)
       return undefined
     }
   }
@@ -133,6 +137,7 @@ export class ArtifactLayoutStore {
       await mkdir(directory, { recursive: true })
       await writeFile(temporary, JSON.stringify(validated), { mode: 0o600 })
       await rename(temporary, path)
+      this.revision++
       this.cacheSet(`${root}\0${id}`, validated)
     } finally {
       await rm(temporary, { force: true })

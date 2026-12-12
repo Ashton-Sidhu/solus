@@ -39,6 +39,7 @@
 
   interface Props {
     html?: string;
+    loadHtml?: () => Promise<void>;
     heightKey?: string;
     children?: Snippet;
     actions?: Snippet;
@@ -61,6 +62,7 @@
 
   let {
     html,
+    loadHtml,
     heightKey,
     children,
     actions,
@@ -127,7 +129,7 @@
   ));
   const frameHeight = $derived(storedHeight ?? contentHeight);
   $effect(() => {
-    if (!hasHeight && storedHeight === undefined && !isApp && html !== undefined && frameEl) return holdFrameHeight(frameEl);
+    if (!hasHeight && storedHeight === undefined && !isApp && (html !== undefined || loadHtml) && frameEl) return holdFrameHeight(frameEl);
   });
   let expanded = $state(false);
 
@@ -148,6 +150,10 @@
   let isNearViewport = $state(untrack(() => !lazy));
   let nativeWidth = $state(0);
   let avail = $state({ w: 0, h: 0 });
+
+  $effect(() => {
+    if (isNearViewport && loadHtml) void untrack(loadHtml);
+  });
 
   $effect(() => {
     if (isNearViewport) return;

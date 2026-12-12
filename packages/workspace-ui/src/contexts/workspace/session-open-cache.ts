@@ -21,8 +21,7 @@ export function canReusePaintedPage(
   if (!sameHistoryPage(seeded, loaded)) return false
   return !loaded.messages.some((row) =>
     row.role === 'tool'
-    && (row.toolInput?.includes('"html_path"')
-      || row.toolName?.endsWith('automation')
+    && (row.toolName?.endsWith('automation')
       || row.toolName?.endsWith('manage_automations')))
 }
 
@@ -35,11 +34,18 @@ function sameMessageCore(existing: Message, incoming: Message): boolean {
     && existing.toolStatus === incoming.toolStatus
 }
 
+function sameArtifactBody(existing: Message, incoming: Message): boolean {
+  if (!incoming.artifact?.historyHtml) return existing.artifact?.html === incoming.artifact?.html
+  return existing.artifact?.kind === 'html' && !!incoming.workRef?.contentVersion
+    && existing.workRef?.workId === incoming.workRef.workId
+    && existing.workRef?.contentVersion === incoming.workRef.contentVersion
+}
+
 function sameMessageAttachments(existing: Message, incoming: Message): boolean {
   return existing.activity?.id === incoming.activity?.id
     && existing.workRef?.workId === incoming.workRef?.workId
     && existing.workRef?.contentVersion === incoming.workRef?.contentVersion
-    && existing.artifact?.html === incoming.artifact?.html
+    && sameArtifactBody(existing, incoming)
     && existing.automationRef?.automationId === incoming.automationRef?.automationId
 }
 
@@ -49,7 +55,7 @@ function sameMessagePrefixItem(existing: Message, incoming: Message): boolean {
 
 function patchMessageEnrichments(existing: Message, next: Message): boolean {
   let changed = false
-  if (existing.artifact?.html !== next.artifact?.html) {
+  if (!sameArtifactBody(existing, next)) {
     existing.artifact = next.artifact
     changed = true
   }

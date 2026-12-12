@@ -57,12 +57,12 @@ export async function prepareHistoryPageResponse(input: {
   const { manifests, providerKey, request, cursorAt, source, activity, projectSource, exchangeProgress, localImages } = input
   const readsLocalImages = !!request.replyLayout && !!localImages
   const startedAt = performance.now()
-  const hasRender = !!request.replyLayout && hasHtmlRenderFence(source.messages)
-  const key = !hasRender && request.knownHistoryBlocks
+  const layoutRevision = artifactLayoutStore.layoutRevision
+  const key = request.knownHistoryBlocks
     ? manifests.sourceKey(manifestNamespace(providerKey, request, readsLocalImages), request.sessionId, !!request.deferArtifactHtml, cursorAt, source, activity)
     : null
   if (key && request.knownHistoryBlocks) {
-    const resumed = manifests.resume(key, request.knownHistoryBlocks)
+    const resumed = manifests.resume(key, request.knownHistoryBlocks, layoutRevision)
     if (resumed) {
       return {
         result: resumed,
@@ -90,15 +90,15 @@ export async function prepareHistoryPageResponse(input: {
     ...(source.turnDiffs !== undefined && { turnDiffs: source.turnDiffs }),
   }
   if (request.promptFiles) full.messages = projectPromptFiles(full.messages)
-  if (hasRender) full.messages = await artifactLayoutStore.withReplyHtmlLayouts(full.messages)
+  if (request.replyLayout && hasHtmlRenderFence(source.messages)) full.messages = await artifactLayoutStore.withReplyHtmlLayouts(full.messages)
   if (request.replyLayout) full.messages = await artifactLayoutStore.withArtifactLayouts(full.messages)
   if (readsLocalImages) full.messages = await withReplyImageSizes(full.messages, localImages.projectPath)
   if (request.turnItems) full.messages = withTurnItemBodies(full.messages)
-  const result = request.knownHistoryBlocks ? resumeHistoryPage(full, request.knownHistoryBlocks) : full
-  if (key) manifests.remember(key, result, full.messages)
+  const blocks = request.knownHistoryBlocks ? resumeHistoryPage(full, request.knownHistoryBlocks) : null
+  if (key && blocks) manifests.remember(key, blocks, full.messages, layoutRevision)
   const preparedAt = performance.now()
   return {
-    result,
+    result: blocks ? blocks.result : full,
     fromManifest: false,
     timings: {
       blockCheckMs: blocksCheckedAt - startedAt,

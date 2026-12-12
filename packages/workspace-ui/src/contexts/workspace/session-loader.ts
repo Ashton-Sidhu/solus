@@ -10,7 +10,7 @@ import { isSolusApiId } from '@solus/contracts/uplink'
 import { hosts } from '../hosts/hosts.svelte'
 import { findOpenTabForSession } from '../../lib/sessionUtils'
 import { canReusePaintedPage, reconcilePaintedMessages, seedCachedSessionTranscript, type SeededHistoryBox } from './session-open-cache'
-import { loadSessionTranscript, readTranscriptDependencies } from './session-transcript'
+import { loadSessionTranscript, loadTranscriptAutomations } from './session-transcript'
 import { startupTranscript } from './startup-transcript'
 import type { ListedSession } from './session-list.store.svelte'
 import type { WorkspaceContext } from './workspace.context.svelte'
@@ -225,11 +225,7 @@ export class SessionLoader {
     })
     if (target.source === 'host') {
       void prefetched
-        .then((page) => {
-          const dependencies = readTranscriptDependencies(this.workspace, page.messages, serverId)
-          void dependencies.automations.catch(() => null)
-          void dependencies.artifactFileBodies.catch(() => null)
-        })
+        .then((page) => loadTranscriptAutomations(this.workspace, page.messages, serverId))
         .catch(() => null)
     } else {
       void prefetched.catch(() => null)

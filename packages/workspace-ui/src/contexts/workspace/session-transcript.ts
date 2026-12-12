@@ -8,7 +8,7 @@ import { encodePathAsFolder } from '@solus/contracts/types'
 import type { SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import type { Activity } from '@solus/contracts/activity'
 import { uuid } from '@solus/contracts/uuid'
-import { workUpdateFromHistory, loadArtifactFileBodies, worksArtifactHtmlSources } from './artifact-history'
+import { workUpdateFromHistory } from './artifact-history'
 import { imageRefAttachments, inlineImageAttachments, isAgentNotice, splitSentAttachments, nextMsgId, progressFromMessages, subagentFields, toPermissionRequest, toQuestionRequest, recoverQuestionRemarks } from './session.utils'
 import { TranscriptAgentConversations, isAgentConversationTool } from './agent-conversation-cards'
 import type { WorkspaceContext } from './workspace.context.svelte'
@@ -126,30 +126,20 @@ export async function loadSessionTranscript(ctx: SurfaceContext, args: SessionTr
         { deferToolInputs: true })))
   measureOpenStep('historyWait', requestStartedAt, detail)
   const dependenciesStartedAt = performance.now()
-  const history = (Array.isArray(loaded) ? loaded : loaded.messages).concat(args.pendingMessages ?? [])
-  const dependencies = readTranscriptDependencies(ctx, history, args.serverId ?? serverConnections.serverIdForApi(api))
-  const [, bodies] = await Promise.all([
-    dependencies.automations.then(() => measureOpenStep('automationHydration', dependenciesStartedAt, detail)),
-    dependencies.artifactFileBodies.then((read) => {
-      measureOpenStep('artifactHydration', dependenciesStartedAt, detail)
-      return read
-    }),
-  ])
-  return materializeSessionTranscript(ctx, args, loaded, bodies)
+  const rows = Array.isArray(loaded) ? loaded : loaded.messages
+  const history = args.pendingMessages?.length ? rows.concat(args.pendingMessages) : rows
+  await loadTranscriptAutomations(ctx, history, args.serverId ?? serverConnections.serverIdForApi(api))
+  measureOpenStep('automationHydration', dependenciesStartedAt, detail)
+  return materializeSessionTranscript(ctx, args, loaded)
 }
 
-export function readTranscriptDependencies(
-  ctx: Pick<SurfaceContext, 'automationsStore' | 'worksStore'>,
+export async function loadTranscriptAutomations(
+  ctx: Pick<SurfaceContext, 'automationsStore'>,
   history: WireSessionLoadMessage[],
   sessionServerId: string,
-) {
+): Promise<void> {
   const namesAutomation = history.some((message) => message.role === 'tool' && isAutomationSaveTool(message.toolName, message.toolInput))
-  return {
-    automations: namesAutomation && !ctx.automationsStore.hasLoadedHost(sessionServerId)
-      ? ctx.automationsStore.loadAll(sessionServerId)
-      : Promise.resolve(),
-    artifactFileBodies: loadArtifactFileBodies(worksArtifactHtmlSources(ctx.worksStore), history, sessionServerId),
-  }
+  if (namesAutomation && !ctx.automationsStore.hasLoadedHost(sessionServerId)) await ctx.automationsStore.loadAll(sessionServerId)
 }
 
 export function activityMessage(activity: Activity, id: string, timestamp: number): Message {
@@ -162,7 +152,6 @@ export function materializeSessionTranscript(
   ctx: SurfaceContext,
   args: SessionTranscriptLoadArgs,
   loaded: SessionHistoryPage | WireSessionLoadMessage[],
-  artifactFileBodies?: ReadonlyMap<string, string>,
 ): SessionTranscriptLoadResult {
   const materializeStartedAt = performance.now()
   const serverId = args.serverId ?? serverConnections.serverIdForApi(ctx.apiForSession(args.ctx.session.sessionId))
@@ -389,7 +378,7 @@ export function materializeSessionTranscript(
     } else if (m.role === 'tool' && m.toolName?.endsWith('update_work')) {
       messages.push(msg)
       const result = resultsByToolId.get(m.toolId ?? '') ?? m
-      const revision = workUpdateFromHistory(m, result, (workId) => ctx.worksStore.get(workId), artifactFileBodies?.get(m.toolId ?? ''), { serverId, sessionId: args.sessionId, projectPath: args.loadPath, provider: args.provider })
+      const revision = workUpdateFromHistory(m, result, (workId) => ctx.worksStore.get(workId), { serverId, sessionId: args.sessionId, projectPath: args.loadPath, provider: args.provider })
       if (revision) messages.push(revision)
       continue
     } else if (m.role === 'tool' && isArtifactRenderTool(m.toolName)) {
@@ -400,7 +389,7 @@ export function materializeSessionTranscript(
         const input = artifactInputSchema.parse(JSON.parse(m.toolInput || '{}'))
         if (input.preview) continue
         const kind = input.kind === 'image' ? 'image' : 'html'
-        const html = input.html_path ? artifactFileBodies?.get(m.toolId ?? '') : input.html
+        const html = input.html_path ? undefined : input.html
         const historyHtml = kind === 'html' && html === undefined && (input.html_path || m.toolInputKey) && result.artifactWorkRef?.contentVersion
           ? { serverId, sessionId: args.sessionId, projectPath: args.loadPath, provider: args.provider, key: input.html_path ? undefined : m.toolInputKey }
           : undefined

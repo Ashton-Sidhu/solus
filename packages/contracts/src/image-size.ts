@@ -19,7 +19,13 @@ export function imagePixelSize(bytes: Uint8Array): ImagePixelSize | null {
 export function dataUrlPixelSize(dataUrl: string): ImagePixelSize | null {
   const comma = dataUrl.indexOf(',')
   if (comma < 0 || !/;base64$/i.test(dataUrl.slice(0, comma))) return null
-  const head = dataUrl.slice(comma + 1, comma + 1 + DATA_URL_HEAD_CHARS)
+  const start = comma + 1
+  const size = base64ImageSize(dataUrl.slice(start, start + 64))
+  if (size || dataUrl.length <= start + 64) return size
+  return base64ImageSize(dataUrl.slice(start, start + DATA_URL_HEAD_CHARS))
+}
+
+function base64ImageSize(head: string): ImagePixelSize | null {
   try {
     const binary = atob(head.slice(0, head.length - (head.length % 4)))
     const bytes = new Uint8Array(binary.length)

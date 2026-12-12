@@ -61,7 +61,7 @@ export function artifactRevisions(messages: Message[]): ArtifactRevision[] {
 
 function sameRevision(a: ArtifactRevision, b: ArtifactRevision): boolean {
   return a.identity === b.identity && a.messageId === b.messageId && a.html === b.html && a.title === b.title
-    && a.pendingHtml === b.pendingHtml
+    && a.pendingHtml === b.pendingHtml && a.workRef?.contentVersion === b.workRef?.contentVersion
 }
 
 export function reuseArtifactRevisions(next: ArtifactRevision[], previous: ArtifactRevision[]): ArtifactRevision[] {
@@ -87,10 +87,7 @@ export function createArtifactRevisionIndexer(): (revisions: ArtifactRevision[])
     let unchanged = next.size === previous.size
     for (const [identity, revisions] of next) {
       const old = previous.get(identity)
-      if (old && old.length === revisions.length && revisions.every((revision, index) => {
-        const entry = old[index]
-        return entry.messageId === revision.messageId && entry.html === revision.html && entry.title === revision.title
-      })) next.set(identity, old)
+      if (old && old.length === revisions.length && revisions.every((revision, index) => sameRevision(revision, old[index]))) next.set(identity, old)
       else unchanged = false
     }
     if (!unchanged) previous = next

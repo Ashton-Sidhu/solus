@@ -51,6 +51,7 @@ export function deferSessionToolInputs(messages: WireSessionLoadMessage[]): Wire
   })
 }
 
+const MAX_INLINE_ARTIFACT_CHARS = 64 * 1024
 const savedArtifactInput = z.object({ html: z.string() }).loose()
 
 export function deferSavedArtifactHtml(messages: WireSessionLoadMessage[]): WireSessionLoadMessage[] {
@@ -62,7 +63,8 @@ export function deferSavedArtifactHtml(messages: WireSessionLoadMessage[]): Wire
   }))
   const newest = messages.findLast((message) => message.role === 'tool' && isArtifactRenderTool(message.toolName))
   return messages.map((message) => {
-    if (message === newest || message.role !== 'tool' || !message.toolInput || !message.toolId || !savedToolIds.has(message.toolId)
+    if (message.role !== 'tool' || !message.toolInput || !message.toolId || !savedToolIds.has(message.toolId)
+      || (message === newest && message.toolInput.length <= MAX_INLINE_ARTIFACT_CHARS)
       || !isArtifactRenderTool(message.toolName) || !message.toolInput.includes('"html"')) return message
     try {
       const input = savedArtifactInput.safeParse(JSON.parse(message.toolInput))

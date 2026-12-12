@@ -35,7 +35,7 @@
     reloadKey?: number;
     heightKey?: string;
     storedSizes?: StoredFrameSizes;
-    loadingHtml?: boolean;
+    loadHtml?: () => Promise<void>;
   }
 
   let {
@@ -50,7 +50,7 @@
     reloadKey = 0,
     heightKey,
     storedSizes,
-    loadingHtml = false,
+    loadHtml,
   }: Props = $props();
 
   const session = getSurfaceContext();
@@ -218,7 +218,8 @@
     </SandboxFrame>
   {:else if frameHtml !== undefined}
     <SandboxFrame
-      html={loadingHtml ? undefined : frameHtml}
+      html={loadHtml ? undefined : frameHtml}
+      {loadHtml}
       {heightKey}
       {storedSizes}
       {fillAvailable}
