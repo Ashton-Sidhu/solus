@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { CHATS_GROUP_KEY, getSessionSidebarStore, getWorkspaceContext, hosts } from "../../contexts";
+  import { CHATS_GROUP_KEY, foldersStore, getSessionSidebarStore, getWorkspaceContext, hosts } from "../../contexts";
+  import { canDriveSession } from "../../contexts/sharing/resource-roles";
+  import { carriesSessionDrag, readSessionDrag } from "../../lib/session-drag";
+  import { folderMovePath } from "./lib/workspace-destinations";
   import { openChatDraft } from "../../contexts/workspace/new-chat";
   import { requestInputFocus } from "../../lib/inputFocus";
   import ProjectFolderContextMenu from "./ProjectFolderContextMenu.svelte";
@@ -48,6 +51,40 @@
 
   let folderMenu = $state<{ folder: SidebarFolder; x: number; y: number } | null>(null);
 
+  const source = $derived.by(() => {
+    const key = list.rowReorder?.sourceKey;
+    if (!key) return null;
+    const item = items.find((item) => item.kind === "session" && item.session.key === key);
+    if (item?.kind !== "session" || item.session.isCloudCopy) return null;
+    const row = item.session;
+    const sessionId = sidebarStore.sessionIdOfRow(row);
+    const serverId = row.serverId;
+    if (!sessionId || !serverId || !hosts.get(serverId).supports("sessionWorkspace") ||
+      !canDriveSession(serverId, sessionId, "edit")) return null;
+    return { row, sessionId, serverId };
+  });
+
+  function dragOnFolder(event: DragEvent, folder: SidebarFolder) {
+    const drag = list.rowReorder;
+    if (!drag || !source || !carriesSessionDrag(event.dataTransfer)) return;
+    const { row, sessionId, serverId } = source;
+    const destinationPath = folderMovePath(row, folder.key, foldersStore.checkoutsOf(folder.key));
+    event.stopPropagation();
+    drag.pending = null;
+    drag.isPlacing = false;
+    if (!destinationPath) return;
+    event.preventDefault();
+    if (event.type === "dragover") {
+      drag.folderKey = folder.key;
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      return;
+    }
+    const references = readSessionDrag(event.dataTransfer);
+    drag.end();
+    if (references.length !== 1 || references[0].sessionId !== sessionId || references[0].serverId !== serverId) return;
+    session.ui.sessionWorkspace = { sessionId, serverId, destinationPath };
+  }
+
   function newSessionIn(folder: SidebarFolder): (() => void) | undefined {
     if (folder.key === CHATS_GROUP_KEY) {
       return () => {
@@ -80,6 +117,12 @@
 {#snippet folderHeader(folder: SidebarFolder)}
   <SidebarFolderHeader
     {folder}
+    prCount={sidebarStore.prSessionCount(folder.members)}
+    isDropTarget={list.rowReorder?.folderKey === folder.key}
+    onDrag={(event) => dragOnFolder(event, folder)}
+    onLeave={() => {
+      if (list.rowReorder?.folderKey === folder.key) list.rowReorder.folderKey = null;
+    }}
     onToggle={() => folders.toggle(folder.key)}
     onNewSession={newSessionIn(folder)}
     onContextMenu={(event) => openFolderMenu(event, folder)}

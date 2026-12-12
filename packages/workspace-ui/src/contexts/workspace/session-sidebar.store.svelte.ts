@@ -705,6 +705,18 @@ export class SessionSidebarStore {
     this.settings.setLayout('sidebarProjectFilter', projectKey)
   }
 
+  prSessionCount(rows: readonly SidebarSession[]): number {
+    const linked = new Set<string>()
+    for (const row of rows) {
+      const sessionId = this.sessionIdOfRow(row)
+      if (!row.serverId || !sessionId || linked.has(sessionId)) continue
+      if (sessionPullRequestsStore.hasLinks(sessionId) || row.tabIds.some((tabId) => this.mountedPr(sessionId, tabId))) {
+        linked.add(sessionId)
+      }
+    }
+    return linked.size
+  }
+
   prChoicesFor(task: SidebarSession): PrChoice[] {
     const serverId = task.serverId
     if (!serverId) return []
@@ -756,13 +768,16 @@ export class SessionSidebarStore {
     })
   }
 
+  private mountedPr(sessionId: string | null, tabId: string) {
+    const session = this.session.sessionFor(tabId)
+    if (!session) return null
+    const url = this.session.environment.environmentFor(session.run).status?.prUrl
+    return url && !sessionPullRequestsStore.isDismissed(sessionId, url) ? parseGitHubPullRequestUrl(url) : null
+  }
+
   private mountedPrChoices(sessionId: string | null, tabIds: readonly string[], serverId: string, projectKey: string | null): PrChoice[] {
     return tabIds.flatMap((tabId) => {
-      const session = this.session.sessionFor(tabId)
-      if (!session) return []
-      const url = this.session.environment.environmentFor(session.run).status?.prUrl
-      if (!url || sessionPullRequestsStore.isDismissed(sessionId, url)) return []
-      const parsedUrl = parseGitHubPullRequestUrl(url)
+      const parsedUrl = this.mountedPr(sessionId, tabId)
       if (!parsedUrl) return []
       const pr = this.pullRequestProjects.linkedPr(serverId, {
         number: parsedUrl.number, url: parsedUrl.url,

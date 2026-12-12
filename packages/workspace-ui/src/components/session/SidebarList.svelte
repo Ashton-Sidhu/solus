@@ -261,6 +261,7 @@
             <SidebarSectionHeader
               section={header.section}
               count={header.count}
+              prCount={sidebar.prSessionCount(header.members)}
               isOpen={header.isOpen}
               canToggle={header.canToggle}
               onToggle={header.section === "completed" ? toggleCompletedShelf : () => onToggleSection(header.section)}

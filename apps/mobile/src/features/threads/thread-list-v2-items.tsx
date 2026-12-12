@@ -137,6 +137,7 @@ const ARCHIVE_ACTION: MenuAction = {
   };
 
 function ThreadListV2Section(props: {
+  readonly prCount?: number;
   readonly label: string;
   readonly pane?: "screen" | "sidebar";
   readonly tone?: "default" | "snoozed";
@@ -174,6 +175,15 @@ function ThreadListV2Section(props: {
           snoozed ? "bg-primary/20" : sidebarPane ? "bg-drawer-border" : "bg-border",
         )}
       />
+      {props.prCount ? (
+        <View className="flex-row items-center gap-1">
+          <SymbolView name={PullRequestGlyph.pullRequest} size={12}
+            tintColorClassName={sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"} />
+          <Text className={cn("text-xs tabular-nums", sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-tertiary")}>
+            {props.prCount}
+          </Text>
+        </View>
+      ) : null}
       {props.disclosure ? (
         <SymbolView
           name="chevron.down"
@@ -221,6 +231,7 @@ const ThreadListV2SectionDivider = memo(function ThreadListV2SectionDivider(prop
 });
 
 type ThreadListV2ShelfHeaderProps = {
+  readonly prCount: number;
   readonly count: number;
   readonly disabled?: boolean;
   readonly expanded: boolean;
@@ -256,8 +267,10 @@ function ThreadListV2ShelfHeader(
   const m = useMessages();
   const copy = SHELF_COPY[props.kind];
   const label = m(copy.label);
+  const count = m(copy.count, { count: props.count });
   return (
     <ThreadListV2Section
+      prCount={props.prCount}
       label={props.expanded ? label : gt("{label} ({count})", { label, count: props.count })}
       pane={props.pane}
       tone={props.kind === "snoozed" ? "snoozed" : "default"}
@@ -265,7 +278,9 @@ function ThreadListV2ShelfHeader(
         expanded: props.expanded,
         disabled: props.disabled,
         onToggle: props.onToggle,
-        accessibilityLabel: m(copy.count, { count: props.count }),
+        accessibilityLabel: props.prCount
+          ? gt("{count}, {linked, plural, one {{linked} session with a pull request} other {{linked} sessions with a pull request}}", { count, linked: props.prCount })
+          : count,
         accessibilityHint: m(props.expanded ? copy.collapse : copy.expand),
       }}
     />

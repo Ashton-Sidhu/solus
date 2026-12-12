@@ -9,7 +9,7 @@ export type SidebarShelf = Exclude<SidebarSection, 'sessions' | 'pinned'>
 export type SidebarListItem =
   | { kind: 'draft'; key: string; draft: DraftRow; folderKey?: string }
   | { kind: 'drafts-divider'; key: string }
-  | { kind: 'header'; key: string; section: SidebarShelf; count: number; isOpen: boolean; canToggle: boolean }
+  | { kind: 'header'; key: string; section: SidebarShelf; members: readonly SidebarSession[]; count: number; isOpen: boolean; canToggle: boolean }
   | { kind: 'folder'; key: string; folder: SidebarFolder }
   | { kind: 'folder-reveal'; key: string; folderKey: string; hiddenCount: number; showsAllSessions: boolean }
   | { kind: 'session'; key: string; section: SidebarSection; session: SidebarSession; folderKey?: string }
@@ -75,6 +75,7 @@ export function sectionItems(
       kind: 'header',
       key: `header:${name}`,
       section: name,
+      members: tasks,
       count: tasks.length,
       isOpen,
       canToggle: tasks.some((task) => task.id !== shelfRevealRowId),

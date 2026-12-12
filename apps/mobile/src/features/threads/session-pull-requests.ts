@@ -1,4 +1,5 @@
 import type { SessionPullRequestLink } from "@solus/contracts/session-pull-requests";
+import { isShownPullRequest } from "@solus-mobile/features/sessions/session-row";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -23,12 +24,6 @@ const STATE_TEXT_CLASS: Record<PullRequestState, string> = {
   closed: "text-adaptive-rose-600-400",
 };
 
-function isShown(link: SessionPullRequestLink): boolean {
-  if (link.missing) return false;
-  const [host, owner, repo] = link.repository.split("/");
-  return Boolean(host && owner && repo);
-}
-
 function isOpen(link: SessionPullRequestLink): boolean {
   return link.snapshot === undefined || link.snapshot.state === "open";
 }
@@ -51,7 +46,7 @@ export function presentSessionPullRequests(
   links: readonly SessionPullRequestLink[],
   resolve: MessageResolver = m,
 ): SessionPullRequestMark | null {
-  const shown = links.filter(isShown);
+  const shown = links.filter(isShownPullRequest);
   if (shown.length === 0) return null;
   const link = currentLink(shown);
   const states = shown.map((entry) => entry.snapshot?.state ?? "open");

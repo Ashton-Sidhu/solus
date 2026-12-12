@@ -1,15 +1,17 @@
 <script lang="ts">
   import { ChevronRight as CaretRightIcon } from "@lucide/svelte";
+  import SidebarPrCount from "./SidebarPrCount.svelte";
   import type { SidebarShelf } from "./lib/sidebar-list-items";
 
   interface Props {
     section: SidebarShelf;
     count: number;
+    prCount: number;
     isOpen: boolean;
     canToggle: boolean;
     onToggle: () => void;
   }
-  let { section, count, isOpen, canToggle, onToggle }: Props = $props();
+  let { section, count, prCount, isOpen, canToggle, onToggle }: Props = $props();
 </script>
 
 {#snippet label(text: string, color: string, hover: string)}
@@ -22,6 +24,7 @@
     >
       {text}
       <span class="h-px min-w-4 flex-1 bg-sidebar-border/50" aria-hidden="true"></span>
+      <SidebarPrCount count={prCount} />
       <span class="flex shrink-0 items-center gap-1.5">
         <span class="tabular-nums opacity-60">{count}</span>
         <span class="flex size-4 shrink-0 items-center justify-center">
@@ -35,6 +38,7 @@
     >
       {text}
       <span class="h-px min-w-4 flex-1 bg-sidebar-border/50" aria-hidden="true"></span>
+      <SidebarPrCount count={prCount} />
       <span class="tabular-nums opacity-60">{count}</span>
     </div>
   {/if}
