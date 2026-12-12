@@ -1852,6 +1852,7 @@ export class WorkspaceContext implements SurfaceContext {
     ref: RouteRef,
     opts: { via?: Via; sourceUrl?: string; tab?: PrReviewTab } = {},
   ): void {
+    if (this.sessionWindows.openRoute(ref, this.focusedSessionWindowTabId)) return
     switch (ref.name) {
       case 'plan':
         if (ref.params.planId) void this.openPlanModal(ref.params.planId)
@@ -1906,7 +1907,17 @@ export class WorkspaceContext implements SurfaceContext {
   }
 
 
+  private windowPanesFor(tabId: string) {
+    if (this.focusedSessionWindowTabId === tabId) return this.sessionWindows.panesFor(this.tabs[tabId]?.sessionId)
+  }
+
   toggleDiff(sourceTabId: string, scope: DiffScope = { kind: 'session' }, switchScope = false): void {
+    const panes = this.windowPanesFor(sourceTabId)
+    if (panes) {
+      if (panes.active === 'review' && (!switchScope || panes.review?.scope?.kind === scope.kind)) panes.hidePane()
+      else this.showDiff(sourceTabId, scope)
+      return
+    }
     const current = this.router.companionSurface
     if (current?.name === 'review' && (!switchScope || current.params.scope?.kind === scope.kind)) {
       this.router.close('review')
@@ -1927,35 +1938,35 @@ export class WorkspaceContext implements SurfaceContext {
       scope,
     }
     if (filePath) params.filePath = filePath
+    const panes = this.windowPanesFor(sourceTabId)
+    if (panes) return panes.showDiff(params)
     this.router.navigate({ name: 'review', params })
   }
 
   showRepositoryDiff(sourceTabId: string, repositoryPath: string | null, scope?: DiffScope, filePath?: string): void {
+    const panes = this.windowPanesFor(sourceTabId)
     void import('../../components/diff/lib/repository-diff').then(({ openRepositoryDiff }) =>
-      openRepositoryDiff(this, sourceTabId, repositoryPath, scope, filePath))
+      openRepositoryDiff(this, sourceTabId, repositoryPath, scope, filePath, panes))
   }
 
   openFiles(sourceId: string, folderPath?: string): void {
     const run = this.runFor(sourceId)
     const cwd = folderPath ?? this.environment.environmentFor(run).cwd
     if (!cwd || cwd === '~') return
-    this.router.navigate({
-      name: 'files',
-      params: {
-        serverId: this.serverIdForRun(run),
-        cwd,
-      },
-    })
+    const params = { serverId: this.serverIdForRun(run), cwd }
+    const panes = this.windowPanesFor(sourceId)
+    if (panes) return panes.showFiles(params)
+    this.router.navigate({ name: 'files', params })
   }
 
   openFileInFiles(file: FilePreviewRequest, sourceId: string, folder?: string): void {
     const run = this.runFor(sourceId)
     const cwd = folder ?? this.environment.environmentFor(run).cwd
     if (!cwd || cwd === '~') return
-    this.router.navigate({
-      name: 'files',
-      params: { serverId: this.serverIdForRun(run), cwd, path: file.path, line: file.line },
-    })
+    const params = { serverId: this.serverIdForRun(run), cwd, path: file.path, line: file.line }
+    const panes = this.windowPanesFor(sourceId)
+    if (panes) return panes.showFiles(params)
+    this.router.navigate({ name: 'files', params })
   }
 
   openSubagent(owner: { sessionId: string; serverId?: string }, call: Pick<Message, 'id' | 'toolId'>): void {

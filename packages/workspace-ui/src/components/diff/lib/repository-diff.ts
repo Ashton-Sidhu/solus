@@ -1,3 +1,4 @@
+import type { WindowPanes } from '../../../contexts/workspace/session-windows/window-panes.svelte'
 import type { DiffScope } from '@solus/contracts/types'
 import type { RouteParams } from '../../../contexts/workspace/routing/route-registry'
 import type { WorkspaceContext } from '../../../contexts/workspace/workspace.context.svelte'
@@ -38,6 +39,7 @@ export async function openRepositoryDiff(
   repositoryPath: string | null,
   scope?: DiffScope,
   filePath?: string,
+  panes?: WindowPanes,
 ): Promise<void> {
   const session = workspace.sessionFor(tabId)
   const repositories = diffRepositories(session)
@@ -50,5 +52,6 @@ export async function openRepositoryDiff(
   const params: RouteParams['review'] = { sourceTabId: tabId, view: 'diff' }
   if (moved.scope) params.scope = moved.scope
   if (file) params.filePath = file.repository?.path === to.path ? file.path : filePath
+  if (panes) return panes.showDiff(params)
   workspace.router.navigate({ name: 'review', params })
 }

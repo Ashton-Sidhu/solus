@@ -57,6 +57,7 @@ export const RPC_PLANES = {
   openInFileManager: 'execution',
   openDesktopFile: 'execution',
   openWorkspaceTarget: 'execution',
+  terminal: 'execution',
   resolveTerminal: 'execution',
   attachFiles: 'execution',
   pickAttachmentFolder: 'execution',

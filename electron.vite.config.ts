@@ -73,6 +73,7 @@ export default defineConfig(({ command, mode }) => {
         external: [
           'electron',
           /\.node$/,
+          '@lydell/node-pty',
           '@ff-labs/fff-node',
           '@anthropic-ai/claude-agent-sdk',
           'electron-updater',

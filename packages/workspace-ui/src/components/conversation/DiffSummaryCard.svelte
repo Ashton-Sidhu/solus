@@ -162,11 +162,13 @@
   const indentFor = (depth: number) =>
     `calc(var(--diff-row-pad) + ${depth} * var(--diff-indent))`;
 
-  const openFilePath = $derived(
-    router.companionSurface?.name === "review" && router.companionSurface.params.view === "diff"
-      ? (router.companionSurface.params.filePath ?? null)
-      : null,
-  );
+  const openFilePath = $derived.by(() => {
+    const panes = session.sessionWindows.panesFor(sessionId);
+    const review = panes
+      ? (panes.active === "review" ? panes.review : null)
+      : (router.companionSurface?.name === "review" ? router.companionSurface.params : null);
+    return review?.view === "diff" ? review.filePath ?? null : null;
+  });
 </script>
 
 {#if ownTree.total > 0 || (totals?.files ?? 0) > 0}

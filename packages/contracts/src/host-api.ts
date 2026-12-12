@@ -278,6 +278,7 @@ export interface SolusAPI {
   openInFileManager(path: string): Promise<boolean>
   openDesktopFile(path: string, action: 'open' | 'reveal'): Promise<boolean>
   openWorkspaceTarget(request: OpenWorkspaceTargetRequest): Promise<boolean>
+  terminal(request: import('./terminal').TerminalRequest): Promise<import('./terminal').TerminalOutput | null>
   resolveTerminal(fallbackTerminalId: TerminalAppId | null): Promise<ResolvedTerminal>
   attachFiles(ctx?: IpcContext): Promise<Attachment[] | null>
   pickAttachmentFolder(initialDirectory: string): Promise<Attachment | null>

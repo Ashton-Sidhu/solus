@@ -1,6 +1,7 @@
 import { mediaTypeFor } from "@solus/contracts/media-types";
 import type { BrowserSnapshotRef } from "@solus/contracts/browser-types";
 import type { IpcContext } from "@solus/contracts/types";
+import { focusedOwnerWindow } from "./owner-window";
 import { requestInputFocus } from "./inputFocus";
 import { splitFileLine } from "./file-href";
 
@@ -54,10 +55,11 @@ export function parseFileHref(href: string): FilePreviewRequest | null {
 }
 
 export function requestFilePreview(request: FilePreviewRequest) {
-  window.dispatchEvent(
+  const owner = focusedOwnerWindow() ?? window;
+  owner.dispatchEvent(
     new CustomEvent<FilePreviewRequest>(FILE_PREVIEW_EVENT, {
       detail: request,
     }),
   );
-  if (!request.mediaKind && !filePreviewMediaKind(request.path)) requestInputFocus();
+  if (owner === window && !request.mediaKind && !filePreviewMediaKind(request.path)) requestInputFocus();
 }

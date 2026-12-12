@@ -5,6 +5,8 @@
   "exports": { "./*": "./src/*" },
   "scripts": { "check": "tsc --noEmit -p tsconfig.json" },
   "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "@noble/ciphers": "2.4.0",
     "@noble/hashes": "1.8.0",
     "@solus/contracts": "workspace:*",
