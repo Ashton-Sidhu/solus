@@ -1,4 +1,6 @@
 
+import type { BrowserSnapshotOptions } from '@solus/contracts/browser-types'
+
 export const REF_ATTRIBUTE = 'data-solus-browser-ref'
 
 export function refSelector(ref: string): string {
@@ -29,15 +31,16 @@ const VISIBLE_TEXT = `function visibleText(limit) {
     let length = 0;
     let node;
     while (length < limit && (node = walker.nextNode())) {
-      const text = (node.nodeValue || '').replace(/\\s+/g, ' ').trim();
+      const value = node.nodeValue;
       const parent = node.parentElement;
-      if (!text || !parent) continue;
+      if (!parent || !value || !/\\S/.test(value)) continue;
       const rect = parent.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0 || rect.bottom < 0 || rect.top > window.innerHeight) continue;
       const style = window.getComputedStyle(parent);
       if (style.visibility === 'hidden') continue;
       const textSecurity = style.webkitTextSecurity || (style.getPropertyValue ? style.getPropertyValue('-webkit-text-security') : '');
       if (textSecurity && textSecurity !== 'none') continue;
+      const text = value.replace(/\\s+/g, ' ').trim();
       parts.push(text);
       length += text.length + 3;
     }
@@ -48,7 +51,7 @@ const SNAPSHOT_WATCH = '__solusSnapshotWatch'
 
 const SNAPSHOT_TEXT_LIMIT = 1000
 
-export function elementSnapshotExpression(maxElements: number): string {
+export function elementSnapshotExpression({ maxElements = 120, screenshot, vitals }: BrowserSnapshotOptions): string {
   return `(() => {
   const REF = ${JSON.stringify(REF_ATTRIBUTE)};
   const MAX = ${Math.max(1, Math.trunc(maxElements))};
@@ -57,9 +60,9 @@ export function elementSnapshotExpression(maxElements: number): string {
   ${COVERED_BY}
   ${VISIBLE_TEXT}
   const SELECTOR = 'a[href], button, input, select, textarea, summary, [role], [tabindex], [data-testid], [contenteditable="true"]';
-  for (const stale of document.querySelectorAll('[' + REF + ']')) stale.removeAttribute(REF);
+  const stale = new Set(document.querySelectorAll('[' + REF + ']'));
+  const elements = [];
   const out = [];
-  let seq = 0;
   for (const el of document.querySelectorAll(SELECTOR)) {
     if (out.length >= MAX) break;
     const rect = el.getBoundingClientRect();
@@ -67,8 +70,9 @@ export function elementSnapshotExpression(maxElements: number): string {
     if (rect.bottom < 0 || rect.top > window.innerHeight) continue;
     const style = window.getComputedStyle(el);
     if (style.visibility === 'hidden' || style.display === 'none') continue;
-    const ref = 'e' + (++seq);
-    el.setAttribute(REF, ref);
+    elements.push(el);
+    stale.delete(el);
+    const ref = 'e' + elements.length;
     const label = (
       el.getAttribute('aria-label') ||
       (el.getAttribute('aria-labelledby')
@@ -101,10 +105,19 @@ export function elementSnapshotExpression(maxElements: number): string {
     if (meta && meta.file) entry.source = { file: meta.file, line: meta.line || 0, column: meta.column || 0 };
     out.push(entry);
   }
+  const text = visibleText(${SNAPSHOT_TEXT_LIMIT});
+  for (const el of stale) el.removeAttribute(REF);
+  for (let i = 0; i < elements.length; i++) {
+    const ref = 'e' + (i + 1);
+    if (elements[i].getAttribute(REF) !== ref) elements[i].setAttribute(REF, ref);
+  }
   const prior = window.${SNAPSHOT_WATCH};
-  if (prior) prior.observer.disconnect();
+  if (prior) {
+    prior.observer.disconnect();
+    window.${SNAPSHOT_WATCH} = undefined;
+  }
   let watching = false;
-  if (typeof MutationObserver === 'function' && document.documentElement) {
+  if (${screenshot !== false} && typeof MutationObserver === 'function' && document.documentElement) {
     const watch = { changes: 0, observer: null };
     watch.observer = new MutationObserver((records) => { watch.changes += records.length; });
     watch.observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
@@ -115,7 +128,8 @@ export function elementSnapshotExpression(maxElements: number): string {
     title: document.title,
     url: location.href,
     loading: document.readyState === 'loading' || document.readyState === 'interactive',
-    visibleText: visibleText(${SNAPSHOT_TEXT_LIMIT}),
+    visibleText: text,
+    ${vitals === false ? '' : `vitals: ${WEB_VITALS},`}
     watching,
     elements: out,
   });
@@ -227,17 +241,34 @@ export function selectOptionsExpression(selector: string, values: string[]): str
   }
   const wanted = ${JSON.stringify(values)};
   if (!el.multiple && wanted.length !== 1) return JSON.stringify({ error: 'This <select> takes exactly one option.' });
-  const options = Array.from(el.options);
+  const options = Array.prototype.slice.call(el.options);
+  const byValue = new Map();
+  const byLabel = new Map();
+  if (wanted.length > 1) {
+    for (const option of options) {
+      const value = option.value;
+      if (!byValue.has(value)) byValue.set(value, option);
+    }
+    if (wanted.some(value => !byValue.has(value))) {
+      for (const option of options) {
+        const label = option.label.trim();
+        if (!byLabel.has(label)) byLabel.set(label, option);
+      }
+    }
+  }
   const chosen = [];
   for (const value of wanted) {
-    const option = options.find((o) => o.value === value) ?? options.find((o) => o.label.trim() === value.trim());
+    const option = wanted.length === 1
+      ? options.find(o => o.value === value) ?? options.find(o => o.label.trim() === value.trim())
+      : byValue.get(value) ?? byLabel.get(value.trim());
     if (!option) {
       const names = options.slice(0, 30).map((o) => o.label.trim()).join(', ');
       return JSON.stringify({ error: 'No option has the value or label ' + JSON.stringify(value) + '. Options: ' + names });
     }
     chosen.push(option);
   }
-  for (const option of options) option.selected = chosen.includes(option);
+  const selected = new Set(chosen);
+  for (const option of options) option.selected = selected.has(option);
   el.dispatchEvent(new Event('input', { bubbles: true }));
   el.dispatchEvent(new Event('change', { bubbles: true }));
   return JSON.stringify({ selected: chosen.map((o) => o.label.trim()) });
@@ -301,8 +332,7 @@ export function clearFieldExpression(selector: string): string {
 })()`
 }
 
-export function webVitalsExpression(): string {
-  return `(() => {
+const WEB_VITALS = `(() => {
   const out = {};
   const nav = performance.getEntriesByType('navigation')[0];
   if (nav) {
@@ -320,9 +350,8 @@ export function webVitalsExpression(): string {
     for (const shift of shifts) if (!shift.hadRecentInput) cls += shift.value;
     out.cls = Math.round(cls * 1000) / 1000;
   }
-  return JSON.stringify(out);
+  return out;
 })()`
-}
 
 export function guardedExpression(expression: string): string {
   return `(() => {

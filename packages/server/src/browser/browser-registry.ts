@@ -63,7 +63,6 @@ import {
   settleExpression,
   snapshotChangesExpression,
   visiblePointExpression,
-  webVitalsExpression,
 } from './page-script'
 import { emitBrowserCapture, emitBrowserLoad, type BrowserCaptureSpanInput } from './browser-emitter'
 import {
@@ -88,14 +87,14 @@ import { answerSelectMenuExpression, probeSelectMenuExpression, selectMenuProbeS
 const log = createLogger('browser', 'browser-registry.ts')
 
 const LIVENESS_INTERVAL_MS = 3000
-const DEFAULT_MAX_ELEMENTS = 120
 
 const NO_SURFACE: BrowserProblem = {
   kind: 'no-surface',
   message: 'Waiting for a browser pane to render this page.',
 }
 
-const WAIT_POLL_MS = 200
+const FIRST_POLL_MS = 16
+const MAX_POLL_MS = 200
 const DEFAULT_WAIT_TIMEOUT_MS = 5000
 
 const ACTION_WAIT_MS = 2000
@@ -521,8 +520,8 @@ export class BrowserRegistry {
   ): Promise<BrowserSnapshot> {
     const structure = parseJson(
       structureSchema,
-      await driver.evaluate(elementSnapshotExpression(options.maxElements ?? DEFAULT_MAX_ELEMENTS)),
-    ) ?? { title: '', url: '', elements: [] }
+      await driver.evaluate(elementSnapshotExpression(options)),
+    ) ?? { title: '', url: '', elements: [], vitals: undefined }
     stage('structure', `${structure.elements.length} elements`)
     const snapshot: BrowserSnapshot = {
       browserPageId: record.page.browserPageId,
@@ -537,11 +536,7 @@ export class BrowserRegistry {
     }
     if (structure.loading) snapshot.loading = true
     if (structure.visibleText) snapshot.visibleText = structure.visibleText
-    if (options.vitals !== false) {
-      const vitals = parseJson(vitalsSchema, await driver.evaluate(webVitalsExpression()))
-      if (vitals && Object.keys(vitals).length > 0) snapshot.vitals = vitals
-      stage('vitals', vitals ? Object.keys(vitals).join(',') : 'none')
-    }
+    if (structure.vitals && Object.keys(structure.vitals).length > 0) snapshot.vitals = structure.vitals
     if (options.screenshot !== false) {
       snapshot.screenshot = await driver.captureScreenshot()
       stage('screenshot', `${Math.round(snapshot.screenshot.length / 1024)}kb`)
@@ -895,13 +890,13 @@ export class BrowserRegistry {
 
     if (op.kind === 'waitFor') {
       const deadline = Date.now() + (op.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS)
-      for (;;) {
+      for (let pollMs = FIRST_POLL_MS; ; pollMs = Math.min(pollMs * 2, MAX_POLL_MS)) {
         const result = await runGuarded(driver, op.expression)
         if (result.ok && result.value && result.value !== 'null' && result.value !== 'false') return result
         if (Date.now() >= deadline) {
           return { ok: false, message: `Timed out waiting for: ${op.expression}` }
         }
-        await delay(WAIT_POLL_MS)
+        await delay(Math.min(pollMs, deadline - Date.now()))
       }
     }
 
@@ -949,10 +944,10 @@ export class BrowserRegistry {
 
   private async actionablePoint(driver: BrowserSurfaceDriver, ref: string): Promise<z.output<typeof pointSchema>> {
     const deadline = Date.now() + ACTION_WAIT_MS
-    for (;;) {
+    for (let pollMs = FIRST_POLL_MS; ; pollMs = Math.min(pollMs * 2, MAX_POLL_MS)) {
       const point = await this.pointOf(driver, ref)
       if ((point && !point.coveredBy) || Date.now() >= deadline) return point
-      await delay(WAIT_POLL_MS)
+      await delay(Math.min(pollMs, deadline - Date.now()))
     }
   }
 
@@ -1532,6 +1527,7 @@ const structureSchema = z.object({
   loading: z.boolean().optional(),
   visibleText: z.string().optional(),
   watching: z.boolean().optional(),
+  vitals: vitalsSchema.optional().catch(undefined),
   elements: z.array(elementSchema).catch([]).default([]),
 })
 
