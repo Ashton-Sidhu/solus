@@ -1,8 +1,11 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onDestroy, type Snippet } from "svelte";
+  import { prSearchUrl } from "@solus/client-core/pr-host-query";
+  import { toasts } from "../../lib/toasts";
   import {
     ArrowUpDown as ArrowUpDownIcon,
     ListFilter as ListFilterIcon,
+    LoaderCircle,
     Search as SearchIcon,
     X as XIcon,
   } from "@lucide/svelte";
@@ -13,6 +16,7 @@
 
   interface Props {
     query: string;
+    onOpenUrl: (address: string, current: () => boolean) => Promise<void>;
     searchEl?: HTMLInputElement | null;
     placeholder?: string;
     sortMode: PrSortMode;
@@ -27,8 +31,9 @@
 
   let {
     query = $bindable(),
+    onOpenUrl,
     searchEl = $bindable(null),
-    placeholder = "Search pull requests, or label:bug",
+    placeholder = "Search pull requests or paste a PR URL",
     sortMode = $bindable(),
     sortOptions,
     filterGroups,
@@ -38,6 +43,25 @@
     onClearFilters,
     onSearchFocusChange,
   }: Props = $props();
+
+  let pending = $state(false);
+  let request = 0;
+  onDestroy(() => { request++; });
+
+  async function openUrl(address: string) {
+    if (pending) return;
+    const id = ++request;
+    const current = () => request === id && query === address;
+    pending = true;
+    try {
+      await onOpenUrl(address, current);
+      if (current()) query = "";
+    } catch (error) {
+      if (current()) toasts.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (id === request) pending = false;
+    }
+  }
 
   let sortOpen = $state(false);
   let filtersOpen = $state(false);
@@ -52,7 +76,11 @@
   <div
     class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-card px-2.5 @max-[32rem]/listpage:basis-full shadow-[shadow:var(--elev-ring)] focus-within:shadow-[0_0_0_1px_color-mix(in_oklch,var(--primary)_45%,transparent)] @max-[30rem]/pane:h-10 @max-[30rem]/pane:text-base"
   >
-    <SearchIcon size={16} class="shrink-0 text-muted-foreground" />
+    {#if pending}
+      <LoaderCircle size={16} class="shrink-0 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />
+    {:else}
+      <SearchIcon size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />
+    {/if}
     <input
       bind:this={searchEl}
       bind:value={query}
@@ -61,6 +89,22 @@
       {placeholder}
       class="w-full min-w-0 border-0 bg-transparent caret-[var(--primary)] outline-none placeholder:text-muted-foreground"
       aria-label={placeholder}
+      aria-busy={pending}
+      oninput={(event) => {
+        request++;
+        pending = false;
+        const value = event.currentTarget.value;
+        if (event instanceof InputEvent && event.inputType === "insertFromPaste" && prSearchUrl(value)) {
+          query = value;
+          void openUrl(value);
+        }
+      }}
+      onkeydown={(event) => {
+        if (event.key !== "Enter" || event.isComposing || !prSearchUrl(query)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) void openUrl(query);
+      }}
       onfocus={() => onSearchFocusChange?.(true)}
       onblur={() => onSearchFocusChange?.(false)}
     />

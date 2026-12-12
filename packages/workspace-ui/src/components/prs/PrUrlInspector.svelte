@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { Link as LinkIcon } from '@lucide/svelte';
+  import { Link as LinkIcon, LoaderCircle } from '@lucide/svelte';
   import { onDestroy } from 'svelte';
+  import { toasts } from '../../lib/toasts';
   import * as Popover from '../ui/popover';
   import { Button } from '../ui/button';
   import { Input } from '../ui/input';
   let { onOpen }: { onOpen: (url: string) => Promise<void> } = $props();
   let url = $state('');
   let pending = $state(false);
-  let error = $state<string | null>(null);
   let isOpen = $state(false);
   let request = 0;
   let openedPullRequest = false;
@@ -18,7 +18,6 @@
     const current = ++request;
     const isCurrent = () => current === request && isOpen;
     pending = true;
-    error = null;
     try {
       await onOpen(url.trim());
       if (!isCurrent()) return;
@@ -26,7 +25,7 @@
       url = '';
       isOpen = false;
     } catch (cause) {
-      if (isCurrent()) error = cause instanceof Error ? cause.message : String(cause);
+      if (isCurrent()) toasts.error(cause instanceof Error ? cause.message : String(cause));
     } finally {
       if (current === request) pending = false;
     }
@@ -37,7 +36,6 @@
   if (next) return;
   request++;
   pending = false;
-  error = null;
 }}>
   <Popover.Trigger>
     {#snippet child({ props })}
@@ -83,12 +81,13 @@
         class="h-8 min-w-0 flex-1 text-workspace-chrome"
         placeholder="Paste a GitHub pull request URL"
       />
-      <Button type="submit" size="sm" class="h-8 text-workspace-chrome" disabled={pending || !url.trim()}>
-        {pending ? 'Opening…' : 'Open'}
+      <Button type="submit" size="sm" class="h-8 min-w-14 text-workspace-chrome" aria-label="Open PR URL" aria-busy={pending} disabled={pending || !url.trim()}>
+        {#if pending}
+          <LoaderCircle size={16} class="motion-safe:animate-spin" aria-hidden="true" />
+        {:else}
+          Open
+        {/if}
       </Button>
     </form>
-    {#if error}
-      <p role="alert" class="m-0 text-xs text-(--failure)">{error}</p>
-    {/if}
   </Popover.Content>
 </Popover.Root>
