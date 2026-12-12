@@ -18,6 +18,12 @@ Use **Save file** in the chat link menu, in the Files tree menu, or in the previ
 
 On macOS and Windows, drag a conversation image into Finder, File Explorer, or an app that accepts files. This works for image attachments and assistant images, including files on a remote host. The drag limit is 10 MiB. Click the image to open its preview.
 
+## Zoom in a PDF
+
+On desktop and web, put the pointer over the part of the PDF you want to read. Pinch on the trackpad or hold **Ctrl** and scroll to zoom around that point. Scroll without **Ctrl** to move through the pages.
+
+You can also use **Zoom out**, **Zoom in**, and **Fit to width** in the PDF toolbar. On mobile, pinch on the page.
+
 ## Find text in rendered Markdown
 
 On desktop or web, open a Markdown file or attachment and select **Editor**. With focus in the preview or its toolbar, press **Cmd+F** on macOS or **Ctrl+F** on Windows or Linux. Type a phrase to see the current match and total. Press **Enter** for the next match, **Shift+Enter** for the previous match, or **Escape** to close Find.
