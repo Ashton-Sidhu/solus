@@ -76,7 +76,7 @@
   const trimmedQuery = $derived(query.trim());
   const settingsQuery = $derived(trimmedQuery.replace(/^>\s*/, ""));
   const sessionQuery = $derived(
-    open && !page && !trimmedQuery.startsWith(">") && trimmedQuery.length >= MIN_CONTENT_QUERY_LENGTH
+    open && !page && !trimmedQuery.startsWith(">") && (trimmedQuery.length >= MIN_CONTENT_QUERY_LENGTH || /^[1-9]$/.test(trimmedQuery))
       ? trimmedQuery : "",
   );
   const recent = $derived(open && !page && !trimmedQuery ? recentSessionCommands(workspace, sidebar) : []);

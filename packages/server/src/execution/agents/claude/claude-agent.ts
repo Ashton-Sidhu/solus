@@ -231,6 +231,7 @@ export interface ClaudeRunOptions {
   permissionMode: PermissionMode
   additionalDirectories?: string[]
   allowedTools?: string[]
+  mcpAppTools?: ReadonlySet<string>
   mcpServers?: Options['mcpServers']
   systemPromptAppend?: string
   maxTurns?: number
@@ -376,7 +377,7 @@ export class ClaudeAgent {
     const state = {
       sessionId: opts.sessionId ?? null,
     }
-    const normalizer = new ClaudeTurnNormalizer()
+    const normalizer = new ClaudeTurnNormalizer(opts.mcpAppTools)
 
     let resolveResult!: (v: ClaudeRunResult) => void
     let rejectResult!: (e: Error) => void

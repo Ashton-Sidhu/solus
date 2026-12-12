@@ -48,7 +48,7 @@ export class SessionSearch {
   search(query: string, homes: readonly SessionSearchHome[], options: typeof this.options = {}): void {
     this.reset()
     const trimmed = query.trim().slice(0, 500)
-    if (trimmed.length < 2) return
+    if (trimmed.length < 2 && !/^[1-9]$/.test(trimmed)) return
     this.options = options
     this.pages = homes.map(home => ({ ...home, cursor: null, read: 0, total: 0 }))
     this.state.query = trimmed

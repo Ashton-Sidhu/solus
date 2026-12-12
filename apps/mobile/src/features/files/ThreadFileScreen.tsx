@@ -32,6 +32,7 @@ import { useSearchFolders } from "../threads/use-session-controller";
 import { useMediaActions } from "../media/useMediaActions";
 import { Inspector, useWorkspacePaneState } from "../layout/AdaptiveWorkspaceLayout";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { useCopyReferenceTarget } from "../keyboard/copyReferenceTarget";
 import { FileContent, type FileViewMode } from "./FileContent";
 import { FileHeader } from "./FileHeader";
 import { FilesBrowserHeader, FilesToolbarBottomFade } from "./FilesBrowserHeader";
@@ -99,6 +100,13 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   );
   const metadataPending = fileQuery.isPending && !fileQuery.data && !fileQuery.error;
   const directoryPath = fileQuery.data?.kind === "directory" ? targetPath : null;
+  useCopyReferenceTarget(
+    directoryPath === null ? "file" : "folder",
+    directoryPath ??
+      (relativePath === null
+        ? null
+        : formatFilePathForClipboard(relativePath, resolvePathLinkTarget(relativePath, cwd ?? ""))),
+  );
   const fileData = fileQuery.data?.kind === "text" ? fileQuery.data : null;
   const [previewRevision, setPreviewRevision] = useState(0);
   const fullText = useFullFileText({

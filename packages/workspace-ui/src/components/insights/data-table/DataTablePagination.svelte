@@ -47,7 +47,7 @@
   data-insights-table-pagination
 >
   <span class="mr-auto tabular-nums">
-    <span class="text-foreground">{firstRow}–{lastRow}</span> of {effectiveRows}
+    <span class="text-foreground">{firstRow.toLocaleString()}–{lastRow.toLocaleString()}</span> of {effectiveRows.toLocaleString()}
   </span>
 
   <div class="flex items-center gap-1.5">

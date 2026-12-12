@@ -128,6 +128,9 @@ function readInputs(shell: SolusThreadShell, context: SessionRowContext): RowInp
   const isAwaitingApproval = execution
     ? execution.awaitingApproval === true
     : facts.awaitingApprovals?.has(key) === true || attention?.kind === 'needs_approval'
+  const delegatedApproval = execution?.delegatedRequest === 'permission' || execution?.delegatedRequest === 'plan'
+  const needsApproval = (live === 'awaiting_input' && isAwaitingApproval)
+    || (delegatedApproval && live !== 'awaiting_input' && !execution.hasPendingQuestion && !execution.needsUserAction)
   const readEvent = facts.viewedAt?.get(key)
   return {
     shell,
@@ -135,10 +138,10 @@ function readInputs(shell: SolusThreadShell, context: SessionRowContext): RowInp
     state: facts.states.get(key) ?? record.state ?? null,
     pinnedAt: facts.pins?.get(key)?.pinnedAt ?? null,
     automationName: starter?.kind === 'automation' ? context.automationName(hostId, starter.automationId) ?? null : undefined,
-    liveStatus: live === 'awaiting_input' && isAwaitingApproval ? 'awaiting_plan' : live ?? (attention && ATTENTION_STATUS[attention.kind]),
+    liveStatus: needsApproval ? 'awaiting_plan' : live ?? (attention && ATTENTION_STATUS[attention.kind]),
     since: execution?.current?.startedAt ?? execution?.lastTurn?.endedAt ?? facts.statusSince?.get(key) ?? attention?.since ?? null,
     hasPendingQuestion: execution
-      ? execution.hasPendingQuestion === true || execution.needsUserAction === true || execution.delegatedRequest !== undefined
+      ? execution.hasPendingQuestion === true || execution.needsUserAction === true || execution.delegatedRequest === 'question'
       : live === undefined ? record.hasPendingQuestion === true : facts.pendingQuestions?.has(key) === true,
     viewedAt: readEvent === undefined ? view?.viewedAt ?? null : readEvent,
     isMarkedUnread: facts.unread?.get(key) === true,
@@ -148,6 +151,11 @@ function readInputs(shell: SolusThreadShell, context: SessionRowContext): RowInp
     folderPath: (folders?.has(record.projectPath) && !folders.has(root) ? record.projectPath : root) || '~',
     project: record.projectId ? context.projectOf(hostId, record.projectId) ?? null : null,
   }
+}
+
+function overridesSnooze(status: SessionListStatus, viewedAt: number | null, completedAt: number | null): boolean {
+  if (status === 'approval' || status === 'input') return true
+  return status === 'failed' && (viewedAt === null || completedAt === null || viewedAt < completedAt)
 }
 
 function placementOf(inputs: RowInputs, status: SessionListStatus, completedAt: number | null, held: SessionPlacement | undefined): SessionPlacement {
@@ -162,7 +170,7 @@ function placementOf(inputs: RowInputs, status: SessionListStatus, completedAt: 
     pinnedAt: inputs.pinnedAt,
     settledAt: view?.settledAt ?? state?.settledAt ?? null,
     snoozedUntil: view?.snoozedUntil ?? null,
-    hasRaisedHand: status === 'approval' || status === 'input' || status === 'failed' || status === 'limited',
+    hasRaisedHand: overridesSnooze(status, inputs.viewedAt, completedAt),
     isWorking: status === 'working' || status === 'waiting',
     pinOrderKey: view?.pinOrderKey ?? null,
     activeOrderKey: view?.activeOrderKey ?? null,

@@ -128,7 +128,7 @@ function MessageMatchExcerpt(props: {
               : "text-adaptive-emerald-600-400",
         )}
       >
-        {isUser
+        {props.match.source === "issue" ? gt("Issue:") : props.match.source === "linkedPullRequest" ? gt("PR:") : isUser
           ? gt("You:", { $context: "label before a search snippet the user wrote" })
           : gt("Agent:", { $context: "label before a search snippet the agent wrote" })}{" "}
       </Text>
@@ -533,7 +533,7 @@ export function CommandPalette(props: {
       items.flatMap((item) => (item.sessionSearch ? [[item.key, item.sessionSearch] as const] : [])),
     );
     return rankMessageMatches(
-      search.matches,
+      search.matches.filter((match) => match.messageId !== null),
       (match) => subjectByKey.get(match.key),
       foldSearchQuery(query),
       now,
@@ -554,12 +554,13 @@ export function CommandPalette(props: {
     [messageOrder.keys, messageOrder.shown],
   );
   const results = useMemo(() => {
-    const ranked = filterCommandPaletteItems(items, query, messageMatchKeys, now);
+    const linkedKeys = new Set(search.matches.filter((match) => match.messageId === null).map((match) => match.key));
+    const ranked = filterCommandPaletteItems(items, query, messageMatchKeys, now, linkedKeys);
     return query.trim() ? ranked : ranked.filter((item) => item.key !== activeKey);
-  }, [activeKey, items, messageMatchKeys, now, query]);
+  }, [activeKey, items, messageMatchKeys, now, query, search.matches]);
   const runResult = (item: CommandPaletteResult) => {
     const match = item.fromMessages ? contentMatchByKey.get(item.key) : undefined;
-    if (match) {
+    if (match?.messageId) {
       requestThreadMessageJump(
         scopedThreadKey(match.hostId, match.sessionId),
         match.messageId,
@@ -737,7 +738,7 @@ export function CommandPalette(props: {
                       item={item}
                       index={index}
                       selected={item.key === selectedKey}
-                      searchMatch={item.fromMessages ? contentMatchByKey.get(item.key) : undefined}
+                      searchMatch={item.fromMessages || contentMatchByKey.get(item.key)?.messageId === null ? contentMatchByKey.get(item.key) : undefined}
                       searchQuery={search.query}
                       onInteract={() => setInteracted(true)}
                       onSelect={() => close(() => runResult(item))}

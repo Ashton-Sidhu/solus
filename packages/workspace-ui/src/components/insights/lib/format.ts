@@ -69,6 +69,16 @@ export function axisInstantFormat(spanMs: number): (epochMs: number) => string {
   return formatClock
 }
 
+function isMidnight(epochMs: number): boolean {
+  return new Date(epochMs).setHours(0, 0, 0, 0) === epochMs
+}
+
+export function formatPeriod(from: number, to: number): string {
+  if (isMidnight(from) && isMidnight(to)) return `${formatDay(from)} – ${formatDay(to)}`
+  const isOneDay = new Date(from).toDateString() === new Date(to).toDateString()
+  return `${formatDayClock(from)} – ${isOneDay ? formatClock(to) : formatDayClock(to)}`
+}
+
 export function spansMultipleDays(instants: number[]): boolean {
   if (instants.length < 2) return false
   let earliest = Infinity
@@ -112,5 +122,5 @@ export function shortId(id: string | null | undefined): string {
 }
 
 export function formatRowCount(count: number): string {
-  return `${count} ${count === 1 ? 'row' : 'rows'}`
+  return `${count.toLocaleString()} ${count === 1 ? 'row' : 'rows'}`
 }

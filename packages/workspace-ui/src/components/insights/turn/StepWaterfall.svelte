@@ -136,14 +136,19 @@
     showLine(lines.indexOf(line));
   }
 
+  function rowForKey(key: string, index: number): number | null {
+    if (key === "ArrowDown") return index + 1;
+    if (key === "ArrowUp") return Math.max(0, index - 1);
+    if (key === "Home") return 0;
+    return key === "End" ? lines.length - 1 : null;
+  }
+
   function key(event: KeyboardEvent): void {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const index = lines.findIndex((line) => line.id === activeId);
     const line = lines[index];
-    if (event.key === "ArrowDown") moveTo(index + 1);
-    else if (event.key === "ArrowUp") moveTo(index < 0 ? 0 : index - 1);
-    else if (event.key === "Home") moveTo(0);
-    else if (event.key === "End") moveTo(lines.length - 1);
+    const target = rowForKey(event.key, index);
+    if (target !== null) moveTo(target);
     else if ((event.key === "Enter" || event.key === " ") && line) activate(line);
     else if (event.key === "ArrowRight" && line?.opens && !line.open) toggle(line);
     else if (event.key === "ArrowLeft" && line?.open) toggle(line);

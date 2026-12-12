@@ -444,7 +444,7 @@ export class SessionStatuses {
     if (agentSessionId) this.writeSessionRecordStatus(sessionId, sessionRecordStatusOf(newStatus))
     this.rt.publish(sessionId, { type: 'status_change', status: newStatus, oldStatus })
     if (
-      session &&
+      (session || (newStatus === 'failed' && this.rt.turns.current(sessionId)?.outcome === 'failed')) &&
       (newStatus === 'completed' || newStatus === 'failed' || newStatus === 'interrupted' || newStatus === 'dead')
     ) {
       this.queueTurnSettlement(sessionId, newStatus)

@@ -2,11 +2,12 @@
   import { on } from "svelte/events";
   import { getOwnerWindow } from "../../lib/owner-window";
   import ContentSkeleton from "../ui/ContentSkeleton.svelte";
-  import { Folder as FolderIcon } from "@lucide/svelte";
+  import { Folder as FolderIcon, TriangleAlert as WarningIcon } from "@lucide/svelte";
   import { getWorkspaceContext } from '../../contexts'
-  import { requestExpiryText, type AgentId, type PermissionRequest } from '@solus/contracts/types'
+  import { AGENT_LABELS, requestExpiryText, type AgentId, type PermissionRequest } from '@solus/contracts/types'
   import { abbreviateHome } from '../../lib/paths'
   import CodeBlock from '../ui/CodeBlock.svelte'
+  import { providerMark } from '../insights/lib/provider'
   import { fileChangePreviews } from './lib/fileChangePreview'
   import {
     formatWaiting,
@@ -75,7 +76,9 @@
     return liveActivityClock.subscribe((value) => { now = value })
   })
 
-  const agentName = $derived((provider ?? sess?.run.provider) === 'codex' ? 'Codex' : 'Claude')
+  const agentId = $derived(provider ?? sess?.run.provider ?? 'claude-code')
+  const mark = $derived(providerMark(agentId))
+  const agentName = $derived(AGENT_LABELS[agentId])
   const isEdit = $derived(permission.toolTitle === 'Edit')
   const isWrite = $derived(permission.toolTitle === 'Write')
   const input = $derived(permission.toolInput)
@@ -140,6 +143,7 @@
 <InterruptCard
   type="permission"
   title={eyebrow}
+  {mark}
   tone={kicker.tone === 'destructive' ? 'destructive' : 'neutral'}
   testId="permission-card"
 >
@@ -150,22 +154,26 @@
   {/snippet}
 
   <div class="flex flex-col gap-1">
-    <p class="interrupt-title">
-      {kicker.title}
+    <p class="interrupt-title flex min-w-0 flex-wrap items-center gap-x-1.5">
+      <span>{kicker.title}</span>
       {#if cwdParts}
-        <span class="text-(--muted-foreground)">in</span>
-        <span class="interrupt-chip" title={cwdParts.head + cwdParts.tail}><FolderIcon size={13} />{cwdParts.tail}</span>
+        <span class="inline-flex min-w-0 items-center gap-1.5" title={cwdParts.head + cwdParts.tail}>
+          <span class="text-(--muted-foreground)">in</span>
+          <FolderIcon size={15} strokeWidth={1.75} class="shrink-0 text-(--solus-text-secondary)" />
+          <span class="truncate">{cwdParts.tail}</span>
+        </span>
       {/if}
     </p>
     {#if destructive}
-      <p class="m-0 text-transcript-meta text-destructive">
-        Contains <code class="font-mono break-all">{destructive.statement}</code>, which {destructive.reason}.
+      <p class="m-0 flex items-start gap-1.5 text-transcript-meta text-destructive">
+        <WarningIcon size={13} strokeWidth={2.2} class="mt-[0.2em] shrink-0" />
+        <span>Contains <code class="font-mono break-all">{destructive.statement}</code>, which {destructive.reason}.</span>
       </p>
     {/if}
   </div>
 
   {#if command}
-    <div class="[&_pre]:max-h-80 [&_pre]:overflow-y-auto [&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere" data-slot="permission-command">
+    <div class="permission-command" data-slot="permission-command">
       <CodeBlock text={command.code} lang={command.language} />
     </div>
   {/if}
@@ -301,3 +309,31 @@
     {/if}
   {/snippet}
 </InterruptCard>
+
+<style>
+  .permission-command :global(.solus-code-block) {
+    margin: 0;
+  }
+  .permission-command :global(.solus-code-head) {
+    padding-bottom: 0;
+    background: transparent;
+  }
+  .permission-command :global(.solus-code-lang) {
+    letter-spacing: normal;
+    text-transform: none;
+  }
+  .permission-command :global(pre) {
+    max-height: 20rem;
+    padding-top: 0.5rem;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .permission-command :global(.code-line) {
+    display: inline-block;
+    width: 100%;
+    padding-left: 2ch;
+    text-indent: -2ch;
+    vertical-align: top;
+  }
+</style>

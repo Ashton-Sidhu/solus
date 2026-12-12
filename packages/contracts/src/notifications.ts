@@ -90,8 +90,8 @@ export const notificationSettingsSchema = z.object({
     system: z.boolean().default(true),
   }).prefault({}),
   levels: z.object({
-    questions: notificationAlertSchema.default('loud'),
-    runs: notificationAlertSchema.default('loud'),
+    questions: notificationAlertSchema.default('quiet'),
+    runs: notificationAlertSchema.default('quiet'),
     reviews: notificationAlertSchema.default('loud'),
     assigned: notificationAlertSchema.default('quiet'),
     pull_requests: notificationAlertSchema.default('quiet'),

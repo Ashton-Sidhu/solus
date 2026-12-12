@@ -34,7 +34,7 @@
 
 <button
   type="button"
-  class="absolute inset-y-0 right-0 z-20 flex w-3 translate-x-1/2 cursor-col-resize touch-none items-center justify-center rounded-full outline-none select-none focus-visible:ring-2 focus-visible:ring-ring"
+  class="absolute inset-y-0 right-0 z-20 flex w-3 translate-x-1/2 in-[th:last-child]:translate-x-0 cursor-col-resize touch-none items-center justify-center rounded-full outline-none select-none focus-visible:ring-2 focus-visible:ring-ring"
   aria-label="Resize {columnLabel} column"
   onmousedown={start}
   ontouchstart={start}

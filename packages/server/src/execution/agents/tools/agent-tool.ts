@@ -55,6 +55,7 @@ export interface AgentTool<TFields extends ZodFieldMap = ZodFieldMap> {
   alwaysLoad?: boolean
   passthroughInput?: boolean
   strictInput?: boolean
+  hasMcpApp?: boolean
   access?: ToolAccess
   isOffered?: () => boolean
   execute(

@@ -52,9 +52,9 @@ export const chatSettings = [
 
 export const sessionSettings = [
   {
-    id: "agent-model",
-    ...settingsDefinitions["sessions.agent-model"],
-    keywords: ["agent", "claude", "codex", "opus", "sonnet", "haiku", "gpt", "ai", "auto"],
+    id: "default-model",
+    ...settingsDefinitions["sessions.default-model"],
+    keywords: ["agent", "provider", "claude", "codex", "opus", "sonnet", "haiku", "gpt", "gemini", "reasoning", "effort", "context window", "fast mode", "model instructions"],
   },
   {
     id: "default-permission",

@@ -138,10 +138,17 @@ interface StepLabel {
   title: string
 }
 
-function shortCheck(command: string): string {
+export function shortCheck(command: string): string {
   const words = command.split(' ')
   const end = words.findIndex((word, index) => index > 0 && /[/.\-"'=]/.test(word))
   return (end < 0 ? words : words.slice(0, end)).join(' ')
+}
+
+function commandLabel(span: MetricsSpan): StepLabel {
+  const command = singleLine(shellCommand(span))
+  if (!command) return { name: span.name, title: span.name }
+  const check = matchCheck(command)
+  return { name: check ? shortCheck(check.command) : command, title: command }
 }
 
 function toolLabel(span: MetricsSpan, kind: StepKind): StepLabel {
@@ -150,12 +157,7 @@ function toolLabel(span: MetricsSpan, kind: StepKind): StepLabel {
     const title = subagentTitle(input || undefined)
     return { name: title, title }
   }
-  if (kind === 'command') {
-    const command = singleLine(shellCommand(span))
-    if (!command) return { name: span.name, title: span.name }
-    const check = matchCheck(command)
-    return { name: check ? shortCheck(check.command) : command, title: command }
-  }
+  if (kind === 'command') return commandLabel(span)
   const tool = integrationAgentToolLabel(span.name, input) ?? mcpToolLabel(span.name) ?? prettyToolName(span.name)
   if (kind === 'read' || kind === 'edit') {
     const parsed = input ? parseToolInput(input) : null

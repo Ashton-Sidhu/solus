@@ -4,6 +4,7 @@ import { appCallerUserSchema } from '../apps'
 import { atlassianApiTokenCredentialSchema } from '../atlassian-api-token'
 import * as hostList from '../host-list'
 import { hostRouteSchema } from '../host-routes'
+import * as keptFolders from '../kept-folders'
 import * as integrations from '../integration-types'
 import { oauthClientSchema, oauthTokenSchema } from '../integrations/oauth-protocol'
 import { notificationAlertSchema } from '../notifications'
@@ -139,6 +140,10 @@ const components = {
   Problem: problemSchema.extend({ code: cloudApiErrorCodeSchema.meta({ description: problemCodeSchema.description }) })
     .meta({ description: problemSchema.description }),
   ProblemFieldError: problemFieldErrorSchema,
+  KeptFolder: keptFolders.keptFolderSchema,
+  KeptFolderAccess: keptFolders.keptFolderAccessSchema,
+  KeptFolderAccessRequest: keptFolders.keptFolderAccessRequestSchema,
+  KeptFolderCreateRequest: keptFolders.keptFolderCreateRequestSchema,
   Project: projects.sharedProjectSchema,
   ProjectBadge: projectBadgeSchema,
   ProjectDraft: projects.sharedProjectDraftSchema,

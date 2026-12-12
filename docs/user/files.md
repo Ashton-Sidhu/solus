@@ -6,7 +6,7 @@ You can browse and preview files with paths up to 4,096 characters when the host
 
 ## Copy a file or folder path
 
-Open the **Files** tree. On desktop or web, open the file or folder context menu. On mobile, touch and hold the row. Select **Copy path**.
+Open the **Files** tree. On desktop or web, open the file or folder context menu. On mobile, touch and hold the row. Select **Copy path**. On desktop or web, you can also press **Cmd+Shift+C** (**Ctrl+Shift+C** on Windows and Linux) to copy the path of the open file or the last folder that you clicked ([Change keyboard shortcuts](./keyboard-shortcuts.md)).
 
 In a chat, a file chip has the same actions: a file link, a path in inline code, or an `@` mention. On desktop, right-click the chip; the file actions are at the top of the menu, above **Copy** and **Cite**. On web, right-click the chip to open its menu. On mobile, touch and hold a file link or a path in inline code.
 

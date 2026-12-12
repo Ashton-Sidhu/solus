@@ -12,4 +12,26 @@ A row that is different from the default has a reset button. Point at it to see 
 
 If two actions use the same keys, both rows show **Used by** and the name of the other action. Change or remove one of them.
 
+## Copy the link or path of the active pane
+
+Press **Cmd+Shift+C** (**Ctrl+Shift+C** on Windows and Linux). Solus copies what the focused pane shows, and a message names what it copied:
+
+| Focused pane | What Solus copies |
+| --- | --- |
+| Browser | The page URL |
+| Issue | The issue link |
+| Pull request, or its diff | The pull request link. With one commit selected in the diff, the commit SHA |
+| Files | The full path of the open file, or of the folder that you clicked last |
+| Changes | The path of the file in view, the same path as **Copy path** in its header |
+| Conversation, sub-agent, goal, or threads | The link of that session |
+| Any other pane | The link of the active session |
+
+With touch, tap the link button at the top of the side pane. For the main conversation, touch and hold its row in the sidebar, then select **Copy Session Link**.
+
+In the mobile app, the screen's menu has **Copy URL**, **Copy link**, **Copy path**, or **Copy commit SHA**. To copy a thread link, touch and hold the thread in the list, then select **Copy thread**. With a hardware keyboard on iPhone or iPad, press **Cmd+Shift+C**.
+
+On Windows and Linux, **Stop agent** is **Ctrl+Shift+X**, because **Ctrl+Shift+C** copies.
+
+## Shortcuts on each device
+
 Shortcuts belong to one device. Desktop and web each keep their own. The mobile app has no shortcut settings.

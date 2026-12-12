@@ -1,4 +1,5 @@
 import { prepareProviderRun } from './seats/provider-runtime'
+import type { KeptFolders } from './projects/kept-folders'
 import { SessionPermissionStore } from '../data/sessions/session-permission-store'
 import { RunLedger } from '../data/sessions/run-ledger'
 import { EventEmitter } from 'events'
@@ -207,6 +208,7 @@ export class SessionRuntime extends EventEmitter {
   orchestration: OrchestrationHooks | null = null
   mcpTaskHolds: ((sessionId: string) => boolean) | null = null
   sessionArchive: Pick<SessionArchiveWriter, 'turnEnded'> | null = null
+  keptFolders: Pick<KeptFolders, 'turnStarted' | 'turnEnded'> | null = null
   sessionSync: SessionSync | null = null
   continuations: SessionContinuations | null = null
   readonly attention = new AttentionService()

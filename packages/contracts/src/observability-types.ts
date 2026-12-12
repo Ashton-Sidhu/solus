@@ -104,11 +104,25 @@ export interface MetricsTurnVolumeBucket {
   costedCount: number
 }
 
+export const TURN_POINT_LIMIT = 2_000
+
+export interface MetricsTurnPoint {
+  traceId: string
+  at: number
+  title: string
+  status: string
+  provider: string | null
+  durationMs: number | null
+  costUsd: number | null
+  tokens: number | null
+}
+
 export interface MetricsTurnListingSummary {
   totalRows: number
   statusCounts: MetricsTurnStatusCounts
   stats: MetricsTurnStats
   volume: MetricsTurnVolumeBucket[]
+  points?: MetricsTurnPoint[]
   hosts?: MetricsTurnHost[]
   pull?: InsightPullState | null
 }

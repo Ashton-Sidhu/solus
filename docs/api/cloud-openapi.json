@@ -3878,6 +3878,174 @@
         ]
       }
     },
+    "/v1/organizations/{organizationId}/projects/{projectId}/kept-folders": {
+      "post": {
+        "operationId": "createKeptFolder",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Keep a folder of a shared project in Solus",
+        "description": "Solus Cloud keeps the folder as a Git repository and adds it to the project. Only a person who can change the project can do this.",
+        "x-required-role": "member",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationId"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeptFolderCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptFolder"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "session": []
+          },
+          {
+            "delegated": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/kept-folders/{keptFolderId}/access": {
+      "post": {
+        "operationId": "getKeptFolderAccess",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Get a short-lived Git remote of a kept folder",
+        "description": "A person who can see the project gets the remote. The token is good for 15 minutes.",
+        "x-required-role": "member",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationId"
+          },
+          {
+            "$ref": "#/components/parameters/KeptFolderId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeptFolderAccessRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptFolderAccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "session": []
+          },
+          {
+            "delegated": []
+          }
+        ]
+      }
+    },
     "/v1/organizations/{organizationId}/insights/summary": {
       "get": {
         "operationId": "getInsightsSummary",
@@ -4773,6 +4941,15 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        }
+      },
+      "KeptFolderId": {
+        "name": "keptFolderId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{24}$"
         }
       },
       "TurnId": {
@@ -7970,6 +8147,101 @@
           }
         ]
       },
+      "KeptFolder": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{24}$"
+          },
+          "organizationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "repositoryKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "project": {
+            "$ref": "#/components/schemas/Project"
+          }
+        },
+        "required": [
+          "id",
+          "organizationId",
+          "projectId",
+          "name",
+          "repositoryKey",
+          "project"
+        ],
+        "additionalProperties": false
+      },
+      "KeptFolderAccess": {
+        "type": "object",
+        "properties": {
+          "remote": {
+            "type": "string",
+            "maxLength": 2048,
+            "format": "uri"
+          },
+          "token": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "remote",
+          "token",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "KeptFolderAccessRequest": {
+        "type": "object",
+        "properties": {
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          }
+        },
+        "required": [
+          "access"
+        ],
+        "additionalProperties": false
+      },
+      "KeptFolderCreateRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
       "KeyMaterial": {
         "type": "object",
         "properties": {
@@ -8758,11 +9030,11 @@
                 "type": "object",
                 "properties": {
                   "questions": {
-                    "default": "loud",
+                    "default": "quiet",
                     "$ref": "#/components/schemas/NotificationAlert"
                   },
                   "runs": {
-                    "default": "loud",
+                    "default": "quiet",
                     "$ref": "#/components/schemas/NotificationAlert"
                   },
                   "reviews": {

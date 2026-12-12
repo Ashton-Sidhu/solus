@@ -356,13 +356,13 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     if (!lineage.active.providerSessionId) session.projectId = null
   }
 
-  function placeDispatchCheckout(ctx: IpcContext, handlerCtx: HandlerCtx): void {
+  async function placeDispatchCheckout(ctx: IpcContext, handlerCtx: HandlerCtx): Promise<void> {
     const repository = ctx.session.repository
     if (!repository) return
     const pathOf = sessionRuntime.launcher.dispatchCheckoutPathOf
     if (!pathOf) throw new Error('This host cannot copy a repository.')
-    const checkoutPath = pathOf(repository, { principal: handlerCtx.actor.principal, deviceId: handlerCtx.deviceId })
-    if (!repository.worktreePath && existsSync(checkoutPath) && !isDispatchClone(checkoutPath)) repository.newWorktree = true
+    const checkoutPath = await pathOf(repository, { principal: handlerCtx.actor.principal, deviceId: handlerCtx.deviceId })
+    if (!repository.worktreePath && existsSync(checkoutPath) && !await isDispatchClone(checkoutPath)) repository.newWorktree = true
     ctx.session.workingDirectory = checkoutPath
     ctx.session.projectPath = checkoutPath
     ctx.session.gitContext = null
@@ -624,7 +624,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     if (handlerCtx.clientId && !watchers.watches.get(sessionId)?.has(handlerCtx.clientId)) {
       watchers.watchSession({ sessionId }, handlerCtx.clientId)
     }
-    placeDispatchCheckout(ctx, handlerCtx)
+    await placeDispatchCheckout(ctx, handlerCtx)
     applyMovedWorkspace(ctx)
     resolveChat(ctx, handlerCtx.principal)
     if (handlerCtx.principal.kind === 'guest') ctx.session.permissionMode = 'supervised'
@@ -667,7 +667,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     log.info('rpc_retry', { sessionId: ctx.session.sessionId })
     sessionRuntime.continuations?.admitPrompt(ctx.session.sessionId)
     const forkPointId = await prepareResponseFork(ctx, handlerCtx)
-    placeDispatchCheckout(ctx, handlerCtx)
+    await placeDispatchCheckout(ctx, handlerCtx)
     applyMovedWorkspace(ctx)
     resolveChat(ctx, handlerCtx.principal)
     if (handlerCtx.principal.kind === 'guest') ctx.session.permissionMode = 'supervised'

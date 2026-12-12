@@ -43,7 +43,10 @@ import { AppBar, type AppBarMenu } from "../../components/ui/AppBar";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { solus } from "../../runtime";
+import { useCopyReferenceTarget } from "../keyboard/copyReferenceTarget";
+import { copyPullRequestLink } from "./pullRequestLink";
 import { usePullRequestDetail } from "./usePullRequestDetail";
 import { usePullRequestRef } from "./pullRequestRef";
 import {
@@ -110,6 +113,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
   const detail = usePullRequestDetail(ref);
   const pr = detail.data?.overview.pullRequest ?? null;
   const scopeKey = pullRequestReviewKey(route.params);
+  useCopyReferenceTarget(commit ? "commit" : "pull-request", commit ?? pr?.url);
   const [diffHead, setDiffHead] = useState<{
     readonly scopeKey: string;
     readonly revision: PullRequestRevision | null;
@@ -426,6 +430,25 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
             },
           ]
         : []),
+      ...(commit
+        ? [
+            {
+              id: "copy-commit",
+              title: gt("Copy commit SHA"),
+              icon: "doc.on.doc",
+              onPress: () => copyTextWithHaptic(commit, { target: "commit SHA" }),
+            },
+          ]
+        : pr
+          ? [
+              {
+                id: "copy-link",
+                title: gt("Copy link"),
+                icon: "link",
+                onPress: () => copyPullRequestLink(pr),
+              },
+            ]
+          : []),
       ...(selectedRow && selectedFile && canCommentOnDiff
         ? [
             {

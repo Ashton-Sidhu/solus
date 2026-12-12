@@ -6,6 +6,10 @@ Use **Snooze session** to choose a preset or set a date and time. You can also s
 
 On mobile, use the session list menu for pin, snooze, wake, settle, un-settle, and archive. An open completed session also shows **Reopen** in the pill above the composer. Use the Archive screen to restore an archived session.
 
+When a reply finishes, a check mark appears in the session list. If you are reading the latest reply in the focused conversation, Solus marks it as read and clears the check mark after one second. If you leave before that second ends, the reply stays unread. If you are reading earlier messages, select the down arrow to jump to the end.
+
+A failure stays visible until you select **Dismiss error** or start another turn. If you are reading earlier messages, select the down arrow to reach the error. A question, approval request, or rate limit stays visible until it ends. Solus skips the completion alert for a snoozed session or a reply you read during the five-second notification delay.
+
 Completing a session also completes the sessions it started, including their children. This applies across hosts and with closed tabs. If a child host is unavailable, reconnect it and try again. The parent stays active until the child updates succeed.
 
 You can complete, reopen, archive, or restore a session when its host is offline. The row moves at once. The change stays on this device until then, also after a restart. Other devices show the change after the host gets it. When the host reconnects, Solus completes the sessions that the session started. If one of them is on another host that is offline, Solus tries again at the next connection. An undo before the host reconnects cancels the change. If the host refuses the change, the session returns to its previous place. On desktop and web, a message also tells you.

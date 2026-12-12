@@ -320,6 +320,10 @@ export function parseRemoteUrl(remote: string): RepoRef | null {
 
 const repositoryKeyCache = new Map<string, Promise<string | null>>()
 
+export function forgetRepositoryKey(cwd: string): void {
+  repositoryKeyCache.delete(cwd)
+}
+
 export function resolveRepositoryKey(cwd: string): Promise<string | null> {
   const cached = repositoryKeyCache.get(cwd)
   if (cached) return cached

@@ -1,60 +1,37 @@
 <script lang="ts">
   import { Skeleton } from "../ui/skeleton";
 
-  const BAR_HEIGHTS = Array.from(
-    { length: 80 },
-    (_, index) => 12 + ((index * 29 + 17) % 43) + (index % 19 === 0 ? 18 : 0),
-  );
-  const ROWS = [0, 1, 2, 3, 4, 5, 6, 7];
+  const POINTS = Array.from({ length: 64 }, (_, index) => ({
+    left: ((index * 37 + 11) % 100) * 0.99,
+    top: 12 + ((index * 53 + 7) % 78),
+  }));
+  const PROMPT_WIDTHS = [38, 52, 30, 44, 58, 34, 47, 40];
 </script>
 
-<section
-  class="flex shrink-0 flex-col gap-2 rounded-xl bg-card px-4 py-3 shadow-[shadow:var(--insights-card-shadow)]"
-  aria-hidden="true"
->
-  <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
-    <Skeleton class="h-3 w-40 rounded opacity-70" />
+<section class="flex shrink-0 flex-col gap-4 px-2.5 pb-4 @max-[34rem]:px-0" aria-hidden="true">
+  <header class="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
+    <Skeleton class="h-4 w-24 rounded opacity-65" />
     <span class="flex-1"></span>
-    <Skeleton class="h-2.5 w-16 rounded opacity-45" />
-    <Skeleton class="h-2.5 w-16 rounded opacity-45" />
+    <Skeleton class="h-7 w-44 rounded-lg opacity-40" />
   </header>
-  <div class="flex h-52 w-full pr-3 pb-5 pl-11 sm:h-44 sm:[@media(min-height:1000px)]:h-52">
-    <div class="relative flex min-w-0 flex-1">
-      <Skeleton class="absolute inset-0 rounded-none opacity-70" />
-      {#each BAR_HEIGHTS as height, index (index)}
-        <span
-          class="relative min-w-0 flex-1 border-x border-card {index >= 48
-            ? '@max-[70rem]/pane:hidden'
-            : index >= 16
-              ? '@max-[30rem]/pane:hidden'
-              : ''}"
-        >
-          <span class="block bg-card" style="height:{100 - height}%"></span>
-        </span>
+  <div class="flex h-52 flex-col pb-5 pl-10 [@media(min-height:1000px)]:h-60">
+    <div class="relative flex-1 shadow-[inset_0_-1px_0_var(--hairline-strong)]">
+      {#each POINTS as point, index (index)}
+        <span class="absolute size-1.5 rounded-full bg-muted-foreground/25" style="left:{point.left}%;top:{point.top}%"></span>
       {/each}
     </div>
   </div>
 </section>
 
-<section class="flex min-h-35 flex-1 flex-col overflow-hidden" aria-hidden="true">
-  <header
-    class="flex min-h-13 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 shadow-[inset_0_-0.5px_0_var(--hairline-strong)]"
-  >
-    <Skeleton class="h-3 w-20 rounded opacity-70" />
-    <Skeleton class="h-2.5 w-14 rounded opacity-45" />
-    <span class="flex-1"></span>
-    <Skeleton class="h-7 w-40 rounded-full opacity-45" />
-  </header>
-  <div class="min-h-0 flex-1 overflow-hidden">
-    {#each ROWS as row (row)}
-      {@const delay = `animation-delay:${row * 70}ms`}
-      <div class="flex h-10 items-center gap-3 px-3">
-        <Skeleton class="h-2.5 w-14 shrink-0 rounded opacity-50" style={delay} />
-        <Skeleton class="h-2.5 min-w-0 flex-1 rounded opacity-60" style={delay} />
-        <Skeleton class="h-2.5 w-24 shrink-0 rounded opacity-40 max-sm:hidden" style={delay} />
-        <Skeleton class="h-2.5 w-16 shrink-0 rounded opacity-40" style={delay} />
-        <Skeleton class="h-2.5 w-12 shrink-0 rounded opacity-35" style={delay} />
-      </div>
-    {/each}
-  </div>
+<section class="min-h-35 flex-1 overflow-hidden pt-14" aria-hidden="true">
+  {#each PROMPT_WIDTHS as width, row (row)}
+    {@const delay = `animation-delay:${row * 70}ms`}
+    <div class="flex h-9 items-center gap-3 px-3">
+      <Skeleton class="h-2.5 w-14 shrink-0 rounded opacity-50" style={delay} />
+      <div class="min-w-0 flex-1"><Skeleton class="h-2.5 rounded opacity-60" style="width:{width}%;{delay}" /></div>
+      <Skeleton class="h-2.5 w-24 shrink-0 rounded opacity-40 @max-[44rem]:hidden" style={delay} />
+      <Skeleton class="h-2.5 w-16 shrink-0 rounded opacity-40" style={delay} />
+      <Skeleton class="h-2.5 w-12 shrink-0 rounded opacity-35" style={delay} />
+    </div>
+  {/each}
 </section>

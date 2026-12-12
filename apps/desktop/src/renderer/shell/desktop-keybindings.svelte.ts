@@ -17,6 +17,8 @@ import { guestShortcutEvent, guestShortcuts } from "@solus/workspace-ui/lib/keyb
 import { isMac } from "@solus/workspace-ui/lib/keybindings/match";
 
 import { requestInputFocus } from "@solus/workspace-ui/lib/inputFocus";
+import { copyPaneTarget } from "@solus/workspace-ui/components/layout/lib/copy-pane-target";
+import { activeSurface } from "@solus/workspace-ui/contexts/workspace/routing/location";
 import { openChatDraft } from "@solus/workspace-ui/contexts/workspace/new-chat";
 
 import {
@@ -68,9 +70,11 @@ export function installDesktopKeybindings(
     window.solusNative?.setGuestShortcuts(guestShortcuts(settings.keybindings, isMac));
   });
   $effect(() =>
-    window.solusNative?.onGuestShortcut((shortcut) =>
-      keybindings.dispatch(guestShortcutEvent(shortcut)),
-    ),
+    window.solusNative?.onGuestShortcut((shortcut) => {
+      const companion = session.router.companionPane;
+      if (companion && activeSurface(companion)?.name === "browser") session.router.focusPane(companion.id);
+      keybindings.dispatch(guestShortcutEvent(shortcut));
+    }),
   );
   useKeybinding("global.open-host-project", () => {
     startOpenProject({ tabId: session.focusedSourceId ?? undefined, source: "local" });
@@ -218,6 +222,7 @@ export function installDesktopKeybindings(
   );
   useKeybinding("global.toggle-tasks", () => session.toggleTasks("keybinding"));
   useKeybinding("global.toggle-notifications", () => session.toggleNotifications("keybinding"));
+  useKeybinding("global.copy-pane-target", () => void copyPaneTarget(session));
   useKeybinding("global.share", () => {
     const target = activeSessionShareTarget(session);
     if (target) sharesStore.open(target);

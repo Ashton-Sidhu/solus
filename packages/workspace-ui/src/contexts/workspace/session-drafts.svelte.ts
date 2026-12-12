@@ -20,6 +20,7 @@ type SessionDraftsWorkspace = Pick<WorkspaceContext,
   | 'dispatch'
   | 'focusedSourceId'
   | 'inheritedRunFor'
+  | 'lifecycle'
   | 'opening'
   | 'refreshStartTarget'
   | 'rootTaskIdFor'
@@ -37,8 +38,8 @@ export class SessionDrafts {
 
   private balancer: Promise<DraftBalancer> | null = null
 
-  private newDraft(inherit?: RunConfig | null, id?: string): SessionDraft {
-    return new SessionDraft(this.workspace.defaultRunConfig, inherit, this.workspace.settings.modelOptionsByProvider, {
+  private newDraft(run: RunConfig, id?: string): SessionDraft {
+    return new SessionDraft(run, {
       id,
       onMove: (draft) => {
         this.readStartTarget(draft)
@@ -138,6 +139,7 @@ export class SessionDrafts {
     if (options.freshTask && !options.serverId && serversStore.readinessFor(runHost(run)).readiness !== 'ready') {
       this.workspace.opening.moveToRunOnHost(run)
     }
+    this.workspace.lifecycle.useAvailableProvider(run, { fresh: true })
     const draft = this.newDraft(run)
     if (options.worktreeRequested) draft.moveTo(chooseStart(draft.run.location, { kind: 'new-worktree' }))
     draft.task = requestedTaskTarget(options, this.workspace.rootTaskIdFor(sourceId))
@@ -195,10 +197,10 @@ export class SessionDrafts {
     if (!this.workspace.dispatch.sendMessage(text, undefined, tabId)) return false
     if (started) started.prompt.text = ''
 
-    const next = this.newDraft(run)
+    const next = this.newDraft(resolveNewRunConfig(this.workspace.defaultRunConfig, run))
     next.run.permissionMode = run.permissionMode
-    next.run.modelConfig = { ...run.modelConfig }
     next.moveTo(run.location)
+    this.workspace.lifecycle.useAvailableProvider(next.run, { fresh: true })
     next.task = task
     next.boundWorkId = boundWorkId
     this.sessionDrafts.set(next.id, next)
@@ -232,13 +234,13 @@ export class SessionDrafts {
     for (const draftId of snapshot.order) {
       const spec = snapshot.drafts[draftId]
       if (!spec) continue
-      const draft = this.newDraft(undefined, draftId)
+      const run = alignRunProvider({ ...spec.run, location: savedLocation(spec.run.location) }, this.workspace.defaultRunConfig.provider)
+      const draft = this.newDraft(run, draftId)
       draft.prompt = spec.prompt
       if (draft.isEmpty) continue
       draft.task = spec.task
       draft.boundWorkId = spec.boundWorkId ?? null
       draft.prReview = spec.prReview ?? null
-      draft.applyRun(alignRunProvider({ ...spec.run, location: savedLocation(spec.run.location) }, this.workspace.defaultRunConfig.provider))
       this.sessionDrafts.set(draftId, draft)
       this.readStartTarget(draft)
     }

@@ -12,7 +12,9 @@ import { Alert } from "react-native";
 import { solus as app } from "../../runtime";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { Menu as ControlPillMenu } from "../../components/ui/Menu";
+import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { saveDownload } from "./BrowserPageRequests";
+import { browserPageUrl } from "./browserPages";
 
 const APPEARANCES = [
   { id: "system", title: "System" },
@@ -58,7 +60,12 @@ export function BrowserTabMenu({
     image: "xmark",
     attributes: { destructive: true },
   };
+  const url = browserPageUrl(page);
+  const copyUrlActions: MenuAction[] = url
+    ? [{ id: "copy-url", title: "Copy URL", image: "link" }]
+    : [];
   const actions: MenuAction[] = [
+    ...copyUrlActions,
     ...(onPaste ? [{ id: "paste", title: "Paste", image: "doc.on.clipboard" }] : []),
     { id: "hard-reload", title: "Hard reload", image: "arrow.clockwise.circle" },
     {
@@ -146,6 +153,7 @@ export function BrowserTabMenu({
 
   const onAction = (id: string) => {
     if (id === "close") return close(false);
+    if (id === "copy-url") return copyTextWithHaptic(url, { target: "page URL" });
     if (id === "paste") return onPaste?.();
     if (id === "hard-reload")
       return run("Could not reload the page", () =>
@@ -194,7 +202,7 @@ export function BrowserTabMenu({
       accessibilityLabel="Browser tab options"
       accessibilityRole="button"
       isAnchoredToRight
-      actions={streaming ? actions : [closeAction]}
+      actions={streaming ? actions : [...copyUrlActions, closeAction]}
       onPressAction={({ nativeEvent }) => onAction(nativeEvent.event)}
     >
       <ControlPill icon="ellipsis" accessibilityLabel="Browser tab options" />

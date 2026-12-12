@@ -54,6 +54,7 @@
   import HistoryGap from "./HistoryGap.svelte";
   import { CONVERSATION_BREADCRUMB_OFFSET } from "./lib/find";
   import { newTurnMinHeight } from "./lib/response-scroll";
+  import { observeSessionReading } from "./lib/session-reading";
   import { TranscriptView } from "./lib/transcript-view.svelte";
   import { TurnAnnouncer, turnPhaseFor } from "@solus/client-core/turn-announcement";
   import { questionAnchorScrollTop } from "./lib/question-scroll";
@@ -244,6 +245,29 @@
   const showsCloudPane = $derived(
     !!sess && sess.messages.length === 0 && (isHostAway || !!cloudRead?.view),
   );
+  const pendingResult = $derived(
+    isVisible && sess && !sess.loadingHistory && !arrival.pending && !arrival.jumpingToEnd && !isHostAway && !showsCloudPane
+      ? session.metadata.pendingResult(tabId) : null,
+  );
+  $effect(() => {
+    const result = pendingResult;
+    const scroll = view.scroll;
+    const current = sess;
+    if (!current || !result || !scroll || arrival.isAwayFromEnd || detachedHistory || view.find.isOpen) return;
+    if (!session.canReadConversation(tabId) || !current.messages.length || hostState?.readiness !== "ready") return;
+    return observeSessionReading(scroll, result.kind, () => {
+      if (pendingResult === result && session.canReadConversation(tabId) && !arrival.isAwayFromEnd) {
+        session.metadata.publishSessionViewed(current.id, result);
+      }
+    });
+  });
+
+  function dismissError() {
+    if (pendingResult?.kind !== "failed" || !sess) return;
+    session.metadata.publishSessionViewed(sess.id, pendingResult);
+    requestInputFocus({ tabId });
+  }
+
   let hasSettled = $state(false);
   const hidesTranscript = $derived(
     waitingForHistory || (arrival.pending && !(hasSettled && keepTranscriptVisible)),
@@ -577,6 +601,15 @@
         <SuggestionGroup tabId={tab.id} />
         <ComposingLine serverId={runHost(sess.run)} sessionId={sess.id} />
 
+        {#if pendingResult?.kind === "failed" && !detachedHistory}
+          <div class="flex justify-center py-1">
+            <button
+              type="button"
+              class="rounded-full border border-border bg-popover px-3 py-1.5 text-workspace-chrome text-destructive hover:bg-accent"
+              onclick={dismissError}
+            >Dismiss error</button>
+          </div>
+        {/if}
         {#if hasSessionActionSpace}
           <div class="min-h-10"></div>
         {/if}

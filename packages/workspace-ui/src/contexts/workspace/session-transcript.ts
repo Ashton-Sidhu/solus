@@ -9,7 +9,7 @@ import type { SessionHistoryPage, WireSessionLoadMessage } from '@solus/contract
 import type { Activity } from '@solus/contracts/activity'
 import { uuid } from '@solus/contracts/uuid'
 import { workUpdateFromHistory, loadArtifactFileBodies, worksArtifactHtmlSources } from './artifact-history'
-import { imageRefAttachments, isAgentNotice, splitSentAttachments, nextMsgId, progressFromMessages, subagentFields, toPermissionRequest, toQuestionRequest, recoverQuestionRemarks } from './session.utils'
+import { imageRefAttachments, inlineImageAttachments, isAgentNotice, splitSentAttachments, nextMsgId, progressFromMessages, subagentFields, toPermissionRequest, toQuestionRequest, recoverQuestionRemarks } from './session.utils'
 import { TranscriptAgentConversations, isAgentConversationTool } from './agent-conversation-cards'
 import type { WorkspaceContext } from './workspace.context.svelte'
 import type { SurfaceContext } from '../app/surface-context.svelte'
@@ -319,12 +319,7 @@ export function materializeSessionTranscript(
       msg.attachments = [...(msg.attachments ?? []), ...(imageRefAttachments(m.imageAttachmentRefs) ?? [])]
     }
     if (m.role === 'user' && m.imageAttachments?.length) {
-      msg.attachments = [...(msg.attachments ?? []), ...m.imageAttachments.map((image) => ({
-        name: '',
-        dataUrl: image.dataUrl,
-        mimeType: image.mimeType,
-        type: 'image' as const,
-      }))]
+      msg.attachments = [...(msg.attachments ?? []), ...inlineImageAttachments(m.imageAttachments)]
     }
     if (thinkingRunEndedAt !== null && m.role === 'tool') {
       const ms = msgTimestamp - thinkingRunEndedAt

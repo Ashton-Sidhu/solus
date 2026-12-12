@@ -8,7 +8,7 @@ export const IS_WEB = globalThis.document?.documentElement.classList.contains('s
 
 export function defaultCombo(def: BindingDef, keys: KeyPlatform = CURRENT_KEYS): KeyCombo | null {
   if (IS_WEB && def.web) return def.web
-  if (keys.primaryModifier === 'ctrl' && def.nonMac) return def.nonMac
+  if (keys.primaryModifier === 'ctrl' && def.nonMac !== undefined) return def.nonMac
   return def.combo
 }
 

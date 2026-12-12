@@ -34,7 +34,7 @@ export function providerOperationText(operation: ProviderUpdateOperation | undef
   switch (operation?.phase) {
     case 'downloading': return 'Downloading update…'
     case 'verifying': return 'Verifying update…'
-    case 'waiting': return 'Update ready. Waiting for Codex work to finish.'
+    case 'waiting': return 'Installs when Codex work finishes'
     case 'switching': return 'Switching to the new Codex version…'
     case 'failed': return operation.message ?? 'Update failed'
   }

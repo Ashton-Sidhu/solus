@@ -17,12 +17,13 @@
     onChange: (period: TimeSelection | null) => void;
     labelOf: (at: number) => string;
     live?: boolean;
+    onPreview?: (period: TimeSelection | null) => void;
     onPoint?: (x: number, y: number) => void;
     onLeave?: () => void;
     onTap?: (x: number, y: number) => void;
   }
 
-  let { domain, period, onChange, labelOf, live = false, onPoint, onLeave, onTap }: Props = $props();
+  let { domain, period, onChange, labelOf, live = false, onPreview, onPoint, onLeave, onTap }: Props = $props();
 
   const KEY_STEP_SHARE = 0.01;
   const KEY_STRIDE_SHARE = 0.05;
@@ -37,7 +38,7 @@
   const left = $derived(shown ? positionOf(shown.from, domain) * 100 : 0);
   const right = $derived(shown ? (1 - positionOf(shown.to, domain)) * 100 : 0);
 
-  function pointIn(event: PointerEvent): { x: number; y: number } {
+  function pointIn(event: PointerEvent) {
     const bounds = surface!.getBoundingClientRect();
     return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
   }
@@ -59,6 +60,7 @@
     }
     if (!preview && Math.abs(event.clientX - pressedAt) < DRAG_THRESHOLD_PX) return;
     preview = dragPeriod(drag, instantAt(x, width, domain), domain);
+    onPreview?.(preview);
     if (live) onChange(preview);
   }
 
@@ -70,6 +72,7 @@
     if (!finished) return;
     if (chosen) {
       onChange(chosen);
+      onPreview?.(null);
       return;
     }
     const { x, y } = pointIn(event);
@@ -80,6 +83,7 @@
   function cancel(): void {
     drag = null;
     preview = null;
+    onPreview?.(null);
   }
 
   function nudge(event: KeyboardEvent, edge: PeriodEdge): void {

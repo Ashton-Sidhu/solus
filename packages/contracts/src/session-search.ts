@@ -1,6 +1,12 @@
 import { searchText, searchTokenMatches, searchTokens, type SearchQuery } from './search-query'
 
-export interface SessionSearchReason { field: 'id' | 'title' | 'branch' | 'pullRequest' | 'messages'; text: string }
+export interface SessionLinkReason { field: 'issue' | 'linkedPullRequest'; text: string }
+
+export function isSessionLinkReason(reason?: SessionSearchReason): reason is SessionLinkReason {
+  return reason?.field === 'issue' || reason?.field === 'linkedPullRequest'
+}
+
+export interface SessionSearchReason { field: 'id' | 'title' | 'branch' | 'pullRequest' | SessionLinkReason['field'] | 'messages'; text: string }
 export interface SessionSearchTarget {
   sourceSessionId: string
   messageId: string | null
@@ -61,6 +67,7 @@ export interface SessionCandidate {
   title: string | null
   branch: string | null
   pullRequest?: string
+  exactLink?: SessionLinkReason
   lastActivity: number
   viewedAt?: number
 }
@@ -94,7 +101,7 @@ export function rankSessions<C extends SessionCandidate>(
     if (!held || ranked.score > held.score) bySession.set(ranked.candidate.sessionId, ranked)
   }
   for (const candidate of candidates) {
-    const name = sessionNameScore(subject(candidate), query)
+    const name = candidate.exactLink ? { score: 800, reason: candidate.exactLink, typo: false } : sessionNameScore(subject(candidate), query)
     if (name) { keep({ candidate, score: name.score, name }); continue }
     if (query.exactPhrase && !evidence?.phrase(candidate)) continue
     const counts = evidence?.counts(candidate) ?? query.required.map(() => 0)

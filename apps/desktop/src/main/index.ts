@@ -10,7 +10,7 @@ import { HtmlFullscreen } from './html-fullscreen'
 import { secureStorage } from './secure-storage'
 import { desktopPlatform } from './platform/desktop-platform'
 
-import { app, BrowserWindow, ipcMain, screen, globalShortcut, Tray, Menu, nativeTheme, safeStorage, session, shell, powerSaveBlocker, protocol, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, screen, globalShortcut, Tray, Menu, nativeTheme, safeStorage, session, shell, powerSaveBlocker, protocol, type WebContents } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
 import { readFileSync, statSync } from 'fs'
@@ -611,6 +611,13 @@ const isWorkspaceMainFrame: Parameters<typeof registerFileDrag>[0] = (event) =>
   isLive(mainWindow) && mainWindow.webContents === event.sender && event.senderFrame === event.sender.mainFrame
 registerFileDrag(isWorkspaceMainFrame, () => sessionWindows.focused?.webContents ?? null)
 registerLocalFileCopy(isWorkspaceMainFrame)
+
+ipcMain.handle('solus:write-clipboard-text', (event, rawText) => {
+  const text = z.string().safeParse(rawText)
+  if (!isWorkspaceMainFrame(event) || !text.success) return false
+  clipboard.writeText(text.data)
+  return true
+})
 
 ipcMain.handle('solus:allow-session-window', (event, rawName) => {
   const name = sessionWindowNameSchema.safeParse(rawName)

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
-  import { instanceModelCatalog, offeredModelProfiles } from "@solus/contracts/provider-instance-models";
+  import { offeredModelProfiles } from "@solus/contracts/provider-instance-models";
   import { hosts } from "../../contexts/hosts/hosts.svelte";
   import ProviderInstanceModels from "./ProviderInstanceModels.svelte";
   import { untrack } from "svelte";
@@ -13,7 +13,6 @@
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsSelect from "./SettingsSelect.svelte";
   import SettingsRow from "./SettingsRow.svelte";
-  import ProviderModelSettings from "./ProviderModelSettings.svelte";
   import { launchLock } from "@solus/client-core/policy";
   import { launchLockNotes } from "./policy/lib/launch-lock-notes";
   import { workPolicy } from "../../contexts/policy/work-policy.svelte";
@@ -54,7 +53,6 @@
   </SettingsRow>
 </SettingsSection>
 <ProviderInstanceModels bind:instance={draft} {offered} />
-<ProviderModelSettings modelProfiles={instanceModelCatalog(instance, false, offered).modelProfiles} provider={draft.provider} label="Default model options" description="For your default model in new sessions, on every host. Changes save at once." />
 <SettingsSection {...settingsDefinitions["providers.section-runtime"]}>
   <SettingsRow {...settingsDefinitions["providers.binary-path"]} managed={launch.binaryPath}>
     {#snippet control()}<Input aria-label="Provider binary path" bind:value={draft.binaryPath} placeholder={defaultBinary} title={draft.binaryPath || defaultBinary} />{/snippet}

@@ -41,6 +41,7 @@ export const NoticeRow = memo(function NoticeRow(props: {
       }
       iconColor={props.env.iconSubtleColor}
       label={text}
+      bodyText={item.tone === "error"}
       detail={text || null}
       isFailed={false}
       timestamp={undefined}

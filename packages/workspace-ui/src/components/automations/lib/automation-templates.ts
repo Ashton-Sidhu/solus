@@ -20,6 +20,7 @@ export function draftAutomationPrompt(description: string, cwd: string): string 
     description.trim(),
     '',
     `Create it with the manage_automations tool (action create), with its working directory set to ${cwd}. Write the instructions out in full — they are all the agent running it will see, so they have to stand alone without this conversation.`,
+    'If a cheap check can tell that there is nothing to do, such as no new commits, add it as the pre-run script (gate_script), so that the agent starts only when it is needed.',
     'Pick the schedule the description implies, and leave it manual if none is implied. Ask me before saving if the cadence or the scope is ambiguous.',
   ].join('\n')
 }

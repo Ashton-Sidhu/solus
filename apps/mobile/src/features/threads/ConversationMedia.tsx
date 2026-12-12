@@ -18,13 +18,11 @@ export function ConversationMedia({
   source,
   label,
   file = false,
-  allowAttach = true,
 }: {
   store: ConversationStore;
   source: Source;
   label: string;
   file?: boolean;
-  allowAttach?: boolean;
 }) {
   const { hostId } = store.controller;
   const [open, setOpen] = useState(false);
@@ -80,8 +78,7 @@ export function ConversationMedia({
         <FilePreviewModal
           source={file
             ? { uri, name: label, kind: /\.pdf$/i.test(label) ? "pdf" : "document" }
-            : conversationImagePreview(store, source, uri, label, allowAttach)}
-          allowAttach={allowAttach}
+            : conversationImagePreview(store, source, uri, label)}
           onRequestClose={() => setOpen(false)}
           onOpenError={() => {
             setOpen(false);

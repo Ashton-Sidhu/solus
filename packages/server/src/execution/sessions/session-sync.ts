@@ -353,7 +353,7 @@ export class SessionSync {
   }
 
   private async checkoutOf(entry: SessionManifestRepository, request: SessionSyncRequest, actor: Actor, deviceId: string | undefined, signal: AbortSignal): Promise<string | null> {
-    const existing = entry.repositoryKey ? existingDispatchCheckout(projectsRootFor(actor.principal), entry.repositoryKey) : null
+    const existing = entry.repositoryKey ? await existingDispatchCheckout(projectsRootFor(actor.principal), entry.repositoryKey) : null
     if (existing) return existing
     const repository = entry.working && request.repository ? request.repository : entry.remoteUrl ? { cloneUrl: entry.remoteUrl } : null
     if (repository) return this.deps.prepareCheckout(repository, { principal: actor.principal, deviceId }, { signal, onOutput: () => {} }, 'repository')
@@ -367,7 +367,7 @@ export class SessionSync {
   }
 
   private async copyUnchanged(member: SessionManifestUnchangedMember, sessionId: string, actor: Actor, deviceId: string | undefined, signal: AbortSignal): Promise<{ path?: string; made?: { projectRoot: string; path: string }; warning?: string }> {
-    const existing = member.repositoryKey ? existingDispatchCheckout(projectsRootFor(actor.principal), member.repositoryKey) : null
+    const existing = member.repositoryKey ? await existingDispatchCheckout(projectsRootFor(actor.principal), member.repositoryKey) : null
     if (!existing && !member.remoteUrl) return { warning: NO_REMOTE_DETAIL }
     let root: string
     try {

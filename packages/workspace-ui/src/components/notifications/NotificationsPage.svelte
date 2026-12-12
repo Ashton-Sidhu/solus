@@ -395,7 +395,7 @@
             {:else if store.place === "done"}
               Notifications that you mark as Done appear here.
             {:else}
-              Review requests, assignments, and finished runs addressed to you appear here.
+              Review requests, assignments, mentions, and pull request news appear here.
             {/if}
             {#snippet actions()}
               {#if isFiltered}

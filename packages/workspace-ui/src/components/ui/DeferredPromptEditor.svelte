@@ -106,6 +106,10 @@
   export function clearEditor() {
     editor?.clearEditor();
   }
+  export function insertText(text: string) {
+    if (editor) editor.insertText(text);
+    else props.onValueChange(`${props.value}${text}`);
+  }
   export function insertTranscript(transcript: string) {
     if (editor) editor.insertTranscript(transcript);
     else props.onValueChange(props.value ? `${props.value} ${transcript}` : transcript);

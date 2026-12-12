@@ -90,6 +90,7 @@
   <PermissionCard
     {tabId}
     permission={request.permission}
+    provider={ref.provider}
     cwd={ref.cwd}
     {shortcuts}
     respond={(questionId, optionId) => void api.respondPermission(ctx, ref.sessionId, questionId, optionId).catch(answerRefused)}

@@ -109,7 +109,9 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
           hostUpdater.finish()
         } else {
           const progress = updateProgressText(entries)
-          toasts.show({ id: UPDATES_TOAST_ID, message: progress.message, rows: progress.rows, progress: progress.progress, duration: Infinity, closeButton: true })
+          toasts.show({ id: UPDATES_TOAST_ID, message: progress.message, description: progress.description, rows: progress.rows, progress: progress.progress, duration: Infinity, closeButton: true,
+            actions: progress.cancel ? [{ label: 'Cancel', onAction: progress.cancel }] : [],
+          })
         }
       })
       return

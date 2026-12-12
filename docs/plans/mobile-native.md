@@ -242,8 +242,8 @@ Composer and keyboard:
 27. **(P1)** Do the same at the end → the last row stays immediately above the composer.
 28. **(P1)** 40 pt above the end with a 4-line draft, delete all the text → no empty band below the last row.
 29. **(P1)** Open and close the keyboard at the end, scrolled up, and during a stream → one smooth motion. In the React profiler: no render of the screen body, the feed, the workspace root, the header, or the request cards.
-30. **(P1)** First prompt of an empty session → the prompt goes to the top of the screen.
-31. Type fast, with autocorrect, with a CJK keyboard, and with dictation → the caret stays; `ThreadComposer` does not render for each key.
+30. **(P1)** Send a four-line prompt with the keyboard open. In a new session the prompt moves into position below the header. In a long session the feed moves with the keyboard and stops above the composer. Check for a reversal, an empty band, or a flash of the scroll button. Drag the feed during submission and check that it stays where you put it. Repeat with Reduce Motion on and with a hardware keyboard.
+31. Type fast with autocorrect, a CJK keyboard, and dictation. Check that the caret stays visible and a line wraps only once when the editor expands. Delete back to one line. In the profiler, check that `ThreadComposer` does not render for each key.
 32. The `@`, `/`, and `#` menus in the middle of a text → the choice goes in at the caret.
 33. **(P1)** At the end, focus a composer that gets taller on focus → the last line of the feed is visible (E1).
 34. **(P1)** iOS 26, a short conversation, add a line → the first message stays below the header (E5).

@@ -228,6 +228,9 @@
     plainTextEditorEl?.clearEditor();
     ac.clearCompletions();
   }
+  export function insertText(text: string) {
+    plainTextEditorEl?.insertTextAtSelection(text);
+  }
   export function insertTranscript(transcript: string) {
     plainTextEditorEl?.insertTranscript(transcript);
   }

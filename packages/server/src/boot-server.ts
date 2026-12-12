@@ -248,6 +248,7 @@ import { getSessionRecord, hasSessionRecords, heldSessionCheckoutMoves, sessionI
 import { readSessionStorage } from './data/sessions/session-storage'
 import { registerWorktreeHandlers } from './transport/handlers/worktree-handlers'
 import { registerGitPublishHandlers } from './transport/handlers/git-publish-handlers'
+import { registerProjectFolderHandlers } from './transport/handlers/project-folder-handlers'
 import { registerFilesystemHandlers } from './transport/handlers/filesystem-handlers'
 import { registerCodeIntelHandlers } from './transport/handlers/code-intel-handlers'
 import { CodeIntelManager } from './code-intel/code-intel-manager'
@@ -341,10 +342,11 @@ import { HistoryPrewarm } from './execution/sessions/history-prewarm'
 import { registerProjectConfigHandlers } from './transport/handlers/project-config-handlers'
 import { registerProjectHandlers } from './transport/handlers/project-handlers'
 import { registerProjectSetupHandlers } from './transport/handlers/project-setup-handlers'
+import { KeptFolders } from './execution/projects/kept-folders'
 import { ProjectCheckouts } from './execution/projects/project-checkouts'
 import { projectsFor, onProjectsChanged } from './data/projects/projects'
 import { onSharedProjectsChanged } from './data/shared-projects/copies'
-import { SharedProjects } from './sync/shared-projects/shared-projects'
+import { SHARED_PROJECTS_MAX_AGE_MS, SharedProjects } from './sync/shared-projects/shared-projects'
 import { registerSharedProjectHandlers } from './transport/handlers/shared-project-handlers'
 import { listFolders, onFoldersChanged } from './project-config/projects-manifest'
 import { registerTasksHandlers } from './transport/handlers/tasks-handlers'
@@ -1719,11 +1721,19 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     },
   })
   opts.sessionRuntime.launcher.prepareDispatchCheckout = setup.prepareDispatchCheckout
-  registerProjectSetupHandlers(server, setup.prepareDispatchCheckout)
-  const projectCheckouts = new ProjectCheckouts()
+  const projectCheckouts = new ProjectCheckouts(async (organizationId, sharedProjectId, repository) => {
+    await sharedProjects.addRepository(sharedProjects.hostReader(organizationId), sharedProjectId, repository)
+  })
   const settleCheckouts = () => {
     projectCheckouts.settle().catch((error) => log.warn('project_checkouts_settle_failed', { error: String(error) }))
   }
+  const settleTimer = setInterval(settleCheckouts, SHARED_PROJECTS_MAX_AGE_MS)
+  settleTimer.unref?.()
+  domainEventUnsubscribes.push(() => clearInterval(settleTimer))
+  const keptFolders = new KeptFolders({ sharedProjects, settle: settleCheckouts })
+  opts.sessionRuntime.keptFolders = keptFolders
+  registerProjectSetupHandlers(server, setup.prepareDispatchCheckout, keptFolders)
+  registerProjectFolderHandlers(server, keptFolders)
   domainEventUnsubscribes.push(onProjectsChanged(settleCheckouts), onFoldersChanged(settleCheckouts))
   projectCheckouts.start().catch((error) => log.warn('project_checkouts_start_failed', { error: String(error) }))
   opts.sessionRuntime.useSessionSync(new SessionSync(opts.sessionRuntime, {
@@ -1827,6 +1837,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const sessionNotifications = hostSessionNotifications(opts.sessionRuntime)
   opts.sessionRuntime.attention.onSessionChange((change) => sessionNotifications.changed(change))
   sessionNotifications.resolveAfterRestart()
+  domainEventUnsubscribes.push(onSessionReadStateChanged((change) => sessionNotifications.readStateChanged(change, opts.sessionRuntime)))
   domainEventUnsubscribes.push(onSessionRecordDeleted((sessionId) => sessionNotifications.sessionDeleted(sessionId)))
   setVoiceModelStatusListener((status) => events.broadcast('voice.modelStatusChanged', status))
 

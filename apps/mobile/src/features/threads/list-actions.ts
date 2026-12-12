@@ -144,9 +144,9 @@ async function move(row: SessionRow, destination: SessionMoveDestination): Promi
 }
 
 export const listActions = {
-  async setRead(row: RowRef, read: boolean) {
+  async setRead(row: SessionRow, read: boolean) {
     try {
-      await solus.threadList.markRead(row.hostId, row.sessionId, read);
+      await solus.threadList.markRead(row.hostId, row.sessionId, read, Math.max(row.placement.completedAt ?? 0, row.placement.snoozedUntil ?? 0));
     } catch (error) {
       Alert.alert(
         "Could not update read status",

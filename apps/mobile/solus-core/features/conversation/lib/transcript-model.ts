@@ -1,4 +1,5 @@
 import { providerStartupAfter } from '@solus/client-core/provider-startup'
+import { toolCallCode } from '@solus/client-core/tool-call-code'
 import type { ProviderStartup } from '@solus/contracts/provider-startup'
 import { EMPTY_HISTORY_META, historyMetaAfterPage, type HistoryMeta } from './history-meta'
 import { backgroundCommandWake, type BackgroundCommandWake } from '@solus/client-core/background-command-wake'
@@ -110,6 +111,8 @@ export class TranscriptModel {
   status: SessionStatus = 'idle'
   providerStartup: ProviderStartup | null = null
   latestSettledTurnId: string | null = null
+  latestSettledAt = 0
+  latestOutcome: SessionStatus | null = null
 
   setProviderStartup(startup: ProviderStartup | null): void {
     if (this.providerStartup === startup) return
@@ -571,6 +574,8 @@ export class TranscriptModel {
         this.clearRequests()
         return true
       case 'turn_started':
+        this.latestSettledAt = 0
+        this.latestOutcome = null
         this.finishStream()
         this.proseSinceUser = false
         this.lastResponseId = null
@@ -579,6 +584,8 @@ export class TranscriptModel {
         if (!this.settledTurns.has(event.turnId)) {
           this.finishStream()
           this.latestSettledTurnId = event.turnId
+          this.latestSettledAt = event.settledAt
+          this.latestOutcome = event.outcome
           this.metaChanged = true
         }
         this.settledTurns.add(event.turnId)
@@ -643,6 +650,7 @@ export class TranscriptModel {
           questionId: event.questionId,
           toolName: event.toolName,
           description: event.toolDescription ?? null,
+          code: event.toolInput?.command ? toolCallCode('Bash', JSON.stringify(event.toolInput)) : null,
           options: event.options,
           ...(event.turnAuthor && { turnAuthor: event.turnAuthor }),
           ...(event.supportsFeedback && { supportsFeedback: true as const }),

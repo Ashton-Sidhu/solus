@@ -10,6 +10,8 @@ press `Alt+H` in the search field to open the menu. On mobile, look in
 the session list toolbar or the **Projects and hosts** menu. Recently active
 sessions have their own list.
 
+Enter a whole issue key such as `ENG-12`, a GitHub reference such as `owner/repo#12`, or an issue or pull request URL to find linked sessions first. A bare number or `#12` searches GitHub issues and pull requests across repositories. Use `pr 12` for pull requests only. These searches also work in the agent session search tool.
+
 A project search uses the checkout on each connected host. Workspace records use the repository key. A host without a matching checkout is skipped. Use **All projects** to include chats and other projects.
 
 The first results can change order for up to 250 ms while other hosts reply. Moving through results with the keyboard, hovering over a result, or pressing a result in the native command palette holds the order. Late results can still appear below those already shown.

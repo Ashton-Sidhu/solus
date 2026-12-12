@@ -19,7 +19,7 @@ import {
 } from './result-columns'
 import type { GridColumn } from './table-grid'
 import { isTurnResult } from './turn-rows'
-import { isFailedStatus, type TimeSelection, type VolumePoint } from './volume'
+import type { TimeSelection } from './volume'
 
 
 
@@ -157,16 +157,6 @@ export function toEventTable(result: MetricsQueryResult): EventTable {
     rows,
     linkable: rows.some((row) => row.traceId != null),
   }
-}
-
-export function eventPoints(rows: EventRow[]): VolumePoint[] {
-  return rows.map((row) => ({
-    at: row.startedAt,
-    provider: row.provider,
-    failed: isFailedStatus(row.status),
-    costUsd: null,
-    durationMs: row.durationMs,
-  }))
 }
 
 export function eventsWithinSelection(rows: EventRow[], selection: TimeSelection | null): EventRow[] {

@@ -296,7 +296,7 @@ export function FilePreviewSession(props: FilePreviewModalProps & FilePreviewSes
     <ResolvedFilePreview
       key={`${opening.count}:${filePreviewKey(source)}`}
       source={source}
-      attachImage={props.allowAttach === false ? undefined : attachImage}
+      attachImage={attachImage}
       onRequestClose={props.onRequestClose}
       progressiveGallery={props.progressiveGallery}
       Viewer={props.Viewer}

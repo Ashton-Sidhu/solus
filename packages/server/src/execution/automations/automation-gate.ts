@@ -7,7 +7,7 @@ import { dataDir, resolveHomePath } from '../../platform/paths'
 export async function runAutomationGate(automationId: string, script: string, cwd: string, seconds: number, signal: AbortSignal): Promise<boolean> {
   const identity = currentIdentity('automation shell gate')
   const launch = await identity.launchOptions()
-  if (!identity.isHost && !launch.user) throw new Error('Shell gates require an operating system account for the automation owner.')
+  if (!identity.isHost && !launch.user) throw new Error('A pre-run script needs an operating system account for the automation owner.')
   const home = identity.isHost ? dataDir() : launch.env.HOME
   if (!home) throw new Error('The automation owner has no home folder.')
   const windows = process.platform === 'win32'
@@ -38,15 +38,15 @@ export async function runAutomationGate(automationId: string, script: string, cw
         try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') }
       }
     }
-    const abort = () => stop(new Error('Automation gate cancelled.'))
-    const timer = setTimeout(() => stop(new Error(`Automation gate timed out (${seconds}s).`)), seconds * 1000)
+    const abort = () => stop(new Error('The pre-run script was cancelled.'))
+    const timer = setTimeout(() => stop(new Error(`The pre-run script timed out (${seconds}s).`)), seconds * 1000)
     signal.addEventListener('abort', abort, { once: true })
     child.once('error', (error) => { failure ??= error })
     child.once('close', (code, exitSignal) => {
       clearTimeout(timer)
       signal.removeEventListener('abort', abort)
       if (failure) reject(failure)
-      else if (code === null) reject(new Error(`Automation gate stopped with signal ${exitSignal}.`))
+      else if (code === null) reject(new Error(`The pre-run script stopped with signal ${exitSignal}.`))
       else resolve(code === 0)
     })
   })

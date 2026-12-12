@@ -53,6 +53,7 @@
   import { ScheduleDraft } from "./lib/schedule-draft.svelte";
   import { ROW, ROW_BUTTON, LABEL, EYEBROW, VALUE } from "./lib/rail-styles";
   import AutomationInstructions from "./AutomationInstructions.svelte";
+  import AutomationPreRunScript from "./AutomationPreRunScript.svelte";
   import AutomationRailSelect from "./AutomationRailSelect.svelte";
   import SessionChip from "../pickers/SessionChip.svelte";
   import type { PickerSelection } from "../pickers/lib/picker-selection";
@@ -178,7 +179,7 @@
       ),
   );
   let gateScript = $state(initial?.action.gateScript ?? "");
-  let gateTimeoutSeconds = $state(initial?.action.gateTimeoutSeconds ?? 60);
+  let gateTimeoutSeconds = $state<number | null>(initial?.action.gateTimeoutSeconds ?? 60);
   let useWorktree = $state(initial?.action.useWorktree ?? false);
   let enabled = $state(initial?.enabled ?? true);
 
@@ -355,6 +356,14 @@
   function commitAction() {
     void persist({ action: currentAction() });
   }
+  function commitPreRunScript() {
+    const saved = current?.action;
+    if (
+      gateScript.trim() === (saved?.gateScript ?? "") &&
+      gateTimeoutSeconds === (saved?.gateTimeoutSeconds ?? 60)
+    ) return;
+    commitAction();
+  }
   function commitTrigger() {
     const t = schedule.build();
     if ("error" in t) {
@@ -377,6 +386,7 @@
   function endEdit() {
     if (name.trim() !== (current?.name ?? "")) commitName();
     if (prompt.trim() !== (current?.action.prompt ?? "")) commitAction();
+    else commitPreRunScript();
     isEditing = false;
   }
 
@@ -644,25 +654,6 @@
         onCommit={commitTrigger}
         disabled={!canEdit}
       />
-      {#if schedule.kind !== "manual"}
-        <div class="flex flex-col gap-2 px-2.5 py-2 text-xs">
-          <label class="flex flex-col gap-1">
-            Shell gate (optional)
-            <textarea class="rounded border border-border bg-transparent p-2 font-mono" rows="3"
-              disabled={!canEditGate} bind:value={gateScript}
-              onblur={() => { if (gateScript.trim() !== (current?.action.gateScript ?? "")) commitAction(); }}></textarea>
-          </label>
-          <span class="text-muted-foreground">Exit 0 starts the agent. Other exit codes skip. Use SOLUS_GATE_STATE_FILE to keep state between checks.</span>
-          {#if gateScript.trim()}
-            <label class="flex items-center justify-between gap-2">
-              Timeout (seconds)
-              <input class="w-16 rounded border border-border bg-transparent p-1" type="number" min="1" max="600" step="1"
-                disabled={!canEditGate} bind:value={gateTimeoutSeconds}
-                onblur={() => { if (gateTimeoutSeconds !== (current?.action.gateTimeoutSeconds ?? 60)) commitAction(); }} />
-            </label>
-          {/if}
-        </div>
-      {/if}
     </div>
 
     <div class="mx-2.5 h-px shrink-0 bg-(--solus-menu-hairline) @max-[65rem]:hidden"></div>
@@ -753,6 +744,14 @@
     <main class="flex w-full min-w-0 max-w-[53.75rem] flex-1 flex-col @max-[65rem]:max-w-none @max-[65rem]:flex-none">
       {@render titleBlock()}
       {@render statStrip()}
+      {#if schedule.kind !== "manual" && (gateScript.trim() || (isEditing && canEditGate))}
+        <AutomationPreRunScript
+          bind:script={gateScript}
+          bind:timeoutSeconds={gateTimeoutSeconds}
+          isEditing={isEditing && canEditGate}
+          onCommit={commitPreRunScript}
+        />
+      {/if}
       {@render instructionsBlock()}
     </main>
     <aside class="w-[21.25rem] shrink-0 @max-[65rem]:w-auto">

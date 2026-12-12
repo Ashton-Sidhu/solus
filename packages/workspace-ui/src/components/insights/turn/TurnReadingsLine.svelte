@@ -1,11 +1,12 @@
 <script lang="ts">
   import { CircleAlert as StaleIcon, CircleCheck as PassedIcon, CircleX as FailedIcon } from "@lucide/svelte";
   import type { AmountReading, TurnHeadline } from "../lib/turn-headline";
-  import type { TurnStatusBadge } from "../lib/turn-status";
+  import type { TurnStatusMark as StatusMark } from "../lib/turn-status";
+  import TurnStatusMark from "../TurnStatusMark.svelte";
 
   interface Props {
     headline: TurnHeadline;
-    status: TurnStatusBadge | null;
+    status: StatusMark | null;
     lines: { additions: number; deletions: number } | null;
     onOpenStatus?: () => void;
     onOpenCheck: (spanId: string) => void;
@@ -34,12 +35,12 @@
     <button
       type="button"
       class="flex items-center gap-1.5 rounded-sm font-semibold whitespace-nowrap underline-offset-4 enabled:cursor-pointer enabled:hover:underline"
-      style="color:{status.color}"
+      style="color:{status.visual.color}"
       disabled={!onOpenStatus}
       title={onOpenStatus ? "Show the step that failed" : undefined}
       onclick={onOpenStatus}
     >
-      <status.icon class="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+      <TurnStatusMark mark={status} />
       {status.label}
     </button>
   {/if}

@@ -19,6 +19,7 @@
   import PrChecksChip from "../prs/PrChecksChip.svelte";
   import PrReviewPane from "../pr-review/PrReviewPane.svelte";
   import QueueRail from "./QueueRail.svelte";
+  import { publishCopyTarget } from "../ui/lib/pane-copy-target.svelte";
   import { reviewSessionStore } from "./review-session.store.svelte";
   import { createReviewDispositionPoster } from "./lib/review-disposition-poster";
   import {
@@ -99,6 +100,10 @@
       ? pullRequests.projects.at(reviewServerId, projectScopeOf((postingContext ?? session.ctx).session))?.prs.get(currentItem.number)
       : undefined,
   );
+
+  publishCopyTarget(() => currentEntry
+    ? { label: "Pull request link", value: currentPullRequest?.url || null }
+    : null);
 
   function findSummary(number: number): PullRequest | null {
     const ctx = postingContext ?? session.ctx;

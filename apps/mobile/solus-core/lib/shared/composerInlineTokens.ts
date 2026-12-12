@@ -34,7 +34,7 @@ const WINDOWS_DRIVE_PATH_REGEX = /^[A-Za-z]:[\\/]/
 const SCOPED_PACKAGE_REFERENCE_REGEX = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*(?:\/[^\s@"]+)*$/
 const DECORATOR_CALL_REFERENCE_REGEX = /^[\p{ID_Start}_$][\p{ID_Continue}.$\u200c\u200d]*\(/u
 
-function collectMentionTokens(text: string): ComposerInlineToken[] {
+function collectFileLinkTokens(text: string): ComposerInlineToken[] {
   const matches: ComposerInlineToken[] = []
 
   for (const match of text.matchAll(FILE_LINK_TOKEN_REGEX)) {
@@ -63,6 +63,13 @@ function collectMentionTokens(text: string): ComposerInlineToken[] {
       end,
     })
   }
+
+  return matches
+}
+
+function collectMentionTokens(text: string): ComposerInlineToken[] {
+  const matches = text.includes('[') ? collectFileLinkTokens(text) : []
+  if (!text.includes('@')) return matches
 
   for (const match of text.matchAll(MENTION_TOKEN_REGEX)) {
     const fullMatch = match[0]

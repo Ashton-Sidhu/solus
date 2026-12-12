@@ -30,13 +30,8 @@ import { Keyboard, Platform, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
-import Animated, {
-  Easing,
-  ReduceMotion,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
+import Animated from "react-native-reanimated";
+import { AnimatedComposerSection } from "./AnimatedComposerSection";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -61,7 +56,6 @@ import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/
 import { DraftComposerEditor, type ComposerEditorHandle } from "../../components/ComposerEditor";
 import {
   COMPOSER_BOTTOM_GUTTER,
-  COMPOSER_TRANSITION_DURATION_MS,
   ComposerSurface,
   INLINE_EDITOR_MIN_WIDTH,
   useComposerChrome,
@@ -177,67 +171,6 @@ export interface ThreadComposerProps {
   readonly onShowUsageLimits: () => void;
   readonly onHeightChange?: (height: number) => void;
   readonly onEditorFocusChange?: (focused: boolean) => void;
-}
-
-function AnimatedComposerSection(props: {
-  readonly open: boolean;
-  readonly initialHeight: number;
-  readonly children: ReactNode;
-}) {
-  const [rendered, setRendered] = useState<ReactNode>(props.open ? props.children : null);
-  const [mounted, setMounted] = useState(props.open);
-  const measuredHeight = useSharedValue(props.open ? props.initialHeight : 0);
-  const progress = useSharedValue(props.open ? 1 : 0);
-
-  if (props.open && props.children !== rendered) {
-    setRendered(props.children);
-  }
-  if (props.open && !mounted) {
-    setMounted(true);
-  }
-
-  useEffect(() => {
-    const timing = {
-      duration: 190,
-      easing: Easing.out(Easing.cubic),
-      reduceMotion: ReduceMotion.System,
-    };
-    if (props.open) {
-      progress.value = withTiming(1, timing);
-      return;
-    }
-    progress.value = withTiming(0, { ...timing, duration: 170 });
-    const timer = setTimeout(() => {
-      setMounted(false);
-      setRendered(null);
-    }, 185);
-    return () => clearTimeout(timer);
-  }, [props.open, progress]);
-
-  const containerStyle = useAnimatedStyle(() => ({
-    height: measuredHeight.value * progress.value,
-    opacity: progress.value,
-    overflow: "hidden",
-  }));
-
-  if (!mounted && !props.open) return null;
-
-  return (
-    <Animated.View
-      pointerEvents={props.open ? "auto" : "none"}
-      style={containerStyle}
-    >
-      <View
-        style={{ position: "absolute", left: 0, right: 0, top: 0 }}
-        onLayout={(event) => {
-          const next = event.nativeEvent.layout.height;
-          if (next > 0) measuredHeight.value = next;
-        }}
-      >
-        {props.open ? props.children : rendered}
-      </View>
-    </Animated.View>
-  );
 }
 
 const FOLLOW_UP_ACTION_LABEL = {
@@ -446,7 +379,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const compactEditor = useCompactComposerEditor(
     bodyText,
     startsDraftText,
-    Platform.OS === "ios" && (isFocused || animatedOwnerKey === composerOwnerKey),
+    isFocused || animatedOwnerKey === composerOwnerKey,
   );
   const showsCompactDictation = isVoiceInputPresented;
   const isToolbarVisible = isVoiceInputPresented;
@@ -754,11 +687,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
           <AnimatedComposerSection open={hasEditingAttachments} initialHeight={90}>
             {editingAttachments}
           </AnimatedComposerSection>
-          <View
-            onLayout={(event) => {
-              compactEditor.onRowLayout(event);
-            }}
-          >
+          <View onLayout={compactEditor.onRowLayout}>
             <ComposerDictationDraftContent
               className="flex-row items-end"
               compact

@@ -124,7 +124,7 @@ class NotificationHubStore {
     return new NotificationAnnouncer({
       settings: () => host.settings(),
       isForeground: isSolusInFront,
-      isLookingAt: (added) => host.isLookingAt(added),
+      isLookingAt: (added) => host.isLookingAt(added) || host.isSnoozed(added),
       read: (sourceId, eventId) => this.read(sourceId, eventId),
       claim: claimAlert,
       channels: {
@@ -148,7 +148,6 @@ class NotificationHubStore {
         },
       },
       speak: (added) => {
-        if (host.isSnoozed(added)) return
         const { title, body } = textOf(added)
         this.spoken = { text: `${title}: ${body}`, count: this.spoken.count + 1 }
       },

@@ -1,23 +1,9 @@
 import type { MetricsSessionSummary, MetricsTurnSummary } from '@solus/contracts/observability-types'
 import { singleLine } from './format'
-import type { TurnRow } from './turn-rows'
-import { isFailedStatus } from './volume'
-
-
-
-
-
-
+import { isFailedStatus, type TurnRow } from './turn-rows'
 
 export function lastCompleteTurn(session: MetricsSessionSummary): MetricsTurnSummary | null {
   return session.turns.findLast((turn) => turn.status !== 'unknown') ?? session.turns.at(-1) ?? null
-}
-
-export function scrollListToRow(list: HTMLElement, row: HTMLElement): void {
-  const view = list.getBoundingClientRect()
-  const { top, bottom } = row.getBoundingClientRect()
-  if (top < view.top) list.scrollTop -= view.top - top
-  else if (bottom > view.bottom) list.scrollTop += bottom - view.bottom
 }
 
 export interface SessionTurnRow {

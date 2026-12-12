@@ -12,6 +12,8 @@ import { formatExchangeTag, formatOrchestrationItem, ORCHESTRATION_LIMITS, type 
 import type { AgentId, AgentTarget, NormalizedEvent, PlanDescriptor, PermissionMode, QuestionRequest, SessionMeta, SessionStatus } from '@solus/contracts/types'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 import { readIssuesOfSession } from '../../../data/tasks/task-sessions'
+import { exactSessionLinks } from '../../../data/sessions/search-links'
+import { isSessionLinkReason } from '@solus/contracts/session-search'
 import { recordScopeOf, type Principal } from '../../../admission/principal'
 import { actorFor, type Actor } from '../../../admission/actor'
 import { assertToolMay, requireToolPrincipal, toolMayRead, workspaceToolAuthority, type ToolCommand } from '../../../admission/workspace-tool-authority'
@@ -179,7 +181,7 @@ const readSessionFields = {
 }
 
 const searchSessionsFields = {
-  query: z.string().min(1).describe('Full-text query to search for in session messages. Use double quotes around the query to find an exact phrase.'),
+  query: z.string().min(1).describe('Search for words, a whole issue key, an issue URL, or a pull request reference. Use double quotes to find an exact phrase.'),
   project: z.string().optional().describe("Only sessions that ran in this project (name or path), not ones that mention it. Omit to search everything, the reliable way."),
   role: z.enum(['user', 'assistant', 'any']).default('any').describe("Default 'any'."),
   after: z
@@ -551,6 +553,7 @@ async function searchSessionsTool(args: z.infer<z.ZodObject<typeof searchSession
   }
 
   const match = matchSessionIndex(query, {
+    exactLinks: await exactSessionLinks(query, recordScopeOf(actor.principal)),
     projectRoot,
     role: role === 'any' ? undefined : role,
     sinceTs,
@@ -559,10 +562,13 @@ async function searchSessionsTool(args: z.infer<z.ZodObject<typeof searchSession
   const sessionIds = await visibleSessionIds(actor, match.matched.map(({ candidate }) => candidate.sessionId))
   const { results } = pageSessionMatches(match, { sessionIds, limit })
   if (!results.length) return { ok: true, text: `${scopeNote}${rangeNote}No matching sessions.` }
-  const lines = results.map(({ session, snippet, ts, target }) => {
+  const lines = results.map(({ session, snippet, ts, target, reason }) => {
     const project = session.projectRoot ? basename(session.projectRoot) : '(unknown)'
     const item = target ? `\nitem id: ${messageItemId(target.role, target.messageId, target.timestamp)}` : ''
-    return `${sessionLink(session)}\nproject: ${project} (${session.projectRoot ?? session.cwd})\nprovider: ${session.provider}\nsession id: ${session.sessionId}${item}\ntimestamp: ${new Date(ts).toISOString()}\nsnippet: ${snippet ? truncate(plainSnippet(snippet), 500) : '(matched by its name)'}`
+    const evidence = isSessionLinkReason(reason)
+      ? `Linked ${reason.field === 'issue' ? 'issue' : 'PR'}: ${reason.text}`
+      : snippet ? truncate(plainSnippet(snippet), 500) : '(matched by its name)'
+    return `${sessionLink(session)}\nproject: ${project} (${session.projectRoot ?? session.cwd})\nprovider: ${session.provider}\nsession id: ${session.sessionId}${item}\ntimestamp: ${new Date(ts).toISOString()}\nsnippet: ${evidence}`
   })
   const nextStep = '→ To read a passage, call solus_session_read with its session id and item_id. Its position tells you where to page from: after_position reads what follows it.'
   return { ok: true, text: `${scopeNote}${rangeNote}Search results:\n\n${lines.join('\n\n')}\n\n${nextStep}` }

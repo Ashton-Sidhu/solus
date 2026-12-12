@@ -1,5 +1,6 @@
 import type { HostApi } from "@solus/client-core/host-api";
 import { sameItems } from "@solus/client-core/keep-equal";
+import { isSessionLinkReason } from "@solus/contracts/session-search";
 import { isRepositoryKey } from "@solus/contracts/repository-key";
 import { plainSnippet } from "@solus/contracts/search-snippet";
 import type { SessionRecord, SessionRecordSearchQuery } from "@solus/contracts/types";
@@ -22,16 +23,19 @@ export interface SessionSearchInput {
   readonly limit?: number;
 }
 
-export interface SessionSearchMatch {
+interface SessionMatchDetails {
   readonly key: string;
   readonly hostId: string;
   readonly sessionId: string;
   readonly folderPath: string;
-  readonly source: "user" | "assistant";
   readonly snippet: string;
   readonly messageCreatedAt: string | null;
-  readonly messageId: string;
 }
+
+export type SessionSearchMatch = SessionMatchDetails & (
+  | { readonly source: "user" | "assistant"; readonly messageId: string }
+  | { readonly source: "issue" | "linkedPullRequest"; readonly messageId: null }
+);
 
 export async function searchSessions(
   hostId: string,
@@ -62,20 +66,24 @@ export async function searchSessions(
     .sort((left, right) => left.rank - right.rank);
   remember?.(results.map(({ record }) => record));
   return results
-    .flatMap<SessionSearchMatch>(({ target, snippet, record, ts }) => {
+    .flatMap<SessionSearchMatch>(({ target, snippet, record, ts, reason }) => {
+      const details = {
+        key: threadKey(hostId, record.sessionId),
+        hostId,
+        sessionId: record.sessionId,
+        folderPath: record.projectRoot || record.projectPath || "~",
+        messageCreatedAt: ts > 0 ? new Date(ts).toISOString() : null,
+      };
+      if (isSessionLinkReason(reason)) {
+        return [{ ...details, source: reason.field, snippet: reason.text, messageId: null }];
+      }
       if (!target || (target.role !== "user" && target.role !== "assistant")) return [];
-      return [
-        {
-          key: threadKey(hostId, record.sessionId),
-          hostId,
-          sessionId: record.sessionId,
-          folderPath: record.projectRoot || record.projectPath || "~",
-          source: target.role,
-          snippet: plainSnippet(snippet).slice(0, 240),
-          messageCreatedAt: ts > 0 ? new Date(ts).toISOString() : null,
-          messageId: historySearchMessageId(target),
-        },
-      ];
+      return [{
+        ...details,
+        source: target.role,
+        snippet: plainSnippet(snippet).slice(0, 240),
+        messageId: historySearchMessageId(target),
+      }];
     })
     .slice(0, limit);
 }
@@ -180,7 +188,7 @@ export function useSessionSearch(
 ): SessionSearchAnswer {
   const normalizedQuery = query.trim().slice(0, THREAD_SEARCH_QUERY_MAX_LENGTH).trim();
   const debouncedQuery = useDebouncedValue(normalizedQuery, hostIds.length > 1 ? 180 : 120);
-  const canSearch = hostIds.length > 0 && messageSearchTokens(normalizedQuery).long.length > 0;
+  const canSearch = hostIds.length > 0 && (messageSearchTokens(normalizedQuery).long.length > 0 || /^#?[1-9]\d*$/.test(normalizedQuery));
   const settledQuery = canSearch && normalizedQuery === debouncedQuery ? debouncedQuery : null;
   const results = useSearchResults(hostIds, settledQuery);
   const ready =
@@ -202,7 +210,7 @@ export function useSessionSearch(
         ? { query: settledQuery, matches: ready }
         : previous !== null &&
             previous.hostIds === hostIds &&
-            continuesSearchQuery(normalizedQuery, previous.query)
+            continuesSearchQuery(normalizedQuery, previous.query) && !previous.matches.some((match) => match.messageId === null)
           ? previous
           : null;
   const shownQuery = shown?.query ?? null;

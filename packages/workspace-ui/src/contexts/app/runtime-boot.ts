@@ -185,6 +185,7 @@ export function initializeRuntime(
   const stopPersonalAccount = accountSyncStore.onSettingsCopyChanged(() => {
     session.sessionLoader.stop()
     sessionHistoryCache.clearMemory()
+    session.metadata.clearReadState()
     sessionListStore.clearCache()
     sidebarStore.clearCachedPins()
     personalHosts.accountChanged()

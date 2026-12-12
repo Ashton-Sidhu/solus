@@ -17,7 +17,7 @@ const ROW_DATA_WAIT_MS = 20
 export class ConversationArrival {
   pending = $state(false)
   isAwayFromEnd = $state(false)
-  jumpingToEnd = false
+  jumpingToEnd = $state(false)
 
   constructor(private readonly options: ConversationArrivalOptions) {
     this.pending = options.viewState.position !== null

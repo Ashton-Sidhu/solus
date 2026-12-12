@@ -5,6 +5,7 @@ import {
 } from "../components/ScheduledTaskTimeFields";
 import { useListened } from "@solus-mobile/app/app-context";
 import { automationModelDrafts } from "./AutomationModelPicker";
+import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { SegmentedControl } from "../../../components/ui/SegmentedControl";
 import { ScheduledTaskPromptField } from "../components/ScheduledTaskPromptField";
@@ -118,6 +119,7 @@ export function TaskEditor({
   if (model && !modelItems.some((m) => m.id === model))
     modelItems.push({ id: model, label: model });
   const canSave = hostRow?.readiness === "ready" && (!task || resourceAllows(task, "edit"));
+  const canEditGate = !busy && canSave && (!task?.role || task.role === "owner");
   const route = useRoute();
   const [permissions, setPermissions] = useState(
     task?.executionPreferences?.preferences.defaultPermissionMode ??
@@ -268,6 +270,33 @@ export function TaskEditor({
           },
           disabled: busy || voiceInput.blocksSubmission,
         }}
+        preRunScript={
+          <>
+            <FormField
+              label="Pre-run script (optional)"
+              borderTop
+              multiline
+              monospace
+              value={gateScript}
+              onChange={change(setGateScript)}
+              disabled={!canEditGate}
+            />
+            <Text className="px-4 pb-3 text-sm text-foreground-muted">
+              Used only for scheduled runs. Exit 0 starts the agent. Any other exit skips the run.
+              Keep a value between runs in the SOLUS_GATE_STATE_FILE file.
+            </Text>
+            {gateScript.trim() !== "" && (
+              <FormField
+                label="Stop the script after (seconds)"
+                borderTop
+                value={gateTimeout}
+                keyboardType="number-pad"
+                onChange={change(setGateTimeout)}
+                disabled={!canEditGate}
+              />
+            )}
+          </>
+        }
         prompt={
           <ScheduledTaskPromptField
             value={prompt}
@@ -357,14 +386,6 @@ export function TaskEditor({
         )}
         {mode === "once" && <OnceScheduleFields runAt={once} onChange={change(setOnce)} />}
       </SettingsSection>
-      {mode !== "manual" && (
-        <SettingsSection title="Shell gate" footer="Exit 0 starts the agent. Other exit codes skip. Use SOLUS_GATE_STATE_FILE to keep state between checks.">
-          <FormField label="Shell script (optional)" multiline value={gateScript} onChange={change(setGateScript)} disabled={busy || !canSave || (task?.role !== undefined && task.role !== "owner")} />
-          {gateScript.trim() !== "" && (
-            <FormField label="Timeout (seconds)" value={gateTimeout} keyboardType="number-pad" onChange={change(setGateTimeout)} disabled={busy || !canSave || (task?.role !== undefined && task.role !== "owner")} />
-          )}
-        </SettingsSection>
-      )}
       <Button
         label={busy ? "Saving…" : task ? "Save changes" : "Create scheduled task"}
         disabled={

@@ -1,5 +1,5 @@
-import { formatClock, formatCost, formatDuration, singleLine } from './format'
-import { modelName, providerMark, type ProviderMarkId } from './provider'
+import { formatClock, formatCost, singleLine } from './format'
+import { modelName } from './provider'
 import { asStringOrNull } from './result-columns'
 import type { EventColumn, EventRow } from './result-shape'
 import type { TurnRow } from './turn-rows'
@@ -11,10 +11,9 @@ export interface RailItem {
   spanId: string | null
   title: string
   status: string
-  mark: ProviderMarkId
   modelLabel: string | null
   timeLabel: string
-  durationLabel: string
+  durationMs: number | null
   costLabel: string | null
 }
 
@@ -26,10 +25,9 @@ export function railItemsFromTurns(rows: TurnRow[]): RailItem[] {
     spanId: null,
     title: singleLine(row.prompt) || '—',
     status: row.status,
-    mark: providerMark(row.provider),
     modelLabel: modelName(row.provider, row.model),
     timeLabel: formatClock(row.startedAt),
-    durationLabel: formatDuration(row.durationMs),
+    durationMs: row.durationMs,
     costLabel: row.costUsd == null ? null : formatCost(row.costUsd),
   }))
 }
@@ -60,10 +58,9 @@ export function railItemsFromEvents(
             spanId: row.spanId,
             title: eventTitle(columns, row, fallback),
             status: row.status ?? 'ok',
-            mark: null,
             modelLabel: null,
             timeLabel: formatClock(row.startedAt),
-            durationLabel: formatDuration(row.durationMs),
+            durationMs: row.durationMs,
             costLabel: null,
           },
         ]

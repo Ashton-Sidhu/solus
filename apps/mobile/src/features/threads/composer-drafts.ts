@@ -4,8 +4,6 @@ import type { PermissionMode } from "@solus/contracts/types";
 import { PERMISSION_MODES } from "@solus/contracts/types";
 import { caretInText, ComposerDrafts, textEdit } from "@solus-mobile/features/composer/composer-drafts";
 import { expoPlatform } from "@solus-mobile/platform/expo";
-import type { DevicePreferenceField } from "@solus-mobile/features/preferences/device-preferences";
-import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@solus-mobile/lib/client/contracts/composerContext";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@solus-mobile/lib/client/contracts/chatAttachment";
 import { imageMimeType } from "@solus-mobile/lib/shared/image";
@@ -1104,17 +1102,4 @@ export function useComposerDraftsMatching(
     return held.current.byKey;
   };
   return useSyncExternalStore(subscribe, read, read);
-}
-
-const stickyModelSelectionPreference: DevicePreferenceField<DraftModelSelection> = {
-  key: "composer.stickyModelSelection",
-  schema: draftModelSelectionSchema,
-};
-
-export function setStickyComposerModelSelection(modelSelection: DraftModelSelection): void {
-  solus.devicePreferences.set(stickyModelSelectionPreference, modelSelection);
-}
-
-export function useStickyComposerModelSelection(): DraftModelSelection | null {
-  return useDevicePreference(solus.devicePreferences, stickyModelSelectionPreference) ?? null;
 }

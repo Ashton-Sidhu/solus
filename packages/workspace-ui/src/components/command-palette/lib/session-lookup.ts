@@ -1,3 +1,4 @@
+import { isSessionLinkReason } from '@solus/contracts/session-search'
 import { sessionSearchNavigation } from '@solus/client-core/session-search-navigation'
 import { plainSnippet } from '@solus/contracts/search-snippet'
 import type { SessionSearchResult } from '@solus/contracts/types'
@@ -52,7 +53,7 @@ export function sessionSearchCommands(workspace: WorkspaceContext, results: read
   return ranked.slice(0, SESSION_MATCH_LIMIT).map(({ hit, fromMessages }) => {
     const { session, target } = hit
     const project = sessionDetail(conversationProjectLabel(session), session.serverId)
-    const passage = fromMessages ? plainSnippet(hit.snippet) : ''
+    const passage = isSessionLinkReason(hit.reason) ? `${hit.reason.field === 'issue' ? 'Issue' : 'PR'}: ${hit.reason.text}` : fromMessages ? plainSnippet(hit.snippet) : ''
     return {
       id: `session-result:${session.sessionId}`,
       label: conversationTitle(session),

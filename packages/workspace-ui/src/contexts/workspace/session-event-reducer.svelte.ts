@@ -16,7 +16,7 @@ import type { TabRegistry } from './tab-registry.svelte'
 import type { SessionRecords } from './session-records.svelte'
 import type { WorkStreamTracker } from './work-stream-tracker.svelte'
 import { AgentConversationCards } from './agent-conversation-cards'
-import { AGENT_INTERRUPT_NOTICE, followThreadProvider, findLastUserIndex, isAgentNotice, normalizeTodoStatus, nextMsgId, imageRefAttachments, attachedFile, splitSentAttachments, progressFromTodos, removeAssistantPlanDuplicate, toPermissionRequest, toQuestionRequest, expireRequest, dropExpiredRequests, dropBlockingQuestions } from './session.utils'
+import { AGENT_INTERRUPT_NOTICE, followThreadProvider, findLastUserIndex, isAgentNotice, normalizeTodoStatus, nextMsgId, imageRefAttachments, inlineImageAttachments, attachedFile, splitSentAttachments, progressFromTodos, removeAssistantPlanDuplicate, toPermissionRequest, toQuestionRequest, expireRequest, dropExpiredRequests, dropBlockingQuestions } from './session.utils'
 import { mergeRemoteDispatchProgress } from '../../lib/remote-dispatch-card'
 import { hostReportedSetup, isWorktreeSetupCard, settleSetupCard } from '@solus/contracts/setup-card'
 import { serverConnections } from '@solus/client-core/server-connections'
@@ -41,8 +41,8 @@ export interface SessionEventReducerDeps {
   issuesStore: IssuesStore
   automationsStore: AutomationsStore
   workStreamTracker: WorkStreamTracker
-  isSessionVisible(sessionId: string): boolean
-  publishSessionViewed(sessionId: string): void
+  noteResult(sessionId: string, endedAt: number): boolean
+  startTurn(sessionId: string): void
   addChangedFilesFromMessage(sessionId: string, message: Message): void
   refreshTurnSnapshots(sessionId: string): void
   setGitStatus(serverId: string, cwd: string, status: GitState | null): void
@@ -233,12 +233,10 @@ export class SessionEventReducer {
   }
 
   private markUnread(sessionId: string): void {
-    const isVisible = this.deps.isSessionVisible(sessionId)
     for (const tabId of this.deps.registry.tabIdsBySession.get(sessionId) ?? []) {
       const tab = this.deps.registry.tabs[tabId]
-      if (tab) tab.hasUnread = !isVisible
+      if (tab) tab.hasUnread = true
     }
-    if (isVisible) this.deps.publishSessionViewed(sessionId)
   }
 
   private noteWorktreeSetup(sessionId: string, card: StatusCardState): void {
@@ -628,6 +626,7 @@ export class SessionEventReducer {
         break
 
       case 'turn_started':
+        this.deps.startTurn(sessionId)
         this.turnStarts.add(sessionId)
         this.assistantMessageBoundaries.delete(sessionId)
         break
@@ -639,7 +638,7 @@ export class SessionEventReducer {
         this.deps.onTurnSettled(sessionId, checkoutPlace(session.run)?.path ?? null)
         this.deps.refreshTurnSnapshots(sessionId)
         this.deps.workStreamTracker.sweep(session)
-        if (event.outcome === 'completed' || event.outcome === 'failed') {
+        if (event.outcome !== 'interrupted' && this.deps.noteResult(sessionId, event.settledAt)) {
           this.markUnread(sessionId)
         }
         break
@@ -858,12 +857,7 @@ export class SessionEventReducer {
             ...namedFiles,
             ...(attached?.attachments ?? []),
             ...(imageRefAttachments(event.imageAttachmentRefs) ?? []),
-            ...(event.imageAttachments ?? []).map((image) => ({
-              name: '',
-              dataUrl: image.dataUrl,
-              mimeType: image.mimeType,
-              type: 'image' as const,
-            })),
+            ...inlineImageAttachments(event.imageAttachments ?? []),
           ]
         }
         if (outbound?.planRefs?.length) message.planRefs = outbound.planRefs

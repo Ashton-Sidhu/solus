@@ -159,7 +159,7 @@
         >
           <span
             aria-hidden="true"
-            class="flex h-16 w-full flex-col gap-0.5 rounded-[0.5rem] border bg-(--solus-menu-footer-bg) px-3 py-2.5 transition-colors {isSelected
+            class="flex aspect-square w-full max-w-20 flex-col self-center gap-1 rounded-[0.5rem] border bg-(--solus-menu-footer-bg) p-2.5 transition-colors {isSelected
               ? 'border-(--solus-accent)'
               : 'border-(--solus-menu-hairline) group-hover/preset:border-[color-mix(in_srgb,var(--solus-text-primary)_24%,transparent)]'}"
           >

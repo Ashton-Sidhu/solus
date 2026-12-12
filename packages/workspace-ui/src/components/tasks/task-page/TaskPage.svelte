@@ -57,6 +57,7 @@
   import ContentSkeleton from "../../ui/ContentSkeleton.svelte";
   import TaskSessionsList from "./TaskSessionsList.svelte";
   import TaskSidebar from "./TaskSidebar.svelte";
+  import { publishCopyTarget } from "../../ui/lib/pane-copy-target.svelte";
   import TaskTabStrip from "./TaskTabStrip.svelte";
   import type { TaskTabId } from "./lib/task-tabs";
   import { isStackedPane, observePaneWidth } from "../../../lib/pane-width";
@@ -105,6 +106,9 @@
   const storedTask = $derived(externalIssue ? null : store.peek(taskId));
   const task = $derived(externalIssue?.details.task ?? storedTask);
   const taskData = $derived(externalTaskData ?? storedTask?.data);
+  publishCopyTarget(() => surfaceVisible && (!task || task.url)
+    ? { label: "Issue link", value: task?.url ?? null }
+    : null);
   let providerState = $state.raw<TaskProviderState | null>(null);
   const bundledInspection = $derived(externalIssue?.inspection);
   const providerInspection = $derived(providerState?.value ?? bundledInspection);

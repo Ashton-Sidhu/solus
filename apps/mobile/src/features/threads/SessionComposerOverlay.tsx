@@ -57,6 +57,7 @@ export function SessionComposerOverlay(
     readonly shownPermission: ReturnType<typeof useShownPermission>;
     readonly shownQuestion: ReturnType<typeof useShownQuestion>;
     readonly isDarkMode: boolean;
+    readonly canReadResult: boolean;
     readonly showScrollToEndButton: boolean;
     readonly handleScrollToEnd: () => void;
     readonly browserTabs: ReturnType<typeof solus.browser.pagesOf>;
@@ -174,6 +175,7 @@ export function SessionComposerOverlay(
                 requestShown={hasRequestPanels || shownPermission !== null || shownQuestion !== null}
                 colorScheme={isDarkMode ? "dark" : "light"}
                 lift={floatingControlLift}
+                canReadResult={props.canReadResult}
                 showScrollToEnd={showScrollToEndButton}
                 onScrollToEnd={handleScrollToEnd}
                 browserTabCount={browserTabs.length}

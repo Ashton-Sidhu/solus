@@ -159,7 +159,7 @@ export function useSessionListView(input: SessionListViewInput) {
       onSelectSession: (row: SessionRow) => {
         const current = now();
         const match = current.contentOnlyKeys.has(row.key) ? current.searchMatches.get(row.key) : undefined;
-        if (match)
+        if (match?.messageId)
           requestThreadMessageJump(
             scopedThreadKey(row.hostId, row.sessionId),
             match.messageId,

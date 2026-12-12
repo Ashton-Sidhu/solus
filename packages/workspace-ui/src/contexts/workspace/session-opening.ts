@@ -522,14 +522,11 @@ export class SessionOpening {
       : { page: null }
     if (seeded.page) measureOpenStep('cachedTranscriptApplied', openedAt, { sessionId: resumedSessionId, tabId })
     let tabActivated = false
-    const activateTabNow = (activeProvider: SessionMeta['provider'] = provider) => {
+    const activateTabNow = () => {
       if (tabActivated) return
       tabActivated = true
       sessionListStore.markOpened({ serverId: selectedServerId, sessionId: meta.sessionId, organizationId: meta.organizationId, publication: meta.publication })
       if (shouldActivateNewTab) {
-        if (activeProvider && this.workspace.settings.activeAgent !== activeProvider) {
-          this.workspace.config.followActiveSessionAgent(activeProvider)
-        }
         this.workspace.setActiveTab(tabId)
         this.workspace.revealConversation()
         measureOpenStep('createTab', createTabStart)
@@ -537,13 +534,10 @@ export class SessionOpening {
         measureOpenStep('createTab', createTabStart)
       } else if (!background && !intoTabId) {
         this.workspace.setActiveTab(targetTab!.id)
-        if (activeProvider && this.workspace.settings.activeAgent !== activeProvider) {
-          this.workspace.config.followActiveSessionAgent(activeProvider)
-        }
         this.workspace.revealConversation()
       }
     }
-    if (!deferActivationUntilLoaded) activateTabNow(provider)
+    if (!deferActivationUntilLoaded) activateTabNow()
     sessionListStore.noteSessionMeta(selectedServerId, meta)
     if (meta.execution) this.workspace.sessions.adoptExecution(selectedServerId, resumedSessionId, meta.execution)
     this.workspace.runHosts.opened(tabId)
@@ -592,9 +586,6 @@ export class SessionOpening {
         if (describedSession) {
           const thread = { provider: threadProvider, model: described.meta.model, reasoningEffort: described.meta.reasoningEffort }
           applyDescribedOpening(describedSession, described, workingDirectory, this.workspace.config.threadRunFor(thread, describedSession.run))
-          if (!background && tabActivated && this.workspace.settings.activeAgent !== threadProvider) {
-            this.workspace.config.followActiveSessionAgent(threadProvider)
-          }
         }
       }
       const identityPending = api.gitIdentity
@@ -619,7 +610,7 @@ export class SessionOpening {
 
       const session = currentResumeTarget()
       if (session && applied) {
-        if (!tabActivated) activateTabNow(threadProvider)
+        if (!tabActivated) activateTabNow()
         if (earlyAttachFailure !== undefined && watchedTurn === pageTurn) this.workspace.eventReducer.releaseEvents(resumedSessionId)
         measureOpenStep('transcriptApplied', openedAt, { sessionId: resumedSessionId, tabId })
         if (applied.endsInRefusedLogin) this.workspace.offerSignInAgain(session.id, session)

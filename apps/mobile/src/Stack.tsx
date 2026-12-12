@@ -3,6 +3,7 @@ import type { CheckoutBranches } from "./features/threads/git/CheckoutGit";
 import { fileRouteLinking } from "./features/files/filePath";
 import type { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
 import type { SourceControlSettings, GithubSettings, IssueTrackerSettings } from "./features/settings/SourceControlSettings";
+import type { DefaultModelPicker } from "./features/settings/DefaultModelPicker";
 import type { AutomationModelPicker } from "./features/settings/automations/AutomationModelPicker";
 import type { WorktreeSettings, MaintenanceSettings, LabsSettings, ProjectSettings } from "./features/settings/hosts/HostSettingsControls";
 import type { ScheduledSettings, NewScheduledSettings, EditScheduledSettings } from "./features/settings/automations/AutomationSettings";
@@ -13,7 +14,7 @@ import type { NotificationSettingsScreen } from "./features/settings/Notificatio
 import type { AgentProfileSettings } from "./features/settings/agent-profile/AgentProfileSettings";
 import type { AddSkillScreen } from "./features/settings/agent-profile/AddSkillScreen";
 import type { SkillScreen } from "./features/settings/agent-profile/SkillScreen";
-import type { SolusAccount, SolusProviders, SolusVoice, SolusHostDetail } from "./features/settings/SettingsPages";
+import type { SolusAccount, SolusVoice, SolusHostDetail } from "./features/settings/SettingsPages";
 import type { SolusHosts, SolusSessionSettings } from "./features/settings/Settings";
 import type { SharingAccessSettings } from "./features/settings/SharingAccessSettings";
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
@@ -172,9 +173,6 @@ const LazyVaultSettings = lazyScreen<ComponentProps<typeof VaultSettings>>(
 const LazyLabsSettings = lazyScreen<ComponentProps<typeof LabsSettings>>(
   () => require("./features/settings/hosts/HostSettingsControls").LabsSettings,
 );
-const LazySolusProviders = lazyScreen<ComponentProps<typeof SolusProviders>>(
-  () => require("./features/settings/SettingsPages").SolusProviders,
-);
 const LazyMaintenanceSettings = lazyScreen<ComponentProps<typeof MaintenanceSettings>>(
   () => require("./features/settings/hosts/HostSettingsControls").MaintenanceSettings,
 );
@@ -243,6 +241,9 @@ const LazyNewScheduledSettings = lazyScreen<ComponentProps<typeof NewScheduledSe
 );
 const LazyEditScheduledSettings = lazyScreen<ComponentProps<typeof EditScheduledSettings>>(
   () => require("./features/settings/automations/AutomationSettings").EditScheduledSettings,
+);
+const LazyDefaultModelPicker = lazyScreen<ComponentProps<typeof DefaultModelPicker>>(
+  () => require("./features/settings/DefaultModelPicker").DefaultModelPicker,
 );
 const LazyAutomationModelPicker = lazyScreen<ComponentProps<typeof AutomationModelPicker>>(
   () => require("./features/settings/automations/AutomationModelPicker").AutomationModelPicker,
@@ -427,7 +428,6 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsWorktrees: msg("Worktrees"),
   SettingsVault: msg("Vault"),
   SettingsLabs: msg("Labs"),
-  SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsAgentProfile: msg("Agent profile"),
   SettingsAddSkill: msg("Add a skill"),
@@ -525,11 +525,6 @@ const SETTINGS_SCREENS = {
     linking: "settings/labs",
     options: settingsPage(),
   }),
-  SettingsProviderAccounts: createNativeStackScreen({
-    screen: LazySolusProviders,
-    linking: "settings/provider-accounts",
-    options: settingsPage(),
-  }),
   SettingsEnvironmentMaintenance: createNativeStackScreen({
     screen: LazyMaintenanceSettings,
     linking: "settings/maintenance",
@@ -557,7 +552,7 @@ const SETTINGS_SCREENS = {
   }),
   SettingsThreads: createNativeStackScreen({
     screen: LazySolusSessionSettings,
-    linking: "settings/thread-preferences",
+    linking: { path: "settings/thread-preferences", alias: ["settings/provider-accounts"] },
     options: settingsPage(),
   }),
   SettingsAbout: createNativeStackScreen({
@@ -640,6 +635,10 @@ const SETTINGS_SCREENS = {
   SettingsScheduledTaskEdit: createNativeStackScreen({
     screen: LazyEditScheduledSettings,
     options: settingsPage(),
+  }),
+  SettingsDefaultModel: createNativeStackScreen({
+    screen: LazyDefaultModelPicker,
+    options: THREAD_SETTINGS_ROUTE,
   }),
   SettingsScheduledTaskModel: createNativeStackScreen({
     screen: LazyAutomationModelPicker,

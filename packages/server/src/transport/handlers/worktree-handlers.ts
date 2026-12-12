@@ -5,7 +5,7 @@ import type { SessionRuntime } from '../../execution/session-runtime'
 import type { IpcContext, GitCheckoutBranchResult } from '@solus/contracts/types'
 import { fetchBranchRefs, readBranchPage } from '../../git/branch-page'
 import { DIFF_STATS_BATCH_LIMIT, gitBranchPageInputSchema } from '@solus/contracts/git-types'
-import { cachedExistingPR, discardChanges, syncWithOrigin, listBranches, listBranchRefs, listProjectWorktreesAsync, getWorkingBranch, getDefaultBranch, buildCommitMessagePrompt, COMMIT_MESSAGE_SYSTEM_PROMPT } from '../../git/worktree-manager'
+import { cachedExistingPR, discardChanges, syncWithOrigin, listBranches, listBranchRefs, listProjectWorktrees, getWorkingBranch, getDefaultBranch, buildCommitMessagePrompt, COMMIT_MESSAGE_SYSTEM_PROMPT } from '../../git/worktree-manager'
 import { runGitAction } from '../../git/git-action-manager'
 import { checkoutBranch } from '../../git/checkout-branch'
 import { runAsync } from '../../git/exec'
@@ -165,7 +165,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     const dir = ctx.session.workingDirectory
     if (!dir || dir === '~') return []
     assertPathInScope('worktreeListProject', handlerCtx.principal, dir)
-    return listProjectWorktreesAsync(dir)
+    return listProjectWorktrees(dir)
   })
 
   const managedWorktreeHost = (handlerCtx: HandlerCtx): ManagedWorktreeHost => ({
@@ -373,7 +373,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
         const valid = !!branch && !branch.startsWith('-') &&
           await runAsync('git', ['check-ref-format', '--branch', branch], cwd).then(() => true, () => false)
         if (!valid) return { success: false, error: `Not a valid branch name: ${branch}` }
-        if (listBranches(cwd).includes(branch)) return { success: false, error: `Branch already exists: ${branch}` }
+        if ((await listBranches(cwd)).includes(branch)) return { success: false, error: `Branch already exists: ${branch}` }
         await runAsync('git', ['checkout', '-b', branch], cwd)
       } else {
         const choice = await checkoutBranch(cwd, branch, { remoteOnly: options?.remoteOnly })
@@ -446,7 +446,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     }
     const [state, worktrees, branches] = await Promise.all([
       computeGitState(cwd, options),
-      listProjectWorktreesAsync(cwd),
+      listProjectWorktrees(cwd),
       listBranchRefs(cwd),
     ])
     return state ? { ...state, refs: { worktrees, branches } } : null

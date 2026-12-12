@@ -86,6 +86,7 @@ const nativeApi: NativeSolusAPI = {
     ipcRenderer.send('solus:set-zoom-factor', factor),
   allowSessionWindow: (name: string) => ipcRenderer.invoke('solus:allow-session-window', name),
   revealSessionWindow: (name: string | null) => ipcRenderer.invoke('solus:reveal-session-window', name),
+  writeClipboardText: (text: string) => ipcRenderer.invoke('solus:write-clipboard-text', text),
   setQuoteContext: (tabId: string | null) =>
     ipcRenderer.send('solus:set-quote-context', tabId),
   onQuoteSelection: subscribeQuoteSelection,

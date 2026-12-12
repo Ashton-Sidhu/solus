@@ -15,7 +15,6 @@ import type { AgentId, AgentMetadata, PermissionMode, ReasoningEffort, SessionDe
 import { hostStarterOf } from '@solus/contracts/session-starter'
 import type { BranchRef } from '@solus/contracts/git-types'
 import { isChat } from '@solus/contracts/chat'
-import type { ModelOptions } from '@solus/contracts/settings'
 import { isSessionBusyStatus, replaceModelProfiles, REQUEST_NOT_ANSWERABLE_CODE, requestExpiryText } from '@solus/contracts/types'
 import { isTaskFolderPath, type ProjectMemberFolder, type SessionFolder } from '@solus/contracts/projects'
 import { rpcErrorCode, TransportDisconnectedError } from '@solus/client-core/rpc-error'
@@ -92,7 +91,6 @@ export interface ConversationDeps {
   taskApi?(hostId: string): SolusAPI
   outbox: SendOutbox
   runSettings(): Promise<RunSettings>
-  saveModelOptions?(provider: AgentId, model: string, options: ModelOptions): void
   organizationId(): string | null
   uuid(): string
   attachmentIo?: AttachmentIo
@@ -614,7 +612,6 @@ export class ConversationController {
       preview.timing?.shown('host')
       this.applyWatch(watched)
       this.phase = { kind: 'ready' }
-      void this.deps.connection.api.setSessionReadState(this.run.sessionId, Date.now()).catch(() => undefined)
       if (this.started) {
         void this.suggestions.refresh()
         void this.mcpTasks.refresh()
@@ -1455,25 +1452,14 @@ export class ConversationController {
   updateRun(change: { model?: string; reasoningEffort?: ReasoningEffort; permissionMode?: PermissionMode; fastMode?: boolean }): boolean {
     if (change.permissionMode !== undefined && isPermissionModeAbove(change.permissionMode, this.policy.ceiling()?.value)) return false
     if (change.model !== undefined && this.policy.modelDenial(this.run.provider, change.model)) return false
-    if (change.model !== undefined) this.modelPicked = true
+    if (change.model !== undefined || change.reasoningEffort !== undefined || change.fastMode !== undefined) this.modelPicked = true
     if (change.model !== undefined) Object.assign(this.run, selectModel(this.run.provider, change.model, this.settings, this.agents?.find((agent) => agent.id === this.run.provider)))
     if (change.reasoningEffort !== undefined) this.run.reasoningEffort = change.reasoningEffort
     if (change.permissionMode !== undefined) this.run.permissionMode = change.permissionMode
     if (change.fastMode !== undefined) this.run.fastMode = change.fastMode
     this.settleRun()
-    if (change.model !== undefined || change.reasoningEffort !== undefined || change.fastMode !== undefined) this.rememberModelOptions()
     this.flush(true)
     return true
-  }
-
-  private rememberModelOptions(): void {
-    const provider = this.run.provider
-    const model = this.run.preferredModel
-    if (!this.settings || !model || model === 'auto') return
-    const options = { reasoningEffort: this.run.reasoningEffort, contextWindow: this.run.contextWindow, fastMode: this.run.fastMode }
-    this.settings.modelOptionsByProvider ??= {}
-    this.settings.modelOptionsByProvider[provider] = { ...this.settings.modelOptionsByProvider[provider], [model]: options }
-    this.deps.saveModelOptions?.(provider, model, options)
   }
 
   async changeQueue(mutation: SessionQueueMutation): Promise<void> {

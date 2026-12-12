@@ -164,7 +164,12 @@ export function claudeAllowedTools(tools: AgentTool[]): string[] {
   return enabledAgentTools(tools).filter((agentTool) => !agentTool.requiresApproval).map((agentTool) => `mcp__solus__${agentTool.name}`)
 }
 
+export function claudeMcpAppTools(tools: AgentTool[]): ReadonlySet<string> {
+  return new Set(tools.filter((agentTool) => agentTool.hasMcpApp).map((agentTool) => `mcp__solus__${agentTool.name}`))
+}
+
 interface ClaudeRunHandle extends RunHandle {
+  permissionMode: PermissionMode
   input: TurnInputChannel
   stopTask?: (taskId: string) => Promise<boolean>
 }
@@ -263,7 +268,10 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
     const uiMode = request.permissionMode
     const sessionRef = { current: conversation.kind === 'resume' ? sessionId : null }
     const ceiling = hostPolicies().forWork(request.organizationId).ceiling()?.value ?? null
-    const canUseTool = this.permissions.createCanUseTool(sessionRef, request.unattended, ceiling, sessionState?.sessionId)
+    const canUseTool = this.permissions.createCanUseTool(sessionRef, request.unattended, ceiling, sessionState?.sessionId, () => ({
+      mode: handle.permissionMode,
+      folders: [request.cwd, ...request.additionalDirectories ?? []].map(resolveHomePath),
+    }))
     const onElicitation = this.permissions.createOnElicitation(sessionRef, request.unattended)
 
     let _resolveRun!: () => void
@@ -274,6 +282,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
       agentSessionId: conversation.kind === 'resume' ? sessionId : null,
       sessionId: sessionState?.sessionId,
       persistence: request.persistence,
+      permissionMode: uiMode,
       startedAt: Date.now(),
       toolCallCount: 0,
       sawPermissionRequest: false,
@@ -333,6 +342,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
         additionalDirectories: request.additionalDirectories,
         mcpServers,
         allowedTools: claudeAllowedTools(request.tools),
+        mcpAppTools: claudeMcpAppTools(request.tools),
         systemPromptAppend: [
           request.systemPrompt,
           runtimeInstructions(
@@ -404,7 +414,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
           }
           sessionRef.current = evt.sessionId
         }
-        stopAboveCeiling(evt, ceiling, handle)
+        applyPermissionMode(evt, ceiling, handle)
 
         this.emit('normalized', handle.agentSessionId, evt)
       }
@@ -839,8 +849,10 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
   }
 }
 
-function stopAboveCeiling(event: NormalizedEvent, ceiling: PermissionMode | null, handle: ClaudeRunHandle): void {
-  if (event.type !== 'permission_mode_changed' || !isPermissionModeAbove(event.permissionMode, ceiling)) return
+function applyPermissionMode(event: NormalizedEvent, ceiling: PermissionMode | null, handle: ClaudeRunHandle): void {
+  if (event.type !== 'permission_mode_changed') return
+  handle.permissionMode = event.permissionMode
+  if (!isPermissionModeAbove(event.permissionMode, ceiling)) return
   log.warn('permission_mode_above_ceiling', { sessionId: handle.agentSessionId, permissionMode: event.permissionMode, ceiling })
   handle.abortController.abort()
 }

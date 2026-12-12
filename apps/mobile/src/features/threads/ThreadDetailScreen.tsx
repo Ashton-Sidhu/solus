@@ -20,12 +20,10 @@ import {
   useShownPermission,
   useShownQuestion,
 } from "./session-requests";
-import { settle } from "@solus-mobile/lib/settle";
 import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
 import { useTranscriptItem } from "@solus-mobile/features/threads/use-transcript-items";
 import {
   selectCanStopTurn,
-  selectLatestSettledTurnId,
   selectProvider,
   selectWorkingDirectory,
 } from "@solus-mobile/features/conversation/meta-answers";
@@ -240,7 +238,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
   const feedTouchStartRef = useRef<{ pageX: number; pageY: number } | null>(null);
   const threadScope = useRef(new AbortController());
   const [anchorMessageId, setAnchorMessageId] = useState<string | null>(null);
-  const [isAtEnd, setIsAtEnd] = useState(true);
+  const [isAtEnd, setIsAtEnd] = useState<boolean | null>(null);
   const hasSidebarTabBar = useSidebarWorkspaceTabs() === "picker";
   const composerBottomInset = useComposerBottomInset();
   const composerKeyboardOffset = composerBottomInset;
@@ -316,7 +314,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
     const scope = threadScope.current;
     return () => {
       scope.abort();
-      scrollCoordinator.reset("opening");
+      scrollCoordinator.reset();
       finishThreadMessageJump(selectedThreadKey);
     };
   }, [selectedThreadKey]);
@@ -332,13 +330,6 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
     }
   };
   const showContent = props.showContent ?? true;
-  const latestSettledTurnId = useConversationMeta(props.store, selectLatestSettledTurnId);
-  const hostPhase = useHostConnectionView(hostId).phase;
-  const marksRead = showContent && !props.draftMode && hostPhase === "connected";
-  useEffect(() => {
-    if (!marksRead) return;
-    void settle(() => solus.threadList.markRead(hostId, sessionId, true));
-  }, [marksRead, latestSettledTurnId, hostId, sessionId]);
   const layoutVariant = props.layoutVariant ?? "compact";
   const isSplitLayout = layoutVariant !== "compact";
   const contentMaxWidth =
@@ -370,7 +361,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
     redirectsApproval, onSendMessageStable, draftControls, onEditQueuedPromptStable, feedScope,
     collapseComposer, onUseArtifactTemplateStable, onJumpedToMessageStable,
   } = useSessionSendActions(props, {
-    shownQuestion, shownPermission, store, gt, composer, listRef, anchorMessageId,
+    shownQuestion, shownPermission, store, gt, composer, anchorMessageId,
     setAnchorMessageId, connection, composerEditorRef, defaultComposerEditorRef,
     contentPresentationKind, scrollCoordinator, setUsageLimitsPanel, reduceMotion, threadScope,
     draftViewportHeight, pendingMessageEditBlocked, hostId, toolCallVisibility,
@@ -387,7 +378,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
     scrollCoordinator.scrollToEnd(!reduceMotion);
   };
 
-  const showScrollToEndButton = !props.draftMode && contentPresentationKind === "ready" && !isAtEnd;
+  const showScrollToEndButton = !props.draftMode && contentPresentationKind === "ready" && isAtEnd === false;
   const { themeAppearance } = useAppearancePreferences();
   const isDarkMode = themeAppearance === "dark";
 
@@ -504,6 +495,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
           shownPermission={shownPermission}
           shownQuestion={shownQuestion}
           isDarkMode={isDarkMode}
+          canReadResult={isAtEnd === true && !sidebarSearchActive && !usageLimitsOpen && !props.operationLocked && !jumpMessageId}
           showScrollToEndButton={showScrollToEndButton}
           handleScrollToEnd={handleScrollToEnd}
           browserTabs={browserTabs}

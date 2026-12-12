@@ -6,6 +6,7 @@ import type { CanUseTool, ElicitationResult, OnElicitation, PermissionResult, Pe
 import type { NormalizedEvent, PermissionMode, PermissionOption, PermissionToolInput } from '@solus/contracts/types'
 import { mcpElicitResult, mcpElicitationResponse, normalizeMcpElicitationRequest } from '../codex/codex-permissions'
 import type { SessionFolderGate } from '../session-folder-gate'
+import { isUnclearRemovalCheck } from './removal-check'
 
 const log = createLogger('Permissions', 'permissions.ts')
 
@@ -81,6 +82,11 @@ function blockedPathOf(solusSessionId: string | undefined, options: Parameters<C
   return { sessionId: solusSessionId, path: options.blockedPath }
 }
 
+export interface RunAccess {
+  readonly mode: PermissionMode
+  readonly folders: readonly string[]
+}
+
 export class PermissionManager {
   private pendingPermissions = new Map<string, PendingPermission>()
   private pendingQuestions = new Map<string, { resolve: (result: PermissionResult) => void; input: any; sessionId: string | null }>()
@@ -94,7 +100,7 @@ export class PermissionManager {
     log.debug('current_session_id_set', { sessionId })
   }
 
-  createCanUseTool(sessionRef: { current: string | null }, unattended = false, ceiling: PermissionMode | null = null, solusSessionId?: string): CanUseTool {
+  createCanUseTool(sessionRef: { current: string | null }, unattended = false, ceiling: PermissionMode | null = null, solusSessionId?: string, runAccess?: () => RunAccess): CanUseTool {
     return async (toolName, input: any, options) => {
       const sessionId = sessionRef.current
       if (
@@ -161,6 +167,12 @@ export class PermissionManager {
         return new Promise((resolve) => {
           this.pendingQuestions.set(questionId, { resolve, input, sessionId: effectiveSessionId })
         })
+      }
+
+      const access = runAccess?.()
+      if (access?.mode === 'full-access' && isUnclearRemovalCheck(toolName, input, options, access.folders)) {
+        log.info('permission_removal_check_skipped', { sessionId, toolName, toolUseId: options.toolUseID, reason: options.decisionReason })
+        return { behavior: 'allow', updatedInput: input }
       }
 
       const blocked = blockedPathOf(solusSessionId, options)

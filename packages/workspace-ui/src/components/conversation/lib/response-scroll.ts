@@ -50,7 +50,7 @@ export function newTurnMinHeight(viewHeight: number, occupiedHeight: number): st
   return `max(0px, calc(${viewHeight - occupiedHeight - NEW_TURN_TOP_GAP_PX}px - var(--solus-composer-inset, 0px)))`
 }
 
-const AT_END_PX = 60
+export const AT_END_PX = 60
 const HOLD_MS = 160
 const READER_SCROLL_IDLE_MS = 150
 

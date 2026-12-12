@@ -434,11 +434,11 @@ export type PersonalSettings = {
      */
     levels?: {
       /**
-       * @default 'loud'
+       * @default 'quiet'
        */
       questions?: NotificationAlertKey;
       /**
-       * @default 'loud'
+       * @default 'quiet'
        */
       runs?: NotificationAlertKey;
       /**
@@ -2316,6 +2316,224 @@ export type IntegrationAuth = IntegrationNoAuth | IntegrationOAuth | Integration
   kind: 'cli';
 }
 
+export const projectVisibility = {
+  private: 'private',
+  team: 'team',
+  organization: 'organization',
+} as const;
+
+export type ProjectVisibilityKey = (typeof projectVisibility)[keyof typeof projectVisibility]
+
+export const projectBadgeColorEnum = {
+  gray: 'gray',
+  red: 'red',
+  orange: 'orange',
+  amber: 'amber',
+  yellow: 'yellow',
+  lime: 'lime',
+  green: 'green',
+  emerald: 'emerald',
+  teal: 'teal',
+  cyan: 'cyan',
+  sky: 'sky',
+  blue: 'blue',
+  indigo: 'indigo',
+  violet: 'violet',
+  purple: 'purple',
+  fuchsia: 'fuchsia',
+  pink: 'pink',
+  rose: 'rose',
+} as const;
+
+export type ProjectBadgeColorEnumKey = (typeof projectBadgeColorEnum)[keyof typeof projectBadgeColorEnum]
+
+export type ProjectBadge = {
+  color?: ProjectBadgeColorEnumKey;
+  icon?: {
+    kind: 'letters';
+    /**
+     * @pattern ^[\p{L}\p{N}]{1,2}$
+     */
+    text: string;
+  } | {
+    kind: 'emoji';
+    /**
+     * @maxLength 32
+     * @pattern ^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)$
+     */
+    emoji: string;
+  };
+}
+
+export type ProjectRepository = {
+  /**
+   * @minLength 1
+   * @maxLength 512
+   */
+  repositoryKey: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  defaultBranch: string | null;
+}
+
+export type ProjectMcpServer = {
+  kind: 'url';
+  /**
+   * @minLength 1
+   * @maxLength 100
+   * @pattern ^[A-Za-z0-9][A-Za-z0-9 _.-]*$
+   */
+  name: string;
+  /**
+   * @description
+   * Format: `uri`
+   * @maxLength 2048
+   */
+  url: string;
+  variables: string[];
+} | {
+  kind: 'command';
+  /**
+   * @minLength 1
+   * @maxLength 100
+   * @pattern ^[A-Za-z0-9][A-Za-z0-9 _.-]*$
+   */
+  name: string;
+  /**
+   * @minLength 1
+   * @maxLength 1024
+   */
+  command: string;
+  args: string[];
+  variables: string[];
+}
+
+export type ProjectSetup = {
+  /**
+   * @maxLength 32768
+   */
+  instructions: string;
+  /**
+   * @maxLength 16384
+   */
+  setupScript: string;
+  mcpServers: ProjectMcpServer[];
+  taskSources: IssueSource[];
+}
+
+export type Project = {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  id: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  organizationId: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  /**
+   * @maxLength 2000
+   */
+  description: string;
+  visibility: ProjectVisibilityKey;
+  teamId: string | null;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  createdBy: string;
+  createdByName: string | null;
+  badge?: ProjectBadge;
+  repositories: ProjectRepository[];
+  setup: ProjectSetup;
+  /**
+   * @description The version of the record. Send it in If-Match, in double quotation marks. Do not compare two versions to find the newer one.
+   * @minLength 1
+   * @maxLength 128
+   */
+  version: string;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  updatedAt: string;
+  canEdit: boolean;
+}
+
+export type KeptFolder = {
+  /**
+   * @pattern ^[a-f0-9]{24}$
+   */
+  id: string;
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  projectId: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  /**
+   * @minLength 1
+   * @maxLength 512
+   */
+  repositoryKey: string;
+  project: Project;
+}
+
+export type KeptFolderAccess = {
+  /**
+   * @description
+   * Format: `uri`
+   * @maxLength 2048
+   */
+  remote: string;
+  /**
+   * @maxLength 4096
+   */
+  token: string;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  expiresAt: string;
+}
+
+export const keptFolderAccessRequestAccessEnum = {
+  read: 'read',
+  write: 'write',
+} as const;
+
+export type KeptFolderAccessRequestAccessEnumKey = (typeof keptFolderAccessRequestAccessEnum)[keyof typeof keptFolderAccessRequestAccessEnum]
+
+export type KeptFolderAccessRequest = {
+  access: KeptFolderAccessRequestAccessEnumKey;
+}
+
+export type KeptFolderCreateRequest = {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+}
+
 export type LinearDelivery = {
   /**
    * @minLength 1
@@ -2583,159 +2801,6 @@ export type Problem = {
    * @description The values that are not valid, when the code is `invalid_request`.
    */
   errors?: ProblemFieldError[];
-}
-
-export const projectVisibility = {
-  private: 'private',
-  team: 'team',
-  organization: 'organization',
-} as const;
-
-export type ProjectVisibilityKey = (typeof projectVisibility)[keyof typeof projectVisibility]
-
-export const projectBadgeColorEnum = {
-  gray: 'gray',
-  red: 'red',
-  orange: 'orange',
-  amber: 'amber',
-  yellow: 'yellow',
-  lime: 'lime',
-  green: 'green',
-  emerald: 'emerald',
-  teal: 'teal',
-  cyan: 'cyan',
-  sky: 'sky',
-  blue: 'blue',
-  indigo: 'indigo',
-  violet: 'violet',
-  purple: 'purple',
-  fuchsia: 'fuchsia',
-  pink: 'pink',
-  rose: 'rose',
-} as const;
-
-export type ProjectBadgeColorEnumKey = (typeof projectBadgeColorEnum)[keyof typeof projectBadgeColorEnum]
-
-export type ProjectBadge = {
-  color?: ProjectBadgeColorEnumKey;
-  icon?: {
-    kind: 'letters';
-    /**
-     * @pattern ^[\p{L}\p{N}]{1,2}$
-     */
-    text: string;
-  } | {
-    kind: 'emoji';
-    /**
-     * @maxLength 32
-     * @pattern ^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)$
-     */
-    emoji: string;
-  };
-}
-
-export type ProjectRepository = {
-  /**
-   * @minLength 1
-   * @maxLength 512
-   */
-  repositoryKey: string;
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  name: string;
-  defaultBranch: string | null;
-}
-
-export type ProjectMcpServer = {
-  kind: 'url';
-  /**
-   * @minLength 1
-   * @maxLength 100
-   * @pattern ^[A-Za-z0-9][A-Za-z0-9 _.-]*$
-   */
-  name: string;
-  /**
-   * @description
-   * Format: `uri`
-   * @maxLength 2048
-   */
-  url: string;
-  variables: string[];
-} | {
-  kind: 'command';
-  /**
-   * @minLength 1
-   * @maxLength 100
-   * @pattern ^[A-Za-z0-9][A-Za-z0-9 _.-]*$
-   */
-  name: string;
-  /**
-   * @minLength 1
-   * @maxLength 1024
-   */
-  command: string;
-  args: string[];
-  variables: string[];
-}
-
-export type ProjectSetup = {
-  /**
-   * @maxLength 32768
-   */
-  instructions: string;
-  /**
-   * @maxLength 16384
-   */
-  setupScript: string;
-  mcpServers: ProjectMcpServer[];
-  taskSources: IssueSource[];
-}
-
-export type Project = {
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  id: string;
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  organizationId: string;
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  name: string;
-  /**
-   * @maxLength 2000
-   */
-  description: string;
-  visibility: ProjectVisibilityKey;
-  teamId: string | null;
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  createdBy: string;
-  createdByName: string | null;
-  badge?: ProjectBadge;
-  repositories: ProjectRepository[];
-  setup: ProjectSetup;
-  /**
-   * @description The version of the record. Send it in If-Match, in double quotation marks. Do not compare two versions to find the newer one.
-   * @minLength 1
-   * @maxLength 128
-   */
-  version: string;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  updatedAt: string;
-  canEdit: boolean;
 }
 
 export type ProjectDraft = {
@@ -9155,6 +9220,250 @@ export type DeleteProjectResponses = {
  * @description Union of all possible responses
  */
 export type DeleteProjectResponse = DeleteProjectStatus204
+
+export type CreateKeptFolderPath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  projectId: string;
+}
+
+export type CreateKeptFolderHeaders = {
+  /**
+   * @description A new random value for each new request, such as a UUID. Send the same value to send the same request again: the server does the work one time and gives the same result. A key is kept for 24 hours.
+   * @minLength 16
+   * @maxLength 128
+   */
+  'Idempotency-Key': string;
+}
+
+export type CreateKeptFolderStatus201 = KeptFolder
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus409 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus503 = Problem
+
+export type CreateKeptFolderStatus201Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type CreateKeptFolderStatus400Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus401Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus403Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus404Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus409Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus413Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type CreateKeptFolderStatus500Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus503Headers = CreateKeptFolderStatus429Headers
+
+export type CreateKeptFolderBody = KeptFolderCreateRequest
+
+export type CreateKeptFolderOptions = {
+  body: CreateKeptFolderBody;
+  path: CreateKeptFolderPath;
+  query?: never;
+  headers: CreateKeptFolderHeaders;
+}
+
+export type CreateKeptFolderResponses = {
+  '201': CreateKeptFolderStatus201;
+  '400': CreateKeptFolderStatus400;
+  '401': CreateKeptFolderStatus401;
+  '403': CreateKeptFolderStatus403;
+  '404': CreateKeptFolderStatus404;
+  '409': CreateKeptFolderStatus409;
+  '413': CreateKeptFolderStatus413;
+  '429': CreateKeptFolderStatus429;
+  '500': CreateKeptFolderStatus500;
+  '503': CreateKeptFolderStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type CreateKeptFolderResponse = CreateKeptFolderStatus201
+
+export type GetKeptFolderAccessPath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @pattern ^[a-f0-9]{24}$
+   */
+  keptFolderId: string;
+}
+
+export type GetKeptFolderAccessStatus200 = KeptFolderAccess
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus503 = Problem
+
+export type GetKeptFolderAccessStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type GetKeptFolderAccessStatus400Headers = GetKeptFolderAccessStatus200Headers
+
+export type GetKeptFolderAccessStatus401Headers = GetKeptFolderAccessStatus200Headers
+
+export type GetKeptFolderAccessStatus403Headers = GetKeptFolderAccessStatus200Headers
+
+export type GetKeptFolderAccessStatus404Headers = GetKeptFolderAccessStatus200Headers
+
+export type GetKeptFolderAccessStatus413Headers = GetKeptFolderAccessStatus200Headers
+
+export type GetKeptFolderAccessStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type GetKeptFolderAccessStatus500Headers = GetKeptFolderAccessStatus200Headers
+
+export type GetKeptFolderAccessStatus503Headers = GetKeptFolderAccessStatus429Headers
+
+export type GetKeptFolderAccessBody = KeptFolderAccessRequest
+
+export type GetKeptFolderAccessOptions = {
+  body: GetKeptFolderAccessBody;
+  path: GetKeptFolderAccessPath;
+  query?: never;
+  headers?: never;
+}
+
+export type GetKeptFolderAccessResponses = {
+  '200': GetKeptFolderAccessStatus200;
+  '400': GetKeptFolderAccessStatus400;
+  '401': GetKeptFolderAccessStatus401;
+  '403': GetKeptFolderAccessStatus403;
+  '404': GetKeptFolderAccessStatus404;
+  '413': GetKeptFolderAccessStatus413;
+  '429': GetKeptFolderAccessStatus429;
+  '500': GetKeptFolderAccessStatus500;
+  '503': GetKeptFolderAccessStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type GetKeptFolderAccessResponse = GetKeptFolderAccessStatus200
 
 export type GetInsightsSummaryPath = {
   /**

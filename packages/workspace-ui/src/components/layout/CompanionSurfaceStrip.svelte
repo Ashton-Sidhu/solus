@@ -10,6 +10,7 @@
     FolderGit2 as ProjectsIcon,
     FolderTree as FilesIcon,
     Globe as BrowserIcon,
+    Link as LinkIcon,
     ListChecks as PlanIcon,
     Maximize as MaximizeIcon,
     MessageSquare as ChatIcon,
@@ -35,6 +36,7 @@
   import * as ContextMenu from "../ui/context-menu";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { surfaceLabel, surfaceTooltip, type SurfaceTitleSources } from "./lib/surface-labels";
+  import { COPY_PANE_TARGET_LABEL, copyPaneTarget } from "./lib/copy-pane-target";
   import { browserTab, closeBrowserPage } from "../browser/lib/page-tabs";
   import { checkoutPlace } from "../../contexts/workspace/run-location";
 
@@ -207,6 +209,12 @@
   const maximized = $derived(session.maximizedPaneId === pane.id);
   const maximizeHint = $derived(comboHint("pane.maximize"));
   const hideHint = $derived(comboHint("pane.close"));
+  const copyHint = $derived(comboHint("global.copy-pane-target"));
+
+  function copyTarget() {
+    void copyPaneTarget(session, pane.id);
+    requestInputFocus();
+  }
 
   function toggleMaximize() {
     session.maximizedPaneId = maximized ? null : pane.id;
@@ -328,6 +336,22 @@
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 </div>
+  <TooltipUI.Root>
+    <TooltipUI.Trigger>
+      {#snippet child({ props })}
+        <button
+          {...props}
+          type="button"
+          aria-label={COPY_PANE_TARGET_LABEL}
+          class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)] pointer-coarse:tap-area"
+          onclick={copyTarget}
+        >
+          <LinkIcon size={14} strokeWidth={1.5} />
+        </button>
+      {/snippet}
+    </TooltipUI.Trigger>
+    <TooltipUI.Content value={`${COPY_PANE_TARGET_LABEL}${copyHint ? ` (${copyHint})` : ""}`} />
+  </TooltipUI.Root>
   <TooltipUI.Root>
     <TooltipUI.Trigger>
       {#snippet child({ props })}

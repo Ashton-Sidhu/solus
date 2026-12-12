@@ -37,7 +37,7 @@ import type { ListProjectOption } from '../../components/ui/list-page/list-page'
 import { toasts } from '../../lib/toasts'
 import { RouterStore } from './routing/router.store.svelte'
 import { activeSurface, type OpenTarget, type PaneId } from './routing/location'
-import { CHAT_ROUTE, chatRoute, type AppManageSection, type ReviewView, type RouteParams, type RouteRef, type SettingsTab } from './routing/route-registry'
+import { CHAT_ROUTE, chatRoute, type AppManageSection, type InsightsView, type ReviewView, type RouteParams, type RouteRef, type SettingsTab } from './routing/route-registry'
 import { WorkStreamTracker } from './work-stream-tracker.svelte'
 import { canReturnToRoute, leadingHomeRoute } from './leading-home'
 import { WorkspaceUiStore } from './workspace-ui.store.svelte'
@@ -114,12 +114,6 @@ export interface PersistedSessionDrafts {
   order: string[]
   drafts: Record<string, SessionSpec>
 }
-
-function configuredAgent(value: string): AgentId {
-  if (value === 'codex' || value === 'opencode' || value === 'replay') return value
-  return 'claude-code'
-}
-
 
 function logDevSessionState(eventType: string, session: Session): void {
   if (!devSessionLogging) return
@@ -333,8 +327,8 @@ export class WorkspaceContext implements SurfaceContext {
       issuesStore: this.issuesStore,
       automationsStore: this.automationsStore,
       workStreamTracker: this.workStreamTracker,
-      isSessionVisible: (sessionId) => this.isSessionVisible(sessionId),
-      publishSessionViewed: (sessionId) => this.metadata.publishSessionViewed(sessionId),
+      noteResult: (sessionId, endedAt) => this.metadata.noteResult(sessionId, endedAt),
+      startTurn: (sessionId) => this.metadata.startTurn(sessionId),
       addChangedFilesFromMessage: (sessionId, message) => this.lifecycle.addChangedFilesFromMessage(sessionId, message),
       refreshTurnSnapshots: (sessionId) => { void this.lifecycle.refreshTurnSnapshots(sessionId) },
       setGitStatus: (serverId, cwd, status) => this.environment.set(serverId, cwd, status),
@@ -600,18 +594,19 @@ export class WorkspaceContext implements SurfaceContext {
 
   trackVisibleConversations(): void {
     $effect(() => {
-      const heldUnread = this.metadata.heldUnreadSessionIds
-      for (const sessionId of heldUnread) {
-        if (!this.isSessionVisible(sessionId)) heldUnread.delete(sessionId)
-      }
-      for (const tabId of this.tabOrder) {
-        const tab = this.tabs[tabId]
-        if (tab?.hasUnread && this.isSessionVisible(tab.sessionId) && !heldUnread.has(tab.sessionId)) {
-          tab.hasUnread = false
-          this.metadata.publishSessionViewed(tab.sessionId)
+      for (const sessionId of this.metadata.heldUnreadSessionIds) {
+        const focused = this.focusedChatTabId
+        if (!this.sessionWindows.isOpen(sessionId) && (!focused || this.tabs[focused]?.sessionId !== sessionId)) {
+          this.metadata.heldUnreadSessionIds.delete(sessionId)
         }
       }
     })
+  }
+
+  canReadConversation(tabId: string): boolean {
+    const tab = this.tabs[tabId]
+    return !!tab && this.focusedChatTabId === tabId && this.isSessionVisible(tab.sessionId)
+      && !this.metadata.heldUnreadSessionIds.has(tab.sessionId)
   }
 
   get hasCompanionPanes(): boolean {
@@ -620,7 +615,7 @@ export class WorkspaceContext implements SurfaceContext {
 
   private isSessionVisible(sessionId: string): boolean {
     if (this.sessionWindows.isOpen(sessionId)) return this.sessionWindows.isVisible(sessionId)
-    if (!this.shell.visible) return false
+    if (!this.shell.visible || this.router.at('settings')) return false
     const hasCompanionPanes = this.shell.hasCompanionPanes
     const companion = this.router.companionPane
     if (hasCompanionPanes && companion && this.router.chatSessionIn(companion.id) === sessionId) {
@@ -632,7 +627,7 @@ export class WorkspaceContext implements SurfaceContext {
 
   isSessionVisibleOnHost(serverId: string, sessionId: string): boolean {
     const isInOwnWindow = this.sessionWindows.isOpen(sessionId)
-    if (!this.shell.visible && !isInOwnWindow) return false
+    if (!isInOwnWindow && (!this.shell.visible || this.router.at('settings'))) return false
     const tabId = findOpenTabForSession(
       sessionId,
       this.tabs,
@@ -641,7 +636,7 @@ export class WorkspaceContext implements SurfaceContext {
       undefined,
       serverId,
     )
-    if (!tabId) return false
+    if (!tabId || this.focusedChatTabId !== tabId) return false
     if (isInOwnWindow) return this.sessionWindows.isVisible(sessionId)
     const hasCompanionPanes = this.shell.hasCompanionPanes
     const companion = this.router.companionPane
@@ -965,8 +960,9 @@ export class WorkspaceContext implements SurfaceContext {
       workingDirectory: cwd,
       gitContext: options.gitContext,
       serverId: options.serverId,
-    }, this.settings.modelOptionsByProvider)
+    })
     if (options.thread) Object.assign(run, this.config.threadRunFor(options.thread, run))
+    else this.lifecycle.useAvailableProvider(run, { fresh: true })
     if (options.projectId !== undefined) run.location = chooseProject(run.location, options.projectId)
     const worktreeRequested = options.worktreeRequested ?? false
     if (worktreeRequested) run.location = chooseStart(run.location, { kind: 'new-worktree' })
@@ -1074,7 +1070,7 @@ export class WorkspaceContext implements SurfaceContext {
       location: folderLocation({ serverId: project.serverId, path: project.directory }, { projectId: project.projectId, noProject: project.noProject }),
       modelConfig: defaults.modelConfig,
       permissionMode: workPolicy(project.serverId).defaultMode(defaults.permissionMode),
-      provider: configuredAgent(this.settings.activeAgent),
+      provider: this.settings.activeAgent,
       sessionSkills: [],
     }
   }
@@ -1097,7 +1093,7 @@ export class WorkspaceContext implements SurfaceContext {
     cwd: string,
     serverId?: string,
   ): Promise<string> {
-    const provider = configuredAgent(this.settings.activeAgent)
+    const provider = this.settings.activeAgent
     const modelConfig = this.defaultModelConfigFor(provider)
     const api = serverId
       ? serverConnections.apiFor(serverId)
@@ -1109,6 +1105,8 @@ export class WorkspaceContext implements SurfaceContext {
 
   selectTab(tabId: string, via: Via = 'click'): void {
     this.bootstrap.prioritizeTabHydration(tabId)
+    const tab = this.tabs[tabId]
+    if (tab) this.metadata.heldUnreadSessionIds.delete(tab.sessionId)
     const companion = this.router.companionPane
     if (companion && tabId === this.chatSurfaceTabId) {
       this.router.focusPane(companion.id)
@@ -1118,25 +1116,16 @@ export class WorkspaceContext implements SurfaceContext {
       track('tab_selected', { via })
       return
     }
-    const tab = this.tabs[tabId]
     const session = this.sessionFor(tabId)
     const previousTabId = this.activeTabId
-    if (tab?.hasUnread) this.metadata.publishSessionViewed(tab.sessionId)
     if (tabId === this.activeTabId) {
       if (!this.showsConversation) this.revealConversation()
-      if (tab) tab.hasUnread = false
     } else {
       this.setActiveTab(tabId)
       this.revealConversation()
-      if (tab) {
-        tab.hasUnread = false
-      }
       if (session) {
         logDevSessionState(`tab-switch:${previousTabId}->${tabId}`, session)
       }
-    }
-    if (session?.run.provider && this.settings.activeAgent !== session.run.provider) {
-      this.config.followActiveSessionAgent(session.run.provider)
     }
     if (session) void this.lifecycle.refreshPluginCommands(checkoutPlace(session.run)?.path ?? null, tabId, { onlyIfStale: true })
     track('tab_selected', { via })
@@ -1158,7 +1147,6 @@ export class WorkspaceContext implements SurfaceContext {
         }))
       }
     }
-    tab.hasUnread = false
     this.openChatSurface(tab.sessionId, opts)
     track('tab_split_opened', {})
     if (!opts.background) requestInputFocus({ tabId })
@@ -1231,10 +1219,6 @@ export class WorkspaceContext implements SurfaceContext {
     this.router.closeSurface(companion.activeSurfaceIndex)
     this.setActiveTab(surfaceTabId)
     this.revealConversation()
-    surfaceTab.hasUnread = false
-    if (surfaceSession.run.provider && this.settings.activeAgent !== surfaceSession.run.provider) {
-      this.config.followActiveSessionAgent(surfaceSession.run.provider)
-    }
     requestInputFocus({ tabId: surfaceTabId })
   }
 
@@ -1731,6 +1715,10 @@ export class WorkspaceContext implements SurfaceContext {
 
   openInsights(via: Via = 'click', target?: OpenTarget): void {
     this.showInsights({}, via, target)
+  }
+
+  openInsightsView(view: InsightsView, via: Via = 'click'): void {
+    this.showInsights({ view }, via)
   }
 
   openInsightsTurn(traceId: string, spanId?: string, via: Via = 'click'): void {

@@ -26,7 +26,7 @@ export type PrepareDispatchCheckout = (
 export type DispatchCheckoutPathOf = (
   repository: DispatchRepository,
   caller: { principal: Principal; deviceId?: string },
-) => string
+) => Promise<string>
 
 export function progressPercent(line: string): number | null {
   const matches = [...line.matchAll(/(\d{1,3})%/g)]

@@ -173,7 +173,7 @@ Before you call the provider done, state for each line whether it applies:
 
 - [ ] The provider id is in every list of §2 that applies, and in no new copy.
 - [ ] The backend runs a turn, stops, resumes, and keeps history after a restart.
-- [ ] Permissions follow the permission mode. Questions show as question cards.
+- [ ] Permissions follow the permission mode. Full access does not ask, also when the provider has a safety check of its own. For example, Claude Code asks before some `rm` commands in each mode. In Full access, `claude/removal-check.ts` approves the ones that only have an unclear path, and Solus still asks before an `rm` of the home folder, a system folder, or a folder of the session. A rule that the person wrote (`permissions.ask`) still asks. Questions show as question cards.
 - [ ] Project folders reach the provider on start and resume. The plan records any limits on access or attachment timing.
 - [ ] Install, setup, sign-in, sign-out, and seats work. A failed sign-in shows `/login`.
 - [ ] The model picker shows the models. Insights shows the turns, tokens, and cost.

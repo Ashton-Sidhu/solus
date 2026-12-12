@@ -36,16 +36,8 @@ import {
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
 } from "react-native";
-import Animated, {
-  Easing,
-  ReduceMotion,
-  useAnimatedStyle,
-  withTiming,
-  type SharedValue,
-} from "react-native-reanimated";
+import Animated, { type SharedValue } from "react-native-reanimated";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { FilePreviewModal } from "../../components/ui/FilePreviewModal";
@@ -68,7 +60,8 @@ import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspace
 import type { SelectableMarkdownSkill } from "../../native/SelectableMarkdownText";
 import { FrameReportScopeContext } from "./frame-height-report";
 import { canForkSessionResponse, forkSessionResponse } from "./response-fork";
-import { useOpeningHistoryFill } from "./use-opening-history-fill";
+import type { SubmissionMotion } from "./use-thread-scroll-coordinator";
+import { useFeedScroll } from "./use-feed-scroll";
 import { fileRoutePathSegments } from "../files/filePath";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -126,13 +119,14 @@ export interface SessionFeedProps {
   readonly contentPresentation: ThreadContentPresentation;
   readonly listRef: RefObject<LegendListRef | null>;
   readonly freeze: SharedValue<boolean>;
+  readonly submissionMotion: SharedValue<SubmissionMotion | null>;
   readonly anchorMessageId: string | null;
   readonly jumpToMessageId?: string | null;
   readonly onJumpedToMessage?: () => void;
   readonly contentInsetEndAdjustment: SharedValue<number>;
   readonly composerInsetReady?: boolean;
   readonly pauseEndFollow?: boolean;
-  readonly onOpeningLanded?: () => void;
+  readonly onUserDrag: () => void;
   readonly keyboardOffset: number;
   readonly fitShortFeedToViewport?: boolean;
   readonly contentBottomInset?: number;
@@ -235,7 +229,7 @@ function gapRowKeyOf(
 }
 
 export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
-  const { scope, listRef, onIsAtEndChange, onHeaderMaterialVisibilityChange } = props;
+  const { scope, listRef } = props;
   const { feed } = scope;
   const rows = useFeedRows(feed);
   const summary = useFeedSummary(feed);
@@ -279,7 +273,6 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
   const focused = useIsFocused();
   if (!focused && retainedMediaRowKey !== null) setRetainedMediaRowKey(null);
   const { themeAppearance, appearance } = useAppearancePreferences();
-  const headerMaterialVisibleRef = useRef(false);
   const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
   const workRowSizing = useMemo(
     () => deriveThreadWorkLogSizing({ baseFontSize: appearance.baseFontSize, fontScale }),
@@ -594,97 +587,15 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     [messageEnv, workEnv],
   );
 
-  const reportHeaderMaterialVisibility = (visible: boolean) => {
-    if (headerMaterialVisibleRef.current === visible) return;
-    headerMaterialVisibleRef.current = visible;
-    onHeaderMaterialVisibilityChange?.(visible);
-  };
   const feedSessionKey = JSON.stringify([hostId, sessionId]);
-  const [loadedListKey, setLoadedListKey] = useState<string | null>(null);
-  const [landedListKey, setLandedListKey] = useState<string | null>(null);
-  const composerInsetReady = props.composerInsetReady !== false;
-  const settling =
-    !startedAsDraft &&
-    props.anchorMessageId === null &&
-    rows.length > 0 &&
-    landedListKey !== feedSessionKey;
-  const canScrollBack = useCallback(() => {
-    const state = listRef.current?.getState();
-    return !!state && state.scrollLength > 0 && state.contentLength > state.scrollLength + 2;
-  }, [listRef]);
-  const openingGestures = useOpeningHistoryFill(
-    landedListKey === feedSessionKey && !props.jumpToMessageId ? props.historyControls?.fillOpeningHistory : undefined,
-    props.historyControls?.historyCursor,
-    props.historyControls?.hasOpeningPage === true,
+  const { listProps, settling, feedRevealStyle, loadedListKey } = useFeedScroll(props, {
     feedSessionKey,
-    canScrollBack,
-  );
-  const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const finishOpening = useEffectEvent(() => {
-    if (landingFallback.current !== null) {
-      clearTimeout(landingFallback.current);
-      landingFallback.current = null;
-    }
-    setLandedListKey(feedSessionKey);
-    props.onOpeningLanded?.();
+    startedAsDraft,
+    hasRows: rows.length > 0,
+    reduceMotion,
+    viewportHeight,
+    topInset: usesNativeAutomaticInsets ? barInset : 0,
   });
-  const reportMetrics = (ready: boolean) => {
-    const state = listRef.current?.getState();
-    if (!state) return;
-    if (
-      ready &&
-      landedListKey !== feedSessionKey &&
-      composerInsetReady &&
-      (!settling || state.distanceFromEnd <= 2 || !state.isFollowingEnd || props.jumpToMessageId)
-    ) {
-      finishOpening();
-    }
-    onIsAtEndChange?.(settling || state.isAtEnd || state.isFollowingEnd);
-  };
-  useLayoutEffect(() => {
-    if (settling && loadedListKey === feedSessionKey && composerInsetReady) {
-      const list = listRef.current;
-      const state = list?.getState();
-      if (state && state.distanceFromEnd > 2 && !props.jumpToMessageId) {
-        void list?.scrollToEnd({ animated: false });
-      }
-      reportMetrics(true);
-    }
-  }, [settling, loadedListKey, feedSessionKey, composerInsetReady, listRef, props.jumpToMessageId]);
-  const feedRevealStyle = useAnimatedStyle(
-    () => ({
-      opacity: settling
-        ? 0
-        : withTiming(1, {
-            duration: reduceMotion ? 0 : 45,
-            easing: Easing.out(Easing.quad),
-            reduceMotion: ReduceMotion.System,
-          }),
-    }),
-    [settling, reduceMotion],
-  );
-  const handleMetricsChange = () => reportMetrics(loadedListKey === feedSessionKey);
-  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    reportHeaderMaterialVisibility(
-      event.nativeEvent.contentOffset.y + (usesNativeAutomaticInsets ? barInset : 0) > 6,
-    );
-    handleMetricsChange();
-  };
-  useLayoutEffect(() => {
-    const state = listRef.current?.getState();
-    if (!state) return;
-    handleMetricsChange();
-    const stops = [
-      state.listen("isAtEnd", handleMetricsChange),
-      state.listen("isFollowingEnd", handleMetricsChange),
-      state.listen("totalSize", handleMetricsChange),
-      state.listen("footerSize", handleMetricsChange),
-      state.listen("headerSize", handleMetricsChange),
-    ];
-    return () => {
-      for (const stop of stops) stop();
-    };
-  }, [listRef, handleMetricsChange]);
 
   const requestedJumpId = props.jumpToMessageId ?? null;
   const jumpTurnKey = requestedJumpId === null ? null : feed.turnKeyOf(requestedJumpId);
@@ -731,7 +642,6 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
 
   useEffect(
     () => () => {
-      if (landingFallback.current !== null) clearTimeout(landingFallback.current);
       if (disclosureMotionTimer.current !== null) clearTimeout(disclosureMotionTimer.current);
       if (disclosureSettleFrameRef.current !== null) cancelAnimationFrame(disclosureSettleFrameRef.current);
       if (disclosureSettleSecondFrameRef.current !== null) {
@@ -827,13 +737,6 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     [setupRowKey, setupNode, gapRowKey, gapNode],
   );
 
-  const { contentInsetEndAdjustment } = props;
-  const attachList = (list: LegendListRef | null) => {
-    listRef.current = list;
-    const bottom = contentInsetEndAdjustment.get();
-    if (list && bottom > 0) list.reportContentInset({ bottom });
-  };
-
   const items = scope.items;
   const getFixedItemSize = useCallback(
     (row: FeedRow) => {
@@ -900,7 +803,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
           style={[feedRevealStyle, splitLayout && viewportWidth > 0 ? { width: viewportWidth } : undefined]}
         >
           <KeyboardAwareLegendList
-            ref={attachList}
+            {...listProps}
             dataKey={startedAsDraft || rows.length ? feedSessionKey : `empty/${feedSessionKey}`}
             style={{ flex: 1 }}
             applyWorkaroundForContentInsetHitTestBug
@@ -935,21 +838,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
             scrollToOverflowEnabled
             estimatedItemSize={180}
             initialScrollAtEnd={!startedAsDraft}
-            onReady={() => {
-              if (!rows.length) return;
-              setLoadedListKey(feedSessionKey);
-              if (!settling) {
-                finishOpening();
-                reportMetrics(true);
-                return;
-              }
-              reportMetrics(true);
-              landingFallback.current = setTimeout(() => finishOpening(), 180);
-            }}
-            onLayout={handleMetricsChange}
             onItemSizeChanged={handleItemSizeChanged}
-            {...openingGestures}
-            onScroll={handleScroll}
             scrollEventThrottle={16}
             ListHeaderComponent={
               <>

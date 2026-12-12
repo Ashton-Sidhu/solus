@@ -352,13 +352,26 @@ export function followThreadProvider(session: Pick<Session, 'run' | 'threadProvi
 
 export function imageRefAttachments(refs: PromptImageRef[] | undefined): Message['attachments'] {
   if (!refs?.length) return undefined
-  return refs.map((ref) => ({
+  return refs.map((ref, index) => ({
+    id: `image-ref-${index}-${ref.hostPath}`,
     name: ref.name ?? '',
+    path: ref.hostPath,
     hostPath: ref.hostPath,
     mimeType: ref.mimeType,
     width: ref.width,
     height: ref.height,
     type: 'image' as const,
+  }))
+}
+
+export function inlineImageAttachments(images: ReadonlyArray<{ mimeType: string; dataUrl: string }>): Attachment[] {
+  return images.map((image, index) => ({
+    id: `inline-image-${index}`,
+    name: `Image ${index + 1}`,
+    path: '',
+    dataUrl: image.dataUrl,
+    mimeType: image.mimeType,
+    type: 'image',
   }))
 }
 

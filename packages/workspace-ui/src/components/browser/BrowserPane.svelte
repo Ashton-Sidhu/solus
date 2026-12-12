@@ -9,6 +9,7 @@
     BrowserViewportRequest,
   } from "@solus/contracts/browser-types";
   import {
+    BROWSER_BLANK_URL,
     BROWSER_DEFAULT_PROFILE_ID,
     browserProfileName,
   } from "@solus/contracts/browser-types";
@@ -20,6 +21,7 @@
   import type { RouteSurfaceProps } from "../ui/lib/pane-surface";
   import { paneActions } from "../ui/lib/pane-actions.svelte";
   import { underStrip } from "../ui/lib/pane-strip";
+  import { publishCopyTarget } from "../ui/lib/pane-copy-target.svelte";
   import PaneChrome from "../ui/PaneChrome.svelte";
   import BrowserAnnotationBar from "./BrowserAnnotationBar.svelte";
   import BrowserCommentPopup from "./BrowserCommentPopup.svelte";
@@ -62,6 +64,9 @@
       : null,
   );
   const entry = $derived(activeKey ? browserStore.pages.get(activeKey) : null);
+  publishCopyTarget(() => entry && entry.page.url !== BROWSER_BLANK_URL
+    ? { label: "Page URL", value: entry.page.url }
+    : null);
   const watchNotice = $derived(entry ? browserStore.watchNotice(entry) : null);
   const statedViewport = $derived(
     browserStore.requestedViewport(activeKey) ?? entry?.page.viewport,

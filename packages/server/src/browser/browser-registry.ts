@@ -50,7 +50,7 @@ import { createLogger } from '../logger'
 import { writeAssetFile } from '../data/assets/assets'
 import { attachmentsRoot, uploadFolderName } from '../data/assets/attachment-store'
 import { annotationOpExpression, annotationSyncExpression } from './annotation-script'
-import { recordingOverlayExpression } from './recording-overlay-script'
+import { RECORDING_POINTER_GLIDE_MS, recordingGlideExpression, recordingOverlayExpression } from './recording-overlay-script'
 import {
   clearFieldExpression,
   elementRectExpression,
@@ -909,9 +909,18 @@ export class BrowserRegistry {
       return { ok: true }
     }
 
+    return this.interactWithElement(driver, op, Boolean(record.page.recording))
+  }
+
+  private async interactWithElement(
+    driver: BrowserSurfaceDriver,
+    op: Extract<BrowserInteractOp, { kind: 'click' | 'type' | 'hover' | 'select' | 'drag' }>,
+    recording: boolean,
+  ): Promise<BrowserInteractResult> {
     if (op.kind === 'hover') {
       const point = parseJson(pointSchema, await driver.evaluate(visiblePointExpression(op.ref, true)))
       if (!point) return { ok: false, message: notFound(op.ref) }
+      if (recording) await driver.evaluate(recordingGlideExpression(point))
       await driver.dispatchMouse('move', point.x, point.y)
       return { ok: true }
     }
@@ -922,13 +931,14 @@ export class BrowserRegistry {
       return 'error' in outcome ? { ok: false, message: outcome.error } : { ok: true, value: JSON.stringify(outcome.selected) }
     }
 
-    if (op.kind === 'drag') return this.drag(driver, op.ref, op.toRef)
-    return this.clickOrType(driver, op)
+    if (op.kind === 'drag') return this.drag(driver, op.ref, op.toRef, recording)
+    return this.clickOrType(driver, op, recording)
   }
 
   private async clickOrType(
     driver: BrowserSurfaceDriver,
     op: Extract<BrowserInteractOp, { kind: 'click' | 'type' }>,
+    recording: boolean,
   ): Promise<BrowserInteractResult> {
     const point = await this.actionablePoint(driver, op.ref)
     if (!point) return { ok: false, message: notFound(op.ref) }
@@ -936,6 +946,7 @@ export class BrowserRegistry {
       ? { ok: true, message: `${op.ref} was covered by ${point.coveredBy}, so the click landed on ${point.coveredBy}.` }
       : { ok: true }
 
+    if (recording) await driver.evaluate(recordingGlideExpression(point))
     if (op.kind === 'type' && op.clear) await driver.evaluate(clearFieldExpression(op.ref))
     await driver.clickAt(point.x, point.y)
     if (op.kind === 'type') await driver.insertText(op.text)
@@ -951,20 +962,22 @@ export class BrowserRegistry {
     }
   }
 
-  private async drag(driver: BrowserSurfaceDriver, ref: string, toRef: string): Promise<BrowserInteractResult> {
+  private async drag(driver: BrowserSurfaceDriver, ref: string, toRef: string, recording: boolean): Promise<BrowserInteractResult> {
     const from = parseJson(pointSchema, await driver.evaluate(visiblePointExpression(ref, true)))
     if (!from) return { ok: false, message: notFound(ref) }
     const to = parseJson(pointSchema, await driver.evaluate(visiblePointExpression(toRef, false)))
     if (!to) {
       return { ok: false, message: `${toRef} is not on screen while ${ref} is. Scroll or resize so both show, then drag again.` }
     }
+    if (recording) await driver.evaluate(recordingGlideExpression(from))
     if (parseJson(z.boolean(), await driver.evaluate(isHtmlDragSourceExpression(ref)))) {
-      const dropped = parseJson(z.boolean(), await driver.evaluate(htmlDragExpression(ref, to)))
+      const dropped = parseJson(z.boolean(), await driver.evaluate(htmlDragExpression(ref, to, recording)))
       return dropped ? { ok: true } : { ok: false, message: `${toRef} did not accept the drop.` }
     }
     await driver.dispatchMouse('move', from.x, from.y)
     await driver.dispatchMouse('down', from.x, from.y)
     for (let step = 1; step <= DRAG_STEPS; step++) {
+      if (recording) await delay(RECORDING_POINTER_GLIDE_MS / DRAG_STEPS)
       await driver.dispatchMouse(
         'move',
         from.x + ((to.x - from.x) * step) / DRAG_STEPS,

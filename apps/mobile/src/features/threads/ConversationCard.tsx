@@ -130,21 +130,11 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
       );
     case "browser_snapshot":
       return (
-        <View className="gap-2">
-          <ConversationMedia
-            store={store}
-            label={browserSnapshotLabel(item.snapshot)}
-            allowAttach={false}
-            source={{ assetId: item.snapshot.assetId }}
-          />
-          {store.controller.mayDrive && (
-            <BrowserCaptureAttachButton
-              hostId={store.controller.hostId}
-              sessionId={store.controller.run.sessionId}
-              capture={item.snapshot}
-            />
-          )}
-        </View>
+        <ConversationMedia
+          store={store}
+          label={browserSnapshotLabel(item.snapshot)}
+          source={{ assetId: item.snapshot.assetId }}
+        />
       );
     case "browser_recording":
       return (

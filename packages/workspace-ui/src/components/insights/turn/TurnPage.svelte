@@ -30,7 +30,7 @@
   import { firstFailingSpanId, traceExportFileName, traceExportJson } from "../lib/turn-analysis";
   import { turnHeadline } from "../lib/turn-headline";
   import { turnHostLabel, turnHostServerId } from "../lib/turn-hosts";
-  import { turnStatusBadge } from "../lib/turn-status";
+  import { turnStatusMark } from "../lib/turn-status";
   import { buildTurnSteps, checkRunNumbers, findStep } from "../lib/turn-steps";
   import { turnVerification } from "../lib/turn-verification";
   import { buildTraceView } from "../lib/waterfall";
@@ -131,7 +131,7 @@
   const verification = $derived(trace ? turnVerification(trace.spans) : null);
   const runNumbers = $derived(checkRunNumbers(verification?.targets ?? []));
   const headline = $derived(root && verification && view ? turnHeadline(root, session, listedRows, verification, view.totalMs) : null);
-  const statusBadge = $derived(root ? turnStatusBadge(isLive ? "unknown" : root.status) : null);
+  const statusMark = $derived(root ? turnStatusMark(isLive ? { status: "unknown", durationMs: null } : root) : null);
   const failingSpanId = $derived(view && root?.status === "error" ? firstFailingSpanId(view) : null);
   const sessionTurns = $derived(session ? sessionSummaryView(session, promptsByTrace(listedRows), traceId, sessionName) : null);
   const attributes = $derived(root && view ? turnAttributeRows(root, view) : null);
@@ -341,7 +341,7 @@
           <div class="pt-2.5">
             <TurnReadingsLine
               {headline}
-              status={statusBadge}
+              status={statusMark}
               lines={changedLines}
               onOpenStatus={failingSpanId ? () => showStep(failingSpanId) : undefined}
               onOpenCheck={showStep}

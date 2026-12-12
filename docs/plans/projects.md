@@ -523,6 +523,7 @@ Repository names, paths, and commands use the UI font, not the monospace font.
 
 ## 9. Not built
 
+- Folders with no remote in a shared project: see `kept-folders.md`.
 - Skills in the shared setup.
 - A copy of a host folder to a different person or host.
 - Set up from a client for a host that is offline.

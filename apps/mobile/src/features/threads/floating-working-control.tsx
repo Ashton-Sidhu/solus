@@ -163,6 +163,7 @@ export function FloatingWorkingControl(props: {
   const statusInteractive =
     props.status?.kind === "connection" ||
     props.status?.kind === "extension" ||
+    props.status?.kind === "result" ||
     props.status?.kind === "child-input";
   const capsuleInteractive =
     statusInteractive ||
@@ -401,6 +402,22 @@ function FloatingStatusLabel(props: {
           {props.status.label}
         </Text>
         <SymbolView name="chevron.down" size={10} tintColorClassName="accent-foreground" />
+      </StatusLabelRow>
+    );
+  }
+  if (props.status.kind === "result") {
+    return (
+      <StatusLabelRow
+        accessibilityLabel={props.status.label}
+        accessibilityRole="button"
+        className="gap-2"
+        onLayout={props.onLayout}
+        onPress={props.status.onPress}
+      >
+        <Text className="shrink font-t3-medium text-xs text-foreground" numberOfLines={1}>
+          {props.status.label}
+        </Text>
+        <SymbolView name="xmark.circle" size={13} tintColorClassName="accent-foreground" />
       </StatusLabelRow>
     );
   }

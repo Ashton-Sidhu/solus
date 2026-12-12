@@ -135,7 +135,7 @@ export class SessionListStore {
   private listedRecords = new Map<string, Map<string, SessionRecord>>()
   private hostRecords = new Map<string, SessionRecord[]>()
   private hostRevisions = new Map<string, string>()
-  private hostLoads = new Map<string, { api: ReturnType<typeof serverConnections.apiFor>; promise: Promise<void> }>()
+  private hostLoads = new Map<string, { api: ReturnType<typeof serverConnections.apiFor>; generation: number | undefined; promise: Promise<void> }>()
   private cacheSaveTimer: ReturnType<typeof setTimeout> | null = null
   private coldHydrateTimer: ReturnType<typeof setTimeout> | null = null
   private hasCompletedInitialLoad = $state(false)
@@ -336,17 +336,20 @@ export class SessionListStore {
   private loadHost(serverId: string): Promise<void> {
     this.watchHost(serverId)
     const api = serverConnections.apiFor(serverId)
+    const generation = serverConnections.connectionFor(serverId)?.link.sessionGeneration
     const existing = this.hostLoads.get(serverId)
-    if (existing?.api === api) return existing.promise
-    const promise = this.readHost(serverId, api).finally(() => {
+    if (existing?.api === api && existing.generation === generation) return existing.promise
+    const promise = this.readHost(serverId, api, generation).finally(() => {
       if (this.hostLoads.get(serverId)?.promise === promise) this.hostLoads.delete(serverId)
     })
-    this.hostLoads.set(serverId, { api, promise })
+    this.hostLoads.set(serverId, { api, generation, promise })
     return promise
   }
 
-  private async readHost(serverId: string, api: ReturnType<typeof serverConnections.apiFor>): Promise<void> {
+  private async readHost(serverId: string, api: ReturnType<typeof serverConnections.apiFor>, generation: number | undefined): Promise<void> {
     const isSource = this.isSessionSource(serverId)
+    const isCurrent = () => serverConnections.apiFor(serverId) === api && this.isSessionSource(serverId) === isSource
+      && serverConnections.connectionFor(serverId)?.link.sessionGeneration === generation
     if (isSolusApiId(serverId)) {
       this.sessionSources.set(serverId, isSource)
       if (isSource) {
@@ -359,7 +362,7 @@ export class SessionListStore {
     const hasExistingForHost = this.hostRecords.has(serverId)
     const onFirstPage = isSource && !hasExistingForHost && !knownRevision
       ? (firstPage: { records: SessionRecord[]; indexing: boolean }) => {
-          if (serverConnections.apiFor(serverId) !== api || this.isSessionSource(serverId) !== isSource) return
+          if (!isCurrent()) return
           if (!firstPage.records.length) return
           const records = isSolusApiId(serverId)
             ? firstPage.records.filter((record) => !this.runsOnConnectedPersonalHost(record))
@@ -369,12 +372,11 @@ export class SessionListStore {
         }
       : undefined
     const settledAfter = isSource ? await this.settledAfterFor(serverId) : undefined
-    if (serverConnections.apiFor(serverId) !== api) return
+    if (!isCurrent()) return
     const answer = isSource
       ? await api.sessionRecordList(listFilter(knownRevision, settledAfter), onFirstPage).catch(() => null)
       : NO_RECORDS
-    if (!answer || serverConnections.apiFor(serverId) !== api) return
-    if (this.isSessionSource(serverId) !== isSource) return
+    if (!answer || !isCurrent()) return
     if (answer.unchanged) {
       const existingRecords = this.hostRecords.get(serverId)
       if (existingRecords) {
@@ -386,16 +388,18 @@ export class SessionListStore {
       return
     }
     const outOfList = await this.readOpenOutOfList(api, serverId, answer.records, settledAfter)
-    if (serverConnections.apiFor(serverId) !== api || this.isSessionSource(serverId) !== isSource) return
+    if (!isCurrent()) return
     this.hostRecords.set(serverId, answer.records)
     if (answer.revision) this.hostRevisions.set(serverId, answer.revision)
     else this.hostRevisions.delete(serverId)
     this.applyHostRecords(serverId, answer.records, true)
     this.adoptOutOfList(serverId, outOfList)
+    if (outOfList.length) this.announceRecords(serverId, outOfList)
     this.scheduleCacheSave()
   }
 
-  async loadConnected(serverId: string): Promise<void> {
+  async loadConnected(serverId: string, reset = false): Promise<void> {
+    if (reset) this.hostRevisions.delete(serverId)
     if (isSolusApiId(serverId)) return this.load()
     const homes = this.hosts.serverIds().filter((id) => id === serverId || isSolusApiId(id))
     await Promise.all(homes.map((id) => this.loadHost(id)))
@@ -631,6 +635,7 @@ export class SessionListStore {
     events.subscribe('session.forkCreated', ({ sessionId }) => void this.loadSession(serverId, sessionId))
     events.subscribe('session.providerChanged', ({ sessionId }) => void this.loadSession(serverId, sessionId))
     events.subscribe('session.stateChanged', ({ sessionId, state }) => this.applyState(serverId, sessionId, state))
+    events.subscribe('session.readStateChanged', () => this.hostRevisions.delete(serverId))
     events.subscribe('session.viewChanged', ({ sessionId, view }) => this.applyView(serverId, sessionId, view))
     events.subscribe('session.titleChanged', ({ sessionId, title }) => {
       const listed = this.listedBySession.get(sessionId)

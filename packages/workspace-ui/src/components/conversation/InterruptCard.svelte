@@ -32,11 +32,11 @@
     data-testid={testId}
   >
     <div class="interrupt-eyebrow px-4.5 pt-3.5">
-      <span class="interrupt-eyebrow-glyph" class:has-mark={!!mark && tone !== 'destructive' && type === 'question'}>
-        {#if tone === 'destructive'}<WarningIcon size={13} strokeWidth={2.4} />
+      <span class="interrupt-eyebrow-glyph" class:has-mark={!!mark && type !== 'host'}>
+        {#if type === 'host'}<HostIcon size={13} strokeWidth={2.4} />
+        {:else if mark}<ProviderMark {mark} size={type === 'question' ? 13 : mark === 'codex' ? 14 : 18} transparent />
+        {:else if tone === 'destructive'}<WarningIcon size={13} strokeWidth={2.4} />
         {:else if type === 'permission'}<PermissionIcon size={13} strokeWidth={2.4} />
-        {:else if type === 'host'}<HostIcon size={13} strokeWidth={2.4} />
-        {:else if mark}<ProviderMark {mark} size={13} transparent />
         {:else}<QuestionIcon size={13} strokeWidth={2.4} />{/if}
       </span>
       <span class="interrupt-eyebrow-title min-w-0 truncate">{title}</span>
@@ -101,7 +101,7 @@
     font-weight: 500;
     color: var(--solus-text-secondary);
   }
-  .interrupt-card.is-destructive .interrupt-eyebrow-glyph {
+  .interrupt-card.is-destructive .interrupt-eyebrow-glyph:not(.has-mark) {
     background: color-mix(in oklch, var(--destructive) 10%, transparent);
     color: var(--destructive);
   }
@@ -359,26 +359,6 @@
     margin: 0.0625rem 0.5rem;
     background: var(--solus-tx-divider);
     opacity: 0.8;
-  }
-
-  :global(.interrupt-chip) {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    border-radius: 0.4375rem;
-    background: color-mix(in oklch, var(--foreground) 4%, transparent);
-    box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--foreground) 10%, transparent);
-    padding: 0.0625rem 0.5rem;
-    vertical-align: 0.0625em;
-    font-size: 0.8em;
-    font-weight: 600;
-    line-height: 1.6;
-    letter-spacing: 0;
-    color: var(--solus-text-primary);
-  }
-  :global(.interrupt-chip svg) {
-    flex-shrink: 0;
-    color: var(--solus-text-secondary);
   }
 
   :global(.interrupt-detail-table) {

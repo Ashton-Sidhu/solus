@@ -1,18 +1,4 @@
-
-
-
-
 export const PROVIDER_WAIT_KIND = 'provider_wait'
-
-export const PROVIDER_WAIT_EXPLANATION =
-  'Time outside recorded activity. The trace does not establish whether this was inference, queueing, transport, or missing instrumentation.'
-
-export const PROVIDER_WAIT_CAUSES = [
-  'provider queueing and rate limiting outside a recorded wait',
-  'inference the provider reported without start and stop boundaries',
-  'transport delay between the provider and Solus',
-  'work on older traces recorded before a boundary existed',
-]
 
 export const USER_WAIT_KIND = 'user_wait'
 

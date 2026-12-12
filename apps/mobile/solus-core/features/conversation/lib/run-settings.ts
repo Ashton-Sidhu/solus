@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { providerDefaultModel } from '@solus/contracts/provider-model-settings'
 import { modelProfileForAgent } from '@solus/contracts/provider-instance-models'
 import {
   agentIdSchema,
@@ -114,11 +115,8 @@ export function selectModel(provider: AgentId, modelId: string, defaults: RunDef
 }
 
 export function newSessionModel(provider: AgentId, defaults: RunDefaults | null, metadata?: Pick<AgentMetadata, 'modelProfiles'>): ModelSelection {
-  const chosen = defaults?.defaultModels[provider]
-  const profiles = metadata?.modelProfiles ?? MODEL_PROFILES[provider] ?? {}
-  if (chosen && profiles[chosen]) return selectModel(provider, chosen, defaults, metadata)
-  const fallback = Object.keys(profiles).find((id) => profiles[id]?.isDefault)
-  return fallback ? selectModel(provider, fallback, defaults, metadata) : { preferredModel: null, reasoningEffort: 'high', contextWindow: null, fastMode: false }
+  const modelId = providerDefaultModel(provider, defaults?.defaultModels[provider], metadata?.modelProfiles)
+  return modelId ? selectModel(provider, modelId, defaults, metadata) : { preferredModel: null, reasoningEffort: 'high', contextWindow: null, fastMode: false }
 }
 
 export function savedSessionModel(provider: AgentId, model: string | null, effort: ReasoningEffort | null): ModelSelection {

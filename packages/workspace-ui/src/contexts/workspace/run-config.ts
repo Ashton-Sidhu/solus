@@ -1,32 +1,9 @@
 import type { AgentId, GitCheckout, ModelConfig, ModelProfile, ReasoningEffort, RunConfig } from '@solus/contracts/types'
 import { AGENT_IDS, MODEL_PROFILES, PERMISSION_MODES, isLegacyModel } from '@solus/contracts/types'
-import type { ModelOptionsByProvider } from '@solus/contracts/settings'
 import { isChat } from '@solus/contracts/chat'
-import { restoredModelConfig } from './model-options'
 import type { ProjectLocation } from '../app/settings.context.svelte'
 import { checkoutPlace, projectIdOf, fileTasksOn, folderLocation, inheritedLocation, newChatLocation, projectHome, projectRoot, runHost } from './run-location'
 
-
-export function inheritRunConfig(
-  defaults: RunConfig,
-  inherit?: RunConfig | null,
-  remembered: ModelOptionsByProvider = {},
-): RunConfig {
-  const source = alignRunProvider(inherit ?? defaults, defaults.provider)
-  const modelId = source.modelConfig.modelId
-  const saved = source.provider && modelId ? remembered[source.provider]?.[modelId] : undefined
-
-  return {
-    ...source,
-    location: inheritedLocation(source.location),
-    modelConfig: saved && source.provider ? restoredModelConfig(source.provider, modelId, saved) : {
-      ...source.modelConfig,
-      reasoningEffort: modelDefaultEffort(source) ?? defaults.modelConfig.reasoningEffort,
-    },
-    sessionSkills: [...source.sessionSkills],
-    permissionMode: defaults.permissionMode,
-  }
-}
 
 export interface NewRunTarget {
   freshTask?: boolean
@@ -40,12 +17,8 @@ export function resolveNewRunConfig(
   defaults: RunConfig,
   source: RunConfig | null | undefined,
   target: NewRunTarget = {},
-  remembered: ModelOptionsByProvider = {},
 ): RunConfig {
-  const run = inheritRunConfig(defaults, target.freshTask ? null : source, remembered)
-  let location = target.freshTask && source
-    ? inheritedLocation(source.location, { freshTask: true })
-    : run.location
+  let location = inheritedLocation(source?.location ?? defaults.location, { freshTask: target.freshTask })
   const current = checkoutPlace({ location })
   const currentServerId = current?.serverId ?? runHost({ location })
   const serverId = target.serverId ?? currentServerId
@@ -59,8 +32,9 @@ export function resolveNewRunConfig(
   }
   if (target.taskServerId) location = fileTasksOn(location, target.taskServerId)
 
-  run.location = location
-  return run
+  const skills = source && !target.freshTask && source.provider === defaults.provider
+    ? source.sessionSkills : defaults.sessionSkills
+  return { ...defaults, location, modelConfig: { ...defaults.modelConfig }, sessionSkills: [...skills] }
 }
 
 export function alignRunProvider(
@@ -76,12 +50,6 @@ function knownProviderForModel(modelId: string | null, preferred: (AgentId | nul
   if (!modelId) return null
   const matches = AGENT_IDS.filter((provider) => MODEL_PROFILES[provider]?.[modelId])
   return preferred.find((provider): provider is AgentId => !!provider && matches.includes(provider)) ?? matches[0] ?? null
-}
-
-function modelDefaultEffort(run: RunConfig): RunConfig['modelConfig']['reasoningEffort'] | null {
-  if (!run.modelConfig.modelId || !run.provider) return null
-  const profiles = MODEL_PROFILES[run.provider]
-  return profiles?.[run.modelConfig.modelId]?.defaultReasoningEffort ?? null
 }
 
 export function cycledModelId(

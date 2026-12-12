@@ -1,6 +1,5 @@
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import * as Dialog from "../../components/ui/Dialog";
-import type { LegendListRef } from "@legendapp/list/react-native";
 import {
   appendCodexArtifactTemplateUsePrompt,
   type CodexArtifactTemplate,
@@ -48,7 +47,6 @@ export function useSessionSendActions(
     readonly store: ConversationStore;
     readonly gt: ReturnType<typeof useGT>;
     readonly composer: ReturnType<typeof useSessionComposer>;
-    readonly listRef: React.RefObject<LegendListRef | null>;
     readonly anchorMessageId: string | null;
     readonly setAnchorMessageId: React.Dispatch<React.SetStateAction<string | null>>;
     readonly connection: ReturnType<typeof useHostConnectionView>;
@@ -71,7 +69,7 @@ export function useSessionSendActions(
   },
 ) {
   const {
-    shownQuestion, shownPermission, store, gt, composer, listRef, anchorMessageId,
+    shownQuestion, shownPermission, store, gt, composer, anchorMessageId,
     setAnchorMessageId, connection, composerEditorRef, defaultComposerEditorRef,
     contentPresentationKind, scrollCoordinator, setUsageLimitsPanel, reduceMotion, threadScope,
     draftViewportHeight, pendingMessageEditBlocked, hostId, toolCallVisibility,
@@ -107,7 +105,6 @@ export function useSessionSendActions(
     let dismissingKeyboard = false;
     const submissionScroll: { current: SubmissionScrollSession | null } = { current: null };
     const wasDraft = Boolean(props.draftMode);
-    const contentBeforeSend = listRef.current?.getState().contentLength;
     let firstPromptAnchor: string | null = null;
     const discardFailedSubmission = () => {
       if (firstPromptAnchor !== null && !scope.aborted) {
@@ -129,13 +126,9 @@ export function useSessionSendActions(
         });
         if (firstPromptAnchor !== null) setAnchorMessageId(firstPromptAnchor);
       }
-      if (Platform.OS === "ios") {
-        if (wasDraft && !KeyboardController.isVisible()) {
-          (composerEditorRef.current ?? defaultComposerEditorRef.current)?.blur();
-        }
-        if ((hasUserMessage || wasDraft) && KeyboardController.isVisible()) {
-          dismissingKeyboard = true;
-        }
+      dismissingKeyboard = KeyboardController.isVisible();
+      if (wasDraft && Platform.OS === "ios" && !dismissingKeyboard) {
+        (composerEditorRef.current ?? defaultComposerEditorRef.current)?.blur();
       }
       const followSubmission =
         contentPresentationKind === "ready" &&
@@ -161,7 +154,7 @@ export function useSessionSendActions(
       (composerEditorRef.current ?? defaultComposerEditorRef.current)?.blur();
     }
     submissionScroll.current?.finish({
-      contentBaseline: contentBeforeSend ?? 0,
+      messageId,
       reduceMotion,
       scope,
     });

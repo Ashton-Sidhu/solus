@@ -264,23 +264,25 @@ async function readViewedAt(sessionId: string, personKey: string): Promise<numbe
   return row?.viewed_at ?? null
 }
 
-async function writeViewedAt(sessionId: string, personKey: string, viewedAt: number | null): Promise<void> {
+async function writeViewedAt(sessionId: string, personKey: string, viewedAt: number | null): Promise<boolean> {
   const organizationId = await organizationOfSession(sessionId)
-  await getDatabase().run(sql`
+  const result = await getDatabase().run(sql`
     INSERT INTO ${personalResourceState} (organization_id, resource_kind, resource_id, created_by, viewed_at)
     VALUES (${organizationId}, 'session', ${sessionId}, ${personKey}, ${viewedAt})
     ON CONFLICT (organization_id, resource_kind, resource_id, created_by) DO UPDATE SET viewed_at = excluded.viewed_at
+    WHERE excluded.viewed_at IS NULL OR ${personalResourceState}.viewed_at IS NULL
+      OR ${personalResourceState}.viewed_at < excluded.viewed_at
   `)
+  if (!result.changes) return false
   const change: SessionReadStateChange = { sessionId, personKey, organizationId, viewedAt }
   for (const listener of readStateListeners) listener(change)
+  return true
 }
 
 export async function markSessionViewed(sessionId: string, personKey: string, at: number): Promise<number> {
   const bounded = Math.min(at, Date.now())
-  const current = await readViewedAt(sessionId, personKey)
-  if (current !== null && current >= bounded) return current
-  await writeViewedAt(sessionId, personKey, bounded)
-  return bounded
+  if (await writeViewedAt(sessionId, personKey, bounded)) return bounded
+  return await readViewedAt(sessionId, personKey) ?? bounded
 }
 
 export async function markSessionUnread(sessionId: string, personKey: string): Promise<void> {

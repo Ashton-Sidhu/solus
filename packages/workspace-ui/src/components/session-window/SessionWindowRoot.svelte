@@ -36,6 +36,7 @@
     "global.toggle-reasoning",
     "global.permission-menu",
     "global.toggle-diff-panel",
+    "global.copy-pane-target",
     "global.zoom-in",
     "global.zoom-out",
     "global.zoom-reset",

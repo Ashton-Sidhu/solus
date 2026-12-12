@@ -94,13 +94,15 @@ function isAppManageSection(value: string): value is AppManageSection {
   return APP_MANAGE_SECTIONS.some((section) => section === value)
 }
 
+export type InsightsView = 'tools' | 'cost'
+
 export interface RouteParams {
   chat: { sessionId?: string; serverId?: string }
   draft: { draftId: string }
   tasks: Record<string, never>
   task: { taskId: string; serverId?: string }
   prs: { projectPath?: string }
-  insights: { traceId?: string; spanId?: string; sessionId?: string; organizationId?: string; hostId?: string }
+  insights: { view?: InsightsView; traceId?: string; spanId?: string; sessionId?: string; organizationId?: string; hostId?: string }
   reviewMode: Record<string, never>
   settings: { tab?: SettingsTab; projectCwd?: string; webhooks?: string; project?: string; host?: string }
   folio: { tab?: 'apps' }
@@ -248,6 +250,7 @@ export const ROUTES: RouteTable = {
       const [traceId, spanId, ...rest] = s.split('/')
       if (!traceId) return {}
       if (traceId === 'session') return spanId ? { sessionId: spanId } : {}
+      if (traceId === 'view') return spanId === 'tools' || spanId === 'cost' ? { view: spanId } : {}
       if (traceId === 'org') {
         if (!spanId) return {}
         const [hostId, orgTraceId, orgSpanId] = rest
@@ -265,7 +268,9 @@ export const ROUTES: RouteTable = {
           ? `session/${p.sessionId}`
           : p.traceId
             ? (p.spanId ? `${p.traceId}/${p.spanId}` : p.traceId)
-            : '',
+            : p.view
+              ? `view/${p.view}`
+              : '',
     placement: 'either',
     surfaceKey: () => 'insights',
     ownsTitlebarChrome: true,

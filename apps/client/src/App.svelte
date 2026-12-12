@@ -69,6 +69,7 @@
     import("@solus/workspace-ui/components/command-palette/CommandPalette.svelte"),
     import("./lib/palette-commands"),
   ]));
+  import { copyPaneTarget } from "@solus/workspace-ui/components/layout/lib/copy-pane-target";
   import { activeSessionShareTarget, connectRequestStore, listenForProjectDirectory, logShareDialog, presenceStore, foldersStore, seatsStore, sharesStore, uplinkStore } from "@solus/workspace-ui/contexts";
   import { openChatDraft } from "@solus/workspace-ui/contexts/workspace/new-chat";
   import { createWebAttachments } from "./components/input/lib/attachments";
@@ -434,6 +435,7 @@
 
   useKeybinding("global.check-for-updates", () => void hostUpdatesStore.checkAll());
   const shareTarget = $derived(activeSessionShareTarget(session));
+  useKeybinding("global.copy-pane-target", () => void copyPaneTarget(session));
   useKeybinding("global.share", () => { if (shareTarget) sharesStore.open(shareTarget); });
   let paletteInitialPage = $state<{ id: string; title: string } | null>(null);
   useKeybinding("global.switch-organization", () => {

@@ -9,7 +9,6 @@
   import {
     ChevronDown as CaretDownIcon,
     ChevronRight as CaretRightIcon,
-    ListFilter as ListFilterIcon,
     Layers2 as StackSimpleIcon,
     MessageSquare as SessionIcon,
     CloudDownload as FetchIcon,
@@ -52,15 +51,14 @@
   import ProviderMark from "../ui/ProviderMark.svelte";
   import { turnHostValue, type TurnHostChoice } from "./lib/turn-hosts";
   import type { TurnUserChoice } from "./lib/turn-users";
-  import { TURN_STATUS_CHOICES, statusFilterFor } from "./lib/rail-filters";
   import { turnStatusMark } from "./lib/turn-status";
   import InsightsPill from "./InsightsPill.svelte";
   import HostRowContent from "../servers/HostRowContent.svelte";
+  import TurnStatusFilters from "./TurnStatusFilters.svelte";
   import TurnStatusMark from "./TurnStatusMark.svelte";
-  import type { TurnFlag } from "@solus/contracts/observability-types";
+  import type { MetricsTurnStatusCounts, TurnFlag } from "@solus/contracts/observability-types";
   import { flagChoice, flagColor, flagTitle } from "./lib/turn-flags";
   import {
-    countByStatus,
     groupBySession,
     isRunningTurn,
     p95Duration,
@@ -70,7 +68,6 @@
     type TurnSort,
     type TurnSortKey,
     type TurnStatusFilter,
-    type TurnStatusCounts,
   } from "./lib/turn-rows";
 
   interface Props {
@@ -78,10 +75,13 @@
     sort: TurnSort;
     onSortChange: (sort: TurnSort) => void;
     statusFilter: TurnStatusFilter | null;
+    statusCounts?: MetricsTurnStatusCounts;
     onStatusFilterChange: (status: TurnStatusFilter | null) => void;
     grouped: boolean;
     onGroupedChange: (grouped: boolean) => void;
     selectedTraceId: string | null;
+    pointedTraceId: string | null;
+    onPoint: (traceId: string | null) => void;
     onOpenTurn: (row: TurnRow) => void;
     onOpenSession?: (sessionId: string) => void;
     sessionName?: (sessionId: string) => string | null;
@@ -93,7 +93,6 @@
     onPageChange?: (pageIndex: number) => void;
     onPageSizeChange?: (pageSize: number) => void;
     rowsLoading?: boolean;
-    fullStatusCounts?: TurnStatusCounts;
     fullP95DurationMs?: number | null;
     search?: string;
     onSearchChange?: (search: string) => void;
@@ -115,10 +114,13 @@
     sort,
     onSortChange,
     statusFilter,
+    statusCounts,
     onStatusFilterChange,
     grouped,
     onGroupedChange,
     selectedTraceId,
+    pointedTraceId,
+    onPoint,
     onOpenTurn,
     onOpenSession,
     sessionName,
@@ -130,7 +132,6 @@
     onPageChange,
     onPageSizeChange,
     rowsLoading = false,
-    fullStatusCounts,
     fullP95DurationMs,
     search,
     onSearchChange,
@@ -168,7 +169,6 @@
     cell: CellContext;
     row: TurnRow;
   } | null>(null);
-  const counts = $derived(fullStatusCounts ?? countByStatus(rows));
   const statusRows = $derived(withStatus(rows, statusFilter));
   const p95 = $derived(
     fullP95DurationMs !== undefined ? fullP95DurationMs : p95Duration(rows),
@@ -178,9 +178,6 @@
     spansMultipleDays(rows.map((row) => row.startedAt)),
   );
 
-  const activeStatus = $derived(
-    TURN_STATUS_CHOICES.find((choice) => choice.value === statusFilter),
-  );
   const HEADS: { key: TurnSortKey; label: string; align: "start" | "end" }[] = [
     { key: "startedAt", label: "Time", align: "start" },
     { key: "prompt", label: "Prompt", align: "start" },
@@ -193,9 +190,9 @@
     { key: "tokens", label: "Tokens", align: "end" },
   ];
   const WIDTHS = {
-    startedAt: 148,
+    startedAt: 136,
     prompt: 360,
-    sessionId: 184,
+    sessionId: 208,
     model: 152,
     host: 140,
     user: 180,
@@ -333,6 +330,7 @@
     columnResizeMode: "onChange",
     initialState: {
       pagination: { pageIndex: 0, pageSize: untrack(() => serverPaged) ? 100 : 25 },
+      columnVisibility: { host: untrack(() => showUser) },
     },
   });
 
@@ -384,41 +382,20 @@
     return () => column.toggleVisibility(false);
   }
 
+  function moveFocus(event: KeyboardEvent): void {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    if (!(event.target instanceof HTMLElement) || event.target.dataset.traceRow === undefined) return;
+    const turnRows = [...(listElement?.querySelectorAll<HTMLElement>("[data-trace-row]") ?? [])];
+    const next = turnRows[turnRows.indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1)];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  }
+
   function isSlow(row: TurnRow): boolean {
     return p95 != null && row.durationMs != null && row.durationMs >= p95;
   }
 </script>
-
-{#snippet statusFilters()}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <InsightsPill {...props} aria-label={activeStatus ? `Filter by status: ${activeStatus.label}` : "Filter by status"}>
-          <ListFilterIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-          <span class="hidden sm:inline">{activeStatus?.label ?? "All statuses"}</span>
-          {#if activeStatus}
-            <span class="tabular-nums text-muted-foreground">{counts[activeStatus.value]}</span>
-          {/if}
-          <CaretDownIcon class="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
-        </InsightsPill>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-52">
-      <DropdownMenu.RadioGroup
-        value={statusFilter ?? "all"}
-        onValueChange={(value) => onStatusFilterChange(statusFilterFor(value))}
-      >
-        <DropdownMenu.RadioItem value="all">All statuses</DropdownMenu.RadioItem>
-        {#each TURN_STATUS_CHOICES as status (status.value)}
-          <DropdownMenu.RadioItem value={status.value}>
-            <span class="min-w-0 flex-1 truncate">{status.label}</span>
-            <span class="text-muted-foreground tabular-nums">{counts[status.value]}</span>
-          </DropdownMenu.RadioItem>
-        {/each}
-      </DropdownMenu.RadioGroup>
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
-{/snippet}
 
 {#snippet hostMenu(change: (hostId: string | null | undefined) => void)}
   <DropdownMenu.Root>
@@ -541,7 +518,7 @@
     {/if}
   {:else if columnId === "model"}
     <span class="flex min-w-0 items-center gap-1.5" title={row.model ?? undefined}>
-      <ProviderMark mark={providerMark(row.provider)} size={12} />
+      <span class="flex w-4.5 shrink-0 justify-center"><ProviderMark mark={providerMark(row.provider)} size={12} /></span>
       <span class="truncate text-insights-table text-muted-foreground"
         >{modelName(row.provider, row.model) ?? "—"}</span
       >
@@ -560,8 +537,7 @@
     {:else}
       {@const slow = isSlow(row)}
       <span
-        class="block text-right text-insights-table tabular-nums {row.durationMs == null ? 'text-muted-foreground' : ''}"
-        style:color={slow ? "var(--warning)" : undefined}
+        class="block text-right text-insights-table tabular-nums {row.durationMs == null ? 'text-muted-foreground' : slow ? 'font-semibold' : ''}"
         title={slow ? "Slower than 95% of turns in this range" : undefined}>{formatDuration(row.durationMs)}</span
       >
     {/if}
@@ -580,12 +556,16 @@
 {#snippet turnRow(row: TurnRow, indent: number)}
   {@const current = row.traceId === selectedTraceId}
   <Table.Row
-    class="group/turn h-10 cursor-pointer border-0 outline-none transition-[background-color,box-shadow] hover:bg-[color-mix(in_oklch,var(--foreground)_3.5%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary) {current
-      ? 'shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--solus-art-1)_55%,transparent)]'
-      : 'shadow-[inset_0_-0.5px_0_var(--hairline)]'}"
+    class="group/turn h-9 cursor-pointer border-0 bg-transparent outline-none hover:bg-transparent pointer-coarse:h-11 [&+&>td]:bg-none [&>td]:transition-colors [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg {current
+      ? '[&>td]:bg-[var(--wash-3)]'
+      : row.traceId === pointedTraceId
+        ? '[&>td]:bg-[var(--wash-2)]'
+        : 'focus-visible:[&>td]:bg-[var(--wash-2)]'}"
     data-trace-row={row.traceId}
     aria-current={current ? "true" : undefined}
     tabindex={0}
+    onpointerenter={() => onPoint(row.traceId)}
+    onfocus={() => onPoint(row.traceId)}
     onclick={() => activate(row)}
     oncontextmenu={(event) => openRowMenu(event, row)}
     onkeydown={(event) => {
@@ -611,67 +591,55 @@
   class="flex min-h-35 flex-1 flex-col overflow-hidden"
   aria-label={grouped ? "Sessions" : "Turns"}
 >
-  <header
-    class="relative flex min-h-13 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 shadow-[inset_0_-0.5px_0_var(--hairline-strong)]"
-  >
-    <div class="flex min-w-0 shrink-0 items-baseline gap-2">
-      <h2 class="text-insights-chrome font-medium text-foreground">
-        {grouped ? "Sessions" : "Turns"}
-      </h2>
-      <p class="truncate text-insights-chrome tabular-nums text-muted-foreground">
-        {#if grouped}{groups.length} sessions on this page · {totalRows ?? filteredSortedRows.length} turns{:else}{totalRows ?? filteredSortedRows.length}{/if}
-      </p>
-    </div>
-
-    {#if pulling}
-      <div
-        class="flex min-w-0 items-center gap-1.5 text-workspace-chrome text-muted-foreground"
-        role="status"
-      >
-        <FetchIcon class="size-4 shrink-0" aria-hidden="true" />
-        <span>Checking for synced turns…</span>
-      </div>
-    {/if}
-
+  <header class="relative flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-2 py-1.5">
     <DataTableToolbar
       table={dataTable}
-      filterPlaceholder="Filter turns…"
+      filterPlaceholder="Filter turns"
       value={search}
       onValueChange={onSearchChange}
     />
-    {@render groupToggle()}
-    <span class="flex-1"></span>
-    {#if pullError}
-      <span class="shrink-0 text-insights-chrome text-muted-foreground" title={pullError}>Other hosts unavailable</span>
+    {#if statusCounts}<TurnStatusFilters counts={statusCounts} value={statusFilter} onChange={onStatusFilterChange} />{/if}
+    {#if grouped}
+      <span class="text-insights-chrome tabular-nums text-muted-foreground">{groups.length} {groups.length === 1 ? "session" : "sessions"} on this page</span>
     {/if}
-    {#if (hostChoices.length > 1 || hostFilter !== undefined) && onHostFilterChange}
+    {#if pulling}
+      <span class="flex min-w-0 items-center gap-1.5 text-insights-chrome text-muted-foreground" role="status">
+        <FetchIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+        Checking for synced turns
+      </span>
+    {:else if pullError}
+      <span class="shrink-0 text-insights-chrome text-muted-foreground" title={pullError}>Other hosts did not answer</span>
+    {/if}
+    <span class="flex-1"></span>
+    {#if (hostChoices.length > 2 || hostFilter !== undefined) && onHostFilterChange}
       {@render hostMenu(onHostFilterChange)}
     {/if}
     {#if onUserFilterChange && (userChoices.length > 0 || activeUser)}
       {@render userMenu(onUserFilterChange)}
     {/if}
-    {@render statusFilters()}
+    {@render groupToggle()}
     <DataTableColumnsMenu table={dataTable} />
   </header>
 
-  <div class="min-h-0 flex-1 overflow-auto" data-sb bind:this={listElement}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="min-h-0 flex-1 overflow-auto" data-sb bind:this={listElement} onkeydown={moveFocus} onpointerleave={() => onPoint(null)}>
     <Table.Root
       containerClass="overflow-visible rounded-none border-0 bg-transparent shadow-none dark:bg-transparent"
       class="min-w-full border-separate border-spacing-0 [&_td]:bg-none"
     >
       <Table.Header
-        class="sticky top-0 z-10 bg-background shadow-[0_1px_0_var(--hairline-strong),0_3px_8px_-6px_rgba(0,0,0,0.28)]"
+        class="sticky top-0 z-10 bg-background shadow-[0_1px_0_var(--hairline-strong)]"
       >
         {#each dataTable.getHeaderGroups() as headerGroup (headerGroup.id)}
           <Table.Row
-            class="border-0 bg-[color-mix(in_oklch,var(--wash-1)_82%,var(--background))] hover:bg-[color-mix(in_oklch,var(--wash-1)_82%,var(--background))]"
+            class="border-0 bg-transparent hover:bg-transparent"
           >
             {#each headerGroup.headers as header (header.id)}
               {@const definition = head(header.column.id)}
               {@const sorted = header.column.getIsSorted()}
               <Table.Head
                 colspan={header.colSpan}
-                class="group/head relative h-9 px-3 text-insights-table font-normal text-muted-foreground"
+                class="group/head relative h-9 px-3 text-insights-table font-normal tracking-normal normal-case text-muted-foreground {definition.key === 'startedAt' ? 'pl-9' : ''}"
                 style="{trackStyle(
                   definition.key,
                   header.getSize(),
@@ -690,11 +658,7 @@
                   class:flex-row-reverse={definition.align === "end"}
                   onclick={header.column.getToggleSortingHandler()}
                 >
-                  <span class="truncate"
-                    >{grouped && definition.key === "sessionId"
-                      ? ""
-                      : definition.label}</span
-                  >
+                  <span class="truncate">{definition.label}</span>
                   <DataTableSortIcon direction={sorted} />
                 </button>
                 <DataTableResizeHandle
@@ -721,7 +685,7 @@
           {#each groups as group (group.sessionId)}
             {@const open = collapsed[group.sessionId] !== true}
             <Table.Row
-              class="h-10 cursor-pointer bg-[color-mix(in_oklch,var(--wash-1)_74%,var(--background))] outline-none shadow-[inset_0_-0.5px_0_var(--hairline),inset_0_0.5px_0_var(--hairline)] transition-[background-color,box-shadow] hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary)"
+              class="h-9 cursor-pointer border-0 bg-transparent outline-none hover:bg-transparent pointer-coarse:h-11 [&+&>td]:bg-none [&>td]:transition-colors hover:[&>td]:bg-[var(--wash-1)] focus-visible:[&>td]:bg-[var(--wash-2)] [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg"
               tabindex={0}
               aria-expanded={open}
               onclick={() => (collapsed[group.sessionId] = open)}
@@ -764,23 +728,9 @@
               {/each}
             </Table.Row>
             {#if open}
-              <Table.Row class="border-0 hover:bg-transparent">
-                <Table.Cell
-                  colspan={Math.max(1, dataTable.getVisibleLeafColumns().length)}
-                  class="p-0"
-                >
-                  <Table.Root
-                    containerClass="rounded-none border-0 bg-transparent shadow-none dark:bg-transparent scrollbar-on-hover max-h-30 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [@media(min-height:1000px)]:max-h-50"
-                    class="w-[calc(100%+0.5rem)] border-separate border-spacing-0"
-                  >
-                    <Table.Body class="select-text">
-                      {#each group.turns as row (row.traceId)}
-                        {@render turnRow(row, 14)}
-                      {/each}
-                    </Table.Body>
-                  </Table.Root>
-                </Table.Cell>
-              </Table.Row>
+              {#each group.turns as row (row.traceId)}
+                {@render turnRow(row, 14)}
+              {/each}
             {/if}
           {/each}
         {:else}

@@ -54,7 +54,6 @@ export type ResolvedFilePreviewSource = ResolvedFilePreviewDocument | FilePrevie
 
 export interface FilePreviewModalProps {
   readonly source: FilePreviewSource | null;
-  readonly allowAttach?: boolean;
   readonly onRequestClose: () => void;
   readonly onOpenError?: (error: unknown) => void;
   readonly onAttachFile?: AttachPreviewFile | undefined;

@@ -1,6 +1,6 @@
 # Who sees which turn in Insights
 
-Insights shows turns: one prompt and everything an agent did for it. This document says who sees which turn. One rule decides it in each place that stores turns. Every read in that place goes through the rule: the turn list, the summary and its filter choices, and the trace of one turn. So a list and a trace cannot disagree.
+Insights shows turns: one prompt and everything an agent did for it. This document says who sees which turn. One rule decides it in each place that stores turns. Every read in that place goes through the rule: the turn list, the summary with its graph and its filter choices, the Tools and Cost views, and the trace of one turn. So a list and a trace cannot disagree.
 
 ## The owner of a turn
 

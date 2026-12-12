@@ -307,7 +307,7 @@ export const workspaceSessionSearchHitSchema = z.object({
   session: workspaceSessionSchema,
   rank: z.number(),
   timestamp: datetime,
-  reason: z.object({ field: z.enum(['id', 'title', 'branch', 'pullRequest', 'messages']), text: z.string() }).optional()
+  reason: z.object({ field: z.enum(['id', 'title', 'branch', 'pullRequest', 'issue', 'linkedPullRequest', 'messages']), text: z.string() }).optional()
     .meta({ description: 'The field of the session that has the words.' }),
   matches: z.array(workspaceSessionSearchMatchSchema).max(3).meta({ description: 'The best matches in the messages, the best one first. It is empty when only a name has the words.' }),
 }).meta({ description: 'A session that has the words.' })

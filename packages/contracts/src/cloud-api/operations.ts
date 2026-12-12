@@ -17,6 +17,7 @@ import {
 import * as policies from '../policy-api'
 import * as publishedApps from '../published-apps'
 import { MAX_PERSONAL_SETTINGS_BYTES, accountSettingsPatchRequestSchema, accountSettingsResponseSchema } from '../settings'
+import { keptFolderAccessRequestSchema, keptFolderAccessSchema, keptFolderCreateRequestSchema, keptFolderSchema } from '../kept-folders'
 import { sharedProjectDraftSchema, sharedProjectListSchema, sharedProjectSchema } from '../shared-projects'
 import * as uplink from '../uplink'
 import * as vault from '../vault'
@@ -294,6 +295,18 @@ export const cloudApiOperations = {
   },
   deleteProject: {
     ...NO_INPUT, method: 'delete', path: '/organizations/:organizationId/projects/:projectId', tag: 'Projects', summary: 'Delete a shared project', access: { caller: 'personOrHost', boundary: 'organization', role: 'member' }, status: 204,
+  },
+  createKeptFolder: {
+    ...NO_INPUT, method: 'post', path: '/organizations/:organizationId/projects/:projectId/kept-folders', tag: 'Projects', summary: 'Keep a folder of a shared project in Solus',
+    description: 'Solus Cloud keeps the folder as a Git repository and adds it to the project. Only a person who can change the project can do this.',
+    access: { caller: 'personOrHost', boundary: 'organization', role: 'member' },
+    body: keptFolderCreateRequestSchema, response: keptFolderSchema, status: 201, idempotencyKey: 'required', errors: [404],
+  },
+  getKeptFolderAccess: {
+    ...NO_INPUT, method: 'post', path: '/organizations/:organizationId/kept-folders/:keptFolderId/access', tag: 'Projects', summary: 'Get a short-lived Git remote of a kept folder',
+    description: 'A person who can see the project gets the remote. The token is good for 15 minutes.',
+    access: { caller: 'personOrHost', boundary: 'organization', role: 'member' },
+    body: keptFolderAccessRequestSchema, response: keptFolderAccessSchema, status: 200, errors: [404, 503],
   },
 
   getInsightsSummary: {

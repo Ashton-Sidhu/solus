@@ -1,11 +1,11 @@
 <script lang="ts">
   import type { AppCallStats, AppCallView } from "@solus/contracts/apps";
-  import ResultTrendChart from "../../insights/ResultTrendChart.svelte";
   import VolumeBars from "../../insights/VolumeBars.svelte";
   import { formatDuration } from "../../insights/lib/format";
   import { bucketAxisTicks, type TimeSelection } from "../../insights/lib/volume";
   import { Button } from "../../ui/button";
   import * as Tabs from "../../ui/tabs";
+  import CallDurationChart from "./CallDurationChart.svelte";
   import { bucketRangeLabel, callAtPoint, callBarText, callBars, callTickFormat, callTrendPoints, callZoomText, type CallBar } from "./lib/activity";
 
   interface Props {
@@ -84,11 +84,8 @@
 
     {#if view === "duration"}
       {#if trendPoints.length >= 2}
-        <ResultTrendChart
-          lines={[{ label: "", points: trendPoints, segments: [trendPoints] }]}
-          mark="points"
-          valueFormat="duration"
-          valueLabel="duration"
+        <CallDurationChart
+          points={trendPoints}
           onSelect={(point) => {
             const call = callAtPoint(calls, point);
             if (call) onOpenCall(call.id);

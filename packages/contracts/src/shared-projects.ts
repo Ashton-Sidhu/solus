@@ -93,6 +93,19 @@ export const sharedProjectSchema = z.object({
 }).strict()
 export type SharedProject = z.infer<typeof sharedProjectSchema>
 
+export function sharedDraftOf(project: SharedProject): SharedProjectDraft {
+  const draft: SharedProjectDraft = {
+    name: project.name,
+    description: project.description,
+    visibility: project.visibility,
+    teamId: project.teamId,
+    repositories: project.repositories.map((repository) => ({ ...repository })),
+    setup: structuredClone(project.setup),
+  }
+  if (project.badge) draft.badge = structuredClone(project.badge)
+  return draft
+}
+
 export const sharedProjectListSchema = apiCompleteListSchema(sharedProjectSchema)
 export type SharedProjectList = z.infer<typeof sharedProjectListSchema>
 

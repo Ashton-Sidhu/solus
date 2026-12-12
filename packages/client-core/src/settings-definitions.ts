@@ -86,9 +86,9 @@ export const settingsDefinitions = {
   "sessions.section-new-sessions": {
     label: "New sessions",
   },
-  "sessions.agent-model": {
-    label: "Default provider",
-    description: "For new sessions. Set models in Providers.",
+  "sessions.default-model": {
+    label: "Default model",
+    description: "Choose the model and reasoning level for new sessions. Changes in a session stay there.",
   },
   "sessions.default-permission": {
     label: "Default permission mode",
@@ -510,17 +510,9 @@ export const settingsDefinitions = {
     label: "Saved model unavailable",
     description: "New sessions use the built-in default until you choose another model.",
   },
-  "providers.reasoning": {
-    label: "Reasoning",
-    description: "Reasoning level for this model in new sessions.",
-  },
   "providers.context-window": {
     label: "Context window",
     description: "Maximum context for this model in new sessions.",
-  },
-  "providers.fast-mode": {
-    label: "Fast mode",
-    description: "Faster service for this model. It can cost more.",
   },
   "providers.model-instructions": {
     label: "Model instructions",

@@ -77,11 +77,13 @@ export function useSessionListItems(input: SessionListItemsInput): SessionListIt
     () => (input.searchMatches.size === 0 ? null : new Set(input.searchMatches.keys())),
     [input.searchMatches],
   );
+  const linkedKeys = useMemo(() => new Set([...input.searchMatches.values()].filter((match) => match.messageId === null).map((match) => match.key)), [input.searchMatches]);
   const answer = useSessionListLayout(layout, {
     hostId,
     folders,
     searchQuery: searchQuery.trim(),
     matchedKeys,
+    linkedKeys,
     settledLimit: input.settledLimit,
     pendingOrder,
     isWorkingShelfEnabled: input.isWorkingShelfEnabled,

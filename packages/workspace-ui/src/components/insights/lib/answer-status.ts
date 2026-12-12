@@ -13,8 +13,3 @@ export function questionStatus(step: QuestionStep, range: TimeRange): string {
 export function questionFailure(step: QuestionStep, range: TimeRange): string {
   return step === 'writing' ? 'Could not turn your question into a query' : `Could not look through ${rangePhrase(range)}`
 }
-
-export function waitingNote(wait: { isUserSql: boolean; isUpdate: boolean }): string {
-  if (wait.isUserSql) return 'Running your SQL…'
-  return wait.isUpdate ? 'Updating the answer…' : 'Finding your turns…'
-}

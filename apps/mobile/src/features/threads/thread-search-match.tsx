@@ -43,7 +43,7 @@ export function ThreadSearchMatchExcerpt(props: {
               : "text-adaptive-emerald-600-400",
         )}
       >
-        {isUser
+        {props.match.source === "issue" ? gt("Issue:") : props.match.source === "linkedPullRequest" ? gt("PR:") : isUser
           ? gt("You:", { $context: "label before a search snippet the user wrote" })
           : gt("Agent:", { $context: "label before a search snippet the agent wrote" })}{" "}
       </Text>

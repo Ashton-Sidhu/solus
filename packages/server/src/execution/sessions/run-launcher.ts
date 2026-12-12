@@ -1105,11 +1105,15 @@ export class RunLauncher {
         modelInstructions: effectiveInput.modelInstructions,
       })
       const pathNote = synced?.pathNote
+      const keptFolderNote = effectiveCwd && effectiveCwd !== '~' && this.rt.keptFolders
+        ? await this.rt.keptFolders.turnStarted(effectiveCwd, request.actor ?? HOST_ACTOR).catch(() => null)
+        : null
       const systemPrompt = [
         userInstructions,
         options.systemPrompt,
         handoffPayload?.seedSystemAppend,
         pathNote ? portableSessionPathNote(pathNote.from, pathNote.to) : null,
+        keptFolderNote,
         this.rt.appModelContexts.systemSection(sessionId),
       ].filter(Boolean).join('\n\n')
       this.rt.sessionEmitter.recordSystemPrompt(request.sessionId, systemPrompt)

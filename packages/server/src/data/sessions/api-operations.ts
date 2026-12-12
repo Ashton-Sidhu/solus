@@ -1,3 +1,4 @@
+import { exactSessionLinks } from './search-links'
 import { readSessionExecutions } from './session-executions'
 import { readOwnSessionArtifacts } from './session-artifacts'
 import { session as sessionTable } from './schema'
@@ -359,6 +360,7 @@ export class SessionApiOperations {
       providers: query.provider ? [query.provider] : undefined,
       namesOnly: query.namesOnly,
       activeSince: query.activeSince === undefined ? undefined : Date.parse(query.activeSince),
+      exactLinks: await exactSessionLinks(query.q, apiScope(context)),
       metadata: await pullRequestNames(apiScope(context)),
     })
     const views = await this.readableViews(context, match.matched.map(({ candidate }) => candidate.sessionId))
@@ -388,7 +390,9 @@ export class SessionApiOperations {
     const db = getDatabase()
     const search = new SearchQuery(query.q)
     const page = await searchIndexFor(db.engine).searchSessions(db, {
-      query: search, namesOnly: query.namesOnly, records: sql.join(records, sql` AND `), limit: query.limit, offset: query.offset, metadata: await pullRequestNames(apiScope(context)),
+      query: search, namesOnly: query.namesOnly, records: sql.join(records, sql` AND `), limit: query.limit, offset: query.offset,
+      exactLinks: await exactSessionLinks(query.q, apiScope(context)),
+      metadata: await pullRequestNames(apiScope(context)),
     })
     return {
       total: page.total,

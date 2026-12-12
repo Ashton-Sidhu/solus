@@ -295,7 +295,8 @@ function _materializeTabs(
       if (session.titleCustom && (!snapTab.agentSessionId || snapTab.pendingFork)) ctx.metadata.unsavedTitleSessionIds.add(session.id)
       tab = makeTab(session.id, { id: snapTab.tabId })
       session.prompt = makePrompt({ text: draftText })
-      tab.hasUnread = snapTab.hasUnread ?? false
+      const viewedAt = ctx.metadata.viewedAt(runHost(session.run), session.id)
+      tab.hasUnread = viewedAt === undefined ? snapTab.hasUnread ?? false : viewedAt === null
       ctx.sessions.byId[session.id] = session
       ctx.tabs[tab.id] = tab
     } else if (draftText) {

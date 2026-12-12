@@ -24,6 +24,7 @@ import {
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
 import { useSessionAgentsSegment } from "./ThreadAgentsSheet";
+import { useSessionResult } from "./use-session-result";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useChildSessionRequests, type ChildSessionRequest } from "./session-requests";
 import { useHostConnectionView, useSessionSettled } from "./session-screen-answers";
@@ -55,6 +56,7 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
   readonly requestShown: boolean;
   readonly colorScheme: "light" | "dark";
   readonly lift: SharedValue<number>;
+  readonly canReadResult: boolean;
   readonly showScrollToEnd: boolean;
   readonly onScrollToEnd: () => void;
   readonly browserTabCount: number;
@@ -80,6 +82,8 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
   const [pending, setPending] = useState(false);
   const canOperate = store.controller.mayDrive;
   const ready = props.contentPresentationKind === "ready";
+  const canRead = ready && !props.isDraft && !props.requestShown && connection.phase === "connected" && props.canReadResult;
+  const { result, at } = useSessionResult(store, hostId, sessionId, canRead);
 
   const run = async (title: string, action: () => Promise<unknown>) => {
     if (pending || !canOperate) return;
@@ -123,6 +127,17 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
             void run(gt("Could not update thread"), () =>
               solus.threadList.setSettled(hostId, sessionId, false),
             ),
+        },
+      };
+    }
+    if (canRead && result === "failed") {
+      return {
+        kind: "result",
+        label: gt("Dismiss error"),
+        onPress: () => {
+          void solus.threadList.markRead(hostId, sessionId, true, at).catch(() =>
+            Dialog.alert(gt("Could not dismiss error"), gt("Try again.")),
+          );
         },
       };
     }

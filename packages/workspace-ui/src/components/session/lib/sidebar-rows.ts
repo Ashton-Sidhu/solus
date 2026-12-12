@@ -160,13 +160,13 @@ export function resolveSidebarRowMark(input: SidebarRowMarkInput): SidebarRowMar
     return { kind: 'dot', mark: liveDotMark('background', live) ?? 'background', elapsed: null }
   }
   if (isGlyphStatus(input.status)) return { kind: 'glyph', status: input.status }
-  if (input.woke) return { kind: 'woke' }
-  if (showsUnreadIndicator(input.status, input.unread)) return { kind: 'glyph', status: 'finished' }
   if (input.status === 'starting' || input.status === 'running') {
     const mark = liveDotMark(input.status, live) ?? 'working'
     const isDatable = input.status === 'running' && mark !== 'offline' && !!input.runStartedAt && !input.manyRunning
     return { kind: 'dot', mark, elapsed: isDatable ? formatElapsed(input.now - input.runStartedAt) : null }
   }
+  if (input.woke) return { kind: 'woke' }
+  if (showsUnreadIndicator(input.status, input.unread)) return { kind: 'glyph', status: 'finished' }
   if (input.lifecycle === 'snoozed') {
     return { kind: 'wake', label: formatWakeIn(input.snoozedUntil, input.now) }
   }
@@ -295,11 +295,13 @@ export function sessionRowLifecycle(
   state: { settledAt: number | null; snoozedUntil: number | null } | null,
   attention: AttentionState,
   now: number,
+  lastReadAt: number,
 ): Pick<SidebarSession, 'lifecycle' | 'completedAt' | 'snoozedUntil' | 'lastReadAt' | 'woke'> {
   return resolveSidebarSessionLifecycle({
     isCompleted: !!state?.settledAt,
     completedAt: state?.settledAt ?? undefined,
     snoozedUntil: state?.snoozedUntil ?? undefined,
+    lastReadAt,
     attention,
     now,
   })

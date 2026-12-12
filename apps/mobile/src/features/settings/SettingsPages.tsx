@@ -15,17 +15,12 @@ import { hostRows } from "../layout/workspace/host-stores";
 import { AGENT_AUTO_UPDATES_LABEL } from "@solus/client-core/provider-update-text";
 import { organizationInsightsPagePath } from "@solus/contracts/organization-insights";
 import { parseVoiceDictionary } from "@solus/contracts/voice-dictionary";
-import {
-  PROVIDERS,
-  modelChoices,
-} from "@solus-mobile/features/conversation/lib/run-settings";
 import { hostLockMessage, updatesLockMessage } from "@solus-mobile/features/policy/lib/policy-view";
 import { useListened } from "@solus-mobile/app/app-context";
 import { AppText, AppTextInput } from "../../components/ui/AppText";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import * as Dialog from "../../components/ui/Dialog";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
-import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -166,43 +161,6 @@ export function SolusVoice() {
         }
       />
     <SettingsSection title="Transcription models">{rows.filter((row) => row.readiness === "ready").map((row) => <SettingsRow key={row.hostId} label={row.label} icon="mic" onPress={() => navigation.navigate("SettingsVoiceModels", { environmentId: row.hostId })} />)}</SettingsSection>
-    </SettingsPage>
-  );
-}
-
-export function SolusProviders() {
-  const settings = useListened(solus.personal.changes, solus.personal.current);
-  return (
-    <SettingsPage title="Providers">
-      {PROVIDERS.map((provider) => {
-        const current = settings.defaultModels[provider.id] ?? "";
-        const choices = [
-          { id: "", label: "Provider default" },
-          ...modelChoices(provider.id, current),
-        ];
-        if (current && !choices.some((c) => c.id === current))
-          choices.push({ id: current, label: current });
-        return (
-          <SettingsSection key={provider.id} title={provider.label}>
-            {choices.map((choice, index) => (
-              <ListChoiceRow
-                key={choice.id}
-                label={choice.label}
-                separated={index > 0}
-                selected={current === choice.id}
-                onPress={() =>
-                  solus.personal.set({
-                    defaultModels: {
-                      ...solus.personal.current().defaultModels,
-                      [provider.id]: choice.id,
-                    },
-                  })
-                }
-              />
-            ))}
-          </SettingsSection>
-        );
-      })}
     </SettingsPage>
   );
 }

@@ -4,6 +4,7 @@ import { effectiveCombo, type BindingOverrides } from './editing'
 import { comboIsTextInput } from './match'
 import type { BindingDef, KeyCombo, Scope } from './types'
 
+const GUEST_BINDINGS_WITHOUT_ALT: ReadonlySet<BindingId> = new Set(['global.new-chat', 'global.copy-pane-target'])
 const GUEST_SCOPES: ReadonlySet<Scope> = new Set(['global', 'browser-pane'])
 
 export function guestShortcuts(overrides: BindingOverrides, mac: boolean): GuestShortcut[] {
@@ -16,7 +17,7 @@ export function guestShortcuts(overrides: BindingOverrides, mac: boolean): Guest
     const combos = overrides[id] === null ? [] : [combo, ...(def.aliases ?? [])]
     for (const candidate of combos) {
       if (!candidate) continue
-      if (!candidate.alt && (id !== 'global.new-chat' || comboIsTextInput(candidate))) continue
+      if (!candidate.alt && (!GUEST_BINDINGS_WITHOUT_ALT.has(id) || comboIsTextInput(candidate))) continue
       const shortcut = resolve(candidate, mac)
       const key = JSON.stringify(shortcut)
       if (seen.has(key)) continue

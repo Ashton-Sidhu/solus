@@ -5,6 +5,7 @@ import type { AttachmentUploadTokenResult } from '@solus/contracts/rpc'
 import type { Attachment, HostCapabilities, IpcContext } from '@solus/contracts/types'
 import { uuid } from '@solus/contracts/uuid'
 import { attachmentKind, heicJpegName, landedAttachmentKind } from '@solus/contracts/media-types'
+import { attachmentLabel } from '../../../lib/attachment-label'
 import {
   attachmentUploadRoute,
   postAttachmentBytes,
@@ -175,7 +176,7 @@ class AttachmentUploads {
         : { status: 'failed', message: `${chip.name} has no contents.` })
     } catch (error) {
       if (!this.reads.has(chip.id)) return
-      const message = `Could not read ${chip.name}: ${error instanceof Error ? error.message : 'the host did not answer'}`
+      const message = `Could not attach ${attachmentLabel(chip)}: ${error instanceof Error ? error.message : 'the host did not answer'}`
       this.states.set(chip.id, { status: 'failed', message })
       this.settle(chip.id, { status: 'failed', message })
     }

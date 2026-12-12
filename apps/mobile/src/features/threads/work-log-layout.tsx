@@ -51,17 +51,20 @@ export function WorkLogPressable({
 export function WorkLogLabel({
   children,
   tone = "default",
+  textRole = "footnote",
 }: {
   children: ReactNode;
   tone?: "default" | "danger" | "warning";
+  textRole?: "footnote" | "body";
 }) {
   return (
     <Text
       selectable={false}
       numberOfLines={1}
       ellipsizeMode="tail"
+      textRole={textRole}
       className={cn(
-        "min-w-0 flex-1 text-sm text-foreground-muted",
+        "min-w-0 flex-1 text-foreground-muted",
         tone === "danger" && "font-t3-medium text-adaptive-rose-600-400",
         tone === "warning" && "font-t3-medium text-warning-foreground",
       )}

@@ -39,6 +39,11 @@ export function filePreviewKind(
   const binary = binaryPreviewKind(file)
   if (binary) return binary
   if (mime === 'application/pdf') return 'pdf'
+  if (
+    (/^\.(jsonl|ndjson|json5|srt|smi|sami|coffee|litcoffee)$/.test(extension) &&
+      (generic || mime.startsWith('text/'))) ||
+    /^application\/((x-)?(ndjson|jsonl|jsonlines|json5|subrip|sami|coffeescript)|vnd\.coffeescript)$/.test(mime)
+  ) return 'text'
   if (mime === 'text/html') return 'html'
   if (mime === 'text/markdown' || mime === 'text/x-markdown') return 'markdown'
   if (richDocuments && mime === 'text/vnd.mermaid') return 'mermaid'
@@ -66,7 +71,7 @@ export function filePreviewKind(
     if (media?.startsWith('video/')) return 'video'
     if (audioMimeTypeFromExtension(extension) !== null) return 'audio'
     if (
-      /^\.(txt|log|json|jsonc|jsonl|ndjson|yaml|yml|toml|ini|conf|config|env|csv|tsv|xml|css|scss|sass|less|js|jsx|mjs|cjs|ts|tsx|mts|cts|py|pyi|rb|go|rs|swift|kt|kts|java|c|h|cc|cpp|hpp|cs|php|sh|bash|zsh|fish|csh|pl|pm|awk|sql|graphql|gql|vue|svelte|r|lua|ex|exs|erl|hs|clj|dart|diff|patch|lock|properties|gradle|ps1|bat|cmd)$/.test(
+      /^\.(txt|log|json|jsonc|yaml|yml|toml|ini|conf|config|env|csv|tsv|xml|css|scss|sass|less|js|jsx|mjs|cjs|ts|tsx|mts|cts|py|pyi|rb|go|rs|swift|kt|kts|java|c|h|cc|cpp|hpp|cs|php|sh|bash|zsh|fish|csh|pl|pm|awk|sql|graphql|gql|vue|svelte|r|lua|ex|exs|erl|hs|clj|dart|diff|patch|lock|properties|gradle|ps1|bat|cmd)$/.test(
         extension,
       ) ||
       /^(dockerfile|makefile|gemfile|rakefile|license|readme|\.gitignore|\.gitattributes|\.editorconfig|\.env)(\.|$)/i.test(

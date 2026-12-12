@@ -317,7 +317,7 @@
   {:else if mark?.kind === "glyph"}
     <TaskStatusGlyph
       status={mark.status}
-      label={stateLabel || "unread"}
+      label={stateLabel || "Finished"}
       limitResetsAt={task.limitResetsAt}
     />
   {:else if mark?.kind === "woke"}

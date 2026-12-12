@@ -16,6 +16,7 @@
     Server as HostIcon,
     MessagesSquare as ChatsIcon,
     Copy as CopyIcon,
+    Link as LinkIcon,
     Moon as MoonIcon,
     Pen as PencilSimpleIcon,
     Pin as PinIcon,
@@ -29,7 +30,7 @@
   import { GitPullRequestIcon } from "../ui/octicons";
   import { getSessionSidebarStore, getWorkspaceContext, hosts, sharesStore } from "../../contexts";
   import { sessionTitle } from "../../lib/sessionUtils";
-  import { toasts } from "../../lib/toasts";
+  import { copyText, toasts } from "../../lib/toasts";
   import { requestInputFocus } from "../../lib/inputFocus";
   import * as ContextMenu from "../ui/context-menu";
   import { sessionPinAction } from "./lib/session-actions";
@@ -38,6 +39,7 @@
   import { SNOOZE_CHOICES, snoozeUntilFor } from "./lib/snooze";
   import { askInsights } from "../insights/lib/ask-insights";
   import { issuesOfTab, unlinkTabFromIssue } from "../../contexts/workspace/session-task-link";
+  import { sessionReferenceHref } from "@solus/contracts/session-link";
   import type { Issue } from "@solus/contracts/task-types";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { hostDiskDetails } from "@solus/client-core/host-disk-details";
@@ -128,6 +130,11 @@
     serverIdFor: (id) => session.serverIdFor(id),
     listed: (id) => sessionListStore.listed(id),
   };
+  const linkReference = $derived(
+    (tabId && referenceForTab(referenceSources, tabId)) ||
+      (sessionId && referenceForListed(referenceSources, sessionId)) ||
+      null,
+  );
   const promptReference = $derived(
     tabId
       ? tabId === session.onScreenTabId
@@ -207,6 +214,15 @@
     } catch {
       toasts.error("Couldn't copy session ID");
     }
+    requestInputFocus();
+  }
+
+  async function copySessionLink() {
+    const reference = linkReference;
+    onClose();
+    if (!reference) return;
+    if (await copyText(sessionReferenceHref(reference))) toasts.success("Session link copied");
+    else toasts.error("Couldn't copy session link");
     requestInputFocus();
   }
 
@@ -387,6 +403,12 @@
           {/if}
         </ContextMenu.SubContent>
       </ContextMenu.Sub>
+    {/if}
+    {#if linkReference}
+      <ContextMenu.Item onSelect={copySessionLink}>
+        <LinkIcon />
+        Copy Session Link
+      </ContextMenu.Item>
     {/if}
     {#if copyableSessionId}
       <ContextMenu.Item onSelect={copySessionId}>

@@ -7,7 +7,7 @@ export type { SessionRecords } from './workspace/session-records.svelte'
 export { getSurfaceContext, hasSurfaceContext, setSurfaceContext, type SurfaceContext } from './app/surface-context.svelte'
 
 export { parseRoute, serializeRoute } from './workspace/routing/codec'
-export type { RouteName, RouteRef, SettingsTab } from './workspace/routing/route-registry'
+export type { InsightsView, RouteName, RouteRef, SettingsTab } from './workspace/routing/route-registry'
 export type { Location, PaneEntry, PaneId } from './workspace/routing/location'
 
 export { getSettingsContext } from './app/settings.context.svelte'

@@ -20,6 +20,7 @@ export const KEYBINDINGS = {
   'global.group-tabs':         { combo: { alt: true, shift: true, code: 'KeyU' },          scope: 'global',             label: 'Group tabs by status',     group: 'Tabs' },
   'global.screenshot':        { combo: { alt: true, shift: true, code: 'KeyS' },          scope: 'global',             label: 'Take screenshot',          group: 'Compose' },
   'global.share':             { combo: { alt: true, shift: true, code: 'Period' },        scope: 'global',             label: 'Share session',            group: 'General' },
+  'global.copy-pane-target':  { combo: { mod: true, shift: true, code: 'KeyC' },          scope: 'global',             label: 'Copy link or path',        group: 'General' },
   'global.switch-organization': { combo: { alt: true, shift: true, code: 'KeyO' }, web: { alt: true, shift: true, code: 'KeyE' }, scope: 'global', label: 'Switch organization…', group: 'General' },
   'global.attach-file':       { combo: { alt: true, shift: true, code: 'KeyA' },          scope: 'global',             label: 'Attach file',              group: 'Compose' },
   'global.prompt-stash':      { combo: { mod: true, code: 'KeyS' },                       scope: 'global',             label: 'Stash or restore prompt',  group: 'Compose' },
@@ -77,7 +78,7 @@ export const KEYBINDINGS = {
   'pane.close':                   { combo: { code: 'Escape' },                            scope: 'global',             label: 'Close pane',               group: 'View' },
   'conversation.open-files':      { combo: { alt: true, shift: true, code: 'KeyF' }, web: { alt: true, shift: true, code: 'KeyY' }, scope: 'global', label: 'Open changed files',       group: 'Conversation' },
   'conversation.open-artifacts':  { combo: { alt: true, shift: true, code: 'KeyE' }, web: { alt: true, shift: true, code: 'Quote' }, scope: 'global', label: 'Open threads',             group: 'Conversation' },
-  'conversation.interrupt':       { combo: { ctrl: true, code: 'KeyC' }, nonMac: { mod: true, shift: true, code: 'KeyC' }, scope: 'global',             label: 'Stop agent',               group: 'Conversation' },
+  'conversation.interrupt':       { combo: { ctrl: true, code: 'KeyC' }, nonMac: { mod: true, shift: true, code: 'KeyX' }, scope: 'global',             label: 'Stop agent',               group: 'Conversation' },
 
   'review-pane.next-view':        { combo: { alt: true, code: 'BracketRight', shift: true }, scope: 'diff-panel', label: 'Next review view',      group: 'Panel' },
   'review-pane.prev-view':        { combo: { alt: true, code: 'BracketLeft', shift: true },  scope: 'diff-panel', label: 'Previous review view',  group: 'Panel' },
@@ -169,7 +170,7 @@ export const KEYBINDINGS = {
   'notifications.mute':           { combo: { alt: true, code: 'KeyS' },                    scope: 'notifications',      label: 'Mute / unmute',            group: 'Notifications' },
 
   'pr-review.approve':            { combo: { alt: true, code: 'KeyA' },                    scope: 'pr-review',          label: 'Approve pull request',     group: 'Pull Requests' },
-  'pr-review.copy-link':          { combo: { mod: true, ctrl: true, code: 'KeyC' }, nonMac: { mod: true, shift: true, code: 'KeyC' }, scope: 'pr-review',          label: 'Copy GitHub link',         group: 'Pull Requests' },
+  'pr-review.copy-link':          { combo: { mod: true, ctrl: true, code: 'KeyC' }, nonMac: null, scope: 'pr-review',          label: 'Copy GitHub link',         group: 'Pull Requests' },
 
   'artifact.comment':             { combo: { alt: true, code: 'KeyC' },                     scope: 'artifact',           label: 'Comment on the render',    group: 'Artifact' },
   'artifact.dismiss':             { combo: { code: 'Escape' },                              scope: 'artifact',           label: 'Close thread / disarm',    group: 'Artifact' },

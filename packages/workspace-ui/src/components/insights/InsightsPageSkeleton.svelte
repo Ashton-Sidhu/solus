@@ -5,7 +5,6 @@
 </script>
 
 {#snippet windowControls()}
-  <Skeleton class="h-6 w-14 rounded-md opacity-45" />
   <Skeleton class="size-6.5 rounded-full opacity-40" />
 {/snippet}
 
@@ -17,29 +16,27 @@
 >
   <div class="mx-auto w-full max-w-[72rem] shrink-0 px-8 @min-[90rem]:max-w-[82rem] @min-[110rem]:max-w-[94rem] @max-[44rem]:px-5 @max-[34rem]:px-4">
   <header
-    class="workspace-titlebar box-content flex h-[31px] shrink-0 items-center pt-[42px] pb-[13px] pointer-coarse:h-9 @max-[30rem]/pane:h-11! @max-[30rem]/pane:pb-2.5!"
+    class="workspace-titlebar box-content flex h-[31px] shrink-0 items-center pt-[42px] pb-2 pointer-coarse:h-9 @max-[30rem]/pane:h-11! @max-[30rem]/pane:pb-2.5!"
   >
-    <PageCrumbLine page="insights" trailingCrumb="Turns" actions={windowControls} />
+    <PageCrumbLine page="insights" actions={windowControls} />
   </header>
+  <div class="pb-5 @max-[34rem]:pb-3.5">
+    <div class="flex h-10 items-center gap-7 border-b border-(--hairline-strong) pl-2.5 pointer-coarse:h-11" aria-hidden="true">
+      <Skeleton class="h-3.5 w-16 rounded opacity-55" />
+      <Skeleton class="h-3.5 w-15 rounded opacity-45" />
+      <Skeleton class="h-3.5 w-14 rounded opacity-45" />
+      <span class="flex-1"></span>
+      <Skeleton class="mr-2.5 h-3 w-24 rounded opacity-45" />
+    </div>
+  </div>
   </div>
 
-  <div class="mx-auto flex min-h-0 w-full max-w-[72rem] flex-1 flex-col gap-3 px-8 pb-4.5 @min-[90rem]:max-w-[82rem] @min-[110rem]:max-w-[94rem] @max-[44rem]:px-5 @max-[34rem]:px-4">
-    <section class="shrink-0 overflow-hidden rounded-xl bg-card" aria-hidden="true">
-      <div class="flex h-11 items-center gap-2.5 pr-2 pl-2.5">
-        <Skeleton class="h-6.5 w-24 shrink-0 rounded-lg opacity-55" />
+  <div class="mx-auto flex min-h-0 w-full max-w-[72rem] flex-1 flex-col gap-5 px-8 pb-4.5 @min-[90rem]:max-w-[82rem] @min-[110rem]:max-w-[94rem] @max-[44rem]:px-5 @max-[34rem]:gap-3.5 @max-[34rem]:px-4">
+    <section class="shrink-0 rounded-xl shadow-[0_0_0_1px_var(--hairline)]" aria-hidden="true">
+      <div class="flex h-11.5 items-center gap-2.5 px-1.75">
+        <Skeleton class="h-8 w-21 shrink-0 rounded-lg opacity-55" />
         <Skeleton class="h-3 min-w-0 flex-1 rounded opacity-40" />
-        <Skeleton class="h-6.5 w-28 shrink-0 rounded-lg opacity-45" />
-        <Skeleton class="size-6.5 shrink-0 rounded-lg opacity-55" />
-      </div>
-      <div
-        class="flex h-7.5 items-center gap-1 px-2 shadow-[inset_0_0.5px_0_var(--hairline)]"
-      >
-        <Skeleton class="h-6 w-20 rounded-md opacity-40" />
-        <Skeleton class="h-6 w-24 rounded-md opacity-35" />
-        <Skeleton class="h-6 w-16 rounded-md opacity-30" />
-        <span class="flex-1"></span>
-        <Skeleton class="size-6 rounded-md opacity-35" />
-        <Skeleton class="size-6 rounded-md opacity-35" />
+        <Skeleton class="size-8 shrink-0 rounded-lg opacity-55" />
       </div>
     </section>
 

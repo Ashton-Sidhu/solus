@@ -20,7 +20,7 @@ export function updateNoticeText(lines: UpdateLine[]): UpdateNoticeToast {
 
 export type ProgressEntry = UpdateLine & { outcome: UpdateOutcome; fraction?: number; step?: string; cancel?: () => void }
 
-export interface UpdateProgressToast { message: string; rows: ToastRow[]; progress?: number }
+export interface UpdateProgressToast { message: string; description?: string; rows?: ToastRow[]; progress?: number; cancel?: () => void }
 
 export function updateProgressText(entries: ProgressEntry[]): UpdateProgressToast {
   const hasSolus = entries.some((entry) => entry.target === 'solus')
@@ -28,8 +28,9 @@ export function updateProgressText(entries: ProgressEntry[]): UpdateProgressToas
     const [entry] = entries
     return {
       message: `Updating ${updateTargetLabel(entry.target)} on ${entry.host}…`,
-      rows: [progressRow(entry, entry.step ?? rowState(entry.outcome), entry.step ? rowState(entry.outcome) : '')],
+      description: entry.step ? `${entry.step} · ${rowState(entry.outcome)}` : rowState(entry.outcome),
       progress: hasSolus ? entry.fraction ?? 0 : undefined,
+      cancel: entry.cancel,
     }
   }
   const isHostsOnly = entries.every((entry) => entry.target === 'solus') && new Set(entries.map((entry) => entry.host)).size === entries.length

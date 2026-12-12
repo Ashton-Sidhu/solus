@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { SNIPPET_HIT_CLOSE, SNIPPET_HIT_OPEN } from '@solus/contracts/search-snippet'
 import type { SessionSearchResult } from '@solus/contracts/types'
 import { SearchQuery } from '@solus/contracts/search-query'
-import { rankSessions, type RankedSession, type SessionCandidate, type SessionMessageEvidence as RankingEvidence } from '@solus/contracts/session-search'
+import { rankSessions, type SessionLinkReason, type RankedSession, type SessionCandidate, type SessionMessageEvidence as RankingEvidence } from '@solus/contracts/session-search'
 import { rowToSession, SESSION_ROW_SPAN, sessionRowSchema } from './session-indexer'
 import { getDb } from '.'
 import { sessionIdOfThread } from '../data/sessions/session-lineage'
@@ -17,6 +17,7 @@ export interface SessionSearchOptions extends SessionSearchPageOptions {
   chats?: boolean
   activeSince?: number
   namesOnly?: boolean
+  exactLinks?: ReadonlyMap<string, SessionLinkReason>
   metadata?: ReadonlyMap<string, string>
 }
 
@@ -109,7 +110,7 @@ export function matchSessionIndex(text: string, options: SessionSearchOptions = 
   const db = getDb()
   const candidates: IndexedCandidate[] = sessionsInScope(db, options).map(row => {
     const sessionId = sessionIdOfThread(row.session_id)
-    return { row, sessionId, title: row.custom_title, branch: row.branch, pullRequest: options.metadata?.get(sessionId), lastActivity: row.last_timestamp ?? 0 }
+    return { row, sessionId, title: row.custom_title, branch: row.branch, exactLink: options.exactLinks?.get(sessionId), pullRequest: options.metadata?.get(sessionId), lastActivity: row.last_timestamp ?? 0 }
   })
   const hits = queryHits(db, query, options)
   const has = (map: Map<number, WordHits> | null, number: number | null) => number !== null && !!map?.has(number)

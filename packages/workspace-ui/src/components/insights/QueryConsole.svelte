@@ -1,42 +1,35 @@
 <script lang="ts">
-  import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import {
-    ArrowRight as ArrowRightIcon,
-    Bookmark as BookmarkSimpleIcon,
-    LoaderCircle as CircleNotchIcon,
-    History as ClockCounterClockwiseIcon,
-    Ellipsis as DotsThreeIcon,
-    Maximize2 as ArrowsOutIcon,
-    Minimize2 as ArrowsInIcon,
-    Search as MagnifyingGlassIcon,
-    Table as TableIcon,
+    ArrowRight as RunIcon,
+    LoaderCircle as RunningIcon,
+    Maximize2 as ExpandIcon,
+    Minimize2 as ReduceIcon,
+    Table as SchemaIcon,
   } from "@lucide/svelte";
-  import { formatAge, formatRowCount } from "./lib/format";
-  import { presetsFor, type InsightsPreset } from "./lib/insights-queries";
-  import type { SqlEditorSources } from "./lib/sql-editor-extensions";
-  import type { TimeRange } from "./lib/time-range";
-  import type { QueryForm, QueryRunRecord } from "./insights.store.svelte";
   import type { SavedMetricsQuery } from "@solus/contracts/observability-types";
-  import type { OrganizationQuestion } from "./lib/organization-insights";
-  import SavedQueryContextMenu from "./SavedQueryContextMenu.svelte";
-  import SqlEditor from "./SqlEditor.svelte";
-  import TimeRangePicker from "./TimeRangePicker.svelte";
-  import { Input } from "../ui/input";
   import { comboHint } from "../../lib/keybindings/manifest";
   import { formatComboText } from "../../lib/keybindings/match";
+  import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
+  import { Button } from "../ui/button";
+  import { Input } from "../ui/input";
+  import * as Tabs from "../ui/tabs";
+  import type { QueryForm, QueryRunRecord } from "./insights.store.svelte";
+  import type { InsightsPreset } from "./lib/insights-queries";
+  import type { SqlEditorSources } from "./lib/sql-editor-extensions";
+  import QueryHistoryMenu from "./QueryHistoryMenu.svelte";
+  import SavedQueriesMenu from "./SavedQueriesMenu.svelte";
+  import SqlEditor from "./SqlEditor.svelte";
 
   interface Props {
     form: QueryForm;
     onFormChange: (form: QueryForm) => void;
     question: string;
+    placeholder: string;
     onQuestionChange: (question: string) => void;
     sqlText: string;
     onSqlChange: (sql: string) => void;
-    onRun: (form?: QueryForm) => void;
+    onRun: () => void;
     running: boolean;
-    range: TimeRange;
-    onRangeChange: (range: TimeRange) => void;
-    resultNote: string;
     schemaRevision: number;
     schemaOpen: boolean;
     onOpenSchema: () => void;
@@ -49,22 +42,18 @@
     onDeleteSaved: (id: string) => void;
     onSaveCurrent: () => void;
     onHistory: (run: QueryRunRecord) => void;
-    organizationQuestions?: OrganizationQuestion[] | null;
-    onOrganizationQuestion?: (question: OrganizationQuestion) => void;
   }
 
   let {
     form,
     onFormChange,
     question,
+    placeholder,
     onQuestionChange,
     sqlText,
     onSqlChange,
     onRun,
     running,
-    range,
-    onRangeChange,
-    resultNote,
     schemaRevision,
     schemaOpen,
     onOpenSchema,
@@ -77,377 +66,137 @@
     onDeleteSaved,
     onSaveCurrent,
     onHistory,
-    organizationQuestions = null,
-    onOrganizationQuestion,
   }: Props = $props();
 
-  let focused = $state(false);
-  let panel = $state<"none" | "history">("none");
-  let now = $state(Date.now());
   let sqlEditor = $state<ReturnType<typeof SqlEditor> | null>(null);
-  let popoutSqlEditor = $state<ReturnType<typeof SqlEditor> | null>(null);
-  let questionEl: HTMLInputElement | null = null;
-  let editorPopoutOpen = $state(false);
-  let popoutForm = $state<QueryForm>("sql");
-  let savedMenu = $state<{ query: SavedMetricsQuery; x: number; y: number } | null>(null);
+  let largeSqlEditor = $state<ReturnType<typeof SqlEditor> | null>(null);
+  let questionElement: HTMLInputElement | null = null;
+  let isEditorLarge = $state(false);
+
+  const canRun = $derived((form === "nl" ? question : sqlText).trim().length > 0 && !running);
+
+  const FORMS: Array<{ id: QueryForm; label: string; title: string }> = [
+    { id: "nl", label: "Ask", title: `Ask a question (${comboHint("insights.natural-language")})` },
+    { id: "sql", label: "SQL", title: `Write SQL (${comboHint("insights.sql")})` },
+  ];
 
   export function insertIntoSql(text: string): void {
-    if (sqlEditor) sqlEditor.insertAtCursor(text);
+    const editor = largeSqlEditor ?? sqlEditor;
+    if (editor) editor.insertAtCursor(text);
     else onSqlChange(sqlText.trim() ? `${sqlText} ${text}` : text);
   }
 
   export function focusQuery(): void {
     if (form === "sql") sqlEditor?.focus();
-    else questionEl?.focus({ preventScroll: true });
+    else questionElement?.focus({ preventScroll: true });
   }
 
-  function keepQuestionField(isPopout: boolean) {
-    return (element: HTMLInputElement) => {
-      if (isPopout) return;
-      questionEl = element;
-      return () => {
-        if (questionEl === element) questionEl = null;
-      };
+  function keepQuestionField(element: HTMLInputElement) {
+    questionElement = element;
+    return () => {
+      if (questionElement === element) questionElement = null;
     };
   }
 
-  function canRun(queryForm: QueryForm): boolean {
-    return (queryForm === "nl" ? question : sqlText).trim().length > 0 && !running;
-  }
-
-  const TABS: { id: QueryForm; label: string; title: string }[] = [
-    { id: "nl", label: "Ask", title: `Natural language — ${comboHint("insights.natural-language")}` },
-    { id: "sql", label: "SQL", title: `SQL — ${comboHint("insights.sql")}` },
-  ];
-
-  $effect(() => {
-    if (panel !== "history") return;
-    const interval = setInterval(() => (now = Date.now()), 30_000);
-    return () => clearInterval(interval);
-  });
-
-  function onKey(event: KeyboardEvent, isPopout: boolean, queryForm: QueryForm): void {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      runFrom(isPopout, queryForm);
-    }
-  }
-
-  function openSavedMenu(query: SavedMetricsQuery, event: MouseEvent): void {
+  function onQuestionKey(event: KeyboardEvent): void {
+    if (event.key !== "Enter" || event.isComposing || !canRun) return;
     event.preventDefault();
-    savedMenu = { query, x: event.clientX, y: event.clientY };
+    onRun();
   }
 
-  function openSavedMenuAt(query: SavedMetricsQuery, element: HTMLElement): void {
-    const rect = element.getBoundingClientRect();
-    savedMenu = { query, x: rect.left, y: rect.bottom + 4 };
+  function openLargeEditor(): void {
+    isEditorLarge = true;
+    queueMicrotask(() => largeSqlEditor?.focus());
   }
 
-  function toggleHistory(): void {
-    panel = panel === "history" ? "none" : "history";
-  }
-
-  function openEditorPopout(): void {
-    popoutForm = form;
-    editorPopoutOpen = true;
-    queueMicrotask(() => popoutSqlEditor?.focus());
-  }
-
-  function runFrom(isPopout: boolean, queryForm: QueryForm): void {
-    if (isPopout && queryForm === "nl") editorPopoutOpen = false;
-    onRun(queryForm);
-  }
-
-  function closeEditorPopout(): void {
-    editorPopoutOpen = false;
+  function closeLargeEditor(): void {
+    isEditorLarge = false;
     queueMicrotask(() => sqlEditor?.focus());
   }
 
-  const consoleShadow = $derived(
-    focused
-      ? "0 0 0 .5px var(--hairline-strongest), 0 0 0 3px color-mix(in oklch,var(--primary) 13%,transparent)"
-      : "var(--insights-card-shadow)",
-  );
-
-  useScope("modal-dialog", { exclusive: true, pre: true, active: () => editorPopoutOpen });
+  useScope("modal-dialog", { exclusive: true, pre: true, active: () => isEditorLarge });
 </script>
 
-{#snippet consoleSurface(isPopout: boolean)}
-{@const activeForm = isPopout ? popoutForm : form}
-{@const surfacePresets = isPopout ? presetsFor(activeForm, range) : presets}
-<section
-  class="w-full shrink-0 overflow-hidden bg-card {isPopout ? 'rounded-none' : 'rounded-xl'}"
-  style="box-shadow:{consoleShadow}"
-  aria-label="Query console"
->
-  {#snippet languageSegment()}
-    <div
-      class="flex h-6.5 shrink-0 items-center gap-0.5 rounded-lg bg-[var(--wash-1)] p-0.5"
-      role="tablist"
-      aria-label="Query language"
-    >
-      {#each TABS as tab (tab.id)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeForm === tab.id}
-          title={tab.title}
-          class="flex h-5.5 cursor-pointer items-center rounded-md px-2 text-insights-chrome font-medium transition-[background-color,color]"
-          style="color:{activeForm === tab.id
-            ? 'var(--foreground)'
-            : 'var(--muted-foreground)'};background:{activeForm === tab.id
-            ? 'var(--card)'
-            : 'transparent'};box-shadow:{activeForm === tab.id ? 'var(--elev-ring)' : 'none'}"
-          onclick={() => (isPopout ? (popoutForm = tab.id) : onFormChange(tab.id))}
-        >
-          {tab.label}
-        </button>
-      {/each}
-    </div>
-  {/snippet}
-
-  {#snippet runButton()}
-    <button
-      type="button"
-      class="flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-(--primary) text-(--primary-foreground) transition-[scale,opacity] active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-30 disabled:active:scale-100"
-      disabled={!canRun(activeForm)}
-      onclick={() => runFrom(isPopout, activeForm)}
-      title={`Run — ${formatComboText({ mod: true, code: "Enter" })}`}
-      aria-label="Run the query"
-    >
-      {#if running}
-        <CircleNotchIcon
-          size={12}
-          class="animate-spin motion-reduce:animate-none"
-          aria-hidden="true"
-        />
-      {:else}
-        <ArrowRightIcon size={12} weight="bold" aria-hidden="true" />
-      {/if}
-    </button>
-  {/snippet}
-
-  {#snippet runningSweep()}
-    {#if running}
-      <div class="pointer-events-none absolute inset-x-0 bottom-0 h-px overflow-hidden" aria-hidden="true">
-        <div class="running-sweep h-full w-1/3 bg-(--primary)"></div>
-      </div>
-    {/if}
-  {/snippet}
-
-  {#if activeForm === "nl"}
-    <div class="relative flex h-12 items-center gap-2.5 pr-2 pl-2.5">
-      {@render languageSegment()}
-      <MagnifyingGlassIcon size={12} class="shrink-0 text-muted-foreground opacity-70" />
-      <div class="flex min-w-0 flex-1 items-center">
-        <div class="min-w-0 flex-1 [--rc-mic-right:-0.25rem]">
-          <Input
-            bare
-            class="text-insights-query"
-            placeholder="Which sessions were slowest after 21:00?"
-            value={question}
-            oninput={(event) => onQuestionChange(event.currentTarget.value)}
-            onkeydown={(event) => onKey(event, isPopout, activeForm)}
-            onfocus={() => (focused = true)}
-            onblur={() => (focused = false)}
-            aria-label="Ask a question about your sessions"
-            mic
-            {@attach keepQuestionField(isPopout)}
-          />
-        </div>
-        <div class="flex shrink-0 items-center gap-2.5">
-          <TimeRangePicker {range} {onRangeChange} />
-          {@render runButton()}
-        </div>
-      </div>
-      {@render runningSweep()}
-    </div>
-  {:else}
-    <div
-      class="relative flex items-start gap-2.5 py-2 pr-2 pl-2.5"
-      onfocusin={() => (focused = true)}
-      onfocusout={() => (focused = false)}
-    >
-      {@render languageSegment()}
-      <div class="min-w-0 flex-1">
-        {#if isPopout}
-          <SqlEditor
-            bind:this={popoutSqlEditor}
-            value={sqlText}
-            onValueChange={onSqlChange}
-            onRun={() => onRun(activeForm)}
-            {sources}
-            {schemaRevision}
-            surface="popout"
-          />
-        {:else}
-          <SqlEditor
-            bind:this={sqlEditor}
-            value={sqlText}
-            onValueChange={onSqlChange}
-            onRun={() => onRun(activeForm)}
-            {sources}
-            {schemaRevision}
-          />
-        {/if}
-      </div>
-      <TimeRangePicker {range} {onRangeChange} />
-      {@render runButton()}
-      {@render runningSweep()}
-    </div>
-  {/if}
-
-  <div
-    class="flex h-7.5 items-center gap-1 px-2 shadow-[inset_0_0.5px_0_var(--hairline)]"
+{#snippet runButton()}
+  <button
+    type="button"
+    class="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-(--primary) text-(--primary-foreground) outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-30 pointer-coarse:size-10"
+    disabled={!canRun}
+    onclick={onRun}
+    title="Run ({form === 'nl' ? 'Enter' : formatComboText({ mod: true, code: 'Enter' })})"
+    aria-label="Run the query"
   >
-    <div class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto" data-sb>
-      {#each surfacePresets as preset (preset.id)}
-        <button
-          type="button"
-          title={preset.description}
-          class="h-6 shrink-0 cursor-pointer rounded-md px-2 text-insights-chrome whitespace-nowrap text-muted-foreground outline-none transition-[background-color,color,box-shadow,scale] hover:bg-[var(--wash-1)] hover:text-foreground hover:shadow-[shadow:var(--elev-ring)] focus-visible:bg-[var(--wash-1)] focus-visible:text-foreground focus-visible:shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--primary)_38%,transparent),0_0_0_2px_color-mix(in_oklch,var(--primary)_9%,transparent)] active:scale-[0.96]"
-          onclick={() => onPreset(preset)}>{preset.label}</button
-        >
-      {/each}
-      {#if surfacePresets.length > 0 && savedQueries.length > 0}
-        <span class="mx-1 h-3.5 w-px shrink-0 bg-(--hairline)" aria-hidden="true"></span>
-      {/if}
-      {#each savedQueries as saved (saved.id)}
-        <div
-          class="group/saved flex h-6 shrink-0 items-center rounded-md pr-0.5 transition-[background-color,box-shadow] hover:bg-[var(--wash-1)] hover:shadow-[shadow:var(--elev-ring)]"
-          oncontextmenu={(event) => openSavedMenu(saved, event)}
-          role="group"
-        >
-          <button
-            type="button"
-            class="flex h-6 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2 text-insights-chrome whitespace-nowrap transition-[scale] active:scale-[0.96]"
-            title="Run “{saved.name}”"
-            onclick={() => onSaved(saved)}
-          >
-            <BookmarkSimpleIcon
-              size={10}
-              weight="fill"
-              class="shrink-0 text-(--primary) opacity-70"
-              aria-hidden="true"
-            />
-            <span class="max-w-40 truncate">{saved.name}</span>
-          </button>
-          <button
-            type="button"
-            class="flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 transition-[opacity,color] group-hover/saved:opacity-100 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-60"
-            aria-haspopup="menu"
-            title="More actions"
-            aria-label="Actions for saved query {saved.name}"
-            onclick={(event) => openSavedMenuAt(saved, event.currentTarget)}
-          >
-            <DotsThreeIcon size={12} weight="bold" aria-hidden="true" />
-          </button>
-        </div>
-      {/each}
-    </div>
-    <span
-      class="flex min-w-0 shrink items-center gap-1.5 pl-1 text-insights-chrome text-muted-foreground"
-    >
-      <span class="truncate" aria-live="polite">{resultNote}</span>
-    </span>
-    <button
-      type="button"
-      class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-[background-color,color,scale] hover:bg-[var(--wash-1)] hover:text-foreground active:scale-[0.96]"
-      onclick={isPopout ? closeEditorPopout : openEditorPopout}
-      title={isPopout ? "Return to Insights" : "Open the query console in a focused view"}
-      aria-label={isPopout ? "Close focused query console" : "Open query console"}
-    >
-      {#if isPopout}
-        <ArrowsInIcon size={12} aria-hidden="true" />
-      {:else}
-        <ArrowsOutIcon size={12} aria-hidden="true" />
-      {/if}
-    </button>
-    <button
-      type="button"
-      class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-[var(--wash-1)] hover:text-foreground"
-      onclick={onSaveCurrent}
-      title="Save this query"
-      aria-label="Save this query"><BookmarkSimpleIcon size={12} /></button
-    >
-    <button
-      type="button"
-      class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-[var(--wash-1)] hover:text-foreground"
-      style="color:{panel === 'history' ? 'var(--foreground)' : 'var(--muted-foreground)'}"
-      aria-expanded={panel === "history"}
-      title="Queries you have run"
-      aria-label="Query history"
-      onclick={toggleHistory}><ClockCounterClockwiseIcon size={12} /></button
-    >
-    <button
-      type="button"
-      class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-[var(--wash-1)] hover:text-foreground"
-      style="color:{schemaOpen ? 'var(--foreground)' : 'var(--muted-foreground)'}"
-      aria-expanded={schemaOpen}
-      aria-haspopup="dialog"
-      title={`What you can query — ${comboHint("insights.schema")}`}
-      aria-label="Schema"
-      onclick={onOpenSchema}><TableIcon size={12} /></button
-    >
-  </div>
-
-
-  {#if panel === "history"}
-    <div class="overflow-hidden shadow-[inset_0_0.5px_0_var(--hairline)]">
-      {#if history.length === 0}
-        <p class="px-2.5 py-2.5 text-insights-chrome text-muted-foreground">
-          Queries you run appear here for the rest of the session.
-        </p>
-      {:else}
-        {#each history as run, index (run.id)}
-          <button
-            type="button"
-            class="grid h-7.5 w-full cursor-pointer grid-cols-[1fr_4.75rem_3.625rem_3.375rem] items-center gap-3 px-2.5 text-left transition-colors hover:bg-[var(--wash-1)]"
-            style="box-shadow:{index ? 'inset 0 0.5px 0 var(--hairline)' : 'none'}"
-            onclick={() => onHistory(run)}
-          >
-            <span class="truncate text-insights-chrome">{run.text.replace(/\s+/g, " ")}</span>
-            <span class="text-right text-insights-chrome tabular-nums text-muted-foreground"
-              >{formatRowCount(run.rowCount)}</span
-            >
-            <span class="text-right text-insights-chrome tabular-nums text-muted-foreground"
-              >{run.tookMs}ms</span
-            >
-            <span class="text-right text-insights-chrome tabular-nums text-muted-foreground"
-              >{formatAge(run.at, now)}</span
-            >
-          </button>
-        {/each}
-      {/if}
-    </div>
-  {/if}
-
-</section>
+    {#if running}
+      <RunningIcon class="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+    {:else}
+      <RunIcon class="size-4" strokeWidth={1.75} aria-hidden="true" />
+    {/if}
+  </button>
 {/snippet}
 
-{#if organizationQuestions}
-  <section
-    class="flex h-12 w-full shrink-0 items-center gap-1 overflow-hidden rounded-xl bg-card pr-2 pl-2"
-    style="box-shadow:var(--insights-card-shadow)"
-    aria-label="Organization questions"
+{#snippet schemaButton()}
+  <Button
+    variant="ghost"
+    size="icon-sm"
+    class="rounded-lg text-muted-foreground aria-expanded:bg-[var(--wash-2)] pointer-coarse:tap-area"
+    aria-expanded={schemaOpen}
+    aria-haspopup="dialog"
+    title="Tables and columns ({comboHint('insights.schema')})"
+    aria-label="Tables and columns"
+    onclick={onOpenSchema}
   >
-    <div class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto" data-sb>
-      {#each organizationQuestions as question (question.id)}
-        <button
-          type="button"
-          title={question.description}
-          class="h-6 shrink-0 cursor-pointer rounded-md px-2 text-insights-chrome whitespace-nowrap text-muted-foreground outline-none transition-[background-color,color,scale] hover:bg-[var(--wash-1)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]"
-          onclick={() => onOrganizationQuestion?.(question)}>{question.label}</button
-        >
-      {/each}
-    </div>
-    <TimeRangePicker {range} {onRangeChange} />
-  </section>
-{:else}
-  {@render consoleSurface(false)}
-{/if}
+    <SchemaIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
+  </Button>
+{/snippet}
 
-{#if editorPopoutOpen}
+<section
+  class="flex w-full shrink-0 gap-2.5 rounded-xl bg-(--solus-tx-card-bg) p-1.75 shadow-[0_0_0_1px_var(--hairline-strong)] transition-shadow focus-within:shadow-[0_0_0_1px_var(--hairline-strongest),0_0_0_4px_color-mix(in_oklch,var(--primary)_10%,transparent)] {form === 'sql'
+    ? 'items-start'
+    : 'items-center'}"
+  aria-label="Query"
+>
+  <Tabs.Root value={form} onValueChange={(value) => onFormChange(value === "sql" ? "sql" : "nl")}>
+    <Tabs.List class="h-8! rounded-lg bg-[var(--wash-2)] p-0.5 pointer-coarse:h-10!" aria-label="Query language">
+      {#each FORMS as entry (entry.id)}
+        <Tabs.Trigger
+          value={entry.id}
+          title={entry.title}
+          class="h-full cursor-pointer rounded-md border-0 px-2.5 text-insights-table font-normal text-muted-foreground data-active:bg-(--solus-tx-card-bg)! data-active:text-foreground data-active:shadow-[shadow:0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_11%,transparent),0_1px_3px_color-mix(in_oklch,var(--foreground)_8%,transparent)]!"
+        >{entry.label}</Tabs.Trigger>
+      {/each}
+    </Tabs.List>
+  </Tabs.Root>
+  <div class="min-w-0 flex-1 [--rc-mic-right:-0.25rem]">
+    {#if form === "nl"}
+      <Input
+        bare
+        class="text-insights-query"
+        {placeholder}
+        value={question}
+        oninput={(event) => onQuestionChange(event.currentTarget.value)}
+        onkeydown={onQuestionKey}
+        aria-label="Ask a question about your sessions"
+        mic
+        {@attach keepQuestionField}
+      />
+    {:else}
+      <SqlEditor bind:this={sqlEditor} value={sqlText} onValueChange={onSqlChange} {onRun} {sources} {schemaRevision} />
+    {/if}
+  </div>
+  <div class="flex h-8 shrink-0 items-center gap-0.5 pointer-coarse:h-10">
+    {#if form === "sql"}
+      {@render schemaButton()}
+      <Button variant="ghost" size="icon-sm" class="rounded-lg text-muted-foreground pointer-coarse:tap-area @max-[44rem]:hidden" title="Open a larger editor" aria-label="Open a larger editor" onclick={openLargeEditor}>
+        <ExpandIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
+      </Button>
+    {/if}
+    <SavedQueriesMenu {presets} saved={savedQueries} {onPreset} {onSaved} onDelete={onDeleteSaved} {onSaveCurrent} />
+    <QueryHistoryMenu {history} onOpen={onHistory} />
+  </div>
+  {@render runButton()}
+</section>
+
+{#if isEditorLarge}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <div
@@ -455,77 +204,28 @@
     class="fixed inset-0 z-[10020] flex items-center justify-center modal-backdrop p-6 pointer-events-auto motion-safe:animate-[backdrop-fade_140ms_ease-out]"
     role="presentation"
     onclick={(event) => {
-      if (event.target === event.currentTarget) closeEditorPopout();
+      if (event.target === event.currentTarget) closeLargeEditor();
     }}
     onkeydown={(event) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        closeEditorPopout();
-      }
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      closeLargeEditor();
     }}
   >
     <div
-      class="sql-popout-enter max-h-[min(82vh,48rem)] w-[min(76rem,calc(100vw-4rem))] overflow-x-hidden overflow-y-auto rounded-2xl border-[0.0625rem] border-(--solus-popover-border) bg-card shadow-[0_0_0_0.5px_var(--hairline-strongest),0_0_0_3px_color-mix(in_oklch,var(--primary)_11%,transparent),var(--solus-popover-shadow),inset_0_0.0625rem_0_rgba(255,255,255,0.14),0_1.75rem_3.125rem_-1.125rem_rgba(0,0,0,0.24),0_4.375rem_8.125rem_-3.125rem_rgba(0,0,0,0.34)] [.dark_&]:shadow-[0_0_0_0.5px_var(--hairline-strongest),0_0_0_3px_color-mix(in_oklch,var(--primary)_13%,transparent),var(--solus-popover-shadow),inset_0_0.0625rem_0_rgba(255,255,255,0.06),0_1.75rem_3.125rem_-1.125rem_rgba(0,0,0,0.45),0_4.375rem_8.125rem_-3.125rem_rgba(0,0,0,0.55)]"
+      class="flex max-h-[min(82vh,48rem)] w-[min(76rem,calc(100vw-4rem))] items-start gap-2.5 overflow-x-hidden overflow-y-auto rounded-2xl bg-card p-3 shadow-[shadow:0_0_0_1px_var(--hairline-strong),var(--solus-popover-shadow)]"
       data-sb
       role="dialog"
-      aria-label="Focused query console"
+      aria-label="SQL editor"
       aria-modal="true"
     >
-      {@render consoleSurface(true)}
+      <div class="min-w-0 flex-1">
+        <SqlEditor bind:this={largeSqlEditor} value={sqlText} onValueChange={onSqlChange} {onRun} {sources} {schemaRevision} surface="popout" />
+      </div>
+      <Button variant="ghost" size="icon-sm" class="rounded-lg text-muted-foreground pointer-coarse:tap-area" title="Close the larger editor" aria-label="Close the larger editor" onclick={closeLargeEditor}>
+        <ReduceIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
+      </Button>
+      {@render runButton()}
     </div>
   </div>
 {/if}
-
-{#if savedMenu}
-  {@const query = savedMenu.query}
-  <SavedQueryContextMenu
-    x={savedMenu.x}
-    y={savedMenu.y}
-    {query}
-    onOpen={() => onSaved(query)}
-    onDelete={() => onDeleteSaved(query.id)}
-    onClose={() => (savedMenu = null)}
-  />
-{/if}
-
-<style>
-  .running-sweep {
-    animation: running-sweep 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  }
-
-  @keyframes running-sweep {
-    from {
-      transform: translateX(-100%);
-    }
-    to {
-      transform: translateX(300%);
-    }
-  }
-
-  .sql-popout-enter {
-    animation: sql-popout-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .running-sweep {
-      animation: none;
-      width: 100%;
-      opacity: 0.4;
-    }
-
-    .sql-popout-enter {
-      animation: none;
-    }
-  }
-
-  @keyframes sql-popout-enter {
-    from {
-      opacity: 0;
-      transform: translate3d(0, 0.25rem, 0) scale(0.985);
-    }
-    to {
-      opacity: 1;
-      transform: translate3d(0, 0, 0) scale(1);
-    }
-  }
-</style>

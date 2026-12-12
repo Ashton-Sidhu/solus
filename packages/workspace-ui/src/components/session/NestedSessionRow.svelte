@@ -118,7 +118,7 @@
       {#if mark?.kind === "glyph"}
         <TaskStatusGlyph
           status={mark.status}
-          label={label || "unread"}
+          label={label || "Finished"}
           limitResetsAt={session.limitResetsAt}
         />
       {:else if mark?.kind === "dot"}

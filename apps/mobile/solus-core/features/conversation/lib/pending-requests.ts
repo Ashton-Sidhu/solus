@@ -3,6 +3,7 @@ import type { CloudMachineAsk } from '@solus/contracts/cloud-machine-card'
 import type { ContinueHostAsk } from '@solus/contracts/session-continuation'
 import type { PermissionOption, QuestionItem, QuestionRequest, RequestExpiry } from '@solus/contracts/types'
 import type { User } from '@solus/contracts/user'
+import type { ToolCallCode } from '@solus/client-core/tool-call-code'
 import { Listeners } from '../../../lib/listeners'
 import { settle } from '../../../lib/settle'
 
@@ -11,6 +12,7 @@ export interface PendingPermission {
   questionId: string
   toolName: string
   description: string | null
+  code: ToolCallCode | null
   options: PermissionOption[]
   turnAuthor?: User
   supportsFeedback?: true

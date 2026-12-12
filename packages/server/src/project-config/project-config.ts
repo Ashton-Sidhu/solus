@@ -8,7 +8,7 @@ import { worktreeBranchNamingSchema } from '@solus/contracts/worktree-branch-nam
 import { MAX_DEVICE_RUN_PROFILES, deviceRunProfileSchema } from '@solus/contracts/device-types'
 import { projectNamingSchema, isTaskFolderPath } from '@solus/contracts/projects'
 import { worktreeProjectRoot } from '@solus/contracts/types'
-import { git, gitOutputPath } from '../git/exec'
+import { checkoutRootOf, sharedGitFolderOf } from '../git/checkout-root'
 
 
 const PROJECT_CONFIG_DIR = '.solus'
@@ -40,8 +40,9 @@ export function resolveProjectRoot(cwd: string): string {
   if (cached) return cached
   let root: string
   try {
-    const checkoutRoot = gitOutputPath(cwd, git(['rev-parse', '--show-toplevel'], cwd, { timeout: 5_000 }))
-    root = isTaskFolderPath(checkoutRoot) ? repositoryOfWorktree(checkoutRoot) : worktreeProjectRoot(checkoutRoot)
+    const checkoutRoot = checkoutRootOf(cwd)
+    if (checkoutRoot === null) root = cwd
+    else root = isTaskFolderPath(checkoutRoot) ? repositoryOfWorktree(checkoutRoot) : worktreeProjectRoot(checkoutRoot)
   } catch {
     root = cwd
   }
@@ -50,8 +51,8 @@ export function resolveProjectRoot(cwd: string): string {
 }
 
 function repositoryOfWorktree(checkoutRoot: string): string {
-  const sharedGitDirectory = gitOutputPath(checkoutRoot, git(['rev-parse', '--git-common-dir'], checkoutRoot, { timeout: 5_000 }))
-  return basename(sharedGitDirectory) === '.git' ? dirname(sharedGitDirectory) : checkoutRoot
+  const sharedGitFolder = sharedGitFolderOf(checkoutRoot)
+  return sharedGitFolder && basename(sharedGitFolder) === '.git' ? dirname(sharedGitFolder) : checkoutRoot
 }
 
 export function resolveProjectKey(cwd: string): string {

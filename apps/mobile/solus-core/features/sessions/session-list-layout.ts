@@ -20,6 +20,7 @@ export interface SessionListLayoutOptions {
   readonly hostId: string | null
   readonly folders: readonly SessionFolderRef[] | null
   readonly searchQuery: string
+  readonly linkedKeys?: ReadonlySet<string>
   readonly matchedKeys: ReadonlySet<string> | null
   readonly settledLimit: number
   readonly pendingOrder: SessionPendingOrder | null
@@ -76,7 +77,7 @@ export interface SessionListLayoutAnswer {
 }
 
 const OPTION_FIELDS = [
-  'hostId', 'folders', 'searchQuery', 'matchedKeys', 'settledLimit', 'pendingOrder', 'isWorkingShelfEnabled',
+  'hostId', 'folders', 'searchQuery', 'matchedKeys', 'linkedKeys', 'settledLimit', 'pendingOrder', 'isWorkingShelfEnabled',
   'isWorkingShelfExpanded', 'isSnoozedShelfExpanded', 'isSettledShelfExpanded', 'selectedKey', 'queuedKeys', 'pendingKeys',
 ] as const satisfies readonly (keyof SessionListLayoutOptions)[]
 
@@ -169,8 +170,8 @@ export class SessionListLayout {
   constructor(
     private readonly list: {
       readonly placements: () => readonly SessionPlacement[]
-      readonly placementChanges: Pick<Listeners, 'subscribe'>
       readonly foundPlacements: () => readonly SessionPlacement[]
+      readonly placementChanges: Pick<Listeners, 'subscribe'>
       readonly workingReturns: Pick<WorkingReturns, 'observe' | 'changes'>
     },
     private readonly deps: SessionListLayoutDeps,
@@ -296,7 +297,9 @@ export class SessionListLayout {
         const placement = contentOnlyKeys.has(key) ? byKey.get(key) : undefined
         return placement ? [placement] : []
       })
-      add([...ranked, ...contentOnly], placement => slim.has(placement) ? 'slim' : 'card', placement => snoozedMembers.has(placement), placement => pinnedMembers.has(placement))
+      const hits = [...ranked, ...contentOnly]
+      if (options.linkedKeys?.size) hits.sort((a, b) => Number(options.linkedKeys!.has(b.key)) - Number(options.linkedKeys!.has(a.key)))
+      add(hits, placement => slim.has(placement) ? 'slim' : 'card', placement => snoozedMembers.has(placement), placement => pinnedMembers.has(placement))
     } else {
       const orderedActive = options.isWorkingShelfEnabled
         ? sortNewest(active, placement => Math.max(placement.createdAt, placement.completedAt ?? 0, observation.returnedAt(placement.key) ?? 0))

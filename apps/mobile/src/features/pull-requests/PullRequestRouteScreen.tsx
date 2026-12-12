@@ -51,6 +51,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { AppBar, type AppBarMenu } from "../../components/ui/AppBar";
 import { useContentTopInset } from "../../components/ui/useBarInset";
+import { useCopyReferenceTarget } from "../keyboard/copyReferenceTarget";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
@@ -413,6 +414,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
   const detailQuery = usePullRequestDetail(target);
   const detail = detailQuery.data;
   const pr = detail?.overview.pullRequest ?? null;
+  useCopyReferenceTarget("pull-request", pr?.url);
   const connected = usePullRequestConnected(params.environmentId);
   const permissions = usePullRequestPermissions(params, detail);
   const action = usePullRequestAction(target, detail, permissions);

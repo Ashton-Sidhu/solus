@@ -5,6 +5,7 @@ import { View } from "react-native";
 
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { useCopyReferenceTarget } from "../keyboard/copyReferenceTarget";
 import { useSearchFolders } from "../threads/use-session-controller";
 import { useWorkspacePaneState } from "../layout/AdaptiveWorkspaceLayout";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
@@ -36,6 +37,7 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
   const { cwd, environmentId, projectName, waitingForCheckout, threadId } = useThreadFilesWorkspace(
     props.route.params,
   );
+  useCopyReferenceTarget("folder", cwd);
   const hasFileInspector = fileInspector.supported && threadId !== null;
   const fileAccess = useFileAccess(environmentId);
   const { canReadFiles } = fileAccess;

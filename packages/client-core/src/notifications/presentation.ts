@@ -19,8 +19,8 @@ export interface NotificationSettingCopy {
 }
 
 export const NOTIFICATION_GROUP_COPY = {
-  questions: { label: 'Questions', description: 'An agent waits for your approval, your answer, or your decision on a plan.' },
-  runs: { label: 'Runs', description: 'A session finishes or fails.' },
+  questions: { label: 'Questions', description: 'An agent waits for your approval, your answer, or your decision on a plan. Alert only: these are not in the Inbox.' },
+  runs: { label: 'Runs', description: 'A session finishes or fails. Alert only: these are not in the Inbox.' },
   reviews: { label: 'Reviews', description: 'Someone asks for your review, reviews your pull request, or decides on a work that you sent for review.' },
   assigned: { label: 'Assigned to you', description: 'An issue or a pull request gets you as its assignee.' },
   pull_requests: { label: 'Your pull requests', description: 'Checks fail, the branch conflicts, someone comments, or the pull request is ready to merge, merged, or closed.' },

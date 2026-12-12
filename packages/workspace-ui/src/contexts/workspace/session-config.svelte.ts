@@ -1,4 +1,4 @@
-import { withProviderDefault } from '@solus/contracts/provider-model-settings'
+import { providerDefaultModel, sessionModelPatch, type SessionModelSelection } from '@solus/contracts/provider-model-settings'
 import type { AgentMetadata, ModelProfile, AgentId, GitCheckout, IpcContext, ModelConfig, PermissionMode, ReasoningEffort, RunConfig, RunLocation, Session, SessionMeta, SessionProviderSwitchResult, WorktreeEntry } from '@solus/contracts/types'
 import type { Via } from '@solus/contracts/analytics-events'
 import { MODEL_PROFILES, gitCheckoutFromState, isSolusWorktreePath, worktreeProjectRoot } from '@solus/contracts/types'
@@ -70,33 +70,16 @@ export interface SessionConfigControllerDeps {
 }
 
 export class SessionConfigController {
-  globalDefaults: {
-    permissionMode: PermissionMode
-    modelConfig: ModelConfig
-  }
+  readonly globalDefaults = $derived.by(() => ({
+    permissionMode: this.deps.settings.defaultPermissionMode,
+    modelConfig: this.defaultModelConfigFor(this.deps.settings.activeAgent),
+  }))
   tabGroupMode = $state<TabGroupMode>('flat')
   private switchingBranch = false
   private sessionStartTargetResolutions = new Map<string, Promise<void>>()
 
   constructor(private deps: SessionConfigControllerDeps) {
-    const defaults = $state({
-      get permissionMode(): PermissionMode {
-        return deps.settings.defaultPermissionMode ?? 'full-access'
-      },
-      set permissionMode(mode: PermissionMode) {
-        deps.settings.setPersonal('defaultPermissionMode', mode)
-      },
-      modelConfig: { modelId: null, reasoningEffort: 'high', contextWindow: null, fastMode: false } as ModelConfig,
-    })
-    this.globalDefaults = defaults
-    this.globalDefaults.modelConfig = this.defaultModelConfigFor(deps.settings.activeAgent)
     this.tabGroupMode = deps.settings.tabGroupMode
-    deps.settings.personal.onChange((change) => {
-      const changed = [...Object.keys(change.set), ...change.reset]
-      if (changed.includes('activeAgent') || changed.includes('defaultModels')) {
-        this.globalDefaults.modelConfig = this.defaultModelConfigFor(deps.settings.activeAgent)
-      }
-    })
   }
 
   private ownerFor(sourceId?: string): RunOwner | null {
@@ -139,29 +122,15 @@ export class SessionConfigController {
   updateModelConfig(patch: Partial<ModelConfig>, tabId?: string): void {
     const session = tabId ? this.deps.registry.sessionFor(tabId) : this.deps.registry.activeSession
     const draft = session || !tabId ? undefined : this.deps.draftFor(tabId)
-    const current = session?.run.modelConfig ?? draft?.run.modelConfig ?? this.globalDefaults.modelConfig
-    const provider = session?.run.provider ?? draft?.run.provider ?? this.deps.settings.activeAgent
-    const next = this.configureModel(current, patch, provider, session?.run ?? draft?.run)
-
-    if (draft) draft.run.modelConfig = next
-    else Object.assign(current, next)
+    const run = session?.run ?? draft?.run
+    if (!run) return
+    run.modelConfig = this.configureModel(run.modelConfig, patch, run.provider ?? this.deps.settings.activeAgent, run)
   }
 
   configureModel(current: ModelConfig, patch: Partial<ModelConfig>, provider: AgentId, run?: RunConfig): ModelConfig {
     const modelId = 'modelId' in patch ? patch.modelId : current.modelId
     const remembered = provider && modelId ? this.deps.settings.modelOptionsByProvider[provider]?.[modelId] : undefined
-    const next = nextModelConfig(current, patch, provider, remembered, this.deps.modelProfileFor?.(provider, modelId ?? null, run))
-
-    if (provider && next.modelId) {
-      const { reasoningEffort, contextWindow, fastMode } = next
-      const options = $state.snapshot(this.deps.settings.modelOptionsByProvider)
-      this.deps.settings.setPersonal('modelOptionsByProvider', {
-        ...options,
-        [provider]: { ...options[provider], [next.modelId]: { reasoningEffort, contextWindow, fastMode } },
-      })
-    }
-
-    return next
+    return nextModelConfig(current, patch, provider, remembered, this.deps.modelProfileFor?.(provider, modelId ?? null, run))
   }
 
   modelConfigFor(provider: AgentId, modelId: string | null, run?: RunConfig): ModelConfig {
@@ -169,17 +138,14 @@ export class SessionConfigController {
       ? this.deps.settings.modelOptionsByProvider[provider]?.[modelId] : undefined, this.deps.modelProfileFor?.(provider, modelId, run))
   }
 
-  setDefaultAgent(agentId: AgentId, via: Via = 'click'): void {
-    if (this.deps.settings.activeAgent === agentId) return
-    track('agent_switched', { from: this.deps.settings.activeAgent, to: agentId, via })
-    this.deps.settings.setPersonal('activeAgent', agentId)
+  setDefaultModel(selection: SessionModelSelection, profile?: ModelProfile): void {
+    const { settings } = this.deps
+    const previous = settings.activeAgent
+    if (!settings.personal.setMany(sessionModelPatch(settings, selection, profile))) return
+    if (previous === selection.provider) return
+    track('agent_switched', { from: previous, to: selection.provider, via: 'click' })
     this.deps.setPluginCommands({ global: [], project: [] })
     this.deps.refreshPluginCommands(checkoutPlace(this.deps.defaultRunConfig())?.path ?? null)
-  }
-
-  followActiveSessionAgent(agentId: AgentId): void {
-    if (this.deps.settings.activeAgent === agentId) return
-    this.deps.settings.setPersonal('activeAgent', agentId)
   }
 
   private switchDraftAgent(sourceId: string | undefined, agentId: AgentId, via: Via): boolean {
@@ -198,17 +164,10 @@ export class SessionConfigController {
   switchActiveAgent(agentId: AgentId, tabId?: string, via: Via = 'click'): void {
     const session = tabId ? this.deps.registry.sessionFor(tabId) : this.deps.registry.activeSession
     if (!session && this.switchDraftAgent(tabId, agentId, via)) return
-    if (session && session.run.provider === agentId) return
+    if (!session || session.run.provider === agentId) return
 
-    track('agent_switched', { from: session?.run.provider ?? this.deps.settings.activeAgent, to: agentId, via })
-    this.deps.settings.setPersonal('activeAgent', agentId)
-    this.globalDefaults.modelConfig = this.defaultModelConfigFor(agentId)
+    track('agent_switched', { from: session.run.provider ?? this.deps.settings.activeAgent, to: agentId, via })
     this.deps.setPluginCommands({ global: [], project: [] })
-    if (!session) {
-      this.deps.refreshPluginCommands(checkoutPlace(this.deps.defaultRunConfig())?.path ?? null)
-      return
-    }
-
     const hasThread = !!session.agentSessionId || !!session.handoffPending
     session.run.modelConfig = this.defaultModelConfigFor(agentId, session.run)
     if (!hasThread) session.sessionModel = null
@@ -225,8 +184,6 @@ export class SessionConfigController {
   adoptHandoff(session: Session, agentId: AgentId, result: SessionProviderSwitchResult, targetTabId: string, via: Via = 'click'): void {
     const newModelConfig = this.defaultModelConfigFor(agentId, session.run)
     track('agent_switched', { from: result.fromProvider, to: agentId, via })
-    this.deps.settings.setPersonal('activeAgent', agentId)
-    this.globalDefaults.modelConfig = newModelConfig
     this.deps.setPluginCommands({ global: [], project: [] })
     session.threadProvider = agentId
     session.run.provider = agentId
@@ -251,7 +208,7 @@ export class SessionConfigController {
     }
     const draft = tabId ? this.deps.draftFor(tabId) : undefined
     if (draft) draft.run.permissionMode = mode
-    this.globalDefaults.permissionMode = mode
+    this.deps.settings.setPersonal('defaultPermissionMode', mode)
   }
 
   setDispatchWorktree(worktree: WorktreeEntry | null, sourceId?: string): void {
@@ -423,16 +380,6 @@ export class SessionConfigController {
     }
   }
 
-  setDefaultModel(agentId: AgentId, modelId: string): void {
-    this.deps.settings.setPersonal('defaultModels', withProviderDefault($state.snapshot(this.deps.settings.defaultModels), agentId, modelId))
-  }
-
-  refreshDefaultModel(agentId: AgentId): void {
-    if (agentId === this.deps.settings.activeAgent) {
-      this.globalDefaults.modelConfig = this.defaultModelConfigFor(agentId)
-    }
-  }
-
   threadRunFor(thread: SessionThread, run?: RunConfig): Pick<RunConfig, 'provider' | 'modelConfig' | 'sessionSkills'> {
     const { provider, model, reasoningEffort } = thread
     const runsModel = !!model
@@ -444,12 +391,8 @@ export class SessionConfigController {
 
   defaultModelConfigFor(agentId: AgentId, run?: RunConfig): ModelConfig {
     const metadata = this.deps.providerMetadataFor?.(agentId, run)
-    const profiles = metadata?.modelProfiles ?? MODEL_PROFILES[agentId]
-    if (!profiles) return { modelId: null, reasoningEffort: 'high', contextWindow: null, fastMode: false }
-    const chosenId = this.deps.settings.defaultModels[agentId]
-    const modelId = chosenId && (profiles[chosenId] || this.deps.modelProfileFor?.(agentId, chosenId))
-      ? chosenId : Object.keys(profiles).find((id) => profiles[id].isDefault)
-    if (!modelId) return { modelId: null, reasoningEffort: 'high', contextWindow: null, fastMode: false }
+    const modelId = providerDefaultModel(agentId, this.deps.settings.defaultModels[agentId], metadata?.modelProfiles)
+      ?? metadata?.defaultModel ?? null
     return this.modelConfigFor(agentId, modelId, run)
   }
 

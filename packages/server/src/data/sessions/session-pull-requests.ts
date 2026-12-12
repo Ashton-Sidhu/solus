@@ -310,10 +310,10 @@ export async function readSessionPullRequestInterests(scope: RecordScope): Promi
   }))
 }
 
-export async function sessionsOfPullRequest(repository: string, number: number, scope?: RecordScope): Promise<string[]> {
+export async function sessionsOfPullRequest(repository: string | null, number: number, scope?: RecordScope): Promise<string[]> {
   return sessionIdRowSchema.array().parse(await getDatabase().all(sql`
     SELECT DISTINCT resource_links.source_id AS session_id FROM ${resourceLinks}
-    WHERE ${SESSION_PR} AND resource_links.repository = ${repository.toLowerCase()} AND resource_links.number = ${number}
+    WHERE ${SESSION_PR} AND ${repository === null ? sql`1 = 1` : sql`resource_links.repository = ${repository.toLowerCase()}`} AND resource_links.number = ${number}
       AND resource_links.status = 'active' AND ${scope === undefined ? sql`1 = 1` : scopeClause(scope, sql`resource_links.organization_id`)}
   `)).map((row) => row.session_id)
 }

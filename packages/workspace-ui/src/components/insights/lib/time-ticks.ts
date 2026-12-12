@@ -1,4 +1,5 @@
 import { DAY, HOUR, MINUTE } from '../../../lib/duration'
+import { formatClock, formatDay } from './format'
 
 const SECOND = 1000
 
@@ -39,6 +40,32 @@ export function offsetTicks(from: number, to: number, maxTicks: number): OffsetT
   const ticks: OffsetTick[] = []
   for (let at = Math.ceil(from / step) * step; at <= to; at += step) {
     ticks.push({ at, label: formatOffset(at, step) })
+  }
+  return ticks
+}
+
+export const TICK_SPACING_PX = 80
+
+const DAY_STEPS = [1, 2, 3, 7, 14, 30, 90]
+
+export function instantTicks(from: number, to: number, maxTicks: number): OffsetTick[] {
+  const step = offsetStep(to - from, maxTicks)
+  const cursor = new Date(from)
+  cursor.setHours(0, 0, 0, 0)
+  const ticks: OffsetTick[] = []
+  if (step >= DAY) {
+    const wantedDays = (to - from) / DAY / Math.max(1, maxTicks)
+    const days = DAY_STEPS.find((choice) => choice >= wantedDays) ?? Math.ceil(wantedDays)
+    if (cursor.getTime() < from) cursor.setDate(cursor.getDate() + 1)
+    for (; cursor.getTime() <= to; cursor.setDate(cursor.getDate() + days)) {
+      ticks.push({ at: cursor.getTime(), label: formatDay(cursor.getTime()) })
+    }
+    return ticks
+  }
+  const midnight = cursor.getTime()
+  for (let at = midnight + Math.ceil((from - midnight) / step) * step; at <= to; at += step) {
+    const isMidnight = new Date(at).getHours() === 0 && new Date(at).getMinutes() === 0
+    ticks.push({ at, label: isMidnight ? formatDay(at) : formatClock(at) })
   }
   return ticks
 }

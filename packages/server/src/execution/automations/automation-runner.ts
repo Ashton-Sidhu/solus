@@ -143,7 +143,7 @@ async function automationActor(automation: Automation): Promise<Actor> {
     : null
   if (!user) {
     const key = automation.action.gateScript ? automationHomeOf(automation.id)?.ownerKey : await creatorKeyOf(createdBy)
-    if (!key && automation.action.gateScript) throw new Error('Cannot identify the shell gate owner.')
+    if (!key && automation.action.gateScript) throw new Error('Cannot identify the owner of the pre-run script.')
     if (!key || isHostUserKey(key)) return HOST_ACTOR
     user = { id: parseUserKey(key), displayName: key }
   }

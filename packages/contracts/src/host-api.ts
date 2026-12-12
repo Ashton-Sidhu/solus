@@ -1,4 +1,5 @@
 import type { OutsideAppId } from './outside-apps'
+import type { KeptFolder, ProjectPublishFolderRequest } from './kept-folders'
 import type { HostAddressSource } from './host-addresses'
 import type { HostPairRequest, HostPairingsSnapshot, HostClientPairing } from './host-pairing'
 import type { PairApprovalDecision, PairApprovalRequest } from './add-machine'
@@ -31,7 +32,7 @@ import type { SessionArtifacts } from './session-artifacts'
 import type { SessionMergeBackPrompt, SessionTree } from './session-digest'
 import type { SessionChange, SessionChanged } from './session-state'
 import type { SessionTurnDiff } from './session-repositories'
-import type { ProjectSetUpRequest, ProjectSetUpResult, SharedProject, SharedProjectDirectory, SharedProjectDraft, SharedProjectSaveResult } from './shared-projects'
+import type { ProjectRepository, ProjectSetUpRequest, ProjectSetUpResult, SharedProject, SharedProjectDirectory, SharedProjectDraft, SharedProjectSaveResult } from './shared-projects'
 import type { Project, ProjectFolderScan, ProjectListOptions, ProjectMemberFolder, ProjectMemberFoldersRead, SessionFolder, TaskFolder } from './projects'
 import type { SessionSubagentRequest, SessionHistoryPageRequest, SessionHistoryPage, SessionMessageWindow, SessionMessageWindowRequest, SessionPreviewResult, WireSessionLoadMessage, SessionToolInputsRequest, SessionToolInput, ArtifactFrameHeightReport } from './session-history'
 import type { AttentionEntry } from './attention-types'
@@ -357,6 +358,9 @@ export interface SolusAPI {
   sharedProjectUpdate(organizationId: string, projectId: string, version: string, draft: SharedProjectDraft): Promise<SharedProjectSaveResult>
   sharedProjectDelete(organizationId: string, projectId: string): Promise<void>
   projectSetUp(request: ProjectSetUpRequest): Promise<ProjectSetUpResult>
+  projectKeepFolder(organizationId: string, sharedProjectId: string, path: string): Promise<KeptFolder>
+  projectPublishFolder(path: string, request: ProjectPublishFolderRequest): Promise<ProjectRepository>
+  projectFolderMove(path: string): Promise<string>
   sessionAttachFolder(sessionId: string, path: string): Promise<SessionFolder[]>
   sessionDetachFolder(sessionId: string, path: string): Promise<SessionFolder[]>
   taskFolderOf(path: string): Promise<TaskFolder | null>
@@ -1099,6 +1103,7 @@ export interface NativeSolusAPI {
   setZoomFactor(factor: number): void
   allowSessionWindow?(name: string): Promise<boolean>
   revealSessionWindow?(name: string | null): Promise<void>
+  writeClipboardText?(text: string): Promise<boolean>
   setQuoteContext(tabId: string | null): void
   onQuoteSelection(callback: (text: string, sourceTabId: string) => void): () => void
   onAskSelectionInNewSession(callback: (text: string, sourceTabId: string) => void): () => void

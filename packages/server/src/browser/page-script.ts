@@ -1,5 +1,6 @@
 
 import type { BrowserSnapshotOptions } from '@solus/contracts/browser-types'
+import { recordingGlideExpression } from './recording-overlay-script'
 
 export const REF_ATTRIBUTE = 'data-solus-browser-ref'
 
@@ -299,8 +300,8 @@ export function isHtmlDragSourceExpression(selector: string): string {
 })()`
 }
 
-export function htmlDragExpression(selector: string, to: { x: number; y: number }): string {
-  return `(() => {
+export function htmlDragExpression(selector: string, to: { x: number; y: number }, recording = false): string {
+  return `(${recording ? 'async ' : ''}() => {
   const source = document.querySelector(${JSON.stringify(selector)});
   const target = document.elementFromPoint(${to.x}, ${to.y});
   if (!source || !target) return JSON.stringify(false);
@@ -310,6 +311,7 @@ export function htmlDragExpression(selector: string, to: { x: number; y: number 
     bubbles: true, cancelable: true, composed: true, dataTransfer: data, clientX: x, clientY: y,
   }));
   fire(source, 'dragstart', rect.x + rect.width / 2, rect.y + rect.height / 2);
+  ${recording ? `await ${recordingGlideExpression(to)};` : ''}
   fire(target, 'dragenter', ${to.x}, ${to.y});
   const accepted = !fire(target, 'dragover', ${to.x}, ${to.y});
   if (accepted) fire(target, 'drop', ${to.x}, ${to.y});

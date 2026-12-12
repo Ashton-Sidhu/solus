@@ -1,5 +1,6 @@
 import { nextUpdatedAt, rootHeldElsewhere, rootRefusal } from '@solus/client-core/projects'
 import type { Project, ProjectRoot } from '@solus/contracts/projects'
+import type { ProjectRepository } from '@solus/contracts/shared-projects'
 import { getHostId } from '../../admission/auth'
 import { LOCAL_ORGANIZATION_ID } from '../../admission/principal'
 import { withUserScope } from '../../connection-credentials/acting-scope'
@@ -51,11 +52,36 @@ export class CheckoutFinder {
   }
 }
 
-async function withRootKeys(organizationId: string, project: Project, hostId: string): Promise<Project> {
+export type PromoteRepository = (organizationId: string, sharedProjectId: string, repository: ProjectRepository) => Promise<void>
+
+function newRepositories(project: Project, roots: readonly ProjectRoot[]): ProjectRepository[] {
+  const held = new Set((project.details?.repositories ?? []).map((repository) => keyOf(repository.repositoryKey)))
+  const found = new Map<string, ProjectRepository>()
+  for (const [position, root] of roots.entries()) {
+    if (!root.repositoryKey || project.roots[position]?.repositoryKey) continue
+    const repositoryKey = keyOf(root.repositoryKey)
+    if (!held.has(repositoryKey)) found.set(repositoryKey, { repositoryKey, name: root.name || repositoryKey.split('/').at(-1) || repositoryKey, defaultBranch: null })
+  }
+  return [...found.values()]
+}
+
+async function withRootKeys(organizationId: string, project: Project, hostId: string, promote: PromoteRepository | null): Promise<Project> {
   const roots = await withKeysHere(project.roots, hostId)
   if (roots.every((root, position) => root === project.roots[position])) return project
   if ((await getProject(organizationId, project.id))?.updatedAt !== project.updatedAt) return project
-  return saveProject(organizationId, hostUserKey(), { ...project, roots, updatedAt: nextUpdatedAt(project, Date.now()) })
+  const added = newRepositories(project, roots)
+  const sharedProjectId = project.details?.sharedProjectId
+  const details = added.length > 0 && !sharedProjectId
+    ? { ...project.details, repositories: [...project.details?.repositories ?? [], ...added] }
+    : project.details
+  const saved = await saveProject(organizationId, hostUserKey(), { ...project, roots, ...(details && { details }), updatedAt: nextUpdatedAt(project, Date.now()) })
+  if (sharedProjectId && promote) {
+    for (const repository of added) {
+      await promote(organizationId, sharedProjectId, repository).catch((error) => log.warn('project_repository_promote_failed', { projectId: project.id, sharedProjectId, error: error instanceof Error ? error.message : String(error) }))
+    }
+  }
+  if (added.length > 0) log.info('project_repositories_found', { projectId: project.id, count: added.length })
+  return saved
 }
 
 async function withFoundCheckouts(organizationId: string, project: Project, hostId: string, finder: CheckoutFinder): Promise<Project> {
@@ -72,7 +98,7 @@ async function withFoundCheckouts(organizationId: string, project: Project, host
   return await saveCheckouts(organizationId, found) ? found : project
 }
 
-async function settleOrganization(organizationId: string): Promise<void> {
+async function settleOrganization(organizationId: string, promote: PromoteRepository | null): Promise<void> {
   const hostId = getHostId()
   const projects = await listProjects(organizationId)
   const findsFolders = organizationId === LOCAL_ORGANIZATION_ID && machineKind() === 'personal'
@@ -80,7 +106,7 @@ async function settleOrganization(organizationId: string): Promise<void> {
   const finder = findsFolders ? new CheckoutFinder(isTaken, async () => (await listFolders()).map((project) => project.path)) : null
   for (const [index, project] of projects.entries()) {
     try {
-      const keyed = await withRootKeys(organizationId, project, hostId)
+      const keyed = await withRootKeys(organizationId, project, hostId, promote)
       const settled = finder ? await withFoundCheckouts(organizationId, keyed, hostId, finder) : keyed
       if (settled === project) continue
       projects[index] = settled
@@ -94,6 +120,8 @@ async function settleOrganization(organizationId: string): Promise<void> {
 export class ProjectCheckouts {
   private running: Promise<void> | null = null
   private isStale = false
+
+  constructor(private readonly promote: PromoteRepository | null = null) {}
 
   async start(): Promise<void> {
     await keepOwnCheckouts()
@@ -109,7 +137,7 @@ export class ProjectCheckouts {
   private async run(): Promise<void> {
     while (this.isStale) {
       this.isStale = false
-      for (const organizationId of await projectOrganizations()) await settleOrganization(organizationId)
+      for (const organizationId of await projectOrganizations()) await settleOrganization(organizationId, this.promote)
     }
   }
 }

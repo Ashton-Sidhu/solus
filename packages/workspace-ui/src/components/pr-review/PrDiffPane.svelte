@@ -10,6 +10,7 @@
   import SinceReviewBar from "./SinceReviewBar.svelte";
   import { existingPrReviewState } from "./lib/pr-review.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
+  import { publishCopyTarget } from "../ui/lib/pane-copy-target.svelte";
   import ReviewLoadingSurface from "../review/ReviewLoadingSurface.svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { githubMediaRepository } from "@solus/contracts/github-media";
@@ -33,6 +34,9 @@
   const detail = $derived(
     reviewServerId ? pullRequests.projects.at(reviewServerId, params.cwd ?? "")?.prFor(params.number) : null,
   );
+  publishCopyTarget(() => review?.commitScope
+    ? { label: "Commit SHA", value: review.commitScope.sha }
+    : { label: "Pull request link", value: detail?.url || null });
   setMarkdownImageContext({
     cwd: () => undefined,
     serverId: () => reviewServerId ?? undefined,

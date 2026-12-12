@@ -60,7 +60,7 @@ export function delegatedAttention(execution: SessionExecution | undefined): 'ap
   }
 }
 
-export function getAttentionState(sess: Session, tab: Tab, plans?: Record<string, Plan>, execution?: SessionExecution): AttentionState {
+export function getAttentionState(sess: Session, tab: Tab, plans?: Record<string, Plan>, execution?: SessionExecution, unread = tab.hasUnread): AttentionState {
   const status = execution ? sessionExecutionStatus(execution) : sess.status
   if (status === 'awaiting_plan') return 'awaiting_plan'
   if (status === 'awaiting_input') return (execution ? execution.awaitingApproval ? 'approval' : 'awaiting' : waitingAttention(sess)) ?? 'awaiting'
@@ -80,7 +80,7 @@ export function getAttentionState(sess: Session, tab: Tab, plans?: Record<string
   if (status === 'rate_limited') return 'limited'
   if (status === 'connecting') return 'starting'
   if (status === 'running') return 'running'
-  return settledAttention(status, tab.hasUnread)
+  return settledAttention(status, unread)
 }
 
 function settledAttention(status: SessionStatus, hasUnread: boolean): AttentionState {

@@ -21,6 +21,7 @@
 
   interface Props {
     result: MetricsQueryResult
+    includesRow?: (cells: MetricsValue[]) => boolean
   }
 
   interface ResultRow {
@@ -28,7 +29,7 @@
     cells: MetricsValue[]
   }
 
-  let { result }: Props = $props()
+  let { result, includesRow }: Props = $props()
 
   const numericColumns = $derived(
     numericColumnsOf(result),
@@ -37,7 +38,9 @@
     result.columns.map((column, index) => ({ name: column.name, numeric: numericColumns[index] })),
   )
   const data = $derived(
-    result.rows.map((cells, rowIndex): ResultRow => ({ rowIndex, cells })),
+    result.rows
+      .map((cells, rowIndex): ResultRow => ({ rowIndex, cells }))
+      .filter((row) => !includesRow || includesRow(row.cells)),
   )
 
   const columnHelper = createColumnHelper<InsightsTableFeatures, ResultRow>()
@@ -109,15 +112,8 @@
   aria-label="Query result"
 >
   <header
-    class="flex min-h-13 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 shadow-[inset_0_-0.5px_0_var(--hairline-strong)]"
+    class="flex min-h-13 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 py-2"
   >
-    <div class="flex min-w-0 shrink-0 items-baseline gap-2">
-      <h2 class="text-insights-chrome font-medium text-foreground">Result</h2>
-      <p class="truncate text-insights-chrome tabular-nums text-muted-foreground">
-        {result.rows.length} {result.rows.length === 1 ? 'row' : 'rows'} · {result.columns.length} columns
-      </p>
-    </div>
-
     <DataTableToolbar {table} filterPlaceholder="Filter result…" />
     <span class="flex-1"></span>
     <DataTableColumnsMenu {table} />
@@ -125,15 +121,15 @@
 
   <div class="min-h-0 flex-1 overflow-auto" data-sb>
     <Table.Root containerClass="overflow-visible rounded-none border-0 bg-transparent shadow-none dark:bg-transparent" class="min-w-full border-separate border-spacing-0 [&_td]:bg-none">
-      <Table.Header class="sticky top-0 z-10 bg-background shadow-[0_1px_0_var(--hairline-strong),0_3px_8px_-6px_rgba(0,0,0,0.28)]">
+      <Table.Header class="sticky top-0 z-10 bg-background shadow-[0_1px_0_var(--hairline-strong)]">
         {#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
-          <Table.Row class="border-0 bg-[color-mix(in_oklch,var(--wash-1)_82%,var(--background))] hover:bg-[color-mix(in_oklch,var(--wash-1)_82%,var(--background))]">
+          <Table.Row class="border-0 bg-transparent hover:bg-transparent">
             {#each headerGroup.headers as header (header.id)}
               {@const index = Number(header.column.id)}
               {@const sorted = header.column.getIsSorted()}
               <Table.Head
                 colspan={header.colSpan}
-                class="group/head relative h-9 px-3 text-insights-table font-normal text-muted-foreground"
+                class="group/head relative h-9 px-3 text-insights-table font-normal tracking-normal normal-case text-muted-foreground"
                 style="{trackStyle(index, header.getSize())};text-align:{numericColumns[index] ? 'right' : 'left'}"
                 aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none'}
               >
@@ -163,10 +159,10 @@
           </Table.Row>
         {/each}
       </Table.Header>
-      <Table.Body zebra class="select-text">
+      <Table.Body class="select-text">
         {#each table.getRowModel().rows as row (row.original.rowIndex)}
           <Table.Row
-            class="h-10 border-0"
+            class="h-9 border-0 [&+&>td]:bg-none [&>td]:transition-colors hover:bg-transparent hover:[&>td]:bg-[var(--wash-1)] [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg"
             oncontextmenu={openRowMenu}
           >
             {#each row.getVisibleCells() as cell (cell.id)}

@@ -252,6 +252,13 @@
   }
 
 
+  function insertPastedText(attachmentId: string, text: string) {
+    attachmentUploads.cancel(attachmentId);
+    const index = attachments.findIndex((a) => a.id === attachmentId);
+    if (index !== -1) attachments.splice(index, 1);
+    composerEl?.insertText(text);
+  }
+
   const inputText = $derived(prompt.text);
 
   let frozenText = $state(untrack(() => prompt.text));
@@ -648,7 +655,8 @@
         localImagePaths={canPreviewLocalImages}
         showImagePreview={active}
         onEditImage={isReadOnly ? undefined : editDraftImage}
-        onCloseImage={refocusComposer}
+        onInsertPastedText={isReadOnly ? undefined : insertPastedText}
+        onClosePreview={refocusComposer}
         onRemove={(id) => {
           const index = attachments.findIndex((a) => a.id === id);
           if (index !== -1) attachments.splice(index, 1);

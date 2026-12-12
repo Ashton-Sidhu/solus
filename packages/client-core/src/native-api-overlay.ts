@@ -34,6 +34,7 @@ export const NATIVE_ONLY_SOLUS_METHODS = [
   'setZoomFactor',
   'allowSessionWindow',
   'revealSessionWindow',
+  'writeClipboardText',
   'rendererReady',
   'rendererMounted',
   'accountState',

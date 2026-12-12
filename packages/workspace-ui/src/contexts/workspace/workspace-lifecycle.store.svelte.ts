@@ -1,6 +1,6 @@
 import { agentForProject, needsOnlyConnection } from '@solus/contracts/provider-instance-models'
 import type { HistoryFindRequest, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
-import { isSessionBusyStatus, type AgentId, type AgentMetadata, type IpcContext, type Message, type QueuedPromptSnapshot, type RunConfig, type Session, type StartInfo, type TurnSnapshot } from '@solus/contracts/types'
+import { isSessionBusyStatus, type AgentId, type IpcContext, type Message, type QueuedPromptSnapshot, type RunConfig, type Session, type StartInfo, type TurnSnapshot } from '@solus/contracts/types'
 import type { GitRefreshResult } from '../git/session-environment.store.svelte'
 import { loadCachedStart, saveCachedStart } from './tab-persistence'
 import { hasSessionStarted } from '../../lib/sessionUtils'
@@ -15,7 +15,7 @@ import type { SessionRecords } from './session-records.svelte'
 import { TransportDisconnectedError } from '@solus/client-core/ws-transport'
 import type { HostApi } from '@solus/client-core/host-api'
 import { hosts } from '../hosts/hosts.svelte'
-import { checkoutGit, checkoutPlace, projectIdOf, runDirectoryName, projectHome, checkoutRoot } from './run-location'
+import { checkoutGit, checkoutPlace, projectIdOf, runDirectoryName, checkoutHost, checkoutRoot } from './run-location'
 
 
 type ChangedFilesScan = typeof import('../../lib/changedFiles')
@@ -98,31 +98,29 @@ export class WorkspaceLifecycleStore {
 
   private applyAgents(result: StartInfo, opts: { fresh: boolean }): void {
     this.deps.agent?.hydrate(result.agents ?? [])
-    this.deps.config.refreshDefaultModel(this.deps.settings.activeAgent)
-    if (opts.fresh) this.followAvailableAgent((result.agents ?? []).map((agent) => agentForProject(agent, projectHome(this.deps.defaultRunConfig())?.path)))
+    if (opts.fresh) {
+      for (const run of this.deps.unstartedRuns()) this.useAvailableProvider(run, { fresh: false })
+    }
   }
 
-  private followAvailableAgent(agents: AgentMetadata[]): void {
-    const isAvailable = (agentId: AgentId): boolean =>
-      agents.some((agent) => agent.id === agentId && agent.available)
-    const previous = this.deps.settings.activeAgent
-    if (!isAvailable(previous)) {
-      const fallback = agents.find((agent) => agent.available)
-      if (fallback) this.deps.config.followActiveSessionAgent(fallback.id)
+  useAvailableProvider(run: RunConfig, options: { fresh: boolean }): void {
+    if (!run.provider) return
+    const agents = hosts.get(checkoutHost(run)).machineInfo?.agents
+    if (!agents?.length) return
+    const preferred = this.deps.settings.activeAgent
+    const scoped = agents.map((agent) => agentForProject(agent, checkoutRoot(run) ?? undefined))
+    const current = scoped.find((agent) => agent.id === run.provider)
+    if (current?.available) {
+      if (options.fresh) run.modelConfig = this.deps.config.defaultModelConfigFor(current.id, run)
+      return
     }
-    const defaultMoved = this.deps.settings.activeAgent !== previous
-    for (const run of this.deps.unstartedRuns()) {
-      if (!run.provider) continue
-      const scoped = agents.map((agent) => agentForProject(agent, checkoutRoot(run) ?? undefined))
-      const current = scoped.find((agent) => agent.id === run.provider)
-      if (current?.available) continue
-      if (current && needsOnlyConnection(current) && !(defaultMoved && run.provider === previous)) continue
-      const next = scoped.find((agent) => agent.id === this.deps.settings.activeAgent && agent.available)
-        ?? scoped.find((agent) => agent.available)
-      if (!next) continue
-      run.provider = next.id
-      run.modelConfig = this.deps.config.defaultModelConfigFor(next.id, run)
-    }
+    if (current && needsOnlyConnection(current) && run.provider !== preferred) return
+    const next = scoped.find((agent) => agent.id === preferred && agent.available)
+      ?? scoped.find((agent) => agent.available)
+    if (!next) return
+    run.provider = next.id
+    run.modelConfig = this.deps.config.defaultModelConfigFor(next.id, run)
+    run.sessionSkills = []
   }
 
   private unstartedTabIds(): string[] {

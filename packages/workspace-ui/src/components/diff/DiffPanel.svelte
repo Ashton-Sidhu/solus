@@ -328,6 +328,10 @@
     if (view !== "diff") view = "diff";
   }
 
+  export function shownFilePath(): string | null {
+    return view === "diff" ? streamRef?.getFocusedFile() ?? null : null;
+  }
+
   export async function openFileFromMap(displayPath: string) {
     const fullPath = toFullPath(displayPath);
     view = "diff";

@@ -45,6 +45,7 @@
   import PaneChrome from "./PaneChrome.svelte";
   import { paneActions } from "./lib/pane-actions.svelte";
   import { setUnderStrip } from "./lib/pane-strip";
+  import { setCopyTargetPane } from "./lib/pane-copy-target.svelte";
 
   interface Props extends Omit<PaneSurfaceProps, "paneId"> {
     pane: PaneEntry;
@@ -59,6 +60,7 @@
   const isPage = $derived(descriptor.ownsTitlebarChrome === true);
   const isLeading = $derived(session.router.leadingPane.id === pane.id);
   setUnderStrip(() => !isLeading);
+  setCopyTargetPane(() => pane.id);
   let routeLoadAttempt = $state(0);
 </script>
 

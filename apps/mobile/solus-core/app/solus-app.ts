@@ -796,7 +796,6 @@ export class SolusApp {
       outbox: this.outbox,
       accountScope: this.sessionCache.scope(),
       runSettings: () => this.settingsFor(hostId),
-      saveModelOptions: (provider, model, options) => { this.personal.saveModelOptions(provider, model, options) },
       organizationId: () => this.account.organizationId,
       uuid: this.platform.uuid,
       attachmentIo: this.platform.attachmentIo,
@@ -847,8 +846,6 @@ export class SolusApp {
       wasRecent()
       this.recent.delete(store)
       controller.retained = false
-      void this.connections.connection(controller.hostId)?.api
-        .setSessionReadState(controller.run.sessionId, Date.now()).catch(() => {})
     }
     this.readers.set(store, (this.readers.get(store) ?? 0) + 1)
     return () => {
@@ -923,7 +920,7 @@ export class SolusApp {
 
   private startSession(hostId: string, workingDirectory: string, prompt: string): string {
     const sessionId = this.newSessionId()
-    const store = this.conversation(hostId, { newSession: { sessionId, provider: 'claude-code', workingDirectory } })
+    const store = this.conversation(hostId, { newSession: { sessionId, provider: this.personal.current().activeAgent, workingDirectory } })
     if (!store) throw new Error('This host cannot be reached now.')
     rememberNewThreadTarget(hostId, { sessionId, provider: store.controller.run.provider, workingDirectory: store.controller.run.workingDirectory })
     void store.controller.send(prompt).catch(() => undefined)

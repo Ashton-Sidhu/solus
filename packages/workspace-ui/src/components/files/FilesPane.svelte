@@ -1,6 +1,6 @@
 <script lang="ts">
   import { FILE_TREE_ICONS } from "@solus/client-core/file-icons";
-  import { joinHostPath, relativeHostPath } from "@solus/contracts/host-path";
+  import { isAbsoluteHostPath, joinHostPath, relativeHostPath } from "@solus/contracts/host-path";
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import {
     FileTree,
@@ -78,6 +78,7 @@
   import { getWorkspaceContext, hosts, runtime } from "../../contexts";
   import { isStackedPane } from "../../lib/pane-width";
   import { underStrip } from "../ui/lib/pane-strip";
+  import { publishCopyTarget } from "../ui/lib/pane-copy-target.svelte";
   import * as Resizable from "../ui/resizable";
   import {
     paneBoundsPercent,
@@ -186,9 +187,19 @@
   let treeInstance: FileTree | null = $state(null);
   let renderedTreePaths: string[] | null = null;
   let pickedPath = $state<string | null>(null);
+  let folderPickedLast = $state(false);
   const newEntryDirectory = $derived(
     pickedPath ? creationDirectoryFor(pickedPath, isFolderPath(pickedPath)) : "",
   );
+  publishCopyTarget(() => {
+    const path = folderPickedLast && pickedPath ? pickedPath : selectedPath;
+    if (!path) return { label: "Folder path", value: root || null };
+    if (isAbsoluteHostPath(path)) return { label: "File path", value: path };
+    if (!root) return { label: "File path", value: null };
+    return isFolderPath(path)
+      ? { label: "Folder path", value: joinHostPath(root, path.slice(0, -1)) }
+      : { label: "File path", value: joinHostPath(root, path) };
+  });
   let contextMenu = $state<{ x: number; y: number; path: string; isFolder: boolean } | null>(null);
   let closeTreeContextMenu: ((options?: { restoreFocus?: boolean }) => void) | null = null;
   const isSelectedMarkdown = $derived(
@@ -346,6 +357,7 @@
     const generation = ++fileLoadGeneration;
     revealEpoch += 1;
     selectedPath = path;
+    folderPickedLast = false;
     selectedLine = line;
     const scope = positionScope;
     const positionKey = JSON.stringify([scope, relativeHostPath(cwd, path) ?? path]);
@@ -557,7 +569,10 @@
         const next = selectedPaths[0] ?? null;
         const item = next ? tree.getItem(next) : null;
         const isDirectory = item?.isDirectory() === true;
-        if (next && !isSyncingTreeSelection) pickedPath = canonicalTreePath(next, isDirectory);
+        if (next && !isSyncingTreeSelection) {
+          pickedPath = canonicalTreePath(next, isDirectory);
+          folderPickedLast = isDirectory;
+        }
         if (isDirectory) {
           item?.deselect();
           if (selectedPath) syncTreeSelection(selectedPath);

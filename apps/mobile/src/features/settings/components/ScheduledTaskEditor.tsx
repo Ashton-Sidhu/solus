@@ -83,6 +83,7 @@ export function ScheduledTaskEditor({
 export function ScheduledTaskDetails(props: {
   host: Omit<ComponentProps<typeof SelectRow>, "label">;
   name: Omit<ComponentProps<typeof FormField>, "label" | "placeholder">;
+  preRunScript: ReactNode;
   prompt: ReactNode;
   project: Omit<ComponentProps<typeof SelectRow>, "label">;
   model: Omit<ComponentProps<typeof PickerRow>, "label" | "borderTop">;
@@ -95,6 +96,7 @@ export function ScheduledTaskDetails(props: {
       </SettingsSection>
       <SettingsSection title={gt("Task", { $context: "section heading for a scheduled task" })}>
         <FormField label={gt("Name")} placeholder={gt("Check for issues")} {...props.name} />
+        {props.preRunScript}
         {props.prompt}
       </SettingsSection>
       <SettingsSection title={gt("Context", { $context: "section heading: project and model" })}>

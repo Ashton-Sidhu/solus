@@ -650,12 +650,6 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
   const status = shownStatusOf(row);
   const isUnread = isRowUnread(row);
   const { onSelectSession } = scope;
-  const selectSession = () => {
-    if (canOperateSession && (isUnread || row.isMarkedUnread || wokeAt !== null || status === "failed")) {
-      void listActions.setRead(row, true);
-    }
-    onSelectSession(row);
-  };
   const pressSession = () => solus.pressSession(row.hostId, row.sessionId);
   const showsWoke = status === "ready" && wokeAt !== null;
   const dotMark = dotMarkOf(row, status);
@@ -1209,9 +1203,8 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
       providerSurfaceColor: rowAppearance.providerIconSurfaceColor,
     },
   };
-  const searchMatch = scope.contentOnlyKeys.has(row.key)
-    ? scope.searchMatches.get(row.key)
-    : undefined;
+  const hit = scope.searchMatches.get(row.key);
+  const searchMatch = hit?.messageId === null || scope.contentOnlyKeys.has(row.key) ? hit : undefined;
   const cardContent = (
     <ThreadRowLines
       content={rowItemContent}
@@ -1261,7 +1254,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
         onPressIn={pressSession}
         onPress={() => {
           close();
-          selectSession();
+          onSelectSession(row);
         }}
         style={rowAppearance.cardStyle}
       >
@@ -1294,7 +1287,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
         onPressIn={pressSession}
         onPress={() => {
           close();
-          selectSession();
+          onSelectSession(row);
         }}
         style={rowAppearance.style}
       >
@@ -1486,7 +1479,7 @@ export function ThreadRowStatus(props: {
       <SymbolView
         name={glyph.icon}
         size={13}
-        tintColorClassName={selected ? selectedThreadRowColors.iconTintClassName : glyph.iconTintClassName}
+        tintColorClassName={selected && !glyph.glyphOnly ? selectedThreadRowColors.iconTintClassName : glyph.iconTintClassName}
         type="monochrome"
         weight="bold"
       />

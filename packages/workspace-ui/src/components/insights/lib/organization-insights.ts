@@ -6,7 +6,7 @@ import type { HostRow } from '../../servers/lib/host-row'
 import { shortId } from './format'
 import type { TimeRange } from './time-range'
 import { turnHostChoices, type TurnHostChoice } from './turn-hosts'
-import type { TurnRow, TurnSort } from './turn-rows'
+import type { TurnRow } from './turn-rows'
 import type { TurnUserChoice } from './turn-users'
 
 
@@ -65,14 +65,3 @@ export function organizationHostChoices(
 export function organizationMemberChoices(summary: OrganizationInsightsSummary | null): TurnUserChoice[] {
   return (summary?.users ?? []).map((user) => ({ id: user.id, label: user.label ?? shortId(user.id), count: user.count }))
 }
-
-export interface OrganizationQuestion {
-  id: string
-  label: string
-  description: string
-  sort: TurnSort
-}
-
-export const ORGANIZATION_QUESTIONS: OrganizationQuestion[] = [
-  { id: 'slowest', label: 'Slowest turns', description: 'The turns you can see, longest first', sort: { key: 'durationMs', dir: 'desc' } },
-]

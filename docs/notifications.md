@@ -8,10 +8,12 @@ The Inbox is on desktop and web. The phone has alerts for sessions only. See [Mo
 
 Press **Option+Shift+K** (**Alt+Shift+K** on Windows and Linux), or select Notifications in the sidebar. The Inbox has two sections:
 
-- **Needs you** has the notifications that ask you for something: an approval, an answer, a decision on a plan, a failed run, a review, an assignment, or a pull request of yours that cannot continue without you.
-- **Updates** has the other notifications, for example a finished run, a mention, or a review guide that is ready.
+- **Needs you** has the notifications that ask you for something: a review, an assignment, or a pull request of yours that cannot continue without you.
+- **Updates** has the other notifications, for example a mention, a merged pull request, or a review guide that is ready.
 
-A notification stays in **Needs you** until the subject no longer needs you. For example, an approval goes when you answer it in the session, in the Inbox, or on your phone. A failed run also goes when you view its session.
+A notification stays in **Needs you** until the subject no longer needs you. For example, a review request goes after your review.
+
+Your sessions are not in the Inbox. An approval, a question, a plan, a failed run, and a finished run give you an alert only, and the session shows its state in the sidebar. Answer in the session, or on your phone. A session that someone shares with you is in the Inbox. It leaves when you complete or archive it, and it returns when you return it to your list.
 
 The number in the sidebar and on the app icon is the number of notifications that need you.
 
@@ -31,9 +33,6 @@ The actions depend on the subject and on your permissions:
 
 | Notification | Actions |
 | --- | --- |
-| Approval | The options of the agent, such as allow or deny |
-| Question | One button for each option, or **Answer** with text |
-| Plan | **Approve plan**, when the run waits for your decision |
 | Review of a work | **Approve**, **Request changes** |
 | Mention | **Reply** |
 | Assigned issue | **Start a session** |
@@ -98,7 +97,7 @@ Solus does not alert you about:
 - the subject that you look at
 - a muted subject
 - a finished run of a snoozed session
-- a notification that came while the client was not connected. It is in the Inbox.
+- a notification that came while the client was not connected. It is in the Inbox, except for the notifications of your sessions.
 
 ### Alert settings
 
@@ -116,8 +115,8 @@ Open **Settings → Notifications**. These settings are yours, and they apply to
 
 | Group | What it has | First level |
 | --- | --- | --- |
-| Questions | An agent waits for your approval, your answer, or your decision on a plan | Loud |
-| Runs | A session finishes or fails | Loud |
+| Questions | An agent waits for your approval, your answer, or your decision on a plan | Quiet |
+| Runs | A session finishes or fails | Quiet |
 | Reviews | Someone asks for your review, reviews your pull request, or decides on a work that you sent for review | Loud |
 | Assigned to you | An issue or a pull request gets you as its assignee | Quiet |
 | Your pull requests | Checks fail, the branch conflicts, someone comments, or the pull request is ready to merge, merged, or closed | Quiet |
@@ -126,7 +125,7 @@ Open **Settings → Notifications**. These settings are yours, and they apply to
 | Shared with you | Someone shares a session with you, or removes your access | Quiet |
 | Apps | An app sends you a signal | Quiet |
 
-A level changes only the alert. The notification always comes to the Inbox.
+A level changes only the alert. The notification still comes to the Inbox, except for Questions and Runs, which have an alert only.
 
 ## Keys
 
@@ -147,6 +146,6 @@ These keys operate when the Inbox has the focus. On Windows and Linux, Option is
 
 The phone app has no Inbox and no actions on notifications. It alerts you about your sessions only: an approval, a question, a failed run, and a finished run. Select the alert to open the session.
 
-The phone uses the same settings as desktop and web. **Settings → Notifications** in the app shows the same channels and groups, but only **Questions** and **Runs** change the alerts of the phone. An alert that comes while the app is open is a banner, which the **Toast** channel controls. A session that you muted in the Inbox gives no alert on the phone.
+The phone uses the same settings as desktop and web. **Settings → Notifications** in the app shows the same channels and groups, but only **Questions** and **Runs** change the alerts of the phone. An alert that comes while the app is open is a banner, which the **Toast** channel controls. Questions and Runs are Quiet at first, so the phone shows only a banner while the app is open. To get alerts when the app is closed, set them to **Loud**. A session that you muted in the Inbox gives no alert on the phone.
 
 The phone gives these alerts while the app can reach your hosts. On iOS, a linked host can also update a Live Activity while the app is closed. On Android, an ongoing notification shows the work of your agents while the phone is connected.

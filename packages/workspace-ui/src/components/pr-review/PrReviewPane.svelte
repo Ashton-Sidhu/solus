@@ -41,6 +41,7 @@
   import { prCommentDraftKey, prCommentDrafts } from "./lib/pr-comment-drafts";
   import SubmitReviewForm from "./SubmitReviewForm.svelte";
   import PrReviewDiff from "./PrReviewDiff.svelte";
+  import { publishCopyTarget } from "../ui/lib/pane-copy-target.svelte";
   import { prReviewState } from "./lib/pr-review.store.svelte";
   import { accountStore } from "../../contexts/account/account.store.svelte";
   import PrDetailChrome from "./PrDetailChrome.svelte";
@@ -239,6 +240,12 @@
   const sub = $derived(
     pr ? (activeTab ?? pullRequests.view.tab) : "activity",
   );
+  publishCopyTarget(() => {
+    if (headless) return null;
+    return sub === "diff" && review.commitScope
+      ? { label: "Commit SHA", value: review.commitScope.sha }
+      : { label: "Pull request link", value: reviewDetail?.url || null };
+  });
 
 
   const interdiff = $derived(review.interdiff);

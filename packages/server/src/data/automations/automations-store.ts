@@ -371,7 +371,7 @@ function checkGateOwner(actor: Actor | null, row: AutomationRow, patch: Automati
   if (!next.gateScript?.trim() && !saved.gateScript?.trim()) return
   if (!patch.action && !patch.trigger && patch.enabled !== true && patch.archived !== false) return
   const home = { organizationId: row.organization_id, ownerKey: row.created_by }
-  if (!actor || roleOf(actor, automationResource(row.id, home)) !== 'owner') throw new Error('Only the automation owner can change or enable a shell gate.')
+  if (!actor || roleOf(actor, automationResource(row.id, home)) !== 'owner') throw new Error('Only the automation owner can change or enable a pre-run script.')
 }
 
 export async function updateAutomation(

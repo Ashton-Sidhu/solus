@@ -80,6 +80,7 @@ export class ThreadListState {
   private readonly awaitingApprovals = new Set<string>();
   private readonly agentActivity = new Map<string, AgentActivity>();
   private readonly statusSince = new Map<string, number>();
+  private readonly readRequests = new Map<string, symbol>();
   private readonly viewedAt = new Map<string, number | null>();
   private readonly pullRequests = new Map<string, SessionPullRequestState>();
   private readonly watched = new WeakSet<ThreadListConnection>();
@@ -420,20 +421,22 @@ export class ThreadListState {
     if (view) this.write(this.views, hostId, connection, sessionId, view);
   }
 
-  async markRead(hostId: string, sessionId: string, read: boolean): Promise<void> {
+  async markRead(hostId: string, sessionId: string, read: boolean, observedAt = 0): Promise<void> {
     const connection = this.requireConnection(hostId);
     this.watch(hostId, connection);
     const key = threadKey(hostId, sessionId);
     const hadPrevious = this.viewedAt.has(key);
     const previous = this.viewedAt.get(key) ?? null;
-    const viewedAt = read ? Date.now() : null;
+    const request = Symbol();
+    this.readRequests.set(key, request);
+    const viewedAt = read ? observedAt || Date.now() : null;
     this.publishRead(key, viewedAt);
     try {
       const confirmed = await connection.api.setSessionReadState(sessionId, viewedAt);
-      if (this.connectionFor(hostId) !== connection) return;
+      if (this.connectionFor(hostId) !== connection || this.readRequests.get(key) !== request) return;
       this.publishRead(key, confirmed);
     } catch (error) {
-      if (this.connectionFor(hostId) === connection) {
+      if (this.connectionFor(hostId) === connection && this.readRequests.get(key) === request) {
         if (hadPrevious) {
           this.publishRead(key, previous);
         } else {
@@ -446,6 +449,8 @@ export class ThreadListState {
         }
       }
       throw error;
+    } finally {
+      if (this.readRequests.get(key) === request) this.readRequests.delete(key);
     }
   }
 
@@ -500,6 +505,7 @@ export class ThreadListState {
     this.dropHostEntries(this.agentActivity, hostId);
     this.dropHostEntries(this.statusSince, hostId);
     this.dropHostEntries(this.viewedAt, hostId);
+    this.dropHostEntries(this.readRequests, hostId);
     this.publish();
   }
 
@@ -516,7 +522,9 @@ export class ThreadListState {
     });
     connection.events.subscribe("session.readStateChanged", ({ sessionId, viewedAt }) => {
       if (this.connectionFor(hostId) !== connection) return;
-      this.publishRead(threadKey(hostId, sessionId), viewedAt);
+      const key = threadKey(hostId, sessionId);
+      this.readRequests.delete(key);
+      this.publishRead(key, viewedAt);
     });
     connection.events.subscribe("session.stateChanged", ({ sessionId, state }) => {
       this.write(this.states, hostId, connection, sessionId, state);
@@ -572,6 +580,7 @@ export class ThreadListState {
       this.pinRequests.set(hostId, (this.pinRequests.get(hostId) ?? 0) + 1);
       this.dropHostEntries(this.prReads, hostId);
       this.attentionReads.delete(hostId);
+      this.dropHostEntries(this.readRequests, hostId);
       this.pendingResetHosts.add(hostId);
     });
   }

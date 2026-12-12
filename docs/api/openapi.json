@@ -6333,6 +6333,8 @@
                   "title",
                   "branch",
                   "pullRequest",
+                  "issue",
+                  "linkedPullRequest",
                   "messages"
                 ]
               },

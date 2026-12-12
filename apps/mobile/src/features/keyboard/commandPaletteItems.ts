@@ -145,6 +145,7 @@ export function filterCommandPaletteItems(
   query: string,
   messageMatchKeys: ReadonlyArray<string>,
   now = Date.now(),
+  linkedKeys?: ReadonlySet<string>,
 ): CommandPaletteResult[] {
   const actionsOnly = query.startsWith(">");
   const normalizedQuery = foldSearchQuery(actionsOnly ? query.slice(1) : query);
@@ -158,6 +159,9 @@ export function filterCommandPaletteItems(
       item,
       options,
     ): (SearchTermsMatch & { explain?: () => SearchMatchHint | undefined }) | null => {
+      if (item.kind === "session" && linkedKeys?.has(item.key)) {
+        return { score: 1, quality: 1, strong: true, ranges: [] };
+      }
       const match = item.sessionSearch
         ? scoreThreadSearch(normalizedQuery, item.sessionSearch, now, options)
         : scoreSearchTerms(normalizedQuery, [item.title, ...item.searchTerms], options);
@@ -169,6 +173,7 @@ export function filterCommandPaletteItems(
     [...entries]
       .sort(
         (left, right) =>
+          Number(linkedKeys?.has(right.item.key) ?? false) - Number(linkedKeys?.has(left.item.key) ?? false) ||
           Number(left.item.secondary ?? false) - Number(right.item.secondary ?? false),
       )
       .slice(

@@ -1,5 +1,16 @@
 # Chat composer
 
+## Default model for new sessions
+
+In **Settings → Sessions**, open **Default model**. Use the same picker as in
+the composer to choose a provider, model, and reasoning level. For models that
+support fast mode, you can set it in the picker too.
+
+New sessions use this choice, even in the same folder. Changes in a session
+do not change your default. Existing sessions and saved drafts keep their
+selections. To use the provider’s built-in model again, select **Reset** on
+desktop or web, or **Use built-in default model** on mobile.
+
 ## Send and open the next session
 
 In an idle session, press **Cmd+Enter** on macOS or **Ctrl+Enter** on Windows
@@ -50,15 +61,12 @@ model sheet keeps that agent's models and offers "Connect <agent>", and the send
 button does the same. The phone leaves out an agent that it cannot use for any
 other reason.
 
-A new chat starts on your default agent. When the host says that the default
-agent is unavailable, Solus moves the default to the first available agent, and
-moves the chats that have not started and followed the default. A chat that you
-put on an agent to connect stays on it. A connection that you make or remove on
-the host later (`/login`, Settings, a disconnect) updates the picker, the send
-button, and the default at once. On a cloud machine, an agent that you connect
-on your account's Connections page shows when you come back to Solus. Solus
-moves the default only on a fresh answer from the host, never on a cached one,
-and never back by itself.
+If your default provider is unavailable, desktop and web use an available
+provider for new chats on that host. This does not change your saved default.
+A chat that you put on another provider to connect stays on it. When you
+connect or disconnect a provider, Solus updates the picker and the send button.
+On a cloud machine, a provider that you connect on your account's Connections
+page shows when you come back to Solus.
 
 ## Rich text
 
@@ -97,7 +105,19 @@ On mobile, the composer shows a preview when the photo library returns a
 selected image. Solus prepares and uploads the image to the selected host.
 Pasted images and photos use the same preparation tile.
 
+On desktop and web, a paste of 100 or more line breaks, or of 32 KB or more,
+becomes a chip instead of text in the composer. The chip shows immediately, with the first
+line of the text and its number of lines (or its size, for one long line).
+Click the chip to read the start of the text. From there, select **Insert as
+text** to put the full text at the cursor and remove the chip, **Open file** to
+see it in the file pane, or copy it. If the upload fails, the chip stays in the
+draft with **Retry**. Use **Paste as Text** (Shift+Cmd+V or Ctrl+Shift+V) to
+skip the chip. On mobile, pasted text always goes into the composer as text.
+
 Open an attached file from the draft or the sent message to preview it.
+JSONL transcripts, SubRip and SAMI subtitles, CoffeeScript, and JSON5 open as
+source text. Subtitle tags, code, and JSON5 comments appear as written.
+
 Shell scripts, TSX, MDX, CommonJS TypeScript, Perl, awk, and csh can be
 previewed even when the Linux file picker supplies a generic or ambiguous
 file type. Desktop and web show MDX as source. Native mobile also offers a

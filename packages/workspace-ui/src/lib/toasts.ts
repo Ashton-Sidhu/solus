@@ -1,3 +1,4 @@
+import { localApi } from "@solus/client-core/local-api"
 import type { Component } from "svelte"
 import { toast, type ExternalToast } from "svelte-sonner"
 import ToastDetail from "../components/ui/sonner/toast-detail.svelte"
@@ -70,7 +71,7 @@ export async function copyText(text: string): Promise<boolean> {
       textarea.remove()
     }
   } catch {
-    return false
+    return (await localApi.writeClipboardText?.(text).catch(() => false)) ?? false
   }
 }
 

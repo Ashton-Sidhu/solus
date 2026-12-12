@@ -76,6 +76,19 @@ beside a browser icon. Expand the row to see the completion status.
 On desktop and web, select **Download** on the recording's control bar. Solus
 downloads the video to the device you are using.
 
+## Make a short clip
+
+During a recording, the agent pointer glides between targets. The click ring
+appears when the agent presses the target. Desktop, web, and mobile playback
+show the same movement in the saved video.
+
+From the repository, run `bun run clip:recording <recording.mp4> [output.mp4]`
+with FFmpeg on your path. The command writes a separate H.264 MP4 beside the
+source by default, with `-clip` before the extension. Choose a new output name
+for each clip. For still periods of at least one second, the clip keeps a short
+hold and lead-in. Visible movement plays at its recorded speed. A page with
+continuous animation can produce a clip as long as the source.
+
 ## Watch a recording
 
 A recording shows in the conversation at the shape of the page it recorded. A
@@ -113,7 +126,9 @@ a video attachment.
 On desktop and web, select **Attach to chat** in the saved capture notification.
 The same action is available in a chat's screenshot preview and recording card.
 Attaching from the screenshot preview keeps the preview open.
-On native mobile, select **Attach to chat** on the capture in the conversation.
+On native mobile, open a screenshot and select **Add to chat**, next to the save
+and share buttons. For a recording, select **Attach to chat** below it in the
+conversation.
 Solus adds the file to the draft of the chat where the capture began. You can
 remove it from the draft or send it with your next message.
 

@@ -214,6 +214,7 @@
   }
 
   .activity-target.is-foreground {
+    font-size: var(--text-body);
     color: var(--solus-text-primary);
     opacity: 1;
   }

@@ -38,6 +38,7 @@ import { connectRequestStore } from '../../../contexts/connections/connect-reque
 import type { McpPromptComposer } from './mcp-prompt-composer.svelte';
 
 import type { ComposerPaste } from "./composer-clipboard";
+import { pastedTexts } from "./pasted-texts.svelte";
 
 interface ComposerCommandOptions {
   isReadOnly: boolean;
@@ -499,19 +500,32 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     try {
       const capabilities = await serverConnections.capabilitiesFor(serverId);
       if (capabilities.attachUpload !== true) {
-        composerEl?.insertTranscript(text);
+        composerEl?.insertText(text);
         return;
       }
-      const [attachment] = await uploadFileObjects(
-        session.apiForRun(run),
-        ctx,
-        serverId,
-        [pastedTextFile(text)],
+      const api = session.apiForRun(run);
+      const file = pastedTextFile(text);
+      const chip: Attachment = {
+        id: uuid(),
+        type: "file",
+        name: file.name,
+        path: file.name,
+        hostServerId: serverId,
+        mimeType: "text/plain",
+        size: file.size,
+      };
+      pastedTexts.remember(chip.id, text);
+      prompt.attachments.push(chip);
+      attachmentUploads.read(
+        chip,
+        () => uploadFileObjects(api, ctx, serverId, [file]),
+        ([uploaded]) => {
+          const index = prompt.attachments.findIndex((attachment) => attachment.id === chip.id);
+          if (index >= 0) prompt.attachments[index] = { ...uploaded, id: chip.id };
+        },
       );
-      if (attachment) prompt.attachments.push(attachment);
-      else composerEl?.insertTranscript(text);
     } catch (error) {
-      composerEl?.insertTranscript(text);
+      composerEl?.insertText(text);
       toasts.error(error instanceof Error ? error.message : "Couldn't attach pasted text");
     }
   }

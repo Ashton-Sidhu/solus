@@ -101,6 +101,7 @@ export interface ProjectFolderScan {
   state: MemberFolderState
   members: ProjectMemberFolder[]
   suggestions: ProjectFolderSuggestion[]
+  outsideSharedRoot?: string
 }
 
 export const sessionFolderSourceSchema = z.enum(['codebase', 'attached', 'created', 'observed'])

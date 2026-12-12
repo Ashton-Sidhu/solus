@@ -91,6 +91,8 @@ Behaviour:
 
 - **Head.** The newest row of a subject for a person is the head of the notification.
 - **Inbox.** A notification is in the Inbox when its head is not done.
+- **Sessions.** A maintainer decision, 2026-12-11. The asks and runs of a session are alerts only: they are not in the Inbox and do not count. Their rows stay, because the alert reads them and the session resolves them. Questions and Runs are Quiet by default, so the alert is a toast. The Inbox has no session actions.
+- **Shared sessions.** A share notification is not in the Inbox, and does not count, while the session is completed or archived for that person. A share that is newer than the completion or the archive returns it. The read applies these two rules (`IN_INBOX` in `data/notifications/store.ts`), so no row changes and a session that returns to the list has its notification again.
 - **Read and done.** `setRead` and `setDone` change the rows of the subject for that person, up to and including the event that the client sends. An event that the person did not see stays in the Inbox. A new row is unread and not done, so a new event returns a done notification.
 - **Needs you.** True when a row has `asks` and no `resolved_at`.
 - **Resolve.** `resolve(tx, organizationId, subjectKey, options?)` sets `resolved_at` on the open rows. The options can name the recipients and the kinds.

@@ -12,7 +12,9 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import {
   PERMISSION_MODE_TEXT,
   PERMISSION_MODES,
-  PROVIDERS,
+  effortLabel,
+  modelLabel,
+  newSessionModel,
 } from "@solus-mobile/features/conversation/lib/run-settings";
 import {
   isWorkerModelChoiceSelected,
@@ -22,6 +24,7 @@ import {
 import type { PersonalSettings } from "@solus/contracts/settings";
 import { hostReadinessCopy } from "@solus/client-core/host-readiness";
 import { RATE_LIMIT_CHOICES } from "./settings-labels";
+import { PROVIDERS, sessionModelPatch } from "@solus/contracts/provider-model-settings";
 import { InstructionSettings } from "./SettingsPages";
 import { solus } from "../../runtime";
 import { hostRows } from "../layout/workspace/host-stores";
@@ -69,21 +72,36 @@ export function SolusHosts() {
 
 export function SolusSessionSettings() {
   const settings = useSyncExternalStore(solus.personal.changes.subscribe, solus.personal.current);
+  const navigation = useNavigation();
+  const provider = settings.activeAgent;
+  const savedModel = settings.defaultModels[provider];
+  const run = newSessionModel(provider, settings);
+  const model = savedModel || run.preferredModel;
+  const effort = model && model !== run.preferredModel
+    ? settings.modelOptionsByProvider[provider]?.[model]?.reasoningEffort ?? run.reasoningEffort
+    : run.reasoningEffort;
+  const definition = settingsDefinitions["sessions.default-model"];
   return (
     <SettingsScreen title="Sessions">
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerClassName="gap-6 px-5 py-4"
       >
-        <SettingsSection title="Default agent">
-          {PROVIDERS.map((provider) => (
+        <SettingsSection title="New sessions" footer={definition.description}>
+          <SettingsRow
+            icon="bolt.circle"
+            label={definition.label}
+            value={[PROVIDERS.find((agent) => agent.id === provider)?.label, modelLabel(provider, model), effortLabel(effort)].join(" · ")}
+            valuePosition="below"
+            onPress={() => navigation.navigate("SettingsDefaultModel")}
+          />
+          {savedModel ? (
             <SettingsRow
-              key={provider.id}
-              icon={settings.activeAgent === provider.id ? "checkmark" : "circle"}
-              label={provider.label}
-              onPress={() => solus.personal.set({ activeAgent: provider.id })}
+              icon="arrow.clockwise"
+              label="Use built-in default model"
+              onPress={() => solus.personal.set(sessionModelPatch(settings, { provider, modelId: null, ...run }))}
             />
-          ))}
+          ) : null}
         </SettingsSection>
         <SettingsSection title="Default permissions">
           {PERMISSION_MODES.map((mode) => (

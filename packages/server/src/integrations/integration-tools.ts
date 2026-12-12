@@ -138,6 +138,7 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
         }
         continue
       }
+      if (appMetadata.success && (appMetadata.data.ui?.resourceUri ?? appMetadata.data['ui/resourceUri'])) agentTool.hasMcpApp = true
       names.add(agentTool.name)
       tools.push(agentTool)
       included.add(integration.id)

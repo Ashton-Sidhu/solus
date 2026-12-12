@@ -15,10 +15,11 @@
   import { serverConnections } from '@solus/client-core/server-connections'
   import { videoAttachmentPath } from '../../lib/video-attachment'
   import { requestFilePreview, type FilePreviewRequest } from '../../lib/filePreview'
-  import { attachmentLabel } from '../../lib/attachment-label'
+  import { attachmentLabel, isPastedText } from '../../lib/attachment-label'
   import { browserMarkChips } from '../../lib/browser-annotation'
   import MarkChip from '../browser/MarkChip.svelte'
   import VideoAttachmentChip from './VideoAttachmentChip.svelte'
+  import PastedTextChip from './PastedTextChip.svelte'
   import DraftImagePreview from './DraftImagePreview.svelte'
   import MediaFileModal from '../files/MediaFileModal.svelte'
   import { hostPathHref, mediaPreview } from '../media/lib/media-request'
@@ -36,13 +37,14 @@
     onRemoveMark?: (attachmentId: string, markId: string) => void
     onOpen?: (id: string) => void
     onEditImage?: (attachment: Attachment, render: () => Promise<Blob>) => Promise<void>
-    onCloseImage?: () => void
+    onInsertPastedText?: (attachmentId: string, text: string) => void
+    onClosePreview?: () => void
     localImagePaths?: boolean
     showImagePreview?: boolean
     host?: Pick<HostMediaRequest, 'serverId' | 'ctx'>
   }
 
-  let { attachments, tabId, onRemove, onRemoveMark, onOpen, onEditImage, onCloseImage, localImagePaths = false, showImagePreview = true, host }: Props = $props()
+  let { attachments, tabId, onRemove, onRemoveMark, onOpen, onEditImage, onInsertPastedText, onClosePreview, localImagePaths = false, showImagePreview = true, host }: Props = $props()
 
   let previewImageId = $state<string | null>(null)
   const previewImage = $derived(attachments.find((attachment) => attachment.id === previewImageId))
@@ -114,6 +116,7 @@
       {@const imageSrc = a.needsReattach ? undefined : imageSource(a)}
       {@const isAnnotation = a.type === 'design-selection'}
       {@const isVideo = !a.needsReattach && !!host && isVideoAttachment(a)}
+      {@const isPaste = !a.needsReattach && !!host && isPastedText(a)}
       {@const isFolder = a.mimeType === 'inode/directory'}
       {@const marks = isAnnotation ? browserMarkChips(a) : []}
       {@const resourceIcon = resourceAttachments.chipIcon(a.id)}
@@ -125,6 +128,8 @@
           ? "flex min-w-0 flex-wrap items-center gap-1.5"
           : isVideo
             ? "flex-shrink-0"
+          : isPaste
+            ? "max-w-full min-w-0"
           : imageSrc
             ? "relative size-14 flex-shrink-0"
             : "flex h-[1.875rem] max-w-[12.5rem] flex-shrink-0 items-center gap-1.5 rounded-lg border-[0.5px] border-(--solus-container-border) bg-(--solus-input-pill-bg) pr-1.5 pl-2 text-workspace-chrome text-(--solus-text-secondary)"}
@@ -169,6 +174,16 @@
             {host}
             onRemove={() => onRemove(a.id)}
             onPlay={({ path = '', ...location }) => (previewVideo = mediaPreview({ href: hostPathHref(path), name: label, kind: 'video', location }))}
+          />
+        {:else if isPaste && host}
+          <PastedTextChip
+            attachment={a}
+            {label}
+            {tabId}
+            {host}
+            onRemove={() => removeAttachment(a.id)}
+            onInsert={onInsertPastedText ? (text) => onInsertPastedText(a.id, text) : undefined}
+            {onClosePreview}
           />
         {:else}
           {#if isFolder}
@@ -268,7 +283,7 @@
         onSave={editImage ? (render) => editImage(attachment, render) : undefined}
         onClose={() => {
           previewImageId = null
-          if (showImagePreview) onCloseImage?.()
+          if (showImagePreview) onClosePreview?.()
         }}
       />
     {/if}

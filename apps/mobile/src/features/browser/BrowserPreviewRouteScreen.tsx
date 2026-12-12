@@ -18,6 +18,7 @@ import { m } from "../../i18n/messages";
 import { useAppForeground } from "../../lib/appState";
 
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { useCopyReferenceTarget } from "../keyboard/copyReferenceTarget";
 import { BrowserChrome } from "./BrowserBar";
 import { BrowserTabMenu } from "./BrowserTabMenu";
 import {
@@ -105,6 +106,7 @@ function BrowserPreviewScreen({
     tabs.find((entry) => entry.browserPageId === selectedTabId) ??
     latestBrowserPage(tabs, threadId);
   const tabId = tab?.browserPageId ?? null;
+  useCopyReferenceTarget("page", tab ? browserPageUrl(tab) : null);
   if (tabId !== null && tabId !== selectedTabId) {
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(tabId);

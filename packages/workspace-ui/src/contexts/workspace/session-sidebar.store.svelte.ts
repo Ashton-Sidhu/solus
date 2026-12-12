@@ -235,6 +235,17 @@ export class SessionSidebarStore {
     if (store.hostFor(automationId) === serverConnections.resolveId(serverId)) return store.get(automationId)?.name
   }
 
+  private tabStatus(session: Session, tab: Tab) {
+    const serverId = runHost(session.run)
+    const execution = this.session.sessions.executionSinceTurnStart(serverId, session.id, session.currentTurnStartedAt)
+    const state = sessionListStore.stateFor(session.id)
+    const unread = !state?.settledAt && (tab.hasUnread || this.session.metadata.isUnread(serverId, session.id, execution))
+    const attention = getAttentionState(session, tab, this.planStore.plans, execution, unread)
+    const runStartedAt = attention === 'running' ? execution?.current?.startedAt ?? turnStartedAt(session) : 0
+    const limitResetsAt = execution?.current?.rateLimitResetsAt ?? sessionLimitResetsAt(session) ?? undefined
+    return { serverId, state, unread, attention, runStartedAt, limitResetsAt }
+  }
+
   private buildSessionRow(
     tabId: string,
     session: Session,
@@ -247,12 +258,9 @@ export class SessionSidebarStore {
     const listed = sessionListStore.listed(session.id)
     const isCloudCopy = !!listed?.cloudOnly
     const { projectKey, groupKey } = tabRowProject(listed, environment, session.run)
-    const execution = this.session.sessions.executionSinceTurnStart(runHost(session.run), session.id, session.currentTurnStartedAt)
-    const attention = getAttentionState(session, tab, this.planStore.plans, execution)
-    const state = sessionListStore.stateFor(session.id)
+    const { serverId, state, unread, attention, runStartedAt, limitResetsAt } = this.tabStatus(session, tab)
     const isSettled = !!state?.settledAt
-    const lifecycle = sessionRowLifecycle(state, attention, this.lifecycleNow)
-    const serverId = runHost(session.run) ?? null
+    const lifecycle = sessionRowLifecycle(state, attention, this.lifecycleNow, this.session.metadata.viewedAt(serverId, session.id) ?? 0)
     const automationId = session.startedBy?.kind === 'automation'
       ? session.startedBy.automationId
       : listed?.automationId
@@ -271,15 +279,15 @@ export class SessionSidebarStore {
       serverId,
       status: sidebarStatusFor(attention, isSettled),
       attention,
-      unread: tab.hasUnread && !isSettled,
+      unread,
       createdAt: firstActivityAt(session),
-      runStartedAt: attention === 'running' ? execution?.current?.startedAt ?? turnStartedAt(session) : 0,
-      limitResetsAt: sessionLimitResetsAt(session) ?? undefined,
+      runStartedAt,
+      limitResetsAt,
       lifecycle: lifecycle.lifecycle,
       completedAt: lifecycle.completedAt,
       snoozedUntil: lifecycle.snoozedUntil,
       snoozeNote: state?.snoozeNote ?? null,
-      lastReadAt: 0,
+      lastReadAt: lifecycle.lastReadAt,
       woke: lifecycle.woke,
       tabIds: [tabId],
       linkedTask,
@@ -293,8 +301,9 @@ export class SessionSidebarStore {
     const { projectKey, groupKey } = listedRowProject(listed)
     const state = sessionListStore.stateFor(listed.sessionId)
     const execution = this.session.sessions.executionFor(listed.serverId, listed.sessionId)
-    const attention = executionAttention(execution)
-    const lifecycle = sessionRowLifecycle(state, attention, this.lifecycleNow)
+    const unread = !state?.settledAt && this.session.metadata.isUnread(listed.serverId, listed.sessionId, execution)
+    const attention = executionAttention(execution, unread)
+    const lifecycle = sessionRowLifecycle(state, attention, this.lifecycleNow, this.session.metadata.viewedAt(listed.serverId, listed.sessionId) ?? 0)
     const rowId = `session:${listed.sessionId}`
     const linkedTask = sidebarLinkedIssue(this.session.issuesStore.tasksForSession(listed.sessionId))
     const share = listed.share
@@ -314,14 +323,15 @@ export class SessionSidebarStore {
       provider: listed.opensWith.provider,
       status: sidebarStatusFor(attention, !!state?.settledAt),
       attention,
-      unread: isUnopenedShare(share, sessionListStore.openedGrantAt(listed.sessionId)),
+      limitResetsAt: execution?.current?.rateLimitResetsAt,
+      unread: unread || isUnopenedShare(share, sessionListStore.openedGrantAt(listed.sessionId)),
       createdAt: listed.createdAt,
       runStartedAt: execution?.current?.startedAt ?? 0,
       lifecycle: lifecycle.lifecycle,
       completedAt: lifecycle.completedAt,
       snoozedUntil: lifecycle.snoozedUntil,
       snoozeNote: state?.snoozeNote ?? null,
-      lastReadAt: 0,
+      lastReadAt: lifecycle.lastReadAt,
       woke: lifecycle.woke,
       tabIds: [],
       linkedTask,
@@ -930,8 +940,10 @@ export class SessionSidebarStore {
     const tabId = this.session.tabIdForHostSession(sessionId, serverId ?? undefined)
     const tab = tabId ? this.session.tabs[tabId] : undefined
     const sess = tabId ? this.session.sessionFor(tabId) : undefined
-    if (tab && sess) return getAttentionState(sess, tab, this.planStore.plans, this.session.sessions.executionSinceTurnStart(runHost(sess.run), sess.id, sess.currentTurnStartedAt))
-    return executionAttention(this.session.sessions.executionFor(serverId, sessionId))
+    if (tab && sess) return this.tabStatus(sess, tab).attention
+    const execution = this.session.sessions.executionFor(serverId, sessionId)
+    const unread = !sessionListStore.stateFor(sessionId)?.settledAt && this.session.metadata.isUnread(serverId, sessionId, execution)
+    return executionAttention(execution, unread)
   }
 
   activityOf(target: { tabId?: string; sessionId?: string; serverId: string | null }): AgentActivity | null {
@@ -963,22 +975,21 @@ export class SessionSidebarStore {
   private liveChildFor(tabId: string): Omit<SidebarSessionChild, 'lastActivityAt'> {
     const tab = this.session.tabs[tabId]
     const sess = this.session.sessionFor(tabId)
-    const execution = sess ? this.session.sessions.executionFor(runHost(sess.run), sess.id) : undefined
-    const attention = tab && sess ? getAttentionState(sess, tab, this.planStore.plans, execution) : null
+    const status = tab && sess ? this.tabStatus(sess, tab) : null
     const environment = this.session.environment.environmentFor(sess?.run)
     return {
       tabId,
       label: sess ? sessionName(sess, (automationId, serverId) => this.automationName(automationId, serverId)) : tabId,
-      attention,
-      unread: tab?.hasUnread ?? false,
-      serverId: runHost(sess?.run) ?? null,
+      attention: status?.attention ?? null,
+      unread: status?.unread ?? false,
+      serverId: status?.serverId ?? null,
       provider: sess?.threadProvider ?? (sess && sessionListStore.listed(sess.id)?.opensWith.provider) ?? sess?.run.provider ?? null,
       modelId: sess ? (sess.sessionModel ?? sess.run.modelConfig.modelId) : null,
       projectId: sessionProjectId(sess),
       branchName: tabRowBranchName(environment, sess ? sessionListStore.listed(sess.id)?.branch : null),
       worktreePath: environment.worktreePath,
-      runStartedAt: sess && attention === 'running' ? execution?.current?.startedAt ?? turnStartedAt(sess) : 0,
-      limitResetsAt: (sess && sessionLimitResetsAt(sess)) ?? undefined,
+      runStartedAt: status?.runStartedAt ?? 0,
+      limitResetsAt: status?.limitResetsAt,
     }
   }
 
@@ -1185,7 +1196,8 @@ export class SessionSidebarStore {
       () => restoredSessionActivityAt(this.tabActivityAt(tabId), link))
     }
     const execution = this.session.sessions.executionFor(linkServerId, link.sessionId)
-    const attention = executionAttention(execution)
+    const unread = this.session.metadata.isUnread(linkServerId, link.sessionId, execution)
+    const attention = executionAttention(execution, unread)
     const checkout = link.checkoutPath && linkServerId ? this.session.environment.checkouts.get(linkServerId, link.checkoutPath) : undefined
     return {
       sessionId: link.sessionId,
@@ -1194,8 +1206,9 @@ export class SessionSidebarStore {
       branchName: checkout ? checkout.checkout?.branch ?? null : link.branch ?? null,
       worktreePath: checkout?.checkout?.worktreePath,
       label: sessionDisplayName({ link, taskTitle: record.title }),
-      attention: attention,
-      unread: attention === 'error',
+      attention,
+      unread,
+      limitResetsAt: execution?.current?.rateLimitResetsAt,
       serverId: linkServerId,
       provider: link.provider,
       modelId: link.model,
