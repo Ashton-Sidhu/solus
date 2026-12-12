@@ -103,6 +103,7 @@ export function cloudHistoryPageRequest(request: SessionCloudPageRequest): Sessi
     ...request,
     turnLimit: request.turnLimit ?? INITIAL_HISTORY_TURNS,
     deferArtifactHtml: true,
+    deferArtifactUpdates: true,
   }
   if (isFirstPage) fullRequest.knownHistoryBlocks = []
   return fullRequest

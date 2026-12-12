@@ -1,5 +1,5 @@
-import { INITIAL_HISTORY_TURNS, sessionHistoryReader } from '@solus/client-core/session-history-page'
-import type { SessionHistoryPageRequest } from '@solus/contracts/session-history'
+import { sessionHistoryReader } from '@solus/client-core/session-history-page'
+import { sessionLoadPageRequest } from '@solus/client-core/session-loader'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { loadPersistedTabs } from './tab-persistence'
@@ -35,17 +35,16 @@ export class StartupTranscriptCoordinator {
         : runHost(tab)
       if (tab.runnerNotHere || serverConnections.presenceOf(serverId) === 'gone') return
       const api = serverConnections.apiFor(serverId)
+      void sessionHistoryReader.cache.readKeys(serverId)
       this.startupTabId = tab.tabId
       performance.mark('solus.boot.transcript.requested')
-      const pageRequest: SessionHistoryPageRequest = {
+      const pageRequest = sessionLoadPageRequest({
+        serverId,
+        source: 'host',
         sessionId: tab.sessionId || tab.agentSessionId,
         projectPath: workingPlace(tab)?.path ?? runDirectoryName(tab),
         provider: tab.provider,
-        turnLimit: INITIAL_HISTORY_TURNS,
-        deferArtifactHtml: true,
-        replyLayout: true,
-        knownHistoryBlocks: [],
-      }
+      }, request => !!sessionHistoryReader.cache.cacheSource(serverId, request), { allowCold: true, replyLayout: true })
       return sessionHistoryReader
         .prefetch(api, serverId, pageRequest, { maxAgeMs: 30_000 })
         .then(() => { performance.mark('solus.boot.transcript.received') })

@@ -113,6 +113,7 @@ export interface SeedCachedSessionOptions {
   request: SessionHistoryPageRequest & { projectPath: string }
   displayCwd: string
   targetSession: Session
+  prefetch?: Promise<SessionHistoryPage | undefined>
   requireLoadingHistory?: boolean
   applyMessages(session: Session, messages: Message[]): void
   onApplied?(session: Session, cached: SessionHistoryPage): void
@@ -152,8 +153,13 @@ export function seedCachedSessionTranscript(options: SeedCachedSessionOptions): 
     onApplied?.(session, cached)
   }
 
-  const syncCached = sessionHistoryCache.getSync(serverId, request)
-  if (syncCached) apply(syncCached)
-  else void sessionHistoryCache.read(serverId, request).then(apply, () => null)
+  const cached = sessionHistoryCache.cacheSource(serverId, request)
+  if (cached && 'messages' in cached) apply(cached)
+  else {
+    if (cached) void cached().then(apply, () => null)
+    void options.prefetch?.then(page => {
+      if (page && page.runningTurnStartedAt === undefined && targetSession.loadingHistory) apply(page)
+    })
+  }
   return box
 }

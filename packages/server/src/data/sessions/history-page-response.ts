@@ -12,7 +12,7 @@ const HTML_FENCE_REGEX = /(?:`{3,}|~{3,})[ \t]*html\b/i
 
 export type HistoryPagePrepareOptions = Pick<
   SessionHistoryPageRequest,
-  'sessionId' | 'deferArtifactHtml' | 'replyLayout' | 'promptFiles' | 'turnItems' | 'knownHistoryBlocks'
+  'sessionId' | 'deferArtifactHtml' | 'deferArtifactUpdates' | 'replyLayout' | 'promptFiles' | 'turnItems' | 'knownHistoryBlocks'
 >
 
 export interface HistoryPagePrepareTimings {
@@ -37,6 +37,7 @@ function hasHtmlRenderFence(messages: readonly { role: string; content: string }
 
 function manifestNamespace(providerKey: string, request: HistoryPagePrepareOptions, readsLocalImages: boolean): string {
   return providerKey
+    + (request.deferArtifactUpdates ? ':updates' : '')
     + (request.replyLayout ? ':layout' : '')
     + (readsLocalImages ? ':images' : '')
     + (request.promptFiles ? ':files' : '')
@@ -85,7 +86,7 @@ export async function prepareHistoryPageResponse(input: {
   const activityMergedAt = performance.now()
   const current = exchangeProgress ? withExchangeProgress(messages, exchangeProgress) : messages
   const full: SessionHistoryPage = {
-    messages: deferSessionToolInputs(request.deferArtifactHtml ? deferSavedArtifactHtml(current) : current),
+    messages: deferSessionToolInputs(request.deferArtifactHtml ? deferSavedArtifactHtml(current, request.deferArtifactUpdates) : current),
     before,
     ...(source.turnDiffs !== undefined && { turnDiffs: source.turnDiffs }),
   }

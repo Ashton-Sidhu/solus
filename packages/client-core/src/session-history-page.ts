@@ -110,7 +110,7 @@ const MAX_PREFETCHED_PER_HOST = 8
 
 function historyKey(request: SessionHistoryPageRequest, scope: string | undefined): string {
   return JSON.stringify([scope, request.sessionId, request.projectPath, request.provider,
-    request.turnLimit, request.before, request.throughEntryId, request.find, !!request.deferArtifactHtml, !!request.replyLayout, !!request.promptFiles, !!request.turnItems])
+    request.turnLimit, request.before, request.throughEntryId, request.find, !!request.deferArtifactHtml, !!request.deferArtifactUpdates, !!request.replyLayout, !!request.promptFiles, !!request.turnItems])
 }
 
 function servesRequest(entry: PrefetchedHistory | undefined, key: string): entry is PrefetchedHistory {
@@ -184,6 +184,14 @@ export class SessionHistoryReader {
     const prefetched = map?.get(key)
     map?.delete(key)
     return servesRequest(prefetched, key) ? prefetched.result : this.open(api, serverId, request, options)
+  }
+
+  pendingPrefetch(api: HistoryApi, request: SessionHistoryPageRequest): Promise<SessionHistoryPage | undefined> | undefined {
+    const key = historyKey(request, undefined)
+    const map = this.prefetched.get(api)
+    const entry = map?.get(key)
+    if (!servesRequest(entry, key) || entry.page) return
+    return entry.result.then(page => map?.get(key) === entry && servesRequest(entry, key) ? page : undefined, () => undefined)
   }
 
   peekPrefetched(api: HistoryApi, request: SessionHistoryPageRequest, scope?: string): SessionHistoryPage | undefined {

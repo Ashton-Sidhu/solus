@@ -46,6 +46,7 @@ export interface SessionHistoryPageRequest {
   throughEntryId?: string
   find?: HistoryFindRequest
   deferArtifactHtml?: boolean
+  deferArtifactUpdates?: boolean
   knownHistoryBlocks?: string[]
   openSession?: boolean
   replyLayout?: boolean
@@ -61,6 +62,7 @@ export const sessionHistoryPageRequestBaseSchema = z.object({
   turnLimit: z.number().int().min(1).max(100),
   before: z.string().max(16384).optional(),
   deferArtifactHtml: z.boolean().optional(),
+  deferArtifactUpdates: z.boolean().optional(),
   replyLayout: z.boolean().optional(),
   promptFiles: z.boolean().optional(),
   turnItems: z.boolean().optional(),

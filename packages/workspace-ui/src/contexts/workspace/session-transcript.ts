@@ -120,7 +120,7 @@ export async function loadSessionTranscript(ctx: SurfaceContext, args: SessionTr
   const loaded = await (args.history ?? (args.turnLimit
     ? sessionHistoryReader.consumeOrLoad(api, undefined, {
         sessionId: args.sessionId, projectPath: args.loadPath, provider: args.provider,
-        turnLimit: args.turnLimit, before: args.before, deferArtifactHtml: true, replyLayout: true,
+        turnLimit: args.turnLimit, before: args.before, deferArtifactHtml: true, deferArtifactUpdates: true, replyLayout: true,
       })
     : api.loadSession(args.sessionId, args.loadPath, args.ctx, args.provider, undefined,
         { deferToolInputs: true })))

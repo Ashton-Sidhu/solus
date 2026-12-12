@@ -6,7 +6,7 @@ Opening a conversation in Solus uses optimizations across your device, the netwo
 
 Opening time does not grow with the total length of a session.
 
-- **Small opening window:** Desktop, web, and warm mobile opens load only the 10 most recent user turns first. A cold mobile open loads 5 turns first so the initial screen appears as soon as possible.
+- **Small opening window:** Desktop and web request 5 recent turns when there is no full page in the cache or in progress. This also applies to restored tabs. A warm open can use 10 turns. Mobile normally starts with 5 turns on a cold open and 10 on a warm open. Large iOS sessions can start with 2 turns.
 - **Scroll-ahead paging:** As you scroll up, Solus loads earlier history in 20-turn pages starting 3 screens before you reach the top, so scrolling does not pause to wait. On mobile, older pages wait for an active drag or momentum scroll to finish before inserting so the list does not jump under your finger.
 - **Bounds on huge turns:** Normal turns arrive whole up to 500 rows or 1 MiB. If a single agent turn grows past 2,000 rows, 4 MiB of output, or 16 MiB of raw transcript reads, Solus splits inside that turn so one massive run cannot freeze the interface.
 - **Read from the end of the file:** For Claude Code and Antigravity sessions, the host reads backwards from the end of the JSONL transcript in growing chunks (from 64 KiB up to 2 MiB) instead of scanning from the beginning. For Codex sessions, the host lists turns newest-first and reads up to 10 turns concurrently in a single wave.
@@ -15,7 +15,7 @@ Opening time does not grow with the total length of a session.
 
 Solus sends only what the visible conversation needs right away.
 
-- **Deferred tool bodies and artifacts:** Large tool outputs stay on the host; the initial page sends only status, byte size, and short error previews. Expand a tool card to load its full input. Large saved HTML previews load as you approach them. You can read the conversation while the previews load.
+- **Deferred tool bodies and artifacts:** Large tool outputs stay on the host; the initial page sends only status, byte size, and short error previews. Expand a tool card to load its full input. Large saved HTML previews and their updates load as you approach them. Each preview uses the version shown in that reply. You can read the conversation while the previews load.
 - **Host-stored prompt images:** Inline prompt images are stored as assets on the host and fetched by URL instead of being re-sent inline on every open.
 - Solus reserves space for screenshots before they load. The host checks up to 64 local images per page, starting with the most recent replies. If the size is unknown, Solus fits the full image inside a 16∶9 preview. Open the preview to see the full-size image.
 - On desktop and web, Solus loads gallery thumbnails as they come into view. You can open the full gallery from any thumbnail.
@@ -29,7 +29,7 @@ Sessions you have seen or warmed display immediately from your device while Solu
 - **Desktop and web two-tier cache:** Desktop and web keep up to 64 recent first pages (up to 16 MiB) in memory for instant frame-0 display, backed by a persistent IndexedDB store (up to 256 pages, 32 MiB, and 30 days per host). Individual pages over 4 MiB are not cached so one oversized session cannot evict others.
 - **Mobile two-tier cache:** The native mobile app keeps up to 32 recent first pages (up to 12 MiB) in memory for instant frame-0 display and same-tick delta confirmation, backed by a bounded on-device SQLite store for session list snapshots and saved/prefetched pages (painting them before the host responds).
 - **Block-level delta sync:** When refreshing a cached session, desktop, web, and mobile send hashes of the message blocks they already have. The host—and Solus Cloud—returns only new or changed blocks, cutting repeat transfer sizes by more than 95%. When the host confirms nothing changed, the UI skips rebuilding the message list.
-- **Bounded disk waits:** When opening a session that is not in memory yet, desktop and web wait at most 25 ms for a local disk lookup before sending the host request, so slow storage never delays the network read.
+- **Bounded disk waits:** When opening a session that is not in memory yet, desktop and web wait at most 12 ms for a local disk lookup before sending the host request, so slow storage never delays the network read.
 - **Account and host isolation:** Cached pages are separated by account and host. Switching accounts clears in-memory entries, and forgetting a host deletes its stored cache.
 
 ## 4. Background warming and anticipatory prefetching
@@ -38,7 +38,7 @@ Solus prepares likely next sessions before you click or tap them.
 
 - **Host-side prewarming:** When a client loads the session list on an execution host (desktop, web, or mobile), the host pre-reads the first page of the 10 most recent sessions in the background (2 at a time) for both 5-turn and 10-turn opening windows. It also re-warms a session 1 second after an agent turn finishes. If you open a session while the host is already prewarming it, your request joins the in-flight read instead of parsing the file twice.
 - **Client background warming (desktop and web):** After startup finishes painting, desktop and web warm the first page of up to 15 recent resting sessions per connected local or remote host (3 at a time). It skips running, already-open, already-fresh, and 16+ MiB sessions, and pauses when the window is hidden.
-- **Hover and press prefetch (desktop and web):** Resting your pointer or keyboard selection on a sidebar row for 100 ms—or pressing down before releasing—starts loading that session's first page, description, and dependencies. Up to 8 prefetched pages and 16 descriptions per host remain buffered as you move across rows. Cloud copies of sessions on offline machines are prefetched the same way.
+- **Hover and press prefetch (desktop and web):** Resting your pointer or keyboard selection on a sidebar row for 100 ms—or pressing down before releasing—starts loading that session's first page, description, and dependencies. Up to 8 prefetched pages and 16 descriptions per host remain buffered as you move across rows. If a matching page arrives while an idle session opens, Solus can show it while the host confirms the latest state. Cloud copies of sessions on offline machines are prefetched the same way.
 - **Startup preloading (desktop and web):** On launch, Solus preloads the conversation view code chunk and prefetches the active tab's transcript before the interface finishes mounting, falling back to device cache if a remote host is still connecting.
 - **Mobile shell snapshot and prefetch:** Mobile opens the session list with a cursor-based snapshot so reconnects receive only changes since the last sequence, and prefetches recent conversations in the background.
 

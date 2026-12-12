@@ -41,6 +41,12 @@ interface ImageReference {
 
 function imageReferences(markdown: string): ImageReference[] {
   if (!markdown.includes('![') && !/\.(?:png|jpe?g|jfif|gif|webp|avif|bmp|ico|svg)\b/i.test(markdown)) return []
+  const single = /^!\[([\p{L}\p{N} .,-]*)\]\(([a-zA-Z0-9_./:%+,=;-]+)\)$/u.exec(markdown)
+  if (single) {
+    const [, alt, href] = single
+    if (mediaTypeFor(href)?.kind === 'video') return []
+    return [{ image: replyImage(href, alt), alt, start: 0, end: markdown.length, isEmbed: true }]
+  }
   const root = parser.parse(markdown)
   const definitions = new Map<string, string>()
   const visit = (node: Root | RootContent, fn: (node: Root | RootContent) => void) => {

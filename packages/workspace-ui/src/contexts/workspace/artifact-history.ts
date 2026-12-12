@@ -42,17 +42,22 @@ function artifactUpdateMessage(
     ? { workId: input.work_id, title: input.title ?? resolveArtifactTitle(undefined, html ?? ''), contentVersion: result.workContentVersion }
     : undefined)
   if (!ref || ref.workId !== input.work_id) return
-  const historyHtml = html === undefined && input.html_path && ref.contentVersion ? deferredHtml : undefined
+  const historyHtml = html === undefined && (input.html_path || tool.toolInputKey) && ref.contentVersion && deferredHtml
+    ? { ...deferredHtml, key: tool.toolInputKey }
+    : undefined
   if (html === undefined && !historyHtml) return
   return {
     id: nextMsgId(), role: 'assistant', content: '',
-    artifact: historyHtml ? { kind: 'html', historyHtml: { ...historyHtml }, toolId: tool.toolId } : { kind: 'html', html, toolId: tool.toolId },
+    artifact: historyHtml ? { kind: 'html', historyHtml, toolId: tool.toolId } : { kind: 'html', html, toolId: tool.toolId },
     workRef: { workId: ref.workId, title: ref.title, workType: 'artifact', contentVersion: ref.contentVersion, layout: ref.layout },
     timestamp: result.timestamp ?? tool.timestamp ?? Date.now(),
   }
 }
 
-const inputHtml = z.object({ html: z.string() })
+const inputHtml = z.union([
+  z.object({ html: z.string() }).transform(input => input.html),
+  z.object({ work_id: z.string(), content: z.string() }).transform(input => input.content),
+])
 const htmlReads = new WeakMap<Message, Promise<void>>()
 
 interface ArtifactHtmlSources {
@@ -115,7 +120,7 @@ async function inputHtmlOf(ref: DeferredToolInput, sources: ArtifactHtmlSources)
   if (!input) return null
   try {
     const parsed = inputHtml.safeParse(JSON.parse(input.toolInput))
-    return parsed.success ? parsed.data.html : null
+    return parsed.success ? parsed.data : null
   } catch {
     return null
   }

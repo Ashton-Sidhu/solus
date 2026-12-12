@@ -257,6 +257,9 @@ export class SessionLoader {
       request: { ...options.request, projectPath: options.request.projectPath ?? options.displayCwd },
       displayCwd: options.displayCwd,
       targetSession: options.targetSession,
+      prefetch: options.target.source === 'host'
+        ? sessionHistoryReader.pendingPrefetch(serverConnections.apiFor(options.target.serverId), options.request)
+        : undefined,
       requireLoadingHistory: options.requireLoadingHistory,
       applyMessages: options.applyMessages ?? ((session, messages) => { session.messages.splice(0, session.messages.length, ...messages) }),
       onApplied: options.onApplied,

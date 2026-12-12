@@ -1,7 +1,7 @@
 import type { PromptSender } from './types'
 import { z } from 'zod'
 
-export const sessionFeedHistoryOptions = { turnItems: true, promptFiles: true, replyLayout: true, deferArtifactHtml: true } as const
+export const sessionFeedHistoryOptions = { turnItems: true, promptFiles: true, replyLayout: true, deferArtifactHtml: true, deferArtifactUpdates: true } as const
 
 type ToolInput = z.infer<ReturnType<typeof z.json>>
 export interface WatchNotification {
