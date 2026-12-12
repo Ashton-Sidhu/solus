@@ -101,6 +101,18 @@ flow. The composer needs a real desktop file to insert a path. A screenshot
 copied to the clipboard can contain only image data. This behavior follows
 the [T3 Code attachment fallback](https://github.com/pingdotgg/t3code/pull/49745).
 
+Use **Attach files** on desktop and web or **Choose Files** on mobile to
+attach a WAV recording. When you send a message or steer a live turn,
+Solus checks the active Codex model for audio support. If the model accepts
+audio, Solus sends the recording with the file path. On desktop, Solus
+saves a copy of a local WAV attachment on the host for Codex.
+
+The prompt keeps the file path if the model does not accept audio, the
+model list is unavailable, or the file fails the WAV check. If the valid
+recordings total more than 50 MiB, Solus sends only their paths. The
+existing 10 MiB limit per uploaded file still applies. This follows the
+[T3 Code WAV attachment change](https://github.com/pingdotgg/t3code/pull/54065).
+
 On mobile, the composer shows a preview when the photo library returns a
 selected image. Solus prepares and uploads the image to the selected host.
 Pasted images and photos use the same preparation tile.

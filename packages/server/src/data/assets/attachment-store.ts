@@ -110,6 +110,7 @@ export async function attachmentUploadPath(
   if (sharedFilesRoot()) await chmod(bucketDir, SHARED_FOLDER_MODE)
 
   let leaf = safeFileName(name)
+  if (/\.wav$/i.test(name) && !/\.wav$/i.test(leaf)) leaf = leaf.slice(0, 92) + '.wav'
   const video = videoMimeType({ name, mimeType: mime })
   if (video && videoMimeType({ name: leaf }) !== video) {
     const extension = VIDEO_FILE_EXTENSIONS.find((extension) => videoMimeType({ name: `file.${extension}` }) === video)

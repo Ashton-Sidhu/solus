@@ -21,7 +21,8 @@ import { CodexAppServerClient, CodexRpcError, getCodexAppServerClient } from './
 import { CodexProcessUpdate, type CodexReleaseUpdate } from './codex-process-update'
 import { readCodexSkipConfig } from './codex-cli-skip'
 import { watchCommandStops } from '../../../host/running-servers/command-stops'
-import { unlistedCodexModelProfiles } from './codex-models'
+import { codexAudioInput } from './codex-audio'
+import { listCodexModels, unlistedCodexModelProfiles } from './codex-models'
 import type { Model } from './generated/v2/Model'
 import type { SkillScope } from './generated/v2/SkillScope'
 import { seatKey, type SeatManager, type TurnSeat } from '../../seats/seat-manager'
@@ -81,7 +82,6 @@ import {
 import { runtimeInstructions } from '../runtime-instructions'
 import { enabledAgentTools } from '../tools/agent-tool'
 import type {
-  CodexModelListResponse,
   CodexThreadGoalClearResponse,
   CodexThreadGoalResponse,
   CodexThreadListResponse,
@@ -274,6 +274,7 @@ interface RunningCommand {
 }
 
 type CodexRunHandle = RunHandle & {
+  model: string
   client: CodexAppServerClient
   threadId: string | null
   turnId: string | null
@@ -321,6 +322,7 @@ interface CodexSkill {
   }
 }
 
+type CodexPrompt = Pick<AgentRunRequest, 'prompt' | 'imageAttachments' | 'fileAttachments'>
 type CodexImageAttachment = NonNullable<PromptOptions['imageAttachments']>[number]
 
 export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements AgentBackend {
@@ -657,6 +659,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       sessionId: sessionState?.sessionId,
       persistence: request.persistence,
       client,
+      model: this.resolveModel(request.model),
       threadId: conversation.kind === 'fork' ? conversation.sourceThreadId : conversation.kind === 'resume' ? conversation.threadId : null,
       turnId: null,
       reportStartupPhase: sessionState?.reportStartupPhase,
@@ -700,7 +703,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     try {
       const conversation = request.conversation ?? { kind: 'start' }
       let threadId = handle.threadId
-      const model = this.resolveModel(request.model ?? null)
+      const model = handle.model
       const reasoningEffort = request.reasoningEffort ?? 'high'
       const tools = enabledAgentTools(request.tools)
       const developerInstructions = [
@@ -820,7 +823,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         handle.client.request('config/read', { cwd: resolveHomePath(request.cwd) })
           .then(response => response?.config?.model_reasoning_summary ?? 'auto' as const)
           .catch(() => 'auto' as const),
-        this.buildTurnInput(request.prompt, [request.cwd, ...handle.skillFolders], request.imageAttachments),
+        this.buildTurnInput(handle, request),
       ])
 
       if (handle.abortController.signal.aborted) {
@@ -983,7 +986,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
   async steerSession(
     sessionId: string,
-    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'>,
+    options: CodexPrompt,
   ): Promise<RunHandle | null> {
     const handle = this.activeRuns.get(sessionId)
     if (!handle?.threadId || !handle.turnId || handle.isCompaction) return null
@@ -992,11 +995,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     const params: CodexTurnSteerParams = {
       threadId: handle.threadId,
       expectedTurnId,
-      input: await this.buildTurnInput(
-        options.prompt,
-        [handle.cwd, ...handle.skillFolders],
-        options.imageAttachments,
-      ),
+      input: await this.buildTurnInput(handle, options),
     }
 
     try {
@@ -1063,13 +1062,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   private readLiveModels(): void {
     if (this.liveModelsRead) return
     this.liveModelsRead = (async () => {
-      const models: Model[] = []
-      let cursor: string | null = null
-      do {
-        const page: CodexModelListResponse = await this.client.request('model/list', { cursor, includeHidden: false })
-        models.push(...page.data)
-        cursor = page.nextCursor
-      } while (cursor)
+      const models = await listCodexModels(this.client, false)
       this.liveModels = models
       rememberCodexModels(models)
       this.emit('models-reported')
@@ -1704,10 +1697,19 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     for (const event of normalized) this.emit('normalized', sessionId, event)
   }
 
+  private isStaleReroute(threadId: string, turnId: string | undefined, client: CodexAppServerClient): boolean {
+    const active = this.activeRuns.get(threadId)
+    if (!active) return false
+    const currentTurnId = active.turnId ?? active.startedTurnId
+    return active.client !== client || (!!currentTurnId && currentTurnId !== turnId)
+  }
+
   private isEarlierRunTurn(method: string, params: any, client: CodexAppServerClient): boolean {
     const turnId = optionalString(params?.turnId) ?? optionalString(params?.turn?.id)
+    const threadId = optionalString(params?.threadId)
+    if (method === 'model/rerouted' && threadId && this.isStaleReroute(threadId, turnId, client)) return true
     const owner = turnId ? this.turnOwners.get(turnId) : undefined
-    if (!turnId || !owner?.threadId || owner.client !== client || owner.threadId !== optionalString(params?.threadId)) return false
+    if (!turnId || !owner?.threadId || owner.client !== client || owner.threadId !== threadId) return false
     if (this.activeRuns.get(owner.threadId) === owner) return false
     if (method === 'turn/completed') {
       this.turnOwners.delete(turnId)
@@ -2122,8 +2124,11 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     return this.metadata.defaultModel
   }
 
-  private async buildTurnInput(prompt: string, folders: readonly string[], imageAttachments?: CodexImageAttachment[]): Promise<UserInput[]> {
-    const skill = await this.skillForPrompt(prompt, folders)
+  private async buildTurnInput(
+    handle: CodexRunHandle,
+    { prompt, imageAttachments, fileAttachments }: CodexPrompt,
+  ): Promise<UserInput[]> {
+    const skill = await this.skillForPrompt(prompt, [handle.cwd, ...handle.skillFolders])
     const textItem = {
       type: 'text' as const,
       text: skill ? this.codexSkillPrompt(prompt, skill.name) : prompt,
@@ -2133,9 +2138,8 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       textItem,
       ...this.imageInputItems(imageAttachments),
     ]
-    if (!skill) return input
-
-    if (skill.path) input.push({ type: 'skill', name: skill.name, path: skill.path })
+    if (fileAttachments?.length) input.push(...await codexAudioInput(handle, fileAttachments))
+    if (skill?.path) input.push({ type: 'skill', name: skill.name, path: skill.path })
     return input
   }
 

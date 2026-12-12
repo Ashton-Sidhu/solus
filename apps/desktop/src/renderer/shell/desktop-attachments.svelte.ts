@@ -102,7 +102,7 @@ export function createDesktopAttachments(
         if (files?.length) prompt.attachments.push(...files);
         return;
       }
-      const localFiles = await serverConnections.localHostApi()?.attachFiles(ctx);
+      const localFiles = await serverConnections.localHostApi()?.attachFiles();
       for (const file of localFiles ?? []) {
         try {
           const uploaded = await uploadLocalAttachments(
