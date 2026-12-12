@@ -10,6 +10,7 @@ export interface SidebarFolder {
   key: string
   project: ListProjectOption | null
   label: string
+  members: readonly SidebarSession[]
   count: number
   isOpen: boolean
   hasHiddenAttention: boolean
@@ -86,6 +87,7 @@ export function buildProjectFolders(input: ProjectFolderInput): ProjectFolderRow
         key,
         project,
         label: project?.label ?? rows[0]?.projectLabel ?? drafts[0].projectLabel,
+        members: rows,
         count: rows.length + drafts.length,
         isOpen,
         hasHiddenAttention,

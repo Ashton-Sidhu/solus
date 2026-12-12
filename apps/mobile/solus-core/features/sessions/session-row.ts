@@ -19,6 +19,12 @@ export type SessionListStatus = ThreadListV2Status
 
 export type SessionTurn = 'none' | 'active' | 'ended' | 'failed'
 
+export function isShownPullRequest(link: SessionPullRequestLink): boolean {
+  if (link.missing) return false
+  const [host, owner, repo] = link.repository.split('/')
+  return Boolean(host && owner && repo)
+}
+
 export interface SessionPlacement {
   readonly key: string
   readonly hostId: string
@@ -29,6 +35,7 @@ export interface SessionPlacement {
   readonly pinnedAt: number | null
   readonly settledAt: number | null
   readonly snoozedUntil: number | null
+  readonly hasPullRequest: boolean
   readonly hasRaisedHand: boolean
   readonly isWorking: boolean
   readonly pinOrderKey: string | null
@@ -109,7 +116,7 @@ const INPUT_FIELDS = [
 ] as const satisfies readonly (keyof RowInputs)[]
 
 const PLACEMENT_FIELDS = [
-  'folderPath', 'isListed', 'archivedAt', 'pinnedAt', 'settledAt', 'snoozedUntil', 'hasRaisedHand', 'isWorking',
+  'folderPath', 'isListed', 'archivedAt', 'pinnedAt', 'settledAt', 'snoozedUntil', 'hasPullRequest', 'hasRaisedHand', 'isWorking',
   'pinOrderKey', 'activeOrderKey', 'createdAt', 'completedAt', 'lastActivityAt',
 ] as const satisfies readonly (keyof SessionPlacement)[]
 
@@ -170,6 +177,7 @@ function placementOf(inputs: RowInputs, status: SessionListStatus, completedAt: 
     pinnedAt: inputs.pinnedAt,
     settledAt: view?.settledAt ?? state?.settledAt ?? null,
     snoozedUntil: view?.snoozedUntil ?? null,
+    hasPullRequest: (inputs.links ?? NO_LINKS).some(isShownPullRequest),
     hasRaisedHand: overridesSnooze(status, inputs.viewedAt, completedAt),
     isWorking: status === 'working' || status === 'waiting',
     pinOrderKey: view?.pinOrderKey ?? null,

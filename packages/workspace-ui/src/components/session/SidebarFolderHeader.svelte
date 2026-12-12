@@ -1,27 +1,36 @@
 <script lang="ts">
   import { ChevronRight as CaretRightIcon, Plus as PlusIcon } from "@lucide/svelte";
+  import PrChip, { prCountLabel } from "./PrChip.svelte";
   import ProjectFavicon from "../ui/ProjectFavicon.svelte";
   import type { SidebarFolder } from "./lib/sidebar-project-folders";
 
   interface Props {
     folder: SidebarFolder;
+    prCount: number;
+    isDropTarget: boolean;
+    onDrag: (event: DragEvent) => void;
+    onLeave: () => void;
     onToggle: () => void;
     onNewSession?: () => void;
     onContextMenu: (event: MouseEvent) => void;
   }
-  let { folder, onToggle, onNewSession, onContextMenu }: Props = $props();
+  let { folder, prCount, isDropTarget, onDrag, onLeave, onToggle, onNewSession, onContextMenu }: Props = $props();
 </script>
 
 <div class="mt-2 first:mt-0">
   <div
-    class="group/folder -mx-2 flex h-8 cursor-pointer items-center gap-[0.5625rem] overflow-hidden rounded-lg pr-2 pl-[0.625rem] text-foreground transition-[background] duration-150 hover:bg-[color-mix(in_oklch,var(--foreground)_3.5%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+    class="group/folder data-drop-target:bg-(--solus-accent)/10 data-drop-target:ring-1 data-drop-target:ring-(--solus-accent) -mx-2 flex h-8 cursor-pointer items-center gap-[0.5625rem] overflow-hidden rounded-lg pr-2 pl-[0.625rem] text-foreground transition-[background] duration-150 hover:bg-[color-mix(in_oklch,var(--foreground)_3.5%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+    data-drop-target={isDropTarget || undefined}
+    ondragover={onDrag}
+    ondrop={onDrag}
+    ondragleave={(event) => {
+      if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) onLeave();
+    }}
     role="treeitem"
     tabindex="0"
     aria-selected="false"
     aria-expanded={folder.isOpen}
-    aria-label={folder.hasHiddenAttention
-      ? `${folder.label}, ${folder.count} sessions, hidden sessions need attention`
-      : `${folder.label}, ${folder.count} sessions`}
+    aria-label={`${folder.label}, ${folder.count} sessions${prCount ? ", " + prCountLabel(prCount) : ""}${folder.hasHiddenAttention ? ", hidden sessions need attention" : ""}`}
     title={folder.project?.projectKey}
     data-folder-key={folder.key}
     onclick={onToggle}
@@ -35,6 +44,7 @@
   >
     <ProjectFavicon projectKey={folder.key} class="size-4 shrink-0 pointer-fine:[&_.lucide-icon]:size-[82%]" />
     <span class="min-w-0 flex-1 truncate text-left text-workspace-chrome font-medium">{folder.label}</span>
+    <PrChip sessionCount={prCount} />
     {#if !folder.isOpen}
       <span class="shrink-0 text-chrome-shelf text-muted-foreground tabular-nums">{folder.count}</span>
     {/if}

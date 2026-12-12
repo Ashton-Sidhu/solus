@@ -63,9 +63,14 @@ between that turn's start and end. Later edits stay outside that diff. A saved
 snapshot with no file changes has an empty diff. A turn without a snapshot
 has no diff.
 
+The pull request icon in a project folder or section heading counts distinct sessions with at least one pull request. It follows the links used by the session rows, including closed and merged pull requests. Two sessions linked to the same pull request count twice. One session with several links or tabs counts once. The count includes hidden rows in the current group after filters, but excludes drafts and nested sessions. It disappears at zero. Mobile shows the count on the Working, Snoozed, and Settled shelves.
+
 ## Move a session to another project
 
-Open the session menu or the command palette and choose **Move to project…**.
+Open the session menu or the command palette and choose **Move to project…**. On mobile, choose a folder in the move sheet and tap **Move session**.
+
+On desktop and web, you can also drag one session onto another folder heading in the sidebar project view. A ring marks a folder with a checkout on the session’s host. Drop the session to open **Move to project** with that checkout selected. Check the path, choose another destination if necessary, then confirm or cancel. The drop alone changes nothing.
+
 Search by project name or folder path on the session's host. Select a result
 and choose **Move session**, browse with **Choose folder**, or choose **Continue without project**
 to give the session an empty chat folder. If the current folder disappeared,

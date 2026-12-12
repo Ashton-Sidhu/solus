@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { SessionWorkspaceTarget } from "../../contexts/workspace/workspace-ui.store.svelte";
+  import { sameHostPath } from "@solus/contracts/host-path";
   import { onMount } from "svelte";
   import { Dialog } from "bits-ui";
   import { Check, Folder, FolderInput, FolderOpen, FolderPlus, Search } from "@lucide/svelte";
@@ -14,7 +16,7 @@
   import { Button } from "../ui/button";
 
   let { target, onClose }: {
-    target: { sessionId: string; serverId: string; recovery?: boolean; scratch?: boolean };
+    target: SessionWorkspaceTarget;
     onClose: () => void;
   } = $props();
 
@@ -29,17 +31,18 @@
   let browsing = $state(false);
 
   let query = $state("");
-  let selectedPath = $state<string | null>(null);
+  let selectedPath = $derived(target.destinationPath);
   const destinations = $derived(workspaceState && !target.recovery && !target.scratch
     ? workspaceDestinations(
       projectsStore.items,
       projectsStore.hosts.find((entry) => entry.serverId === target.serverId)?.hostId ?? undefined,
       foldersStore.projectsFor(target.serverId),
       workspaceState.cwd,
+      target.destinationPath,
     ) : []);
   const matches = $derived(projectDestinationSearch(query));
   const results = $derived(destinations.filter(({ name, path }) => matches(name, path)));
-  const selected = $derived(results.find(({ path }) => path === selectedPath));
+  const selected = $derived(results.find(({ path }) => selectedPath && sameHostPath(path, selectedPath)));
 
   let destinationList = $state<HTMLElement | null>(null);
 
@@ -140,13 +143,13 @@
                     class="min-h-11 overflow-y-auto rounded-lg border border-(--solus-tool-border)">
                     {#each results as destination (destination.path)}
                       <label class="relative flex min-w-0 cursor-pointer items-center gap-2.5 px-3 py-2 not-last:border-b not-last:border-(--solus-tool-border) hover:bg-[var(--wash-2)] has-checked:bg-[var(--wash-3)] has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-(--solus-accent) has-disabled:cursor-not-allowed has-disabled:opacity-60 pointer-coarse:py-2.5">
-                        <input type="radio" class="sr-only" name="move-destination" value={destination.path} bind:group={selectedPath} disabled={pending} />
+                        <input type="radio" class="sr-only" name="move-destination" value={destination.path} checked={selected === destination} onchange={() => selectedPath = destination.path} disabled={pending} />
                         <Folder size={16} class="shrink-0 text-(--solus-text-tertiary)" />
                         <span class="min-w-0 flex-1">
                           <span class="block truncate text-foreground">{destination.name}</span>
                           <span class="block truncate font-mono text-xs text-(--solus-text-tertiary)" title={destination.path}>{destination.path}</span>
                         </span>
-                        {#if selectedPath === destination.path}<Check size={16} class="shrink-0 text-primary" />{/if}
+                        {#if selected === destination}<Check size={16} class="shrink-0 text-primary" />{/if}
                       </label>
                     {:else}
                       <p class="px-3 py-3 text-xs text-(--solus-text-tertiary)" role="status">

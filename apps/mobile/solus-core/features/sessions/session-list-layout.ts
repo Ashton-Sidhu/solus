@@ -62,6 +62,7 @@ export interface SessionListShelfItem {
   readonly kind: 'working-shelf' | 'snoozed-shelf' | 'settled-shelf'
   readonly key: string
   readonly count: number
+  readonly prCount: number
   readonly isExpanded: boolean
 }
 
@@ -154,7 +155,7 @@ function sameItem(left: SessionListItem, right: SessionListItem): boolean {
   if (left.kind === 'pending') {
     return right.kind === 'pending' && left.hasLeadingDivider === right.hasLeadingDivider && left.hasTrailingDivider === right.hasTrailingDivider
   }
-  return right.kind === left.kind && left.count === right.count && left.isExpanded === right.isExpanded
+  return right.kind === left.kind && left.count === right.count && left.prCount === right.prCount && left.isExpanded === right.isExpanded
 }
 
 export class SessionListLayout {
@@ -283,8 +284,11 @@ export class SessionListLayout {
         })
       }
     }
-    const shelf = (kind: SessionListShelfItem['kind'], count: number, isExpanded: boolean) => {
-      if (count > 0) items.push({ kind, key: kind, count, isExpanded })
+    const shelf = (kind: SessionListShelfItem['kind'], members: readonly SessionPlacement[], isExpanded: boolean) => {
+      if (!members.length) return
+      const linked = new Set<string>()
+      for (const member of members) if (member.hasPullRequest) linked.add(member.sessionId)
+      items.push({ kind, key: kind, count: members.length, prCount: linked.size, isExpanded })
     }
     const isSelected = (placement: SessionPlacement) => placement.key === options.selectedKey
     let counts = { hiddenSettledCount: 0, workingCount: 0, snoozedCount: 0, settledCount: 0 }
@@ -312,11 +316,11 @@ export class SessionListLayout {
       const pagedSettled = selectedSettled === undefined ? limitedSettled : [...limitedSettled, selectedSettled]
       add(withPendingOrder(this.sort('pinned', pinned, sortPinned), 'pinned', options.pendingOrder), placement => isSettled(placement) ? 'slim' : 'card', () => false, () => true)
       add(orderedActive, () => 'card', () => false, () => false)
-      shelf('working-shelf', orderedWorking.length, options.isWorkingShelfExpanded)
+      shelf('working-shelf', orderedWorking, options.isWorkingShelfExpanded)
       add(options.isWorkingShelfExpanded ? orderedWorking : orderedWorking.filter(isSelected), () => 'card', () => false, () => false)
-      shelf('snoozed-shelf', orderedSnoozed.length, options.isSnoozedShelfExpanded)
+      shelf('snoozed-shelf', orderedSnoozed, options.isSnoozedShelfExpanded)
       add(options.isSnoozedShelfExpanded ? orderedSnoozed : orderedSnoozed.filter(isSelected), () => 'slim', () => true, () => false)
-      shelf('settled-shelf', orderedSettled.length, options.isSettledShelfExpanded)
+      shelf('settled-shelf', orderedSettled, options.isSettledShelfExpanded)
       add(options.isSettledShelfExpanded ? pagedSettled : pagedSettled.filter(isSelected), () => 'slim', () => false, () => false)
       counts = {
         hiddenSettledCount: Math.max(0, orderedSettled.length - pagedSettled.length),

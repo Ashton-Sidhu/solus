@@ -229,6 +229,7 @@ export function useSessionListView(input: SessionListViewInput) {
         return (
           <ThreadListV2WorkingShelfHeader
             count={item.count}
+            prCount={item.prCount}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
             onToggle={current.toggleWorkingShelf}
@@ -239,6 +240,7 @@ export function useSessionListView(input: SessionListViewInput) {
         return (
           <ThreadListV2SnoozedShelfHeader
             count={item.count}
+            prCount={item.prCount}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
             onToggle={current.toggleSnoozedShelf}
@@ -249,6 +251,7 @@ export function useSessionListView(input: SessionListViewInput) {
         return (
           <ThreadListV2SettledShelfHeader
             count={item.count}
+            prCount={item.prCount}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
             onToggle={current.toggleSettledShelf}

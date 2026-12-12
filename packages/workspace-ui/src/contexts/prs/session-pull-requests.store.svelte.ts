@@ -89,6 +89,10 @@ export class SessionPullRequestsStore {
     this.stateBySession.set(sessionId, keepEqual(next, held ?? next))
   }
 
+  hasLinks(sessionId: string): boolean {
+    return !!this.stateBySession.get(sessionId)?.items.length
+  }
+
   linksFor(sessionId: string | null | undefined): SessionPullRequestLink[] {
     if (!sessionId) return []
     this.rememberShown(sessionId)

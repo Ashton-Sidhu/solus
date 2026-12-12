@@ -136,7 +136,44 @@ const ARCHIVE_ACTION: MenuAction = {
     image: "archivebox",
   };
 
+function PullRequestBadge(props: { readonly mutedIcon: string } & (
+  | { readonly pr: ThreadRowPullRequest }
+  | { readonly count: number; readonly textClassName: string }
+)) {
+  const pr = "pr" in props ? props.pr : null;
+  return (
+    <>
+      <SymbolView
+        name={
+          pr?.kind === "stack"
+            ? PullRequestGlyph.stack
+            : !pr || pr.state === null
+              ? PullRequestGlyph.pullRequest
+              : pullRequestStatus({ state: pr.state, isDraft: pr.isDraft }).icon
+        }
+        size={12}
+        tintColorClassName={
+          !pr || pr.state === null || pr.isDraft
+            ? props.mutedIcon
+            : pr.state === "open"
+              ? "accent-adaptive-emerald-600-400"
+              : pr.state === "closed"
+                ? "accent-adaptive-rose-600-400"
+                : "accent-adaptive-violet-600-400"
+        }
+      />
+      <Text
+        accessibilityLabel={pr?.accessibilityLabel}
+        className={cn("font-mono text-xs", "pr" in props ? props.pr.textClassName : props.textClassName)}
+      >
+        {"pr" in props ? props.pr.label : props.count}
+      </Text>
+    </>
+  );
+}
+
 function ThreadListV2Section(props: {
+  readonly prCount?: number;
   readonly label: string;
   readonly pane?: "screen" | "sidebar";
   readonly tone?: "default" | "snoozed";
@@ -174,6 +211,15 @@ function ThreadListV2Section(props: {
           snoozed ? "bg-primary/20" : sidebarPane ? "bg-drawer-border" : "bg-border",
         )}
       />
+      {props.prCount ? (
+        <View className="flex-row items-center gap-1">
+          <PullRequestBadge
+            count={props.prCount}
+            mutedIcon={sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"}
+            textClassName={sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-tertiary"}
+          />
+        </View>
+      ) : null}
       {props.disclosure ? (
         <SymbolView
           name="chevron.down"
@@ -221,6 +267,7 @@ const ThreadListV2SectionDivider = memo(function ThreadListV2SectionDivider(prop
 });
 
 type ThreadListV2ShelfHeaderProps = {
+  readonly prCount: number;
   readonly count: number;
   readonly disabled?: boolean;
   readonly expanded: boolean;
@@ -256,8 +303,10 @@ function ThreadListV2ShelfHeader(
   const m = useMessages();
   const copy = SHELF_COPY[props.kind];
   const label = m(copy.label);
+  const count = m(copy.count, { count: props.count });
   return (
     <ThreadListV2Section
+      prCount={props.prCount}
       label={props.expanded ? label : gt("{label} ({count})", { label, count: props.count })}
       pane={props.pane}
       tone={props.kind === "snoozed" ? "snoozed" : "default"}
@@ -265,7 +314,9 @@ function ThreadListV2ShelfHeader(
         expanded: props.expanded,
         disabled: props.disabled,
         onToggle: props.onToggle,
-        accessibilityLabel: m(copy.count, { count: props.count }),
+        accessibilityLabel: props.prCount
+          ? gt("{count}, {linked, plural, one {{linked} session with a pull request} other {{linked} sessions with a pull request}}", { count, linked: props.prCount })
+          : count,
         accessibilityHint: m(props.expanded ? copy.collapse : copy.expand),
       }}
     />
@@ -1137,29 +1188,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
       onLongPress={() => undefined}
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
-      <SymbolView
-        name={
-          pr.state === null
-            ? PullRequestGlyph.pullRequest
-            : pullRequestStatus({ state: pr.state, isDraft: pr.isDraft }).icon
-        }
-        size={12}
-        tintColorClassName={
-          pr.state === null || pr.isDraft
-            ? rowAppearance.mutedIconTintClassName
-            : pr.state === "open"
-              ? "accent-adaptive-emerald-600-400"
-              : pr.state === "closed"
-                ? "accent-adaptive-rose-600-400"
-                : "accent-adaptive-violet-600-400"
-        }
-      />
-      <Text
-        accessibilityLabel={pr.accessibilityLabel}
-        className={cn("font-mono text-xs", pr.textClassName)}
-      >
-        {pr.label}
-      </Text>
+      <PullRequestBadge pr={pr} mutedIcon={rowAppearance.mutedIconTintClassName} />
     </Pressable>
   ) : null;
   const rowItemContent: ThreadRowItemContent = {
@@ -1651,35 +1680,7 @@ export function threadRowItemNode(
       ) : null;
     case "pullRequest": {
       if (!pr) return null;
-      const badge = (
-        <>
-          <SymbolView
-            name={
-              pr.kind === "stack"
-                ? PullRequestGlyph.stack
-                : pr.state === null
-                  ? PullRequestGlyph.pullRequest
-                  : pullRequestStatus({ state: pr.state, isDraft: pr.isDraft }).icon
-            }
-            size={12}
-            tintColorClassName={
-              pr.state === null || pr.isDraft
-                ? tone.mutedIcon
-                : pr.state === "open"
-                  ? "accent-adaptive-emerald-600-400"
-                  : pr.state === "closed"
-                    ? "accent-adaptive-rose-600-400"
-                    : "accent-adaptive-violet-600-400"
-            }
-          />
-          <Text
-            accessibilityLabel={pr.accessibilityLabel}
-            className={cn("font-mono text-xs", pr.textClassName)}
-          >
-            {pr.label}
-          </Text>
-        </>
-      );
+      const badge = <PullRequestBadge pr={pr} mutedIcon={tone.mutedIcon} />;
       return content.pullRequestAction ? (
         <Pressable
           className="-m-2.5 flex-row items-center gap-1 p-2.5"
