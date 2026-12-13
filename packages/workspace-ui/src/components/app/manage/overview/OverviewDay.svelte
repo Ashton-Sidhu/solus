@@ -5,6 +5,7 @@
   import { Button } from "../../../ui/button";
   import { appTime } from "../../lib/app-view";
   import { failureRateText, hourBarLabel, hourBars, hourSpanStartLabel } from "../lib/overview";
+  import { loadingMetrics } from "./OverviewSkeleton.svelte";
 
   interface Props {
     serverId: string;
@@ -90,6 +91,8 @@
       <Button size="sm" variant="outline" class="text-workspace-chrome" onclick={() => void appsStore.metrics.load(serverId, app.id)}>Try again</Button>
     </div>
   {:else}
-    <p class="m-0 text-sm text-(--solus-text-tertiary)">Reading…</p>
+    <div class="flex flex-col gap-3.5" role="status" aria-busy="true" aria-label="Loading metrics">
+      {@render loadingMetrics(app.calls24h > 0)}
+    </div>
   {/if}
 </section>

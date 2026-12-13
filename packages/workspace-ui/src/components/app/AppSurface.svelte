@@ -28,6 +28,7 @@
   import { accountStore } from "../../contexts/account/account.store.svelte";
   import AppViewStack from "./AppViewStack.svelte";
   import AppManageToggle from "./AppManageToggle.svelte";
+  import AppManageSkeleton from "./manage/AppManageSkeleton.svelte";
   import { manageSectionOf } from "./lib/app-manage";
   import {
     APP_HOST_GONE_TEXT,
@@ -315,7 +316,7 @@
         {/snippet}
         {#snippet manageContent()}
           {#await import("./manage/AppManagePage.svelte")}
-            <ContentSkeleton label="Loading the Manage page" />
+            <AppManageSkeleton {app} {section} />
           {:then manageModule}
             {@const AppManagePage = manageModule.default}
             <AppManagePage
@@ -353,6 +354,8 @@
           <button type="button" class={PAGE_SECONDARY_BTN} onclick={retry}>Try again</button>
         {/snippet}
       </PageEmpty>
+    {:else if view === "manage"}
+      <AppManageSkeleton {app} {section} />
     {:else}
       <ContentSkeleton label="Loading app" preview />
     {/if}
