@@ -8,7 +8,7 @@ The shortcut requires an open pull request from another author, permission to ap
 
 ## Update a review guide
 
-A dot on **More pull request actions** means the review guide is out of date. Select **Regenerate review guide** to update it. If you can only open the saved guide, **Open review guide** shows the **Outdated** label instead.
+Open **More pull request actions**. If **Regenerate review guide** shows **Outdated**, select it to update the guide. If you can only open the saved guide, the **Outdated** label appears beside **Open review guide**.
 
 On a phone or tablet, open **Guide** and select **Rewrite guide**.
 

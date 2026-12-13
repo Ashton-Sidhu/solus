@@ -168,10 +168,7 @@
 </script>
 
 {#snippet outdatedLabel()}
-  <span class="ml-auto inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-    <span class="size-[5px] rounded-full bg-primary" aria-hidden="true"></span>
-    Outdated
-  </span>
+  <span class="ml-auto shrink-0 text-xs text-muted-foreground">Outdated</span>
 {/snippet}
 
 <div
@@ -200,7 +197,7 @@
           bind:ref={triggerEl}
           variant="ghost"
           size={inHeader ? "icon-sm" : "icon-xs"}
-          class="relative cursor-pointer {inHeader ? PAGE_PILL_ICON_BTN : PAGE_SOFT_ICON_BTN}"
+          class="cursor-pointer {inHeader ? PAGE_PILL_ICON_BTN : PAGE_SOFT_ICON_BTN}"
           aria-label={showOutdatedGuide
             ? "More pull request actions — guide is outdated"
             : "More pull request actions"}
@@ -208,16 +205,10 @@
           aria-expanded={open}
         >
           <DotsThreeIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
-          {#if showOutdatedGuide}
-            <span
-              class="absolute top-[3px] right-[3px] size-[5px] rounded-full bg-primary"
-              aria-hidden="true"
-            ></span>
-          {/if}
         </Button>
       {/snippet}
     </Tooltip.Trigger>
-    <Tooltip.Content side="bottom" value={showOutdatedGuide ? "More actions · Guide is outdated" : "More actions"} />
+    <Tooltip.Content side="bottom" value={showOutdatedGuide ? "More actions — guide is outdated" : "More actions"} />
   </Tooltip.Root>
 </div>
 
