@@ -90,6 +90,15 @@ export function usePullRequestList(input: {
     const state = states[index];
     return state?.kind === "failed" ? [{ hostId, error: state.error, shown: state.value !== null }] : [];
   });
+  const hasPage = listings.some(({ hostId, listing }) =>
+    listing?.projects.some(
+      (project) =>
+        project.kind === "page" &&
+        (!controls.projectPath || controls.projectPath === project.projectPath) &&
+        (!foldersByHost || foldersByHost.get(hostId)?.includes(project.projectPath)),
+    ),
+  );
+  const listFailure = hasPage ? undefined : failures.find((failure) => !failure.shown);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<{ readonly keys: string; readonly error: Error } | null>(null);
   const keysJoined = keys.join("\n");
@@ -124,7 +133,9 @@ export function usePullRequestList(input: {
     shownRows,
     folders,
     notices,
-    failures,
+    failures: failures.filter((failure) => failure !== listFailure && failure.error !== loadMoreError),
+    listFailure,
+    hasPage,
     isPending: rows.length === 0 && states.some((state) => state.kind === "loading" || state.kind === "idle"),
     hasMore: continuable.length > 0,
     loadingMore,
