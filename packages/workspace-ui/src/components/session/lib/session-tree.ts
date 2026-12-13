@@ -104,7 +104,7 @@ export function nestedRequestMark(
   return null
 }
 
-export function revealSessionGroup(group: HTMLElement): void {
+export function revealSessionGroup(group: HTMLElement, smooth: boolean): void {
   const parent = group.parentElement
   if (!parent) return
   let viewport = parent.parentElement
@@ -112,9 +112,12 @@ export function revealSessionGroup(group: HTMLElement): void {
   while (viewport && !['auto', 'scroll'].includes(getComputedStyle(viewport).overflowY)) viewport = viewport.parentElement
   if (!viewport) return
   const bounds = viewport.getBoundingClientRect()
-  const preview = group.children[Math.min(group.childElementCount, 3) - 1]
+  const rows = group.querySelectorAll('[data-nested-session]')
+  const preview = rows[Math.min(rows.length, 3) - 1]
   if (!preview) return
   const overflow = preview.getBoundingClientRect().bottom - bounds.bottom + 4
   const room = parent.getBoundingClientRect().top - bounds.top
-  if (overflow > 0 && room > 0) viewport.scrollTop += Math.min(overflow, room)
+  if (overflow > 0 && room > 0) {
+    viewport.scrollBy({ top: Math.min(overflow, room), behavior: smooth ? 'smooth' : 'instant' })
+  }
 }
