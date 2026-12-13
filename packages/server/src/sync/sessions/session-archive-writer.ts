@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdtemp, rm, stat } from 'node:fs/promises'
@@ -82,7 +83,7 @@ const pendingTurnSchema = z.object({
   partial: z.boolean(),
   endedAt: z.number(),
   model: z.string().optional(),
-  reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']).optional(),
+  reasoningEffort: reasoningEffortSchema.optional(),
   permissionMode: z.enum(['supervised', 'accept-edits', 'auto', 'full-access', 'plan']).optional(),
   title: z.string().nullable().optional(),
   startedBy: sessionStarterSchema.nullable().optional(),

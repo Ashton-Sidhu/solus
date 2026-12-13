@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from './reasoning-effort'
 import { z } from 'zod'
 import type { AgentId, Attachment, ModelConfig, PromptOptions, QueuedPromptSnapshot } from './types'
 import { agentIdSchema } from './types'
@@ -44,7 +45,7 @@ export const queueAttachmentSchema: z.ZodType<QueueAttachment> = z.object({
 }).refine((attachment) => !!attachment.hostPath || attachment.type === 'image' && !!attachment.dataUrl, 'An attachment needs a host path or image data.')
 
 const modelConfigSchema: z.ZodType<ModelConfig> = z.object({
-  modelId: z.string().nullable(), reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']),
+  modelId: z.string().nullable(), reasoningEffort: reasoningEffortSchema,
   contextWindow: z.number().int().positive().nullable(), fastMode: z.boolean(),
 })
 const revision = { queueId: z.string().min(1), revision: z.number().int().nonnegative() }

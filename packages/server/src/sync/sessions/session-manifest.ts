@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { z } from 'zod'
 import { sessionStarterSchema } from '@solus/contracts/session-starter'
 
@@ -89,7 +90,7 @@ export const sessionManifestSchema = z.object({
   session: z.object({
     id: z.string(), organizationId: z.string(),
     title: z.string().nullable().optional(), model: z.string().nullable().optional(),
-    reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']).nullable().optional(),
+    reasoningEffort: reasoningEffortSchema.nullable().optional(),
     permissionMode: z.enum(['supervised', 'accept-edits', 'auto', 'full-access', 'plan']).nullable().optional(),
     startedBy: sessionStarterSchema.nullable().optional(), parentSessionId: z.string().nullable().optional(),
     rootSessionId: z.string().nullable().optional(),

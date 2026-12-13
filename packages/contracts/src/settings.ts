@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from './reasoning-effort'
 import { prSavedViewsSchema } from './pr-views'
 
 
@@ -105,8 +106,7 @@ export function isFontPreset(key: FontPreferenceKey, value: string): boolean {
   return FONT_PRESETS[key].some((preset) => preset === value)
 }
 
-const REASONING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'] as const satisfies readonly ReasoningEffort[]
-export const reasoningEffortSchema = z.enum(REASONING_EFFORTS)
+export { reasoningEffortSchema }
 export const permissionModeSchema = z.enum(PERMISSION_MODES)
 export const MAX_INSTRUCTIONS = 20_000
 const MAX_MODEL_ID = 200

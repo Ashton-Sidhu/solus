@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { enforce, hostPolicies } from '../../../host/policy/host-policy-store'
 import { LOCAL_ORGANIZATION_ID } from '../../../host/machine-kind'
 import { organizationOfSession } from '../../../data/sessions/session-records'
@@ -30,12 +31,6 @@ import { foreignTaskLinksFor } from '../../../data/tasks/foreign-tasks'
 import { resolveAutomationCwd } from '../../automations/automation-cwd'
 
 const log = createLogger('automations', 'automation-tools.ts')
-
-
-const REASONING_VALUES = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'] as const
-
-
-
 
 const triggerSchema = z
   .object({
@@ -70,7 +65,7 @@ function manageFields(actions: readonly [AutomationToolAction, ...AutomationTool
     use_worktree: z.boolean().optional().describe('True: each run makes an isolated worktree from cwd. Defaults to false.'),
     agent_provider: z.enum(SESSION_AGENT_IDS).optional().describe("Which agent runs it. Defaults to 'claude-code'."),
     model_id: z.string().nullable().optional().describe('Omit or null for the default model.'),
-    reasoning_effort: z.enum(REASONING_VALUES).optional().describe("Defaults to 'medium'."),
+    reasoning_effort: reasoningEffortSchema.optional().describe("Defaults to 'medium'."),
     enabled: z.boolean().optional().describe('Defaults to true.'),
     archived: z.boolean().optional().describe('update: true stops future checks and keeps history until the host retention period expires. False restores it as paused.'),
     trigger: triggerSchema.optional(),
@@ -102,7 +97,7 @@ const READ_DESC =
 
 
 function reasoning(value: ReasoningEffort | undefined, fallback: ReasoningEffort): ReasoningEffort {
-  return value && REASONING_VALUES.some((candidate) => candidate === value) ? value : fallback
+  return value && reasoningEffortSchema.safeParse(value).success ? value : fallback
 }
 
 function agentProvider(value: AgentId | undefined, fallback: AgentId): AgentId {

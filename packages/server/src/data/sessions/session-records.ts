@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { basename } from 'node:path'
 import { sql, type SQL } from 'drizzle-orm'
 import { announceWorkspaceThread, provisionWorkspaceThread, resolveSessionLineageById, workspaceThreadWasMoved } from './session-lineage'
@@ -41,7 +42,6 @@ import { sessionTranscripts, sessionTurnDiffs } from './transcript-schema'
 
 const statusSchema = z.enum(['idle', 'running', 'interrupted'])
 const publicationSchema = z.enum(['local', 'published'])
-const reasoningEffortSchema = z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'])
 const recordRowSchema = z.object({
   session_id: z.string(),
   organization_id: z.string(),

@@ -1,8 +1,9 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { AgentTool } from './agent-tool'
 import {
-  ATTACHMENTS_FIELD, HOST_FIELD, REASONING_VALUES, REQUEST_ID_FIELD, WAIT_FIELD,
+  ATTACHMENTS_FIELD, HOST_FIELD, REQUEST_ID_FIELD, WAIT_FIELD,
   attachTo, clientReadNote, getSessionController, getSessionOrchestration, listAgentTargets, outcomeNote, reachCallerOf, refusalOf, remoteAgentTargets, connectRemoteHost, sessionLink, waitedBlock,
   type SessionToolDeps, type SessionToolResult,
 } from './session-tools'
@@ -58,8 +59,7 @@ const sessionFields = {
     .min(1)
     .optional()
     .describe('Model id. With no provider or model: the worker model if set, else yours; the fallback model while that provider is out of usage.'),
-  reasoning_effort: z
-    .enum(REASONING_VALUES)
+  reasoning_effort: reasoningEffortSchema
     .optional()
     .describe("Reasoning effort. Defaults to the model's default level."),
   permission_mode: z.enum(PERMISSION_MODES).optional(),

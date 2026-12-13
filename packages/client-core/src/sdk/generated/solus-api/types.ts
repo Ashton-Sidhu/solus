@@ -1519,6 +1519,7 @@ export const sessionReasoningEffort = {
   xhigh: 'xhigh',
   max: 'max',
   ultra: 'ultra',
+  persistent: 'persistent',
   ultracode: 'ultracode',
 } as const;
 

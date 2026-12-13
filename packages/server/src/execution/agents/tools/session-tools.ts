@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { z } from 'zod'
 import { createLogger } from '../../../logger'
 import type { AgentTool } from './agent-tool'
@@ -33,9 +34,6 @@ import type { AwaitedTasksResult } from '../../sessions/background-work'
 import { messageItemId, readTimeline, type TimelineRequest } from './session-timeline'
 
 const log = createLogger('sessions', 'session-tools.ts')
-
-
-export const REASONING_VALUES = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'] as const
 
 const AGENT_PROVIDER_VALUES = ['claude-code', 'codex'] as const
 
@@ -206,7 +204,7 @@ const sendSessionFields = {
   agent_provider: z.enum(AGENT_PROVIDER_VALUES).optional()
     .describe("Run this message on another provider; the session hands off with its context. Only when the user asks."),
   model_id: z.string().trim().min(1).optional().describe("Run this message on this model. Omit to keep the session's."),
-  reasoning_effort: z.enum(REASONING_VALUES).optional().describe("Reasoning for this message. Omit to keep the session's."),
+  reasoning_effort: reasoningEffortSchema.optional().describe("Reasoning for this message. Omit to keep the session's."),
   release_rate_limit: z
     .boolean()
     .default(false)

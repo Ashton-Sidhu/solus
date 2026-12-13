@@ -5573,6 +5573,7 @@
                   "xhigh",
                   "max",
                   "ultra",
+                  "persistent",
                   "ultracode"
                 ]
               },

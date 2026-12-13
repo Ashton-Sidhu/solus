@@ -122,7 +122,7 @@
     "gpt-6.3-astra": {
       "label": "Gpt 6.3 Astra",
       "isDefault": true,
-      "reasoningLevels": ["low", "medium", "high", "xhigh", "max", "ultra"],
+      "reasoningLevels": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
       "defaultReasoningEffort": "high",
       "supportsFastMode": true,
       "contextWindows": [272000],

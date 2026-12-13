@@ -9985,6 +9985,14 @@
                     "solus_theme_read",
                     "solus_theme_update",
                     "browser_status",
+                    "browser_bookmarks",
+                    "browser_find",
+                    "browser_capabilities",
+                    "browser_history",
+                    "browser_tabs",
+                    "browser_downloads",
+                    "browser_profiles",
+                    "browser_permissions",
                     "browser_open",
                     "browser_close",
                     "browser_navigate",
@@ -10947,6 +10955,7 @@
           "xhigh",
           "max",
           "ultra",
+          "persistent",
           "ultracode"
         ]
       },

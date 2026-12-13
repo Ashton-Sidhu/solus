@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { cutText } from '@solus/contracts/text-cut'
 import { MODEL_PROFILES, REASONING_EFFORT_LABELS, modelLabelFor, type AgentId, type Message } from '@solus/contracts/types'
 import type { DotMarkName } from '@solus/client-core/dot-marks'
@@ -5,7 +6,6 @@ import { liveToolStep } from './activity-summary'
 import { subagentDotMark } from './agent-link'
 import { intentInProgress } from './activity-phrase'
 import { parseSubagentInput, subagentTitle } from '@solus/contracts/subagent-input'
-import { z } from 'zod'
 
 
 export type SubagentRowState = 'running' | 'done' | 'failed'
@@ -33,7 +33,6 @@ export interface SubagentLiveStep {
   target: string
 }
 
-const reasoningEffortSchema = z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'])
 
 export function subagentState(message: Message): SubagentRowState {
   if (message.toolStatus === 'running') return 'running'

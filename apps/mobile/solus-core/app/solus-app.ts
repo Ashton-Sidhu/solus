@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { MobileSessionCache } from "../features/threads/session-cache"
 import { z } from 'zod'
 import { SendOutbox } from '@solus/client-core/send-outbox'
@@ -134,7 +135,7 @@ const lastRouteSchema = z.object({
     projectPath: z.string(),
     cwd: z.string().nullable(),
     model: z.string().nullable(),
-    reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']).nullable(),
+    reasoningEffort: reasoningEffortSchema.nullable(),
     title: z.string().nullable(),
     customTitle: z.string().nullable(),
     projectRoot: z.string().nullable().optional(),

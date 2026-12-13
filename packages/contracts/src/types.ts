@@ -1,3 +1,4 @@
+import { reasoningEffortSchema, type ReasoningEffort } from './reasoning-effort'
 import type { ProviderStartup } from './provider-startup'
 import type { QueueEntryDetails, QueueAttachment, QueuedComposer } from './session-queue'
 import type { SessionSearchReason, SessionSearchTarget } from './session-search'
@@ -333,7 +334,7 @@ export interface PermissionOption {
 }
 
 
-export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'ultracode'
+export { reasoningEffortSchema, type ReasoningEffort }
 
 export const REASONING_EFFORT_LABELS = {
   none: 'None',
@@ -343,6 +344,7 @@ export const REASONING_EFFORT_LABELS = {
   xhigh: 'Extra High',
   max: 'Max',
   ultra: 'Ultra',
+  persistent: 'Persistent',
   ultracode: 'Ultra Code'
 } satisfies Record<ReasoningEffort, string>
 
@@ -426,7 +428,6 @@ export interface ModelProfile {
   defaultContextWindow: number
 }
 
-export const reasoningEffortSchema = z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'])
 const modelProfileSchema = z.object({
   label: z.string(),
   isDefault: z.boolean().optional(),

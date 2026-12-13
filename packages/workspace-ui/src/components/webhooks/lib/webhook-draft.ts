@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import {
   SECRET_SCHEMES,
   WEBHOOK_MAX_ACTIONS,
@@ -86,7 +87,7 @@ export type DraftResult<T> = { ok: true; value: T } | { ok: false; error: string
 
 export const FILTER_OPS: readonly FilterOp[] = ['equals', 'notEquals', 'in', 'exists']
 export const SCHEMES: readonly WebhookVerificationScheme[] = ['hmac', 'public_key', 'token', 'jwt', 'standard_webhooks', 'none']
-export const REASONING_EFFORTS: readonly ReasoningEffort[] = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']
+export const REASONING_EFFORTS: readonly ReasoningEffort[] = reasoningEffortSchema.options
 export const HMAC_ALGORITHMS = ['sha256', 'sha1', 'sha512'] as const
 export const PUBLIC_KEY_ALGORITHMS = ['ed25519', 'ecdsa-p256'] as const
 export const UNVERIFIED_WARNING = 'No verification. Anyone with this URL can start agent work.'

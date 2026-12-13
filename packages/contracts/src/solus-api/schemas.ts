@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '../reasoning-effort'
 import { z } from 'zod'
 import {
   NOTIFICATION_COUNT_CAP, NOTIFICATION_EVENTS_KEPT, NOTIFICATION_PAGE_MAX, solusNotificationSchema, subjectEventSchema,
@@ -255,7 +256,7 @@ export const workspaceSessionSchema = z.object({
   status: z.enum(['idle', 'running', 'interrupted']),
   execution: workspaceSessionExecutionSchema.optional(),
   model: nullableText(256),
-  reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']).nullable(),
+  reasoningEffort: reasoningEffortSchema.nullable(),
   publication: z.enum(['local', 'published']),
   size: count,
   runnerHostId: workspaceIdSchema.nullable().meta({ description: 'The host that runs the session.' }),

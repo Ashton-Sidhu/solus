@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { sql } from 'drizzle-orm'
@@ -33,7 +34,6 @@ const log = createLogger('automations', 'automations-store.ts')
 const MAX_RUNS_PER_AUTOMATION = 50
 const MAX_RUN_OUTPUT_CHARS = 20_000
 
-const reasoningEffortSchema = z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'])
 const runStatusSchema = z.enum(['skipped', 'running', 'succeeded', 'failed', 'cancelled'])
 const automationTriggerSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('manual') }),

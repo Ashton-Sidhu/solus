@@ -1,6 +1,5 @@
+import { reasoningEffortSchema } from './reasoning-effort'
 import { z } from 'zod'
-
-const effortSchema = z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'])
 
 export const instanceProviderSchema = z.enum(['claude-code', 'codex', 'antigravity'])
 export type InstanceProvider = z.infer<typeof instanceProviderSchema>
@@ -20,8 +19,8 @@ export const instanceEnvironmentSchema = z.object({
 export const customProviderModelSchema = z.object({
   id: z.string().trim().min(1).max(200),
   label: z.string().trim().min(1).max(200),
-  reasoningLevels: z.array(effortSchema).min(1).max(16),
-  defaultReasoningEffort: effortSchema,
+  reasoningLevels: z.array(reasoningEffortSchema).min(1).max(16),
+  defaultReasoningEffort: reasoningEffortSchema,
   contextWindows: z.array(z.number().int().positive().max(100_000_000)).min(1).max(16),
   defaultContextWindow: z.number().int().positive().max(100_000_000),
   supportsFastMode: z.boolean(),
