@@ -208,7 +208,6 @@
   const topInset = $derived(reservesBandRoom ? CONVERSATION_BREADCRUMB_OFFSET : 0);
   let stripMenu = $state<{ tabId: string; x: number; y: number } | null>(null);
 
-  let hovered = $state(false);
   async function jumpToHistory(target: SessionSearchTarget, wanted: () => boolean) {
     const current = sess;
     if (!current || !wanted()) return "stale";
@@ -495,11 +494,7 @@
 {#if tab && showsCloudPane}
   {#if cloudRead?.view}<SessionCloudRead {tabId} view={cloudRead.view} placement="pane" awayHostId={isHostAway && !hasNoMachine ? sessionHostId : null} />{:else if waitingForHistory}<ConversationLoading />{:else}<div class="h-full"></div>{/if}
 {:else if tab && sess}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
-    onmouseenter={() => (hovered = true)}
-    onmouseleave={() => (hovered = false)}
     class="flex h-full min-h-0 flex-col [anchor-name:--solus-conversation] [anchor-scope:--solus-conversation]"
     data-slot="conversation"
     aria-busy={waitingForHistory || arrival.pending}

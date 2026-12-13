@@ -24,7 +24,7 @@
 
   $effect.pre(() => {
     const keys = turns.map((turn) => turn.id);
-    untrack(() => virtualizer.setKeys(keys, turns.map(estimateTurnHeight)));
+    untrack(() => virtualizer.setKeys(keys, (index) => estimateTurnHeight(turns[index])));
   });
   $effect(() => {
     const scroll = scrollElement;

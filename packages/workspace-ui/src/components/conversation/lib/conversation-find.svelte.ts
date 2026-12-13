@@ -6,6 +6,7 @@ import {
   indexOfConversationMatch,
   stepConversationMatch,
   type ConversationFindMatch,
+  type MessageMatches,
   type VisibleMatchCount,
 } from "./find";
 import { ConversationFindHighlighter } from "./find-highlight";
@@ -25,14 +26,27 @@ export class ConversationFind {
   private readonly reveal: (match: ConversationFindMatch, wanted: () => boolean) => Promise<string | null>;
   private navigation = 0;
 
-  readonly matches = $derived.by(() => {
-    const earlier = this.earlier.flatMap(({ target, occurrences }, index) => {
-      const messageId = `history-find:${index}`;
-      return Array.from({ length: this.earlierVisibleCounts.get(messageId) ?? occurrences },
-        (_, occurrence) => ({ messageId, occurrence, target }));
-    });
-    return [...earlier, ...findConversationMatches(this.includeDetached ? this.visibleMessages() : this.messages(), this.query, this.visibleCounts)];
+  private readonly messagesById = $derived.by(() => {
+    const byId = new Map<string, Message>();
+    for (const message of this.visibleMessages()) byId.set(message.id, message);
+    return byId;
   });
+
+  private readonly earlierMatches = $derived.by(() => {
+    const groups: MessageMatches[] = [];
+    for (const [index, hit] of this.earlier.entries()) {
+      const messageId = `history-find:${index}`;
+      const count = this.earlierVisibleCounts.get(messageId) ?? hit.occurrences;
+      if (count) groups.push({ messageId, count, target: hit.target });
+    }
+    return groups;
+  });
+
+  readonly matches = $derived.by(() => {
+    const local = findConversationMatches(this.includeDetached ? this.visibleMessages() : this.messages(), this.query, this.visibleCounts);
+    return this.earlierMatches.length ? this.earlierMatches.concat(local) : local;
+  });
+  readonly total = $derived(this.matches.reduce((sum, group) => sum + group.count, 0));
   readonly position = $derived.by(
     () => indexOfConversationMatch(this.matches, this.selected) + 1,
   );
@@ -75,7 +89,7 @@ export class ConversationFind {
     const navigation = ++this.navigation;
     const wanted = () => this.isCurrent(navigation);
     let target = stepConversationMatch(this.matches, this.messages(), this.selected, direction);
-    for (let attempts = this.matches.length; target && attempts > 0; attempts--) {
+    for (let attempts = this.matches.length + 1; target && attempts > 0; attempts--) {
       const candidates = this.matches;
       this.selected = target;
       const messageId = await this.reveal(target, wanted);
@@ -84,8 +98,8 @@ export class ConversationFind {
       const visible = messageId ? this.highlighter.visibleCounts.get(messageId) : 0;
       if (target.target && visible !== undefined) this.earlierVisibleCounts.set(target.messageId, visible);
       if (messageId && indexOfConversationMatch(this.matches, target) !== -1) return;
-      const position = indexOfConversationMatch(candidates, target);
-      const next = candidates.at((position + direction) % candidates.length);
+      const skipMessage = !messageId || visible === 0;
+      const next = stepConversationMatch(skipMessage ? candidates : this.matches, this.messages(), target, direction, skipMessage);
       target = next && indexOfConversationMatch(this.matches, next) !== -1 ? next
         : stepConversationMatch(this.matches, this.messages(), target, direction);
     }
@@ -118,9 +132,8 @@ export class ConversationFind {
 
   private recordVisibleCounts() {
     if (this.highlighter.visibleCounts.size === 0) return;
-    const contentById = new Map(this.visibleMessages().map((message) => [message.id, message.content]));
     for (const [messageId, count] of this.highlighter.visibleCounts) {
-      const content = contentById.get(messageId);
+      const content = this.messagesById.get(messageId)?.content;
       if (content === undefined) continue;
       const known = this.visibleCounts.get(messageId);
       if (known?.content === content && known.count === count) continue;

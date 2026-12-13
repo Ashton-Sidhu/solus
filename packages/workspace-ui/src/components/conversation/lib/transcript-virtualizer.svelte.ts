@@ -19,7 +19,7 @@ export class TranscriptVirtualizer {
   private scroll: HTMLElement | null = null
   private content: HTMLElement | null = null
   private observer: ResizeObserver | null = null
-  private nodes = new Map<HTMLElement, string>()
+  private nodes = new Map<Element, string>()
   private frame = 0
   private origin = 0
   private anchor: ScrollAnchor | null = null
@@ -63,20 +63,12 @@ export class TranscriptVirtualizer {
         }
         return
       }
-      if (this.paintPending) {
-        if (changed) {
-          this.geometry.rebuild()
-          this.revision++
-        }
-        this.holdAnchor(arrived)
-        return
-      }
       if (changed) {
         this.geometry.rebuild()
         this.revision++
       }
       this.holdAnchor(arrived)
-      this.refresh()
+      if (!this.paintPending) this.refresh()
     })
     for (const node of this.nodes.keys()) this.observer.observe(node)
     this.observer.observe(scroll)
@@ -111,12 +103,12 @@ export class TranscriptVirtualizer {
     }
   }
 
-  setKeys(keys: string[], estimates?: readonly number[]): void {
+  setKeys(keys: string[], estimateAt: (index: number) => number): void {
     if (keys.length === this.geometry.keys.length && keys.every((key, index) => key === this.geometry.keys[index])) return
     if (!this.geometry.keys.length && keys.length && this.openingPosition() === null) this.isOpeningAtEnd = true
     const anchorKey = this.anchorKey()
     const before = anchorKey === undefined ? undefined : this.geometry.top(anchorKey)
-    this.geometry.setKeys(keys, estimates)
+    this.geometry.setKeys(keys, estimateAt)
     const after = anchorKey === undefined ? undefined : this.geometry.top(anchorKey)
     if (before !== undefined && after !== undefined) this.pendingShift += after - before
     this.revision++
@@ -145,19 +137,8 @@ export class TranscriptVirtualizer {
 
   rendered(): void {
     if (!this.scroll) return
-    let changed = false
-    let arrived = false
-    for (const [node, key] of this.nodes) {
-      const isFirst = !this.geometry.isMeasured(key)
-      const rowChanged = this.geometry.measure(key, node.getBoundingClientRect().height)
-      changed = rowChanged || changed
-      arrived = (isFirst && rowChanged) || arrived
-    }
-    if (changed) this.geometry.rebuild()
-    if (this.paintPending) {
-      if (changed) this.revision++
-      return
-    }
+    if (this.paintPending) return
+    const arrived = this.measureNewRows()
     const keysMoved = this.pendingShift !== 0
     this.pendingShift = 0
     if (this.isOpeningAtEnd) {
@@ -166,16 +147,26 @@ export class TranscriptVirtualizer {
       if (this.coversViewport()) {
         this.isOpeningAtEnd = false
         this.growAfterPaint()
-        if (changed) this.revision++
         return
       }
-      if (changed) this.revision++
       this.rangeFromLastRead()
       return
     }
-    if (changed) this.revision++
     this.holdAnchor(keysMoved || arrived)
     this.refresh()
+  }
+
+  private measureNewRows(): boolean {
+    let changed = false
+    for (const [node, key] of this.nodes) {
+      if (this.geometry.isMeasured(key)) continue
+      if (this.geometry.measure(key, node.getBoundingClientRect().height)) changed = true
+    }
+    if (changed) {
+      this.geometry.rebuild()
+      this.revision++
+    }
+    return changed
   }
 
   private growAfterPaint(): void {
@@ -246,7 +237,7 @@ export class TranscriptVirtualizer {
     const viewportTop = this.scroll.getBoundingClientRect().top
     const find = (parent: Element): Element | null => {
       for (const child of parent.children) {
-        if (parent === this.content && !this.nodes.has(child as HTMLElement)) continue
+        if (parent === this.content && !this.nodes.has(child)) continue
         const rect = child.getBoundingClientRect()
         if (!(rect.bottom > viewportTop)) continue
         if (rect.top >= viewportTop || !child.children.length) return child
@@ -271,26 +262,36 @@ export class TranscriptVirtualizer {
   }
 
   private refresh(): void {
-    if (!this.scroll || !this.content || this.scroll.clientHeight === 0) return
-    this.origin = this.content.getBoundingClientRect().top - this.scroll.getBoundingClientRect().top + this.scroll.scrollTop
-    this.metrics = { scrollTop: this.scroll.scrollTop, clientHeight: this.scroll.clientHeight }
-    const next = this.desiredRange(this.scroll.scrollTop, this.scroll.clientHeight)
+    if (!this.scroll || !this.content) return
+    const { clientHeight, scrollTop } = this.scroll
+    if (!clientHeight) return
+    this.origin = this.content.getBoundingClientRect().top - this.scroll.getBoundingClientRect().top + scrollTop
+    this.metrics = { scrollTop, clientHeight }
+    const next = this.desiredRange(scrollTop, clientHeight)
+    this.updatePinnedKeys(this.content, next)
+    const current = this.range
+    if (next.start !== current.start || next.end !== current.end
+      || next.before !== current.before || next.after !== current.after) this.range = next
+    if (!this.pendingShift) this.anchor = this.isOpeningAtEnd || this.followingEnd() ? null : this.pickAnchor()
+  }
+
+  private updatePinnedKeys(content: HTMLElement, next: TranscriptRange): void {
     const keyFor = (node: Node | null): string | undefined => {
       const element = node instanceof HTMLElement ? node : node?.parentElement
       return element?.closest<HTMLElement>('[data-transcript-turn-id]')?.dataset.transcriptTurnId
     }
-    const pins = new Set<string>(this.keptRows(this.content.ownerDocument).filter((key) => this.geometry.top(key) !== undefined))
-    if (this.content.contains(this.content.ownerDocument.activeElement)) {
-      const key = keyFor(this.content.ownerDocument.activeElement)
+    const pins = new Set<string>(this.keptRows(content.ownerDocument).filter((key) => this.geometry.top(key) !== undefined))
+    if (content.contains(content.ownerDocument.activeElement)) {
+      const key = keyFor(content.ownerDocument.activeElement)
       if (key) pins.add(key)
     }
-    const selection = this.content.ownerDocument.getSelection()
+    const selection = content.ownerDocument.getSelection()
     if (selection && !selection.isCollapsed &&
-      (this.content.contains(selection.anchorNode) || this.content.contains(selection.focusNode))) {
+      (content.contains(selection.anchorNode) || content.contains(selection.focusNode))) {
       const anchor = keyFor(selection.anchorNode)
       const focus = keyFor(selection.focusNode)
-      const start = anchor ? this.geometry.keys.indexOf(anchor) : next.start
-      const end = focus ? this.geometry.keys.indexOf(focus) : next.end - 1
+      const start = anchor ? this.geometry.indexOf(anchor) : next.start
+      const end = focus ? this.geometry.indexOf(focus) : next.end - 1
       for (let index = Math.max(0, Math.min(start, end)); index <= Math.max(start, end); index++) {
         const key = this.geometry.keys[index]
         if (key) pins.add(key)
@@ -302,10 +303,6 @@ export class TranscriptVirtualizer {
     if (pinnedKeys.length !== this.pinnedKeys.length || pinnedKeys.some((key, index) => key !== this.pinnedKeys[index])) {
       this.pinnedKeys = pinnedKeys
     }
-    const current = this.range
-    if (next.start !== current.start || next.end !== current.end
-      || next.before !== current.before || next.after !== current.after) this.range = next
-    if (!this.pendingShift) this.anchor = this.isOpeningAtEnd || this.followingEnd() ? null : this.pickAnchor()
   }
 
   row = (node: HTMLElement, key: string) => {

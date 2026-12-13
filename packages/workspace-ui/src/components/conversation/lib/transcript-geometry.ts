@@ -33,24 +33,26 @@ export class TranscriptGeometry {
   offsets: number[] = [0]
   private heights = new Map<string, number>()
   private estimates = new Map<string, number>()
-  private measured = new Set<string>()
+  private firstChanged = 0
   private indices = new Map<string, number>()
 
-  setKeys(keys: string[], estimates?: readonly number[]): void {
+  setKeys(keys: string[], estimateAt: (index: number) => number): void {
+    const appended = keys.length > this.keys.length && this.keys.every((key, index) => key === keys[index])
+    const start = appended ? Math.max(0, this.keys.length - 1) : 0
     this.keys = keys
-    this.indices = new Map(keys.map((key, index) => [key, index]))
-    for (const key of this.heights.keys()) if (!this.indices.has(key)) this.heights.delete(key)
-    for (const key of this.estimates.keys()) if (!this.indices.has(key)) this.estimates.delete(key)
-    for (const key of this.measured) if (!this.indices.has(key)) this.measured.delete(key)
-    if (estimates) {
-      for (let index = 0; index < keys.length; index++) {
-        const key = keys[index]!
-        const estimated = estimates[index]
-        if (estimated !== undefined && Number.isFinite(estimated) && estimated > 0) {
-          this.estimates.set(key, estimated)
-        }
-      }
+    if (!appended) {
+      this.indices.clear()
+      this.estimates.clear()
     }
+    for (let index = start; index < keys.length; index++) {
+      const key = keys[index]!
+      this.indices.set(key, index)
+      if (!this.heights.has(key)) this.estimates.set(key, estimateAt(index))
+    }
+    if (!appended) {
+      for (const key of this.heights.keys()) if (!this.indices.has(key)) this.heights.delete(key)
+    }
+    this.firstChanged = Math.min(this.firstChanged, start)
     this.rebuild()
   }
 
@@ -59,24 +61,35 @@ export class TranscriptGeometry {
   }
 
   isMeasured(key: string): boolean {
-    return this.measured.has(key)
+    return this.heights.has(key)
   }
 
   measure(key: string, height: number): boolean {
-    if (!this.indices.has(key) || !Number.isFinite(height) || height <= 0) return false
-    this.measured.add(key)
-    if (Math.abs(this.heightFor(key) - height) < 0.5) return false
+    const index = this.indices.get(key)
+    if (index === undefined || !Number.isFinite(height) || height <= 0) return false
+    const previous = this.heightFor(key)
+    if (Math.abs(previous - height) < 0.5) {
+      if (!this.heights.has(key)) this.heights.set(key, previous)
+      return false
+    }
     this.heights.set(key, height)
+    this.firstChanged = Math.min(this.firstChanged, index)
     return true
   }
 
   rebuild(): void {
-    const offsets = [0]
-    for (const key of this.keys) offsets.push(offsets[offsets.length - 1] + this.heightFor(key))
-    this.offsets = offsets
+    this.offsets.length = this.keys.length + 1
+    for (let index = this.firstChanged; index < this.keys.length; index++) {
+      this.offsets[index + 1] = this.offsets[index] + this.heightFor(this.keys[index])
+    }
+    this.firstChanged = this.keys.length
   }
 
   get total(): number { return this.offsets[this.offsets.length - 1] }
+  indexOf(key: string): number {
+    return this.indices.get(key) ?? -1
+  }
+
   top(key: string): number | undefined {
     const index = this.indices.get(key)
     return index === undefined ? undefined : this.offsets[index]

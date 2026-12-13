@@ -260,7 +260,6 @@
     };
   });
   let renamingTabId = $state<string | null>(null);
-  let sessionMenuAnchor = $state<HTMLElement | null>(null);
   let contextMenu = $state<
     | { kind: "session"; child: SidebarSessionChild; x: number; y: number }
     | null

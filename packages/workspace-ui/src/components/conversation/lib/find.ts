@@ -45,15 +45,21 @@ function countOccurrences(content: string, needle: string): number {
   return count;
 }
 
+export interface MessageMatches {
+  messageId: string;
+  count: number;
+  target?: SessionSearchTarget;
+}
+
 export function findConversationMatches(
   messages: Message[],
   query: string,
   visibleCounts: ReadonlyMap<string, VisibleMatchCount> = new Map(),
-): ConversationFindMatch[] {
+): MessageMatches[] {
   const needle = foldConversationFindText(query.trim());
   if (!needle) return [];
 
-  const matches: ConversationFindMatch[] = [];
+  const matches: MessageMatches[] = [];
   for (const message of messages) {
     if (!isSearchableConversationMessage(message)) continue;
     const visible = visibleCounts.get(message.id);
@@ -61,43 +67,52 @@ export function findConversationMatches(
       visible?.content === message.content
         ? visible.count
         : countOccurrences(foldConversationFindText(message.content), needle);
-    for (let occurrence = 0; occurrence < count; occurrence++) {
-      matches.push({ messageId: message.id, occurrence });
-    }
+    if (count) matches.push({ messageId: message.id, count });
   }
   return matches;
 }
 
 export function indexOfConversationMatch(
-  matches: ConversationFindMatch[],
+  groups: MessageMatches[],
   match: ConversationFindMatch | null,
 ): number {
   if (!match) return -1;
-  return matches.findIndex(
-    (candidate) =>
-      candidate.messageId === match.messageId &&
-      candidate.occurrence === match.occurrence,
-  );
+  let position = 0;
+  for (const group of groups) {
+    if (group.messageId === match.messageId) {
+      return match.occurrence < group.count ? position + match.occurrence : -1;
+    }
+    position += group.count;
+  }
+  return -1;
 }
 
 export function stepConversationMatch(
-  matches: ConversationFindMatch[],
+  groups: MessageMatches[],
   messages: Message[],
   from: ConversationFindMatch | null,
   direction: 1 | -1,
+  skipMessage = false,
 ): ConversationFindMatch | undefined {
-  if (matches.length === 0) return undefined;
-  if (!from) return direction === 1 ? matches[0] : matches.at(-1);
-  const index = indexOfConversationMatch(matches, from);
-  if (index !== -1) return matches.at((index + direction) % matches.length);
-
-  const order = new Map(messages.map((message, i) => [message.id, i]));
-  const position = (match: ConversationFindMatch) => order.get(match.messageId) ?? -1;
-  let after = matches.findIndex(
-    (match) =>
-      position(match) > position(from) ||
-      (match.messageId === from.messageId && match.occurrence > from.occurrence),
-  );
-  if (after === -1) after = matches.length;
-  return direction === 1 ? matches[after % matches.length] : matches.at(after - 1);
+  if (groups.length === 0) return undefined;
+  let next = direction === 1 ? 0 : groups.length - 1;
+  if (from) {
+    const index = groups.findIndex((group) => group.messageId === from.messageId);
+    if (index !== -1) {
+      if (!skipMessage) {
+        const count = groups[index].count;
+        const occurrence = direction === 1 ? from.occurrence + 1 : Math.min(from.occurrence, count) - 1;
+        if (occurrence >= 0 && occurrence < count) return { ...from, occurrence };
+      }
+      next = (index + direction + groups.length) % groups.length;
+    } else {
+      const order = new Map(messages.map((message, i) => [message.id, i]));
+      const position = order.get(from.messageId) ?? -1;
+      const after = groups.findIndex((group) => (order.get(group.messageId) ?? -1) > position);
+      const insertion = after === -1 ? groups.length : after;
+      next = (insertion + (direction === 1 ? 0 : -1) + groups.length) % groups.length;
+    }
+  }
+  const { messageId, count, target } = groups[next];
+  return { messageId, occurrence: direction === 1 ? 0 : count - 1, target };
 }
