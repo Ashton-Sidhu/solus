@@ -15,8 +15,7 @@ popup at all, so nobody could see it.
 
 Passkeys use the system prompt when the host supports it. See the
 [browser support matrix and release checks](../browser.md). A popup
-inherits its opener's private or sign-in state. Browser tools cannot
-drive these pages.
+inherits its opener's private state. Browser tools cannot drive private tabs.
 
 ## Vocabulary
 

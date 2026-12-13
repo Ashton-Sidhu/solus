@@ -113,7 +113,6 @@ export const TOOL_ACCESS = {
   browser_downloads: hostUse,
   browser_profiles: hostUse,
   browser_permissions: hostUse,
-  browser_authenticate: hostUse,
   browser_open: hostUse,
   browser_close: hostUse,
   browser_navigate: hostUse,

@@ -63,7 +63,7 @@ export function BrowserPasswords({ hostId, page, dismiss }: {
       >
         <ScrollView keyboardShouldPersistTaps="handled">
           <AppText className="text-lg font-semibold">{origin ?? "HTTPS required"}</AppText>
-          <AppText>Browser tools are paused for this profile. Close sign-in tabs to resume.</AppText>
+          <AppText>Agents with access to this tab can read filled passwords. Use a test account.</AppText>
           <ControlPill variant="pill" label="Back to site" onPress={dismiss} />
           {saved?.accounts.map((name) => (
             <View key={name} className="flex-row items-center justify-between">
@@ -142,16 +142,6 @@ export function BrowserPasswords({ hostId, page, dismiss }: {
             />
           )}
           <AppText>{saved?.message}</AppText>
-          <ControlPill
-            variant="pill"
-            label="Close sign-in tab"
-            onPress={() => {
-              dismiss();
-              void solus.browser
-                .close(hostId, id)
-                .catch((error: Error) => Alert.alert("Close sign-in tab", error.message));
-            }}
-          />
         </ScrollView>
       </SafeAreaView>
     </Modal>

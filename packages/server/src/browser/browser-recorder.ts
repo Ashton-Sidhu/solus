@@ -95,7 +95,6 @@ export class BrowserRecorder {
     if (previous) await previous.catch(() => {})
     const page = this.registry.get(browserPageId)
     if (!page) throw new Error(`No browser page ${browserPageId}`)
-    if (page.loginOnly) throw new Error('Recording is off during sign-in.')
     const host = this.encoderHost()
     if (!host) {
       throw new Error(

@@ -1,4 +1,5 @@
 import { checkoutStore } from '../git/checkout.store.svelte'
+import { loginOrigin } from '@solus/contracts/browser-passwords'
 import { browserPageForCheckout } from '@solus/contracts/browser-checkout'
 import { SvelteMap } from 'svelte/reactivity'
 import { browserWatchNotice, largestFrameCaps, resolveViewport } from '@solus/contracts/browser-types'
@@ -251,7 +252,8 @@ export class BrowserStore {
     const { serverId, path } = splitHostKey(key)
     const api = serverConnections.apiFor(serverId)
     const result = await api.browserPasswords({ browserPageId: path, origin, action })
-    if (this.pages.get(key)?.page.loginOnly !== true) throw new Error('This sign-in tab closed.')
+    const page = this.pages.get(key)?.page
+    if (!page || loginOrigin(page.url) !== origin) throw new Error('The page changed. Open Passwords again.')
     return result
   }
 

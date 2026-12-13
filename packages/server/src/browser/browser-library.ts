@@ -27,7 +27,7 @@ const write = `INSERT INTO browser_library
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
 
 export function recordVisit(page: BrowserPage, collection: 'history' | 'closed') {
-  if (page.temporaryId || page.loginOnly || !page.ownerKey || page.openerPageId || page.target.kind !== 'url' || page.loadState !== 'ready') return
+  if (page.temporaryId || !page.ownerKey || page.openerPageId || page.target.kind !== 'url' || page.loadState !== 'ready') return
   const address = browserWebUrl(page.url)
   if (!address) return
   const url = new URL(address)

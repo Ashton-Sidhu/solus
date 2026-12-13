@@ -19,6 +19,7 @@
     BrowserViewport,
     BrowserViewportRequest,
   } from "@solus/contracts/browser-types";
+  import { loginOrigin } from "@solus/contracts/browser-passwords";
   import { addressProblem, navigableAddress } from "@solus/client-core/browser-address";
   import { addressParts } from "./lib/address";
   import * as TooltipUI from "../ui/tooltip";
@@ -35,7 +36,6 @@
 
   interface Props {
     location: LibraryLocation;
-    signIn: () => void;
     copyPage: (temporary: boolean) => void;
     pageKey: string;
     page: BrowserPage;
@@ -57,7 +57,6 @@
 
   let {
     location,
-    signIn,
     copyPage,
     pageKey,
     page,
@@ -251,10 +250,8 @@
     </TooltipUI.Root>
   {/if}
 
-  {#if !page.loginOnly}
   <BrowserLibrary bind:this={library} {location} {page} onOpen={onGoto} />
   <button aria-label="Find in page" title="Find in page" class="flex size-6.5 shrink-0 items-center justify-center rounded-full text-(--solus-text-secondary) hover:bg-[var(--wash-2)]" onclick={find}><Search class="size-3.5" /></button>
-  {/if}
   </div>
   <div class="flex min-w-0 items-center gap-1.5 @max-[53rem]/toolbar:h-9 @max-[53rem]/toolbar:basis-full @max-[53rem]/toolbar:pb-1.5">
   <BrowserViewportChip
@@ -297,7 +294,6 @@
   {/if}
 
   {@render capture?.()}
-  {#if !page.loginOnly}
 
   <TooltipUI.Root>
     <TooltipUI.Trigger>
@@ -321,7 +317,6 @@
       value="Annotate this page"
     />
   </TooltipUI.Root>
-  {/if}
 
   <div
     class="mx-0.5 h-4 w-px shrink-0 bg-[var(--hairline-strong)] @max-[34rem]/toolbar:hidden"
@@ -397,8 +392,8 @@
     </TooltipUI.Root>
   {/if}
 
-  {#key pageKey}
-    <BrowserPageMenu {pageKey} {page} {copyPage} {signIn} serverId={location.serverId} />
+  {#key pageKey + loginOrigin(page.url)}
+    <BrowserPageMenu {pageKey} {page} {copyPage} serverId={location.serverId} />
   {/key}
   </div>
 
@@ -439,13 +434,7 @@
     }
   }
 </style>
-{#if page.loginOnly}
-  <div class="text-chrome-dense flex items-center justify-between gap-2 border-b border-[var(--hairline)] px-3 py-1.5">
-    <span>Browser tools paused for this profile. Close sign-in tabs to resume.</span>
-    <button class="font-medium" onclick={() => browserStore.close(pageKey).catch((error: Error) => onRefused(error.message))}>Done</button>
-  </div>
-{/if}
-{#if !page.loginOnly && !page.temporaryId && editing && draft && draft !== page.url}
+{#if !page.temporaryId && editing && draft && draft !== page.url}
   <div data-browser-suggestions class="max-h-44 shrink-0 overflow-y-auto bg-[var(--popover)] px-2">
     <BrowserSuggestions bind:this={suggestions} {location} query={draft} onOpen={(url) => { editing = false; onGoto(url); }} />
   </div>

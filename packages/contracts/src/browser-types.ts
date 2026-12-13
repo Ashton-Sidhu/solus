@@ -294,7 +294,6 @@ export interface SiteChange {
 
 export interface BrowserPage {
   temporaryId?: string
-  loginOnly?: boolean
   browserPageId: string
   target: BrowserTarget
   url: string
@@ -659,7 +658,6 @@ export interface BrowserSelectMenu {
 
 export interface BrowserOpenRequest {
   temporary?: boolean
-  loginOnly?: boolean
   target: BrowserTarget
   presetId?: string
   orientation?: BrowserOrientation

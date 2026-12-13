@@ -92,7 +92,6 @@ export const SOLUS_TOOL_GROUPS = [
     'browser_downloads',
     'browser_profiles',
     'browser_permissions',
-    'browser_authenticate',
     'browser_open',
     'browser_close',
     'browser_navigate',

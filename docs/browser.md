@@ -37,8 +37,8 @@ Check the URL for private parameters before you save it.
 
 History and recently closed pages belong to one person, project folder and
 browser profile on a host. Solus keeps up to 5,000 distinct addresses and
-25 recently closed addresses per profile. It skips popups, private tabs,
-sign-in tabs and common authentication URLs. Other addresses can contain
+25 recently closed addresses per profile. It skips popups, private tabs
+and common authentication URLs. Other addresses can contain
 sensitive data. Select **History** and **Clear history** to remove both lists.
 Reopening a page loads its address again. It does not restore form contents.
 
@@ -65,18 +65,17 @@ does not copy saved passwords or change the source browser.
 
 ### Password autofill
 
-1. Open the HTTPS sign-in page. Choose **⋯ → Passwords**.
-   Solus opens a separate tab in the same browser profile. The sign-in tab
-   starts a fresh copy of the page. It does not copy unsent form data.
-2. In the sign-in tab, choose **⋯ → Passwords** again. Check the site address.
+**Use a test account.** Agents with access to this tab can read filled
+passwords. Browser tools stay active in this tab and the rest of the profile.
+
+1. Open the HTTPS sign-in page. Choose **⋯ → Passwords** in the current tab.
+2. Check the site address. If you have a saved login, go to step 3.
    Enter a username and password and select **Save login**, or link an item
    with a password field from the Solus Vault. A linked 1Password item needs a
    working Vault connection. For a new account, **Generate and fill** saves
    the generated login before the site accepts it.
 3. Select **Fill** for the account. Review and submit the form yourself.
    For a two-step login, select the account again at the password step.
-4. Close all sign-in tabs when done. Reload the original page to use the
-   new session. Browser tools for that profile can use the session again.
 
 Fill requires an explicit selection. It supports visible fields in the
 main document at the saved HTTPS origin, including the port. It skips
@@ -93,7 +92,8 @@ profile removes its browser logins, history and site data. Linked Vault
 items stay in the Vault. **Clear browser data** signs out of sites and
 keeps saved logins and history.
 
-Sign-in tabs have no browser agent access, capture, recording or DevTools.
+Close DevTools and stop recording this tab before you fill a password.
+
 A private tab uses temporary site storage and skips history and saved logins.
 Close its related tabs to discard the site data. Bookmarks you save and
 files you download can remain. These controls apply to the Solus browser
@@ -127,7 +127,6 @@ to the person who owns the page.
 | `browser_history` | Request approval to search a page's profile. Returns at most ten matches. |
 | `browser_find` | Find text on the current page. |
 | `browser_downloads`, `browser_permissions` | Inspect completed download details or site decisions. |
-| `browser_authenticate` | Request approval to open a sign-in tab for the user. The result contains no login fields. |
 
 ### Passkey release checks
 

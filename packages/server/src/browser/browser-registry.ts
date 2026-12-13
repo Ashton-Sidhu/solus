@@ -236,15 +236,7 @@ export class BrowserRegistry {
   private applyPrivacy(page: BrowserPage, request: BrowserOpenRequest, source?: BrowserPage, requestingSessionId?: string): void {
     if (source?.temporaryId) page.temporaryId = source.temporaryId
     else if (request.temporary) page.temporaryId = randomUUID()
-    if (!request.loginOnly && !source?.loginOnly) {
-      if (requestingSessionId && !page.temporaryId) page.openedBySessionId = requestingSessionId
-      return
-    }
-    if (!page.ownerKey || page.temporaryId) throw new Error('Sign in from your own browser profile.')
-    if (this.pagesOnPartition(this.partitionOf(page)).some(entry => entry.recording || entry.agentUse?.running)) {
-      throw new Error('Wait for browser actions and recordings to finish before signing in.')
-    }
-    page.loginOnly = true
+    if (requestingSessionId && !page.temporaryId) page.openedBySessionId = requestingSessionId
   }
 
   private assertPageRoom(sessionId: string | undefined): void {
@@ -518,14 +510,8 @@ export class BrowserRegistry {
     if (record.driver) await this.queueDriver(record, async () => this.applyEmulation(record))
   }
 
-  private inspectable(browserPageId: string) {
-    const record = this.require(browserPageId)
-    if (record.page.loginOnly) throw new Error('Inspection and captures are off during sign-in.')
-    return record
-  }
-
   async snapshot(browserPageId: string, options: BrowserSnapshotOptions = {}): Promise<BrowserSnapshot> {
-    const record = this.inspectable(browserPageId)
+    const record = this.require(browserPageId)
     const stage = stageTimer(browserPageId)
     const startedAt = Date.now()
 
@@ -588,7 +574,7 @@ export class BrowserRegistry {
   }
 
   async settle(browserPageId: string): Promise<BrowserSettleResult> {
-    const record = this.inspectable(browserPageId)
+    const record = this.require(browserPageId)
     return this.withDriver(record, async (driver) => {
       const read = async () => parseJson(settleSchema, await driver.evaluate(settleExpression(SETTLE_QUIET_MS, SETTLE_TIMEOUT_MS)))
       const settled = await read().catch(() => null) ?? await read().catch(() => null)
@@ -597,7 +583,7 @@ export class BrowserRegistry {
   }
 
   async capture(browserPageId: string): Promise<{ screenshot: string; page: BrowserPage }> {
-    const record = this.inspectable(browserPageId)
+    const record = this.require(browserPageId)
     return this.withDriver(record, async (driver) => ({
       screenshot: await driver.captureScreenshot(),
       page: record.page,
@@ -605,7 +591,7 @@ export class BrowserRegistry {
   }
 
   async openDevTools(browserPageId: string): Promise<void> {
-    const record = this.inspectable(browserPageId)
+    const record = this.require(browserPageId)
     await this.withDriver(record, async (driver) => {
       this.invalidateSelectMenu(record)
       await driver.openDevTools(() => {
@@ -629,7 +615,7 @@ export class BrowserRegistry {
   }
 
   async setAnnotationTool(browserPageId: string, tool: BrowserAnnotationTool | null): Promise<BrowserAnnotationState> {
-    const record = this.inspectable(browserPageId)
+    const record = this.require(browserPageId)
     return this.withDriver(record, async (driver) => {
       const state = await this.readAnnotations(driver, browserPageId, annotationSyncExpression(tool))
       if (tool) this.invalidateSelectMenu(record)
@@ -640,7 +626,7 @@ export class BrowserRegistry {
   }
 
   async annotationState(browserPageId: string): Promise<BrowserAnnotationState> {
-    const record = this.inspectable(browserPageId)
+    const record = this.require(browserPageId)
     return this.withDriver(record, async (driver) => this.readAnnotations(
         driver,
         browserPageId,
@@ -649,7 +635,7 @@ export class BrowserRegistry {
   }
 
   async annotate(browserPageId: string, op: BrowserAnnotateOp): Promise<BrowserAnnotationState> {
-    const record = this.inspectable(browserPageId)
+    const record = this.require(browserPageId)
     return this.withDriver(record, async (driver) =>
       this.readAnnotations(driver, browserPageId, annotationOpExpression(op)))
   }
@@ -666,14 +652,14 @@ export class BrowserRegistry {
   async fillLogin(browserPageId: string, origin: string, account: string, password: string, signup: boolean): Promise<string> {
     const record = this.require(browserPageId)
     return this.withDriver(record, async driver => {
-      if (!record.page.loginOnly || record.page.devToolsOpen || record.page.recording || !driver.fillLogin) throw new Error('Open a sign-in page first.')
+      if (record.page.temporaryId || !driver.fillLogin) throw new Error('Password fill is unavailable on this tab.')
+      if (record.page.devToolsOpen || record.page.recording) throw new Error('Close DevTools and stop recording before filling a password.')
       return driver.fillLogin(origin, account, password, signup)
     })
   }
 
   async interact(browserPageId: string, op: BrowserInteractOp, clientId?: string): Promise<BrowserInteractResult> {
     const record = this.require(browserPageId)
-    if (record.page.loginOnly && (op.kind === 'evaluate' || op.kind === 'waitFor')) throw new Error('Inspection is off during sign-in.')
     if (clientId && op.kind === 'scrollAt') {
       const pending = record.pendingScroll
       if (pending?.clientId === clientId && pending.op.x === op.x && pending.op.y === op.y
@@ -828,7 +814,6 @@ export class BrowserRegistry {
       appearance: openerPage.appearance,
       profileId: openerPage.profileId,
       ownerKey: openerPage.ownerKey,
-      loginOnly: openerPage.loginOnly,
       temporaryId: openerPage.temporaryId,
       hostKind: popup.driver.kind,
       loadState: 'loading',
@@ -1042,7 +1027,7 @@ export class BrowserRegistry {
     page.loadState = 'loading'
     record.loadStartedAt = Date.now()
     this.publish(record)
-    log.info('browser_page_load', { browserPageId: page.browserPageId, stage: 'navigating', url: page.loginOnly || page.temporaryId ? undefined : browserUrlForLog(page.url) })
+    log.info('browser_page_load', { browserPageId: page.browserPageId, stage: 'navigating', url: page.temporaryId ? undefined : browserUrlForLog(page.url) })
     void driver.navigate({ kind: 'goto', url: page.url }).catch((error) => {
       log.warn('browser_initial_load_failed', {
         browserPageId: page.browserPageId,
@@ -1280,9 +1265,6 @@ export class BrowserRegistry {
   assertAgentAccess(browserPageId: string): void {
     const page = this.records.get(browserPageId)?.page
     if (page?.temporaryId) throw new Error('This is a private tab.')
-    if (page && this.pagesOnPartition(this.partitionOf(page)).some(entry => entry.loginOnly)) {
-      throw new Error('Sign-in is in progress. Wait for the user to close the sign-in tab.')
-    }
   }
 
   async assertDrivableBy(browserPageId: string, personKey: string | null, principal: Principal | undefined): Promise<void> {

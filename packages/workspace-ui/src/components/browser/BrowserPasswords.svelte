@@ -41,7 +41,7 @@
 </script>
 
 <p class="mb-2 font-medium break-all">{origin}</p>
-<p class="text-chrome-dense mb-2 text-(--solus-text-secondary)">Browser tools are paused for this profile. Close all sign-in tabs to resume.</p>
+<p class="text-chrome-dense mb-2 text-(--solus-text-secondary)">Agents with access to this tab can read filled passwords. Use a test account.</p>
 {#if saved}
   {#each saved.accounts as name}
     <div class="flex items-center gap-2">

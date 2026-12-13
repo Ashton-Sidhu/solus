@@ -174,12 +174,12 @@ export const browserHistoryAgentTool = browserTool({
 
 export const browserTabsAgentTool = browserTool({
   name: 'browser_tabs',
-  description: 'Find an open browser tab by title or address. Private tabs and sign-in tabs are excluded.',
+  description: 'Find an open browser tab by title or address. Private tabs are excluded.',
   inputFields: { query: z.string().trim().max(512).optional() },
   execute: async ({ query }) => {
     const owner = currentPersonKey()
     const term = query?.toLowerCase() ?? ''
-    const pages = browserRegistry().list().filter(page => page.ownerKey === owner && !page.loginOnly && !page.temporaryId
+    const pages = browserRegistry().list().filter(page => page.ownerKey === owner && !page.temporaryId
       && (page.title + ' ' + page.url).toLowerCase().includes(term))
     return ok(JSON.stringify(pages.map(({ browserPageId, title, url, profileId }) => ({ browserPageId, title, url, profileId }))))
   },
@@ -215,23 +215,6 @@ export const browserPermissionsAgentTool = browserTool({
   execute: async input => ok(JSON.stringify(browserRegistry().sitePermissions(input.browserPageId))),
 })
 
-export const browserAuthenticateAgentTool = browserTool({
-  name: 'browser_authenticate',
-  description: 'Ask the user to sign in privately in a separate tab with this page’s profile. Wait for the user to finish and close the sign-in tab, then reload the original page. Never request passwords in chat.',
-  requiresApproval: true,
-  inputFields: { browserPageId: z.string() },
-  execute: async ({ browserPageId }) => {
-    const registry = browserRegistry()
-    const owner = currentPersonKey()
-    await registry.assertDrivableBy(browserPageId, owner, workspaceToolAuthority())
-    registry.assertAgentAccess(browserPageId)
-    const page = registry.get(browserPageId)
-    if (!owner || page?.target.kind !== 'url' || !page.url.startsWith('https://')) return fail('Open an HTTPS page first.')
-    registry.open({ target: { ...page.target, url: page.url }, profileId: page.profileId, loginOnly: true, requestSurface: true }, owner)
-    return ok('Authentication requested. Wait for the user to close the sign-in tab.')
-  },
-})
-
 export const browserCapabilitiesAgentTool = browserTool({
   name: 'browser_capabilities',
   description: 'Check which browser features this host offers before using them.',
@@ -242,7 +225,6 @@ export const browserCapabilitiesAgentTool = browserTool({
     projectBookmarks: currentPersonKey() !== null,
     findInPage: true,
     temporaryTabs: true,
-    loginTakeover: currentPersonKey() !== null,
     passkeys: browserWebviewHost()?.platformPasskeys ? 'Configured, requires site and system support' : process.platform === 'win32' && browserWebviewHost() ? 'Requires Windows verification' : 'Unavailable',
   })),
 })
@@ -297,7 +279,7 @@ export const browserStatusAgentTool = browserTool({
   inputFields: {},
   execute: async () => {
     const personKey = currentPersonKey()
-    const pages = browserRegistry().list().filter((page) => page.ownerKey === personKey && !page.loginOnly && !page.temporaryId)
+    const pages = browserRegistry().list().filter((page) => page.ownerKey === personKey && !page.temporaryId)
     const targets = await discoverBrowserTargets()
     return ok([
       pages.length
@@ -368,7 +350,6 @@ export const browserOpenAgentTool = browserTool({
     const personKey = currentPersonKey()
     request.profileId = profileForOpen(personKey, target.projectRoot, input.profile)
 
-    if (browserRegistry().list().some(page => page.loginOnly && page.ownerKey === personKey)) return fail('Wait for the user to finish signing in before opening a new page.')
     const sessionId = context.sessionId()
     const page = browserRegistry().open(request, personKey, sessionId)
     browserRegistry().noteAgentUse(page.browserPageId, 'browser_open', sessionId)

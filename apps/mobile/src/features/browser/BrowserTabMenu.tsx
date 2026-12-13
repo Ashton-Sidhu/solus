@@ -19,13 +19,6 @@ import { saveDownload } from "./BrowserPageRequests";
 import { BrowserPasswords } from "./BrowserPasswords";
 import { browserPageUrl } from "./browserPages";
 
-function copyOptions(page: BrowserPage, id: string) {
-  if (page.loginOnly) return null;
-  if (id === "signin" && !page.temporaryId) return { temporary: false, loginOnly: true };
-  if (id === "duplicate" || id === "private") return { temporary: id === "private" || !!page.temporaryId, loginOnly: false };
-  return null;
-}
-
 const APPEARANCES = [
   { id: "system", title: "System" },
   { id: "light", title: "Light" },
@@ -98,11 +91,11 @@ export function BrowserTabMenu({
   const actions: MenuAction[] = [
     ...copyUrlActions,
     ...(!page.temporaryId && loginOrigin(page.url)
-      ? [{ id: page.loginOnly ? "passwords" : "signin", title: "Passwords", image: "key" }]
+      ? [{ id: "passwords", title: "Passwords", image: "key" }]
       : []),
     { id: "permissions", title: "Site permissions", image: "lock" },
-    ...(page.loginOnly ? [] : [{ id: "duplicate", title: page.temporaryId ? "Duplicate private tab" : "Duplicate tab" }]),
-    ...(page.loginOnly || page.temporaryId ? [] : [{ id: "private", title: "Open in a private tab" }]),
+    { id: "duplicate", title: page.temporaryId ? "Duplicate private tab" : "Duplicate tab" },
+    ...(page.temporaryId ? [] : [{ id: "private", title: "Open in a private tab" }]),
     ...(onPaste ? [{ id: "paste", title: "Paste", image: "doc.on.clipboard" }] : []),
     { id: "hard-reload", title: "Hard reload", image: "arrow.clockwise.circle" },
     {
@@ -189,8 +182,6 @@ export function BrowserTabMenu({
     });
 
   const onAction = (id: string) => {
-    const copy = copyOptions(page, id);
-    if (copy) return run("Could not open this tab", () => app.browser.openCopy(hostId, page, copy.temporary, copy.loginOnly).then(selectTab));
     if (id === "permissions") return void showSitePermissions(hostId, browserPageId);
     if (id === "close") return close(false);
     if (id === "copy-url") return copyTextWithHaptic(url, { target: "page URL" });
@@ -245,13 +236,17 @@ export function BrowserTabMenu({
         isAnchoredToRight
         actions={streaming ? actions : [...copyUrlActions, closeAction]}
         onPressAction={({ nativeEvent }) => {
-          if (nativeEvent.event === "passwords") setPasswordsOpen(true);
-          else onAction(nativeEvent.event);
+          const id = nativeEvent.event;
+          if (id === "passwords") setPasswordsOpen(true);
+          else if (id === "duplicate" || id === "private") {
+            const temporary = id === "private" || !!page.temporaryId;
+            run("Could not open this tab", () => app.browser.openCopy(hostId, page, temporary).then(selectTab));
+          } else onAction(id);
         }}
       >
         <ControlPill icon="ellipsis" accessibilityLabel="Browser tab options" />
       </ControlPillMenu>
-      {passwordsOpen && page.loginOnly && (
+      {passwordsOpen && !page.temporaryId && loginOrigin(page.url) && (
         <BrowserPasswords hostId={hostId} page={page} dismiss={() => setPasswordsOpen(false)} />
       )}
     </>

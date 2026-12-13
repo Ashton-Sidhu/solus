@@ -78,16 +78,6 @@ function BrowserUnavailableScreen({ onClose }: { readonly onClose: () => void })
   );
 }
 
-function BrowserTools({ hostId, sessionId, page, onOpen }: {
-  hostId: string;
-  sessionId: string;
-  page: import("@solus/contracts/browser-types").BrowserPage | null | undefined;
-  onOpen: (url: string) => void;
-}) {
-  if (page?.loginOnly) return null;
-  return <BrowserLibrary key={hostId + sessionId + page?.browserPageId} hostId={hostId} sessionId={sessionId} page={page} onOpen={onOpen} />;
-}
-
 function BrowserPreviewScreen({
   environmentId,
   threadId,
@@ -191,7 +181,15 @@ function BrowserPreviewScreen({
           },
           trailing: (
             <>
-              {!watchNotice && <BrowserTools hostId={environmentId} sessionId={threadId} page={tab} onOpen={url => navigate({ kind: "goto", url })} />}
+              {!watchNotice && (
+                <BrowserLibrary
+                  key={environmentId + threadId + tabId}
+                  hostId={environmentId}
+                  sessionId={threadId}
+                  page={tab}
+                  onOpen={url => navigate({ kind: "goto", url })}
+                />
+              )}
               {showPictureInPicture ? (
                 <ControlPill
                   icon={{

@@ -14,12 +14,11 @@
   interface Props {
     pageKey: string;
     serverId: string;
-    signIn: () => void;
     page: BrowserPage;
     copyPage: (temporary: boolean) => void;
   }
 
-  let { pageKey, serverId, page, copyPage, signIn }: Props = $props();
+  let { pageKey, serverId, page, copyPage }: Props = $props();
   let trigger = $state<HTMLButtonElement | null>(null);
   let passwordsOpen = $state(false);
   const origin = $derived(loginOrigin(page.url));
@@ -78,20 +77,15 @@
       Hard reload
     </DropdownMenu.Item>
     {#if !page.temporaryId && origin}
-      <DropdownMenu.Item onSelect={() => {
-        if (page.loginOnly) passwordsOpen = true;
-        else signIn();
-      }}>
+      <DropdownMenu.Item onSelect={() => { passwordsOpen = true; }}>
         <KeyRound class="size-3.5" />
         Passwords
       </DropdownMenu.Item>
     {/if}
     <DropdownMenu.Separator />
-    {#if !page.loginOnly}
-      <DropdownMenu.Item onSelect={() => copyPage(!!page.temporaryId)}>Duplicate tab</DropdownMenu.Item>
-      {#if !page.temporaryId}<DropdownMenu.Item onSelect={() => copyPage(true)}>Open in a private tab</DropdownMenu.Item>{/if}
-      <DropdownMenu.Separator />
-    {/if}
+    <DropdownMenu.Item onSelect={() => copyPage(!!page.temporaryId)}>Duplicate tab</DropdownMenu.Item>
+    {#if !page.temporaryId}<DropdownMenu.Item onSelect={() => copyPage(true)}>Open in a private tab</DropdownMenu.Item>{/if}
+    <DropdownMenu.Separator />
     <DropdownMenu.Label>Zoom {zoomLabel}</DropdownMenu.Label>
     <DropdownMenu.Item disabled={stepBrowserZoom(zoom, 1) === zoom} closeOnSelect={false} onSelect={() => setZoom(stepBrowserZoom(zoom, 1))}>
       <ZoomIn class="size-3.5" />
@@ -116,7 +110,7 @@
   </DropdownMenu.Content>
 </DropdownMenu.Root>
 
-{#if page.loginOnly && origin && trigger}
+{#if !page.temporaryId && origin && trigger}
   <Popover.Root bind:open={passwordsOpen}>
     <Popover.Content
       customAnchor={trigger}
@@ -125,9 +119,7 @@
       class="text-workspace-chrome max-h-[70vh] w-[min(23rem,90vw)] overflow-y-auto p-3"
       onCloseAutoFocus={(event) => { event.preventDefault(); trigger?.focus(); }}
     >
-      {#key origin}
-        <BrowserPasswords {pageKey} {serverId} {origin} />
-      {/key}
+      <BrowserPasswords {pageKey} {serverId} {origin} />
     </Popover.Content>
   </Popover.Root>
 {/if}

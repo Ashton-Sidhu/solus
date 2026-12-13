@@ -78,8 +78,8 @@ function updateAccount(data: PasswordData, action: Exclude<BrowserPasswordReques
 
 function loginPartition(registry: BrowserRegistry, owner: string, { browserPageId, origin }: BrowserPasswordRequest) {
   const page = registry.get(browserPageId)
-  if (!page?.loginOnly || page.temporaryId || page.ownerKey !== owner || !origin || loginOrigin(page.url) !== origin) {
-    throw new Error('Open a protected sign-in tab on the HTTPS site first.')
+  if (!page || page.temporaryId || page.ownerKey !== owner || !origin || loginOrigin(page.url) !== origin) {
+    throw new Error('Open this HTTPS site in your own non-private tab first.')
   }
   return registry.partitionOf(page)
 }

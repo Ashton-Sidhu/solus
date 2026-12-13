@@ -178,10 +178,10 @@ export class NativeBrowser {
 
   private api(hostId: string) { return this.host(hostId).connection.api }
 
-  async openCopy(hostId: string, page: BrowserPage, temporary: boolean, loginOnly = false) {
+  async openCopy(hostId: string, page: BrowserPage, temporary: boolean) {
     if (page.target.kind !== 'url') throw new Error('Open a website first.')
     const host = this.host(hostId)
-    const opened = await host.connection.api.browserOpen({ target: { ...page.target, url: page.url }, profileId: page.profileId, loginOnly, temporary, requestSurface: true })
+    const opened = await host.connection.api.browserOpen({ target: { ...page.target, url: page.url }, profileId: page.profileId, temporary, requestSurface: true })
     if (this.hosts.get(hostId) === host) this.adopt(host, opened)
     return opened.browserPageId
   }

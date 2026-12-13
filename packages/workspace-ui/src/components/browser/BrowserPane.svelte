@@ -119,7 +119,7 @@
       if (opened) showPage(opened);
     }).then((restored) => { if (!restored) toasts.info("No recently closed pages"); }).catch(failed("Could not reopen the page"));
   }, { enabled: focused });
-  useKeybinding("browser-pane.find", () => toolbar?.find(), { enabled: () => focused() && !!toolbar && !entry?.page.loginOnly });
+  useKeybinding("browser-pane.find", () => toolbar?.find(), { enabled: () => focused() && !!toolbar });
   useKeybinding("browser-pane.bookmark", () => toolbar?.bookmark(), { enabled: () => focused() && !!toolbar });
   useKeybinding("browser-pane.history", () => toolbar?.history(), { enabled: () => focused() && !!toolbar });
   useKeybinding("browser-pane.hard-reload", () => {
@@ -539,11 +539,11 @@
       .catch(failed("Couldn't clear the browser profile"));
   }
 
-  function openAsProfile(profileId: string, loginOnly = false, temporary = false) {
+  function openAsProfile(profileId: string, temporary = false) {
     const current = entry;
     if (!current) return;
     void browserStore
-      .open(current.serverId, { target: current.page.target.kind === "url" ? { ...current.page.target, url: current.page.url } : current.page.target, profileId, loginOnly, temporary })
+      .open(current.serverId, { target: current.page.target.kind === "url" ? { ...current.page.target, url: current.page.url } : current.page.target, profileId, temporary })
       .then((key) => {
         const opened = browserStore.pages.get(key);
         if (opened) showPage(opened);
@@ -656,8 +656,7 @@
     {:else}
     <BrowserToolbar
       bind:this={toolbar}
-      copyPage={(temporary) => entry && openAsProfile(entry.page.profileId, false, temporary)}
-      signIn={() => entry && openAsProfile(entry.page.profileId, true)}
+      copyPage={(temporary) => entry && openAsProfile(entry.page.profileId, temporary)}
       location={libraryLocation}
       pageKey={activeKey}
       page={entry.page}
@@ -675,7 +674,7 @@
       onRefused={refuseAddress}
       onAppearance={setAppearance}
       onClearProfile={clearProfile}
-      onOpenDevTools={canInspect && !entry.page.loginOnly ? openDevTools : undefined}
+      onOpenDevTools={canInspect ? openDevTools : undefined}
       onOpenExternal={canInspect ? openExternally : undefined}
       {annotating}
       onToggleAnnotating={toggleAnnotating}
@@ -695,7 +694,6 @@
         {/if}
       {/snippet}
       {#snippet capture()}
-        {#if !entry.page.loginOnly}
         <BrowserRecordControl
           {entry}
           {paneId}
@@ -713,7 +711,6 @@
           onOpen={loadEvidenceOptions}
           onCapture={captureEvidence}
         />
-        {/if}
       {/snippet}
     </BrowserToolbar>
     {/if}
