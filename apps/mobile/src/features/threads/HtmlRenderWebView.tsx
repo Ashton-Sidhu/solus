@@ -234,8 +234,8 @@ export function HtmlRenderWebView(
           onLoadEnd={() => {
             setLoaded(true);
             contentOpacity.value = withTiming(1, {
-              duration: 160,
-              easing: Easing.out(Easing.cubic),
+              duration: 280,
+              easing: Easing.bezier(0.33, 0, 0.2, 1),
               reduceMotion: ReduceMotion.System,
             });
             shownTheme.current = theme;

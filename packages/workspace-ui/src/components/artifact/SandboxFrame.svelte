@@ -95,6 +95,7 @@
 
   let frameResult = $state<{ srcdoc: string; reloadKey: number; failed: boolean } | null>(null);
   const frameSettled = $derived(frameResult !== null && frameResult.srcdoc === srcdoc && frameResult.reloadKey === reloadKey);
+  let revealing = $state(false);
   let iframeEl = $state<HTMLIFrameElement | null>(null);
   const workspace = hasSurfaceContext() ? getSurfaceContext().workspace : null;
   const shortcutChords = $derived(settings ? renderShortcutChords(settings.keybindings, isMac) : []);
@@ -409,6 +410,7 @@
         title="Rendered artifact"
         class="artifact-iframe"
         class:is-pending={!frameSettled || frameResult?.failed}
+        class:is-revealing={revealing && frameSettled && !frameResult?.failed}
         class:animates-height={frameSettled && !isApp && !origin}
         class:is-app={isApp}
         class:fill-available={fillAvailable}
@@ -418,9 +420,11 @@
         style="color-scheme:{colorScheme};{frameSize}"
         onload={() => {
           frameResult = { srcdoc: srcdoc ?? "", reloadKey, failed: false };
+          revealing = !isApp;
           syncTheme();
           syncShortcuts();
         }}
+        onanimationend={() => (revealing = false)}
         onerror={() => {
           frameResult = { srcdoc: srcdoc ?? "", reloadKey, failed: true };
           hasHeight = true;
@@ -487,6 +491,7 @@
 
   .artifact-iframe.is-app {
     height: 100%;
+    transition: opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .artifact-iframe.is-app.fill-available {
@@ -527,7 +532,6 @@
     border: 0;
     background: transparent;
     transform-origin: center center;
-    transition: opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .artifact-iframe.is-pending {
@@ -536,10 +540,16 @@
     transition: none;
   }
 
+  @keyframes artifact-reveal {
+    from { opacity: 0; }
+  }
+
+  .artifact-iframe.is-revealing {
+    animation: artifact-reveal 280ms cubic-bezier(0.33, 0, 0.2, 1);
+  }
+
   .artifact-iframe.animates-height {
-    transition:
-      height 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: height 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .artifact-iframe.fill-available {
@@ -557,7 +567,10 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .artifact-iframe,
+    .artifact-iframe.is-revealing {
+      animation-duration: 0s;
+    }
+    .artifact-iframe.is-app,
     .artifact-iframe.animates-height {
       transition: none;
     }

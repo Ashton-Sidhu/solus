@@ -21,6 +21,10 @@ A Solus artifact version on the phone is a T3 `html-render` row.
 7. **Save timing.** `render_artifact` sends `artifact_created` after its save check, which already waited up to 8 seconds for the render. `update_work` on an artifact now waits for the same check. Desktop shows the streamed render while it waits.
 8. **Picture sizes in replies.** A local picture in reply Markdown has no size until its file loads, so it pushed the transcript. On a page with reply layout, the host reads the pixel size of each local picture that a reply names (`withReplyImageSizes`: at most 64 for each page, kept by path and modification time) and sends it as `replyImageSizes` on the row. The host adds sizes only for a reader whom `assetCreateUrl` admits, because a guest cannot load those files, and never on a mirrored page. Desktop and web give the picture that shape before it loads. Desktop and web read the size of a base64 `data:` picture from its first bytes. The phone uses the same sizes, and the same `data:` read, for the first frame of a Markdown picture. A remote picture has no size yet, because the host does not fetch third-party URLs.
 
+## When a page loads
+
+On desktop, web, and mobile, saved artifacts and inline HTML fade in over 280 ms when the page loads. The fade changes only opacity. With reduced motion on, the page appears immediately.
+
 ## Limits
 
 - A work that this host does not hold (an organization work in the Solus API, or a work on a task's host) has no page URL. The phone shows "Page unavailable" with a retry.
