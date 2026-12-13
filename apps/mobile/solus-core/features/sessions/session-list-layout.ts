@@ -29,6 +29,7 @@ export interface SessionListLayoutOptions {
   readonly isSnoozedShelfExpanded: boolean
   readonly isSettledShelfExpanded: boolean
   readonly selectedKey: string | null
+  readonly selectedPendingKey: string | null
   readonly queuedKeys: ReadonlySet<string>
   readonly pendingKeys: readonly string[]
 }
@@ -47,6 +48,7 @@ export interface SessionListSessionItem {
   readonly isPinned: boolean
   readonly isLast: boolean
   readonly isQueued: boolean
+  readonly isSelected: boolean
   readonly hasTrailingDivider: boolean
 }
 
@@ -55,6 +57,7 @@ export interface SessionListPendingItem {
   readonly key: string
   readonly pendingKey: string
   readonly hasLeadingDivider: boolean
+  readonly isSelected: boolean
   readonly hasTrailingDivider: boolean
 }
 
@@ -79,7 +82,7 @@ export interface SessionListLayoutAnswer {
 
 const OPTION_FIELDS = [
   'hostId', 'folders', 'searchQuery', 'matchedKeys', 'linkedKeys', 'settledLimit', 'pendingOrder', 'isWorkingShelfEnabled',
-  'isWorkingShelfExpanded', 'isSnoozedShelfExpanded', 'isSettledShelfExpanded', 'selectedKey', 'queuedKeys', 'pendingKeys',
+  'isWorkingShelfExpanded', 'isSnoozedShelfExpanded', 'isSettledShelfExpanded', 'selectedKey', 'selectedPendingKey', 'queuedKeys', 'pendingKeys',
 ] as const satisfies readonly (keyof SessionListLayoutOptions)[]
 
 const MAX_TIMER_MS = 0x7fffffff
@@ -149,11 +152,11 @@ export function orderedSessionSection(
 
 function sameItem(left: SessionListItem, right: SessionListItem): boolean {
   if (left.kind === 'session') {
-    return right.kind === 'session' && left.variant === right.variant && left.isSnoozed === right.isSnoozed && left.isPinned === right.isPinned &&
+    return right.kind === 'session' && left.isSelected === right.isSelected && left.variant === right.variant && left.isSnoozed === right.isSnoozed && left.isPinned === right.isPinned &&
       left.isLast === right.isLast && left.isQueued === right.isQueued && left.hasTrailingDivider === right.hasTrailingDivider
   }
   if (left.kind === 'pending') {
-    return right.kind === 'pending' && left.hasLeadingDivider === right.hasLeadingDivider && left.hasTrailingDivider === right.hasTrailingDivider
+    return right.kind === 'pending' && left.isSelected === right.isSelected && left.hasLeadingDivider === right.hasLeadingDivider && left.hasTrailingDivider === right.hasTrailingDivider
   }
   return right.kind === left.kind && left.count === right.count && left.prCount === right.prCount && left.isExpanded === right.isExpanded
 }
@@ -265,6 +268,7 @@ export class SessionListLayout {
       kind: 'pending',
       key: `pending:${pendingKey}`,
       pendingKey,
+      isSelected: pendingKey === options.selectedPendingKey,
       hasLeadingDivider: index === 0,
       hasTrailingDivider: false,
     }))
@@ -276,6 +280,7 @@ export class SessionListLayout {
           kind: 'session',
           key: placement.key,
           variant: variantOf(placement),
+          isSelected: isSelected(placement),
           isSnoozed: isSnoozedOf(placement),
           isPinned: isPinnedOf(placement),
           isLast: false,

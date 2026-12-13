@@ -40,6 +40,7 @@ export interface SessionListItemsInput {
   readonly isSnoozedShelfExpanded: boolean;
   readonly isSettledShelfExpanded: boolean;
   readonly selectedKey: string | null;
+  readonly selectedPendingKey: string | null;
 }
 
 export interface SessionListItems {
@@ -91,6 +92,7 @@ export function useSessionListItems(input: SessionListItemsInput): SessionListIt
     isSnoozedShelfExpanded: input.isSnoozedShelfExpanded,
     isSettledShelfExpanded: input.isSettledShelfExpanded,
     selectedKey: input.selectedKey,
+    selectedPendingKey: input.selectedPendingKey,
     queuedKeys,
     pendingKeys,
   });

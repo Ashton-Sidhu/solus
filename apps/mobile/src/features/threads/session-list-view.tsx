@@ -15,15 +15,13 @@ import type { ListFolderScope } from "../home/list-folder-filter";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { useSessionSearch, type SessionSearchMatch } from "../keyboard/session-search";
 import { hostRows } from "../layout/workspace/host-stores";
-import type { SessionListRowScope } from "./session-list-row-scope";
+import { useSnoozeMenuReader, type SessionListRowScope } from "./session-list-row-scope";
 import type { SessionPullRequestMark } from "./session-pull-requests";
+import { SessionListRow } from "./SessionListRow";
 import {
-  SessionListRow,
   ThreadListV2PendingRow,
-  ThreadListV2SettledShelfHeader,
   ThreadListV2ShowMoreRow,
-  ThreadListV2SnoozedShelfHeader,
-  ThreadListV2WorkingShelfHeader,
+  ThreadListV2ShelfHeader,
 } from "./thread-list-v2-items";
 import { requestThreadMessageJump } from "./threadMessageJump";
 import { THREAD_LIST_V2_SETTLED_INITIAL_COUNT, THREAD_LIST_V2_SETTLED_PAGE_COUNT } from "./threadListV2";
@@ -131,6 +129,7 @@ export function useSessionListView(input: SessionListViewInput) {
     isSnoozedShelfExpanded: shelf.snoozedShelfExpanded,
     isSettledShelfExpanded: shelf.settledShelfExpanded,
     selectedKey,
+    selectedPendingKey,
   });
 
   const showMoreCount = shelf.settledShelfExpanded ? answer.hiddenSettledCount : 0;
@@ -207,13 +206,13 @@ export function useSessionListView(input: SessionListViewInput) {
     };
   }, []);
 
+  const readSnoozeMenu = useSnoozeMenuReader();
   const scope = useMemo<SessionListRowScope>(
     () => ({
       ...handlers,
       pane: input.pane,
       rowLayout,
-      selectedKey,
-      selectedPendingKey,
+      readSnoozeMenu,
       fullSwipeWidth: input.fullSwipeWidth,
       isWorkingShelfEnabled: shelf.workingShelfEnabled,
       searchQuery: search.query,
@@ -225,8 +224,7 @@ export function useSessionListView(input: SessionListViewInput) {
       handlers,
       input.pane,
       rowLayout,
-      selectedKey,
-      selectedPendingKey,
+      readSnoozeMenu,
       input.fullSwipeWidth,
       shelf.workingShelfEnabled,
       search.query,
@@ -248,7 +246,8 @@ export function useSessionListView(input: SessionListViewInput) {
       }
       case "working-shelf":
         return (
-          <ThreadListV2WorkingShelfHeader
+          <ThreadListV2ShelfHeader
+            kind="working"
             count={item.count}
             prCount={item.prCount}
             disabled={!current.isShelfLoaded}
@@ -259,7 +258,8 @@ export function useSessionListView(input: SessionListViewInput) {
         );
       case "snoozed-shelf":
         return (
-          <ThreadListV2SnoozedShelfHeader
+          <ThreadListV2ShelfHeader
+            kind="snoozed"
             count={item.count}
             prCount={item.prCount}
             disabled={!current.isShelfLoaded}
@@ -270,7 +270,8 @@ export function useSessionListView(input: SessionListViewInput) {
         );
       case "settled-shelf":
         return (
-          <ThreadListV2SettledShelfHeader
+          <ThreadListV2ShelfHeader
+            kind="settled"
             count={item.count}
             prCount={item.prCount}
             disabled={!current.isShelfLoaded}

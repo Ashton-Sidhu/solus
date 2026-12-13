@@ -38,6 +38,7 @@ export interface FeedSummary {
 }
 
 interface BuiltTurn {
+  index: number
   turn: Turn
   isLastTurn: boolean
   isWorking: boolean
@@ -195,7 +196,7 @@ export class ConversationFeed {
       this.indexTurns('reset')
       return
     }
-    let changed = previous !== this.state
+    let firstChanged = this.turns.length
     for (const id of change.items) {
       const built = this.turnOfItem.get(id)
       if (!built) continue
@@ -208,10 +209,10 @@ export class ConversationFeed {
       }
       this.indexedEntries.set(id, entry)
       built.isStale = true
-      changed = true
+      firstChanged = Math.min(firstChanged, built.index)
     }
-    if (change.order === 'append') this.indexTurns('append')
-    else if (changed) this.rebuildTurns()
+    if (change.order === 'append') this.indexTurns('append', firstChanged)
+    else if (firstChanged < this.turns.length || previous !== this.state) this.rebuildTurns(firstChanged)
   }
 
   private onStateChange(): void {
@@ -220,7 +221,7 @@ export class ConversationFeed {
     const gapChanged = next.historyGapOrdinal !== this.state.historyGapOrdinal
     this.state = next
     if (gapChanged) this.indexTurns('reset')
-    else this.rebuildTurns()
+    else this.rebuildTurns(this.turns.length)
   }
 
   private onExpansionChange(key: string): void {
@@ -229,10 +230,10 @@ export class ConversationFeed {
       : this.turns.find((built) => built.turn.key === key)
     if (!turn) return
     turn.isStale = true
-    this.rebuildTurns()
+    this.rebuildTurns(turn.index)
   }
 
-  private indexTurns(mode: 'reset' | 'append'): void {
+  private indexTurns(mode: 'reset' | 'append', firstChanged = 0): void {
     const order = this.source.order()
     const previous = mode === 'reset' ? new Map(this.turns.map(built => [built.turn.key, built])) : null
     if (previous) {
@@ -240,6 +241,7 @@ export class ConversationFeed {
       this.turns = []
       this.orderLength = 0
     }
+    const lastIndex = Math.max(0, this.turns.length - 1)
     let current = this.turns.at(-1)
     for (let index = this.orderLength; index < order.length; index += 1) {
       const id = order[index]!
@@ -249,7 +251,9 @@ export class ConversationFeed {
         const key = promptId === null ? `leading-work:${id}` : turnKeyOfPrompt(id)
         const held = previous?.get(key)
         const turn = { key, promptId, ids: [] }
-        current = held ? { ...held, turn } : {
+        const turnIndex = this.turns.length
+        current = held ? { ...held, turn, index: turnIndex } : {
+          index: turnIndex,
           turn, isLastTurn: false, isWorking: false, workingPromptId: null, visibility: this.visibility, isStale: true,
           isOwnPrompt: false, isCompactablePrompt: false, groupedHead: null, rowStart: 0,
           built: { rows: NO_ROWS, hasRunningWork: false },
@@ -266,24 +270,18 @@ export class ConversationFeed {
       for (const id of this.indexedEntries.keys()) if (!this.turnOfItem.has(id)) this.indexedEntries.delete(id)
     }
     this.orderLength = order.length
-    this.rebuildTurns(previous ? 0 : this.turns.length)
+    this.rebuildTurns(Math.min(firstChanged, lastIndex))
   }
 
-  private rebuildTurns(resegmentedFrom = this.turns.length): void {
+  private rebuildTurns(from = 0): void {
     const turns = this.turns
-    let firstBuilt = resegmentedFrom
-    let latestPrompt: BuiltTurn | null = null
-    for (let index = turns.length - 1; index >= 0; index -= 1) {
-      if (turns[index]!.turn.promptId !== null) {
-        latestPrompt = turns[index]!
-        break
-      }
-    }
-    const latestPromptId = latestPrompt?.turn.promptId ?? null
+    let firstBuilt = from
+    const latestPromptId = turns.findLast((built) => built.turn.promptId !== null)?.turn.promptId ?? null
     const latestEntry = latestPromptId === null ? null : this.entryOf(latestPromptId)
     const isWorking = this.state.isBusy && latestEntry?.type === 'prompt' && latestEntry.hasTime
     const workingPromptId = isWorking ? latestPromptId : null
-    for (let index = 0; index < turns.length; index += 1) {
+    const start = isWorking !== this.summaryValue.isWorking ? 0 : from
+    for (let index = start; index < turns.length; index += 1) {
       const built = turns[index]!
       const isLastTurn = index === turns.length - 1
       const dependsOnWork = isLastTurn || built.isLastTurn || built.built.hasRunningWork
@@ -314,45 +312,49 @@ export class ConversationFeed {
     const turns = this.turns
     const held = this.rowsValue
     const from = Math.max(0, Math.min(firstBuilt, turns.length) - 1)
-    const keptLength = turns[from]?.rowStart ?? 0
-    const rows = from === 0 ? [] : held.slice(0, keptLength)
+    let length = from === 0 ? 0 : turns[from]!.rowStart
+    let rows: FeedRow[] | undefined
+    const append = (row: FeedRow) => {
+      if (!rows && held[length] !== row) rows = held.slice(0, length)
+      rows?.push(row)
+      length++
+    }
     const tail = this.tailRows()
     const firstTail = tail[0]
     for (let index = from; index < turns.length; index += 1) {
       const built = turns[index]!
-      built.rowStart = rows.length
+      built.rowStart = length
       const turnRows = built.built.rows
       const head = turnRows[0]
       if (!built.isOwnPrompt || head?.kind !== 'user') {
-        for (const row of turnRows) rows.push(row)
+        for (const row of turnRows) append(row)
         continue
       }
       const before = turns[index - 1]
       const after = turns[index + 1]
       const isGroupedWithPrevious = !!before?.isOwnPrompt && before.built.rows.length === 1
       const isGroupedWithNext = turnRows.length === 1 && (after ? after.isOwnPrompt : firstTail?.kind === 'queued-prompt')
-      if (!isGroupedWithPrevious && !isGroupedWithNext) rows.push(head)
+      if (!isGroupedWithPrevious && !isGroupedWithNext) append(head)
       else {
         const grouped = built.groupedHead
         if (grouped && grouped.itemId === head.itemId && grouped.isCompactCommand === head.isCompactCommand && grouped.isGroupedWithPrevious === isGroupedWithPrevious && grouped.isGroupedWithNext === isGroupedWithNext)
-          rows.push(grouped)
+          append(grouped)
         else {
           built.groupedHead = { ...head, isGroupedWithPrevious, isGroupedWithNext }
-          rows.push(built.groupedHead)
+          append(built.groupedHead)
         }
       }
-      for (let at = 1; at < turnRows.length; at += 1) rows.push(turnRows[at]!)
+      for (let at = 1; at < turnRows.length; at += 1) append(turnRows[at]!)
     }
-    const hasRows = rows.length > 0
-    for (const row of tail) rows.push(row)
+    const hasRows = length > 0
+    for (const row of tail) append(row)
     const hasCompactablePrompt = turns.some((built) => built.isCompactablePrompt)
     const summary = this.summaryValue
     const summaryChanged = summary.hasRows !== hasRows || summary.hasPrompt !== (latestPromptId !== null)
       || summary.hasCompactablePrompt !== hasCompactablePrompt || summary.latestPromptId !== latestPromptId || summary.isWorking !== isWorking
     if (summaryChanged) this.summaryValue = { hasRows, hasPrompt: latestPromptId !== null, hasCompactablePrompt, latestPromptId, isWorking }
-    let rowsChanged = rows.length !== held.length
-    for (let index = keptLength; !rowsChanged && index < rows.length; index += 1) rowsChanged = rows[index] !== held[index]
-    if (rowsChanged) this.rowsValue = rows
+    const rowsChanged = rows !== undefined || length !== held.length
+    if (rowsChanged) this.rowsValue = rows ?? held.slice(0, length)
     if (rowsChanged || summaryChanged) this.changes.notify()
   }
 
@@ -383,7 +385,7 @@ export class ConversationFeed {
     })
     for (const key of Array.from(this.queuedRows.keys())) if (!shown.some((queuedKey) => queuedKey.key === key)) this.queuedRows.delete(key)
     const last = shown.at(-1)
-    if (last?.showsSending && !this.turns.some((built) => built.built.rows.some((row) => row.kind === 'thinking' || (row.kind === 'turn-fold' && row.isLive)))) {
+    if (last?.showsSending && !lastTurn?.built.rows.some((row) => row.kind === 'thinking' || (row.kind === 'turn-fold' && row.isLive))) {
       const fold = this.tail.find((row) => row.kind === 'sending-fold' && row.promptId === last.key)
       const thinking = this.tail.find((row) => row.kind === 'thinking' && row.promptId === last.key)
       next.push(fold ?? { kind: 'sending-fold', key: `pending-fold:${last.key}`, promptId: last.key })

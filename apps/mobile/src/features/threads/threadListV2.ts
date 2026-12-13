@@ -9,7 +9,6 @@ import {
 import type { SessionPlacement, SessionRow } from "@solus-mobile/features/sessions/session-row";
 import {
   pickSnoozePreset,
-  resolveSnoozePresets,
   snoozeWakeLabel,
   type SnoozePreset,
 } from "@solus-mobile/lib/client/state/threadSettled";
@@ -34,16 +33,6 @@ export type ThreadListV2Status =
   | "limited"
   | "ready";
 export type ThreadListV2SwipeAction = "archive" | "settle" | "unsettle" | "snooze" | "unsnooze";
-
-export function resolveThreadListV2SnoozePresets(
-  input: {
-    readonly secondary: "snooze" | null;
-    readonly now: string;
-  },
-  resolve: MessageResolver = m,
-): ReadonlyArray<SnoozePreset> {
-  return input.secondary === "snooze" ? resolveSnoozePresets(new Date(input.now), resolve) : [];
-}
 
 export function resolveThreadListV2SnoozeMenuSelection(input: {
   readonly event: string;
