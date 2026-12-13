@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { open, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { historyPageMustCut, startsHistoryTurn, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
+import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
 import { formatExchangeTag, formatSessionReport } from '@solus/contracts/session-exchange'
 import { attributionSchema } from '@solus/contracts/user'
 import type { AgentConversationUpdate, ContextCompaction, NormalizedEvent } from '@solus/contracts/types'
@@ -241,7 +241,7 @@ export class KeptHistory {
         const bytes = budget.add(message)
         const startsTurn = startsHistoryTurn(message)
         if (startsTurn) turns += 1
-        const fullOnTurn = startsTurn && budget.isFull(reversed.length, turns)
+        const fullOnTurn = startsTurn && historyPageIsFull(reversed.length, bytes)
         const mustStop = historyPageMustCut(reversed.length, bytes)
         let computedCursor: string | null | undefined
         while (nextLimitIndex < sortedLimits.length) {
@@ -301,7 +301,7 @@ export class KeptHistory {
         const bytes = budget.add(message)
         if (startsHistoryTurn(message)) {
           turns += 1
-          return turns >= turnLimit || budget.isFull(reversed.length, cursor ? 0 : turns)
+          return turns >= turnLimit || historyPageIsFull(reversed.length, bytes)
         }
         return historyPageMustCut(reversed.length, bytes)
       })

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { historyPageMustCut, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
+import { historyPageIsFull, historyPageMustCut, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
 import { CODEX_ITEM_PAGE, type CodexItemsListParams, type CodexItemsListResponse } from './codex-history'
 import { codexItemToMessage, completeCodexTurnMessages, toEpochMs, type CodexHistoryItem, type CodexTurnHistory } from './codex-utils'
 import { LazyPageByteBudget } from '../jsonl-tail-reader'
@@ -20,11 +20,6 @@ interface PageBudget {
   rows: number
   bytes: number
   tracker: LazyPageByteBudget<CodexHistoryItem>
-}
-
-function codexPageIsFull(budget: PageBudget, turn: CodexTurnHistory, complete: number, cursor?: Cursor): boolean {
-  const openingTurns = !cursor && turn.id ? complete : 0
-  return budget.tracker.isFull(budget.rows, openingTurns)
 }
 
 function estimateCodexItemBytes(item: CodexHistoryItem): number {
@@ -139,7 +134,7 @@ export async function loadCodexHistoryPages(
     const { messages, cut } = await readTurn(threadId, turn, readItems, budget, undefined, firstPage.value)
     loaded.push(completeCodexTurnMessages(turn, messages))
     complete++
-    const isFull = codexPageIsFull(budget, turn, complete)
+    const isFull = historyPageIsFull(budget.rows, budget.bytes)
     while (nextLimitIndex < sortedLimits.length) {
       const limit = sortedLimits[nextLimitIndex]!
       if (!cut && complete < limit && !isFull) break
@@ -197,8 +192,7 @@ export async function loadCodexHistoryPage(
     loaded.push(resume ? messages : completeCodexTurnMessages(turn, messages))
     resume = undefined
     if (cut) return { messages: loaded.reverse().flat(), before: cut }
-    complete++
-    if ((complete >= turnLimit || codexPageIsFull(budget, turn, complete, cursor)) && index > 0) {
+    if ((++complete >= turnLimit || historyPageIsFull(budget.rows, budget.bytes)) && index > 0) {
       return { messages: loaded.reverse().flat(), before: turn.id ? JSON.stringify({ turn: turn.id }) : null }
     }
   }

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { FileHandle } from 'node:fs/promises'
 import { z } from 'zod'
-import { HISTORY_PAGE_BYTES, historyPageIsFull } from '@solus/contracts/session-history'
+import { HISTORY_PAGE_BYTES } from '@solus/contracts/session-history'
 
 export const JSONL_TAIL_FIRST_BLOCK_BYTES = 64 * 1024
 export const JSONL_TAIL_MAX_BLOCK_BYTES = 2 * 1024 * 1024
@@ -79,8 +79,6 @@ export async function readJsonlTailLines(
   }
 }
 
-const OPENING_PAGE_BYTES = 128 * 1024
-
 export class LazyPageByteBudget<T> {
   private approxBytes = 0
   private exactBytes = 0
@@ -88,11 +86,6 @@ export class LazyPageByteBudget<T> {
   private readonly items: T[] = []
 
   constructor(private readonly estimate: (item: T) => number) {}
-
-  isFull(rows: number, openingTurns: number): boolean {
-    return historyPageIsFull(rows, this.exactBytes)
-      || (openingTurns >= 2 && this.approxBytes >= OPENING_PAGE_BYTES)
-  }
 
   add(item: T): number {
     if (this.exact) {
