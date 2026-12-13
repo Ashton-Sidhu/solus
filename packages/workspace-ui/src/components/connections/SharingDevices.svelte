@@ -27,7 +27,7 @@
   let deviceRowsLimit = $state(DEVICE_ROWS_SHOWN);
 
   const pairingLocked = $derived(pairingLock(serverId));
-  const showsPanel = $derived(showsPairCode && !pairingLocked && (isPairing || !!connections.activePair || pairCodeRequest.serverId === serverId));
+  const showsPanel = $derived(showsPairCode && !pairingLocked && (isPairing || !!connections.pairFor(serverId) || pairCodeRequest.serverId === serverId));
   const connectedDeviceIds = $derived(new Set(connections.sessions.map((session) => session.deviceId)));
   const devices = $derived(devicesWithAccess(connections.pairedDevices));
   const deviceCount = $derived(showsPairedDevices ? devices.length : connections.sessions.length);

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { getSettingsContext } from "../../contexts";
-  import { afterPaint } from "../../lib/after-paint";
   import { requestInputFocus } from "../../lib/inputFocus";
   import NavigationRail from "../ui/navigation-rail/NavigationRail.svelte";
   import {
@@ -92,7 +91,7 @@
   }
 
   let recomputeFrame = 0;
-  let recomputeGeneration = 0;
+
   function scheduleRecompute() {
     if (recomputeFrame) return;
     recomputeFrame = requestAnimationFrame(() => {
@@ -100,40 +99,23 @@
       untrack(recompute);
     });
   }
-  function scheduleRecomputeAfterPaint() {
-    const generation = ++recomputeGeneration;
-    void afterPaint().then(() => {
-      if (generation !== recomputeGeneration) return;
-      untrack(recompute);
-    });
-  }
 
   $effect(() => {
     const el = scrollEl;
     if (!el || !isActive) return;
-    let hasPaintedEl = false;
-    const handleScroll = () => {
-      if (hasPaintedEl) scheduleRecompute();
-      else scheduleRecomputeAfterPaint();
-    };
     const ro = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width;
       if (width !== undefined) paneWidth = width;
-      scheduleRecomputeAfterPaint();
+      scheduleRecompute();
     });
     ro.observe(el);
-    el.addEventListener("scroll", handleScroll, { passive: true });
-    const generation = ++recomputeGeneration;
-    void afterPaint().then(() => {
-      if (generation !== recomputeGeneration) return;
-      hasPaintedEl = true;
-    });
+    el.addEventListener("scroll", scheduleRecompute, { passive: true });
+    scheduleRecompute();
     return () => {
-      recomputeGeneration++;
       if (recomputeFrame) cancelAnimationFrame(recomputeFrame);
       recomputeFrame = 0;
       ro.disconnect();
-      el.removeEventListener("scroll", handleScroll);
+      el.removeEventListener("scroll", scheduleRecompute);
     };
   });
 
@@ -144,7 +126,7 @@
     void geometryRevision;
     untrack(() => {
       if (!topForMessage) rebuildNodeMap();
-      if (items.length >= 3) scheduleRecomputeAfterPaint();
+      if (items.length >= 3) scheduleRecompute();
     });
   });
 

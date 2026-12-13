@@ -1,6 +1,5 @@
 <script lang="ts">
   import { uuid } from "@solus/contracts/uuid";
-  import { afterPaint } from "../../lib/after-paint";
 
   interface Props {
     target: HTMLElement | null;
@@ -19,20 +18,11 @@
   let dragStartScrollTop = 0;
 
   let updateRaf = 0;
-  let deferredGeneration = 0;
 
   function scheduleThumbUpdate() {
     if (updateRaf) return;
     updateRaf = requestAnimationFrame(() => {
       updateRaf = 0;
-      updateThumb();
-    });
-  }
-
-  function scheduleThumbAfterPaint() {
-    const generation = ++deferredGeneration;
-    void afterPaint().then(() => {
-      if (generation !== deferredGeneration) return;
       updateThumb();
     });
   }
@@ -63,12 +53,7 @@
     const track = trackElement;
     if (!scrollElement || !track) return;
 
-    let hasPaintedTarget = false;
-    const handleScroll = () => {
-      if (hasPaintedTarget) scheduleThumbUpdate();
-      else scheduleThumbAfterPaint();
-    };
-    const resizeObserver = new ResizeObserver(scheduleThumbAfterPaint);
+    const resizeObserver = new ResizeObserver(scheduleThumbUpdate);
     const previousId = scrollElement.id;
     const assignedId =
       previousId || `workspace-scroll-source-${uuid()}`;
@@ -77,18 +62,12 @@
     resizeObserver.observe(scrollElement);
     resizeObserver.observe(track);
     for (const child of scrollElement.children) resizeObserver.observe(child);
-    scrollElement.addEventListener("scroll", handleScroll, { passive: true });
-    const generation = ++deferredGeneration;
-    void afterPaint().then(() => {
-      if (generation !== deferredGeneration) return;
-      hasPaintedTarget = true;
-      updateThumb();
-    });
+    scrollElement.addEventListener("scroll", scheduleThumbUpdate, { passive: true });
+    scheduleThumbUpdate();
 
     return () => {
-      deferredGeneration++;
       resizeObserver.disconnect();
-      scrollElement.removeEventListener("scroll", handleScroll);
+      scrollElement.removeEventListener("scroll", scheduleThumbUpdate);
       if (updateRaf) {
         cancelAnimationFrame(updateRaf);
         updateRaf = 0;

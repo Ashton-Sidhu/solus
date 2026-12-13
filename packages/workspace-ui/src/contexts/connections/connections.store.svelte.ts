@@ -53,14 +53,15 @@ export class ConnectionsStore {
   pairedDevices = $state<PairedDevice[]>([])
   pairedDevicesLoaded = $state(false)
   pairedDevicesError = $state<string | null>(null)
-  activePair = $state<PairToken | null>(null)
+  private activePair = $state<PairToken | null>(null)
+  private pairRequest = 0
   refreshing = $state(false)
   remoteAccessUpdating = $state(false)
   remoteAccessError = $state<string | null>(null)
   tailscaleServeUpdating = $state(false)
   tailscaleServeError = $state<string | null>(null)
   trustLocalNetworkUpdating = $state(false)
-  private metadataServerId: string | null = null
+  private metadataServerId = $state<string | null>(null)
 
   private readonly appEndpoints = new SvelteMap<string, { endpoint: AppEndpoint | null; error: string | null }>()
   private readonly appEndpointReads = new Map<string, number>()
@@ -104,6 +105,7 @@ export class ConnectionsStore {
       this.pairedDevices = []
       this.pairedDevicesLoaded = false
       this.pairedDevicesError = null
+      this.pairRequest++
       this.activePair = null
     }
     this.refreshing = true
@@ -139,9 +141,22 @@ export class ConnectionsStore {
     }
   }
 
+  pairFor(serverId: string | null): PairToken | null {
+    return serverId === this.metadataServerId ? this.activePair : null
+  }
+
+  dismissPair(serverId: string): void {
+    if (this.metadataServerId !== serverId) return
+    this.pairRequest++
+    this.activePair = null
+  }
+
   async generatePairToken(serverId: string): Promise<void> {
+    if (this.metadataServerId !== serverId) return
+    const request = ++this.pairRequest
     try {
-      this.activePair = await serverConnections.apiFor(serverId).connectionsGeneratePairToken()
+      const pair = await serverConnections.apiFor(serverId).connectionsGeneratePairToken()
+      if (request === this.pairRequest) this.activePair = pair
     } catch (e) {
       console.error('generate pair token failed', e)
     }

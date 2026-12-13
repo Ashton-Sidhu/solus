@@ -9,7 +9,7 @@
 
   let isLoading = $state(true);
 
-  const link = $derived(phonePairLink(connections.endpoints, connections.activePair?.token ?? null));
+  const link = $derived(phonePairLink(connections.endpoints, connections.pairFor(store.serverId)?.token ?? null));
   const qr = $derived.by(() => {
     if (!link) return null;
     try {
@@ -23,8 +23,7 @@
     const serverId = store.serverId;
     if (!serverId) return;
     isLoading = true;
-    await connections.refreshServerMetadata(serverId);
-    await connections.generatePairToken(serverId);
+    await Promise.all([connections.refreshServerMetadata(serverId), connections.generatePairToken(serverId)]);
     isLoading = false;
   }
 
