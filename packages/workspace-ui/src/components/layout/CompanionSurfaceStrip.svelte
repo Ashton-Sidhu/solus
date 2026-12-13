@@ -224,11 +224,6 @@
     router.hideCompanion();
     requestInputFocus();
   }
-
-  function runMenuAction(action: () => void) {
-    menu = null;
-    action();
-  }
 </script>
 
 <div
@@ -398,22 +393,22 @@
   <ContextMenu.Root onOpenChange={(open) => { if (!open) menu = null; }}>
     <ContextMenu.PointTrigger x={target.x} y={target.y} />
     <ContextMenu.Content class="min-w-44">
-      <ContextMenu.Item onSelect={() => runMenuAction(() => close(target.index))}>Close</ContextMenu.Item>
+      <ContextMenu.Item onSelect={() => close(target.index)}>Close</ContextMenu.Item>
       <ContextMenu.Item
         disabled={pane.surfaces.length < 2}
-        onSelect={() => runMenuAction(() => closeOthers(target.index))}
+        onSelect={() => closeOthers(target.index)}
       >
         Close Others
       </ContextMenu.Item>
       <ContextMenu.Item
         disabled={target.index >= pane.surfaces.length - 1}
-        onSelect={() => runMenuAction(() => closeToTheRight(target.index))}
+        onSelect={() => closeToTheRight(target.index)}
       >
         Close to the Right
       </ContextMenu.Item>
       {#if targetRef && canMoveToMain(targetRef)}
         <ContextMenu.Separator />
-        <ContextMenu.Item onSelect={() => runMenuAction(() => moveToMain(target.index))}>
+        <ContextMenu.Item onSelect={() => moveToMain(target.index)}>
           Move to Main
         </ContextMenu.Item>
       {/if}
