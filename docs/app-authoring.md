@@ -15,3 +15,9 @@ Start with the [authoring guide](../resources/plugins/solus/skills/create-app/SK
 The SDK adapts Effect programs to the existing Solus app protocol. Desktop, web, and mobile use the same deployed operations. Existing apps can keep their original SDK. The [upgrade instructions](../resources/plugins/solus/skills/create-app/references/deploy.md#an-app-from-an-older-template) cover changes to an existing app.
 
 Build and exercise the [four complete examples](../resources/plugins/solus/skills/create-app/references/examples.md). Each documents the expected result and a failure path.
+
+## Inspect app calls
+
+On desktop and web, open the app and select **Manage → Activity**. The duration graph and table use the same controls as **Insights → Turns**. Select a point or a row to inspect the call. Drag across the graph to limit the time range. Clear the selected period to return to the full range.
+
+The table and duration graph use the newest 100 matching calls. **Show more** loads up to 500. The call totals, percentiles, and **Count** graph cover the full query. Use the table search to narrow the loaded calls only. Native mobile has no app management screen.

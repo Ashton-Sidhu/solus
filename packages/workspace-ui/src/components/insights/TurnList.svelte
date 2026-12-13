@@ -1,11 +1,6 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import {
-    createColumnHelper,
-    createTable,
-    functionalUpdate,
-    type SortingState,
-  } from "@tanstack/svelte-table";
+  import { untrack, type Snippet } from "svelte";
+  import { createColumnHelper, createTable, functionalUpdate, type SortingState } from "@tanstack/svelte-table";
   import {
     ChevronDown as CaretDownIcon,
     ChevronRight as CaretRightIcon,
@@ -17,22 +12,9 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import DataTableEmptyState from "./data-table/DataTableEmptyState.svelte";
   import DataTableColumnsMenu from "./data-table/DataTableColumnsMenu.svelte";
-  import DataTableContextMenu from "./data-table/DataTableContextMenu.svelte";
+  import TraceTable from "./data-table/TraceTable.svelte";
   import DataTablePagination from "./data-table/DataTablePagination.svelte";
-  import DataTableResizeHandle from "./data-table/DataTableResizeHandle.svelte";
-  import DataTableSortIcon from "./data-table/DataTableSortIcon.svelte";
   import DataTableToolbar from "./data-table/DataTableToolbar.svelte";
-  import {
-    isColumnResized,
-    nudgeColumnSize,
-    resetColumnSize,
-    seedColumnSize,
-  } from "./data-table/column-sizing";
-  import {
-    cellContextFrom,
-    hasTextSelection,
-    type CellContext,
-  } from "./data-table/table-pointer";
   import {
     insightsTableFeatures,
     type InsightsTableFeatures,
@@ -155,20 +137,6 @@
   const serverPaged = $derived(totalRows !== undefined);
 
   let collapsed = $state<Record<string, boolean>>({});
-  let listElement = $state<HTMLElement | null>(null);
-  $effect(() => {
-    const traceId = selectedTraceId;
-    if (!listElement || !traceId) return;
-    listElement
-      .querySelector<HTMLElement>(`[data-trace-row="${CSS.escape(traceId)}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  });
-  let rowMenu = $state<{
-    x: number;
-    y: number;
-    cell: CellContext;
-    row: TurnRow;
-  } | null>(null);
   const statusRows = $derived(withStatus(rows, statusFilter));
   const p95 = $derived(
     fullP95DurationMs !== undefined ? fullP95DurationMs : p95Duration(rows),
@@ -200,12 +168,6 @@
     costUsd: 92,
     tokens: 96,
   } satisfies Record<TurnSortKey, number>;
-
-  function trackStyle(key: TurnSortKey, sizePx: number): string {
-    return key === "prompt" && !isColumnResized(dataTable, "prompt")
-      ? `min-width:${sizePx}px;width:100%;max-width:0`
-      : `width:${sizePx}px;min-width:${sizePx}px;max-width:${sizePx}px`;
-  }
 
   const columnHelper = createColumnHelper<InsightsTableFeatures, TurnRow>();
   const columns = columnHelper.columns([
@@ -334,32 +296,10 @@
     },
   });
 
-  const filteredSortedRows = $derived(
-    dataTable.getSortedRowModel().rows.map((row) => row.original),
-  );
-  const pageRows = $derived(
-    dataTable.getRowModel().rows.map((row) => row.original),
-  );
-  const groups = $derived(grouped ? groupBySession(filteredSortedRows) : []);
+  const groups = $derived(grouped ? groupBySession(dataTable.getSortedRowModel().rows.map((row) => row.original)) : []);
 
   function head(columnId: string): (typeof HEADS)[number] {
     return HEADS.find((candidate) => candidate.key === columnId) ?? HEADS[0];
-  }
-
-  function activate(row: TurnRow): void {
-    if (hasTextSelection()) return;
-    onOpenTurn(row);
-  }
-
-  function openRowMenu(event: MouseEvent, row: TurnRow): void {
-    event.preventDefault();
-    event.stopPropagation();
-    rowMenu = {
-      x: event.clientX,
-      y: event.clientY,
-      cell: cellContextFrom(event),
-      row,
-    };
   }
 
   function rowMenuActions(row: TurnRow): { label: string; run: () => void }[] {
@@ -373,23 +313,6 @@
       });
     }
     return actions;
-  }
-
-  function hideMenuColumn(columnId: string | null): (() => void) | undefined {
-    if (!columnId) return undefined;
-    const column = dataTable.getColumn(columnId);
-    if (!column?.getCanHide()) return undefined;
-    return () => column.toggleVisibility(false);
-  }
-
-  function moveFocus(event: KeyboardEvent): void {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    if (!(event.target instanceof HTMLElement) || event.target.dataset.traceRow === undefined) return;
-    const turnRows = [...(listElement?.querySelectorAll<HTMLElement>("[data-trace-row]") ?? [])];
-    const next = turnRows[turnRows.indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1)];
-    if (!next) return;
-    event.preventDefault();
-    next.focus();
   }
 
   function isSlow(row: TurnRow): boolean {
@@ -553,40 +476,6 @@
   {/if}
 {/snippet}
 
-{#snippet turnRow(row: TurnRow, indent: number)}
-  {@const current = row.traceId === selectedTraceId}
-  <Table.Row
-    class="group/turn h-9 cursor-pointer border-0 bg-transparent outline-none hover:bg-transparent pointer-coarse:h-11 [&+&>td]:bg-none [&>td]:transition-colors [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg {current
-      ? '[&>td]:bg-[var(--wash-3)]'
-      : row.traceId === pointedTraceId
-        ? '[&>td]:bg-[var(--wash-2)]'
-        : 'focus-visible:[&>td]:bg-[var(--wash-2)]'}"
-    data-trace-row={row.traceId}
-    aria-current={current ? "true" : undefined}
-    tabindex={0}
-    onpointerenter={() => onPoint(row.traceId)}
-    onfocus={() => onPoint(row.traceId)}
-    onclick={() => activate(row)}
-    oncontextmenu={(event) => openRowMenu(event, row)}
-    onkeydown={(event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        onOpenTurn(row);
-      }
-    }}
-  >
-    {#each dataTable.getVisibleLeafColumns() as column (column.id)}
-      <Table.Cell
-        class="overflow-hidden px-3 py-0"
-        style={trackStyle(head(column.id).key, column.getSize())}
-        data-column-id={column.id}
-        data-column-label={head(column.id).label}
-        >{@render turnCell(row, column.id, indent)}</Table.Cell
-      >
-    {/each}
-  </Table.Row>
-{/snippet}
-
 <section
   class="flex min-h-35 flex-1 flex-col overflow-hidden"
   aria-label={grouped ? "Sessions" : "Turns"}
@@ -621,145 +510,28 @@
     <DataTableColumnsMenu table={dataTable} />
   </header>
 
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="min-h-0 flex-1 overflow-auto" data-sb bind:this={listElement} onkeydown={moveFocus} onpointerleave={() => onPoint(null)}>
-    <Table.Root
-      containerClass="overflow-visible rounded-none border-0 bg-transparent shadow-none dark:bg-transparent"
-      class="min-w-full border-separate border-spacing-0 [&_td]:bg-none"
-    >
-      <Table.Header
-        class="sticky top-0 z-10 bg-background shadow-[0_1px_0_var(--hairline-strong)]"
-      >
-        {#each dataTable.getHeaderGroups() as headerGroup (headerGroup.id)}
-          <Table.Row
-            class="border-0 bg-transparent hover:bg-transparent"
-          >
-            {#each headerGroup.headers as header (header.id)}
-              {@const definition = head(header.column.id)}
-              {@const sorted = header.column.getIsSorted()}
-              <Table.Head
-                colspan={header.colSpan}
-                class="group/head relative h-9 px-3 text-insights-table font-normal tracking-normal normal-case text-muted-foreground {definition.key === 'startedAt' ? 'pl-9' : ''}"
-                style="{trackStyle(
-                  definition.key,
-                  header.getSize(),
-                )};text-align:{definition.align === 'end' ? 'right' : 'left'}"
-                aria-sort={sorted === "asc"
-                  ? "ascending"
-                  : sorted === "desc"
-                    ? "descending"
-                    : "none"}
-              >
-                <button
-                  type="button"
-                  class="group/sort flex h-9 w-full cursor-pointer items-center gap-1 outline-none transition-colors hover:text-foreground focus-visible:text-foreground {sorted
-                    ? 'text-foreground'
-                    : ''}"
-                  class:flex-row-reverse={definition.align === "end"}
-                  onclick={header.column.getToggleSortingHandler()}
-                >
-                  <span class="truncate">{definition.label}</span>
-                  <DataTableSortIcon direction={sorted} />
-                </button>
-                <DataTableResizeHandle
-                  columnLabel={definition.label}
-                  active={header.column.getIsResizing()}
-                  onStart={(event, renderedWidthPx) => {
-                    seedColumnSize(dataTable, definition.key, renderedWidthPx);
-                    header.getResizeHandler()(event);
-                  }}
-                  onNudge={(delta) =>
-                    nudgeColumnSize(dataTable, definition.key, delta)}
-                  onReset={() => resetColumnSize(dataTable, definition.key)}
-                />
-              </Table.Head>
-            {/each}
-          </Table.Row>
-        {/each}
-      </Table.Header>
-      <Table.Body
-        class={["select-text motion-safe:transition-opacity", rowsLoading && "opacity-60"]}
-        aria-busy={rowsLoading}
-      >
-        {#if grouped}
-          {#each groups as group (group.sessionId)}
-            {@const open = collapsed[group.sessionId] !== true}
-            <Table.Row
-              class="h-9 cursor-pointer border-0 bg-transparent outline-none hover:bg-transparent pointer-coarse:h-11 [&+&>td]:bg-none [&>td]:transition-colors hover:[&>td]:bg-[var(--wash-1)] focus-visible:[&>td]:bg-[var(--wash-2)] [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg"
-              tabindex={0}
-              aria-expanded={open}
-              onclick={() => (collapsed[group.sessionId] = open)}
-            >
-              {#each dataTable.getVisibleLeafColumns() as column (column.id)}
-                <Table.Cell
-                  class="overflow-hidden px-3 py-0 text-insights-table"
-                  style={trackStyle(head(column.id).key, column.getSize())}
-                  data-column-id={column.id}
-                  data-column-label={head(column.id).label}
-                >
-                  {#if column.id === "startedAt"}
-                    <span class="flex items-center gap-1.5 tabular-nums">
-                      <CaretRightIcon
-                        class="size-2.5 opacity-70 transition-transform duration-150 motion-reduce:transition-none"
-                        weight="bold"
-                        style="transform:rotate({open ? 90 : 0}deg)"
-                      />
-                      {group.turns.length}
-                      {group.turns.length === 1 ? "turn" : "turns"}
-                    </span>
-                  {:else if column.id === "prompt"}
-                    <span class="block truncate text-insights-table font-medium"
-                      >{singleLine(group.firstPrompt)}</span
-                    >
-                  {:else if column.id === "sessionId"}
-                    <span class="block truncate" title={group.sessionId}
-                      >{sessionCellLabel(group, sessionName?.(group.sessionId) ?? null).text}</span
-                    >
-                  {:else if column.id === "durationMs"}
-                    <span class="block text-right tabular-nums"
-                      >{formatDuration(group.totalDurationMs)}</span
-                    >
-                  {:else if column.id === "costUsd"}
-                    <span class="block text-right tabular-nums"
-                      >{formatCost(group.totalCostUsd)}</span
-                    >
-                  {/if}
-                </Table.Cell>
-              {/each}
-            </Table.Row>
-            {#if open}
-              {#each group.turns as row (row.traceId)}
-                {@render turnRow(row, 14)}
-              {/each}
-            {/if}
-          {/each}
-        {:else}
-          {#each pageRows as row (row.traceId)}
-            {@render turnRow(row, 0)}
-          {/each}
-        {/if}
-
-        {#if filteredSortedRows.length === 0}
-          <Table.Row class="border-0 hover:bg-transparent">
-            <Table.Cell
-              colspan={Math.max(1, dataTable.getVisibleLeafColumns().length)}
-              class="p-0"
-            >
-              <DataTableEmptyState
-                filtered={statusRows.length > 0}
-                title={statusRows.length === 0
-                  ? "No turns in this result"
-                  : "No matching turns"}
-                description={statusRows.length === 0
-                  ? emptyHint
-                  : "Change or clear the table filter to see more turns."}
-              />
-            </Table.Cell>
-          </Table.Row>
-        {/if}
-      </Table.Body>
-    </Table.Root>
-  </div>
+  <TraceTable
+    {dataTable}
+    growColumn="prompt"
+    {head}
+    rowKey={(row) => row.traceId}
+    selectedKey={selectedTraceId}
+    pointedKey={pointedTraceId}
+    {onPoint}
+    onOpen={onOpenTurn}
+    {rowMenuActions}
+    {rowsLoading}
+    cell={turnCell}
+    groupedRows={grouped ? sessionRows : undefined}
+  >
+    {#snippet empty()}
+      <DataTableEmptyState
+        filtered={statusRows.length > 0}
+        title={statusRows.length === 0 ? "No turns in this result" : "No matching turns"}
+        description={statusRows.length === 0 ? emptyHint : "Change or clear the table filter to see more turns."}
+      />
+    {/snippet}
+  </TraceTable>
   {#if !grouped || serverPaged}
     <DataTablePagination
       table={dataTable}
@@ -770,18 +542,58 @@
       {onPageSizeChange}
     />
   {/if}
-
-  {#if rowMenu}
-    {@const menu = rowMenu}
-    <DataTableContextMenu
-      x={menu.x}
-      y={menu.y}
-      cell={menu.cell}
-      insightsId={menu.row.traceId}
-      actions={rowMenuActions(menu.row)}
-      onHideColumn={hideMenuColumn(menu.cell.columnId)}
-      onResetWidths={() => dataTable.resetColumnSizing()}
-      onClose={() => (rowMenu = null)}
-    />
-  {/if}
 </section>
+
+{#snippet sessionRows(turnRow: Snippet<[TurnRow, number]>, trackStyle: (key: string, sizePx: number) => string)}
+  {#each groups as group (group.sessionId)}
+    {@const open = collapsed[group.sessionId] !== true}
+    <Table.Row
+      class="h-9 cursor-pointer border-0 bg-transparent outline-none hover:bg-transparent pointer-coarse:h-11 [&+&>td]:bg-none [&>td]:transition-colors hover:[&>td]:bg-[var(--wash-1)] focus-visible:[&>td]:bg-[var(--wash-2)] [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg"
+      tabindex={0}
+      aria-expanded={open}
+      onclick={() => (collapsed[group.sessionId] = open)}
+    >
+      {#each dataTable.getVisibleLeafColumns() as column (column.id)}
+        <Table.Cell
+          class="overflow-hidden px-3 py-0 text-insights-table"
+          style={trackStyle(head(column.id).key, column.getSize())}
+          data-column-id={column.id}
+          data-column-label={head(column.id).label}
+        >
+          {#if column.id === "startedAt"}
+            <span class="flex items-center gap-1.5 tabular-nums">
+              <CaretRightIcon
+                class="size-2.5 opacity-70 transition-transform duration-150 motion-reduce:transition-none"
+                weight="bold"
+                style="transform:rotate({open ? 90 : 0}deg)"
+              />
+              {group.turns.length}
+              {group.turns.length === 1 ? "turn" : "turns"}
+            </span>
+          {:else if column.id === "prompt"}
+            <span class="block truncate text-insights-table font-medium"
+              >{singleLine(group.firstPrompt)}</span
+            >
+          {:else if column.id === "sessionId"}
+            <span class="block truncate" title={group.sessionId}
+              >{sessionCellLabel(group, sessionName?.(group.sessionId) ?? null).text}</span
+            >
+          {:else if column.id === "durationMs"}
+            <span class="block text-right tabular-nums"
+              >{formatDuration(group.totalDurationMs)}</span
+            >
+          {:else if column.id === "costUsd"}
+            <span class="block text-right tabular-nums"
+              >{formatCost(group.totalCostUsd)}</span
+            >
+          {/if}
+        </Table.Cell>
+      {/each}
+    </Table.Row>
+    {#if open}
+      {#each group.turns as row (row.traceId)}
+        {@render turnRow(row, 14)}
+      {/each}
+    {/if}
+  {/each}
+{/snippet}

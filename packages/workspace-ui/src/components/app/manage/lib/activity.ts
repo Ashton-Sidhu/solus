@@ -2,9 +2,7 @@ import { z } from 'zod'
 import type { AppCallDetail, AppCallKind, AppCallOutcome, AppCallQueryField, AppCallStats, AppCallTerm, AppCallView, AppCaller, AppSummary, AppWebhookView } from '@solus/contracts/apps'
 import { appKey } from '../../../../contexts/apps/app-resource.svelte'
 import type { AppCallQuery, AppCallStatsQuery } from '../../../../contexts/apps/apps.store.svelte'
-import { formatDuration } from '../../../insights/lib/format'
-import type { TrendPoint } from '../../../insights/lib/chart-shape'
-import { axisInstantFormat, formatClock, formatDayClock } from '../../../insights/lib/format'
+import { axisInstantFormat, formatDuration } from '../../../insights/lib/format'
 import type { TimeSelection } from '../../../insights/lib/volume'
 import { callerText } from '../../lib/app-view'
 import { callTermText, parseCallQuery } from './call-query'
@@ -42,11 +40,6 @@ export function callRangeTitle(range: CallRange): string {
     case 'week': return 'Calls over the last 7 days'
     case 'all': return 'Every call the host keeps'
   }
-}
-
-export function callZoomText(zoom: TimeSelection, now: number = Date.now()): string {
-  const format = zoom.to - zoom.from > 24 * HOUR_MS || new Date(zoom.from).toDateString() !== new Date(now).toDateString() ? formatDayClock : formatClock
-  return `${format(zoom.from)}–${format(zoom.to)}`
 }
 
 export interface ActivityView {
@@ -96,7 +89,7 @@ export function withChip(chips: readonly AppCallTerm[], term: AppCallTerm): AppC
   return [...others, term]
 }
 
-export type QuickQuery = { label: string } & ({ text: string } | { order: CallOrder } | { kind: AppCallKind })
+export type QuickQuery = { label: string } & ({ text: string } | { order: 'slowest' } | { kind: AppCallKind })
 
 export const QUICK_QUERIES: QuickQuery[] = [
   { label: 'Failed calls', text: 'outcome:failed' },
@@ -144,38 +137,11 @@ export function prettyJson(text: string): string {
   }
 }
 
-export type CallOrder = 'newest' | 'oldest' | 'slowest'
-
-export const CALL_ORDER_OPTIONS: { value: CallOrder; label: string }[] = [
-  { value: 'newest', label: 'Newest' },
-  { value: 'oldest', label: 'Oldest' },
-  { value: 'slowest', label: 'Slowest' },
-]
-
-export function orderedCalls(calls: readonly AppCallView[], order: CallOrder): readonly AppCallView[] {
-  if (order === 'newest') return calls
-  if (order === 'oldest') return calls.toReversed()
-  return calls.toSorted((left, right) => (right.durationMs ?? -1) - (left.durationMs ?? -1))
-}
-
-export const CALL_LIST_STEP = 50
-
 export function callsSummary(calls: readonly Pick<AppCallView, 'outcome'>[], limit: number): string {
   const count = calls.length.toLocaleString()
   const failed = calls.filter((call) => call.outcome === 'failed').length
   const head = calls.length >= limit ? `The newest ${count} calls` : `${count} ${calls.length === 1 ? 'call' : 'calls'}`
   return failed > 0 ? `${head} · ${failed.toLocaleString()} failed` : head
-}
-
-
-export function callTrendPoints(calls: readonly AppCallView[]): TrendPoint[] {
-  return calls.flatMap((call) =>
-    call.durationMs === null ? [] : [{ at: call.startedAt, value: call.durationMs, failed: call.outcome === 'failed', series: '', traceId: call.traceId, spanId: call.spanId ?? call.id }],
-  )
-}
-
-export function callAtPoint(calls: readonly AppCallView[], point: Pick<TrendPoint, 'spanId'>): AppCallView | undefined {
-  return calls.find((call) => (call.spanId ?? call.id) === point.spanId)
 }
 
 
@@ -287,7 +253,7 @@ export function shareText(share: number): string {
 }
 
 
-export const DEFAULT_CALL_COLUMNS: CallFieldName[] = ['caller', 'duration', 'run', 'version']
+export const DEFAULT_CALL_COLUMNS: CallFieldName[] = ['operation', 'caller', 'duration', 'run', 'version']
 
 const CALLER_KIND_LABELS = {
   ui: 'UI',
@@ -345,7 +311,7 @@ export function callRunGroups(calls: readonly AppCallView[]): CallRunGroup[] {
   return [...groups.values()]
 }
 
-export function callsInViewMatching(calls: readonly AppCallView[], text: string, webhooks: readonly AppWebhookView[]): readonly AppCallView[] {
+export function callsInViewMatching(calls: AppCallView[], text: string, webhooks: readonly AppWebhookView[]): AppCallView[] {
   const needle = text.trim().toLowerCase()
   if (!needle) return calls
   return calls.filter((call) => [call.operation, callerText(call.caller, webhooks), callRunText(call) ?? '', call.error ?? ''].some((value) => value.toLowerCase().includes(needle)))

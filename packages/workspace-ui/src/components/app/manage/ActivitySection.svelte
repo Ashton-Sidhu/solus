@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { SortingState } from "@tanstack/svelte-table";
   import { onDestroy, untrack } from "svelte";
   import { Layers2 as GroupIcon, ListFilter as FieldsIcon, Search as SearchIcon } from "@lucide/svelte";
   import type { AppCallTerm, AppCallView, AppState, AppSummary } from "@solus/contracts/apps";
@@ -35,7 +36,6 @@
     withChip,
     type CallFieldName,
     type CallFixFacts,
-    type CallOrder,
     type QuickQuery,
   } from "./lib/activity";
 
@@ -52,7 +52,8 @@
   let view = $state(firstView);
   let draftText = $state(firstView.text);
   let limit = $state(CALL_FIRST_PAGE);
-  let order = $state<CallOrder>("newest");
+  let sorting = $state.raw<SortingState>([{ id: "startedAt", desc: true }]);
+  let pointedCallId = $state<string | null>(null);
   let columns = $state<CallFieldName[]>([...DEFAULT_CALL_COLUMNS]);
   let groupByRun = $state(false);
   let rowFilter = $state("");
@@ -106,6 +107,7 @@
     change();
     limit = CALL_FIRST_PAGE;
     openCallId = null;
+    pointedCallId = null;
   }
 
   function clearFilters() {
@@ -126,7 +128,7 @@
 
   function quick(query: QuickQuery) {
     if ("order" in query) {
-      order = query.order;
+      sorting = [{ id: "duration", desc: true }];
       return;
     }
     if ("kind" in query) {
@@ -153,6 +155,11 @@
   }
 
   function onSectionKey(event: KeyboardEvent) {
+    if (event.key === "Escape" && view.zoom && !openCallId && !event.defaultPrevented && !(event.target instanceof HTMLInputElement)) {
+      event.preventDefault();
+      setView(() => (view.zoom = null));
+      return;
+    }
     if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input, textarea, select"))) return;
     event.preventDefault();
@@ -184,7 +191,8 @@
     title={callRangeTitle(view.range)}
     {stats}
     error={appsStore.callStats.errorFor(serverId, app.id)}
-    calls={rows}
+    calls={calls ? rows : []}
+    bind:pointedCallId
     zoom={view.zoom}
     onZoom={(zoom) => setView(() => (view.zoom = zoom))}
     onRetry={() => void appsStore.callStats.load(serverId, app.id)}
@@ -198,8 +206,9 @@
       calls={rows}
       {webhooks}
       bind:openCallId
-      bind:order
-      {columns}
+      bind:sorting
+      bind:pointedCallId
+      bind:columns
       {groupByRun}
       p95Ms={stats?.p95Ms ?? null}
       liveVersion={app.activeVersion}
@@ -207,19 +216,14 @@
       onAskAgent={askAgent}
       onFilter={addChip}
       onToggleColumn={toggleColumn}
-      summary={callsSummary(shownCalls, limit)}
+      summary={shownCalls.length >= limit || groupByRun ? callsSummary(shownCalls, limit) : undefined}
       isStale={isRefreshing}
-      {empty}
-      onLoadMore={calls && canShowMoreCalls(calls, limit) ? () => (limit = CALL_FULL_PAGE) : undefined}
+      onLoadMore={calls && stats?.calls !== calls.length && canShowMoreCalls(calls, limit) ? () => (limit = CALL_FULL_PAGE) : undefined}
       aside={showsFields ? fieldsList : undefined}
       {noRows}
     >
       {#snippet toolbar()}
         <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <h3 class="m-0 flex shrink-0 items-baseline gap-2 pr-1.5 text-sm font-normal">
-            <span class="font-medium tabular-nums text-foreground">{shownCalls.length.toLocaleString()}</span>
-            <span class="text-(--solus-text-tertiary)">{shownCalls.length === 1 ? "call" : "calls"}</span>
-          </h3>
           <label class="{FILTER_SEARCH_FIELD} min-w-40">
             <SearchIcon size={14} class={FILTER_SEARCH_ICON} aria-hidden="true" />
             <input bind:this={searchField} class={FILTER_SEARCH_INPUT} placeholder="Find in these calls…" aria-label="Find in these calls" bind:value={rowFilter} />

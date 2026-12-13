@@ -1,43 +1,48 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
-  import { ChevronRight as OpenIcon, Sparkles as ModelIcon } from "@lucide/svelte";
+  import { createColumnHelper, createTable, functionalUpdate, type SortingState } from "@tanstack/svelte-table";
+  import { Sparkles as ModelIcon } from "@lucide/svelte";
   import type { AppCallTerm, AppCallView, AppWebhookView } from "@solus/contracts/apps";
   import DataTableEmptyState from "../../insights/data-table/DataTableEmptyState.svelte";
-  import DataTableSortIcon from "../../insights/data-table/DataTableSortIcon.svelte";
-  import { hasTextSelection } from "../../insights/data-table/table-pointer";
+  import DataTableColumnsMenu from "../../insights/data-table/DataTableColumnsMenu.svelte";
+  import DataTablePagination from "../../insights/data-table/DataTablePagination.svelte";
+  import TraceTable from "../../insights/data-table/TraceTable.svelte";
+  import { insightsTableFeatures, type InsightsTableFeatures } from "../../insights/data-table/data-table-features";
+  import { MIN_TRACK_PX } from "../../insights/lib/table-grid";
+  import * as Table from "../../ui/table";
+  import { CALL_COLUMNS, callColumn, callSortValue } from "./lib/call-traces";
   import { spansMultipleDays } from "../../insights/lib/format";
   import { Button } from "../../ui/button";
   import CallSheet from "./CallSheet.svelte";
   import StateIcon from "./StateIcon.svelte";
   import { appTime } from "../lib/app-view";
   import {
-    CALL_LIST_STEP,
+    CALL_FIELDS,
     DEFAULT_CALL_COLUMNS,
     callChipText,
     callClockText,
     callMessage,
     callMillisText,
     callRunGroups,
-    orderedCalls,
+    callDurationText,
     type CallFieldName,
     type CallFixFacts,
-    type CallOrder,
-    type CallRunGroup,
   } from "./lib/activity";
   import { callState } from "./lib/states";
 
   interface Props {
     serverId: string;
     appId: string;
-    calls: readonly AppCallView[];
+    calls: AppCallView[];
     webhooks: AppWebhookView[];
     openCallId: string | null;
     onOpenRun?: (runId: string) => void;
     onAskAgent?: (call: CallFixFacts) => void;
     onFilter?: (term: AppCallTerm) => void;
     onToggleColumn?: (field: CallFieldName) => void;
-    columns?: readonly CallFieldName[];
-    order?: CallOrder;
+    columns?: CallFieldName[];
+    sorting?: SortingState;
+    pointedCallId?: string | null;
     groupByRun?: boolean;
     p95Ms?: number | null;
     liveVersion?: number | null;
@@ -46,7 +51,6 @@
     aside?: Snippet;
     summary?: string;
     isStale?: boolean;
-    empty?: string;
     onLoadMore?: () => void;
   }
   let {
@@ -59,8 +63,9 @@
     onAskAgent,
     onFilter,
     onToggleColumn,
-    columns = DEFAULT_CALL_COLUMNS,
-    order = $bindable("newest"),
+    columns = $bindable([...DEFAULT_CALL_COLUMNS]),
+    sorting = $bindable([{ id: "startedAt", desc: true }]),
+    pointedCallId = $bindable(null),
     groupByRun = false,
     p95Ms = null,
     liveVersion = null,
@@ -69,179 +74,173 @@
     aside,
     summary,
     isStale = false,
-    empty = "No call is in view.",
     onLoadMore,
   }: Props = $props();
 
-  let shownCount = $state(CALL_LIST_STEP);
   let list = $state<HTMLElement | null>(null);
-
   const withDay = $derived(spansMultipleDays(calls.map((call) => call.startedAt)));
-  const ordered = $derived(orderedCalls(calls, order));
-  const openIndex = $derived(openCallId === null ? -1 : ordered.findIndex((call) => call.id === openCallId));
-  const openCall = $derived(openIndex === -1 ? null : ordered[openIndex]);
-  const shown = $derived(ordered.slice(0, Math.max(shownCount, openIndex + 1)));
-  const hasHiddenRows = $derived(ordered.length > shown.length);
-  const groups = $derived<CallRunGroup[]>(shown.length === 0 ? [] : groupByRun ? callRunGroups(shown) : [{ runId: null, workflow: null, calls: [...shown] }]);
+  const columnHelper = createColumnHelper<InsightsTableFeatures, AppCallView>();
+  const definitions = columnHelper.columns(CALL_COLUMNS.map(({ key, label, size, align }) =>
+    columnHelper.accessor((call) => callSortValue(call, key), {
+      id: key,
+      header: label,
+      size,
+      minSize: MIN_TRACK_PX,
+      enableHiding: key !== "startedAt",
+      sortFn: align === "end" || key === "startedAt" ? "basic" : "alphanumeric",
+      sortDescFirst: align === "end" || key === "startedAt",
+      sortUndefined: "last",
+    }),
+  ));
+  const visibility = $derived(Object.fromEntries(CALL_FIELDS.map(({ name }) => [name, columns.includes(name)])));
+  const dataTable = createTable({
+    features: insightsTableFeatures,
+    get data() { return calls; },
+    columns: definitions,
+    state: {
+      get sorting() { return sorting; },
+      get columnVisibility() { return visibility; },
+    },
+    onSortingChange: (update) => (sorting = functionalUpdate(update, sorting)),
+    onColumnVisibilityChange: (update) => {
+      const next = functionalUpdate(update, visibility);
+      columns = CALL_FIELDS.flatMap(({ name }) => next[name] === false ? [] : [name]);
+    },
+    enableSortingRemoval: false,
+    columnResizeMode: "onChange",
+    autoResetPageIndex: false,
+    initialState: { pagination: { pageIndex: 0, pageSize: 25 } },
+  });
 
-  function rowOf(callId: string): HTMLElement | null {
-    return list?.querySelector<HTMLElement>(`[data-call-id="${CSS.escape(callId)}"]`) ?? null;
-  }
+  const ordered = $derived(dataTable.getSortedRowModel().rows.map((row) => row.original));
+  const groups = $derived(groupByRun ? callRunGroups(ordered) : []);
+  const sheetCalls = $derived(groupByRun ? groups.flatMap((group) => group.calls) : ordered);
+  const openCall = $derived(openCallId ? sheetCalls.find((call) => call.id === openCallId) : null);
+
+  let previousSort: SortingState | undefined;
+  $effect(() => {
+    const reset = previousSort !== sorting || isStale;
+    previousSort = sorting;
+    const { pageIndex, pageSize } = dataTable.atoms.pagination.get();
+    const index = openCall && !groupByRun ? ordered.indexOf(openCall) : -1;
+    const lastPage = Math.max(0, Math.ceil(ordered.length / pageSize) - 1);
+    const page = index >= 0 ? Math.floor(index / pageSize) : reset ? 0 : Math.min(pageIndex, lastPage);
+    if (pageIndex !== page) dataTable.setPageIndex(page);
+  });
 
   async function closeSheet() {
     const callId = openCallId;
     openCallId = null;
     if (callId === null) return;
     await tick();
-    const row = rowOf(callId);
+    const row = list?.querySelector<HTMLElement>(`[data-trace-row="${CSS.escape(callId)}"]`);
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: "nearest" });
   }
-
-  function onRowKey(event: KeyboardEvent & { currentTarget: HTMLElement }, callId: string) {
-    if (event.target !== event.currentTarget || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      openCallId = callId;
-      return;
-    }
-    const step = event.key === "ArrowDown" || event.key === "j" ? 1 : event.key === "ArrowUp" || event.key === "k" ? -1 : 0;
-    if (step === 0) return;
-    const rows = [...(list?.querySelectorAll<HTMLElement>("[data-call-row]") ?? [])];
-    const next = rows[rows.indexOf(event.currentTarget) + step];
-    if (!next) return;
-    event.preventDefault();
-    next.focus();
-  }
-
-  function showMore() {
-    if (hasHiddenRows) shownCount += CALL_LIST_STEP;
-    else onLoadMore?.();
-  }
 </script>
 
-<section class="flex min-w-0 flex-col gap-3" aria-label="Calls" data-testid="app-calls">
-  {@render toolbar?.()}
-
-  <div class="grid min-w-0 grid-cols-1 items-start gap-x-4 gap-y-4 {aside ? '@min-[52rem]/pane:grid-cols-[12.5rem_minmax(0,1fr)]' : ''}">
-  {#if aside}<div class="min-w-0">{@render aside()}</div>{/if}
-  <div class="min-w-0" bind:this={list}>
-    <div class="flex h-8 min-w-0 items-center gap-2 px-2 shadow-[inset_0_-0.5px_0_var(--hairline-strong)]">
-      <span class="w-4 shrink-0" aria-hidden="true"></span>
-      <span class="w-4 shrink-0" aria-hidden="true"></span>
-      <button
-        type="button"
-        class="flex min-w-24 shrink-0 cursor-pointer items-center gap-1 rounded text-[10px] leading-3 font-medium tracking-[0.06em] uppercase outline-none hover:text-foreground focus-visible:text-foreground focus-visible:shadow-[0_0_0_2px_color-mix(in_oklch,var(--primary)_30%,transparent)] {order === 'slowest' ? 'text-(--solus-text-tertiary)' : 'text-(--solus-text-secondary)'}"
-        aria-label={order === "oldest" ? "Time, the oldest first. Show the newest first" : "Time, the newest first. Show the oldest first"}
-        onclick={() => (order = order === "newest" ? "oldest" : "newest")}
+<section class="flex min-w-0 flex-col gap-3" aria-label="Calls" data-testid="app-calls" bind:this={list}>
+  <header class="flex min-w-0 flex-wrap items-center gap-2">
+    {@render toolbar?.()}
+    <span class="flex-1"></span>
+    <DataTableColumnsMenu table={dataTable} />
+  </header>
+  <div class="grid min-w-0 grid-cols-1 items-start gap-4 {aside ? '@min-[52rem]/pane:grid-cols-[12.5rem_minmax(0,1fr)]' : ''}">
+    {#if aside}<div class="min-w-0">{@render aside()}</div>{/if}
+    <div class="flex min-w-0 flex-col">
+      <TraceTable
+        {dataTable}
+        growColumn="operation"
+        head={callColumn}
+        rowKey={(call) => call.id}
+        selectedKey={openCallId}
+        pointedKey={pointedCallId}
+        onPoint={(key) => (pointedCallId = key)}
+        onOpen={(call) => (openCallId = call.id)}
+        rowMenuActions={(call) => [{ label: "Open call", run: () => (openCallId = call.id) }]}
+        rowsLoading={isStale}
+        groupedRows={groupByRun ? runRows : undefined}
+        cell={callCell}
       >
-        Time<DataTableSortIcon direction={order === "slowest" ? false : order === "oldest" ? "asc" : "desc"} />
-      </button>
-      <span class="min-w-0 flex-1 truncate text-[10px] leading-3 font-medium tracking-[0.06em] text-(--solus-text-tertiary) uppercase">Document</span>
-      <button
-        type="button"
-        class="flex shrink-0 cursor-pointer items-center gap-1 rounded text-[10px] leading-3 font-medium tracking-[0.06em] uppercase outline-none hover:text-foreground focus-visible:text-foreground focus-visible:shadow-[0_0_0_2px_color-mix(in_oklch,var(--primary)_30%,transparent)] {order === 'slowest' ? 'text-(--solus-text-secondary)' : 'text-(--solus-text-tertiary)'}"
-        aria-pressed={order === "slowest"}
-        aria-label={order === "slowest" ? "The slowest first. Show the newest first" : "Show the slowest first"}
-        onclick={() => (order = order === "slowest" ? "newest" : "slowest")}
-      >
-        Duration<DataTableSortIcon direction={order === "slowest" ? "desc" : false} />
-      </button>
+        {#snippet empty()}
+          {#if noRows}
+            {@render noRows()}
+          {:else}
+            <DataTableEmptyState filtered={false} title="No calls" description="No call is in view." />
+          {/if}
+        {/snippet}
+      </TraceTable>
+      {#if !groupByRun && ordered.length > 0}
+        <DataTablePagination table={dataTable} />
+      {/if}
+      {#if summary || onLoadMore}
+        <footer class="flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-insights-chrome text-muted-foreground">
+          <span class="truncate tabular-nums" role="status">{summary ?? ""}</span>
+          {#if onLoadMore}
+            <Button size="xs" variant="ghost" onclick={onLoadMore}>Show more</Button>
+          {/if}
+        </footer>
+      {/if}
     </div>
-
-    <div class={["flex min-w-0 flex-col select-text motion-safe:transition-opacity", isStale && "opacity-55"]} aria-busy={isStale}>
-      {#each groups as group (group.runId ?? "")}
-        {#if groupByRun}
-          <div class="flex h-10 min-w-0 items-center gap-3 bg-[var(--wash-1)] px-2 text-[13px] shadow-[inset_0_-0.5px_0_var(--hairline-strong)]" role="presentation">
-            {#if group.runId}
-              <span class="truncate font-mono text-xs text-foreground">{group.runId}</span>
-              <span class="truncate text-(--solus-text-tertiary)">{group.workflow}</span>
-            {:else}
-              <span class="truncate text-(--solus-text-tertiary)">Not in a run</span>
-            {/if}
-            <span class="shrink-0 font-mono text-[11.5px] text-(--solus-text-tertiary)">{group.calls.length === 1 ? "1 call" : `${group.calls.length} calls`}</span>
-            {#if group.runId && onOpenRun}
-              {@const runId = group.runId}
-              <Button size="xs" variant="ghost" class="ml-auto" onclick={() => onOpenRun(runId)}>Open run</Button>
-            {/if}
-          </div>
-        {/if}
-        {#each group.calls as call (call.id)}
-          {@const isOpen = openCallId === call.id}
-          {@const message = callMessage(call)}
-          <div
-            class="flex min-w-0 cursor-pointer items-start gap-2 px-2 py-2.25 outline-none transition-[background-color] focus-visible:shadow-[inset_0_0_0_1.5px_color-mix(in_oklch,var(--primary)_55%,transparent)] {isOpen
-              ? 'rounded-lg bg-[var(--wash-3)]'
-              : 'shadow-[inset_0_-0.5px_0_var(--hairline-strong)] hover:bg-[var(--wash-1)]'}"
-            role="button"
-            tabindex={0}
-            aria-haspopup="dialog"
-            aria-pressed={isOpen}
-            aria-label="{call.operation}{message ? `, ${message}` : ''}"
-            data-call-row
-            data-call-id={call.id}
-            data-testid="app-call-row"
-            onclick={() => {
-              if (!hasTextSelection()) openCallId = call.id;
-            }}
-            onkeydown={(event: KeyboardEvent & { currentTarget: HTMLElement }) => onRowKey(event, call.id)}
-          >
-            <span class="flex h-4.5 w-4 shrink-0 items-center justify-center text-(--solus-text-tertiary)" aria-hidden="true"><OpenIcon size={12} strokeWidth={2} /></span>
-            <span class="flex h-4.5 w-4 shrink-0 items-center">
-              {#if call.outcome !== "ok"}
-                <StateIcon state={callState(call.outcome)} size={15} label={call.outcome === "failed" ? "Failed" : "Running"} />
-              {:else if call.kind === "model"}
-                <ModelIcon size={15} strokeWidth={1.75} class="text-(--solus-text-tertiary)" aria-label="Model call" />
-              {/if}
-            </span>
-            <span class="min-w-24 shrink-0 font-mono text-xs leading-4.5 whitespace-nowrap text-(--solus-text-secondary)" title="{new Date(call.startedAt).toLocaleString()} · {appTime(call.startedAt)}">
-              {callClockText(call.startedAt, withDay)}{callMillisText(call.startedAt)}
-            </span>
-            <span class="flex min-w-0 flex-1 flex-col gap-1">
-              <span class="truncate text-[13px] leading-4.5 text-foreground"><span class="font-medium">{call.operation}</span>{#if message}<span class="text-(--solus-text-tertiary)"> · {message}</span>{/if}</span>
-              {#if columns.length > 0}
-                <span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                  {#each columns as column (column)}
-                    {@const value = callChipText(call, column)}
-                    {#if value !== null}
-                      <span class="flex min-w-0 items-center gap-1.25 font-mono text-[11.5px] leading-4.25">
-                        <span class="shrink-0 rounded-[4px] bg-[var(--wash-3)] px-1 text-(--solus-text-tertiary)">{column}</span>
-                        <span class="min-w-0 truncate text-foreground" title={value}>{value}</span>
-                      </span>
-                    {/if}
-                  {/each}
-                </span>
-              {/if}
-            </span>
-          </div>
-        {/each}
-      {:else}
-        {#if noRows}
-          {@render noRows()}
-        {:else}
-          <DataTableEmptyState filtered={false} title="No calls" description={empty} />
-        {/if}
-      {/each}
-    </div>
-
-    {#if summary || hasHiddenRows || onLoadMore}
-      <footer class="flex min-h-11 min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-2 py-1.5 text-[13px] text-(--solus-text-tertiary)">
-        <span class="min-w-0 truncate tabular-nums" role="status">{summary ?? ""}</span>
-        {#if hasHiddenRows || onLoadMore}
-          <Button size="xs" variant="ghost" class="text-(--solus-text-tertiary) hover:text-foreground" onclick={showMore}>Show more</Button>
-        {/if}
-      </footer>
-    {/if}
-  </div>
   </div>
 </section>
+
+{#snippet callCell(call: AppCallView, columnId: string, indent: number)}
+  {@const column = callColumn(columnId)}
+  {#if column.key === "startedAt"}
+    <span class="flex min-w-0 items-center gap-2" style="padding-left:{indent}px">
+      <span class="flex w-4 shrink-0 justify-center">
+        {#if call.outcome !== "ok"}
+          <StateIcon state={callState(call.outcome)} size={15} label={call.outcome === "failed" ? "Failed" : "Running"} />
+        {:else if call.kind === "model"}
+          <ModelIcon size={15} strokeWidth={1.75} class="text-muted-foreground" aria-label="Model call" />
+        {/if}
+      </span>
+      <span class="truncate text-insights-table tabular-nums text-muted-foreground" title="{new Date(call.startedAt).toLocaleString()} · {appTime(call.startedAt)}">
+        {callClockText(call.startedAt, withDay)}{callMillisText(call.startedAt)}
+      </span>
+    </span>
+  {:else if column.key === "operation"}
+    {@const message = callMessage(call)}
+    <span class="block truncate text-insights-table" title={message ? `${call.operation} · ${message}` : call.operation}>
+      {call.operation}{#if message}<span class="text-muted-foreground"> · {message}</span>{/if}
+    </span>
+  {:else if column.key === "duration"}
+    {@const slow = p95Ms !== null && call.durationMs !== null && call.durationMs >= p95Ms}
+    <span class="block text-right text-insights-table tabular-nums {slow ? 'font-semibold' : ''}">{callDurationText(call)}</span>
+  {:else}
+    {@const text = callChipText(call, column.key)}
+    <span class="block truncate text-insights-table text-muted-foreground {column.align === 'end' ? 'text-right tabular-nums' : ''}" title={text ?? undefined}>{text ?? "—"}</span>
+  {/if}
+{/snippet}
+
+{#snippet runRows(renderRow: Snippet<[AppCallView, number]>)}
+  {#each groups as group (group.runId)}
+    <Table.Row class="border-0 bg-[var(--wash-1)]">
+      <Table.Cell colspan={dataTable.getVisibleLeafColumns().length} class="px-3 py-1">
+        <div class="flex h-8 min-w-0 items-center gap-3 text-insights-table">
+          <span class="truncate font-medium">{group.workflow ?? "Not in a run"}</span>
+          {#if group.runId}<span class="truncate text-muted-foreground">{group.runId}</span>{/if}
+          <span class="shrink-0 tabular-nums text-muted-foreground">{group.calls.length} {group.calls.length === 1 ? "call" : "calls"}</span>
+          {#if group.runId && onOpenRun}
+            {@const runId = group.runId}
+            <Button size="xs" variant="ghost" class="ml-auto" onclick={() => onOpenRun(runId)}>Open run</Button>
+          {/if}
+        </div>
+      </Table.Cell>
+    </Table.Row>
+    {#each group.calls as call (call.id)}
+      {@render renderRow(call, 14)}
+    {/each}
+  {/each}
+{/snippet}
 
 {#if openCall}
   <CallSheet
     {serverId}
     {appId}
     call={openCall}
-    calls={ordered}
+    calls={sheetCalls}
     {webhooks}
     {p95Ms}
     {liveVersion}

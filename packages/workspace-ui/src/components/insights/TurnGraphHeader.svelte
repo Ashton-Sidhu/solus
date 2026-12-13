@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { TurnMeasure } from "./lib/turn-graph";
   import type { TimeSelection } from "./lib/volume";
   import PeriodChip from "./PeriodChip.svelte";
@@ -12,10 +13,11 @@
     period: TimeSelection | null;
     onClearPeriod: () => void;
     measure: TurnMeasure;
+    controls?: Snippet;
     onMeasureChange?: (measure: TurnMeasure) => void;
   }
 
-  let { count, noun, sampled = null, typical = null, period, onClearPeriod, measure, onMeasureChange }: Props = $props();
+  let { count, noun, sampled = null, typical = null, period, onClearPeriod, measure, onMeasureChange, controls }: Props = $props();
 
   const MEASURES: Array<{ id: TurnMeasure; label: string }> = [
     { id: "duration", label: "Duration" },
@@ -36,7 +38,9 @@
     <span class="text-muted-foreground">{sampled.toLocaleString()} drawn</span>
   {/if}
   <span class="min-w-0 flex-1"></span>
-  {#if onMeasureChange}
+  {#if controls}
+    {@render controls()}
+  {:else if onMeasureChange}
     <SegmentedChoice choices={MEASURES} value={measure} onChange={onMeasureChange} label="What the height shows" />
   {/if}
 </header>
