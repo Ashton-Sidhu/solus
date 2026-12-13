@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteMap } from "svelte/reactivity";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { comboHint } from "../../lib/keybindings/manifest";
   import {
@@ -199,22 +200,29 @@
   let snoozeCustomTime = $state(false);
   let snoozeAnchor = $state<SnoozeAnchor | null>(null);
   let taskQuery = $state("");
+  const search = $derived({ needle: taskQuery.trim().toLocaleLowerCase(), overrides: new SvelteMap<string, boolean>() });
+  function matchesChild(task: SidebarSession) {
+    return !!search.needle && sidebarStore.nestedSessionsFor(task).some(child => child.label.toLocaleLowerCase().includes(search.needle));
+  }
+  function groupOpen(task: SidebarSession) {
+    return search.overrides.get(task.id) ?? (matchesChild(task) || sidebarStore.isNestedOpen(task));
+  }
   let sidebarNow = $state(Date.now());
   let taskSearchEl = $state<HTMLInputElement | null>(null);
   const searchedSessionRows = $derived(
-    filterSidebarSessions(sidebarStore.sessionRows, taskQuery),
+    filterSidebarSessions(sidebarStore.sessionRows, taskQuery, matchesChild),
   );
   const searchedSharedRows = $derived(
-    filterSidebarSessions(sidebarStore.sharedRows, taskQuery),
+    filterSidebarSessions(sidebarStore.sharedRows, taskQuery, matchesChild),
   );
   const searchedWorkingRows = $derived(
-    filterSidebarSessions(sidebarStore.workingRows, taskQuery),
+    filterSidebarSessions(sidebarStore.workingRows, taskQuery, matchesChild),
   );
   const searchedCloudRows = $derived(
-    filterSidebarSessions(sidebarStore.cloudRows, taskQuery),
+    filterSidebarSessions(sidebarStore.cloudRows, taskQuery, matchesChild),
   );
   const searchedPinnedEntries = $derived(
-    filterPinnedEntries(sidebarStore.pinnedEntries, taskQuery),
+    filterPinnedEntries(sidebarStore.pinnedEntries, taskQuery, matchesChild),
   );
   const openRows = $derived([
     ...searchedPinnedEntries.flatMap((entry) => (entry.row ? [entry.row] : [])),
@@ -225,7 +233,7 @@
   ]);
   const isSearching = $derived(taskQuery.trim().length > 0);
   const searchedSnoozedTasks = $derived(
-    filterSidebarSessions(sidebarStore.snoozedRows, taskQuery),
+    filterSidebarSessions(sidebarStore.snoozedRows, taskQuery, matchesChild),
   );
   const searchedCompletedTasks = $derived(
     filterSidebarSessions(
@@ -560,7 +568,12 @@
 
   function setNestedOpenByKey(rowKey: string, isOpen: boolean) {
     const task = openRows.find((item) => item.key === rowKey);
-    if (task) sidebarStore.setNestedOpen(task, isOpen);
+    if (task) setGroupOpen(task, isOpen);
+  }
+
+  function setGroupOpen(task: SidebarSession, isOpen: boolean) {
+    if (search.needle) search.overrides.set(task.id, isOpen);
+    else sidebarStore.setNestedOpen(task, isOpen);
   }
 
   function closeRowByKey(target: { rowKey?: string; tabId?: string }) {
@@ -727,8 +740,10 @@
     {isGuest}
     nestedSessions={sidebarStore.nestedSessionsFor(task)}
     {inFolder}
-    isNestedOpen={sidebarStore.isNestedOpen(task)}
-    onToggleNested={() => sidebarStore.toggleNestedSessions(task)}
+    isNestedOpen={groupOpen(task)}
+    childQuery={matchesChild(task) ? search.needle : ""}
+    motionMs={listShared.motionMs}
+    onToggleNested={() => setGroupOpen(task, !groupOpen(task))}
     onScreenTabId={session.onScreenTabId}
     renamingTabId={selection.renamingTabId}
     onSelect={(event) => selection.selectRow(task, event)}

@@ -3383,6 +3383,10 @@ export type ListSessionsQuery = {
    */
   place?: 'chat';
   /**
+   * @description Include child sessions in the list. A parentSessionId filter still selects only its direct children.
+   */
+  includeChildren?: boolean;
+  /**
    * @description Only the sessions that this session started.
    * @minLength 1
    * @maxLength 256

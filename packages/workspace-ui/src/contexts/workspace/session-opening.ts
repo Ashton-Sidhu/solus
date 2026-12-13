@@ -341,15 +341,16 @@ export class SessionOpening {
     if (!meta.serverId) throw new Error(`Session ${meta.sessionId} names no host`)
     if (!hosts.hasExecution(meta.serverId)) {
       sessionListStore.markOpened({ serverId: meta.serverId, sessionId: meta.sessionId, organizationId: meta.organizationId, publication: meta.publication })
-      return this.openFromRecordHome(meta.sessionId, meta.serverId)
+      return this.openFromRecordHome(meta.sessionId, meta.serverId, opts?.stillWanted)
     }
     const selectedServerId = meta.serverId
     const resumedSessionId = meta.sessionId
     const background = opts?.background ?? false
     const intoTabId = opts?.intoTabId
     const openToken = !background && !intoTabId ? ++this.foregroundOpenToken : 0
+    const superseded = () => opts?.stillWanted?.() === false || (openToken !== 0 && openToken !== this.foregroundOpenToken)
     if (!intoTabId) {
-      if (opts?.stillWanted?.() === false) return ''
+      if (superseded()) return ''
       const earlyProvider = meta.provider ?? this.workspace.settings.activeAgent
       const openTabId = findOpenTabForSession(
         resumedSessionId,
@@ -399,7 +400,7 @@ export class SessionOpening {
         historyDone,
         new Promise<void>((resolve) => setTimeout(resolve, COLD_OPEN_GRACE_MS)),
       ])
-      if (opts?.stillWanted?.() === false || (openToken !== 0 && openToken !== this.foregroundOpenToken)) {
+      if (superseded()) {
         this.workspace.eventReducer.releaseEvents(resumedSessionId)
         return ''
       }
@@ -414,7 +415,7 @@ export class SessionOpening {
       })
     meta = opening.meta
     const { handoff, activeProviderSessionId } = opening
-    if (opts?.stillWanted?.() === false || (openToken !== 0 && openToken !== this.foregroundOpenToken)) {
+    if (superseded()) {
       this.workspace.eventReducer.releaseEvents(resumedSessionId)
       return ''
     }
@@ -523,7 +524,7 @@ export class SessionOpening {
     if (seeded.page) measureOpenStep('cachedTranscriptApplied', openedAt, { sessionId: resumedSessionId, tabId })
     let tabActivated = false
     const activateTabNow = () => {
-      if (tabActivated) return
+      if (tabActivated || superseded()) return
       tabActivated = true
       sessionListStore.markOpened({ serverId: selectedServerId, sessionId: meta.sessionId, organizationId: meta.organizationId, publication: meta.publication })
       if (shouldActivateNewTab) {
@@ -657,7 +658,7 @@ export class SessionOpening {
       if (session) session.loadingHistory = false
     }
 
-    if (!background) requestInputFocus({ tabId })
+    if (!background && !superseded()) requestInputFocus({ tabId })
     track('session_resumed', {})
     return tabId
   }
@@ -673,14 +674,15 @@ export class SessionOpening {
     session.run.location = workInStandIn(session.run.location, taskFolder.primaryPath)
   }
 
-  private async openFromRecordHome(sessionId: string, serverId: string): Promise<string> {
-    const tabId = await this.openCloudSession(sessionId)
+  private async openFromRecordHome(sessionId: string, serverId: string, stillWanted?: () => boolean): Promise<string> {
+    const tabId = await this.openCloudSession(sessionId, stillWanted)
+    if (stillWanted?.() === false) return ''
     if (tabId) return tabId
     this.workspace.openSessionRecord(sessionId, serverId)
     return ''
   }
 
-  async openCloudSession(sessionId: string): Promise<string | null> {
+  async openCloudSession(sessionId: string, stillWanted?: () => boolean): Promise<string | null> {
     const listed = sessionListStore.listed(sessionId)
     if (!listed || !opensFromCloudCopy(listed)) return null
     const openTabId = findOpenTabForSession(sessionId, this.workspace.tabs, this.workspace.sessions.byId, this.workspace.tabOrder)
@@ -695,7 +697,8 @@ export class SessionOpening {
     if (!serverId) return null
     const provider = listed.opensWith.provider ?? this.workspace.settings.activeAgent
     const tabId = await this.workspace.createTab(NEW_CHAT_DIRECTORY, {
-      activate: true,
+      activate: false,
+      focusInput: false,
       gitContext: null,
       gitInitialization: 'skip',
       skipPluginCommands: true,
@@ -711,11 +714,14 @@ export class SessionOpening {
     session.organizationId = listed.cloudOnly ? null : listed.organizationId ?? null
     if (listed.role) rememberRoles(serverId, [{ kind: 'session', id: sessionId, role: listed.role }])
     this.workspace.adoptSessionId(tabId, sessionId)
-    this.workspace.revealConversation()
     if (isSolusApiId(serverId)) session.readOnlyReason = CLOUD_COPY_READ_ONLY_REASON
     else if (!listed.cloudOnly && !machineServerId) session.readOnlyReason = RUNNER_NOT_HERE_READ_ONLY_REASON
     else this.workspace.runHosts.opened(tabId)
-    requestInputFocus({ tabId })
+    if (stillWanted?.() !== false) {
+      this.workspace.setActiveTab(tabId)
+      this.workspace.revealConversation()
+      requestInputFocus({ tabId })
+    }
     return tabId
   }
 

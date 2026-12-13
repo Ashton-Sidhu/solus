@@ -2,7 +2,7 @@ import { nextAfterWrapping } from "@solus/client-core/session-selection";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { SessionListItem } from "@solus-mobile/features/sessions/session-list-layout";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
-import { useCallback, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -26,7 +26,7 @@ import {
 import { requestThreadMessageJump } from "./threadMessageJump";
 import { THREAD_LIST_V2_SETTLED_INITIAL_COUNT, THREAD_LIST_V2_SETTLED_PAGE_COUNT } from "./threadListV2";
 import { useThreadRowLayout } from "./thread-row-layout";
-import { useSelectedRowKey } from "./useSidebarRowThreadKey";
+import { sessionKeyOf, useSelectedRowKey } from "./useSidebarRowThreadKey";
 import { useSessionListItems } from "./useThreadListV2";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 
@@ -91,6 +91,11 @@ export function useSessionListView(input: SessionListViewInput) {
   const activeNewTask = useActiveNewTask();
   const openRowKey = useSelectedRowKey(input.openScopedKey);
   const selectedKey = activeNewTask ? null : openRowKey;
+  const sessionKey = sessionKeyOf(input.openScopedKey);
+  const selectedChildKey = selectedKey && selectedKey !== sessionKey ? sessionKey : null;
+  useEffect(() => {
+    if (selectedKey && selectedChildKey) solus.sessionList.sessionGroups.setOpen(selectedKey, true);
+  }, [selectedKey, selectedChildKey]);
   const selectedPendingKey = activeNewTask?.pendingKey ?? null;
   const shelf = useThreadListV2ShelfPreferences();
   const readyHostIdsText = useListened(
@@ -129,6 +134,7 @@ export function useSessionListView(input: SessionListViewInput) {
     isSnoozedShelfExpanded: shelf.snoozedShelfExpanded,
     isSettledShelfExpanded: shelf.settledShelfExpanded,
     selectedKey,
+    selectedChildKey,
     selectedPendingKey,
   });
 

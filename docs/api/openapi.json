@@ -778,6 +778,15 @@
             }
           },
           {
+            "name": "includeChildren",
+            "in": "query",
+            "required": false,
+            "description": "Include child sessions in the list. A parentSessionId filter still selects only its direct children.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "parentSessionId",
             "in": "query",
             "required": false,

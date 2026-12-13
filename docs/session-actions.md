@@ -16,7 +16,11 @@ Completing a session also completes the sessions it started, including their chi
 
 You can complete, reopen, archive, or restore a session when its host is offline. The row moves at once. The change stays on this device until then, also after a restart. Other devices show the change after the host gets it. When the host reconnects, Solus completes the sessions that the session started. If one of them is on another host that is offline, Solus tries again at the next connection. An undo before the host reconnects cancels the change. If the host refuses the change, the session returns to its previous place. On desktop and web, a message also tells you.
 
-On desktop and web, select a parent session in the sidebar to open it and show its child sessions. Select the count or arrow to show or hide the children without switching conversations. With the parent row in focus, use the right arrow to expand it or the left arrow to collapse it. The child you are reading stays visible when you collapse the group.
+Select a session title to open its conversation. Select the child count or arrow to show or hide its children. Each group stays open or closed when you switch conversations. If you open a child directly, its group opens. If you close that group, the parent shows the name of the child you are reading.
+
+Large groups show eight children first. The list also shows the active child, children that need attention, and their parents. Select **Show more** to see the next rows. Search finds child titles and opens matching groups until you clear the search. On mobile, press and hold a child for **Archive**.
+
+On desktop and web, focus the parent and press **Right** to expand it. Press **Right** again to move to the first child. Use **Up** and **Down** to move through visible rows. Press **Left** to return to the parent or close an open group. Press **Enter** or **Space** to open the selected conversation.
 
 On desktop and web, **Shared with you**, **Working**, **Snoozed**, and **Completed** can each open to about one third of the session sidebar. Scroll inside a section to see more rows. Pinned and active sessions use the main list.
 

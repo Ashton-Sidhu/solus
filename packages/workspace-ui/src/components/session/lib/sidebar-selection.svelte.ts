@@ -93,7 +93,6 @@ export function createSidebarSelection(openRows: () => SidebarSession[], onSessi
     sidebarStore.acknowledgeRow(task)
     sidebarStore.prepareOpen(task)
     if (event && event.detail > 0) tooltipQuietAt = { x: event.clientX, y: event.clientY }
-    sidebarStore.setNestedOpen(task, true)
     void sidebarStore.selectTask(task)
     requestInputFocus()
     onSessionSelect()

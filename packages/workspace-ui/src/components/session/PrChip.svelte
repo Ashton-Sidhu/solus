@@ -10,12 +10,9 @@
   import { GitPullRequestIcon } from "../ui/octicons";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { hoverIntent } from "../../lib/hover-intent";
-  import { attentionLabel } from "../../lib/sessionUtils";
   import { prStatusBadge, REQUIRED_CHECKS_FAILING_BADGE } from "../prs/lib/pr-utils";
   import PullRequestsMenu from "./PullRequestsMenu.svelte";
-  import TaskStatusGlyph from "./TaskStatusGlyph.svelte";
-  import { sidebarStatusFor, type PrChip, type PrChoice } from "./lib/sidebar-rows";
-  import type { SidebarSessionChild } from "../../contexts/workspace/session-sidebar.store.svelte";
+  import { type PrChip, type PrChoice } from "./lib/sidebar-rows";
 
   interface RowProps {
     chip: PrChip;
@@ -24,16 +21,13 @@
     onWarm?: (choice: PrChoice) => void;
     onUnlink?: (choice: PrChoice) => (() => void) | null;
     onLink?: (url: string) => Promise<void>;
-    startedSessions?: SidebarSessionChild[];
-    onOpenSession?: (session: SidebarSessionChild) => void;
   }
   let props: RowProps | { sessionCount: number } = $props();
   const row = $derived("chip" in props ? props : null);
   const chip = $derived(row?.chip);
-  const startedSessions = $derived(row?.startedSessions ?? []);
   let menuOpen = $state(false);
 
-  const moreCount = $derived(chip ? chip.count - 1 + startedSessions.length : 0);
+  const moreCount = $derived(chip ? chip.count - 1 : 0);
   const hasMenu = $derived(moreCount > 0);
 
   const badge = $derived(
@@ -88,7 +82,7 @@
     </span>
   {/if}
 {:else if row}
-  {@const { choices, onOpen, onWarm, onUnlink, onLink, onOpenSession } = row}
+  {@const { choices, onOpen, onWarm, onUnlink, onLink } = row}
   <DropdownMenu.Root bind:open={menuOpen}>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
@@ -138,26 +132,6 @@
       class="w-[min(20rem,calc(100vw-2rem))] min-w-0 max-h-[min(24rem,var(--bits-dropdown-menu-content-available-height))] overscroll-contain text-workspace-chrome"
     >
       <PullRequestsMenu {choices} {onOpen} {onUnlink} {onLink} />
-      {#if startedSessions.length > 0}
-        <DropdownMenu.Separator />
-        <DropdownMenu.Label class="text-workspace-chrome">Sessions it started</DropdownMenu.Label>
-        {#each startedSessions as session (session.tabId ?? session.sessionId)}
-          <DropdownMenu.Item
-            class="text-workspace-chrome"
-            textValue={session.label}
-            title={`Open ${session.label}`}
-            onclick={(event) => event.stopPropagation()}
-            onSelect={() => onOpenSession?.(session)}
-          >
-            <TaskStatusGlyph
-              status={sidebarStatusFor(session.attention)}
-              size={13}
-              label={attentionLabel(session.attention, session.limitResetsAt)}
-            />
-            <span class="min-w-0 flex-1 truncate">{session.label}</span>
-          </DropdownMenu.Item>
-        {/each}
-      {/if}
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 {/if}

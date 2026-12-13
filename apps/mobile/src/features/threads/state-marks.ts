@@ -1,3 +1,4 @@
+import type { ThreadListV2Status } from "./threadListV2";
 import { type DotMarkName } from "@solus/client-core/dot-marks";
 import { msg } from "gt-react-native";
 
@@ -76,3 +77,19 @@ export type StateMark =
 
 
 
+
+export const STATUS_LABEL_BY_STATUS = {
+  approval: STATE_GLYPHS.approval,
+  input: STATE_GLYPHS.input,
+  request: {
+    label: msg("Request", { $context: "thread status, a guest request is waiting" }),
+    icon: "person.crop.circle",
+    className: "text-adaptive-fuchsia-600-300",
+    iconTintClassName: "accent-adaptive-fuchsia-600-300",
+  },
+  failed: STATE_GLYPHS.failed,
+  limited: STATE_GLYPHS.limited,
+  working: undefined,
+  waiting: undefined,
+  ready: undefined,
+} satisfies Record<ThreadListV2Status, StateGlyph | undefined>;

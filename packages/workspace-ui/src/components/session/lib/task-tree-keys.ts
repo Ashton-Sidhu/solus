@@ -23,7 +23,10 @@ export function treeKeyIntent(key: string, row: TreeRowState, rowCount: number):
       return { kind: 'focus', index: Math.max(row.index - 1, 0) }
     case 'ArrowRight':
       if (row.isFolderReveal) return null
-      return row.nestedOpen === false ? { kind: 'setNestedOpen', isOpen: true } : { kind: 'enterPane' }
+      if (row.nestedOpen === undefined) return { kind: 'enterPane' }
+      return row.nestedOpen
+        ? { kind: 'focus', index: Math.min(row.index + 1, rowCount - 1) }
+        : { kind: 'setNestedOpen', isOpen: true }
     case 'ArrowLeft':
       if (row.nestedOpen === true) return { kind: 'setNestedOpen', isOpen: false }
       return row.parentIndex === null ? null : { kind: 'focus', index: row.parentIndex }

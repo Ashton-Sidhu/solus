@@ -96,3 +96,18 @@ export function nestedRequestMark(
   }
   return null
 }
+
+export function revealSessionGroup(group: HTMLElement): void {
+  const parent = group.parentElement
+  if (!parent) return
+  let viewport = parent.parentElement
+  while (viewport && viewport.scrollHeight <= viewport.clientHeight) viewport = viewport.parentElement
+  while (viewport && !['auto', 'scroll'].includes(getComputedStyle(viewport).overflowY)) viewport = viewport.parentElement
+  if (!viewport) return
+  const bounds = viewport.getBoundingClientRect()
+  const preview = group.children[Math.min(group.childElementCount, 3) - 1]
+  if (!preview) return
+  const overflow = preview.getBoundingClientRect().bottom - bounds.bottom + 4
+  const room = parent.getBoundingClientRect().top - bounds.top
+  if (overflow > 0 && room > 0) viewport.scrollTop += Math.min(overflow, room)
+}

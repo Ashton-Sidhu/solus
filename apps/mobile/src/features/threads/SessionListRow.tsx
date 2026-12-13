@@ -12,6 +12,7 @@ import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { sessionOrder } from "./session-order";
 import { canControlSessionList, listActions } from "./list-actions";
 import { solus } from "../../runtime";
+import { SessionGroup } from "./SessionGroup";
 import { useSessionRow } from "@solus-mobile/app/use-session-list";
 import type { SessionListSessionItem } from "@solus-mobile/features/sessions/session-list-layout";
 import {
@@ -32,7 +33,7 @@ import { memo, useCallback, useMemo, useState, useSyncExternalStore } from "reac
 import { Platform, Pressable, useWindowDimensions, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { DOT_MARK_LABEL, STATE_GLYPHS, type StateGlyph } from "./state-marks";
+import { DOT_MARK_LABEL, STATE_GLYPHS, STATUS_LABEL_BY_STATUS } from "./state-marks";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
@@ -55,7 +56,6 @@ import {
   sessionSnoozeWakeLabel,
   canMarkSessionUnread,
   sessionIssueKeys,
-  type ThreadListV2Status,
 } from "./threadListV2";
 import { QueuedMessageIcon } from "./queued-message-icon";
 import { shouldRecedeThreadRow } from "./thread-row-emphasis";
@@ -73,22 +73,6 @@ import {
   type ThreadRowItemContent,
   type ThreadRowStatusValue,
 } from "./thread-list-v2-items";
-
-const STATUS_LABEL_BY_STATUS = {
-  approval: STATE_GLYPHS.approval,
-  input: STATE_GLYPHS.input,
-  request: {
-    label: msg("Request", { $context: "thread status, a guest request is waiting" }),
-    icon: "person.crop.circle",
-    className: "text-adaptive-fuchsia-600-300",
-    iconTintClassName: "accent-adaptive-fuchsia-600-300",
-  },
-  failed: STATE_GLYPHS.failed,
-  limited: STATE_GLYPHS.limited,
-  working: undefined,
-  waiting: undefined,
-  ready: undefined,
-} satisfies Record<ThreadListV2Status, StateGlyph | undefined>;
 
 const SETTLE_ACTION: MenuAction = { id: "settle", title: msg("Settle", { $context: "verb, thread action" }), image: "checkmark" };
 
@@ -124,7 +108,15 @@ export const SessionListRow = memo(function SessionListRow(props: {
   readonly item: SessionListSessionItem;
 }) {
   const row = useSessionRow(solus.sessionList, props.item.key);
-  return row ? <SessionListRowBody item={props.item} row={row} /> : null;
+  if (!row) return null;
+  return (
+    <>
+      <SessionListRowBody item={props.item} row={row} />
+      {props.item.childQuery !== undefined && (
+        <SessionGroup key={row.key} row={row} selectedKey={props.item.selectedChildKey ?? null} query={props.item.childQuery} />
+      )}
+    </>
+  );
 });
 
 const SessionListRowBody = memo(function SessionListRowBody(props: {
@@ -159,7 +151,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
 
   const theme = useUniwindTheme();
   const sidebarPane = scope.pane === "sidebar";
-  const selected = item.isSelected;
+  const selected = item.isSelected && !item.selectedChildKey;
   const rowAppearance = getThreadListV2RowAppearance(theme, sidebarPane, selected);
 
   const snoozedUntil = row.placement.snoozedUntil;
