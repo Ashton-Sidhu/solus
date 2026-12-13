@@ -338,12 +338,18 @@ export class SessionSidebarStore extends SessionSidebarRows {
         || connection.link.sessionGeneration !== generation) throw new Error('The connection changed.')
     }
     const next = this.nextAfterCompletion(row, target.sessionId, completingRowIds)
-    const completing = sessionListStore.complete(target, checkScope)
-    const closing = next ? this.openNextAndClose(row, next) : this.closeRow(row)
-    const [{ targets }] = await Promise.all([completing, closing])
-    const settledIds = new Set(targets.map(({ sessionId }) => sessionId))
-    for (const candidate of this.allRows) {
-      if (settledIds.has(this.sessionIdOfRow(candidate) ?? '')) this.closeRow(candidate)
+    const childTabIds = new Set(this.nestedSessionsFor(row).flatMap((child) => child.tabId ? [child.tabId] : []))
+    for (const tabId of childTabIds) this.completingChildTabIds.add(tabId)
+    try {
+      const completing = sessionListStore.complete(target, checkScope)
+      const closing = next ? this.openNextAndClose(row, next) : this.closeRow(row)
+      const [{ targets }] = await Promise.all([completing, closing])
+      const settledIds = new Set(targets.map(({ sessionId }) => sessionId))
+      for (const candidate of this.allRows) {
+        if (childTabIds.has(candidate.id) || settledIds.has(this.sessionIdOfRow(candidate) ?? '')) this.closeRow(candidate)
+      }
+    } finally {
+      for (const tabId of childTabIds) this.completingChildTabIds.delete(tabId)
     }
   }
 

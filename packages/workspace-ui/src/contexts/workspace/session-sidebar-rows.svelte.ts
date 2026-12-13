@@ -322,7 +322,10 @@ export class SessionSidebarRows {
     )
   })
 
+  protected readonly completingChildTabIds = new SvelteSet<string>()
+
   catalogRows: SidebarSession[] = $derived(this.allRows.filter((row) => {
+    if (this.completingChildTabIds.has(row.id)) return false
     const sessionId = this.sessionIdOfRow(row)
     return !sessionId || !sessionListStore.isCompletedShare(sessionId)
   }))
