@@ -190,6 +190,7 @@
         return;
       }
       if (!shouldActivateRenameableRow(event.detail)) return;
+      isTooltipOpen = false;
       onSelect();
     },
     onpointerdown: startLongPress,
@@ -224,6 +225,7 @@
   onkeydown={(event) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
+      isTooltipOpen = false;
       onSelect();
     }
   }}
@@ -236,18 +238,20 @@
 </div>
     {/snippet}
   </TooltipUI.Trigger>
-  <SessionSidebarTooltip
-    title={session.label}
-    projectKey={session.projectKey}
-    {groupKey}
-    {projectLabel}
-    branchName={session.branchName}
-    serverId={session.serverId}
-    {isGuest}
-    provider={session.provider}
-    modelId={session.modelId}
-    attention={session.attention}
-    limitResetsAt={session.limitResetsAt}
-    {live}
-  />
+  {#if isTooltipOpen}
+    <SessionSidebarTooltip
+      title={session.label}
+      projectKey={session.projectKey}
+      {groupKey}
+      {projectLabel}
+      branchName={session.branchName}
+      serverId={session.serverId}
+      {isGuest}
+      provider={session.provider}
+      modelId={session.modelId}
+      attention={session.attention}
+      limitResetsAt={session.limitResetsAt}
+      {live}
+    />
+  {/if}
 </TooltipUI.Root>

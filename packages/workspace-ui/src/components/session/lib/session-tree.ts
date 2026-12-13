@@ -62,15 +62,6 @@ export function delegatedRows<T>(
   return found
 }
 
-export function visibleNestedSessions<T extends { tabId?: string | null }>(
-  nested: readonly T[],
-  isCollapsed: boolean,
-  onScreenTabId: string | null,
-): T[] {
-  if (!isCollapsed) return [...nested]
-  return nested.filter((session) => !!session.tabId && session.tabId === onScreenTabId)
-}
-
 export type NestedStateMark =
   | { kind: 'glyph'; status: GlyphStatus }
   | { kind: 'dot'; mark: DotMarkName }
