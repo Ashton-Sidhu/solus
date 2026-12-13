@@ -12,7 +12,7 @@ import { orchestrationToolOf } from '@solus/contracts/session-exchange'
 export interface TurnMessage extends Omit<Message, 'agentConversationRef' | 'automationRef' | 'reviewGuideRef'> {
   reviewGuideRef?: Pick<NonNullable<Message['reviewGuideRef']>, 'target'>
   agentConversationRef?: { sessionId: string }
-  automationRef?: { name: string }
+  automationRef?: { name: string; automationId?: string }
 }
 
 export type GroupedItem<M extends TurnMessage = Message> =

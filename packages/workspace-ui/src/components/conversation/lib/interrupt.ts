@@ -129,18 +129,7 @@ export function inlineCodeParts(text: string): { text: string; code: boolean }[]
     .filter((part) => part.text !== '')
 }
 
-const RECOMMENDED_RE = /[\s·—-]*\(recommended\)\s*$/i
-
-export interface OptionLabelParts {
-  text: string
-  note: string
-}
-
-export function optionLabelParts(label: string): OptionLabelParts {
-  const match = RECOMMENDED_RE.exec(label)
-  if (!match) return { text: label, note: '' }
-  return { text: label.slice(0, match.index).trim(), note: 'recommended' }
-}
+export { optionLabelParts, type OptionLabelParts } from '@solus/client-core/answered-question'
 
 export function permissionScope(optionId: string, toolTitle: string, agentName: string): string {
   switch (optionId) {

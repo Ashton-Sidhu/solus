@@ -77,14 +77,20 @@ function expandFailedTurn(turn: FeedTurn, isLast: boolean): boolean {
   return isLast && turn.end?.kind === 'failed' && hasVisibleTurnBody(turn)
 }
 
-function appendTurn(rows: FeedRow[], turn: FeedTurn, context: TurnContext, isLast: boolean, nextStartedAt: number | null): void {
+function showsLiveActivity(item: GroupedItem<FeedEntry>): boolean {
+  return 'message' in item && !!(item.message.isCompacting || item.message.isStreaming || item.message.reviewGuideRef)
+}
+
+function appendTurn(rows: FeedRow[], turns: FeedTurn[], index: number, context: TurnContext): void {
+  const turn = turns[index]!
+  const isLast = context.isLastTurn && index === turns.length - 1
+  const nextStartedAt = turns[index + 1]?.startedAt ?? context.nextStartedAt
   const key = turnKey(turn)
   const working = turn.live && isLast && !context.isAwaitingInput
   const expanded = context.isOpen(key, expandFailedTurn(turn, isLast))
-  const showTools = context.visibility !== 'hideAll'
   const { activity, body, terminal } = turnContent(turn, context.visibility, expanded)
   const { artifacts } = context.resources
-  const cards = artifacts.length ? turnReplyCards(turn, artifacts, nextStartedAt) : null
+  const cards = turnReplyCards(turn, artifacts, nextStartedAt)
   const append = (item: GroupedItem<FeedEntry>) => {
     const id = itemKey(item)
     switch (item.kind) {
@@ -136,18 +142,18 @@ function appendTurn(rows: FeedRow[], turn: FeedTurn, context: TurnContext, isLas
   }
   for (const item of body) append(item)
   for (const item of turn.tail) append(item)
-  appendAttachments(rows, turn, artifacts, cards, nextStartedAt)
+  appendAttachments(rows, turn, turns, artifacts, cards, nextStartedAt)
   if (!turn.live) {
     appendEnd(rows, turn, isLast)
     appendChanges(rows, turn, context)
   }
-  if (working && needsLiveRow(turn, showTools) && !body.some(item => 'message' in item && (item.message.isCompacting || item.message.isStreaming || item.message.reviewGuideRef)))
+  if (working && needsLiveRow(turn, context.visibility !== 'hideAll') && !body.some(showsLiveActivity))
     rows.push({ kind: 'thinking', key: LIVE_ACTIVITY_ROW_KEY, promptId: context.workingPromptId, isSending: false, continuesWorkLog: false })
 }
 
 export function buildTurnRows(turns: FeedTurn[], context: TurnContext, previous: readonly FeedRow[]): FeedRow[] {
   const rows: FeedRow[] = []
-  turns.forEach((turn, index) => appendTurn(rows, turn, context, context.isLastTurn && index === turns.length - 1, turns[index + 1]?.startedAt ?? context.nextStartedAt))
+  for (let index = 0; index < turns.length; index++) appendTurn(rows, turns, index, context)
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!
     if (isWorkLogRow(row) && !row.continuesWorkLog && isWorkLogRow(rows[index + 1])) rows[index] = { ...row, continuesWorkLog: true }
@@ -162,8 +168,22 @@ export function buildTurnRows(turns: FeedTurn[], context: TurnContext, previous:
   return rows
 }
 
+function hasInlineCard(turn: FeedTurn, link: SessionArtifact): boolean {
+  switch (link.kind) {
+    case 'issue':
+      return turn.lead?.kind === 'task' && turn.lead.message.taskRef?.issueId === link.link.issueId
+    case 'automation':
+      return turn.body.some(item => item.kind === 'automation' && item.message.automationRef?.automationId === link.automationId)
+    case 'work':
+      return turn.body.some(item => (item.kind === 'document' || item.kind === 'artifact-group')
+        && item.messages.some(message => message.workRef?.workId === link.workId))
+    default:
+      return false
+  }
+}
+
 function appendAttachments(
-  rows: FeedRow[], turn: FeedTurn, artifacts: readonly SessionArtifact[], cards: TurnReplyCards | null, nextStartedAt: number | null,
+  rows: FeedRow[], turn: FeedTurn, turns: FeedTurn[], artifacts: readonly SessionArtifact[], cards: TurnReplyCards | null, nextStartedAt: number | null,
 ): void {
   const key = turnKey(turn)
   const gallery = turn.images.filter(entry => entry.browserSnapshot || entry.artifact?.kind === 'image')
@@ -171,7 +191,7 @@ function appendAttachments(
   if (!turn.live && artifacts.length) {
     const linked = turnArtifacts(artifacts, { startedAt: turn.startedAt, nextStartedAt },
       () => gallery.flatMap(entry => entry.artifact?.path ? [entry.artifact.path] : []))
-      .filter(item => item.kind !== 'pull-request' || !cards?.placed.has(pullRequestKey(item.link)))
+      .filter(item => item.kind === 'pull-request' ? !cards?.placed.has(pullRequestKey(item.link)) : !turns.some(candidate => hasInlineCard(candidate, item)))
     if (linked.length) rows.push({ kind: 'links', key: `links:${key}`, artifacts: linked })
   }
 }

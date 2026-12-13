@@ -1,27 +1,12 @@
 <script lang="ts">
   import { MessageCircle, ChevronRight, Check, MessageSquareText } from '@lucide/svelte';
   import type { Message, QuestionOption } from '@solus/contracts/types';
-  import { questionKey } from '@solus/contracts/question-answer';
-  import { parseQuestionInput } from '@solus/contracts/question-history';
   import ActivityRow from './ActivityRow.svelte';
   import { optionLabelParts } from './lib/interrupt';
-  import { resolveAnswer, summarizeAnswered } from './lib/answered-question';
+  import { answeredQuestions } from './lib/answered-question';
 
   let { message }: { message: Message } = $props();
-  const input = $derived(message.questionAnswer ?? parseQuestionInput(message.toolInput));
-  const answers = $derived(input?.answers);
-  const hasAnswers = $derived(!!answers);
-  const questions = $derived(
-    (input?.questions ?? []).map((question) => {
-      const key = questionKey(question);
-      const answer = answers && key in answers ? answers[key] : undefined;
-      const resolved = answer === undefined ? null : resolveAnswer(question, answer);
-      const chosen = new Set(resolved?.chosen ?? []);
-      return { key, question, resolved, others: question.options.filter((option) => !chosen.has(option)) };
-    }),
-  );
-
-  const summary = $derived(summarizeAnswered(questions));
+  const { questions, hasAnswers, summary } = $derived(answeredQuestions(message.questionAnswer, message.toolInput));
   const fallbackTarget = $derived(
     message.questionResult ?? (message.toolStatus === 'error' ? 'did not complete' : 'no answer recorded'),
   );

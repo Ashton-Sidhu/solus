@@ -88,6 +88,8 @@ The list rows are built from `TranscriptItem`s in `solus-core/features/conversat
 - `FeedRow` holds item ids and structure, not content. A row object changes only when the structure changes.
 - Desktop, web, and mobile use `@solus/client-core/conversation-turns` and `user-burst`. These modules set turn boundaries, group tools and cards, and select the replies and cards that stay visible when a turn closes. `ConversationFeed` keeps a segment for each prompt, relay, or divider. A text delta updates its item without rebuilding the list.
 - Mobile reads linked items and change summaries from the session host. Linked items belong to the turn in which the user or agent linked them. A change summary covers the time from one prompt to the next. A cloud copy reads its saved diff on demand.
+- The composer and background tasks use the same question fields. A question ID identifies one answer. The transcript keeps that answer on the matching tool row or shows it once as a separate row. Loading older pages and replaying events must preserve that rule.
+- The composer shows the plan while it waits for a decision. The transcript shows the result. If a work, automation, or issue already has a card under a prompt, the linked items for that prompt omit the duplicate.
 - A direct review command opens a guide in the client that started the review. The host saves the guide separately from the transcript. The card shows progress and the result. Stop cancels a running review.
 - A row component is a `memo` component with props `{ store, row }`. It subscribes to its items (`useTranscriptItem`, `useTranscriptItems`).
 - View state (expanded turn folds, expanded tool groups, the copied row) is in `FeedExpansion` with a listener for each key. It is not in `extraData`.

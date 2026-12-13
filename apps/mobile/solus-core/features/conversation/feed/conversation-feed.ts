@@ -1,11 +1,10 @@
 import { buildTurns, groupMessages, opensSegment, runContinuesBefore, runIsLive, withoutProviderRoundTrips, type GroupedItem } from '@solus/client-core/conversation-turns'
-import type { UserId } from '@solus/contracts/user'
 import { joinsUserBurst } from '@solus/client-core/user-burst'
 import { hostNoticeKind } from '@solus/client-core/host-notice'
 import { Listeners } from '../../../lib/listeners'
 import type { ConversationMeta, ConversationStore, FeedChange } from '../conversation-store'
 import type { TranscriptItem } from '../lib/transcript-model'
-import { COMPACT_COMMAND, feedEntryOf, type FeedEntry } from './feed-entry'
+import { COMPACT_COMMAND, feedEntryOf, type FeedEntry, type FeedEntryContext } from './feed-entry'
 import { FeedExpansion } from './feed-expansion'
 import { LIVE_ACTIVITY_ROW_KEY, rowItemIds, type FeedRow, type QueuedPromptRow, type ToolCallVisibility, type UserRow } from './feed-rows'
 import { buildTurnRows, turnKey, turnKeyOfPrompt, type FeedTurn, type TurnResources } from './turn-rows'
@@ -23,15 +22,12 @@ export interface FeedSourceState {
   readonly queued: readonly QueuedPromptKey[]
 }
 
-export interface FeedSource {
-  readonly currentUserId?: UserId | null
-  readonly sessionId: string
+export interface FeedSource extends FeedEntryContext {
   order(): readonly string[]
   item(id: string): TranscriptItem | undefined
   subscribeFeed(listener: (change: FeedChange) => void): () => void
   state(): FeedSourceState
   subscribeState(listener: () => void): () => void
-  isLiveAppHeld?(toolId: string): boolean
 }
 
 export interface FeedSummary {
@@ -113,6 +109,7 @@ export function storeFeedSource(store: ConversationStore, isLiveAppHeld?: (toolI
   let heldMeta: ConversationMeta | null = null
   let held = IDLE_STATE
   return {
+    hasComposer: true,
     get currentUserId() { return store.controller.currentUserId },
     get sessionId() { return store.controller.run.sessionId },
     order: store.orderSnapshot,

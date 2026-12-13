@@ -22,6 +22,7 @@ export interface FeedEntry extends TurnMessage {
 }
 
 export interface FeedEntryContext {
+  readonly hasComposer?: boolean
   readonly sessionId: string
   readonly currentUserId?: UserId | null
   isLiveAppHeld?(toolId: string): boolean
@@ -37,6 +38,7 @@ export function feedEntryOf(item: TranscriptItem, context: FeedEntryContext): Fe
   const base: EntryBase = { id, timestamp, content: '', sourceKind: item.kind, signature: item.kind }
   switch (item.kind) {
     case 'user': return promptEntry(item, base)
+    case 'plan': return context.hasComposer && item.decision === 'pending' ? null : { ...base, role: 'plan' }
     case 'assistant': {
       if (!item.text.trim()) return null
       const special = browserCompletionTitle(item.text) || isNoReplyNotice(item.text)
@@ -82,7 +84,7 @@ function toolEntry(item: Extract<TranscriptItem, { kind: 'tool' }>, base: EntryB
 }
 
 function cardEntry(
-  item: Exclude<TranscriptItem, { kind: 'user' | 'assistant' | 'tool' | 'agent' | 'thought' | 'review' | 'setup' }>,
+  item: Exclude<TranscriptItem, { kind: 'user' | 'assistant' | 'tool' | 'agent' | 'thought' | 'review' | 'setup' | 'plan' }>,
   base: EntryBase, context: FeedEntryContext,
 ): FeedEntry | null {
   if ('activity' in item) return showsActivity(item.activity, context.currentUserId ?? null) ? { ...base, role: 'system', activity: item.activity } : null
@@ -92,7 +94,6 @@ function cardEntry(
     case 'update': return { ...base, role: 'system', updateLine: item.line }
     case 'notice': return { ...base, role: 'system', content: item.text }
     case 'compaction': return { ...base, role: 'system', isCompacting: item.compaction.isRunning, signature: `compaction:${!!item.compaction.isRunning}` }
-    case 'plan': return { ...base, role: 'plan' }
     case 'inline_html': return { ...base, role: 'assistant', artifact: { kind: 'html' } }
     case 'artifact': return { ...base, role: 'assistant', artifact: { kind: 'html' }, workRef: item }
     case 'document': return { ...base, role: 'assistant', workRef: item }

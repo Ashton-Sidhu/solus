@@ -10,7 +10,7 @@ export interface TurnReplyCards {
 }
 
 export function turnReplyCards(turn: Turn<TurnMessage>, sessionArtifacts: readonly SessionArtifact[], nextStartedAt: number | null): TurnReplyCards | null {
-  if (turn.live) return null
+  if (turn.live || !sessionArtifacts.length) return null
   const reply = turn.tail.findLast((item) => item.kind === 'assistant')
   if (reply?.kind !== 'assistant') return null
   const links = turnArtifacts(sessionArtifacts, { startedAt: turn.startedAt, nextStartedAt }, () => [])

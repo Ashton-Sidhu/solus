@@ -17,7 +17,7 @@ import { settleSetupCard } from '@solus/contracts/setup-card'
 import { AgentCards, isAgentConversationTool, type AgentItem } from './agent-cards'
 import { promptImageAttachments, splitAttachedFiles, type MessageAttachment } from './message-attachments'
 import { AgentPlans } from './agent-plans'
-import { TranscriptCards, answeredItem, planItem } from './transcript-cards'
+import { TranscriptAnswers, TranscriptCards, planItem } from './transcript-cards'
 import { hasOwnCard, type PendingPermission, type PendingQuestion, type QueuedPrompt } from './pending-requests'
 import { ToolRowIndex, type ToolItem } from './tool-item'
 
@@ -176,6 +176,7 @@ export class TranscriptModel {
   private proseSinceUser = false
   private lastResponseId: string | null = null
   private readonly settledTurns = new Set<string>()
+  private readonly answers = new TranscriptAnswers(this.items)
   private readonly cards = new TranscriptCards(prefix => this.mintId(prefix), item => {
     this.finishStream()
     this.append(item)
@@ -186,6 +187,7 @@ export class TranscriptModel {
   static fromHistory(sessionId: string, page: SessionHistoryPage, idPrefix?: string): TranscriptModel {
     const model = new TranscriptModel(sessionId, idPrefix)
     model.orderIds = model.rowsToItems(page)
+    model.answers.mergeHistory(model.orderIds, model.orderIds.length)
     model.indexPageTurns(model.orderIds)
     model.history = historyMetaAfterPage(page.before)
     model.noteOrder('reset')
@@ -202,6 +204,7 @@ export class TranscriptModel {
     if (this.latestPromptId) for (const [id] of unassigned) this.agentTurnIds.set(id, this.latestPromptId)
     this.latestPromptId = latest ?? this.latestPromptId
     this.orderIds = older.concat(this.orderIds)
+    this.answers.mergeHistory(this.orderIds, older.length)
     this.history = historyMetaAfterPage(page.before)
     this.noteOrder(this.detached ? 'reset' : 'prepend')
     this.metaChanged = true
@@ -540,7 +543,7 @@ export class TranscriptModel {
         this.metaChanged = true
         return true
       case 'question_answered': {
-        const item = answeredItem(this.items, this.order, event)
+        const item = this.answers.record(this.order, event)
         if (item?.kind === 'tool') this.replace(item)
         else if (item) {
           this.finishStream()

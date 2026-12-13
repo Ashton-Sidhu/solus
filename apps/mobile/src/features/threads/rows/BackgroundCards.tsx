@@ -1,3 +1,5 @@
+import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
+import { selectWorkingDirectory } from "@solus-mobile/features/conversation/meta-answers";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import { shownBackgroundRecords, type BackgroundItem } from "@solus/client-core/background-item";
@@ -5,27 +7,23 @@ import { MCP_TASKS, MCP_TASK_ANSWER, mcpTaskItem } from "@solus/client-core/mcp-
 import { RESOURCE_WATCHES, resourceWatchItem } from "@solus/client-core/resource-watch-row";
 import type { McpTask, McpTaskInput } from "@solus/contracts/integrations/mcp-task";
 import { useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { AppText } from "../../../components/ui/AppText";
-import {
-  isQuestionAnswerReady,
-  questionAnswers,
-  questionDraft,
-  questionItemId,
-  questionOptionValue,
-  toggleQuestionChoice,
-  typeQuestionRemark,
-  type QuestionDraft,
-} from "../session-requests";
+import { QuestionFields, useQuestionDrafts } from "../QuestionFields";
+import { isQuestionAnswerReady, questionAnswers } from "../session-requests";
+import { Button } from "../../../components/ui/Button";
 
 function TaskQuestion({
+  store,
   input,
   submit,
 }: {
+  store: ConversationStore;
   input: McpTaskInput;
   submit: (answers: Record<string, string>) => Promise<boolean>;
 }) {
-  const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({});
+  const { drafts, changeDraft } = useQuestionDrafts(input.request.questionId);
+  const workspaceRoot = useConversationMeta(store, selectWorkingDirectory);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const { request } = input;
@@ -44,55 +42,17 @@ function TaskQuestion({
   }
   return (
     <View className="gap-2 rounded-xl border border-border bg-card p-3">
-      {request.questions.map((question) => {
-        const id = questionItemId(question);
-        const draft = questionDraft(drafts, id);
-        const update = (next: QuestionDraft) => setDrafts((current) => ({ ...current, [id]: next }));
-        return (
-          <View key={id} className="gap-1">
-            <AppText className="font-t3-medium">{question.question}</AppText>
-            {question.options.map((option) => {
-              const value = questionOptionValue(option);
-              const selected = draft.chosen.includes(value);
-              return (
-                <Pressable
-                  key={value}
-                  accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
-                  accessibilityState={{ checked: selected }}
-                  disabled={pending}
-                  onPress={() => update(toggleQuestionChoice(question, draft, value))}
-                  className="min-h-11 justify-center rounded-lg px-2 active:bg-subtle"
-                >
-                  <AppText>
-                    {selected ? "✓ " : ""}
-                    {option.label}
-                  </AppText>
-                  {!!option.description && (
-                    <AppText className="text-xs text-foreground-muted">{option.description}</AppText>
-                  )}
-                </Pressable>
-              );
-            })}
-            <TextInput
-              accessibilityLabel={question.question}
-              editable={!pending}
-              value={draft.remark}
-              onChangeText={(text) => update(typeQuestionRemark(draft, text))}
-              className="min-h-11 rounded-lg bg-subtle px-2 text-foreground"
-              placeholder="Your answer"
-            />
-          </View>
-        );
-      })}
+      <QuestionFields
+        question={request}
+        hostId={store.controller.hostId}
+        sessionId={store.controller.run.sessionId}
+        workspaceRoot={workspaceRoot}
+        drafts={drafts}
+        changeDraft={changeDraft}
+        responseDisabled={pending}
+      />
       {!!error && <AppText accessibilityRole="alert">{error}</AppText>}
-      <Pressable
-        accessibilityRole="button"
-        disabled={!ready}
-        onPress={send}
-        className="min-h-11 justify-center disabled:opacity-50"
-      >
-        <AppText className="font-t3-medium">{pending ? "Sending…" : "Send answer"}</AppText>
-      </Pressable>
+      <Button label={pending ? "Sending…" : "Submit answers"} disabled={!ready} onPress={send} />
     </View>
   );
 }
@@ -150,6 +110,7 @@ function BackgroundCard({
       {failed && <AppText accessibilityRole="alert">Could not stop this task. Try again.</AppText>}
       {mayDrive && answering && task && input && !task.cancelling && (
         <TaskQuestion
+          store={store}
           key={input.key}
           input={input}
           submit={async (answers) => {

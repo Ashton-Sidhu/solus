@@ -1,5 +1,5 @@
-import { isQuestionTool, parseQuestionInput } from '@solus/contracts/question-history'
-import { planKey, type WireNormalizedEvent } from '@solus/contracts/types'
+import { isQuestionTool, matchesQuestionTool } from '@solus/contracts/question-history'
+import { planKey, type QuestionAnswer, type WireNormalizedEvent } from '@solus/contracts/types'
 import { artifactFromCreated } from './artifacts'
 import type { TranscriptItem } from './transcript-item'
 
@@ -70,22 +70,57 @@ export function planItem(
   return { kind: 'plan', id, ...plan, decision: 'pending' }
 }
 
-export function answeredItem(
-  items: ReadonlyMap<string, TranscriptItem>, order: readonly string[],
-  { answer, timestamp }: Extract<WireNormalizedEvent, { type: 'question_answered' }>,
-): Extract<TranscriptItem, { kind: 'answer' | 'tool' }> | null {
-  const id = `question-answer:${answer.questionId}`
-  if (items.has(id)) return null
-  for (let index = order.length - 1; index >= 0; index--) {
+function questionTool(
+  items: ReadonlyMap<string, TranscriptItem>, order: readonly string[], before: number, answer: QuestionAnswer,
+) {
+  for (let index = before - 1; index >= 0; index--) {
     const item = items.get(order[index]!)
     if (item?.kind === 'user') break
     if (item?.kind !== 'tool' || !isQuestionTool(item.toolName)) continue
-    if (item.questionAnswer?.questionId === answer.questionId) return null
-    if (item.questionAnswer) continue
-    const questions = parseQuestionInput(item.input ?? undefined)?.questions
-    if (item.toolId === answer.questionId || (questions?.length === answer.questions.length && questions.every((q, i) =>
-      q.question === answer.questions[i]?.question && q.id === answer.questions[i]?.id)))
-      return { ...item, questionAnswer: answer }
+    if (item.questionAnswer?.questionId === answer.questionId) return item
+    if (!item.questionAnswer && matchesQuestionTool(answer, item.toolId, item.input ?? undefined)) return item
   }
-  return { kind: 'answer', id, answer, timestamp }
+  return null
+}
+
+export class TranscriptAnswers {
+  private readonly rows = new Map<string, string>()
+
+  constructor(private readonly items: Map<string, TranscriptItem>) {}
+
+  record(
+    order: readonly string[], { answer, timestamp }: Extract<WireNormalizedEvent, { type: 'question_answered' }>,
+  ): Extract<TranscriptItem, { kind: 'answer' | 'tool' }> | null {
+    if (this.rows.has(answer.questionId)) return null
+    const tool = questionTool(this.items, order, order.length, answer)
+    const id = tool?.id ?? `question-answer-${answer.questionId}`
+    this.rows.set(answer.questionId, id)
+    return tool ? { ...tool, questionAnswer: answer } : { kind: 'answer', id, answer, timestamp }
+  }
+
+  mergeHistory(order: string[], added: number): void {
+    for (let index = 0; index < order.length; index++) {
+      const item = this.items.get(order[index]!)
+      if (index >= added && item?.kind === 'user') break
+      if (item?.kind === 'tool' && item.questionAnswer) {
+        this.rows.set(item.questionAnswer.questionId, item.id)
+        continue
+      }
+      if (item?.kind !== 'answer') continue
+      const { questionId } = item.answer
+      const tool = questionTool(this.items, order, index, item.answer)
+      const existing = this.rows.get(questionId)
+      if (tool) {
+        tool.questionAnswer = item.answer
+        this.rows.set(questionId, tool.id)
+      } else if (!existing || existing === item.id) {
+        this.rows.set(questionId, item.id)
+        continue
+      }
+      this.items.delete(item.id)
+      order.splice(index, 1)
+      if (index < added) added--
+      index--
+    }
+  }
 }
