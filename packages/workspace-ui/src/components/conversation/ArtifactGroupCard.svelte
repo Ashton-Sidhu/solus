@@ -46,6 +46,7 @@
   const shownIndex = $derived(shown ? chain.indexOf(shown) : -1);
   const latest = $derived(chain[chain.length - 1]);
   const isUpdating = $derived(!shown && !!selectedTab.message.artifact?.streaming);
+  const showVersionControls = $derived((!!shown && chain.length > 1) || isUpdating);
   const summary = $derived(artifactGroupSummary(tabs, (tab) => wasCreatedInTurn(tab, chainOf(tab.workId))));
   const titleOf = (tab: ArtifactGroupTab) =>
     surface.worksStore.get(tab.workId)?.title ?? tab.message.workRef?.title ?? "Artifact";
@@ -74,71 +75,47 @@
   }
 </script>
 
-<div class="my-2 min-w-0" data-testid="artifact-group">
+<div class="@container my-2 min-w-0" data-testid="artifact-group">
   {#if isOpen}
-    <div class="mb-2 flex min-w-0 items-center gap-1.5">
-      <span class="inline-flex w-5.5 shrink-0 justify-center text-primary"><ArtifactIcon size={13} /></span>
-      <div
-        role="tablist"
-        aria-label="Artifacts"
-        class="flex min-w-0 gap-0.5 overflow-x-auto rounded-full bg-(--muted) p-[3px] [scrollbar-width:none]"
-      >
-        {#each tabs as tab, index (tab.workId)}
-          {@const isSelected = tab === selectedTab}
-          {@const version = writeVersion(chainOf(tab.workId), tab.message)}
-          <button
-            bind:this={tabButtons[index]}
-            type="button"
-            role="tab"
-            id="{id}-tab-{index}"
-            aria-selected={isSelected}
-            aria-controls="{id}-panel"
-            tabindex={isSelected ? 0 : -1}
-            title={titleOf(tab)}
-            class="inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 overflow-hidden rounded-full px-2.75 text-workspace-chrome whitespace-nowrap transition-[color,background-color,box-shadow] duration-(--duration-quick) ease-(--ease-premium) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--solus-accent-border-medium) motion-reduce:transition-none pointer-coarse:h-9.5 pointer-coarse:px-3.25 {isSelected
-              ? 'bg-(--card) font-medium text-(--solus-text-primary) shadow-[0_1px_2px_rgb(0_0_0/0.08),0_2px_8px_-2px_rgb(0_0_0/0.1)]'
-              : 'text-(--muted-foreground) hover:text-(--solus-text-primary)'}"
-            onclick={() => (view.pickedId = tab.workId)}
-            onkeydown={(event) => moveTabFocus(event, index)}
-          >
-            <span class="max-w-[150px] truncate">{titleOf(tab)}</span>
-            {#if version}<span class="font-mono text-[11px] tabular-nums opacity-75">v{version}</span>{/if}
-          </button>
-        {/each}
+    <div class="mb-2 flex min-w-0 items-center gap-1.5 {showVersionControls ? '@max-lg:flex-wrap' : ''}">
+      <div class="flex min-w-0 items-center gap-1.5 @max-lg:basis-full">
+        <span class="inline-flex w-5.5 shrink-0 justify-center text-primary"><ArtifactIcon size={13} /></span>
+        <div
+          role="tablist"
+          aria-label="Artifacts"
+          class="flex min-w-0 gap-0.5 overflow-x-auto rounded-full bg-(--muted) p-[3px] [scrollbar-width:none]"
+        >
+          {#each tabs as tab, index (tab.workId)}
+            {@const isSelected = tab === selectedTab}
+            {@const version = isSelected && shown ? revisionVersion(chain, shownIndex) : writeVersion(chainOf(tab.workId), tab.message)}
+            <button
+              bind:this={tabButtons[index]}
+              type="button"
+              role="tab"
+              id="{id}-tab-{index}"
+              aria-selected={isSelected}
+              aria-controls="{id}-panel"
+              tabindex={isSelected ? 0 : -1}
+              title={titleOf(tab)}
+              class="inline-flex h-6.5 min-w-24 cursor-pointer items-center gap-1.5 overflow-hidden rounded-full px-2.75 text-workspace-chrome whitespace-nowrap transition-[color,background-color,box-shadow] duration-(--duration-quick) ease-(--ease-premium) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--solus-accent-border-medium) motion-reduce:transition-none pointer-coarse:h-9.5 pointer-coarse:px-3.25 {isSelected
+                ? 'bg-(--card) font-medium text-(--solus-text-primary) shadow-[0_1px_2px_rgb(0_0_0/0.08),0_2px_8px_-2px_rgb(0_0_0/0.1)]'
+                : 'text-(--muted-foreground) hover:text-(--solus-text-primary)'}"
+              onclick={() => (view.pickedId = tab.workId)}
+              onkeydown={(event) => moveTabFocus(event, index)}
+            >
+              <span class="max-w-[150px] truncate">{titleOf(tab)}</span>
+              {#if version}<span class="font-mono text-[11px] tabular-nums opacity-75">v{version}</span>{/if}
+            </button>
+          {/each}
+        </div>
       </div>
       <span class="flex-1"></span>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        class="size-6.5 shrink-0 rounded-full text-(--muted-foreground) pointer-coarse:tap-area"
-        aria-label="Open in the pane"
-        title="Open in the pane"
-        data-testid="artifact-group-open"
-        onclick={openInPane}
-      ><OpenInPaneIcon size={14} /></Button>
-      <Button
-        bind:ref={foldButton}
-        variant="ghost"
-        size="icon-sm"
-        class="size-6.5 shrink-0 rounded-full text-(--muted-foreground) pointer-coarse:tap-area"
-        aria-label="Fold the artifacts"
-        aria-expanded="true"
-        title="Fold"
-        onclick={(event: MouseEvent) => setOpen(event, false)}
-      ><ChevronDown size={14} /></Button>
-    </div>
-    <div
-      role="tabpanel"
-      id="{id}-panel"
-      aria-labelledby="{id}-tab-{selectedIndex}"
-      class="group/render relative min-w-0"
-    >
-      {#if shown || isUpdating}
+      {#if showVersionControls}
         <div
-          class="absolute top-2.5 right-2.5 z-10 flex items-center gap-0.5 rounded-full border border-(--border) bg-(--popover) py-0.5 pr-1 pl-2.5 opacity-0 shadow-[0_4px_16px_-4px_rgb(0_0_0/0.18)] transition-opacity duration-(--duration-quick) ease-(--ease-premium) group-hover/render:opacity-100 group-focus-within/render:opacity-100 motion-reduce:transition-none pointer-coarse:opacity-100"
+          class="flex shrink-0 items-center gap-0.5 text-(--muted-foreground)"
           data-testid="artifact-group-version"
         >
-          <span class="mr-0.5 py-1 font-mono text-[11px] tabular-nums text-(--muted-foreground)">
+          <span class="mr-1 font-mono text-[11px] tabular-nums" aria-live="polite">
             {#if shown}
               v{revisionVersion(chain, shownIndex)} of {latestVersion(chain)}
             {:else}
@@ -149,15 +126,15 @@
             <Button
               variant="ghost"
               size="sm"
-              class="h-6 rounded-full px-2 text-transcript-meta pointer-coarse:h-9"
+              class="h-6.5 rounded-full px-2 text-transcript-meta pointer-coarse:h-10"
               onclick={() => (versionView.pickedId = latest.messageId)}
             >Latest</Button>
           {/if}
-          {#if shown && chain.length > 1}
+          {#if shown}
             <Button
               variant="ghost"
               size="icon-sm"
-              class="size-6 rounded-full pointer-coarse:size-9"
+              class="size-6.5 rounded-full pointer-coarse:size-10"
               aria-label="Previous version"
               title="Previous version"
               disabled={shownIndex === 0}
@@ -166,7 +143,7 @@
             <Button
               variant="ghost"
               size="icon-sm"
-              class="size-6 rounded-full pointer-coarse:size-9"
+              class="size-6.5 rounded-full pointer-coarse:size-10"
               aria-label="Next version"
               title="Next version"
               disabled={shown === latest}
@@ -175,6 +152,32 @@
           {/if}
         </div>
       {/if}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="size-6.5 shrink-0 rounded-full text-(--muted-foreground) pointer-coarse:size-10"
+        aria-label="Open in the pane"
+        title="Open in the pane"
+        data-testid="artifact-group-open"
+        onclick={openInPane}
+      ><OpenInPaneIcon size={14} /></Button>
+      <Button
+        bind:ref={foldButton}
+        variant="ghost"
+        size="icon-sm"
+        class="size-6.5 shrink-0 rounded-full text-(--muted-foreground) pointer-coarse:size-10"
+        aria-label="Fold the artifacts"
+        aria-expanded="true"
+        title="Fold"
+        onclick={(event: MouseEvent) => setOpen(event, false)}
+      ><ChevronDown size={14} /></Button>
+    </div>
+    <div
+      role="tabpanel"
+      id="{id}-panel"
+      aria-labelledby="{id}-tab-{selectedIndex}"
+      class="min-w-0"
+    >
       {#if shown}
         <ArtifactRevisionRender revision={shown} showRail={false} />
       {:else if selectedTab.message.artifact}
