@@ -69,7 +69,7 @@ export interface MessageRowEnvironment {
   readonly onPressPreview: (source: FilePreviewSource) => void;
   readonly onPlaybackStart: () => void;
   readonly onOpenFile: (file: MessageFile) => void;
-  readonly onOpenSession: ((sessionId: string) => void) | null;
+  readonly onOpenSession: ((sessionId: string, hostId?: string) => void) | null;
   readonly onOpenAutomation: ((automationId: string) => void) | null;
   readonly onForkReply: ((point: MessageForkPoint) => Promise<void>) | null;
   readonly onEditQueuedPrompt: ((queueId: string) => void) | null;

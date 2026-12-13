@@ -15,17 +15,7 @@ export const nextMsgId = () => `msg-${++msgCounter}`
 
 export const AGENT_INTERRUPT_NOTICE = '[Request interrupted by user]'
 
-const AGENT_NOTICE_RE = /^\s*\[(request interrupted|request cancelled|request canceled)[^\]]*\]\s*$/i
-
-const NO_REPLY_RE = /^\s*\[?\s*no response requested\.?\s*\]?\s*$/i
-
-export function isNoReplyNotice(content: string): boolean {
-  return NO_REPLY_RE.test(content)
-}
-
-export function isAgentNotice(content: string): boolean {
-  return AGENT_NOTICE_RE.test(content) || NO_REPLY_RE.test(content)
-}
+export { isAgentNotice, isNoReplyNotice } from '@solus/client-core/conversation-notices'
 
 export function subagentFields(
   row: Pick<WireSessionLoadMessage, 'role' | 'toolName' | 'isSubagent' | 'subagentType'>,

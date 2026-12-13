@@ -1,3 +1,4 @@
+import { mcpTaskWake } from "@solus/contracts/integrations/mcp-task";
 import {
   BROWSER_COMPLETION_STATUS,
   browserCompletionTitle,
@@ -36,9 +37,11 @@ export const NotificationRow = memo(function NotificationRow(props: {
   }
   if (item?.kind !== "user") return null;
   const saved = savedTurnItems.get(item);
+  const task = mcpTaskWake(item.text);
   const notification =
     (saved?.type === "user_message" && saved.notification) ||
-    watchNotification(item.text, item.via);
+    watchNotification(item.text, item.via) ||
+    (task || item.via === "mcp-task" ? { summary: task?.label || "MCP task", outcome: task?.outcome } : null);
   if (!notification) return null;
   return (
     <MessageActivityRow

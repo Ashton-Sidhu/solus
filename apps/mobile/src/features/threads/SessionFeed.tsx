@@ -3,9 +3,6 @@ import type { LegendListRef } from "@legendapp/list/react-native";
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useApp, useListened } from "@solus-mobile/app/app-context";
 import type { FeedRow, TurnFoldRow } from "@solus-mobile/features/conversation/feed/feed-rows";
-import type { ConversationMeta } from "@solus-mobile/features/conversation/conversation-store";
-import { isSessionBusyStatus, type SessionStatus } from "@solus/contracts/types";
-import { turnKeyOfPrompt } from "@solus-mobile/features/conversation/feed/conversation-feed";
 import { useFeedRows, useFeedSummary } from "@solus-mobile/features/conversation/feed/use-feed";
 import { artifactHtmlRender } from "@solus-mobile/features/conversation/lib/artifacts";
 import type { AgentItem } from "@solus-mobile/features/conversation/lib/agent-cards";
@@ -61,6 +58,8 @@ import type { SelectableMarkdownSkill } from "../../native/SelectableMarkdownTex
 import { FrameReportScopeContext } from "./frame-height-report";
 import { canForkSessionResponse, forkSessionResponse } from "./response-fork";
 import type { SubmissionMotion } from "./use-thread-scroll-coordinator";
+import { BackgroundCards } from "./rows/BackgroundCards";
+import { useTurnResources } from "./rows/use-turn-resources";
 import { useFeedScroll } from "./use-feed-scroll";
 import { fileRoutePathSegments } from "../files/filePath";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
@@ -88,7 +87,6 @@ import { useMarkdownStyles } from "./rows/markdown-styles";
 import type { MessageForkPoint, MessageRowEnvironment } from "./rows/message-environment";
 import { useMessageMedia } from "./rows/use-message-link-handlers";
 import type { WorkRowEnvironment } from "./rows/work-environment";
-import { useOptionalConversationMeta } from "./rows/work-meta";
 import { fixedWorkRowHeight } from "./rows/work-sizing";
 import { ThreadStatusLine, type ThreadStatusLineModel } from "./thread-context-divider";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
@@ -162,7 +160,6 @@ const RowSlotsContext = createContext<RowSlots>({ setupRowKey: null, setup: null
 const FEED_PADDING_TOP = 12;
 const ASSISTANT_ROW_HORIZONTAL_PADDING = 3.5;
 const MEDIA_VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 0 };
-const selectSessionStatus = (meta: ConversationMeta): SessionStatus | null => meta.status;
 
 function GapSlot(props: { readonly rowKey: string }) {
   const slots = use(RowSlotsContext);
@@ -231,26 +228,9 @@ function gapRowKeyOf(
 export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
   const { scope, listRef } = props;
   const { feed } = scope;
+  useTurnResources(scope);
   const rows = useFeedRows(feed);
   const summary = useFeedSummary(feed);
-  const sessionStatus = useOptionalConversationMeta(scope.store, selectSessionStatus, null);
-  const latestTurnKey = summary.latestPromptId === null ? null : turnKeyOfPrompt(summary.latestPromptId);
-  const latestTurnRef = useRef({ feed, latestTurnKey, sessionStatus });
-  useLayoutEffect(() => {
-    const previous = latestTurnRef.current;
-    latestTurnRef.current = { feed, latestTurnKey, sessionStatus };
-    if (previous.feed !== feed) return;
-    if (previous.latestTurnKey !== latestTurnKey) {
-      if (previous.latestTurnKey !== null) feed.expansion.setOpen(previous.latestTurnKey, false);
-    } else if (
-      sessionStatus === "interrupted" &&
-      previous.sessionStatus !== null &&
-      isSessionBusyStatus(previous.sessionStatus) &&
-      latestTurnKey !== null
-    ) {
-      feed.expansion.setOpen(latestTurnKey, true);
-    }
-  }, [feed, latestTurnKey, sessionStatus]);
   const app = useApp();
   const [startedAsDraft] = useState(() => props.suppressEmptyPlaceholder === true);
   const gt = useGT();
@@ -473,12 +453,14 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     [navigation, hostId, sessionId],
   );
   const onOpenSession = useCallback(
-    (targetSessionId: string) => openLinkedThread({ environmentId: hostId, threadId: targetSessionId }),
+    (targetSessionId: string, targetHost = hostId) => openLinkedThread({ environmentId: targetHost, threadId: targetSessionId }),
     [openLinkedThread, hostId],
   );
   const onOpenAutomation = useCallback(
-    () => openSettings(navigation, "SettingsScheduledTasks"),
-    [navigation],
+    (automationId: string) => automationId
+      ? navigation.navigate("SettingsScheduledTaskEdit", { environmentId: hostId, automationId })
+      : openSettings(navigation, "SettingsScheduledTasks"),
+    [navigation, hostId],
   );
 
   const setupChipShown =
@@ -751,7 +733,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     [gapRowKey, items, contentWidth, workRowSizing, feed, detailRevision],
   );
   const { textSizeKey } = workRowSizing;
-  const hasArtifacts = rows.some((row) => row.kind === "artifact");
+  const hasArtifacts = rows.some((row) => row.kind === "artifact" || row.kind === "works");
   const previousRowGeometry = useRef({ textSizeKey, contentWidth, gapRowKey });
   useLayoutEffect(() => {
     const previous = previousRowGeometry.current;
@@ -848,9 +830,10 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
               </>
             }
             ListFooterComponent={
-              props.statusLines?.length || gapRowKey === null ? (
+              scope.store || props.statusLines?.length || gapRowKey === null ? (
                 <>
                   {gapRowKey === null ? gapNode : null}
+                  {scope.store && <BackgroundCards store={scope.store} since={summary.lastTurnAt} />}
                   {props.statusLines?.map((line) => (
                     <ThreadStatusLine key={line.key} line={line} iconColor={iconSubtleColor} />
                   ))}

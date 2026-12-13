@@ -1,72 +1,30 @@
+import { isAgentNotice } from '@solus/client-core/conversation-notices'
+import { parseOrchestrationItems, relaySourcesOf, relaySourceOfUpdate } from '@solus/contracts/session-exchange'
+import { activityItem, pendingItems, type PendingItems, savedTurnItems, type Delivery, type TranscriptItem } from './transcript-item'
+import { fromHistoryRow, historyToolCard, subagentFromToolName } from './transcript-history'
 import { providerStartupAfter } from '@solus/client-core/provider-startup'
 import { toolCallCode } from '@solus/client-core/tool-call-code'
 import type { ProviderStartup } from '@solus/contracts/provider-startup'
 import { EMPTY_HISTORY_META, historyMetaAfterPage, type HistoryMeta } from './history-meta'
-import { backgroundCommandWake, type BackgroundCommandWake } from '@solus/client-core/background-command-wake'
+import { backgroundCommandWake } from '@solus/client-core/background-command-wake'
 import { agentActivityOfTool, type AgentActivity } from '@solus/contracts/agent-activity'
-import type { BrowserRecordingRef, BrowserSnapshotRef } from '@solus/contracts/browser-types'
-import { claudeAutoFallbackText } from '@solus/contracts/claude-auto-mode'
-import { hostPathBaseName } from '@solus/contracts/host-path'
 import type { Activity, WorktreeOfferResolution } from '@solus/contracts/activity'
-import type { McpAppReference } from '@solus/contracts/mcp-apps'
 import type { SessionFolder } from '@solus/contracts/projects'
 import type { User } from '@solus/contracts/user'
-import { stripSessionReferenceContext } from '@solus/contracts/injected-context'
-import type { BackgroundTask, BackgroundTaskKind, ContextCompaction, PermissionOption, PromptSender, PromptVia, RateLimitInfo, RequestExpiry, SessionStatus, StatusCardState, ToolProgress, WireNormalizedEvent } from '@solus/contracts/types'
+import type { BackgroundTask, BackgroundTaskKind, ContextCompaction, RateLimitInfo, RequestExpiry, SessionStatus, ToolProgress, WireNormalizedEvent } from '@solus/contracts/types'
 import type { HistoryFindWindow, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
-import { planKey } from '@solus/contracts/types'
 import { settleSetupCard } from '@solus/contracts/setup-card'
 import { AgentCards, isAgentConversationTool, type AgentItem } from './agent-cards'
 import { promptImageAttachments, splitAttachedFiles, type MessageAttachment } from './message-attachments'
 import { AgentPlans } from './agent-plans'
-import { artifactFromCreated, artifactFromHistory, type ArtifactRender } from './artifacts'
-import type { AgentSwitch } from './provider-handoff'
+import { TranscriptCards, answeredItem, planItem } from './transcript-cards'
 import { hasOwnCard, type PendingPermission, type PendingQuestion, type QueuedPrompt } from './pending-requests'
 import { ToolRowIndex, type ToolItem } from './tool-item'
 
 export type { PendingPermission, PendingQuestion, QueuedPrompt } from './pending-requests'
 export type { ToolItem } from './tool-item'
 
-
-export const savedTurnItems = new WeakMap<TranscriptItem, NonNullable<WireSessionLoadMessage['turnItem']>>()
-
-export type Delivery = 'sending' | 'queued' | 'sent' | 'failed'
-
-export type TranscriptItem =
-  | { kind: 'user'; id: string; text: string; sender?: PromptSender; author?: User; suggestedBy?: User; via?: PromptVia; timestamp?: number; sourceSessionId?: string; delivery: Delivery; waitsForTurn?: boolean; error: string | null; attachments: readonly MessageAttachment[]; backgroundCommand?: BackgroundCommandWake }
-  | { kind: 'assistant'; id: string; text: string; replyHtmlLayout?: import('@solus/contracts/session-history').ReplyHtmlLayout[]; replyImageSizes?: import('@solus/contracts/session-history').ReplyImageSize[]; streaming?: boolean; timestamp?: number; sourceSessionId?: string; forkPointId?: string }
-  | { kind: 'browser_recording'; id: string; recording: BrowserRecordingRef }
-  | { kind: 'browser_snapshot'; id: string; snapshot: BrowserSnapshotRef }
-  | { kind: 'image'; id: string; path: string }
-  | ToolItem
-  | { kind: 'host_question'; id: string; question: PendingQuestion; answers?: Readonly<Record<string, string>> }
-  | AgentItem
-  | { kind: 'notice'; id: string; text: string; tone: 'error' | 'info' }
-  | ({ kind: 'artifact'; id: string } & ArtifactRender)
-  | { kind: 'compaction'; id: string; compaction: ContextCompaction }
-  | {
-      kind: 'plan'
-      id: string
-      planId: string
-      planToolUseId: string
-      content: string
-      filePath: string | null
-      questionId: string | null
-      options: PermissionOption[]
-      decision: 'pending' | 'accepted' | 'rejected' | 'earlier'
-    }
-  | {
-      kind: 'worktree_offer'
-      id: string
-      offerId: string
-      path: string
-      branch: string | null
-      resolution: WorktreeOfferResolution | null
-    }
-  | { kind: 'handoff'; id: string; activity: AgentSwitch }
-  | { kind: 'fork'; id: string; activity: Extract<Activity, { kind: 'forked' }> }
-  | { kind: 'setup'; id: string; card: StatusCardState }
-  | { kind: 'mcp_app'; id: string; activityId: string; sessionId: string; app: McpAppReference }
+export { savedTurnItems, type Delivery, type TranscriptItem } from './transcript-item'
 
 export type OrderChange = 'append' | 'prepend' | 'reset'
 
@@ -77,12 +35,6 @@ export interface TranscriptChanges {
 }
 
 type PermissionDecision = Extract<WireNormalizedEvent, { type: 'permission_resolved' }>['decision']
-
-interface PendingItems {
-  optimisticQueued: readonly Extract<TranscriptItem, { kind: 'user' }>[]
-  pendingPlan: Extract<TranscriptItem, { kind: 'plan' }> | null
-  activeSetupCard: StatusCardState | null
-}
 
 export class TranscriptModel {
   private pendingSnapshot: PendingItems | null = null
@@ -133,7 +85,7 @@ export class TranscriptModel {
   }
 
   private indexAgentTurn(item: TranscriptItem): void {
-    if (item.kind === 'user' && item.delivery === 'sent') this.latestPromptId = item.id
+    if (item.kind === 'user' && item.delivery === 'sent' && !isAgentNotice(item.text)) this.latestPromptId = item.id
     else if (item.kind === 'agent' || (item.kind === 'tool' && item.subagent))
       this.agentTurnIds.set(item.id, this.latestPromptId)
   }
@@ -224,10 +176,12 @@ export class TranscriptModel {
   private proseSinceUser = false
   private lastResponseId: string | null = null
   private readonly settledTurns = new Set<string>()
-  private readonly artifactUpdates = new Map<string, string>()
+  private readonly cards = new TranscriptCards(prefix => this.mintId(prefix), item => {
+    this.finishStream()
+    this.append(item)
+  })
 
   constructor(readonly sessionId: string, private readonly idPrefix = '') {}
-
 
   static fromHistory(sessionId: string, page: SessionHistoryPage, idPrefix?: string): TranscriptModel {
     const model = new TranscriptModel(sessionId, idPrefix)
@@ -258,7 +212,7 @@ export class TranscriptModel {
     this.unresolvedRows = []
     const resultsByTool = new Map(rows.flatMap((row) =>
       row.role === 'tool_result' && row.toolResultForId
-        ? [[row.toolResultForId, row.agentConversationResults] as const]
+        ? [[row.toolResultForId, row] as const]
         : []))
     const ids: string[] = []
     this.collecting = ids
@@ -278,18 +232,24 @@ export class TranscriptModel {
       } else if (row.role === 'tool_result') this.applyHistoryResult(row)
       else if (row.activity?.kind === 'worktree_offer_decided') this.setWorktreeOfferResolution(row.activity.offerId, row.activity.resolution)
       else {
-        const results = row.role === 'tool' && row.toolId ? resultsByTool.get(row.toolId) : undefined
-        const id = this.historyItem(results && !row.agentConversationResults ? { ...row, agentConversationResults: results } : row)
-        if (id) {
-          ids.push(id)
-          const item = this.items.get(id)
-          if (item && row.turnItem) savedTurnItems.set(item, row.turnItem)
-          if (item) this.trackAgent(item)
-          if (item?.kind === 'tool') {
-            const render = artifactFromHistory(item.toolName, row)
-            if (render) this.place({ kind: 'artifact', id: this.mintId('r'), ...render })
+        const result = row.toolId ? resultsByTool.get(row.toolId) : undefined
+        const item = fromHistoryRow(row, row.messageId ?? this.mintId('h'), this.sessionId, this.agentCards)
+        if (!item || this.items.has(item.id)) continue
+        if (row.turnItem) savedTurnItems.set(item, row.turnItem)
+        if (item.kind === 'tool') {
+          this.toolRows.add(item.toolId, item.id)
+          if (isAgentConversationTool(item.toolName)) {
+            this.agentCards.applyToolRow(item.toolName, item.input ?? undefined, row.agentConversationResults ?? result?.agentConversationResults ?? [], row.timestamp)
+            if (item.status !== 'error') {
+              this.items.set(item.id, item)
+              this.heldTools.add(item.id)
+              continue
+            }
           }
-        }
+          const card = historyToolCard(item, result ?? row)
+          if (!card || item.toolName !== 'ImageGeneration') this.place(item)
+          if (card) this.place(card)
+        } else this.place(item)
       }
     }
     this.collecting = null
@@ -306,97 +266,22 @@ export class TranscriptModel {
     }
   }
 
-  private historyItem(row: WireSessionLoadMessage): string | null {
-    const body = row.turnItem
-    if (body?.type === 'user_message' || body?.type === 'assistant_message') row = { ...row, content: body.text }
-    else if (body?.type === 'dynamic_tool' && body.input !== null && row.toolInput === undefined) {
-      row = { ...row, toolInput: JSON.stringify(body.input) }
-    }
-    if (row.activity?.kind === 'mcp_app') return this.addMcpApp(row.activity, false)
-    if (row.activity?.kind === 'browser_captured' || row.activity?.kind === 'browser_recorded') return this.addBrowserCapture(row.activity, false)
-    if (row.activity?.kind === 'worktree_offered') return this.addWorktreeOffer(row.activity, false)
-    if (row.activity?.kind === 'agent_switched' || row.activity?.kind === 'forked') return this.addDivider(row.activity, false)
-    if (row.activity?.kind === 'stopped' || row.activity?.kind === 'claude_auto_fallback' || row.activity?.kind === 'moved_to_folder') return this.addSessionEvent(row.activity, false)
-    if (row.activity) return null
-    const id = row.messageId ?? this.mintId('h')
-    if (row.compaction) {
-      this.items.set(id, { kind: 'compaction', id, compaction: row.compaction })
-      return id
-    }
-    if (row.role === 'user') {
-      const backgroundCommand = row.attachedFilePaths ? null : backgroundCommandWake(row.content)
-      if (!row.attachedFilePaths && !backgroundCommand && this.agentCards.applyUserRow(row.content, row.timestamp)) return null
-      this.agentCards.closeTurn()
-      if (backgroundCommand) {
-        this.items.set(id, { kind: 'user', id, sender: row.sender, text: row.content, timestamp: row.timestamp, sourceSessionId: row.sourceSessionId, delivery: 'sent', error: null, attachments: [], backgroundCommand })
-        return id
-      }
-      const { text, files } = splitAttachedFiles(row.attachedFilePaths ? row.content : stripSessionReferenceContext(row.content), row.attachedFilePaths)
-      this.items.set(id, { kind: 'user', id, sender: row.sender, ...(row.author && { author: row.author }), ...(row.suggestedBy && { suggestedBy: row.suggestedBy }), text, timestamp: row.timestamp, sourceSessionId: row.sourceSessionId, delivery: 'sent', error: null, attachments: [...promptImageAttachments(row.imageAttachments, row.imageAttachmentRefs), ...files] })
-      return id
-    }
-    if (row.role === 'assistant' && row.content.trim()) {
-      this.items.set(id, { kind: 'assistant', id, text: row.content, ...(row.replyHtmlLayout && { replyHtmlLayout: row.replyHtmlLayout }), ...(row.replyImageSizes && { replyImageSizes: row.replyImageSizes }), timestamp: row.timestamp, sourceSessionId: row.sourceSessionId, forkPointId: row.forkPointId })
-      return id
-    }
-    if (row.role === 'tool' && row.toolId) {
-      this.toolRows.add(row.toolId, id)
-      const toolName = row.toolName ?? 'Tool'
-      const status = row.toolStatus === 'error' ? 'error' : row.toolStatus === 'running' ? 'running' : 'completed'
-      this.items.set(id, {
-        kind: 'tool', id, toolId: row.toolId, toolName, timestamp: row.timestamp,
-        input: row.toolInput ?? null,
-        ...(row.toolInputKey && { toolInputKey: row.toolInputKey }),
-        ...(row.viewedImagePath && { viewedImagePath: row.viewedImagePath }),
-        status,
-        errorHead: null, childCount: 0,
-        subagent: row.isSubagent ? row.subagentType ?? 'agent' : subagentFromToolName(toolName),
-        report: row.report ?? null,
-        images: row.toolImages,
-        audio: row.toolAudio,
-        leftOut: row.toolLeftOut,
-        secretOutcomes: row.secretOutcomes,
-      })
-      if (!isAgentConversationTool(toolName)) return id
-      this.agentCards.applyToolRow(toolName, row.toolInput, row.agentConversationResults ?? [], row.timestamp)
-      if (status === 'error') return id
-      this.heldTools.add(id)
-      return null
-    }
-    if (row.role === 'plan' && row.planContent?.trim()) {
-      return this.addPlanItem(id, {
-        planToolUseId: row.planToolUseId ?? id,
-        content: row.planContent,
-        filePath: row.planFilePath ?? null,
-        questionId: null,
-        options: [],
-        decision: 'earlier',
-      }, false)
-    }
-    return null
-  }
-
   private applyHistoryResult(row: WireSessionLoadMessage): void {
     if (!row.toolResultForId) return
-    const toolId = this.toolRows.find(this, row.toolResultForId)
-    const tool = toolId ? this.items.get(toolId) : undefined
-    if (tool?.kind === 'tool') {
-      const render = artifactFromHistory(tool.toolName, row)
-      if (render) this.place({ kind: 'artifact', id: this.mintId('r'), ...render })
-    }
     this.patchToolById(row.toolResultForId, false, (tool) => ({
       ...tool,
       status: row.status === 'error' ? 'error' : 'completed',
       errorHead: row.errorHead ?? null,
       report: row.report ?? tool.report,
-      ...(tool.subagent && row.timestamp !== undefined && { completedAt: row.timestamp }),
+      completedAt: row.timestamp,
+      questionResult: row.questionResult ?? tool.questionResult,
+      questionAnswer: row.questionAnswer ?? tool.questionAnswer,
       images: row.toolImages ?? tool.images,
       audio: row.toolAudio ?? tool.audio,
       leftOut: row.toolLeftOut ?? tool.leftOut,
       secretOutcomes: row.secretOutcomes ?? tool.secretOutcomes,
     }))
   }
-
 
   apply(event: WireNormalizedEvent): void {
     if (this.status === 'interrupted' && DROPPED_WHILE_INTERRUPTED.has(event.type)) return
@@ -408,17 +293,7 @@ export class TranscriptModel {
     this.setProviderStartup(providerStartupAfter(this.providerStartup, event) ?? null)
     this.trackActivity(event)
     if (event.type === 'background_task_progress') this.applyBackgroundProgress(event)
-    if (event.type === 'browser_snapshot_captured') {
-      this.finishStream()
-      this.append({ kind: 'browser_snapshot', id: this.mintId('snapshot'), snapshot: event.snapshot })
-      return
-    }
-    if (event.type === 'browser_recording_captured') {
-      this.finishStream()
-      this.append({ kind: 'browser_recording', id: this.mintId('recording'), recording: event.recording })
-      return
-    }
-    if (this.applyStream(event) || this.applyArtifact(event) || this.applyTurn(event) || this.applyRequest(event)) return
+    if (this.applyStream(event) || this.cards.apply(event) || this.applyTurn(event) || this.applyRequest(event)) return
     this.applyQueue(event)
   }
 
@@ -427,6 +302,18 @@ export class TranscriptModel {
       case 'session_init':
         this.metaChanged = true
         return true
+      case 'thinking': {
+        if (!event.text || (!event.thoughtId && event.state !== 'stop')) return true
+        const saved = event.savedThoughtId && `thought:${event.savedThoughtId}`
+        const id = saved && this.items.has(saved) ? saved : event.thoughtId ? `thought:${event.thoughtId}` : this.mintId('thought')
+        const existing = this.items.get(id)
+        if (existing?.kind === 'thought') this.replace({ ...existing, text: event.delta ? existing.text + event.text : event.text })
+        else if (event.text.trim()) {
+          this.finishStream()
+          this.append({ kind: 'thought', id, text: event.text })
+        }
+        return true
+      }
       case 'text_chunk':
         this.streamText(event.text)
         return true
@@ -477,7 +364,7 @@ export class TranscriptModel {
         this.patchToolById(event.toolUseId, false, (tool) => ({
           ...tool,
           progress: undefined,
-          status: event.status === 'error' ? 'error' : 'completed',
+          status: event.status === 'error' ? 'error' : 'completed', completedAt: Date.now(),
           errorHead: event.errorHead ?? null,
           images: event.toolImages ?? tool.images,
           audio: event.toolAudio ?? tool.audio,
@@ -508,18 +395,6 @@ export class TranscriptModel {
       default:
         return false
     }
-  }
-
-  private applyArtifact(event: WireNormalizedEvent): boolean {
-    if (event.type === 'artifact_created') {
-      if (event.kind === 'image' && event.path) this.append({ kind: 'image', id: this.mintId('image'), path: event.path })
-      const render = artifactFromCreated(event)
-      if (render) this.append({ kind: 'artifact', id: this.mintId('r'), ...render })
-      return true
-    }
-    if (event.type !== 'work_updated') return false
-    this.applyWorkUpdate(event)
-    return true
   }
 
   private applyTurn(event: WireNormalizedEvent): boolean {
@@ -622,8 +497,6 @@ export class TranscriptModel {
     for (const question of this.questions) {
       if (!hasOwnCard(question) || next.some(q => q.questionId === question.questionId && hasOwnCard(q))) continue
       const id = `host-question:${question.questionId}`
-      const shown = this.items.get(id)
-      if (shown?.kind === 'host_question' && shown.answers) continue
       this.items.delete(id)
       this.removeFromOrder(id)
     }
@@ -663,24 +536,33 @@ export class TranscriptModel {
         return true
       case 'question_request':
         if (this.questions.some((question) => question.questionId === event.questionId)) return true
-        this.setQuestions([...this.questions, pendingQuestion(event)])
+        this.setQuestions([...this.questions, event])
         this.metaChanged = true
         return true
-      case 'question_answered':
-        this.keepAnsweredCard(event.answer.questionId, event.answer.answers)
+      case 'question_answered': {
+        const item = answeredItem(this.items, this.order, event)
+        if (item?.kind === 'tool') this.replace(item)
+        else if (item) {
+          this.finishStream()
+          this.append(item)
+        }
         this.resolveRequest(event.answer.questionId)
         return true
-      case 'agent_conversation_update':
+      }
+      case 'agent_conversation_update': {
         this.agentPlans.apply(event.update)
         this.agentCards.apply(event.update)
+        const source = relaySourceOfUpdate(event.update)
+        if (source) this.append({ kind: 'relay', id: this.mintId('relay'), sources: [source] })
         this.metaChanged = true
         return true
+      }
       case 'pending_input_sync':
         this.permissions = []
         const questions = this.questions.filter(question => question.responseMode === 'message')
         for (const pending of event.pendingInputEvents) {
           if (pending.type === 'question_request') {
-            if (!questions.some(question => question.questionId === pending.questionId)) questions.push(pendingQuestion(pending))
+            if (!questions.some(question => question.questionId === pending.questionId)) questions.push(pending)
           } else if (pending.type === 'permission_request' || pending.type === 'plan') this.apply(pending)
         }
         this.setQuestions(questions)
@@ -740,25 +622,6 @@ export class TranscriptModel {
     this.finishStream()
   }
 
-  private applyWorkUpdate(event: Extract<WireNormalizedEvent, { type: 'work_updated' }>): void {
-    let earlier: Extract<TranscriptItem, { kind: 'artifact' }> | undefined
-    for (const item of this.items.values()) {
-      if (item.kind === 'artifact' && item.workId === event.workId) earlier = item
-    }
-    if ((event.docType !== 'artifact' && !earlier) || !event.contentVersion) return
-    const applied = this.artifactUpdates.get(event.workId)
-    if (applied !== undefined && applied >= event.updatedAt) return
-    this.artifactUpdates.set(event.workId, event.updatedAt)
-    this.append({
-      kind: 'artifact',
-      id: this.mintId('r'),
-      title: event.title || earlier?.title || 'Artifact',
-      workId: event.workId,
-      contentVersion: event.contentVersion,
-      ...(event.layout && { layout: event.layout }),
-    })
-  }
-
   private updateToolInput(toolId: string, input: string | undefined): void {
     if (input === undefined) return
     this.patchToolById(toolId, true, (tool) => ({ ...tool, input }))
@@ -815,29 +678,14 @@ export class TranscriptModel {
   private applyPlan(event: Extract<WireNormalizedEvent, { type: 'plan' }>): void {
     if (!event.planContent.trim()) return
     this.finishStream()
-    this.addPlanItem(this.mintId('p'), {
-      planToolUseId: event.planToolUseId ?? event.questionId,
-      content: event.planContent,
-      filePath: event.planFilePath || null,
-      questionId: event.questionId || null,
-      options: event.options,
-      decision: 'pending',
-    }, true)
+    const item = planItem(this.sessionId, this.items, event, this.mintId('p'))
+    if (this.items.has(item.id)) this.replace(item)
+    else this.append(item)
   }
-
 
   get pendingItems(): PendingItems {
     if (this.pendingSnapshot) return this.pendingSnapshot
-    const optimisticQueued: Extract<TranscriptItem, { kind: 'user' }>[] = []
-    let pendingPlan: PendingItems['pendingPlan'] = null
-    let activeSetupCard: StatusCardState | null = null
-    for (const id of this.order) {
-      const item = this.items.get(id)
-      if (item?.kind === 'user' && item.waitsForTurn && (item.delivery === 'sending' || item.delivery === 'queued')) optimisticQueued.push(item)
-      if (item?.kind === 'plan' && item.decision === 'pending') pendingPlan = item
-      if (item?.kind === 'setup' && item.card.status === 'active') activeSetupCard = item.card
-    }
-    this.pendingSnapshot = { optimisticQueued, pendingPlan, activeSetupCard }
+    this.pendingSnapshot = pendingItems(this.items, this.order)
     return this.pendingSnapshot
   }
 
@@ -956,6 +804,11 @@ export class TranscriptModel {
     this.metaChanged = true
   }
 
+  setReview(item: Extract<TranscriptItem, { kind: 'review' }>): void {
+    if (this.items.has(item.id)) this.replace(item)
+    else this.append(item)
+  }
+
   addNotice(text: string, tone: 'error' | 'info'): void {
     this.finishStream()
     this.append({ kind: 'notice', id: this.mintId('n'), text, tone })
@@ -981,9 +834,19 @@ export class TranscriptModel {
     return changes
   }
 
+  private applyReport(event: Extract<WireNormalizedEvent, { type: 'user_message' }>): void {
+    const sources = relaySourcesOf(parseOrchestrationItems(event.text) ?? [])
+    const id = event.clientPromptId ?? this.mintId('relay')
+    if (sources.length && !this.items.has(id)) {
+      this.finishStream()
+      this.append({ kind: 'relay', id, sources })
+    }
+  }
 
   private applyUserMessage(event: Extract<WireNormalizedEvent, { type: 'user_message' }>): void {
-    if (event.via === 'session-report' || event.via === 'question-answer') return
+    if (event.via === 'question-answer') return
+    if (event.via === 'session-report') return this.applyReport(event)
+    if (isAgentNotice(event.text)) return this.addNotice(event.text, 'info')
     this.agentCards.closeTurn()
     this.finishStream()
     this.proseSinceUser = false
@@ -996,9 +859,9 @@ export class TranscriptModel {
           this.removeFromOrder(existing.id)
           this.orderIds.push(existing.id)
           this.noteOrder('reset')
-          this.replace({ ...existing, sender: event.sender, via: event.via, ...(event.author && { author: event.author }), text: splitAttachedFiles(event.text).text, waitsForTurn: false })
-        } else if (event.sender || event.via || event.author) {
-          this.replace({ ...existing, sender: event.sender, via: event.via, ...(event.author && { author: event.author }) })
+          this.replace({ ...existing, sender: event.sender, promptDelivery: event.delivery, via: event.via, ...(event.author && { author: event.author }), text: splitAttachedFiles(event.text).text, waitsForTurn: false })
+        } else if (event.sender || event.via || event.author || event.delivery) {
+          this.replace({ ...existing, sender: event.sender, promptDelivery: event.delivery, via: event.via, ...(event.author && { author: event.author }) })
         }
         this.markDelivery(event.clientPromptId, 'sent')
         return
@@ -1006,67 +869,12 @@ export class TranscriptModel {
     }
     const backgroundCommand = event.via === 'background-command' ? backgroundCommandWake(event.text) : null
     if (backgroundCommand) {
-      this.append({ kind: 'user', sender: event.sender, via: event.via, id: event.clientPromptId ?? this.mintId('u'), text: event.text, delivery: 'sent', error: null, attachments: [], backgroundCommand })
+      this.append({ kind: 'user', sender: event.sender, promptDelivery: event.delivery, via: event.via, id: event.clientPromptId ?? this.mintId('u'), text: event.text, delivery: 'sent', error: null, attachments: [], backgroundCommand })
       return
     }
     const { text, files } = splitAttachedFiles(event.text, event.attachedFilePaths)
     const attachments = [...promptImageAttachments(event.imageAttachments, event.imageAttachmentRefs), ...files]
-    this.append({ kind: 'user', sender: event.sender, ...(event.author && { author: event.author }), ...(event.suggestedBy && { suggestedBy: event.suggestedBy }), via: event.via, id: event.clientPromptId ?? this.mintId('u'), text, delivery: 'sent', error: null, attachments })
-  }
-
-  private addPlanItem(id: string, plan: Omit<Extract<TranscriptItem, { kind: 'plan' }>, 'kind' | 'id' | 'planId'>, append: boolean): string {
-    const planId = planKey(this.sessionId, plan.planToolUseId)
-    for (const [existingId, item] of this.items) {
-      if (item.kind === 'plan' && item.planId === planId) {
-        this.replace({ ...item, ...plan, decision: item.decision === 'pending' || item.decision === 'earlier' ? plan.decision : item.decision }, existingId)
-        return existingId
-      }
-    }
-    const item: TranscriptItem = { kind: 'plan', id, planId, ...plan }
-    if (append) this.append(item)
-    else this.items.set(id, item)
-    return id
-  }
-
-  private addWorktreeOffer(activity: Extract<Activity, { kind: 'worktree_offered' }>, append: boolean): string | null {
-    const id = `activity:${activity.id}`
-    if (this.items.has(id)) return null
-    const item: TranscriptItem = { kind: 'worktree_offer', id, offerId: activity.id, path: activity.path, branch: activity.branch ?? null, resolution: null }
-    if (append) {
-      this.finishStream()
-      this.append(item)
-    } else {
-      this.items.set(id, item)
-    }
-    return id
-  }
-
-  private addDivider(activity: AgentSwitch | Extract<Activity, { kind: 'forked' }>, live: boolean): string | null {
-    const id = `activity:${activity.id}`
-    if (this.items.has(id)) return null
-    const item: TranscriptItem = activity.kind === 'forked'
-      ? { kind: 'fork', id, activity }
-      : { kind: 'handoff', id, activity }
-    if (!live) {
-      this.items.set(id, item)
-      return id
-    }
-    this.finishStream()
-    const lastId = this.order.at(-1)
-    if (lastId === undefined || this.items.get(lastId)?.kind !== 'user') {
-      this.append(item)
-      return id
-    }
-    this.items.set(id, item)
-    this.orderIds.splice(this.orderIds.length - 1, 0, id)
-    this.noteOrder('reset')
-    return id
-  }
-
-  private keepAnsweredCard(questionId: string, answers: Readonly<Record<string, string>>): void {
-    const id = `host-question:${questionId}`
-    const item = this.items.get(id)
-    if (item?.kind === 'host_question' && item.question.kind === 'continue-host') this.replace({ ...item, answers })
+    this.append({ kind: 'user', sender: event.sender, promptDelivery: event.delivery, ...(event.author && { author: event.author }), ...(event.suggestedBy && { suggestedBy: event.suggestedBy }), via: event.via, id: event.clientPromptId ?? this.mintId('u'), text, delivery: 'sent', error: null, attachments })
   }
 
   private resolveRequest(questionId: string, decision?: PermissionDecision): void {
@@ -1137,58 +945,17 @@ export class TranscriptModel {
   }
 
   private applyActivity(activity: Activity): void {
-    if (activity.kind === 'mcp_app') this.addMcpApp(activity, true)
-    else if (activity.kind === 'browser_captured' || activity.kind === 'browser_recorded') this.addBrowserCapture(activity, true)
-    else if (activity.kind === 'worktree_offered') this.addWorktreeOffer(activity, true)
-    else if (activity.kind === 'worktree_offer_decided') this.setWorktreeOfferResolution(activity.offerId, activity.resolution)
-    else if (activity.kind === 'agent_switched' || activity.kind === 'forked') this.addDivider(activity, true)
-    else if (activity.kind === 'stopped' || activity.kind === 'claude_auto_fallback' || activity.kind === 'moved_to_folder') this.addSessionEvent(activity, true)
-  }
-
-  private addSessionEvent(activity: Extract<Activity, { kind: 'stopped' | 'claude_auto_fallback' | 'moved_to_folder' }>, append: boolean): string | null {
-    const id = `activity:${activity.id}`
-    if (this.items.has(id)) return null
-    const text = activity.kind === 'claude_auto_fallback' ? claudeAutoFallbackText(activity.restriction)
-      : activity.kind === 'moved_to_folder' ? (activity.chat ? 'Continued in a chat' : `Continued in project ${hostPathBaseName(activity.path) || activity.path}`)
-      : activity.by.kind === 'agent'
-      ? `Stopped by ${activity.by.title ?? 'an agent'}`
-      : activity.by.kind === 'user' ? `Stopped by ${activity.by.user.displayName}` : 'Stopped'
-    const item: TranscriptItem = { kind: 'notice', id, text, tone: 'info' }
-    if (append) {
-      this.finishStream()
-      this.append(item)
-    } else {
-      this.items.set(id, item)
-    }
-    return id
-  }
-
-  private addBrowserCapture(activity: Extract<Activity, { kind: 'browser_captured' | 'browser_recorded' }>, append: boolean): string | null {
-    const id = `activity:${activity.id}`
-    if (this.items.has(id)) return null
-    const item: TranscriptItem = activity.kind === 'browser_captured'
-      ? { kind: 'browser_snapshot', id, snapshot: activity.snapshot }
-      : { kind: 'browser_recording', id, recording: activity.recording }
-    if (append) {
-      this.finishStream()
-      this.append(item)
-    } else {
-      this.items.set(id, item)
-    }
-    return id
-  }
-
-  private addMcpApp(activity: Extract<Activity, { kind: 'mcp_app' }>, append: boolean): string | null {
-    const id = `activity:${activity.id}`
-    if (this.items.has(id)) return null
-    const item: TranscriptItem = { kind: 'mcp_app', id, activityId: activity.id, sessionId: activity.subject.id, app: activity.app }
-    if (append) {
-      this.finishStream()
-      this.append(item)
-    } else {
-      this.items.set(id, item)
-    }
-    return id
+    if (activity.kind === 'worktree_offer_decided') return this.setWorktreeOfferResolution(activity.offerId, activity.resolution)
+    const item = activityItem(activity)
+    if (!item || this.items.has(item.id)) return
+    this.finishStream()
+    const lastId = this.order.at(-1)
+    const precedesPrompt = activity.kind === 'agent_switched' || activity.kind === 'forked' || activity.kind === 'codebase_formed' || activity.kind === 'moved_to_folder'
+    if (precedesPrompt && lastId && this.items.get(lastId)?.kind === 'user') {
+      this.items.set(item.id, item)
+      this.orderIds.splice(this.orderIds.length - 1, 0, item.id)
+      this.noteOrder('reset')
+    } else this.append(item)
   }
 
   private invalidatePending(item: TranscriptItem): void {
@@ -1199,7 +966,7 @@ export class TranscriptModel {
 
   private append(item: TranscriptItem): void {
     this.invalidatePending(item)
-    if ((item.kind === 'user' || item.kind === 'assistant' || item.kind === 'tool') && item.timestamp === undefined) item.timestamp = Date.now()
+    if (item.timestamp === undefined) item.timestamp = Date.now()
     this.items.set(item.id, item)
     this.trackAgent(item)
     this.indexAgentTurn(item)
@@ -1215,23 +982,10 @@ export class TranscriptModel {
   }
 
   private mintId(prefix: string): string {
-    this.nextId += 1
-    return `${this.idPrefix}${prefix}${this.nextId}`
+    return `${this.idPrefix}${prefix}${++this.nextId}`
   }
-}
-
-function pendingQuestion(event: Extract<WireNormalizedEvent, { type: 'question_request' }>): PendingQuestion {
-  const { type, ...question } = event
-  return question
 }
 
 const DROPPED_WHILE_INTERRUPTED = new Set<WireNormalizedEvent['type']>([
   'text_chunk', 'assistant_message', 'thinking', 'tool_call', 'tool_call_update', 'tool_call_complete', 'tool_progress', 'plan',
 ])
-
-function subagentFromToolName(toolName: string): string | null {
-  if (toolName === 'Task' || toolName === 'Agent') return 'claude'
-  if (toolName === 'mcp__solus__codex_subagent') return 'codex'
-  if (toolName.slice(toolName.lastIndexOf('.') + 1) === 'claude_subagent') return 'claude'
-  return null
-}

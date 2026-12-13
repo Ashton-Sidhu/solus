@@ -2,6 +2,9 @@ import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/
 import { clearHistoryLoading } from './lib/history-meta'
 import type { MobileSessionCache } from "../threads/session-cache"
 import type { IssueSnapshot } from '@solus/contracts/task-types'
+import { directReviewRequest, type DirectReviewRequest } from '@solus/client-core/direct-review-command'
+import { parseReviewCommand } from '@solus/contracts/review'
+import { DirectReview, type ReviewSettings } from './lib/direct-review'
 import { startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPage } from '@solus/contracts/session-history'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { SecretAnswerValue } from '@solus/contracts/secret-request'
@@ -91,6 +94,7 @@ export interface ConversationDeps {
   taskApi?(hostId: string): SolusAPI
   outbox: SendOutbox
   runSettings(): Promise<RunSettings>
+  reviewSettings(): ReviewSettings
   organizationId(): string | null
   uuid(): string
   attachmentIo?: AttachmentIo
@@ -207,8 +211,9 @@ export class ConversationController {
   private readonly policyRefusals = new Map<string, PolicyRefusalCode>()
   runOptionsLoaded: Promise<void> = Promise.resolve()
   get hasStarted(): boolean { return this.started }
+  private review: DirectReview | null = null
   get canStopTurn(): boolean {
-    return isSessionBusyStatus(this.hostStatus) && isSessionBusyStatus(this.model.status)
+    return this.review !== null || (isSessionBusyStatus(this.hostStatus) && isSessionBusyStatus(this.model.status))
   }
   private started: boolean
   private hostStatus: SessionStatus = 'idle'
@@ -1008,6 +1013,10 @@ export class ConversationController {
   submit(text: string, options: SendPromptOptions = {}): PromptSubmission {
     const prompt = text.trim()
     if ((this.run.provider === 'codex' || this.run.provider === 'antigravity') && /^\/compact(?:\s|$)/.test(prompt)) return { messageId: null, delivered: this.compact(prompt) }
+    const review = directReviewRequest(prompt)
+    if (review || parseReviewCommand(prompt)?.mode === 'pr') {
+      return this.startReview(prompt, review, options)
+    }
     const authCommand = parseAgentAuthCommand(prompt, this.run.provider)
     if (authCommand) return { messageId: null, delivered: this.auth.run(authCommand, this.run.workingDirectory) }
     for (const id of this.failedUploads.keys()) void this.retryAttachment(id)
@@ -1175,6 +1184,41 @@ export class ConversationController {
       },
     })
     if (!saved) throw new Error('Could not save the prompt to the local outbox.')
+  }
+
+  private startReview(prompt: string, request: DirectReviewRequest | null, options: SendPromptOptions): PromptSubmission {
+    const model = this.model
+    const blocked = !request ? 'Use /review:pr with a GitHub pull request URL.'
+      : !this.mayDrive || this.closed ? 'You cannot start a review in this session.'
+      : this.review || isSessionBusyStatus(model.status) || this.queue.held || this.queue.entries.length || this.hasUnsentPrompts
+        ? 'Wait for the current turn to finish before starting a review.'
+      : this.attachments.length || this.uploads.length ? 'Send the attachments separately before starting a review.'
+      : this.deps.connection.state.readiness !== 'ready' ? 'Connect to the host to start a review.' : null
+    if (blocked || !request) {
+      model.addNotice(blocked || 'Invalid review request.', 'info')
+      this.flush()
+      return { messageId: null, delivered: Promise.resolve() }
+    }
+    const messageId = options.clientPromptId ?? this.deps.uuid()
+    const timestamp = Date.now()
+    const card = { kind: 'review' as const, id: `review:${messageId}`, target: request.target, timestamp: timestamp + 1 }
+    const review = new DirectReview(this.deps.connection, this.context(), request, state => {
+      if (this.closed || this.review !== review) return
+      const settled = state.status !== 'queued' && state.status !== 'generating'
+      if (settled) this.review = null
+      if (model !== this.model) return
+      model.setReview({ ...card, state })
+      if (settled && model.latestPromptId === messageId) model.setStatus('completed')
+      this.flush(true)
+    })
+    this.review = review
+    model.addOptimisticUser(messageId, prompt, 'sent', [], false, timestamp)
+    model.setReview({ ...card, state: { status: 'queued' } })
+    model.setStatus('running')
+    this.flush(true)
+    options.onSubmitted?.(messageId)
+    const delivered = review.start(this.deps.reviewSettings())
+    return { messageId, saved: Promise.resolve(true), delivered }
   }
 
   private async compact(prompt: string): Promise<void> {
@@ -1388,6 +1432,13 @@ export class ConversationController {
     this.flush(true)
   }
 
+  async retryTurn(promptId: string): Promise<void> {
+    const prompt = this.model.items.get(promptId)
+    if (!this.mayDrive || this.closed || !this.showsHostConversation || isSessionBusyStatus(this.model.status)
+      || prompt?.kind !== 'user' || promptId !== this.model.latestPromptId) return
+    await this.callWithContext(ctx => this.deps.connection.api.retry(ctx, { prompt: prompt.text }))
+  }
+
   async retry(clientPromptId: string): Promise<void> {
     this.deps.outbox.retry(this.outboxKey, clientPromptId)
     this.model.markDelivery(clientPromptId, 'sending')
@@ -1519,6 +1570,14 @@ export class ConversationController {
   }
 
   async stop(expectedTurnId?: string): Promise<void> {
+    if (this.review && expectedTurnId === undefined) {
+      try { await this.review.cancel() }
+      catch {
+        this.model.addNotice('Could not cancel the review.', 'error')
+        this.flush()
+      }
+      return
+    }
     if (expectedTurnId === undefined) {
       this.model.setStatus('interrupted')
       this.flush()
@@ -1658,6 +1717,8 @@ export class ConversationController {
   close(): void {
     if (this.closed) return
     this.closed = true
+    this.review?.close()
+    this.review = null
     this.openingPage = null
     for (const upload of this.uploads) upload.abort?.abort()
     for (const file of this.attachments) void file.pending?.discard().catch(() => {})

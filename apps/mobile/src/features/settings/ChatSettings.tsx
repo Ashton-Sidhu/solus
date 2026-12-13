@@ -49,7 +49,7 @@ export function SolusChatSections() {
       >
         <SettingsSwitchRow
           label={settingsDefinitions["chat.turn-diff-summary"].label}
-          subtitle="Show the change summary on desktop and web."
+          subtitle={settingsDefinitions["chat.turn-diff-summary"].description}
           value={settings.showDiffSummaryAfterTurn}
           onValueChange={(value) =>
             app.personal.set({ showDiffSummaryAfterTurn: value })

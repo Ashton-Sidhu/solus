@@ -86,7 +86,9 @@ Rules:
 The list rows are built from `TranscriptItem`s in `solus-core/features/conversation/feed/`:
 
 - `FeedRow` holds item ids and structure, not content. A row object changes only when the structure changes.
-- `ConversationFeed` builds one turn at a time. An append rebuilds the last turn. A streamed token changes no row.
+- Desktop, web, and mobile use `@solus/client-core/conversation-turns` and `user-burst`. These modules set turn boundaries, group tools and cards, and select the replies and cards that stay visible when a turn closes. `ConversationFeed` keeps a segment for each prompt, relay, or divider. A text delta updates its item without rebuilding the list.
+- Mobile reads linked items and change summaries from the session host. Linked items belong to the turn in which the user or agent linked them. A change summary covers the time from one prompt to the next. A cloud copy reads its saved diff on demand.
+- A direct review command opens a guide in the client that started the review. The host saves the guide separately from the transcript. The card shows progress and the result. Stop cancels a running review.
 - A row component is a `memo` component with props `{ store, row }`. It subscribes to its items (`useTranscriptItem`, `useTranscriptItems`).
 - View state (expanded turn folds, expanded tool groups, the copied row) is in `FeedExpansion` with a listener for each key. It is not in `extraData`.
 - The presentation rules stay: tool and agent grouping, the fold of a finished turn with retained replies, the live fold and the working row, tool group rows, tool call visibility (`showAll`, `hideAll`), compaction hiding, queued and sending rows. Tool labels come from `solus-core/features/threads/thread-work-log-presentation.ts`.
@@ -228,7 +230,7 @@ Conversation:
 16. Open a long session → it shows the end.
 17. Load older history → the position does not move.
 18. Stream a reply at the end, then scrolled up → the list follows at the end; it does not move when scrolled up.
-19. Stop a turn, then send a prompt → the turn fold opens, then closes.
+19. Stop a turn, then send a prompt → the stop notice stays with the first turn. The last failed turn opens by default.
 20. **(P1)** Jump to a search result that is not loaded, then stream → the message is near the top; the follow of the end comes back.
 21. Open a tool group above the visible area → no movement.
 22. Make the host go offline, then online → the fork action comes back.

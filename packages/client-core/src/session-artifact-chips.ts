@@ -171,7 +171,7 @@ export function chipTotals(itemLists: readonly (readonly SessionArtifact[])[]): 
     const states = ofKind.flatMap((item) => (item.kind === 'pull-request' ? [pullRequestChipState(item.link)] : []))
     totals.push({
       kind,
-      tone: toneOf(ofKind[0]),
+      tone: toneOf(ofKind[0]!),
       count: ofKind.length,
       label: `${ofKind.length} ${ofKind.length === 1 ? singular : plural}`,
       pullRequestState: STATE_RANK.find((state) => states.includes(state)) ?? null,

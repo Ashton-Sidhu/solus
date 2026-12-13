@@ -31,6 +31,7 @@ import { HistoryPrefetch } from '../features/threads/history-prefetch'
 import { noteSessionPress } from '../features/conversation/lib/open-timing'
 import { SessionRunHosts } from '../features/threads/session-run-hosts'
 import { CloudSessions } from '../features/threads/cloud-sessions'
+import { ConversationResources } from '../features/conversation/conversation-resources'
 import { CloudHistory } from '../features/threads/cloud-history'
 import { ThreadListState } from '../features/threads/thread-list-state'
 import { SessionList } from '../features/sessions/session-list'
@@ -200,6 +201,7 @@ export class SolusApp {
   readonly historyPrefetch: HistoryPrefetch
   readonly runHosts: SessionRunHosts
   readonly cloudSessions: CloudSessions
+  readonly conversationResources: ConversationResources
   readonly cloudHistory: CloudHistory
   readonly threadList: ThreadListState
   readonly sessionList: SessionList
@@ -520,6 +522,7 @@ export class SolusApp {
       sessionContext: (hostId, sessionId) => this.openConversation(hostId, sessionId)?.controller.context() ?? null,
     })
     this.jira = new JiraConnection(hostReads)
+    this.conversationResources = new ConversationResources(hostReads, (hostId, sessionId) => this.openConversation(hostId, sessionId))
     this.settingsReads = new HostSettingsReads(hostReads)
     this.atlassianCli = new AtlassianCliConnection(hostReads)
     this.history = new MobilePersonHistory({
@@ -797,6 +800,7 @@ export class SolusApp {
       outbox: this.outbox,
       accountScope: this.sessionCache.scope(),
       runSettings: () => this.settingsFor(hostId),
+      reviewSettings: () => this.personal.current(),
       organizationId: () => this.account.organizationId,
       uuid: this.platform.uuid,
       attachmentIo: this.platform.attachmentIo,
@@ -968,6 +972,7 @@ export class SolusApp {
       this.review.forgetScope()
       this.repositoryPins.forgetScope()
       this.jira.forgetScope()
+      this.conversationResources.forgetScope()
       this.settingsReads.forgetScope()
       this.atlassianCli.forgetScope()
     }
@@ -1037,6 +1042,7 @@ export class SolusApp {
     this.review.forgetHost(hostId)
     this.repositoryPins.forgetHost(hostId)
     this.jira.forgetHost(hostId)
+    this.conversationResources.forgetHost(hostId)
     this.settingsReads.forgetHost(hostId)
     this.atlassianCli.forgetHost(hostId)
     this.modelProfiles.delete(hostId)

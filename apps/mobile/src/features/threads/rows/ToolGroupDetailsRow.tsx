@@ -1,3 +1,4 @@
+import { ThoughtRow } from "./ActivityCards";
 import type { ConversationFeed } from "@solus-mobile/features/conversation/feed/conversation-feed";
 import type { FeedExpansion } from "@solus-mobile/features/conversation/feed/feed-expansion";
 import type { ToolGroupDetailsRow as ToolGroupDetailsFeedRow } from "@solus-mobile/features/conversation/feed/feed-rows";
@@ -99,6 +100,7 @@ const ToolLine = memo(function ToolLine(props: {
 }) {
   const { items } = useFeedRowScope();
   const item = useTranscriptItem(items, props.itemId);
+  if (item?.kind === "thought") return <ThoughtRow id={item.id} color={props.env.iconSubtleColor} />;
   if (item?.kind !== "tool") return null;
   return <WorkToolLine item={item} env={props.env} anchorRowKey={props.anchorRowKey} isLive={props.isLive} />;
 });
