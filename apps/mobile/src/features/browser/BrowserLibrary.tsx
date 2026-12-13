@@ -14,7 +14,6 @@ import {
   type LibraryResult,
 } from "@solus/contracts/browser-library";
 import { solus } from "../../runtime";
-import { ControlPill } from "../../components/ui/ControlPill";
 import { AppText } from "../../components/ui/AppText";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 
@@ -166,16 +165,19 @@ export function BrowserLibrary({
   hostId,
   sessionId,
   page,
+  open,
+  onDismiss,
   onOpen,
 }: {
   hostId: string;
   sessionId: string;
   page: BrowserPage | undefined | null;
+  open: boolean;
+  onDismiss: () => void;
   onOpen: (url: string) => void;
 }) {
   const { themeVariables } = useAppearancePreferences();
   const [draft, setDraft] = useState<Save>();
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [collection, setCollection] = useState<LibraryCollection>();
   const [offset, setOffset] = useState(0);
@@ -238,12 +240,17 @@ export function BrowserLibrary({
       .catch((error: Error) => Alert.alert("Could not update bookmarks", error.message));
   }
 
+  function dismiss() {
+    setDraft(undefined);
+    onDismiss();
+  }
+
   function find(backwards: boolean) {
     if (!page || !query) return;
     void solus.browser
       .interact(hostId, page.browserPageId, findInBrowser(query, backwards))
       .then((answer) => {
-        if (answer.value === "true") setOpen(false);
+        if (answer.value === "true") dismiss();
         else setMessage(answer.message ?? "No match on this page");
       })
       .catch((error: Error) => setMessage(error.message));
@@ -253,117 +260,107 @@ export function BrowserLibrary({
     ? ["project", "personal", "imported", "history", "closed"]
     : ["personal", "imported", "history", "closed"];
   return (
-    <>
-      <ControlPill
-        icon="star"
-        accessibilityLabel="Bookmarks and history"
-        onPress={() => {
-          setDraft(undefined);
-          setOpen(true);
-        }}
-      />
-      <Modal
-        visible={open}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setOpen(false)}
+    <Modal
+      visible={open}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={dismiss}
+    >
+      <SafeAreaView
+        style={{ flex: 1, backgroundColor: themeVariables["--color-sheet-solid"], paddingHorizontal: 16 }}
       >
-        <SafeAreaView
-          style={{ flex: 1, backgroundColor: themeVariables["--color-sheet-solid"], paddingHorizontal: 16 }}
-        >
-          <View className="flex-row items-center justify-between">
-            <AppText className="text-lg font-semibold">Bookmarks and history</AppText>
-            <Action label="Done" onPress={() => setOpen(false)} />
-          </View>
-          {draft ? (
-            <BookmarkEditor
-              initial={draft}
-              project={!!projectId}
-              onSave={change}
-              cancel={() => setDraft(undefined)}
+        <View className="flex-row items-center justify-between">
+          <AppText className="text-lg font-semibold">Bookmarks and history</AppText>
+          <Action label="Done" onPress={dismiss} />
+        </View>
+        {draft ? (
+          <BookmarkEditor
+            initial={draft}
+            project={!!projectId}
+            onSave={change}
+            cancel={() => setDraft(undefined)}
+          />
+        ) : (
+          <>
+            <TextInput
+              className="bg-subtle text-foreground rounded-xl p-3"
+              value={query}
+              maxLength={512}
+              placeholder="Search or find in page"
+              onChangeText={(text) => {
+                setQuery(text);
+                setOffset(0);
+              }}
             />
-          ) : (
-            <>
-              <TextInput
-                className="bg-subtle text-foreground rounded-xl p-3"
-                value={query}
-                maxLength={512}
-                placeholder="Search or find in page"
-                onChangeText={(text) => {
-                  setQuery(text);
-                  setOffset(0);
-                }}
-              />
-              <View className="flex-row flex-wrap">
-                {page && query ? (
-                  <>
-                    <Action label="Find previous" onPress={() => find(true)} />
-                    <Action label="Find next" onPress={() => find(false)} />
-                  </>
-                ) : page ? (
-                  <>
-                    <Action
-                      label="Save personal"
-                      onPress={() =>
-                        setDraft({ kind: "save", collection: "personal", ...pageBookmark(page.url, page.title) })
-                      }
-                    />
-                    {projectId && (
-                      <Action
-                        label="Save to project"
-                        onPress={() =>
-                          setDraft({ kind: "save", collection: "project", ...pageBookmark(page.url, page.title) })
-                        }
-                      />
-                    )}
-                  </>
-                ) : null}
-              </View>
-              <View className="flex-row flex-wrap">
-                {[undefined, ...groups].map((group) => (
+            <View className="flex-row flex-wrap">
+              {page && query ? (
+                <>
+                  <Action label="Find previous" onPress={() => find(true)} />
+                  <Action label="Find next" onPress={() => find(false)} />
+                </>
+              ) : page ? (
+                <>
                   <Action
-                    key={group ?? "all"}
-                    label={(group === collection ? "✓ " : "") + (group ?? "All")}
-                    onPress={() => {
-                      setOffset(0);
-                      setCollection(group);
-                    }}
-                  />
-                ))}
-              </View>
-              <ScrollView keyboardShouldPersistTaps="handled">
-                {collection === "imported" && <BookmarkImportControls hostId={hostId} />}
-                {message ? <AppText>{message}</AppText> : null}
-                {result?.items.map((item) => (
-                  <BookmarkRow
-                    key={item.collection + item.url}
-                    item={item}
-                    edit={setDraft}
-                    change={change}
-                    onOpen={(url) => {
-                      setOpen(false);
-                      onOpen(url);
-                    }}
-                  />
-                ))}
-                {offset > 0 && <Action label="Previous" onPress={() => setOffset(offset - 40)} />}
-                {result?.more && <Action label="Next" onPress={() => setOffset(offset + 40)} />}
-                {(collection === "history" || collection === "closed") && (
-                  <Action
-                    label="Clear history"
+                    label="Save personal"
                     onPress={() =>
-                      Alert.alert("Clear history and recently closed pages?", undefined, [
-                        { text: "Cancel" },
-                        { text: "Clear", style: "destructive", onPress: () => change({ kind: "clearHistory" }) },
-                      ])
+                      setDraft({ kind: "save", collection: "personal", ...pageBookmark(page.url, page.title) })
                     }
                   />
-                )}
-              </ScrollView>
-            </>
-          )}
-        </SafeAreaView>
-      </Modal>
-    </>
+                  {projectId && (
+                    <Action
+                      label="Save to project"
+                      onPress={() =>
+                        setDraft({ kind: "save", collection: "project", ...pageBookmark(page.url, page.title) })
+                      }
+                    />
+                  )}
+                </>
+              ) : null}
+            </View>
+            <View className="flex-row flex-wrap">
+              {[undefined, ...groups].map((group) => (
+                <Action
+                  key={group ?? "all"}
+                  label={(group === collection ? "✓ " : "") + (group ?? "All")}
+                  onPress={() => {
+                    setOffset(0);
+                    setCollection(group);
+                  }}
+                />
+              ))}
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled">
+              {collection === "imported" && <BookmarkImportControls hostId={hostId} />}
+              {message ? <AppText>{message}</AppText> : null}
+              {result?.items.map((item) => (
+                <BookmarkRow
+                  key={item.collection + item.url}
+                  item={item}
+                  edit={setDraft}
+                  change={change}
+                  onOpen={(url) => {
+                    dismiss();
+                    onOpen(url);
+                  }}
+                />
+              ))}
+              {offset > 0 && <Action label="Previous" onPress={() => setOffset(offset - 40)} />}
+              {result?.more && <Action label="Next" onPress={() => setOffset(offset + 40)} />}
+              {(collection === "history" || collection === "closed") && (
+                <Action
+                  label="Clear history"
+                  onPress={() =>
+                    Alert.alert("Clear history and recently closed pages?", undefined, [
+                      { text: "Cancel" },
+                      { text: "Clear", style: "destructive", onPress: () => change({ kind: "clearHistory" }) },
+                    ])
+                  }
+                />
+              )}
+            </ScrollView>
+          </>
+        )}
+      </SafeAreaView>
+    </Modal>
   );
 }

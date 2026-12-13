@@ -1,17 +1,18 @@
 <script lang="ts">
-  import { Bookmark, Pencil, Star, Trash2 } from "@lucide/svelte";
+  import { Pencil, Star, Trash2 } from "@lucide/svelte";
   import { pageBookmark, type Bookmark as SavedPage, type LibraryAction, type LibraryCollection, type LibraryItem } from "@solus/contracts/browser-library";
   import { LibraryStore, type LibraryLocation } from "../../contexts/browser/library.store.svelte";
   import * as Popover from "../ui/popover";
 
-  let { location, page, onOpen }: {
+  let { location, page, onOpen, anchor, open = $bindable(false) }: {
+    anchor: HTMLButtonElement;
+    open?: boolean;
     location: LibraryLocation;
     page?: { title: string; url: string };
     onOpen: (url: string) => void;
   } = $props();
 
   const library = new LibraryStore();
-  let open = $state(false);
   let query = $state("");
   let collection = $state<LibraryCollection>();
   let offset = $state(0);
@@ -48,7 +49,7 @@
   $effect(() => {
     if (!open) return;
     const scope = location, text = query, group = collection, start = offset;
-    library.revision;
+    void library.revision;
     const timer = setTimeout(() => void library.load(scope, text, group, start), text ? 120 : 0);
     return () => clearTimeout(timer);
   });
@@ -86,10 +87,14 @@
 </script>
 
 <Popover.Root bind:open>
-  <Popover.Trigger class="flex size-6.5 shrink-0 items-center justify-center rounded-full text-(--solus-text-secondary) hover:bg-[var(--wash-2)]" aria-label="Bookmarks and history" title="Bookmarks and history">
-    <Bookmark class="size-4" />
-  </Popover.Trigger>
-  <Popover.Content align="end" sideOffset={6} class="text-workspace-chrome max-h-[min(32rem,70vh)] w-[min(26rem,90vw)] overflow-y-auto p-3">
+  <Popover.Content
+    customAnchor={anchor}
+    align="end"
+    sideOffset={6}
+    aria-label="Bookmarks and history"
+    onCloseAutoFocus={(event) => { event.preventDefault(); anchor.focus(); }}
+    class="text-workspace-chrome max-h-[min(32rem,70vh)] w-[min(26rem,90vw)] overflow-y-auto p-3"
+  >
     {#if importing}
       <div class="flex flex-col gap-3">
         <div class="flex items-center justify-between"><strong>Import and sync</strong><button onclick={() => importing = false}>Back</button></div>

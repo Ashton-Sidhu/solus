@@ -263,12 +263,12 @@
       });
   }
 
-  function openTarget(discovered: BrowserDiscoveredTarget) {
+  function openTarget(discovered: BrowserDiscoveredTarget, temporary: boolean) {
     const target: BrowserTarget = { kind: "url", url: discovered.url };
     if (discovered.worktreePath) target.worktreePath = discovered.worktreePath;
     if (discovered.branch) target.branch = discovered.branch;
     if (discovered.projectRoot) target.projectRoot = discovered.projectRoot;
-    openBrowser(target);
+    openBrowser(target, temporary);
   }
 
   function refuseAddress(problem: string) {

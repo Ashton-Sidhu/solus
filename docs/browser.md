@@ -19,11 +19,13 @@ release. Windows and Linux still need checks on real installations.
 | Site permission controls | Electron host | Electron host | Electron host |
 | Open HTTP and HTTPS links sent to Solus by the OS | Packaged app, unverified | Unavailable | Unavailable |
 
-The desktop and web clients share the toolbar and shortcuts. On mobile,
-open the star for bookmarks and history. Open the tab menu for site
-permissions, sign-in and tab actions. Mobile can control imports on the
-host. Use desktop or web for HTML files. A streamed page uses the host's
-browser. It does not use the phone's passkeys.
+Open **⋯** for **Bookmarks and history**. On a new page, select **Private**
+before you open an address. On an open page, the menu includes site
+permissions, sign-in and tab actions. On desktop and web, select **Find in page**
+to search the page. On mobile, use the search field in **Bookmarks and history**.
+
+Mobile can control imports on the host. Use desktop or web for HTML files.
+A streamed page uses the host's browser. It does not use the phone's passkeys.
 
 ### Bookmarks and history
 

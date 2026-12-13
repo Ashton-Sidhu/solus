@@ -23,7 +23,7 @@
   } from "./lib/page-tabs";
 
 
-  import BrowserLibrary from "./BrowserLibrary.svelte";
+  import BrowserPageMenu from "./BrowserPageMenu.svelte";
   import BrowserSuggestions from "./BrowserSuggestions.svelte";
   import type { LibraryLocation } from "../../contexts/browser/library.store.svelte";
 
@@ -32,7 +32,7 @@
     targets: BrowserDiscoveredTarget[];
     loading: boolean;
     onRefresh: () => void;
-    onOpen: (target: BrowserDiscoveredTarget) => void;
+    onOpen: (target: BrowserDiscoveredTarget, temporary: boolean) => void;
     onOpenUrl: (url: string, temporary?: boolean) => void;
     onRefused: (problem: string) => void;
     openingUrl?: string | null;
@@ -118,11 +118,14 @@
         aria-label="Toolbar address"
       />
     </div>
-    <label class="text-chrome-dense flex items-center gap-1"><input type="checkbox" bind:checked={temporary} /> Private</label>
-    <BrowserLibrary {location} onOpen={(url) => onOpenUrl(url, temporary)} />
     <span class="inline-flex min-w-0 shrink">
-      {@render profile?.()}
+      {#if temporary}
+        <span class="text-chrome-dense rounded-full bg-[var(--wash-2)] px-2 py-1">Private</span>
+      {:else}
+        {@render profile?.()}
+      {/if}
     </span>
+    <BrowserPageMenu {location} bind:temporary onOpen={(url) => onOpenUrl(url, temporary)} />
   </form>
 
   <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-6">
@@ -244,7 +247,7 @@
                   type="button"
                   class="flex h-9 w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-lg px-2.5 text-left transition-colors hover:bg-[var(--wash-2)] focus-visible:bg-[var(--wash-2)] focus-visible:outline-none disabled:hover:bg-transparent"
                   disabled={openingUrl !== null}
-                  onclick={() => onOpen(target)}
+                  onclick={() => onOpen(target, temporary)}
                 >
                   <span class="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
                     <span class="size-1.5 rounded-full bg-[var(--success)]"></span>

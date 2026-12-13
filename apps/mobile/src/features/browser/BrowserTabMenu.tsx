@@ -19,6 +19,12 @@ import { saveDownload } from "./BrowserPageRequests";
 import { BrowserPasswords } from "./BrowserPasswords";
 import { browserPageUrl } from "./browserPages";
 
+export const libraryAction: MenuAction = {
+  id: "library",
+  title: "Bookmarks and history",
+  image: "bookmark",
+};
+
 const APPEARANCES = [
   { id: "system", title: "System" },
   { id: "light", title: "Light" },
@@ -62,6 +68,7 @@ export function BrowserTabMenu({
   streaming,
   viewerSize,
   selectTab,
+  onLibrary,
   onPaste,
 }: {
   readonly hostId: string;
@@ -69,6 +76,7 @@ export function BrowserTabMenu({
   readonly page: BrowserPage;
   readonly streaming: boolean;
   readonly viewerSize: { readonly width: number; readonly height: number } | null;
+  readonly onLibrary: () => void;
   readonly onPaste?: () => void;
 }) {
   const { browserPageId } = page;
@@ -90,6 +98,7 @@ export function BrowserTabMenu({
     : [];
   const actions: MenuAction[] = [
     ...copyUrlActions,
+    libraryAction,
     ...(!page.temporaryId && loginOrigin(page.url)
       ? [{ id: "passwords", title: "Passwords", image: "key" }]
       : []),
@@ -234,10 +243,11 @@ export function BrowserTabMenu({
         accessibilityLabel="Browser tab options"
         accessibilityRole="button"
         isAnchoredToRight
-        actions={streaming ? actions : [...copyUrlActions, closeAction]}
+        actions={streaming ? actions : [...copyUrlActions, libraryAction, closeAction]}
         onPressAction={({ nativeEvent }) => {
           const id = nativeEvent.event;
-          if (id === "passwords") setPasswordsOpen(true);
+          if (id === "library") onLibrary();
+          else if (id === "passwords") setPasswordsOpen(true);
           else if (id === "duplicate" || id === "private") {
             const temporary = id === "private" || !!page.temporaryId;
             run("Could not open this tab", () => app.browser.openCopy(hostId, page, temporary).then(selectTab));

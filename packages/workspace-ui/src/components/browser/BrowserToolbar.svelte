@@ -5,7 +5,8 @@
     Eraser,
     ExternalLink,
     Highlighter,
-    Search,
+    Lock,
+    LockOpen,
     RotateCw,
     Moon,
     Sun,
@@ -27,8 +28,7 @@
   import BrowserViewportChip from "./BrowserViewportChip.svelte";
 
 
-  import BrowserSite from "./BrowserSite.svelte";
-  import BrowserLibrary from "./BrowserLibrary.svelte";
+  import type BrowserLibrary from "./BrowserLibrary.svelte";
   import BrowserSuggestions from "./BrowserSuggestions.svelte";
   import { browserStore } from "../../contexts/browser/browser.store.svelte";
   import { findInBrowser } from "@solus/contracts/browser-library";
@@ -138,7 +138,7 @@
 <div
   class="@container/toolbar relative flex shrink-0 flex-wrap items-center gap-x-1.5 border-b border-[var(--hairline)] pr-2 pl-1.5"
 >
-  <div class="flex h-[2.625rem] min-w-0 flex-1 items-center gap-1.5 @max-[53rem]/toolbar:basis-full">
+  <div class="flex h-[2.625rem] min-w-0 flex-1 items-center gap-1.5 @max-[46rem]/toolbar:basis-full">
   <TooltipUI.Root>
     <TooltipUI.Trigger>
       {#snippet child({ props })}
@@ -195,7 +195,6 @@
     <TooltipUI.Content side="bottom" value="Reload browser" />
   </TooltipUI.Root>
 
-  {#key pageKey + page.url}<BrowserSite {pageKey} secure={parts.secure} />{/key}
   {#if editing}
     <form
       class="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[0.625rem] px-2.5 shadow-[0_0_0_.5px_color-mix(in_oklch,var(--primary)_45%,transparent)]"
@@ -235,6 +234,11 @@
             aria-label="Browser address: {page.url}. Click to edit."
             onclick={beginEditing}
           >
+            {#if parts.secure}
+              <Lock class="size-3 shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
+            {:else}
+              <LockOpen class="size-3 shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
+            {/if}
             <span class="text-workspace-chrome min-w-0 truncate">
               <span class="text-(--solus-text-tertiary)">{parts.scheme}</span><span
                 class="text-(--solus-text-primary)">{parts.host}</span
@@ -250,17 +254,15 @@
     </TooltipUI.Root>
   {/if}
 
-  <BrowserLibrary bind:this={library} {location} {page} onOpen={onGoto} />
-  <button aria-label="Find in page" title="Find in page" class="flex size-6.5 shrink-0 items-center justify-center rounded-full text-(--solus-text-secondary) hover:bg-[var(--wash-2)]" onclick={find}><Search class="size-3.5" /></button>
   </div>
-  <div class="flex min-w-0 items-center gap-1.5 @max-[53rem]/toolbar:h-9 @max-[53rem]/toolbar:basis-full @max-[53rem]/toolbar:pb-1.5">
+  <div class="flex min-w-0 items-center gap-1.5 @max-[46rem]/toolbar:h-9 @max-[46rem]/toolbar:basis-full @max-[46rem]/toolbar:pb-1.5">
   <BrowserViewportChip
     viewport={statedViewport}
     {scale}
     {onViewport}
   />
 
-  <span class="inline-flex min-w-0 shrink @max-[53rem]/toolbar:mr-auto">
+  <span class="inline-flex min-w-0 shrink @max-[46rem]/toolbar:mr-auto">
     {@render profile?.()}
   </span>
 
@@ -393,7 +395,12 @@
   {/if}
 
   {#key pageKey + loginOrigin(page.url)}
-    <BrowserPageMenu {pageKey} {page} {copyPage} serverId={location.serverId} />
+    <BrowserPageMenu
+      {location}
+      bind:library
+      onOpen={onGoto}
+      active={{ pageKey, page, copyPage, find, secure: parts.secure }}
+    />
   {/key}
   </div>
 

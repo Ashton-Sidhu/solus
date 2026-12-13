@@ -202,13 +202,13 @@ export class NativeBrowser {
     return result
   }
 
-  async open(hostId: string, address: string): Promise<string> {
+  async open(hostId: string, address: string, temporary = false): Promise<string> {
     const problem = addressProblem(address)
     if (problem) throw new Error(problem)
     const url = navigableAddress(address)
     if (!/^https?:\/\//i.test(url)) throw new Error("Enter an HTTP or HTTPS address.")
     const host = this.host(hostId)
-    const page = await host.connection.api.browserOpen({ target: { kind: 'url', url }, requestSurface: true })
+    const page = await host.connection.api.browserOpen({ target: { kind: 'url', url }, temporary, requestSurface: true })
     if (this.hosts.get(hostId) === host) this.adopt(host, page)
     return page.browserPageId
   }

@@ -22,7 +22,7 @@ import { useCopyReferenceTarget } from "../keyboard/copyReferenceTarget";
 import { loginOrigin } from "@solus/contracts/browser-passwords";
 import { BrowserLibrary } from "./BrowserLibrary";
 import { BrowserChrome } from "./BrowserBar";
-import { BrowserTabMenu } from "./BrowserTabMenu";
+import { BrowserTabMenu, libraryAction } from "./BrowserTabMenu";
 import {
   browserPageTitle,
   browserPageUrl,
@@ -95,6 +95,8 @@ function BrowserPreviewScreen({
   const foreground = useAppForeground();
   const [selectedTabId, setSelectedTabId] = useState(initialTabId);
   const [pictureInPicture, setPictureInPicture] = useState(NO_PICTURE_IN_PICTURE);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [temporary, setTemporary] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [viewerSize, setViewerSize] = useState<{ width: number; height: number } | null>(null);
   const streamRef = useRef<PreviewStreamRef>(null);
@@ -109,17 +111,16 @@ function BrowserPreviewScreen({
     latestBrowserPage(tabs, threadId);
   const tabId = tab?.browserPageId ?? null;
   useCopyReferenceTarget("page", tab ? browserPageUrl(tab) : null);
-  if (tabId !== null && tabId !== selectedTabId) {
-    setPictureInPicture(NO_PICTURE_IN_PICTURE);
-    setSelectedTabId(tabId);
-  }
-  const onPictureInPicture = (state: PreviewPictureInPictureState, detail?: string) => {
-    setPictureInPicture({ supported: state.supported, active: state.active });
-    if (detail) Dialog.alert(m(msg("Picture in picture is unavailable")), detail);
-  };
   const selectTab = (next: string) => {
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(next);
+    setLibraryOpen(false);
+    setTemporary(false);
+  };
+  if (tabId !== null && tabId !== selectedTabId) selectTab(tabId);
+  const onPictureInPicture = (state: PreviewPictureInPictureState, detail?: string) => {
+    setPictureInPicture({ supported: state.supported, active: state.active });
+    if (detail) Dialog.alert(m(msg("Picture in picture is unavailable")), detail);
   };
   const knownPageIds = useRef<ReadonlySet<string>>(new Set());
   const shownPage = useRef(tab);
@@ -146,14 +147,92 @@ function BrowserPreviewScreen({
     const work = tab
       ? solus.browser.navigate(environmentId, tab.browserPageId, op)
       : op.kind === "goto"
-        ? solus.browser.open(environmentId, op.url).then(selectTab)
+        ? solus.browser.open(environmentId, op.url, temporary).then(selectTab)
         : null;
     void work?.catch((cause: Error) =>
       Dialog.alert(m(msg("Could not open this address")), cause.message),
     );
   };
-  const showPictureInPicture =
-    Platform.OS === "ios" && pictureInPicture.supported;
+  function renderControls() {
+    const showPictureInPicture = Platform.OS === "ios" && pictureInPicture.supported;
+    return (
+      <>
+        {showPictureInPicture ? (
+          <ControlPill
+            icon={{
+              ios: pictureInPicture.active ? "pip.exit" : "pip.enter",
+              android: "visibility",
+            }}
+            accessibilityLabel={
+              pictureInPicture.active
+                ? gt("Exit picture in picture")
+                : gt("Picture in picture")
+            }
+            onPress={() => streamRef.current?.togglePictureInPicture()}
+          />
+        ) : null}
+        {tabs.length > 1 ? (
+          <Menu
+            accessible
+            accessibilityLabel={gt("Tabs", { $context: "browser tabs menu" })}
+            accessibilityRole="button"
+            actions={tabs.map((entry) => ({
+              id: entry.browserPageId,
+              title: (entry.temporaryId ? "Private · " : "") + browserPageTitle(entry),
+              subtitle: browserPageUrl(entry),
+              state: entry.browserPageId === tabId ? "on" : "off",
+            }))}
+            onPressAction={({ nativeEvent }) => selectTab(nativeEvent.event)}
+          >
+            <ControlPill
+              icon="square.on.square"
+              accessibilityLabel={gt("Tabs", { $context: "browser tabs menu" })}
+            />
+          </Menu>
+        ) : null}
+        {tab && watchNotice === null ? (
+          <BrowserTabMenu
+            key={environmentId + tab.browserPageId + loginOrigin(tab.url)}
+            hostId={environmentId}
+            page={tab}
+            selectTab={selectTab}
+            onLibrary={() => setLibraryOpen(true)}
+            viewerSize={viewerSize}
+            streaming={streaming}
+            onPaste={ready ? () => streamRef.current?.paste() : undefined}
+          />
+        ) : !tab ? (
+          <Menu
+            accessible
+            accessibilityLabel={gt("Browser tab options")}
+            accessibilityRole="button"
+            isAnchoredToRight
+            actions={[
+              { id: "private", title: "Private", image: "eye.slash", state: temporary ? "on" : "off" },
+              libraryAction,
+            ]}
+            onPressAction={({ nativeEvent }) => {
+              if (nativeEvent.event === "private") setTemporary((value) => !value);
+              else if (nativeEvent.event === "library") setLibraryOpen(true);
+            }}
+          >
+            <ControlPill icon="ellipsis" accessibilityLabel={gt("Browser tab options")} />
+          </Menu>
+        ) : null}
+        {!watchNotice && (
+          <BrowserLibrary
+            key={environmentId + threadId + tabId}
+            hostId={environmentId}
+            sessionId={threadId}
+            page={tab}
+            open={libraryOpen}
+            onDismiss={() => setLibraryOpen(false)}
+            onOpen={(url) => navigate({ kind: "goto", url })}
+          />
+        )}
+      </>
+    );
+  }
 
   return (
     <SafeAreaView
@@ -179,63 +258,7 @@ function BrowserPreviewScreen({
               );
             else navigate({ kind: "goto", url });
           },
-          trailing: (
-            <>
-              {!watchNotice && (
-                <BrowserLibrary
-                  key={environmentId + threadId + tabId}
-                  hostId={environmentId}
-                  sessionId={threadId}
-                  page={tab}
-                  onOpen={url => navigate({ kind: "goto", url })}
-                />
-              )}
-              {showPictureInPicture ? (
-                <ControlPill
-                  icon={{
-                    ios: pictureInPicture.active ? "pip.exit" : "pip.enter",
-                    android: "visibility",
-                  }}
-                  accessibilityLabel={
-                    pictureInPicture.active
-                      ? gt("Exit picture in picture")
-                      : gt("Picture in picture")
-                  }
-                  onPress={() => streamRef.current?.togglePictureInPicture()}
-                />
-              ) : null}
-              {tabs.length > 1 ? (
-                <Menu
-                  accessible
-                  accessibilityLabel={gt("Tabs", { $context: "browser tabs menu" })}
-                  accessibilityRole="button"
-                  actions={tabs.map((entry) => ({
-                    id: entry.browserPageId,
-                    title: (entry.temporaryId ? "Private · " : "") + browserPageTitle(entry),
-                    subtitle: browserPageUrl(entry),
-                    state: entry.browserPageId === tabId ? "on" : "off",
-                  }))}
-                  onPressAction={({ nativeEvent }) => selectTab(nativeEvent.event)}
-                >
-                  <ControlPill
-                    icon="square.on.square"
-                    accessibilityLabel={gt("Tabs", { $context: "browser tabs menu" })}
-                  />
-                </Menu>
-              ) : null}
-              {tab && watchNotice === null ? (
-                <BrowserTabMenu
-                  key={environmentId + tab.browserPageId + loginOrigin(tab.url)}
-                  hostId={environmentId}
-                  page={tab}
-                  selectTab={selectTab}
-                  viewerSize={viewerSize}
-                  streaming={streaming}
-                  onPaste={ready ? () => streamRef.current?.paste() : undefined}
-                />
-              ) : null}
-            </>
-          ),
+          trailing: renderControls(),
         }}
       >
         {({ onScrollDirection }) =>
@@ -260,7 +283,7 @@ function BrowserPreviewScreen({
             <View className="flex-1 items-center justify-center">
               {error || loaded ? (
                 <AppText onPress={() => void solus.browser.load(environmentId)}>
-                  {error ?? "Enter a URL to open a page."}
+                  {error ?? (temporary ? "Enter a URL to open a private tab." : "Enter a URL to open a page.")}
                 </AppText>
               ) : focused && foreground ? (
                 <AppActivityIndicator color={themeVariables["--color-icon"]} />
