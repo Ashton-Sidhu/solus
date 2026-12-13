@@ -60,9 +60,9 @@ const ChildRow = memo(function ChildRow({ row, selected, parentTitle, hostId, de
         <Text className={`flex-1 text-sm ${selected ? "font-medium text-thread-selected-foreground" : "text-foreground"}`} numberOfLines={1}>
           {row.title}
         </Text>
-        {differentHost && <Text numberOfLines={1} className="max-w-28 text-xs text-muted-foreground">{row.hostLabel}</Text>}
+        {differentHost && <Text numberOfLines={1} className="max-w-28 text-xs text-foreground-muted">{row.hostLabel}</Text>}
         {dot ? (
-          <ThreadRowStatus environmentId={row.hostId} selected={selected} value={{ kind: "dot", mark: dot, goalLabel: null, startedAt: null }} />
+          <ThreadRowStatus inSessionGroup environmentId={row.hostId} selected={selected} value={{ kind: "dot", mark: dot, goalLabel: null, startedAt: null }} />
         ) : glyph ? (
           <ThreadRowStatus environmentId={row.hostId} selected={selected} value={{ kind: "glyph", glyph }} />
         ) : null}
@@ -91,7 +91,9 @@ export function SessionGroup({ row, selectedKey, query }: { row: SessionRow; sel
   ) : null;
   const count = children.length;
   const label = count === 1 ? gt("1 child session") : gt("{count} child sessions", { count });
-  const summary = children.some(urgent) ? gt("Needs attention") : children.some(isUnread) ? gt("Unread") : null;
+  const summary = preview?.hiddenCount === 0
+    ? null
+    : children.some(urgent) ? gt("Needs attention") : children.some(isUnread) ? gt("Unread") : null;
   return (
     <View className="mx-3 mb-1">
       <Pressable
@@ -104,21 +106,21 @@ export function SessionGroup({ row, selectedKey, query }: { row: SessionRow; sel
         }}
         className="min-h-11 flex-row items-center gap-2 rounded-lg px-2 active:opacity-70"
       >
-        <SymbolView name={expanded ? "chevron.down" : "chevron.right"} size={13} tintColorClassName="accent-muted-foreground" />
-        <Text className="text-sm text-muted-foreground">{label}</Text>
+        <SymbolView name={expanded ? "chevron.down" : "chevron.right"} size={13} tintColorClassName="accent-foreground-muted" />
+        <Text className="text-sm text-foreground-muted">{label}</Text>
         {!expanded && selected && (
           <Text className="flex-1 text-sm font-medium text-foreground" numberOfLines={1}>{selected.title}</Text>
         )}
         {summary && <Text className="ml-auto text-xs font-medium text-foreground">{summary}</Text>}
       </Pressable>
       {preview && (
-        <Animated.View entering={reveal} className="ml-3 border-l border-border pl-1">
+        <Animated.View entering={reveal} className="ml-4">
           {preview.rows.map(({ child, depth, parent }) => (
             <ChildRow key={child.key} row={child} depth={depth} parentTitle={parent?.title ?? row.title} hostId={row.hostId} selected={selected === child} />
           ))}
           {preview.hiddenCount > 0 && (
             <Pressable accessibilityRole="button" className="min-h-11 justify-center px-3" onPress={() => setLimit(preview.rows.length + SESSION_GROUP_PAGE_SIZE)}>
-              <Text className="text-sm text-muted-foreground">{gt("Show more ({count} hidden)", { count: preview.hiddenCount })}</Text>
+              <Text className="text-sm text-foreground-muted">{gt("Show more ({count} hidden)", { count: preview.hiddenCount })}</Text>
             </Pressable>
           )}
         </Animated.View>

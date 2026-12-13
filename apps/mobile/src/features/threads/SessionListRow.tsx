@@ -619,7 +619,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
         ? { kind: "glyph", glyph: statusEntry }
         : null;
   const rowStatus = statusValue ? (
-    <ThreadRowStatus environmentId={hostId} selected={selected} value={statusValue} />
+    <ThreadRowStatus inSessionGroup={item.childQuery !== undefined} environmentId={hostId} selected={selected} value={statusValue} />
   ) : null;
   const rowActivity = rowStatus ?? (
     <Text

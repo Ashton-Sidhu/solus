@@ -62,6 +62,13 @@ export function delegatedRows<T>(
   return found
 }
 
+export function groupActivityLabel(mark: DotMarkName): string {
+  if (mark === 'offline') return 'Offline'
+  if (mark === 'starting') return 'Starting'
+  if (mark === 'background') return 'Background'
+  return 'Working'
+}
+
 export type NestedStateMark =
   | { kind: 'glyph'; status: GlyphStatus }
   | { kind: 'dot'; mark: DotMarkName }

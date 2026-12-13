@@ -6,7 +6,7 @@
   import { liveActivityClock } from "../../lib/shared-clock";
   import SessionNameInput from "./SessionNameInput.svelte";
   import TaskStatusGlyph from "./TaskStatusGlyph.svelte";
-  import DotMatrix from "../ui/DotMatrix.svelte";
+  import { groupActivityLabel } from "./lib/session-tree";
   import SessionRowHost from "./SessionRowHost.svelte";
   import SessionSidebarTooltip from "./SessionSidebarTooltip.svelte";
   import * as TooltipUI from "../ui/tooltip";
@@ -26,7 +26,6 @@
     parentTitle: string;
     level: number;
     depth: number;
-    inRaisedCard: boolean;
     groupKey: string;
     projectLabel: string;
     isGuest: boolean;
@@ -48,7 +47,6 @@
     parentTitle,
     level,
     depth,
-    inRaisedCard,
     groupKey,
     projectLabel,
     isGuest,
@@ -124,19 +122,8 @@
           limitResetsAt={session.limitResetsAt}
         />
       {:else if mark?.kind === "dot"}
-        <span
-          class="flex shrink-0 items-center gap-2 {mark.mark === 'offline'
-            ? 'text-muted-foreground'
-            : isCurrent
-              ? 'text-(--solus-status-working)'
-              : 'text-[color-mix(in_oklch,var(--solus-status-working)_70%,transparent)]'}"
-        >
-          {#if mark.elapsed}
-            <span class="shrink-0 text-sidebar-time font-medium tabular-nums">{mark.elapsed}</span>
-          {/if}
-          <span class="flex shrink-0 items-center">
-            <DotMatrix mark={mark.mark} {label} />
-          </span>
+        <span class="text-chrome-dense whitespace-nowrap text-muted-foreground tabular-nums" title={label}>
+          {mark.elapsed ?? groupActivityLabel(mark.mark)}
         </span>
       {/if}
     </span>
@@ -205,11 +192,11 @@
     isQuiet: () => isTooltipQuiet,
     close: () => (isTooltipOpen = false),
   })}
-  class="group/session relative flex h-9 cursor-pointer items-center gap-[0.5625rem] rounded-md pr-2 pl-2.5 transition-[background,color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring {inRaisedCard ? 'hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)]' : 'hover:bg-card hover:shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_10%,transparent),0_2px_6px_color-mix(in_oklch,var(--foreground)_8%,transparent)] dark:hover:bg-[color-mix(in_oklch,var(--card)_94%,white)]'} {recedes
+  class="group/session relative flex h-9 cursor-pointer items-center rounded-md pr-2 pl-2.5 motion-safe:transition-colors motion-safe:duration-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring {isCurrent
+    ? 'bg-(--solus-surface-active) font-medium text-foreground'
+    : 'hover:bg-foreground/[0.04]'} {recedes
     ? 'text-[color-mix(in_oklch,var(--solus-text-secondary)_75%,transparent)] hover:text-foreground'
-    : 'text-foreground'} {isCurrent
-    ? 'bg-primary/10 font-medium shadow-[inset_3px_0_var(--primary)] hover:bg-primary/10 hover:shadow-[inset_3px_0_var(--primary)]'
-    : ''}"
+    : 'text-foreground'}"
   style:margin-inline-start={`${Math.min(depth - 1, 4) * 0.875}rem`}
   role="treeitem"
   aria-level={level}

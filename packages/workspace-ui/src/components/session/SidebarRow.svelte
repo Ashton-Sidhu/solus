@@ -44,7 +44,7 @@
     type PrChoice,
     type SidebarSession,
   } from "./lib/sidebar-rows";
-  import { nestedRequestMark, nestedStateMarks, revealSessionGroup } from "./lib/session-tree";
+  import { groupActivityLabel, nestedRequestMark, nestedStateMarks, revealSessionGroup } from "./lib/session-tree";
   import {
     isSidebarRowItemShown,
     resolveSidebarRowLines,
@@ -223,7 +223,21 @@
     onToggleNested();
   }
   const isCardRaised = $derived(!!currentChild);
-  const nestedMarks = $derived(hasStartedSessions ? nestedStateMarks(nestedSessions) : []);
+  const preview = $derived(
+    hasStartedSessions && isNestedOpen
+      ? sessionGroupPreview(
+          nestedSessions,
+          child => child.sessionId,
+          child => child.parentSessionId,
+          child => child === currentChild || isGlyphStatus(sidebarStatusFor(child.attention)) ||
+            (!!childQuery && child.label.toLocaleLowerCase().includes(childQuery)),
+          childLimit,
+        )
+      : null,
+  );
+  const nestedMarks = $derived(
+    hasStartedSessions && (!preview || preview.hiddenCount > 0) ? nestedStateMarks(nestedSessions) : [],
+  );
   const nestedMarksLabel = $derived(
     nestedMarks
       .map((nested) =>
@@ -356,6 +370,10 @@
     >
       <AlarmIcon size={14} />
     </span>
+  {:else if mark?.kind === "dot" && hasStartedSessions}
+    <span class="text-chrome-dense whitespace-nowrap text-muted-foreground tabular-nums" title={stateLabel}>
+      {showsTime && mark.elapsed ? mark.elapsed : groupActivityLabel(mark.mark)}
+    </span>
   {:else if mark?.kind === "dot"}
     <span
       class="flex shrink-0 items-center gap-2 {mark.mark === 'offline'
@@ -396,9 +414,7 @@
           {#if nested.kind === "glyph"}
             <TaskStatusGlyph status={nested.status} label="" showsWord={false} />
           {:else}
-            <span class="flex shrink-0 items-center text-(--solus-status-working)">
-              <DotMatrix mark={nested.mark} />
-            </span>
+            <span class="text-chrome-dense text-muted-foreground">{groupActivityLabel(nested.mark)}</span>
           {/if}
         </span>
       {/each}
@@ -463,10 +479,7 @@
         toggleGroup();
       }}
     >
-      {#if !isNestedOpen && unreadCount}
-        <span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
-      {/if}
-      <span class="tabular-nums opacity-80">{nestedSessions.length}</span>
+      <span class="tabular-nums {!isNestedOpen && unreadCount ? 'font-semibold text-foreground' : 'opacity-80'}">{nestedSessions.length}</span>
       <span class="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
         <ChevronRightIcon size={14} class="motion-safe:transition-transform motion-safe:duration-100 motion-safe:ease-out {isNestedOpen ? 'rotate-90' : ''}" />
       </span>
@@ -588,6 +601,8 @@
   class="group/task relative isolate -mx-2 rounded-lg px-2 before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-lg before:bg-card before:shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_10%,transparent),0_2px_6px_color-mix(in_oklch,var(--foreground)_8%,transparent)] before:transition-opacity before:duration-150 before:content-[''] motion-reduce:before:transition-none dark:before:bg-[color-mix(in_oklch,var(--card)_94%,white)] {isCardRaised
     ? 'before:opacity-100'
     : 'before:opacity-0'}"
+  style:--primary={hasStartedSessions ? "var(--foreground)" : undefined}
+  style:--ring={hasStartedSessions ? "var(--muted-foreground)" : undefined}
   data-slot="session-row"
   data-active={isCurrentSession || !!collapsedChild || undefined}
   onpointerenter={() => onRest?.(true)}
@@ -739,10 +754,7 @@
       <span class="text-muted-foreground">Reading</span> {collapsedChild.label}
     </div>
   {/if}
-  {#if hasStartedSessions && isNestedOpen}
-    {@const preview = sessionGroupPreview(nestedSessions, child => child.sessionId, child => child.parentSessionId,
-      child => child === currentChild || isGlyphStatus(sidebarStatusFor(child.attention)) || (!!childQuery && child.label.toLocaleLowerCase().includes(childQuery)),
-      childLimit)}
+  {#if preview}
     <div
       id={groupId}
       role="group"
@@ -752,9 +764,7 @@
         if (revealOnOpen && isNestedOpen) revealSessionGroup(event.currentTarget);
         revealOnOpen = false;
       }}
-      class="relative mt-1.5 space-y-0.5 pb-2 pl-[calc(0.25rem+1px)] before:absolute before:top-0 before:bottom-2 before:left-0 before:w-px before:bg-[color-mix(in_oklch,var(--foreground)_12%,transparent)] before:content-[''] {inFolder
-        ? 'ml-[1.6875rem]'
-        : 'ml-[calc(0.625rem-0.5px)]'}"
+      class="mt-1 space-y-0.5 pb-1.5 {inFolder ? 'ml-8' : 'ml-4'}"
     >
       {#each preview.rows as { child: listed, depth, parent } (listed.tabId ?? listed.sessionId)}
         <NestedSessionRow
@@ -764,7 +774,6 @@
           level={parentLevel + depth}
           {depth}
           isCurrent={listed === currentChild}
-          inRaisedCard={isCardRaised}
           groupKey={task.groupKey}
           projectLabel={task.projectLabel}
           {isGuest}

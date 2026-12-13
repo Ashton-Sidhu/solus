@@ -18,6 +18,8 @@ You can complete, reopen, archive, or restore a session when its host is offline
 
 Select a session title to open its conversation. Select the child count or arrow to show or hide its children. Each group stays open or closed when you switch conversations. If you open a child directly, its group opens. If you close that group, the parent shows the name of the child you are reading.
 
+The active child has a shaded background. A running session shows its elapsed time or a short activity label. On desktop and web, a bold count on a closed group means that a child has an unread reply.
+
 Large groups show eight children first. The list also shows the active child, children that need attention, and their parents. Select **Show more** to see the next rows. Search finds child titles and opens matching groups until you clear the search. On mobile, press and hold a child for **Archive**.
 
 On desktop and web, focus the parent and press **Right** to expand it. Press **Right** again to move to the first child. Use **Up** and **Down** to move through visible rows. Press **Left** to return to the parent or close an open group. Press **Enter** or **Space** to open the selected conversation.
