@@ -84,7 +84,9 @@
     guideStatus === "queued" || guideStatus === "generating",
   );
   const canOpenGuide = $derived(!!onOpenGuide && !!guideStatus && !generatingGuide);
-  const guideOutdated = $derived(guideStatus === "outdated");
+  const showOutdatedGuide = $derived(
+    guideStatus === "outdated" && (!!onGenerateGuide || canOpenGuide),
+  );
   const openPageLabel = $derived(
     `Open on ${hostName?.includes("github") ? "GitHub" : (hostName ?? "remote")}`,
   );
@@ -165,6 +167,13 @@
   }
 </script>
 
+{#snippet outdatedLabel()}
+  <span class="ml-auto inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+    <span class="size-[5px] rounded-full bg-primary" aria-hidden="true"></span>
+    Outdated
+  </span>
+{/snippet}
+
 <div
   class={inHeader ? PAGE_PILL_GROUP : "contents"}
   role={inHeader ? "group" : undefined}
@@ -192,14 +201,14 @@
           variant="ghost"
           size={inHeader ? "icon-sm" : "icon-xs"}
           class="relative cursor-pointer {inHeader ? PAGE_PILL_ICON_BTN : PAGE_SOFT_ICON_BTN}"
-          aria-label={guideOutdated
+          aria-label={showOutdatedGuide
             ? "More pull request actions — guide is outdated"
             : "More pull request actions"}
           aria-haspopup="menu"
           aria-expanded={open}
         >
           <DotsThreeIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
-          {#if guideOutdated}
+          {#if showOutdatedGuide}
             <span
               class="absolute top-[3px] right-[3px] size-[5px] rounded-full bg-primary"
               aria-hidden="true"
@@ -208,7 +217,7 @@
         </Button>
       {/snippet}
     </Tooltip.Trigger>
-    <Tooltip.Content side="bottom" value={guideOutdated ? "More actions · Guide is outdated" : "More actions"} />
+    <Tooltip.Content side="bottom" value={showOutdatedGuide ? "More actions · Guide is outdated" : "More actions"} />
   </Tooltip.Root>
 </div>
 
@@ -303,6 +312,9 @@
       <DropdownMenu.Item onSelect={() => void runAction(openGuide)}>
         <GuideIcon size={14} />
         Open review guide
+        {#if showOutdatedGuide && !onGenerateGuide}
+          {@render outdatedLabel()}
+        {/if}
       </DropdownMenu.Item>
     {/if}
     {#if onGenerateGuide}
@@ -319,6 +331,9 @@
             : guideStatus
               ? "Regenerate review guide"
               : "Generate review guide"}
+        {#if showOutdatedGuide}
+          {@render outdatedLabel()}
+        {/if}
       </DropdownMenu.Item>
     {/if}
 

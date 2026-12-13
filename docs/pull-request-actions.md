@@ -6,6 +6,12 @@ Open a GitHub pull request. In the header, select **Approve**, then **Confirm ap
 
 The shortcut requires an open pull request from another author, permission to approve, and a complete review result. Solus hides it while the draft loads, when the pull request is a draft, or when GitHub reports a pending review.
 
+## Update a review guide
+
+A dot on **More pull request actions** means the review guide is out of date. Select **Regenerate review guide** to update it. If you can only open the saved guide, **Open review guide** shows the **Outdated** label instead.
+
+On a phone or tablet, open **Guide** and select **Rewrite guide**.
+
 ## Merge queue
 
 When the base branch requires a queue, select **Add to merge queue** as soon as the pull request is ready. GitHub chooses the merge method. If requirements are pending and the repository permits auto-merge, you can turn on auto-merge while you wait.
