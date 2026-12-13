@@ -12,15 +12,8 @@
   import BackgroundSessionAnnouncer from "@solus/workspace-ui/components/notifications/BackgroundSessionAnnouncer.svelte";
   import { Download as DownloadSimpleIcon } from "@lucide/svelte";
   import { setPopoverLayer } from "@solus/workspace-ui/components/popoverLayer.svelte";
-  import {
-    savePersistedTabs,
-    saveDraftsDebounced,
-    flushDrafts,
-    savePersistedSessionDraftsDebounced,
-    flushPersistedSessionDrafts,
-    type PersistedTabs,
-  } from "@solus/workspace-ui/contexts/workspace/tab-persistence";
-  import { snapshotPersistedTabs } from "@solus/workspace-ui/contexts/workspace/tab-snapshot";
+  import { flushDrafts, flushPersistedTabs, flushPersistedSessionDrafts } from "@solus/workspace-ui/contexts/workspace/tab-persistence";
+  import { setupWorkspacePersistence } from "@solus/workspace-ui/contexts/workspace/workspace-persistence.svelte";
   import { nextPermissionMode } from "@solus/workspace-ui/contexts/workspace/run-config";
   import { setupAgentEvents } from "@solus/workspace-ui/hooks/agentEvents.svelte";
   import {
@@ -146,38 +139,12 @@
   session.router.bindAddressBar(isAccountOrigin);
   session.bootstrap.reconcileReloadLocation();
 
-  $effect(() => {
-    if (session.lifecycle.hydrating) return;
-    const tabs = snapshotPersistedTabs(session);
-    const snapshot: PersistedTabs = {
-      version: 3,
-      activeTabId: session.activeTabId,
-      tabOrder: [...session.tabOrder],
-      tabs,
-      location: session.router.serialized,
-      strips: session.router.persistedStrips,
-    };
-    savePersistedTabs(snapshot);
-  });
-
-  $effect(() => {
-    if (session.lifecycle.hydrating) return;
-    const tabs: Record<string, string> = {};
-    for (const tabId of session.tabOrder) {
-      const sess = session.sessionFor(tabId);
-      if (sess) tabs[tabId] = sess.prompt.text;
-    }
-    saveDraftsDebounced({ activeInputText: session.activeInput.text, tabs });
-  });
-
-  $effect(() => {
-    if (session.lifecycle.hydrating) return;
-    savePersistedSessionDraftsDebounced(session.drafts.sessionDraftsSnapshot);
-  });
+  setupWorkspacePersistence(session);
 
   onMount(() => {
     const flush = () => {
       flushDrafts();
+      flushPersistedTabs();
       flushPersistedSessionDrafts();
       foldersStore.flush();
     };

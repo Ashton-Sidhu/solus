@@ -132,10 +132,8 @@
   const TREE_WIDTH_KEY = "solus-files-tree-width";
   let panelWidth = $state(0);
   const stacked = $derived(isStackedPane(panelWidth));
-  let treeWidth = $state(
-    clampTreeWidth(Number(localStorage.getItem(TREE_WIDTH_KEY)) || 256),
-  );
-  let isResizing = $state(false);
+  let preferredTreeWidth = $state(Number(localStorage.getItem(TREE_WIDTH_KEY)) || 256);
+  let isResizing = false;
   let treePane: ReturnType<typeof Resizable.Pane> | undefined = $state();
   const treeMaxWidth = $derived(
     panelWidth > 0
@@ -145,6 +143,7 @@
         )
       : TREE_MAX_WIDTH,
   );
+  const treeWidth = $derived(Math.min(treeMaxWidth, Math.max(TREE_MIN_WIDTH, preferredTreeWidth)));
   const treeBounds = $derived(
     paneBoundsPercent(panelWidth, TREE_MIN_WIDTH, treeMaxWidth),
   );
@@ -295,17 +294,6 @@
     void selectMarkdownView(markdownViewMode === "rendered" ? "source" : "rendered");
   }
 
-  function clampTreeWidth(width: number) {
-    const ceiling =
-      panelWidth > 0
-        ? Math.max(
-            TREE_MIN_WIDTH,
-            Math.min(TREE_MAX_WIDTH, panelWidth - EDITOR_MIN_WIDTH),
-          )
-        : TREE_MAX_WIDTH;
-    return Math.min(ceiling, Math.max(TREE_MIN_WIDTH, width));
-  }
-
   function persistTreeWidth() {
     localStorage.setItem(TREE_WIDTH_KEY, String(treeWidth));
   }
@@ -314,7 +302,8 @@
     if (stacked || layout.length !== 2 || panelWidth <= 0) return;
     const width = percentToPixels(layout[1], panelWidth);
     if (width < TREE_MIN_WIDTH) return;
-    treeWidth = clampTreeWidth(width);
+    if (width === treeWidth) return;
+    preferredTreeWidth = Math.min(width, treeMaxWidth);
     if (!isResizing) persistTreeWidth();
   }
 
@@ -637,12 +626,6 @@
     if (!host) return;
     host.addEventListener("click", unpickOnBackgroundClick);
     return () => host.removeEventListener("click", unpickOnBackgroundClick);
-  });
-
-  $effect(() => {
-    if (panelWidth <= 0) return;
-    const clamped = clampTreeWidth(treeWidth);
-    if (clamped !== treeWidth) treeWidth = clamped;
   });
 
   $effect(() => {

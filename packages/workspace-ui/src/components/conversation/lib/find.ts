@@ -51,25 +51,11 @@ export interface MessageMatches {
   target?: SessionSearchTarget;
 }
 
-export function findConversationMatches(
-  messages: Message[],
-  query: string,
-  visibleCounts: ReadonlyMap<string, VisibleMatchCount> = new Map(),
-): MessageMatches[] {
-  const needle = foldConversationFindText(query.trim());
-  if (!needle) return [];
-
-  const matches: MessageMatches[] = [];
-  for (const message of messages) {
-    if (!isSearchableConversationMessage(message)) continue;
-    const visible = visibleCounts.get(message.id);
-    const count =
-      visible?.content === message.content
-        ? visible.count
-        : countOccurrences(foldConversationFindText(message.content), needle);
-    if (count) matches.push({ messageId: message.id, count });
-  }
-  return matches;
+export function messageMatchCount(message: Message, needle: string, visible?: VisibleMatchCount): number {
+  if (!needle || !isSearchableConversationMessage(message)) return 0;
+  return visible?.content === message.content
+    ? visible.count
+    : countOccurrences(foldConversationFindText(message.content), needle);
 }
 
 export function indexOfConversationMatch(

@@ -26,7 +26,6 @@
   import PermissionCard from "./PermissionCard.svelte";
   import QuestionCard from "./QuestionCard.svelte";
   import ChildRequestSlot from "./agent-conversation/ChildRequestSlot.svelte";
-  import { childRequests } from "./agent-conversation/lib/agent-conversation";
   import SecretRequestCard from "./SecretRequestCard.svelte";
   import AddMachineCard from "./AddMachineCard.svelte";
   import HostProvidersCard from "./HostProvidersCard.svelte";
@@ -310,20 +309,17 @@
   });
   view.openWhenReady();
 
-  const childAsks = $derived(childRequests(sess?.messages ?? []));
-
-  const scrollTrigger = $derived.by(() => {
-    const msgCount = sess?.messages.length ?? 0;
-    const permLen = sess?.permissionQueue?.length ?? 0;
-    const qLen = sess?.questionQueue?.length ?? 0;
-    const outbound = sess?.outboundPrompts?.length ?? 0;
-    return `${msgCount}:${permLen}:${qLen}:${outbound}:${childAsks.length}`;
-  });
+  const childAsks = $derived(isVisible ? transcript.requests : untrack(() => transcript.requests));
+  const childRequestCount = $derived(childAsks.length);
 
   let previousQuestionCount = 0;
   let hasMountedScrollTrigger = false;
   $effect(() => {
-    void scrollTrigger;
+    if (!isVisible) return;
+    void sess?.messages.length;
+    void sess?.permissionQueue.length;
+    void sess?.outboundPrompts?.length;
+    void childRequestCount;
     const questionCount = sess?.questionQueue?.length ?? 0;
     const questionMounted = previousQuestionCount === 0 && questionCount > 0;
     previousQuestionCount = questionCount;
@@ -331,7 +327,7 @@
       hasMountedScrollTrigger = true;
       if (!questionMounted) return;
     }
-    if (isVisible && view.follower?.atEnd) {
+    if (view.follower?.atEnd) {
       if (questionMounted) {
         view.follower?.hold();
         requestAnimationFrame(() => {

@@ -66,8 +66,8 @@
       <FindBar
         bind:this={view.findBar}
         query={find.query}
-        current={find.position}
-        total={find.total}
+        current={options.isVisible() ? find.position : 0}
+        total={options.isVisible() ? find.total : 0}
         onQueryChange={(value) => view.setFindQuery(value)}
         onNext={() => view.navigateFind(1)}
         onPrev={() => view.navigateFind(-1)}

@@ -7,12 +7,11 @@ import {
   seatsStore,
   presenceStore,
   uplinkStore,
-  runtime,
   listenForProjectDirectory,
   hosts,
 } from "@solus/workspace-ui/contexts";
 import { atlassianStore } from "@solus/workspace-ui/contexts/atlassian/atlassian.store.svelte";
-import { snapshotPersistedTabs } from "@solus/workspace-ui/contexts/workspace/tab-snapshot";
+import { setupWorkspacePersistence } from "@solus/workspace-ui/contexts/workspace/workspace-persistence.svelte";
 
 import { toasts } from "@solus/workspace-ui/lib/toasts";
 import { focusedOwnerWindow, onEveryDocument } from "@solus/workspace-ui/lib/owner-window";
@@ -40,15 +39,7 @@ import {
   refreshRuntime,
   refreshTheme,
 } from "@solus/workspace-ui/contexts/app/runtime-boot";
-import {
-  savePersistedTabsDebounced,
-  flushPersistedTabs,
-  savePersistedSessionDraftsDebounced,
-  flushPersistedSessionDrafts,
-  patchActiveDraft,
-  flushDrafts,
-  type PersistedTabs,
-} from "@solus/workspace-ui/contexts/workspace/tab-persistence";
+import { flushDrafts, flushPersistedTabs, flushPersistedSessionDrafts } from "@solus/workspace-ui/contexts/workspace/tab-persistence";
 
 import { KEYBINDINGS } from "@solus/workspace-ui/lib/keybindings/manifest";
 import {
@@ -112,32 +103,7 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     registerSuperProps({ app_version: appVersion });
   });
 
-  $effect(() => {
-    if (session.lifecycle.hydrating) return;
-    const tabs = snapshotPersistedTabs(session);
-    const snapshot: PersistedTabs = {
-      version: 3,
-      activeTabId: session.activeTabId,
-      tabOrder: [...session.tabOrder],
-      tabs,
-      location: session.router.serialized,
-      strips: session.router.persistedStrips,
-    };
-    savePersistedTabsDebounced(snapshot);
-  });
-
-  $effect(() => {
-    if (session.lifecycle.hydrating) return;
-    savePersistedSessionDraftsDebounced(session.drafts.sessionDraftsSnapshot);
-  });
-
-  $effect(() => {
-    if (session.lifecycle.hydrating) return;
-    const activeId = session.activeTabId;
-    const tabText = session.sessionFor(activeId)?.prompt.text ?? "";
-    const activeInputText = session.activeInput.text;
-    patchActiveDraft(activeId, tabText, activeInputText);
-  });
+  setupWorkspacePersistence(session);
 
   $effect(() => {
     const flush = () => {

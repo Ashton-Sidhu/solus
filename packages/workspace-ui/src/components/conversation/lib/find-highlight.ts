@@ -1,6 +1,7 @@
 import { onEveryDocument } from "../../../lib/owner-window";
 import { foldConversationFindText, type ConversationFindMatch } from "./find";
 
+const MESSAGE_CONTENT = "[data-conversation-message-content][data-conversation-message-id]";
 const ALL_HIGHLIGHT = "solus-conversation-find";
 const ACTIVE_HIGHLIGHT = "solus-conversation-find-active";
 
@@ -55,6 +56,17 @@ function releaseIfUnused() {
   highlightStyle = null;
   allHighlight = null;
   activeHighlight = null;
+}
+
+export function changesMessageContent(change: MutationRecord): boolean {
+  const target = change.target instanceof Element ? change.target : change.target.parentElement;
+  if (target?.closest(MESSAGE_CONTENT)) return true;
+  for (const nodes of [change.addedNodes, change.removedNodes]) {
+    for (const node of nodes) {
+      if (node instanceof Element && (node.matches(MESSAGE_CONTENT) || node.querySelector(MESSAGE_CONTENT))) return true;
+    }
+  }
+  return false;
 }
 
 function searchableTextNodes(root: HTMLElement): Text[] {
@@ -129,9 +141,7 @@ export class ConversationFindHighlighter {
     this.clear();
     const text = query.trim();
     if (!root || !text || !allHighlight || !activeHighlight) return null;
-    const elements = root.querySelectorAll<HTMLElement>(
-      "[data-conversation-message-content][data-conversation-message-id]",
-    );
+    const elements = root.querySelectorAll<HTMLElement>(MESSAGE_CONTENT);
     for (const element of elements) {
       const messageId = element.dataset.conversationMessageId;
       const ranges = rangesFor(element, text);

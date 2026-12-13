@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { fly } from "svelte/transition";
-  import type { Editor } from "@tiptap/core";
+  import type { Editor, EditorEvents } from "@tiptap/core";
   import type { PlanComment, PlanCommentReply } from "@solus/contracts/types";
   import { uuid } from "@solus/contracts/uuid";
   import { portal } from "../portal";
@@ -14,6 +14,7 @@
   import {
     addCommentHighlight,
     commentHighlightPositions,
+    commentHighlightsKey,
     removeCommentHighlight,
     showCommentHighlights,
   } from "./lib/comment-highlights";
@@ -86,8 +87,9 @@
   let hoveredMarkId = $state<string | null>(null);
   let editingCommentId = $state<string | null>(null);
 
-  const railVisible = $derived(railOpen && comments.length > 0 && !railFolded);
-  const drawerVisible = $derived(railOpen && comments.length > 0 && railFolded);
+  const hasComments = $derived(comments.length > 0);
+  const railVisible = $derived(railOpen && hasComments && !railFolded);
+  const drawerVisible = $derived(railOpen && hasComments && railFolded);
 
   let lastFolded: boolean | null = null;
   $effect(() => {
@@ -125,7 +127,7 @@
     });
   });
 
-  let anchors = $state<MeasuredAnchor[]>([]);
+  let anchors = $state.raw<MeasuredAnchor[]>([]);
   const anchoredIds = $derived(new Set(anchors.map((anchor) => anchor.id)));
   const inlineLocal = $derived(comments.filter((comment) => anchoredIds.has(comment.id)));
   const pageLocal = $derived(comments.filter((comment) => !anchoredIds.has(comment.id)));
@@ -134,9 +136,7 @@
   let settled = $state(true);
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
-  function remeasure() {
-    anchors = measureAnchors(scrollContainer, comments);
-    threadAnchors = commentHighlightPositions(editor);
+  function measureDrawer() {
     const rect = scrollContainer?.getBoundingClientRect();
     drawerBox = rect
       ? drawerFrame(
@@ -148,6 +148,7 @@
 
   $effect(() => {
     if (!drawerVisible) return;
+    measureDrawer();
     void tick().then(() => drawerEl?.focus({ preventScroll: true }));
   });
 
@@ -158,34 +159,48 @@
   }
 
   $effect(() => {
-    void comments.length;
-    void editor?.state.doc;
-    void scrollContainer;
-    void tick().then(remeasure);
-  });
-
-  $effect(() => {
     const el = scrollContainer;
-    if (!el || comments.length === 0) return;
-    let pending = false;
-    const onScroll = () => {
-      markMoving();
-      if (pending) return;
-      pending = true;
-      requestAnimationFrame(() => {
-        pending = false;
-        remeasure();
+    const ed = editor;
+    if (!el || !hasComments) {
+      anchors = [];
+      threadAnchors = [];
+      return;
+    }
+    const trackScroll = railVisible;
+    let frame = 0;
+    function measure() {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        anchors = measureAnchors(el, comments);
       });
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
+    }
+    function updatePositions() {
+      threadAnchors = commentHighlightPositions(ed);
+      measure();
+    }
+    function onTransaction({ transaction }: EditorEvents["transaction"]) {
+      if (transaction.docChanged || transaction.getMeta(commentHighlightsKey)) updatePositions();
+    }
+    function onScroll() {
+      markMoving();
+      measure();
+    }
+    ed?.on("transaction", onTransaction);
+    if (trackScroll) el.addEventListener("scroll", onScroll, { passive: true });
     const observer = new ResizeObserver(() => {
       markMoving();
-      remeasure();
+      if (drawerVisible) measureDrawer();
+      measure();
     });
     observer.observe(el);
+    if (ed) observer.observe(ed.view.dom);
+    updatePositions();
     return () => {
+      ed?.off("transaction", onTransaction);
       el.removeEventListener("scroll", onScroll);
       observer.disconnect();
+      cancelAnimationFrame(frame);
       if (settleTimer) clearTimeout(settleTimer);
     };
   });
@@ -194,12 +209,10 @@
     enabled: () => canComment,
   });
 
-  let wiredEditor: Editor | null = null;
   $effect(() => {
     const ed = editor;
-    if (!ed || ed === wiredEditor) return;
-    wiredEditor = ed;
-    ed.on("selectionUpdate", () => {
+    if (!ed) return;
+    const onSelection = () => {
       if (!ed.view.hasFocus()) {
         selectionRange = null;
         return;
@@ -225,8 +238,9 @@
         left: startCoords.left,
         right: endCoords.right,
       };
-    });
-    showCommentHighlights(ed, comments);
+    };
+    ed.on("selectionUpdate", onSelection);
+    return () => ed.off("selectionUpdate", onSelection);
   });
 
   $effect(() => {

@@ -32,9 +32,9 @@
   import { resolveFileIcon } from "@solus/client-core/file-icons";
   import { isMarkdownFile } from "../files/lib/markdown-file";
   import { CommentComposer } from "../ui/comment-composer";
-  import { DiffAnnotations, type AnnotationMeta, type DiffImageAnnotation } from "./lib/diff-annotations.svelte";
+  import { DiffAnnotations, type AnnotationMeta } from "./lib/diff-annotations.svelte";
   import type { DiffScope } from "@solus/contracts/types";
-  import { workingTreeImagePath } from "./lib/working-tree-image";  import { structuralItemVersion } from "./lib/diff-stream-items";
+  import { structuralItemVersion } from "./lib/diff-stream-items";
   import { getInlineCommentDraft } from "./diff-comment-draft.store.svelte";
   import {
     DiffCollapseState,
@@ -199,24 +199,6 @@
 
   type PlaceholderKind = "binary" | "empty";
   let placeholderByPath = new Map<string, PlaceholderKind>();
-  let imageAnnotations = new Map<string, DiffImageAnnotation>();
-
-  function collectImageAnnotations() {
-    const images = new Map<string, DiffImageAnnotation>();
-    if (workingTreePreview) {
-      const { scope, root, serverId } = workingTreePreview;
-      for (const file of fileDiffs) {
-        const path = workingTreeImagePath(scope, root, file);
-        if (!path) continue;
-        const previous = imageAnnotations.get(file.name);
-        const image = previous?.file === file && previous.request.path === path && previous.request.serverId === serverId
-          ? previous
-          : { kind: "image" as const, file, request: { serverId, path } };
-        images.set(file.name, image);
-      }
-    }
-    imageAnnotations = images;
-  }
 
   function buildStructuralItems(): CodeViewDiffItem<AnnotationMeta>[] {
     placeholderByPath = new Map();
@@ -642,58 +624,20 @@
 
   $effect(() => {
     if (!codeView) return;
-    void moveAnalysis;
-    collectImageAnnotations();
-    codeView.setItems(buildStructuralItems());
-    untrack(() => {
-      void annotations.sync(codeView!, fileDiffs.map((file) => file.name), comments, reviewThreads, draft, imageAnnotations);
+    const view = codeView;
+    view.setItems(buildStructuralItems());
+    annotations.prepare(fileDiffs, workingTreePreview);
+    $effect(() => {
+      void threadLayoutNonce;
+      void annotations.sync(view, comments, reviewThreads, draft);
+      untrack(() => syncStickyContainerBackground());
     });
-    untrack(() => syncStickyContainerBackground());
     untrack(() => {
       const path = pendingFileJump;
       pendingFileJump = null;
       if (path && codeView?.getItem(path)) {
         ensureExpanded(path);
         codeView.scrollTo({ type: "item", id: path, align: "start" });
-      }
-    });
-  });
-
-  $effect(() => {
-    for (const comment of comments) { void comment.filePath; void comment.endLine; void comment.side; }
-    for (const thread of reviewThreads) { void thread.filePath; void thread.line; void thread.side; void thread.isResolved; }
-    void draft.filePath;
-    void draft.range?.endLine;
-    void draft.range?.side;
-    void draft.editingCommentId;
-    void threadLayoutNonce;
-    void onThreadReply;
-    void onThreadResolve;
-    void onEditComment;
-    void onDeleteComment;
-    void commentsSendWith;
-    if (!codeView) return;
-    untrack(() => {
-      void annotations.sync(codeView!, fileDiffs.map((file) => file.name), comments, reviewThreads, draft, imageAnnotations);
-    });
-    untrack(() => syncStickyContainerBackground());
-  });
-
-  const viewedShown = new Map<string, string>();
-  $effect(() => {
-    const marks = viewedFiles;
-    const states = fileDiffs.map((file) => [file.name, marks?.stateFor(file.name) ?? ""] as const);
-    const cv = codeView;
-    if (!cv) return;
-    untrack(() => {
-      for (const [path, state] of states) {
-        const shown = viewedShown.get(path);
-        viewedShown.set(path, state);
-        if (shown === undefined || shown === state) continue;
-        const item = cv.getItem(path);
-        if (!item || item.type !== "diff") continue;
-        item.version = nextVersion(item);
-        cv.updateItem(item);
       }
     });
   });

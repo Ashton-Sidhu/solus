@@ -247,16 +247,13 @@ export class SessionDrafts {
   }
 
   get sessionDraftsSnapshot(): PersistedSessionDrafts {
-    const order = [...this.sessionDrafts.entries()]
-      .filter(([, draft]) => !draft.isEmpty)
-      .map(([draftId]) => draftId)
-    return {
-      version: 2,
-      order,
-      drafts: Object.fromEntries(order.flatMap((draftId) => {
-        const draft = this.sessionDrafts.get(draftId)
-        return draft ? [[draftId, $state.snapshot(draft.spec)]] : []
-      })),
+    const order: string[] = []
+    const drafts: PersistedSessionDrafts['drafts'] = {}
+    for (const [draftId, draft] of this.sessionDrafts) {
+      if (draft.isEmpty) continue
+      order.push(draftId)
+      drafts[draftId] = draft.snapshot
     }
+    return { version: 2, order, drafts }
   }
 }

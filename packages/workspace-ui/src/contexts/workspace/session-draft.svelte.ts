@@ -51,6 +51,8 @@ export class SessionDraft {
     }
   }
 
+  readonly snapshot = $derived($state.snapshot(this.spec))
+
   get isEmpty(): boolean {
     return !this.prompt.text.trim() && this.prompt.attachments.length === 0
   }

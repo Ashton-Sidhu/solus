@@ -4,7 +4,6 @@
   import { untrack, type Snippet } from "svelte";
   import type { Turn } from "./lib/turns";
   import { userBurstAt, type UserBurst } from "./lib/user-burst";
-  import { estimateTurnHeight } from "./lib/transcript-geometry";
   import { TranscriptVirtualizer } from "./lib/transcript-virtualizer.svelte";
 
   let { tabId, turns, reservedTurn, scrollElement, active, paintReady = true, followingEnd = () => false, element = $bindable(null), virtualizer, children }: {
@@ -23,8 +22,9 @@
   const observeProfilePaint = transcriptPaintProfiler();
 
   $effect.pre(() => {
-    const keys = turns.map((turn) => turn.id);
-    untrack(() => virtualizer.setKeys(keys, (index) => estimateTurnHeight(turns[index])));
+    const current = turns;
+    const layout = virtualizer;
+    untrack(() => layout.setTurns(current));
   });
   $effect(() => {
     const scroll = scrollElement;

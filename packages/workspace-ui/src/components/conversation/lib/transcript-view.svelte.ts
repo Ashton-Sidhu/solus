@@ -100,15 +100,8 @@ export class TranscriptView {
       if (position) viewState.position = position
     })
     $effect(() => {
-      if (!this.find.isOpen) {
-        this.find.highlighter.clear()
-        return
-      }
-      void viewState.virtualizer.range
-      void viewState.virtualizer.pinnedKeys
-      void this.find.matches
-      void this.find.active
-      void tick().then(() => this.find.paint(this.rows))
+      if (!this.isFindUsable || !this.rows || !this.find.query.trim()) return
+      return this.find.observe(this.rows)
     })
     $effect(() => {
       const { scroll, column } = this
@@ -214,7 +207,6 @@ export class TranscriptView {
     const messageId = match.target ? await openEarlierMatch?.(match.target, isReachable) : match.messageId
     if (!messageId || !isReachable()) return null
     this.follower?.release()
-    this.find.show(match, messageId)
     const resolved = { messageId, occurrence: match.occurrence }
     const revealed = await revealTranscriptMatch({
       match: resolved,
@@ -226,7 +218,7 @@ export class TranscriptView {
         loadTurn?.(turn)
       },
       elements: () => isReachable() ? { messages: this.rows, scroll: this.scroll } : { messages: null, scroll: null },
-      highlight: (rows) => this.find.highlighter.update(rows, this.find.query, resolved),
+      highlight: (rows) => isReachable() ? this.find.paint(rows, resolved) : null,
     })
     if (revealed && isReachable()) viewState.position = viewState.virtualizer.position()
     return revealed ? messageId : null

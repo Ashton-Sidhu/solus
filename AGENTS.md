@@ -165,6 +165,7 @@ The most common class of defect is a change that works on the path tested and is
 - Flag files over 600 lines during review. Files over 1000 lines must be split.
 - Use `SvelteMap` and `SvelteSet` for reactive maps and sets.
 - Use `$effect` only when `$derived` genuinely cannot express the relationship.
+- Give each `$effect` or `$effect.pre` one job. Track only the inputs that must trigger it, including reads inside called functions. Check visibility and readiness before reading expensive inputs. Derive the specific ID, count, or deadline when that is all the action needs. Use `untrack` only for incidental reads. Verify that changing unrelated state does not repeat the action and that changing a required input still does.
 
 ### Variable naming
 

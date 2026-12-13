@@ -14,6 +14,7 @@ import {
   type Grouping,
   type Turn,
 } from './turns'
+import { childRequests } from '../agent-conversation/lib/agent-conversation'
 import { messageTurnIds } from './transcript-navigation'
 import { artifactRevisions, reuseArtifactRevisions, type ArtifactRevision } from './artifact-revisions'
 
@@ -41,6 +42,8 @@ class TranscriptSegment {
     this.previousArtifacts = reuseArtifactRevisions(artifactRevisions(this.messages), this.previousArtifacts)
     return this.previousArtifacts
   })
+
+  readonly requests = $derived.by(() => childRequests(this.messages))
 
   readonly turnIdByMessage: Map<string, string> = $derived(messageTurnIds(this.turns))
 
@@ -154,6 +157,8 @@ export class TranscriptTurns {
   })
 
   readonly turns: Turn[] = $derived(this.segments.flatMap((segment) => segment.turns))
+
+  readonly requests = $derived(this.segments.flatMap((segment) => segment.requests))
 
   private segmentByMessage = new Map<string, TranscriptSegment>()
   private indexedSegments = new Set<TranscriptSegment>()

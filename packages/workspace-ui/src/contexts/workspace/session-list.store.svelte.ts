@@ -766,8 +766,12 @@ export class SessionListStore {
     return this.sessions.filter((session) => visibleInWindow(session.organizationId, organizationId, usesWindowFilter(session.homeServerId, cloudHostIds)))
   }
 
-  get views(): SessionView[] {
-    return [...this.viewsBySession.values()]
+  nextSnoozeWake(now: number): number {
+    let earliest = 0
+    for (const { snoozedUntil } of this.viewsBySession.values()) {
+      if (snoozedUntil && snoozedUntil > now && (!earliest || snoozedUntil < earliest)) earliest = snoozedUntil
+    }
+    return earliest
   }
 
   isCompletedShare(sessionId: string): boolean {

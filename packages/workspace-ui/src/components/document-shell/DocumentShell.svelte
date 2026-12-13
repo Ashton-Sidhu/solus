@@ -30,7 +30,7 @@
   import FindReplaceBar from "../editor/FindReplaceBar.svelte";
   import DocumentOutline from "./DocumentOutline.svelte";
   import SelectionBubble from "./SelectionBubble.svelte";
-  import { extractHeadings, type PlanHeading } from "./headings";
+  import { observeHeadings, observeActiveHeading, type PlanHeading } from "./headings";
   import { countThreadsByHeading } from "../comments/lib/anchors";
   import { hasOutlineMarginRoom, sectionJumpIndex } from "./lib/outline";
   import { bylineContent } from "./lib/byline";
@@ -244,7 +244,7 @@
     return tiptapEditor?.can().redo() ?? false;
   });
 
-  let tocHeadings = $state<PlanHeading[]>([]);
+  let tocHeadings = $state.raw<PlanHeading[]>([]);
   const hasOutline = $derived(editorMode === "rich" && tocHeadings.length >= 2);
   const showTocRail = $derived(hasOutline);
   let activeHeadingPos = $state<number | null>(null);
@@ -267,7 +267,6 @@
   });
   let scrollHeight = $state(0);
   let outlineJumpTimer: ReturnType<typeof setTimeout> | null = null;
-  let tocTimer: ReturnType<typeof setTimeout> | null = null;
   let suppressScrollSpy = false;
   let suppressScrollSpyTimer: ReturnType<typeof setTimeout> | null = null;
   let statePending = false;
@@ -294,7 +293,6 @@
 
   $effect(() => {
     return () => {
-      if (tocTimer) clearTimeout(tocTimer);
       if (suppressScrollSpyTimer) clearTimeout(suppressScrollSpyTimer);
       if (outlineJumpTimer) clearTimeout(outlineJumpTimer);
     };
@@ -312,41 +310,14 @@
   }
 
   $effect(() => {
-    if (!scrollContainer || !tiptapEditor || tocHeadings.length === 0) return;
-    let scrollPending = false;
-    const compute = () => {
-      scrollPending = false;
-      if (!tiptapEditor || !scrollContainer || suppressScrollSpy) return;
-      if (!minimizeOutline) outlineAtTop = scrollContainer.scrollTop <= 1;
-      const atBottom =
-        scrollContainer.scrollTop + scrollContainer.clientHeight >=
-        scrollContainer.scrollHeight - 2;
-      if (atBottom) {
-        activeHeadingPos = tocHeadings[tocHeadings.length - 1]?.pos ?? null;
-        return;
-      }
-      const containerTop = scrollContainer.getBoundingClientRect().top;
-      let active: number | null = tocHeadings[0]?.pos ?? null;
-      for (const h of tocHeadings) {
-        try {
-          const c = tiptapEditor.view.coordsAtPos(h.pos);
-          if (c.top - containerTop <= 64) active = h.pos;
-          else break;
-        } catch {
-          break;
-        }
-      }
-      activeHeadingPos = active;
-    };
-    const handler = () => {
-      if (!minimizeOutline && scrollContainer) outlineAtTop = scrollContainer.scrollTop <= 1;
-      if (scrollPending) return;
-      scrollPending = true;
-      requestAnimationFrame(compute);
-    };
-    compute();
-    scrollContainer.addEventListener("scroll", handler, { passive: true });
-    return () => scrollContainer?.removeEventListener("scroll", handler);
+    const el = scrollContainer;
+    const editor = tiptapEditor;
+    const headings = tocHeadings;
+    if (!el || !editor || headings.length === 0) return;
+    return observeActiveHeading(editor, el, headings, () => suppressScrollSpy, (position) => {
+      if (!minimizeOutline) outlineAtTop = el.scrollTop <= 1;
+      activeHeadingPos = position;
+    });
   });
 
   useScope(() => scope, { exclusive: false, pre: true });
@@ -378,25 +349,20 @@
 
   function handleEditorReady(editor: Editor) {
     tiptapEditor = editor;
-    editor.on("selectionUpdate", bumpState);
-    editor.on("update", () => {
-      bumpState();
-      if (tocTimer) clearTimeout(tocTimer);
-      tocTimer = setTimeout(() => {
-        tocHeadings = extractHeadings(editor);
-      }, 150);
-    });
-    tocHeadings = extractHeadings(editor);
     onEditorReady?.(editor);
   }
 
   $effect(() => {
-    void content;
     const editor = tiptapEditor;
     if (!editor) return;
-    void tick().then(() => {
-      tocHeadings = extractHeadings(editor);
-    });
+    editor.on("selectionUpdate", bumpState);
+    editor.on("update", bumpState);
+    const stop = observeHeadings(editor, (headings) => { tocHeadings = headings; });
+    return () => {
+      editor.off("selectionUpdate", bumpState);
+      editor.off("update", bumpState);
+      stop();
+    };
   });
 
   function handleEditorInput() {

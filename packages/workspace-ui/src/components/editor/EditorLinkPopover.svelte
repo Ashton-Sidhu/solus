@@ -17,12 +17,8 @@
   const layer = getPopoverLayer();
   let rootEl: HTMLDivElement | null = $state(null);
   let inputEl: HTMLInputElement | null = $state(null);
-  let href = $state("");
+  let href = $derived(initialHref);
   let hasFocused = false;
-
-  $effect(() => {
-    href = initialHref;
-  });
 
   $effect(() => {
     if (!inputEl || hasFocused) return;

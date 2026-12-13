@@ -14,37 +14,24 @@ export function measureAnchors(
 ): MeasuredAnchor[] {
   if (!scrollContainer) return []
   const containerRect = scrollContainer.getBoundingClientRect()
-  const measured: MeasuredAnchor[] = []
-  for (const comment of comments) {
-    const anchor = measureOne(scrollContainer, containerRect, comment.id, `mark[data-plan-comment="${comment.id}"]`)
-    if (anchor) measured.push(anchor)
+  const ids = new Set(comments.map((comment) => comment.id))
+  const measured = new Map<string, MeasuredAnchor>()
+  for (const part of scrollContainer.querySelectorAll<HTMLElement>("mark[data-plan-comment]")) {
+    const id = part.dataset.planComment
+    if (!id || !ids.has(id)) continue
+    const rects = part.getClientRects()
+    const first = rects[0] ?? part.getBoundingClientRect()
+    const last = rects[rects.length - 1] ?? first
+    const anchorTop = measured.get(id)?.anchorTop ?? first.top
+    measured.set(id, {
+      id,
+      anchorTop,
+      anchorBottom: last.bottom,
+      anchorRight: last.right,
+      visible: last.bottom > containerRect.top && anchorTop < containerRect.bottom,
+    })
   }
-  return measured
-}
-
-function measureOne(
-  scrollContainer: HTMLElement,
-  containerRect: DOMRect,
-  id: string,
-  selector: string,
-): MeasuredAnchor | null {
-  const parts = scrollContainer.querySelectorAll<HTMLElement>(selector)
-  const rects: DOMRect[] = []
-  for (const part of parts) {
-    const own = part.getClientRects()
-    if (own.length === 0) rects.push(part.getBoundingClientRect())
-    else for (const rect of own) rects.push(rect)
-  }
-  if (rects.length === 0) return null
-  const first = rects[0]
-  const last = rects[rects.length - 1]
-  return {
-    id,
-    anchorTop: first.top,
-    anchorBottom: last.bottom,
-    anchorRight: last.right,
-    visible: last.bottom > containerRect.top && first.top < containerRect.bottom,
-  }
+  return [...measured.values()]
 }
 
 export function countThreadsByHeading(

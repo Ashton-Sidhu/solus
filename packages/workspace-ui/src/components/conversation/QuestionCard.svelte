@@ -83,13 +83,10 @@
   let askedAt = $state(Date.now());
   let now = $state(Date.now());
 
+  const requestId = $derived(request.questionId);
   $effect(() => {
-    void request.questionId;
-    const init: Record<string, QState> = {};
-    for (const q of request.questions) {
-      init[questionKey(q)] = { selections: [], files: [], showsContext: false };
-    }
-    states = init;
+    void requestId;
+    states = {};
     currentIndex = 0;
     responded = false;
     isUploading = false;
@@ -119,7 +116,7 @@
 
   const total = $derived(request.questions.length);
   const currentQuestion = $derived(request.questions[currentIndex]);
-  const files = $derived(states[questionKey(currentQuestion)]?.files ?? []);
+  const files = $derived(currentQuestion ? states[questionKey(currentQuestion)]?.files ?? [] : []);
   const isFirst = $derived(currentIndex === 0);
   const isLast = $derived(currentIndex === total - 1);
   const hasOptions = $derived((currentQuestion?.options.length ?? 0) > 0);

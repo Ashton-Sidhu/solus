@@ -1,6 +1,7 @@
 import { tick } from 'svelte'
 import { afterPaint } from '../../../lib/after-paint'
-import { TranscriptGeometry, type TranscriptRange } from './transcript-geometry'
+import type { Turn } from './turns'
+import { estimateTurnHeight, TranscriptGeometry, type TranscriptRange } from './transcript-geometry'
 
 interface ScrollAnchor { element: Element; top: number }
 
@@ -103,12 +104,13 @@ export class TranscriptVirtualizer {
     }
   }
 
-  setKeys(keys: string[], estimateAt: (index: number) => number): void {
-    if (keys.length === this.geometry.keys.length && keys.every((key, index) => key === this.geometry.keys[index])) return
-    if (!this.geometry.keys.length && keys.length && this.openingPosition() === null) this.isOpeningAtEnd = true
+  setTurns(turns: Turn[]): void {
+    const keys = this.geometry.keys
+    if (turns.length === keys.length && turns.every((turn, index) => turn.id === keys[index])) return
+    if (!keys.length && turns.length && this.openingPosition() === null) this.isOpeningAtEnd = true
     const anchorKey = this.anchorKey()
     const before = anchorKey === undefined ? undefined : this.geometry.top(anchorKey)
-    this.geometry.setKeys(keys, estimateAt)
+    this.geometry.setKeys(turns.map((turn) => turn.id), (index) => estimateTurnHeight(turns[index]))
     const after = anchorKey === undefined ? undefined : this.geometry.top(anchorKey)
     if (before !== undefined && after !== undefined) this.pendingShift += after - before
     this.revision++

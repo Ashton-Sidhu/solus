@@ -767,18 +767,12 @@ export class SessionSidebarRows {
       || this.activeRows.some((task) => task.tabIds.includes(tabId)),
     )
 
+    const deadline = $derived(sessionListStore.nextSnoozeWake(this.lifecycleNow))
     $effect(() => {
-      const now = this.lifecycleNow
-      let nextWake = 0
-      for (const { snoozedUntil } of sessionListStore.views) {
-        if (snoozedUntil && snoozedUntil > now && (nextWake === 0 || snoozedUntil < nextWake)) {
-          nextWake = snoozedUntil
-        }
-      }
-      if (!nextWake) return
+      if (deadline <= this.lifecycleNow) return
       const timeout = window.setTimeout(() => {
         this.lifecycleNow = Date.now()
-      }, snoozeWakeDelay(nextWake))
+      }, snoozeWakeDelay(deadline))
       return () => window.clearTimeout(timeout)
     })
     $effect(() => {

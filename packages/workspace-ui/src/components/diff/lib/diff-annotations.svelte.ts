@@ -1,6 +1,7 @@
 import { mount, unmount, tick, type ComponentProps, type getAllContexts } from 'svelte'
 import type { CodeView, DiffLineAnnotation, FileDiffMetadata } from '@pierre/diffs'
-import type { DiffComment } from '@solus/contracts/types'
+import { workingTreeImagePath } from './working-tree-image'
+import type { DiffComment, DiffScope } from '@solus/contracts/types'
 import DiffImagePreview from '../DiffImagePreview.svelte'
 import type { HostMediaRequest } from '../../../lib/host-media-url.svelte'
 import DiffInlineComment from '../DiffInlineComment.svelte'
@@ -14,7 +15,7 @@ export type AnnotationMeta =
   | { kind: 'draft' }
   | DiffImageAnnotation
 
-export interface DiffImageAnnotation {
+interface DiffImageAnnotation {
   kind: 'image'
   file: FileDiffMetadata
   request: HostMediaRequest
@@ -47,6 +48,8 @@ export class DiffAnnotations {
   private metadata = new Map<string, AnnotationMeta>()
   private expandedThreads = new Set<string>()
   private revision = 0
+  private paths = new Set<string>()
+  private images = new Map<string, DiffImageAnnotation>()
 
   constructor(
     private context: ReturnType<typeof getAllContexts>,
@@ -127,18 +130,33 @@ export class DiffAnnotations {
       ? previous : { kind: 'thread', thread, collapsed }
   }
 
+  prepare(files: FileDiffMetadata[], preview?: { scope: DiffScope['kind']; root: string; serverId: string }): void {
+    const images = new Map<string, DiffImageAnnotation>()
+    this.paths = new Set(files.map((file) => file.name))
+    if (preview) {
+      const { scope, root, serverId } = preview
+      for (const file of files) {
+        const path = workingTreeImagePath(scope, root, file)
+        if (!path) continue
+        const previous = this.images.get(file.name)
+        images.set(file.name, previous?.file === file && previous.request.path === path && previous.request.serverId === serverId
+          ? previous
+          : { kind: 'image', file, request: { serverId, path } })
+      }
+    }
+    this.images = images
+  }
+
   async sync(
     view: CodeView<AnnotationMeta>,
-    paths: string[],
     comments: DiffComment[],
     threads: DiffReviewThread[],
     draft: AnnotationDraft,
-    images: ReadonlyMap<string, DiffImageAnnotation>,
   ): Promise<void> {
     const revision = ++this.revision
     const next = new Map<string, DiffLineAnnotation<AnnotationMeta>[]>()
     const liveMetadata = new Map<string, AnnotationMeta>()
-    const filePaths = new Set(paths)
+    const filePaths = this.paths
     const hostProps = this.hostProps()
     const add = (path: string, annotation: DiffLineAnnotation<AnnotationMeta>) => {
       const list = next.get(path)
@@ -162,7 +180,7 @@ export class DiffAnnotations {
     if (draft.filePath && draft.range && filePaths.has(draft.filePath)) {
       add(draft.filePath, { side: draft.range.side === 'old' ? 'deletions' : 'additions', lineNumber: draft.range.endLine, metadata: DRAFT_META })
     }
-    for (const [path, metadata] of images) {
+    for (const [path, metadata] of this.images) {
       liveMetadata.set(`image:${path}`, metadata)
       add(path, { side: 'additions', lineNumber: 0, metadata })
     }
@@ -176,10 +194,10 @@ export class DiffAnnotations {
 
     await tick()
     if (revision !== this.revision) return
-    this.updateFiles(view, paths, next)
+    this.updateFiles(view, filePaths, next)
   }
 
-  private updateFiles(view: CodeView<AnnotationMeta>, paths: string[], next: Map<string, DiffLineAnnotation<AnnotationMeta>[]>): void {
+  private updateFiles(view: CodeView<AnnotationMeta>, paths: ReadonlySet<string>, next: Map<string, DiffLineAnnotation<AnnotationMeta>[]>): void {
     for (const path of paths) {
       const annotations = next.get(path) ?? []
       const item = view.getItem(path)
@@ -199,5 +217,7 @@ export class DiffAnnotations {
     this.roots.clear()
     this.metadata.clear()
     this.expandedThreads.clear()
+    this.paths.clear()
+    this.images.clear()
   }
 }

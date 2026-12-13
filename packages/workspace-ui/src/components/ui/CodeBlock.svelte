@@ -17,10 +17,11 @@
   let code = $derived(text.replace(/\n$/, ""));
 
   let highlight = $state<CodeHighlighter | null>(null);
-  let highlighted = $state.raw<string[]>(untrack(() => plainCodeLines(code)));
+  let coloured = $state.raw<string[] | null>(null);
+  const highlighted = $derived(coloured ?? plainCodeLines(code));
 
   $effect(() => {
-    const language = lang;
+    const language = rendered ? undefined : lang;
     let active = true;
     highlight = null;
     if (language) {
@@ -31,22 +32,19 @@
     return () => { active = false; };
   });
 
-  let hasColours = false;
   $effect(() => {
     const next = highlight;
-    const source = code;
-    if (!next) {
-      hasColours = false;
-      highlighted = plainCodeLines(source);
+    if (rendered || !next) {
+      coloured = null;
       return;
     }
-    if (hasColours) {
-      highlighted = next(source);
+    const source = code;
+    if (untrack(() => coloured)) {
+      coloured = next(source);
       return;
     }
     return highlightAfterPaint(() => {
-      highlighted = next(source);
-      hasColours = true;
+      coloured = next(source);
     });
   });
 
