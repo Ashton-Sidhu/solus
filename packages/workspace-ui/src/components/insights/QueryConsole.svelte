@@ -1,7 +1,5 @@
 <script lang="ts">
   import {
-    ArrowRight as RunIcon,
-    LoaderCircle as RunningIcon,
     Maximize2 as ExpandIcon,
     Minimize2 as ReduceIcon,
     Table as SchemaIcon,
@@ -16,6 +14,8 @@
   import type { QueryForm, QueryRunRecord } from "./insights.store.svelte";
   import type { InsightsPreset } from "./lib/insights-queries";
   import type { SqlEditorSources } from "./lib/sql-editor-extensions";
+  import QueryBar from "./QueryBar.svelte";
+  import QueryRunButton from "./QueryRunButton.svelte";
   import QueryHistoryMenu from "./QueryHistoryMenu.svelte";
   import SavedQueriesMenu from "./SavedQueriesMenu.svelte";
   import SqlEditor from "./SqlEditor.svelte";
@@ -73,6 +73,7 @@
   let questionElement: HTMLInputElement | null = null;
   let isEditorLarge = $state(false);
 
+  const sqlShortcut = formatComboText({ mod: true, code: "Enter" });
   const canRun = $derived((form === "nl" ? question : sqlText).trim().length > 0 && !running);
 
   const FORMS: Array<{ id: QueryForm; label: string; title: string }> = [
@@ -117,23 +118,6 @@
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => isEditorLarge });
 </script>
 
-{#snippet runButton()}
-  <button
-    type="button"
-    class="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-(--primary) text-(--primary-foreground) outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-30 pointer-coarse:size-10"
-    disabled={!canRun}
-    onclick={onRun}
-    title="Run ({form === 'nl' ? 'Enter' : formatComboText({ mod: true, code: 'Enter' })})"
-    aria-label="Run the query"
-  >
-    {#if running}
-      <RunningIcon class="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-    {:else}
-      <RunIcon class="size-4" strokeWidth={1.75} aria-hidden="true" />
-    {/if}
-  </button>
-{/snippet}
-
 {#snippet schemaButton()}
   <Button
     variant="ghost"
@@ -149,41 +133,36 @@
   </Button>
 {/snippet}
 
-<section
-  class="flex w-full shrink-0 gap-2.5 rounded-xl bg-(--solus-tx-card-bg) p-1.75 shadow-[0_0_0_1px_var(--hairline-strong)] transition-shadow focus-within:shadow-[0_0_0_1px_var(--hairline-strongest),0_0_0_4px_color-mix(in_oklch,var(--primary)_10%,transparent)] {form === 'sql'
-    ? 'items-start'
-    : 'items-center'}"
-  aria-label="Query"
->
-  <Tabs.Root value={form} onValueChange={(value) => onFormChange(value === "sql" ? "sql" : "nl")}>
-    <Tabs.List class="h-8! rounded-lg bg-[var(--wash-2)] p-0.5 pointer-coarse:h-10!" aria-label="Query language">
-      {#each FORMS as entry (entry.id)}
-        <Tabs.Trigger
-          value={entry.id}
-          title={entry.title}
-          class="h-full cursor-pointer rounded-md border-0 px-2.5 text-insights-table font-normal text-muted-foreground data-active:bg-(--solus-tx-card-bg)! data-active:text-foreground data-active:shadow-[shadow:0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_11%,transparent),0_1px_3px_color-mix(in_oklch,var(--foreground)_8%,transparent)]!"
-        >{entry.label}</Tabs.Trigger>
-      {/each}
-    </Tabs.List>
-  </Tabs.Root>
-  <div class="min-w-0 flex-1 [--rc-mic-right:-0.25rem]">
-    {#if form === "nl"}
-      <Input
-        bare
-        class="text-insights-query"
-        {placeholder}
-        value={question}
-        oninput={(event) => onQuestionChange(event.currentTarget.value)}
-        onkeydown={onQuestionKey}
-        aria-label="Ask a question about your sessions"
-        mic
-        {@attach keepQuestionField}
-      />
-    {:else}
-      <SqlEditor bind:this={sqlEditor} value={sqlText} onValueChange={onSqlChange} {onRun} {sources} {schemaRevision} />
-    {/if}
-  </div>
-  <div class="flex h-8 shrink-0 items-center gap-0.5 pointer-coarse:h-10">
+<QueryBar {canRun} {running} {onRun} multiline={form === "sql"} shortcut={form === "sql" ? sqlShortcut : "Enter"}>
+  {#snippet leading()}
+    <Tabs.Root value={form} onValueChange={(value) => onFormChange(value === "sql" ? "sql" : "nl")}>
+      <Tabs.List class="h-8! rounded-lg bg-[var(--wash-2)] p-0.5 pointer-coarse:h-10!" aria-label="Query language">
+        {#each FORMS as entry (entry.id)}
+          <Tabs.Trigger
+            value={entry.id}
+            title={entry.title}
+            class="h-full cursor-pointer rounded-md border-0 px-2.5 text-insights-table font-normal text-muted-foreground data-active:bg-(--solus-tx-card-bg)! data-active:text-foreground data-active:shadow-[shadow:0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_11%,transparent),0_1px_3px_color-mix(in_oklch,var(--foreground)_8%,transparent)]!"
+          >{entry.label}</Tabs.Trigger>
+        {/each}
+      </Tabs.List>
+    </Tabs.Root>
+  {/snippet}
+  {#if form === "nl"}
+    <Input
+      bare
+      class="text-insights-query"
+      {placeholder}
+      value={question}
+      oninput={(event) => onQuestionChange(event.currentTarget.value)}
+      onkeydown={onQuestionKey}
+      aria-label="Ask a question about your sessions"
+      mic
+      {@attach keepQuestionField}
+    />
+  {:else}
+    <SqlEditor bind:this={sqlEditor} value={sqlText} onValueChange={onSqlChange} {onRun} {sources} {schemaRevision} />
+  {/if}
+  {#snippet actions()}
     {#if form === "sql"}
       {@render schemaButton()}
       <Button variant="ghost" size="icon-sm" class="rounded-lg text-muted-foreground pointer-coarse:tap-area @max-[44rem]:hidden" title="Open a larger editor" aria-label="Open a larger editor" onclick={openLargeEditor}>
@@ -192,9 +171,8 @@
     {/if}
     <SavedQueriesMenu {presets} saved={savedQueries} {onPreset} {onSaved} onDelete={onDeleteSaved} {onSaveCurrent} />
     <QueryHistoryMenu {history} onOpen={onHistory} />
-  </div>
-  {@render runButton()}
-</section>
+  {/snippet}
+</QueryBar>
 
 {#if isEditorLarge}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -225,7 +203,7 @@
       <Button variant="ghost" size="icon-sm" class="rounded-lg text-muted-foreground pointer-coarse:tap-area" title="Close the larger editor" aria-label="Close the larger editor" onclick={closeLargeEditor}>
         <ReduceIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
       </Button>
-      {@render runButton()}
+      <QueryRunButton {canRun} {running} {onRun} shortcut={sqlShortcut} />
     </div>
   </div>
 {/if}

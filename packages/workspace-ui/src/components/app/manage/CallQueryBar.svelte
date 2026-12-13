@@ -1,6 +1,10 @@
 <script lang="ts">
-  import { ArrowRight as RunIcon, Check as CheckIcon, ChevronDown as CaretDownIcon, Clock as ClockIcon, Search as SearchIcon, X as RemoveIcon } from "@lucide/svelte";
+  import { Bookmark as BookmarkIcon, Check as CheckIcon, ChevronDown as CaretDownIcon, Clock as ClockIcon, Search as SearchIcon, X as RemoveIcon } from "@lucide/svelte";
   import type { AppCallTerm } from "@solus/contracts/apps";
+  import QueryBar from "../../insights/QueryBar.svelte";
+  import QueryHistoryMenu from "../../insights/QueryHistoryMenu.svelte";
+  import { Button } from "../../ui/button";
+  import { Input } from "../../ui/input";
   import * as DropdownMenu from "../../ui/dropdown-menu";
   import { CALL_RANGE_CHOICES, QUICK_QUERIES, type CallKind, type CallRange, type QuickQuery } from "./lib/activity";
   import { callTermLabel, parseCallQuery } from "./lib/call-query";
@@ -11,74 +15,62 @@
     applied: string;
     range: CallRange;
     chips: AppCallTerm[];
-    count: string;
+    history: { id: string; text: string; at: number }[];
     onText: (text: string) => void;
-    onRun: () => void;
+    onRun: (text: string) => void;
     onRange: (range: CallRange) => void;
     onQuick: (query: QuickQuery) => void;
     onRemoveChip: (index: number) => void;
   }
-  let { kind, text, applied, range, chips, count, onText, onRun, onRange, onQuick, onRemoveChip }: Props = $props();
+  let { kind, text, applied, range, chips, history, onText, onRun, onRange, onQuick, onRemoveChip }: Props = $props();
 
-  const parsed = $derived(parseCallQuery(text));
-  const isDirty = $derived(text.trim() !== applied.trim());
+  const problemId = $props.id();
+  const problem = $derived(parseCallQuery(text).problem);
+  const canRun = $derived(!problem && (text.trim() !== "" || applied !== ""));
   const rangeLabel = $derived(CALL_RANGE_CHOICES.find((choice) => choice.value === range)?.label ?? "");
-  let scrollLeft = $state(0);
-  let focused = $state(false);
+  let field = $state<HTMLInputElement | null>(null);
 
-  function onKeydown(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+  function submit() {
+    if (!canRun) return;
+    onRun(text);
+    field?.focus({ preventScroll: true });
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.isComposing) return;
     if (event.key === "Enter") {
       event.preventDefault();
-      onRun();
+      submit();
     } else if (event.key === "Escape" && text) {
       event.preventDefault();
+      event.stopPropagation();
       onText("");
     }
   }
 </script>
 
-<section
-  class="w-full min-w-0 shrink-0 overflow-hidden rounded-xl bg-card"
-  style="box-shadow:{focused
-    ? '0 0 0 .5px var(--hairline-strongest), 0 0 0 3px color-mix(in oklch,var(--primary) 13%,transparent)'
-    : 'var(--insights-card-shadow)'}"
-  aria-label="Query"
-  data-testid="app-call-query"
->
-  <div class="flex min-h-12 min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 py-2 pr-2 pl-2.5" role="search">
-    <div class="flex h-8 min-w-48 flex-1 items-center gap-2.5">
-      <SearchIcon size={12} class="shrink-0 text-muted-foreground opacity-70" aria-hidden="true" />
-      <div class="relative h-full min-w-0 flex-1 overflow-hidden font-mono text-insights-table">
-        <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center whitespace-pre" style="transform: translateX({-scrollLeft}px)" aria-hidden="true">
-          {#each parsed.tokens as token, index (index)}<span
-              class={token.kind === "field"
-                ? "text-(--solus-art-5)"
-                : token.kind === "operator"
-                  ? "text-muted-foreground"
-                  : token.kind === "invalid"
-                    ? "text-(--failure) underline decoration-wavy decoration-(--failure)/60 underline-offset-4"
-                    : "text-foreground"}>{token.text}</span>{/each}
-        </div>
-        <input
-          class="relative h-full w-full min-w-0 bg-transparent text-transparent caret-foreground outline-none placeholder:font-sans placeholder:text-insights-query placeholder:text-muted-foreground selection:bg-(--solus-art-5)/20 selection:text-transparent"
-          value={text}
-          oninput={(event) => onText(event.currentTarget.value)}
-          onscroll={(event) => (scrollLeft = event.currentTarget.scrollLeft)}
-          onkeyup={(event) => (scrollLeft = event.currentTarget.scrollLeft)}
-          onkeydown={onKeydown}
-          onfocus={() => (focused = true)}
-          onblur={() => (focused = false)}
-          spellcheck={false}
-          autocomplete="off"
-          placeholder="Search, or operation:name or caller:workflow"
-          aria-label="Query of the call log"
-          aria-describedby={parsed.problem ? "app-call-query-problem" : undefined}
-          data-testid="app-call-query-field"
-        />
-      </div>
-    </div>
-
-    <div class="flex shrink-0 items-center gap-2.5">
+<div class="flex min-w-0 flex-col gap-2" data-testid="app-call-query">
+  <QueryBar {canRun} onRun={submit}>
+    {#snippet leading()}
+      <SearchIcon class="ml-1.5 size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+    {/snippet}
+    <Input
+      bind:ref={field}
+      bare
+      mic
+      class="text-insights-query"
+      value={text}
+      oninput={(event) => onText(event.currentTarget.value)}
+      onkeydown={onKeydown}
+      spellcheck={false}
+      autocomplete="off"
+      placeholder="Search calls by operation, caller, or error"
+      aria-label="Search this app’s calls"
+      aria-invalid={problem !== null}
+      aria-describedby={problem ? problemId : undefined}
+      data-testid="app-call-query-field"
+    />
+    {#snippet actions()}
       <DropdownMenu.Root>
         <DropdownMenu.Trigger>
           {#snippet child({ props })}
@@ -88,9 +80,9 @@
               class="flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-insights-chrome whitespace-nowrap text-foreground transition-[background-color,color,scale] hover:bg-[var(--wash-1)] active:scale-[0.96] data-[state=open]:bg-[var(--wash-1)]"
               aria-label="Time range: {rangeLabel}"
             >
-              <ClockIcon size={11} class="opacity-70" aria-hidden="true" />
-              <span class="tabular-nums">{rangeLabel}</span>
-              <CaretDownIcon size={8} class="opacity-50" aria-hidden="true" />
+              <ClockIcon size={15} class="opacity-70" aria-hidden="true" />
+              <span class="tabular-nums @max-[34rem]/pane:hidden">{rangeLabel}</span>
+              <CaretDownIcon size={8} class="opacity-50 @max-[34rem]/pane:hidden" aria-hidden="true" />
             </button>
           {/snippet}
         </DropdownMenu.Trigger>
@@ -103,36 +95,33 @@
           {/each}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
-      <button
-        type="button"
-        class="flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-[scale,opacity,background-color] active:scale-[0.96] {isDirty
-          ? 'bg-(--primary) text-(--primary-foreground)'
-          : 'bg-[var(--wash-2)] text-foreground hover:bg-[var(--wash-3)]'}"
-        title="Run the query (Enter)"
-        aria-label="Run the query"
-        onclick={onRun}
-      >
-        <RunIcon size={12} aria-hidden="true" />
-      </button>
-    </div>
-  </div>
-
-  <div class="flex min-h-7.5 min-w-0 flex-wrap items-center gap-x-1 gap-y-1 px-2 py-0.5 shadow-[inset_0_0.5px_0_var(--hairline)]">
-    <div class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto" data-sb>
-      {#each QUICK_QUERIES as quick, index (quick.label)}
-        {@const isOn = "kind" in quick && quick.kind === kind}
-        {#if index > 0}<span class="shrink-0 text-insights-chrome text-(--solus-text-tertiary)" aria-hidden="true">·</span>{/if}
-        <button
-          type="button"
-          class="h-6 shrink-0 cursor-pointer rounded-md px-2 text-insights-chrome whitespace-nowrap outline-none transition-[background-color,color,box-shadow,scale] hover:bg-[var(--wash-1)] hover:text-foreground focus-visible:bg-[var(--wash-1)] focus-visible:text-foreground focus-visible:shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--primary)_38%,transparent)] active:scale-[0.96] {isOn
-            ? 'font-medium text-foreground'
-            : 'text-(--solus-text-secondary)'}"
-          aria-pressed={"kind" in quick ? isOn : undefined}
-          onclick={() => onQuick(quick)}>{quick.label}</button
-        >
-      {/each}
-    </div>
-    <div class="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger>
+          {#snippet child({ props })}
+            <Button {...props} variant="ghost" size="icon-sm" class="rounded-lg text-muted-foreground aria-expanded:bg-[var(--wash-2)] pointer-coarse:tap-area" title="Quick searches" aria-label="Quick searches">
+              <BookmarkIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
+            </Button>
+          {/snippet}
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content side="bottom" align="end" sideOffset={8} class="w-56">
+          {#each QUICK_QUERIES as quick (quick.label)}
+            <DropdownMenu.Item onSelect={() => onQuick(quick)}>
+              <span class="min-w-0 flex-1 truncate">{quick.label}</span>
+              {#if "kind" in quick ? quick.kind === kind : "text" in quick && quick.text === applied}
+                <CheckIcon class="size-3.5 text-primary" aria-hidden="true" />
+              {/if}
+            </DropdownMenu.Item>
+          {/each}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+      <QueryHistoryMenu {history} onOpen={(entry) => onRun(entry.text)} empty="Searches for this app appear here until you leave Activity." />
+    {/snippet}
+  </QueryBar>
+  {#if problem}
+    <p id={problemId} class="m-0 px-2 text-insights-chrome text-(--failure)">{problem}</p>
+  {/if}
+  {#if chips.length}
+    <div class="flex min-w-0 flex-wrap items-center gap-1.5">
       {#each chips as chip, index (`${chip.field}:${chip.value}`)}
         <span class="flex h-6 max-w-64 min-w-0 items-center gap-1 overflow-hidden rounded-md bg-[var(--wash-2)] pr-0.5 pl-2 text-insights-chrome text-foreground" data-testid="app-call-chip">
           <span class="truncate">{callTermLabel(chip)}</span>
@@ -146,10 +135,6 @@
           </button>
         </span>
       {/each}
-      <span class="shrink-0 pr-1 pl-1 text-insights-chrome text-muted-foreground tabular-nums" role="status">{count}</span>
     </div>
-  </div>
-  {#if parsed.problem}
-    <p id="app-call-query-problem" class="m-0 px-2.5 py-2 text-insights-chrome text-(--failure) shadow-[inset_0_0.5px_0_var(--hairline)]">{parsed.problem}</p>
   {/if}
-</section>
+</div>

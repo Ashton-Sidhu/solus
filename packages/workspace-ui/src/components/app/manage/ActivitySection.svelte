@@ -51,6 +51,7 @@
   const firstView = untrack(() => activityViewOf(serverId, app.id, appsStore.calls.queryFor(serverId, app.id)));
   let view = $state(firstView);
   let draftText = $state(firstView.text);
+  let history = $state<{ id: string; text: string; at: number }[]>([]);
   let limit = $state(CALL_FIRST_PAGE);
   let sorting = $state.raw<SortingState>([{ id: "startedAt", desc: true }]);
   let pointedCallId = $state<string | null>(null);
@@ -89,7 +90,6 @@
   });
   const rows = $derived(shownCalls ? callsInViewMatching(shownCalls, rowFilter, webhooks) : []);
   const isRefreshing = $derived(calls === undefined && shownCalls !== undefined);
-  const count = $derived(stats ? `${stats.calls.toLocaleString()} ${stats.calls === 1 ? "call" : "calls"}` : "");
   const filterCount = $derived(activityFilterCount(view));
   const empty = $derived(
     rowFilter.trim()
@@ -122,8 +122,14 @@
     });
   }
 
-  function run() {
+  function run(text: string) {
+    draftText = text.trim();
     setView(() => (view.text = draftText));
+    if (!draftText) return;
+    const previous = history.findIndex((entry) => entry.text === draftText);
+    if (previous !== -1) history.splice(previous, 1);
+    history.unshift({ id: draftText, text: draftText, at: Date.now() });
+    if (history.length > 24) history.pop();
   }
 
   function quick(query: QuickQuery) {
@@ -135,8 +141,7 @@
       setView(() => (view.kind = query.kind));
       return;
     }
-    draftText = query.text;
-    setView(() => (view.text = query.text));
+    run(query.text);
   }
 
   function addChip(term: AppCallTerm) {
@@ -175,7 +180,7 @@
     applied={view.text}
     range={view.range}
     chips={view.chips}
-    {count}
+    {history}
     onText={(text) => (draftText = text)}
     onRun={run}
     onRange={(range) =>

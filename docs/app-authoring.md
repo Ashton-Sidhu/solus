@@ -20,4 +20,6 @@ Build and exercise the [four complete examples](../resources/plugins/solus/skill
 
 On desktop and web, open the app and select **Manage → Activity**. The duration graph and table use the same controls as **Insights → Turns**. Select a point or a row to inspect the call. Drag across the graph to limit the time range. Clear the selected period to return to the full range.
 
+Use the search bar to search this app’s call log. Enter text or a filter such as `caller:agent outcome:failed`, then press **Enter**. Clear the field and press **Enter** to remove the search. The bookmark menu has quick searches. Search history stays separate from Insights and clears when you leave Activity.
+
 The table and duration graph use the newest 100 matching calls. **Show more** loads up to 500. Select **Count** to see the total calls per interval. The failure count and percentiles above the graph cover the full query. Use the table search to narrow the loaded calls only. Native mobile has no app management screen.
