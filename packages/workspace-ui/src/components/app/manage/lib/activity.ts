@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import type { AppCallDetail, AppCallKind, AppCallOutcome, AppCallQueryField, AppCallStats, AppCallTerm, AppCallView, AppCaller, AppSummary, AppWebhookView } from '@solus/contracts/apps'
+import type { AppCallDetail, AppCallKind, AppCallOutcome, AppCallQueryField, AppCallTerm, AppCallView, AppCaller, AppSummary, AppWebhookView } from '@solus/contracts/apps'
 import { appKey } from '../../../../contexts/apps/app-resource.svelte'
 import type { AppCallQuery, AppCallStatsQuery } from '../../../../contexts/apps/apps.store.svelte'
-import { axisInstantFormat, formatDuration } from '../../../insights/lib/format'
+import { formatDuration } from '../../../insights/lib/format'
 import type { TimeSelection } from '../../../insights/lib/volume'
 import { callerText } from '../../lib/app-view'
 import { callTermText, parseCallQuery } from './call-query'
@@ -70,10 +70,6 @@ export function callStatsQuery(view: ActivityView, now: number): AppCallStatsQue
   }
   if (match.length > 0) query.match = match
   return query
-}
-
-export function callQuery(view: ActivityView, now: number, limit: number = CALL_FIRST_PAGE): AppCallQuery {
-  return { ...callStatsQuery(view, now), limit }
 }
 
 export function isActivityFiltered(view: ActivityView): boolean {
@@ -268,15 +264,6 @@ export function callerKindLabel(caller: Pick<AppCaller, 'kind'>): string {
   return CALLER_KIND_LABELS[caller.kind]
 }
 
-export function callChipText(call: AppCallView, field: CallFieldName): string | null {
-  switch (field) {
-    case 'caller': return callerKindLabel(call.caller)
-    case 'duration': return call.durationMs === null ? null : formatDuration(call.durationMs)
-    case 'run': return call.caller.kind === 'workflow' ? call.caller.runId : null
-    default: return callFieldValue(call, field)
-  }
-}
-
 export function callMessage(call: Pick<AppCallView, 'kind' | 'error' | 'caller' | 'logCount' | 'spanCount'>): string | null {
   if (call.error) return call.error
   if (call.kind === 'model') return call.caller.kind === 'workflow' ? `model call in ${call.caller.workflow}` : 'model call'
@@ -315,32 +302,4 @@ export function callsInViewMatching(calls: AppCallView[], text: string, webhooks
   const needle = text.trim().toLowerCase()
   if (!needle) return calls
   return calls.filter((call) => [call.operation, callerText(call.caller, webhooks), callRunText(call) ?? '', call.error ?? ''].some((value) => value.toLowerCase().includes(needle)))
-}
-
-
-export interface CallBar {
-  at: number
-  total: number
-  ok: number
-  failed: number
-}
-
-export function callBars(stats: Pick<AppCallStats, 'buckets'>): CallBar[] {
-  return stats.buckets.map((bucket) => ({ at: bucket.start, total: bucket.calls, ok: bucket.calls - bucket.failed, failed: bucket.failed }))
-}
-
-export function callTickFormat(stats: Pick<AppCallStats, 'since' | 'until'>): (at: number) => string {
-  return axisInstantFormat(stats.until - stats.since)
-}
-
-export function bucketRangeLabel(start: number, bucketMs: number): string {
-  const withDay = bucketMs >= 6 * HOUR_MS
-  const format = (at: number) =>
-    withDay ? new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric' }) : new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  return `${format(start)} – ${format(start + bucketMs)}`
-}
-
-export function callBarText(bar: Pick<CallBar, 'total' | 'failed'>): string {
-  const calls = bar.total === 1 ? '1 call' : `${bar.total.toLocaleString()} calls`
-  return `${calls}${bar.failed > 0 ? `, ${bar.failed.toLocaleString()} failed` : ''}`
 }

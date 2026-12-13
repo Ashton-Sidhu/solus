@@ -61,14 +61,6 @@ export function formatDay(epochMs: number | null | undefined): string {
   return new Date(epochMs).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
-export function axisInstantFormat(spanMs: number): (epochMs: number) => string {
-  if (spanMs > 3 * DAY_MS) return formatDay
-  if (spanMs > DAY_MS) return formatDayClock
-  return formatClock
-}
-
 function isMidnight(epochMs: number): boolean {
   return new Date(epochMs).setHours(0, 0, 0, 0) === epochMs
 }

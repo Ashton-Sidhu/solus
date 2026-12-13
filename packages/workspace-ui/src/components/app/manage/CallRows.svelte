@@ -10,7 +10,7 @@
   import { insightsTableFeatures, type InsightsTableFeatures } from "../../insights/data-table/data-table-features";
   import { MIN_TRACK_PX } from "../../insights/lib/table-grid";
   import * as Table from "../../ui/table";
-  import { CALL_COLUMNS, callColumn, callSortValue } from "./lib/call-traces";
+  import { CALL_COLUMNS, callColumn, callColumnValue } from "./lib/call-traces";
   import { spansMultipleDays } from "../../insights/lib/format";
   import { Button } from "../../ui/button";
   import CallSheet from "./CallSheet.svelte";
@@ -19,7 +19,6 @@
   import {
     CALL_FIELDS,
     DEFAULT_CALL_COLUMNS,
-    callChipText,
     callClockText,
     callMessage,
     callMillisText,
@@ -81,7 +80,7 @@
   const withDay = $derived(spansMultipleDays(calls.map((call) => call.startedAt)));
   const columnHelper = createColumnHelper<InsightsTableFeatures, AppCallView>();
   const definitions = columnHelper.columns(CALL_COLUMNS.map(({ key, label, size, align }) =>
-    columnHelper.accessor((call) => callSortValue(call, key), {
+    columnHelper.accessor((call) => callColumnValue(call, key), {
       id: key,
       header: label,
       size,
@@ -209,8 +208,8 @@
     {@const slow = p95Ms !== null && call.durationMs !== null && call.durationMs >= p95Ms}
     <span class="block text-right text-insights-table tabular-nums {slow ? 'font-semibold' : ''}">{callDurationText(call)}</span>
   {:else}
-    {@const text = callChipText(call, column.key)}
-    <span class="block truncate text-insights-table text-muted-foreground {column.align === 'end' ? 'text-right tabular-nums' : ''}" title={text ?? undefined}>{text ?? "—"}</span>
+    {@const text = callColumnValue(call, column.key)?.toString()}
+    <span class="block truncate text-insights-table text-muted-foreground {column.align === 'end' ? 'text-right tabular-nums' : ''}" title={text}>{text ?? "—"}</span>
   {/if}
 {/snippet}
 

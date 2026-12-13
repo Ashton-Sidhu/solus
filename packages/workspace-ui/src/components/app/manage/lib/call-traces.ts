@@ -1,10 +1,16 @@
-import type { AppCallView } from '@solus/contracts/apps'
+import type { AppCallStats, AppCallView } from '@solus/contracts/apps'
 import type { GraphData } from '../../../insights/lib/turn-graph'
-import { callChipText, type CallFieldName } from './activity'
+import { callerKindLabel, callFieldValue, type CallFieldName } from './activity'
 
-export function callGraph(calls: readonly AppCallView[]): GraphData {
+export function callGraph(source: readonly AppCallView[] | AppCallStats): GraphData {
+  if ('buckets' in source) {
+    return {
+      points: null,
+      buckets: source.buckets.map(({ start, calls }) => ({ at: start, endAt: start + source.bucketMs, total: calls })),
+    }
+  }
   return {
-    points: calls.map((call) => ({
+    points: source.map((call) => ({
       key: call.id,
       traceId: call.traceId ?? call.id,
       spanId: call.spanId,
@@ -41,8 +47,9 @@ export function callColumn(columnId: string): CallColumn {
   return CALL_COLUMNS.find((column) => column.key === columnId) ?? CALL_COLUMNS[0]
 }
 
-export function callSortValue(call: AppCallView, key: CallColumn['key']): string | number | undefined {
+export function callColumnValue(call: AppCallView, key: CallColumn['key']): string | number | undefined {
   if (key === 'startedAt' || key === 'version') return call[key]
   if (key === 'duration') return call.durationMs ?? undefined
-  return callChipText(call, key) ?? undefined
+  if (key === 'caller') return callerKindLabel(call.caller)
+  return callFieldValue(call, key) ?? undefined
 }
