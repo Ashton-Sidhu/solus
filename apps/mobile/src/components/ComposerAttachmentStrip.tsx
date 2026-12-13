@@ -142,17 +142,10 @@ export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailPr
   );
   const percent = hostPercent;
   const isUploading = failure === undefined && hostUploading;
-  const annotateImage = isUploading || failure ? undefined : props.annotateImage;
+  const annotateImage = isUploading || failure !== undefined ? undefined : props.annotateImage;
   return (
     <View style={{ width: props.size, height: props.size }}>
       <ComposerAttachmentContent {...props} annotateImage={annotateImage} showsProgress={isUploading} />
-      {annotateImage?.canEdit(props.attachment) && !props.compact ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={gt("Annotate {name}", { name: props.attachment.name })}
-          hitSlop={8} onPress={() => annotateImage.open(props.attachment)}
-          className="absolute bottom-1 left-1 size-6 items-center justify-center rounded-full bg-black/70">
-          <SymbolView name="pencil" size={13} tintColor="#ffffff" />
-        </Pressable>
-      ) : null}
       {failure !== undefined ? (
         <View
           pointerEvents="none"
@@ -245,31 +238,36 @@ function ComposerImageAttachment(
   const annotate = props.annotateImage?.canEdit(props.originalAttachment)
     ? () => props.annotateImage?.open(props.originalAttachment)
     : undefined;
+  const preview = () =>
+    props.onPressPreview?.(
+      withGallery(
+        isFileBackedComposerAttachment(attachment)
+          ? { kind: "image", attachment, name: attachment.name, sourceIdentifier }
+          : {
+              kind: "image",
+              uri: attachment.dataUrl ?? attachment.previewUri,
+              name: attachment.name,
+              sourceIdentifier,
+            },
+      ),
+    );
+  const previewOnHold = annotate && props.onPressPreview ? preview : undefined;
   return (
     <PresentationSource identifier={sourceIdentifier}>
       <Pressable
         accessibilityRole="imagebutton"
-        accessibilityLabel={gt("Open {name}", { name: attachment.name })}
-        disabled={!props.onPressPreview}
-        onLongPress={annotate}
-        accessibilityActions={annotate ? [{ name: "annotate", label: gt("Annotate") }] : undefined}
-        onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === "annotate") annotate?.();
-        }}
-        onPress={() =>
-          props.onPressPreview?.(
-            withGallery(
-              isFileBackedComposerAttachment(attachment)
-                ? { kind: "image", attachment, name: attachment.name, sourceIdentifier }
-                : {
-                    kind: "image",
-                    uri: attachment.dataUrl ?? attachment.previewUri,
-                    name: attachment.name,
-                    sourceIdentifier,
-                  },
-            ),
-          )
+        accessibilityLabel={
+          annotate
+            ? gt("Annotate {name}", { name: attachment.name })
+            : gt("Open {name}", { name: attachment.name })
         }
+        disabled={!annotate && !props.onPressPreview}
+        onPress={annotate ?? preview}
+        onLongPress={previewOnHold}
+        accessibilityActions={previewOnHold ? [{ name: "preview", label: gt("Preview") }] : undefined}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "preview") previewOnHold?.();
+        }}
       >
         <Image
           source={previewUri === null ? undefined : { uri: previewUri }}

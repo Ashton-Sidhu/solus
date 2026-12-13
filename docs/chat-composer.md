@@ -153,8 +153,8 @@ note.
 Clicking somewhere else on the image also keeps the label. Press Escape while
 entering a label to discard that label.
 
-On mobile, select the pencil on an image tile or touch and hold the tile
-to open the editor. Drag to draw an arrow or tap the image to place a text
+On mobile, tap an editable image in your draft to open the editor. Touch and
+hold it to preview the image. Drag to draw an arrow or tap the image to place a text
 label. Select **Add label** to keep the label. The label starts where you
 tapped, in the same style as on desktop and web.
 
