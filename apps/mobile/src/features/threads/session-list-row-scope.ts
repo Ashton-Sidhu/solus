@@ -18,6 +18,7 @@ export interface SessionListRowScope {
   readonly searchQuery: string;
   readonly searchMatches: ReadonlyMap<string, SessionSearchMatch>;
   readonly contentOnlyKeys: ReadonlySet<string>;
+  readonly onSettleSession: (row: SessionRow) => Promise<boolean>;
   readonly onSelectSession: (row: SessionRow) => void;
   readonly onNewSessionOnBranch: (row: SessionRow) => void;
   readonly onOpenPullRequests: (row: SessionRow, mark: SessionPullRequestMark) => void;

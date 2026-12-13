@@ -6,6 +6,8 @@ Use **Snooze session** to choose a preset or set a date and time. You can also s
 
 On mobile, use the session list menu for pin, snooze, wake, settle, un-settle, and archive. An open completed session also shows **Reopen** in the pill above the composer. Use the Archive screen to restore an archived session.
 
+When you complete the session you are reading, Solus opens the next active session in the list. At the end of the list, Solus goes back to the first active session. If you complete a different session, the current conversation stays open.
+
 When a reply finishes, a check mark appears in the session list. If you are reading the latest reply in the focused conversation, Solus marks it as read and clears the check mark after one second. If you leave before that second ends, the reply stays unread. If you are reading earlier messages, select the down arrow to jump to the end.
 
 A failure stays visible until you select **Dismiss error** or start another turn. If you are reading earlier messages, select the down arrow to reach the error. A question, approval request, or rate limit stays visible until it ends. Solus skips the completion alert for a snoozed session or a reply you read during the five-second notification delay.

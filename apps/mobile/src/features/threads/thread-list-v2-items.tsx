@@ -752,7 +752,8 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
     setBoundKey(row.key);
     setCustomSnoozeOpen(false);
   }
-  const handleSettle = useCallback(() => listActions.settle(row), [row]);
+  const { onSettleSession } = scope;
+  const handleSettle = useCallback(() => onSettleSession(row), [onSettleSession, row]);
   const handleSnooze = useCallback(
     (until: string) => listActions.snooze(row, Date.parse(until)),
     [row],

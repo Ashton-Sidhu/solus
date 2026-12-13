@@ -62,6 +62,7 @@ import { repositoryKeyOf } from '@solus/contracts/repository-key'
 import { checksPresentation } from '../../components/prs/lib/checks'
 import type { Via } from '@solus/contracts/analytics-events'
 import { requestInputFocus } from '../../lib/inputFocus'
+import { nextAfterWrapping } from '@solus/client-core/session-selection'
 import { replySuccessors, nextOpenSidebarTabAfterClose } from './session-sidebar-selection'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { HostReadiness } from '@solus/client-core/host-readiness'
@@ -1110,7 +1111,7 @@ export class SessionSidebarStore {
     }, ROW_REST_MS)
   }
 
-  private async openListedSession(row: SidebarSession): Promise<void> {
+  private async openListedSession(row: SidebarSession, stillWanted?: () => boolean): Promise<void> {
     if (!row.sessionId || !row.serverId) return
     if (sessionListStore.listed(row.sessionId)?.cloudOnly) {
       await this.session.opening.openCloudSession(row.sessionId)
@@ -1124,9 +1125,10 @@ export class SessionSidebarStore {
     const meta = await (prepared ?? (listed && !listed.runnerOffline
       ? Promise.resolve(listedSessionMeta(listed))
       : readSessionMeta(row.serverId, row.sessionId)))
+    if (stillWanted?.() === false) return
     if (meta) {
       try {
-        await this.session.opening.resumeSession(meta)
+        await this.session.opening.resumeSession(meta, { stillWanted })
         return
       } catch (error) {
         if (!(error instanceof SessionUnavailableError)) throw error
@@ -1136,7 +1138,7 @@ export class SessionSidebarStore {
     noticeUnopenableSession(row.serverId, row.sessionId)
   }
 
-  async completeTask(row: SidebarSession): Promise<void> {
+  async completeTask(row: SidebarSession, completingRowIds?: ReadonlySet<string>): Promise<void> {
     const target = this.canShelve(row) ? this.sessionOfRow(row) : null
     if (!target) {
       this.closeRow(row)
@@ -1156,12 +1158,35 @@ export class SessionSidebarStore {
       if (this.activeOrganizationId() !== organizationId || serverConnections.connectionFor(serverId) !== connection
         || connection.link.sessionGeneration !== generation) throw new Error('The connection changed.')
     }
+    const next = this.nextAfterCompletion(row, target.sessionId, completingRowIds)
     const completing = sessionListStore.complete(target, checkScope)
-    this.closeRow(row)
-    const { targets } = await completing
+    const closing = next ? this.openNextAndClose(row, next) : this.closeRow(row)
+    const [{ targets }] = await Promise.all([completing, closing])
     const settledIds = new Set(targets.map(({ sessionId }) => sessionId))
     for (const candidate of this.allRows) {
       if (settledIds.has(this.sessionIdOfRow(candidate) ?? '')) this.closeRow(candidate)
+    }
+  }
+
+  private nextAfterCompletion(row: SidebarSession, sessionId: string, completingRowIds?: ReadonlySet<string>): SidebarSession | null {
+    if (!this.session.showsConversation || this.onScreenRowId !== row.id) return null
+    const rows = this.displayedRows?.() ?? this.navigationRows
+    const current = rows.find((candidate) => candidate.id === row.id)
+    if (!current) return null
+    return nextAfterWrapping(rows, current, (candidate) =>
+      candidate.lifecycle === 'active' && !completingRowIds?.has(candidate.id) && this.sessionIdOfRow(candidate) !== sessionId,
+    )
+  }
+
+  private async openNextAndClose(row: SidebarSession, next: SidebarSession): Promise<void> {
+    const sourceTabId = this.session.activeTabId
+    try {
+      await this.selectTask(next, () => this.session.showsConversation && this.session.activeTabId === sourceTabId)
+    } catch (error) {
+      const { toasts } = await import('../../lib/toasts')
+      toasts.error("Couldn't open the next session", { description: error instanceof Error ? error.message : String(error) })
+    } finally {
+      this.closeRow(row)
     }
   }
 
@@ -1239,10 +1264,10 @@ export class SessionSidebarStore {
     this.session.selectTab(tabId)
   }
 
-  async selectTask(task: SidebarSession): Promise<void> {
+  async selectTask(task: SidebarSession, stillWanted?: () => boolean): Promise<void> {
     const tabId = task.tabIds[0]
     if (tabId) this.selectTab(tabId)
-    else await this.openListedSession(task)
+    else await this.openListedSession(task, stillWanted)
   }
 
   displayedRows?: () => readonly SidebarSession[]

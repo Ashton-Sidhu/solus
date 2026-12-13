@@ -54,7 +54,6 @@
   import type { DraftRow as DraftRowModel } from "./lib/draft-list";
   import { prOpenTarget } from "./lib/pr-open-target";
   import type { SidebarSessionChild } from "../../contexts/workspace/session-sidebar.store.svelte";
-  import { nextTaskAfterLeaving } from "../../contexts/workspace/session-sidebar-selection";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { issuesOfTab, unlinkTabFromIssue } from "../../contexts/workspace/session-task-link";
   import type { Issue } from "@solus/contracts/task-types";
@@ -478,22 +477,14 @@
     const onScreenRow = session.showsConversation
       ? rows.find((task) => task.tabIds.includes(session.activeTabId))
       : undefined;
-    const next = onScreenRow
-      ? nextTaskAfterLeaving(openRows, onScreenRow.id, selectedTaskIds)
-      : null;
     const blocked = rows.find((task) => completionBlocked(task.attention));
     if (blocked) {
       toasts.error(`“${blocked.title}” cannot be completed right now.`);
       return;
     }
-    const completions = rows.map((row) => sidebarStore.completeTask(row));
+    const completions = rows.map((row) => sidebarStore.completeTask(row, selectedTaskIds));
     selectedTaskIds.clear();
-    if (
-      onScreenRow &&
-      (session.showsConversation || session.router.destination.name === "draft")
-    ) {
-      navigateAfterLifecycleMove(next);
-    }
+    if (onScreenRow) onSessionSelect?.();
     requestInputFocus();
     const results = await Promise.allSettled(completions);
     const failedIndex = results.findIndex((result) => result.status === "rejected");

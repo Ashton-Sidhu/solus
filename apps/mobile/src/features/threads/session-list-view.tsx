@@ -1,3 +1,4 @@
+import { nextAfterWrapping } from "@solus/client-core/session-selection";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { SessionListItem } from "@solus-mobile/features/sessions/session-list-layout";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
@@ -6,6 +7,7 @@ import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSw
 
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { solus } from "../../runtime";
+import { listActions } from "./list-actions";
 import { useActiveNewTask } from "./active-new-task";
 import type { PendingDraftTask } from "../home/pending-draft-tasks";
 import type { ThreadSwipeable } from "../home/thread-swipe-actions";
@@ -55,6 +57,8 @@ export interface SessionListViewInput {
 }
 
 interface Latest {
+  readonly items: readonly SessionListItem[];
+  readonly selectedKey: string | null;
   readonly input: SessionListViewInput;
   readonly pendingTasks: ReadonlyMap<string, PendingDraftTask>;
   readonly searchMatches: ReadonlyMap<string, SessionSearchMatch>;
@@ -140,6 +144,8 @@ export function useSessionListView(input: SessionListViewInput) {
 
   const latest = useRef<Latest | null>(null);
   latest.current = {
+    items: answer.items,
+    selectedKey,
     input,
     pendingTasks,
     searchMatches,
@@ -156,6 +162,21 @@ export function useSessionListView(input: SessionListViewInput) {
   const handlers = useMemo(() => {
     const now = () => latest.current!;
     return {
+      async onSettleSession(row: SessionRow) {
+        const before = now();
+        const settled = await listActions.settle(row);
+        const after = now();
+        if (!settled || before.selectedKey !== row.key || after.selectedKey !== row.key) return settled;
+        const current = before.items.find((item) => item.kind === "session" && item.key === row.key);
+        if (!current) return settled;
+        const eligible = new Set(after.items.flatMap((item) =>
+          item.kind === "session" && item.variant === "card" ? [item.key] : [],
+        ));
+        const next = nextAfterWrapping(before.items, current, (item) => eligible.has(item.key));
+        const session = next && solus.sessionList.row(next.key);
+        if (session) after.input.onSelectSession(session);
+        return settled;
+      },
       onSelectSession: (row: SessionRow) => {
         const current = now();
         const match = current.contentOnlyKeys.has(row.key) ? current.searchMatches.get(row.key) : undefined;
