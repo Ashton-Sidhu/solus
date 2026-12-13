@@ -52,9 +52,11 @@
 {:else}
   <Button
     type="button"
-    variant={armed ? "default" : "outline"}
+    variant={armed ? "default" : "ghost"}
     size="xs"
-    class="h-7 shrink-0 rounded-full px-2.5 text-workspace-chrome pointer-coarse:tap-area"
+    class="h-7 shrink-0 rounded-full px-2.5 text-workspace-chrome pointer-coarse:tap-area {armed
+      ? ''
+      : 'font-normal text-foreground hover:bg-[var(--wash-1)]'}"
     disabled={submitting}
     onclick={activate}
     onblur={() => (armedHead = null)}

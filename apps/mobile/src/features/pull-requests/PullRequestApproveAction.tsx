@@ -40,6 +40,7 @@ export function PullRequestApproveAction({ screen }: { readonly screen: PullRequ
   return (
     <Button
       size="compact"
+      tone="text"
       label={hasDraft ? gt("Finish review") : gt("Approve")}
       disabled={action.running !== null}
       loading={action.running === "review"}
