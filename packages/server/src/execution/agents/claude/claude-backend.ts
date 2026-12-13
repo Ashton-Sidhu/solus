@@ -573,9 +573,10 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
         revision,
         () => claudePageRevision(resolvedPath),
         async () => {
-          if (companionTurnLimit !== null) {
-            const pages = await loadClaudeHistoryPages(resolvedPath, [companionTurnLimit, turnLimit])
-            const small = pages.get(companionTurnLimit)
+          if (before === undefined && turnLimit > 1) {
+            const limits = companionTurnLimit === null ? [turnLimit] : [companionTurnLimit, turnLimit]
+            const pages = await loadClaudeHistoryPages(resolvedPath, limits, !runningPage)
+            const small = companionTurnLimit === null ? undefined : pages.get(companionTurnLimit)
             const full = pages.get(turnLimit) ?? { messages: [], before: null }
             if (small) {
               companionPage = {

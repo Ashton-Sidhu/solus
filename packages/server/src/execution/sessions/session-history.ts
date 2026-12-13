@@ -107,7 +107,7 @@ export class SessionHistory {
       JSON.stringify(lineage ? [lineage.sessionId] : [provider, sessionId]), segments,
       request.turnLimit, request.before,
       async (segment, turnLimit, before) => {
-        const page = await this.readProviderPage(segment, turnLimit, before, true)
+        const page = await this.readProviderPage(segment, turnLimit, before, before !== undefined || !this.rt.hasRun(sessionId))
         if (!lineage || !segment.sessionId || !page.messages.some((message) => message.forkPointId)) return page
         const messages = page.messages.map((message) => message.forkPointId
           ? { ...message, sourceSessionId: segment.sessionId ?? undefined }

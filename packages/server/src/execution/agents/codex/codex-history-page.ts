@@ -2,9 +2,11 @@ import { z } from 'zod'
 import { historyPageIsFull, historyPageMustCut, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
 import { CODEX_ITEM_PAGE, type CodexItemsListParams, type CodexItemsListResponse } from './codex-history'
 import { codexItemToMessage, completeCodexTurnMessages, toEpochMs, type CodexHistoryItem, type CodexTurnHistory } from './codex-utils'
+import { OpeningHistory } from '../opening-history'
 import { LazyPageByteBudget } from '../jsonl-tail-reader'
 
 const CONCURRENT_TURN_READS = 10
+const OPENING_ITEMS = 32
 
 type ReadItems = (params: CodexItemsListParams) => Promise<CodexItemsListResponse>
 
@@ -16,10 +18,41 @@ const cursorSchema = z.object({
 })
 type Cursor = z.infer<typeof cursorSchema>
 
-interface PageBudget {
-  rows: number
-  bytes: number
-  tracker: LazyPageByteBudget<CodexHistoryItem>
+class PageBudget {
+  private rows = 0
+  private bytes = 0
+  private readonly tracker = new LazyPageByteBudget(estimateCodexItemBytes)
+  private readonly opening?: OpeningHistory
+
+  constructor(turns?: CodexTurnHistory[]) {
+    if (turns?.at(-1)?.status === 'completed' && turns.every(turn => turn.id)) this.opening = new OpeningHistory()
+  }
+
+  get parallelReads(): number {
+    return this.opening && this.rows === 0 ? 1 : CONCURRENT_TURN_READS
+  }
+
+  get itemLimit(): number {
+    return this.opening ? OPENING_ITEMS : CODEX_ITEM_PAGE
+  }
+
+  add(item: CodexHistoryItem, startedAt: number): SessionLoadMessage | null {
+    this.bytes = this.tracker.add(item)
+    const message = codexItemToMessage(item, startedAt)
+    if (message) {
+      this.rows++
+      this.opening?.add(message)
+    }
+    return message
+  }
+
+  mustCut(atPageEnd: boolean): boolean {
+    return historyPageMustCut(this.rows, this.bytes) || (atPageEnd && this.opening?.full(this.rows, this.bytes, true) === true)
+  }
+
+  get full(): boolean {
+    return historyPageIsFull(this.rows, this.bytes) || this.opening?.full(this.rows, this.bytes, true) === true
+  }
 }
 
 function estimateCodexItemBytes(item: CodexHistoryItem): number {
@@ -56,10 +89,10 @@ export function historyPageWholeTurnId(before: string): string | undefined {
   return cursor.skip === undefined ? cursor.turn : undefined
 }
 
-async function readItemPage(threadId: string, turn: CodexTurnHistory, readItems: ReadItems, cursor: string | undefined): Promise<CodexItemsListResponse> {
+async function readItemPage(threadId: string, turn: CodexTurnHistory, readItems: ReadItems, cursor: string | undefined, limit = CODEX_ITEM_PAGE): Promise<CodexItemsListResponse> {
   if (turn.itemsView === 'summary' || turn.itemsView === 'notLoaded') {
     if (!turn.id) throw new Error('Codex history summary has no turn id')
-    return readItems({ threadId, turnId: turn.id, cursor, limit: CODEX_ITEM_PAGE, sortDirection: 'desc' })
+    return readItems({ threadId, turnId: turn.id, cursor, limit, sortDirection: 'desc' })
   }
   return { data: (turn.items ?? []).map((item) => ({ turnId: turn.id ?? '', item })).reverse(), nextCursor: null }
 }
@@ -81,14 +114,10 @@ async function readTurn(
     if (skip > page.data.length || (last !== undefined && page.data[skip - 1]?.item.id !== last)) throw historyChanged()
     for (let entry = skip; entry < page.data.length; entry++) {
       const { item } = page.data[entry]
-      budget.bytes = budget.tracker.add(item)
-      const message = codexItemToMessage(item, startedAt)
-      if (message) {
-        newest.push(message)
-        budget.rows++
-      }
-      const hasOlder = entry + 1 < page.data.length || Boolean(page.nextCursor)
-      if (turn.id && hasOlder && historyPageMustCut(budget.rows, budget.bytes)) {
+      const message = budget.add(item, startedAt)
+      if (message) newest.push(message)
+      const atPageEnd = entry + 1 === page.data.length
+      if (turn.id && (!atPageEnd || page.nextCursor) && budget.mustCut(atPageEnd)) {
         return { messages: newest.reverse(), cut: JSON.stringify({ turn: turn.id, items, skip: entry + 1, last: item.id }) }
       }
     }
@@ -111,7 +140,7 @@ export async function loadCodexHistoryPages(
   if (!sortedLimits.length) return new Map()
   const maxTurnLimit = sortedLimits[sortedLimits.length - 1]!
   const loaded: SessionLoadMessage[][] = []
-  const budget: PageBudget = { rows: 0, bytes: 0, tracker: new LazyPageByteBudget(estimateCodexItemBytes) }
+  const budget = new PageBudget(turns)
   const snapshots = new Map<number, { count: number; before: string | null }>()
   let nextLimitIndex = 0
   let complete = 0
@@ -120,9 +149,9 @@ export async function loadCodexHistoryPages(
   let nextIndex = firstIndex
   const pending: Array<Promise<PromiseSettledResult<CodexItemsListResponse>>> = []
   for (let index = firstIndex; index >= 0; index--) {
-    while (pending.length < CONCURRENT_TURN_READS && nextIndex >= lastIndex) {
+    while (pending.length < budget.parallelReads && nextIndex >= lastIndex) {
       const turn = turns[nextIndex]
-      pending.push(readItemPage(threadId, turn, readItems, undefined).then(
+      pending.push(readItemPage(threadId, turn, readItems, undefined, budget.itemLimit).then(
         (value) => ({ status: 'fulfilled' as const, value }),
         (reason) => ({ status: 'rejected' as const, reason }),
       ))
@@ -134,7 +163,7 @@ export async function loadCodexHistoryPages(
     const { messages, cut } = await readTurn(threadId, turn, readItems, budget, undefined, firstPage.value)
     loaded.push(completeCodexTurnMessages(turn, messages))
     complete++
-    const isFull = historyPageIsFull(budget.rows, budget.bytes)
+    const isFull = budget.full
     while (nextLimitIndex < sortedLimits.length) {
       const limit = sortedLimits[nextLimitIndex]!
       if (!cut && complete < limit && !isFull) break
@@ -157,6 +186,14 @@ export async function loadCodexHistoryPages(
   return pages
 }
 
+function pageStart(turns: CodexTurnHistory[], before?: string) {
+  if (before === undefined) return { firstIndex: turns.length - 1 }
+  const cursor = parseCursor(before)
+  const boundary = turns.findIndex(turn => turn.id === cursor.turn)
+  if (boundary < 0) throw historyChanged()
+  return cursor.skip ? { firstIndex: boundary, cursor } : { firstIndex: boundary - 1 }
+}
+
 export async function loadCodexHistoryPage(
   threadId: string,
   turns: CodexTurnHistory[],
@@ -164,14 +201,15 @@ export async function loadCodexHistoryPage(
   turnLimit: number,
   before?: string,
 ): Promise<ProviderHistoryPage> {
-  const cursor = before === undefined ? undefined : parseCursor(before)
-  const boundary = cursor ? turns.findIndex((turn) => turn.id === cursor.turn) : turns.length
-  if (boundary < 0) throw historyChanged()
-  let resume = cursor?.skip ? cursor : undefined
+  if (before === undefined && turnLimit > 1 && turnLimit <= 5) {
+    const pages = await loadCodexHistoryPages(threadId, turns, readItems, [turnLimit])
+    return pages.get(turnLimit)!
+  }
+  const { firstIndex, cursor } = pageStart(turns, before)
+  let resume = cursor
   const loaded: SessionLoadMessage[][] = []
-  const budget: PageBudget = { rows: 0, bytes: 0, tracker: new LazyPageByteBudget(estimateCodexItemBytes) }
+  const budget = new PageBudget()
   let complete = 0
-  const firstIndex = resume ? boundary : boundary - 1
   const lastIndex = Math.max(0, firstIndex - turnLimit + 1)
   let nextIndex = firstIndex
   const pending: Array<Promise<PromiseSettledResult<CodexItemsListResponse>>> = []
@@ -192,7 +230,7 @@ export async function loadCodexHistoryPage(
     loaded.push(resume ? messages : completeCodexTurnMessages(turn, messages))
     resume = undefined
     if (cut) return { messages: loaded.reverse().flat(), before: cut }
-    if ((++complete >= turnLimit || historyPageIsFull(budget.rows, budget.bytes)) && index > 0) {
+    if ((++complete >= turnLimit || budget.full) && index > 0) {
       return { messages: loaded.reverse().flat(), before: turn.id ? JSON.stringify({ turn: turn.id }) : null }
     }
   }

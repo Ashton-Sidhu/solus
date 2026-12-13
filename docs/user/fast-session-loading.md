@@ -4,12 +4,11 @@ Opening a conversation in Solus uses optimizations across your device, the netwo
 
 ## 1. Open only recent turns first
 
-Opening time does not grow with the total length of a session.
-
-- **Small opening window:** Desktop and web request 5 recent turns when there is no full page in the cache or in progress. This also applies to restored tabs. A warm open can use 10 turns. Mobile normally starts with 5 turns on a cold open and 10 on a warm open. Large iOS sessions can start with 2 turns.
+- **Small opening window.** Desktop and web request up to 5 recent turns when the cache is empty or its index is still loading. This also applies to restored tabs. A saved or prefetched page can supply up to 10 turns. Mobile normally starts with 5 turns on a cold open and 10 on a warm open. Large iOS sessions can start with 2 turns.
+- **Latest reply first.** For a large, finished conversation, the host can send the latest reply and nearby messages first. If a turn is very long, scroll up to load its earlier tool activity and the original prompt.
 - **Scroll-ahead paging:** As you scroll up, Solus loads earlier history in 20-turn pages starting 3 screens before you reach the top, so scrolling does not pause to wait. On mobile, older pages wait for an active drag or momentum scroll to finish before inserting so the list does not jump under your finger.
-- **Bounds on huge turns:** Normal turns arrive whole up to 500 rows or 1 MiB. If a single agent turn grows past 2,000 rows, 4 MiB of output, or 16 MiB of raw transcript reads, Solus splits inside that turn so one massive run cannot freeze the interface.
-- **Read from the end of the file:** For Claude Code and Antigravity sessions, the host reads backwards from the end of the JSONL transcript in growing chunks (from 64 KiB up to 2 MiB) instead of scanning from the beginning. For Codex sessions, the host lists turns newest-first and reads up to 10 turns concurrently in a single wave.
+- **Bounds on older pages.** Solus normally loads whole turns up to 500 rows or 1 MiB. It can split a turn at 2,000 rows, 4 MiB of output, or 16 MiB of raw transcript reads.
+- **Read from the end of the file.** For Claude Code and Antigravity sessions, the host reads backwards from the end of the JSONL transcript in chunks that grow from 64 KiB to 2 MiB. For completed Codex sessions with turn IDs, the host can request the latest 32 items first. If it needs more history, it can read up to 10 turns at a time.
 
 ## 2. Keep payloads small
 

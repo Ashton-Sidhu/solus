@@ -188,7 +188,7 @@ export class SessionLoader {
     if (!serverId) return false
     const api = serverConnections.apiFor(serverId)
     return sessionHistoryReader.hasPrefetched(api, fullRequest)
-      || !!sessionHistoryCache.cacheSource(serverId, fullRequest)
+      || sessionHistoryCache.savedAt(serverId, fullRequest) !== undefined
   }
 
   requestFor(target: SessionLoadTarget, options?: SessionLoadRequestOptions): SessionHistoryPageRequest {

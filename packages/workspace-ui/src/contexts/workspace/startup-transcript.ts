@@ -44,7 +44,7 @@ export class StartupTranscriptCoordinator {
         sessionId: tab.sessionId || tab.agentSessionId,
         projectPath: workingPlace(tab)?.path ?? runDirectoryName(tab),
         provider: tab.provider,
-      }, request => !!sessionHistoryReader.cache.cacheSource(serverId, request), { allowCold: true, replyLayout: true })
+      }, request => sessionHistoryReader.cache.savedAt(serverId, request) !== undefined, { allowCold: true, replyLayout: true })
       return sessionHistoryReader
         .prefetch(api, serverId, pageRequest, { maxAgeMs: 30_000 })
         .then(() => { performance.mark('solus.boot.transcript.received') })
