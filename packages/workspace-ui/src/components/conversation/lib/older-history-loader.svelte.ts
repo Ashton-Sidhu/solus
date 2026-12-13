@@ -14,6 +14,7 @@ interface OlderHistoryLoaderOptions {
 export class OlderHistoryLoader {
   error = $state('')
   loading = $state(false)
+  fillsFromEnd = $state(false)
   private pending = false
 
   constructor(private readonly options: OlderHistoryLoaderOptions) {}
@@ -40,7 +41,8 @@ export class OlderHistoryLoader {
     if (!force && (element.clientHeight === 0 || isPaused() || this.error || !this.nearTop(element))) return
     this.pending = true
     this.error = ''
-    follower()?.hold()
+    if (element.clientHeight > 0 && element.scrollHeight <= element.clientHeight) this.fillsFromEnd = true
+    else follower()?.hold()
     try {
       this.loading = true
       await loadPage()

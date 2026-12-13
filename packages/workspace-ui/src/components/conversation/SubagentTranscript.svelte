@@ -73,7 +73,7 @@
     api: () => (serverId ? serverConnections.apiFor(serverId) : undefined),
   });
   setSessionLinkContext(() => serverId);
-  setHtmlBlockOrigin(() => ({ tabId, linkContext, sideRoom: view.size.wideRoom }));
+  setHtmlBlockOrigin(() => ({ tabId, linkContext, sideRoom: view.size.wideRoom, onFrameMeasured: () => view.followEnd() }));
 
   export function openFind(): void {
     void view.openFind();

@@ -94,6 +94,12 @@ export class TranscriptView {
     })
     $effect(() => () => this.find.destroy())
     $effect(() => {
+      void viewState.virtualizer.revision
+      if (!viewState.position || !options.isVisible() || this.isSettling) return
+      const position = viewState.virtualizer.position()
+      if (position) viewState.position = position
+    })
+    $effect(() => {
       if (!this.find.isOpen) {
         this.find.highlighter.clear()
         return

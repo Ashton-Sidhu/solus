@@ -34,19 +34,19 @@ export class ConversationArrival {
       if (!needsHiddenSettle) {
         const end = Math.max(0, element.scrollHeight - element.clientHeight)
         if (Math.abs(element.scrollTop - end) > 1) follower()?.jump()
-        if (!hasFrameWithoutHeightIn(element)) {
-          this.isAwayFromEnd = false
-          this.pending = false
-          this.options.onSettled()
-          return
+        if (hasFrameWithoutHeightIn(element)) {
+          await Promise.all([this.waitForRowData(), waitForFrameHeightsIn(element, () => cancelled)])
+          if (cancelled) return
+          follower()?.jump()
         }
+      } else {
+        await this.waitForRowData()
+        if (cancelled) return
+        const target = await this.resolveScrollTarget(element, position, () => cancelled)
+        if (cancelled) return
+        if (target) await settleScroll(element, target, () => cancelled)
+        if (target && await waitForFrameHeightsIn(element, () => cancelled)) await settleScroll(element, target, () => cancelled)
       }
-      await this.waitForRowData()
-      if (cancelled) return
-      const target = await this.resolveScrollTarget(element, position, () => cancelled)
-      if (cancelled) return
-      if (target) await settleScroll(element, target, () => cancelled)
-      if (target && await waitForFrameHeightsIn(element, () => cancelled)) await settleScroll(element, target, () => cancelled)
       if (cancelled) return
       this.isAwayFromEnd = !(follower()?.atEnd ?? true)
       this.pending = false

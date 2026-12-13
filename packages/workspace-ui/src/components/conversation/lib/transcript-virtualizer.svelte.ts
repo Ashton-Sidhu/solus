@@ -116,7 +116,7 @@ export class TranscriptVirtualizer {
   }
 
   private desiredRange(scrollTop: number, clientHeight: number): TranscriptRange {
-    const top = this.isOpeningAtEnd
+    const top = this.isOpeningAtEnd || this.followingEnd()
       ? Math.max(0, this.geometry.total - clientHeight)
       : scrollTop + this.pendingShift - this.origin
     const overscan = this.isOpeningAtEnd ? OPENING_OVERSCAN_PX : DEFAULT_OVERSCAN_PX
@@ -137,7 +137,10 @@ export class TranscriptVirtualizer {
 
   rendered(): void {
     if (!this.scroll) return
-    if (this.paintPending) return
+    if (this.paintPending) {
+      if (this.followingEnd()) this.holdAnchor()
+      return
+    }
     const arrived = this.measureNewRows()
     const keysMoved = this.pendingShift !== 0
     this.pendingShift = 0

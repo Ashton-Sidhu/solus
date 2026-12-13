@@ -24,7 +24,6 @@
   import { runHost } from "../../contexts/workspace/run-location";
   import TurnActivityRow from "./TurnActivityRow.svelte";
   import StatusCard from "./StatusCard.svelte";
-  import TurnBody from "./TurnBody.svelte";
   import TurnEndDivider from "./TurnEndDivider.svelte";
   import ToolInputStatus from "./ToolInputStatus.svelte";
   import TurnArtifacts from "./TurnArtifacts.svelte";
@@ -58,7 +57,12 @@
     nextStartedAt?: number | null;
   } = $props();
   const settings = getSettingsContext();
-  const body = $derived(visibleTurnBody(turn, settings.showToolCalls));
+  let hasShownActivity = $state(false);
+  const activity = $derived(visibleTurnBody(turn, settings.showToolCalls));
+  const body = $derived(turn.live || expanded || hasShownActivity ? activity : turn.visibleWhenCollapsed);
+  $effect(() => {
+    if (turn.live || expanded) hasShownActivity = true;
+  });
   const items = $derived([...body, ...turn.tail]);
   const session = getWorkspaceContext();
   const shell = getClientShellContext();
@@ -118,7 +122,7 @@
 {@const working = live && isLastTurn && !isAwaitingInput}
 {@const hasSummaryRow =
   !live &&
-  (body.length > 0 || turn.end?.kind === "failed")}
+  (activity.length > 0 || turn.end?.kind === "failed")}
 {@const relayTurn = isRelayTurn(turn)}
 {#snippet turnContent()}
 {#if settledSetupCard}
@@ -155,45 +159,43 @@
         class:is-open={itemIdx < body.length && !live && expanded}
       >
         {#if hasSummaryRow && itemIdx === body.length}<div class="turn-rule"></div>{/if}
-        <TurnBody visible={!folds || live || expanded}>
-          {#if item.kind === "tool-group"}
-            <ToolGroupItem
-              history={history}
-              tools={item.messages}
-              steps={item.steps}
-              {skipMotion}
-              working={working && itemIdx === body.length - 1}
-              {activityLabel}
-              turnStart={working && providerStartup === undefined ? turnStart : null}
-              backgroundWait={working
-                ? describeBackgroundWait(turn.body)
-                : null}
-            />
-            {#if live}
-              {#each item.messages as tool (tool.id)}
-                {@const liveToolName = mcpAppLiveToolName(tool.toolName)}
-                {#if liveToolName && ownSession}
-                  <McpAppLiveCard
-                    message={tool}
-                    toolName={liveToolName}
-                    sessionId={ownSession.id}
-                    {tabId}
-                    onSend={(text) => session.dispatch.sendMessage(text, undefined, tabId, "queue")}
-                  />
-                {/if}
-              {/each}
-            {/if}
-          {:else if item.kind === "thought"}
-            <ThoughtRow message={item.message} {skipMotion} live={working && itemIdx === body.length - 1} />
-          {:else}
-            {@render transcriptItem(
-              item,
-              skipMotion,
-              undefined,
-              item.kind === "assistant" && item.message.id === replyCards?.replyId ? replyCards.segments : undefined,
-            )}
+        {#if item.kind === "tool-group"}
+          <ToolGroupItem
+            history={history}
+            tools={item.messages}
+            steps={item.steps}
+            {skipMotion}
+            working={working && itemIdx === body.length - 1}
+            {activityLabel}
+            turnStart={working && providerStartup === undefined ? turnStart : null}
+            backgroundWait={working
+              ? describeBackgroundWait(turn.body)
+              : null}
+          />
+          {#if live}
+            {#each item.messages as tool (tool.id)}
+              {@const liveToolName = mcpAppLiveToolName(tool.toolName)}
+              {#if liveToolName && ownSession}
+                <McpAppLiveCard
+                  message={tool}
+                  toolName={liveToolName}
+                  sessionId={ownSession.id}
+                  {tabId}
+                  onSend={(text) => session.dispatch.sendMessage(text, undefined, tabId, "queue")}
+                />
+              {/if}
+            {/each}
           {/if}
-        </TurnBody>
+        {:else if item.kind === "thought"}
+          <ThoughtRow message={item.message} {skipMotion} live={working && itemIdx === body.length - 1} />
+        {:else}
+          {@render transcriptItem(
+            item,
+            skipMotion,
+            undefined,
+            item.kind === "assistant" && item.message.id === replyCards?.replyId ? replyCards.segments : undefined,
+          )}
+        {/if}
       </div>
     {/each}
   </div>

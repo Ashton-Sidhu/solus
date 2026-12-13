@@ -92,7 +92,7 @@
   >
     <div
       bind:this={view.column}
-      class="w-full"
+      class={["w-full", (options.hasOlder() || older.fillsFromEnd) && "flex min-h-full flex-col *:shrink-0 [&>.cv-list]:grow [&>.cv-list]:content-end"]}
       class:opacity-0={isHidden}
       inert={isHidden}
       style="max-width:var(--solus-reading-max);margin-inline:auto;--transcript-gutter:{size.gutter}px;--wide-render-room:{size.wideRoom}px"

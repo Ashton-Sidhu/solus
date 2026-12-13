@@ -182,7 +182,13 @@
       if (isApp) return;
       const parsed = artifactHeightMessageSchema.safeParse(e.data);
       if (!parsed.success || parsed.data.h <= 0) return;
-      contentHeight = Math.max(40, Math.ceil(parsed.data.h));
+      const height = Math.max(40, Math.ceil(parsed.data.h));
+      if (!hasHeight && origin && !expanded && height !== frameHeight) {
+        void tick().then(() => {
+          if (frameEl?.isConnected) origin().onFrameMeasured();
+        });
+      }
+      contentHeight = height;
       hasHeight = true;
       const key = heightKey ?? html;
       if (!expanded && !isWide && frameWidth > 0) {

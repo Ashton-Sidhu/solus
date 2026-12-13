@@ -193,7 +193,7 @@
     serverId: runHost(sess?.run),
     conversationTaskId,
   });
-  setHtmlBlockOrigin(() => ({ tabId, linkContext, sideRoom: view.size.wideRoom }));
+  setHtmlBlockOrigin(() => ({ tabId, linkContext, sideRoom: view.size.wideRoom, onFrameMeasured: () => view.followEnd() }));
   const sessionHostId = $derived(runHost(sess?.run));
   const hostState = $derived(sessionHostId ? serversStore.readinessFor(sessionHostId) : null);
   const isHostAway = $derived(!!hostState?.away);

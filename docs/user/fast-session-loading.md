@@ -73,6 +73,10 @@ Opening a session overlaps independent work and avoids extra round trips.
 
 ## 7. Instant switching and smooth rendering
 
+On desktop and web, a short first page with more history starts above the composer. Earlier messages fill the space above the reply. A short conversation that fits on one page still starts at the top.
+
+Solus loads visible artifact sizes and turn details in parallel. It skips the hidden rows of collapsed activity until you expand the turn. When you scroll up, Solus updates your saved reading position as it measures the rows.
+
 Once messages arrive, the interface keeps switching and rendering lightweight.
 
 - **Mounted recent-tab pool (desktop and web):** Solus keeps the active conversation plus your 3 most recently visited tabs mounted in the background so switching between recent sessions is instantaneous. Older tabs unmount and release older pages while preserving scroll position and expanded items.
