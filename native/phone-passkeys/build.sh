@@ -12,4 +12,5 @@ fi
 printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 --check
 tar -xzf "$archive" -C "$out"
 patch -s -d "$out/$crate" -p1 < native/phone-passkeys/user-handle.patch
+patch -s -d "$out/$crate" -p1 < native/phone-passkeys/extension-io.patch
 cargo build --locked -j 2 --manifest-path native/phone-passkeys/Cargo.toml --target-dir "$out"

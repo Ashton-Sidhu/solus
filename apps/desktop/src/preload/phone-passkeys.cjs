@@ -35,6 +35,14 @@ if (window.top === window && location.protocol === 'https:' && window.isSecureCo
           && names.every(name => name === 'largeBlob' || name === 'prf')
           && (prf === undefined || (prf?.eval?.first != null && Object.keys(prf).every(name => name === 'eval')))
       }
+      const extensionInputs = extensions => {
+        if (!extensions?.largeBlob?.read) return undefined
+        const values = extensions.prf?.eval
+        if (!values) return { readLargeBlob: true }
+        const prf = { first: encode(values.first) }
+        if (values.second !== undefined) prf.second = encode(values.second)
+        return { readLargeBlob: true, prf }
+      }
       const useBrowser = (options, key) => !key || !['optional', 'required', undefined].includes(options.mediation)
         || options.password || options.identity || options.federated || options.digital
         || !supportsPhoneRequest(key.extensions)
@@ -49,6 +57,17 @@ if (window.top === window && location.protocol === 'https:' && window.isSecureCo
         const { PublicKeyCredential, AuthenticatorAssertionResponse, Uint8Array, DOMException } = target
         const original = credentials.get.bind(credentials)
         const decode = value => Uint8Array.fromBase64(value, { alphabet: 'base64url' }).buffer
+
+        const clientExtensions = output => {
+          const results = {}
+          if (output?.blob !== undefined) results.largeBlob = { blob: decode(output.blob) }
+          if (output?.prf) {
+            const values = { first: decode(output.prf.first) }
+            if (output.prf.second !== undefined) values.second = decode(output.prf.second)
+            results.prf = { results: values }
+          }
+          return results
+        }
 
         credentials.get = async function (options) {
           const key = options?.publicKey
@@ -65,6 +84,7 @@ if (window.top === window && location.protocol === 'https:' && window.isSecureCo
             const result = await phone.request({
               rpId: key.rpId ?? location.hostname,
               challenge: encode(key.challenge),
+              extensionInputs: extensionInputs(key.extensions),
               timeout: key.timeout,
               userVerification: key.userVerification ?? 'preferred',
               allowCredentials: (key.allowCredentials ?? []).map(item => ({ type: item.type, id: encode(item.id) })),
@@ -73,7 +93,8 @@ if (window.top === window && location.protocol === 'https:' && window.isSecureCo
             if (page.defaultView !== target) throw new DOMException('The page changed.', 'AbortError')
             if (result === 'browser') return original(options)
             if (!result) throw new DOMException('Phone sign-in was cancelled or unavailable.', 'NotAllowedError')
-            const { rawId, response } = result
+            const { rawId, response, extensionResults } = result
+            const blob = extensionResults?.blob
             const fields = { id: rawId, type: 'public-key', authenticatorAttachment: 'cross-platform' }
             const assertion = Object.create(AuthenticatorAssertionResponse.prototype, {
               clientDataJSON: { value: decode(response.clientDataJSON) },
@@ -87,8 +108,11 @@ if (window.top === window && location.protocol === 'https:' && window.isSecureCo
               rawId: { value: decode(rawId) },
               authenticatorAttachment: { value: fields.authenticatorAttachment },
               response: { value: assertion },
-              getClientExtensionResults: { value: () => ({}) },
-              toJSON: { value: () => ({ ...fields, rawId, response, clientExtensionResults: {} }) },
+              getClientExtensionResults: { value: () => clientExtensions(extensionResults) },
+              toJSON: { value: () => ({
+                ...fields, rawId, response,
+                clientExtensionResults: blob === undefined ? {} : { largeBlob: { blob } },
+              }) },
             })
           } finally {
             if (page.defaultView === target) target.removeEventListener('pagehide', cancel)

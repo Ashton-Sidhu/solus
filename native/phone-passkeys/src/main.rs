@@ -1,10 +1,12 @@
+mod extensions;
+
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use extensions::{ExtensionInputs, ExtensionResults};
 use qrcode::{Color, QrCode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
 use webauthn_authenticator_rs::{
-    AuthenticatorBackendHashedClientData,
     cable::connect_cable_authenticator,
     prelude::{PublicKeyCredential, RequestChallengeResponse, Url},
     types::{CableRequestType, CableState, EnrollSampleStatus},
@@ -14,6 +16,8 @@ use webauthn_authenticator_rs::{
 #[derive(Deserialize)]
 struct Request {
     origin: String,
+    #[serde(default, rename = "extensionInputs")]
+    extension_inputs: ExtensionInputs,
     #[serde(flatten)]
     challenge: RequestChallengeResponse,
 }
@@ -82,7 +86,15 @@ impl UiCallback for Phone {
     }
 }
 
-async fn authenticate(request: Request) -> Option<PublicKeyCredential> {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Assertion {
+    #[serde(flatten)]
+    credential: PublicKeyCredential,
+    extension_results: ExtensionResults,
+}
+
+async fn authenticate(request: Request) -> Option<Assertion> {
     let data = request.client_data()?;
     let options = request.challenge.public_key;
     let rp_hash = Sha256::digest(options.rp_id.as_bytes());
@@ -90,8 +102,12 @@ async fn authenticate(request: Request) -> Option<PublicKeyCredential> {
     let mut phone = connect_cable_authenticator(CableRequestType::GetAssertion, &Phone)
         .await
         .ok()?;
-    let mut assertion = tokio::task::block_in_place(|| {
-        phone.perform_auth(Sha256::digest(&data).to_vec(), options, 60000)
+    let inputs = request
+        .extension_inputs
+        .supported_by(phone.get_info().extensions.as_deref().unwrap_or_default());
+    let extensions = inputs.encode().ok()?;
+    let (mut assertion, outputs) = tokio::task::block_in_place(|| {
+        phone.perform_auth_with_extensions(Sha256::digest(&data).to_vec(), options, extensions)
     })
     .ok()?;
     let auth = &assertion.response.authenticator_data;
@@ -105,7 +121,10 @@ async fn authenticate(request: Request) -> Option<PublicKeyCredential> {
         return None;
     }
     assertion.response.client_data_json = data;
-    Some(assertion)
+    Some(Assertion {
+        credential: assertion,
+        extension_results: inputs.results(outputs)?,
+    })
 }
 
 #[tokio::main(worker_threads = 2)]

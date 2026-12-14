@@ -4,10 +4,17 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { app, BrowserWindow, session, type WebContents, type WebContentsDidStartNavigationEventParams } from 'electron'
 import { z } from 'zod'
+import { createLogger } from '@solus/server/logger'
 import { isBrowserPartition } from './browser-permissions'
 
+const log = createLogger('browser', 'phone-passkeys.ts')
 const binary = z.string().min(1).max(8192).regex(/^[A-Za-z0-9_-]+$/)
+const prfResult = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 const options = z.strictObject({
+  extensionInputs: z.strictObject({
+    readLargeBlob: z.literal(true),
+    prf: z.strictObject({ first: binary, second: binary.optional() }).optional(),
+  }).optional(),
   rpId: z.string().min(1).max(253).regex(/^[a-z0-9.-]+$/),
   challenge: binary,
   timeout: z.number().int().nonnegative().optional(),
@@ -19,6 +26,10 @@ const message = z.union([
   z.object({ connected: z.literal(true) }),
   z.object({ assertion: z.object({
     rawId: binary,
+    extensionResults: z.strictObject({
+      blob: z.string().max(1_398_102).regex(/^[A-Za-z0-9_-]*$/).optional(),
+      prf: z.strictObject({ first: prfResult, second: prfResult.optional() }).optional(),
+    }).optional(),
     response: z.object({
       clientDataJSON: binary.max(16384),
       authenticatorData: binary,
@@ -28,18 +39,28 @@ const message = z.union([
   }) }),
 ])
 
-async function usePhone(helper: string, prompt: BrowserWindow, signal: AbortSignal, origin: string, publicKey: z.infer<typeof options>) {
+async function usePhone(helper: string, prompt: BrowserWindow, signal: AbortSignal, origin: string, request: z.infer<typeof options>) {
+  const { extensionInputs, ...publicKey } = request
   const child = spawn(helper, [], { stdio: ['pipe', 'pipe', 'ignore'], signal })
   const lines = createInterface({ input: child.stdout })
   child.on('error', () => lines.close())
   child.stdin.on('error', () => lines.close())
   const messages = lines[Symbol.asyncIterator]()
-  child.stdin.end(JSON.stringify({ origin, publicKey }))
+  child.stdin.end(JSON.stringify({ origin, publicKey, extensionInputs }))
   try {
     for await (const line of messages) {
       if (signal.aborted) return null
       const event = message.parse(JSON.parse(line))
-      if ('assertion' in event) return event.assertion
+      if ('assertion' in event) {
+        const { extensionResults } = event.assertion
+        log.debug('browser_phone_passkey_extensions', {
+          requestedBlob: !!extensionInputs?.readLargeBlob,
+          returnedBlob: extensionResults?.blob !== undefined,
+          requestedPrf: !!extensionInputs?.prf,
+          returnedPrf: !!extensionResults?.prf,
+        })
+        return event.assertion
+      }
       await prompt.webContents.executeJavaScript('qr' in event
         ? `window.scanPasskey('${event.qr}')`
         : 'window.finishScan(true)')

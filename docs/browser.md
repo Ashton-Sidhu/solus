@@ -156,9 +156,10 @@ is incomplete and has not had a cryptographic security review.
 From the repository root, compile the helper and start a desktop instance
 with a disposable profile. The build script needs Rust, Cargo, curl, shasum,
 tar and patch. It verifies the pinned library archive and applies the
-user handle fix in `build/phone-passkeys`. It leaves the Cargo cache intact.
-Restart Solus after the first installation. When the prompt is already
-enabled, the next sign-in attempt uses the rebuilt helper.
+user handle and extension patches in `build/phone-passkeys`. It leaves the
+Cargo cache intact. Restart the desktop development app after installation
+or a change to the Electron main process. If only the native helper changed,
+the next sign-in attempt uses the rebuilt helper.
 
 ```sh
 sh native/phone-passkeys/build.sh
@@ -182,12 +183,18 @@ use passkeys. Navigation in that frame cancels the prompt. Cross-origin
 frames, registration and automatic suggestions keep the normal browser
 behavior.
 
-Solus offers the phone prompt when a site requests an optional
-`largeBlob.read`, alone or with `prf.eval`. The phone helper receives no
-extension inputs and returns no extension results. Other extension requests,
-including writes, stay with Electron. Select **Use browser** if the site
-needs extension results. A site that requires a browser-created credential
-object can reject sign-in.
+Solus supports a `largeBlob.read` request alone or with `prf.eval`. It
+sends only the extensions the phone advertises. It checks the size of
+the returned data and limits decompression to 1 MiB. The requesting page
+can read the results through `getClientExtensionResults()`. Solus omits
+PRF results from credential JSON. Other extension requests, including
+writes, stay with Electron.
+
+A site can reject sign-in if a required result is missing or if it needs a
+browser-created credential object. After a phone response, the debug event
+`browser_phone_passkey_extensions` in `dev.log` indicates whether Solus
+received a request and a result for each extension. It contains no extension
+values or account identifiers.
 
 The helper passes the account identifier from the phone to the site as
 `userHandle`. This value is distinct from the credential ID. If the site
