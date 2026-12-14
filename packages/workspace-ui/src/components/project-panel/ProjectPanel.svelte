@@ -1,7 +1,6 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from "svelte";
   import {
-    projectsStore,
     getWorkspaceContext,
     getPullRequestsContext,
     getSettingsContext,
@@ -51,17 +50,12 @@
   import { webhooksStore } from "../../contexts/webhooks/webhooks.store.svelte";
   import {
     projectIdOf,
-    isDispatch,
     projectHome,
     projectRoot,
   } from "../../contexts/workspace/run-location";
   import { hasSessionStarted } from "../../lib/sessionUtils";
-  import {
-    memberFoldersOn,
-    gitCardRepositories,
-    gitCardView,
-  } from "./lib/git-repositories";
-  import { useDraftRepositoryReads, useTaskFolderRead } from "./lib/git-repository-reads.svelte";
+  import { gitCardView } from "./lib/git-repositories";
+  import { useGitRepositories } from "./lib/git-repository-reads.svelte";
   import { isUnconfiguredCwd } from "./lib/project-cwd";
   import { getOuterScrollbarContext } from "../layout/lib/outer-scrollbar.context";
   import { comboHint } from "../../lib/keybindings/manifest";
@@ -231,52 +225,12 @@
   $effect(() => {
     if (canShowServers) return serverStore.retainCheckouts(serverCheckoutPaths);
   });
-  const draftProjectId = $derived(
-    !hasStarted ? projectIdOf(panelRun) : null,
-  );
-  useDraftRepositoryReads({
-    get active() {
-      return active && open && gitShown;
-    },
-    get projectId() {
-      return draftProjectId;
-    },
-    projects: projectsStore,
+  const repositories = useGitRepositories({
+    get active() { return active && open && gitShown; },
+    get run() { return panelRun; },
+    get session() { return panelSession; },
   });
-  const taskFolder = useTaskFolderRead({
-    get active() {
-      return active && open && gitShown && hasStarted;
-    },
-    get path() {
-      return gitCwd;
-    },
-    get foldersKey() {
-      return (panelSession?.sessionFolders ?? []).map((folder) => folder.path).join("\n");
-    },
-    read: (root) => session.apiFor(sourceId).taskFolderOf(root),
-  });
-  const gitRepositories = $derived(
-    gitShown && gitCwd
-      ? gitCardRepositories({
-          working: {
-            path: gitCwd,
-            repositoryPath: panelEnvironment.repoRoot,
-            projectPath: isDispatch(panelRun)
-              ? (panelEnvironment.repoRoot ?? gitCwd)
-              : projectRoot(panelRun),
-          },
-          sessionFolders:
-            hasStarted && panelSession ? panelSession.sessionFolders : null,
-          members: draftProjectId
-            ? memberFoldersOn(
-                projectsStore.membersOf(draftProjectId),
-                serverHostId,
-              )
-            : [],
-          taskFolder: taskFolder.current,
-        })
-      : [],
-  );
+  const gitRepositories = $derived(gitShown ? repositories.rows : []);
   const gitCard = $derived(
     gitCardView({
       hiddenItems,

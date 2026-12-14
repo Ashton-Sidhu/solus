@@ -35,6 +35,13 @@ When you open **New project** from the composer, it starts with the host
 selected in **Run on**. Use the same picker to change the machine before
 you create the project.
 
+## Mention a repository
+
+Type `@` and part of a repository name in the composer. The project suggestions
+come from the Git section for this session, including repositories under
+**Show more**. Select a repository to insert its folder path. If the session
+uses a worktree, the link points to that worktree.
+
 ## Model picker
 
 The model picker uses the provider list from the host you choose in **Run on**.

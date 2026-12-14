@@ -1,5 +1,5 @@
 import { hostPathBaseName } from "@solus/contracts/host-path";
-import type { FolderEntry } from "@solus/contracts/types";
+import type { GitRepositoryRow } from "@solus/client-core/git-repositories";
 import type { User } from "@solus/contracts/user";
 import type { IntegrationResource, IntegrationResourceTemplate } from "@solus/contracts/integration-types";
 import type { SlashCommand } from "../../input/slash-commands";
@@ -179,16 +179,16 @@ export function fileMenuItem(path: string, isDir: boolean, directoryPath?: strin
   };
 }
 
-export function projectMenuItem({ folderName, path }: Pick<FolderEntry, "folderName" | "path">): MenuItem {
+export function projectMenuItem({ name, path }: Pick<GitRepositoryRow, "name" | "path">): MenuItem {
   return {
     id: `project:${path}`,
-    title: folderName,
+    title: name,
     meta: path,
     when: "",
     icon: GLYPH.folder,
     mono: false,
     monoMeta: true,
-    token: { kind: "file", path, name: hostPathBaseName(path) || folderName, projectFolder: true },
+    token: { kind: "file", path, name: hostPathBaseName(path) || name, projectFolder: true },
   };
 }
 

@@ -4,7 +4,6 @@ import {
   selectAgents,
   selectIsBusy,
   selectModel,
-  selectProjectRoot,
   selectProvider,
   selectQueueLength,
   selectTitle,
@@ -251,7 +250,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const agents = useConversationMeta(store, selectAgents);
   const title = useConversationMeta(store, selectTitle);
   const projectCwd = useConversationMeta(store, selectWorkingDirectory);
-  const projectRoot = useConversationMeta(store, selectProjectRoot);
   const activeThreadBusy = useConversationMeta(store, selectIsBusy);
   const queueCount = useConversationMeta(store, selectQueueLength);
   const mayUseHost = useListened(solus.connections.changes, () =>
@@ -660,9 +658,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
           ownerKey={composerDraftKey}
           hostId={hostId}
           sessionId={props.isDraft ? null : sessionId}
-          projectCwd={projectCwd}
-          projectRoot={projectRoot}
-          hasSession={!props.isDraft}
+          store={store}
           offersUsageLimits={usageLimitsOffered && draftAttachments.length === 0}
           offersSideChat={props.offersSideChat === true}
           onChangeDraftMessage={onChangeDraftMessage}

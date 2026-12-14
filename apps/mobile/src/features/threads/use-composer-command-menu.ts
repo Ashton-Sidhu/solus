@@ -5,6 +5,9 @@ import {
   formatComposerContextReference,
   threadContextRecord,
 } from "@solus-mobile/features/composer/context-references";
+import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
+import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
+import { selectProjectRoot, selectWorkingDirectory } from "@solus-mobile/features/conversation/meta-answers";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@solus-mobile/lib/client/contracts/composerContext";
@@ -30,7 +33,7 @@ import {
 import { uuidv4 } from "../../lib/uuid";
 import { solus } from "../../runtime";
 import { useDebouncedValue } from "../files/useDebouncedValue";
-import { folderChoices } from "../layout/workspace/host-stores";
+import { useComposerRepositories } from "./use-composer-repositories";
 import type { ComposerCommandItem } from "./ComposerCommandPopover";
 import {
   getComposerDraftSnapshot,
@@ -38,7 +41,7 @@ import {
   setComposerDraftContext,
   useComposerDraftCaret,
 } from "./composer-drafts";
-import { matchFolderItems, matchSessionItems } from "./composer-mention-items";
+import { matchRepositoryItems, matchSessionItems } from "./composer-mention-items";
 import { useComposerPathSearch } from "./composer-path-search";
 
 const NO_ROWS: readonly SessionRow[] = [];
@@ -155,9 +158,7 @@ export function useComposerCommandMenu({
   ownerKey,
   hostId,
   sessionId,
-  projectCwd,
-  projectRoot,
-  hasSession,
+  store,
   offersUsageLimits,
   offersSideChat,
   enabled = true,
@@ -168,9 +169,7 @@ export function useComposerCommandMenu({
   readonly ownerKey: string | null;
   readonly hostId: string;
   readonly sessionId: string | null;
-  readonly projectCwd: string | null;
-  readonly projectRoot: string | null;
-  readonly hasSession: boolean;
+  readonly store: ConversationStore;
   readonly offersUsageLimits: boolean;
   readonly offersSideChat: boolean;
   readonly enabled?: boolean;
@@ -190,9 +189,15 @@ export function useComposerCommandMenu({
   const sessionRows = useListened(solus.sessionList.changes, () =>
     mentions ? solus.sessionList.rows() : NO_ROWS,
   );
-  const folders = useListened(folderChoices.changes, () =>
-    mentions ? folderChoices.choicesOf(hostId) : undefined,
-  );
+  const projectCwd = useConversationMeta(store, selectWorkingDirectory);
+  const projectRoot = useConversationMeta(store, selectProjectRoot);
+  const repositories = useComposerRepositories({
+    store,
+    hostId,
+    sessionId,
+    cwd: mentions && trigger.query.trim() ? projectCwd : null,
+    projectRoot,
+  });
   const setSelection = (next: ComposerEditorSelection, text: string) => {
     if (ownerKey !== null) rememberComposerDraftSelection(ownerKey, text, next);
   };
@@ -200,7 +205,7 @@ export function useComposerCommandMenu({
     environmentId: hostId,
     cwd: mentions ? projectCwd : null,
     threadId: sessionId,
-    isDraft: !hasSession,
+    isDraft: sessionId === null,
     query: mentions ? trigger.query : null,
   });
   const pullRequestList = useComposerPullRequestList(
@@ -253,9 +258,8 @@ export function useComposerCommandMenu({
           now,
           description: gt("Session", { $context: "noun, search result type" }),
         }),
-        ...matchFolderItems({
-          folders: folders ?? [],
-          currentPath: projectRoot,
+        ...matchRepositoryItems({
+          repositories,
           query: trigger.query,
         }),
         ...pathSearch.entries.map((entry) => {

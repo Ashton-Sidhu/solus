@@ -21,9 +21,9 @@
   import { UnifiedAutocompleteController } from "../editor/autocomplete.svelte";
   import { fleetStore } from "../fleet/fleet.store.svelte";
   import type { AutocompleteEditor } from "../editor/autocomplete-editor";
-  import { otherProjects, projectReferenceScope, resolveAutocompleteScope } from "../editor/autocomplete-scope";
+  import { resolveAutocompleteScope } from "../editor/autocomplete-scope";
   import { projectMenuItem } from "../editor/unified-autocomplete/rows";
-  import { foldersStore } from "../../contexts/projects/folders.store.svelte";
+  import { useGitRepositories } from "../project-panel/lib/git-repository-reads.svelte";
   import { createReferenceNavigation } from "../editor/reference-navigation";
 
   import type { ComposerPaste } from "../input/lib/composer-clipboard";
@@ -121,11 +121,6 @@
   const autocompleteScope = $derived(
     resolveAutocompleteScope(session, workingDirectory, tabId, serverId),
   );
-  const projectItems = $derived.by(() => {
-    if (!projectReferenceRun) return [];
-    const { serverId, excludedPaths } = projectReferenceScope(projectReferenceRun);
-    return otherProjects(foldersStore.projectsFor(serverId), excludedPaths).map(projectMenuItem);
-  });
   const referenceNavigation = createReferenceNavigation(session, {
     workingDirectory: () => workingDirectory,
     tabId: () => tabId,
@@ -177,6 +172,13 @@
     planStore,
     getEditor: () => autocompleteEditor,
   });
+
+  const repositories = useGitRepositories({
+    get active() { return ac.open && ac.trigger?.char === "@"; },
+    get run() { return projectReferenceRun; },
+    get session() { return tabId ? session.sessionFor(tabId) : undefined; },
+  });
+  const projectItems = $derived(repositories.rows.map(projectMenuItem));
 
   $effect(() => {
     plainTextEditorEl?.setGhostCompletion(ac.open ? ac.ghost : "");
