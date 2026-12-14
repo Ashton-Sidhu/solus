@@ -234,13 +234,18 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         pendingQuestion.questionId,
         answersForQuestionNote(pendingQuestion, text || fallbackText),
       );
-      if (promptHasMoreThanText(prompt)) {
-        void answered.then((ok) => {
-          if (!ok) return;
-          if (onDispatch) onDispatch(fallbackText, "steer");
-          else session.dispatch.sendMessage(fallbackText, undefined, targetTabId, "steer");
-        });
-      }
+      const sendAttachments = promptHasMoreThanText(prompt);
+      void answered.then((ok) => {
+        if (!ok) {
+          if (!text || prompt.text || getOptions().prompt !== prompt) return;
+          prompt.text = text;
+          composerEl?.setValueAndCursor(text);
+          return;
+        }
+        if (!sendAttachments) return;
+        if (onDispatch) onDispatch(fallbackText, "steer");
+        else session.dispatch.sendMessage(fallbackText, undefined, targetTabId, "steer");
+      });
     } else if (path === "permission-feedback" && feedbackTarget && targetTabId) {
       return sendPermissionFeedback(targetTabId, feedbackTarget, text, options.refocus !== false);
     } else if (onDispatch) {

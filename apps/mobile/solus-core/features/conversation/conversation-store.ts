@@ -247,7 +247,7 @@ export class ConversationStore {
       isCompacting: model.isCompacting,
       goal: this.controller.threadGoal.goal,
       permissions: model.permissions,
-      questions: model.questions,
+      questions: keepSameItems(previous?.questions, this.controller.requestAnswers.visibleQuestions(model.questions)),
       rateLimit: model.rateLimit,
       queued: model.queued,
       optimisticQueued,

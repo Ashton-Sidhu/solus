@@ -50,6 +50,11 @@ export class RequestAnswers {
     return this.states.get(questionId)
   }
 
+  visibleQuestions(questions: readonly PendingQuestion[]): readonly PendingQuestion[] {
+    if (!this.states.size || !questions.length) return questions
+    return questions.filter((question) => this.states.get(question.questionId) !== ANSWERING)
+  }
+
   async run(questionId: string, answer: () => Promise<boolean>, isOpen: () => boolean): Promise<boolean> {
     if (this.states.get(questionId) === ANSWERING) return false
     this.states.set(questionId, ANSWERING)

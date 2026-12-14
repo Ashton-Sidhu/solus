@@ -1,4 +1,12 @@
+<script module lang="ts">
+  import type { QuestionRequest } from "@solus/contracts/types";
+
+  type QState = { selections: string[]; files: File[]; showsContext: boolean };
+  const drafts = new WeakMap<QuestionRequest, { states: Record<string, QState>; index: number }>();
+</script>
+
 <script lang="ts">
+  import { untrack } from "svelte";
   import { on } from "svelte/events";
   import { getOwnerWindow } from "../../lib/owner-window";
   import { localApi } from "@solus/client-core/local-api";
@@ -25,7 +33,7 @@
     optionLabelParts,
   } from "./lib/interrupt";
   import { formatAnswer, isVerbatimPreview, previewMarkdown, questionKey, questionParts, questionTakesAttachments } from "@solus/contracts/question-answer";
-  import { AGENT_LABELS, requestExpiryText, type AgentId, type QuestionRequest, type QuestionItem } from "@solus/contracts/types";
+  import { AGENT_LABELS, requestExpiryText, type AgentId, type QuestionItem } from "@solus/contracts/types";
   import { liveActivityClock } from "../../lib/shared-clock";
   import { conversationIsVisible } from "./lib/conversation-visibility";
   import { presenceStore } from "../../contexts/presence/presence.store.svelte";
@@ -70,8 +78,6 @@
     `${request.serverName ?? othersTurn ?? (agentName === "the agent" ? "The agent" : agentName)} asks${request.responseMode === "message" ? " · turn continues" : ""}`,
   );
 
-  type QState = { selections: string[]; files: File[]; showsContext: boolean };
-
   let states = $state<Record<string, QState>>({});
   let currentIndex = $state(0);
   let responded = $state(false);
@@ -86,8 +92,9 @@
   const requestId = $derived(request.questionId);
   $effect(() => {
     void requestId;
-    states = {};
-    currentIndex = 0;
+    const draft = untrack(() => drafts.get(request));
+    states = draft?.states ?? {};
+    currentIndex = draft?.index ?? 0;
     responded = false;
     isUploading = false;
     attachmentError = "";
@@ -268,6 +275,7 @@
   }
 
   function sendAnswers(answers: Record<string, string>) {
+    if (!respond) drafts.set(request, { states, index: currentIndex });
     const result = respond
       ? respond(request.questionId, answers)
       : session.controls.respondQuestion(tabId, request.questionId, answers);

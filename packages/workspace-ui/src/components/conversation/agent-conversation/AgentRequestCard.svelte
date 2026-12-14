@@ -2,6 +2,7 @@
   import type { AgentConversationRef } from "@solus/contracts/types";
   import { planKey } from "@solus/contracts/types";
   import type { ExchangeRequest } from "@solus/contracts/session-exchange";
+  import { visibleQuestions } from "../../../contexts/workspace/question-submissions";
   import { getWorkspaceContext } from "../../../contexts";
   import PlanMessageItem from "../../plan/PlanMessageItem.svelte";
   import PermissionCard from "../PermissionCard.svelte";
@@ -26,7 +27,7 @@
   const ctx = $derived(session.ctxFor(tabId));
   const sess = $derived(session.sessionFor(tabId));
   const shortcuts = $derived(
-    !sess?.questionQueue.length && !sess?.permissionQueue.length,
+    !sess || (!visibleQuestions(sess).length && !sess.permissionQueue.length),
   );
 
   function answerRefused(error: unknown): false {

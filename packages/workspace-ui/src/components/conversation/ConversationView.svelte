@@ -24,6 +24,7 @@
   } from "../../contexts";
   import { useKeybinding } from "../../lib/keybindings/use-keybinding.svelte";
   import PermissionCard from "./PermissionCard.svelte";
+  import { visibleQuestions } from "../../contexts/workspace/question-submissions";
   import QuestionCard from "./QuestionCard.svelte";
   import ChildRequestSlot from "./agent-conversation/ChildRequestSlot.svelte";
   import SecretRequestCard from "./SecretRequestCard.svelte";
@@ -118,6 +119,8 @@
 
   const tab = $derived(session.tabs[tabId]);
   const sess = $derived(session.sessionFor(tabId));
+  const questions = $derived(sess ? visibleQuestions(sess) : []);
+  const question = $derived(questions[0]);
   const execution = $derived(sess ? session.sessions.executionFor(runHost(sess.run), sess.id) : undefined);
   const displayedStatus = $derived(execution ? sessionExecutionStatus(execution) : sess?.status);
   const hostStarter = $derived(hostStarterOf(sess?.startedBy));
@@ -321,7 +324,7 @@
     void sess?.permissionQueue.length;
     void sess?.outboundPrompts?.length;
     void childRequestCount;
-    const questionCount = sess?.questionQueue?.length ?? 0;
+    const questionCount = questions.length;
     const questionMounted = previousQuestionCount === 0 && questionCount > 0;
     previousQuestionCount = questionCount;
     if (!hasMountedScrollTrigger) {
@@ -567,36 +570,22 @@
           />
         {/if}
 
-        {#if sess.questionQueue.length > 0}
-          <div>
-          {#if sess.questionQueue[0].kind === "secret"}
-            {#key sess.questionQueue[0].questionId}
-              <SecretRequestCard tabId={tab.id} request={sess.questionQueue[0]} />
-            {/key}
-          {:else if sess.questionQueue[0].kind === "host-link"}
-            {#key sess.questionQueue[0].questionId}
-              <AddMachineCard tabId={tab.id} request={sess.questionQueue[0]} />
-            {/key}
-          {:else if sess.questionQueue[0].kind === "host-providers" && sess.questionQueue[0].hostProviders}
-            {#key sess.questionQueue[0].questionId}
-              <HostProvidersCard tabId={tab.id} request={sess.questionQueue[0]} ask={sess.questionQueue[0].hostProviders} />
-            {/key}
-          {:else if sess.questionQueue[0].kind === "continue-host" && sess.questionQueue[0].continueHost}
-            {#key sess.questionQueue[0].questionId}
-              <ContinueHostCard tabId={tab.id} request={sess.questionQueue[0]} ask={sess.questionQueue[0].continueHost} />
-            {/key}
-          {:else if sess.questionQueue[0].kind === "cloud-machine" && sess.questionQueue[0].cloudMachine}
-            {#key sess.questionQueue[0].questionId}
-              <CloudMachineCard tabId={tab.id} request={sess.questionQueue[0]} ask={sess.questionQueue[0].cloudMachine} />
-            {/key}
-          {:else}
-            <QuestionCard
-              tabId={tab.id}
-              request={sess.questionQueue[0]}
-              provider={sess.run.provider}
-            />
-          {/if}
-          </div>
+        {#if question}
+          {#key question.questionId}
+            {#if question.kind === "secret"}
+              <SecretRequestCard tabId={tab.id} request={question} />
+            {:else if question.kind === "host-link"}
+              <AddMachineCard tabId={tab.id} request={question} />
+            {:else if question.kind === "host-providers" && question.hostProviders}
+              <HostProvidersCard tabId={tab.id} request={question} ask={question.hostProviders} />
+            {:else if question.kind === "continue-host" && question.continueHost}
+              <ContinueHostCard tabId={tab.id} request={question} ask={question.continueHost} />
+            {:else if question.kind === "cloud-machine" && question.cloudMachine}
+              <CloudMachineCard tabId={tab.id} request={question} ask={question.cloudMachine} />
+            {:else}
+              <QuestionCard tabId={tab.id} request={question} provider={sess.run.provider} />
+            {/if}
+          {/key}
         {:else if sess.permissionQueue.length === 0}
           <ChildRequestSlot tabId={tab.id} requests={childAsks} />
         {/if}

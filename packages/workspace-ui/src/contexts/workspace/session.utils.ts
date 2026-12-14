@@ -1,3 +1,4 @@
+import { visibleQuestions } from './question-submissions'
 import type { AgentId, Attachment, Message, NormalizedEvent, PromptImageRef, PermissionRequest, PermissionOption, QuestionRequest, RequestExpiry, RuntimeSessionInfo, TodoItem, SessionProgress, Session, SessionMeta, DiffComment, PlanComment } from '@solus/contracts/types'
 import { solusAgentToolName } from '@solus/contracts/agent-tools'
 import { formatReviewComment } from '@solus/contracts/review-comment'
@@ -69,7 +70,8 @@ const RUNNING_TOOL_SCAN_DEPTH = 250
 
 export function computeCurrentActivity(session: Session): string {
   if (session.permissionQueue[0] && !session.permissionQueue[0].expired) return `Waiting for permission: ${session.permissionQueue[0].toolTitle}`
-  if (session.questionQueue[0] && !session.questionQueue[0].expired) return 'Waiting for your input...'
+  const question = visibleQuestions(session)[0]
+  if (question && !question.expired) return 'Waiting for your input...'
   if (session.isStreamingText) return 'Writing...'
   const scanFloor = Math.max(0, session.messages.length - RUNNING_TOOL_SCAN_DEPTH)
   for (let i = session.messages.length - 1; i >= scanFloor; i--) {
@@ -131,7 +133,7 @@ export function expireRequest(session: Session, questionId: string, expiry: Requ
   const permission = session.permissionQueue.find((request) => request.questionId === questionId)
   if (permission) permission.expired = expiry
   const question = session.questionQueue.find((request) => request.questionId === questionId)
-  if (question && question.responseMode !== 'message') question.expired = expiry
+  if (question && (expiry === 'closed' || question.responseMode !== 'message')) question.expired = expiry
 }
 
 export function dropExpiredRequests(session: Session): void {
@@ -164,7 +166,7 @@ export function recoverQuestionRemarks(session: Session, request: QuestionReques
 
 export function hasAnswerableRequest(session: Session): boolean {
   return session.permissionQueue.some((request) => !request.expired)
-    || session.questionQueue.some((request) => !request.expired)
+    || visibleQuestions(session).some((request) => !request.expired)
 }
 
 export function progressFromTodos(todos: TodoItem[]): SessionProgress {

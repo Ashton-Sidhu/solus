@@ -880,11 +880,18 @@ export class TranscriptModel {
     this.append({ kind: 'user', sender: event.sender, promptDelivery: event.delivery, ...(event.author && { author: event.author }), ...(event.suggestedBy && { suggestedBy: event.suggestedBy }), via: event.via, id: event.clientPromptId ?? this.mintId('u'), text, delivery: 'sent', error: null, attachments })
   }
 
+  removeQuestion(questionId: string): void {
+    const remaining = this.questions.filter((question) => question.questionId !== questionId)
+    if (remaining.length === this.questions.length) return
+    this.setQuestions(remaining)
+    this.metaChanged = true
+  }
+
   private resolveRequest(questionId: string, decision?: PermissionDecision): void {
-    const before = this.permissions.length + this.questions.length
+    const before = this.permissions.length
     this.permissions = this.permissions.filter((request) => request.questionId !== questionId)
-    this.setQuestions(this.questions.filter((question) => question.questionId !== questionId))
-    if (this.permissions.length + this.questions.length !== before) this.metaChanged = true
+    if (this.permissions.length !== before) this.metaChanged = true
+    this.removeQuestion(questionId)
     for (const [id, item] of this.items) {
       if (item.kind !== 'plan' || item.questionId !== questionId || item.decision !== 'pending') continue
       this.replace({ ...item, decision: decision === 'denied' ? 'rejected' : 'accepted' }, id)
@@ -894,7 +901,7 @@ export class TranscriptModel {
   expireRequest(questionId: string, expiry: RequestExpiry): void {
     const permissions = this.permissions.map((request) => request.questionId === questionId ? { ...request, expired: expiry } : request)
     const questions = this.questions.map((question) =>
-      question.questionId === questionId && question.responseMode !== 'message' ? { ...question, expired: expiry } : question)
+      question.questionId === questionId && (expiry === 'closed' || question.responseMode !== 'message') ? { ...question, expired: expiry } : question)
     if (permissions.some((request, index) => request !== this.permissions[index])
       || questions.some((question, index) => question !== this.questions[index])) this.metaChanged = true
     this.permissions = permissions

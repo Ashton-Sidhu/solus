@@ -1617,9 +1617,16 @@ export class ConversationController {
     if (!this.mayApprove || !question || question.expired || this.requestWaitsOn(question)) return Promise.resolve(false)
     const isOpen = () => this.model.questions.some((request) => request.questionId === questionId && !request.expired)
     return this.requestAnswers.run(questionId, async () => {
+      this.flush(true)
       const answered = await answers()
       return isOpen() && this.answerQuestion(questionId, answered)
-    }, isOpen)
+    }, isOpen).then((sent) => {
+      if (isOpen()) {
+        if (sent) this.model.removeQuestion(questionId)
+        this.flush(true)
+      }
+      return sent
+    })
   }
 
   async answerPermission(questionId: string, optionId: string, feedback?: string): Promise<boolean> {

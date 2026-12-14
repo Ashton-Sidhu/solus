@@ -10,7 +10,7 @@ When you complete the session you are reading, Solus opens the next active sessi
 
 When a reply finishes, a check mark appears in the session list. If you are reading the latest reply in the focused conversation, Solus marks it as read and clears the check mark after one second. If you leave before that second ends, the reply stays unread. If you are reading earlier messages, select the down arrow to jump to the end.
 
-A failure stays visible until you select **Dismiss error** or start another turn. If you are reading earlier messages, select the down arrow to reach the error. A question, approval request, or rate limit stays visible until it ends. Solus skips the completion alert for a snoozed session or a reply you read during the five-second notification delay.
+A failure stays visible until you select **Dismiss error** or start another turn. If you are reading earlier messages, select the down arrow to reach the error. An approval request or rate limit stays visible until it ends. Solus skips the completion alert for a snoozed session or a reply you read during the five-second notification delay.
 
 Completing a session also completes the sessions it started, including their children. This applies across hosts and with closed tabs. If a child host is unavailable, reconnect it and try again. The parent stays active until the child updates succeed.
 
@@ -50,6 +50,10 @@ you reset its session.
 Open a subagent card to see its commands and replies while it runs. The pane shows them in the same layout as the main conversation. It also has the same find bar, jump to end, message rail, and automatic load of earlier activity. Their shortcuts act on the pane while the pane has focus. If the subagent starts agents of its own, their cards open in the same way. This includes Claude skills that use `context: fork`. The final report stays with the card when you reopen the session.
 
 Child sessions finish without a notification sound.
+
+## Answer a question
+
+When you submit an answer, Solus closes the question card and shows the next question, if there is one. You can keep typing while the host processes your answer. If delivery fails and the question is still open, the card returns with your selections and text. The transcript shows the answer after the host confirms it.
 
 ## Let an agent answer a question
 

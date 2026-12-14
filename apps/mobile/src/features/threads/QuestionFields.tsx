@@ -76,15 +76,15 @@ function QuestionText(props: {
   );
 }
 
-export function useQuestionDrafts(questionId: string) {
+export function useQuestionDrafts(questionId: string, initial = NO_DRAFTS) {
   const [held, setHeld] = useState<{
     readonly questionId: string;
     readonly drafts: Readonly<Record<string, QuestionDraft>>;
-  }>({ questionId, drafts: NO_DRAFTS });
-  const drafts = held.questionId === questionId ? held.drafts : NO_DRAFTS;
+  }>({ questionId, drafts: initial });
+  const drafts = held.questionId === questionId ? held.drafts : initial;
   const changeDraft = (itemId: string, change: (draft: QuestionDraft) => QuestionDraft) =>
     setHeld((current) => {
-      const currentDrafts = current.questionId === questionId ? current.drafts : NO_DRAFTS;
+      const currentDrafts = current.questionId === questionId ? current.drafts : initial;
       return {
         questionId,
         drafts: { ...currentDrafts, [itemId]: change(questionDraft(currentDrafts, itemId)) },

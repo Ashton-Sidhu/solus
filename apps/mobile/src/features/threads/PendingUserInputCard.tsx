@@ -34,6 +34,7 @@ import {
   questionAnswers,
   questionItemId,
   type QuestionAttachmentState,
+  type QuestionDraft,
 } from "./session-requests";
 
 export interface PendingUserInputCardProps {
@@ -50,6 +51,7 @@ export interface PendingUserInputCardProps {
   readonly onInputFocusChange?: (focused: boolean) => void;
 }
 
+const submittedDrafts = new WeakMap<PendingQuestion, Readonly<Record<string, QuestionDraft>>>();
 const NO_ATTACHMENTS: QuestionAttachmentState = { count: 0, isBlocked: false };
 const noSubscription = () => () => {};
 
@@ -134,7 +136,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const mayApprove = useListened(store.meta, () => controller.mayApprove);
   const isHostOnline = useIsHostOnline(hostId);
   const attachments = useQuestionAttachments(store, question);
-  const { drafts, changeDraft } = useQuestionDrafts(question.questionId);
+  const { drafts, changeDraft } = useQuestionDrafts(question.questionId, submittedDrafts.get(question));
   const questionCount = question.questions.length;
   const isAnswering = answer?.phase === "answering";
   const isDismissible = question.responseMode === "message";
@@ -144,6 +146,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const respond = (dismiss: boolean) => {
     if (responseDisabled || (dismiss ? !isDismissible : !isReady)) return;
     if (!dismiss && attachments.isPreparing()) return;
+    submittedDrafts.set(question, drafts);
     void controller
       .respondToQuestion(question.questionId, async () =>
         dismiss ? {} : questionAnswers(question, drafts, await attachments.upload()),

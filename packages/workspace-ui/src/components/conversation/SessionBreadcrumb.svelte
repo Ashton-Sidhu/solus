@@ -21,6 +21,7 @@
   } from "@lucide/svelte";
   import { projectsStore, getWorkspaceContext, getSessionSidebarStore, groupKeyFor, hosts, type ProjectRef } from "../../contexts";
   import { frameChrome } from "../layout/frame-chrome.store.svelte";
+  import { visibleQuestions } from "../../contexts/workspace/question-submissions";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { comboHint } from "../../lib/keybindings/manifest";
   import {
@@ -173,7 +174,7 @@
   const currentNeeds = $derived(
     needsLabel(
       bandSession?.permissionQueue[0]?.turnAuthor ??
-        bandSession?.questionQueue[0]?.turnAuthor,
+        (bandSession ? visibleQuestions(bandSession)[0]?.turnAuthor : undefined),
       presenceStore.currentUserId(session.serverIdFor(tabId)),
     ),
   );

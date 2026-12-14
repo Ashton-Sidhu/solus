@@ -4,6 +4,7 @@ import { toasts } from '../../lib/toasts'
 import type { WorkspaceContext } from './workspace.context.svelte'
 import { rpcErrorCode } from '@solus/client-core/rpc-error'
 import { REQUEST_NOT_ANSWERABLE_CODE, requestExpiryText } from '@solus/contracts/types'
+import { beginQuestionSubmission } from './question-submissions'
 import { expireRequest } from './session.utils'
 import { chooseStart } from './run-location'
 import { mayWorkLocallyDuringSetup } from '@solus/contracts/setup-card'
@@ -80,24 +81,30 @@ export class SessionControls {
   }
 
   async respondQuestion(tabId: string, questionId: string, answers: Record<string, string>): Promise<boolean> {
-    const ctx = this.workspace.ctxFor(tabId)
-    let answered: boolean
-    try {
-      answered = await this.workspace.apiFor(tabId).respondQuestion(ctx, ctx.session.sessionId, questionId, answers)
-    } catch (error) {
-      this.refuseAnswer(tabId, questionId, error)
-      return false
-    }
-    if (!answered) {
-      toasts.error("You can't answer this question")
-      return false
-    }
     const session = this.workspace.sessionFor(tabId)
-    if (!session) return true
-    const idx = session.questionQueue.findIndex((q) => q.questionId === questionId)
-    if (idx !== -1) session.questionQueue.splice(idx, 1)
-    requestInputFocus({ tabId })
-    return true
+    const question = session?.questionQueue.find((request) => request.questionId === questionId)
+    if (!session || !question || question.expired) return false
+    const ctx = this.workspace.ctxFor(tabId)
+    const standard = !question.kind || question.kind === 'standard'
+    const finish = standard ? beginQuestionSubmission(session, questionId) : undefined
+    if (finish === null) return false
+    try {
+      if (standard) requestInputFocus({ tabId })
+      const answered = await this.workspace.apiFor(tabId).respondQuestion(ctx, ctx.session.sessionId, questionId, answers)
+      if (!answered) {
+        toasts.error("You can't answer this question")
+        return false
+      }
+      const idx = session.questionQueue.findIndex((q) => q.questionId === questionId)
+      if (idx !== -1) session.questionQueue.splice(idx, 1)
+      if (!standard && session === this.workspace.sessionFor(tabId)) requestInputFocus({ tabId })
+      return true
+    } catch (error) {
+      if (session === this.workspace.sessionFor(tabId)) this.refuseAnswer(tabId, questionId, error)
+      return false
+    } finally {
+      finish?.()
+    }
   }
 
   private refuseAnswer(tabId: string, questionId: string, error: unknown): void {
