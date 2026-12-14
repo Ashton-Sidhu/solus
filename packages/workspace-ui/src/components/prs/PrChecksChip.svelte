@@ -104,7 +104,7 @@
           ? "text-(--solus-art-negative)"
           : "text-muted-foreground"}
   <span
-    class="inline-flex shrink-0"
+    class="inline-flex {glyph ? 'min-w-0' : 'shrink-0'}"
     role="none"
     onclick={(event) => event.stopPropagation()}
     onkeydown={(event) => {
@@ -125,12 +125,12 @@
               {...props}
               role="button"
               tabindex="0"
-              class="flex cursor-pointer items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_45%,transparent)]"
+              class="flex min-w-0 cursor-pointer items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_45%,transparent)]"
               aria-label={`${glyph.label}, open checks`}
-              title="Open checks"
+              title={glyph.label}
             >
-              <glyph.icon size={13} class={PR_CHECKS_TONE[rowChecks.state]} aria-hidden="true" />
-              <span class="whitespace-nowrap">{glyph.label}</span>
+              <glyph.icon size={13} class={`shrink-0 ${PR_CHECKS_TONE[rowChecks.state]}`} aria-hidden="true" />
+              <span class="truncate">{glyph.label}</span>
             </span>
           {:else}
             <Button

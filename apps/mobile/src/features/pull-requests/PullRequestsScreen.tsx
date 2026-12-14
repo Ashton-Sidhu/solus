@@ -214,6 +214,7 @@ export function PullRequestsScreen(
   const connectedTargets = hostIds.filter((hostId) => connectedHostIds.has(hostId));
   const { actions, select, busyKey } = usePullRequestListActions(writableHostIds);
   const paneRole = usePaneRole();
+  const [showRowDetails, setShowRowDetails] = useState(false);
   const sidebar = props.sidebar === true || (primaryColumn !== null && paneRole === "sidebar");
   const selectedKey = props.selectedPullRequestKey ?? primaryColumn?.selectedPullRequestKey;
   const entries = result.shownRows;
@@ -301,16 +302,20 @@ export function PullRequestsScreen(
       busy={busyKey === rowKey(item)}
       selected={selectedKey === rowKey(item)}
       sidebar={sidebar}
+      showDetails={showRowDetails}
     />
   );
   const list = (
-    <View className={sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
+    <View
+      className={sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}
+      onLayout={({ nativeEvent }) => setShowRowDetails(nativeEvent.layout.width >= 540)}
+    >
       <LegendList
         ref={listRef}
         data={entries}
-        extraData={`${selectedKey}:${busyKey}`}
+        extraData={`${selectedKey}:${busyKey}:${showRowDetails}`}
         keyExtractor={rowKey}
-        estimatedItemSize={88}
+        estimatedItemSize={65}
         drawDistance={1_000}
         maintainVisibleContentPosition={maintainVisiblePosition}
         onEndReached={() => void result.loadMore()}

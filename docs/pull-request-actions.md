@@ -8,6 +8,8 @@ The shortcut requires an open pull request from another author, permission to ap
 
 ## Read the pull request list
 
+The first line shows the title and the number of added and deleted lines. The second line shows the pull request number, repository, status, and time since the last update. Narrow lists hide the author and labels. Open the pull request to see those details.
+
 Each open row shows one status. Failing checks come first, then conflicts with the base branch, requested changes, draft status, a request for your review, running checks, and a required review. The row can also show a merge queue entry, an out-of-date branch, or a blocked merge.
 
 **Ready to merge** means the host reports that the branch can merge, reviews are approved, and checks passed. **Approved** or **Checks passing** alone confirms only that part. On desktop and web, select a checks status or **Ready to merge** to inspect the checks. Open the pull request on any device to see all checks and reviews.

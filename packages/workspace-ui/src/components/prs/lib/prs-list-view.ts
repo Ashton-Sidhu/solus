@@ -35,6 +35,7 @@ export interface PrRowSpec extends ListRowSpec {
   conflictLabel: string | null
   readiness: PrStatusGlyph | ListChecksSpec | null
   repo: string
+  repoName: string
   project: string | null
   labels: PrRowLabel[]
   moreLabels: number
@@ -43,7 +44,6 @@ export interface PrRowSpec extends ListRowSpec {
 }
 
 export const PR_LIST_ROW_HEIGHT = 62
-export const PR_LIST_SPLIT_ROW_HEIGHT = 76
 
 export const PR_LIST_LOAD_CAP = 500
 
@@ -215,6 +215,7 @@ export function prRow(
     conflictLabel,
     readiness: rowReadiness(pr, ctx, conflictLabel),
     repo: `${pr.baseRepo.owner}/${pr.baseRepo.repo}`,
+    repoName: pr.baseRepo.repo,
     project,
     ...rowLabels(pr),
     updated: relativeTime(pr.updatedAt, now),

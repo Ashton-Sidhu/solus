@@ -870,7 +870,6 @@
           <PrListBody
             items={virtualItems}
             height={contentHeight}
-            split={splitList}
             activeKey={activeVirtualKey}
             bind:scrollTop={listView.scrollTop}
             {selectedKey}

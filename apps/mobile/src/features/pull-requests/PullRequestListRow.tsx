@@ -42,6 +42,26 @@ export function ListRowLabel(props: {
   );
 }
 
+function RowDetails({ pr, textClassName }: {
+  readonly pr: PullRequestRow["pr"];
+  readonly textClassName: string;
+}) {
+  return (
+    <>
+      <PullRequestAvatar
+        actor={pr.author ? { login: pr.author, avatarUrl: pr.authorAvatarUrl } : null}
+        size={16}
+      />
+      {pr.labels.slice(0, 2).map((label) => (
+        <ListRowLabel key={label.name} label={label} textClassName={textClassName} />
+      ))}
+      {pr.labels.length > 2 ? (
+        <Text className={cn("shrink-0 text-2xs", textClassName)}>+{pr.labels.length - 2}</Text>
+      ) : null}
+    </>
+  );
+}
+
 function rowColors(selected: boolean, sidebar: boolean) {
   if (selected) {
     return {
@@ -65,6 +85,7 @@ export const PullRequestListRow = memo(
     readonly onSelect: (item: PullRequestRow) => void;
     readonly selected: boolean;
     readonly sidebar: boolean;
+    readonly showDetails: boolean;
     readonly busy: boolean;
     readonly getActions: (item: PullRequestRow) => MenuProps["actions"];
     readonly onAction: (item: PullRequestRow, action: string) => void;
@@ -90,6 +111,7 @@ export const PullRequestListRow = memo(
             accessibilityState={{ selected: props.selected, busy: props.busy }}
             accessibilityLabel={[
               gt("Pull request {number}", { number: pr.number }),
+              repository,
               pr.title,
               status.label,
               readiness !== status.label ? readiness : null,
@@ -125,40 +147,12 @@ export const PullRequestListRow = memo(
               )}
             >
               <View className="flex-row items-center gap-1.5">
-                <PullRequestAvatar
-                  actor={pr.author ? { login: pr.author, avatarUrl: pr.authorAvatarUrl } : null}
-                  size={16}
-                />
-                <Text className={cn("min-w-0 flex-1 text-xs", mutedForeground)} numberOfLines={1}>
-                  {repository} <Text className={tertiaryForeground}>#{pr.number}</Text>
+                <Text
+                  className={cn("min-w-0 flex-1 text-base leading-5 font-t3-medium", foreground)}
+                  numberOfLines={1}
+                >
+                  {pr.title}
                 </Text>
-                <Text className={cn("text-2xs tabular-nums", tertiaryForeground)}>
-                  <RelativeTime timestamp={pr.updatedAt} />
-                </Text>
-              </View>
-              <Text
-                className={cn("text-base leading-5 font-t3-medium", foreground)}
-                numberOfLines={2}
-                ellipsizeMode="tail"
-              >
-                {pr.title}
-              </Text>
-              <View className="flex-row items-center gap-1.5">
-                <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
-                  {readiness ? (
-                    <Text className={cn("max-w-full text-xs", mutedForeground)} numberOfLines={1}>
-                      {readiness}
-                    </Text>
-                  ) : null}
-                  {pr.labels.slice(0, 2).map((label) => (
-                    <ListRowLabel key={label.name} label={label} textClassName={mutedForeground} />
-                  ))}
-                  {pr.labels.length > 2 ? (
-                    <Text className={cn("shrink-0 text-2xs", tertiaryForeground)}>
-                      +{pr.labels.length - 2}
-                    </Text>
-                  ) : null}
-                </View>
                 {pr.additions || pr.deletions ? (
                   <PullRequestDiffStats
                     additions={pr.additions}
@@ -166,6 +160,27 @@ export const PullRequestListRow = memo(
                     compact
                   />
                 ) : null}
+              </View>
+              <View className="min-h-5 flex-row items-center gap-2">
+                <View className="min-w-0 flex-1 flex-row items-center gap-1.5 overflow-hidden">
+                  <Text className={cn("shrink-0 text-xs tabular-nums", tertiaryForeground)} numberOfLines={1}>
+                    #{pr.number}
+                  </Text>
+                  <Text className={cn("shrink text-xs", mutedForeground)} numberOfLines={1}>
+                    {props.showDetails ? repository : pr.baseRepo.repo}
+                  </Text>
+                  {props.showDetails ? (
+                    <RowDetails pr={pr} textClassName={mutedForeground} />
+                  ) : null}
+                </View>
+                {readiness ? (
+                  <Text className={cn("max-w-[55%] text-xs", mutedForeground)} numberOfLines={1}>
+                    {readiness}
+                  </Text>
+                ) : null}
+                <Text className={cn("shrink-0 text-2xs tabular-nums", tertiaryForeground)} numberOfLines={1}>
+                  <RelativeTime timestamp={pr.updatedAt} />
+                </Text>
               </View>
             </View>
           </Pressable>
@@ -177,6 +192,7 @@ export const PullRequestListRow = memo(
     previous.item === next.item &&
     previous.selected === next.selected &&
     previous.sidebar === next.sidebar &&
+    previous.showDetails === next.showDetails &&
     previous.busy === next.busy &&
     previous.onSelect === next.onSelect &&
     previous.onAction === next.onAction &&

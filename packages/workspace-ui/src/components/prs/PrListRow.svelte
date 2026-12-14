@@ -6,7 +6,7 @@
   import { compactCount } from "../ui/list-page/list-page";
   import LabelChip from "../ui/labels/LabelChip.svelte";
   import PrChecksChip from "./PrChecksChip.svelte";
-  import { prStatusGlyph, type PrRowSpec } from "./lib/prs-list-view";
+  import { PR_LIST_ROW_HEIGHT, prStatusGlyph, type PrRowSpec } from "./lib/prs-list-view";
   import { PR_ADDITIONS_TONE, PR_DELETIONS_TONE } from "./lib/pr-row-styles";
   import { TouchLongPress } from "../../lib/touch-long-press";
   import type { ChangeBreakdownPart } from "@solus/client-core/change-breakdown";
@@ -16,7 +16,6 @@
 
   interface Props {
     row: PrRowSpec;
-    split?: boolean;
     selected?: boolean;
     onSelect?: () => void;
     onContextMenu?: (event: MouseEvent) => void;
@@ -34,7 +33,6 @@
   }
   let {
     row,
-    split = false,
     selected = false,
     onSelect,
     onContextMenu,
@@ -62,7 +60,8 @@
 {/snippet}
 
 <div
-  class="group @container/pr-row flex w-full items-center rounded-lg px-3 transition-colors duration-150 {split ? 'h-[76px]' : 'h-[62px]'} {selected
+  style:height="{PR_LIST_ROW_HEIGHT}px"
+  class="group flex w-full items-center rounded-lg px-3 transition-colors duration-150 {selected
     ? 'bg-[var(--wash-2)]'
     : 'hover:bg-[var(--wash-1)]'}"
   data-selected={selected}
@@ -83,13 +82,13 @@
 
   <button
     type="button"
-    class="flex h-full min-w-0 flex-1 cursor-pointer items-center overflow-hidden border-0 bg-transparent p-0 text-left focus-visible:outline-none"
+    class="@container/pr-row flex h-full min-w-0 flex-1 cursor-pointer items-center overflow-hidden border-0 bg-transparent p-0 text-left focus-visible:outline-none"
     onclick={() => {
       if (!longPress.consumeClick()) onSelect?.();
     }}
     data-list-row
   >
-    <span class="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 {split ? 'gap-y-0.5' : 'gap-y-1.5 @max-[24rem]/pr-row:gap-y-0.5'}">
+    <span class="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 @min-[26rem]/pr-row:gap-x-3">
       <span
         class="relative flex size-4 items-center justify-center {glyph.toneClass}"
         role="img"
@@ -134,18 +133,17 @@
         {/if}
       </span>
 
-      <span class="col-start-2 col-end-4 flex min-w-0 text-xs text-muted-foreground {split && row.readiness ? 'flex-col gap-0.5' : 'items-center gap-3'} {row.readiness ? '@max-[24rem]/pr-row:flex-col @max-[24rem]/pr-row:items-stretch @max-[24rem]/pr-row:gap-0.5' : ''}">
-        <span
-          class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-muted-foreground"
-        >
+      <span class="col-start-2 col-end-4 flex min-w-0 items-center gap-2 text-xs whitespace-nowrap text-muted-foreground @min-[26rem]/pr-row:gap-3">
+        <span class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
           <span class="shrink-0 tabular-nums">{row.ident}</span>
           {@render dot()}
-          <span class="shrink-0" title={row.repo}>{row.project ?? row.repo}</span>
+          <span class="truncate @min-[26rem]/pr-row:hidden" title={row.repo}>{row.project ?? row.repoName}</span>
+          <span class="hidden max-w-[65%] shrink-0 truncate @min-[26rem]/pr-row:inline" title={row.repo}>{row.project ?? row.repo}</span>
           {#if author}
-            {@render dot()}
-            <span class="flex shrink-0 items-center gap-1.5">
+            <span class="hidden min-w-0 items-center gap-1.5 @min-[26rem]/pr-row:flex">
+              {@render dot()}
               <ListAvatar person={author} size={19} />
-              <span class="hidden @min-[26rem]/pr-row:inline">{author.name ?? author.id}</span>
+              <span class="truncate">{author.name ?? author.id}</span>
             </span>
           {/if}
           {#each row.chips.filter((chip) => !chip.iconOnly) as chip (chip.label)}
@@ -153,7 +151,7 @@
             <span class="flex shrink-0 items-center"><ListChip {chip} /></span>
           {/each}
           {#if row.labels.length > 0}
-            <span class="hidden shrink-0 items-center gap-1 @min-[32rem]/pr-row:flex">
+            <span class="hidden min-w-0 items-center gap-1 overflow-hidden @min-[32rem]/pr-row:flex">
               {@render dot()}
               {#each row.labels as label (label.name)}
                 <LabelChip label={label.name} color={label.color} class="h-4 shrink-0 px-1.5 text-[10px] leading-4" />
@@ -165,7 +163,7 @@
           {/if}
         </span>
 
-        <span class="flex min-w-0 items-center gap-3 {split ? 'justify-between' : 'max-w-[60%] shrink-0 @max-[24rem]/pr-row:max-w-none @max-[24rem]/pr-row:justify-between'}">
+        <span class="flex max-w-[68%] min-w-0 shrink-0 items-center gap-2 @min-[26rem]/pr-row:max-w-[60%] @min-[26rem]/pr-row:gap-3">
           {#if row.readiness}
             {#if "state" in row.readiness}
               <PrChecksChip
@@ -184,7 +182,8 @@
             {/if}
           {/if}
           <span class="shrink-0 text-[11px] whitespace-nowrap tabular-nums" title={row.timeTitle}>
-            {row.updated}
+            <span class="@min-[26rem]/pr-row:hidden">{row.time}</span>
+            <span class="hidden @min-[26rem]/pr-row:inline">{row.updated}</span>
           </span>
         </span>
       </span>
