@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import {
     LibraryBig as BooksIcon,
+    Globe as BrowserIcon,
     Search as SearchIcon,
     Workflow as WorkflowIcon,
     FolderGit2 as ProjectsIcon,
@@ -153,6 +154,13 @@
           isActive: session.router.at("tasks"),
           onclick: () => session.toggleTasks(),
           icon: IssueOpenedIcon,
+        };
+      case "browser":
+        return {
+          label: "Browser",
+          isActive: session.router.companionSurface?.name === "browser",
+          onclick: () => session.openBrowser(),
+          icon: BrowserIcon,
         };
       case "search":
         return {

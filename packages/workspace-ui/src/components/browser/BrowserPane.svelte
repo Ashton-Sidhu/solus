@@ -774,6 +774,7 @@
     {/snippet}
   {:else}
     <BrowserTargetPicker
+      visible={surfaceVisible}
       location={libraryLocation}
       {targets}
       loading={browserStore.loadingTargets}

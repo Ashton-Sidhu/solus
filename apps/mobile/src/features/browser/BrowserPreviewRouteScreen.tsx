@@ -1,11 +1,11 @@
 import { SheetHeader } from "../../components/ui/SheetHeader";
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { normalizePreviewUrl } from "@solus-mobile/lib/shared/preview";
+import { addressProblem, navigableAddress } from "@solus/client-core/browser-address";
+import { browserWebUrl } from "@solus/contracts/browser-library";
+import { BrowserStart } from "./BrowserStart";
 import { useListened } from "@solus-mobile/app/app-context";
 import { solus } from "../../runtime";
-import { AppText } from "../../components/ui/AppText";
 import { msg, useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
@@ -94,6 +94,7 @@ function BrowserPreviewScreen({
   const focused = useIsFocused();
   const foreground = useAppForeground();
   const [selectedTabId, setSelectedTabId] = useState(initialTabId);
+  const [newTab, setNewTab] = useState(false);
   const [pictureInPicture, setPictureInPicture] = useState(NO_PICTURE_IN_PICTURE);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [temporary, setTemporary] = useState(false);
@@ -101,18 +102,17 @@ function BrowserPreviewScreen({
   const [viewerSize, setViewerSize] = useState<{ width: number; height: number } | null>(null);
   const streamRef = useRef<PreviewStreamRef>(null);
   const tabs = useListened(solus.browser.changes, () => solus.browser.pagesOf(environmentId));
-  const loaded = useListened(solus.browser.changes, () => solus.browser.loadedOf(environmentId));
-  const error = useListened(solus.browser.changes, () => solus.browser.errorOf(environmentId));
   useEffect(() => {
     void solus.browser.load(environmentId);
   }, [environmentId]);
-  const tab =
-    tabs.find((entry) => entry.browserPageId === selectedTabId) ??
-    latestBrowserPage(tabs, threadId);
+  const tab = newTab
+    ? null
+    : tabs.find((entry) => entry.browserPageId === selectedTabId) ?? latestBrowserPage(tabs, threadId);
   const tabId = tab?.browserPageId ?? null;
   useCopyReferenceTarget("page", tab ? browserPageUrl(tab) : null);
   const selectTab = (next: string) => {
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
+    setNewTab(false);
     setSelectedTabId(next);
     setLibraryOpen(false);
     setTemporary(false);
@@ -171,7 +171,7 @@ function BrowserPreviewScreen({
             onPress={() => streamRef.current?.togglePictureInPicture()}
           />
         ) : null}
-        {tabs.length > 1 ? (
+        {tabs.length > (tab ? 1 : 0) ? (
           <Menu
             accessible
             accessibilityLabel={gt("Tabs", { $context: "browser tabs menu" })}
@@ -197,6 +197,11 @@ function BrowserPreviewScreen({
             page={tab}
             selectTab={selectTab}
             onLibrary={() => setLibraryOpen(true)}
+            onNewTab={() => {
+              setStreaming(false);
+              setTemporary(!!tab.temporaryId);
+              setNewTab(true);
+            }}
             viewerSize={viewerSize}
             streaming={streaming}
             onPaste={ready ? () => streamRef.current?.paste() : undefined}
@@ -245,12 +250,13 @@ function BrowserPreviewScreen({
         bar={{
           url: tab ? browserPageUrl(tab) : "",
           editable: ready || !tab,
+          search: true,
           canGoBack: ready && (tab?.canGoBack ?? false),
           onClose,
           onBack: () => navigate({ kind: "back" }),
           onReload: () => navigate({ kind: "reload" }),
           onSubmit: (value) => {
-            const url = normalizedOrNull(value);
+            const url = addressProblem(value) ? null : browserWebUrl(navigableAddress(value));
             if (url === null)
               Dialog.alert(
                 m(msg("Could not open this address")),
@@ -279,27 +285,17 @@ function BrowserPreviewScreen({
             ) : (
               <View className="flex-1" />
             )
-          ) : (
-            <View className="flex-1 items-center justify-center">
-              {error || loaded ? (
-                <AppText onPress={() => void solus.browser.load(environmentId)}>
-                  {error ?? (temporary ? "Enter a URL to open a private tab." : "Enter a URL to open a page.")}
-                </AppText>
-              ) : focused && foreground ? (
-                <AppActivityIndicator color={themeVariables["--color-icon"]} />
-              ) : null}
-            </View>
-          )
+          ) : live ? (
+            <BrowserStart
+              key={environmentId + threadId}
+              hostId={environmentId}
+              sessionId={threadId}
+              temporary={temporary}
+              onOpen={(url) => navigate({ kind: "goto", url })}
+            />
+          ) : null
         }
       </BrowserChrome>
     </SafeAreaView>
   );
-}
-
-function normalizedOrNull(value: string): string | null {
-  try {
-    return normalizePreviewUrl(value);
-  } catch {
-    return null;
-  }
 }

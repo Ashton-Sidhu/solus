@@ -27,6 +27,7 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 type BrowserBarProps = {
   readonly url: string;
   readonly editable: boolean;
+  readonly search?: boolean;
   readonly canGoBack: boolean;
   readonly onClose: () => void;
   readonly onBack: () => void;
@@ -187,12 +188,12 @@ function BrowserBar(
                   setDraft(null);
                   props.onSubmit(value);
                 }}
-                placeholder={gt("Enter a URL")}
+                placeholder={props.search ? gt("Search Google or enter a URL") : gt("Enter a URL")}
                 placeholderTextColor={themeColorWithAlpha(inkColor, 0.45)}
                 selectionColor={themeVariables["--color-primary"]}
                 autoCapitalize="none"
                 autoCorrect={false}
-                keyboardType="url"
+                keyboardType={props.search ? "default" : "url"}
                 returnKeyType="go"
                 selectTextOnFocus
                 lineBreakModeIOS="middle"

@@ -24,11 +24,13 @@
 
 
   import BrowserPageMenu from "./BrowserPageMenu.svelte";
+  import BrowserStart from "./BrowserStart.svelte";
   import BrowserSuggestions from "./BrowserSuggestions.svelte";
   import type { LibraryLocation } from "../../contexts/browser/library.store.svelte";
 
   interface Props {
     location: LibraryLocation;
+    visible: boolean;
     targets: BrowserDiscoveredTarget[];
     loading: boolean;
     onRefresh: () => void;
@@ -43,6 +45,7 @@
 
   let {
     location,
+    visible,
     targets,
     loading,
     onRefresh,
@@ -166,8 +169,14 @@
 
       {#if temporary}
         <p class="text-chrome-dense text-center text-(--solus-text-secondary)">Open an address without saved logins or history. Close all related tabs to discard site data.</p>
-      {:else}
-        <BrowserSuggestions {location} query={searchDraft || addressDraft} onOpen={onOpenUrl} />
+      {:else if visible && !openingUrl}
+        {#if searchDraft || addressDraft}
+          <BrowserSuggestions {location} query={searchDraft || addressDraft} onOpen={onOpenUrl} />
+        {:else}
+          {#key location}
+            <BrowserStart {location} onOpen={onOpenUrl} />
+          {/key}
+        {/if}
       {/if}
 
       {#if pageGroups.length}

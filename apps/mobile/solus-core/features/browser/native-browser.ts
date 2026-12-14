@@ -1,3 +1,4 @@
+import { browserStartSections } from '@solus/client-core/browser-start'
 import type { LibraryRequest } from '@solus/contracts/browser-library'
 import { addressProblem, navigableAddress } from "@solus/client-core/browser-address"
 import type { BrowserFrameListener } from '@solus/client-core/browser-frame-subscriber'
@@ -99,6 +100,14 @@ export class NativeBrowser {
     return result
   }
 
+  async startPage(hostId: string, projectId?: string) {
+    const host = this.host(hostId)
+    const epoch = host.epoch
+    const { defaultProfileId } = await host.connection.api.browserListProfiles()
+    if (this.hosts.get(hostId) !== host || epoch !== host.epoch || host.connection !== this.connectionFor(hostId)) throw new Error('Browser connection changed.')
+    return browserStartSections({ projectId, profileId: defaultProfileId }, request => this.library(hostId, request))
+  }
+
   async library(hostId: string, request: LibraryRequest) {
     const host = this.host(hostId)
     const epoch = host.epoch
@@ -115,6 +124,11 @@ export class NativeBrowser {
     this.forgetHost(hostId)
     const host: HostBrowser = { connection, sessionsByPage: new Map(), pages: NO_PAGES, libraryRevision: 0, loaded: false, error: null, reveal: null, epoch: 0, stop: () => {} }
     const stops = [
+      connection.events.subscribe('browser.profilesChanged', ({ profiles }) => {
+        if (profiles.projectRoot) return
+        host.libraryRevision++
+        this.changes.notify()
+      }),
       connection.events.subscribe('browser.libraryChanged', () => {
         host.libraryRevision++
         this.changes.notify()

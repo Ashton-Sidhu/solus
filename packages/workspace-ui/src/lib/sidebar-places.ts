@@ -12,6 +12,7 @@ export const SIDEBAR_PLACES = [
   { id: 'insights', label: 'Insights' },
   { id: 'prs', label: 'Pull requests' },
   { id: 'tasks', label: 'Issues' },
+  { id: 'browser', label: 'Browser' },
   { id: 'search', label: 'Search' },
 ] as const
 

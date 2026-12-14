@@ -1,3 +1,4 @@
+import { browserStartSections, type BrowserStartSection } from '@solus/client-core/browser-start'
 import { bookmarkHtml } from '@solus/client-core/bookmark-html'
 import type { BookmarkImport, BookmarkSources, Bookmark } from '@solus/contracts/browser-library'
 import { serverConnections } from '@solus/client-core/server-connections'
@@ -8,6 +9,7 @@ export interface LibraryLocation extends LibraryScope {
 }
 
 export class LibraryStore {
+  sections = $state.raw<BrowserStartSection[]>([])
   result = $state.raw<LibraryResult>({ items: [], more: false })
   loading = $state(false)
   error = $state('')
@@ -61,6 +63,23 @@ export class LibraryStore {
       if (id === serverId) this.revision++
     })
     return () => { stop(); reset(); this.generation++; this.importSequence++; this.sources = undefined; this.result = { items: [], more: false } }
+  }
+
+  async loadStart({ serverId, ...scope }: LibraryLocation) {
+    const generation = ++this.generation
+    this.loading = true
+    this.error = ''
+    try {
+      const api = serverConnections.apiFor(serverId)
+      const sections = await browserStartSections(scope, request => api.browserLibrary(request))
+      if (generation === this.generation) this.sections = sections
+    } catch (error) {
+      if (generation !== this.generation) return
+      this.sections = []
+      this.error = error instanceof Error ? error.message : 'Could not load links.'
+    } finally {
+      if (generation === this.generation) this.loading = false
+    }
   }
 
   async load({ serverId, ...scope }: LibraryLocation, query: string, collection?: LibraryCollection, offset = 0, action: LibraryAction = { kind: 'list' }) {

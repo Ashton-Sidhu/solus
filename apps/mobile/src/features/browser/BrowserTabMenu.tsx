@@ -69,6 +69,7 @@ export function BrowserTabMenu({
   viewerSize,
   selectTab,
   onLibrary,
+  onNewTab,
   onPaste,
 }: {
   readonly hostId: string;
@@ -77,6 +78,7 @@ export function BrowserTabMenu({
   readonly streaming: boolean;
   readonly viewerSize: { readonly width: number; readonly height: number } | null;
   readonly onLibrary: () => void;
+  readonly onNewTab: () => void;
   readonly onPaste?: () => void;
 }) {
   const { browserPageId } = page;
@@ -86,6 +88,7 @@ export function BrowserTabMenu({
   const zoomFactor = browserZoomOf(page);
   const downloads = [...(page.downloads ?? [])].reverse();
 
+  const newTab: MenuAction = { id: "new", title: "New tab", image: "plus" };
   const closeAction: MenuAction = {
     id: "close",
     title: "Close tab",
@@ -97,6 +100,7 @@ export function BrowserTabMenu({
     ? [{ id: "copy-url", title: "Copy URL", image: "link" }]
     : [];
   const actions: MenuAction[] = [
+    newTab,
     ...copyUrlActions,
     libraryAction,
     ...(!page.temporaryId && loginOrigin(page.url)
@@ -243,10 +247,11 @@ export function BrowserTabMenu({
         accessibilityLabel="Browser tab options"
         accessibilityRole="button"
         isAnchoredToRight
-        actions={streaming ? actions : [...copyUrlActions, libraryAction, closeAction]}
+        actions={streaming ? actions : [newTab, ...copyUrlActions, libraryAction, closeAction]}
         onPressAction={({ nativeEvent }) => {
           const id = nativeEvent.event;
-          if (id === "library") onLibrary();
+          if (id === "new") onNewTab();
+          else if (id === "library") onLibrary();
           else if (id === "passwords") setPasswordsOpen(true);
           else if (id === "duplicate" || id === "private") {
             const temporary = id === "private" || !!page.temporaryId;

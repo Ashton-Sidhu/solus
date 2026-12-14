@@ -1,5 +1,16 @@
 # Solus browser
 
+## Browser start page
+
+On desktop and web, select **Browser** in the sidebar when Solus opens.
+In an open browser pane, press **Command+T** on macOS or **Ctrl+T** on
+Windows and Linux. On mobile, open the browser and select **⋯ → New tab**.
+
+Enter a web address or search Google. The start page shows up to six
+links in each group. Favorites come first, then bookmarks for the current
+project, then pages you recently visited in this profile. A link appears
+only once. Private tabs hide these groups.
+
 ## Browser support by host
 
 The host runs the browser and stores its data. A web or mobile client can
