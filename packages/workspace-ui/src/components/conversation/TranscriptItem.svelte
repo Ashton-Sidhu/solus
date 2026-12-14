@@ -76,7 +76,8 @@
   const artifactRevisions = getArtifactRevisions();
   provideArtifactMessage(() => "message" in item ? item.message.id : undefined);
   setReplyFrameMessage(() => "message" in item ? item.message : undefined);
-  setMediaGallery(() => item.kind === "assistant" ? embeddedReplyImages(item.message.content) : []);
+  const replyText = $derived(item.kind === "assistant" ? item.message.content.slice(item.start, item.end) : "");
+  setMediaGallery(() => embeddedReplyImages(replyText));
   function documentStackEntries(messages: Message[]): DocumentStackEntry[] {
     const entries: DocumentStackEntry[] = [];
     for (const message of messages) {
@@ -179,9 +180,9 @@
     <UserMessageBubble message={item.message} {burst} {tabId} />
   {/if}
 {:else if item.kind === "browser-completion"}
-  <BrowserCompletionRow messageId={item.message.id} title={item.title} />
+  <BrowserCompletionRow messageId={item.message.id} start={item.start} title={item.title} />
 {:else if item.kind === "assistant"}
-  {@const displayContent = sess?.parentSessionId ? replyWithoutUpdateMark(item.message.content) : item.message.content}
+  {@const displayContent = sess?.parentSessionId ? replyWithoutUpdateMark(replyText) : replyText}
   {#if displayContent.trim()}
     <div
       class="py-0.5 relative cv-rail-host {skipMotion

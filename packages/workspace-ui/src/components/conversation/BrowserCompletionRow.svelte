@@ -4,10 +4,10 @@
   import ActivityRow from "./ActivityRow.svelte";
   import { getTranscriptDisclosure } from "./lib/transcript-disclosure.svelte";
 
-  let { messageId, title }: { messageId: string; title: string } = $props();
+  let { messageId, start, title }: { messageId: string; start: number; title: string } = $props();
 
   const disclosure = getTranscriptDisclosure();
-  const view = $derived(disclosure.forKey(`browser-completion:${messageId}`));
+  const view = $derived(disclosure.forKey(`browser-completion:${messageId}:${start}`));
 </script>
 
 <div class="activity-host" data-conversation-message-content data-conversation-message-id={messageId}>

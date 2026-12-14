@@ -193,7 +193,7 @@
             item,
             skipMotion,
             undefined,
-            item.kind === "assistant" && item.message.id === replyCards?.replyId ? replyCards.segments : undefined,
+            item.kind === "assistant" && itemKey(item) === replyCards?.replyId ? replyCards.segments : undefined,
           )}
         {/if}
       </div>
@@ -257,8 +257,8 @@
   @container pane (width < 30rem) {
     .turn-items { --turn-item-gap: 0.75rem; }
   }
-  .turn-item:is([data-body-kind="assistant"], [data-body-kind="thought"], [data-body-kind="tool-group"], [data-body-kind="question"]):has(+ .turn-item:is([data-body-kind="thought"], [data-body-kind="tool-group"], [data-body-kind="question"]):not([hidden])),
-  .turn-item:is([data-body-kind="thought"], [data-body-kind="tool-group"], [data-body-kind="question"]):has(+ .turn-item[data-body-kind="assistant"]:not([hidden])) {
+  .turn-item:is([data-body-kind="assistant"], [data-body-kind="thought"], [data-body-kind="tool-group"], [data-body-kind="browser-completion"], [data-body-kind="question"]):has(+ .turn-item:is([data-body-kind="thought"], [data-body-kind="tool-group"], [data-body-kind="browser-completion"], [data-body-kind="question"]):not([hidden])),
+  .turn-item:is([data-body-kind="thought"], [data-body-kind="tool-group"], [data-body-kind="browser-completion"], [data-body-kind="question"]):has(+ .turn-item[data-body-kind="assistant"]:not([hidden])) {
     --turn-item-gap: 0.125rem;
   }
 

@@ -117,7 +117,7 @@ export const AssistantMessageRow = memo(function AssistantMessageRow(props: {
     [store],
   );
   if (item?.kind !== "assistant") return null;
-  const { text } = item;
+  const text = item.text.slice(row.start, row.end);
   if (text.trim().length === 0) return null;
   const isStreaming = item.streaming === true;
   const showsActions = row.isTerminal && !isStreaming;

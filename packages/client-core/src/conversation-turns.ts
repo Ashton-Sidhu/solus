@@ -5,7 +5,7 @@ import { continueHostOutcome } from '@solus/contracts/session-continuation'
 import type { User } from '@solus/contracts/user'
 import type { Activity } from '@solus/contracts/activity'
 import type { Message, SessionStatus } from '@solus/contracts/types'
-import { browserCompletionTitle } from './browser-completion'
+import { browserCompletionParts, type ReplyPart } from './browser-completion'
 import { isAgentNotice, isNoReplyNotice, dividesThread } from './conversation-notices'
 import { orchestrationToolOf } from '@solus/contracts/session-exchange'
 
@@ -20,8 +20,7 @@ export type GroupedItem<M extends TurnMessage = Message> =
   | { kind: 'secret-receipt'; message: M }
   | { kind: 'continue-host-answer'; message: M }
   | { kind: 'user'; message: M }
-  | { kind: 'assistant'; message: M }
-  | { kind: 'browser-completion'; message: M; title: string }
+  | (ReplyPart & { message: M })
   | { kind: 'thought'; message: M }
   | { kind: 'system'; message: M }
   | { kind: 'tool-group'; messages: M[]; steps: M[] }
@@ -108,6 +107,12 @@ function answerKind(message: TurnMessage): 'question' | 'continue-host-answer' {
 
 const ANSWER_KINDS: ReadonlySet<GroupedItem['kind']> = new Set(['question', 'secret-receipt', 'continue-host-answer'])
 
+function appendReply<M extends TurnMessage>(items: GroupedItem<M>[], message: M): void {
+  const parts = browserCompletionParts(message.content)
+  if (!parts) items.push({ kind: 'assistant', message })
+  else for (const part of parts) items.push({ ...part, message })
+}
+
 export function groupInto<M extends TurnMessage>(grouping: Grouping<M>, messages: M[], start: number, end: number): void {
   const result = grouping.items
   for (let i = start; i < end; i++) {
@@ -158,10 +163,8 @@ export function groupInto<M extends TurnMessage>(grouping: Grouping<M>, messages
       else if (msg.browserRecording) result.push({ kind: 'browser-recording', message: msg })
       else if (msg.artifact) result.push({ kind: 'artifact', message: msg })
       else if (msg.reviewGuideRef) result.push({ kind: 'review-guide', message: msg })
-      else if (msg.role === 'assistant') {
-        const title = browserCompletionTitle(msg.content)
-        result.push(title ? { kind: 'browser-completion', message: msg, title } : { kind: 'assistant', message: msg })
-      } else if (msg.role === 'plan') result.push({ kind: 'plan', message: msg })
+      else if (msg.role === 'assistant') appendReply(result, msg)
+      else if (msg.role === 'plan') result.push({ kind: 'plan', message: msg })
       else result.push({ kind: 'system', message: msg })
     }
   }
@@ -179,6 +182,8 @@ function opensTurn(message: TurnMessage): boolean {
 }
 
 export function itemKey(item: GroupedItem<TurnMessage>): string {
+  if (item.kind === 'browser-completion') return `bc-${item.start}-${item.message.id}`
+  if (item.kind === 'assistant' && item.end !== undefined) return `reply-${item.end}-${item.message.id}`
   if (item.kind === 'tool-group') return `tg-${item.messages[0]!.id}`
   if (item.kind === 'subagent-group') return `sg-${item.messages[0]!.id}`
   if (item.kind === 'agent-conversation-group') return `ag-${item.messages[0]!.id}`
@@ -317,10 +322,13 @@ const COLLAPSE_EXCLUDED_KINDS = new Set<GroupedItem['kind']>([
   'document',
   'agent-conversation-group',
   'review-guide',
-  'browser-completion',
   'browser-recording',
   'plan',
 ])
+
+function isToolActivity(item: GroupedItem<TurnMessage> | undefined): boolean {
+  return item?.kind === 'tool-group' || item?.kind === 'browser-completion'
+}
 
 function isWorktreeOffer(item: GroupedItem<TurnMessage>): boolean {
   return item.kind === 'system' && item.message.activity?.kind === 'worktree_offered'
@@ -386,7 +394,7 @@ export function buildTurns<M extends TurnMessage>(items: GroupedItem<M>[], opts:
         turn.images.push(item.message)
         return false
       }
-      if (item.kind === 'assistant') turn.images.push(item.message)
+      if (item.kind === 'assistant' && turn.images.at(-1) !== item.message) turn.images.push(item.message)
       return !stop || !isStopActivity(item)
     })
 
@@ -411,7 +419,7 @@ export function buildTurns<M extends TurnMessage>(items: GroupedItem<M>[], opts:
     let replyBeforeTools: GroupedItem<M> | undefined
     if (!isLive && tailStart === outputEnd && (!turn.end || turn.end.kind === 'failed')) {
       let index = outputEnd - 1
-      while (body[index]?.kind === 'tool-group') index--
+      while (isToolActivity(body[index])) index--
       if (body[index]?.kind === 'assistant') replyBeforeTools = body[index]!
     }
     const cut = isLive ? body.length : tailStart
@@ -481,6 +489,15 @@ function sameMembers(a: Message[], b: Message[]): boolean {
   return true
 }
 
+function sameGroupedItem(prior: GroupedItem, fresh: GroupedItem): boolean {
+  if (prior.kind !== fresh.kind) return false
+  if (prior.kind === 'assistant' && fresh.kind === 'assistant' && prior.start !== fresh.start) return false
+  if (prior.kind === 'browser-completion' && fresh.kind === 'browser-completion' && prior.title !== fresh.title) return false
+  if ('message' in prior) return 'message' in fresh && prior.message === fresh.message
+  if ('steps' in prior) return 'steps' in fresh && sameMembers(prior.steps, fresh.steps)
+  return 'messages' in fresh && sameMembers(prior.messages, fresh.messages)
+}
+
 export function reuseGroupedItems(next: GroupedItem[], previous: GroupedItem[]): GroupedItem[] {
   if (previous.length === 0) return next
   const previousByKey = new Map<string, GroupedItem>()
@@ -489,10 +506,7 @@ export function reuseGroupedItems(next: GroupedItem[], previous: GroupedItem[]):
   for (let i = 0; i < next.length; i++) {
     const fresh = next[i]!
     const prior = previousByKey.get(itemKey(fresh))
-    if (prior && prior.kind === fresh.kind && ('message' in prior
-      ? 'message' in fresh && prior.message === fresh.message
-      : 'steps' in prior ? 'steps' in fresh && sameMembers(prior.steps, fresh.steps)
-      : 'messages' in fresh && sameMembers(prior.messages, fresh.messages))) next[i] = prior
+    if (prior && sameGroupedItem(prior, fresh)) next[i] = prior
     if (next[i] !== previous[i]) unchanged = false
   }
   return unchanged ? previous : next
@@ -528,14 +542,14 @@ export function runIsLive(status: SessionStatus | undefined): boolean {
 }
 
 export function visibleTurnBody<M extends TurnMessage>(turn: Turn<M>, toolCallsShown: boolean): GroupedItem<M>[] {
-  return toolCallsShown ? turn.body : turn.body.filter((item) => item.kind !== 'tool-group')
+  return toolCallsShown ? turn.body : turn.body.filter((item) => !isToolActivity(item))
 }
 
 export function needsLiveRow(turn: Turn<TurnMessage>, toolCallsShown = true): boolean {
   if (toolCallsShown && turn.tools.some((tool) => tool.toolStatus === 'running' && !tool.subMessages)) return false
   const last = toolCallsShown
     ? turn.body[turn.body.length - 1]
-    : turn.body.findLast((item) => item.kind !== 'tool-group')
+    : turn.body.findLast((item) => !isToolActivity(item))
   if (last?.kind === 'subagent-group') {
     return !last.messages.some((message) => message.toolStatus === 'running')
   }

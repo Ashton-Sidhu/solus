@@ -1,4 +1,4 @@
-import { browserCompletionTitle } from '@solus/client-core/browser-completion'
+import { browserCompletionParts } from '@solus/client-core/browser-completion'
 import { isAgentNotice, isNoReplyNotice, showsActivity } from '@solus/client-core/conversation-notices'
 import type { TurnMessage } from '@solus/client-core/conversation-turns'
 import { hostNoticeKind, watchNotification } from '@solus/client-core/host-notice'
@@ -41,7 +41,8 @@ export function feedEntryOf(item: TranscriptItem, context: FeedEntryContext): Fe
     case 'plan': return context.hasComposer && item.decision === 'pending' ? null : { ...base, role: 'plan' }
     case 'assistant': {
       if (!item.text.trim()) return null
-      const special = browserCompletionTitle(item.text) || isNoReplyNotice(item.text)
+      const parts = browserCompletionParts(item.text)
+      const special = parts ? JSON.stringify(parts) : isNoReplyNotice(item.text)
       return { ...base, role: 'assistant', content: item.text, isStreaming: item.streaming, signature: `reply:${!!item.streaming}:${special}` }
     }
     case 'tool': return toolEntry(item, base, context)

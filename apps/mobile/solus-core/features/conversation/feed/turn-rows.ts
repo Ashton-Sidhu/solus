@@ -116,10 +116,11 @@ function appendTurn(rows: FeedRow[], turns: FeedTurn[], index: number, context: 
         if (item.message.hasFailedSend) rows.push({ kind: 'failed-send', key: `${id}:attachments`, itemId: id })
         return
       case 'assistant':
-        rows.push({ kind: 'assistant', key: id, itemId: id, turnKey: key, isTerminal: item === terminal, segments: cards?.replyId === id ? cards.segments : undefined })
+        rows.push({ kind: 'assistant', key: id, itemId: item.message.id, start: item.start, end: item.end,
+          turnKey: key, isTerminal: item === terminal, segments: cards?.replyId === id ? cards.segments : undefined })
         return
       case 'browser-completion':
-        rows.push({ kind: 'notification', key: id, itemId: id, source: 'browser' })
+        rows.push({ kind: 'notification', key: id, itemId: item.message.id, source: 'browser', title: item.title, timestamp: item.message.timestamp })
         return
       case 'thought':
         rows.push({ kind: 'thought', key: id, itemId: item.message.id })
@@ -222,8 +223,11 @@ function appendChanges(rows: FeedRow[], turn: FeedTurn, context: TurnContext): v
 }
 
 function turnContent(turn: FeedTurn, visibility: ToolCallVisibility, expanded: boolean) {
-  const activity = visibleTurnBody(turn, visibility !== 'hideAll').filter(item =>
-    item.kind !== 'tool-group' || visibility !== 'hideSuccessful' || item.messages.some(tool => tool.toolStatus !== 'completed'))
+  const activity = visibleTurnBody(turn, visibility !== 'hideAll').filter(item => {
+    if (visibility !== 'hideSuccessful') return true
+    if (item.kind === 'browser-completion') return false
+    return item.kind !== 'tool-group' || item.messages.some(tool => tool.toolStatus !== 'completed')
+  })
   const visible = new Set(turn.visibleWhenCollapsed)
   const body = turn.live || expanded ? activity : activity.filter(item =>
     visible.has(item) || ('message' in item && item.message.keepVisible))

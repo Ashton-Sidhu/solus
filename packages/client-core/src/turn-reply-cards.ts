@@ -16,6 +16,6 @@ export function turnReplyCards(turn: Turn<TurnMessage>, sessionArtifacts: readon
   const links = turnArtifacts(sessionArtifacts, { startedAt: turn.startedAt, nextStartedAt }, () => [])
     .flatMap((item) => (item.kind === 'pull-request' ? [item.link] : []))
   if (links.length === 0) return null
-  const { segments, placed } = placeReplyPullRequests(reply.message.content, links)
+  const { segments, placed } = placeReplyPullRequests(reply.message.content.slice(reply.start, reply.end), links)
   return placed.size > 0 ? { replyId: reply.message.id, segments, placed } : null
 }

@@ -16,6 +16,8 @@ export interface UserRow {
 
 export interface AssistantRow {
   readonly kind: 'assistant'
+  readonly start?: number
+  readonly end?: number
   readonly key: string
   readonly itemId: string
   readonly turnKey: string | null
@@ -29,12 +31,11 @@ export interface ItemRow {
   readonly itemId: string
 }
 
-export interface NotificationRow {
+export type NotificationRow = {
   readonly kind: 'notification'
   readonly key: string
   readonly itemId: string
-  readonly source: 'browser' | 'monitor'
-}
+} & ({ readonly source: 'browser'; readonly title: string; readonly timestamp: number } | { readonly source: 'monitor' })
 
 export interface ToolRow {
   readonly kind: 'tool'
@@ -184,10 +185,10 @@ type RowField = string | number | boolean | null | undefined | readonly string[]
 function fieldsOf(row: FeedRow): readonly RowField[] {
   switch (row.kind) {
     case 'user': return [row.itemId, row.isCompactCommand, row.isGroupedWithPrevious, row.isGroupedWithNext]
-    case 'assistant': return [row.itemId, row.turnKey, row.isTerminal, row.segments]
+    case 'assistant': return [row.itemId, row.turnKey, row.isTerminal, row.segments, row.start, row.end]
     case 'links': return [row.artifacts]
     case 'changes': return [row.index, row.cloud, row.files, row.additions, row.deletions]
-    case 'notification': return [row.itemId, row.source]
+    case 'notification': return row.source === 'browser' ? [row.itemId, row.source, row.title, row.timestamp] : [row.itemId, row.source]
     case 'tool': return [row.groupId, row.itemId, row.isLive, row.continuesWorkLog]
     case 'tool-group': return [row.groupId, row.itemIds, row.isExpanded, row.liveItemId, row.hasFailure, row.isShimmering, row.continuesWorkLog]
     case 'tool-group-details': return [row.groupId, row.itemIds, row.liveItemId, row.continuesWorkLog]

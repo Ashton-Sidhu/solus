@@ -132,6 +132,10 @@ has focus.
 Claude and Codex use the same browser tools. The host limits page actions
 to the person who owns the page.
 
+When the agent reports that browser work is complete, Solus shows the
+title with the tool calls. Expand the turn to see it. If you hide tool
+calls or successful calls, Solus hides the title. The reply stays visible.
+
 | Tool | Access |
 | --- | --- |
 | `browser_capabilities` | Check the host and browser features. |
