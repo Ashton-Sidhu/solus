@@ -27,7 +27,7 @@ interface TranscriptViewOptions {
   isLive: () => boolean
   isWaitingForHistory: () => boolean
   hasOlder: () => boolean
-  loadOlder: () => Promise<void>
+  loadOlder: (turnLimit: number) => Promise<void>
   loadAllOlder: () => Promise<void>
   openingSearch?: () => boolean
   pendingRowData?: ConstructorParameters<typeof ConversationArrival>[0]['pendingRowData']
@@ -68,13 +68,13 @@ export class TranscriptView {
       follower: () => this.follower,
       openingSearch: () => options.openingSearch?.() ?? false,
       pendingRowData: () => options.pendingRowData?.(),
-      onSettled: () => this.older.backfill(),
+      backfill: () => this.older.backfill(),
     })
     this.older = new OlderHistoryLoader({
       scroll: () => this.scroll,
       follower: () => this.follower,
       hasOlder: options.hasOlder,
-      canLoad: () => options.isVisible() && !this.isSettling && !options.openingSearch?.(),
+      canLoad: () => options.isVisible() && !options.isWaitingForHistory() && !options.openingSearch?.(),
       isPaused: () => this.find.isOpen,
       loadPage: options.loadOlder,
     })
@@ -112,7 +112,8 @@ export class TranscriptView {
           isInitial = false
           return
         }
-        if (scroll.clientHeight > 0 && scroll.scrollHeight <= scroll.clientHeight && options.hasOlder()) this.older.backfill()
+        if (this.isSettling) return
+        if (scroll.clientHeight > 0 && scroll.scrollHeight <= scroll.clientHeight && options.hasOlder()) void this.older.backfill()
         else this.followEnd()
       })
       observer.observe(scroll)

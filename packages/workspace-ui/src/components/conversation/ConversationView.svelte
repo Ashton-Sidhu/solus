@@ -248,8 +248,8 @@
     isVisible: () => isVisible,
     isLive: () => isTurnLive,
     isWaitingForHistory: () => waitingForHistory,
-    hasOlder: () => !detachedHistory && (sess?.historyTruncated ?? false),
-    loadOlder: () => session.lifecycle.expandHistory(tabId),
+    hasOlder: () => !detachedHistory && !!sess?.agentSessionId && !!sess.historyTruncated && sess.historyCursor != null,
+    loadOlder: (turnLimit) => session.lifecycle.expandHistory(tabId, { turnLimit }),
     loadAllOlder,
     openingSearch: () => searchNavigation.opening,
     pendingRowData: () => sess && settings.showDiffSummaryAfterTurn && !(sess.id in session.lifecycle.turnSnapshots)

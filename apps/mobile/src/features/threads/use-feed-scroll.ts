@@ -1,5 +1,5 @@
 import type { LegendListRef } from "@legendapp/list/react-native";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { useGenericKeyboardHandler, type NativeEvent } from "react-native-keyboard-controller";
 import Animated, {
@@ -72,8 +72,10 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
     const state = listRef.current?.getState();
     return !!state && state.scrollLength > 0 && state.contentLength > state.scrollLength + 2;
   }, [listRef]);
+  const openingCursor = props.historyControls?.hasMoreHistory && !props.historyControls.error && !props.jumpToMessageId
+    ? props.historyControls.historyCursor : null;
   const openingGestures = useOpeningHistoryFill(
-    landedListKey === feedSessionKey && !props.jumpToMessageId ? props.historyControls?.fillOpeningHistory : undefined,
+    loadedListKey === feedSessionKey && openingCursor ? props.historyControls?.fillOpeningHistory : undefined,
     props.historyControls?.historyCursor,
     props.historyControls?.hasOpeningPage === true,
     feedSessionKey,
@@ -92,6 +94,7 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
     if (!ready || !composerInsetReady || props.pauseEndFollow) return;
     const state = listRef.current?.getState();
     if (!state) return;
+    if (settling && openingCursor && !canScrollBack()) return;
     if (
       landedListKey !== feedSessionKey &&
       (!settling || state.distanceFromEnd <= 2 || !state.isFollowingEnd || props.jumpToMessageId)
@@ -105,7 +108,7 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
     }
   }, [
     composerInsetReady, props.pauseEndFollow, listRef, landedListKey, feedSessionKey,
-    settling, props.jumpToMessageId, finishOpening, onIsAtEndChange,
+    settling, openingCursor, canScrollBack, props.jumpToMessageId, finishOpening, onIsAtEndChange,
   ]);
   useLayoutEffect(() => {
     if (settling && loadedListKey === feedSessionKey && composerInsetReady && !props.pauseEndFollow) {
@@ -172,9 +175,9 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
     };
   }, [listRef, handleMetricsChange, settling, props.contentPresentation.kind]);
 
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     if (landingFallback.current !== null) clearTimeout(landingFallback.current);
-  }, []);
+  }, [feedSessionKey]);
   const onReady = () => {
     if (!hasRows && !startedAsDraft) return;
     setLoadedListKey(feedSessionKey);
@@ -183,8 +186,9 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
       reportMetrics(true);
       return;
     }
-    reportMetrics(true);
+    if (landingFallback.current !== null) clearTimeout(landingFallback.current);
     landingFallback.current = setTimeout(() => finishOpening(), 180);
+    reportMetrics(true);
   };
   return {
     previewsReady: !settling || loadedListKey === feedSessionKey,

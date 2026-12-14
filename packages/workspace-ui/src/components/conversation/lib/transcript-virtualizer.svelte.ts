@@ -107,6 +107,7 @@ export class TranscriptVirtualizer {
   setTurns(turns: Turn[]): void {
     const keys = this.geometry.keys
     if (turns.length === keys.length && turns.every((turn, index) => turn.id === keys[index])) return
+    this.paintPending = false
     if (!keys.length && turns.length && this.openingPosition() === null) this.isOpeningAtEnd = true
     const anchorKey = this.anchorKey()
     const before = anchorKey === undefined ? undefined : this.geometry.top(anchorKey)

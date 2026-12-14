@@ -73,11 +73,13 @@ Opening a session overlaps independent work and avoids extra round trips.
 
 ## 7. Instant switching and smooth rendering
 
-On desktop and web, a short first page with more history starts above the composer. Earlier messages fill the space above the reply. A short conversation that fits on one page still starts at the top.
+When you open a conversation at the latest reply, Solus checks whether the messages fill the visible area. If there is room and more history is available, it requests earlier turns before showing the conversation. A full screen or a complete conversation needs no extra request. Opening a search result keeps the selected message in view.
+
+Desktop and web request up to five earlier turns at a time to fill the screen. They wait up to 160 ms for this step. If the host takes longer, you can read the latest reply while earlier turns fade in above it. Scrolling up still loads up to 20 turns at a time.
 
 On desktop and web, Solus checks visible artifact sizes and change summaries in parallel. If a change summary is still loading, Solus gives it up to 20 ms to arrive before showing the reply. It skips the hidden rows of collapsed activity until you expand the turn. When you scroll up, Solus updates your saved reading position as it measures the rows.
 
-On mobile, HTML previews can load as soon as the list has its first layout. If the first page does not fill the screen, Solus requests earlier messages without waiting for the device to become idle.
+On mobile, Solus uses the first layout to start HTML previews and request earlier turns in pairs. It counts the turns that arrived, even if the host returned fewer than requested. The list can show the latest reply after 180 ms if earlier turns are still loading.
 
 On all three clients, the conversation fades in after loading. With reduced motion on, the text appears immediately.
 

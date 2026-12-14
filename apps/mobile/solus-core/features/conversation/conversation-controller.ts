@@ -119,12 +119,12 @@ const PREFETCH_WAIT_MS = 45
 const COLD_HISTORY_TURNS = 5
 const OPENING_PAGE_TURNS = 2
 
-function fitsOpeningPage(page: SessionHistoryPage): boolean {
+function openingTurnCount(page: SessionHistoryPage): number {
   let turns = 0
   for (const message of page.messages) {
-    if (startsHistoryTurn(message) && ++turns > OPENING_PAGE_TURNS) return false
+    if (startsHistoryTurn(message) && ++turns === INITIAL_HISTORY_TURNS) break
   }
-  return true
+  return turns
 }
 
 interface HistoryPreview {
@@ -718,7 +718,7 @@ export class ConversationController {
     if (largeOpening && turnLimit === OPENING_PAGE_TURNS) {
       const deadline = performance.now() + SAVED_OPENING_CACHE_WAIT_MS
       preview.acceptsCachedPage = page => (hasSavedPage && performance.now() <= deadline) ||
-        fitsOpeningPage(page)
+        openingTurnCount(page) <= OPENING_PAGE_TURNS
     }
     const connectionGeneration = this.deps.connection.state.sessionGeneration
     const firstSource = this.historySource
@@ -754,7 +754,7 @@ export class ConversationController {
             syncCached ?? (hasSavedPage && cached ? () => cached : undefined), cacheWaitMs,
             {
               cachedTurnLimit: largeOpening ? page => {
-                if (!fitsOpeningPage(page)) turnLimit = INITIAL_HISTORY_TURNS
+                if (openingTurnCount(page) > OPENING_PAGE_TURNS) turnLimit = INITIAL_HISTORY_TURNS
                 if (turnLimit === OPENING_PAGE_TURNS && page.before && page.historyRevision && !this.closed && generation === this.loadGeneration) {
                   const before = page.before
                   const result = Promise.resolve().then(() => api.loadSessionPage({
@@ -798,7 +798,7 @@ export class ConversationController {
     if (generation !== this.loadGeneration) return null
     if (this.openingPage && (source.provider !== firstSource.provider || source.projectPath !== firstSource.projectPath ||
         !sameHistoryPage(this.openingPage.saved, page))) this.openingPage = null
-    if (page.before) this.openingTurnsLeft = INITIAL_HISTORY_TURNS - turnLimit
+    if (page.before) this.openingTurnsLeft = INITIAL_HISTORY_TURNS - openingTurnCount(page)
     if (page.messages.at(-1)?.loginRefused) this.offerSignInAgain()
     if (!preview.saved || preview.saved.historyRevision !== page.historyRevision || !sameHistoryPage(preview.saved, page)) void this.deps.sessionCache?.saveHistory(this.run.sessionId, page)
     preview.loaded = page

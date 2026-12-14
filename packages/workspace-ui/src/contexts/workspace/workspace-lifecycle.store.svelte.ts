@@ -53,7 +53,7 @@ export interface WorkspaceLifecycleStoreDeps {
     history?: Promise<SessionHistoryPage>
     serverId?: string
   }): Promise<{ messages: Session['messages']; progress: Session['progress']; planIds: string[]; truncated?: boolean; before?: string | null; pendingMessages?: WireSessionLoadMessage[] }>
-  cloudHistory?(session: Session): { serverId: string; read(before: string): Promise<SessionHistoryPage>; find?(before: string, find: HistoryFindRequest): Promise<SessionHistoryPage> } | null
+  cloudHistory?(session: Session): { serverId: string; read(before: string, turnLimit: number): Promise<SessionHistoryPage>; find?(before: string, find: HistoryFindRequest): Promise<SessionHistoryPage> } | null
   rebuildAgentConversations(session: Session): void
 }
 
@@ -294,7 +294,7 @@ export class WorkspaceLifecycleStore {
     })
   }
 
-  async expandHistory(tabId: string, opts?: { full?: boolean }): Promise<void> {
+  async expandHistory(tabId: string, opts?: { full?: boolean; turnLimit?: number }): Promise<void> {
     const existing = this.historyExpansions.get(tabId)
     if (existing) {
       await existing
@@ -303,7 +303,7 @@ export class WorkspaceLifecycleStore {
     const target = this.deps.registry.sessionFor(tabId)
     const expansion = (async () => {
       do {
-        await this.expandHistoryOnce(tabId)
+        await this.expandHistoryOnce(tabId, opts?.turnLimit ?? OLDER_HISTORY_TURNS)
       } while (opts?.full && target === this.deps.registry.sessionFor(tabId)
         && target?.historyTruncated && target.historyCursor != null)
     })()
@@ -351,16 +351,16 @@ export class WorkspaceLifecycleStore {
     return { page, transcript, before, rows }
   }
 
-  private async prependHistoryPage(tabId: string, session: Session, agentSessionId: string, before: string): Promise<void> {
+  private async prependHistoryPage(tabId: string, session: Session, agentSessionId: string, before: string, turnLimit: number): Promise<void> {
     const cloud = this.deps.cloudHistory?.(session) ?? null
     const transcript = await this.deps.loadTranscript({
       sessionId: session.id,
       loadPath: checkoutGit(session.run)?.worktreePath || runDirectoryName(session.run),
       displayCwd: runDirectoryName(session.run),
       provider: session.run.provider ?? this.deps.settings.activeAgent,
-      ctx: this.deps.ctxFor(tabId), turnLimit: OLDER_HISTORY_TURNS, before,
+      ctx: this.deps.ctxFor(tabId), turnLimit, before,
       pendingMessages: session.historyPendingMessages,
-      history: cloud?.read(before), serverId: cloud?.serverId,
+      history: cloud?.read(before, turnLimit), serverId: cloud?.serverId,
     })
     if (this.deps.registry.sessionFor(tabId) !== session
       || session.agentSessionId !== agentSessionId || session.historyCursor !== before) return
@@ -383,10 +383,10 @@ export class WorkspaceLifecycleStore {
     for (const planId of transcript.planIds) void this.deps.planStore.hydrateAnnotations(planId)
   }
 
-  private async expandHistoryOnce(tabId: string): Promise<void> {
+  private async expandHistoryOnce(tabId: string, turnLimit: number): Promise<void> {
     const session = this.deps.registry.sessionFor(tabId)
     if (!session?.agentSessionId || !session.historyTruncated || session.historyCursor == null) return
-    return this.prependHistoryPage(tabId, session, session.agentSessionId, session.historyCursor)
+    return this.prependHistoryPage(tabId, session, session.agentSessionId, session.historyCursor, turnLimit)
   }
 
   async hydrateChangedFilesFromDiff(tabId: string): Promise<void> {

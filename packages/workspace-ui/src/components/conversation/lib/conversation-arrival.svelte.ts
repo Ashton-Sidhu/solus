@@ -9,10 +9,11 @@ interface ConversationArrivalOptions {
   follower: () => ReturnType<typeof createEndFollow> | undefined
   openingSearch: () => boolean
   pendingRowData: () => Promise<void> | undefined
-  onSettled: () => void
+  backfill: () => Promise<void> | undefined
 }
 
 const ROW_DATA_WAIT_MS = 20
+const OPENING_HISTORY_WAIT_MS = 160
 
 export class ConversationArrival {
   pending = $state(true)
@@ -35,13 +36,18 @@ export class ConversationArrival {
       if (!needsHiddenSettle) {
         const end = Math.max(0, element.scrollHeight - element.clientHeight)
         if (Math.abs(element.scrollTop - end) > 1) follower()?.jump()
-        if (rowData || hasFrameWithoutHeightIn(element)) {
-          await Promise.all([this.waitForRowData(rowData), waitForFrameHeightsIn(element, () => cancelled)])
+        const history = this.options.backfill()
+        if (history || rowData || hasFrameWithoutHeightIn(element)) {
+          await Promise.all([
+            this.waitFor(history, OPENING_HISTORY_WAIT_MS),
+            this.waitFor(rowData, ROW_DATA_WAIT_MS),
+            waitForFrameHeightsIn(element, () => cancelled),
+          ])
           if (cancelled) return
           follower()?.jump()
         }
       } else {
-        await this.waitForRowData(rowData)
+        await this.waitFor(rowData, ROW_DATA_WAIT_MS)
         if (cancelled) return
         const target = await this.resolveScrollTarget(element, position, () => cancelled)
         if (cancelled) return
@@ -51,7 +57,7 @@ export class ConversationArrival {
       if (cancelled) return
       this.isAwayFromEnd = !(follower()?.atEnd ?? true)
       this.pending = false
-      this.options.onSettled()
+      if (needsHiddenSettle) void this.options.backfill()
     })
     return () => {
       cancelled = true
@@ -59,9 +65,11 @@ export class ConversationArrival {
     }
   }
 
-  private async waitForRowData(rowData: Promise<void> | undefined): Promise<void> {
-    if (!rowData) return
-    await Promise.race([rowData.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, ROW_DATA_WAIT_MS))])
+  private async waitFor(read: Promise<void> | undefined, timeoutMs: number): Promise<void> {
+    if (!read) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([read.catch(() => undefined), new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs) })])
+    clearTimeout(timer)
     await tick()
   }
 

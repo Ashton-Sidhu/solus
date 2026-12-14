@@ -1,4 +1,5 @@
 import { tick } from 'svelte'
+import { COLD_HISTORY_TURNS, OLDER_HISTORY_TURNS } from '@solus/client-core/session-history-page'
 import { shouldReadOlderHistory } from './history-prefetch'
 import type { createEndFollow } from './response-scroll'
 
@@ -8,7 +9,7 @@ interface OlderHistoryLoaderOptions {
   hasOlder: () => boolean
   canLoad: () => boolean
   isPaused: () => boolean
-  loadPage: () => Promise<void>
+  loadPage: (turnLimit: number) => Promise<void>
 }
 
 export class OlderHistoryLoader {
@@ -28,10 +29,10 @@ export class OlderHistoryLoader {
     })
   }
 
-  backfill(): void {
+  backfill(): Promise<void> | undefined {
     const element = this.options.scroll()
-    if (!element || element.clientHeight === 0 || element.scrollHeight > element.clientHeight) return
-    void this.load()
+    if (!element || !this.options.hasOlder() || element.clientHeight === 0 || element.scrollHeight > element.clientHeight) return
+    return this.load()
   }
 
   async load(force = false): Promise<void> {
@@ -41,11 +42,12 @@ export class OlderHistoryLoader {
     if (!force && (element.clientHeight === 0 || isPaused() || this.error || !this.nearTop(element))) return
     this.pending = true
     this.error = ''
-    if (element.clientHeight > 0 && element.scrollHeight <= element.clientHeight) this.fillsFromEnd = true
+    const filling = element.clientHeight > 0 && element.scrollHeight <= element.clientHeight
+    if (filling) this.fillsFromEnd = true
     else follower()?.hold()
     try {
       this.loading = true
-      await loadPage()
+      await loadPage(filling ? COLD_HISTORY_TURNS : OLDER_HISTORY_TURNS)
       await tick()
     } catch (error) {
       this.error = error instanceof Error ? error.message : 'Could not load earlier messages.'
@@ -53,7 +55,7 @@ export class OlderHistoryLoader {
       this.loading = false
       this.pending = false
     }
-    if (!this.error) void this.load()
+    if (!this.error) return this.load()
   }
 
   async loadAll(loadRest: () => Promise<void>): Promise<void> {

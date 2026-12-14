@@ -95,7 +95,9 @@
       class={[
         "w-full",
         (options.hasOlder() || older.fillsFromEnd) && "flex min-h-full flex-col *:shrink-0 [&>.cv-list]:grow [&>.cv-list]:content-end",
-        options.isWaitingForHistory() ? "opacity-0" : "motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out",
+        options.isWaitingForHistory() || (isHidden && older.loading) ? "opacity-0" : "motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out",
+        older.fillsFromEnd && "motion-safe:[&>.cv-list>.virtual-turn]:transition-opacity",
+        older.fillsFromEnd && older.loading && !isHidden && !arrival.isAwayFromEnd && "motion-safe:starting:[&>.cv-list>.virtual-turn]:opacity-0",
       ]}
       class:invisible={isHidden}
       inert={isHidden}

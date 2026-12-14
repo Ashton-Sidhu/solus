@@ -203,7 +203,7 @@ export class CloudTranscriptStore {
     if (!copy) return null
     return {
       serverId: copy.apiServerId,
-      read: (before: string) => this.readPage(session, copy, before),
+      read: (before: string, turnLimit: number) => this.readPage(session, copy, before, turnLimit),
       find: async (before: string, find: HistoryFindRequest) => {
         const page = await this.deps.readPage(copy.apiServerId, {
           sessionId: session.id, provider: session.run.provider ?? 'claude-code', before, find, replyLayout: true,
