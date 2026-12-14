@@ -5,11 +5,11 @@ import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { resolveHomePath } from '../platform/paths'
 
-const route = z.string().regex(/^[a-zA-Z0-9_.-]{1,128}$/)
+export const vaultRoute = z.string().max(2048).regex(/^(?!\.{1,2}(?:\/|$))[a-zA-Z0-9_.-]{1,128}(?:\/(?!\.{1,2}(?:\/|$))[a-zA-Z0-9_.-]{1,128})*$/)
 const responseSchema = z.object({
   version: z.literal(1),
   status: z.enum(['ok', 'approved', 'pending', 'denied', 'failed', 'unavailable']),
-  routes: z.array(route).max(4096).optional(),
+  routes: z.array(vaultRoute).max(4096).optional(),
   code: z.number().int().min(100).max(599).optional(),
   body: z.string().max(65536).optional(),
   redacted: z.boolean().optional(),
@@ -25,12 +25,27 @@ export function agenticVaultEnabled(): boolean {
   return isAbsolute(process.env.SOLUS_VAULT_PROFILE ?? '')
 }
 
-export async function callAgenticVault(input: VaultOperation, cwd: string, provider: string, signal: AbortSignal) {
+async function clientPath(profile: string, cwd: string, provider: string, projectId: string | null): Promise<string> {
+  function pathFor(subject: string): string {
+    const clientId = createHash('sha256').update(subject).update('\0').update(provider).digest('hex')
+    return join(profile, 'clients', clientId)
+  }
+  if (projectId) {
+    const path = pathFor('project\0' + projectId)
+    try {
+      await lstat(path)
+      return path
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
+    }
+  }
+  return pathFor(await realpath(resolveHomePath(cwd)))
+}
+
+export async function callAgenticVault(input: VaultOperation, cwd: string, provider: string, signal: AbortSignal, projectId: string | null = null) {
   const profile = process.env.SOLUS_VAULT_PROFILE
   if (!profile || !isAbsolute(profile) || !cwd || signal.aborted) throw new Error('Vault unavailable')
-  const folder = await realpath(resolveHomePath(cwd))
-  const clientId = createHash('sha256').update(folder).update('\0').update(provider).digest('hex')
-  const path = join(profile, 'clients', clientId)
+  const path = await clientPath(profile, cwd, provider, projectId)
   const info = await lstat(path)
   if (!info.isFile() || info.size !== 32 || (info.mode & 0o077) !== 0) throw new Error('Vault client unavailable')
   const key = await readFile(path)
