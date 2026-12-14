@@ -177,10 +177,16 @@ SOLUS_DATA_DIR="$profile" bun run electron-vite dev -- --user-data-dir="$profile
 The prompt needs a recent user action in the focused page. It also works
 in a direct iframe that has the same origin as the page and permission to
 use passkeys. Navigation in that frame cancels the prompt. Cross-origin
-frames, registration, automatic suggestions and requests with WebAuthn
-extensions keep the normal browser behavior. The current library
-omits `userHandle`. A site that requires it can reject sign-in. Sites that
-require a browser-created credential object can also reject the response.
+frames, registration and automatic suggestions keep the normal browser
+behavior.
+
+Solus offers the phone prompt when a site requests an optional
+`largeBlob.read`, alone or with `prf.eval`. The phone helper receives no
+extension inputs and returns no extension results. Other extension requests,
+including writes, stay with Electron. Select **Use browser** if the site
+needs extension results. The current library also omits `userHandle`.
+A site that requires it or a browser-created credential object can reject
+sign-in.
 
 Only the local desktop prompt displays the QR code. There is no agent or
 remote client operation for the exchange. The helper checks the site's

@@ -26,9 +26,18 @@ if (window.top === window && location.protocol === 'https:' && window.isSecureCo
           : new Uint8Array(value)
         return bytes.toBase64({ alphabet: 'base64url', omitPadding: true })
       }
+      const supportsPhoneRequest = extensions => {
+        const names = Object.keys(extensions ?? {})
+        if (!names.length) return true
+        const { largeBlob, prf } = extensions
+        return largeBlob?.read === true && largeBlob.write === undefined
+          && Object.keys(largeBlob).every(name => name === 'read')
+          && names.every(name => name === 'largeBlob' || name === 'prf')
+          && (prf === undefined || (prf?.eval?.first != null && Object.keys(prf).every(name => name === 'eval')))
+      }
       const useBrowser = (options, key) => !key || !['optional', 'required', undefined].includes(options.mediation)
         || options.password || options.identity || options.federated || options.digital
-        || Object.keys(key.extensions ?? {}).length
+        || !supportsPhoneRequest(key.extensions)
         || (key.allowCredentials && !Array.isArray(key.allowCredentials))
         || key.allowCredentials?.some(item => item.type !== 'public-key')
 
