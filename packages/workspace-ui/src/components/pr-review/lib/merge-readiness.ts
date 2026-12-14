@@ -1,3 +1,4 @@
+import { hasMergeConflicts } from '@solus/client-core/pr-list-status'
 import type { PrChecksSummary } from '@solus/contracts/checks-types'
 import type { PrLifecycleAction, PrPendingWorkflowRuns, PullRequest } from '@solus/contracts/providers'
 import { belongsToStack, hostCanMerge, queueAction, viewerMayMerge } from '@solus/contracts/pull-request-merge'
@@ -53,18 +54,7 @@ interface Blocker {
   awaitsRequirements?: boolean
 }
 
-
-
-export function hasMergeConflicts(detail: {
-  state: PullRequest['state']
-  mergeable?: boolean | null
-  mergeStateStatus?: string | null
-}): boolean {
-  return (
-    detail.state === 'open' &&
-    (detail.mergeStateStatus === 'dirty' || detail.mergeable === false)
-  )
-}
+export { hasMergeConflicts }
 
 function mergeStatusPending(detail: PullRequest): boolean {
   return detail.mergeStateStatus === null || detail.mergeStateStatus === 'unknown'

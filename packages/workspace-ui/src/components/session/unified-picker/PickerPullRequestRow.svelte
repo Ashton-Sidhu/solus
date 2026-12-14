@@ -26,7 +26,6 @@
   <PrListRow
     {row}
     {selected}
-    iconVerdict
     leading={titleInset}
     breakdown={stored?.changeBreakdown}
     onWantBreakdown={() => void stored?.loadChangedFiles().catch(() => {})}

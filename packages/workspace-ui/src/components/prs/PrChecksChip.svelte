@@ -27,7 +27,7 @@
     headSha?: string | null;
     loadFailed?: boolean;
     quietWhenPassing?: boolean;
-    variant?: "chip" | "glyph";
+    variant?: "chip" | "row";
     rowChecks?: ListChecksSpec;
     onOpen?: () => void;
   } = $props();
@@ -35,13 +35,7 @@
   let open = $state(false);
   const display = $derived(checksPresentation(summary, headSha, loadFailed));
   const hidden = $derived(quietWhenPassing && display?.state === "passing");
-  const glyph = $derived(variant === "glyph" ? checksChip(rowChecks) : null);
-
-  function toggleFromGlyph(event: Event) {
-    event.stopPropagation();
-    event.preventDefault();
-    open = !open;
-  }
+  const glyph = $derived(variant === "row" ? checksChip(rowChecks) : null);
 
   function openDetails(item: CheckItem) {
     if (!item.detailsUrl) return;
@@ -113,6 +107,9 @@
     class="inline-flex shrink-0"
     role="none"
     onclick={(event) => event.stopPropagation()}
+    onkeydown={(event) => {
+      if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+    }}
   >
     <Popover.Root
       bind:open
@@ -128,15 +125,12 @@
               {...props}
               role="button"
               tabindex="0"
-              class="flex cursor-pointer items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_45%,transparent)] {PR_CHECKS_TONE[rowChecks.state]}"
-              aria-label={glyph.label}
-              title={glyph.label}
-              onclick={toggleFromGlyph}
-              onkeydown={(event) => {
-                if (event.key === "Enter" || event.key === " ") toggleFromGlyph(event);
-              }}
+              class="flex cursor-pointer items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_45%,transparent)]"
+              aria-label={`${glyph.label}, open checks`}
+              title="Open checks"
             >
-              <glyph.icon size={14} aria-hidden="true" />
+              <glyph.icon size={13} class={PR_CHECKS_TONE[rowChecks.state]} aria-hidden="true" />
+              <span class="whitespace-nowrap">{glyph.label}</span>
             </span>
           {:else}
             <Button

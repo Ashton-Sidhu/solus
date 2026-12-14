@@ -112,6 +112,7 @@ export class PullRequest implements Contracts.PullRequest {
   assignees = $state<string[]>()
   reviewAttention = $state<Contracts.PullRequest['reviewAttention']>()
   needsMyReview = $state<boolean>()
+  reviewStatus = $state<Contracts.PullRequest['reviewStatus']>()
   viewer = $state<string>()
   viewerApproval = $state<Contracts.PullRequest['viewerApproval']>()
   mergeQueue = $state<Contracts.PullRequest['mergeQueue']>()
@@ -164,6 +165,7 @@ export class PullRequest implements Contracts.PullRequest {
 
   private applyReviewActions(source: Contracts.PullRequest, sameHead: boolean): void {
     if (source.viewerApproval !== undefined || !sameHead || source.viewer !== this.viewer) this.viewerApproval = source.viewerApproval
+    if (source.reviewStatus !== undefined || !sameHead || this.baseRef !== source.baseRef) this.reviewStatus = source.reviewStatus
     this.viewer = source.viewer
     if (source.mergeQueue !== undefined || !sameHead || this.baseRef !== source.baseRef) this.mergeQueue = source.mergeQueue
   }

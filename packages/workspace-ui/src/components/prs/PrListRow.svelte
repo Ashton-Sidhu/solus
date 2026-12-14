@@ -2,27 +2,21 @@
   import type { Snippet } from "svelte";
   import ListAvatar from "../ui/list-page/ListAvatar.svelte";
   import ListChip from "../ui/list-page/ListChip.svelte";
-  import { UserCheck as UserCheckIcon, TriangleAlert } from "@lucide/svelte";
+  import { TriangleAlert } from "@lucide/svelte";
   import { compactCount } from "../ui/list-page/list-page";
   import LabelChip from "../ui/labels/LabelChip.svelte";
   import PrChecksChip from "./PrChecksChip.svelte";
   import { prStatusGlyph, type PrRowSpec } from "./lib/prs-list-view";
-  import {
-    PR_ADDITIONS_TONE,
-    PR_DELETIONS_TONE,
-    PR_VERDICT_TONE,
-  } from "./lib/pr-row-styles";
+  import { PR_ADDITIONS_TONE, PR_DELETIONS_TONE } from "./lib/pr-row-styles";
   import { TouchLongPress } from "../../lib/touch-long-press";
   import type { ChangeBreakdownPart } from "@solus/client-core/change-breakdown";
   import type { PrChecksSummary } from "@solus/contracts/checks-types";
   import * as TooltipUI from "../ui/tooltip";
   import { ChangeBreakdown } from "../ui/change-breakdown";
-  import ReviewDecisionIcon from "../work/ReviewDecisionIcon.svelte";
 
   interface Props {
     row: PrRowSpec;
     split?: boolean;
-    iconVerdict?: boolean;
     selected?: boolean;
     onSelect?: () => void;
     onContextMenu?: (event: MouseEvent) => void;
@@ -41,7 +35,6 @@
   let {
     row,
     split = false,
-    iconVerdict = false,
     selected = false,
     onSelect,
     onContextMenu,
@@ -96,7 +89,7 @@
     }}
     data-list-row
   >
-    <span class="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5">
+    <span class="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 {split ? 'gap-y-0.5' : 'gap-y-1.5 @max-[24rem]/pr-row:gap-y-0.5'}">
       <span
         class="relative flex size-4 items-center justify-center {glyph.toneClass}"
         role="img"
@@ -117,27 +110,6 @@
         {#each row.chips.filter((chip) => chip.iconOnly) as chip (chip.label)}
           <ListChip {chip} />
         {/each}
-        {#if row.verdict === "approved"}
-          <span class="flex items-center {PR_VERDICT_TONE.approved}" role="img" aria-label="Approved" title="Approved">
-            <UserCheckIcon size={14} />
-          </span>
-        {:else if row.verdict === "changes-requested" && iconVerdict}
-          <span class="flex items-center" role="img" aria-label="Changes requested" title="Changes requested">
-            <ReviewDecisionIcon decision="changes_requested" />
-          </span>
-        {:else if row.verdict === "changes-requested"}
-          <span class="whitespace-nowrap {PR_VERDICT_TONE['changes-requested']}">Changes requested</span>
-        {/if}
-        {#if row.checks && row.checks.state !== "none"}
-          <PrChecksChip
-            variant="glyph"
-            rowChecks={row.checks}
-            summary={checksSummary}
-            loadFailed={checksLoadFailed}
-            {headSha}
-            onOpen={onWantChecks}
-          />
-        {/if}
         {#if row.churn}
           {@const churn = row.churn}
           <TooltipUI.Root>
@@ -162,41 +134,59 @@
         {/if}
       </span>
 
-      <span
-        class="col-start-2 flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-muted-foreground"
-      >
-        <span class="shrink-0 tabular-nums">{row.ident}</span>
-        {@render dot()}
-        <span class="shrink-0" title={row.repo}>{row.project ?? row.repo}</span>
-        {#if author}
+      <span class="col-start-2 col-end-4 flex min-w-0 text-xs text-muted-foreground {split && row.readiness ? 'flex-col gap-0.5' : 'items-center gap-3'} {row.readiness ? '@max-[24rem]/pr-row:flex-col @max-[24rem]/pr-row:items-stretch @max-[24rem]/pr-row:gap-0.5' : ''}">
+        <span
+          class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-muted-foreground"
+        >
+          <span class="shrink-0 tabular-nums">{row.ident}</span>
           {@render dot()}
-          <span class="flex shrink-0 items-center gap-1.5">
-            <ListAvatar person={author} size={19} />
-            <span class="hidden @min-[26rem]/pr-row:inline">{author.name ?? author.id}</span>
-          </span>
-        {/if}
-        {#each row.chips.filter((chip) => !chip.iconOnly) as chip (chip.label)}
-          {@render dot()}
-          <span class="flex shrink-0 items-center"><ListChip {chip} /></span>
-        {/each}
-        {#if row.labels.length > 0}
-          <span class="hidden shrink-0 items-center gap-1 @min-[32rem]/pr-row:flex">
+          <span class="shrink-0" title={row.repo}>{row.project ?? row.repo}</span>
+          {#if author}
             {@render dot()}
-            {#each row.labels as label (label.name)}
-              <LabelChip label={label.name} color={label.color} class="h-4 shrink-0 px-1.5 text-[10px] leading-4" />
-            {/each}
-            {#if row.moreLabels > 0}
-              <span class="shrink-0 text-[10px] tabular-nums">+{row.moreLabels}</span>
-            {/if}
-          </span>
-        {/if}
-      </span>
+            <span class="flex shrink-0 items-center gap-1.5">
+              <ListAvatar person={author} size={19} />
+              <span class="hidden @min-[26rem]/pr-row:inline">{author.name ?? author.id}</span>
+            </span>
+          {/if}
+          {#each row.chips.filter((chip) => !chip.iconOnly) as chip (chip.label)}
+            {@render dot()}
+            <span class="flex shrink-0 items-center"><ListChip {chip} /></span>
+          {/each}
+          {#if row.labels.length > 0}
+            <span class="hidden shrink-0 items-center gap-1 @min-[32rem]/pr-row:flex">
+              {@render dot()}
+              {#each row.labels as label (label.name)}
+                <LabelChip label={label.name} color={label.color} class="h-4 shrink-0 px-1.5 text-[10px] leading-4" />
+              {/each}
+              {#if row.moreLabels > 0}
+                <span class="shrink-0 text-[10px] tabular-nums">+{row.moreLabels}</span>
+              {/if}
+            </span>
+          {/if}
+        </span>
 
-      <span
-        class="hidden justify-self-end text-[11px] whitespace-nowrap text-muted-foreground tabular-nums @min-[22rem]/pr-row:inline"
-        title={row.timeTitle}
-      >
-        {row.updated}
+        <span class="flex min-w-0 items-center gap-3 {split ? 'justify-between' : 'max-w-[60%] shrink-0 @max-[24rem]/pr-row:max-w-none @max-[24rem]/pr-row:justify-between'}">
+          {#if row.readiness}
+            {#if "state" in row.readiness}
+              <PrChecksChip
+                variant="row"
+                rowChecks={row.readiness}
+                summary={checksSummary}
+                loadFailed={checksLoadFailed}
+                {headSha}
+                onOpen={onWantChecks}
+              />
+            {:else}
+              <span class="flex min-w-0 items-center gap-1" title={row.readiness.label}>
+                <row.readiness.icon size={13} class="shrink-0 {row.readiness.toneClass}" aria-hidden="true" />
+                <span class="truncate">{row.readiness.label}</span>
+              </span>
+            {/if}
+          {/if}
+          <span class="shrink-0 text-[11px] whitespace-nowrap tabular-nums" title={row.timeTitle}>
+            {row.updated}
+          </span>
+        </span>
       </span>
     </span>
   </button>

@@ -18,10 +18,10 @@ import {
   type ListRowSpec,
   type ListTint,
 } from '../../ui/list-page/list-page'
-import { Clock, CircleAlert, CircleMinus, ClipboardCheck, Aperture } from '@lucide/svelte'
+import { Clock, CircleAlert, CircleMinus, ClipboardCheck, Aperture, Eye, UserCheck, TriangleAlert, GitMerge } from '@lucide/svelte'
 import { relativeTime, type PrSortMode } from './pr-utils'
-import { hasMergeConflicts } from '../../pr-review/lib/merge-readiness'
-import { PR_STATUS_TONE } from './pr-row-styles'
+import { hasMergeConflicts, prListStatus } from '@solus/client-core/pr-list-status'
+import { PR_STATUS_TONE, PR_VERDICT_TONE, PR_CHECKS_TONE } from './pr-row-styles'
 
 export interface PrRowLabel {
   name: string
@@ -33,7 +33,7 @@ export type PrVerdict = 'approved' | 'changes-requested'
 export interface PrRowSpec extends ListRowSpec {
   status: PrStatusKey
   conflictLabel: string | null
-  verdict: PrVerdict | null
+  readiness: PrStatusGlyph | ListChecksSpec | null
   repo: string
   project: string | null
   labels: PrRowLabel[]
@@ -157,11 +157,38 @@ function revealFor(pr: PullRequest, stackParent: number | null): ListRevealSpec 
   }
 }
 
-function checksFor(pr: PullRequest): ListChecksSpec {
-  if (pr.checksState === 'failing') return { state: 'failing', label: 'Checks failing' }
-  if (pr.checksState === 'passing') return { state: 'passing', label: 'Checks passing' }
-  if (pr.checksState === 'pending') return { state: 'pending', label: 'Checks running' }
-  return { state: 'none', label: '' }
+function rowReadiness(pr: PullRequest, ctx: PrRowContext, conflictLabel: string | null): PrRowSpec['readiness'] {
+  const status = prListStatus(pr, ctx.isReviewRequested?.(pr))
+  switch (status) {
+    case 'conflict':
+      return { icon: TriangleAlert, label: conflictLabel ?? 'Conflicts', toneClass: PR_CHECKS_TONE.failing }
+    case 'changes-requested':
+      return { icon: CircleAlert, label: 'Changes requested', toneClass: PR_VERDICT_TONE[status] }
+    case 'draft':
+      return prStatusGlyph(status)
+    case 'your-review':
+      return { icon: Eye, label: 'Your review', toneClass: '' }
+    case 'review-required':
+      return { icon: Clock, label: 'Review required', toneClass: '' }
+    case 'approved':
+      return { icon: UserCheck, label: 'Approved', toneClass: PR_VERDICT_TONE[status] }
+    case 'queued':
+      return { icon: GitMerge, label: 'In merge queue', toneClass: '' }
+    case 'behind':
+      return { icon: CircleAlert, label: 'Branch out of date', toneClass: PR_CHECKS_TONE.pending }
+    case 'blocked':
+      return { icon: CircleMinus, label: 'Merge blocked', toneClass: PR_CHECKS_TONE.pending }
+    case 'ready':
+      return { state: 'passing', label: 'Ready to merge' }
+    case 'passing':
+      return { state: status, label: 'Checks passing' }
+    case 'pending':
+      return { state: status, label: 'Checks running' }
+    case 'failing':
+      return { state: status, label: 'Checks failing' }
+    case null:
+      return null
+  }
 }
 
 export function prRow(
@@ -172,6 +199,8 @@ export function prRow(
   key: string = String(pr.number),
   project: string | null = null,
 ): PrRowSpec {
+  const base = pr.baseRef || pr.defaultBranch
+  const conflictLabel = hasMergeConflicts(pr) ? base ? `Conflicts with ${base}` : 'Conflicts' : null
   const reviewers = (pr.requestedReviewers ?? []).map((reviewer) => {
     const legacyLogin = LEGACY_REVIEWER_LOGIN.safeParse(reviewer)
     return legacyLogin.success
@@ -183,10 +212,8 @@ export function prRow(
     ident: `#${pr.number}`,
     title: pr.title,
     status: prStatusOf(pr),
-    conflictLabel: hasMergeConflicts(pr)
-      ? pr.defaultBranch ? `Conflicts with ${pr.defaultBranch}` : 'Conflicts'
-      : null,
-    verdict: pr.reviewStatus === 'approved' || pr.reviewStatus === 'changes-requested' ? pr.reviewStatus : null,
+    conflictLabel,
+    readiness: rowReadiness(pr, ctx, conflictLabel),
     repo: `${pr.baseRepo.owner}/${pr.baseRepo.repo}`,
     project,
     ...rowLabels(pr),
@@ -194,7 +221,6 @@ export function prRow(
     stack: pr.stack ?? null,
     chips: [...guideChips(pr, ctx), ...lensChips(pr, ctx)],
     reveal: revealFor(pr, stackParent),
-    checks: checksFor(pr),
     meta: '',
     churn: pr.additions + pr.deletions > 0 ? { additions: pr.additions, deletions: pr.deletions } : undefined,
     people: [personFrom(pr.author, undefined, pr.authorAvatarUrl), ...reviewers],
@@ -221,10 +247,7 @@ export function isAuthoredBy(pr: PullRequest, viewerLogin: string | null): boole
   return !!viewerLogin && pr.author.toLowerCase() === viewerLogin.toLowerCase()
 }
 
-export function isReviewRequestedFrom(pr: PullRequest, viewerLogin: string | null): boolean {
-  const login = viewerLogin?.toLowerCase()
-  return !!login && !!pr.requestedReviewers?.some((reviewer) => reviewer.login.toLowerCase() === login)
-}
+export { isReviewRequestedFrom } from '@solus/client-core/pr-list-status'
 
 export function prSections(prs: readonly PullRequest[], ctx: Pick<PrRowContext, 'isMine' | 'isReviewRequested'>): PrSection[] {
   const authored: PullRequest[] = []

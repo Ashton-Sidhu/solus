@@ -6,6 +6,12 @@ Open a GitHub pull request. In the header, select **Approve**, then **Confirm ap
 
 The shortcut requires an open pull request from another author, permission to approve, and a complete review result. Solus hides it while the draft loads, when the pull request is a draft, or when GitHub reports a pending review.
 
+## Read the pull request list
+
+Each open row shows one status. Failing checks come first, then conflicts with the base branch, requested changes, draft status, a request for your review, running checks, and a required review. The row can also show a merge queue entry, an out-of-date branch, or a blocked merge.
+
+**Ready to merge** means the host reports that the branch can merge, reviews are approved, and checks passed. **Approved** or **Checks passing** alone confirms only that part. On desktop and web, select a checks status or **Ready to merge** to inspect the checks. Open the pull request on any device to see all checks and reviews.
+
 ## Update a review guide
 
 Open **More pull request actions**. If **Regenerate review guide** shows **Outdated**, select it to update the guide. If you can only open the saved guide, the **Outdated** label appears beside **Open review guide**.
