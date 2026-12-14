@@ -56,7 +56,7 @@ function canStart(owner: BrowserWindow, guest: WebContents, host: WebContents, f
 }
 
 export function registerPhonePasskeys(host: WebContents): void {
-  if (app.isPackaged || process.platform !== 'darwin' || process.env.SOLUS_PHONE_PASSKEYS !== '1') return
+  if (app.isPackaged || process.platform !== 'darwin' || process.env.SOLUS_PHONE_PASSKEYS === '0') return
   const helper = join(app.getAppPath(), 'build/phone-passkeys/debug/solus-phone-passkeys')
   if (!existsSync(helper)) return
   const partitions = new WeakSet<Electron.Session>()

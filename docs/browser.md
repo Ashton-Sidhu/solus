@@ -154,12 +154,14 @@ no browser extension or Mac passkey store. Use a test account only. The
 is incomplete and has not had a cryptographic security review.
 
 From the repository root, compile the helper and start a desktop instance
-with a disposable profile. The helper requires Rust and Cargo.
+with a disposable profile. The helper requires Rust and Cargo. Solus checks
+for the helper when the macOS development app starts. If you compile it
+while Solus is open, restart the app. Reloading a tab is insufficient.
 
 ```sh
 cargo build --locked -j 2 --manifest-path native/phone-passkeys/Cargo.toml --target-dir build/phone-passkeys
 profile=$(mktemp -d)
-SOLUS_PHONE_PASSKEYS=1 SOLUS_DATA_DIR="$profile" bun run electron-vite dev -- --user-data-dir="$profile"
+SOLUS_DATA_DIR="$profile" bun run electron-vite dev -- --user-data-dir="$profile"
 ```
 
 1. Turn on Bluetooth and internet access on the Mac and phone.
@@ -170,11 +172,13 @@ SOLUS_PHONE_PASSKEYS=1 SOLUS_DATA_DIR="$profile" bun run electron-vite dev -- --
    approve the request. The site receives the response in the same tab.
 4. To use Electron's normal sign-in flow, select **Use browser** instead.
    **Cancel**, Escape, navigation and timeout stop the current attempt.
-   Restart without `SOLUS_PHONE_PASSKEYS` to disable the experiment.
+   Start with `SOLUS_PHONE_PASSKEYS=0` to disable the experiment.
 
-The prompt needs a recent user action in the focused top-level page.
-Registration, embedded frames, automatic suggestions and requests with
-WebAuthn extensions keep the normal browser behavior. The current library
+The prompt needs a recent user action in the focused page. It also works
+in a direct iframe that has the same origin as the page and permission to
+use passkeys. Navigation in that frame cancels the prompt. Cross-origin
+frames, registration, automatic suggestions and requests with WebAuthn
+extensions keep the normal browser behavior. The current library
 omits `userHandle`. A site that requires it can reject sign-in. Sites that
 require a browser-created credential object can also reject the response.
 
