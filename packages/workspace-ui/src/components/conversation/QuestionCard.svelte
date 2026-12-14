@@ -330,7 +330,7 @@
 </script>
 
 {#snippet answerRow(isInList: boolean)}
-  <div class:is-in-list={isInList} class="answer-row flex items-start gap-3 py-2.5 pr-3 pl-3 [--rc-mic-top:50%] [--rc-mic-right:-0.25rem]">
+  <div class:is-in-list={isInList} class="answer-row flex items-start gap-3 px-3 py-1.5 pointer-coarse:py-2.5 [--rc-mic-top:50%] [--rc-mic-right:-0.25rem]">
     <span class="answer-mark" aria-hidden="true"><WriteIcon size={16} /></span>
     <Textarea
       bind:ref={answerField}
@@ -397,7 +397,7 @@
 
   {#if currentQuestion}
     {#key currentIndex}
-      <div in:fly={{ y: 4, duration: 140 }} class="flex min-w-0 flex-col gap-3.5">
+      <div in:fly={{ y: 4, duration: 140 }} class="flex min-w-0 flex-col gap-2">
         <div class="flex min-w-0 flex-col gap-1">
           {#if trail.length > 0}
             {#each trail as entry (entry.index)}
@@ -469,7 +469,7 @@
                 {@const label = optionLabelParts(opt.label)}
                 <button
                   type="button"
-                  class="option-row flex items-start gap-3 px-3 py-2.5 text-left"
+                  class="option-row flex items-start gap-3 px-3 py-1.5 text-left pointer-coarse:py-2.5"
                   class:is-selected={selected}
                   title={!selected && opt.description ? opt.description : undefined}
                   role={currentQuestion.multiSelect ? "checkbox" : "radio"}

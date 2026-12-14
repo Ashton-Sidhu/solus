@@ -120,7 +120,7 @@
   {#if request.expired}
     <p class="m-0 text-transcript-meta text-(--muted-foreground)">This request is closed.</p>
   {:else}
-    <form id="secret-request-{request.questionId}" class="flex flex-col gap-4" autocomplete="off" onsubmit={submit}>
+    <form id="secret-request-{request.questionId}" class="flex flex-col gap-2.5" autocomplete="off" onsubmit={submit}>
       {#each prompts as prompt, index (index)}
         {@const field = fields[index]}
         {@const inputId = `secret-request-${request.questionId}-${index}`}
@@ -128,8 +128,8 @@
         {#if index > 0}
           <div class="h-px bg-(--border) opacity-60"></div>
         {/if}
-        <div class="flex min-w-0 flex-col gap-3">
-          <div class="flex min-w-0 flex-col gap-1">
+        <div class="flex min-w-0 flex-col gap-2">
+          <div class="flex min-w-0 flex-col gap-0.5">
             <label for={inputId} class="text-[0.9375rem] leading-normal font-medium text-(--solus-text-primary)">{prompt.name}</label>
             <p class="m-0 text-sm leading-[1.3125rem] text-(--solus-text-secondary) wrap-anywhere">{prompt.reason}</p>
             {#if link}
@@ -257,7 +257,7 @@
                   </Button>
                 </div>
                 {#if prompt.vault}
-                  <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[color-mix(in_oklch,var(--foreground)_10%,transparent)] bg-[color-mix(in_oklch,var(--foreground)_2.5%,transparent)] py-2 pr-3 pl-3 text-[0.8125rem]">
+                  <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[color-mix(in_oklch,var(--foreground)_10%,transparent)] bg-[color-mix(in_oklch,var(--foreground)_2.5%,transparent)] px-3 py-1.5 text-[0.8125rem] pointer-coarse:py-2">
                     <div class="flex min-w-48 flex-1 items-center gap-2">
                       <label class="flex shrink-0 items-center gap-2 text-(--solus-text-secondary)">
                         <Checkbox
