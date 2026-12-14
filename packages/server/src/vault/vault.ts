@@ -19,6 +19,7 @@ import {
   type VaultItemUse,
   type VaultOnePasswordState,
 } from '@solus/contracts/vault-items'
+import { AgenticItems } from './agentic-items'
 import { getDb, withTx } from '../db'
 import { createLogger } from '../logger'
 import { dataDir } from '../platform/paths'
@@ -93,7 +94,11 @@ export function onePasswordReference(vaultId: string, itemId: string): string {
 export class VaultError extends Error {}
 
 export class Vault {
+  private stopWatching?: () => void
   private readonly listeners = new Set<(event: VaultChangedEvent) => void>()
+  private readonly agentic = process.env.SOLUS_VAULT_ITEMS !== undefined
+    ? new AgenticItems(process.env.SOLUS_VAULT_PROFILE ?? '', process.env.SOLUS_VAULT_ITEMS)
+    : null
   private readonly secrets: () => SecretStore
   private readonly now: () => number
   private readonly bindings: () => Promise<VaultBinding[]>
@@ -106,9 +111,20 @@ export class Vault {
     this.onePassword = deps.onePassword ?? (() => null)
   }
 
+  get canCacheValues(): boolean {
+    return !this.agentic
+  }
+
   onChange(listener: (event: VaultChangedEvent) => void): () => void {
     this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
+    if (!this.stopWatching && this.agentic) this.stopWatching = this.agentic.watch(() => this.changed([]))
+    return () => {
+      this.listeners.delete(listener)
+      if (!this.listeners.size) {
+        this.stopWatching?.()
+        this.stopWatching = undefined
+      }
+    }
   }
 
   /** Tells every listener; also for a 1Password change, with no item ids. */
@@ -125,15 +141,29 @@ export class Vault {
   async list(): Promise<VaultItem[]> {
     const rows = rowSchema.array().parse(getDb().prepare(`SELECT ${COLUMNS} FROM vault_items ORDER BY name COLLATE NOCASE`).all())
     const bindings = await this.bindings()
-    return rows.map((row) => this.toItem(row, bindings))
+    if (!this.agentic) return rows.map((row) => this.toItem(row, bindings))
+    const linked = rows.filter(row => row.kind === 'linked').map(row => this.toItem(row, bindings))
+    const saved = (await this.agentic.list()).map((item): VaultItem => ({
+      id: item.id, name: item.name, kind: 'saved', fieldNames: item.fieldNames,
+      alwaysAllowAgents: false, source: item.source, reference: null,
+      usedBy: bindings.filter(binding => binding.itemId === item.id).map(({ itemId: _itemId, ...use }) => use),
+      createdAt: item.createdAt, updatedAt: item.updatedAt,
+    }))
+    return [...linked, ...saved].sort((a, b) => a.name.localeCompare(b.name))
   }
 
   async item(id: string): Promise<VaultItem | null> {
+    if (this.agentic) return (await this.list()).find(item => item.id === id) ?? null
     const row = this.row(id)
     return row ? this.toItem(row, await this.bindings()) : null
   }
 
   async itemNamed(name: string): Promise<VaultItem | null> {
+    if (this.agentic) {
+      const matches = (await this.list()).filter(item => sameVaultItemName(item.name, name))
+      if (matches.length > 1) throw new VaultError('Two vault items have the same name. Rename one before use.')
+      return matches[0] ?? null
+    }
     const row = this.rowNamed(name)
     return row ? this.toItem(row, await this.bindings()) : null
   }
@@ -152,9 +182,22 @@ export class Vault {
   async save(input: VaultItemSaveRequest, source: VaultItemSource = 'manual'): Promise<VaultItem> {
     const request = vaultItemSaveRequestSchema.parse(input)
     const existing = request.id ? this.row(request.id) : null
+    if (this.agentic && request.alwaysAllowAgents) throw new VaultError('Use an Agentic Vault route to grant agent access.')
+    const named = this.agentic ? await this.itemNamed(request.name) : this.rowNamed(request.name)
+    if (named && named.id !== request.id) throw new VaultError(`An item named "${named.name}" is already in the vault.`)
+    if (this.agentic && !request.link && existing?.kind !== 'linked') {
+      const current = request.id ? (await this.agentic.list()).find(item => item.id === request.id) : undefined
+      const id = await this.agentic.save(request, source, current, this.now())
+      this.changed([id])
+      const result = await this.item(id)
+      if (!result) throw new VaultError('Vault item changed during save.')
+      return result
+    }
     if (request.id && !existing) throw new VaultError('This item is not in the vault.')
-    const named = this.rowNamed(request.name)
-    if (named && named.id !== existing?.id) throw new VaultError(`An item named "${named.name}" is already in the vault.`)
+    return this.saveLocal(request, existing, source)
+  }
+
+  private async saveLocal(request: VaultItemSaveRequest, existing: ItemRow | null, source: VaultItemSource): Promise<VaultItem> {
     const now = this.now()
 
     if (existing) {
@@ -190,14 +233,19 @@ export class Vault {
 
   async delete(id: string): Promise<void> {
     const row = this.row(id)
-    if (!row) return
+    const saved = this.agentic && row?.kind !== 'linked' ? (await this.agentic.list()).find(item => item.id === id) : undefined
+    if (!saved && (!row || this.agentic && row.kind !== 'linked')) return
     const users = (await this.bindings()).filter((binding) => binding.itemId === id)
     if (users.length) {
       const apps = [...new Set(users.map((binding) => binding.appName))].join(', ')
-      throw new VaultError(`${row.name} is used by ${apps}. Change those app secrets first.`)
+      throw new VaultError(`${saved?.name ?? row?.name} is used by ${apps}. Change those app secrets first.`)
     }
-    getDb().prepare('DELETE FROM vault_items WHERE id = ?').run(id)
-    if (row.kind === 'saved') this.secrets().remove(secretKey(id), electronPath(id))
+    if (this.agentic && saved) {
+      await this.agentic.remove(saved)
+    } else if (row) {
+      getDb().prepare('DELETE FROM vault_items WHERE id = ?').run(id)
+      if (row.kind === 'saved') this.secrets().remove(secretKey(id), electronPath(id))
+    }
     log.info('vault_item_deleted', { itemId: id })
     this.changed([id])
   }
@@ -205,6 +253,11 @@ export class Vault {
   /** Every field's value of one item, for one use. A linked item is read from 1Password now. */
   async values(id: string): Promise<VaultFieldValue[]> {
     const row = this.row(id)
+    if (this.agentic && row?.kind !== 'linked') {
+      const item = (await this.agentic.list()).find(item => item.id === id)
+      if (!item) throw new VaultError('This item is not in the vault.')
+      return this.agentic.fields(item)
+    }
     if (!row) throw new VaultError('This item is not in the vault.')
     if (row.kind === 'saved') {
       const stored = this.secrets().loadJson(secretKey(id), electronPath(id), storedValuesSchema)
@@ -221,6 +274,13 @@ export class Vault {
   /** One field's value; with no field named, the secret part of the item (`primaryFieldName`). */
   async value(id: string, field?: string): Promise<string> {
     const row = this.row(id)
+    if (this.agentic && row?.kind !== 'linked') {
+      const fields = await this.values(id)
+      const name = field ?? primaryFieldName(fields.map(entry => entry.name))
+      const found = fields.find(entry => entry.name.toLowerCase() === name?.toLowerCase())
+      if (!found) throw new VaultError('This field is not in the vault.')
+      return found.value
+    }
     if (!row) throw new VaultError('This item is not in the vault.')
     const names = parseFieldNames(row.field_names)
     const name = field ? names.find((candidate) => candidate.toLowerCase() === field.toLowerCase()) : primaryFieldName(names)
@@ -238,6 +298,11 @@ export class Vault {
   async import(input: VaultImportRequest): Promise<VaultImportResult> {
     const request = vaultImportRequestSchema.parse(input)
     const items = request.source === 'csv-import' ? request.items : await this.onePasswordValues(request.items)
+    if (this.agentic) {
+      const { ids, renamed } = await this.agentic.import(items, request.source, await this.list(), this.now())
+      this.changed(ids)
+      return { imported: ids.length, renamed, skipped: request.items.length - ids.length }
+    }
     let renamed = 0
     const ids: string[] = []
     const now = this.now()
@@ -302,7 +367,7 @@ export class Vault {
       name: row.name,
       kind: row.kind,
       fieldNames: parseFieldNames(row.field_names),
-      alwaysAllowAgents: row.always_allow_agents === 1,
+      alwaysAllowAgents: !this.agentic && row.always_allow_agents === 1,
       source: row.source,
       reference: row.reference,
       usedBy: bindings.filter((binding) => binding.itemId === row.id).map(({ itemId: _itemId, ...use }) => use),

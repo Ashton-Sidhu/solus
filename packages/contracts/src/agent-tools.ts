@@ -122,6 +122,7 @@ export const SOLUS_TOOL_GROUPS = [
   { id: 'sessions', label: 'Sessions', tools: [
     'pending_request',
     'request_secret',
+    'vault_agent',
     'list_agent_targets',
     'solus_session_search',
     'solus_session_read',

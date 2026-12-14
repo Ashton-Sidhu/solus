@@ -89,6 +89,7 @@ import { pullRequestGuideTools } from './pull-request-guide-tools'
 import { watchPullRequestAgentTool } from './pull-request-watch-tool'
 import { organizeSessionAgentTool } from './session-organize-tool'
 import { backgroundWaitAgentTool } from './background-wait-tool'
+import { agenticVaultTool } from './agentic-vault-tool'
 import { requestSecretAgentTool } from './secret-request-tool'
 import { pendingRequestAgentTool } from './pending-request-tool'
 import {
@@ -206,6 +207,7 @@ export const solusToolbox = {
   sessions: {
     pendingRequest: pendingRequestAgentTool,
     requestSecret: requestSecretAgentTool,
+    vaultAgent: agenticVaultTool,
     targets: listAgentTargetsAgentTool,
     search: searchSessionsAgentTool,
     read: readSessionAgentTool,

@@ -142,6 +142,7 @@ export const TOOL_ACCESS = {
     resource: inputId('session', 'session_id'),
   }) },
   request_secret: ownSession('drive.prompt'),
+  vault_agent: ownSession('drive.prompt'),
   list_agent_targets: { permission: 'host.agents.read' },
   solus_session_search: { permission: 'host.sessions.read' },
   solus_session_read: { action: 'read.transcript', resource: inputId('session', 'session_id') },
