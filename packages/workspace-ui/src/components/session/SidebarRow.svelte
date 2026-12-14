@@ -791,7 +791,7 @@
     >
       <div class="min-h-0 min-w-0 overflow-y-clip">
         {#if preview}
-          <div class="space-y-0.5 pt-1 pb-1.5 {inFolder ? 'ml-8' : 'ml-4'}">
+          <div class="relative space-y-0.5 pt-1 pb-1.5 before:pointer-events-none before:absolute before:top-1 before:bottom-1.5 before:-left-1.5 before:w-px before:bg-foreground/12 {inFolder ? 'ml-8' : 'ml-4'}">
             {#each preview.rows as { child: listed, depth, parent } (listed.tabId ?? listed.sessionId)}
               <NestedSessionRow
                 session={listed}

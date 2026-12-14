@@ -116,7 +116,7 @@ export function SessionGroup({ row, selectedKey, query }: { row: SessionRow; sel
         {summary && <Text className="ml-auto text-xs font-medium text-foreground">{summary}</Text>}
       </Pressable>
       {preview && (
-        <Animated.View entering={query ? undefined : reveal} exiting={query ? undefined : hide} className="ml-4">
+        <Animated.View entering={query ? undefined : reveal} exiting={query ? undefined : hide} className="ml-3 border-l border-border pl-1">
           {preview.rows.map(({ child, depth, parent }) => (
             <ChildRow key={child.key} row={child} depth={depth} parentTitle={parent?.title ?? row.title} hostId={row.hostId} selected={selected === child} />
           ))}
