@@ -99,6 +99,7 @@ async fn authenticate(request: Request) -> Option<PublicKeyCredential> {
         || auth[..32] != rp_hash[..]
         || auth[32] & 0x05 != 0x05
         || assertion.raw_id.is_empty()
+        || (allowed.is_empty() && assertion.response.user_handle.is_none())
         || (!allowed.is_empty() && !allowed.iter().any(|key| key.id == assertion.raw_id))
     {
         return None;

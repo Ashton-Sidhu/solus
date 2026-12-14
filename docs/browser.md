@@ -154,12 +154,14 @@ no browser extension or Mac passkey store. Use a test account only. The
 is incomplete and has not had a cryptographic security review.
 
 From the repository root, compile the helper and start a desktop instance
-with a disposable profile. The helper requires Rust and Cargo. Solus checks
-for the helper when the macOS development app starts. If you compile it
-while Solus is open, restart the app. Reloading a tab is insufficient.
+with a disposable profile. The build script needs Rust, Cargo, curl, shasum,
+tar and patch. It verifies the pinned library archive and applies the
+user handle fix in `build/phone-passkeys`. It leaves the Cargo cache intact.
+Restart Solus after the first installation. When the prompt is already
+enabled, the next sign-in attempt uses the rebuilt helper.
 
 ```sh
-cargo build --locked -j 2 --manifest-path native/phone-passkeys/Cargo.toml --target-dir build/phone-passkeys
+sh native/phone-passkeys/build.sh
 profile=$(mktemp -d)
 SOLUS_DATA_DIR="$profile" bun run electron-vite dev -- --user-data-dir="$profile"
 ```
@@ -184,9 +186,13 @@ Solus offers the phone prompt when a site requests an optional
 `largeBlob.read`, alone or with `prf.eval`. The phone helper receives no
 extension inputs and returns no extension results. Other extension requests,
 including writes, stay with Electron. Select **Use browser** if the site
-needs extension results. The current library also omits `userHandle`.
-A site that requires it or a browser-created credential object can reject
-sign-in.
+needs extension results. A site that requires a browser-created credential
+object can reject sign-in.
+
+The helper passes the account identifier from the phone to the site as
+`userHandle`. This value is distinct from the credential ID. If the site
+supplies no list of allowed credentials, the helper rejects a response
+without an account identifier.
 
 Only the local desktop prompt displays the QR code. There is no agent or
 remote client operation for the exchange. The helper checks the site's
