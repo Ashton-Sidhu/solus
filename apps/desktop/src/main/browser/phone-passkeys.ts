@@ -92,6 +92,9 @@ export function registerPhonePasskeys(host: WebContents): void {
       const controller = new AbortController()
       const { signal } = controller
       const cancel = () => controller.abort()
+      const ownerHidden = () => {
+        if (owner.isDestroyed() || !owner.isVisible() || owner.isMinimized()) cancel()
+      }
       const navigation = (details: WebContentsDidStartNavigationEventParams) => {
         if (details.isMainFrame) cancel()
       }
@@ -110,7 +113,9 @@ export function registerPhonePasskeys(host: WebContents): void {
       guest.once('render-process-gone', cancel)
       guest.once('devtools-opened', cancel)
       guest.ipc.on('solus:cancel-phone-passkey', stop)
-      owner.once('hide', cancel)
+      owner.on('hide', ownerHidden)
+      owner.once('minimize', cancel)
+      owner.once('closed', cancel)
       prompt.once('closed', cancel)
       try {
         prompt.setContentProtection(true)
@@ -140,7 +145,9 @@ export function registerPhonePasskeys(host: WebContents): void {
         guest.removeListener('render-process-gone', cancel)
         guest.removeListener('devtools-opened', cancel)
         if (!guest.isDestroyed()) guest.ipc.removeListener('solus:cancel-phone-passkey', stop)
-        owner.removeListener('hide', cancel)
+        owner.removeListener('hide', ownerHidden)
+        owner.removeListener('minimize', cancel)
+        owner.removeListener('closed', cancel)
         if (!prompt.isDestroyed()) prompt.destroy()
         busy = false
       }
