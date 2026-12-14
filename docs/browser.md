@@ -27,6 +27,7 @@ release. Windows and Linux still need checks on real installations.
 | Password fill on an Electron host | System encryption | System encryption | Requires a secure desktop keyring |
 | Password fill on a standalone host | Requires Keychain | Unavailable with file storage | Requires Secret Service |
 | System passkeys for arbitrary sites | Pending Apple approval and signed app tests | Windows Hello unverified | Unsupported |
+| [Phone passkey by QR code](#phone-passkeys-in-a-macos-development-session) | Local desktop experiment only | Unsupported | Unsupported |
 | Site permission controls | Electron host | Electron host | Electron host |
 | Open HTTP and HTTPS links sent to Solus by the OS | Packaged app, unverified | Unavailable | Unavailable |
 
@@ -144,6 +145,45 @@ calls or successful calls, Solus hides the title. The reply stays visible.
 | `browser_history` | Request approval to search a page's profile. Returns at most ten matches. |
 | `browser_find` | Find text on the current page. |
 | `browser_downloads`, `browser_permissions` | Inspect completed download details or site decisions. |
+
+### Phone passkeys in a macOS development session
+
+This experiment uses a passkey that is already on a nearby phone. It needs
+no browser extension or Mac passkey store. Use a test account only. The
+[hybrid transport library](https://docs.rs/webauthn-authenticator-rs/latest/webauthn_authenticator_rs/cable/index.html)
+is incomplete and has not had a cryptographic security review.
+
+From the repository root, compile the helper and start a desktop instance
+with a disposable profile. The helper requires Rust and Cargo.
+
+```sh
+cargo build --locked -j 2 --manifest-path native/phone-passkeys/Cargo.toml --target-dir build/phone-passkeys
+profile=$(mktemp -d)
+SOLUS_PHONE_PASSKEYS=1 SOLUS_DATA_DIR="$profile" bun run electron-vite dev -- --user-data-dir="$profile"
+```
+
+1. Turn on Bluetooth and internet access on the Mac and phone.
+2. Open an HTTPS site in a local Solus browser tab. Select the site's passkey
+   sign-in button. Check the site name in the Solus prompt.
+3. Select **Use phone** and permit Bluetooth access if macOS asks. Scan
+   the QR code with the phone camera. Check the site on the phone and
+   approve the request. The site receives the response in the same tab.
+4. To use Electron's normal sign-in flow, select **Use browser** instead.
+   **Cancel**, Escape, navigation and timeout stop the current attempt.
+   Restart without `SOLUS_PHONE_PASSKEYS` to disable the experiment.
+
+The prompt needs a recent user action in the focused top-level page.
+Registration, embedded frames, automatic suggestions and requests with
+WebAuthn extensions keep the normal browser behavior. The current library
+omits `userHandle`. A site that requires it can reject sign-in. Sites that
+require a browser-created credential object can also reject the response.
+
+Only the local desktop prompt displays the QR code. There is no agent or
+remote client operation for the exchange. The helper checks the site's
+domain and the allowed credential IDs. It requires user presence and
+verification on the phone. The site must still verify the signature.
+Test the full Bluetooth exchange and site acceptance on both iPhone and
+Android before release.
 
 ### Passkey release checks
 

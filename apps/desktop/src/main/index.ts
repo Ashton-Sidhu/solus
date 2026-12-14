@@ -30,6 +30,7 @@ import { registerBrowserRecordingEncoderHost } from './browser/recording-encoder
 import { registerBrowserWebviewHost } from './browser/webview-driver'
 import { forwardGuestShortcuts, preserveApplicationReloadShortcut } from './browser/guest-shortcuts'
 import { guardBrowserPartition } from './browser/guard-browser-partition'
+import { registerPhonePasskeys } from './browser/phone-passkeys'
 import type { GuestShortcut, NativeContextMenuItem } from '@solus/contracts/host-api'
 import { createShutdownCoordinator } from '@solus/desktop-main/shutdown-coordinator'
 import { watchLauncher } from '@solus/desktop-main/launcher-watch'
@@ -374,6 +375,7 @@ function createMainWindow(): BrowserWindow {
     webPreferences.contextIsolation = true
     webPreferences.disableHtmlFullscreenWindowResize = true
   })
+  registerPhonePasskeys(mainContents)
   mainContents.on('did-attach-webview', (_event, browserContents) => {
     preserveApplicationReloadShortcut(browserContents, () => browserContents.reload())
     forwardGuestShortcuts(browserContents, () => guestShortcuts, (shortcut) => {

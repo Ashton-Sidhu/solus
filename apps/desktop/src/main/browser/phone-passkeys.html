@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Solus · Phone passkey</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.45 system-ui; }
+  body { box-sizing: border-box; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; margin: 0; padding: 22px 28px; text-align: center; user-select: none; }
+  h1 { font-size: 19px; margin: 0 0 6px; }
+  strong { display: block; overflow-wrap: anywhere; max-height: 65px; overflow: auto; }
+  p { margin: 10px 0 16px; color: light-dark(#56565a, #bcbcc2); }
+  canvas { display: block; margin: 0 auto 16px; border-radius: 10px; }
+  [hidden] { display: none; }
+  footer { display: flex; gap: 10px; justify-content: center; }
+  button { font: inherit; border: 0; padding: 7px 15px; border-radius: 8px; cursor: pointer; }
+  button:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  #phone { background: CanvasText; color: Canvas; }
+</style>
+<h1>Sign in with a phone?</h1>
+<strong></strong>
+<p>Use a nearby phone with a saved passkey for this site. Both devices need Bluetooth and internet access.</p>
+<canvas hidden width="280" height="280" aria-label="Passkey QR code"></canvas>
+<footer>
+  <button id="cancel" autofocus>Cancel</button>
+  <button id="browser">Use browser</button>
+  <button id="phone">Use phone</button>
+</footer>
+<script src="phone-passkey-prompt.js"></script>
+</html>

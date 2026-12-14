@@ -1,0 +1,149 @@
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { app, BrowserWindow, session, type WebContents, type WebContentsDidStartNavigationEventParams } from 'electron'
+import { z } from 'zod'
+import { isBrowserPartition } from './browser-permissions'
+
+const binary = z.string().min(1).max(8192).regex(/^[A-Za-z0-9_-]+$/)
+const options = z.strictObject({
+  rpId: z.string().min(1).max(253).regex(/^[a-z0-9.-]+$/),
+  challenge: binary,
+  timeout: z.number().int().nonnegative().optional(),
+  userVerification: z.enum(['preferred', 'required', 'discouraged']),
+  allowCredentials: z.array(z.object({ type: z.literal('public-key'), id: binary.max(1364) })).max(128),
+})
+const message = z.union([
+  z.object({ qr: z.string().max(177 ** 2).regex(/^[01]+$/).refine(value => Number.isInteger(Math.sqrt(value.length))) }),
+  z.object({ connected: z.literal(true) }),
+  z.object({ assertion: z.object({
+    rawId: binary,
+    response: z.object({
+      clientDataJSON: binary.max(16384),
+      authenticatorData: binary,
+      signature: binary,
+      userHandle: binary.nullable(),
+    }),
+  }) }),
+])
+
+async function usePhone(helper: string, prompt: BrowserWindow, signal: AbortSignal, origin: string, publicKey: z.infer<typeof options>) {
+  const child = spawn(helper, [], { stdio: ['pipe', 'pipe', 'ignore'], signal })
+  const lines = createInterface({ input: child.stdout })
+  child.on('error', () => lines.close())
+  child.stdin.on('error', () => lines.close())
+  const messages = lines[Symbol.asyncIterator]()
+  child.stdin.end(JSON.stringify({ origin, publicKey }))
+  try {
+    for await (const line of messages) {
+      if (signal.aborted) return null
+      const event = message.parse(JSON.parse(line))
+      if ('assertion' in event) return event.assertion
+      await prompt.webContents.executeJavaScript('qr' in event
+        ? `window.scanPasskey('${event.qr}')`
+        : 'window.finishScan(true)')
+    }
+    return null
+  } finally {
+    if (child.exitCode === null && !child.killed) child.kill()
+  }
+}
+
+function canStart(owner: BrowserWindow, guest: WebContents, host: WebContents, frame: Electron.WebFrameMain) {
+  return owner.isFocused() && owner.isVisible() && guest.isFocused() && guest.mainFrame === frame && guest.hostWebContents === host
+    && !guest.isDevToolsOpened() && frame.origin.startsWith('https://')
+}
+
+export function registerPhonePasskeys(host: WebContents): void {
+  if (app.isPackaged || process.platform !== 'darwin' || process.env.SOLUS_PHONE_PASSKEYS !== '1') return
+  const helper = join(app.getAppPath(), 'build/phone-passkeys/debug/solus-phone-passkeys')
+  if (!existsSync(helper)) return
+  const partitions = new WeakSet<Electron.Session>()
+  let busy = false
+  host.on('will-attach-webview', (_event, preferences, params) => {
+    if (!isBrowserPartition(params.partition)) return
+    partitions.add(session.fromPartition(params.partition))
+    preferences.sandbox = true
+    preferences.preload = join(app.getAppPath(), 'apps/desktop/src/preload/phone-passkeys.cjs')
+  })
+  host.on('did-attach-webview', (_event, guest) => {
+    if (!partitions.has(guest.session)) return
+    guest.ipc.handle('solus:phone-passkey', async (event, input) => {
+      const frame = event.senderFrame
+      const owner = BrowserWindow.fromWebContents(host)
+      if (busy || !owner || !frame || !canStart(owner, guest, host, frame)) return null
+      const origin = frame.origin
+      const site = new URL(frame.url)
+      const parsed = options.safeParse(input)
+      if (site.origin !== origin || !parsed.success) return null
+      const { rpId, timeout } = parsed.data
+      if (site.hostname !== rpId && !site.hostname.endsWith('.' + rpId)) return null
+
+      const prompt = new BrowserWindow({
+        parent: owner, modal: true, show: false, width: 432, height: 540,
+        resizable: false, minimizable: false, fullscreenable: false,
+        webPreferences: {
+          sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: false,
+          partition: 'solus-phone-passkey-prompt',
+        },
+      })
+      busy = true
+      const controller = new AbortController()
+      const { signal } = controller
+      const cancel = () => controller.abort()
+      const navigation = (details: WebContentsDidStartNavigationEventParams) => {
+        if (details.isMainFrame) cancel()
+      }
+      const stop = (request: Electron.IpcMainEvent) => {
+        if (request.senderFrame === frame) cancel()
+      }
+      const live = () => !signal.aborted && !guest.isDestroyed() && !frame.detached
+        && guest.mainFrame === frame && frame.origin === origin && !guest.isDevToolsOpened()
+        && !owner.isDestroyed() && owner.isVisible()
+      const timer = setTimeout(cancel, Math.min(timeout || 120_000, 120_000))
+      const closed = new Promise<null>(resolve => {
+        signal.addEventListener('abort', () => resolve(null), { once: true })
+      })
+      guest.on('did-start-navigation', navigation)
+      guest.once('destroyed', cancel)
+      guest.once('render-process-gone', cancel)
+      guest.once('devtools-opened', cancel)
+      guest.ipc.on('solus:cancel-phone-passkey', stop)
+      owner.once('hide', cancel)
+      prompt.once('closed', cancel)
+      try {
+        prompt.setContentProtection(true)
+        prompt.webContents.on('will-navigate', e => e.preventDefault())
+        prompt.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+        await prompt.loadFile(join(app.getAppPath(), 'apps/desktop/src/main/browser/phone-passkeys.html'))
+        if (!live()) return null
+        const choice = prompt.webContents.executeJavaScript(`window.choosePasskey(${JSON.stringify(origin)})`)
+        prompt.show()
+        const action = await Promise.race([choice, closed])
+        if (!live()) return null
+        if (action === 'browser') return 'browser'
+        if (action !== 'phone') return null
+        const assertion = await Promise.race([usePhone(helper, prompt, signal, origin, parsed.data), closed])
+        if (!live()) return null
+        if (assertion) return assertion
+        await prompt.webContents.executeJavaScript('window.finishScan(false)')
+        await closed
+        return null
+      } catch {
+        return null
+      } finally {
+        clearTimeout(timer)
+        cancel()
+        guest.removeListener('did-start-navigation', navigation)
+        guest.removeListener('destroyed', cancel)
+        guest.removeListener('render-process-gone', cancel)
+        guest.removeListener('devtools-opened', cancel)
+        if (!guest.isDestroyed()) guest.ipc.removeListener('solus:cancel-phone-passkey', stop)
+        owner.removeListener('hide', cancel)
+        if (!prompt.isDestroyed()) prompt.destroy()
+        busy = false
+      }
+    })
+  })
+}
