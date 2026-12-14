@@ -137,8 +137,8 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
       opacity: settling
         ? 0
         : withTiming(1, {
-            duration: reduceMotion ? 0 : 45,
-            easing: Easing.out(Easing.quad),
+            duration: reduceMotion ? 0 : 150,
+            easing: Easing.bezier(0, 0, 0.2, 1),
             reduceMotion: ReduceMotion.System,
           }),
     }),
@@ -187,7 +187,7 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
     landingFallback.current = setTimeout(() => finishOpening(), 180);
   };
   return {
-    settling,
+    previewsReady: !settling || loadedListKey === feedSessionKey,
     feedRevealStyle,
     loadedListKey,
     listProps: {

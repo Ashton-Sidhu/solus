@@ -85,15 +85,19 @@
     data-conversation-tab-id={conversationTabId}
     tabindex={takesFocus ? -1 : undefined}
     class:outer-scroll-source={!!outerScrollbar}
-    class="conversation-selectable h-full overflow-y-auto overflow-x-hidden px-4 pt-1 outline-none transition-opacity duration-300 motion-reduce:transition-none"
+    class="conversation-selectable h-full overflow-y-auto overflow-x-hidden px-4 pt-1 outline-none"
     style="overscroll-behavior-y:contain;overflow-anchor:none"
     style:padding-bottom={bottomInset}
     onscroll={() => view.scrolled()}
   >
     <div
       bind:this={view.column}
-      class={["w-full", (options.hasOlder() || older.fillsFromEnd) && "flex min-h-full flex-col *:shrink-0 [&>.cv-list]:grow [&>.cv-list]:content-end"]}
-      class:opacity-0={isHidden}
+      class={[
+        "w-full",
+        (options.hasOlder() || older.fillsFromEnd) && "flex min-h-full flex-col *:shrink-0 [&>.cv-list]:grow [&>.cv-list]:content-end",
+        options.isWaitingForHistory() ? "opacity-0" : "motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out",
+      ]}
+      class:invisible={isHidden}
       inert={isHidden}
       style="max-width:var(--solus-reading-max);margin-inline:auto;--transcript-gutter:{size.gutter}px;--wide-render-room:{size.wideRoom}px"
       style:padding-top={topInset ? `${topInset}px` : undefined}

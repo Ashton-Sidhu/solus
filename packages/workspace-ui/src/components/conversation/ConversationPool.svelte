@@ -42,7 +42,7 @@
 
   $effect(() => {
     if (!retainedTabId) return;
-    const timeout = setTimeout(() => { presentedTabId = null; }, 800);
+    const timeout = setTimeout(() => { presentedTabId = null; }, 180);
     return () => clearTimeout(timeout);
   });
 

@@ -249,7 +249,8 @@
     loadOlder: () => session.lifecycle.expandHistory(tabId),
     loadAllOlder,
     openingSearch: () => searchNavigation.opening,
-    pendingRowData: () => (sess ? session.lifecycle.pendingTurnSnapshots(sess.id) : undefined),
+    pendingRowData: () => sess && settings.showDiffSummaryAfterTurn && !(sess.id in session.lifecycle.turnSnapshots)
+      ? session.lifecycle.pendingTurnSnapshots(sess.id) : undefined,
     findEarlier,
     openEarlierMatch,
     loadTurn: (turn) => void session.toolHistory.load(turn.tools),
@@ -402,7 +403,7 @@
   );
   $effect(() => {
     if (!settings.showDiffSummaryAfterTurn || !sess?.agentSessionId) return;
-    if (sess.id in session.lifecycle.turnSnapshots) return;
+    if (sess.id in session.lifecycle.turnSnapshots || session.lifecycle.pendingTurnSnapshots(sess.id)) return;
     const sessionId = sess.id;
     untrack(() => void session.lifecycle.refreshTurnSnapshots(sessionId));
   });

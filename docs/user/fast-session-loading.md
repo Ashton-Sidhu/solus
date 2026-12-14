@@ -75,7 +75,11 @@ Opening a session overlaps independent work and avoids extra round trips.
 
 On desktop and web, a short first page with more history starts above the composer. Earlier messages fill the space above the reply. A short conversation that fits on one page still starts at the top.
 
-Solus loads visible artifact sizes and turn details in parallel. It skips the hidden rows of collapsed activity until you expand the turn. When you scroll up, Solus updates your saved reading position as it measures the rows.
+On desktop and web, Solus checks visible artifact sizes and change summaries in parallel. If a change summary is still loading, Solus gives it up to 20 ms to arrive before showing the reply. It skips the hidden rows of collapsed activity until you expand the turn. When you scroll up, Solus updates your saved reading position as it measures the rows.
+
+On mobile, HTML previews can load as soon as the list has its first layout. If the first page does not fill the screen, Solus requests earlier messages without waiting for the device to become idle.
+
+On all three clients, the conversation fades in after loading. With reduced motion on, the text appears immediately.
 
 Once messages arrive, the interface keeps switching and rendering lightweight.
 

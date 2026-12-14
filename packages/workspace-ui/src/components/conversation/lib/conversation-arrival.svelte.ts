@@ -31,16 +31,17 @@ export class ConversationArrival {
       if (cancelled) return
       const element = this.options.scroll()
       if (!element) return
+      const rowData = this.options.pendingRowData()
       if (!needsHiddenSettle) {
         const end = Math.max(0, element.scrollHeight - element.clientHeight)
         if (Math.abs(element.scrollTop - end) > 1) follower()?.jump()
-        if (hasFrameWithoutHeightIn(element)) {
-          await Promise.all([this.waitForRowData(), waitForFrameHeightsIn(element, () => cancelled)])
+        if (rowData || hasFrameWithoutHeightIn(element)) {
+          await Promise.all([this.waitForRowData(rowData), waitForFrameHeightsIn(element, () => cancelled)])
           if (cancelled) return
           follower()?.jump()
         }
       } else {
-        await this.waitForRowData()
+        await this.waitForRowData(rowData)
         if (cancelled) return
         const target = await this.resolveScrollTarget(element, position, () => cancelled)
         if (cancelled) return
@@ -58,8 +59,7 @@ export class ConversationArrival {
     }
   }
 
-  private async waitForRowData(): Promise<void> {
-    const rowData = this.options.pendingRowData()
+  private async waitForRowData(rowData: Promise<void> | undefined): Promise<void> {
     if (!rowData) return
     await Promise.race([rowData.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, ROW_DATA_WAIT_MS))])
     await tick()

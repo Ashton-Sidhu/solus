@@ -570,7 +570,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
   );
 
   const feedSessionKey = JSON.stringify([hostId, sessionId]);
-  const { listProps, settling, feedRevealStyle, loadedListKey } = useFeedScroll(props, {
+  const { listProps, previewsReady, feedRevealStyle, loadedListKey } = useFeedScroll(props, {
     feedSessionKey,
     startedAsDraft,
     hasRows: rows.length > 0,
@@ -884,7 +884,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
   );
   return (
     <FrameReportScopeContext value={frameReportScope}>
-      <ThreadHtmlPreviewsReady value={!settling}>
+      <ThreadHtmlPreviewsReady value={previewsReady}>
         <FeedRowScopeProvider value={scope}>
           <RowShellContext value={rowShell}>
             <DisclosureContext value={disclosureLayout}>

@@ -40,11 +40,12 @@ export function useOpeningHistoryFill(
   }, [threadKey]);
   useEffect(() => {
     if (!fill) return;
-    if (draggedThread !== threadKey && canScrollBack()) return;
+    const fillsViewport = canScrollBack();
+    if (draggedThread !== threadKey && fillsViewport) return;
     const insert = () => void fill(async () => {
       if (scrolling.current) await new Promise<void>(resolve => { resumeInsert.current = resolve });
     });
-    if (hasOpeningPage) {
+    if (hasOpeningPage || !fillsViewport) {
       insert();
       return;
     }

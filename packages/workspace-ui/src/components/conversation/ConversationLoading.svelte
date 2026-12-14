@@ -7,9 +7,14 @@
 <style>
   .loading-label {
     opacity: 0;
-    animation: show-loading 0s 800ms forwards;
+    animation: show-loading 120ms ease-out 180ms forwards;
   }
   @keyframes show-loading {
     to { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .loading-label {
+      animation-duration: 0s;
+    }
   }
 </style>

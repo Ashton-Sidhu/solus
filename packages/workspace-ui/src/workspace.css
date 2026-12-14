@@ -2168,9 +2168,8 @@ html.is-mac-workspace
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .response-markdown[data-streaming] > *,
-  .response-markdown[data-streaming] .solus-code-block {
-    transition: opacity 600ms ease-out;
-    @starting-style { opacity: 0; }
+  .response-markdown[data-streaming] > * {
+    transition: opacity 160ms ease-out;
+    @starting-style { opacity: 0.55; }
   }
 }
