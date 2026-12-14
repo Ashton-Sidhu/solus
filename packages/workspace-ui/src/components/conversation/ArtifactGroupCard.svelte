@@ -11,7 +11,7 @@
   import ArtifactView from "../artifact/ArtifactView.svelte";
   import { Button } from "../ui/button";
   import ArtifactRevisionRender from "./ArtifactRevisionRender.svelte";
-  import { getArtifactRevisions } from "./lib/artifact-revisions-context";
+  import { getArtifactRevisions, provideArtifactGroupActions } from "./lib/artifact-revisions-context";
   import { getTranscriptDisclosure } from "./lib/transcript-disclosure.svelte";
   import {
     artifactGroupSummary,
@@ -54,6 +54,8 @@
   const tabButtons: HTMLButtonElement[] = [];
   let foldButton = $state<HTMLElement | null>(null);
   let openButton = $state<HTMLElement | null>(null);
+  let frameActions = $state<HTMLDivElement>();
+  provideArtifactGroupActions(() => frameActions);
 
   function moveTabFocus(event: KeyboardEvent, index: number) {
     const next = nextTabIndex(index, event.key, tabs.length);
@@ -152,6 +154,7 @@
           {/if}
         </div>
       {/if}
+      <div bind:this={frameActions} class="flex shrink-0 items-center empty:hidden"></div>
       <Button
         variant="ghost"
         size="icon-sm"

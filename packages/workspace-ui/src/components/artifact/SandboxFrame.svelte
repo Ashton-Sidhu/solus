@@ -26,7 +26,9 @@
     type StoredFrameSizes,
   } from "./lib/artifact-view";
   import { getHtmlBlockOrigin } from "../conversation/lib/html-block-origin";
+  import { getArtifactGroupActions } from "../conversation/lib/artifact-revisions-context";
   import { getTranscriptDisclosure } from "../conversation/lib/transcript-disclosure.svelte";
+  import { portal } from "../portal";
   import { scrollContainerOf } from "../../lib/scroll-container";
   import { isMac } from "../../lib/keybindings/match";
   import {
@@ -135,6 +137,8 @@
   let expanded = $state(false);
 
   const origin = getHtmlBlockOrigin();
+  const groupActions = getArtifactGroupActions();
+  const actionTarget = $derived(!expanded ? groupActions?.() : undefined);
   const disclosures = getTranscriptDisclosure();
   const widthKey = $derived(heightKey ?? html);
   const wideChoice = $derived(
@@ -449,9 +453,15 @@
   {/if}
 
   {#if (!header || expanded) && (children || (frameSettled && !frameResult?.failed)) && (actions || expandable || sideRoom > 0)}
-    <div class="artifact-actions">
-      {@render frameActions()}
-    </div>
+    {#if actionTarget}
+      <div use:portal={actionTarget} class="artifact-actions is-inline is-grouped">
+        {@render frameActions()}
+      </div>
+    {:else}
+      <div class="artifact-actions">
+        {@render frameActions()}
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -624,6 +634,12 @@
 
   .artifact-actions:not(:has(> *)) {
     display: none;
+  }
+
+  .artifact-actions.is-grouped {
+    padding: 0;
+    border: 0;
+    background: transparent;
   }
 
   .artifact-actions :global(.artifact-action) {
