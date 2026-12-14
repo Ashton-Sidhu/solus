@@ -12,6 +12,7 @@ import type { AgentProfileEntriesWrite } from '@solus/contracts/agent-profile'
 import type { AccountDocumentRequest } from '@solus/contracts/account-documents'
 import type { VaultSaveKeyRequest, VaultConnectRequest } from '@solus/contracts/vault'
 import type { ManagedHostSpecChangeRequest, ManagedHostSpecRequest } from '@solus/contracts/uplink'
+import './passkey-anchor'
 import { isAppFullscreenElement } from '../main/html-fullscreen'
 
 const LOCAL_CONNECTION_CHANNEL = 'solus:local-connection'

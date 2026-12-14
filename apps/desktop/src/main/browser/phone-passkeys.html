@@ -4,26 +4,72 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Solus · Phone passkey</title>
 <style>
-  :root { color-scheme: light dark; font: 14px/1.45 system-ui; }
-  body { box-sizing: border-box; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; margin: 0; padding: 22px 28px; text-align: center; user-select: none; }
-  h1 { font-size: 19px; margin: 0 0 6px; }
-  strong { display: block; overflow-wrap: anywhere; max-height: 65px; overflow: auto; }
-  p { margin: 10px 0 16px; color: light-dark(#56565a, #bcbcc2); }
-  canvas { display: block; margin: 0 auto 16px; border-radius: 10px; }
-  [hidden] { display: none; }
-  footer { display: flex; gap: 10px; justify-content: center; }
-  button { font: inherit; border: 0; padding: 7px 15px; border-radius: 8px; cursor: pointer; }
+  :root {
+    color-scheme: light dark;
+    scrollbar-width: none;
+    font: 14px/1.45 system-ui;
+    -webkit-font-smoothing: antialiased;
+    --ink: light-dark(#29271f, #f6f5ef);
+    --muted: light-dark(#66645b, #bdbcb6);
+    --line: light-dark(#29271f24, #ffffff2e);
+    --paper: light-dark(#fff, #252521);
+  }
+  body { margin: 0; color: var(--ink); user-select: none; }
+  main {
+    display: grid;
+    gap: 14px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--paper);
+    container-type: inline-size;
+  }
+  h1 { margin: 0; padding-right: 30px; font-size: 16px; font-weight: 600; text-wrap: balance; }
+  #site { margin-top: 2px; overflow-wrap: anywhere; color: var(--muted); user-select: text; }
+  p { margin: 0; text-wrap: pretty; }
+  canvas {
+    display: block;
+    width: min(100%, 240px);
+    height: auto;
+    margin: auto;
+    border-radius: 10px;
+    outline: 1px solid #00000012;
+    image-rendering: pixelated;
+  }
+  footer { display: flex; align-items: center; justify-content: end; gap: 8px; }
+  button {
+    font: inherit;
+    font-weight: 500;
+    color: inherit;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    height: 30px;
+    padding: 0 10px;
+    cursor: pointer;
+  }
+  button:hover { background: light-dark(#29271f0c, #ffffff14); }
   button:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
-  #phone { background: CanvasText; color: Canvas; }
+  #cancel { position: absolute; right: 12px; top: 15px; width: 30px; padding: 0; color: var(--muted); font-size: 21px; font-weight: 400; }
+  #phone { background: var(--ink); color: var(--paper); height: 36px; padding: 0 14px; }
+  #phone:hover { background: light-dark(#47453e, #dfded7); }
+  @container (width < 244px) {
+    footer { flex-direction: column-reverse; align-items: stretch; }
+  }
+  [hidden] { display: none; }
 </style>
-<h1>Sign in with a phone?</h1>
-<strong></strong>
-<p>Use a nearby phone with a saved passkey for this site. Both devices need Bluetooth and internet access.</p>
-<canvas hidden width="280" height="280" aria-label="Passkey QR code"></canvas>
-<footer>
-  <button id="cancel" autofocus>Cancel</button>
-  <button id="browser">Use browser</button>
-  <button id="phone">Use phone</button>
-</footer>
+<main aria-live="polite">
+  <header>
+    <h1>Sign in with a passkey</h1>
+    <div id="site" dir="ltr"></div>
+    <button id="cancel" aria-label="Cancel sign-in" title="Cancel sign-in (Esc)">×</button>
+  </header>
+  <canvas hidden width="480" height="480" aria-label="Passkey QR code"></canvas>
+  <p>Use a passkey saved on your phone. Both devices need Bluetooth and internet access.</p>
+  <footer>
+    <button id="browser">Use browser</button>
+    <button id="phone">Use phone</button>
+  </footer>
+</main>
 <script src="phone-passkey-prompt.js"></script>
 </html>

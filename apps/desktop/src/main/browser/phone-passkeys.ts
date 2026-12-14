@@ -2,12 +2,14 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { app, BrowserWindow, session, type WebContents, type WebContentsDidStartNavigationEventParams } from 'electron'
+import { app, BrowserWindow, MessageChannelMain, session, type WebContents, type WebContentsDidStartNavigationEventParams } from 'electron'
 import { z } from 'zod'
 import { createLogger } from '@solus/server/logger'
 import { isBrowserPartition } from './browser-permissions'
 
 const log = createLogger('browser', 'phone-passkeys.ts')
+const promptWidth = 352
+const inset = 12
 const binary = z.string().min(1).max(8192).regex(/^[A-Za-z0-9_-]+$/)
 const prfResult = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 const options = z.strictObject({
@@ -76,6 +78,46 @@ function canStart(owner: BrowserWindow, guest: WebContents, host: WebContents, f
     && !guest.isDevToolsOpened() && frame.origin.startsWith('https://')
 }
 
+function anchorPrompt(prompt: BrowserWindow, owner: BrowserWindow, guestId: number, signal: AbortSignal) {
+  const { port1, port2 } = new MessageChannelMain()
+  const host = owner.webContents
+  let pane: Electron.Rectangle | undefined
+  let height = 0
+  function position() {
+    if (!pane || !height || signal.aborted || prompt.isDestroyed() || owner.isDestroyed()) return
+    const bounds = owner.getContentBounds()
+    const zoom = host.getZoomFactor()
+    const width = Math.min(promptWidth, Math.floor(pane.width * zoom) - inset * 2)
+    const available = Math.floor(pane.height * zoom) - inset * 2
+    if (width < 160 || available < 100) {
+      prompt.close()
+      return
+    }
+    prompt.setBounds({
+      x: bounds.x + Math.floor((pane.x + pane.width) * zoom) - width - inset,
+      y: bounds.y + Math.ceil(pane.y * zoom) + inset,
+      width,
+      height: Math.min(height, available),
+    })
+    if (!prompt.isVisible()) prompt.show()
+  }
+
+  prompt.webContents.on('preferred-size-changed', (_event, size) => {
+    height = size.height
+    position()
+  })
+  port1.on('message', ({ data }) => {
+    pane = data
+    position()
+  })
+  port1.on('close', () => {
+    if (!prompt.isDestroyed()) prompt.close()
+  })
+  signal.addEventListener('abort', () => port1.close(), { once: true })
+  port1.start()
+  host.postMessage('solus:passkey-anchor', guestId, [port2])
+}
+
 export function registerPhonePasskeys(host: WebContents): void {
   if (app.isPackaged || process.platform !== 'darwin' || process.env.SOLUS_PHONE_PASSKEYS === '0') return
   const helper = join(app.getAppPath(), 'build/phone-passkeys/debug/solus-phone-passkeys')
@@ -102,10 +144,12 @@ export function registerPhonePasskeys(host: WebContents): void {
       if (site.hostname !== rpId && !site.hostname.endsWith('.' + rpId)) return null
 
       const prompt = new BrowserWindow({
-        parent: owner, modal: true, show: false, width: 432, height: 540,
+        parent: owner, show: false, frame: false, transparent: true, width: promptWidth, height: 180,
+        movable: false, skipTaskbar: true,
         resizable: false, minimizable: false, fullscreenable: false,
         webPreferences: {
           sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: false,
+          enablePreferredSizeMode: true, backgroundThrottling: false,
           partition: 'solus-phone-passkey-prompt',
         },
       })
@@ -142,10 +186,10 @@ export function registerPhonePasskeys(host: WebContents): void {
         prompt.setContentProtection(true)
         prompt.webContents.on('will-navigate', e => e.preventDefault())
         prompt.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+        anchorPrompt(prompt, owner, guest.id, signal)
         await prompt.loadFile(join(app.getAppPath(), 'apps/desktop/src/main/browser/phone-passkeys.html'))
         if (!live()) return null
         const choice = prompt.webContents.executeJavaScript(`window.choosePasskey(${JSON.stringify(origin)})`)
-        prompt.show()
         const action = await Promise.race([choice, closed])
         if (!live()) return null
         if (action === 'browser') return 'browser'

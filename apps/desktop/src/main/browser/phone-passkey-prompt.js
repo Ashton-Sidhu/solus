@@ -11,13 +11,13 @@ document.onkeydown = event => {
 }
 
 window.choosePasskey = origin => new Promise(resolve => {
-  document.querySelector('strong').textContent = origin
+  document.querySelector('#site').textContent = origin
   browser.onclick = () => resolve('browser')
   phone.onclick = () => {
-    phone.hidden = browser.hidden = true
+    document.querySelector('footer').hidden = true
     cancel.focus()
-    title.textContent = 'Connecting to your phone'
-    detail.textContent = 'Keep your phone nearby.'
+    title.textContent = 'Getting the QR code'
+    detail.textContent = 'Allow Bluetooth access if your Mac asks.'
     resolve('phone')
   }
 })
@@ -34,7 +34,7 @@ window.scanPasskey = pixels => {
     if (pixels[i] === '1') context.fillRect(start + (i % width) * scale, start + Math.floor(i / width) * scale, scale, scale)
   }
   title.textContent = 'Scan with your phone'
-  detail.textContent = 'Open the camera on your phone and scan this code. Keep Bluetooth on for both devices.'
+  detail.textContent = 'Scan this code with your phone’s camera. Keep your phone near your Mac.'
   canvas.hidden = false
 }
 
@@ -44,6 +44,9 @@ window.finishScan = connected => {
   title.textContent = connected ? 'Check your phone' : 'Could not sign in'
   detail.textContent = connected
     ? 'Confirm the site and approve the sign-in on your phone.'
-    : 'Check Bluetooth access for Solus, your internet connection and the saved passkey on your phone. Then try again.'
-  if (!connected) cancel.textContent = 'Close'
+    : 'Check your internet connection and Bluetooth access for Solus. Make sure your phone has a passkey for this site, then try again.'
+  if (!connected) {
+    cancel.title = 'Close (Esc)'
+    cancel.setAttribute('aria-label', 'Close')
+  }
 }
