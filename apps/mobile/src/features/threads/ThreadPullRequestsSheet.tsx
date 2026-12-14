@@ -1,7 +1,7 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { LegendList } from "@legendapp/list/react-native";
 import { useGT } from "gt-react-native";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -19,6 +19,7 @@ import {
   linkedPullRequestKey,
   useLinkedPullRequestLines,
 } from "./LinkedPullRequestList";
+import { SessionPrPicker } from "./SessionPrPicker";
 import { useLinkedPullRequestActions } from "./useLinkedPullRequestActions";
 
 export function ThreadPullRequestsSheet(
@@ -38,7 +39,11 @@ export function ThreadPullRequestsSheet(
   });
   const actions = useLinkedPullRequestActions({ hostId: environmentId, sessionId: threadId });
   const rowInputs = { lines, actions };
-  const title = gt("Linked pull requests");
+  const [isLinking, setIsLinking] = useState(false);
+
+  if (isLinking && row && actions.canLink) {
+    return <SessionPrPicker row={row} onClose={() => setIsLinking(false)} />;
+  }
 
   const content = (
     <View className="flex-1 bg-screen">
@@ -83,7 +88,7 @@ export function ThreadPullRequestsSheet(
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <SheetHeader
-        title={title}
+        title={gt("Linked pull requests")}
         onClose={() => navigation.goBack()}
         actions={
           actions.canLink
@@ -91,7 +96,7 @@ export function ThreadPullRequestsSheet(
                 {
                   accessibilityLabel: gt("Link pull request"),
                   icon: "plus",
-                  onPress: actions.promptLink,
+                  onPress: () => setIsLinking(true),
                 },
               ]
             : undefined

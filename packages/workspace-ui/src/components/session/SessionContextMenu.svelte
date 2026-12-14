@@ -4,13 +4,11 @@
   import UnreadDot from "./UnreadDot.svelte";
   import {
     Archive as ArchiveIcon,
-    AtSign as AtSignIcon,
     AppWindow as WindowIcon,
     ArchiveRestore as ArchiveRestoreIcon,
     Activity as ActivityIcon,
     Check as CheckIcon,
     FolderInput,
-    HardDrive,
     GitFork as GitForkIcon,
     GitFork as TreeStructureIcon,
     Server as HostIcon,
@@ -42,16 +40,13 @@
   import { sessionReferenceHref } from "@solus/contracts/session-link";
   import type { Issue } from "@solus/contracts/task-types";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
-  import { hostDiskDetails } from "@solus/client-core/host-disk-details";
-  import { checkoutGit, runHost } from "../../contexts/workspace/run-location";
-  import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
+  import { checkoutGit } from "../../contexts/workspace/run-location";
   import PullRequestsMenu from "./PullRequestsMenu.svelte";
   import IssuesMenu from "./IssuesMenu.svelte";
   import { prOpenTarget } from "./lib/pr-open-target";
   import type { PrChoice } from "./lib/sidebar-rows";
   import { comboHint } from "../../lib/keybindings/manifest";
   import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
-  import { referenceSessionsInPrompt } from "../../lib/session-drag";
   import { referenceForListed, referenceForTab, type SessionReferenceSources } from "./lib/session-reference";
 
   interface Props {
@@ -115,7 +110,6 @@
   );
   const unreadSessionId = $derived(sess?.id ?? sessionId);
   const unreadServerId = $derived(tabId ? session.serverIdFor(tabId) : serverId);
-  const diskHostId = $derived(runHost(sess?.run) ?? serverId);
   const splitTabId = $derived(session.chatSurfaceTabId);
   const isSplit = $derived(!!tabId && tabId === splitTabId);
   const canOpenWindow = $derived(!!tabId && !!sess && session.sessionWindows.isSupported);
@@ -135,25 +129,6 @@
       (sessionId && referenceForListed(referenceSources, sessionId)) ||
       null,
   );
-  const promptReference = $derived(
-    tabId
-      ? tabId === session.onScreenTabId
-        ? null
-        : referenceForTab(referenceSources, tabId)
-      : sessionId
-        ? referenceForListed(referenceSources, sessionId)
-        : null,
-  );
-
-  function referenceInPrompt() {
-    const reference = promptReference;
-    onClose();
-    if (!reference) return;
-    requestAnimationFrame(() => {
-      if (!referenceSessionsInPrompt([reference]))
-        toasts.info("Open a conversation to add this session to its prompt");
-    });
-  }
 
   async function markUnread() {
     const targetSessionId = unreadSessionId;
@@ -340,9 +315,10 @@
       );
   }
 
-  async function linkPullRequest(url: string) {
+  function linkPullRequest() {
     if (!sess || !pullRequestServerId) return;
-    await sessionPullRequestsStore.link(pullRequestServerId, sess.id, url);
+    session.ui.linkPrompt = { kind: "session-pr", serverId: pullRequestServerId, sessionId: sess.id };
+    onClose();
   }
 
   const pinAction = $derived(sessionPinAction(sidebarStore, {
@@ -380,30 +356,6 @@
     class="min-w-44"
     portalProps={portalTarget ? { to: portalTarget } : undefined}
   >
-    {#if promptReference}
-      <ContextMenu.Item onSelect={referenceInPrompt}>
-        <AtSignIcon />
-        Reference in Prompt
-      </ContextMenu.Item>
-    {/if}
-    {#if diskHostId}
-      <ContextMenu.Sub>
-        <ContextMenu.SubTrigger><HardDrive /> Disk usage</ContextMenu.SubTrigger>
-        <ContextMenu.SubContent class="max-h-96 max-w-[min(24rem,90vw)] overflow-y-auto">
-          {@const load = hosts.get(diskHostId).load}
-          {#if load.state === "loading"}
-            <p class="px-2 py-1 text-chrome-dense">Reading disk usage…</p>
-          {:else}
-            {#each hostDiskDetails(load.state === "ready" ? load.value : undefined) as row}
-              <div class="px-2 py-1 text-chrome-dense">
-                <p class="break-all font-medium">{row.label}</p>
-                <p class="text-muted-foreground tabular-nums">{row.value}</p>
-              </div>
-            {/each}
-          {/if}
-        </ContextMenu.SubContent>
-      </ContextMenu.Sub>
-    {/if}
     {#if linkReference}
       <ContextMenu.Item onSelect={copySessionLink}>
         <LinkIcon />
@@ -416,7 +368,7 @@
         Copy Session ID
       </ContextMenu.Item>
     {/if}
-    {#if promptReference || copyableSessionId}
+    {#if linkReference || copyableSessionId}
       <ContextMenu.Separator />
     {/if}
 

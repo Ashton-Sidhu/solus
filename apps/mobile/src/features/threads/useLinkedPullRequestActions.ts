@@ -1,4 +1,3 @@
-import { parseGitHubPullRequestUrl } from "@solus/contracts/providers";
 import type { SessionPullRequestLink } from "@solus/contracts/session-pull-requests";
 import { resourceRoleAtLeast } from "@solus/contracts/sharing";
 import { useListened } from "@solus-mobile/app/app-context";
@@ -14,15 +13,6 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { solus } from "../../runtime";
 
 type MenuAction = MenuProps["actions"][number];
-
-export function linkedPullRequestUrl(reference: string, projectRemote: string | null): string | null {
-  const parsed = parseGitHubPullRequestUrl(reference);
-  if (parsed) return parsed.url;
-  const number = /^#?(\d+)$/.exec(reference.trim())?.[1];
-  const [host, owner, repo] = projectRemote?.split("/") ?? [];
-  if (!number || Number(number) <= 0 || host !== "github.com" || !owner || !repo) return null;
-  return `https://${host}/${owner}/${repo}/pull/${Number(number)}`;
-}
 
 export function useLinkedPullRequestActions(input: { readonly hostId: string; readonly sessionId: string }) {
   const gt = useGT();
@@ -40,25 +30,6 @@ export function useLinkedPullRequestActions(input: { readonly hostId: string; re
 
   const run = (failureTitle: string, pending: Promise<void>) => {
     void pending.catch((error) => Dialog.alert(failureTitle, error instanceof Error ? error.message : String(error)));
-  };
-
-  const promptLink = () => {
-    Dialog.prompt({
-      title: gt("Link pull request"),
-      message: gt("Paste a pull request URL, or enter 123 / #123 for this thread's repository."),
-      placeholder: gt("Pull request URL or #42"),
-      initialValue: "",
-      confirmText: gt("Link", { $context: "verb, confirms linking a pull request" }),
-      onConfirm: (reference) => {
-        const url = linkedPullRequestUrl(reference, row?.record.projectRemote ?? null);
-        if (url === null) {
-          Dialog.alert(gt("Couldn't link this pull request"), gt("Use a pull request URL, 123, or #123."));
-          return;
-        }
-        if (!canEdit) return;
-        run(gt("Couldn't link this pull request"), solus.threadList.linkPullRequest(hostId, sessionId, url));
-      },
-    });
   };
 
   const menuActions = (link: SessionPullRequestLink): MenuAction[] => {
@@ -106,7 +77,7 @@ export function useLinkedPullRequestActions(input: { readonly hostId: string; re
       run(gt("Couldn't unlink this pull request"), solus.threadList.unlinkPullRequest(hostId, sessionId, target));
   };
 
-  return { canLink: canEdit, promptLink, menuActions, onMenuAction, isWatching };
+  return { canLink: canEdit, menuActions, onMenuAction, isWatching };
 }
 
 export type LinkedPullRequestActions = ReturnType<typeof useLinkedPullRequestActions>;

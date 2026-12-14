@@ -8,9 +8,6 @@
   import { GitPullRequestIcon } from "../ui/octicons";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { Button } from "../ui/button";
-  import { Input } from "../ui/input";
-  import { toasts } from "../../lib/toasts";
-  import { checkPullRequestUrl } from "./lib/link-pull-request";
   import { pullRequestMenuRows } from "./lib/pull-requests-menu";
   import type { PrChoice } from "./lib/sidebar-rows";
 
@@ -18,33 +15,12 @@
     choices: readonly PrChoice[];
     onOpen: (choice: PrChoice) => void;
     onUnlink?: (choice: PrChoice) => (() => void) | null;
-    onLink?: (url: string) => Promise<void>;
+    onLink?: () => void;
   }
   let { choices, onOpen, onUnlink, onLink }: Props = $props();
 
   const rows = $derived(pullRequestMenuRows(choices));
   const firstSettled = $derived(rows.findIndex((row) => row.isSettled));
-
-  let isLinking = $state(choices.length === 0);
-  let url = $state("");
-  let isSaving = $state(false);
-  const check = $derived(checkPullRequestUrl(url));
-
-  async function link() {
-    if (!onLink || check.kind !== "valid" || isSaving) return;
-    isSaving = true;
-    try {
-      await onLink(check.url);
-      url = "";
-      isLinking = false;
-    } catch (error) {
-      toasts.error("Couldn't link the pull request", {
-        description: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      isSaving = false;
-    }
-  }
 
   function openOnWeb(choice: PrChoice) {
     const pageUrl = choice.url ?? choice.pullRequest?.url;
@@ -140,46 +116,8 @@
 {/each}
 {#if onLink}
   {#if rows.length}<DropdownMenu.Separator />{/if}
-  {#if isLinking}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div
-      class="flex flex-col gap-1 px-1.5 py-1"
-      onkeydown={(event) => {
-        if (event.key !== "Escape") event.stopPropagation();
-      }}
-    >
-      <div class="flex items-center gap-1.5">
-        <Input
-          bind:value={url}
-          autofocus
-          class="h-7 min-w-0 flex-1 text-xs"
-          placeholder="Paste a pull request URL"
-          aria-label="Pull request URL"
-          aria-invalid={check.kind === "invalid"}
-          onSubmit={() => void link()}
-          submitOn="enter"
-        />
-        <Button size="sm" class="h-7 shrink-0" disabled={check.kind !== "valid" || isSaving} onclick={() => void link()}>
-          {isSaving ? "Linking…" : "Link"}
-        </Button>
-      </div>
-      {#if check.kind !== "empty"}
-        <span class="text-xs {check.kind === 'invalid' ? 'text-(--failure)' : 'text-(--solus-text-tertiary)'}">
-          {check.kind === "invalid" ? "Paste the full URL of a GitHub pull request." : check.label}
-        </span>
-      {/if}
-    </div>
-  {:else}
-    <DropdownMenu.Item
-      class="text-workspace-chrome"
-      onSelect={(event) => {
-        // The row turns into the field in place; the menu stays open.
-        event.preventDefault();
-        isLinking = true;
-      }}
-    >
-      <PlusIcon />
-      Link pull request…
-    </DropdownMenu.Item>
-  {/if}
+  <DropdownMenu.Item class="text-workspace-chrome" onSelect={onLink}>
+    <PlusIcon />
+    Link pull request…
+  </DropdownMenu.Item>
 {/if}

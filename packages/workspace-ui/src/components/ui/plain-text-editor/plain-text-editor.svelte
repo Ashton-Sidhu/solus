@@ -223,12 +223,14 @@
     };
   }
 
-  function insertSessionsAt(
-    position: number,
-    sessions: readonly SessionReference[],
-  ): boolean {
-    if (!view) return false;
-    const insertion = sessionDropInsertion(view.state.doc.toString(), position, sessions);
+  function dropSessions(event: DragEvent): boolean {
+    isSessionDropTarget = false;
+    if (event.defaultPrevented || !view || !acceptsSessionDrops) return false;
+    const insertion = sessionDropInsertion(
+      view.state.doc.toString(),
+      view.state.selection.main.head,
+      readSessionDrag(event.dataTransfer),
+    );
     if (!insertion) return false;
     view.dispatch({
       changes: { from: insertion.from, insert: insertion.insert },
@@ -236,13 +238,6 @@
       scrollIntoView: true,
     });
     view.focus();
-    return true;
-  }
-
-  function dropSessions(event: DragEvent): boolean {
-    isSessionDropTarget = false;
-    if (event.defaultPrevented) return false;
-    if (!insertSessionReferences(readSessionDrag(event.dataTransfer))) return false;
     event.preventDefault();
     return true;
   }
@@ -606,13 +601,6 @@
     pattern: RegExp,
   ): boolean {
     return view ? insertReferenceAtCursor(view, token, pattern) : false;
-  }
-
-  export function insertSessionReferences(
-    sessions: readonly SessionReference[],
-  ): boolean {
-    if (!view || !acceptsSessionDrops) return false;
-    return insertSessionsAt(view.state.selection.main.head, sessions);
   }
 
   export function unwrapFileReferenceBeforeCursor(): boolean {

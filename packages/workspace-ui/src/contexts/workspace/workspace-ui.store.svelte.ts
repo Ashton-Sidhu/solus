@@ -9,6 +9,7 @@ import { loadProjectPageScope, saveProjectPageScope } from '../projects/page-sco
 
 export type LinkPrompt =
   | { kind: 'session-task'; tabId: string }
+  | { kind: 'session-pr'; serverId: string; sessionId: string }
   | { kind: 'task-session'; taskId: string }
 
 export interface SessionWorkspaceTarget {

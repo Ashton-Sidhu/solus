@@ -108,7 +108,7 @@
     onOpenPr: (choice: PrChoice) => void;
     onWarmPr?: (choice: PrChoice) => void;
     onUnlinkPr?: (choice: PrChoice) => (() => void) | null;
-    onLinkPr?: (url: string) => Promise<void>;
+    onLinkPr?: () => void;
     onOpenIssue?: (taskId: string) => void;
     issuesOf?: () => readonly Issue[];
     onUnlinkIssue?: (task: Issue) => void;

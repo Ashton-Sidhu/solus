@@ -20,7 +20,7 @@
     onOpen: (choice: PrChoice) => void;
     onWarm?: (choice: PrChoice) => void;
     onUnlink?: (choice: PrChoice) => (() => void) | null;
-    onLink?: (url: string) => Promise<void>;
+    onLink?: () => void;
   }
   let props: RowProps | { sessionCount: number } = $props();
   const row = $derived("chip" in props ? props : null);

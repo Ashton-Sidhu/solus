@@ -14,7 +14,6 @@
   import { afterPaint } from "../../lib/after-paint";
   import { dictationInsertion } from "../input/lib/dictation-text";
   import { isPasteAsTextChord, readComposerPaste } from "../input/lib/composer-clipboard";
-  import type { SessionReference } from "@solus/contracts/types";
 
   let { defer = false, holdMount = false, ...props }: ComponentProps<typeof PromptEditorComponent> & { defer?: boolean; holdMount?: boolean } = $props();
 
@@ -117,9 +116,6 @@
   export function isCaretAtStart(): boolean {
     if (editor) return editor.isCaretAtStart();
     return !standIn || (standIn.selectionStart === 0 && standIn.selectionEnd === 0);
-  }
-  export function insertSessionReferences(sessions: readonly SessionReference[]): boolean {
-    return editor?.insertSessionReferences(sessions) ?? false;
   }
 </script>
 

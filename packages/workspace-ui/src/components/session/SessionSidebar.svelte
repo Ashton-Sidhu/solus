@@ -58,7 +58,6 @@
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { issuesOfTab, unlinkTabFromIssue } from "../../contexts/workspace/session-task-link";
   import type { Issue } from "@solus/contracts/task-types";
-  import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
   import { sharesStore } from "../../contexts/sharing/shares.store.svelte";
   import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
   import { createSidebarSelection } from "./lib/sidebar-selection.svelte";
@@ -397,13 +396,13 @@
       );
   }
 
-  function linkRowPr(row: SidebarSession): ((url: string) => Promise<void>) | undefined {
+  function linkRowPr(row: SidebarSession): (() => void) | undefined {
     const sessionId = sidebarStore.sessionIdOfRow(row);
     const serverId = row.serverId;
     const tabSession = row.tabIds[0] ? session.sessionFor(row.tabIds[0]) : null;
     if (!sessionId || !serverId || (tabSession && !tabSession.agentSessionId)) return undefined;
     if (!canDriveSession(serverId, sessionId)) return undefined;
-    return (url) => sessionPullRequestsStore.link(serverId, sessionId, url);
+    return () => (session.ui.linkPrompt = { kind: "session-pr", serverId, sessionId });
   }
 
   function rowIssues(row: SidebarSession): readonly Issue[] {

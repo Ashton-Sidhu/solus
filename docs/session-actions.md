@@ -73,6 +73,12 @@ between that turn's start and end. Later edits stay outside that diff. A saved
 snapshot with no file changes has an empty diff. A turn without a snapshot
 has no diff.
 
+## Link an issue or pull request to a session
+
+On desktop and web, open the session menu. Choose **Issues** → **Link issue…** or **Pull Requests** → **Link pull request…**. You can also open these menus from the corresponding sidebar badges. Search and select a result. Press `Escape` to cancel.
+
+On mobile, tap **+** in **Linked pull requests**. The picker shows open pull requests for the session repository. On all clients, you can search by title, enter a number such as `#123` for a known repository, or paste a GitHub pull request URL from any repository. The picker omits pull requests you already linked.
+
 The pull request icon in a project folder or section heading counts distinct sessions with at least one pull request. It follows the links used by the session rows, including closed and merged pull requests. Two sessions linked to the same pull request count twice. One session with several links or tabs counts once. The count includes hidden rows in the current group after filters, but excludes drafts and nested sessions. It disappears at zero. Mobile shows the count on the Working, Snoozed, and Settled shelves.
 
 ## Move a session to another project

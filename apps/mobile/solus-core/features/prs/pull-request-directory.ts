@@ -1,6 +1,6 @@
 import { combinedChecksState, type PrChecksSummary } from '@solus/contracts/checks-types'
 import type { ChangedFileStat } from '@solus/contracts/git-types'
-import type { PrConversationItem, PrFilter, PrInterest, PrPendingWorkflowRuns, PrProjectListing, PrRef, PrStack, PrSyncChange, PrUnavailableReason, PrViewedFiles, PullRequest, PullRequestOverview, RepoRef, ReviewThread } from '@solus/contracts/providers'
+import type { PrConversationItem, PrFilter, PrInterest, PrListPage, PrPendingWorkflowRuns, PrProjectListing, PrRef, PrStack, PrSyncChange, PrUnavailableReason, PrViewedFiles, PullRequest, PullRequestOverview, RepoRef, ReviewThread } from '@solus/contracts/providers'
 import { isRepositoryKey } from '@solus/contracts/repository-key'
 import type { NotificationPr } from '@solus/contracts/notifications'
 import type { IpcContext, FolderEntry } from '@solus/contracts/types'
@@ -168,6 +168,7 @@ export interface PullRequestDirectoryDeps {
 export class PullRequestDirectory {
   readonly changes = new Listeners()
   readonly lists: HostQuery<PullRequestListFilter, HostPullRequests>
+  readonly linkChoices: HostQuery<{ projectPath: string; query: string }, PrListPage>
   readonly details: HostQuery<PullRequestTarget, PullRequestDetail>
   readonly viewed: HostQuery<PullRequestTarget, PrViewedFiles>
   private readonly repositories = new Map<string, string>()
@@ -187,6 +188,11 @@ export class PullRequestDirectory {
       read: (connection, filter, context) => this.readList(connection, filter, context),
       retain: retainListing,
       cache: { store, key: (filter) => `list:${filter.state}:${filter.query}` },
+    })
+    this.linkChoices = new HostQuery({
+      ...shared,
+      read: (connection, { projectPath, query }) =>
+        connection.api.prList(this.context(projectPath), query ? { state: 'all', query } : { state: 'open' }),
     })
     this.details = new HostQuery({
       ...shared,
@@ -273,6 +279,7 @@ export class PullRequestDirectory {
 
   forgetHost(hostId: string): void {
     this.lists.forgetHost(hostId)
+    this.linkChoices.forgetHost(hostId)
     this.details.forgetHost(hostId)
     this.viewed.forgetHost(hostId)
     for (const map of [this.linked, this.checksHeard, this.repoRefs, this.repositories]) {
@@ -286,6 +293,7 @@ export class PullRequestDirectory {
 
   forgetScope(): void {
     this.lists.forgetScope()
+    this.linkChoices.forgetScope()
     this.details.forgetScope()
     this.viewed.forgetScope()
     this.linked.clear()
