@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { ArrowRight, Check, ChevronLeft, X } from "@lucide/svelte";
+  import { ArrowRight, Check, ChevronLeft, PanelLeft, X } from "@lucide/svelte";
   import { tourLayout } from "@solus/client-core/tour-layout";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Button } from "../ui/button";
@@ -22,7 +22,6 @@
   let cardWidth = $state(0);
   let cardHeight = $state(0);
   let waitingForHost = $state(false);
-  let showExample = $state(false);
   let measured = $state(false);
   let target = $state.raw<TourTarget | null>(null);
   const layout = $derived(tourLayout(
@@ -44,9 +43,8 @@
 
   $effect(() => {
     measured = false;
-    return followTourTarget(step, (rect, waiting, example) => {
+    return followTourTarget(step, (rect, waiting) => {
       measured = true;
-      showExample = example;
       target = rect;
       waitingForHost = waiting;
     });
@@ -94,23 +92,21 @@
     {#key step.target}
       <div
         aria-hidden="true"
-        class="spotlight absolute overflow-hidden {step.id === 'prompt' ? 'rounded-[22px]' : 'rounded-xl'} {step.id === 'sessions' || step.id === 'complete' ? 'transition-[top,height] duration-200 ease-out motion-reduce:transition-none' : ''}"
+        class="spotlight absolute overflow-hidden {step.id === 'prompt' ? 'rounded-[22px]' : 'rounded-xl'}"
         style:left="{spot.left}px"
         style:top="{spot.top}px"
         style:width="{spot.width}px"
         style:height="{spot.height}px"
       >
-        {#if showExample && spot.width > 96}
+        {#if step.id === "sessions" && spot.width > 96 && spot.height >= 52}
           <div class="absolute inset-x-0 bottom-0 flex h-13 items-center gap-2 bg-sidebar px-2.5 text-workspace-chrome">
             <div class="min-w-0 flex-1">
               <div class="truncate font-medium">Weekly plan</div>
               <div class="truncate text-chrome-dense text-muted-foreground">Example session</div>
             </div>
-            {#if step.id === "complete"}
-              <span class="grid size-6 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 duration-200">
-                <Check size={15} strokeWidth={2.5} />
-              </span>
-            {/if}
+            <span class="grid size-6 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 duration-200">
+              <Check size={15} strokeWidth={2.5} />
+            </span>
           </div>
         {/if}
       </div>
@@ -158,9 +154,11 @@
           <p id="tour-body" class="mt-1 text-sm leading-[1.45] text-pretty text-(--solus-text-secondary)">
             {#if waitingForHost}
               Connect a host here. Then type your prompt and select Send.
-            {:else if step.id === "complete"}
+            {:else if step.id === "sessions"}
               <span class="pointer-coarse:hidden">{step.body}</span>
-              <span class="hidden pointer-coarse:inline">Open the session menu and choose Mark Done. Find it again in Completed.</span>
+              <span class="hidden pointer-coarse:inline">Each chat is a session. Use Search to find one. Choose Mark Done from its menu to move it to Completed.</span>
+            {:else if step.id === "context"}
+              Use <PanelLeft class="inline-block align-text-bottom" size={16} mirrored aria-hidden="true" /><span class="sr-only">the panel button</span> at the top right to open this panel. {step.body}
             {:else}
               {step.body}
             {/if}
@@ -176,7 +174,7 @@
                 </Button>
               {/if}
               <Button bind:ref={primary} class="h-8.5 gap-2 pr-2.5 pl-3.5 hover:bg-primary/90 pointer-coarse:min-h-11" onclick={() => move(1)}>
-                {#if last}Finish <Check />{:else}{step.id === "expand" ? "Show panel" : "Next"} <ArrowRight />{/if}
+                {#if last}Finish <Check />{:else}Next <ArrowRight />{/if}
               </Button>
             </div>
           </div>

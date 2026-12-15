@@ -4,7 +4,6 @@ import { isSidebarDrawer } from '../../layout/lib/workspace-body'
 
 const places = '[data-slot="session-sidebar"] nav[aria-label="Places"]'
 const sessions = '[data-sidebar-motion-layer]'
-const panelButton = '[data-composer-column] [aria-label="Expand project panel"]'
 const panel = '[data-slot="project-panel"][aria-hidden="false"]'
 
 const tourSteps = (inChat: boolean) => [
@@ -26,28 +25,16 @@ const tourSteps = (inChat: boolean) => [
   },
   {
     id: 'sessions',
-    title: 'Pick up where you left off',
-    body: 'Each conversation is a session. Open one here or use Search to find it.',
+    title: 'Find and finish sessions',
+    body: 'Each chat is a session. Use Search to find one. Hover over its row and select the check mark to move it to Completed.',
     target: sessions,
-  },
-  {
-    id: 'complete',
-    title: 'Mark a session done',
-    body: 'Hover over a session and select the check mark. You can find it again in Completed.',
-    target: sessions,
-  },
-  {
-    id: 'expand',
-    title: inChat ? 'Open the chat details' : 'Open the project panel',
-    body: inChat ? 'Open the panel to see which host runs this chat.' : 'Use this button to see where your agent is working.',
-    target: panelButton,
   },
   {
     id: 'context',
-    title: 'Your session at a glance',
+    title: inChat ? 'Chat details' : 'Your project panel',
     body: inChat
-      ? 'The host is the computer that runs your chat. You can see its name here.'
-      : 'Check the host and folder here. If you use Git, you can also see the branch and changes.',
+      ? 'The host is the computer that runs your chat.'
+      : 'Check the host and working folder here. For Git projects, you can also see the branch and changes.',
     target: panel,
   },
   {
@@ -59,7 +46,7 @@ const tourSteps = (inChat: boolean) => [
   {
     id: 'browser',
     title: 'Open the browser',
-    body: 'Select Browser to open a page beside your conversation. If you see Devices or Threads, use the arrow to choose Browser.',
+    body: 'Select Browser to view a page beside your chat. Use the arrow to switch tools.',
     target: `${panel} .split-row:has([data-panel-action="view"]:enabled)`,
   },
   {
@@ -88,7 +75,6 @@ function visibleTarget(selector: string) {
 export function availableTourSteps(inChat: boolean) {
   return tourSteps(inChat).filter(step => {
     if (step.id === 'files') return !inChat
-    if (step.id === 'expand') return visibleTarget(panelButton)
     if (step.id === 'projects') return visibleTarget(step.target)
     return true
   })
@@ -98,7 +84,7 @@ export function hasPanelTarget(step: TourStep) {
   return (step.id !== 'files' && step.id !== 'browser') || !!document.querySelector(step.target)
 }
 
-function highlight(step: TourStep, element: HTMLElement, example: boolean): TourTarget {
+function highlight(step: TourStep, element: HTMLElement): TourTarget {
   const rect = element.getBoundingClientRect()
   const padding = step.id === 'prompt' ? 5 : 4
   const left = Math.max(3, rect.left - padding)
@@ -106,19 +92,18 @@ function highlight(step: TourStep, element: HTMLElement, example: boolean): Tour
   const top = Math.max(3, rect.top + rowInset - padding)
   const right = Math.min(window.innerWidth - 3, rect.right + padding)
   const bottom = Math.min(window.innerHeight - 3, rect.bottom + padding)
-  if (step.id === 'sessions' || step.id === 'complete') {
+  if (step.id === 'sessions' && element.matches(sessions)) {
     const search = visibleTarget('[aria-label="Search sidebar sessions"]')
-    const start = step.id === 'sessions' && search ? search.getBoundingClientRect().top - padding : top
-    const rows = step.id === 'sessions' && !example ? 156 : 52
-    return { left, top: start, width: right - left, height: Math.min(bottom, top + rows) - start }
+    const start = search ? search.getBoundingClientRect().top - padding : top
+    return { left, top: start, width: right - left, height: Math.min(bottom, top + 52) - start }
   }
   const row = step.id === 'prompt' ? element.closest('[data-draft-composer]')?.querySelector('[data-composer-project-row]') : null
   const spaceBelow = row ? Math.max(0, row.getBoundingClientRect().bottom - rect.bottom) : 0
   return { left, top, width: right - left, height: bottom - top, spaceBelow }
 }
 
-export function followTourTarget(step: TourStep, update: (rect: TourTarget | null, waitingForHost: boolean, example: boolean) => void) {
-  const needsList = step.id === 'sessions' || step.id === 'complete'
+export function followTourTarget(step: TourStep, update: (rect: TourTarget | null, waitingForHost: boolean) => void) {
+  const needsList = step.id === 'sessions'
   let openedDrawer = false
   let target: HTMLElement | null = null
   let frame = 0
@@ -146,12 +131,10 @@ export function followTourTarget(step: TourStep, update: (rect: TourTarget | nul
     }
     mounts.disconnect()
     if (!target) mounts.observe(workspace, { childList: true, subtree: true })
-    else if (step.id === 'sessions') mounts.observe(target, { childList: true, subtree: true })
     const hostGate = step.id === 'prompt' && !target ? visibleTarget('[data-connect-host]') : null
     const sidebarButton = needsList && !target ? visibleTarget('[aria-label="Expand sidebar"]') : null
     const anchor = target ?? hostGate ?? sidebarButton
-    const example = needsList && !!target && (step.id === 'complete' || !target.querySelector('[data-sidebar-row-key]'))
-    update(anchor ? highlight(step, anchor, example) : null, !!hostGate, example)
+    update(anchor ? highlight(step, anchor) : null, !!hostGate)
   }
 
   resize.observe(workspace)

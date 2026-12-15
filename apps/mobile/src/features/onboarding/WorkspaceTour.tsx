@@ -61,13 +61,8 @@ function tourSteps(props: TourProps, gt: ReturnType<typeof useGT>) {
   if (props.section === "home") return [
     {
       id: "sessions",
-      title: gt("Pick up where you left off"),
-      body: gt("Each conversation is a session. Tap one to continue or start a new chat."),
-    },
-    {
-      id: "complete",
-      title: gt("Mark a session done"),
-      body: gt("Swipe left and tap Settle. You can bring the session back from Settled."),
+      title: gt("Find and finish sessions"),
+      body: gt("Tap a session to continue. Swipe left and tap Settle to mark it done. Find it again in Settled."),
     },
     {
       id: "sidebar",
@@ -93,24 +88,24 @@ function tourSteps(props: TourProps, gt: ReturnType<typeof useGT>) {
         : gt("Tap the project name. Choose New project, Open project or Switch to chat."),
     },
   ];
+  const browser = {
+    id: "browser",
+    title: gt("Open the browser"),
+    body: gt("Tap More actions, then Browser. Enter a web address or choose an open tab."),
+  };
+  if (props.withoutProject) return [browser];
   return [
     {
       id: "context",
       title: gt("Your session at a glance"),
-      body: props.withoutProject
-        ? gt("Tap More actions to see the tools you can use without adding a project.")
-        : gt("Tap More actions, then Git controls, then More. Look under Session details for the host and folder."),
+      body: gt("Tap More actions, then Git controls, then More. Look under Session details for the host and folder."),
     },
     ...(props.canOpenFiles ? [{
       id: "files",
       title: gt("Browse project files"),
       body: gt("Tap the folder to browse your project. Tap a file to open it."),
     }] : []),
-    {
-      id: "browser",
-      title: gt("Open the browser"),
-      body: gt("Tap More actions, then Browser. Enter a web address or choose an open tab."),
-    },
+    browser,
   ];
 }
 
@@ -129,7 +124,7 @@ function TourDialog(props: TourProps) {
   const last = index === steps.length - 1;
   const project = use(ProjectTourAnchor);
   const anchor = step.id === "projects" ? project : props.anchor;
-  const example = step.id === "complete" || (step.id === "sessions" && props.emptyList === true);
+  const example = step.id === "sessions" && props.emptyList === true;
   const barEdge = metrics?.verticalBarEdge;
   const topInset = props.topInset ?? 0;
   const sidebar = props.sidebar;
@@ -152,7 +147,7 @@ function TourDialog(props: TourProps) {
         } else if (props.section === "session") {
           const toolsWidth = step.id === "files" ? 136 : 96;
           setTarget({ left: left + w - toolsWidth - 4, top: Math.max(insets.top, top - 56), width: toolsWidth, height: 56 });
-        } else if (step.id === "sessions" || step.id === "complete") {
+        } else if (step.id === "sessions") {
           setTarget({ left: left + 8, top: top + topInset + 4, width: w - 16, height: Math.min(h / 2, example ? 76 : 240) });
         } else {
           setTarget({ left: Math.max(3, left - 4), top: top - 4, width: Math.min(w + 8, width - 6), height: h + 8 });
@@ -197,7 +192,7 @@ function TourDialog(props: TourProps) {
   return (
     <Modal transparent visible statusBarTranslucent navigationBarTranslucent onRequestClose={() => finish(true)}>
       <View className="flex-1" accessibilityViewIsModal onAccessibilityEscape={() => finish(true)}>
-        <TourSpotlight spot={spot} example={example} complete={step.id === "complete"} />
+        <TourSpotlight spot={spot} example={example} />
         {target !== undefined ? (
           <Animated.View
             key={step.id}
@@ -258,10 +253,9 @@ function TourDialog(props: TourProps) {
   );
 }
 
-function TourSpotlight({ spot, example, complete }: {
+function TourSpotlight({ spot, example }: {
   spot: TourRect | null;
   example: boolean;
-  complete: boolean;
 }) {
   const gt = useGT();
   const reduceMotion = useReducedMotion();
@@ -285,11 +279,9 @@ function TourSpotlight({ spot, example, complete }: {
             <AppText className="font-t3-medium" numberOfLines={1}>{gt("Weekly plan")}</AppText>
             <AppText className="text-sm text-foreground-muted" numberOfLines={1}>{gt("Example session")}</AppText>
           </View>
-          {complete ? (
-            <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(180)} className="h-full justify-center bg-primary px-4">
-              <AppText className="font-t3-medium text-primary-foreground">{gt("Settle")}</AppText>
-            </Animated.View>
-          ) : null}
+          <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(180)} className="h-full justify-center bg-primary px-4">
+            <AppText className="font-t3-medium text-primary-foreground">{gt("Settle")}</AppText>
+          </Animated.View>
         </View>
       ) : null}
     </>
