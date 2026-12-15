@@ -11,7 +11,7 @@
     refreshing?: boolean;
     syncedAt?: number | null;
     syncFromCache?: boolean;
-    primaryAction?: { label: string; shortcut?: string; run: () => void };
+    primaryAction?: { compact?: boolean; label: string; shortcut?: string; run: () => void };
     onClose?: () => void;
     actions?: Snippet;
     scopes?: Snippet;
@@ -111,7 +111,7 @@
         {#if filters}{@render filters()}{:else}<span class="flex-1"></span>{/if}
 
         {#if primaryAction}
-          {#if filters}
+          {#if filters && !primaryAction.compact}
           <span
             class="mx-0.5 h-[18px] w-px shrink-0 bg-[color-mix(in_oklch,var(--foreground)_12%,transparent)] @max-[30rem]/pane:hidden"
             aria-hidden="true"
@@ -119,10 +119,12 @@
           {/if}
           <button
             type="button"
-            class="flex h-8 shrink-0 cursor-pointer items-center gap-[7px] rounded-lg border-0 bg-primary px-[13px] text-workspace-chrome font-medium text-primary-foreground shadow-[0_1px_2px_rgba(24,20,16,.14)] transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--primary)_90%,black)] @max-[30rem]/pane:order-2 @max-[30rem]/pane:ml-auto @max-[30rem]/pane:h-10 @max-[30rem]/pane:rounded-full"
+            class={primaryAction.compact
+              ? "flex h-[30px] shrink-0 cursor-pointer items-center gap-[5px] rounded-lg border-0 bg-foreground px-2.5 text-workspace-chrome font-medium text-background hover:opacity-85 @max-[30rem]/pane:order-2 @max-[30rem]/pane:ml-auto"
+              : "flex h-8 shrink-0 cursor-pointer items-center gap-[7px] rounded-lg border-0 bg-primary px-[13px] text-workspace-chrome font-medium text-primary-foreground shadow-[0_1px_2px_rgba(24,20,16,.14)] transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--primary)_90%,black)] @max-[30rem]/pane:order-2 @max-[30rem]/pane:ml-auto @max-[30rem]/pane:h-10 @max-[30rem]/pane:rounded-full"}
             onclick={primaryAction.run}
           >
-            <PlusIcon size={16} weight="bold" class="shrink-0" />
+            <PlusIcon size={primaryAction.compact ? 14 : 16} weight="bold" class="shrink-0" />
             {primaryAction.label}
             {#if primaryAction.shortcut}
               <span class="text-xs opacity-80 @max-[30rem]/pane:hidden"

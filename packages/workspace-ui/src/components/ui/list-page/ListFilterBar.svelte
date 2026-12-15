@@ -10,6 +10,7 @@
     placeholder: string;
     filters?: ListFilterSpec[];
     compactText?: boolean;
+    neutral?: boolean;
     filterContent?: Snippet;
     activeCount?: number;
     onClearFilters?: () => void;
@@ -21,6 +22,7 @@
     placeholder,
     filters = [],
     compactText = false,
+    neutral = false,
     trailing,
     filterContent,
     activeCount = 0,
@@ -30,7 +32,7 @@
 </script>
 
 <div
-  class="flex min-w-0 flex-1 items-center gap-2 @max-[30rem]/pane:order-3 @max-[30rem]/pane:basis-full {compactText ? 'text-workspace-chrome' : ''}"
+  class="flex min-w-0 flex-1 items-center gap-2 {neutral ? '[--primary:var(--foreground)]' : ''} @max-[30rem]/pane:order-3 @max-[30rem]/pane:basis-full {compactText ? 'text-workspace-chrome' : ''}"
 >
   <div class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-card px-2.5 text-workspace-chrome shadow-[shadow:var(--elev-ring)] focus-within:shadow-[0_0_0_1px_color-mix(in_oklch,var(--primary)_45%,transparent)] @max-[30rem]/pane:h-10 @max-[30rem]/pane:text-base">
     <MagnifyingGlassIcon size={16} class="shrink-0 text-muted-foreground" />

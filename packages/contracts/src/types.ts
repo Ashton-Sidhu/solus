@@ -2583,6 +2583,7 @@ export interface Automation {
   executionPreferences?: ExecutionPreferenceSnapshot
   lastRunId?: string
   lastRunStatus?: AutomationRunStatus
+  lastRunError?: string
   lastRunAt?: string
   role?: ResourceRole
 }

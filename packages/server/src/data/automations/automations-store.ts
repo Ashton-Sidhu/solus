@@ -89,6 +89,7 @@ const automationRowSchema = z.object({
   trigger_config: z.string(),
   next_run_at: z.number().nullable(),
   last_run: z.string().nullable(),
+  failure: z.string().nullish(),
   created_at: z.number(),
   updated_at: z.number(),
 })
@@ -152,6 +153,7 @@ function automationFromRow(row: AutomationRow): Automation {
     createdAt: isoTime(row.created_at),
     updatedAt: isoTime(row.updated_at),
   }
+  if (row.failure) automation.lastRunError = firstLine(row.failure)
   if (row.favorite !== null) automation.favorite = row.favorite === 1
   if (row.next_run_at !== null) automation.nextRunAt = isoTime(row.next_run_at)
   return automation
@@ -184,6 +186,7 @@ function writeAutomation(db: DatabaseSync, automation: Automation, ownerKey = ''
     createdAt,
     updatedAt,
     lastRunId,
+    lastRunError: _lastRunError,
     lastRunStatus,
     lastRunAt,
     ...metadata
@@ -323,11 +326,18 @@ function visibleAutomations(actor: Actor) {
   return sqliteQuery(visibleTo(actor, 'automation', { id: sql`id`, organization: sql`organization_id`, owner: sql`created_by` }))
 }
 
+const automationWithFailure = `
+  SELECT *, CASE WHEN json_extract(last_run, '$.lastRunStatus') = 'failed' THEN (
+    SELECT substr(json_extract(data, '$.error'), 1, 200)
+    FROM automation_runs
+    WHERE automation_id = automations.id AND id = json_extract(automations.last_run, '$.lastRunId')
+  ) END AS failure
+  FROM automations`
+
 export async function listAutomations(actor: Actor): Promise<Automation[]> {
   const visible = visibleAutomations(actor)
   const rows = automationRowSchema.array().parse(database().prepare(`
-    SELECT *
-    FROM automations
+    ${automationWithFailure}
     WHERE ${visible.text}
     ORDER BY created_at DESC
   `).all(...visible.params))
@@ -354,13 +364,13 @@ export function automationHomeOf(id: string): { ownerKey: string; organizationId
 
 export async function readAutomation(actor: Actor, id: string): Promise<Automation | null> {
   const visible = visibleAutomations(actor)
-  const row = automationRowSchema.nullish().parse(database().prepare(`SELECT * FROM automations WHERE id = ? AND ${visible.text}`).get(id, ...visible.params))
+  const row = automationRowSchema.nullish().parse(database().prepare(`${automationWithFailure} WHERE id = ? AND ${visible.text}`).get(id, ...visible.params))
   return row ? { ...automationFromRow(row), role: roleOf(actor, automationResource(row.id, { ownerKey: row.created_by, organizationId: row.organization_id })) } : null
 }
 
 export async function loadAutomation(id: string): Promise<Automation | null> {
   const row = automationRowSchema.nullish().parse(
-    database().prepare('SELECT * FROM automations WHERE id = ?').get(id),
+    database().prepare(`${automationWithFailure} WHERE id = ?`).get(id),
   )
   return row ? automationFromRow(row) : null
 }
@@ -381,7 +391,7 @@ export async function updateAutomation(
 ): Promise<Automation | null> {
   const db = database()
   const row = automationRowSchema.nullish().parse(
-    db.prepare('SELECT * FROM automations WHERE id = ?').get(id),
+    db.prepare(`${automationWithFailure} WHERE id = ?`).get(id),
   )
   if (!row) return null
   const existing = automationFromRow(row)
@@ -631,6 +641,7 @@ export async function finishRun(
     const automation = automationRow ? automationFromRow(automationRow) : null
     if (automation?.lastRunId === runId) {
       automation.lastRunStatus = outcome.status
+      if (outcome.status === 'failed') automation.lastRunError = firstLine(outcome.error?.slice(0, 200))
       if (automation.archiveRequested) {
         if (outcome.status !== 'failed') {
           automation.archivedAt = new Date().toISOString()
