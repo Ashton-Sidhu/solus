@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useListened } from "@solus-mobile/app/app-context";
 import { loginOrigin } from "@solus/contracts/browser-passwords";
 import type { MenuAction } from "@react-native-menu/menu";
 import {
@@ -16,6 +17,7 @@ import { ControlPill } from "../../components/ui/ControlPill";
 import { Menu as ControlPillMenu } from "../../components/ui/Menu";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { saveDownload } from "./BrowserPageRequests";
+import { BrowserCookieImport } from "./BrowserCookieImport";
 import { BrowserPasswords } from "./BrowserPasswords";
 import { browserPageUrl } from "./browserPages";
 
@@ -82,6 +84,11 @@ export function BrowserTabMenu({
   readonly onPaste?: () => void;
 }) {
   const { browserPageId } = page;
+  const [cookiesOpen, setCookiesOpen] = useState(false);
+  const canImport = useListened(app.connections.changes, () =>
+    !page.temporaryId && page.target.kind === "url" && app.connections.may(hostId, "host.admin") &&
+    !!app.connections.existing(hostId)?.facts.value("serverInfo"),
+  );
   const [passwordsOpen, setPasswordsOpen] = useState(false);
   const viewportId =
     page.viewport.mode === "preset" ? `preset:${page.viewport.presetId}` : page.viewport.mode;
@@ -106,6 +113,7 @@ export function BrowserTabMenu({
     ...(!page.temporaryId && loginOrigin(page.url)
       ? [{ id: "passwords", title: "Passwords", image: "key" }]
       : []),
+    ...(canImport ? [{ id: "cookies", title: "Import cookies", image: "square.and.arrow.down" }] : []),
     { id: "permissions", title: "Site permissions", image: "lock" },
     { id: "duplicate", title: page.temporaryId ? "Duplicate private tab" : "Duplicate tab" },
     ...(page.temporaryId ? [] : [{ id: "private", title: "Open in a private tab" }]),
@@ -252,6 +260,7 @@ export function BrowserTabMenu({
           const id = nativeEvent.event;
           if (id === "new") onNewTab();
           else if (id === "library") onLibrary();
+          else if (id === "cookies") setCookiesOpen(true);
           else if (id === "passwords") setPasswordsOpen(true);
           else if (id === "duplicate" || id === "private") {
             const temporary = id === "private" || !!page.temporaryId;
@@ -261,6 +270,9 @@ export function BrowserTabMenu({
       >
         <ControlPill icon="ellipsis" accessibilityLabel="Browser tab options" />
       </ControlPillMenu>
+      {cookiesOpen && canImport && (
+        <BrowserCookieImport hostId={hostId} page={page} dismiss={() => setCookiesOpen(false)} />
+      )}
       {passwordsOpen && !page.temporaryId && loginOrigin(page.url) && (
         <BrowserPasswords hostId={hostId} page={page} dismiss={() => setPasswordsOpen(false)} />
       )}

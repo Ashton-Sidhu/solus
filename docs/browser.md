@@ -81,6 +81,24 @@ per URL in each collection. The limits are 20,000 entries per import,
 16 MB for a Chrome, Edge or Safari file, and 1 MB for HTML. The import
 does not copy saved passwords or change the source browser.
 
+### Import cookies
+
+A host administrator can copy cookies from a browser on the host into a
+Solus browser profile. Agents that use this profile can then use your
+signed-in accounts. Solus does not copy saved passwords.
+
+1. On desktop or web, open the browser profile menu and select the cookie
+   icon beside the destination profile. On mobile, open a regular tab in
+   that profile and select **⋯ → Import cookies**.
+2. Check the destination and select a source browser profile. If Solus
+   needs access, open Settings on the host, allow access and select
+   **Check again**.
+3. Check the cookie count and select **Import**. Approve any Keychain
+   prompt on the host. Reload open pages to use the imported cookies.
+
+To remove the cookies, select **Clear browser data** for the destination
+profile. This also removes other site data in that profile.
+
 ### Password autofill
 
 **Use a test account.** Agents with access to this tab can read filled

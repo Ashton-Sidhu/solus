@@ -17,7 +17,7 @@ import {
   type BrowserPage,
   type BrowserViewportRequest,
 } from '@solus/contracts/browser-types'
-import type { HostConnection } from '../hosts/host-connections'
+import { serverInfoAllows, type HostConnection } from '../hosts/host-connections'
 import { Listeners } from '../../lib/listeners'
 import type { AttachmentIo, PickedFile } from '../conversation/lib/attachments'
 
@@ -99,6 +99,46 @@ export class NativeBrowser {
     const result = await host.connection.api.browserBookmarkSources(request)
     if (this.hosts.get(hostId) !== host || epoch !== host.epoch) throw new Error('Browser connection changed.')
     return result
+  }
+
+  async prepareCookieImport(hostId: string, page: BrowserPage) {
+    if (page.temporaryId || page.target.kind !== 'url') throw new Error('Open a regular browser tab first.')
+    const host = this.host(hostId)
+    const { connection, epoch } = host
+    const { projectRoot } = page.target
+    const { profileId } = page
+    const checkAccess = () => {
+      if (this.hosts.get(hostId) !== host || host.epoch !== epoch || connection !== this.connectionFor(hostId)) {
+        throw new Error('Browser connection changed.')
+      }
+      const info = connection.facts.get('serverInfo')
+      if (info.state !== 'ready' || !serverInfoAllows(info, 'host.admin')) {
+        throw new Error('Only a host administrator can import cookies.')
+      }
+    }
+    checkAccess()
+    const [profiles, scan] = await Promise.all([
+      connection.api.browserListProfiles(projectRoot),
+      connection.api.browserListCookieSources(),
+    ])
+    checkAccess()
+    const profile = profiles.profiles.find(candidate => candidate.id === profileId)
+    if (!profile) throw new Error('This browser profile no longer exists.')
+    return {
+      profileName: profile.name,
+      scan,
+      requestAccess: async (sourceId: string) => {
+        checkAccess()
+        await connection.api.browserRequestCookieAccess(sourceId)
+        checkAccess()
+      },
+      importCookies: async (sourceId: string) => {
+        checkAccess()
+        const result = await connection.api.browserImportCookies({ sourceId, projectRoot, profileId, consent: true })
+        checkAccess()
+        return result
+      },
+    }
   }
 
   async startPage(hostId: string, projectId?: string) {

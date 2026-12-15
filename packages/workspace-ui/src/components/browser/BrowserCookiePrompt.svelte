@@ -2,11 +2,12 @@
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import { CircleCheck } from "@lucide/svelte";
   import { BROWSER_COOKIE_BROWSERS } from "@solus/contracts/browser-types";
+  import { hosts } from "../../contexts/hosts/hosts.svelte";
   import { browserStore } from "../../contexts/browser/browser.store.svelte";
   import { Button } from "../ui/button";
   import BrowserBrandMark from "./BrowserBrandMark.svelte";
   import BrowserCookieImport from "./BrowserCookieImport.svelte";
-  import { offersCookieImport } from "./lib/profiles";
+  import { offersCookieImport } from "@solus/client-core/browser-cookies";
 
 
   interface Props {
@@ -20,10 +21,13 @@
   let { serverId, projectRoot, profileId, profileName, onClose }: Props =
     $props();
 
+  const mayImport = $derived(hosts.get(serverId).me.may("host.admin"));
   let isOffered = $state(false);
   let importing = $state(false);
 
   $effect(() => {
+    isOffered = false;
+    if (!mayImport) return;
     let current = true;
     void browserStore
       .cookieSources(serverId)
@@ -51,7 +55,7 @@
   >
     <div
       class="text-workspace-chrome flex max-h-full w-[min(30rem,100%)] flex-col overflow-y-auto rounded-2xl bg-[var(--popover)] shadow-[shadow:0_0_0_0.5px_var(--hairline-strong),0_0.75rem_2rem_-0.75rem_rgba(0,0,0,0.3)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-150 {importing
-        ? 'p-1.5'
+        ? 'p-0'
         : 'px-7 pt-7 pb-6'}"
       role="dialog"
       aria-modal="true"
@@ -64,7 +68,7 @@
           {projectRoot}
           {profileId}
           {profileName}
-          backLabel="Close"
+          modal
           onBack={() => onClose(true)}
         />
       {:else}

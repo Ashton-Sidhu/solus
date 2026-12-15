@@ -14,6 +14,7 @@
     browserProfileName,
     type BrowserProfileSet,
   } from "@solus/contracts/browser-types";
+  import { hosts } from "../../contexts/hosts/hosts.svelte";
   import { browserStore } from "../../contexts/browser/browser.store.svelte";
   import { toasts } from "../../lib/toasts";
   import * as Popover from "../ui/popover";
@@ -39,6 +40,7 @@
   let draftName = $state("");
   let deleteArmedFor = $state<string | null>(null);
 
+  const mayImport = $derived(hosts.get(serverId).me.may("host.admin"));
   const profiles = $derived(set?.profiles ?? []);
   const label = $derived(browserProfileName(set, selectedId));
 
@@ -139,7 +141,7 @@
     class="max-h-[calc(100vh-8rem)] w-[min(20rem,calc(100vw-2rem))] overflow-y-auto p-1.5"
     aria-label="Browser profiles"
   >
-    {#if importingInto !== null}
+    {#if importingInto !== null && mayImport}
       <BrowserCookieImport
         {serverId}
         {projectRoot}
@@ -203,18 +205,20 @@
                   <Star class="size-3" />
                 </button>
               {/if}
-              <button
-                type="button"
-                class="flex size-6 shrink-0 items-center justify-center rounded-full text-(--solus-text-tertiary) opacity-0 transition-opacity group-hover/profile:opacity-100 group-focus-within/profile:opacity-100 pointer-coarse:opacity-100hover:bg-[var(--wash-3)] hover:text-(--solus-text-primary) focus-visible:opacity-100"
-                aria-label="Import cookies from a browser into {profile.name}"
-                title="Import cookies from a browser"
-                onclick={() => {
-                  deleteArmedFor = null;
-                  importingInto = profile.id;
-                }}
-              >
-                <Cookie class="size-3" />
-              </button>
+              {#if mayImport}
+                <button
+                  type="button"
+                  class="flex size-6 shrink-0 items-center justify-center rounded-full text-(--solus-text-tertiary) opacity-0 transition-opacity group-hover/profile:opacity-100 group-focus-within/profile:opacity-100 pointer-coarse:opacity-100 hover:bg-[var(--wash-3)] hover:text-(--solus-text-primary) focus-visible:opacity-100"
+                  aria-label="Import cookies from a browser into {profile.name}"
+                  title="Import cookies from a browser"
+                  onclick={() => {
+                    deleteArmedFor = null;
+                    importingInto = profile.id;
+                  }}
+                >
+                  <Cookie class="size-3" />
+                </button>
+              {/if}
               {#if !profile.builtIn}
                 <button
                   type="button"
