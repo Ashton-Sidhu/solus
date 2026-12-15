@@ -36,9 +36,45 @@
 			icon: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM7.5 12.5l3 3 6-7",
 		},
 	];
+
+	const faqs = [
+		{
+			q: "Can we fully self-host Solus?",
+			a: "Yes. You can run the Solus server, agents and Solus Cloud control plane on your own infrastructure, on premises or in your private cloud. You choose which model providers your agents use.",
+		},
+		{
+			q: "What data leaves our network?",
+			a: "Your repositories stay on the host you choose. Agents send prompts and relevant context, which can include code, to the model provider. You control which tools agents can use and whether Solus saves a copy of each session to Solus Cloud.",
+		},
+		{
+			q: "Do we need a Solus Cloud account?",
+			a: "No. You can run Solus locally without an account. Sign in to use shared projects, manage hosts and set policies for your organization.",
+		},
+		{
+			q: "Can we use our existing Claude Code and Codex accounts?",
+			a: "Yes. Solus uses the sign-ins for Claude Code and Codex on the host. You don’t need a separate API key for Solus.",
+		},
+		{
+			q: "Where do we store credentials?",
+			a: "Store credentials in the host vault or your Solus account. You can give agents access to specific tools without putting secrets in a prompt.",
+		},
+		{
+			q: "Which platforms does Solus support?",
+			a: "Use Solus on macOS 12 or later with Apple silicon, Windows, Linux, iPhone, Android or the web. You can also run a standalone server on Linux or an Apple silicon Mac.",
+		},
+		{
+			q: "How can we tell if a pilot is working?",
+			a: "Choose a task your team repeats, such as reviewing a release. Compare review time, rework and cost with and without agents. Use Insights to check which tools the agents used and how much each run cost.",
+		},
+		{
+			q: "What does Solus cost?",
+			a: "Solus is free during the beta. Your model provider’s fees still apply. The source is available under the Business Source License and will switch to Apache 2.0 in 2030.",
+		},
+	];
 </script>
 
 <svelte:head>
+	<meta name="theme-color" content="#fdf7f2" />
 	<link rel="preload" href="/home/glass.webp" as="image" />
 </svelte:head>
 
@@ -49,8 +85,8 @@
 {/snippet}
 
 <main>
-	<section class="hero relative isolate">
-		<div class="home-width flex flex-col items-center gap-[18px] pt-[38px] pb-[52px] text-center sm:gap-5 sm:pt-16 sm:pb-[82px]">
+	<section>
+		<div class="home-width flex flex-col items-center gap-[18px] pt-[38px] pb-4 text-center sm:gap-5 sm:pt-16 sm:pb-[42px]">
 			<h1 class="text-[clamp(34px,11.2vw,54px)] leading-[1.045] font-medium tracking-[-0.055em] text-balance sm:text-[clamp(46px,5.14vw,74px)] sm:leading-[1.027] sm:tracking-[-0.062em]">
 				One workspace for your AI agents.
 			</h1>
@@ -62,6 +98,17 @@
 				<DownloadButton compact />
 				<a href="#workspace" class="btn btn-secondary max-sm:hidden">Explore the workspace {@render arrow(true)}</a>
 			</div>
+			<details class="group max-w-full text-sm text-ink-2">
+				<summary class="inline-flex cursor-pointer list-none items-center gap-1 hover:text-ink [&::-webkit-details-marker]:hidden">
+					Other install options
+					<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" class="group-open:rotate-180" aria-hidden="true">
+						<path d="m4 6 4 4 4-4" />
+					</svg>
+				</summary>
+				<div id="downloads" class="mt-3 rounded-2xl border border-line bg-bg p-5">
+					<DownloadButton showOthers showBrew showServer />
+				</div>
+			</details>
 		</div>
 		<WorkflowShowcase />
 	</section>
@@ -134,39 +181,24 @@
 		</div>
 	</section>
 
-	<section class="home-width flex flex-col items-center gap-[22px] py-18 text-center lg:pt-28 lg:pb-[120px]">
-		<h2 class="text-[clamp(34px,3.65vw,52px)] leading-[1.12] font-medium tracking-[-0.052em] text-balance">What would make your pilot a success?</h2>
-		<p class="max-w-[520px] text-[17px] leading-normal tracking-[-0.02em] text-balance text-ink-2 sm:text-xl">
-			Choose one task. Compare review time, rework, and cost before you roll it out to more teams.
-		</p>
-		<DownloadButton compact />
+	<section id="faq" aria-labelledby="faq-title" class="home-width grid items-start gap-9 py-16 md:grid-cols-[40%_53.35%] md:justify-between md:gap-0 lg:py-28">
+		<div class="home-copy md:pt-5">
+			<h2 id="faq-title" class="max-w-[450px] text-[clamp(34px,3.75vw,54px)]!">Frequently asked questions</h2>
+			<a href="/docs" class="home-link">Read the docs {@render arrow()}</a>
+		</div>
+		<div class="divide-y divide-line border-y border-line">
+			{#each faqs as faq, index (faq.q)}
+				<details open={index === 0} class="group">
+					<summary class="flex cursor-pointer list-none items-center justify-between gap-5 py-5 text-[clamp(18px,1.5vw,21px)] leading-snug font-medium tracking-[-0.03em] lg:py-6 [&::-webkit-details-marker]:hidden">
+						{faq.q}
+						<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" class="shrink-0" aria-hidden="true">
+							<path d="M3 10h14" />
+							<path d="M10 3v14" class="group-open:hidden" />
+						</svg>
+					</summary>
+					<p class="-mt-2 pb-6 text-[clamp(16px,1.4vw,18px)] leading-relaxed tracking-[-0.016em] text-ink-2 md:pr-10">{faq.a}</p>
+				</details>
+			{/each}
+		</div>
 	</section>
 </main>
-
-<style>
-	.hero::before {
-		content: "";
-		position: absolute;
-		z-index: -1;
-		inset-inline: 0;
-		top: -74px;
-		height: clamp(600px, 47.4vw, 780px);
-		background: linear-gradient(transparent 72%, var(--color-bg)), url('/home/glass.webp') center bottom / 100% 106% no-repeat;
-		pointer-events: none;
-	}
-
-	@media (640px <= width < 1024px) {
-		.hero::before {
-			background-size: 100% 100%, 100% 87%;
-			background-color: #fcf8f5;
-		}
-	}
-
-	@media (width < 640px) {
-		.hero::before {
-			top: -64px;
-			height: 620px;
-			background: linear-gradient(#fcf8f5 28%, transparent 55%, transparent 76%, var(--color-bg)), url('/home/glass.webp') center bottom / 100% 74% no-repeat;
-		}
-	}
-</style>

@@ -161,7 +161,13 @@ html.js .reveal.visible { opacity: 1; transform: translateY(0); }
 }
 
 @layer components {
+  html:has(.homepage) {
+    background-color: #fdf7f2;
+  }
+
   .homepage {
+    position: relative;
+    isolation: isolate;
     --color-bg: #f7f7f3;
     --color-ink: #22221f;
     --color-ink-2: #605e58;
@@ -171,6 +177,29 @@ html.js .reveal.visible { opacity: 1; transform: translateY(0); }
     color: var(--color-ink);
     font-optical-sizing: auto;
     font-feature-settings: normal;
+  }
+
+  .homepage::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: -1;
+    height: clamp(600px, 47.4vw, 780px);
+    background: linear-gradient(transparent 72%, var(--color-bg)), #fdf7f2 url('/home/glass.webp') center bottom / 100% 106% no-repeat;
+    pointer-events: none;
+  }
+
+  @media (640px <= width < 1024px) {
+    .homepage::before {
+      background-size: 100% 100%, 100% 87%;
+    }
+  }
+
+  @media (width < 640px) {
+    .homepage::before {
+      height: 620px;
+      background: linear-gradient(#fdf7f2 28%, transparent 55%, transparent 76%, var(--color-bg)), url('/home/glass.webp') center bottom / 100% 74% no-repeat;
+    }
   }
 
   .home-width {

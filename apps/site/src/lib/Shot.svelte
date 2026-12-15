@@ -1,8 +1,8 @@
 <script lang="ts">
 	const sizes = {
 		agents: [3360, 1800, 712, 1508],
-		access: [2208, 1352, 684, 924],
-		adoption: [2208, 1352, 684, 924],
+		access: [3360, 1800, 712, 1508],
+		adoption: [3360, 1800, 712, 1508],
 		connections: [1232, 560, 700, 458],
 		permissions: [1232, 560, 700, 458],
 		trace: [1560, 1014, 700, 834],
