@@ -57,13 +57,13 @@
       <button
         {...props}
         type="button"
-        class="flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-insights-chrome whitespace-nowrap transition-[background-color,color,scale] hover:bg-[var(--wash-1)] active:scale-[0.96]"
+        class="flex h-7.5 max-w-full shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-insights-chrome whitespace-nowrap transition-[background-color,color,scale] hover:bg-[var(--wash-1)] active:scale-[0.96]"
         style="color:{range.kind === 'absolute' ? 'var(--primary)' : 'var(--foreground)'}"
         aria-label="Time range: {label}"
       >
-        <ClockIcon size={11} class="opacity-70" />
-        <span class="tabular-nums">{label}</span>
-        <CaretDownIcon size={8} weight="bold" class="opacity-50" />
+        <ClockIcon size={11} class="shrink-0 opacity-70" />
+        <span class="truncate tabular-nums" title={label}>{label}</span>
+        <CaretDownIcon size={8} weight="bold" class="shrink-0 opacity-50" />
       </button>
     {/snippet}
   </Popover.Trigger>

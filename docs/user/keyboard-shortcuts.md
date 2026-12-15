@@ -12,6 +12,10 @@ A row that is different from the default has a reset button. Point at it to see 
 
 If two actions use the same keys, both rows show **Used by** and the name of the other action. Change or remove one of them.
 
+## Switch tabs in Insights and Workspace
+
+On desktop and web, press **Tab** until the selected tab has focus. Press **Left Arrow** or **Right Arrow** to open the previous or next tab.
+
 ## Copy the link or path of the active pane
 
 Press **Cmd+Shift+C** (**Ctrl+Shift+C** on Windows and Linux). Solus copies what the focused pane shows, and a message names what it copied:
