@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
   import { tick, untrack } from "svelte";
   import { Star, ChevronLeft, ChevronRight, Pause, Play, ArrowDown, ArrowUp } from "@lucide/svelte";
   import {
@@ -65,6 +64,7 @@
 
   const open = $derived(session.router.at("automations"));
   const canShowBuilderPane = $derived(shell.hasCompanionPanes);
+  const focusedAutomationId = $derived(session.router.params("automations")?.automationId);
   const paneOpen = $derived(session.router.at("automation"));
 
   type View = { kind: "list" } | { kind: "edit"; automation: Automation | null };
@@ -103,14 +103,6 @@
   const projectLabelByKey = $derived(
     new Map(projectOptions.map((option) => [option.key, option.label])),
   );
-  const launchpadProjectPath = $derived(
-    scopeKey === NEW_CHAT_DIRECTORY
-      ? NEW_CHAT_DIRECTORY
-      : (session.projectPageScope.kind === "project"
-          ? session.projectPageScope.checkout?.projectRoot
-          : null) ?? session.galleryProjectPath,
-  );
-
   let query = $state("");
   let statusFilter = $state<AutomationView>("all");
   let sortMode = $state<AutomationSort>("last");
@@ -200,14 +192,14 @@
       host = "";
       trigger = "";
       sortMode = "last";
-      const focusId = session.router.params("automations")?.automationId;
+      const focusId = focusedAutomationId;
       if (focusId) {
         const scopeServerIds = untrack(() => machineIds);
         void store.loadHosts(scopeServerIds).then(() => {
           const target = store
             .itemsForHosts(scopeServerIds)
             .find((automation) => automation.id === focusId);
-          if (target && open && session.router.params("automations")?.automationId === focusId) startEdit(target);
+          if (target && open && focusedAutomationId === focusId) startEdit(target);
         });
       } else {
         view = { kind: "list" };
@@ -252,7 +244,7 @@
 
   function startCreate() {
     if (canShowBuilderPane) {
-      session.openAutomationBuilder(null);
+      session.openAutomationBuilder(null, { serverId: host || undefined });
       return;
     }
     view = { kind: "edit", automation: null };
@@ -463,20 +455,22 @@
     tabindex="-1"
   >
     {#if view.kind === "edit"}
-      <AutomationBuilder automation={view.automation} onDone={backToList} />
+      {#if view.automation}
+        <AutomationBuilder automation={view.automation} onDone={backToList} />
+      {:else}
+        <AutomationLaunchpad originServerId={host || undefined} onOpen={startEdit} onClose={backToList} />
+      {/if}
     {:else}
       <ListPage
         page="automations"
         onRefresh={() => void store.loadHosts(machineIds)}
         refreshing={store.loading}
         syncedAt={synced.at}
-        primaryAction={showEmpty
-          ? undefined
-          : { label: "New automation", compact: true, run: startCreate }}
+        primaryAction={{ label: "New automation", compact: true, run: startCreate }}
         onClose={close}
         toolbarFilters
         contentOwnsScroll
-        filters={showEmpty && projectOptions.length === 0 ? undefined : filterBar}
+        filters={showEmpty ? undefined : filterBar}
       >
         <div class="@container flex h-full flex-col">
           {#if error}
@@ -488,9 +482,9 @@
           {#if isInitialLoading}
             <ListSkeleton plan={[[52, 38, 44, 30]]} identWidth={110} />
           {:else if showEmpty}
-            <div class="overflow-y-auto pt-[22px] pb-6">
-              <AutomationLaunchpad projectPath={launchpadProjectPath} onOpen={openSeeded} onCreateBlank={startCreate} />
-            </div>
+            <ListEmpty title="No automations yet">
+              Choose New automation to describe a task, use a template, or start blank.
+            </ListEmpty>
           {:else if hostItems.length}
             <AutomationViews bind:value={statusFilter} counts={results.counts} />
             {#if results.rows.length === 0}
@@ -531,10 +525,6 @@
                       />
                     {/each}
                   </ul>
-                  <details class="py-4">
-                    <summary class="cursor-pointer text-workspace-chrome text-muted-foreground">Templates</summary>
-                    <AutomationLaunchpad projectPath={launchpadProjectPath} onOpen={openSeeded} onCreateBlank={startCreate} />
-                  </details>
                 </div>
               </div>
               <footer class="flex h-12 shrink-0 items-center justify-end gap-2 text-chrome-dense">

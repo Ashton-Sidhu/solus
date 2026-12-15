@@ -8,7 +8,7 @@ export function automationDraftSessionRequest(
   prompt: string,
   cwd: string,
   provider: AgentId,
-  modelConfig: ModelConfig,
+  modelConfig: Pick<ModelConfig, 'modelId' | 'contextWindow'>,
 ): HeadlessSessionRequest {
   return {
     prompt,

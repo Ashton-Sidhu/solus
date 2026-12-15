@@ -48,8 +48,7 @@
     runDuration,
     automationRunCwd,
   } from "./lib/automation-format";
-  import { automationAgents } from "@solus/client-core/model-picker-agents";
-  import { runnableAutomationAgent } from "./lib/automation-agent";
+  import { automationAgents, runnableAutomationAgent } from "@solus/client-core/model-picker-agents";
   import { ScheduleDraft } from "./lib/schedule-draft.svelte";
   import { ROW, ROW_BUTTON, LABEL, EYEBROW, VALUE } from "./lib/rail-styles";
   import AutomationInstructions from "./AutomationInstructions.svelte";
@@ -78,6 +77,7 @@
     inline?: boolean;
     onClose?: () => void;
     originServerId?: string;
+    originCwd?: string;
   }
   let {
     automation,
@@ -85,6 +85,7 @@
     inline = false,
     onClose,
     originServerId,
+    originCwd,
   }: Props = $props();
 
   const SIDEBAR_PANEL_BG =
@@ -173,7 +174,7 @@
     fastMode: initial?.action.fastMode ?? false,
   });
   let cwd = $state(
-    initial?.action.cwd ??
+    initial?.action.cwd ?? untrack(() => originCwd) ??
       worktreeProjectRoot(
         checkoutGit(session.activeRun)?.repoRoot ?? session.galleryProjectPath,
       ),

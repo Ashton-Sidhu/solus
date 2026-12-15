@@ -399,15 +399,3 @@ export function EditScheduledSettings({
     </SettingsPage>
   );
 }
-export function NewScheduledSettings() {
-  const { scopedHosts } = useSolusSettingsFilter();
-  const initial = useRef<string | undefined>(undefined);
-  if (!initial.current && scopedHosts[0]) initial.current = scopedHosts[0].hostId;
-  return initial.current ? (
-    <TaskEditor environmentId={initial.current} />
-  ) : (
-    <SettingsPage title="New scheduled task">
-      <Note>Select a connected environment.</Note>
-    </SettingsPage>
-  );
-}

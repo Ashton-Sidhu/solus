@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, View } from "react-native";
 import { useNavigation, useFocusEffect, usePreventRemove } from "@react-navigation/native";
 import type { Automation, AutomationTrigger, AgentId } from "@solus/contracts/types";
+import { isChat } from "@solus/contracts/chat";
 import { resourceAllows } from "@solus/contracts/permissions";
 import { modelChoices } from "@solus-mobile/features/conversation/lib/run-settings";
 import { SettingsSection } from "../components/SettingsSection";
@@ -34,8 +35,10 @@ import { automationEditPatch, editedTrigger, weeklySchedule } from "./automation
 export function TaskEditor({
   environmentId,
   task: openedTask,
+  initialCwd,
 }: {
   environmentId: string;
+  initialCwd?: string;
   task?: Automation;
 }) {
   const display = useHostDisplay();
@@ -51,7 +54,7 @@ export function TaskEditor({
     "";
   const [gateScript, setGateScript] = useState(task?.action.gateScript ?? "");
   const [gateTimeout, setGateTimeout] = useState(String(task?.action.gateTimeoutSeconds ?? 60));
-  const [cwd, setCwd] = useState(task?.action.cwd ?? defaultCwd(host));
+  const [cwd, setCwd] = useState(task?.action.cwd ?? initialCwd ?? defaultCwd(host));
   const [title, setTitle] = useState(task?.name ?? ""),
     [prompt, setPrompt] = useState(task?.action.prompt ?? "");
   const [provider, setProvider] = useState<AgentId>(
@@ -243,7 +246,7 @@ export function TaskEditor({
         }}
         name={{ value: title, onChange: change(setTitle), disabled: busy }}
         project={{
-          value: folders.find((choice) => choice.folder.path === cwd)?.folder.folderName ?? cwd,
+          value: isChat(cwd) ? "Chat" : folders.find((choice) => choice.folder.path === cwd)?.folder.folderName ?? cwd,
           actions: folders.map((choice) => ({
             id: choice.folder.path,
             title: choice.folder.folderName,

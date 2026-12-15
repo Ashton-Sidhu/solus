@@ -4,6 +4,7 @@
   import type { RouteSurfaceProps } from "../ui/lib/pane-surface";
   import { paneActions } from "../ui/lib/pane-actions.svelte";
   import PaneChrome from "../ui/PaneChrome.svelte";
+  import AutomationLaunchpad from "./AutomationLaunchpad.svelte";
   import AutomationBuilderSkeleton from "./AutomationBuilderSkeleton.svelte";
 
   let { params, paneId }: RouteSurfaceProps<"automation"> = $props();
@@ -17,10 +18,24 @@
   );
 </script>
 
-{#if params.automationId !== null && !automation}
+{#if params.automationId === null}
+  {#key params.serverId}
+    <AutomationLaunchpad
+      inline
+      originServerId={params.serverId}
+      onOpen={(created) => {
+        const current = session.router.params("automation");
+        if (current?.automationId === null && current.serverId === params.serverId) {
+          session.router.navigate({ name: "automation", params: { automationId: created.id } }, { inPlace: true });
+        }
+      }}
+      onClose={pane.close}
+    />
+  {/key}
+{:else if !automation}
   <AutomationBuilderSkeleton />
 {:else}
-  {#key automation?.id ?? "new"}
+  {#key automation.id}
     {#key loadAttempt}
     {#await import("./AutomationBuilder.svelte")}
       <AutomationBuilderSkeleton />

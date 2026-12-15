@@ -11,3 +11,11 @@ Use the arrow keys to move from search into the list. Press Enter to open a row,
 On mobile, scroll through the list and tap a row to open its editor. Tap Select or press and hold a row to start selection. Use the menu on a row for individual actions.
 
 The selection bar can star or pause multiple automations. If all selected items are starred, it can remove the stars. If all are paused, it can resume them. Archived automations must be scheduled again in the editor.
+
+## Create an automation
+
+Select **New automation** to open the creation pane on desktop and web or the creation screen on mobile. Check the folder and host before you start.
+
+- Describe the task and schedule, then select **Draft with agent**. Open the session to answer questions. When the agent saves a draft, select **Open automation** to review it.
+- Select a template to create a paused automation and open it in the editor. Check its instructions and schedule before you enable it. Computer maintenance runs outside the project folder.
+- Select **Start blank** to write your own instructions in the editor.

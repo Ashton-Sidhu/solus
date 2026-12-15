@@ -6,7 +6,8 @@ import type { SourceControlSettings, GithubSettings, IssueTrackerSettings } from
 import type { DefaultModelPicker } from "./features/settings/DefaultModelPicker";
 import type { AutomationModelPicker } from "./features/settings/automations/AutomationModelPicker";
 import type { WorktreeSettings, MaintenanceSettings, LabsSettings, ProjectSettings } from "./features/settings/hosts/HostSettingsControls";
-import type { ScheduledSettings, NewScheduledSettings, EditScheduledSettings } from "./features/settings/automations/AutomationSettings";
+import type { NewScheduledSettings } from "./features/settings/automations/NewAutomation";
+import type { ScheduledSettings, EditScheduledSettings } from "./features/settings/automations/AutomationSettings";
 import type { UsageSettings, UsageAccountSettings, VoiceModelSettings } from "./features/settings/UsageVoiceSettings";
 import type { VaultSettings } from "./features/settings/vault/VaultSettings";
 import type { SolusThreadSettings } from "./features/settings/ThreadSettings";
@@ -237,7 +238,7 @@ const LazyScheduledSettings = lazyScreen<ComponentProps<typeof ScheduledSettings
   () => require("./features/settings/automations/AutomationSettings").ScheduledSettings,
 );
 const LazyNewScheduledSettings = lazyScreen<ComponentProps<typeof NewScheduledSettings>>(
-  () => require("./features/settings/automations/AutomationSettings").NewScheduledSettings,
+  () => require("./features/settings/automations/NewAutomation").NewScheduledSettings,
 );
 const LazyEditScheduledSettings = lazyScreen<ComponentProps<typeof EditScheduledSettings>>(
   () => require("./features/settings/automations/AutomationSettings").EditScheduledSettings,
@@ -449,7 +450,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsVoice: msg("Voice"),
   SettingsFollowUp: msg("Chat", { $context: "noun, settings page title" }),
   SettingsScheduledTasks: msg("Scheduled tasks"),
-  SettingsScheduledTaskNew: msg("New scheduled task"),
+  SettingsScheduledTaskNew: msg("New automation"),
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
   SettingsDiagnostics: msg("Diagnostics"),
   SettingsUsageAccount: msg("Account"),

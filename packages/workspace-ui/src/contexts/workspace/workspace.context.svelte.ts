@@ -20,7 +20,8 @@ import { resolveArtifactTitle, workPreview } from '@solus/contracts/work-preview
 import { type PlanStore } from '../plans/plan.store.svelte'
 import { WorksStore, type WorkListing } from '../works/works.store.svelte'
 import { AutomationsStore } from '../automations/automations.store.svelte'
-import { automationDraftSessionRequest } from '../automations/automation-draft-session'
+import { runnableAutomationAgent } from '@solus/client-core/model-picker-agents'
+import { automationDraftSessionRequest } from '@solus/client-core/automation-draft-session'
 import { IssuesStore } from '../tasks/tasks.store.svelte'
 import { OutboxStore } from '../outbox/outbox.store.svelte'
 import { issueOfWrite } from '../outbox/issue-writes'
@@ -1079,14 +1080,15 @@ export class WorkspaceContext implements SurfaceContext {
     cwd: string,
     serverId?: string,
   ): Promise<string> {
-    const provider = this.settings.activeAgent
+    const agents = serverId ? hosts.get(serverId)?.machineInfo?.agents : undefined
+    const provider = runnableAutomationAgent(agents?.map(agent => agentForProject(agent, cwd)) ?? [], this.settings.activeAgent)
     const modelConfig = this.defaultModelConfigFor(provider)
     const api = serverId
       ? serverConnections.apiFor(serverId)
       : this.defaultHostApi()
     const request = automationDraftSessionRequest(prompt, cwd, provider, modelConfig)
-    const { agentSessionId } = await api.createHeadlessSession(request)
-    return agentSessionId
+    const { sessionId } = await api.createHeadlessSession(request)
+    return sessionId
   }
 
   selectTab(tabId: string, via: Via = 'click'): void {
@@ -1772,8 +1774,8 @@ export class WorkspaceContext implements SurfaceContext {
     void this.automationsStore.loadAll()
   }
 
-  openAutomationBuilder(automationId: string | null, opts: { sourceId?: string } = {}): void {
-    const serverId = opts.sourceId ? runHost(this.runFor(opts.sourceId)) : undefined
+  openAutomationBuilder(automationId: string | null, opts: { sourceId?: string; serverId?: string } = {}): void {
+    const serverId = opts.sourceId ? runHost(this.runFor(opts.sourceId)) : opts.serverId
     const params: Extract<RouteRef, { name: 'automation' }>['params'] = { automationId }
     if (serverId) params.serverId = serverId
     this.router.navigate({ name: 'automation', params })
