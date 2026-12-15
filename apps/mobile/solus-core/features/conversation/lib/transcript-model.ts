@@ -14,7 +14,7 @@ import type { User } from '@solus/contracts/user'
 import type { BackgroundTask, BackgroundTaskKind, ContextCompaction, RateLimitInfo, RequestExpiry, SessionStatus, ToolProgress, WireNormalizedEvent } from '@solus/contracts/types'
 import type { HistoryFindWindow, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { settleSetupCard } from '@solus/contracts/setup-card'
-import { AgentCards, isAgentConversationTool, type AgentItem } from './agent-cards'
+import { AgentCards, isAgentConversationTool, updatedAgentRows, type AgentItem } from './agent-cards'
 import { promptImageAttachments, splitAttachedFiles, type MessageAttachment } from './message-attachments'
 import { AgentPlans } from './agent-plans'
 import { TranscriptAnswers, TranscriptCards, planItem } from './transcript-cards'
@@ -99,19 +99,9 @@ export class TranscriptModel {
 
   private trackAgent(item: TranscriptItem): void {
     if (item.kind !== 'agent' && !(item.kind === 'tool' && item.subagent)) return
-    const index = this.agentRows.findIndex(agent => agent.id === item.id)
-    if (index === -1) this.agentRows = [...this.agentRows, item]
-    else {
-      const previous = this.agentRows[index]
-      if (previous === item || (
-        previous?.kind === 'tool' && item.kind === 'tool'
-        && previous.report === item.report && previous.status === item.status
-        && previous.input === item.input && previous.completedAt === item.completedAt
-      )) return
-      const next = this.agentRows.slice()
-      next[index] = item
-      this.agentRows = next
-    }
+    const next = updatedAgentRows(this.agentRows, item)
+    if (next === this.agentRows) return
+    this.agentRows = next
     this.metaChanged = true
   }
 
@@ -276,6 +266,7 @@ export class TranscriptModel {
       status: row.status === 'error' ? 'error' : 'completed',
       errorHead: row.errorHead ?? null,
       report: row.report ?? tool.report,
+      providerTaskId: row.providerTaskId ?? tool.providerTaskId,
       completedAt: row.timestamp,
       questionResult: row.questionResult ?? tool.questionResult,
       questionAnswer: row.questionAnswer ?? tool.questionAnswer,
@@ -295,6 +286,9 @@ export class TranscriptModel {
     }
     this.setProviderStartup(providerStartupAfter(this.providerStartup, event) ?? null)
     this.trackActivity(event)
+    if (event.type === 'background_task_started' && event.kind === 'subagent' && event.toolUseId) {
+      this.patchToolById(event.toolUseId, false, tool => ({ ...tool, providerTaskId: event.taskId }))
+    }
     if (event.type === 'background_task_progress') this.applyBackgroundProgress(event)
     if (this.applyStream(event) || this.cards.apply(event) || this.applyTurn(event) || this.applyRequest(event)) return
     this.applyQueue(event)

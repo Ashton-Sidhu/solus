@@ -139,7 +139,8 @@ Desktop and web share the Svelte workspace UI. Mobile has the switch only
     also has the switch of that place. A replaced server shows "Replaced
     here". Add server and Connect make a server of that place.
   - On your hosts reads the files of the scope's folder, or of each member
-    folder of the project (one group for each member).
+    folder of the project (one group for each member). Each server has one
+    row. In a narrow pane, the address or command goes below the name.
 - **Project panel → Environment** has an "MCP servers" row with the count that
   joins the runs of the session's project, else its folder. Its menu has the
   switch of each server there and "Manage in Settings". The row shows only

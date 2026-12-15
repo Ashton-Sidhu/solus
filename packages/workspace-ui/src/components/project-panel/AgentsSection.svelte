@@ -4,7 +4,6 @@
   import { serverConnections } from "@solus/client-core/server-connections";
   import { knownRunnerFor } from "@solus/client-core/session-runner";
   import { uuid } from "@solus/contracts/uuid";
-  import { isInScope } from "@solus/client-core/session-overview";
   import type { TurnSpan } from "@solus/client-core/session-artifact-chips";
   import { getWorkspaceContext, serversStore } from "../../contexts";
   import { SvelteSet } from "svelte/reactivity";
@@ -60,9 +59,8 @@
   const rows = $derived(treeAgentRows(view?.tree ?? null, sessionId, serverId,
     (runnerId, id, toolId) => session.sessions.executionFor(runnerServerId(runnerId), id, toolId),
     (runnerId, id) => session.sessions.activityFor(runnerServerId(runnerId), id),
-  ).filter((row) =>
-    row.title.toLowerCase().includes(search) && isInScope(turnWindow, row.startedAt),
-  ));
+    turnWindow,
+  ).filter((row) => row.title.toLowerCase().includes(search)));
   const relations = $derived((view?.tree?.relations ?? [])
     .map((relation) => ({ ...relation, title: relatedSessionTitle(relation, serverId, session) }))
     .filter((row) => row.title.toLowerCase().includes(search)));

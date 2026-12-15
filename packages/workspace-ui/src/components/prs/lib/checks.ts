@@ -1,4 +1,4 @@
-import type { CheckConclusion, CheckItem, PrChecksState, PrChecksSummary } from '@solus/contracts/checks-types'
+import { combinedChecksState, type CheckConclusion, type CheckItem, type PrChecksState, type PrChecksSummary } from '@solus/contracts/checks-types'
 
 export type ChecksDisplayState = PrChecksState | 'unavailable'
 
@@ -32,7 +32,7 @@ export function checksPresentation(
   }
 
   const stale = !!currentHeadSha && summary.headSha !== currentHeadSha
-  const state = stale ? 'pending' : summary.state
+  const state = stale ? 'pending' : combinedChecksState(summary)
   return {
     state,
     label: stale ? 'Checking' : stateLabel(state),

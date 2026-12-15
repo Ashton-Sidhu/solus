@@ -55,11 +55,11 @@
   }
 </script>
 
-<li class="flex min-w-0 flex-col py-3" data-testid="mcp-found-row" data-found-id={server.foundId}>
-  <div class="flex min-w-0 items-center gap-3.5">
+<li class="-mx-2 flex min-w-0 flex-col rounded-md px-2 py-1.5 transition-colors duration-100 hover:bg-muted/50" data-testid="mcp-found-row" data-found-id={server.foundId}>
+  <div class="flex min-w-0 items-center gap-3">
     <div class="flex min-w-0 flex-1 items-center gap-3.5 {server.state === 'unsupported' ? 'opacity-55' : ''}">
       <McpServerIcon name={server.name} {url} />
-      <div class="min-w-0 flex-1">
+      <div class="flex min-w-0 flex-1 flex-col @min-[44rem]/mcp:grid @min-[44rem]/mcp:grid-cols-2 @min-[44rem]/mcp:items-center @min-[44rem]/mcp:gap-4">
         <p class="flex min-w-0 items-center gap-1.5 text-workspace-chrome leading-5 font-medium text-foreground">
           <span class="truncate" title={server.name}>{server.name}</span>
           {#each labels.sources as source (source.label)}<McpFoundSourceLogo {source} />{/each}
@@ -67,11 +67,11 @@
         {#if labels.unsupported}
           <p class="truncate text-chrome-dense leading-5 text-muted-foreground" title={detail}>{detail}</p>
         {:else}
-          <MiddleTruncate value={detail} class="flex text-chrome-dense leading-5 font-mono text-muted-foreground" />
+          <MiddleTruncate value={detail} class="flex text-chrome-dense leading-5 text-muted-foreground {server.transport?.kind === 'stdio' ? 'font-mono' : ''}" />
         {/if}
       </div>
     </div>
-    <div class="flex shrink-0 items-center gap-1">
+    <div class="flex shrink-0 items-center justify-end gap-3 @min-[44rem]/mcp:w-40">
       {#if server.state === "new" || server.state === "changed"}
         <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={isOffline || isAdding}
           onclick={() => onReview(server)} aria-label={server.state === "new" ? `Add ${server.name}` : `Review the change of ${server.name}`}>

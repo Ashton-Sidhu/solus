@@ -172,7 +172,7 @@ export function PullRequestChecksRow({ screen }: RowProps) {
                 title={check.name}
                 icon={status.icon}
                 tint={status.tint}
-                value={status.label}
+                accessibilityLabel={gt("{name}, {status}", { name: check.name, status: status.label })}
                 detail={check.description ?? check.appName ?? undefined}
                 onPress={url ? () => void tryOpenExternalUrl(url, "pull-request") : undefined}
               />

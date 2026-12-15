@@ -78,7 +78,7 @@
           <span class="block truncate text-xs text-muted-foreground">{item.appName}</span>
         {/if}
       </span>
-      <span class="shrink-0 text-xs text-muted-foreground">{checkResultLabel(item)}</span>
+      <span class="sr-only">{checkResultLabel(item)}</span>
     </button>
   {:else}
     <div class="flex items-center gap-2 rounded-lg px-2 py-1.5">
@@ -89,7 +89,7 @@
           <span class="block truncate text-xs text-muted-foreground">{item.appName}</span>
         {/if}
       </span>
-      <span class="shrink-0 text-xs text-muted-foreground">{checkResultLabel(item)}</span>
+      <span class="sr-only">{checkResultLabel(item)}</span>
     </div>
   {/if}
 {/snippet}
@@ -164,7 +164,7 @@
             {/if}
           </div>
 
-          {#if summary && summary.state !== "none"}
+          {#if summary && display.state !== "none"}
             <div class="max-h-[19rem] overflow-y-auto p-1.5">
               {#if summary.required.length > 0}
                 <p class="px-2 pt-1 pb-0.5 text-xs font-normal text-muted-foreground uppercase">Required</p>
@@ -179,7 +179,7 @@
                 {/each}
               {/if}
             </div>
-          {:else if summary?.state === "none"}
+          {:else if display.state === "none"}
             <p class="px-3 py-3 text-pretty text-xs leading-relaxed text-muted-foreground">No CI checks are configured for this pull request.</p>
           {/if}
         </div>

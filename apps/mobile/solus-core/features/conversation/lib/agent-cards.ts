@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ToolItem } from './tool-item'
 import type { AgentConversationResultProjection } from '@solus/contracts/session-history'
 import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, relaySourcesOf, tidyUpdateLine, updateLineOf, type OrchestrationItem, type RelaySource, type UpdateLine, type ExchangeOutcome, type SessionReport } from '@solus/contracts/session-exchange'
 import { agentIdSchema, type AgentConversationUpdate, type AgentExchangeStatus, type AgentId, type ExchangeProgress } from '@solus/contracts/types'
@@ -24,6 +25,21 @@ export interface AgentItem {
   readonly startedAt: number
   readonly settledAt: number | null
   readonly durationMs: number | null
+}
+
+export function updatedAgentRows(rows: readonly (AgentItem | ToolItem)[], item: AgentItem | ToolItem): readonly (AgentItem | ToolItem)[] {
+  const index = rows.findIndex(agent => agent.id === item.id)
+  if (index === -1) return [...rows, item]
+  const previous = rows[index]
+  if (previous === item || (
+    previous?.kind === 'tool' && item.kind === 'tool'
+    && previous.report === item.report && previous.status === item.status
+    && previous.input === item.input && previous.completedAt === item.completedAt
+    && previous.providerTaskId === item.providerTaskId
+  )) return rows
+  const next = rows.slice()
+  next[index] = item
+  return next
 }
 
 export function isAgentConversationTool(name: string | undefined): boolean {

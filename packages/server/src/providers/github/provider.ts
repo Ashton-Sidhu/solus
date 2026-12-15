@@ -58,6 +58,7 @@ import {
   toNeedsReviewPullRequest,
   type GqlNeedsReviewPage,
 } from './pull-request-rows'
+import { readGithubConversation } from './pull-request-conversation'
 import { readGithubViewedFiles, writeGithubViewedFiles } from './viewed-files'
 import { canonicalRepoRef } from './canonical-repo'
 import { readGithubPullRequestCommits, readGithubPullRequestDetail } from './pull-request-detail'
@@ -242,56 +243,6 @@ const DELETE_ISSUE_COMMENT_MUTATION = `
   }
 `
 
-const PR_CONVERSATION_QUERY = `
-  query PrConversation(
-    $owner: String!
-    $repo: String!
-    $number: Int!
-    $commentsCursor: String
-    $reviewsCursor: String
-    $timelineCursor: String
-    $includeComments: Boolean!
-    $includeReviews: Boolean!
-    $includeTimeline: Boolean!
-  ) {
-    viewer { login }
-    repository(owner: $owner, name: $repo) {
-      pullRequest(number: $number) {
-        comments(first: 100, after: $commentsCursor) @include(if: $includeComments) {
-          pageInfo { hasNextPage endCursor }
-          nodes { id author { login avatarUrl } body createdAt lastEditedAt isMinimized url ${GITHUB_REACTION_FIELDS} }
-        }
-        reviews(first: 100, after: $reviewsCursor) @include(if: $includeReviews) {
-          pageInfo { hasNextPage endCursor }
-          nodes { id author { login avatarUrl } body createdAt lastEditedAt isMinimized submittedAt state url ${GITHUB_REACTION_FIELDS} }
-        }
-        timelineItems(
-          first: 100
-          after: $timelineCursor
-          itemTypes: [LABELED_EVENT, UNLABELED_EVENT]
-        ) @include(if: $includeTimeline) {
-          pageInfo { hasNextPage endCursor }
-          nodes {
-            __typename
-            ... on LabeledEvent {
-              id
-              actor { login avatarUrl }
-              createdAt
-              label { name color }
-            }
-            ... on UnlabeledEvent {
-              id
-              actor { login avatarUrl }
-              createdAt
-              label { name color }
-            }
-          }
-        }
-      }
-    }
-  }
-`
-
 const NEEDS_REVIEW_QUERY = `
   query(
     $requestedQuery: String!
@@ -361,45 +312,6 @@ interface ReviewThreadsResponse {
         pageInfo: { hasNextPage: boolean; endCursor: string | null }
         nodes: GqlThread[]
       }
-    }
-  }
-}
-
-interface GqlConversationNode extends GqlReactionFields {
-  id: string
-  author: { login: string; avatarUrl: string } | null
-  body: string
-  createdAt: string
-  lastEditedAt?: string | null
-  isMinimized: boolean
-  url?: string
-}
-
-interface GqlReviewBody extends GqlConversationNode {
-  submittedAt: string | null
-  state: Exclude<PrReviewer['state'], null>
-}
-
-interface GqlLabelEvent {
-  __typename: 'LabeledEvent' | 'UnlabeledEvent'
-  id: string
-  actor: { login: string; avatarUrl: string } | null
-  createdAt: string
-  label: { name: string; color: string }
-}
-
-interface GqlConversationPage<T> {
-  pageInfo: { hasNextPage: boolean; endCursor: string | null }
-  nodes: T[]
-}
-
-interface PrConversationResponse {
-  viewer: { login: string }
-  repository: {
-    pullRequest: {
-      comments?: GqlConversationPage<GqlConversationNode>
-      reviews?: GqlConversationPage<GqlReviewBody>
-      timelineItems?: GqlConversationPage<GqlLabelEvent>
     }
   }
 }
@@ -1413,86 +1325,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async listComments(repo: RepoRef, number: number): Promise<PrConversationItem[]> {
-    return this.withClient('list_pull_request_comments', repo.host, async ({ graphql }) => {
-      const items: PrConversationItem[] = []
-      let commentsCursor: string | null = null
-      let reviewsCursor: string | null = null
-      let timelineCursor: string | null = null
-      let includeComments = true
-      let includeReviews = true
-      let includeTimeline = true
-
-      while (includeComments || includeReviews || includeTimeline) {
-        const res: PrConversationResponse = await graphql<PrConversationResponse>(PR_CONVERSATION_QUERY, {
-          owner: repo.owner,
-          repo: repo.repo,
-          number,
-          commentsCursor,
-          reviewsCursor,
-          timelineCursor,
-          includeComments,
-          includeReviews,
-          includeTimeline,
-        })
-        const conversation: PrConversationResponse['repository']['pullRequest'] = res.repository.pullRequest
-        if (conversation.comments) {
-          for (const comment of conversation.comments.nodes.filter((node) => !node.isMinimized)) {
-            const item: PrConversationItem = {
-              id: comment.id,
-              kind: 'comment',
-              author: comment.author?.login ?? '',
-              body: comment.body,
-              createdAt: comment.createdAt,
-              reactions: toPrReactions(comment, res.viewer.login),
-            }
-            if (comment.author?.avatarUrl) item.authorAvatarUrl = comment.author.avatarUrl
-            if (comment.lastEditedAt) item.editedAt = comment.lastEditedAt
-            if (comment.url) item.url = comment.url
-            items.push(item)
-          }
-          includeComments = conversation.comments.pageInfo.hasNextPage
-          commentsCursor = conversation.comments.pageInfo.endCursor
-        }
-        if (conversation.reviews) {
-          for (const review of conversation.reviews.nodes.filter((node) => !node.isMinimized)) {
-            if (review.state === 'PENDING') continue
-            const item: PrConversationItem = {
-              id: review.id,
-              kind: 'review',
-              author: review.author?.login ?? '',
-              body: review.body,
-              createdAt: review.submittedAt ?? review.createdAt,
-              reviewState: review.state,
-              reactions: toPrReactions(review, res.viewer.login),
-            }
-            if (review.author?.avatarUrl) item.authorAvatarUrl = review.author.avatarUrl
-            if (review.lastEditedAt) item.editedAt = review.lastEditedAt
-            if (review.url) item.url = review.url
-            items.push(item)
-          }
-          includeReviews = conversation.reviews.pageInfo.hasNextPage
-          reviewsCursor = conversation.reviews.pageInfo.endCursor
-        }
-        if (conversation.timelineItems) {
-          for (const event of conversation.timelineItems.nodes) {
-            const item: PrConversationItem = {
-              id: event.id,
-              kind: 'label',
-              author: event.actor?.login ?? '',
-              createdAt: event.createdAt,
-              action: event.__typename === 'LabeledEvent' ? 'added' : 'removed',
-              label: event.label,
-            }
-            if (event.actor?.avatarUrl) item.authorAvatarUrl = event.actor.avatarUrl
-            items.push(item)
-          }
-          includeTimeline = conversation.timelineItems.pageInfo.hasNextPage
-          timelineCursor = conversation.timelineItems.pageInfo.endCursor
-        }
-      }
-
-      return items.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
-    })
+    return this.withClient('list_pull_request_comments', repo.host, (client) => readGithubConversation(client, repo, number))
   }
 
   async addIssueComment(repo: RepoRef, number: number, body: string): Promise<{ id: string; url: string }> {

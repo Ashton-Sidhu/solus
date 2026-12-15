@@ -677,8 +677,11 @@
 {/snippet}
 
 {#snippet foundSection()}
-  <SettingsSection label="On your hosts" description={FOUND_FOOTER_TEXT} plain>
-    {#snippet action()}
+  <section class="flex min-w-0 flex-col gap-1" aria-labelledby="mcp-found-label-{serverId}">
+    <div class="flex min-h-7 items-center justify-between gap-4">
+      <h2 id="mcp-found-label-{serverId}" class="text-chrome-dense font-medium text-muted-foreground">
+        On your hosts
+      </h2>
       <Button
         variant="ghost"
         size="icon-sm"
@@ -695,8 +698,8 @@
             : ""}
         />
       </Button>
-    {/snippet}
-    <div class="flex flex-col gap-4">
+    </div>
+    <div class="flex min-w-0 flex-col gap-4">
       {#each discovery.hosts as group (group.key)}
         <McpFoundHostSection
           found={group}
@@ -716,7 +719,8 @@
         />
       {/each}
     </div>
-  </SettingsSection>
+    <p class="pt-3 text-chrome-dense text-muted-foreground">{FOUND_FOOTER_TEXT}</p>
+  </section>
 {/snippet}
 
 {#snippet catalogSection()}

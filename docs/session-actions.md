@@ -55,6 +55,8 @@ you reset its session.
 
 ## Child agent transcripts
 
+**Agents** counts each child session once. A follow-up prompt updates the same row. Two agents with the same title have separate rows if they have different session IDs.
+
 Open a subagent card to see its commands and replies while it runs. The pane shows them in the same layout as the main conversation. It also has the same find bar, jump to end, message rail, and automatic load of earlier activity. Their shortcuts act on the pane while the pane has focus. If the subagent starts agents of its own, their cards open in the same way. This includes Claude skills that use `context: fork`. The final report stays with the card when you reopen the session.
 
 Child sessions finish without a notification sound.

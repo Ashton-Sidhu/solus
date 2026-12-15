@@ -448,6 +448,7 @@ export interface PrCommentActivityItem extends PrActivityItemBase {
   kind: 'comment' | 'review'
   body: string
   reviewState?: Exclude<PrReviewer['state'], null>
+  previousReviewState?: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED'
   reactions?: PrReactions
 }
 

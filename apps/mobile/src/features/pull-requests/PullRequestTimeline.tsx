@@ -90,6 +90,28 @@ function TimelineEvent(props: {
   );
 }
 
+function timelineVerdict(comment: PrCommentActivityItem, resolve: MessageResolver) {
+  if (comment.reviewState === "APPROVED") {
+    return { icon: "checkmark", tone: "success", label: resolve(msg("approved")) } as const;
+  }
+  if (comment.reviewState === "CHANGES_REQUESTED") {
+    return { icon: "doc.text", tone: "danger", label: resolve(msg("requested changes")) } as const;
+  }
+  if (comment.reviewState === "DISMISSED") {
+    switch (comment.previousReviewState) {
+      case "APPROVED":
+        return { icon: "checkmark", label: resolve(msg("previously approved · Dismissed")) } as const;
+      case "CHANGES_REQUESTED":
+        return { icon: "doc.text", label: resolve(msg("previously requested changes · Dismissed")) } as const;
+      case "COMMENTED":
+        return { icon: "text.bubble", label: resolve(msg("previously commented · Dismissed")) } as const;
+      default:
+        return { icon: "text.bubble", label: resolve(msg("reviewed · Dismissed")) } as const;
+    }
+  }
+  return { icon: "text.bubble", label: resolve(msg("commented")) } as const;
+}
+
 function TimelineComment({
   comment,
   params,
@@ -105,40 +127,16 @@ function TimelineComment({
   const messages = useMessages();
   const { themeVariables: colors } = useAppearancePreferences();
   const long = comment.body.length > 450 || comment.body.split("\n").length > 8;
-  const approved = comment.reviewState === "APPROVED";
-  const changes = comment.reviewState === "CHANGES_REQUESTED";
+  const verdict = timelineVerdict(comment, messages);
   const author = { login: comment.author, avatarUrl: comment.authorAvatarUrl ?? null };
   return (
-    <TimelineEvent
-      icon={approved ? "checkmark" : changes ? "doc.text" : "text.bubble"}
-      tone={approved ? "success" : changes ? "danger" : undefined}
-    >
+    <TimelineEvent icon={verdict.icon} tone={verdict.tone}>
       <View accessible accessibilityRole="header" className="flex-row items-center gap-2">
         <PullRequestAvatar actor={author} size={22} />
         <View className="min-w-0 flex-1">
           <Text className="text-sm">
-            {approved ? (
-              <T>
-                <Text className="font-t3-medium">
-                  <Var>{comment.author || gt("Unknown author")}</Var>
-                </Text>
-                <Text className="text-foreground-muted"> approved</Text>
-              </T>
-            ) : changes ? (
-              <T>
-                <Text className="font-t3-medium">
-                  <Var>{comment.author || gt("Unknown author")}</Var>
-                </Text>
-                <Text className="text-foreground-muted"> requested changes</Text>
-              </T>
-            ) : (
-              <T>
-                <Text className="font-t3-medium">
-                  <Var>{comment.author || gt("Unknown author")}</Var>
-                </Text>
-                <Text className="text-foreground-muted"> commented</Text>
-              </T>
-            )}
+            <Text className="font-t3-medium">{comment.author || gt("Unknown author")}</Text>
+            <Text className="text-foreground-muted"> {verdict.label}</Text>
           </Text>
         </View>
         <Text className="text-2xs text-foreground-tertiary">

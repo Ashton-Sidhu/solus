@@ -15,6 +15,7 @@ export interface ToolItem {
   errorHead: string | null
   childCount: number
   subagent: string | null
+  providerTaskId?: string
   report: string | null
   completedAt?: number
   images?: readonly ToolResultImage[]

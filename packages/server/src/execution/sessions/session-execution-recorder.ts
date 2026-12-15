@@ -46,7 +46,7 @@ export class SessionExecutionRecorder {
   subagent(sessionId: string, agent: DigestSubagent): void {
     this.update(sessionId, agent.id, (previous) => {
       if (agent.status === 'running') {
-        if (previous.current || previous.lastTurn) return
+        if (previous.current || (previous.lastTurn && previous.lastTurn.endedAt > agent.startedAt)) return
         return { current: { runId: agent.id, phase: 'running', startedAt: agent.startedAt }, lastTurn: null }
       }
       const outcome = agent.status === 'stopped' ? 'interrupted' : agent.status
