@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DownloadButton from "$lib/DownloadButton.svelte";
 	import WorkflowShowcase from "$lib/WorkflowShowcase.svelte";
 	import Shot from "$lib/Shot.svelte";
 	import ToolMarks from "$lib/ToolMarks.svelte";
@@ -47,10 +48,6 @@
 	</svg>
 {/snippet}
 
-{#snippet pilot()}
-	<a href="https://app.solus.sh/sign-in" class="btn btn-dark">Plan a pilot {@render arrow()}</a>
-{/snippet}
-
 <main>
 	<section class="hero relative isolate">
 		<div class="home-width flex flex-col items-center gap-[18px] pt-[38px] pb-[52px] text-center sm:gap-5 sm:pt-16 sm:pb-[82px]">
@@ -62,7 +59,7 @@
 				Track usage and cost as more teams adopt AI.
 			</p>
 			<div class="flex items-center gap-2.5 sm:pt-1.5">
-				{@render pilot()}
+				<DownloadButton compact />
 				<a href="#workspace" class="btn btn-secondary max-sm:hidden">Explore the workspace {@render arrow(true)}</a>
 			</div>
 		</div>
@@ -142,7 +139,7 @@
 		<p class="max-w-[520px] text-[17px] leading-normal tracking-[-0.02em] text-balance text-ink-2 sm:text-xl">
 			Choose one task. Compare review time, rework, and cost before you roll it out to more teams.
 		</p>
-		{@render pilot()}
+		<DownloadButton compact />
 	</section>
 </main>
 

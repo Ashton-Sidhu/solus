@@ -4,7 +4,7 @@ SvelteKit site for Solus public pages and docs.
 
 ## Structure
 
-- `src/routes/+page.svelte` contains the enterprise homepage. It covers the agent workspace, data connections, tool access, organization policies, observability, and automations. All “Plan a pilot” links open Solus Cloud sign-in.
+- `src/routes/+page.svelte` contains the enterprise homepage. It covers the agent workspace, data connections, tool access, organization policies, observability, and automations. Download links select the desktop installer for the visitor’s platform. On phones and tablets, they open the installer options in the footer.
 - `src/routes/+layout.svelte` mounts `HomeNav` and `HomeFooter` on the homepage. The footer keeps installer links and the FAQ under Resources. Other routes use `SiteNav` and `SiteFooter`.
 - `src/lib/WorkflowShowcase.svelte` switches between Agents, Secure access, and Adoption. `src/lib/Shot.svelte` loads the desktop or mobile Paper mockup from `static/home/`. These examples use sample data. When replacing a WebP, update both image sizes in `Shot.svelte` so the page can reserve space before the file loads.
 - `static/home/glass.webp` is the decorative hero background. The headline, links, and tour controls are HTML. The homepage uses the scoped palette in `src/app.css` and the Inter optical size axis for display type.

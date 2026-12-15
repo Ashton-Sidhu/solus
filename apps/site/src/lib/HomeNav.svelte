@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { afterNavigate } from "$app/navigation";
+	import DownloadButton from "./DownloadButton.svelte";
 	import HomeBrand from "./HomeBrand.svelte";
 
 	const links = [
@@ -33,7 +34,7 @@
 		</nav>
 		<div class="ml-auto flex items-center justify-end gap-3 md:gap-5 lg:w-[210px]">
 			<a class="hidden hover:underline hover:underline-offset-4 md:inline" href="https://app.solus.sh/sign-in">Sign in</a>
-			<a class="btn btn-dark btn-sm" href="https://app.solus.sh/sign-in">Plan a pilot</a>
+			<DownloadButton size="sm" compact />
 			<button
 				bind:this={menuButton}
 				type="button"

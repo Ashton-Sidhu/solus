@@ -26,7 +26,9 @@
 	<div class="home-width grid items-start gap-5 pb-8 sm:grid-cols-2">
 		<details class="border-t border-line pt-4">
 			<summary class="cursor-pointer text-[15px]">Download Solus</summary>
-			<DownloadButton showOthers showBrew showServer class="mt-5" />
+			<div id="downloads">
+				<DownloadButton showOthers showBrew showServer class="mt-5" />
+			</div>
 		</details>
 		<details id="faq" class="border-t border-line pt-4">
 			<summary class="cursor-pointer text-[15px]">Frequently asked questions</summary>
