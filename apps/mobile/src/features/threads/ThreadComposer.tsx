@@ -24,7 +24,8 @@ import { isUsageLimitsCommand } from "@solus-mobile/lib/shared/usageLimits";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
-import { memo, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { memo, use, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { PromptTourAnchor } from "../onboarding/WorkspaceTour";
 import { Keyboard, Platform, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
@@ -684,7 +685,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
           <AnimatedComposerSection open={hasEditingAttachments} initialHeight={90}>
             {editingAttachments}
           </AnimatedComposerSection>
-          <View onLayout={compactEditor.onRowLayout}>
+          <View ref={use(PromptTourAnchor)} collapsable={false} onLayout={compactEditor.onRowLayout}>
             <ComposerDictationDraftContent
               className="flex-row items-end"
               compact

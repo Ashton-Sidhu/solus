@@ -95,6 +95,7 @@ export interface ThreadDetailScreenProps {
   readonly workspaceMissing?: boolean;
   readonly composerCards?: React.ReactNode;
   readonly draftMode?: {
+    readonly withoutProject: boolean;
     readonly content: (
       headerInset: number,
       bottomInsetStyle: AnimatedStyle<Pick<ViewStyle, "bottom">>,
@@ -399,6 +400,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
       return (
         <WorkspaceTour
           section="draft"
+          withoutProject={props.draftMode?.withoutProject}
           anchor={promptAnchor}
           onFinish={() => composerEditorRef.current?.focus()}
         />

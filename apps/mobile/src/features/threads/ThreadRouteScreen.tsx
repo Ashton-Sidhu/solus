@@ -353,6 +353,7 @@ function ThreadContent({
           draft
             ? {
                 editorRef: draft.editorRef,
+                withoutProject: draft.scratch,
                 interactionLocked: draft.disabled,
                 sendBlockedReason: null,
                 content: draftHeroContent({ ...draft, environmentControl }),

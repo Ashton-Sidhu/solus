@@ -10,6 +10,7 @@ import {
 import { useHostConnectionView } from "./session-screen-answers";
 import { useRequestTurnStop } from "./use-request-turn-stop";
 import { useSessionComposer } from "./use-session-composer";
+import { PromptTourAnchor } from "../onboarding/WorkspaceTour";
 import { SessionComposer } from "./SessionComposer";
 import { clearThreadComposerError, useThreadComposerError } from "./composer-errors";
 import { useGT } from "gt-react-native";
@@ -308,8 +309,8 @@ export function SessionComposerOverlay(
               </ComposerPanels>
             </View>
 
-            <View ref={props.promptAnchor} collapsable={false} style={composerSlotHidden ? { display: "none" } : undefined}>
-              <>
+            <View style={composerSlotHidden ? { display: "none" } : undefined}>
+              <PromptTourAnchor value={props.promptAnchor}>
                   <SessionComposer
                     store={store}
                     hostId={hostId}
@@ -340,7 +341,7 @@ export function SessionComposerOverlay(
                     onHeightChange={handleComposerHeightChange}
                     onEditorFocusChange={handleOwnedInputFocusChange}
                   />
-              </>
+              </PromptTourAnchor>
             </View>
           </View>
         </Animated.View>

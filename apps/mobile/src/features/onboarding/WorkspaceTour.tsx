@@ -18,6 +18,7 @@ import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { solus } from "../../runtime";
 
 type Anchor = RefObject<ViewInstance | null>;
+export const PromptTourAnchor = createContext<Anchor | undefined>(undefined);
 export const ProjectTourAnchor = createContext<Anchor | undefined>(undefined);
 
 const sections = ["home", "draft", "session"] as const;
@@ -29,6 +30,7 @@ type TourProps = {
   topInset?: number;
   sidebar?: boolean;
   emptyList?: boolean;
+  withoutProject?: boolean;
   onFinish?: () => void;
 };
 
@@ -86,13 +88,17 @@ function TourDialog(props: TourProps) {
     draft: [
       {
         id: "prompt",
-        title: gt("Start with a question"),
-        body: gt("Type a prompt here and tap Send. Try “How does this project work?”"),
+        title: props.withoutProject ? gt("Start a chat") : gt("Start with a question"),
+        body: props.withoutProject
+          ? gt("You can chat without a project. Type a question and tap Send. Try “Help me plan my week.”")
+          : gt("Type a prompt here and tap Send. Try “How does this project work?”"),
       },
       {
         id: "projects",
-        title: gt("Add a project"),
-        body: gt("Tap the project name or No project. Choose New project or open an existing folder."),
+        title: props.withoutProject ? gt("Add a project later") : gt("Add a project"),
+        body: props.withoutProject
+          ? gt("Tap No project when you want to create a project or open a folder.")
+          : gt("Tap the project name. Choose New project, Open project or Switch to chat."),
       },
     ],
     session: [
@@ -259,7 +265,7 @@ function TourSpotlight({ spot, example, complete }: {
       {example && spot && spot.width > 160 ? (
         <View className="absolute flex-row items-center overflow-hidden rounded-xl bg-grouped-card pl-4" style={spot}>
           <View className="flex-1">
-            <AppText className="font-t3-medium" numberOfLines={1}>{gt("Project tour")}</AppText>
+            <AppText className="font-t3-medium" numberOfLines={1}>{gt("Weekly plan")}</AppText>
             <AppText className="text-sm text-foreground-muted" numberOfLines={1}>{gt("Example session")}</AppText>
           </View>
           {complete ? (

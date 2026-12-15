@@ -5,7 +5,12 @@ export interface TourRect {
   height: number
 }
 
-export function tourLayout(bounds: TourRect, target: TourRect | null, card: Pick<TourRect, 'width' | 'height'>) {
+export function tourLayout(
+  bounds: TourRect,
+  target: TourRect | null,
+  card: Pick<TourRect, 'width' | 'height'>,
+  spaceBelow = 0,
+) {
   const right = bounds.left + bounds.width
   const bottom = bounds.top + bounds.height
   const place = (left: number, top: number) => ({
@@ -22,7 +27,7 @@ export function tourLayout(bounds: TourRect, target: TourRect | null, card: Pick
   const centerY = spot.top + Math.min(spot.height / 2, 160)
   const after = spot.left + spot.width + gap
   const before = spot.left - gap - card.width
-  const below = spot.top + spot.height + gap
+  const below = spot.top + spot.height + gap + spaceBelow
   const above = spot.top - gap - card.height
   const inset = (offset: number, size: number) => Math.max(20, Math.min(offset, size - 20))
 

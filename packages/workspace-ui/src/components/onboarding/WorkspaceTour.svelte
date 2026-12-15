@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { ArrowRight, Check, ChevronLeft, X } from "@lucide/svelte";
-  import { tourLayout, type TourRect } from "@solus/client-core/tour-layout";
+  import { tourLayout } from "@solus/client-core/tour-layout";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Button } from "../ui/button";
-  import { availableTourSteps, followTourTarget } from "./lib/workspace-tour";
+  import { getWorkspaceContext } from "../../contexts";
+  import { isChatRun } from "../../contexts/workspace/run-location";
+  import { availableTourSteps, followTourTarget, type TourTarget } from "./lib/workspace-tour";
 
   let { onfinish }: { onfinish: () => void } = $props();
-  const steps = availableTourSteps();
+  const steps = availableTourSteps(isChatRun(getWorkspaceContext().activeRun));
   let index = $state(0);
   const step = $derived(steps[index]);
   const last = $derived(index === steps.length - 1);
@@ -20,10 +22,10 @@
   let waitingForHost = $state(false);
   let showExample = $state(false);
   let measured = $state(false);
-  let target = $state.raw<TourRect | null>(null);
+  let target = $state.raw<TourTarget | null>(null);
   const layout = $derived(tourLayout(
     { left: 12, top: 12, width: width - 24, height: height - 24 },
-    target, { width: cardWidth, height: cardHeight },
+    target, { width: cardWidth, height: cardHeight }, target?.spaceBelow,
   ));
 
   onMount(() => {
@@ -92,7 +94,7 @@
         {#if showExample && spot.width > 96}
           <div class="absolute inset-x-0 bottom-0 flex h-13 items-center gap-2 bg-sidebar px-2.5 text-workspace-chrome">
             <div class="min-w-0 flex-1">
-              <div class="truncate font-medium">Project tour</div>
+              <div class="truncate font-medium">Weekly plan</div>
               <div class="truncate text-chrome-dense text-muted-foreground">Example session</div>
             </div>
             {#if step.id === "complete"}

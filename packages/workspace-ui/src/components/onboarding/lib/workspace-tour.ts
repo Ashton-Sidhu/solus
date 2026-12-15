@@ -6,18 +6,22 @@ const places = '[data-slot="session-sidebar"] nav[aria-label="Places"]'
 const sessions = '[data-sidebar-motion-layer]'
 const panelButton = '[data-composer-column] [aria-label="Expand project panel"]'
 
-const tourSteps = [
+const tourSteps = (inChat: boolean) => [
   {
     id: 'prompt',
-    title: 'Start with a question',
-    body: 'Type a prompt here and send it to start a session. Try “How does this project work?”',
-    target: '[data-composer-column] [data-draft-composer], [data-composer-column] [data-composer-surface]',
+    title: inChat ? 'Start a chat' : 'Start with a question',
+    body: inChat
+      ? 'You can chat without a project. Type a question here and select Send. Try “Help me plan my week.”'
+      : 'Type a prompt here and send it to start a session. Try “How does this project work?”',
+    target: '[data-composer-column] [data-composer-surface]',
   },
   {
     id: 'projects',
-    title: 'Add a project',
-    body: 'Open Projects, then choose New project. Pick the folders you want to work in.',
-    target: `${places} [aria-label="Projects"]`,
+    title: inChat ? 'Add a project later' : 'Add a project',
+    body: inChat
+      ? 'Select + to attach files. You can also choose Add project from this menu.'
+      : 'Select the project name in this row. Choose New project, Open project or Switch to chat.',
+    target: inChat ? '[data-composer-column] [data-composer-add-project]' : '[data-composer-column] [data-composer-project-row]',
   },
   {
     id: 'sessions',
@@ -33,25 +37,30 @@ const tourSteps = [
   },
   {
     id: 'expand',
-    title: 'Open the project panel',
-    body: 'Use this button to see where your agent is working.',
+    title: inChat ? 'Open the chat details' : 'Open the project panel',
+    body: inChat ? 'Open the panel to see which host runs this chat.' : 'Use this button to see where your agent is working.',
     target: panelButton,
   },
   {
     id: 'context',
     title: 'Your session at a glance',
-    body: 'Check the host and folder here. If you use Git, you can also see the branch and changes.',
+    body: inChat
+      ? 'The host runs your chat. Open Browser here to view a page beside the conversation.'
+      : 'Check the host and folder here. If you use Git, you can also see the branch and changes.',
     target: '[data-slot="project-panel"][aria-hidden="false"]',
   },
   {
     id: 'sidebar',
     title: 'Find your work',
-    body: 'Open Workspace for saved plans and documents. The sidebar also has your projects, issues and pull requests.',
+    body: inChat
+      ? 'Open Workspace for saved plans and documents. Use Search to find an earlier conversation.'
+      : 'Open Workspace for saved plans and documents. The sidebar also has your projects, issues and pull requests.',
     target: places,
   },
 ] as const
 
-type TourStep = (typeof tourSteps)[number]
+type TourStep = ReturnType<typeof tourSteps>[number]
+export interface TourTarget extends TourRect { spaceBelow?: number }
 
 function visibleTarget(selector: string) {
   for (const element of document.querySelectorAll<HTMLElement>(selector)) {
@@ -63,19 +72,20 @@ function visibleTarget(selector: string) {
   return null
 }
 
-export function availableTourSteps() {
-  return tourSteps.filter(step => {
+export function availableTourSteps(inChat: boolean) {
+  return tourSteps(inChat).filter(step => {
     if (step.id === 'expand') return visibleTarget(panelButton)
-    if (step.id === 'projects' && visibleTarget(places)) return visibleTarget(step.target)
+    if (step.id === 'projects') return visibleTarget(step.target)
     return true
   })
 }
 
-function highlight(step: TourStep, element: HTMLElement, example: boolean): TourRect {
+function highlight(step: TourStep, element: HTMLElement, example: boolean): TourTarget {
   const rect = element.getBoundingClientRect()
-  const padding = step.id === 'prompt' ? 7 : 4
+  const padding = step.id === 'prompt' ? 5 : 4
   const left = Math.max(3, rect.left - padding)
-  const top = Math.max(3, rect.top - padding)
+  const rowInset = element.hasAttribute('data-composer-project-row') ? parseFloat(getComputedStyle(element).paddingTop) : 0
+  const top = Math.max(3, rect.top + rowInset - padding)
   const right = Math.min(window.innerWidth - 3, rect.right + padding)
   const bottom = Math.min(window.innerHeight - 3, rect.bottom + padding)
   if (step.id === 'sessions' || step.id === 'complete') {
@@ -84,10 +94,12 @@ function highlight(step: TourStep, element: HTMLElement, example: boolean): Tour
     const rows = step.id === 'sessions' && !example ? 156 : 52
     return { left, top: start, width: right - left, height: Math.min(bottom, top + rows) - start }
   }
-  return { left, top, width: right - left, height: bottom - top }
+  const row = step.id === 'prompt' ? element.closest('[data-draft-composer]')?.querySelector('[data-composer-project-row]') : null
+  const spaceBelow = row ? Math.max(0, row.getBoundingClientRect().bottom - rect.bottom) : 0
+  return { left, top, width: right - left, height: bottom - top, spaceBelow }
 }
 
-export function followTourTarget(step: TourStep, update: (rect: TourRect | null, waitingForHost: boolean, example: boolean) => void) {
+export function followTourTarget(step: TourStep, update: (rect: TourTarget | null, waitingForHost: boolean, example: boolean) => void) {
   const needsList = step.id === 'sessions' || step.id === 'complete'
   let openedDrawer = false
   let target: HTMLElement | null = null
