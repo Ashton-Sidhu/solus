@@ -8,7 +8,7 @@ The tour starts when you finish setup on desktop or web. Each tip points to a co
 4. **Mark a session done.** Select the check mark on the row or choose Mark Done from its menu. Find the session in Completed. The tour uses an example row and leaves your sessions unchanged.
 5. **Open the panel.** Select the button at the top right of the session.
 6. **Check session details.** The panel shows the host that runs your session. In a project, you can also check the working folder and Git changes.
-7. **Browse files.** In a project, select the project name in the panel. In Just Chat, select **Files**. Solus creates the chat folder when you send your first message.
+7. **Browse project files.** Select the project name in the panel to browse files. Just Chat skips this step.
 8. **Open the browser.** Select **Browser** to see a page beside the conversation. If the row shows **Devices** or **Threads**, use the arrow to select **Browser**.
 9. **Find saved work.** Open Workspace in the sidebar for documents and plans. The sidebar also links to automations, pull requests and issues.
 
@@ -23,5 +23,6 @@ The tour appears in sections on each device. The first section starts when a hos
 - Swipe left on a session and tap **Settle** to mark it done. Look in **Settled** to bring it back.
 - Tap the project name to create or open a project or select **Switch to chat**. You can start a chat without a project and tap **No project** to choose one later.
 - In a project session, open **More actions**, then **Git controls**, then **More**. Look under **Session details** for the host and working folder.
-- In a project or Just Chat, tap the folder button to browse files. Tap **More actions**, then **Browser** to open a page or select a tab.
+- In a project, tap the folder button to browse files.
+- In a project or Just Chat, tap **More actions**, then **Browser** to open a page or select a tab.
 - Use the navigation tabs to find pull requests, issues and usage.

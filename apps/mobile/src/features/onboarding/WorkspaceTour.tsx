@@ -98,15 +98,13 @@ function tourSteps(props: TourProps, gt: ReturnType<typeof useGT>) {
       id: "context",
       title: gt("Your session at a glance"),
       body: props.withoutProject
-        ? gt("This chat has its own folder on the host. You can use the tools here without adding a project.")
+        ? gt("Tap More actions to see the tools you can use without adding a project.")
         : gt("Tap More actions, then Git controls, then More. Look under Session details for the host and folder."),
     },
     ...(props.canOpenFiles ? [{
       id: "files",
-      title: props.withoutProject ? gt("Find your chat files") : gt("Browse project files"),
-      body: props.withoutProject
-        ? gt("Tap the folder to see what your agent saved in this chat. Tap a file to open it.")
-        : gt("Tap the folder to browse your project. Tap a file to open it."),
+      title: gt("Browse project files"),
+      body: gt("Tap the folder to browse your project. Tap a file to open it."),
     }] : []),
     {
       id: "browser",

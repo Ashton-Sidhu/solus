@@ -180,7 +180,7 @@ function useSessionTools(hostId: string, cwd: string, draft: boolean, chromeRead
   const mayUseHost = useListened(solus.connections.changes, () => solus.connections.may(hostId, "host.use"));
   const hasProjectMenu = !!cwd && cwd !== "~" && !isChat(cwd);
   const inChat = !draft && isChat(cwd) && cwd !== NEW_CHAT_DIRECTORY;
-  const canOpenFiles = canReadFiles && (hasProjectMenu || inChat);
+  const canOpenFiles = canReadFiles && hasProjectMenu;
   const canOpenBrowser = chromeReady && mayUseHost;
   const sessionTour = canOpenBrowser && (hasProjectMenu || inChat) ? { withoutProject: inChat, canOpenFiles } : undefined;
   return { hasProjectMenu, canOpenFiles, canOpenBrowser, sessionTour };

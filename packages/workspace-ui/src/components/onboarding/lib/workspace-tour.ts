@@ -46,17 +46,15 @@ const tourSteps = (inChat: boolean) => [
     id: 'context',
     title: 'Your session at a glance',
     body: inChat
-      ? 'The host is the computer that runs your chat. Each chat gets its own folder on that host.'
+      ? 'The host is the computer that runs your chat. You can see its name here.'
       : 'Check the host and folder here. If you use Git, you can also see the branch and changes.',
     target: panel,
   },
   {
     id: 'files',
-    title: inChat ? 'Find your chat files' : 'Browse project files',
-    body: inChat
-      ? 'After you send your first message, select Files to see what your agent saves in this chat.'
-      : 'Select the project name to browse folders. Open a file to see it beside the conversation.',
-    target: inChat ? `${panel} [data-panel-action="chat-files"]` : `${panel} [data-panel-action="project"]:enabled`,
+    title: 'Browse project files',
+    body: 'Select the project name to browse folders. Open a file to see it beside the conversation.',
+    target: `${panel} [data-panel-action="project"]:enabled`,
   },
   {
     id: 'browser',
@@ -89,6 +87,7 @@ function visibleTarget(selector: string) {
 
 export function availableTourSteps(inChat: boolean) {
   return tourSteps(inChat).filter(step => {
+    if (step.id === 'files') return !inChat
     if (step.id === 'expand') return visibleTarget(panelButton)
     if (step.id === 'projects') return visibleTarget(step.target)
     return true

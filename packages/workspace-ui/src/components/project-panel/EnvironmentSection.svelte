@@ -158,20 +158,7 @@
 </script>
 
 <div class="env">
-  {#if inChat && projectShown && mayReadFiles && onOpenFiles}
-    <MenuRow
-      item={{
-        key: "chat-files",
-        label: "Files",
-        icon: FolderIcon,
-        hint: comboHint("global.toggle-files"),
-        phase: "idle",
-        disabled: !env.cwd || env.cwd === "~",
-        tooltip: env.cwd ? undefined : "Send your first message to create the chat folder.",
-      }}
-      onActivate={onOpenFiles}
-    />
-  {:else if !inChat && projectShown && projectRoot && projectRoot !== "~"}
+  {#if !inChat && projectShown && projectRoot && projectRoot !== "~"}
     {@const hasNoFolder = !mayReadFiles}
     {#snippet projectFavicon()}
       <ProjectFavicon projectKey={groupKeyFor(detailServerId, projectRoot)} {projectId} class="size-4" />
