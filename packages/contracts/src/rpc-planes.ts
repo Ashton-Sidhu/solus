@@ -209,7 +209,7 @@ export const RPC_PLANES = {
 
   pinnedSessionsList: 'collaboration',
   togglePinnedSession: 'collaboration',
-  setSessionReadState: 'collaboration',
+  reportSessionReadAction: 'collaboration',
   personHistoryRecord: 'collaboration',
   personHistoryList: 'collaboration',
   activityLease: 'collaboration',

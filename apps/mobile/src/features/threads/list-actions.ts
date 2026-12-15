@@ -144,9 +144,13 @@ async function move(row: SessionRow, destination: SessionMoveDestination): Promi
 }
 
 export const listActions = {
-  async setRead(row: SessionRow, read: boolean) {
+  acknowledgeSelection(row: RowRef, kind: "select" | "expand" = "select") {
+    void solus.threadList.reportReadAction(row.hostId, row.sessionId, { kind }).catch(() =>
+      Alert.alert("Could not update read status"));
+  },
+  async markUnread(row: SessionRow) {
     try {
-      await solus.threadList.markRead(row.hostId, row.sessionId, read, Math.max(row.placement.completedAt ?? 0, row.placement.snoozedUntil ?? 0));
+      await solus.threadList.reportReadAction(row.hostId, row.sessionId, { kind: "unread" });
     } catch (error) {
       Alert.alert(
         "Could not update read status",

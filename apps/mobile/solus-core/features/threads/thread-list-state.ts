@@ -6,7 +6,7 @@ import { completeSessionTree, type SessionCompletionTarget } from "@solus/client
 import { HostUnreachableError } from "@solus/client-core/rpc-error";
 import { queuedChangeFor, SessionListOutbox, waitsForHost } from "@solus/client-core/session-list-outbox";
 import type { SessionPullRequestState, SessionPullRequestWatchOutcome } from "@solus/contracts/session-pull-requests";
-import { EMPTY_SESSION_VIEW, UNSETTLED_SESSION_STATE, type SessionChange, type SessionState, type SessionView } from "@solus/contracts/session-state";
+import { EMPTY_SESSION_VIEW, UNSETTLED_SESSION_STATE, withLatestSessionRead, type SessionChange, type SessionReadAction, type SessionState, type SessionView } from "@solus/contracts/session-state";
 import { sessionExecutionStatus, type SessionExecution } from "@solus/contracts/session-execution";
 import type { PinnedSession, SessionStatus } from "@solus/contracts/types";
 
@@ -32,7 +32,7 @@ export interface ThreadListConnection {
     | "sessionRecordGet"
     | "sessionUpdate"
     | "setSessionTitle"
-    | "setSessionReadState"
+    | "reportSessionReadAction"
   >;
   readonly events: Pick<HostEventSubscriber, "subscribe">;
   onReset(listener: () => void): () => void;
@@ -80,8 +80,6 @@ export class ThreadListState {
   private readonly awaitingApprovals = new Set<string>();
   private readonly agentActivity = new Map<string, AgentActivity>();
   private readonly statusSince = new Map<string, number>();
-  private readonly readRequests = new Map<string, symbol>();
-  private readonly viewedAt = new Map<string, number | null>();
   private readonly pullRequests = new Map<string, SessionPullRequestState>();
   private readonly watched = new WeakSet<ThreadListConnection>();
   private snapshot: ThreadListV2Facts = EMPTY_FACTS;
@@ -140,7 +138,6 @@ export class ThreadListState {
       this.dropHostEntries(this.awaitingApprovals, hostId);
       this.dropHostEntries(this.agentActivity, hostId);
       this.dropHostEntries(this.statusSince, hostId);
-      this.dropHostEntries(this.viewedAt, hostId);
       this.dropHostEntries(this.states, hostId);
       this.dropHostEntries(this.views, hostId);
       this.dropHostEntries(this.pullRequests, hostId);
@@ -309,7 +306,7 @@ export class ThreadListState {
           }
           if (change.settled === undefined && change.archived === undefined) {
             this.write(this.states, hostId, connection, sessionId, record?.state ?? UNSETTLED_SESSION_STATE);
-            this.write(this.views, hostId, connection, sessionId, record?.view ?? EMPTY_SESSION_VIEW);
+            this.writeView(hostId, connection, sessionId, record?.view ?? EMPTY_SESSION_VIEW);
           }
         } catch (error) {
           if (waitsForHost(error)) this.outbox.queue(hostId, sessionId, entry, entry.queuedAt);
@@ -357,7 +354,7 @@ export class ThreadListState {
       if (this.connectionFor(hostId) !== connection) return "sent";
       if (state) this.write(this.states, hostId, connection, sessionId, state);
       else if (!settled) restoreState();
-      if (view) this.write(this.views, hostId, connection, sessionId, view);
+      if (view) this.writeView(hostId, connection, sessionId, view);
       this.publish();
       return "sent";
     } catch (error) {
@@ -380,7 +377,7 @@ export class ThreadListState {
     this.publish();
     try {
       const { view } = await connection.api.sessionUpdate(sessionId, { snoozedUntil: until });
-      this.write(this.views, hostId, connection, sessionId, view ?? null);
+      this.writeView(hostId, connection, sessionId, view ?? null);
     } catch (error) {
       if (this.connectionFor(hostId) === connection) {
         if (previousView) this.views.set(key, previousView);
@@ -402,7 +399,7 @@ export class ThreadListState {
       if (!connection) throw new HostUnreachableError(hostId);
       const { view } = await connection.api.sessionUpdate(sessionId, { archived });
       if (archived) this.removePin(hostId, sessionId);
-      this.write(this.views, hostId, connection, sessionId, view ?? null);
+      this.writeView(hostId, connection, sessionId, view ?? null);
       return "sent";
     } catch (error) {
       if (waitsForHost(error) && this.outbox.queue(hostId, sessionId, { archived })) return "queued";
@@ -418,40 +415,30 @@ export class ThreadListState {
     this.watch(hostId, connection);
     const {view, state} = await connection.api.sessionUpdate(sessionId, change);
     if (state) this.write(this.states, hostId, connection, sessionId, state);
-    if (view) this.write(this.views, hostId, connection, sessionId, view);
+    if (view) this.writeView(hostId, connection, sessionId, view);
   }
 
-  async markRead(hostId: string, sessionId: string, read: boolean, observedAt = 0): Promise<void> {
+  private writeView(hostId: string, connection: ThreadListConnection, sessionId: string, view: SessionView | null): void {
+    if (!view) return;
+    const previous = this.views.get(threadKey(hostId, sessionId));
+    this.write(this.views, hostId, connection, sessionId, withLatestSessionRead(view, previous));
+  }
+
+  adoptReadState(hostId: string, connection: ThreadListConnection, sessionId: string, view: SessionView): void {
+    if (this.connectionFor(hostId) !== connection || !view?.readState) return;
+    const key = threadKey(hostId, sessionId);
+    const held = this.views.get(key);
+    if (held?.readState && held.readState.revision >= view.readState.revision) return;
+    this.views.set(key, { ...(held ?? view), readState: view.readState, viewedAt: view.viewedAt });
+    this.lastRowChange = { previous: this.snapshot, keys: [key] };
+    this.snapshot = { ...this.snapshot, views: new Map(this.views) };
+    this.changes.notify();
+  }
+
+  async reportReadAction(hostId: string, sessionId: string, action: SessionReadAction): Promise<void> {
     const connection = this.requireConnection(hostId);
     this.watch(hostId, connection);
-    const key = threadKey(hostId, sessionId);
-    const hadPrevious = this.viewedAt.has(key);
-    const previous = this.viewedAt.get(key) ?? null;
-    const request = Symbol();
-    this.readRequests.set(key, request);
-    const viewedAt = read ? observedAt || Date.now() : null;
-    this.publishRead(key, viewedAt);
-    try {
-      const confirmed = await connection.api.setSessionReadState(sessionId, viewedAt);
-      if (this.connectionFor(hostId) !== connection || this.readRequests.get(key) !== request) return;
-      this.publishRead(key, confirmed);
-    } catch (error) {
-      if (this.connectionFor(hostId) === connection && this.readRequests.get(key) === request) {
-        if (hadPrevious) {
-          this.publishRead(key, previous);
-        } else {
-          this.viewedAt.delete(key);
-          const unread = new Map(this.snapshot.unread);
-          unread.delete(key);
-          this.lastRowChange = { previous: this.snapshot, keys: [key] };
-          this.snapshot = { ...this.snapshot, viewedAt: new Map(this.viewedAt), unread };
-          this.changes.notify();
-        }
-      }
-      throw error;
-    } finally {
-      if (this.readRequests.get(key) === request) this.readRequests.delete(key);
-    }
+    await connection.api.reportSessionReadAction(sessionId, action);
   }
 
   async setWatching(
@@ -504,8 +491,6 @@ export class ThreadListState {
     this.dropHostEntries(this.awaitingApprovals, hostId);
     this.dropHostEntries(this.agentActivity, hostId);
     this.dropHostEntries(this.statusSince, hostId);
-    this.dropHostEntries(this.viewedAt, hostId);
-    this.dropHostEntries(this.readRequests, hostId);
     this.publish();
   }
 
@@ -520,11 +505,8 @@ export class ThreadListState {
     connection.events.subscribe("attention.snapshotChanged", ({ entries }) => {
       if (this.connectionFor(hostId) === connection) this.receiveAttention(hostId, entries);
     });
-    connection.events.subscribe("session.readStateChanged", ({ sessionId, viewedAt }) => {
-      if (this.connectionFor(hostId) !== connection) return;
-      const key = threadKey(hostId, sessionId);
-      this.readRequests.delete(key);
-      this.publishRead(key, viewedAt);
+    connection.events.subscribe("session.readStateChanged", ({ sessionId, view }) => {
+      this.adoptReadState(hostId, connection, sessionId, view);
     });
     connection.events.subscribe("session.stateChanged", ({ sessionId, state }) => {
       this.write(this.states, hostId, connection, sessionId, state);
@@ -532,7 +514,7 @@ export class ThreadListState {
     connection.events.subscribe("session.viewChanged", ({ sessionId, view }) => {
       if (this.connectionFor(hostId) !== connection) return;
       if (view.archivedAt !== null) this.removePin(hostId, sessionId);
-      this.write(this.views, hostId, connection, sessionId, view);
+      this.writeView(hostId, connection, sessionId, view);
     });
     connection.events.subscribe("session.pullRequestsChanged", ({ sessionId }) => {
       void this.refreshPullRequests(hostId, sessionId);
@@ -580,7 +562,6 @@ export class ThreadListState {
       this.pinRequests.set(hostId, (this.pinRequests.get(hostId) ?? 0) + 1);
       this.dropHostEntries(this.prReads, hostId);
       this.attentionReads.delete(hostId);
-      this.dropHostEntries(this.readRequests, hostId);
       this.pendingResetHosts.add(hostId);
     });
   }
@@ -639,14 +620,6 @@ export class ThreadListState {
     for (const key of Array.from(map.keys())) if (key.startsWith(prefix)) map.delete(key);
   }
 
-  private publishRead(key: string, at: number | null): void {
-    if (this.viewedAt.get(key) === at) return;
-    this.viewedAt.set(key, at);
-    this.lastRowChange = { previous: this.snapshot, keys: [key] };
-    this.snapshot = { ...this.snapshot, viewedAt: new Map(this.viewedAt), unread: new Map(this.snapshot.unread).set(key, at === null) };
-    this.changes.notify();
-  }
-
   private publish(): void {
     this.lastRowChange = undefined;
     this.snapshot = {
@@ -660,8 +633,6 @@ export class ThreadListState {
       awaitingApprovals: new Set(this.awaitingApprovals),
       agentActivity: new Map(this.agentActivity),
       statusSince: new Map(this.statusSince),
-      viewedAt: new Map(this.viewedAt),
-      unread: new Map(Array.from(this.viewedAt, ([key, at]) => [key, at === null])),
       pullRequests: new Map(this.pullRequests),
     };
     this.changes.notify();

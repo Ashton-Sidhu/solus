@@ -83,7 +83,8 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
   const canOperate = store.controller.mayDrive;
   const ready = props.contentPresentationKind === "ready";
   const canRead = ready && !props.isDraft && !props.requestShown && connection.phase === "connected" && props.canReadResult;
-  const { result, at } = useSessionResult(store, hostId, sessionId, canRead);
+  const atEnd = props.showScrollToEnd ? false : canRead || null;
+  const result = useSessionResult(hostId, sessionId, atEnd);
 
   const run = async (title: string, action: () => Promise<unknown>) => {
     if (pending || !canOperate) return;
@@ -130,12 +131,13 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
         },
       };
     }
-    if (canRead && result === "failed") {
+    if (canRead && result?.unread === "failed" && result.turnId) {
+      const turnId = result.turnId;
       return {
         kind: "result",
         label: gt("Dismiss error"),
         onPress: () => {
-          void solus.threadList.markRead(hostId, sessionId, true, at).catch(() =>
+          void solus.threadList.reportReadAction(hostId, sessionId, { kind: "dismiss", turnId }).catch(() =>
             Dialog.alert(gt("Could not dismiss error"), gt("Try again.")),
           );
         },

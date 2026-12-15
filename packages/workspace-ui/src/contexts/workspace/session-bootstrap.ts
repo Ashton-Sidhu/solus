@@ -175,6 +175,7 @@ export class SessionBootstrap {
         sessionId,
         attachRuntime: true,
       }).catch(() => null)
+      if (watched?.view && ctx.apiFor(tabId) === api) sessionListStore.adoptReadState(runHost(session.run), sessionId, watched.view)
       if (watched?.execution) ctx.sessions.adoptExecution(runHost(session.run), sessionId, watched.execution)
       if (watched) ctx.continuations.applyWatchReply(session, watched.continuation)
 
@@ -294,8 +295,6 @@ function _materializeTabs(
       if (session.titleCustom && (!snapTab.agentSessionId || snapTab.pendingFork)) ctx.metadata.unsavedTitleSessionIds.add(session.id)
       tab = makeTab(session.id, { id: snapTab.tabId })
       session.prompt = makePrompt({ text: draftText })
-      const viewedAt = ctx.metadata.viewedAt(runHost(session.run), session.id)
-      tab.hasUnread = viewedAt === undefined ? snapTab.hasUnread ?? false : viewedAt === null
       ctx.sessions.byId[session.id] = session
       ctx.tabs[tab.id] = tab
     } else if (draftText) {
@@ -537,6 +536,7 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
     } finally {
       ctx.eventReducer.releaseEvents(session.id)
     }
+    if (watched.view && ctx.sessionFor(snapTab.tabId) === session) sessionListStore.adoptReadState(runHost(session.run), session.id, watched.view)
     if (watched.execution) ctx.sessions.adoptExecution(runHost(session.run), session.id, watched.execution)
     const info = watched.runtime ?? null
     if (info && session) {

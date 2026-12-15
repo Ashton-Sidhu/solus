@@ -145,6 +145,8 @@ export function installDesktopKeybindings(
       session.lastActiveTabForBranch(
         branchKeyFor(session.sessionFor(nextId)),
       ) ?? nextId;
+    const selected = session.sessionFor(target);
+    if (selected?.agentSessionId) sessionSidebarStore.acknowledgeSession(session.serverIdFor(target), selected.id);
     session.selectTab(target, "keybinding");
     requestInputFocus();
   }

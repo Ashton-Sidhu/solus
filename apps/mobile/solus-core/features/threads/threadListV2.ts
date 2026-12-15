@@ -109,7 +109,5 @@ export interface ThreadListV2Facts {
   readonly awaitingApprovals?: ReadonlySet<string>;
   readonly agentActivity?: ReadonlyMap<string, AgentActivity>;
   readonly statusSince?: ReadonlyMap<string, number>;
-  readonly viewedAt?: ReadonlyMap<string, number | null>;
-  readonly unread?: ReadonlyMap<string, boolean>;
   readonly pullRequests: ReadonlyMap<string, SessionPullRequestState>;
 }

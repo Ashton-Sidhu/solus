@@ -62,9 +62,6 @@ export class TranscriptModel {
 
   status: SessionStatus = 'idle'
   providerStartup: ProviderStartup | null = null
-  latestSettledTurnId: string | null = null
-  latestSettledAt = 0
-  latestOutcome: SessionStatus | null = null
 
   setProviderStartup(startup: ProviderStartup | null): void {
     if (this.providerStartup === startup) return
@@ -446,8 +443,6 @@ export class TranscriptModel {
         this.clearRequests()
         return true
       case 'turn_started':
-        this.latestSettledAt = 0
-        this.latestOutcome = null
         this.finishStream()
         this.proseSinceUser = false
         this.lastResponseId = null
@@ -455,9 +450,6 @@ export class TranscriptModel {
       case 'turn_settled':
         if (!this.settledTurns.has(event.turnId)) {
           this.finishStream()
-          this.latestSettledTurnId = event.turnId
-          this.latestSettledAt = event.settledAt
-          this.latestOutcome = event.outcome
           this.metaChanged = true
         }
         this.settledTurns.add(event.turnId)

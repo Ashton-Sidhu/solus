@@ -1297,6 +1297,14 @@ export type SessionState = {
   settledBy: SessionStateSettledByKey | null;
 }
 
+export const sessionViewReadStateUnread = {
+  finished: 'finished',
+  failed: 'failed',
+  marked: 'marked',
+} as const;
+
+export type SessionViewReadStateUnreadKey = (typeof sessionViewReadStateUnread)[keyof typeof sessionViewReadStateUnread]
+
 /**
  * @description The place of the session in the caller’s list. Other people do not see it.
  */
@@ -1318,6 +1326,14 @@ export type SessionView = {
    * Format: `date-time`
    */
   viewedAt?: string;
+  readState?: {
+    unread: SessionViewReadStateUnreadKey | null;
+    turnId: string | null;
+    /**
+     * @minimum 0
+     */
+    revision: number;
+  };
 }
 
 export const sessionPullRequestSourceEnum = {

@@ -327,8 +327,6 @@ export class WorkspaceContext implements SurfaceContext {
       issuesStore: this.issuesStore,
       automationsStore: this.automationsStore,
       workStreamTracker: this.workStreamTracker,
-      noteResult: (sessionId, endedAt) => this.metadata.noteResult(sessionId, endedAt),
-      startTurn: (sessionId) => this.metadata.startTurn(sessionId),
       addChangedFilesFromMessage: (sessionId, message) => this.lifecycle.addChangedFilesFromMessage(sessionId, message),
       refreshTurnSnapshots: (sessionId) => { void this.lifecycle.refreshTurnSnapshots(sessionId) },
       setGitStatus: (serverId, cwd, status) => this.environment.set(serverId, cwd, status),
@@ -592,21 +590,9 @@ export class WorkspaceContext implements SurfaceContext {
     this.router.syncDestination()
   }
 
-  trackVisibleConversations(): void {
-    $effect(() => {
-      for (const sessionId of this.metadata.heldUnreadSessionIds) {
-        const focused = this.focusedChatTabId
-        if (!this.sessionWindows.isOpen(sessionId) && (!focused || this.tabs[focused]?.sessionId !== sessionId)) {
-          this.metadata.heldUnreadSessionIds.delete(sessionId)
-        }
-      }
-    })
-  }
-
   canReadConversation(tabId: string): boolean {
     const tab = this.tabs[tabId]
     return !!tab && this.focusedChatTabId === tabId && this.isSessionVisible(tab.sessionId)
-      && !this.metadata.heldUnreadSessionIds.has(tab.sessionId)
   }
 
   get hasCompanionPanes(): boolean {
@@ -1105,8 +1091,6 @@ export class WorkspaceContext implements SurfaceContext {
 
   selectTab(tabId: string, via: Via = 'click'): void {
     this.bootstrap.prioritizeTabHydration(tabId)
-    const tab = this.tabs[tabId]
-    if (tab) this.metadata.heldUnreadSessionIds.delete(tab.sessionId)
     const companion = this.router.companionPane
     if (companion && tabId === this.chatSurfaceTabId) {
       this.router.focusPane(companion.id)

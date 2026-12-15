@@ -28,7 +28,6 @@ export interface ConversationMeta {
   status: SessionStatus
   pendingText: ConversationController['pendingText']
   providerStartup: ConversationController['model']['providerStartup']
-  latestSettledTurnId: string | null
   canStopTurn: boolean
   backgroundWorkRunning: boolean
   permissions: readonly PendingPermission[]
@@ -241,7 +240,6 @@ export class ConversationStore {
       status: model.status,
       providerStartup: model.providerStartup,
       pendingText: this.controller.pendingText,
-      latestSettledTurnId: model.latestSettledTurnId,
       canStopTurn: this.controller.canStopTurn,
       backgroundWorkRunning: model.backgroundWorkRunning,
       isCompacting: model.isCompacting,

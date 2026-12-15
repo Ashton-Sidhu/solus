@@ -177,9 +177,10 @@ export class SessionSidebarStore extends SessionSidebarRows {
     const tabId = this.session.tabIdForHostSession(sessionId, serverId ?? undefined)
     const tab = tabId ? this.session.tabs[tabId] : undefined
     const sess = tabId ? this.session.sessionFor(tabId) : undefined
-    if (tab && sess) return this.tabStatus(sess, tab).attention
+    if (tab && sess) return this.tabStatus(sess).attention
     const execution = this.session.sessions.executionFor(serverId, sessionId)
-    const unread = !sessionListStore.stateFor(sessionId)?.settledAt && this.session.metadata.isUnread(serverId, sessionId, execution)
+    const state = sessionListStore.stateFor(sessionId)
+    const unread = !state?.settledAt && !!state?.readState?.unread
     return executionAttention(execution, unread)
   }
 
@@ -212,8 +213,13 @@ export class SessionSidebarStore extends SessionSidebarRows {
     return this.pickerSessionsByTaskId.get(task.id) ?? this.linkedSessionsOf(task)
   }
 
-  acknowledgeRow(row: SidebarSession): void {
-    if (row.woke) this.snoozeRow(row.key, null)
+  acknowledgeRow(row: SidebarSession, action: 'select' | 'expand' = 'select'): void {
+    const sessionId = this.sessionIdOfRow(row)
+    if (row.serverId && sessionId) this.acknowledgeSession(row.serverId, sessionId, action)
+  }
+
+  acknowledgeSession(serverId: string, sessionId: string, kind: 'select' | 'expand' = 'select'): void {
+    void sessionListStore.reportReadAction(serverId, sessionId, { kind }).catch(() => {})
   }
 
   private sessionOfRow(row: SidebarSession): { serverId: string; sessionId: string } | null {
@@ -366,7 +372,7 @@ export class SessionSidebarStore extends SessionSidebarRows {
   private async openNextAndClose(row: SidebarSession, next: SidebarSession): Promise<void> {
     const sourceTabId = this.session.activeTabId
     try {
-      await this.selectTask(next, () => this.session.showsConversation && this.session.activeTabId === sourceTabId)
+      await this.openRow(next, () => this.session.showsConversation && this.session.activeTabId === sourceTabId)
     } catch (error) {
       const { toasts } = await import('../../lib/toasts')
       toasts.error("Couldn't open the next session", { description: error instanceof Error ? error.message : String(error) })
@@ -421,7 +427,7 @@ export class SessionSidebarStore extends SessionSidebarRows {
       () => restoredSessionActivityAt(this.tabActivityAt(tabId), link))
     }
     const execution = this.session.sessions.executionFor(linkServerId, link.sessionId)
-    const unread = this.session.metadata.isUnread(linkServerId, link.sessionId, execution)
+    const unread = !!sessionListStore.stateFor(link.sessionId)?.readState?.unread
     const attention = executionAttention(execution, unread)
     const checkout = link.checkoutPath && linkServerId ? this.session.environment.checkouts.get(linkServerId, link.checkoutPath) : undefined
     return {
@@ -446,13 +452,16 @@ export class SessionSidebarStore extends SessionSidebarRows {
 
   selectTab(tabId: string): void {
     this.selectionVersion++
-    if (tabId === this.session.activeTabId
-      && this.session.showsConversation
-      && !this.session.tabs[tabId]?.hasUnread) return
+    if (tabId === this.session.activeTabId && this.session.showsConversation) return
     this.session.selectTab(tabId)
   }
 
-  async selectTask(task: SidebarSession, stillWanted?: () => boolean): Promise<void> {
+  selectTask(task: SidebarSession, stillWanted?: () => boolean): Promise<void> {
+    this.acknowledgeRow(task)
+    return this.openRow(task, stillWanted)
+  }
+
+  async openRow(task: SidebarSession, stillWanted?: () => boolean): Promise<void> {
     const tabId = task.tabIds[0]
     if (tabId) this.selectTab(tabId)
     else {
@@ -475,7 +484,7 @@ export class SessionSidebarStore extends SessionSidebarRows {
       for (const id of ids) {
         const row = active.get(id)
         if (row) {
-          void this.selectTask(row).then(() => requestInputFocus())
+          void this.openRow(row).then(() => requestInputFocus())
           return
         }
       }
@@ -496,6 +505,8 @@ export class SessionSidebarStore extends SessionSidebarRows {
   }
 
   async selectChild(child: SidebarSessionChild): Promise<void> {
+    const sessionId = child.sessionId ?? (child.tabId ? this.session.tabs[child.tabId]?.sessionId : undefined)
+    if (child.serverId && sessionId) this.acknowledgeSession(child.serverId, sessionId)
     if (child.tabId) {
       this.selectTab(child.tabId)
       return
@@ -741,6 +752,8 @@ export class SessionSidebarStore extends SessionSidebarRows {
 
   async openPinnedSession(pin: PinnedSession): Promise<void> {
     const openTabId = this.openTabIdForPinned(pin)
+    const serverId = openTabId ? this.session.serverIdFor(openTabId) : pin.serverId
+    if (serverId) this.acknowledgeSession(serverId, pin.sessionId)
     if (openTabId) {
       this.selectTab(openTabId)
       return

@@ -186,12 +186,12 @@ export class SessionSidebarRows {
     if (store.hostFor(automationId) === serverConnections.resolveId(serverId)) return store.get(automationId)?.name
   }
 
-  protected tabStatus(session: Session, tab: Tab) {
+  protected tabStatus(session: Session) {
     const serverId = runHost(session.run)
     const execution = this.session.sessions.executionSinceTurnStart(serverId, session.id, session.currentTurnStartedAt)
     const state = sessionListStore.stateFor(session.id)
-    const unread = !state?.settledAt && (tab.hasUnread || this.session.metadata.isUnread(serverId, session.id, execution))
-    const attention = getAttentionState(session, tab, this.planStore.plans, execution, unread)
+    const unread = !state?.settledAt && !!state?.readState?.unread
+    const attention = getAttentionState(session, this.planStore.plans, execution, unread)
     const runStartedAt = attention === 'running' ? execution?.current?.startedAt ?? turnStartedAt(session) : 0
     const limitResetsAt = execution?.current?.rateLimitResetsAt ?? sessionLimitResetsAt(session) ?? undefined
     return { serverId, state, unread, attention, runStartedAt, limitResetsAt }
@@ -200,7 +200,6 @@ export class SessionSidebarRows {
   private buildSessionRow(
     tabId: string,
     session: Session,
-    tab: Tab,
     linkedTask: SidebarLinkedIssue | undefined,
     key: string,
   ): SidebarSession {
@@ -209,9 +208,9 @@ export class SessionSidebarRows {
     const listed = sessionListStore.listed(session.id)
     const isCloudCopy = !!listed?.cloudOnly
     const { projectKey, groupKey } = tabRowProject(listed, environment, session.run)
-    const { serverId, state, unread, attention, runStartedAt, limitResetsAt } = this.tabStatus(session, tab)
+    const { serverId, state, unread, attention, runStartedAt, limitResetsAt } = this.tabStatus(session)
     const isSettled = !!state?.settledAt
-    const lifecycle = sessionRowLifecycle(state, attention, this.lifecycleNow, this.session.metadata.viewedAt(serverId, session.id) ?? 0)
+    const lifecycle = sessionRowLifecycle(state, attention, this.lifecycleNow, state?.viewedAt ?? 0)
     const automationId = session.startedBy?.kind === 'automation'
       ? session.startedBy.automationId
       : listed?.automationId
@@ -252,9 +251,9 @@ export class SessionSidebarRows {
     const { projectKey, groupKey } = listedRowProject(listed)
     const state = sessionListStore.stateFor(listed.sessionId)
     const execution = this.session.sessions.executionFor(listed.serverId, listed.sessionId)
-    const unread = !state?.settledAt && this.session.metadata.isUnread(listed.serverId, listed.sessionId, execution)
+    const unread = !state?.settledAt && !!state?.readState?.unread
     const attention = executionAttention(execution, unread)
-    const lifecycle = sessionRowLifecycle(state, attention, this.lifecycleNow, this.session.metadata.viewedAt(listed.serverId, listed.sessionId) ?? 0)
+    const lifecycle = sessionRowLifecycle(state, attention, this.lifecycleNow, state?.viewedAt ?? 0)
     const rowId = `session:${listed.sessionId}`
     const linkedTask = sidebarLinkedIssue(this.session.issuesStore.tasksForSession(listed.sessionId))
     const share = listed.share
@@ -306,7 +305,6 @@ export class SessionSidebarRows {
       mountedRows.push(this.buildSessionRow(
         tabId,
         session,
-        tab,
         sidebarLinkedIssue(pendingTask ? [pendingTask] : linkedTasks),
         key,
       ))
@@ -817,7 +815,7 @@ export class SessionSidebarRows {
   protected liveChildFor(tabId: string): Omit<SidebarSessionChild, 'lastActivityAt'> {
     const tab = this.session.tabs[tabId]
     const session = this.session.sessionFor(tabId)
-    const status = tab && session ? this.tabStatus(session, tab) : null
+    const status = tab && session ? this.tabStatus(session) : null
     const environment = this.session.environment.environmentFor(session?.run)
     return {
       tabId,

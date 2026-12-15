@@ -102,7 +102,7 @@ export const RESOURCE_LOCATORS = {
   diffStatsBatch: ctxAt(0),
   issuesOfSession: sessionIdAt(0),
   metricsSessionSummary: sessionIdAt(0),
-  setSessionReadState: sessionIdAt(0),
+  reportSessionReadAction: sessionIdAt(0),
   togglePinnedSession: sessionFieldAt(0, 'sessionId'),
   prompt: ctxAt(0),
   sessionPrepare: sessionFieldAt(0, 'sessionId'),

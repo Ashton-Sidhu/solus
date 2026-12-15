@@ -328,7 +328,7 @@ import { HostLoadWatch } from './host/host-load'
 import { registerSkillsHandlers } from './transport/handlers/skills-handlers'
 import { registerPinnedSessionsHandlers } from './transport/handlers/pinned-sessions-handlers'
 import { registerHostListHandlers } from './transport/handlers/host-list-handlers'
-import { registerSessionReadStateHandlers } from './transport/handlers/session-read-state-handlers'
+import { registerSessionReadStateHandlers, publishSessionReadStates } from './transport/handlers/session-read-state-handlers'
 import { registerPersonHistoryHandlers } from './transport/handlers/person-history-handlers'
 import { publishPersonHistoryChanges } from './transport/events/person-history-events'
 import { publishPersonalDocumentChanges } from './transport/events/personal-document-events'
@@ -785,10 +785,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onTaskSourcesChanged((sourceKeys) => { void events.broadcast('issues.sourcesChanged', { sourceKeys }) }),
     stopTaskSourcePolling,
     onSessionStateChanged((sessionId, state) => events.broadcast('session.stateChanged', { sessionId, state })),
-    onSessionReadStateChanged((change) => {
-      const recipients = personConnections.of(change.personKey, change.organizationId)
-      if (recipients.length) void events.publish(recipients, 'session.readStateChanged', { sessionId: change.sessionId, viewedAt: change.viewedAt })
-    }),
+    publishSessionReadStates(events, personConnections),
     onPullRequestWatchesChanged((sessionId) => {
       events.broadcast('session.pullRequestsChanged', { sessionId })
       void emitSessionArtifactsChanged(sessionId)
@@ -1589,7 +1586,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerSkillsHandlers(server, { sessionRuntime: opts.sessionRuntime, seats, events })
   registerPinnedSessionsHandlers(server)
   domainEventUnsubscribes.push(registerHostListHandlers(server, { broadcast: (topic, payload) => events.broadcast(topic, payload) }))
-  registerSessionReadStateHandlers(server)
+  const sessionReads = registerSessionReadStateHandlers(server)
+  domainEventUnsubscribes.push(() => sessionReads.dispose())
   registerPersonHistoryHandlers(server, () => LOCAL_ORGANIZATION_ID)
   phaseDone('domain_handlers_registered')
   const updatesAllowed = () => hostPolicies().hostSetting('updates')?.value.mode !== 'off'
@@ -2391,6 +2389,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     for (const sessionId of opts.sessionRuntime.watchers.sessionsWatchedBy(clientId)) publishSessionPresence(sessionId)
   }
   function handlePresenceDisconnected(clientId: string): void {
+    sessionReads.disconnected(clientId)
     const room = presence.organizationOf(clientId)
     const left = presence.leave(clientId)
     if (!left) return

@@ -1,3 +1,4 @@
+import type { SessionView } from '@solus/contracts/session-state'
 import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
 import { clearHistoryLoading } from './lib/history-meta'
 import type { MobileSessionCache } from "../threads/session-cache"
@@ -86,6 +87,7 @@ export interface ConversationTarget {
 }
 
 export interface ConversationDeps {
+  onSessionView?(sessionId: string, view: SessionView): void
   isIOS?: boolean
   hasReplacement?(): boolean
   accountScope?: string
@@ -1873,6 +1875,7 @@ export class ConversationController {
 
   private applyWatch(watched: WatchSessionResult): void {
     this.loadThreadGoal()
+    if (watched.view) this.deps.onSessionView?.(this.run.sessionId, watched.view)
     if (watched.execution) this.applyExecution(watched.execution)
     if (watched.workspace) this.followWorkspaceMove(watched.workspace)
     if (watched.sessionFolders) this.model.apply({ type: 'session_folders', folders: watched.sessionFolders })

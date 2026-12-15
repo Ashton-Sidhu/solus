@@ -8,7 +8,18 @@ export interface SessionState {
   settledBy: SessionSettledBy | null
 }
 
+export type SessionReadAction =
+  | { kind: 'select' | 'expand' | 'unread' }
+  | { kind: 'visible' | 'hidden' | 'dismiss'; turnId: string }
+
+export interface SessionReadState {
+  unread: 'finished' | 'failed' | 'marked' | null
+  turnId: string | null
+  revision: number
+}
+
 export interface SessionView {
+  readState?: SessionReadState | undefined
   pinOrderKey?: string | undefined
   activeOrderKey?: string | undefined
   viewedAt?: number | undefined
@@ -37,6 +48,11 @@ export interface SessionChange {
   archived?: boolean
   snoozedUntil?: number | null
   snoozeNote?: string
+}
+
+export function withLatestSessionRead(view: SessionView, previous: SessionView | null | undefined): SessionView {
+  if (!previous?.readState || (view.readState && view.readState.revision >= previous.readState.revision)) return view
+  return { ...view, readState: previous.readState, viewedAt: previous.viewedAt }
 }
 
 export function settleFor(state: SessionState | null | undefined, view: SessionView | null | undefined): SessionState {

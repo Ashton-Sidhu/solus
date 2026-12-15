@@ -54,6 +54,7 @@
   import HistoryGap from "./HistoryGap.svelte";
   import { CONVERSATION_BREADCRUMB_OFFSET } from "./lib/find";
   import { newTurnMinHeight } from "./lib/response-scroll";
+  import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
   import { observeSessionReading } from "./lib/session-reading";
   import { TranscriptView } from "./lib/transcript-view.svelte";
   import { TurnAnnouncer, turnPhaseFor } from "@solus/client-core/turn-announcement";
@@ -135,12 +136,12 @@
   const visibleMessages = $derived(detachedHistory ? detachedHistory.messages.concat(sess?.messages ?? []) : sess?.messages ?? []);
   const readFindHistory = (request: HistoryFindRequest, extension?: Parameters<typeof session.lifecycle.readFindHistory>[2]) =>
     session.lifecycle.readFindHistory(tabId, request, extension);
-  const guideSessionId = $derived(sess?.id);
+  const sessionId = $derived(sess?.id);
   const guideApi = $derived(sess ? serverConnections.apiFor(runHost(sess.run)) : undefined);
-  const guideReadiness = $derived(guideSessionId ? serversStore.readinessFor(runHost(sess!.run)).readiness : undefined);
+  const guideReadiness = $derived(sessionId ? serversStore.readinessFor(runHost(sess!.run)).readiness : undefined);
   const guideReader = $derived.by(() => {
     const api = guideApi;
-    const id = guideSessionId;
+    const id = sessionId;
     const organization = serversStore.activeOrganizationId;
     if (!api || !id || guideReadiness !== "ready") return undefined;
     return (index: number) => {
@@ -263,26 +264,27 @@
   const showsCloudPane = $derived(
     !!sess && sess.messages.length === 0 && (isHostAway || !!cloudRead?.view),
   );
-  const pendingResult = $derived(
+  const readState = $derived(
     isVisible && sess && !sess.loadingHistory && !arrival.pending && !arrival.jumpingToEnd && !isHostAway && !showsCloudPane
-      ? session.metadata.pendingResult(tabId) : null,
+      ? sessionListStore.stateFor(sess.id)?.readState : null,
   );
+  const visibleTurn = $derived(readState?.unread === "finished" ? readState.turnId : null);
   $effect(() => {
-    const result = pendingResult;
+    const turnId = visibleTurn;
+    const target = sessionId;
+    const host = sessionHostId;
+    if (!turnId || !target || !host || !sess?.messages.length || hostState?.readiness !== "ready" || !session.canReadConversation(tabId)) return;
     const scroll = view.scroll;
-    const current = sess;
-    if (!current || !result || !scroll || arrival.isAwayFromEnd || detachedHistory || view.find.isOpen) return;
-    if (!session.canReadConversation(tabId) || !current.messages.length || hostState?.readiness !== "ready") return;
-    return observeSessionReading(scroll, result.kind, () => {
-      if (pendingResult === result && session.canReadConversation(tabId) && !arrival.isAwayFromEnd) {
-        session.metadata.publishSessionViewed(current.id, result);
-      }
+    if (!scroll || arrival.isAwayFromEnd || detachedHistory || view.find.isOpen) return;
+    return observeSessionReading(scroll, visible => {
+      void sessionListStore.reportReadAction(host, target, { kind: visible ? "visible" : "hidden", turnId }).catch(() => {});
     });
   });
 
   function dismissError() {
-    if (pendingResult?.kind !== "failed" || !sess) return;
-    session.metadata.publishSessionViewed(sess.id, pendingResult);
+    if (readState?.unread !== "failed" || !readState.turnId || !sessionId || !sessionHostId) return;
+    void sessionListStore.reportReadAction(sessionHostId, sessionId, { kind: "dismiss", turnId: readState.turnId })
+      .catch(() => toasts.error("Couldn't dismiss the error"));
     requestInputFocus({ tabId });
   }
 
@@ -597,7 +599,7 @@
         <SuggestionGroup tabId={tab.id} />
         <ComposingLine serverId={runHost(sess.run)} sessionId={sess.id} />
 
-        {#if pendingResult?.kind === "failed" && !detachedHistory}
+        {#if readState?.unread === "failed" && !detachedHistory}
           <div class="flex justify-center py-1">
             <button
               type="button"

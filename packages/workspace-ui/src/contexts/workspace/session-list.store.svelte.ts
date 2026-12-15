@@ -1,6 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { z } from 'zod'
-import { EMPTY_SESSION_VIEW, settleFor, type SessionChange, type SessionState, type SessionView } from '@solus/contracts/session-state'
+import { EMPTY_SESSION_VIEW, settleFor, withLatestSessionRead, type SessionChange, type SessionReadAction, type SessionState, type SessionView } from '@solus/contracts/session-state'
 import type { SessionMeta, SessionRecord, SessionRecordList, SessionRecordListFilter, SessionRecordStatus } from '@solus/contracts/types'
 import type { ResourceRole } from '@solus/contracts/sharing'
 import { serverConnections } from '@solus/client-core/server-connections'
@@ -256,6 +256,7 @@ export class SessionListStore {
     }
     this.hostRevisions.clear()
     this.hostRecords.clear()
+    this.viewsBySession.clear()
     clearCachedSessionList()
   }
 
@@ -635,7 +636,7 @@ export class SessionListStore {
     events.subscribe('session.forkCreated', ({ sessionId }) => void this.loadSession(serverId, sessionId))
     events.subscribe('session.providerChanged', ({ sessionId }) => void this.loadSession(serverId, sessionId))
     events.subscribe('session.stateChanged', ({ sessionId, state }) => this.applyState(serverId, sessionId, state))
-    events.subscribe('session.readStateChanged', () => this.hostRevisions.delete(serverId))
+    events.subscribe('session.readStateChanged', ({ sessionId, view }) => this.adoptReadState(serverId, sessionId, view))
     events.subscribe('session.viewChanged', ({ sessionId, view }) => this.applyView(serverId, sessionId, view))
     events.subscribe('session.titleChanged', ({ sessionId, title }) => {
       const listed = this.listedBySession.get(sessionId)
@@ -650,6 +651,24 @@ export class SessionListStore {
     const listed = this.listedBySession.get(sessionId)
     const home = listed?.homeServerId ?? this.archivedHomes.get(sessionId)
     return !home || home === serverId
+  }
+
+  reportReadAction(serverId: string, sessionId: string, action: SessionReadAction): Promise<void> {
+    const home = this.homeFor({ serverId, sessionId })
+    return serverConnections.apiFor(home).reportSessionReadAction(sessionId, action)
+  }
+
+  adoptReadState(serverId: string, sessionId: string, view: SessionView): void {
+    if (!view?.readState || !this.isHomeOf(serverId, sessionId)) return
+    const current = this.viewsBySession.get(sessionId)
+    if (current?.readState && current.readState.revision >= view.readState.revision) return
+    this.hostRevisions.delete(serverId)
+    const record = this.listedRecords.get(sessionId)?.get(serverId)
+    if (record) {
+      record.view = withLatestSessionRead(record.view ?? view, view)
+      this.scheduleCacheSave()
+    }
+    this.writeView(sessionId, { ...(current ?? view), viewedAt: view.viewedAt, readState: view.readState }, serverId)
   }
 
   private applyState(serverId: string, sessionId: string, state: SessionState | null): void {
@@ -693,10 +712,11 @@ export class SessionListStore {
   }
 
   private writeView(sessionId: string, homeView: SessionView | null | undefined, serverId?: string): void {
-    const view = serverId ? this.withQueued(serverId, sessionId, homeView) : homeView
+    let view = serverId ? this.withQueued(serverId, sessionId, homeView) : homeView
+    if (view) view = withLatestSessionRead(view, this.viewsBySession.get(sessionId))
     if (view?.archivedAt == null) this.archivedHomes.delete(sessionId)
     else if (serverId) this.archivedHomes.set(sessionId, serverId)
-    if (view && (view.settledAt != null || view.archivedAt !== null || view.snoozedUntil !== null || view.pinOrderKey || view.activeOrderKey)) this.viewsBySession.set(sessionId, keepEqual(view, this.viewsBySession.get(sessionId) ?? view))
+    if (view && (view.readState || view.settledAt != null || view.archivedAt !== null || view.snoozedUntil !== null || view.pinOrderKey || view.activeOrderKey)) this.viewsBySession.set(sessionId, keepEqual(view, this.viewsBySession.get(sessionId) ?? view))
     else this.viewsBySession.delete(sessionId)
   }
 

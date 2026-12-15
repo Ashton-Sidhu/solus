@@ -210,6 +210,8 @@ function sameOptionalView(a: SessionRecord['view'], b: SessionRecord['view']): b
   if (!a || !b) return false
   return a.archivedAt === b.archivedAt && a.settledAt === b.settledAt && a.snoozedUntil === b.snoozedUntil &&
     a.snoozeNote === b.snoozeNote && a.viewedAt === b.viewedAt &&
+    a.readState?.revision === b.readState?.revision && a.readState?.unread === b.readState?.unread &&
+    a.readState?.turnId === b.readState?.turnId &&
     a.pinOrderKey === b.pinOrderKey && a.activeOrderKey === b.activeOrderKey
 }
 

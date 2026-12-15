@@ -202,8 +202,17 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
   );
 
   const handleAcknowledgeWoke = useCallback(() => {
-    if (wokeAt !== null) void listActions.setRead(row, true);
-  }, [wokeAt, row]);
+    const current = solus.sessionList.row(row.key);
+    if (
+      current &&
+      wokeAt !== null &&
+      current.placement.snoozedUntil === snoozedUntil &&
+      shownStatusOf(current) === "ready" &&
+      wokeAtOf(current, Date.now()) === wokeAt
+    ) {
+      void listActions.unsnooze(current);
+    }
+  }, [wokeAt, snoozedUntil, row.key]);
   const rowAccessibilityActions = useMemo(
     () => [
       ...(prBadgeLabel ? [{ name: "openPullRequests", label: prBadgeLabel }] : []),
@@ -458,7 +467,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
       if (event === "archive") void handleArchive();
       if (event === "rename") listActions.rename(row);
       if (event === "regenerate-title") void listActions.regenerateTitle(row);
-      if (event === "mark-unread") void listActions.setRead(row, false);
+      if (event === "mark-unread") void listActions.markUnread(row);
       if (event === "copy-thread") {
         const target = threadChipCopyTarget(
           { hostId: row.hostId, sessionId: row.sessionId },

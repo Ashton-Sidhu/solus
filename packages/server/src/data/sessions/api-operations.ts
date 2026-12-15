@@ -41,7 +41,7 @@ import { movePersonalSession } from './session-move'
 import { admitSession, SessionAdmissionConflict, type SessionAdmission } from './session-identity'
 import { onSessionPullRequestsChanged, readSessionPullRequests, readSessionPullRequestStates } from './session-pull-requests'
 import { asyncQuestionStore } from './async-questions'
-import { SessionShelf, SessionViewer } from './session-states'
+import { SessionShelf, SessionViewer, sessionViewFor } from './session-states'
 import { personalResourceState } from '../personal-state/schema'
 import { actorFor, ownerKeyOf } from '../../admission/actor'
 import { authorize } from '../../admission/access-policy'
@@ -146,7 +146,7 @@ export class SessionApiOperations {
         place: session.place, startedBy: session.startedBy,
         projectId: session.projectId, attachedFolders: session.attachedFolders,
         state: session.state ? apiSessionState(session.state) : null,
-        view: session.view ? apiSessionView(session.view) : null,
+        view: apiSessionView(sessionViewFor(session.view, execution)),
         listed: session.listed ?? true,
         pullRequests: pullRequests?.items.map(apiSessionPullRequest) ?? [],
         ...(pullRequests?.dismissed && { dismissedPullRequests: pullRequests.dismissed }),

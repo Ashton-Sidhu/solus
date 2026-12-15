@@ -295,7 +295,7 @@ export const RPC_INVOKE_METHODS = [
   'pinnedSessionsList',
   'togglePinnedSession',
 
-  'setSessionReadState',
+  'reportSessionReadAction',
 
   'personHistoryRecord',
   'personHistoryList',

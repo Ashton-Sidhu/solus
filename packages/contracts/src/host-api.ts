@@ -903,7 +903,7 @@ export interface SolusAPI {
 
   pinnedSessionsList(): Promise<PinnedSession[]>
   togglePinnedSession(session: PinnedSession): Promise<PinnedSession[]>
-  setSessionReadState(sessionId: string, viewedAt: number | null): Promise<number | null>
+  reportSessionReadAction(sessionId: string, action: import('./session-state').SessionReadAction): Promise<void>
   personHistoryRecord(entries: PersonHistoryEntry[]): Promise<void>
   personHistoryList(): Promise<PersonHistoryEntry[]>
   activityLease(foreground: boolean): Promise<{ ok: boolean }>

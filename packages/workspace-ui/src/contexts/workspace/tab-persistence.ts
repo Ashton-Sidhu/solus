@@ -25,7 +25,6 @@ export interface PersistedTab {
   location: RunLocation
   modelConfig: ModelConfig
   permissionMode: string
-  hasUnread: boolean
   pendingTaskId?: string | null
   terminalFailure?: { content: string; timestamp: number } | null
   contextUsage?: ContextUsage | null

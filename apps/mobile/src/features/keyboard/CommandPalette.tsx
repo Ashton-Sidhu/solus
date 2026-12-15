@@ -39,6 +39,7 @@ import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { T3KeyboardCommands } from "../../native/T3KeyboardCommands";
+import { listActions } from "../threads/list-actions";
 import { solus } from "../../runtime";
 import { useArchiveHosts } from "../archive/archived-sessions";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
@@ -602,10 +603,14 @@ export function CommandPalette(props: {
     [],
   );
 
-  function close(run?: () => void) {
+  function close(item?: CommandPaletteResult) {
     if (closing.current) return;
     closing.current = true;
-    pendingAction.current = run ?? null;
+    if (item?.kind === "session") {
+      const row = solus.sessionList.row(item.key);
+      if (row) listActions.acknowledgeSelection(row);
+    }
+    pendingAction.current = item ? () => runResult(item) : null;
     setVisible(false);
     dismissFallback.current = setTimeout(handleDismissed, 400);
   }
@@ -621,7 +626,7 @@ export function CommandPalette(props: {
       );
     } else {
       const item = results[threadJumpIndex(command)];
-      if (item) close(() => runResult(item));
+      if (item) close(item);
     }
   }
 
@@ -687,7 +692,7 @@ export function CommandPalette(props: {
                     submitBehavior="submit"
                     onSubmitEditing={() => {
                       const item = results[selectedIndex];
-                      if (item) close(() => runResult(item));
+                      if (item) close(item);
                     }}
                   />
                 </View>
@@ -741,7 +746,7 @@ export function CommandPalette(props: {
                       searchMatch={item.fromMessages || contentMatchByKey.get(item.key)?.messageId === null ? contentMatchByKey.get(item.key) : undefined}
                       searchQuery={search.query}
                       onInteract={() => setInteracted(true)}
-                      onSelect={() => close(() => runResult(item))}
+                      onSelect={() => close(item)}
                     />
                   </>
                 )}

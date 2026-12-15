@@ -40,7 +40,7 @@ export function recentSessionCommands(workspace: WorkspaceContext, sidebar: Sess
     }))
 }
 
-export function sessionSearchCommands(workspace: WorkspaceContext, results: readonly SessionSearchResult[], query: string): Command[] {
+export function sessionSearchCommands(workspace: WorkspaceContext, sidebar: SessionSidebarStore, results: readonly SessionSearchResult[], query: string): Command[] {
   const homes = mergeSessionHomes(results.map((hit) => ({
     sessionId: hit.session.sessionId, serverId: hit.session.serverId ?? null, hit,
   })), {
@@ -61,6 +61,7 @@ export function sessionSearchCommands(workspace: WorkspaceContext, results: read
       icon: MessageCircle,
       detail: passage ? `${project} · ${passage}` : project,
       run: () => {
+        if (session.serverId) sidebar.acknowledgeSession(session.serverId, session.sessionId)
         if (fromMessages && target && session.serverId) {
           sessionSearchNavigation.request(session.serverId, session.sessionId, { target, query })
         }

@@ -1,15 +1,10 @@
 import type { SessionTitleChangedEvent } from '@solus/contracts/types'
-import { SvelteMap, SvelteSet } from 'svelte/reactivity'
-import { pendingSessionResult, type SessionResult } from '@solus/client-core/session-result'
-import { sessionExecutionStatus } from '@solus/contracts/session-execution'
-import { hostKey } from '@solus/client-core/host-key'
-import type { SessionExecution } from '@solus/contracts/session-execution'
+import { SvelteSet } from 'svelte/reactivity'
 import { sessionTitleRegenerationInput } from './session-title-regeneration'
 import { applySessionTitleChange } from './session-title-change'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hasHostCapability } from '@solus/client-core/host-capabilities'
 import type { WorkspaceContext } from './workspace.context.svelte'
-import { toasts } from '../../lib/toasts'
 import { canDriveSession } from '../sharing/resource-roles'
 import { runDirectoryName, runHost } from './run-location'
 
@@ -58,117 +53,6 @@ export class SessionMetadata {
   readonly unsavedTitleSessionIds = new Set<string>()
 
   readonly regeneratingTitleSessionIds = new SvelteSet<string>()
-
-  readonly heldUnreadSessionIds = new SvelteSet<string>()
-
-  private readonly receipts = new SvelteMap<string, number | null>()
-  private readonly liveReceipts = new Set<string>()
-  private readonly latestResults = new SvelteMap<string, number>()
-
-  clearReadState(): void {
-    this.receipts.clear()
-    this.liveReceipts.clear()
-    this.latestResults.clear()
-    this.heldUnreadSessionIds.clear()
-  }
-
-  resetReadState(serverId: string): void {
-    const prefix = hostKey(serverId, '')
-    for (const key of this.liveReceipts) if (key.startsWith(prefix)) this.liveReceipts.delete(key)
-  }
-
-  viewedAt(serverId: string | null, sessionId: string): number | null | undefined {
-    return serverId ? this.receipts.get(hostKey(serverConnections.resolveId(serverId), sessionId)) : undefined
-  }
-
-  isUnread(serverId: string | null, sessionId: string, execution: SessionExecution | undefined): boolean {
-    if (!serverId) return false
-    const viewedAt = this.viewedAt(serverId, sessionId)
-    if (viewedAt === null) return true
-    const turn = execution?.lastTurn
-    return !!turn && !execution.current && turn.outcome !== 'interrupted' && turn.endedAt > (viewedAt ?? 0)
-  }
-
-  applySessionReadState(sessionId: string, viewedAt: number | null | undefined, serverId: string, snapshot = false): void {
-    const key = hostKey(serverConnections.resolveId(serverId), sessionId)
-    if (snapshot && this.liveReceipts.has(key)) return
-    if (!snapshot) this.liveReceipts.add(key)
-    if (viewedAt === undefined) this.receipts.delete(key)
-    else this.receipts.set(key, viewedAt)
-    const runServer = runHost(this.workspace.sessions.byId[sessionId]?.run)
-    if (!runServer || serverConnections.resolveId(runServer) !== serverConnections.resolveId(serverId)) return
-    const execution = this.workspace.sessions.executionFor(serverId, sessionId)
-    if (snapshot && !execution?.lastTurn && viewedAt === undefined) return
-    const unread = this.isUnread(serverId, sessionId, execution) || (this.latestResults.get(key) ?? 0) > (viewedAt ?? 0)
-    if (viewedAt === null) this.heldUnreadSessionIds.add(sessionId)
-    else this.heldUnreadSessionIds.delete(sessionId)
-    for (const tabId of this.workspace.tabIdsForSession(sessionId)) {
-      const tab = this.workspace.tabs[tabId]
-      if (tab && tab.hasUnread !== unread) tab.hasUnread = unread
-    }
-  }
-
-  startTurn(sessionId: string): void {
-    const serverId = runHost(this.workspace.sessions.byId[sessionId]?.run)
-    if (serverId) this.latestResults.delete(hostKey(serverConnections.resolveId(serverId), sessionId))
-    if (this.heldUnreadSessionIds.has(sessionId)) return
-    for (const tabId of this.workspace.tabIdsForSession(sessionId)) {
-      const tab = this.workspace.tabs[tabId]
-      if (tab) tab.hasUnread = false
-    }
-  }
-
-  pendingResult(tabId: string): { kind: SessionResult; at: number } | null {
-    const tab = this.workspace.tabs[tabId]
-    const session = this.workspace.sessionFor(tabId)
-    if (!session || !tab) return null
-    const serverId = runHost(session.run)
-    const execution = this.workspace.sessions.executionSinceTurnStart(serverId, session.id, session.currentTurnStartedAt)
-    const at = Math.max(this.latestResults.get(hostKey(serverConnections.resolveId(serverId), session.id)) ?? 0, execution?.lastTurn?.endedAt ?? 0)
-    const status = execution ? sessionExecutionStatus(execution) : session.status
-    const unread = tab.hasUnread || this.isUnread(serverId, session.id, execution)
-    const kind = pendingSessionResult(session.terminalFailure && tab.hasUnread && !execution?.current ? 'failed' : status, unread)
-    return kind ? { kind, at } : null
-  }
-
-  noteResult(sessionId: string, endedAt: number): boolean {
-    const serverId = runHost(this.workspace.sessions.byId[sessionId]?.run)
-    if (!serverId) return true
-    const key = hostKey(serverConnections.resolveId(serverId), sessionId)
-    this.latestResults.set(key, Math.max(endedAt, this.latestResults.get(key) ?? 0))
-    return endedAt > (this.receipts.get(key) ?? 0)
-  }
-
-  publishSessionViewed(sessionId: string, result: { kind: SessionResult; at: number }): void {
-    const serverId = runHost(this.workspace.sessions.byId[sessionId]?.run)
-    if (!serverId) return
-    const key = hostKey(serverConnections.resolveId(serverId), sessionId)
-    const viewedAt = result.at || Date.now()
-    if (result.kind === 'failed') {
-      const previous = this.receipts.get(key)
-      const api = serverConnections.apiFor(serverId)
-      void api.setSessionReadState(sessionId, viewedAt).then((confirmed) => {
-        if (confirmed !== null && serverConnections.apiFor(serverId) === api && this.receipts.get(key) === previous) {
-          this.applySessionReadState(sessionId, confirmed, serverId)
-        }
-      }).catch(() => toasts.error("Couldn't dismiss the error"))
-      return
-    }
-    this.applySessionReadState(sessionId, viewedAt, serverId)
-    void serverConnections.apiFor(serverId).setSessionReadState(sessionId, viewedAt).catch(() => {
-      if (this.receipts.get(key) === viewedAt) this.liveReceipts.delete(key)
-    })
-  }
-
-  async markSessionUnread(serverId: string, sessionId: string): Promise<void> {
-    const key = hostKey(serverConnections.resolveId(serverId), sessionId)
-    const previous = this.receipts.get(key)
-    const api = serverConnections.apiFor(serverId)
-    await api.setSessionReadState(sessionId, null)
-    if (serverConnections.apiFor(serverId) === api && this.receipts.get(key) === previous) {
-      this.applySessionReadState(sessionId, null, serverId)
-    }
-  }
 
   applySessionTitleChanged(
     serverId: string,

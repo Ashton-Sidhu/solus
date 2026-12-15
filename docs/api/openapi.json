@@ -6632,6 +6632,41 @@
           "viewedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "readState": {
+            "type": "object",
+            "properties": {
+              "unread": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "finished",
+                      "failed",
+                      "marked"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "turnId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "unread",
+              "turnId",
+              "revision"
+            ]
           }
         },
         "required": [

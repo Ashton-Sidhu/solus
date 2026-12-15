@@ -39,7 +39,6 @@ export function snapshotPersistedTabs(session: WorkspaceContext): PersistedTab[]
           : { ...session.config.globalDefaults.modelConfig },
         permissionMode:
           restoredSession?.run.permissionMode ?? session.config.globalDefaults.permissionMode,
-        hasUnread: tab.hasUnread ?? false,
         pendingTaskId: restoredSession ? existingTaskId(restoredSession.task) : null,
         terminalFailure: restoredSession?.terminalFailure
           ? { ...restoredSession.terminalFailure }

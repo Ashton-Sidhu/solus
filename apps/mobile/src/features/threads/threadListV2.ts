@@ -2,7 +2,7 @@ import { msg } from "gt-react-native";
 import type { DotMarkName } from "@solus/client-core/dot-marks";
 import type { SessionPullRequestLink } from "@solus/contracts/session-pull-requests";
 import {
-  hasUnseenCompletion,
+  isUnread,
   listedTimeOf,
   shownStatusOf,
 } from "@solus-mobile/features/sessions/session-list-rules";
@@ -194,7 +194,7 @@ export function sessionTimeLabel(
   if (place.isPinned && place.variant === "slim" && !place.isSnoozed) return "";
   if (
     place.variant === "card" &&
-    (shownStatusOf(row) !== "ready" || isWoke || hasUnseenCompletion(row))
+    (shownStatusOf(row) !== "ready" || isWoke || isUnread(row))
   )
     return "";
   return relativeTime(

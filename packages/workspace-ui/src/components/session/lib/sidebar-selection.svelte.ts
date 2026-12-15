@@ -90,7 +90,7 @@ export function createSidebarSelection(openRows: () => SidebarSession[], onSessi
     selectedTaskIds.clear()
     selectionAnchorId = null
     if (renamingTabId) return
-    sidebarStore.acknowledgeRow(task)
+    if (task.woke) sidebarStore.snoozeRow(task.key, null)
     sidebarStore.prepareOpen(task)
     if (event && event.detail > 0) tooltipQuietAt = { x: event.clientX, y: event.clientY }
     void sidebarStore.selectTask(task)

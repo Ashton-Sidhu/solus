@@ -15,6 +15,7 @@ import {
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { Tab, Session, SessionMeta, SessionStatus, Plan } from '@solus/contracts/types'
 import type { TabGroupMode } from '../contexts'
+import { sessionListStore } from '../contexts/workspace/session-list.store.svelte'
 import { checkoutGit, checkoutPlace, runHost } from '../contexts/workspace/run-location'
 import { isInsideHostPath } from '@solus/contracts/host-path'
 
@@ -60,7 +61,7 @@ export function delegatedAttention(execution: SessionExecution | undefined): 'ap
   }
 }
 
-export function getAttentionState(sess: Session, tab: Tab, plans?: Record<string, Plan>, execution?: SessionExecution, unread = tab.hasUnread): AttentionState {
+export function getAttentionState(sess: Session, plans?: Record<string, Plan>, execution?: SessionExecution, unread = !!sessionListStore.stateFor(sess.id)?.readState?.unread): AttentionState {
   const status = execution ? sessionExecutionStatus(execution) : sess.status
   if (status === 'awaiting_plan') return 'awaiting_plan'
   if (status === 'awaiting_input') return (execution ? execution.awaitingApproval ? 'approval' : 'awaiting' : waitingAttention(sess)) ?? 'awaiting'
@@ -263,8 +264,8 @@ export const STATUS_GROUP_LABELS = {
   'idle': 'Idle',
 } satisfies Record<StatusGroupKey, string>
 
-export function getStatusGroupKey(sess: Session, tab: Tab, plans?: Record<string, Plan>): StatusGroupKey {
-  const attention = getAttentionState(sess, tab, plans)
+export function getStatusGroupKey(sess: Session, plans?: Record<string, Plan>): StatusGroupKey {
+  const attention = getAttentionState(sess, plans)
   if (attention === 'awaiting' || attention === 'approval' || attention === 'awaiting_plan') return 'waiting'
   if (attention === 'limited') return 'rate-limited'
   if (attention === 'running' || attention === 'starting') return 'running'
@@ -282,8 +283,8 @@ export const UNREAD_GROUP_LABELS = {
   'read': 'Read',
 } satisfies Record<UnreadGroupKey, string>
 
-export function getUnreadGroupKey(sess: Session, tab: Tab, plans?: Record<string, Plan>): UnreadGroupKey {
-  return getAttentionState(sess, tab, plans) === 'unread' ? 'unread' : 'read'
+export function getUnreadGroupKey(sess: Session, plans?: Record<string, Plan>): UnreadGroupKey {
+  return getAttentionState(sess, plans) === 'unread' ? 'unread' : 'read'
 }
 
 export type TabGroupSection = { key: string; tabIds: string[] }
@@ -291,7 +292,7 @@ export type TabResolver = (tabId: string) => { sess: Session; tab: Tab } | null
 
 interface TabGroupDefinition {
   order: readonly string[]
-  keyOf: (sess: Session, tab: Tab, plans?: Record<string, Plan>) => string
+  keyOf: (sess: Session, plans?: Record<string, Plan>) => string
 }
 
 const GROUP_DEFS = {
@@ -311,7 +312,7 @@ export function buildTabSections(
   for (const tabId of tabIds) {
     const r = resolve(tabId)
     if (!r) continue
-    const key = keyOf(r.sess, r.tab, plans)
+    const key = keyOf(r.sess, plans)
     let arr = groups.get(key)
     if (!arr) {
       arr = []

@@ -41,8 +41,6 @@ export interface SessionEventReducerDeps {
   issuesStore: IssuesStore
   automationsStore: AutomationsStore
   workStreamTracker: WorkStreamTracker
-  noteResult(sessionId: string, endedAt: number): boolean
-  startTurn(sessionId: string): void
   addChangedFilesFromMessage(sessionId: string, message: Message): void
   refreshTurnSnapshots(sessionId: string): void
   setGitStatus(serverId: string, cwd: string, status: GitState | null): void
@@ -230,13 +228,6 @@ export class SessionEventReducer {
 
   private hasPendingThoughts(session: Session): boolean {
     return (this.thinkingSpans.get(session)?.thoughts.length ?? 0) > 0
-  }
-
-  private markUnread(sessionId: string): void {
-    for (const tabId of this.deps.registry.tabIdsBySession.get(sessionId) ?? []) {
-      const tab = this.deps.registry.tabs[tabId]
-      if (tab) tab.hasUnread = true
-    }
   }
 
   private noteWorktreeSetup(sessionId: string, card: StatusCardState): void {
@@ -626,7 +617,6 @@ export class SessionEventReducer {
         break
 
       case 'turn_started':
-        this.deps.startTurn(sessionId)
         this.turnStarts.add(sessionId)
         this.assistantMessageBoundaries.delete(sessionId)
         break
@@ -638,14 +628,10 @@ export class SessionEventReducer {
         this.deps.onTurnSettled(sessionId, checkoutPlace(session.run)?.path ?? null)
         this.deps.refreshTurnSnapshots(sessionId)
         this.deps.workStreamTracker.sweep(session)
-        if (event.outcome !== 'interrupted' && this.deps.noteResult(sessionId, event.settledAt)) {
-          this.markUnread(sessionId)
-        }
         break
 
       case 'error':
         if (session.status === 'interrupted') break
-        this.markUnread(sessionId)
         this.resetSessionRunState(session)
         this.deps.workStreamTracker.sweep(session)
         session.terminalFailure = {
@@ -661,7 +647,6 @@ export class SessionEventReducer {
         break
 
       case 'session_dead':
-        this.markUnread(sessionId)
         this.resetSessionRunState(session)
         this.deps.workStreamTracker.sweep(session)
         session.terminalFailure = {
@@ -1071,7 +1056,6 @@ export class SessionEventReducer {
 
       case 'agent_conversation_update': {
         this.agentConversations.apply(session, event.update)
-        if (event.update.phase === 'settled' && event.update.updateLine) this.markUnread(sessionId)
         const waited = this.agentConversations.waitedRelayRow(session, event.update, Date.now())
         if (waited) session.messages.push(waited)
         break
@@ -1117,7 +1101,6 @@ export class SessionEventReducer {
       this.deps.log('rate_limit_error_suppressed', session)
       return
     }
-    this.markUnread(sessionId)
     if (!alreadyHasError) {
       session.terminalFailure = {
         content: `Error: ${error.message}${error.stderrTail.length > 0 ? '\n\n' + error.stderrTail.slice(-5).join('\n') : ''}`,

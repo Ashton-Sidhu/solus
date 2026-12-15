@@ -552,6 +552,7 @@ export class SessionOpening {
       .then(
         (watched) => {
           watchedTurn = watched.runningTurnStartedAt
+          if (watched.view) sessionListStore.adoptReadState(selectedServerId, resumedSessionId, watched.view)
           if (watched.execution) this.workspace.sessions.adoptExecution(selectedServerId, resumedSessionId, watched.execution)
           this.workspace.applyRuntimeAttach(tabId, watched.runtime)
           const opened = this.workspace.sessionFor(tabId)

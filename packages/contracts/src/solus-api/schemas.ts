@@ -165,6 +165,11 @@ export const workspaceSessionViewSchema = z.object({
   snoozedUntil: datetime.nullable(),
   snoozeNote: z.string().max(1000).nullable(),
   viewedAt: datetime.optional(),
+  readState: z.object({
+    unread: z.enum(['finished', 'failed', 'marked']).nullable(),
+    turnId: z.string().nullable(),
+    revision: z.int().nonnegative(),
+  }).optional(),
 }).meta({ description: 'The place of the session in the caller’s list. Other people do not see it.' })
 export type WorkspaceSessionView = z.infer<typeof workspaceSessionViewSchema>
 

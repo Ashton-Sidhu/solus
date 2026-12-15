@@ -544,7 +544,7 @@
   }
 
   function navigateAfterLifecycleMove(next: SidebarSession | null) {
-    if (next) void sidebarStore.selectTask(next);
+    if (next) void sidebarStore.openRow(next);
     else newSession();
     onSessionSelect?.();
   }
@@ -571,6 +571,7 @@
   }
 
   function setGroupOpen(task: SidebarSession, isOpen: boolean) {
+    if (isOpen && !groupOpen(task)) sidebarStore.acknowledgeRow(task, "expand");
     if (search.needle) search.overrides.set(task.id, isOpen);
     else sidebarStore.setNestedOpen(task, isOpen);
   }
@@ -732,7 +733,7 @@
     {prChoices}
     layout={rowLayout}
     actions={hoverActions}
-    onCommand={(id) => void runSidebarRowCommand(session, task, id)}
+    onCommand={(id) => void runSidebarRowCommand(session, sidebarStore, task, id)}
     onPath={sidebarStore.onScreenRowId === task.id}
     bulkSelected={selectedTaskIds.has(task.id)}
     sessions={sidebarStore.sessionsFor(task)}

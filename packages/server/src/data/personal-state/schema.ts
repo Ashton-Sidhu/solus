@@ -1,4 +1,4 @@
-import { bigint, defineTable, text } from '../../db/schema/define-table'
+import { bigint, defineTable, integer, text } from '../../db/schema/define-table'
 
 export const personalResourceState = defineTable('personal_resource_state', {
   organization_id: text({ notNull: true, default: 'local' }),
@@ -10,6 +10,7 @@ export const personalResourceState = defineTable('personal_resource_state', {
   snoozed_until: bigint(),
   snooze_note: text(),
   viewed_at: bigint(),
+  read_revision: integer({ notNull: true, default: 0 }),
   pinned_at: bigint(),
   pin_order_key: text(),
   active_order_key: text(),

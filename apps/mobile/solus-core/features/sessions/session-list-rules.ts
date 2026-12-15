@@ -9,20 +9,13 @@ export function activityAtOf(row: SessionRow): number {
   return row.placement.completedAt ?? row.record.lastActivityAt
 }
 
-export function hasUnseenCompletion(row: SessionRow): boolean {
-  const completedAt = row.placement.completedAt
-  if (completedAt === null) return false
-  return row.viewedAt === null ? row.turn !== 'failed' : completedAt > row.viewedAt
-}
-
 export function shownStatusOf(row: SessionRow): SessionListStatus {
   if (row.status !== 'failed' || row.turn !== 'failed') return row.status
-  const completedAt = row.placement.completedAt
-  return row.viewedAt !== null && completedAt !== null && completedAt <= row.viewedAt ? 'ready' : 'failed'
+  return row.view?.readState?.unread === 'failed' ? 'failed' : 'ready'
 }
 
 export function isUnread(row: SessionRow): boolean {
-  return shownStatusOf(row) === 'ready' && (row.isMarkedUnread || hasUnseenCompletion(row))
+  return shownStatusOf(row) === 'ready' && !!row.view?.readState?.unread
 }
 
 export function canSnooze(row: SessionRow): boolean {
@@ -35,7 +28,7 @@ export function wokeAtOf(row: SessionRow, now: number): number | null {
   const wokeAt = hasRaisedHand
     ? row.turn === 'failed' ? completedAt : row.turn === 'none' ? null : row.record.lastActivityAt
     : snoozedUntil <= now ? snoozedUntil : null
-  return wokeAt !== null && (row.viewedAt === null || row.viewedAt < wokeAt) ? wokeAt : null
+  return wokeAt !== null && (row.view?.viewedAt ?? 0) < wokeAt ? wokeAt : null
 }
 
 export function dotMarkOf(row: SessionRow, status: SessionListStatus): DotMarkName | null {

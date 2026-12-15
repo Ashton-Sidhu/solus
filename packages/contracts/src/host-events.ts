@@ -65,7 +65,7 @@ export interface HostEventMap {
   'session.forkCreated': { sessionId: string }
   'session.titleChanged': SessionTitleChangedEvent
   'session.headChanged': SessionHeadChanged
-  'session.readStateChanged': { sessionId: string; viewedAt: number | null }
+  'session.readStateChanged': { sessionId: string; view: SessionView }
   'session.suggestionsChanged': { sessionId: string }
   'session.pullRequestsChanged': { sessionId: string }
   'session.issuesChanged': { sessionId: string }
@@ -204,7 +204,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'exchange.updated': { owner: 'sessions', category: 'targeted', recovery: 'reload', description: 'Where an exchange to a session of this host stands, for the host of its sender; `readSessionExchanges` reads it again.' },
   'session.statusChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A provider session changed live status.' },
   'session.activityChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'What the agent does now inside a running turn changed.' },
-  'session.readStateChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A session was read or returned to unread on some client.' },
+  'session.readStateChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'The host updated the reader’s view of a session result.' },
   'session.suggestionsChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A suggestion on a session was made, sent, dismissed, or withdrawn.' },
   'setup.statusChanged': { owner: 'setup', category: 'targeted', recovery: 'reset', description: 'A host setup step changed status.' },
   'setup.logAppended': { owner: 'setup', category: 'stream', recovery: 'reset', description: 'A host setup step appended output.' },

@@ -102,7 +102,6 @@ export function createAppCore(shell: ClientShellContext): AppCore {
   }, () => serversStore.activeOrganizationId, (serverId) => serversStore.readinessFor(serverId).readiness)
   sessionListStore.restoreCached()
   sessionSidebarStore.restoreCachedPins()
-  session.trackVisibleConversations()
   trackBranchReviewGuides(session, sessionEnvironmentStore)
   session.onTabClosing = (tabId) => sessionSidebarStore.releaseTab(tabId)
   statusBar.bind(session)

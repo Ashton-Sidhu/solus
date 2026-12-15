@@ -1,7 +1,7 @@
 import type { SolusApp } from "@solus-mobile/app/solus-app";
 import { threadTitle } from "@solus-mobile/features/threads/threadListV2";
 import { deliveryFor } from "@solus/client-core/notifications/announcer";
-import type { SessionView } from "@solus/contracts/session-state";
+import { withLatestSessionRead, type SessionView } from "@solus/contracts/session-state";
 import type { AttentionEntry, AttentionKind } from "@solus/contracts/attention-types";
 import { subjectKey, type NotificationKind } from "@solus/contracts/notifications";
 import * as Notifications from "expo-notifications";
@@ -41,10 +41,10 @@ function skipResultAlert(
   savedView: SessionView | null | undefined,
 ): boolean {
   if (entry.kind !== "finished" && entry.kind !== "failed") return false;
-  const view = facts.views.get(key) ?? savedView;
+  const current = facts.views.get(key);
+  const view = current ? withLatestSessionRead(current, savedView) : savedView;
   if (entry.kind === "finished" && (view?.snoozedUntil ?? 0) > entry.since) return true;
-  const viewedAt = facts.viewedAt?.get(key);
-  return (viewedAt === undefined ? view?.viewedAt ?? 0 : viewedAt ?? 0) >= entry.since;
+  return (view?.viewedAt ?? 0) >= entry.since;
 }
 
 export function installSolusAgentAlerts(app: AgentAlertSource): () => void {

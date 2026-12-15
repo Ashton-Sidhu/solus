@@ -136,7 +136,7 @@
     onClose();
     if (!targetSessionId || !targetServerId) return;
     try {
-      await session.metadata.markSessionUnread(targetServerId, targetSessionId);
+      await sessionListStore.reportReadAction(targetServerId, targetSessionId, { kind: "unread" });
     } catch (error) {
       toasts.error("Couldn't mark session unread", {
         description: error instanceof Error ? error.message : String(error),
@@ -234,6 +234,7 @@
   function openInSplit() {
     const targetTabId = tabId;
     const openTargetInSplit = onOpenInSplit;
+    if (unreadServerId && unreadSessionId) sidebarStore.acknowledgeSession(unreadServerId, unreadSessionId);
     onClose();
     if (openTargetInSplit) openTargetInSplit();
     else if (targetTabId) session.openTabAsSurface(targetTabId);

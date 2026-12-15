@@ -5,6 +5,7 @@ import { governedInstance, instanceRuntime } from '../../execution/seats/provide
 import { resolveProjectRoot } from '../../project-config/project-config'
 import { isInsideRoot, realPathOf } from '../../paths'
 import { memberFolderFor } from '../../host/member-folders'
+import { SessionViewer } from '../../data/sessions/session-states'
 import { readSessionExecution } from '../../data/sessions/session-executions'
 import { NOT_CONNECTED_REASON, agentForProject } from '@solus/contracts/provider-instance-models'
 import { privateProviderInstances } from '../../execution/seats/provider-instances'
@@ -46,7 +47,7 @@ import type { ShareManager } from '../../sharing/share-manager'
 import type { ClientEventRegistry } from '../events/client-event-registry'
 import { mayAnswerFor } from '../../execution/sessions/turn-organization'
 import { isOrganizationSpace, organizationForNew, recordScopeOf, type Principal } from '../../admission/principal'
-import type { Actor } from '../../admission/actor'
+import { ownerKeyOf, type Actor } from '../../admission/actor'
 import { RequestNotAnswerableError } from '../../execution/sessions/pending-input'
 import { chatFolderFor, chatHomeFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
 import { actingPreferences } from '../../execution/person-settings'
@@ -423,7 +424,9 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const workspace = movedWorkspace?.cwd
       ? { cwd: movedWorkspace.cwd, projectRoot: movedWorkspace.projectRoot }
       : undefined
-    return { ...watched, ...sessionState, ...(workspace && { workspace }), ...(execution && { execution }), ...(continuation && { continuation }) }
+    const personKey = ownerKeyOf(handlerCtx.actor)
+    const view = personKey ? await new SessionViewer(sessionId, personKey).view(execution) : undefined
+    return { ...watched, ...sessionState, view, ...(workspace && { workspace }), ...(execution && { execution }), ...(continuation && { continuation }) }
   })
 
   server.register('unwatchSession', (args, handlerCtx) => {

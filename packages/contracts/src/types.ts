@@ -827,7 +827,6 @@ export interface SessionSpec {
 export interface Tab {
   id: string
   sessionId: string
-  hasUnread: boolean
 }
 
 export interface SessionHandoffLineage {
@@ -1664,6 +1663,7 @@ export interface WatchSessionInput {
 }
 
 export interface WatchSessionResult {
+  view?: SessionView
   resumed?: boolean
   execution?: SessionExecution
   runtime?: RuntimeSessionInfo | null

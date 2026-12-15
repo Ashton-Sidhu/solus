@@ -81,7 +81,7 @@
   );
   const recent = $derived(open && !page && !trimmedQuery ? recentSessionCommands(workspace, sidebar) : []);
   const matchingSettings = $derived(open && !page ? settingsSearchCommands(workspace, settingsQuery) : []);
-  const matchingSessions = $derived(sessionQuery ? sessionSearchCommands(workspace, sessionSearch.results, sessionQuery) : []);
+  const matchingSessions = $derived(sessionQuery ? sessionSearchCommands(workspace, sidebar, sessionSearch.results, sessionQuery) : []);
   const shownCommands = $derived(commandsShown(activeCommands, query, page !== null));
   const filtered = $derived([...recent, ...shownCommands.shown, ...matchingSettings, ...matchingSessions]);
   const hiddenMatchCount = $derived(shownCommands.hiddenCount);

@@ -102,6 +102,7 @@ export function SessionGroup({ row, selectedKey, query }: { row: SessionRow; sel
         accessibilityRole="button"
         accessibilityState={{ expanded }}
         onPress={() => {
+          if (!expanded) listActions.acknowledgeSelection(row, "expand");
           setLimit(SESSION_GROUP_PAGE_SIZE);
           if (query) setOverride({ query, open: !expanded });
           else groups.setOpen(row.key, !expanded);

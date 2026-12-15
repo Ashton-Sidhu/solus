@@ -788,6 +788,7 @@ export class SolusApp {
     const connection = this.connections.connection(hostId)
     if (!connection) return null
     const store = new ConversationStore({ hostId, ...target }, {
+      onSessionView: (sessionId, view) => this.threadList.adoptReadState(hostId, connection, sessionId, view),
       sessionCache: this.sessionCache.forHost(hostId),
       isIOS: this.platform.isIOS,
       hasReplacement: () => this.conversations.has(key),

@@ -8,7 +8,11 @@ On mobile, use the session list menu for pin, snooze, wake, settle, un-settle, a
 
 When you complete the session you are reading, Solus opens the next active session in the list. At the end of the list, Solus goes back to the first active session. If you complete a different session, the current conversation stays open.
 
-When a reply finishes, a check mark appears in the session list. If you are reading the latest reply in the focused conversation, Solus marks it as read and clears the check mark after one second. If you leave before that second ends, the reply stays unread. If you are reading earlier messages, select the down arrow to jump to the end.
+When a reply finishes, a check appears on its session row. Select the session in the sidebar, with a keyboard shortcut, or from search. The server marks that reply as read for you after 0.25 seconds, even if the conversation is still loading. A second selection keeps the first deadline. A newer reply keeps its own check.
+
+Selecting a parent clears its check and its children's completion checks, whether the group is open or closed. Opening the group with its arrow clears only the children's completion checks.
+
+If a reply arrives while you are already in the session, the server clears its check after the latest reply has been visible and focused for 0.25 seconds. If you select **Mark unread**, the session stays unread until you select it again. Your devices get the same read state from the server.
 
 A failure stays visible until you select **Dismiss error** or start another turn. If you are reading earlier messages, select the down arrow to reach the error. An approval request or rate limit stays visible until it ends. Solus skips the completion alert for a snoozed session or a reply you read during the five-second notification delay.
 

@@ -369,7 +369,7 @@ export const RESOURCE_ACTION_OF_METHOD = {
   sessionRepositoryBundle: 'drive.prompt',
   sessionContinuationTargets: 'read.transcript',
   loadPlanContent: 'read.transcript', loadPlanAnnotations: 'read.transcript', getThreadGoal: 'read.transcript',
-  issuesOfSession: 'read.transcript', metricsSessionSummary: 'read.transcript', setSessionReadState: 'read.transcript',
+  issuesOfSession: 'read.transcript', metricsSessionSummary: 'read.transcript', reportSessionReadAction: 'read.transcript',
   togglePinnedSession: 'read.transcript', sessionSuggestions: 'read.transcript',
   sessionAttachmentUrl: 'read.transcript',
   listTurnSnapshots: 'read.diffs', diff: 'read.diffs', diffFileContents: 'read.diffs', diffStats: 'read.diffs', diffStatsBatch: 'read.diffs',
