@@ -63,10 +63,6 @@
 			a: "Use Solus on macOS 12 or later with Apple silicon, Windows, Linux, iPhone, Android or the web. You can also run a standalone server on Linux or an Apple silicon Mac.",
 		},
 		{
-			q: "How can we tell if a pilot is working?",
-			a: "Choose a task your team repeats, such as reviewing a release. Compare review time, rework and cost with and without agents. Use Insights to check which tools the agents used and how much each run cost.",
-		},
-		{
 			q: "What does Solus cost?",
 			a: "Solus is free during the beta. Your model provider’s fees still apply. The source is available under the Business Source License and will switch to Apache 2.0 in 2030.",
 		},
