@@ -134,7 +134,7 @@
             disabled={!!pending}
             onclick={() => (blank = true)}
           >
-            <FilePlus2 size={15} /> Start blank
+            <FilePlus2 size={15} /> Set up manually
           </button>
         </div>
         <div class="flex min-h-[118px] flex-col justify-between gap-2 rounded-2xl bg-card px-3.5 pt-4 pb-3 shadow-[0_0_0_0.5px_var(--hairline-strongest),0_3px_10px_var(--wash-1)] focus-within:ring-1 focus-within:ring-foreground/20">

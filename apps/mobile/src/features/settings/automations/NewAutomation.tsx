@@ -244,7 +244,7 @@ function NewAutomation() {
           hitSlop={8}
           onPress={() => setBlank(true)}
         >
-          <AppText className="font-t3-medium text-foreground">Start blank</AppText>
+          <AppText className="font-t3-medium text-foreground">Set up manually</AppText>
         </Pressable>
       }
     >

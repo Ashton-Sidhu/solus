@@ -18,4 +18,4 @@ Select **New automation** to open the creation pane on desktop and web or the cr
 
 - Describe the task and schedule, then select **Draft with agent**. Open the session to answer questions. When the agent saves a draft, select **Open automation** to review it.
 - Select a template to create a paused automation and open it in the editor. Check its instructions and schedule before you enable it. Computer maintenance runs outside the project folder.
-- Select **Start blank** to write your own instructions in the editor.
+- Select **Set up manually** to enter the instructions and schedule yourself.

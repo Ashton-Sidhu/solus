@@ -483,7 +483,7 @@
             <ListSkeleton plan={[[52, 38, 44, 30]]} identWidth={110} />
           {:else if showEmpty}
             <ListEmpty title="No automations yet">
-              Choose New automation to describe a task, use a template, or start blank.
+              Choose New automation to describe a task, use a template, or set it up manually.
             </ListEmpty>
           {:else if hostItems.length}
             <AutomationViews bind:value={statusFilter} counts={results.counts} />
