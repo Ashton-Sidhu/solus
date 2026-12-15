@@ -23,7 +23,7 @@ import {
 } from "./floating-working-status";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
-import { useSessionAgentsSegment } from "./ThreadAgentsSheet";
+import { useHasSessionAgents } from "./ThreadAgentsSheet";
 import { useSessionResult } from "./use-session-result";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useChildSessionRequests, type ChildSessionRequest } from "./session-requests";
@@ -75,7 +75,7 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
   const goal = useConversationMeta(store, selectGoal);
   const queuedCount = useConversationMeta(store, selectQueueLength);
   const childRequests = useChildSessionRequests(hostId, sessionId);
-  const agents = useSessionAgentsSegment(props.isDraft ? null : store);
+  const hasAgents = useHasSessionAgents(props.isDraft ? null : store);
   const deviceCount = useListened(solus.devices.changes, () =>
     threadDevicePreviews(solus.devices.stateOf(hostId), sessionId).length,
   );
@@ -165,7 +165,7 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
   })();
 
   const shown =
-    status !== null || queuedCount > 0 || agents !== null || deviceCount > 0 || props.browserTabCount > 0;
+    status !== null || queuedCount > 0 || hasAgents || deviceCount > 0 || props.browserTabCount > 0;
   const { onShownChange } = props;
   useLayoutEffect(() => onShownChange(shown), [shown, onShownChange]);
 
@@ -192,7 +192,7 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
       }
       showScrollToEnd={props.showScrollToEnd}
       onScrollToEnd={props.onScrollToEnd}
-      agents={agents}
+      hasAgents={hasAgents}
       onOpenAgents={() => {
         Keyboard.dismiss();
         navigation.navigate("ThreadAgents", { environmentId: hostId, threadId: sessionId });

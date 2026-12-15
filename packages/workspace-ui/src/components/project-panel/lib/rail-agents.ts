@@ -63,7 +63,6 @@ export interface RailAgentRow {
 export interface RailAgentList {
   active: RailAgentRow[]
   previous: RailAgentRow[]
-  detail: string
 }
 
 export interface RailAgentContext {
@@ -266,16 +265,7 @@ export function railAgentList(messages: Message[], now: number, context: RailAge
   const ordered = rows.sort((a, b) => b.startedAt - a.startedAt)
   const active = ordered.filter((row) => row.standing === 'live')
   const previous = ordered.filter((row) => row.standing !== 'live')
-  const failed = previous.filter((row) => row.standing === 'failed').length
-  const done = previous.length - failed
-  return {
-    active,
-    previous,
-    detail:
-      active.length > 0
-        ? `${active.length} running`
-        : [done > 0 ? `${done} done` : '', failed > 0 ? `${failed} failed` : ''].filter(Boolean).join(' · '),
-  }
+  return { active, previous }
 }
 
 export function formatCompactElapsed(ms: number): string {

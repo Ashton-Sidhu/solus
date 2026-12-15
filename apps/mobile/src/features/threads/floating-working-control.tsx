@@ -23,7 +23,6 @@ import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { BrowserPreviewButton } from "../browser/browser-preview-button";
 import { DevicePreviewButton } from "../devices/device-preview-button";
 import type { FloatingStatusAction, FloatingWorkingStatus } from "./floating-working-status";
-import type { SessionAgentsSegment } from "./threadAgentsPresentation";
 import { ShimmeringWorkContent } from "./thread-work-log";
 
 const CONTROL_HEIGHT = 38.5;
@@ -65,7 +64,7 @@ export function FloatingWorkingControl(props: {
   readonly browserPreview: { readonly count: number; readonly onPress: () => void } | null;
   readonly showScrollToEnd: boolean;
   readonly onScrollToEnd: () => void;
-  readonly agents: SessionAgentsSegment | null;
+  readonly hasAgents: boolean;
   readonly onOpenAgents: () => void;
   readonly queuedCount: number;
   readonly onOpenQueue: () => void;
@@ -92,8 +91,7 @@ export function FloatingWorkingControl(props: {
   const hasQueue = props.queuedCount > 0;
   const hasPreview = props.devicePreview !== null || props.browserPreview !== null;
   const [previewWidth, setPreviewWidth] = useState(0);
-  const agents = props.agents;
-  const hasAgents = agents !== null;
+  const { hasAgents } = props;
   const reservedWidth = props.showScrollToEnd ? CONTROL_HEIGHT + 32 : 16;
   const availableLabelWidth = Math.max(
     0,
@@ -254,10 +252,10 @@ export function FloatingWorkingControl(props: {
           ) : null}
         </View>
       ) : null}
-      {agents !== null ? (
+      {hasAgents ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Open agents, {agents}", { agents: agents.accessibilityLabel })}
+          accessibilityLabel={gt("Open agents")}
           accessibilityHint={gt("Opens this turn's subagents")}
           onPress={props.onOpenAgents}
           onLayout={(event) => setAgentsWidth(settleWidth(event.nativeEvent.layout.width))}
@@ -265,8 +263,8 @@ export function FloatingWorkingControl(props: {
         >
           {hasStatus || hasPreview ? <View className="absolute left-0 h-4 w-px bg-border" /> : null}
           <SymbolView name="person.2" size={13} tintColorClassName="accent-foreground" />
-          <Text className="font-t3-medium text-xs tabular-nums" numberOfLines={1}>
-            {agents.label}
+          <Text className="font-t3-medium text-xs" numberOfLines={1}>
+            {gt("Agents")}
           </Text>
         </Pressable>
       ) : null}

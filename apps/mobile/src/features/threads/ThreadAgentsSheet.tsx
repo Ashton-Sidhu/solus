@@ -4,7 +4,7 @@ import { useConversationMeta } from "@solus-mobile/features/conversation/feed/us
 import { useTranscriptItem } from "@solus-mobile/features/threads/use-transcript-items";
 import { Listeners } from "@solus-mobile/lib/listeners";
 import * as Haptics from "expo-haptics";
-import { T, useGT, useMessages } from "gt-react-native";
+import { T, useGT } from "gt-react-native";
 import { memo, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,9 +19,7 @@ import { WorkAgentLine } from "./rows/work-agent-line";
 import { SubagentStopButton } from "./SubagentStopButton";
 import {
   sameTurnAgents,
-  sessionAgentsSegment,
   sessionTurnAgents,
-  type SessionAgentsSegment,
   type SessionTurnAgents,
 } from "./threadAgentsPresentation";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
@@ -33,25 +31,11 @@ const quiet = new Listeners();
 const NO_AGENTS: readonly string[] = [];
 const selectProvider = (meta: ConversationMeta) => meta.run.provider;
 
-export function useSessionAgentsSegment(
-  store: ConversationStore | null,
-): SessionAgentsSegment | null {
-  const m = useMessages();
-  const held = useRef<SessionAgentsSegment | null>(null);
-  const read = useCallback(() => {
-    const next = store ? sessionAgentsSegment(sessionTurnAgents(store.controller.model), m) : null;
-    const last = held.current;
-    if (
-      last === next ||
-      (last !== null &&
-        next !== null &&
-        last.label === next.label &&
-        last.accessibilityLabel === next.accessibilityLabel)
-    )
-      return last;
-    held.current = next;
-    return next;
-  }, [store, m]);
+export function useHasSessionAgents(store: ConversationStore | null): boolean {
+  const read = useCallback(
+    () => store !== null && sessionTurnAgents(store.controller.model)?.showsSegment === true,
+    [store],
+  );
   return useSyncExternalStore(store?.meta.subscribe ?? quiet.subscribe, read, read);
 }
 

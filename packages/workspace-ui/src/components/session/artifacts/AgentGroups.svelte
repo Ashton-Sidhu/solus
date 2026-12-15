@@ -83,7 +83,7 @@
       class="flex h-7 w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 overflow-hidden rounded-md border-0 bg-transparent px-2 text-xs text-muted-foreground transition-colors duration-(--duration-base) ease-(--ease-premium) hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--solus-accent-border-medium) pointer-coarse:h-11"
       onclick={() => toggle(group.key)}
     >
-      <span class="truncate">{group.label} · <span class="tabular-nums">{group.rows.length}</span></span>
+      <span class="truncate">{group.label}</span>
       <CaretIcon size={12} class="shrink-0 transition-transform duration-(--duration-base) ease-(--ease-premium) motion-reduce:transition-none {open ? '' : '-rotate-90'}" />
     </button>
     {#if open}

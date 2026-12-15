@@ -151,7 +151,6 @@
   const treeChanges = $derived(changesOfKind(overview.changes, changeKind));
   const changesTree = $derived(changeTree(treeChanges, overview.fileRepositories));
   const changeTreesOpen = $derived(treeChanges.length <= OPEN_TREE_FILE_LIMIT || overview.query.trim().length > 0);
-  const runningAgents = $derived(desktopLineage ? 0 : overview.agents.filter((row) => row.standing === "live").length);
 
   const showsChanges = $derived(overview.changes.length > 0);
   const showsAgents = $derived.by(() => {
@@ -362,12 +361,7 @@
               />
             {/key}
           {:else if showsAgents}
-            <ArtifactCard icon={AgentsIcon} title="Agents" count={overview.agents.length}>
-              {#snippet summary()}
-                {#if runningAgents > 0}
-                  <span class="shrink-0 text-xs tabular-nums text-(--solus-status-running)">{runningAgents} running</span>
-                {/if}
-              {/snippet}
+            <ArtifactCard icon={AgentsIcon} title="Agents">
               <AgentGroups rows={overview.agents} {serverId} onOpen={openAgent} />
             </ArtifactCard>
           {/if}
