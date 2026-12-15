@@ -27,12 +27,12 @@
 </script>
 
 <figure id="workspace" class="mx-auto w-[94%] max-w-[440px] scroll-mt-6 pb-8 sm:max-w-[1680px]">
-	<div role="group" aria-label="Workspace examples" class="mx-auto mb-4 flex w-fit items-center rounded-full bg-[#eae8e3]/95 p-1 text-[14px] tracking-[-0.02em] ring-1 ring-black/5 sm:mb-6 sm:text-base">
+	<div role="group" aria-label="Workspace examples" class="mb-3 flex w-fit items-center gap-5 rounded-lg bg-[#fdfaf7]/85 px-3 text-sm tracking-[-0.02em] backdrop-blur-sm sm:gap-6">
 		{#each examples as item, index (item.slug)}
 			<button
 				type="button"
 				aria-pressed={active === index}
-				class="min-h-10 cursor-pointer rounded-full px-2.5 whitespace-nowrap text-ink-2 hover:text-ink aria-pressed:bg-white aria-pressed:text-ink aria-pressed:shadow-sm min-[370px]:px-4 sm:px-5"
+				class="min-h-11 cursor-pointer whitespace-nowrap text-ink-2 underline-offset-8 hover:text-ink aria-pressed:text-ink aria-pressed:underline"
 				onclick={() => (active = index)}
 			>
 				{item.label}
