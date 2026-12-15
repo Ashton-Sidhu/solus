@@ -8,6 +8,7 @@ import { useListened } from '@solus-mobile/app/app-context'
 import { solus as app } from '../../../runtime'
 import type { AgentProfileSetOutcome } from '@solus-mobile/features/settings/agent-profile-local'
 import type { AgentProfileHostState } from '@solus-mobile/features/account/account-sync'
+import { INTEGRATION_URL_ERROR } from '@solus/contracts/integration-types'
 import { readServerSource } from '@solus/contracts/integrations/server-source'
 import { useHostConnection } from '@solus-mobile/features/hosts/use-host-api'
 import { errorMessage, isIntegrationUrl, probeRefusal } from '@solus-mobile/features/settings/integrations'
@@ -120,7 +121,7 @@ export function useAgentProfile(initialHostId: string | null = null) {
     if (source.kind === 'invalid') return source.reason
     if (source.kind === 'command') return 'A command runs as code on a host. In the desktop or web app, add it in Settings → Data connectors.'
     const url = source.kind === 'url' ? source.url : ''
-    if (!isIntegrationUrl(url)) return 'Use an HTTPS address, or HTTP on localhost, with no credentials or fragment.'
+    if (!isIntegrationUrl(url)) return INTEGRATION_URL_ERROR
     return await (async () => {
       const probe = await toolApi().integrationProbe({ url: url.trim() })
       const refusal = probeRefusal(probe)

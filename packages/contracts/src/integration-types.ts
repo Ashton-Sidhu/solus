@@ -287,13 +287,14 @@ export function isLoopbackHostname(hostname: string): boolean {
   return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '[::1]' || /^127\.\d+\.\d+\.\d+$/.test(hostname)
 }
 
+export const INTEGRATION_URL_ERROR = 'Use an HTTP or HTTPS address without credentials or a fragment.'
+
 export const integrationUrlSchema = z.string().trim().max(4096).refine((value) => {
   if (/[{}]|%7b|%7d/i.test(value)) return false
   if (!URL.canParse(value)) return false
   const url = new URL(value)
-  const secure = url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHostname(url.hostname))
-  return secure && !url.username && !url.password && !url.hash && !value.includes('#')
-}, 'Use an HTTPS address, or HTTP on localhost, with no credentials or fragment')
+  return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password && !url.hash && !value.includes('#')
+}, INTEGRATION_URL_ERROR)
 
 const integrationNameSchema = z.string().trim().min(1).max(200)
 

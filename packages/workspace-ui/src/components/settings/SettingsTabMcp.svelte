@@ -760,7 +760,7 @@
         class="rounded-xl border border-dashed border-border p-6 text-center text-workspace-chrome text-muted-foreground"
       >
         {catalog.query.trim()
-          ? `Nothing in the catalog matches “${catalog.query.trim()}”. Paste the server’s https:// address to connect it.`
+          ? `Nothing in the catalog matches “${catalog.query.trim()}”. Paste the server URL to connect it.`
           : "No server in the catalog is in this category yet."}
       </p>
     {:else}
@@ -815,7 +815,7 @@
         <Input
           bind:ref={searchEl}
           bind:value={() => catalog.query, (value) => catalog.setQuery(value)}
-          placeholder="Search MCP servers, or paste an https:// address"
+          placeholder="Search MCP servers, or paste a server URL"
           aria-label="Search MCP servers"
           disabled={isOffline}
           onkeydown={onSearchKeydown}

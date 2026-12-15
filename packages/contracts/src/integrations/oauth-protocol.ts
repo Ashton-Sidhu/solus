@@ -132,8 +132,8 @@ function isLoopback(hostname: string): boolean {
 function endpoint(value: string): URL {
   if (!URL.canParse(value)) throw new OAuthSignInError('The server published a sign-in address Solus cannot read.')
   const url = new URL(value)
-  if (url.protocol === 'https:' || (url.protocol === 'http:' && isLoopback(url.hostname))) return url
-  throw new OAuthSignInError('The server published a sign-in address that is not HTTPS.')
+  if (url.protocol === 'https:' || url.protocol === 'http:') return url
+  throw new OAuthSignInError('The sign-in address must use HTTP or HTTPS.')
 }
 
 function issuerLocations(issuer: URL): URL[] {

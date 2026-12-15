@@ -1,5 +1,5 @@
 import { Client, SdkHttpError, StreamableHTTPClientTransport, type Transport } from '@modelcontextprotocol/client'
-import { integrationUrlSchema, type FoundTransport, type IntegrationToolSummary } from '@solus/contracts/integration-types'
+import { INTEGRATION_URL_ERROR, integrationUrlSchema, type FoundTransport, type IntegrationToolSummary } from '@solus/contracts/integration-types'
 import { cancellableFetch } from '../cancellable-fetch'
 import { toolSummary } from '../integration-tools'
 import { stdioTransport } from '../stdio-process'
@@ -25,7 +25,7 @@ export async function testFoundServer(transport: FoundTransport, secrets: EntryS
   if (transport.kind === 'sse') throw new Error('It uses the HTTP+SSE transport, which MCP deprecated.')
   const resolved = references.length ? await resolveHostCredentials(references, env) : null
   const values = new Map([...secrets.env, ...(resolved?.values.map(({ name, value }) => [name, value] as const) ?? [])])
-  if (transport.kind === 'http' && resolved && !integrationUrlSchema.safeParse(transport.url).success) throw new Error('Use an HTTPS address or HTTP on localhost for host environment references.')
+  if (transport.kind === 'http' && resolved && !integrationUrlSchema.safeParse(transport.url).success) throw new Error(INTEGRATION_URL_ERROR)
   if (transport.kind === 'stdio') {
     const missing = transport.envNames.filter((name) => !values.has(name))
     if (missing.length) throw new Error(`The file gives no value for ${missing.join(', ')}. Add the server to give the values.`)

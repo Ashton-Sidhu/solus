@@ -62,19 +62,10 @@ export function isIntegrationUrl(input: string): boolean {
   if (value.length === 0 || value.length > 4096) return false
   if (/[{}]|%7b|%7d/i.test(value)) return false
   if (/[\s#]/.test(value)) return false
-  const match = /^(https?):\/\/([^/?]*)([/?].*)?$/i.exec(value)
-  if (!match) return false
-  const authority = match[2]!
-  if (authority.includes('@')) return false
-  const host = /^(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:\d{1,5})?$/i.exec(authority)?.[1]
-  if (!host) return false
-  return match[1]!.toLowerCase() === 'https' || isLoopbackHost(host.toLowerCase())
+  const authority = /^https?:\/\/([^/?]*)/i.exec(value)?.[1]
+  if (!authority || authority.includes('@')) return false
+  return /^(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*)(:\d{1,5})?$/i.test(authority)
 }
-
-function isLoopbackHost(host: string): boolean {
-  return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127\.\d+\.\d+\.\d+$/.test(host)
-}
-
 
 export function urlHost(url: string): string {
   if (solusServerIdOf(url)) return 'Built by Solus'

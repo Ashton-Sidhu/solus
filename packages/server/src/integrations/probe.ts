@@ -218,9 +218,8 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
   const endpoint = new URL(url)
 
   const send = async (target: URL, init: RequestInit): Promise<Response> => {
-    const loopback = isLoopbackHostname(target.hostname)
-    if (loopback && !options.allowLoopback) throw new ProbeRequestFailed('refused')
-    if (target.protocol !== 'https:' && !(loopback && target.protocol === 'http:')) throw new ProbeRequestFailed('refused')
+    if (target.protocol !== 'https:' && target.protocol !== 'http:') throw new ProbeRequestFailed('refused')
+    if (!options.allowLoopback && isLoopbackHostname(target.hostname)) throw new ProbeRequestFailed('refused')
     try {
       return await fetch(target, { ...init, redirect: 'manual', signal })
     } catch {

@@ -127,7 +127,7 @@ export function AgentProfileSettings() {
       <SettingsSection title="Add a data connection">
         <AppTextInput
           accessibilityLabel="Server address or config"
-          placeholder="https:// or the JSON from a setup page"
+          placeholder="Server URL or JSON from a setup page"
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"

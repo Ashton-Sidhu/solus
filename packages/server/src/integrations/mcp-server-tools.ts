@@ -265,7 +265,7 @@ const updateFields = {
   server: z.object({
     enabled: z.boolean().optional().describe('`project` or `folder` scope only: on or off there.'),
     move_to: scopeField.optional().describe('Alone: move the server from `scope` to this scope; `project` or `path` names a new place.'),
-    url: z.string().optional().describe('HTTPS, or HTTP on localhost.'),
+    url: z.string().optional().describe('HTTP or HTTPS address of the MCP server.'),
     auth: z.enum(['automatic', 'oauth', 'bearer', 'none']).optional(),
     header_names: z.array(z.string()).optional(),
     command: z.string().optional().describe('Host admins only. Solus does not start it; the user does.'),

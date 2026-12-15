@@ -341,7 +341,7 @@
           <p
             class="m-0 px-2.5 py-2 text-chrome-dense text-pretty text-muted-foreground"
           >
-            Nothing matches. Paste an https:// address, or a command such as npx
+            Nothing matches. Paste a server URL or a command such as npx
             -y @acme/mcp.
           </p>
         {/if}
