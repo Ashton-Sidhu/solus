@@ -171,6 +171,7 @@
     {/if}
 
     <div
+      data-draft-composer
       class={cn(
         "relative w-full",
         showsMark && "isolate",

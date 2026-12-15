@@ -13,28 +13,43 @@ export function tourLayout(bounds: TourRect, target: TourRect | null, card: Pick
     top: Math.max(bounds.top, Math.min(top, bottom - card.height)),
   })
   const centered = place(bounds.left + (bounds.width - card.width) / 2, bounds.top + (bounds.height - card.height) / 2)
-  if (!target || target.width <= 0 || target.height <= 0) return { spot: null, card: centered }
+  const fallback = { spot: null, card: centered, pointer: null }
+  if (!target || target.width <= 0 || target.height <= 0) return fallback
 
-  const gap = 16
+  const gap = 18
   const spot = { ...target }
-  const middleX = spot.left + (spot.width - card.width) / 2
-  const middleY = spot.top + (spot.height - card.height) / 2
+  const centerX = spot.left + spot.width / 2
+  const centerY = spot.top + Math.min(spot.height / 2, 160)
   const after = spot.left + spot.width + gap
   const before = spot.left - gap - card.width
   const below = spot.top + spot.height + gap
   const above = spot.top - gap - card.height
+  const inset = (offset: number, size: number) => Math.max(20, Math.min(offset, size - 20))
 
-  if (after + card.width <= right) return { spot, card: place(after, middleY) }
-  if (before >= bounds.left) return { spot, card: place(before, middleY) }
-  if (below + card.height <= bottom) return { spot, card: place(middleX, below) }
-  if (above >= bounds.top) return { spot, card: place(middleX, above) }
-
-  if (middleY <= centered.top) {
-    spot.height = Math.min(spot.height, bottom - card.height - gap - spot.top)
-    return { spot: spot.height > 0 ? spot : null, card: place(middleX, bottom - card.height) }
+  function vertical(top: number, isBelow: boolean) {
+    const position = place(centerX - card.width / 2, top)
+    const pointer = { left: inset(centerX - position.left, card.width), top: isBelow ? 0 : card.height }
+    return { spot, card: position, pointer }
   }
-  const clipped = Math.max(0, bounds.top + card.height + gap - spot.top)
+
+  const fitsBelow = below + card.height <= bottom
+  const fitsAbove = above >= bounds.top
+  if (spot.width >= card.width && (fitsBelow || fitsAbove)) return vertical(fitsBelow ? below : above, fitsBelow)
+
+  const fitsRight = after + card.width <= right
+  if (fitsRight || before >= bounds.left) {
+    const position = place(fitsRight ? after : before, centerY - card.height / 2)
+    const pointer = { left: fitsRight ? 0 : card.width, top: inset(centerY - position.top, card.height) }
+    return { spot, card: position, pointer }
+  }
+  if (fitsBelow || fitsAbove) return vertical(fitsBelow ? below : above, fitsBelow)
+
+  if (spot.top + spot.height / 2 <= bounds.top + bounds.height / 2) {
+    spot.height = bottom - card.height - gap - spot.top
+    return spot.height > 0 ? vertical(bottom - card.height, true) : fallback
+  }
+  const clipped = bounds.top + card.height + gap - spot.top
   spot.top += clipped
   spot.height -= clipped
-  return { spot: spot.height > 0 ? spot : null, card: place(middleX, bounds.top) }
+  return spot.height > 0 ? vertical(bounds.top, false) : fallback
 }

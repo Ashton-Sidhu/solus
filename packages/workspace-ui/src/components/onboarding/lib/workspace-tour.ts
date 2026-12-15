@@ -2,51 +2,51 @@ import type { TourRect } from '@solus/client-core/tour-layout'
 import { frameChrome } from '../../layout/frame-chrome.store.svelte'
 import { isSidebarDrawer } from '../../layout/lib/workspace-body'
 
-const places = 'nav[aria-label="Places"]'
+const places = '[data-slot="session-sidebar"] nav[aria-label="Places"]'
 const sessions = '[data-sidebar-motion-layer]'
 const panelButton = '[data-composer-column] [aria-label="Expand project panel"]'
 
 const tourSteps = [
   {
     id: 'prompt',
-    title: 'Write your first prompt',
-    body: 'Tell the agent what you want to do. For example, “Explain how this project works.” Select Send to start a session.',
-    target: '[data-composer-column] [data-composer-surface]',
+    title: 'Start with a question',
+    body: 'Type a prompt here and send it to start a session. Try “How does this project work?”',
+    target: '[data-composer-column] [data-draft-composer], [data-composer-column] [data-composer-surface]',
   },
   {
     id: 'projects',
     title: 'Add a project',
-    body: 'Open Projects and select New project. Choose the folders that the agent can work in.',
+    body: 'Open Projects, then choose New project. Pick the folders you want to work in.',
     target: `${places} [aria-label="Projects"]`,
   },
   {
     id: 'sessions',
-    title: 'Return to a session',
-    body: 'Open Sessions in the sidebar. Select a conversation to continue it, or use Search to find an older one.',
+    title: 'Pick up where you left off',
+    body: 'Each conversation is a session. Open one here or use Search to find it.',
     target: sessions,
   },
   {
     id: 'complete',
     title: 'Mark a session done',
-    body: 'Point to a session and select the check mark, or open its menu and choose Mark Done. Open Completed to find it again.',
+    body: 'Hover over a session and select the check mark. You can find it again in Completed.',
     target: sessions,
   },
   {
     id: 'expand',
     title: 'Open the project panel',
-    body: 'Select this button at the top of a session to see where the agent is working.',
+    body: 'Use this button to see where your agent is working.',
     target: panelButton,
   },
   {
     id: 'context',
-    title: 'Check the session context',
-    body: 'The project panel shows the host and working folder for this session. If you use Git, check the branch and changes here.',
+    title: 'Your session at a glance',
+    body: 'Check the host and folder here. If you use Git, you can also see the branch and changes.',
     target: '[data-slot="project-panel"][aria-hidden="false"]',
   },
   {
     id: 'sidebar',
-    title: 'Find your work in the sidebar',
-    body: 'Open Workspace for saved documents and plans. Use the other icons to find projects, automations, pull requests and issues.',
+    title: 'Find your work',
+    body: 'Open Workspace for saved plans and documents. The sidebar also has your projects, issues and pull requests.',
     target: places,
   },
 ] as const
@@ -71,9 +71,9 @@ export function availableTourSteps() {
   })
 }
 
-function highlight(step: TourStep, element: HTMLElement): TourRect {
+function highlight(step: TourStep, element: HTMLElement, example: boolean): TourRect {
   const rect = element.getBoundingClientRect()
-  const padding = 5
+  const padding = step.id === 'prompt' ? 7 : 4
   const left = Math.max(3, rect.left - padding)
   const top = Math.max(3, rect.top - padding)
   const right = Math.min(window.innerWidth - 3, rect.right + padding)
@@ -81,12 +81,13 @@ function highlight(step: TourStep, element: HTMLElement): TourRect {
   if (step.id === 'sessions' || step.id === 'complete') {
     const search = visibleTarget('[aria-label="Search sidebar sessions"]')
     const start = step.id === 'sessions' && search ? search.getBoundingClientRect().top - padding : top
-    return { left, top: start, width: right - left, height: Math.min(bottom - start, step.id === 'complete' ? 48 : 220) }
+    const rows = step.id === 'sessions' && !example ? 156 : 52
+    return { left, top: start, width: right - left, height: Math.min(bottom, top + rows) - start }
   }
   return { left, top, width: right - left, height: bottom - top }
 }
 
-export function followTourTarget(step: TourStep, update: (rect: TourRect | null, waitingForHost: boolean) => void) {
+export function followTourTarget(step: TourStep, update: (rect: TourRect | null, waitingForHost: boolean, example: boolean) => void) {
   const needsList = step.id === 'sessions' || step.id === 'complete'
   let openedDrawer = false
   let target: HTMLElement | null = null
@@ -113,12 +114,14 @@ export function followTourTarget(step: TourStep, update: (rect: TourRect | null,
       target = next
       if (target) resize.observe(target)
     }
-    if (target) mounts.disconnect()
-    else mounts.observe(workspace, { childList: true, subtree: true })
+    mounts.disconnect()
+    if (!target) mounts.observe(workspace, { childList: true, subtree: true })
+    else if (step.id === 'sessions') mounts.observe(target, { childList: true, subtree: true })
     const hostGate = step.id === 'prompt' && !target ? visibleTarget('[data-connect-host]') : null
     const sidebarButton = needsList && !target ? visibleTarget('[aria-label="Expand sidebar"]') : null
     const anchor = target ?? hostGate ?? sidebarButton
-    update(anchor ? highlight(step, anchor) : null, !!hostGate)
+    const example = needsList && !!target && (step.id === 'complete' || !target.querySelector('[data-sidebar-row-key]'))
+    update(anchor ? highlight(step, anchor, example) : null, !!hostGate, example)
   }
 
   if (step.id === 'context') frameChrome.previewProjectPanel = true

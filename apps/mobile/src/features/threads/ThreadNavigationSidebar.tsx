@@ -154,6 +154,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const listAnchor = useRef<ViewInstance>(null);
   const tour = (
     <SessionListTour
+      emptyList={listItems.length === 0}
       anchor={listAnchor}
       hosts={hostsSummary}
       visible={props.visible}

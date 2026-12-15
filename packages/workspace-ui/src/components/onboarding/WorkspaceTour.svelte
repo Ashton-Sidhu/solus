@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { ArrowRight, Check, X } from "@lucide/svelte";
+  import { ArrowRight, Check, ChevronLeft, X } from "@lucide/svelte";
   import { tourLayout, type TourRect } from "@solus/client-core/tour-layout";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Button } from "../ui/button";
@@ -18,6 +18,8 @@
   let cardWidth = $state(0);
   let cardHeight = $state(0);
   let waitingForHost = $state(false);
+  let showExample = $state(false);
+  let measured = $state(false);
   let target = $state.raw<TourRect | null>(null);
   const layout = $derived(tourLayout(
     { left: 12, top: 12, width: width - 24, height: height - 24 },
@@ -31,9 +33,10 @@
   });
 
   $effect(() => {
-    target = null;
-    waitingForHost = false;
-    return followTourTarget(step, (rect, waiting) => {
+    measured = false;
+    return followTourTarget(step, (rect, waiting, example) => {
+      measured = true;
+      showExample = example;
       target = rect;
       waitingForHost = waiting;
     });
@@ -77,70 +80,129 @@
 >
   {#if layout.spot}
     {@const spot = layout.spot}
-    <div
-      aria-hidden="true"
-      class="absolute rounded-xl ring-2 ring-white/90 shadow-[0_0_0_200vmax_rgb(0_0_0/0.62)]"
-      style:left="{spot.left}px"
-      style:top="{spot.top}px"
-      style:width="{spot.width}px"
-      style:height="{spot.height}px"
-    >
-      {#if step.id === "complete" && spot.width > 72}
-        <div class="flex h-full items-center gap-2 rounded-xl bg-popover px-2.5 text-workspace-chrome">
-          <span class="min-w-0 flex-1 truncate">Example session</span>
-          <span class="grid size-6 place-items-center rounded-md bg-primary text-primary-foreground">
-            <Check size={15} strokeWidth={2.5} />
-          </span>
-        </div>
-      {/if}
-    </div>
+    {#key step.target}
+      <div
+        aria-hidden="true"
+        class="spotlight absolute overflow-hidden {step.id === 'prompt' ? 'rounded-[22px]' : 'rounded-xl'} {step.id === 'sessions' || step.id === 'complete' ? 'transition-[top,height] duration-200 ease-out motion-reduce:transition-none' : ''}"
+        style:left="{spot.left}px"
+        style:top="{spot.top}px"
+        style:width="{spot.width}px"
+        style:height="{spot.height}px"
+      >
+        {#if showExample && spot.width > 96}
+          <div class="absolute inset-x-0 bottom-0 flex h-13 items-center gap-2 bg-sidebar px-2.5 text-workspace-chrome">
+            <div class="min-w-0 flex-1">
+              <div class="truncate font-medium">Project tour</div>
+              <div class="truncate text-chrome-dense text-muted-foreground">Example session</div>
+            </div>
+            {#if step.id === "complete"}
+              <span class="grid size-6 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 duration-200">
+                <Check size={15} strokeWidth={2.5} />
+              </span>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/key}
   {:else}
-    <div class="absolute inset-0 bg-black/60" aria-hidden="true"></div>
+    <div class="absolute inset-0 bg-(--tour-dim)" aria-hidden="true"></div>
   {/if}
 
-  <div
-    bind:offsetWidth={cardWidth}
-    bind:offsetHeight={cardHeight}
-    class="absolute max-h-[calc(100%-1.5rem)] w-[min(22rem,calc(100%-1.5rem))] overflow-auto rounded-2xl border border-border bg-popover p-4 text-workspace-chrome shadow-2xl"
-    style:left="{layout.card.left}px"
-    style:top="{layout.card.top}px"
-    class:opacity-0={!cardWidth || !cardHeight}
-  >
-    <div class="flex items-center justify-between">
-      <div class="flex items-center gap-2.5 text-xs text-muted-foreground">
-        <span class="flex gap-1" aria-hidden="true">
-          {#each steps as item, i (item.id)}
-            <span class="h-1.5 rounded-full {i === index ? 'w-4 bg-primary' : i < index ? 'w-1.5 bg-primary/60' : 'w-1.5 bg-muted-foreground/25'}"></span>
-          {/each}
-        </span>
-        {index + 1} of {steps.length}
-      </div>
-      <Button variant="ghost" class="-mr-2 gap-1 text-muted-foreground pointer-coarse:min-h-11" onclick={finish}>
-        Exit tour <X />
-      </Button>
-    </div>
-    <div aria-live="polite" aria-atomic="true">
-      <h2 id="tour-title" class="mt-2 text-lg font-semibold tracking-tight">{step.title}</h2>
-      <p id="tour-body" class="mt-1.5 text-sm leading-5 text-muted-foreground">
-        {#if waitingForHost}
-          Connect a host here. When it is ready, type your prompt in the box that appears and select Send.
-        {:else}
-          {step.body}
+  <div aria-live="polite" aria-atomic="true">
+    {#key step.id}
+      <div
+        class="absolute w-[min(21rem,calc(100%-1.5rem))] rounded-2xl bg-popover text-workspace-chrome shadow-[0_3px_8px_rgb(0_0_0/0.08),0_16px_48px_-12px_rgb(0_0_0/0.30)] dark:ring-1 dark:ring-white/10"
+        class:tip={measured && cardWidth && cardHeight}
+        class:opacity-0={!measured || !cardWidth || !cardHeight}
+        style:left="{layout.card.left}px"
+        style:top="{layout.card.top}px"
+        style:transform-origin={layout.pointer ? `${layout.pointer.left}px ${layout.pointer.top}px` : "center"}
+      >
+        {#if layout.pointer}
+          <span
+            class="absolute size-3.5 -translate-1/2 rotate-45 rounded-[3px] bg-popover"
+            style:left="{layout.pointer.left}px"
+            style:top="{layout.pointer.top}px"
+            aria-hidden="true"
+          ></span>
         {/if}
-      </p>
-    </div>
-    <div class="mt-5 flex flex-wrap items-center gap-1">
-      {#if !last}
-        <Button variant="ghost" class="-ml-2 text-muted-foreground pointer-coarse:min-h-11" onclick={() => move(1)}>Skip step</Button>
-      {/if}
-      <div class="ml-auto flex items-center gap-1">
-        {#if index > 0}
-          <Button variant="ghost" class="pointer-coarse:min-h-11" onclick={() => move(-1)}>Back</Button>
-        {/if}
-        <Button bind:ref={primary} class="h-9 px-3 pointer-coarse:min-h-11" onclick={() => move(1)}>
-          {#if last}Finish <Check />{:else}{step.id === "expand" ? "Show panel" : "Next"} <ArrowRight />{/if}
-        </Button>
+        <div
+          bind:offsetWidth={cardWidth}
+          bind:offsetHeight={cardHeight}
+          class="relative max-h-[calc(100dvh-1.5rem)] overflow-auto rounded-2xl px-5 pt-4 pb-4"
+        >
+          <div class="flex h-5 items-center justify-between">
+            <span class="flex items-center gap-1" aria-hidden="true">
+              {#each steps as item, i (item.id)}
+                <span class="h-1 w-3.5 rounded-full {i <= index ? 'bg-primary' : 'bg-foreground/10'}"></span>
+              {/each}
+            </span>
+            <Button variant="ghost" size="icon-sm" class="-mr-2 text-muted-foreground pointer-coarse:size-11" aria-label="Exit tour" title="Exit tour (Esc)" onclick={finish}>
+              <X class="size-4" />
+            </Button>
+          </div>
+          <h2 id="tour-title" class="mt-2 text-[17px] leading-6 font-semibold tracking-[-0.02em]">
+            <span class="sr-only">Step {index + 1} of {steps.length}. </span>{step.title}
+          </h2>
+          <p id="tour-body" class="mt-1 text-sm leading-[1.45] text-pretty text-(--solus-text-secondary)">
+            {#if waitingForHost}
+              Connect a host here. Then type your prompt and select Send.
+            {:else if step.id === "complete"}
+              <span class="pointer-coarse:hidden">{step.body}</span>
+              <span class="hidden pointer-coarse:inline">Open the session menu and choose Mark Done. Find it again in Completed.</span>
+            {:else}
+              {step.body}
+            {/if}
+          </p>
+          <div class="mt-4 flex flex-wrap items-center gap-1">
+            {#if !last}
+              <Button variant="ghost" class="-ml-2 text-muted-foreground pointer-coarse:min-h-11" onclick={() => move(1)}>Skip step</Button>
+            {/if}
+            <div class="ml-auto flex items-center gap-1.5">
+              {#if index > 0}
+                <Button variant="ghost" size="icon" class="pointer-coarse:size-11" title="Back" aria-label="Back" onclick={() => move(-1)}>
+                  <ChevronLeft class="size-4" />
+                </Button>
+              {/if}
+              <Button bind:ref={primary} class="h-8.5 gap-2 pr-2.5 pl-3.5 hover:bg-primary/90 pointer-coarse:min-h-11" onclick={() => move(1)}>
+                {#if last}Finish <Check />{:else}{step.id === "expand" ? "Show panel" : "Next"} <ArrowRight />{/if}
+              </Button>
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
+    {/key}
   </div>
 </dialog>
+
+<style>
+  dialog {
+    --tour-dim: rgb(18 17 16 / 46%);
+  }
+
+  :global(.dark) dialog {
+    --tour-dim: rgb(0 0 0 / 58%);
+  }
+
+  .spotlight {
+    box-shadow: 0 0 0 1.5px rgb(255 255 255 / 75%), 0 0 0 5px rgb(255 255 255 / 10%), 0 0 0 200vmax var(--tour-dim);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .spotlight {
+      animation: reveal 200ms ease-out;
+    }
+
+    .tip {
+      animation: appear 200ms cubic-bezier(0.2, 0, 0, 1) 50ms backwards;
+    }
+  }
+
+  @keyframes reveal {
+    from { background-color: var(--tour-dim); }
+  }
+
+  @keyframes appear {
+    from { opacity: 0; transform: scale(0.96); }
+  }
+</style>
