@@ -79,7 +79,6 @@ export function IssueCommentComposer(props: {
   const textStyle = useComposerTextStyle(bodyText);
   const chrome = useComposerChrome();
   const [focused, setFocused] = useState(false);
-  const compactEditor = useCompactComposerEditor(bodyText, draft.length > 0, Platform.OS === "ios" && focused);
   const voiceInput = useVoiceInputController({
     ownerKey: props.ownerKey,
     label: props.label,
@@ -95,6 +94,7 @@ export function IssueCommentComposer(props: {
     voiceInput.elapsedSeconds,
   );
   const dictating = voicePresentation.statusKind === "active";
+  const compactEditor = useCompactComposerEditor(bodyText, draft.length > 0, Platform.OS === "ios" && focused, dictating);
   const {
     startRef: dictationStartRef,
     finishRef: dictationFinishRef,
@@ -244,9 +244,9 @@ export function IssueCommentComposer(props: {
                 onDismiss={voiceInput.cancel}
               />
               {props.audiences ? (
-                <ComposerDictationDraftContent compact hidden={dictating}>
+                <>
                   <View className="px-3.5 pt-3 pb-1">{editor}</View>
-                  <View className="flex-row items-center pl-1.5">
+                  <ComposerDictationDraftContent compact hidden={dictating} className="flex-row items-center pl-1.5">
                     {dictationStart}
                     <View className="min-w-0 flex-1">
                       <Menu
@@ -283,14 +283,14 @@ export function IssueCommentComposer(props: {
                       </Menu>
                     </View>
                     {sendButton}
-                  </View>
-                </ComposerDictationDraftContent>
+                  </ComposerDictationDraftContent>
+                </>
               ) : (
                 <View onLayout={compactEditor.onRowLayout}>
                   <ComposerDictationDraftContent
                     className="flex-row items-end"
                     compact
-                    hidden={dictating}
+                    hidden={compactEditor.hideDraftRow}
                   >
                     <View style={{ width: EDITOR_LEADING_INSET - 8 }} />
                     <Animated.View
@@ -303,21 +303,12 @@ export function IssueCommentComposer(props: {
                       ]}
                     />
                     { }
-                    <Animated.View
-                      style={[
-                        compactEditor.editorStyle,
-                        Platform.OS === "android" && dictating ? { display: "none" } : undefined,
-                      ]}
-                    >
+                    <Animated.View style={compactEditor.editorStyle}>
                       {editor}
                     </Animated.View>
                     <View
                       className="min-w-0 shrink flex-row items-center"
-                      style={
-                        compactEditor.isExpanded
-                          ? { flex: 1, justifyContent: "flex-end" }
-                          : undefined
-                      }
+                      style={compactEditor.controlsStyle}
                     >
                       {dictationStart}
                       {sendButton}

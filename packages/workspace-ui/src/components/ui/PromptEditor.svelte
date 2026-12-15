@@ -209,8 +209,9 @@
   export function clearCompletions() {
     ac.clearCompletions();
   }
-  export function focus() {
-    plainTextEditorEl?.focus();
+  export function focus(at: "end" | "selection" = "end") {
+    if (at === "selection") plainTextEditorEl?.focusAtSelection();
+    else plainTextEditorEl?.focus();
   }
   export function setValueAndCursor(
     text: string,

@@ -42,7 +42,7 @@ function collapsedEditorInset(text: ScaledTextRole): number {
 const EXPANDED_EDITOR_INSET = 14;
 const EXPANDED_EDITOR_BOTTOM = 52;
 
-export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean, animate: boolean) {
+export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean, animate: boolean, dictating: boolean) {
   const [contentHeight, setContentHeight] = useState(0);
   const [overflowsWidth, setOverflowsWidth] = useState(false);
   const contentWidth = useRef(0);
@@ -56,6 +56,11 @@ export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean,
     Math.min(text.lineHeight * 4 + 2 * inset, contentHeight + 2 * inset),
   );
   const isExpanded = hasText && (contentHeight > text.lineHeight * 1.5 || overflowsWidth);
+  const hideDraftRow = dictating && !isExpanded;
+  const hideDraftControls = dictating && isExpanded;
+  const controlsStyle: ViewStyle | undefined = hideDraftControls
+    ? { display: "none" }
+    : isExpanded ? { flex: 1, justifyContent: "flex-end" } : undefined;
   const compactRowHeight = Math.max(44, minimum);
   const compactPadding = compactRowHeight - minimum;
   const compactInsets = compactEditorInsets({
@@ -91,6 +96,9 @@ export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean,
   }));
   return {
     isExpanded,
+    hideDraftRow,
+    hideDraftControls,
+    controlsStyle,
     containerStyle,
     toolbarControlsEntering:
       animate && isExpanded
@@ -98,7 +106,7 @@ export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean,
             .duration(COMPOSER_TRANSITION_DURATION_MS / 2)
             .reduceMotion(ReduceMotion.System)
         : undefined,
-    editorStyle,
+    editorStyle: [editorStyle, Platform.OS === "android" && hideDraftRow ? { display: "none" as const } : undefined],
     onRowLayout: (event: { nativeEvent: { layout: { width: number } } }) => {
       const { width } = event.nativeEvent.layout;
       if (rowWidth !== width) setRowWidth(width);

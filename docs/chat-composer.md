@@ -185,6 +185,11 @@ share**.
 
 ## Voice dictation
 
+You can scroll up in a long draft while you record. On desktop and web,
+scroll back to the end of the live transcript to follow new words again.
+On mobile, the expanded draft stays visible above the recording controls.
+Solus adds the transcript when you finish recording.
+
 If the desktop voice model download stops, Solus saves the bytes it has
 downloaded. Retry from Voice settings, or restart Solus to resume the download.
 If the download server requires a full transfer, Solus starts that transfer

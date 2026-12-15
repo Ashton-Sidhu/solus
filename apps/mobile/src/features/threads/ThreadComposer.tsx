@@ -378,8 +378,8 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     bodyText,
     startsDraftText,
     isFocused || animatedOwnerKey === composerOwnerKey,
+    isVoiceInputPresented,
   );
-  const showsCompactDictation = isVoiceInputPresented;
   const isToolbarVisible = isVoiceInputPresented;
   const {
     startRef: dictationStartRef,
@@ -687,15 +687,17 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             <ComposerDictationDraftContent
               className="flex-row items-end"
               compact
-              hidden={showsCompactDictation}
+              hidden={compactEditor.hideDraftRow}
             >
-              <ComposerAttachmentButton
-                size={usesLargeControls ? "large" : "regular"}
-                disabled={isSubmissionLocked}
-                supportsFiles
-                onPickMedia={() => nativeImageSubmit.pickMedia(props.onPickDraftMedia)}
-                onPickFiles={props.onPickDraftFiles}
-              />
+              {!compactEditor.hideDraftControls && (
+                <ComposerAttachmentButton
+                  size={usesLargeControls ? "large" : "regular"}
+                  disabled={isSubmissionLocked}
+                  supportsFiles
+                  onPickMedia={() => nativeImageSubmit.pickMedia(props.onPickDraftMedia)}
+                  onPickFiles={props.onPickDraftFiles}
+                />
+              )}
               <Animated.View
                 className="min-w-0 flex-1"
                 onLayout={compactEditor.onEditorLayout}
@@ -711,12 +713,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                 ]}
               ></Animated.View>
               { }
-              <Animated.View
-                style={[
-                  compactEditor.editorStyle,
-                  Platform.OS === "android" && showsCompactDictation ? { display: "none" } : undefined,
-                ]}
-              >
+              <Animated.View style={compactEditor.editorStyle}>
                 <DraftComposerEditor
                   hidden={props.hidden}
                   draftKey={composerDraftKey}
@@ -804,9 +801,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
               </Animated.View>
               <View
                 className="min-w-0 shrink flex-row items-center"
-                style={
-                  compactEditor.isExpanded ? { flex: 1, justifyContent: "flex-end" } : undefined
-                }
+                style={compactEditor.controlsStyle}
               >
                 <Animated.View
                   key={compactEditor.isExpanded ? "expanded" : "compact"}

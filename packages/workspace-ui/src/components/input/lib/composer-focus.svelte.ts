@@ -48,9 +48,10 @@ export function useComposerFocus(options: ComposerFocusOptions) {
       return;
 
     requestAnimationFrame(() => {
-      if (options.active() && options.ownsVoice() && options.voiceState() === "idle" && !options.isListening()) {
-        options.refocusComposer();
-      }
+      if (!options.active() || !options.ownsVoice() || options.voiceState() !== "idle" || options.isListening()) return;
+      if (!options.isFocusedPaneComposer()) return options.refocusComposer();
+      if (session.ui.unifiedPickerOpen || options.isReadOnly() || options.session()?.loadingHistory || runtime.shouldSuppressFocus) return;
+      options.editor()?.focus("selection");
     });
   });
 

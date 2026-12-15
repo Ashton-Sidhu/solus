@@ -42,7 +42,7 @@
     markdownComposerKeymap,
   } from "./lib/markdown-keymap";
   import { ghostCompletion, showGhost } from "./lib/ghost-completion";
-  import { voicePreview, showVoicePreview } from "./lib/voice-preview";
+  import { setVoicePreview, showVoicePreview, voiceInsertionVisible, voicePreview } from "./lib/voice-preview";
   import { needsInputSettle } from "./lib/input-settle";
   import { runtime } from "../../../contexts/app/runtime.svelte";
   import {
@@ -539,7 +539,8 @@
     view.dispatch({
       changes: { from: selection.from, to: selection.to, insert: insertion },
       selection: { anchor: selection.from + insertion.length },
-      scrollIntoView: true,
+      effects: setVoicePreview.of(null),
+      scrollIntoView: voiceInsertionVisible(view),
     });
     view.focus();
   }

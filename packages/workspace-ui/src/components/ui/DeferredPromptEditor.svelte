@@ -93,8 +93,8 @@
   export function clearCompletions() {
     editor?.clearCompletions();
   }
-  export function focus() {
-    if (editor) editor.focus();
+  export function focus(at: "end" | "selection" = "end") {
+    if (editor) editor.focus(at);
     else if (standIn) standIn.focus();
     else isFocusRequested = true;
   }
