@@ -1,8 +1,9 @@
+import { ProjectTourAnchor } from "../onboarding/WorkspaceTour";
 import { ComposerInlineControl } from "../../components/ComposerToolbar";
 import { ProjectBadge } from "../../components/ProjectFavicon";
 import type { ProjectIconSource } from "@solus/client-core/project-icon";
 import { T, useGT } from "gt-react-native";
-import type { ReactNode } from "react";
+import { use, type ReactNode } from "react";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, {
   FadeOut,
@@ -44,6 +45,7 @@ export function NewTaskProjectHero(props: {
             {headingLead}
           </Text>
           <Pressable
+            ref={use(ProjectTourAnchor)}
             accessibilityHint={gt("Opens the project picker")}
             accessibilityLabel={props.title}
             accessibilityRole="button"
@@ -82,15 +84,17 @@ export function NewTaskScratchHero(props: {
         <T>What should we work on?</T>
       </Text>
       <View className="flex-row flex-wrap items-center justify-center gap-x-1">
-        <ComposerInlineControl
-          accessibilityHint={gt("Opens the project picker")}
-          accessibilityLabel={gt("No project")}
-          chevronDirection="right"
-          disabled={props.disabled}
-          icon="folder"
-          label={gt("No project")}
-          onPress={props.chooseProject}
-        />
+        <View ref={use(ProjectTourAnchor)} collapsable={false}>
+          <ComposerInlineControl
+            accessibilityHint={gt("Opens the project picker")}
+            accessibilityLabel={gt("No project")}
+            chevronDirection="right"
+            disabled={props.disabled}
+            icon="folder"
+            label={gt("No project")}
+            onPress={props.chooseProject}
+          />
+        </View>
         {props.environmentControl}
       </View>
       {props.children}

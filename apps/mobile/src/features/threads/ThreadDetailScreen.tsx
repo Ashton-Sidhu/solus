@@ -1,3 +1,4 @@
+import { ProjectTourAnchor, WorkspaceTour } from "../onboarding/WorkspaceTour";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
@@ -42,6 +43,7 @@ import {
   Platform,
   useWindowDimensions,
   View,
+  type ViewInstance,
   type ViewStyle,
 } from "react-native";
 import { useAnimatedStyle, useSharedValue, type AnimatedStyle } from "react-native-reanimated";
@@ -107,16 +109,20 @@ export interface ThreadDetailScreenProps {
   readonly layoutVariant?: LayoutVariant;
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
   readonly showContent?: boolean;
+  readonly hasProjectMenu?: boolean;
 }
 
 
 
 export function ThreadDetailScreen(props: ThreadDetailScreenProps) {
+  const projectAnchor = useRef<ViewInstance>(null);
   return (
-    <ThreadDetailBody
-      key={scopedThreadKey(props.hostId, props.sessionId)}
-      {...props}
-    />
+    <ProjectTourAnchor value={projectAnchor}>
+      <ThreadDetailBody
+        key={scopedThreadKey(props.hostId, props.sessionId)}
+        {...props}
+      />
+    </ProjectTourAnchor>
   );
 }
 
@@ -329,6 +335,8 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
       setUserInputToggle({ requestId: activeUserInputRequestId, collapsed: true });
     }
   };
+  const screenAnchor = useRef<ViewInstance>(null);
+  const promptAnchor = useRef<ViewInstance>(null);
   const showContent = props.showContent ?? true;
   const layoutVariant = props.layoutVariant ?? "compact";
   const isSplitLayout = layoutVariant !== "compact";
@@ -383,8 +391,26 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
   const isDarkMode = themeAppearance === "dark";
 
 
+  function sessionTour() {
+    if (!showContent || !canOperate || connection.phase !== "connected" || props.shareFlowKey) return null;
+    if (shownPermission || hasRequestPanels || composerSlotHidden) return null;
+    if (isDraftMode) {
+      if (!composerMeasured) return null;
+      return (
+        <WorkspaceTour
+          section="draft"
+          anchor={promptAnchor}
+          onFinish={() => composerEditorRef.current?.focus()}
+        />
+      );
+    }
+    if (!props.hasProjectMenu || contentPresentationKind !== "ready" || canStop) return null;
+    return <WorkspaceTour section="session" anchor={screenAnchor} />;
+  }
+
   return (
-    <View className="flex-1" onLayout={handleScreenLayout}>
+    <View ref={screenAnchor} className="flex-1" onLayout={handleScreenLayout}>
+      {sessionTour()}
       {!usesNativeWorkspaceColumns ? <NativeLayoutObserver onChange={setScreenMetrics} /> : null}
       {requestedJumpId !== null && jumpMessageId !== null ? (
         <ThreadJumpHistoryLoader
@@ -460,6 +486,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
 
       {showContent ? (
         <SessionComposerOverlay
+          promptAnchor={promptAnchor}
           store={store}
           draftMode={props.draftMode}
           composerCards={props.composerCards}

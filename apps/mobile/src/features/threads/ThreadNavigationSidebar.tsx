@@ -1,3 +1,4 @@
+import { SessionListTour } from "../onboarding/WorkspaceTour";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
 import { useHostDisplay } from "../../lib/use-host-display";
@@ -11,8 +12,8 @@ import {
 } from "../settings/appearance/AppearancePreferencesProvider";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
-import { useEffect, useMemo } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { useEffect, useMemo, useRef } from "react";
+import { Platform, StyleSheet, View, type ViewInstance } from "react-native";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import { FLOATING_TABS } from "../layout/workspace/floating-workspace-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -150,6 +151,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       }}
     />
   );
+  const listAnchor = useRef<ViewInstance>(null);
+  const tour = (
+    <SessionListTour
+      anchor={listAnchor}
+      hosts={hostsSummary}
+      visible={props.visible}
+      searchQuery={props.searchQuery}
+      sidebar
+    />
+  );
   const showAddEnvironment =
     !hostsSummary.isLoading && !hostsSummary.hasReadyHost && hostsSummary.waitingHosts.length === 0;
   const listEmpty = (
@@ -195,7 +206,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     return (
       <>
         {header}
-        <View className="flex-1">
+        <View ref={listAnchor} collapsable={false} className="flex-1">
+          {tour}
           <SessionListRowScopeContext value={view.scope}>
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
@@ -238,7 +250,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   }
 
   return (
-    <View testID="thread-navigation-sidebar" className="flex-1 bg-header">
+    <View ref={listAnchor} collapsable={false} testID="thread-navigation-sidebar" className="flex-1 bg-header">
+      {tour}
       <View
         className="flex-1"
         style={{

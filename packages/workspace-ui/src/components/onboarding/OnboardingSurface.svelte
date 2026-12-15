@@ -27,6 +27,7 @@
   import { SIGNING_IN_COPY, stepCopy } from "./lib/step-copy";
   import { isTypingTarget } from "./lib/onboarding-keys";
 
+  let { onstarttour }: { onstarttour: () => void } = $props();
   const settings = getSettingsContext();
   const workspace = getWorkspaceContext();
   const keybindings = getKeybindingsContext();
@@ -91,7 +92,8 @@
         cloud.landInChat(workspace);
       }
       void cloud.complete();
-      requestInputFocus();
+      if (wasReopened) requestInputFocus();
+      else onstarttour();
       return;
     }
     settings.setLayout("onboardingCompleted", true);
@@ -104,7 +106,7 @@
     } else {
       openChatDraft(workspace, "click");
     }
-    requestInputFocus();
+    onstarttour();
   }
 
   function onKeydown(event: KeyboardEvent) {

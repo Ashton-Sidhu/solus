@@ -1,3 +1,4 @@
+import { SessionListTour } from "../onboarding/WorkspaceTour";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
 import type { HostRow } from "@solus-mobile/features/workspace/host-rows";
 import { useGT, useMessages } from "gt-react-native";
@@ -23,6 +24,7 @@ import {
   ScrollView,
   useWindowDimensions,
   View,
+  type ViewInstance,
   type ScrollViewProps,
   type GestureResponderEvent,
   type NativeScrollEvent,
@@ -253,9 +255,21 @@ export function HomeScreen(props: HomeScreenProps) {
     if (rendersEmptyHomeView) settleLaunchSplashHomeRows();
   }, [rendersEmptyHomeView]);
 
+  const listAnchor = useRef<ViewInstance>(null);
+  const tour = (
+    <SessionListTour
+      anchor={listAnchor}
+      hosts={props.hostsSummary}
+      visible={props.visible}
+      searchQuery={props.searchQuery}
+      topInset={contentTopInset}
+    />
+  );
+
   if (!hasAnyThreads) {
     return (
-      <View className={containerClassName}>
+      <View ref={listAnchor} collapsable={false} className={containerClassName}>
+        {tour}
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
           <View
             className={cn(
@@ -374,7 +388,8 @@ export function HomeScreen(props: HomeScreenProps) {
   }
 
   return (
-    <View className={containerClassName}>
+    <View ref={listAnchor} collapsable={false} className={containerClassName}>
+      {tour}
       <ScreenContent surface="screen">
         <View className={cn("flex-1", Platform.OS !== "android" && contentBackground)}>
           <SessionListRowScopeContext value={view.scope}>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { followAccountTheme } from "./lib/account-theme.svelte";
   import LazyDialog from "@solus/workspace-ui/components/pickers/LazyDialog.svelte";
+  import Onboarding from "@solus/workspace-ui/components/onboarding/Onboarding.svelte";
   import LoadingCover from "@solus/workspace-ui/components/onboarding/LoadingCover.svelte";
   import { hostUpdatesStore } from "@solus/workspace-ui/contexts/updates/host-updates.store.svelte";
   import { onMount, untrack } from "svelte";
@@ -551,13 +552,8 @@
 
 {#if !personalSettingsOpen && !skipOnboarding && !webState.openedFromLink && cloudOnboardingStore.isAwaitingAccount}
   <LoadingCover />
-{:else if showsOnboarding}
-  {#await import("@solus/workspace-ui/components/onboarding/OnboardingSurface.svelte")}
-    <LoadingCover />
-  {:then onboardingModule}
-    {@const OnboardingSurface = onboardingModule.default}
-    <OnboardingSurface />
-  {/await}
+{:else}
+  <Onboarding setup={showsOnboarding} />
 {/if}
 
 <LazyDialog

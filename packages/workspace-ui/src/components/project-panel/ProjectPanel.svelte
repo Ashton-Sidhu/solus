@@ -24,6 +24,7 @@
     SlidersHorizontal as CustomizeIcon,
     CircleAlert as WarningCircleIcon,
   } from "@lucide/svelte";
+  import { frameChrome } from "../layout/frame-chrome.store.svelte";
   import SidePanel from "../layout/SidePanel.svelte";
   import PanelSection from "./PanelSection.svelte";
   import AddRepositoryButton from "./AddRepositoryButton.svelte";
@@ -166,7 +167,7 @@
   $effect(() => () => resizeCleanup?.());
 
   const open = $derived(
-    isProjectRailOpen(preferOpen, containerWidth, minimized, revealed, soleViewWorkspaceWidth),
+    (!isSplit && frameChrome.previewProjectPanel) || isProjectRailOpen(preferOpen, containerWidth, minimized, revealed, soleViewWorkspaceWidth),
   );
 
   const panelSession = $derived(session.sessionFor(sourceId));

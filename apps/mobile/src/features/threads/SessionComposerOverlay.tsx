@@ -13,7 +13,7 @@ import { useSessionComposer } from "./use-session-composer";
 import { SessionComposer } from "./SessionComposer";
 import { clearThreadComposerError, useThreadComposerError } from "./composer-errors";
 import { useGT } from "gt-react-native";
-import { Platform, View, type ViewStyle } from "react-native";
+import { Platform, View, type ViewInstance, type ViewStyle } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated, { FadeInDown, FadeOut, useAnimatedStyle } from "react-native-reanimated";
 import type { ComposerEditorHandle } from "../../components/ComposerEditor";
@@ -42,6 +42,7 @@ export function SessionComposerOverlay(
     "store" | "draftMode" | "composerCards" | "workspaceMissing"
   > &
     Pick<SessionComposerInsets, "keyboardStickyEnabled" | "composerPopoverHeight" | "questionStatusSpace" | "handleComposerOverlayLayout" | "floatingControlLift" | "composerPanelsHeightStyle" | "pendingUserInputMaxHeight" | "usageLimitsOpen" | "handleUsageLimitsLayout" | "usageLimitsMaxHeight" | "userInputPanelsTop" | "approvalHeightStyle" | "userInputCollapsed" | "userInputCardProgress" | "userInputCardCoverage" | "userInputCardTop"> & {
+    readonly promptAnchor: React.RefObject<ViewInstance | null>;
     readonly questionInFlow: boolean;
     readonly controlInsets: ReturnType<typeof deriveBottomControlInsets>;
     readonly composerKeyboardOffset: number;
@@ -307,7 +308,7 @@ export function SessionComposerOverlay(
               </ComposerPanels>
             </View>
 
-            <View style={composerSlotHidden ? { display: "none" } : undefined}>
+            <View ref={props.promptAnchor} collapsable={false} style={composerSlotHidden ? { display: "none" } : undefined}>
               <>
                   <SessionComposer
                     store={store}

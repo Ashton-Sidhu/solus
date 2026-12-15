@@ -174,6 +174,10 @@ function ThreadRouteContent(props: ThreadRouteScreenProps) {
   );
 }
 
+function offersProjectMenu(cwd: string) {
+  return !!cwd && cwd !== "~" && !isChat(cwd);
+}
+
 function ThreadContent({
   session,
   route,
@@ -256,6 +260,7 @@ function ThreadContent({
           threadId: session.id,
         })
     : undefined;
+  const hasProjectMenu = offersProjectMenu(header.cwd);
   const environmentControl = draft ? (
     <DraftEnvironmentControl
       connectionState={draft.connectionState}
@@ -336,6 +341,7 @@ function ThreadContent({
         inputKey={inputKey}
         shareFlowKey={flowKey}
         operationLocked={importingShare}
+        hasProjectMenu={hasProjectMenu && chromeReady && !mode}
         contentPresentation={contentPresentation}
         layoutVariant={layout.variant}
         workspaceMissing={!!missingWorkspace}
@@ -383,7 +389,7 @@ function ThreadContent({
               title={header.title || gt("Thread")}
               {...route.inspectorPresentation}
             />
-          ) : !header.cwd || header.cwd === "~" || isChat(header.cwd) ? (
+          ) : !hasProjectMenu ? (
             <ThreadNavigationHeader
               {...header}
               actions={continueAction ? [continueAction] : undefined}

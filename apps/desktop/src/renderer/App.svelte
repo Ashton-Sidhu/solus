@@ -14,7 +14,7 @@
   import { Download as DownloadSimpleIcon } from "@lucide/svelte";
   import FatalErrorScene from "@solus/workspace-ui/components/servers/FatalErrorScene.svelte";
   import LazyDialog from "@solus/workspace-ui/components/pickers/LazyDialog.svelte";
-  import LoadingCover from "@solus/workspace-ui/components/onboarding/LoadingCover.svelte";
+  import Onboarding from "@solus/workspace-ui/components/onboarding/Onboarding.svelte";
   import { openProjectStore } from "@solus/workspace-ui/components/servers/open-project.store.svelte";
   import { createProjectPicker } from "@solus/workspace-ui/components/servers/project-picker.svelte";
   import { hostOnboardingStore } from "@solus/workspace-ui/components/servers/host-onboarding.store.svelte";
@@ -368,15 +368,7 @@
       {/snippet}
     </LazyDialog>
 
-    {#if !skipOnboarding && !settings.onboardingCompleted}
-      {#await import("@solus/workspace-ui/components/onboarding/OnboardingSurface.svelte")}
-        <LoadingCover />
-      {:then onboardingModule}
-        {@const OnboardingSurface = onboardingModule.default}
-        <OnboardingSurface />
-      {/await}
-
-    {/if}
+    <Onboarding setup={!skipOnboarding && !settings.onboardingCompleted} />
 
     <LazyDialog
       open={openProjectStore.isOpen && openProjectStore.step !== "browse"}
