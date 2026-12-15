@@ -39,7 +39,7 @@ export type Scope =
 
 export type BindingDef = {
   combo: KeyCombo | null
-  web?: KeyCombo
+  web?: KeyCombo | null
   nonMac?: KeyCombo | null
   aliases?: KeyCombo[]
   repeatable?: boolean

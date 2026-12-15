@@ -7,7 +7,7 @@ export const isMac = CURRENT_KEYS.id === 'mac'
 export const IS_WEB = globalThis.document?.documentElement.classList.contains('solus-web') ?? false
 
 export function defaultCombo(def: BindingDef, keys: KeyPlatform = CURRENT_KEYS): KeyCombo | null {
-  if (IS_WEB && def.web) return def.web
+  if (IS_WEB && def.web !== undefined) return def.web
   if (keys.primaryModifier === 'ctrl' && def.nonMac !== undefined) return def.nonMac
   return def.combo
 }

@@ -30,6 +30,14 @@ To change the order of pinned or active sessions on desktop and web, drag a row 
 
 In the desktop and web sidebar's project view, each expanded folder shows up to six sessions, plus the session you are reading if it is farther down. Select **Show more** to see the other sessions, or **Show less** to return to the preview. A dot on the folder marks hidden sessions that need your attention. Sidebar search shows all matching sessions. The mobile Threads list uses a project filter.
 
+## Switch between recent sessions
+
+In the main desktop window, tap `Ctrl+Tab` to return to the last session you visited. Tap it again to switch back. To see the list, press `Ctrl+Tab` and hold `Ctrl`. Press `Tab` to move forward or `Shift+Tab` to move back. Release `Ctrl` to open the selected session and focus its input. Press `Esc` to cancel and keep your focus.
+
+The list shows active sessions you visited in this window, most recent first. Replies and changes to the sidebar order do not move them. Sessions in separate windows stay out of the list. The list resets when you reload the window, change accounts, or switch organizations.
+
+Use `Alt+Shift+Right` and `Alt+Shift+Left` (`Option` on Mac) to move between branches or tabs. To change the switcher keys on desktop or web, search for **recent session** in **Settings → Keybindings**. A shortcut without `Ctrl` switches immediately. On web, the browser keeps `Ctrl+Tab` and `Ctrl+Shift+Tab` by default. These keyboard commands do not apply to the native mobile app.
+
 ## Cite part of a reply
 
 On desktop and web, select text in an assistant reply and press `Option+C` on macOS or `Alt+C` on Windows and Linux. You can also right-click the selection and choose **Cite**. On web, `Shift+F10` or the context menu key opens the menu. On mobile, touch and hold the reply, select the text, and tap **Cite**.
