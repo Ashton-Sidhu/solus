@@ -18,7 +18,7 @@
 			slug: "adoption",
 			label: "Adoption",
 			caption: "Compare agent usage and estimated costs across projects.",
-			alt: "Solus Insights shows 1,248 turns over 30 days at an estimated API cost of $316. Commerce accounted for 510 turns and $132.",
+			alt: "Sample usage over 30 days in Solus Insights. Claude ran 612 turns, Codex ran 394 and Gemini ran 242. The estimated API cost was $316 across 1,248 turns.",
 		},
 	] as const;
 
@@ -27,14 +27,17 @@
 </script>
 
 <figure id="workspace" class="mx-auto w-[94%] max-w-[440px] scroll-mt-6 pb-8 sm:max-w-[1680px]">
-	<div role="group" aria-label="Workspace examples" class="mb-3 flex w-fit items-center gap-5 rounded-lg bg-[#fdfaf7]/85 px-3 text-sm tracking-[-0.02em] backdrop-blur-sm sm:gap-6">
+	<div role="group" aria-label="Workspace examples" class="relative mb-2.5 flex w-fit items-center gap-7 text-sm tracking-[-0.02em]">
 		{#each examples as item, index (item.slug)}
 			<button
 				type="button"
 				aria-pressed={active === index}
-				class="min-h-11 cursor-pointer whitespace-nowrap text-ink-2 underline-offset-8 hover:text-ink aria-pressed:text-ink aria-pressed:underline"
+				class="relative min-h-11 cursor-pointer pl-3 font-medium whitespace-nowrap text-[#514f4a] hover:text-ink aria-pressed:text-ink"
 				onclick={() => (active = index)}
 			>
+				{#if active === index}
+					<span class="absolute top-1/2 left-0 size-1.5 -translate-y-1/2 rounded-full bg-brand-deep" aria-hidden="true"></span>
+				{/if}
 				{item.label}
 			</button>
 		{/each}
@@ -44,3 +47,14 @@
 	</div>
 	<figcaption aria-live="polite" class="mx-auto mt-6 max-w-[94%] text-center text-[15px] leading-snug tracking-[-0.016em] text-balance text-ink-2">{example.caption}</figcaption>
 </figure>
+
+<style>
+	[role="group"]::before {
+		content: "";
+		position: absolute;
+		inset: -100% -40%;
+		z-index: -1;
+		background: radial-gradient(ellipse closest-side, #fcf9f6ef 24%, #fcf9f6ce 54%, transparent);
+		pointer-events: none;
+	}
+</style>
