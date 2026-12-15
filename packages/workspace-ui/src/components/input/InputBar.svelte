@@ -585,7 +585,7 @@
 
 <div
   bind:this={composerRootEl}
-  class="flex flex-col w-full relative"
+  class="flex flex-col w-full relative {leadingActions ? (spacious ? 'pl-1.5' : 'pl-2.5') : ''}"
   style="contain:layout"
   onfocusin={fold.handleFocusIn}
   onfocusout={fold.handleFocusOut}
@@ -675,12 +675,12 @@
       style:--composer-actions-width="{actionsWidth}px"
       style:--composer-actions-height="{actionsHeight}px"
     >
-      <div class="min-w-0 px-1.5">
+      <div class="min-w-0 pr-1.5">
         {@render editor()}
       </div>
       <div
         data-composer-toolbar
-        class="grid {isCollapsed
+        class="grid -ml-2.5 {isCollapsed
           ? 'invisible grid-rows-[0fr]'
           : 'visible grid-rows-[1fr]'}"
         inert={isCollapsed}
@@ -725,20 +725,18 @@
   <div
     data-composer-prompt
     class="[--plain-editor-font-size:var(--solus-prompt-font-size)] [font-family:var(--solus-prompt-font-family)] [--plain-editor-line-height:1.625] [--solus-font-weight-body:var(--solus-font-weight-user-content)] {isCollapsed
-      ? spacious
-        ? attachments.length > 0
-          ? '[--plain-editor-padding:0.5rem_calc(var(--composer-actions-width)_+_0.5rem)_0.25rem_0]'
-          : '[--plain-editor-padding:1rem_calc(var(--composer-actions-width)_+_0.5rem)_0.25rem_0]'
-        : attachments.length > 0
-          ? '[--plain-editor-padding:0.5rem_calc(var(--composer-actions-width)_+_0.5rem)_0.25rem_0.25rem]'
-          : '[--plain-editor-padding:0.9375rem_calc(var(--composer-actions-width)_+_0.5rem)_0.25rem_0.25rem]'
+      ? attachments.length > 0
+        ? '[--plain-editor-padding:0.5rem_calc(var(--composer-actions-width)_+_0.5rem)_0.25rem_0]'
+        : spacious
+          ? '[--plain-editor-padding:1rem_calc(var(--composer-actions-width)_+_0.5rem)_0.25rem_0]'
+          : '[--plain-editor-padding:0.9375rem_calc(var(--composer-actions-width)_+_0.5rem)_0.25rem_0]'
       : spacious
         ? attachments.length > 0
           ? '[--plain-editor-padding:0.5rem_0_1.25rem_0]'
           : '[--plain-editor-padding:1.25rem_0_1.25rem_0]'
         : attachments.length > 0
-          ? '[--plain-editor-padding:0.5rem_0_0.9375rem_0.25rem]'
-          : ''}"
+          ? '[--plain-editor-padding:0.5rem_0_0.9375rem_0]'
+          : '[--plain-editor-padding:0.9375rem_0]'}"
   >
     <div
       use:fileDrag={(target) => {

@@ -39,7 +39,7 @@ function collapsedEditorInset(text: ScaledTextRole): number {
   return Math.max(0, Math.round(COLLAPSED_EDITOR_DEFAULT_INSET - shift));
 }
 
-const EXPANDED_EDITOR_INSET = 14;
+export const COMPOSER_CONTENT_INSET = 14;
 const EXPANDED_EDITOR_BOTTOM = 52;
 
 export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean, animate: boolean, dictating: boolean) {
@@ -70,7 +70,7 @@ export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean,
     isRTL: I18nManager.isRTL,
   });
   const compactWidth = Math.max(0, slot.width - 2 * COMPACT_EDITOR_SLOT_INSET);
-  const editorWidth = isExpanded ? rowWidth - 2 * EXPANDED_EDITOR_INSET : compactWidth;
+  const editorWidth = isExpanded ? rowWidth - 2 * COMPOSER_CONTENT_INSET : compactWidth;
   const targetHeight = isExpanded ? height : minimum;
   const editorHeight = useDerivedValue(() =>
     animate ? withTiming(targetHeight, LINE_TIMING) : targetHeight,
@@ -87,8 +87,8 @@ export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean,
       opacity: isExpanded || compactWidth > 0 ? 1 : 0,
       height: editorHeight.value,
       top: (compactPadding / 2) * (1 - progress),
-      left: compactInsets.left + (EXPANDED_EDITOR_INSET - compactInsets.left) * progress,
-      right: compactInsets.right + (EXPANDED_EDITOR_INSET - compactInsets.right) * progress,
+      left: compactInsets.left + (COMPOSER_CONTENT_INSET - compactInsets.left) * progress,
+      right: compactInsets.right + (COMPOSER_CONTENT_INSET - compactInsets.right) * progress,
     };
   });
   const containerStyle = useAnimatedStyle(() => ({

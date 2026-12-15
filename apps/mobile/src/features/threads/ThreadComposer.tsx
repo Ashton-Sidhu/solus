@@ -55,6 +55,7 @@ import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/
 import { DraftComposerEditor, type ComposerEditorHandle } from "../../components/ComposerEditor";
 import {
   COMPOSER_BOTTOM_GUTTER,
+  COMPOSER_CONTENT_INSET,
   ComposerSurface,
   INLINE_EDITOR_MIN_WIDTH,
   useComposerChrome,
@@ -542,7 +543,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const editingAttachments = hasEditingAttachments ? (
     <>
       {queuedEdit !== null && keptAttachments && keptAttachments.length > 0 ? (
-        <View className="px-[14px] pb-2.5 pt-2">
+        <View className="pb-2.5 pt-2" style={{ paddingHorizontal: COMPOSER_CONTENT_INSET }}>
           <ComposerQueuedEditAttachments
             attachments={keptAttachments}
             disabled={isSubmissionLocked}
@@ -551,7 +552,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
         </View>
       ) : null}
       {stripAttachments.length > 0 || pendingNativeImageCount > 0 ? (
-        <View className="px-[14px] pb-2.5 pt-2">
+        <View className="pb-2.5 pt-2" style={{ paddingHorizontal: COMPOSER_CONTENT_INSET }}>
           <ComposerAttachmentStrip
             environmentId={hostId}
             attachments={stripAttachments}
