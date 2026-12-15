@@ -251,7 +251,7 @@ function BrowserPreviewScreen({
           url: tab ? browserPageUrl(tab) : "",
           editable: ready || !tab,
           search: true,
-          suggestions: tab && !tab.temporaryId && live && !libraryOpen
+          suggestions: live && !libraryOpen && !(tab ? tab.temporaryId : temporary)
             ? (query, top) => (
                 <BrowserSuggestions
                   hostId={environmentId}

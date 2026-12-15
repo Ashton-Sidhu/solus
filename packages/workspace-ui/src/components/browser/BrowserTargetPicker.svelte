@@ -61,17 +61,43 @@
   let addressDraft = $state("");
   let searchDraft = $state("");
   let temporary = $state(false);
+  let addressAnchor = $state<HTMLDivElement>();
+  let searchAnchor = $state<HTMLFormElement>();
+  let anchor = $state<HTMLElement>();
+  let suggestions = $state<BrowserSuggestions>();
+  const query = $derived(anchor === addressAnchor ? addressDraft : searchDraft);
+
+  function dismissSuggestions() {
+    anchor = undefined;
+  }
+
+  function handleKey(event: KeyboardEvent) {
+    if (!suggestions || event.isComposing) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      suggestions.move(event.key === "ArrowDown" ? 1 : -1);
+    } else if (event.key === "Escape") {
+      event.stopPropagation();
+      dismissSuggestions();
+    }
+  }
 
   function submit(event: SubmitEvent, input: string) {
     event.preventDefault();
     if (openingUrl) return;
-    const problem = addressProblem(input);
+    const value = suggestions?.choice() ?? input;
+    const problem = addressProblem(value);
     if (problem) {
       onRefused(problem);
       return;
     }
-    const url = navigableAddress(input);
+    const url = navigableAddress(value);
     if (!url) return;
+    openAddress(url);
+  }
+
+  function openAddress(url: string) {
+    dismissSuggestions();
     addressDraft = "";
     searchDraft = "";
     onOpenUrl(url, temporary);
@@ -108,6 +134,7 @@
       <RotateCw class="size-3.5" />
     </button>
     <div
+      bind:this={addressAnchor}
       class="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[0.625rem] px-2.5 shadow-[0_0_0_.5px_color-mix(in_oklch,var(--foreground)_13%,transparent)] focus-within:shadow-[0_0_0_.5px_color-mix(in_oklch,var(--primary)_45%,transparent)]"
     >
       <Search class="size-3 shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
@@ -116,6 +143,10 @@
         placeholder="Search Google or enter a URL"
         disabled={openingUrl !== null}
         bind:value={addressDraft}
+        onfocus={() => anchor = addressAnchor}
+        oninput={() => anchor = addressAnchor}
+        onblur={dismissSuggestions}
+        onkeydown={handleKey}
         spellcheck="false"
         autocomplete="off"
         aria-label="Toolbar address"
@@ -142,6 +173,7 @@
           <Globe class="size-5" strokeWidth={1.5} />
         </span>
         <form
+          bind:this={searchAnchor}
           class="flex h-12 w-full items-center gap-3 rounded-full bg-[var(--card)] px-5 shadow-[shadow:0_0_0_0.5px_var(--hairline-strong),0_2px_8px_-2px_rgba(0,0,0,0.08)] transition-shadow focus-within:shadow-[shadow:0_0_0_1px_color-mix(in_oklch,var(--primary)_45%,transparent),0_4px_14px_-4px_rgba(0,0,0,0.12)]"
           onsubmit={(event) => submit(event, searchDraft)}
         >
@@ -159,6 +191,10 @@
             placeholder={openingUrl ? `Opening ${openingUrl}…` : "Search Google or enter a URL"}
             disabled={openingUrl !== null}
             bind:value={searchDraft}
+            onfocus={() => anchor = searchAnchor}
+            oninput={() => anchor = searchAnchor}
+            onblur={dismissSuggestions}
+            onkeydown={handleKey}
             spellcheck="false"
             autocomplete="off"
             autofocus
@@ -170,11 +206,12 @@
       {#if temporary}
         <p class="text-chrome-dense text-center text-(--solus-text-secondary)">Open an address without saved logins or history. Close all related tabs to discard site data.</p>
       {:else if visible && !openingUrl}
-        {#if searchDraft || addressDraft}
-          <BrowserSuggestions {location} query={searchDraft || addressDraft} onOpen={onOpenUrl} />
-        {:else}
-          {#key location}
-            <BrowserStart {location} onOpen={onOpenUrl} />
+        {#key location}
+          <BrowserStart {location} onOpen={onOpenUrl} />
+        {/key}
+        {#if anchor && query}
+          {#key anchor}
+            <BrowserSuggestions bind:this={suggestions} {location} {anchor} {query} onOpen={openAddress} onDismiss={dismissSuggestions} />
           {/key}
         {/if}
       {/if}

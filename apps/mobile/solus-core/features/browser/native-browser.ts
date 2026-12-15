@@ -32,6 +32,7 @@ interface HostBrowser {
   readonly sessionsByPage: Map<string, Set<string>>
   pages: readonly BrowserPage[]
   libraryRevision: number
+  defaultProfileId?: string
   loaded: boolean
   error: string | null
   reveal: BrowserReveal | null
@@ -103,14 +104,21 @@ export class NativeBrowser {
   async startPage(hostId: string, projectId?: string) {
     const host = this.host(hostId)
     const epoch = host.epoch
+    const revision = host.libraryRevision
     const { defaultProfileId } = await host.connection.api.browserListProfiles()
     if (this.hosts.get(hostId) !== host || epoch !== host.epoch || host.connection !== this.connectionFor(hostId)) throw new Error('Browser connection changed.')
+    if (revision === host.libraryRevision) host.defaultProfileId = defaultProfileId
     return browserStartSections({ projectId, profileId: defaultProfileId }, request => this.library(hostId, request))
   }
 
   async library(hostId: string, request: LibraryRequest) {
     const host = this.host(hostId)
     const epoch = host.epoch
+    if (!request.profileId && !request.projectRoot) {
+      const profileId = host.defaultProfileId ?? (await host.connection.api.browserListProfiles()).defaultProfileId
+      if (this.hosts.get(hostId) !== host || epoch !== host.epoch || host.connection !== this.connectionFor(hostId)) throw new Error('Browser connection changed.')
+      request = { ...request, profileId }
+    }
     const result = await host.connection.api.browserLibrary(request)
     if (this.hosts.get(hostId) !== host || epoch !== host.epoch || host.connection !== this.connectionFor(hostId)) throw new Error('Browser connection changed.')
     return result
@@ -126,6 +134,7 @@ export class NativeBrowser {
     const stops = [
       connection.events.subscribe('browser.profilesChanged', ({ profiles }) => {
         if (profiles.projectRoot) return
+        host.defaultProfileId = profiles.defaultProfileId
         host.libraryRevision++
         this.changes.notify()
       }),
@@ -146,6 +155,7 @@ export class NativeBrowser {
       }),
       connection.onReset(() => {
         host.epoch++
+        host.defaultProfileId = undefined
         host.libraryRevision++
         host.loaded = false
         this.changes.notify()
