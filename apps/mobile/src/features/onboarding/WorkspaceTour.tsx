@@ -31,6 +31,7 @@ type TourProps = {
   sidebar?: boolean;
   emptyList?: boolean;
   withoutProject?: boolean;
+  canOpenFiles?: boolean;
   onFinish?: () => void;
 };
 
@@ -56,59 +57,76 @@ export function WorkspaceTour(props: TourProps) {
   return <TourDialog {...props} key={props.section} />;
 }
 
+function tourSteps(props: TourProps, gt: ReturnType<typeof useGT>) {
+  if (props.section === "home") return [
+    {
+      id: "sessions",
+      title: gt("Pick up where you left off"),
+      body: gt("Each conversation is a session. Tap one to continue or start a new chat."),
+    },
+    {
+      id: "complete",
+      title: gt("Mark a session done"),
+      body: gt("Swipe left and tap Settle. You can bring the session back from Settled."),
+    },
+    {
+      id: "sidebar",
+      title: gt("Find your work"),
+      body: props.sidebar
+        ? gt("Your sessions stay in the sidebar. Use the tabs for pull requests, issues and usage.")
+        : gt("Use the tabs to find your sessions, pull requests, issues and usage."),
+    },
+  ];
+  if (props.section === "draft") return [
+    {
+      id: "prompt",
+      title: props.withoutProject ? gt("Start a chat") : gt("Start with a question"),
+      body: props.withoutProject
+        ? gt("You can chat without a project. Type a question and tap Send. Try “Help me plan my week.”")
+        : gt("Type a prompt here and tap Send. Try “How does this project work?”"),
+    },
+    {
+      id: "projects",
+      title: props.withoutProject ? gt("Add a project later") : gt("Add a project"),
+      body: props.withoutProject
+        ? gt("Tap No project when you want to create a project or open a folder.")
+        : gt("Tap the project name. Choose New project, Open project or Switch to chat."),
+    },
+  ];
+  return [
+    {
+      id: "context",
+      title: gt("Your session at a glance"),
+      body: props.withoutProject
+        ? gt("This chat has its own folder on the host. You can use the tools here without adding a project.")
+        : gt("Tap More actions, then Git controls, then More. Look under Session details for the host and folder."),
+    },
+    ...(props.canOpenFiles ? [{
+      id: "files",
+      title: props.withoutProject ? gt("Find your chat files") : gt("Browse project files"),
+      body: props.withoutProject
+        ? gt("Tap the folder to see what your agent saved in this chat. Tap a file to open it.")
+        : gt("Tap the folder to browse your project. Tap a file to open it."),
+    }] : []),
+    {
+      id: "browser",
+      title: gt("Open the browser"),
+      body: gt("Tap More actions, then Browser. Enter a web address or choose an open tab."),
+    },
+  ];
+}
+
 function TourDialog(props: TourProps) {
   const gt = useGT();
   const reduceMotion = useReducedMotion();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const metrics = useNativeLayoutMetrics();
-  const [index, setIndex] = useState(0);
+  const [selectedIndex, setIndex] = useState(0);
   const [target, setTarget] = useState<TourRect | null>();
   const [cardHeight, setCardHeight] = useState(0);
-  const steps = {
-    home: [
-      {
-        id: "sessions",
-        title: gt("Pick up where you left off"),
-        body: gt("Each conversation is a session. Tap one to continue or start a new chat."),
-      },
-      {
-        id: "complete",
-        title: gt("Mark a session done"),
-        body: gt("Swipe left and tap Settle. You can bring the session back from Settled."),
-      },
-      {
-        id: "sidebar",
-        title: gt("Find your work"),
-        body: props.sidebar
-          ? gt("Your sessions stay in the sidebar. Use the tabs for pull requests, issues and usage.")
-          : gt("Use the tabs to find your sessions, pull requests, issues and usage."),
-      },
-    ],
-    draft: [
-      {
-        id: "prompt",
-        title: props.withoutProject ? gt("Start a chat") : gt("Start with a question"),
-        body: props.withoutProject
-          ? gt("You can chat without a project. Type a question and tap Send. Try “Help me plan my week.”")
-          : gt("Type a prompt here and tap Send. Try “How does this project work?”"),
-      },
-      {
-        id: "projects",
-        title: props.withoutProject ? gt("Add a project later") : gt("Add a project"),
-        body: props.withoutProject
-          ? gt("Tap No project when you want to create a project or open a folder.")
-          : gt("Tap the project name. Choose New project, Open project or Switch to chat."),
-      },
-    ],
-    session: [
-      {
-        id: "context",
-        title: gt("Your session at a glance"),
-        body: gt("Tap More actions, then Git controls, then More. Look under Session details for the host and folder."),
-      },
-    ],
-  }[props.section];
+  const steps = tourSteps(props, gt);
+  const index = Math.min(selectedIndex, steps.length - 1);
   const step = steps[index]!;
   const last = index === steps.length - 1;
   const project = use(ProjectTourAnchor);
@@ -133,8 +151,9 @@ function TourDialog(props: TourProps) {
             const barHeight = Math.max(82, metrics?.bottomBarInset ?? 0);
             setTarget({ left: left + 4, top: height - barHeight - insets.bottom, width: w - 8, height: barHeight });
           }
-        } else if (step.id === "context") {
-          setTarget({ left: left + w - 100, top: Math.max(insets.top, top - 56), width: 96, height: 56 });
+        } else if (props.section === "session") {
+          const toolsWidth = step.id === "files" ? 136 : 96;
+          setTarget({ left: left + w - toolsWidth - 4, top: Math.max(insets.top, top - 56), width: toolsWidth, height: 56 });
         } else if (step.id === "sessions" || step.id === "complete") {
           setTarget({ left: left + 8, top: top + topInset + 4, width: w - 16, height: Math.min(h / 2, example ? 76 : 240) });
         } else {
@@ -154,7 +173,7 @@ function TourDialog(props: TourProps) {
       clearTimeout(settled);
       keyboard.remove();
     };
-  }, [anchor, step.id, example, width, height, topInset, sidebar, insets.top, insets.bottom, barEdge, metrics?.bottomBarInset]);
+  }, [anchor, props.section, step.id, example, width, height, topInset, sidebar, insets.top, insets.bottom, barEdge, metrics?.bottomBarInset]);
 
   function finish(exit: boolean) {
     const seen = solus.devicePreferences.get(seenSections) ?? [];

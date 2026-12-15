@@ -51,6 +51,7 @@
         {...tooltipProps}
         type="button"
         class="menu-row"
+        data-panel-action={item.key}
         class:split-primary={split}
         class:is-danger={item.danger}
         class:is-success={item.phase === "success"}

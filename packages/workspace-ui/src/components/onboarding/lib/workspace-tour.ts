@@ -5,6 +5,7 @@ import { isSidebarDrawer } from '../../layout/lib/workspace-body'
 const places = '[data-slot="session-sidebar"] nav[aria-label="Places"]'
 const sessions = '[data-sidebar-motion-layer]'
 const panelButton = '[data-composer-column] [aria-label="Expand project panel"]'
+const panel = '[data-slot="project-panel"][aria-hidden="false"]'
 
 const tourSteps = (inChat: boolean) => [
   {
@@ -45,9 +46,23 @@ const tourSteps = (inChat: boolean) => [
     id: 'context',
     title: 'Your session at a glance',
     body: inChat
-      ? 'The host runs your chat. Open Browser here to view a page beside the conversation.'
+      ? 'The host is the computer that runs your chat. Each chat gets its own folder on that host.'
       : 'Check the host and folder here. If you use Git, you can also see the branch and changes.',
-    target: '[data-slot="project-panel"][aria-hidden="false"]',
+    target: panel,
+  },
+  {
+    id: 'files',
+    title: inChat ? 'Find your chat files' : 'Browse project files',
+    body: inChat
+      ? 'After you send your first message, select Files to see what your agent saves in this chat.'
+      : 'Select the project name to browse folders. Open a file to see it beside the conversation.',
+    target: inChat ? `${panel} [data-panel-action="chat-files"]` : `${panel} [data-panel-action="project"]:enabled`,
+  },
+  {
+    id: 'browser',
+    title: 'Open the browser',
+    body: 'Select Browser to open a page beside your conversation. If you see Devices or Threads, use the arrow to choose Browser.',
+    target: `${panel} .split-row:has([data-panel-action="view"]:enabled)`,
   },
   {
     id: 'sidebar',
@@ -78,6 +93,10 @@ export function availableTourSteps(inChat: boolean) {
     if (step.id === 'projects') return visibleTarget(step.target)
     return true
   })
+}
+
+export function hasPanelTarget(step: TourStep) {
+  return (step.id !== 'files' && step.id !== 'browser') || !!document.querySelector(step.target)
 }
 
 function highlight(step: TourStep, element: HTMLElement, example: boolean): TourTarget {
@@ -136,7 +155,6 @@ export function followTourTarget(step: TourStep, update: (rect: TourTarget | nul
     update(anchor ? highlight(step, anchor, example) : null, !!hostGate, example)
   }
 
-  if (step.id === 'context') frameChrome.previewProjectPanel = true
   resize.observe(workspace)
   window.addEventListener('resize', schedule)
   window.addEventListener('scroll', schedule, true)
@@ -148,6 +166,5 @@ export function followTourTarget(step: TourStep, update: (rect: TourTarget | nul
     window.removeEventListener('resize', schedule)
     window.removeEventListener('scroll', schedule, true)
     if (openedDrawer && frameChrome.sidebarOpen && isSidebarDrawer(workspace.clientWidth)) frameChrome.toggleSidebar?.()
-    if (step.id === 'context') frameChrome.previewProjectPanel = false
   }
 }

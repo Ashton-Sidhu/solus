@@ -463,7 +463,7 @@
       <PanelSection
         title="Environment"
         titlebar
-        collapsed={collapsedSections.environment}
+        collapsed={collapsedSections.environment && (isSplit || !frameChrome.previewProjectPanel)}
         onToggle={() => toggleSection("environment")}
         headerExtra={environmentHeaderExtra}
         onResizePointerDown={startResize}

@@ -190,9 +190,6 @@ export function useCheckoutGitControls(
   const git = useCheckoutGit(controller, cwd, undefined, false, enabled);
   const hostId = controller.hostId;
   const sessionId = controller.run.sessionId;
-  const canOpenFiles = useListened(solus.connections.changes, () =>
-    solus.connections.may(hostId, "host.files.read"),
-  );
   const folders = useSessionFolders({ environmentId: hostId, threadId: sessionId });
   return {
     hostId,
@@ -202,7 +199,6 @@ export function useCheckoutGitControls(
     gitStatus: git.status,
     branchPullRequestDismissed: git.pullRequest.isDismissed,
     work: git.work,
-    canOpenFiles,
     canWriteGit: git.canWrite,
     onPull: git.pull,
     confirmDefaultBranchAction: git.confirm,

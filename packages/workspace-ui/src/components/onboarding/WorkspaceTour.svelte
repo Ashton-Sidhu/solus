@@ -6,12 +6,14 @@
   import { Button } from "../ui/button";
   import { getWorkspaceContext } from "../../contexts";
   import { isChatRun } from "../../contexts/workspace/run-location";
-  import { availableTourSteps, followTourTarget, type TourTarget } from "./lib/workspace-tour";
+  import { frameChrome } from "../layout/frame-chrome.store.svelte";
+  import { availableTourSteps, followTourTarget, hasPanelTarget, type TourTarget } from "./lib/workspace-tour";
 
   let { onfinish }: { onfinish: () => void } = $props();
-  const steps = availableTourSteps(isChatRun(getWorkspaceContext().activeRun));
+  let steps = $state.raw(availableTourSteps(isChatRun(getWorkspaceContext().activeRun)));
   let index = $state(0);
   const step = $derived(steps[index]);
+  const previewPanel = $derived(step.id === "context" || step.id === "files" || step.id === "browser");
   const last = $derived(index === steps.length - 1);
   let dialog: HTMLDialogElement;
   let primary: HTMLButtonElement | null = $state(null);
@@ -35,6 +37,12 @@
   });
 
   $effect(() => {
+    if (!previewPanel) return;
+    frameChrome.previewProjectPanel = true;
+    return () => { frameChrome.previewProjectPanel = false; };
+  });
+
+  $effect(() => {
     measured = false;
     return followTourTarget(step, (rect, waiting, example) => {
       measured = true;
@@ -52,6 +60,7 @@
 
   async function move(direction: 1 | -1) {
     if (direction > 0 && last) return finish();
+    if (direction > 0 && step.id === "context") steps = steps.filter(hasPanelTarget);
     index = Math.max(0, index + direction);
     await tick();
     primary?.focus();

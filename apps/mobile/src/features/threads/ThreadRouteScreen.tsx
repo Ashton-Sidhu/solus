@@ -8,7 +8,7 @@ import {
 import { memo, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useDraftShareImport } from "../sharing/useDraftShareImport";
 import { DraftWorkspaceControls } from "./DraftWorkspaceControls";
-import { AppProvider } from "@solus-mobile/app/app-context";
+import { AppProvider, useListened } from "@solus-mobile/app/app-context";
 import { useGT } from "gt-react-native";
 import { solus } from "../../runtime";
 import { useThreadSession } from "./use-thread-session";
@@ -17,7 +17,7 @@ import { useSessionRoute } from "./use-session-route";
 import { useCheckoutGitControls } from "./git/CheckoutGit";
 import { useMcpProjectMenu } from "./use-mcp-project-menu";
 import { useContinueOnHostAction } from "./useContinueOnHostAction";
-import { isChat } from "@solus/contracts/chat";
+import { isChat, NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
 import { isSessionBusyStatus } from "@solus/contracts/types";
 import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
 import { selectStatus } from "@solus-mobile/features/conversation/meta-answers";
@@ -27,7 +27,7 @@ import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
 import { useCanMoveSessionWorkspace, useSessionWorkspace } from "./session-workspace";
 import { useDeferredMount } from "./use-deferred-mount";
 import type { AppBarMenu } from "../../components/ui/AppBar.types";
-import { ThreadHeader, ThreadNavigationHeader } from "./ThreadHeader";
+import { ThreadHeader, ThreadNavigationHeader, type ThreadHeaderActions } from "./ThreadHeader";
 import { DraftContextControls, DraftEnvironmentControl } from "./DraftEnvironmentControl";
 import { draftHeroContent, SHORT_DRAFT_VIEWPORT_HEIGHT } from "./NewTaskHero";
 import { TurnDiffReader } from "./turn-diff-context";
@@ -35,10 +35,11 @@ import { Inspector, useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspa
 import { ThreadScreenBinding, ThreadScreenHost } from "./ThreadScreenHost";
 import { InspectorContentScope, ThreadInspectorPreview } from "./thread-inspector-preview";
 import { ThreadInspectorHeader, type ThreadInspectorPresentation } from "./thread-inspector-header";
+import { useFileAccess } from "../files/useFileAccess";
 import { ThreadFileNavigatorPane } from "../files/thread-file-navigator-pane";
 import { GitOverviewSheet } from "./git/GitOverviewSheet";
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
-import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
+import type { ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { submittedThreadParams, type NewTaskDraftRouteParams } from "./thread-route-state";
 import {
   InspectorHeaderShownContext,
@@ -174,8 +175,15 @@ function ThreadRouteContent(props: ThreadRouteScreenProps) {
   );
 }
 
-function offersProjectMenu(cwd: string) {
-  return !!cwd && cwd !== "~" && !isChat(cwd);
+function useSessionTools(hostId: string, cwd: string, draft: boolean, chromeReady: boolean) {
+  const { canReadFiles } = useFileAccess(hostId);
+  const mayUseHost = useListened(solus.connections.changes, () => solus.connections.may(hostId, "host.use"));
+  const hasProjectMenu = !!cwd && cwd !== "~" && !isChat(cwd);
+  const inChat = !draft && isChat(cwd) && cwd !== NEW_CHAT_DIRECTORY;
+  const canOpenFiles = canReadFiles && (hasProjectMenu || inChat);
+  const canOpenBrowser = chromeReady && mayUseHost;
+  const sessionTour = canOpenBrowser && (hasProjectMenu || inChat) ? { withoutProject: inChat, canOpenFiles } : undefined;
+  return { hasProjectMenu, canOpenFiles, canOpenBrowser, sessionTour };
 }
 
 function ThreadContent({
@@ -260,7 +268,15 @@ function ThreadContent({
           threadId: session.id,
         })
     : undefined;
-  const hasProjectMenu = offersProjectMenu(header.cwd);
+  const tools = useSessionTools(session.hostId, header.cwd, !!draft, chromeReady);
+  const headerActions: ThreadHeaderActions = {
+    inspectorMode: mode,
+    onOpenFilesInspector: tools.canOpenFiles ? openFilesInspector : undefined,
+    onOpenBrowser: tools.canOpenBrowser ? () => navigation.navigate("ThreadBrowserPreview", workspaceTarget) : undefined,
+    continueAction,
+    onReturnToThread: route.onReturnToThread,
+    onOpenRunningServers,
+  };
   const environmentControl = draft ? (
     <DraftEnvironmentControl
       connectionState={draft.connectionState}
@@ -341,7 +357,7 @@ function ThreadContent({
         inputKey={inputKey}
         shareFlowKey={flowKey}
         operationLocked={importingShare}
-        hasProjectMenu={hasProjectMenu && chromeReady && !mode}
+        sessionTour={mode ? undefined : tools.sessionTour}
         contentPresentation={contentPresentation}
         layoutVariant={layout.variant}
         workspaceMissing={!!missingWorkspace}
@@ -390,26 +406,20 @@ function ThreadContent({
               title={header.title || gt("Thread")}
               {...route.inspectorPresentation}
             />
-          ) : !hasProjectMenu ? (
+          ) : !tools.hasProjectMenu ? (
             <ThreadNavigationHeader
               {...header}
-              actions={continueAction ? [continueAction] : undefined}
+              {...headerActions}
               menus={workspaceMenu ? [workspaceMenu] : undefined}
-              onReturnToThread={route.onReturnToThread}
-              onOpenRunningServers={onOpenRunningServers}
             />
           ) : (
             <ProjectThreadHeader
               {...header}
               hostId={session.hostId}
               chromeReady={chromeReady}
-              inspectorMode={mode}
-              onFiles={openFilesInspector}
+              {...headerActions}
               onGit={draft ? undefined : openGitInspector}
-              continueAction={continueAction}
               workspaceMenu={workspaceMenu}
-              onReturnToThread={route.onReturnToThread}
-              onOpenRunningServers={onOpenRunningServers}
             />
           )
         }
@@ -419,16 +429,11 @@ function ThreadContent({
 }
 
 const ProjectThreadHeader = memo(function ProjectThreadHeader(
-  props: ReturnType<typeof useSessionRoute>["header"] & {
+  props: ReturnType<typeof useSessionRoute>["header"] & ThreadHeaderActions & {
     hostId: string;
     chromeReady: boolean;
     workspaceMenu?: AppBarMenu | null;
-    inspectorMode: ThreadInspectorMode | null;
-    onFiles: () => void;
     onGit?: (() => void) | undefined;
-    continueAction: ReturnType<typeof useContinueOnHostAction>;
-    onReturnToThread?: () => void;
-    onOpenRunningServers?: () => void;
   },
 ) {
   const gitControls = useCheckoutGitControls(props.controller, props.cwd, props.draft, props.chromeReady);
@@ -437,9 +442,7 @@ const ProjectThreadHeader = memo(function ProjectThreadHeader(
     <ThreadHeader
       {...props}
       mcpMenu={mcpMenu}
-      hasThreadCwd
       gitControls={{ ...gitControls, draftKey: props.draftKey, onOpenGitInspector: props.onGit }}
-      onOpenFilesInspector={props.onFiles}
     />
   );
 });

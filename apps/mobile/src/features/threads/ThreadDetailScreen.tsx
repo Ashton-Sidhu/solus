@@ -110,7 +110,7 @@ export interface ThreadDetailScreenProps {
   readonly layoutVariant?: LayoutVariant;
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
   readonly showContent?: boolean;
-  readonly hasProjectMenu?: boolean;
+  readonly sessionTour?: { withoutProject: boolean; canOpenFiles: boolean };
 }
 
 
@@ -406,8 +406,8 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
         />
       );
     }
-    if (!props.hasProjectMenu || contentPresentationKind !== "ready" || canStop) return null;
-    return <WorkspaceTour section="session" anchor={screenAnchor} />;
+    if (!props.sessionTour || contentPresentationKind !== "ready" || canStop) return null;
+    return <WorkspaceTour section="session" anchor={screenAnchor} {...props.sessionTour} />;
   }
 
   return (
