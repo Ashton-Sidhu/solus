@@ -28,6 +28,7 @@ type BrowserBarProps = {
   readonly url: string;
   readonly editable: boolean;
   readonly search?: boolean;
+  readonly suggestions?: (query: string, top: number) => ReactNode;
   readonly canGoBack: boolean;
   readonly onClose: () => void;
   readonly onBack: () => void;
@@ -126,7 +127,11 @@ function BrowserBar(
   }));
   const hairlineStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
 
-  return (
+  const suggestions = props.editable && draft && draft !== props.url
+    ? props.suggestions?.(draft, expandedHeight)
+    : null;
+
+  const bar = (
     <Animated.View style={[{ overflow: "hidden" }, barStyle]}>
       {Platform.OS === "ios" ? (
         <BlurView
@@ -263,6 +268,12 @@ function BrowserBar(
         ]}
       />
     </Animated.View>
+  );
+  return (
+    <>
+      {bar}
+      {suggestions}
+    </>
   );
 }
 

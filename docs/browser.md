@@ -41,6 +41,10 @@ A streamed page uses the host's browser. It does not use the phone's passkeys.
 
 ### Bookmarks and history
 
+In an open tab, type in the address bar to see matching bookmarks and
+recent pages. Select a suggestion to open it. The list floats over the
+page and stays hidden in private tabs.
+
 Open **Bookmarks and history**. Select **Bookmark page**. Choose **Personal**
 or **Project**. You can edit the title, address, folder, description and
 favorite setting. Use a slash between folder names. Favorites appear first.

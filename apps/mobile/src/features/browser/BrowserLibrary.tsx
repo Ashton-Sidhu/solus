@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Modal, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Alert, Keyboard, Modal, Pressable, ScrollView, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { BrowserPage } from "@solus/contracts/browser-types";
@@ -161,26 +161,26 @@ function BookmarkImportControls({ hostId }: { hostId: string }) {
   );
 }
 
-export function BrowserLibrary({
+type LibraryLocation = {
+  hostId: string;
+  sessionId: string;
+  page: BrowserPage | undefined | null;
+};
+
+function useLibrarySearch({
   hostId,
   sessionId,
   page,
   open,
-  onDismiss,
-  onOpen,
-}: {
-  hostId: string;
-  sessionId: string;
-  page: BrowserPage | undefined | null;
+  query,
+  collection,
+  offset = 0,
+}: LibraryLocation & {
   open: boolean;
-  onDismiss: () => void;
-  onOpen: (url: string) => void;
+  query: string;
+  collection?: LibraryCollection;
+  offset?: number;
 }) {
-  const { themeVariables } = useAppearancePreferences();
-  const [draft, setDraft] = useState<Save>();
-  const [query, setQuery] = useState("");
-  const [collection, setCollection] = useState<LibraryCollection>();
-  const [offset, setOffset] = useState(0);
   const [result, setResult] = useState<LibraryResult>();
   const [message, setMessage] = useState("");
   const revision = useListened(solus.browser.changes, () => solus.browser.libraryRevision(hostId));
@@ -204,7 +204,7 @@ export function BrowserLibrary({
             projectId,
             projectRoot,
             profileId,
-            query,
+            query: query.slice(0, 512),
             collection,
             offset,
             action: { kind: "list" },
@@ -225,6 +225,71 @@ export function BrowserLibrary({
       clearTimeout(timer);
     };
   }, [hostId, projectId, projectRoot, profileId, revision, open, query, collection, offset]);
+
+  return { scope, result, message, setMessage };
+}
+
+export function BrowserSuggestions({
+  top,
+  onOpen,
+  ...location
+}: LibraryLocation & {
+  top: number;
+  query: string;
+  onOpen: (url: string) => void;
+}) {
+  const { result } = useLibrarySearch({ ...location, open: true });
+  if (!result?.items.length) return null;
+
+  return (
+    <View className="absolute inset-x-0 bottom-0 z-30 items-center px-3" style={{ top }}>
+      <Pressable accessible={false} className="absolute inset-0" onPress={Keyboard.dismiss} />
+      <ScrollView
+        className="max-h-64 w-full max-w-2xl grow-0 rounded-2xl border border-border bg-sheet-solid shadow-md shadow-black/20"
+        keyboardShouldPersistTaps="handled"
+      >
+        {result.items.slice(0, 6).map((item) => (
+          <Pressable
+            key={item.collection + item.url}
+            accessibilityRole="button"
+            className="min-h-11 justify-center px-3 py-2 active:bg-subtle"
+            onPress={() => {
+              Keyboard.dismiss();
+              onOpen(item.url);
+            }}
+          >
+            <AppText numberOfLines={1}>{item.title}</AppText>
+            <AppText numberOfLines={1} className="text-sm text-muted">
+              {item.collection} · {item.url}
+            </AppText>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+export function BrowserLibrary({
+  hostId,
+  sessionId,
+  page,
+  open,
+  onDismiss,
+  onOpen,
+}: LibraryLocation & {
+  open: boolean;
+  onDismiss: () => void;
+  onOpen: (url: string) => void;
+}) {
+  const { themeVariables } = useAppearancePreferences();
+  const [draft, setDraft] = useState<Save>();
+  const [query, setQuery] = useState("");
+  const [collection, setCollection] = useState<LibraryCollection>();
+  const [offset, setOffset] = useState(0);
+  const { scope, result, message, setMessage } = useLibrarySearch({
+    hostId, sessionId, page, open, query, collection, offset,
+  });
+  const { projectId } = scope;
 
   function change(action: LibraryAction) {
     void solus.browser

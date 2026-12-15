@@ -23,6 +23,7 @@
   import { loginOrigin } from "@solus/contracts/browser-passwords";
   import { addressProblem, navigableAddress } from "@solus/client-core/browser-address";
   import { addressParts } from "./lib/address";
+  import * as Popover from "../ui/popover";
   import * as TooltipUI from "../ui/tooltip";
   import BrowserPageMenu from "./BrowserPageMenu.svelte";
   import BrowserViewportChip from "./BrowserViewportChip.svelte";
@@ -81,6 +82,7 @@
   const parts = $derived(addressParts(page.url));
   const loading = $derived(page.loadState === "loading");
 
+  let addressForm = $state<HTMLFormElement>();
   let suggestions = $state<BrowserSuggestions>();
   let library = $state<BrowserLibrary>();
   let finding = $state(false);
@@ -197,6 +199,7 @@
 
   {#if editing}
     <form
+      bind:this={addressForm}
       class="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[0.625rem] px-2.5 shadow-[0_0_0_.5px_color-mix(in_oklch,var(--primary)_45%,transparent)]"
       onsubmit={commit}
     >
@@ -441,10 +444,26 @@
     }
   }
 </style>
-{#if !page.temporaryId && editing && draft && draft !== page.url}
-  <div data-browser-suggestions class="max-h-44 shrink-0 overflow-y-auto bg-[var(--popover)] px-2">
-    <BrowserSuggestions bind:this={suggestions} {location} query={draft} onOpen={(url) => { editing = false; onGoto(url); }} />
-  </div>
+{#if !page.temporaryId && editing && addressForm && draft && draft !== page.url}
+  <BrowserSuggestions bind:this={suggestions} {location} query={draft} onOpen={(url) => { editing = false; onGoto(url); }}>
+    {#snippet children(rows)}
+      <Popover.Root open onOpenChange={(open) => { if (!open) editing = false; }}>
+        <Popover.Content
+          data-browser-suggestions
+          customAnchor={addressForm}
+          align="start"
+          sideOffset={6}
+          collisionPadding={8}
+          trapFocus={false}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => event.preventDefault()}
+          class="max-h-[min(16rem,var(--bits-popover-content-available-height))] w-[max(20rem,var(--bits-popover-anchor-width))] max-w-(--bits-popover-content-available-width) overflow-y-auto overscroll-contain rounded-xl bg-(--solus-menu-bg) p-1 shadow-[shadow:var(--solus-menu-shadow)] ring-0"
+        >
+          {@render rows()}
+        </Popover.Content>
+      </Popover.Root>
+    {/snippet}
+  </BrowserSuggestions>
 {:else if finding}
   <form class="text-workspace-chrome flex shrink-0 items-center gap-3 border-b border-[var(--hairline)] px-3 py-1.5" onsubmit={(event) => { event.preventDefault(); void match(); }}>
     <input bind:this={search} class="min-w-0 flex-1 rounded-md bg-[var(--wash-1)] px-2 py-1" placeholder="Find in page" aria-label="Find in page" maxlength="512" bind:value={text} use:focusFind onkeydown={(event) => {

@@ -20,7 +20,7 @@ import { useAppForeground } from "../../lib/appState";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { useCopyReferenceTarget } from "../keyboard/copyReferenceTarget";
 import { loginOrigin } from "@solus/contracts/browser-passwords";
-import { BrowserLibrary } from "./BrowserLibrary";
+import { BrowserLibrary, BrowserSuggestions } from "./BrowserLibrary";
 import { BrowserChrome } from "./BrowserBar";
 import { BrowserTabMenu, libraryAction } from "./BrowserTabMenu";
 import {
@@ -251,6 +251,18 @@ function BrowserPreviewScreen({
           url: tab ? browserPageUrl(tab) : "",
           editable: ready || !tab,
           search: true,
+          suggestions: tab && !tab.temporaryId && live && !libraryOpen
+            ? (query, top) => (
+                <BrowserSuggestions
+                  hostId={environmentId}
+                  sessionId={threadId}
+                  page={tab}
+                  query={query}
+                  top={top}
+                  onOpen={(url) => navigate({ kind: "goto", url })}
+                />
+              )
+            : undefined,
           canGoBack: ready && (tab?.canGoBack ?? false),
           onClose,
           onBack: () => navigate({ kind: "back" }),
