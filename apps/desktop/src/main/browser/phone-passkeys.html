@@ -7,7 +7,7 @@
   :root {
     color-scheme: light dark;
     scrollbar-width: none;
-    font: 14px/1.45 system-ui;
+    font: 15px/1.45 system-ui;
     -webkit-font-smoothing: antialiased;
     --ink: light-dark(#29271f, #f6f5ef);
     --muted: light-dark(#66645b, #bdbcb6);
@@ -16,20 +16,28 @@
   }
   body { margin: 0; color: var(--ink); user-select: none; }
   main {
-    display: grid;
-    gap: 14px;
-    padding: 18px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    max-height: var(--pane-height);
+    overflow: auto;
+    gap: 20px;
+    padding: 26px;
     border: 1px solid var(--line);
     border-radius: 16px;
     background: var(--paper);
     container-type: inline-size;
   }
-  h1 { margin: 0; padding-right: 30px; font-size: 16px; font-weight: 600; text-wrap: balance; }
-  #site { margin-top: 2px; overflow-wrap: anywhere; color: var(--muted); user-select: text; }
+  h1 { margin: 0; padding-right: 30px; font-size: 20px; font-weight: 600; text-wrap: balance; }
+  #site { margin-top: 4px; overflow-wrap: anywhere; color: var(--muted); user-select: text; }
   p { margin: 0; text-wrap: pretty; }
   canvas {
     display: block;
-    width: min(100%, 240px);
+    flex-basis: min(100cqw, 400px);
+    max-width: 100%;
+    aspect-ratio: 1;
+    min-height: min(144px, 100cqw);
+    object-fit: contain;
     height: auto;
     margin: auto;
     border-radius: 10px;
@@ -50,10 +58,15 @@
   }
   button:hover { background: light-dark(#29271f0c, #ffffff14); }
   button:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
-  #cancel { position: absolute; right: 12px; top: 15px; width: 30px; padding: 0; color: var(--muted); font-size: 21px; font-weight: 400; }
-  #phone { background: var(--ink); color: var(--paper); height: 36px; padding: 0 14px; }
+  #cancel { position: absolute; right: 18px; top: 24px; width: 30px; padding: 0; color: var(--muted); font-size: 21px; font-weight: 400; }
+  #phone { background: var(--ink); color: var(--paper); height: 38px; padding: 0 16px; }
   #phone:hover { background: light-dark(#47453e, #dfded7); }
-  @container (width < 244px) {
+  @media (width < 400px) {
+    main { padding: 16px; gap: 14px; }
+    h1 { font-size: 17px; }
+    #cancel { right: 10px; top: 13px; }
+  }
+  @container (width < 258px) {
     footer { flex-direction: column-reverse; align-items: stretch; }
   }
   [hidden] { display: none; }
@@ -64,7 +77,7 @@
     <div id="site" dir="ltr"></div>
     <button id="cancel" aria-label="Cancel sign-in" title="Cancel sign-in (Esc)">×</button>
   </header>
-  <canvas hidden width="480" height="480" aria-label="Passkey QR code"></canvas>
+  <canvas hidden width="800" height="800" aria-label="Passkey QR code"></canvas>
   <p>Use a passkey saved on your phone. Both devices need Bluetooth and internet access.</p>
   <footer>
     <button id="browser">Use browser</button>

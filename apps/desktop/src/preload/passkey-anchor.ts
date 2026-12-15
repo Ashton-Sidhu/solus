@@ -37,6 +37,7 @@ ipcRenderer.on('solus:passkey-anchor', ({ ports: [port] }, guestId: number) => {
     observer.disconnect()
     size.disconnect()
     window.removeEventListener('resize', measure)
+    document.removeEventListener('visibilitychange', measure)
   }
   port.addEventListener('close', stop)
   port.start()
@@ -44,5 +45,6 @@ ipcRenderer.on('solus:passkey-anchor', ({ ports: [port] }, guestId: number) => {
     observer.observe(node, { attributeFilter: ['style', 'class', 'hidden'] })
   }
   window.addEventListener('resize', measure)
+  document.addEventListener('visibilitychange', measure)
   size.observe(view)
 })

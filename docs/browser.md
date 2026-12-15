@@ -169,8 +169,8 @@ SOLUS_DATA_DIR="$profile" bun run electron-vite dev -- --user-data-dir="$profile
 
 1. Turn on Bluetooth and internet access on the Mac and phone.
 2. Open an HTTPS site in a local Solus browser tab. Select the site's passkey
-   sign-in button. Check the site address in the top right of the browser
-   pane. You can use other panes while the prompt is open.
+   sign-in button. Check the site address in the prompt at the center of
+   the browser pane. You can use other panes while the prompt is open.
 3. Select **Use phone** and permit Bluetooth access if macOS asks. Scan
    the QR code with the phone camera. Check the site on the phone and
    approve the request. The site receives the response in the same tab.

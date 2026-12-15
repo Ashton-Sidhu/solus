@@ -8,7 +8,7 @@ import { createLogger } from '@solus/server/logger'
 import { isBrowserPartition } from './browser-permissions'
 
 const log = createLogger('browser', 'phone-passkeys.ts')
-const promptWidth = 352
+const promptWidth = 460
 const inset = 12
 const binary = z.string().min(1).max(8192).regex(/^[A-Za-z0-9_-]+$/)
 const prfResult = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
@@ -82,9 +82,10 @@ function anchorPrompt(prompt: BrowserWindow, owner: BrowserWindow, guestId: numb
   const { port1, port2 } = new MessageChannelMain()
   const host = owner.webContents
   let pane: Electron.Rectangle | undefined
-  let height = 0
+  let preferredHeight = 0
+  let heightLimit = 0
   function position() {
-    if (!pane || !height || signal.aborted || prompt.isDestroyed() || owner.isDestroyed()) return
+    if (!pane || !preferredHeight || signal.aborted || prompt.isDestroyed() || owner.isDestroyed()) return
     const bounds = owner.getContentBounds()
     const zoom = host.getZoomFactor()
     const width = Math.min(promptWidth, Math.floor(pane.width * zoom) - inset * 2)
@@ -93,17 +94,26 @@ function anchorPrompt(prompt: BrowserWindow, owner: BrowserWindow, guestId: numb
       prompt.close()
       return
     }
+    if (heightLimit !== available) {
+      heightLimit = available
+      void prompt.webContents.executeJavaScript(
+        `document.documentElement.style.setProperty('--pane-height', '${available}px')`,
+      ).catch(() => {
+        if (!prompt.isDestroyed()) prompt.close()
+      })
+    }
+    const height = Math.min(preferredHeight, available)
     prompt.setBounds({
-      x: bounds.x + Math.floor((pane.x + pane.width) * zoom) - width - inset,
-      y: bounds.y + Math.ceil(pane.y * zoom) + inset,
+      x: bounds.x + Math.round((pane.x + pane.width / 2) * zoom - width / 2),
+      y: bounds.y + Math.round((pane.y + pane.height / 2) * zoom - height / 2),
       width,
-      height: Math.min(height, available),
+      height,
     })
     if (!prompt.isVisible()) prompt.show()
   }
 
   prompt.webContents.on('preferred-size-changed', (_event, size) => {
-    height = size.height
+    preferredHeight = size.height
     position()
   })
   port1.on('message', ({ data }) => {
