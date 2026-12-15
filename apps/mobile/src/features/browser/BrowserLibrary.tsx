@@ -14,6 +14,7 @@ import {
   type LibraryResult,
 } from "@solus/contracts/browser-library";
 import { solus } from "../../runtime";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 
@@ -252,6 +253,7 @@ export function BrowserSuggestions({
           <Pressable
             key={item.collection + item.url}
             accessibilityRole="button"
+            accessibilityLabel={item.collection === "history" ? `History, ${item.title}, ${item.url}` : undefined}
             className="min-h-11 justify-center px-3 py-2 active:bg-subtle"
             onPress={() => {
               Keyboard.dismiss();
@@ -259,9 +261,14 @@ export function BrowserSuggestions({
             }}
           >
             <AppText numberOfLines={1}>{item.title}</AppText>
-            <AppText numberOfLines={1} className="text-sm text-muted">
-              {item.collection} · {item.url}
-            </AppText>
+            <View className="flex-row items-center gap-1.5">
+              {item.collection === "history" && (
+                <SymbolView name="clock.arrow.circlepath" size={14} tintColorClassName="accent-icon-muted" />
+              )}
+              <AppText numberOfLines={1} className="flex-1 text-sm text-muted">
+                {item.collection !== "history" && `${item.collection} · `}{item.url}
+              </AppText>
+            </View>
           </Pressable>
         ))}
       </ScrollView>

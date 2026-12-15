@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Clock, Bookmark, Star } from "@lucide/svelte";
+  import { Bookmark, History, Star } from "@lucide/svelte";
   import * as Popover from "../ui/popover";
   import { LibraryStore, type LibraryLocation } from "../../contexts/browser/library.store.svelte";
   let { location, anchor, query, onOpen, onDismiss }: {
@@ -47,10 +47,19 @@
       <section bind:this={list} class="text-workspace-chrome flex min-w-0 flex-col gap-0.5" aria-label="Bookmarks and recent pages">
         {#each items as item, index}
           <button type="button" class="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-[var(--wash-2)] {selected === index ? 'bg-[var(--wash-2)]' : ''}" title={item.url} onmousedown={(event) => event.preventDefault()} onclick={() => onOpen(item.url)}>
-            {#if item.favorite}<Star class="size-3.5 shrink-0" />{:else if item.collection === "history"}<Clock class="size-3.5 shrink-0" />{:else}<Bookmark class="size-3.5 shrink-0" />{/if}
+            {#if item.collection === "history"}
+              <History class="size-3.5 shrink-0" aria-hidden="true" />
+              <span class="sr-only">History</span>
+            {:else if item.favorite}
+              <Star class="size-3.5 shrink-0" />
+            {:else}
+              <Bookmark class="size-3.5 shrink-0" />
+            {/if}
             <span class="max-w-[52%] truncate">{item.title}</span>
             <span class="text-chrome-dense min-w-0 flex-1 truncate text-(--solus-text-secondary)">{item.url}</span>
-            <span class="text-chrome-dense capitalize text-(--solus-text-secondary)">{item.collection}</span>
+            {#if item.collection !== "history"}
+              <span class="text-chrome-dense capitalize text-(--solus-text-secondary)">{item.collection}</span>
+            {/if}
           </button>
         {/each}
       </section>
