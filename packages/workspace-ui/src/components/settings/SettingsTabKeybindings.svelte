@@ -20,6 +20,7 @@
   import type { AppGlobalShortcuts, AppShortcutCombo } from "@solus/contracts/types";
   import { getSettingsContext, getClientShellContext } from "../../contexts";
   import { toasts } from "../../lib/toasts";
+  import { localHostStore } from "../../contexts/connections/local-host.store.svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
   import SettingsSection from "./SettingsSection.svelte";
   import KeybindingRow from "./KeybindingRow.svelte";
@@ -38,6 +39,7 @@
 
   const settings = getSettingsContext();
   const shell = getClientShellContext();
+  const canSetAppShortcut = shell.supportsNativeSettings && !localHostStore.isAttached;
 
   const conflicts = $derived(conflictLabels(settings.keybindings));
   const edits = new KeybindingEdits({
@@ -69,7 +71,7 @@
   const APP_SHORTCUT_ROW = "app:toggle";
 
   $effect(() => {
-    if (!shell.supportsNativeSettings) return;
+    if (!canSetAppShortcut) return;
     let alive = true;
     serverConnections.localHostApi()
       ?.getAppGlobalShortcuts()
@@ -117,7 +119,7 @@
         : all.length;
       return { key, label, total: all.length, matchCount };
     });
-    if (shell.supportsNativeSettings) {
+    if (canSetAppShortcut) {
       items.push({ key: "system", label: "System", total: 1, matchCount: 1 });
     }
     return items;

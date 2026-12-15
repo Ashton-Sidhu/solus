@@ -231,6 +231,7 @@ export interface ConnectionsServerInfo {
 }
 
 export interface LocalConnectionInfo {
+  attached?: { address: '127.0.0.1' | 'localhost' | '[::1]'; identityKey: string }
   port: number
   token: string
   hostId: string

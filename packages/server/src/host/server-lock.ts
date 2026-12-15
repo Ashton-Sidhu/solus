@@ -16,7 +16,7 @@ export interface ServerLock {
 
 const serverLockSchema = z.object({
   pid: z.number().int().positive(),
-  port: z.number().int().positive(),
+  port: z.number().int().positive().max(65535),
   host: z.string(),
   startedAt: z.number(),
 }).strict()
@@ -39,7 +39,7 @@ function isAlive(pid: number): boolean {
 }
 
 function portAccepts(host: string, port: number, timeoutMs = 1000): Promise<boolean> {
-  const target = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host
+  const target = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '::1' : host
   return new Promise((resolve) => {
     const socket = connect({ host: target, port })
     const done = (accepted: boolean) => { socket.destroy(); resolve(accepted) }

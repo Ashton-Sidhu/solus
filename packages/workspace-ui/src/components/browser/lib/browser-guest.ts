@@ -1,3 +1,5 @@
+import { hostCatalog } from '@solus/client-core/host-catalog'
+import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
 import { BROWSER_BLANK_URL } from '@solus/contracts/browser-types'
 import type { BrowserLoadState, BrowserPage, BrowserSurfaceReport } from '@solus/contracts/browser-types'
 
@@ -13,7 +15,7 @@ export interface BrowserGuestElement extends HTMLElement {
 }
 
 export function supportsNativeBrowser(): boolean {
-  if (!globalThis.document) return false
+  if (!globalThis.document || hostCatalog.find(LOCAL_SERVER_ID)?.isAttachedLocalServer) return false
   return 'getWebContentsId' in document.createElement('webview')
 }
 

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { z } from 'zod'
 
-const serverKeysFileSchema = z.object({ signingKey: z.string().min(1) })
+const serverKeysFileSchema = z.object({ hostId: z.string().min(1), signingKey: z.string().min(1) })
 
 export interface AdminHeaders {
   'x-solus-admin-timestamp': string
@@ -11,12 +11,12 @@ export interface AdminHeaders {
   'x-solus-admin-signature': string
 }
 
-export function readSigningKey(dataDir: string): string | null {
+export function readServerKeys(dataDir: string): z.infer<typeof serverKeysFileSchema> | null {
   const file = join(dataDir, 'server-keys.json')
   if (!existsSync(file)) return null
   try {
     const parsed = serverKeysFileSchema.safeParse(JSON.parse(readFileSync(file, 'utf-8')))
-    return parsed.success ? parsed.data.signingKey : null
+    return parsed.success ? parsed.data : null
   } catch {
     return null
   }

@@ -31,7 +31,7 @@ import { registerBrowserWebviewHost } from './browser/webview-driver'
 import { forwardGuestShortcuts, preserveApplicationReloadShortcut } from './browser/guest-shortcuts'
 import { guardBrowserPartition } from './browser/guard-browser-partition'
 import { registerPhonePasskeys } from './browser/phone-passkeys'
-import type { GuestShortcut, NativeContextMenuItem } from '@solus/contracts/host-api'
+import type { GuestShortcut, LocalConnectionInfo, NativeContextMenuItem } from '@solus/contracts/host-api'
 import { createShutdownCoordinator } from '@solus/desktop-main/shutdown-coordinator'
 import { watchLauncher } from '@solus/desktop-main/launcher-watch'
 import { handleLocalVideoRequest } from '@solus/desktop-main/local-video-protocol'
@@ -42,9 +42,9 @@ import { configurePlatformServices } from '@solus/server/platform/services'
 import { registerAccountIpc } from '@solus/desktop-main/account/ipc'
 import type { AccountSession } from '@solus/desktop-main/account/account-session'
 import { presentAccountToLocalHost } from '@solus/desktop-main/account/local-host-client'
-import { LocalOwnerToken } from '@solus/desktop-main/local-owner-token'
+import { embeddedHostConnection, loadLocalHostGraph } from './embedded-host'
 import { desktopServerPort } from '@solus/desktop-main/server-port'
-import { readLocalHostEnabled, writeLocalHostEnabled } from '@solus/desktop-main/local-host-setting'
+import { desktopHostMode, readLocalHostEnabled, writeLocalHostEnabled } from '@solus/desktop-main/local-host-setting'
 import { ensureScreenCaptureAccess, handlePermissionRequests } from '@solus/desktop-main/mac-permissions'
 import { markStartup, traceRendererMarks } from '@solus/desktop-main/startup-trace'
 import { z } from 'zod'
@@ -146,9 +146,10 @@ let pasteCounter = 0
 let core: BootCore | null = null
 
 
-let resolveBoot!: (core: BootCore | null) => void
+type LocalConnection = () => Promise<LocalConnectionInfo>
+let resolveBoot!: (connection: LocalConnection | null) => void
 let rejectBoot!: (error: Error) => void
-const bootPromise = new Promise<BootCore | null>((resolve, reject) => {
+const bootPromise = new Promise<LocalConnection | null>((resolve, reject) => {
   resolveBoot = resolve
   rejectBoot = reject
 })
@@ -499,37 +500,12 @@ function showAndFocusWindow(window: BrowserWindow): void {
 
 
 interface LocalHostRuntimeModules {
-  getHostId: typeof import('@solus/server/admission/auth').getHostId
-  issueSessionToken: typeof import('@solus/server/admission/auth').issueSessionToken
-  refreshSessionToken: typeof import('@solus/server/admission/auth').refreshSessionToken
-  verifySessionToken: typeof import('@solus/server/admission/auth').verifySessionToken
-  localDeviceLabel: string
   closeDb: typeof import('@solus/server/db').closeDb
   closeDatabase: typeof import('@solus/server/db/database').closeDatabase
   destroyAllFinders: typeof import('@solus/server/files/file-finder').destroyAllFinders
 }
 
 let localHostModules: LocalHostRuntimeModules | null = null
-let localOwnerToken: LocalOwnerToken | null = null
-
-function getLocalSessionToken(): string {
-  const modules = localHostModules
-  if (!modules) throw new Error('Local host auth modules are not loaded.')
-  localOwnerToken ??= new LocalOwnerToken({
-    file: join(app.getPath('userData'), 'local-session-token.bin'),
-    legacyFile: join(app.getPath('userData'), 'local-session-token.json'),
-    cipher: safeStorage,
-    issue: () => modules.issueSessionToken(modules.localDeviceLabel).token,
-    issuedAt: (token) => {
-      const session = modules.verifySessionToken(token)
-      return session?.deviceLabel === modules.localDeviceLabel ? session.lastSeenAt : null
-    },
-    refresh: modules.refreshSessionToken,
-    now: () => Date.now(),
-  })
-  return localOwnerToken.current()
-}
-
 
 let accountSession: AccountSession | null = null
 if (!isHeadless) {
@@ -538,13 +514,8 @@ if (!isHeadless) {
 }
 
 ipcMain.handle(LOCAL_CONNECTION_CHANNEL, async () => {
-  const booted = await bootPromise
-  if (!booted || !localHostModules) return null
-  return {
-    port: booted.booted.port,
-    token: getLocalSessionToken(),
-    hostId: localHostModules.getHostId(),
-  }
+  const connect = await bootPromise
+  return connect ? connect() : null
 })
 
 
@@ -808,25 +779,10 @@ ipcMain.on('solus:app-window-workspace-request', (_event, rawRequest) => {
   sendNativeEvent('solus:workspace-request', request)
 })
 
-function loadLocalHostGraph() {
-  return Promise.all([
-    import('@solus/server/boot-core'),
-    import('@solus/desktop-main/transcription'),
-    import('@solus/desktop-main/server/handlers/file-handlers'),
-    import('@solus/server/host/policy/mdm-policy'),
-    import('@solus/server/admission/auth'),
-    import('@solus/server/db'),
-    import('@solus/server/db/database'),
-    import('@solus/server/transport/server'),
-    import('@solus/server/files/file-finder'),
-  ])
-}
-
 async function bootLocalHost(
   windowDeps: WindowDeps | undefined,
   fileDeps: FileDeps | undefined,
-  graphPromise: ReturnType<typeof loadLocalHostGraph> = loadLocalHostGraph(),
-): Promise<boolean> {
+): Promise<void> {
   const serverGraphLoadStartedAt = performance.now()
   const [
     { bootCore },
@@ -838,47 +794,35 @@ async function bootLocalHost(
     databaseModule,
     serverModule,
     finderModule,
-  ] = await graphPromise
+  ] = await loadLocalHostGraph()
   localHostModules = {
-    getHostId: authModule.getHostId,
-    issueSessionToken: authModule.issueSessionToken,
-    refreshSessionToken: authModule.refreshSessionToken,
-    verifySessionToken: authModule.verifySessionToken,
-    localDeviceLabel: serverModule.LOCAL_DEVICE_LABEL,
     closeDb: dbModule.closeDb,
     closeDatabase: databaseModule.closeDatabase,
     destroyAllFinders: finderModule.destroyAllFinders,
   }
   log.info('server_graph_loaded', { elapsedMs: Math.round(performance.now() - serverGraphLoadStartedAt) })
 
-  let bootedCore: BootCore
-  try {
-    await loadMachinePolicy()
-    bootedCore = await bootCore({
-      windowDeps,
-      registerHostHandlers: fileDeps
-        ? (server, { forwardedHosts }) => registerFileHandlers(server, { ...fileDeps, forwardedHosts })
-        : undefined,
-      requireAuth: process.env.SOLUS_REQUIRE_AUTH === '1',
-      port: desktopServerPort(),
-      staticDir: join(__dirname, '../client'),
-      transcribeAudio,
-      deferBackgroundWork: !isHeadless,
-    })
-  } catch (err) {
-    rejectBoot(err instanceof Error ? err : new Error(String(err)))
-    log.error('core_boot_failed', { error: err instanceof Error ? err.message : String(err) })
-    return false
-  }
+  await loadMachinePolicy()
+  const bootedCore = await bootCore({
+    windowDeps,
+    registerHostHandlers: fileDeps
+      ? (server, { forwardedHosts }) => registerFileHandlers(server, { ...fileDeps, forwardedHosts })
+      : undefined,
+    requireAuth: process.env.SOLUS_REQUIRE_AUTH === '1',
+    port: desktopServerPort(),
+    staticDir: join(__dirname, '../client'),
+    transcribeAudio,
+    deferBackgroundWork: !isHeadless,
+  })
   core = bootedCore
   if (accountSession) presentAccountToLocalHost(accountSession, bootedCore.booted.localClient)
   markStartup('core.booted')
-  resolveBoot(bootedCore)
+  if (isHeadless) resolveBoot(null)
+  else resolveBoot(embeddedHostConnection(bootedCore.booted.port, app.getPath('userData'), safeStorage, authModule, serverModule.LOCAL_DEVICE_LABEL))
   if (!isHeadless) scheduleBackgroundWork(BACKGROUND_WORK_DEADLINE_MS)
   bootedCore.sessionRuntime.on('active-work-changed', syncPowerSaveBlocker)
   syncPowerSaveBlocker()
   if (!isTestMode) void prepareTranscriptionModel()
-  return true
 }
 
 function registerLinkScheme(): void {
@@ -896,17 +840,6 @@ function handleSessionRequests(): void {
 app.whenReady().then(async () => {
     markStartup('app.ready')
     protocol.handle('solus-local-video', handleLocalVideoRequest)
-    if (isLocalHostEnabled) {
-      registerBrowserWebviewHost()
-      registerBrowserHeadlessHost()
-      registerBrowserRecordingEncoderHost()
-
-      if (isTestMode) {
-        void warmCliPath()
-          .catch((err) => log.warn('cli_path_warmup_failed', { error: err instanceof Error ? err.message : String(err) }))
-      }
-    }
-
     desktopPlatform.ready(app)
     registerLinkScheme()
 
@@ -940,23 +873,36 @@ app.whenReady().then(async () => {
       for (const action of pendingAppLinks.splice(0)) openAppLink(action)
     }
 
-    const localHostGraph = isLocalHostEnabled ? loadLocalHostGraph() : null
     const policyStoreImport = import('@solus/server/host/policy/host-policy-store')
     const [, { hostPolicyStore, HostPolicyStore, useHostPolicyStore }] = await Promise.all([loginShellEnv, policyStoreImport])
 
-    if (isLocalHostEnabled) {
-      if (!await bootLocalHost(windowDeps, fileDeps, localHostGraph!)) return
-    } else {
-      try {
+    try {
+      const mode = await desktopHostMode(isLocalHostEnabled, isHeadless)
+      if (mode === 'embedded') {
+        registerBrowserWebviewHost()
+        registerBrowserHeadlessHost()
+        registerBrowserRecordingEncoderHost()
+        if (isTestMode) {
+          void warmCliPath()
+            .catch((err) => log.warn('cli_path_warmup_failed', { error: err instanceof Error ? err.message : String(err) }))
+        }
+        await bootLocalHost(windowDeps, fileDeps)
+      } else {
         const { readMdmPolicy } = await import('@solus/server/host/policy/mdm-policy')
         useHostPolicyStore(new HostPolicyStore({ mdm: await readMdmPolicy(), standing: () => null }))
-      } catch (err) {
-        rejectBoot(err instanceof Error ? err : new Error(String(err)))
-        log.error('machine_policy_read_failed', { error: err instanceof Error ? err.message : String(err) })
-        return
+        if (mode === 'off') {
+          log.info('local_host_off')
+          resolveBoot(null)
+        } else {
+          const { runningHostConnection } = await import('./running-host')
+          log.info('local_host_found', { pid: mode.pid, port: mode.port })
+          resolveBoot(runningHostConnection(mode, app.getPath('userData'), secureStorage(safeStorage)))
+        }
       }
-      log.info('local_host_off')
-      resolveBoot(null)
+    } catch (err) {
+      rejectBoot(err instanceof Error ? err : new Error(String(err)))
+      log.error('core_boot_failed', { error: err instanceof Error ? err.message : String(err) })
+      return
     }
 
     if (!isHeadless) {

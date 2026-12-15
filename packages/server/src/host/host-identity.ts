@@ -16,6 +16,19 @@ export interface HostIdentity {
 const IDENTITY_FILE = 'host-identity.json'
 const storedIdentitySchema = z.object({ privateKeyPem: z.string().min(1) })
 
+function readPrivateKey(file: string): KeyObject {
+  const stored = storedIdentitySchema.parse(JSON.parse(readFileSync(file, 'utf-8')))
+  return createPrivateKey(stored.privateKeyPem)
+}
+
+export function readHostPublicKey(dir: string): string | null {
+  try {
+    return createPublicKey(readPrivateKey(join(dir, IDENTITY_FILE))).export({ format: 'jwk' }).x ?? null
+  } catch {
+    return null
+  }
+}
+
 export function loadHostIdentity(dir: string = solusDir()): HostIdentity {
   const privateKey = loadOrCreatePrivateKey(dir)
   const publicJwk = createPublicKey(privateKey).export({ format: 'jwk' })
@@ -31,8 +44,7 @@ function loadOrCreatePrivateKey(dir: string): KeyObject {
   const file = join(dir, IDENTITY_FILE)
   if (existsSync(file)) {
     try {
-      const stored = storedIdentitySchema.parse(JSON.parse(readFileSync(file, 'utf-8')))
-      return createPrivateKey(stored.privateKeyPem)
+      return readPrivateKey(file)
     } catch (error) {
       log.warn('host_identity_unreadable', { file, error: error instanceof Error ? error.message : String(error) })
     }

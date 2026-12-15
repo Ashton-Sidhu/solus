@@ -145,7 +145,13 @@ For startup failures, use `solus logs`. Linux also records process output in
 `logs/solus.log`. Run `solus setup` to restore a missing service definition.
 Keep older version directories until the running supervisor has stopped.
 
-The desktop app can also host Solus and uses its own desktop updater.
+When you open the desktop app, it connects to the personal Solus server already
+running under your account in the same data folder. No pairing code is needed.
+The server must accept loopback connections. If you use a custom data folder,
+set `SOLUS_DATA_DIR` for the app too. Quitting the app leaves that server running.
+
+If no server is running, the desktop app starts its own. Turn off **Local host**
+in Settings to skip both steps. The app uses its own desktop updater.
 
 To build a server release from this checkout:
 

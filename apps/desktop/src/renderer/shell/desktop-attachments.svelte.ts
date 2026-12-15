@@ -138,7 +138,7 @@ export function createDesktopAttachments(
     async function attachDropped(files: File[]) {
       for (const file of files) {
         try {
-          const path = hostPolicy.isClientMachine(serverId) ? localApi.getPathForFile(file) : "";
+          const path = desktopHandlersAvailable && hostPolicy.isClientMachine(serverId) ? localApi.getPathForFile(file) : "";
           const attachments = path
             ? await targetApi.attachFilePaths([path], ctx)
             : await uploadFileObjects(targetApi, ctx, serverId, [file]);

@@ -5,7 +5,7 @@ import { spawn } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import { existsSync, mkdirSync } from 'fs'
 import { dirname, join } from 'path'
-import { createAdminHeaders, readSigningKey } from './lib/admin-auth'
+import { createAdminHeaders, readServerKeys } from '@solus/contracts/admin-auth'
 import { parseMachineAddress, readCloudMachineRecord } from './lib/cloud-machine'
 import { onboard, takeSetupLinkCode, type OnboardingDeps } from './lib/onboarding'
 import { enrollCloudMachine } from './lib/cloud-machine-enrollment'
@@ -276,9 +276,10 @@ async function pairLines(paths: RuntimePaths, opts: PairOptions): Promise<string
   const lock = readLockFile(paths.lockFile)
   if (!lock || !isProcessAlive(lock.pid)) throw new Error('Solus server is not running')
 
-  const signingKey = readSigningKey(paths.dataDir)
-  if (!signingKey) throw new Error(`No server signing key found at ${join(paths.dataDir, 'server-keys.json')}`)
+  const keys = readServerKeys(paths.dataDir)
+  if (!keys) throw new Error(`No server signing key found at ${join(paths.dataDir, 'server-keys.json')}`)
 
+  const { signingKey } = keys
   let serveUrl: string | null = null
   if (opts.tailscale) {
     const serveResponse = await fetch(`${serverBaseUrl(lock)}/pair/serve`, {

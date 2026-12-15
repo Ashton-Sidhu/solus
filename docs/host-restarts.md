@@ -3,6 +3,23 @@
 A host that stops only to be replaced, such as Solus Cloud during a release, tells
 its clients so. The person does not see the restart.
 
+## Desktop startup
+
+With **Local host** on, the desktop app checks the server lock in the same
+Solus data folder. If a personal server is running, the app verifies its signed
+response on loopback and uses its actual port. The app pairs automatically and
+keeps its session token in encrypted storage when available. If verification
+or pairing fails, the app shows the connection error. It does not open a
+second copy of the database.
+
+The server still owns the sessions, automations and update process. Quitting
+the app or turning off **Local host** leaves the server running. If the server
+stops while the app is open, the app tries to reconnect. Restart the app to
+check the data folder again after a change of port.
+
+With no running server, the desktop app starts its own host. With **Local host**
+off, it skips both steps. Web and mobile clients do not start a host.
+
 ## The host
 
 When the record service stops (`SolusApiService.closeLiveTransport`, called on
