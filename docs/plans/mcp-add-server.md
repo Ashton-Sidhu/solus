@@ -74,6 +74,11 @@ it a `headers` server. The person sees the full address form, with its sign-in
 method, only when the host refuses the address
 ("Change the address or sign-in method").
 
+The selected host connects to the MCP server and checks its OAuth metadata.
+Both can use private network addresses. For a server on a LAN or VPN, select
+a host that can reach that network. Use HTTPS except on localhost, where
+HTTP is also supported.
+
 When a server does not register Solus by itself, the sign-in step shows a
 warning callout and the OAuth client fields. The redirect URL is
 `INTEGRATION_OAUTH_LOOPBACK_URL` (`docs/plans/mcp-oauth-callback.md`).

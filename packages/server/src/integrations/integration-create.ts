@@ -26,7 +26,7 @@ const UNDETERMINED_MESSAGES = {
   unreachable: 'Solus could not reach the server.',
   timeout: 'The server did not answer in time.',
   redirected: 'The server redirected the request. Use the address it redirects to.',
-  refused: 'The server refused the request, or the address is not public.',
+  refused: 'The server refused the request.',
   not_mcp: 'The address did not answer as an MCP server.',
   initialize_error: 'The server refused to start an MCP session.',
   tools_error: 'The server did not list its tools.',
