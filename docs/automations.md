@@ -10,7 +10,7 @@ Use the arrow keys to move from search into the list. Press Enter to open a row,
 
 On mobile, scroll through the list and tap a row to open its editor. Tap Select or press and hold a row to start selection. Use the menu on a row for individual actions.
 
-The selection bar can star or pause multiple automations. If all selected items are starred, it can remove the stars. If all are paused, it can resume them. Archived automations must be scheduled again in the editor.
+The selection bar can star, pause, or delete multiple automations. On desktop and web, select **Undo** in the notification to restore the whole group. On mobile, confirm the deletion before Solus removes the group. If all selected items are starred, it can remove the stars. If all are paused, it can resume them. Archived automations must be scheduled again in the editor.
 
 ## Create an automation
 

@@ -113,3 +113,22 @@ export async function updateAutomationSelection(
   }
   return failed
 }
+
+export async function deleteAutomationSelection<T>(
+  rows: readonly T[],
+  remove: (row: T) => Promise<boolean>,
+): Promise<Set<T>> {
+  const failed = new Set<T>()
+  const remaining = rows.values()
+  const workers = Array.from({ length: Math.min(rows.length, 4) }, async () => {
+    for (const row of remaining) {
+      try {
+        if (!await remove(row)) failed.add(row)
+      } catch {
+        failed.add(row)
+      }
+    }
+  })
+  await Promise.all(workers)
+  return failed
+}

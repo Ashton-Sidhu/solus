@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import { Star, ChevronLeft, ChevronRight, Pause, Play, ArrowDown, ArrowUp } from "@lucide/svelte";
+  import { Star, Trash2, ChevronLeft, ChevronRight, Pause, Play, ArrowDown, ArrowUp } from "@lucide/svelte";
   import {
     automationList, automationSorts, automationTriggers, updateAutomationSelection,
     type AutomationSort, type AutomationView,
@@ -351,11 +351,21 @@
     }
   }
 
-  function deleteAutomation(a: Automation) {
-    if (!may(a, "edit")) return;
-    if (!store.softRemove(a.id)) return;
-    toasts.undo("Automation deleted", () => store.restorePending(), {
-      onDismiss: () => void store.commitPending(),
+  function deleteAutomations(automations: Automation[]) {
+    const pending = store.softRemove(automations.filter(a => may(a, "edit")).map(a => a.id));
+    if (!pending.length) return;
+    const ids = new Set(pending.map(entry => entry.id));
+    for (const id of ids) selection.ids.delete(id);
+    if (selectedId && ids.has(selectedId)) selectedId = null;
+    session.router.closeSurfacesWhere(ref =>
+      ref.name === "automation" && ref.params.automationId !== null && ids.has(ref.params.automationId),
+    );
+    const label = pending.length === 1 ? "Automation deleted" : `${pending.length} automations deleted`;
+    toasts.undo(label, () => store.restorePending(pending), {
+      onDismiss: async () => {
+        const failed = await store.commitPending(pending);
+        if (failed) toasts.error(failed === 1 ? "Could not delete 1 automation" : `Could not delete ${failed} automations`);
+      },
     });
   }
 
@@ -555,6 +565,9 @@
                       {#if pause}<Pause size={14} /> Pause{:else}<Play size={14} /> Resume{/if}
                     </ListBulkAction>
                   {/if}
+                  <ListBulkAction onclick={() => deleteAutomations(checked.map(row => row.automation))}>
+                    <span class="inline-flex items-center gap-1 text-destructive"><Trash2 size={14} /> Delete</span>
+                  </ListBulkAction>
                 {/if}
               </ListBulkBar>
             {/if}
@@ -577,7 +590,7 @@
           onToggleEnabled={() => void toggleEnabled(menuAutomation)}
           onToggleFavorite={() => void toggleFavorite(menuAutomation)}
           onClone={() => void cloneAutomation(menuAutomation)}
-          onDelete={() => deleteAutomation(menuAutomation)}
+          onDelete={() => deleteAutomations([menuAutomation])}
           onClose={() => (automationContextMenu = null)}
         />
       {/if}

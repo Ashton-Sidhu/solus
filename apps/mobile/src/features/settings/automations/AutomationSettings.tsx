@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Pressable, View } from "react-native";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { Automation, AutomationTriggerType } from "@solus/contracts/types";
+import { syncAccountKey } from "@solus/client-core/document-sync";
 import { resourceAllows } from "@solus/contracts/permissions";
 import { SettingsRow } from "../components/SettingsRow";
 
@@ -18,6 +19,7 @@ import {
   automationNextRun,
   automationRunLabel,
   automationRunState,
+  deleteAutomationSelection,
   updateAutomationSelection,
   type AutomationListItem,
   type AutomationSort,
@@ -140,20 +142,48 @@ export function ScheduledSettings() {
           else await api.automationSetEnabled(automation.id, value);
         },
       );
-      setSelection((current) =>
-        current !== selection
-          ? current
-          : failures.size
-            ? new Set(Array.from(failures, rowKey))
-            : null,
-      );
-      if (failures.size) {
-        refresh();
-        throw new Error(
-          "Could not update " + failures.size + " of " + checked.length + " automations.",
-        );
-      }
+      finishBulk(failures, "update");
     });
+  }
+
+  function finishBulk(failures: Set<AutomationListItem>, action: "update" | "delete") {
+    setSelection((current) =>
+      current !== selection
+        ? current
+        : failures.size
+          ? new Set(Array.from(failures, rowKey))
+          : null,
+    );
+    if (failures.size) {
+      refresh();
+      throw new Error(`Could not ${action} ${failures.size} of ${checked.length} automations.`);
+    }
+  }
+
+  function confirmDelete() {
+    const account = syncAccountKey(solus.account.syncAccount ?? null);
+    const organization = solus.account.organizationId;
+    Alert.alert(
+      checked.length === 1 && checked[0]
+        ? `Delete ${checked[0].automation.name}?`
+        : `Delete ${checked.length} automations?`,
+      "This cannot be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => void run(async () => {
+            const failures = await deleteAutomationSelection(checked, ({ hostId, automation }) => {
+              if (syncAccountKey(solus.account.syncAccount ?? null) !== account || solus.account.organizationId !== organization)
+                throw new Error("Account or organization changed.");
+              return hostApi(hostId).automationDelete(automation.id);
+            });
+            finishBulk(failures, "delete");
+          }),
+        },
+      ],
+    );
   }
 
   function actionsFor({ automation: task, hostId }: AutomationListItem, edit: () => void) {
@@ -323,7 +353,7 @@ export function ScheduledSettings() {
         keyboardDismissMode="on-drag"
         onRefresh={refresh}
         refreshing={loading && items.length > 0}
-        contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: insets.bottom + 100 }}
+        contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: insets.bottom + (checked.length ? 144 : 100) }}
         ListEmptyComponent={
           !ids.length ? (
             <Note>Select a connected environment.</Note>
@@ -351,10 +381,12 @@ export function ScheduledSettings() {
           style={{ bottom: Math.max(insets.bottom, 16) }}
           className="absolute inset-x-4 flex-row flex-wrap items-center justify-between gap-3 rounded-2xl bg-grouped-card p-4 shadow-lg"
         >
-          <AppText className="text-foreground">{checked.length} selected</AppText>
-          <Pressable accessibilityRole="button" hitSlop={6} onPress={() => setSelection(null)}>
-            <AppText className="text-foreground-muted">Clear</AppText>
-          </Pressable>
+          <View className="w-full flex-row items-center justify-between">
+            <AppText className="text-foreground">{checked.length} selected</AppText>
+            <Pressable accessibilityRole="button" hitSlop={6} onPress={() => setSelection(null)}>
+              <AppText className="text-foreground-muted">Clear</AppText>
+            </Pressable>
+          </View>
           <Pressable
             accessibilityRole="button"
             disabled={busy}
@@ -373,6 +405,9 @@ export function ScheduledSettings() {
               <AppText className="text-foreground">{pause ? "Pause" : "Resume"}</AppText>
             </Pressable>
           )}
+          <Pressable accessibilityRole="button" disabled={busy} hitSlop={6} onPress={confirmDelete}>
+            <AppText className="text-danger-foreground">Delete</AppText>
+          </Pressable>
         </View>
       )}
     </ScheduledTaskListView>
