@@ -22,6 +22,7 @@ export const PromptTourAnchor = createContext<Anchor | undefined>(undefined);
 export const ProjectTourAnchor = createContext<Anchor | undefined>(undefined);
 
 const sections = ["home", "draft", "session"] as const;
+const onboardingCompleted = { key: "onboardingCompleted", schema: z.boolean() };
 const seenSections = { key: "workspaceTour", schema: z.array(z.enum(sections)) };
 
 type TourProps = {
@@ -51,9 +52,10 @@ export function SessionListTour(props: {
 }
 
 export function WorkspaceTour(props: TourProps) {
+  const completed = useDevicePreference(solus.devicePreferences, onboardingCompleted);
   const seen = useDevicePreference(solus.devicePreferences, seenSections) ?? [];
   const focused = useIsFocused();
-  if (!focused || seen.includes(props.section) || (props.section !== "home" && !seen.includes("home"))) return null;
+  if (completed || !focused || seen.includes(props.section) || (props.section !== "home" && !seen.includes("home"))) return null;
   return <TourDialog {...props} key={props.section} />;
 }
 
@@ -170,7 +172,12 @@ function TourDialog(props: TourProps) {
 
   function finish(exit: boolean) {
     const seen = solus.devicePreferences.get(seenSections) ?? [];
-    solus.devicePreferences.set(seenSections, exit ? [...sections] : [...seen, props.section]);
+    if (exit || sections.every((section) => section === props.section || seen.includes(section))) {
+      solus.devicePreferences.set(onboardingCompleted, true);
+      solus.devicePreferences.set(seenSections, undefined);
+    } else {
+      solus.devicePreferences.set(seenSections, [...seen, props.section]);
+    }
     props.onFinish?.();
   }
 

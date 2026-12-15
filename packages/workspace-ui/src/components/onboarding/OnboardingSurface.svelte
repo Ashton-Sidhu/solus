@@ -27,7 +27,7 @@
   import { SIGNING_IN_COPY, stepCopy } from "./lib/step-copy";
   import { isTypingTarget } from "./lib/onboarding-keys";
 
-  let { onstarttour }: { onstarttour: () => void } = $props();
+  let touring = $state(false);
   const settings = getSettingsContext();
   const workspace = getWorkspaceContext();
   const keybindings = getKeybindingsContext();
@@ -91,12 +91,12 @@
         cloud.chooseDefaultHost();
         cloud.landInChat(workspace);
       }
-      void cloud.complete();
-      if (wasReopened) requestInputFocus();
-      else onstarttour();
+      if (wasReopened) {
+        void cloud.complete();
+        requestInputFocus();
+      } else touring = true;
       return;
     }
-    settings.setLayout("onboardingCompleted", true);
     const path = store.landingProjectPath;
     const serverId = store.serverId;
     if (path && serverId) {
@@ -106,7 +106,12 @@
     } else {
       openChatDraft(workspace, "click");
     }
-    onstarttour();
+    touring = true;
+  }
+
+  function completeOnboarding() {
+    if (store.flow === "cloud") void cloud.complete();
+    else settings.setLayout("onboardingCompleted", true);
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -131,12 +136,17 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={touring ? undefined : onKeydown} />
 
 {#snippet machineStartRail()}
   <StepRail steps={store.machineStartSteps ?? []} />
 {/snippet}
 
+{#if touring}
+  {#await import("./WorkspaceTour.svelte") then { default: WorkspaceTour }}
+    <WorkspaceTour onfinish={completeOnboarding} />
+  {/await}
+{:else}
 <div
   bind:this={shell}
   class="onboarding-shell @container fixed inset-0 z-[10005] overflow-y-auto text-(--solus-text-primary)"
@@ -206,6 +216,7 @@
     <OnboardingIntro onend={endIntro} />
   {/if}
 </div>
+{/if}
 
 <style>
   .onboarding-shell {

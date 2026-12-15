@@ -1,6 +1,6 @@
 # First workspace tour
 
-The tour starts when you finish setup on desktop or web. Each tip points to a control or area. Solus dims the rest of the workspace.
+The tour is the last part of setup on desktop and web. Each tip points to a control or area. Solus dims the rest of the workspace.
 
 1. **Write a prompt.** The first tip highlights only the chat box. Type a request and select Send to start a session.
 2. **Choose a project or chat.** If you selected a project during setup, the second tip highlights the row below the chat box. Select the project name and choose **New project**, **Open project** or **Switch to chat**. If you skipped project setup, the tip highlights **+**. Use it to attach files or choose **Add project** later.
@@ -12,7 +12,7 @@ The tour starts when you finish setup on desktop or web. Each tip points to a co
 
 The tour skips tips for hidden or unavailable tools.
 
-Select **Next** or **Skip step** to continue. Use the back arrow to return to the previous tip. The left and right arrow keys move between steps. Select **×** (Exit tour) or press Escape to stop. Solus restores the layout and returns focus to the prompt when it is available. Reopening a setup step does not start the tour again.
+Select **Next** or **Skip step** to continue. Use the back arrow to return to the previous tip. The left and right arrow keys move between steps. Select **Finish**, select **×** (Exit tour) or press Escape to complete onboarding. Solus restores the layout and returns focus to the prompt when it is available. If you close the app before you finish or exit the tour, setup can appear again. Reopening a setup step does not start the tour again.
 
 ## Mobile
 
