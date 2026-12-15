@@ -4,6 +4,8 @@
     Check as CheckIcon,
     ChevronDown as CaretDownIcon,
     Folder as FolderIcon,
+    FolderGit2 as CheckoutIcon,
+    GitFork as WorktreeIcon,
     Globe as GlobeIcon,
     Laptop as LaptopIcon,
     Smartphone as SmartphoneIcon,
@@ -11,6 +13,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import {
     projectsStore,
+    getSettingsContext,
     getSessionEnvironmentStore,
     getPullRequestsContext,
     getWorkspaceContext,
@@ -32,8 +35,9 @@
   import { isTaskFolderPath } from "@solus/contracts/projects";
   import { worktreeProjectRoot } from "@solus/contracts/types";
   import { serverConnections } from "@solus/client-core/server-connections";
-  import { checkoutPlace, projectIdOf, projectRoot as runProjectRoot, runHost, isChatRun } from "../../contexts/workspace/run-location";
-  import { projectRow } from "./lib/project-row";
+  import { sessionLocationRows } from "@solus/client-core/project-panel";
+  import { checkoutPlace, pendingClone, projectIdOf, projectRoot as runProjectRoot, runHost, isChatRun } from "../../contexts/workspace/run-location";
+  import { checkoutRow, projectRow } from "./lib/project-row";
   import {
     ENVIRONMENT_VIEWS,
     ENVIRONMENT_VIEW_LABELS,
@@ -56,7 +60,9 @@
   }
   let { sourceId, active = true, onOpenFiles, hiddenItems }: Props = $props();
 
-  const projectShown = $derived(isPanelItemShown(hiddenItems, "environment.project"));
+  const settings = getSettingsContext();
+  const locationRows = $derived(sessionLocationRows(settings.projectPanelCheckoutFirst).filter((row) => isPanelItemShown(hiddenItems, row.id)));
+  const projectShown = $derived(isPanelItemShown(hiddenItems, "environment.folders"));
   const terminalShown = $derived(isPanelItemShown(hiddenItems, "environment.terminal"));
   const viewShown = $derived(isPanelItemShown(hiddenItems, "environment.view"));
   const mcpShown = $derived(isPanelItemShown(hiddenItems, "environment.mcp"));
@@ -87,14 +93,14 @@
 
   const projectId = $derived(projectIdOf(sectionRun));
   const project = $derived(projectId ? projectsStore.projectOf(projectId) : undefined);
-  const projectInfo = $derived(
-    projectRow({
-      folderName: projectDirLabel(projectRoot),
-      projectName: project?.name ?? null,
-      hostLabel: runHostLabel,
-      isLocalHost: !!runServer?.local,
-    }),
-  );
+  const projectInfo = $derived(projectRow(projectDirLabel(projectRoot), project?.name));
+  const checkout = $derived(inChat || !sectionRun ? null : checkoutRow(env, pendingClone(sectionRun)));
+  const CheckoutTypeIcon = $derived(checkout?.kind === "worktree" || checkout?.kind === "pending"
+    ? WorktreeIcon : checkout?.kind === "checkout" ? CheckoutIcon : FolderIcon);
+  const HostIcon = $derived(hostAffinity?.icon ?? LaptopIcon);
+  const hostLabel = $derived((sectionRun && runHostLabel) || "Host unavailable");
+  const hostBadge = $derived(locationRows.length === 1 ? checkout?.label : undefined);
+  const hostHint = $derived([hostAffinity?.tooltip ?? hostLabel, hostBadge].filter(Boolean).join(" · "));
 
   const fileManager = $derived(
     me?.may("host.local.window") ? hosts.get(detailServerId)?.capabilityRecord?.fileManager : undefined,
@@ -152,7 +158,7 @@
 </script>
 
 <div class="env">
-  {#if !inChat && projectShown && projectRoot}
+  {#if !inChat && projectShown && projectRoot && projectRoot !== "~"}
     {@const hasNoFolder = !mayReadFiles}
     {#snippet projectFavicon()}
       <ProjectFavicon projectKey={groupKeyFor(detailServerId, projectRoot)} {projectId} class="size-4" />
@@ -164,8 +170,6 @@
           key: "project",
           label: projectInfo.label,
           icon: FolderIcon,
-          badge: projectInfo.badge,
-          badgeIcon: runServer?.local ? LaptopIcon : undefined,
           hint: comboHint("global.toggle-files"),
           phase: folderWork.size > 0 ? "loading" : "idle",
           // A new chat has no folder until its first prompt, so no files yet.
@@ -215,6 +219,31 @@
       <div class="px-2 pb-1 text-chrome-dense"><MarkdownAlert alertType="note" content={plainFolderNote} /></div>
     {/if}
   {/if}
+  {#each locationRows as row (row.id)}
+    {#if row.id === "environment.host"}
+      <div class="flex min-h-8 min-w-0 items-center gap-2 px-2 text-(--solus-text-secondary)" title={hostHint}>
+        <span class="relative inline-flex shrink-0" aria-hidden="true">
+          <HostIcon size={16} />
+          {#if hostBadge}
+            <span class="absolute -right-1.5 -bottom-1 rounded-sm bg-(--solus-container-bg) p-px">
+              <CheckoutTypeIcon size={11} />
+            </span>
+          {/if}
+        </span>
+        <span class="sr-only">Host</span>
+        <span class="truncate">{hostLabel}</span>
+        {#if hostBadge}<span class="sr-only">{hostBadge}</span>{/if}
+      </div>
+    {:else if checkout}
+      <div class="flex min-h-8 min-w-0 items-center gap-2 px-2 text-(--solus-text-secondary)" title={checkout.path ?? checkout.label}>
+        <CheckoutTypeIcon size={16} class="shrink-0" aria-hidden="true" />
+        <span class="truncate">{checkout.name ?? checkout.label}</span>
+        {#if checkout.name}
+          <span class="ml-auto shrink-0 text-chrome-dense text-(--solus-text-tertiary)">{checkout.label}</span>
+        {/if}
+      </div>
+    {/if}
+  {/each}
   <div class="menu-list">
     {#if !inChat && terminalShown}
       <OpenInRow {sourceId} {active} openTerminal={() => actions.openTerminal()} />

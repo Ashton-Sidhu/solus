@@ -1,3 +1,4 @@
+import { QUOTA_PROVIDER_IDS } from '@solus/client-core/project-panel'
 import type { AgentMetadata, AgentUsageLimits, AgentUsageModelGroup, UsageWindow } from '@solus/contracts/types'
 import { DAY, HOUR, MINUTE } from '../../../lib/duration'
 
@@ -137,8 +138,6 @@ function groupedMeters(groups: AgentUsageModelGroup[], modelId: string | null, n
   if (selected) visible.unshift(selected)
   return { visible, claudeAndGpt, checkedAt }
 }
-
-export const QUOTA_PROVIDER_IDS = ['claude-code', 'codex', 'antigravity'] as const
 
 export function usageProviderLabel(agent: Pick<AgentMetadata, 'id' | 'label'>): string {
   return agent.id === 'antigravity' ? 'Antigravity' : agent.label
