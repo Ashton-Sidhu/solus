@@ -27,18 +27,15 @@
 </script>
 
 <figure id="workspace" class="mx-auto w-[94%] max-w-[440px] scroll-mt-6 pb-8 sm:max-w-[1680px]">
-	<div role="group" aria-label="Workspace examples" class="relative mb-2.5 flex w-fit items-center gap-7 text-sm tracking-[-0.02em]">
+	<div role="group" aria-label="Workspace examples" class="relative mb-2.5 flex w-fit items-center gap-1 text-sm tracking-[-0.02em]">
 		{#each examples as item, index (item.slug)}
 			<button
 				type="button"
 				aria-pressed={active === index}
-				class="relative min-h-11 cursor-pointer pl-3 font-medium whitespace-nowrap text-[#514f4a] hover:text-ink aria-pressed:text-ink"
+				class="group min-h-11 cursor-pointer rounded-full font-medium whitespace-nowrap text-[#514f4a] hover:text-ink aria-pressed:text-[#1b2b47]"
 				onclick={() => (active = index)}
 			>
-				{#if active === index}
-					<span class="absolute top-1/2 left-0 size-1.5 -translate-y-1/2 rounded-full bg-brand-deep" aria-hidden="true"></span>
-				{/if}
-				{item.label}
+				<span class="block rounded-full px-2.5 py-2 group-hover:bg-white/60 group-aria-pressed:bg-linear-to-br group-aria-pressed:from-[#ceddf6] group-aria-pressed:to-[#e4ebf6] group-aria-pressed:inset-ring group-aria-pressed:inset-ring-[#4c60731c] min-[370px]:px-4">{item.label}</span>
 			</button>
 		{/each}
 	</div>
