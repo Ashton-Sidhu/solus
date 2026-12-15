@@ -9355,6 +9355,10 @@
             ],
             "description": "How the session sidebar on desktop and web groups sessions. status: by status, with a Working section. project: one folder per project."
           },
+          "projectPanelCheckoutFirst": {
+            "type": "boolean",
+            "description": "Show the checkout before the host in session details on desktop, web, and mobile."
+          },
           "projectPanelHiddenItems": {
             "maxItems": 64,
             "type": "array",
@@ -9363,7 +9367,7 @@
               "minLength": 1,
               "maxLength": 64
             },
-            "description": "The rows and sections that the project panel on desktop and web does not show, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage is hidden by default."
+            "description": "Hidden project panel items, including the session details on mobile, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage is hidden by default."
           },
           "sidebarPlaces": {
             "type": "object",
@@ -10019,6 +10023,7 @@
                     "device_install",
                     "pending_request",
                     "request_secret",
+                    "vault_agent",
                     "list_agent_targets",
                     "solus_session_search",
                     "solus_session_read",
@@ -11108,7 +11113,7 @@
           },
           "reset": {
             "default": [],
-            "maxItems": 62,
+            "maxItems": 63,
             "type": "array",
             "items": {
               "type": "string",
@@ -11155,6 +11160,7 @@
                 "sidebarCompletedRetentionDays",
                 "sidebarMotionMs",
                 "sidebarView",
+                "projectPanelCheckoutFirst",
                 "projectPanelHiddenItems",
                 "sidebarPlaces",
                 "sidebarRowLayout",

@@ -5,6 +5,7 @@
   import { hostUpdatesStore } from "@solus/workspace-ui/contexts/updates/host-updates.store.svelte";
   import { onMount, untrack } from "svelte";
   import SessionLinkPrompts from "@solus/workspace-ui/components/session/SessionLinkPrompts.svelte";
+  import RecentSessionSwitcher from "@solus/workspace-ui/components/session/RecentSessionSwitcher.svelte";
   import OutsideAppsCopyFallbackHost from "@solus/workspace-ui/components/connections/outside-apps/OutsideAppsCopyFallbackHost.svelte";
   import { outsideApps } from "@solus/workspace-ui/components/connections/outside-apps/outside-apps.svelte";
   import { appSignInFromSearch, searchWithoutAppSignIn } from "@solus/workspace-ui/components/connections/lib/app-sign-in";
@@ -586,6 +587,7 @@
 </LazyDialog>
 
 <SessionLinkPrompts />
+<RecentSessionSwitcher />
 <OutsideAppsCopyFallbackHost />
 <BackgroundSessionAnnouncer />
 

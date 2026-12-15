@@ -33,6 +33,7 @@
   import ProjectBookmarks from "./ProjectBookmarks.svelte";
   import RunningServers from "./RunningServers.svelte";
   import ServerUrlsEditor from "./ServerUrlsEditor.svelte";
+  import { panelHiddenItems } from "@solus/client-core/project-panel";
   import { runningServerFolderPaths } from "@solus/client-core/running-servers";
   import { runningServers } from "../../contexts/running-servers/running-servers.store.svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
@@ -185,7 +186,7 @@
     });
   });
 
-  const hiddenItems = $derived(settings.projectPanelHiddenItems);
+  const hiddenItems = $derived(panelHiddenItems(settings.projectPanelHiddenItems));
   const serversShown = $derived(isSectionShown(hiddenItems, "servers"));
   const serverHostId = $derived(
     serverConnections.serverIdForApi(session.apiFor(sourceId)),

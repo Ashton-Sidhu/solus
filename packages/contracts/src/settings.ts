@@ -206,7 +206,8 @@ export const PERSONAL_SETTING_SCHEMAS = {
   sidebarCompletedRetentionDays: z.number().int().min(1).max(365),
   sidebarMotionMs: z.number().int().min(0).max(MAX_SIDEBAR_MOTION_MS),
   sidebarView: z.enum(SIDEBAR_VIEWS).describe('How the session sidebar on desktop and web groups sessions. status: by status, with a Working section. project: one folder per project.'),
-  projectPanelHiddenItems: z.array(z.string().min(1).max(MAX_PROJECT_PANEL_ITEM_ID)).max(MAX_PROJECT_PANEL_HIDDEN_ITEMS).describe('The rows and sections that the project panel on desktop and web does not show, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage is hidden by default.'),
+  projectPanelCheckoutFirst: z.boolean().describe('Show the checkout before the host in session details on desktop, web, and mobile.'),
+  projectPanelHiddenItems: z.array(z.string().min(1).max(MAX_PROJECT_PANEL_ITEM_ID)).max(MAX_PROJECT_PANEL_HIDDEN_ITEMS).describe('Hidden project panel items, including the session details on mobile, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage is hidden by default.'),
   sidebarPlaces: z.object({
     order: z.array(z.string().min(1).max(MAX_SIDEBAR_PLACE_ID)).max(MAX_SIDEBAR_PLACES),
     hidden: z.array(z.string().min(1).max(MAX_SIDEBAR_PLACE_ID)).max(MAX_SIDEBAR_PLACES),
@@ -339,6 +340,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   sidebarCompletedRetentionDays: DEFAULT_SIDEBAR_COMPLETED_RETENTION_DAYS,
   sidebarMotionMs: DEFAULT_SIDEBAR_MOTION_MS,
   sidebarView: 'status',
+  projectPanelCheckoutFirst: false,
   projectPanelHiddenItems: ['environment.usage'],
   sidebarPlaces: { order: [], hidden: [] },
   sidebarRowLayout: {},

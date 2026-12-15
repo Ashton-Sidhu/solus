@@ -22,6 +22,7 @@
 
   import RenameSessionDialog from "@solus/workspace-ui/components/session/RenameSessionDialog.svelte";
   import SessionLinkPrompts from "@solus/workspace-ui/components/session/SessionLinkPrompts.svelte";
+  import RecentSessionSwitcher from "@solus/workspace-ui/components/session/RecentSessionSwitcher.svelte";
   import OutsideAppsCopyFallbackHost from "@solus/workspace-ui/components/connections/outside-apps/OutsideAppsCopyFallbackHost.svelte";
   import BackgroundSessionAnnouncer from "@solus/workspace-ui/components/notifications/BackgroundSessionAnnouncer.svelte";
   import { Toaster } from "@solus/workspace-ui/components/ui/sonner/index.js";
@@ -406,6 +407,7 @@
 
 
     <SessionLinkPrompts />
+    <RecentSessionSwitcher />
     <OutsideAppsCopyFallbackHost />
     <BackgroundSessionAnnouncer />
 

@@ -275,12 +275,12 @@
     visible={isVisible("project-panel-items")}
   >
     {#snippet control()}
-      {#if !isDefaultPanelHiddenItems(theme.projectPanelHiddenItems)}
+      {#if theme.projectPanelCheckoutFirst || !isDefaultPanelHiddenItems(theme.projectPanelHiddenItems)}
         <Button
           variant="outline"
           size="sm"
           class="pointer-coarse:min-h-11"
-          onclick={() => theme.setPersonal("projectPanelHiddenItems", [...DEFAULT_PERSONAL_SETTINGS.projectPanelHiddenItems])}
+          onclick={() => theme.personal.setMany({ projectPanelHiddenItems: DEFAULT_PERSONAL_SETTINGS.projectPanelHiddenItems, projectPanelCheckoutFirst: false })}
         >
           Reset
         </Button>
