@@ -1,14 +1,22 @@
 # Solus updates on a host
 
 A host that runs Solus with `solus start` or `solus-server` can update itself.
-The server checks every hour. When you install an update, the host checks again
-for the latest stable release with an archive for its platform and architecture.
-If the check fails, the last known offer stays available. The supervisor still
-verifies the archive before it switches versions.
+The server checks after startup and every hour. If host policy permits updates,
+the supervisor downloads, verifies, and unpacks the latest compatible stable
+release in the background. This uses disk space and network data. You can
+continue to start work. The host waits for you to install the update.
 
-In desktop Settings, **Install updates** starts the app download and updates
-on eligible connected hosts. The app uses its configured update feed. Restart
-the app when the download is ready. The app checks every hour, 15 seconds after
+When you install an update, the host checks again. If the check fails, the last
+known offer stays available. The supervisor can use a download in progress or
+a verified copy from a previous check, even after a server restart. It checks
+the source, version, archive checksum, and server files before it uses the copy.
+If staging fails, the next check or install can try again.
+
+The desktop app downloads updates from its configured feed when automatic
+downloads are on. In desktop Settings, **Install updates** starts any necessary
+app download and updates eligible connected hosts. Choose **Restart to update**
+to install the app update. Quitting the app alone does not install it.
+The app checks every hour, 15 seconds after
 the computer wakes, and once more two minutes after a failed check. A failed
 check keeps the current offer visible.
 
@@ -18,8 +26,9 @@ install. Solus Cloud updates the hosts it manages.
 
 The server supervisor updates the host in three steps:
 
-1. **Download.** The supervisor downloads the release archive, then checks
-   and unpacks it. During the download, it tells the server how much it has
+1. **Download.** The supervisor uses the staged release if it is valid.
+   Otherwise, it downloads, checks, and unpacks the release. During the
+   download, it tells the server how much it has
    downloaded, in steps of 2%. The update receipt does not keep this value.
 2. **Wait for active work.** No new turn starts. The supervisor waits until
    the work that runs now stops. You can cancel the update during this step.
