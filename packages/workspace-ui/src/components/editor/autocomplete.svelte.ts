@@ -3,6 +3,7 @@
 
 
 
+import type { ComposerSkill } from "@solus/client-core/composer-skills";
 import { planKey } from "@solus/contracts/types";
 import type { IntegrationPlace } from "@solus/contracts/integration-types";
 import { mcpListPlace } from "@solus/client-core/mcp-scope";
@@ -31,6 +32,7 @@ import {
 import { GLYPH, KINDS, kindFor, type RefKind } from "./unified-autocomplete/kinds";
 import {
   buildRows,
+  skillRows,
   fileMenuItem,
   resourceMenuItem,
   resourceTemplateMenuItem,
@@ -75,6 +77,8 @@ export interface AutocompleteDeps {
   provider: () => AgentId;
   includeSolusCommands: () => boolean;
   pluginCommands: () => PluginCommandsResult;
+  localSkills?: () => ComposerSkill[] | undefined;
+  onSkill?: (skill: ComposerSkill, pattern: RegExp, length: number) => void;
   onCommandsOpen?: () => (() => void) | undefined;
   enableSlash?: () => boolean;
   onSolusCommand: () => ((cmd: SlashCommand) => void) | undefined;
@@ -302,6 +306,7 @@ export class UnifiedAutocompleteController {
   trigger = $derived.by((): Trigger | null => {
     const trigger = readTrigger(this.#textBeforeCursor, this.#anchor);
     if (!trigger) return null;
+    if (trigger.char === ":" && !this.deps.localSkills) return null;
     if (trigger.char === "/" && this.deps.enableSlash?.() === false)
       return null;
     return trigger;
@@ -310,6 +315,7 @@ export class UnifiedAutocompleteController {
   rows = $derived.by((): MenuRow[] => {
     const trigger = this.trigger;
     if (!trigger || this.deps.readOnly()) return [];
+    if (trigger.char === ":") return skillRows(this.deps.localSkills?.() ?? [], trigger.query);
     return buildRows({
       trigger,
       commands: this.#commandItems,
@@ -380,6 +386,7 @@ export class UnifiedAutocompleteController {
   footer = $derived.by(() => {
     const trigger = this.trigger;
     if (!trigger) return "";
+    if (trigger.char === ":") return "Insert skill instructions";
     if (trigger.char === "/")
       return `${this.selectableRows.length} commands`;
     if (trigger.char === "@")
@@ -419,7 +426,7 @@ export class UnifiedAutocompleteController {
     if (
       anchor === null ||
       anchor >= textBeforeCursor.length ||
-      !"/@#.~".includes(textBeforeCursor.charAt(anchor))
+      !"/@#.~:".includes(textBeforeCursor.charAt(anchor))
     ) {
       anchor = findAnchor(textBeforeCursor);
       if (anchor !== this.#anchor) this.#selectedIndex = 0;
@@ -609,6 +616,14 @@ export class UnifiedAutocompleteController {
   }
 
   activate = (row: SelectableRow) => {
+    if (row.type === "item" && row.item.localSkill) {
+      const trigger = this.trigger;
+      if (trigger?.char !== ":" || this.deps.readOnly() ||
+        this.deps.getEditor()?.textBeforeCursor() !== this.#textBeforeCursor) return;
+      const pattern = triggerRunPattern(this.#textBeforeCursor, trigger.anchor);
+      this.deps.onSkill?.(row.item.localSkill, pattern, trigger.query.length + 1);
+      return;
+    }
     if (row.type === "category") this.drill(row.kind);
     else if (row.type === "item") this.accept(row.item);
     else if (row.action === "back") this.leaveScope();

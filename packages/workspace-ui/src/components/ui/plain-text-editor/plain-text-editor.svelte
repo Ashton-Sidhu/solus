@@ -591,6 +591,15 @@
     );
   }
 
+  export function captureInsertion() {
+    if (!view || !view.state.selection.main.empty) return null;
+    const { doc, selection } = view.state;
+    return {
+      length: doc.length,
+      isCurrent: () => !!view?.hasFocus && view.state.doc === doc && view.state.selection.eq(selection),
+    };
+  }
+
   export function replaceTrigger(
     pattern: RegExp,
     replacement: string,

@@ -1,7 +1,8 @@
+import { composerSkills, type ComposerSkill } from '@solus/client-core/composer-skills'
 import type { IntegrationPlace } from '@solus/contracts/integration-types'
 import type { IntegrationSkill } from '@solus/contracts/integrations/skills'
 import type { SessionArtifact } from '@solus/contracts/session-artifacts'
-import type { Work } from '@solus/contracts/types'
+import type { IpcContext, Work } from '@solus/contracts/types'
 import type { TurnSnapshot } from '@solus/contracts/git-types'
 import { keepEqual } from '@solus/client-core/keep-equal'
 import { HostQuery, type HostQueryDeps } from '../../lib/host-query'
@@ -15,12 +16,17 @@ interface WorkRead {
 }
 
 export class ConversationResources {
+  readonly localSkills: HostQuery<{ context: IpcContext; folders: string[] }, ComposerSkill[]>
   readonly skills: HostQuery<IntegrationPlace | null, IntegrationSkill[]>
   readonly artifacts: HostQuery<string, SessionArtifact[]>
   readonly work: HostQuery<WorkRead, Pick<Work, 'type' | 'title' | 'content'> | null>
   readonly snapshots: HostQuery<string, TurnSnapshot[]>
 
   constructor(deps: Reads, conversation: (hostId: string, sessionId: string) => ConversationStore | null | undefined) {
+    this.localSkills = new HostQuery({
+      ...deps, staleTimeMs: 0,
+      read: async ({ api }, { context }) => composerSkills(await api.getPluginCommands(context.session.workingDirectory, context)),
+    })
     this.skills = new HostQuery({
       ...deps, staleTimeMs: 0,
       read: ({ api }, place) => api.integrationSkillList(place ?? undefined),
@@ -59,10 +65,10 @@ export class ConversationResources {
   }
 
   forgetHost(hostId: string): void {
-    for (const query of [this.skills, this.artifacts, this.work, this.snapshots]) query.forgetHost(hostId)
+    for (const query of [this.skills, this.localSkills, this.artifacts, this.work, this.snapshots]) query.forgetHost(hostId)
   }
 
   forgetScope(): void {
-    for (const query of [this.skills, this.artifacts, this.work, this.snapshots]) query.forgetScope()
+    for (const query of [this.skills, this.localSkills, this.artifacts, this.work, this.snapshots]) query.forgetScope()
   }
 }

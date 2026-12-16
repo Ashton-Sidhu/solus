@@ -1,6 +1,7 @@
+import { skillTextTrigger } from "@solus/client-core/composer-skills";
 import { kindForSlug, type RefKind } from "./kinds";
 
-export type TriggerChar = "/" | "@" | "#";
+export type TriggerChar = "/" | "@" | "#" | ":";
 
 export interface Trigger {
   char: TriggerChar;
@@ -43,7 +44,7 @@ export function findAnchor(textBeforeCursor: string): number | null {
       return textBeforeCursor.length - run.length;
   }
   const match = textBeforeCursor.match(TRIGGER_RE);
-  return match ? textBeforeCursor.length - match[3].length - 1 : null;
+  return match ? textBeforeCursor.length - match[3].length - 1 : skillTextTrigger(textBeforeCursor);
 }
 
 export function readTrigger(
@@ -53,6 +54,11 @@ export function readTrigger(
   if (anchor === null || anchor < 0 || anchor >= textBeforeCursor.length)
     return null;
   const char = textBeforeCursor.charAt(anchor);
+  if (char === ":") {
+    return skillTextTrigger(textBeforeCursor) === anchor
+      ? { char, anchor, path: [], query: textBeforeCursor.slice(anchor + 1) }
+      : null;
+  }
   if (char !== "/" && char !== "@" && char !== "#" && char !== "." && char !== "~") return null;
   const run = textBeforeCursor.slice(anchor);
   const fileQuery = fileRunQuery(run);

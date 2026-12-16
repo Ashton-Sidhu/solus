@@ -42,6 +42,18 @@ come from the Git section for this session, including repositories under
 **Show more**. Select a repository to insert its folder path. If the session
 uses a worktree, the link points to that worktree.
 
+## Insert skill instructions
+
+Type `:` at the start of a line or after a space. Type part of a skill name,
+then select a skill. On desktop and web, use the arrow keys and press Enter
+or Tab. Press Esc to leave the text as typed. On mobile, tap the skill.
+
+Solus lists local skills for the selected agent on the run host. This includes
+skills in the session folders. The instructions replace the typed token and
+remain editable. Solus omits the YAML header. You can send the message after
+the file loads. If the file is missing, empty, or too large, the draft stays
+unchanged. Slash commands keep their usual behavior.
+
 ## Model picker
 
 The model picker uses the provider list from the host you choose in **Run on**.

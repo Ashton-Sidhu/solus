@@ -60,6 +60,7 @@ interface ComposerCommandOptions {
   editor: ReturnType<typeof PromptEditor> | null;
   refocusComposer: () => void;
   connectsFirst?: boolean;
+  insertingSkill: boolean;
 }
 
 export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
@@ -194,6 +195,14 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
   }
 
 
+  function waitingForSkill(): boolean {
+    const { insertingSkill, editor } = getOptions();
+    if (!insertingSkill) return false;
+    editor?.focus("selection");
+    toasts.info("Wait for the skill instructions to load.");
+    return true;
+  }
+
   function sendPrompt(
     text: string,
     options: {
@@ -203,6 +212,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       advance?: boolean;
     } = {},
   ): boolean {
+    if (waitingForSkill()) return false;
     const { prompt, sessionId, targetTabId, onDispatch, onDispatchInBackground, onSent, refocusComposer, editor: composerEl } = getOptions();
     const { attachments } = prompt;
     const sess = sessionId ? session.sessions.byId[sessionId] : undefined;
@@ -361,6 +371,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     options: { refocus?: boolean; background?: boolean; advance?: boolean } = {},
   ): boolean {
     const { isReadOnly, isConnecting, prompt, refocusComposer, pluginCommands, editor: composerEl } = getOptions();
+    if (waitingForSkill()) return false;
     if (isReadOnly || isConnecting || getOptions().deferSend(() => handleSend(delivery, options))) return false;
     const inputText = prompt.text;
     const { attachments } = prompt;

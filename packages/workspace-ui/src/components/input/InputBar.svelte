@@ -45,6 +45,7 @@
   import { comboHint } from "../../lib/keybindings/manifest";
   import AttachmentChips from "./AttachmentChips.svelte";
   import ComposerStash from "./ComposerStash.svelte";
+  import { useComposerSkills } from "./lib/composer-skills.svelte";
   import { attachmentUploads } from "./lib/attachment-uploads.svelte";
   import { saveDraftImageEdit } from "./lib/draft-image-edit";
   import { currentPromptStashKey, usePromptStash } from "./lib/prompt-stash.store.svelte";
@@ -291,11 +292,15 @@
       ? effectiveCombo("composer.send-and-next", theme.keybindings) : null,
   );
   let composing = $state(false);
+  const skillPicker = useComposerSkills(() => ({
+    sourceId: targetTabId ?? draftId, run, provider: activeProvider, folders: composerFolders,
+    questionId: pendingQuestion?.questionId, active,
+  }));
   const commands = useComposerCommands(() => ({
     deferSend: (send): boolean => composerVoice.deferSend(send),
     isReadOnly, suggestsOnly: composerMode === "suggest", isConnecting, isTouch, run, prompt, sessionId, targetTabId,
     draftId, composerCwd, pluginCommands, onDispatch, onDispatchInBackground, advanceCombo,
-    onSent, editor: composerEl, refocusComposer, connectsFirst: !!connectAgent,
+    onSent, editor: composerEl, refocusComposer, insertingSkill: skillPicker.inserting, connectsFirst: !!connectAgent,
   }));
   const { handleSend, handleSolusCommand, attachResource, stopRun, handleKeyDown, handleEditorChange, handlePaste } = commands;
 
@@ -766,6 +771,7 @@
         onValueChange={handlePromptChange}
         onEmptyChange={(empty) => (editorHasText = !empty)}
         {pluginCommands}
+        {skillPicker}
         onCommandsOpen={suppliedPluginCommands ? undefined : () => void session.lifecycle.refreshOldPluginCommands(targetTabId)}
         provider={activeProvider}
         tabId={targetTabId}

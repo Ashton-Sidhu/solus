@@ -14,6 +14,7 @@
     WorkReference,
   } from "@solus/contracts/types";
   import UnifiedAutocompleteMenu from "../input/UnifiedAutocompleteMenu.svelte";
+  import type { ComposerSkills } from "../input/lib/composer-skills.svelte";
   import type { SlashCommand } from "../input/slash-commands";
   import type { McpPromptChoice } from "../input/lib/mcp-prompt-composer.svelte";
   import type { IntegrationResource, IntegrationResourceTemplate } from "@solus/contracts/integration-types";
@@ -33,6 +34,7 @@
     value: string;
     onValueChange: (md: string) => void;
     pluginCommands: PluginCommandsResult;
+    skillPicker?: ComposerSkills;
     onCommandsOpen?: () => void;
     provider: AgentId;
     workingDirectory: string | undefined;
@@ -78,6 +80,7 @@
     value,
     onValueChange,
     pluginCommands,
+    skillPicker,
     provider,
     workingDirectory,
     otherFolders = [],
@@ -164,6 +167,23 @@
     pluginCommands: () => pluginCommands,
     onSolusCommand: () => onSolusCommand,
     onMcpPrompt: () => onMcpPrompt,
+    localSkills: () => skillPicker?.inserting ? undefined : skillPicker?.available,
+    onSkill: (skill, pattern, length) => {
+      const editor = plainTextEditorEl;
+      const insertion = editor?.captureInsertion();
+      if (!editor || !insertion) return;
+      editor.focusAtSelection();
+      void skillPicker?.select?.(skill, {
+        length: insertion.length - length,
+        isCurrent: () => editor === plainTextEditorEl && insertion.isCurrent(),
+        insert(text) {
+          if (editor.replaceTrigger(pattern, text)) {
+            ac.clearCompletions();
+            editor.focusAtSelection();
+          }
+        },
+      });
+    },
     onCommandsOpen: () => onCommandsOpen,
     onResource: () => onResource,
     onRefsChange: () => onRefsChange,
@@ -171,6 +191,11 @@
     pullRequests: pullRequests.projects,
     planStore,
     getEditor: () => autocompleteEditor,
+  });
+
+  const choosingSkill = $derived(!disabled && !readOnly && ac.trigger?.char === ":");
+  $effect(() => {
+    if (choosingSkill) return skillPicker?.open();
   });
 
   const repositories = useGitRepositories({

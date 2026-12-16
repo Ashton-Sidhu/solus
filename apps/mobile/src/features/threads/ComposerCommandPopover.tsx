@@ -1,3 +1,4 @@
+import type { ComposerSkill } from "@solus/client-core/composer-skills";
 import type { ComposerTriggerKind } from "@solus-mobile/lib/shared/composerTrigger";
 import { msg, useMessages } from "gt-react-native";
 import { memo } from "react";
@@ -14,6 +15,13 @@ import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { useComposerCommandMenu, type ComposerCommandMenuInput } from "./use-composer-command-menu";
 export type ComposerCommandItem =
+  | {
+      readonly id: string;
+      readonly type: "skill-text";
+      readonly skill: ComposerSkill;
+      readonly label: string;
+      readonly description: string;
+    }
   | {
       readonly id: string;
       readonly type: "pull-request";
@@ -76,6 +84,7 @@ function itemIcon(item: ComposerCommandItem): AppSymbolName | null {
   switch (item.type) {
     case "pull-request":
       return pullRequestStatus(item.pullRequest).icon;
+    case "skill-text":
     case "slash-command":
       return "terminal";
     case "path":
@@ -93,6 +102,8 @@ function groupLabel(
   switch (triggerKind) {
     case "pull-request":
       return resolve(msg("Pull requests"));
+    case "skill-text":
+      return resolve(msg("Insert skill instructions"));
     case "slash-command":
       return resolve(msg("Commands"));
     case "path":
@@ -214,11 +225,12 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
 export const ComposerCommandMenu = memo(function ComposerCommandMenu(
   props: ComposerCommandMenuInput & { readonly hidden: boolean },
 ) {
-  const menu = useComposerCommandMenu(props);
+  const menu = useComposerCommandMenu({ ...props, enabled: props.enabled && !props.hidden });
   if (
     props.hidden ||
     !menu.trigger ||
-    (menu.items.length === 0 && menu.trigger.kind !== "pull-request")
+    (menu.items.length === 0 && menu.trigger.kind !== "pull-request" &&
+      !(menu.trigger.kind === "skill-text" && (menu.isLoading || menu.error)))
   ) {
     return null;
   }

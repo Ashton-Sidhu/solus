@@ -662,6 +662,9 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
         </AnimatedComposerSection>
         <ComposerCommandMenu
           ownerKey={composerDraftKey}
+          provider={shownProvider}
+          editor={inputRef}
+          enabled={!props.hidden}
           hostId={hostId}
           sessionId={props.isDraft ? null : sessionId}
           store={store}
