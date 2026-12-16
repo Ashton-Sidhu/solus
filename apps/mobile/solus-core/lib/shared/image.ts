@@ -1,4 +1,5 @@
 const IMAGE_MIME_TYPE_BY_EXTENSION = new Map([
+  ['apng', 'image/apng'],
   ['gif', 'image/gif'],
   ['jpeg', 'image/jpeg'],
   ['jpg', 'image/jpeg'],

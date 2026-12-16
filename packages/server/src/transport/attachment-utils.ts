@@ -8,7 +8,7 @@ import { attachmentFileMode, attachmentUploadPath } from '../data/assets/attachm
 import { MAX_WAV_INPUT_BYTES, wavBytes } from '../data/assets/wav'
 import { heicToJpeg } from '../platform/heic-to-jpeg'
 
-const AGENT_IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'])
+const AGENT_IMAGE_MIME_TYPES = new Set(['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'])
 
 export function folderPathAttachment(path: string): Attachment {
   return { id: crypto.randomUUID(), type: 'file', name: basename(path) || path, path, mimeType: 'inode/directory' }

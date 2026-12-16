@@ -34,8 +34,14 @@ export async function resolvePromptImages(
   attachmentsDir?: string,
 ): Promise<PromptOptions['imageAttachments']> {
   const refs = options.imageAttachmentRefs
-  if (!refs?.length) return options.imageAttachments
-  const root = attachmentsDir ?? attachmentsRoot()
-  const resolved = await Promise.all(refs.map((ref) => readRef(ref, root)))
-  return [...(options.imageAttachments ?? []), ...resolved]
+  let images = options.imageAttachments
+  if (refs?.length) {
+    const root = attachmentsDir ?? attachmentsRoot()
+    const resolved = await Promise.all(refs.map((ref) => readRef(ref, root)))
+    images = [...(images ?? []), ...resolved]
+  }
+  if (!images?.some((image) => image.mimeType === 'image/apng')) return images
+  return images.map((image) => image.mimeType === 'image/apng'
+    ? { mimeType: 'image/png', dataUrl: image.dataUrl.replace(/^data:image\/apng;/i, 'data:image/png;') }
+    : image)
 }

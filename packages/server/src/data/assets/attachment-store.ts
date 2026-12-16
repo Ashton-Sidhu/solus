@@ -74,7 +74,8 @@ export function assertGuestAttachment(mime: string, head: Uint8Array): void {
 export function guestImageSignature(mime: string): (typeof IMAGE_SIGNATURES)[number] | null {
   const type = mime.toLowerCase()
   if (!type.startsWith('image/')) return null
-  const signature = IMAGE_SIGNATURES.find((candidate) => candidate.mime === type)
+  const signatureMime = type === 'image/apng' ? 'image/png' : type
+  const signature = IMAGE_SIGNATURES.find((candidate) => candidate.mime === signatureMime)
   if (!signature) throw new Error('A guest can attach PNG, JPEG, GIF, or WebP images.')
   return signature
 }
@@ -116,6 +117,7 @@ export async function attachmentUploadPath(
     const extension = VIDEO_FILE_EXTENSIONS.find((extension) => videoMimeType({ name: `file.${extension}` }) === video)
     if (extension) leaf += `.${extension}`
   }
+  if (!video && /\.apng$/i.test(name) && !/\.apng$/i.test(leaf)) leaf = leaf.slice(0, 91) + '.apng'
   return join(bucketDir, `${randomBytes(12).toString('hex')}-${leaf}`)
 }
 

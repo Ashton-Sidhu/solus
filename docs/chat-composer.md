@@ -154,6 +154,23 @@ previewed even when the Linux file picker supplies a generic or ambiguous
 file type. Desktop and web show MDX as source. Native mobile also offers a
 Markdown view.
 
+Files and chat attachments show animated PNG (`.apng`) files as images.
+Animation depends on the image viewer on the device. Solus sends the original
+image bytes to the agent as PNG.
+
+If a file picker gives no file type or a generic one, Solus can still show
+source code, build files, version pins, templates, schemas, subtitles,
+calendar entries, and contacts as text. For example, open `BUILD`,
+`service.thrift`, `Proof.lean`, `captions.vtt`, `report.qmd`, or `main.f95`
+to read the source. The preview still checks for binary data.
+
+Related T3 Code changes cover [animated PNG](https://github.com/pingdotgg/t3code/pull/56943),
+[schemas and data](https://github.com/pingdotgg/t3code/pull/57131),
+[functional languages and proofs](https://github.com/pingdotgg/t3code/pull/57153),
+[subtitles, calendars, and contacts](https://github.com/pingdotgg/t3code/pull/57223),
+[document source](https://github.com/pingdotgg/t3code/pull/57254), and
+[Fortran, D, Pascal, Ada, and COBOL](https://github.com/pingdotgg/t3code/pull/57287).
+
 Open an image in a conversation and select **Add to chat** from the preview
 toolbar or menu. Solus adds the current image to the draft and keeps the
 preview open. Move to another image in the gallery to add that image. Adding
