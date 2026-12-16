@@ -54,7 +54,7 @@ import {
   threadListV2RowAccessibilityLabel,
   sessionTimeLabel,
   sessionSnoozeWakeLabel,
-  canMarkSessionUnread,
+  sessionReadAction,
   sessionIssueKeys,
 } from "./threadListV2";
 import { QueuedMessageIcon } from "./queued-message-icon";
@@ -320,7 +320,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
         : [],
     [gt, canSetAutoSettle, autoSettleDisabled],
   );
-  const canMarkUnread = canMarkSessionUnread(row);
+  const readAction = sessionReadAction(row, isConnected);
   const titleMenuItems = useMemo<MenuAction[]>(
     () => [
       {
@@ -331,11 +331,15 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
       ...(isConnected
         ? [{ id: "regenerate-title", title: gt("Regenerate title"), image: "arrow.clockwise" }]
         : []),
-      ...(canMarkUnread
-        ? [{ id: "mark-unread", title: gt("Mark unread"), image: "envelope.badge" }]
+      ...(readAction
+        ? [{
+            id: "toggle-read",
+            title: readAction === "read" ? gt("Mark read") : gt("Mark unread"),
+            image: readAction === "read" ? "envelope.open" : "envelope.badge",
+          }]
         : []),
     ],
-    [canMarkUnread, gt, isConnected],
+    [readAction, gt, isConnected],
   );
   const branch = row.record.branch || null;
   const menuActions = useMemo<MenuAction[]>(() => {
@@ -467,7 +471,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
       if (event === "archive") void handleArchive();
       if (event === "rename") listActions.rename(row);
       if (event === "regenerate-title") void listActions.regenerateTitle(row);
-      if (event === "mark-unread") void listActions.markUnread(row);
+      if (event === "toggle-read") void listActions.toggleRead(row);
       if (event === "copy-thread") {
         const target = threadChipCopyTarget(
           { hostId: row.hostId, sessionId: row.sessionId },

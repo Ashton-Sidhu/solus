@@ -1,4 +1,4 @@
-
+import type { SessionStatus } from './types'
 
 export type SessionSettledBy = 'person' | 'pull-request' | 'issue' | 'idle'
 
@@ -10,12 +10,16 @@ export interface SessionState {
 
 export type SessionReadAction =
   | { kind: 'select' | 'expand' | 'unread' }
-  | { kind: 'visible' | 'hidden' | 'dismiss'; turnId: string }
+  | { kind: 'visible' | 'hidden' | 'dismiss' | 'toggle'; turnId: string }
 
 export interface SessionReadState {
   unread: 'finished' | 'failed' | 'marked' | null
   turnId: string | null
   revision: number
+}
+
+export function canToggleSessionRead(status: SessionStatus | undefined): boolean {
+  return status === 'completed' || status === 'failed' || status === 'dead'
 }
 
 export interface SessionView {

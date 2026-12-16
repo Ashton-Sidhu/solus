@@ -2,6 +2,7 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { uuidv4 } from "../../lib/uuid";
 import { useNavigation } from "@react-navigation/native";
 import { useListened } from "@solus-mobile/app/app-context";
+import { useSessionRow } from "@solus-mobile/app/use-session-list";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import { nextShownOrder, type ShownOrder } from "@solus-mobile/lib/client/state/threadSearch";
 import {
@@ -14,7 +15,7 @@ import {
 } from "@solus-mobile/lib/shared/paletteSearch";
 import { searchMatchHintLabel } from "@solus-mobile/lib/shared/paletteSearchCopy";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -40,6 +41,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { T3KeyboardCommands } from "../../native/T3KeyboardCommands";
 import { listActions } from "../threads/list-actions";
+import { sessionReadAction } from "../threads/threadListV2";
 import { solus } from "../../runtime";
 import { useArchiveHosts } from "../archive/archived-sessions";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
@@ -93,6 +95,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   files: "doc.text",
   review: PullRequestGlyph.pullRequest,
   copyThreadReference: "link",
+  toggleSessionRead: "envelope.badge",
 };
 
 function itemIcon(item: CommandPaletteItem): AppSymbolName {
@@ -284,22 +287,11 @@ export function CommandPalette(props: {
   const activeThreadRef = parseActiveThreadPath(props.pathname);
   const activeKey = activeThreadRef
     ? threadKey(activeThreadRef.environmentId, activeThreadRef.threadId)
-    : null;
-  const subscribeActivePlacement = useCallback(
-    (listener: () => void) =>
-      activeKey === null ? () => {} : solus.sessionList.rowChanges.subscribe(activeKey, listener),
-    [activeKey],
-  );
-  const readActivePlacement = () =>
-    activeKey === null ? undefined : solus.sessionList.row(activeKey)?.placement;
-  const activePlacement = useSyncExternalStore(
-    subscribeActivePlacement,
-    readActivePlacement,
-    readActivePlacement,
-  );
+    : "";
+  const activeRow = useSessionRow(solus.sessionList, activeKey);
   const activeHostId = activeThreadRef?.environmentId ?? null;
-  const activeFolderPath = activePlacement?.folderPath ?? null;
-  const isActiveArchived = activePlacement != null && activePlacement.archivedAt !== null;
+  const activeFolderPath = activeRow?.placement.folderPath ?? null;
+  const isActiveArchived = activeRow?.placement.archivedAt != null;
   const canMoveSession = useCanMoveSessionWorkspace(activeThreadRef?.environmentId ?? null, activeThreadRef?.threadId);
   const [query, setQuery] = useState("");
   const [now] = useState(() => Date.now());
@@ -445,6 +437,18 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
+      const readAction = activeRow && /^\/threads\/[^/]+\/[^/]+\/?$/.test(props.pathname)
+        ? sessionReadAction(activeRow, searchHostIds.includes(activeRow.hostId))
+        : null;
+      if (activeRow && readAction) {
+        actions.push({
+          key: "toggleSessionRead",
+          kind: "action",
+          title: readAction === "read" ? gt("Mark session read") : gt("Mark session unread"),
+          searchTerms: ["toggle read unread"],
+          run: () => void listActions.toggleRead(activeRow),
+        });
+      }
       if (canShareWithGuest) {
         actions.push({
           key: "shareWithGuest",
@@ -517,6 +521,9 @@ export function CommandPalette(props: {
     activeHostId,
     activeKey,
     activeThreadRef,
+    activeRow,
+    props.pathname,
+    searchHostIds,
     canMoveSession,
     canShareWithGuest,
     canContinueOnHost,

@@ -1,6 +1,7 @@
 import { msg } from "gt-react-native";
 import type { DotMarkName } from "@solus/client-core/dot-marks";
 import type { SessionPullRequestLink } from "@solus/contracts/session-pull-requests";
+import { canToggleSessionRead } from "@solus/contracts/session-state";
 import {
   isUnread,
   listedTimeOf,
@@ -204,8 +205,10 @@ export function sessionTimeLabel(
   );
 }
 
-export function canMarkSessionUnread(row: SessionRow): boolean {
-  return row.placement.completedAt !== null && row.turn !== "active";
+export function sessionReadAction(row: SessionRow, connected: boolean): "read" | "unread" | null {
+  if (!connected || row.isHostAway || row.isCloudOnly || row.placement.archivedAt !== null) return null;
+  if (!row.view?.readState?.turnId || !canToggleSessionRead(row.liveStatus)) return null;
+  return row.view.readState.unread ? "read" : "unread";
 }
 
 export function sessionIssueKeys(row: SessionRow): ReadonlyArray<{ readonly displayKey: string }> {

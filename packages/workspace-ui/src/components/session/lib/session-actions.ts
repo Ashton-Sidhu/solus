@@ -1,3 +1,6 @@
+import { sessionExecutionStatus } from '@solus/contracts/session-execution'
+import { canToggleSessionRead } from '@solus/contracts/session-state'
+import { serversStore } from '../../../contexts/connections/servers.store.svelte'
 import type { SessionSidebarStore } from '../../../contexts/workspace/session-sidebar.store.svelte'
 import type { WorkspaceContext } from '../../../contexts/workspace/workspace.context.svelte'
 import { sessionListStore, type SessionListTarget } from '../../../contexts/workspace/session-list.store.svelte'
@@ -6,6 +9,29 @@ import { requestInputFocus } from '../../../lib/inputFocus'
 import { toasts } from '../../../lib/toasts'
 import type { SidebarSession } from './sidebar-rows'
 import { snoozeToastLabel } from './snooze'
+
+export function sessionReadToggle(workspace: WorkspaceContext, tabId: string) {
+  if (!workspace.canReadConversation(tabId)) return null
+  const session = workspace.sessionFor(tabId)
+  if (!session || session.loadingHistory) return null
+  const panes = workspace.sessionWindows.panesFor(session.id)
+  if (panes && panes.focus !== 'chat') return null
+  const state = sessionListStore.stateFor(session.id)
+  if (!state?.readState?.turnId || state.archivedAt != null || !sessionListStore.hasHome(session.id)) return null
+  const { turnId, unread } = state.readState
+  const serverId = workspace.serverIdFor(tabId)
+  const execution = workspace.sessions.executionFor(serverId, session.id)
+  if (!canToggleSessionRead(execution ? sessionExecutionStatus(execution) : session.status)) return null
+  const home = sessionListStore.homeFor({ serverId, sessionId: session.id })
+  if (serversStore.readinessFor(home).readiness !== 'ready') return null
+  return {
+    isUnread: !!unread,
+    run() {
+      void sessionListStore.reportReadAction(serverId, session.id, { kind: 'toggle', turnId })
+        .catch(error => toasts.error("Couldn't update read status", { description: error instanceof Error ? error.message : String(error) }))
+    },
+  }
+}
 
 export function sessionPinAction(
   sidebar: SessionSidebarStore,

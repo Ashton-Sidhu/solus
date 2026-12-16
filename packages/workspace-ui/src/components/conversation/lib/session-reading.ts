@@ -1,6 +1,6 @@
 import { AT_END_PX } from './response-scroll'
 
-function hasOpenDialog(doc: Document): boolean {
+export function hasOpenDialog(doc: Document): boolean {
   for (const dialog of doc.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]')) {
     if (!dialog.closest('[inert], [aria-hidden="true"], [data-state="closed"]') && dialog.getClientRects().length) return true
   }

@@ -148,9 +148,11 @@ export const listActions = {
     void solus.threadList.reportReadAction(row.hostId, row.sessionId, { kind }).catch(() =>
       Alert.alert("Could not update read status"));
   },
-  async markUnread(row: SessionRow) {
+  async toggleRead(row: SessionRow) {
+    const turnId = row.view?.readState?.turnId;
+    if (!turnId || solus.sessionList.row(row.key)?.view?.readState?.turnId !== turnId) return;
     try {
-      await solus.threadList.reportReadAction(row.hostId, row.sessionId, { kind: "unread" });
+      await solus.threadList.reportReadAction(row.hostId, row.sessionId, { kind: "toggle", turnId });
     } catch (error) {
       Alert.alert(
         "Could not update read status",
