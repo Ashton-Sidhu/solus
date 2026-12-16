@@ -29,6 +29,7 @@ export interface ThreadListConnection {
     | "sessionPullRequestDelete"
     | "sessionPullRequestWatch"
     | "sessionRecordList"
+    | "sessionCompleteTree"
     | "sessionRecordGet"
     | "sessionUpdate"
     | "setSessionTitle"
@@ -270,8 +271,16 @@ export class ThreadListState {
           if (!connection) throw new HostUnreachableError(serverId);
           return connection.api;
         },
-        childHome: (serverId, child) => child.runnerHostId ?? serverId,
-        settle: async (target) => { await this.setSettled(target.serverId, target.sessionId, true); },
+        childHome: (_, child) => child.runnerHostId,
+        apply: (serverId, completed) => {
+          const connection = this.requireConnection(serverId);
+          this.watch(serverId, connection);
+          for (const { sessionId, view } of completed) {
+            const key = threadKey(serverId, sessionId);
+            this.views.set(key, withLatestSessionRead(view, this.views.get(key)));
+          }
+          this.publish();
+        },
         checkScope,
       });
     } catch (error) {

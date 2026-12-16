@@ -30,7 +30,7 @@ import type { OutboxApplyResult, OutboxOp } from './outbox-types'
 import type { SessionPullRequestState, SessionPullRequestWatchOutcome } from './session-pull-requests'
 import type { SessionArtifacts } from './session-artifacts'
 import type { SessionMergeBackPrompt, SessionTree } from './session-digest'
-import type { SessionChange, SessionChanged } from './session-state'
+import type { SessionChange, SessionChanged, SessionTreeCompletion } from './session-state'
 import type { SessionTurnDiff } from './session-repositories'
 import type { ProjectRepository, ProjectSetUpRequest, ProjectSetUpResult, SharedProject, SharedProjectDirectory, SharedProjectDraft, SharedProjectSaveResult } from './shared-projects'
 import type { Project, ProjectFolderScan, ProjectListOptions, ProjectMemberFolder, ProjectMemberFoldersRead, SessionFolder, TaskFolder } from './projects'
@@ -347,6 +347,7 @@ export interface SolusAPI {
   sessionCloudList(sessionIds?: readonly string[]): Promise<SessionRecord[]>
   sessionMove(sessionId: string, organizationId: string): Promise<SessionRecord>
   sessionTurnDiff(sessionId: string, turnIndex: number): Promise<SessionTurnDiff>
+  sessionCompleteTree(sessionId: string, completedRemoteIds: string[]): Promise<SessionTreeCompletion>
   sessionUpdate(sessionId: string, change: SessionChange): Promise<SessionChanged>
   sessionPullRequests(sessionId: string): Promise<SessionPullRequestState>
   sessionPullRequestPut(sessionId: string, url: string): Promise<void>

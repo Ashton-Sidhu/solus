@@ -1,16 +1,18 @@
 import type { HostApi } from './host-api'
-import type { SessionRecord } from '@solus/contracts/types'
-import { settleFor } from '@solus/contracts/session-state'
+import { settleFor, type SessionTreeCompletion } from '@solus/contracts/session-state'
+import { ApiRequestError } from './sdk/api-client'
 
 export interface SessionCompletionTarget {
   serverId: string
   sessionId: string
 }
 
+type CompletionApi = Pick<HostApi, 'sessionCompleteTree' | 'sessionRecordList' | 'sessionRecordGet' | 'sessionUpdate'>
+
 interface SessionCompletion {
-  apiFor(serverId: string): Pick<HostApi, 'sessionRecordList' | 'sessionRecordGet'>
-  childHome(parentServerId: string, child: SessionRecord): string
-  settle(target: SessionCompletionTarget): Promise<void>
+  apiFor(serverId: string): CompletionApi
+  childHome(parentServerId: string, child: SessionTreeCompletion['remote'][number]): string
+  apply(serverId: string, completed: SessionTreeCompletion['completed']): void
   checkScope?(): void
 }
 
@@ -21,34 +23,64 @@ export async function completeSessionTree(
   const seen = new Set([root.sessionId])
   const targets: SessionCompletionTarget[] = []
 
-  async function collectChildren(parent: SessionCompletionTarget): Promise<void> {
+  function checkConnection(serverId: string, api: CompletionApi) {
     completion.checkScope?.()
-    const { records } = await completion.apiFor(parent.serverId).sessionRecordList({
-      parentSessionId: parent.sessionId,
-      scope: 'all',
-    })
-    completion.checkScope?.()
-    const unseen: SessionRecord[] = []
-    for (const child of records) {
-      if (seen.has(child.sessionId)) continue
-      seen.add(child.sessionId)
-      unseen.push(child)
-    }
-    await Promise.all(unseen.map(async (child) => {
-      const serverId = completion.childHome(parent.serverId, child)
-      const target = { serverId, sessionId: child.sessionId }
-      const record = serverId === parent.serverId
-        ? child
-        : await completion.apiFor(serverId).sessionRecordGet(child.sessionId)
-      if (!record) throw new Error('Could not read a child session from its host.')
-      await collectChildren(target)
-      if (settleFor(record.state, record.view).settledAt == null) targets.push(target)
-    }))
+    if (completion.apiFor(serverId) !== api) throw new Error('The connection changed.')
   }
 
-  await collectChildren(root)
-  targets.push(root)
-  completion.checkScope?.()
-  await Promise.all(targets.map((target) => completion.settle(target)))
+  async function completeOnOlderHost(serverId: string, sessionId: string, api: CompletionApi): Promise<SessionTreeCompletion> {
+    const completed: SessionTreeCompletion['completed'] = []
+    async function visit(parentSessionId: string, isSettled: boolean): Promise<void> {
+      checkConnection(serverId, api)
+      const { records } = await api.sessionRecordList({ parentSessionId, scope: 'all' })
+      for (const child of records) {
+        if (seen.has(child.sessionId)) continue
+        seen.add(child.sessionId)
+        const { runnerHostId } = child
+        const home = runnerHostId ? completion.childHome(serverId, { ...child, runnerHostId }) : serverId
+        if (home !== serverId) await complete(home, child.sessionId)
+        else await visit(child.sessionId, settleFor(child.state, child.view).settledAt != null)
+      }
+      if (isSettled) return
+      checkConnection(serverId, api)
+      const { view } = await api.sessionUpdate(parentSessionId, { settled: true })
+      if (view) completed.push({ sessionId: parentSessionId, view })
+    }
+    await visit(sessionId, false)
+    return { completed, remote: [] }
+  }
+
+  async function complete(serverId: string, sessionId: string): Promise<void> {
+    const completedRemoteIds: string[] = []
+    const api = completion.apiFor(serverId)
+    for (;;) {
+      checkConnection(serverId, api)
+      let answer: SessionTreeCompletion
+      try {
+        answer = await api.sessionCompleteTree(sessionId, completedRemoteIds)
+      } catch (error) {
+        if (!(error instanceof ApiRequestError) || error.status !== 404 || error.code !== 'not_found') throw error
+        checkConnection(serverId, api)
+        if (!await api.sessionRecordGet(sessionId)) throw error
+        answer = await completeOnOlderHost(serverId, sessionId, api)
+      }
+      checkConnection(serverId, api)
+      const { remote, completed } = answer
+      if (!remote.length) {
+        completion.apply(serverId, completed)
+        for (const item of completed) targets.push({ serverId, sessionId: item.sessionId })
+        return
+      }
+      for (const child of remote) {
+        if (!seen.has(child.sessionId)) {
+          seen.add(child.sessionId)
+          await complete(completion.childHome(serverId, child), child.sessionId)
+        }
+        completedRemoteIds.push(child.sessionId)
+      }
+    }
+  }
+
+  await complete(root.serverId, root.sessionId)
   return targets
 }

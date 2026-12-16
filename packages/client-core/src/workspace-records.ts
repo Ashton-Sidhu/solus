@@ -1,4 +1,4 @@
-import { apiTime, linkIdOf, sessionPullRequest, sessionRecord, workRecord, workSummary } from '@solus/contracts/solus-api/records'
+import { apiTime, linkIdOf, sessionPullRequest, sessionRecord, sessionView, workRecord, workSummary } from '@solus/contracts/solus-api/records'
 import type { Work, WorkListingMeta, SessionRecord, SessionRecordListFilter, SessionSearchHit } from '@solus/contracts/types'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { WorkspaceLinkEnds, WorkspaceSessionSearchMatch, WorkspaceWork } from '@solus/contracts/solus-api'
@@ -6,7 +6,7 @@ import { WORKSPACE_SESSION_IDS_MAX } from '@solus/contracts/solus-api/queries'
 import { pullRequestIdentityOf } from '@solus/contracts/session-pull-requests'
 import { ApiRequestError, pages, type EntityTag, type SolusApi } from './sdk/solus-api'
 
-type RecordMethods = Pick<SolusAPI, 'createWork' | 'saveWork' | 'loadWork' | 'listWorks' | 'deleteWork' | 'sessionRecordList' | 'sessionRecordGet' | 'sessionRecordSearch' | 'sessionCloudList' | 'sessionMove' | 'sessionTurnDiff' | 'sessionUpdate' | 'sessionPullRequests' | 'sessionPullRequestPut' | 'sessionPullRequestDelete'>
+type RecordMethods = Pick<SolusAPI, 'createWork' | 'saveWork' | 'loadWork' | 'listWorks' | 'deleteWork' | 'sessionRecordList' | 'sessionRecordGet' | 'sessionRecordSearch' | 'sessionCloudList' | 'sessionMove' | 'sessionTurnDiff' | 'sessionCompleteTree' | 'sessionUpdate' | 'sessionPullRequests' | 'sessionPullRequestPut' | 'sessionPullRequestDelete'>
 
 async function notFoundAsNull<T>(read: Promise<T>): Promise<T | null> {
   try { return await read }
@@ -110,6 +110,10 @@ export function workspaceRecordMethods(api: SolusApi): RecordMethods {
     },
     sessionMove: async (sessionId, organizationId) => sessionRecord(await api.updateSession({ path: { sessionId }, body: { organizationId } })),
     sessionTurnDiff: (sessionId, turnIndex) => api.getSessionTurnDiff({ path: { sessionId, turnIndex } }),
+    async sessionCompleteTree(sessionId, completedRemoteIds) {
+      const { remote, completed } = await api.completeSessionTree({ path: { sessionId }, body: { completedRemoteIds } })
+      return { remote, completed: completed.map(item => ({ sessionId: item.sessionId, view: sessionView(item.view) })) }
+    },
     async sessionUpdate(sessionId, { snoozedUntil, ...change }) {
       const body = { ...change, ...(snoozedUntil !== undefined && { snoozedUntil: snoozedUntil === null ? null : apiTime(snoozedUntil) }) }
       const { state, view } = sessionRecord(await api.updateSession({ path: { sessionId }, body }))

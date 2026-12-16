@@ -74,7 +74,7 @@ export interface HostEventMap {
   'session.turnSnapshotsChanged': { sessionId: string }
   'session.providerChanged': { sessionId: string }
   'session.stateChanged': { sessionId: string; state: SessionState }
-  'session.viewChanged': { sessionId: string; view: SessionView }
+  'session.viewChanged': { sessionId: string; view: SessionView; isChild?: boolean }
   'sessionShell.changed': import('./session-shell').SessionShellChanges
   'session.transcriptChanged': { sessionId: string }
   'session.cloudCopyChanged': { sessionId: string }

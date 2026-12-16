@@ -637,7 +637,7 @@ export class SessionListStore {
     events.subscribe('session.providerChanged', ({ sessionId }) => void this.loadSession(serverId, sessionId))
     events.subscribe('session.stateChanged', ({ sessionId, state }) => this.applyState(serverId, sessionId, state))
     events.subscribe('session.readStateChanged', ({ sessionId, view }) => this.adoptReadState(serverId, sessionId, view))
-    events.subscribe('session.viewChanged', ({ sessionId, view }) => this.applyView(serverId, sessionId, view))
+    events.subscribe('session.viewChanged', ({ sessionId, view, isChild }) => this.applyView(serverId, sessionId, view, isChild))
     events.subscribe('session.titleChanged', ({ sessionId, title }) => {
       const listed = this.listedBySession.get(sessionId)
       if (listed && listed.title !== title) this.listedBySession.set(sessionId, { ...listed, title })
@@ -677,7 +677,7 @@ export class SessionListStore {
     this.writeState(sessionId, state)
   }
 
-  private applyView(serverId: string, sessionId: string, view: SessionView | null): void {
+  private applyView(serverId: string, sessionId: string, view: SessionView | null, isChild = false): void {
     if (!this.isHomeOf(serverId, sessionId)) return
     this.hostRevisions.delete(serverId)
     this.writeView(sessionId, view, serverId)
@@ -686,7 +686,7 @@ export class SessionListStore {
       if (listed) this.rememberFormerShare(listed)
       this.listedRecords.delete(sessionId)
       this.listedBySession.delete(sessionId)
-    } else if (!this.listedBySession.has(sessionId)) void this.loadSession(serverId, sessionId)
+    } else if (!isChild && !this.listedBySession.has(sessionId)) void this.loadSession(serverId, sessionId)
   }
 
   private writeState(sessionId: string, state: SessionState | null | undefined): void {
@@ -910,11 +910,14 @@ export class SessionListStore {
         checkScope,
         apiFor: (id) => serverConnections.apiFor(id),
         childHome: (parentServerId, child) => {
-          if (isSolusApiId(parentServerId) || !child.runnerHostId) return parentServerId
+          if (isSolusApiId(parentServerId)) return parentServerId
           const runner = knownRunnerFor(child.runnerHostId) ?? serverConnections.resolveId(child.runnerHostId)
           return this.homeFor({ ...child, serverId: runner })
         },
-        settle: async (session) => { await this.setSettled(session, true) },
+        apply: (home, completed) => {
+          this.watchHost(home)
+          for (const { sessionId, view } of completed) this.applyView(home, sessionId, view, sessionId !== target.sessionId)
+        },
       })
       return { targets, delivery: this.outbox.pending(serverId, target.sessionId)?.settled ? 'queued' : 'sent' }
     } catch (error) {

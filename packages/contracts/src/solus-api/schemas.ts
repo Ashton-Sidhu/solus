@@ -238,6 +238,8 @@ export const workspaceSessionExecutionSchema = z.object({
 }).meta({ description: 'The turn that runs now and the last turn that ended.' })
 export type WorkspaceSessionExecution = z.infer<typeof workspaceSessionExecutionSchema>
 
+const publicationSchema = z.enum(['local', 'published'])
+
 export const workspaceSessionSchema = z.object({
   ...record,
   provider: agentIdSchema,
@@ -262,7 +264,7 @@ export const workspaceSessionSchema = z.object({
   execution: workspaceSessionExecutionSchema.optional(),
   model: nullableText(256),
   reasoningEffort: reasoningEffortSchema.nullable(),
-  publication: z.enum(['local', 'published']),
+  publication: publicationSchema,
   size: count,
   runnerHostId: workspaceIdSchema.nullable().meta({ description: 'The host that runs the session.' }),
   head: z.string().nullable().optional().meta({ description: 'The commit of the copy of the session in Solus Cloud.' }),
@@ -280,6 +282,21 @@ export const workspaceSessionSchema = z.object({
   issues: z.array(workspaceSessionIssueSchema).max(500).optional(),
 }).meta({ description: 'The record of a conversation with an agent. `updatedAt` is the time of the last activity.', examples: [{ id: 'session_example', home: { kind: 'organization', serviceId: 'api_example', organizationId: 'org_example' }, organizationId: 'org_example', ownerKey: 'user_example', role: 'owner', version: 'v1-example', createdAt: '2026-09-28T16:00:00Z', updatedAt: '2026-09-28T16:00:00Z', provider: 'codex', title: 'Review the API', customTitle: null, projectId: null, projectPath: 'project-example', projectRemote: null, projectRoot: '/home/example/project', cwd: '/home/example/project', branch: 'main', isWorktree: false, attachedFolders: [], slug: null, place: 'project', startedBy: { kind: 'person', personKey: 'user_example' }, parentSessionId: null, rootSessionId: null, delegation: null, status: 'idle', model: null, reasoningEffort: null, publication: 'published', size: 0, runnerHostId: 'host_example', state: null, view: null, listed: true, pullRequests: [] }] })
 export type WorkspaceSession = z.infer<typeof workspaceSessionSchema>
+
+export const SESSION_TREE_MAX = 1000
+
+export const workspaceCompleteSessionTreeSchema = z.strictObject({
+  completedRemoteIds: z.array(workspaceIdSchema).max(SESSION_TREE_MAX),
+}).meta({ description: 'The child sessions the caller has already completed on other hosts.' })
+export type WorkspaceCompleteSessionTree = z.infer<typeof workspaceCompleteSessionTreeSchema>
+
+export const workspaceSessionCompletionSchema = z.object({
+  completed: z.array(z.object({ sessionId: workspaceIdSchema, view: workspaceSessionViewSchema })),
+  remote: z.array(z.object({
+    sessionId: workspaceIdSchema, runnerHostId: workspaceIdSchema, organizationId: workspaceIdSchema, publication: publicationSchema,
+  })),
+}).meta({ description: 'The completed sessions, or the children to complete on other hosts before trying again.' })
+export type WorkspaceSessionCompletion = z.infer<typeof workspaceSessionCompletionSchema>
 
 export const workspaceUpdateSessionSchema = z.strictObject({
   organizationId: workspaceIdSchema.optional().meta({ description: 'Move the caller’s personal session to this organization. It must be the organization of the request.' }),

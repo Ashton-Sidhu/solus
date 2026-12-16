@@ -1,4 +1,4 @@
-import type { SessionStatus } from './types'
+import type { RecordPublication, SessionStatus } from './types'
 
 export type SessionSettledBy = 'person' | 'pull-request' | 'issue' | 'idle'
 
@@ -38,6 +38,11 @@ export const UNSETTLED_SESSION_STATE: SessionState = { settledAt: null, settledB
 export const EMPTY_SESSION_VIEW: SessionView = { settledAt: null, archivedAt: null, snoozedUntil: null, snoozeNote: null }
 
 export const SESSION_LIST_IDLE_MS = 30 * 24 * 60 * 60_000
+
+export interface SessionTreeCompletion {
+  completed: { sessionId: string; view: SessionView }[]
+  remote: { sessionId: string; runnerHostId: string; organizationId: string; publication: RecordPublication }[]
+}
 
 export interface SessionChanged {
   state?: SessionState

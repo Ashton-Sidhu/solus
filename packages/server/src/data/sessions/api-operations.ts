@@ -13,9 +13,10 @@ import { isAnyOrganization, isHostOwner, runnerPrincipalFor, type RecordScope } 
 import { keyForReader } from '../../host/host-user'
 import { sql, type SQL } from 'drizzle-orm'
 import { encodePathAsFolder, isSolusWorktreePath, SOLUS_WORKTREE_ENCODED_MARKER, worktreeProjectRoot, type SessionRecord } from '@solus/contracts/types'
-import { workspaceAdmitSessionSchema, workspaceSessionGetQuerySchema, workspaceUpdateSessionSchema } from '@solus/contracts/solus-api'
+import { SESSION_TREE_MAX, workspaceAdmitSessionSchema, workspaceSessionGetQuerySchema, workspaceUpdateSessionSchema } from '@solus/contracts/solus-api'
 import { apiSessionExecution, apiSessionIssue, apiSessionPullRequest, apiSessionState, apiSessionView, apiTime, linkIdOf } from '@solus/contracts/solus-api/records'
 import type { WorkspaceAdmitSession, WorkspaceLinkEnds, WorkspacePageQuery, WorkspaceSession, WorkspaceSessionAdmission, WorkspaceSessionGetQuery, WorkspaceSessionLink, WorkspaceSessionLinkPage, WorkspaceSessionPage, WorkspaceSessionQuery, WorkspaceSessionSearchHit, WorkspaceSessionSearchMatch, WorkspaceSessionSearchPage, WorkspaceSessionSearchQuery, WorkspaceTranscriptPage, WorkspaceUpdateSession } from '@solus/contracts/solus-api'
+import type { WorkspaceCompleteSessionTree, WorkspaceSessionCompletion } from '@solus/contracts/solus-api'
 import type { SessionSearchTarget } from '@solus/contracts/session-search'
 import type { SessionArtifact } from '@solus/contracts/session-artifacts'
 import type { SessionPullRequestLink } from '@solus/contracts/session-pull-requests'
@@ -41,7 +42,7 @@ import { movePersonalSession } from './session-move'
 import { admitSession, SessionAdmissionConflict, type SessionAdmission } from './session-identity'
 import { onSessionPullRequestsChanged, readSessionPullRequests, readSessionPullRequestStates } from './session-pull-requests'
 import { asyncQuestionStore } from './async-questions'
-import { SessionShelf, SessionViewer, sessionViewFor } from './session-states'
+import { SessionShelf, SessionViewer, sessionViewFor, settleSessionTree } from './session-states'
 import { personalResourceState } from '../personal-state/schema'
 import { actorFor, ownerKeyOf } from '../../admission/actor'
 import { authorize } from '../../admission/access-policy'
@@ -188,6 +189,62 @@ export class SessionApiOperations {
     if (!context.delegation) throw new SolusApiError(403, 'forbidden', 'Only a host acting for a person reports a turn.')
     await requireResource(this.shares, context, { kind: 'session', id: sessionId }, 'edit')
     await new SessionShelf(sessionId).recordPrompt(this.personKey(context))
+  }
+
+  async completeTree(context: WorkspaceRequestContext, sessionId: string, input: WorkspaceCompleteSessionTree): Promise<WorkspaceSessionCompletion> {
+    requireScope(context, 'sessions:read')
+    requireScope(context, 'sessions:write')
+    await requireResource(this.shares, context, { kind: 'session', id: sessionId }, 'read')
+    const personKey = this.personKey(context)
+    const visible = sql.join(this.visible(context), sql` AND `)
+    const local = context.home.kind === 'organization' ? sql`1 = 1` : sql`(tree.runner_host_id IS NULL OR tree.runner_host_id = ${context.home.hostId})`
+    return getDatabase().transaction(async (db) => {
+      const rows = await db.all<{
+        session_id: string
+        organization_id: string
+        publication: SessionRecord['publication']
+        runner_host_id: string | null
+        parent_session_id: string | null
+        settled_at: number | null
+      }>(sql`
+        WITH RECURSIVE tree(session_id, runner_host_id) AS (
+          SELECT session_id, runner_host_id FROM ${sessionTable}
+          WHERE session_id = ${sessionId} AND started_at IS NOT NULL AND ${visible}
+          UNION
+          SELECT session_records.session_id, session_records.runner_host_id FROM ${sessionTable}
+          JOIN tree ON session_records.parent_session_id = tree.session_id
+          WHERE (${local} OR tree.session_id = ${sessionId}) AND started_at IS NOT NULL AND ${visible}
+        )
+        SELECT tree.session_id, tree.runner_host_id, session_records.organization_id, publication, parent_session_id,
+          COALESCE(reader_view.settled_at, session_records.settled_at) AS settled_at
+        FROM tree JOIN ${sessionTable} ON session_records.session_id = tree.session_id
+        LEFT JOIN ${personalResourceState} AS reader_view ON reader_view.resource_kind = 'session'
+          AND reader_view.resource_id = tree.session_id AND reader_view.organization_id = session_records.organization_id
+          AND reader_view.created_by = ${personKey}
+        LIMIT ${SESSION_TREE_MAX + 1}
+      `)
+      if (!rows.length) throw new SolusApiError(404, 'not_found', 'Resource not found.')
+      if (rows.length > SESSION_TREE_MAX) throw new SolusApiError(413, 'payload_too_large', 'The session tree is too large to complete at once.')
+      const done = new Set(input.completedRemoteIds)
+      const remote: WorkspaceSessionCompletion['remote'] = []
+      const targets = []
+      for (const row of rows) {
+        if (row.session_id !== sessionId && context.home.kind === 'local' && row.runner_host_id && row.runner_host_id !== context.home.hostId) {
+          if (!done.has(row.session_id)) remote.push({
+            sessionId: row.session_id, runnerHostId: row.runner_host_id, organizationId: row.organization_id, publication: row.publication,
+          })
+        } else if (row.session_id === sessionId || row.settled_at === null) {
+          targets.push({ sessionId: row.session_id, organizationId: row.organization_id, isChild: row.parent_session_id !== null })
+        }
+      }
+      if (remote.length) return { remote, completed: [] }
+      const changes = await settleSessionTree(personKey, targets, apiScope(context))
+      const completed = changes.map(({ sessionId, view }) => ({ sessionId, view: apiSessionView(view) }))
+      if (!completed.some(item => item.sessionId === sessionId)) {
+        completed.push({ sessionId, view: apiSessionView(await new SessionViewer(sessionId, personKey).view()) })
+      }
+      return { remote, completed }
+    })
   }
 
   async update(context: WorkspaceRequestContext, sessionId: string, input: WorkspaceUpdateSession): Promise<WorkspaceSession> {

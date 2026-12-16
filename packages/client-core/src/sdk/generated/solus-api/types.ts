@@ -141,6 +141,13 @@ export type Attribution = {
 export type Id = string
 
 /**
+ * @description The child sessions the caller has already completed on other hosts.
+ */
+export type CompleteSessionTree = {
+  completedRemoteIds: Id[];
+}
+
+/**
  * @description A session, named by its id.
  */
 export type SessionReference = {
@@ -1796,6 +1803,52 @@ export type SessionAdmission = {
    * Format: `date-time`
    */
   admittedAt: string;
+}
+
+export const sessionCompletionRemotePublicationEnum = {
+  local: 'local',
+  published: 'published',
+} as const;
+
+export type SessionCompletionRemotePublicationEnumKey = (typeof sessionCompletionRemotePublicationEnum)[keyof typeof sessionCompletionRemotePublicationEnum]
+
+/**
+ * @description The completed sessions, or the children to complete on other hosts before trying again.
+ */
+export type SessionCompletion = {
+  completed: {
+    /**
+     * @minLength 1
+     * @maxLength 256
+     * @pattern ^[A-Za-z0-9][A-Za-z0-9_.:-]*$
+     */
+    sessionId: Id;
+    /**
+     * @description The place of the session in the caller’s list. Other people do not see it.
+     */
+    view: SessionView;
+  }[];
+  remote: {
+    /**
+     * @minLength 1
+     * @maxLength 256
+     * @pattern ^[A-Za-z0-9][A-Za-z0-9_.:-]*$
+     */
+    sessionId: Id;
+    /**
+     * @minLength 1
+     * @maxLength 256
+     * @pattern ^[A-Za-z0-9][A-Za-z0-9_.:-]*$
+     */
+    runnerHostId: Id;
+    /**
+     * @minLength 1
+     * @maxLength 256
+     * @pattern ^[A-Za-z0-9][A-Za-z0-9_.:-]*$
+     */
+    organizationId: Id;
+    publication: SessionCompletionRemotePublicationEnumKey;
+  }[];
 }
 
 export const sessionInclude = {
@@ -3928,6 +3981,131 @@ export type UpdateSessionResponses = {
  * @description Union of all possible responses
  */
 export type UpdateSessionResponse = UpdateSessionStatus200
+
+export type CompleteSessionTreePath = {
+  /**
+   * @minLength 1
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9][A-Za-z0-9_.:-]*$
+   */
+  sessionId: Id;
+}
+
+export type CompleteSessionTreeHeaders = {
+  /**
+   * @description The id of the organization that the request works in. Send it when the access token has more than one organization.
+   * @minLength 1
+   * @maxLength 256
+   */
+  'Solus-Organization'?: string;
+}
+
+/**
+ * @description The completed sessions, or the children to complete on other hosts before trying again.
+ */
+export type CompleteSessionTreeStatus200 = SessionCompletion
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CompleteSessionTreeStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CompleteSessionTreeStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CompleteSessionTreeStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CompleteSessionTreeStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CompleteSessionTreeStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CompleteSessionTreeStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CompleteSessionTreeStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CompleteSessionTreeStatus503 = Problem
+
+export type CompleteSessionTreeStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type CompleteSessionTreeStatus400Headers = CompleteSessionTreeStatus200Headers
+
+export type CompleteSessionTreeStatus401Headers = CompleteSessionTreeStatus200Headers
+
+export type CompleteSessionTreeStatus403Headers = CompleteSessionTreeStatus200Headers
+
+export type CompleteSessionTreeStatus404Headers = CompleteSessionTreeStatus200Headers
+
+export type CompleteSessionTreeStatus413Headers = CompleteSessionTreeStatus200Headers
+
+export type CompleteSessionTreeStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type CompleteSessionTreeStatus500Headers = CompleteSessionTreeStatus200Headers
+
+export type CompleteSessionTreeStatus503Headers = CompleteSessionTreeStatus429Headers
+
+/**
+ * @description The child sessions the caller has already completed on other hosts.
+ */
+export type CompleteSessionTreeBody = CompleteSessionTree
+
+export type CompleteSessionTreeOptions = {
+  body: CompleteSessionTreeBody;
+  path: CompleteSessionTreePath;
+  query?: never;
+  headers?: CompleteSessionTreeHeaders;
+}
+
+export type CompleteSessionTreeResponses = {
+  '200': CompleteSessionTreeStatus200;
+  '400': CompleteSessionTreeStatus400;
+  '401': CompleteSessionTreeStatus401;
+  '403': CompleteSessionTreeStatus403;
+  '404': CompleteSessionTreeStatus404;
+  '413': CompleteSessionTreeStatus413;
+  '429': CompleteSessionTreeStatus429;
+  '500': CompleteSessionTreeStatus500;
+  '503': CompleteSessionTreeStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type CompleteSessionTreeResponse = CompleteSessionTreeStatus200
 
 export type ListSessionMessagesPath = {
   /**

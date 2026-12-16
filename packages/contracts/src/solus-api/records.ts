@@ -44,7 +44,7 @@ export function apiSessionView({ settledAt, archivedAt, snoozedUntil, viewedAt, 
   }
 }
 
-function sessionView({ settledAt, archivedAt, snoozedUntil, viewedAt, ...view }: WorkspaceSessionView): SessionView {
+export function sessionView({ settledAt, archivedAt, snoozedUntil, viewedAt, ...view }: WorkspaceSessionView): SessionView {
   return {
     ...view, settledAt: recordTimeOrNull(settledAt), archivedAt: recordTimeOrNull(archivedAt), snoozedUntil: recordTimeOrNull(snoozedUntil),
     ...(viewedAt !== undefined && { viewedAt: Date.parse(viewedAt) }),

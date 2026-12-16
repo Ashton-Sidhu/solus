@@ -51,6 +51,11 @@ export const solusApiOperations = {
     method: 'get', path: '/sessions/:sessionId', tag: 'Sessions', summary: 'Get a session', scope: 'sessions:read',
     query: queries.workspaceSessionGetQuerySchema, response: schemas.workspaceSessionSchema, status: 200,
   },
+  completeSessionTree: {
+    method: 'post', path: '/sessions/:sessionId/complete', tag: 'Sessions', summary: 'Complete a session and its children in the caller’s list', scope: 'sessions:write',
+    description: 'Requires sessions:read and sessions:write. A request can cover up to 1,000 sessions. If the response lists remote children, the server made no changes. Complete those trees first, then repeat with their ids.',
+    body: schemas.workspaceCompleteSessionTreeSchema, response: schemas.workspaceSessionCompletionSchema, status: 200,
+  },
   updateSession: {
     method: 'patch', path: '/sessions/:sessionId', tag: 'Sessions', summary: 'Change the state of a session, or move it to the organization', scope: 'sessions:write',
     body: schemas.workspaceUpdateSessionSchema, response: schemas.workspaceSessionSchema, status: 200, errors: [409],
