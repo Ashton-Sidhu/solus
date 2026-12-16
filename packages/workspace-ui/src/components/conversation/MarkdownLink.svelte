@@ -319,9 +319,19 @@
       {:else}
         <GlobeIcon size="100%" />
       {/if}
-    </span>{/if}{@render children?.()}
+    </span><span class="text-wrap">{@render children?.()}</span>
+    {:else}
+      {@render children?.()}
+    {/if}
   {/snippet}
-  <a href={assetId ? assetHref || undefined : href} {title} class="solus-link mx-[0.15em]" onclick={handleClick} {@attach warmPrLink}>
+  <a
+    href={assetId ? assetHref || undefined : href}
+    {title}
+    class="solus-link mx-[0.15em]"
+    class:text-nowrap={webIcon !== null}
+    onclick={handleClick}
+    {@attach warmPrLink}
+  >
     {@render linkContents()}
   </a>
 {/if}
