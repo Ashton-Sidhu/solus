@@ -12,6 +12,14 @@ A row that is different from the default has a reset button. Point at it to see 
 
 If two actions use the same keys, both rows show **Used by** and the name of the other action. Change or remove one of them.
 
+## Mark the focused session read or unread
+
+On desktop and web, open **Settings → Keybindings → Global → Sessions**. Assign keys to **Toggle session read / unread**. It has no default shortcut. The shortcut in **Notifications** stays separate.
+
+With a conversation in focus, press the keys to change the read status of its latest completed or failed turn. Press them again to reverse the change. The change applies to your account on all devices. Child sessions keep their own marks.
+
+You can also choose **Mark session read** or **Mark session unread** in the command palette. On mobile, you can use the command palette with a hardware keyboard or touch and hold a session in the list.
+
 ## Switch tabs in Insights and Workspace
 
 On desktop and web, press **Tab** until the selected tab has focus. Press **Left Arrow** or **Right Arrow** to open the previous or next tab.

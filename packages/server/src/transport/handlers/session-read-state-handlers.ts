@@ -1,4 +1,5 @@
 import type { SessionExecution } from '@solus/contracts/session-execution'
+import { canToggleSessionRead } from '@solus/contracts/session-state'
 import { z } from 'zod'
 import { ownerKeyOf } from '../../admission/actor'
 import { recordScopeOf } from '../../admission/principal'
@@ -14,7 +15,7 @@ import type { SolusServer } from '../server'
 const log = createLogger('server', 'session-read-state-handlers.ts')
 const actionSchema = z.union([
   z.object({ kind: z.enum(['select', 'expand', 'unread']) }),
-  z.object({ kind: z.enum(['visible', 'hidden', 'dismiss']), turnId: z.string() }),
+  z.object({ kind: z.enum(['visible', 'hidden', 'dismiss', 'toggle']), turnId: z.string() }),
 ])
 
 export function publishSessionReadStates(events: HostEventPublisher, connections: PersonConnections): () => void {
@@ -82,10 +83,15 @@ export function registerSessionReadStateHandlers(server: SolusServer) {
     if (result !== 'finished' && !(result === 'marked' && !read.clientId)) return
     await markSessionViewed(sessionId, personKey, turn?.endedAt ?? Date.now())
   }
-  async function dismissFailure(sessionId: string, personKey: string, turnId: string) {
+  async function updateResult(sessionId: string, personKey: string, turnId: string, kind: 'dismiss' | 'toggle') {
     const execution = await readSessionExecution(await organizationOfSession(sessionId), sessionId, '')
     const turn = execution?.lastTurn
-    if (execution?.current || turn?.runId !== turnId || (turn.outcome !== 'failed' && turn.outcome !== 'dead')) return
+    if (execution?.current || turn?.runId !== turnId || !canToggleSessionRead(turn.outcome)) return
+    if (kind === 'dismiss' && turn.outcome !== 'failed' && turn.outcome !== 'dead') return
+    if (kind === 'toggle') {
+      const view = await new SessionViewer(sessionId, personKey).view(execution)
+      if (!view.readState?.unread) return markSessionUnread(sessionId, personKey)
+    }
     await markSessionViewed(sessionId, personKey, turn.endedAt)
   }
   server.register('reportSessionReadAction', async ([sessionId, input], ctx) => {
@@ -103,7 +109,7 @@ export function registerSessionReadStateHandlers(server: SolusServer) {
       schedule(sessionId, personKey, action.turnId, ctx.clientId)
       return
     }
-    if (action.kind === 'dismiss') return dismissFailure(sessionId, personKey, action.turnId)
+    if ('turnId' in action) return updateResult(sessionId, personKey, action.turnId, action.kind)
     const ids = await visibleChildSessionIds(ctx.actor, sessionId)
     if (action.kind === 'select') ids.push(sessionId)
     const [saved, viewed] = await Promise.all([

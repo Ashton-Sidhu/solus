@@ -55,7 +55,7 @@
   import { CONVERSATION_BREADCRUMB_OFFSET } from "./lib/find";
   import { newTurnMinHeight } from "./lib/response-scroll";
   import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
-  import { observeSessionReading } from "./lib/session-reading";
+  import { hasOpenDialog, observeSessionReading } from "./lib/session-reading";
   import { TranscriptView } from "./lib/transcript-view.svelte";
   import { TurnAnnouncer, turnPhaseFor } from "@solus/client-core/turn-announcement";
   import { questionAnchorScrollTop } from "./lib/question-scroll";
@@ -72,6 +72,7 @@
   import SessionActionRow from "../layout/SessionActionRow.svelte";
   import ConversationLoading from "./ConversationLoading.svelte";
   import SessionContextMenu from "../session/SessionContextMenu.svelte";
+  import { sessionReadToggle } from "../session/lib/session-actions";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { toasts } from "../../lib/toasts";
   import { serversStore } from "../../contexts/connections/servers.store.svelte";
@@ -279,6 +280,11 @@
     return observeSessionReading(scroll, visible => {
       void sessionListStore.reportReadAction(host, target, { kind: visible ? "visible" : "hidden", turnId }).catch(() => {});
     });
+  });
+
+  const readToggle = $derived(isVisible && !detachedHistory && !showsCloudPane ? sessionReadToggle(session, tabId) : null);
+  useKeybinding("conversation.toggle-read", () => readToggle?.run(), {
+    enabled: () => !!readToggle && !!view.scroll && !hasOpenDialog(view.scroll.ownerDocument),
   });
 
   function dismissError() {

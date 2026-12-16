@@ -8,6 +8,7 @@ export const KEYBINDINGS = {
   'global.new-session-without-task': { combo: { mod: true, alt: true, code: 'KeyN' }, web: { alt: true, shift: true, code: 'KeyU' }, scope: 'global', label: 'New session without issue', group: 'Sessions' },
   'global.new-chat':          { combo: { mod: true, shift: true, code: 'KeyN' }, web: { mod: true, alt: true, code: 'KeyN' }, scope: 'global', label: 'New chat', group: 'Sessions' },
   'global.new-session-in-task': { combo: null,                                             scope: 'global',             label: 'New session in current issue', group: 'Sessions' },
+  'conversation.toggle-read': { combo: null,                                             scope: 'global',             label: 'Toggle session read / unread', group: 'Sessions' },
   'global.new-task':          { combo: null,                                             scope: 'global',             label: 'New issue',                group: 'Issues' },
   'global.new-split-chat':    { combo: { alt: true, shift: true, code: 'Slash' },          scope: 'global',             label: 'Toggle split chat',        group: 'Tabs' },
   'global.toggle-session-window': { combo: { alt: true, shift: true, code: 'Digit0' },     scope: 'global',             label: 'Open session in own window or return it (desktop)', group: 'Tabs' },
