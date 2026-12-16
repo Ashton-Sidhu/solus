@@ -1,6 +1,7 @@
+import { skillTextTrigger } from '@solus/client-core/composer-skills'
 import { parseMarkdownFileLink } from './markdownLinks'
 
-export type ComposerTriggerKind = 'path' | 'pull-request' | 'slash-command' | 'skill'
+export type ComposerTriggerKind = 'path' | 'pull-request' | 'slash-command' | 'skill' | 'skill-text'
 
 export interface ComposerTrigger {
   kind: ComposerTriggerKind
@@ -117,6 +118,9 @@ export function detectComposerTrigger(
   }
   const pullRequestTrigger = detectComposerPullRequestTrigger(token, cursor)
   if (pullRequestTrigger) return pullRequestTrigger
+  if (token.startsWith(':') && skillTextTrigger(token) === 0) {
+    return { kind: 'skill-text', query: token.slice(1), rangeStart: tokenStart, rangeEnd: cursor }
+  }
   const skillPrefix = /^\p{Sc}/u.exec(token)
   if (skillPrefix) {
     if (isCurrencyAmountQuery(token.slice(skillPrefix[0].length))) return null

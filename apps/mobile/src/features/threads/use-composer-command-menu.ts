@@ -1,3 +1,4 @@
+import type { AgentId } from "@solus/contracts/types";
 import { mcpListPlace } from "@solus/client-core/mcp-scope";
 import { skillCommandLine, type IntegrationSkill } from "@solus/contracts/integrations/skills";
 import { projectFolderMarkdown } from "@solus/contracts/project-folder-reference";
@@ -21,10 +22,10 @@ import {
   type ComposerTrigger,
 } from "@solus-mobile/lib/shared/composerTrigger";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
-import type { ComposerEditorSelection } from "../../components/ComposerEditor";
+import type { ComposerEditorHandle, ComposerEditorSelection } from "../../components/ComposerEditor";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { pullRequestComposerContext } from "../../lib/composerContext";
 import {
@@ -35,6 +36,7 @@ import {
 import { uuidv4 } from "../../lib/uuid";
 import { solus } from "../../runtime";
 import { useDebouncedValue } from "../files/useDebouncedValue";
+import { useComposerSkillText } from "./use-composer-skill-text";
 import { useComposerRepositories } from "./use-composer-repositories";
 import type { ComposerCommandItem } from "./ComposerCommandPopover";
 import {
@@ -186,6 +188,8 @@ export function useComposerCommandMenu({
   hostId,
   sessionId,
   store,
+  provider,
+  editor,
   offersUsageLimits,
   offersSideChat,
   enabled = true,
@@ -197,6 +201,8 @@ export function useComposerCommandMenu({
   readonly hostId: string;
   readonly sessionId: string | null;
   readonly store: ConversationStore;
+  readonly provider: AgentId;
+  readonly editor: RefObject<ComposerEditorHandle | null>;
   readonly offersUsageLimits: boolean;
   readonly offersSideChat: boolean;
   readonly enabled?: boolean;
@@ -218,6 +224,7 @@ export function useComposerCommandMenu({
   );
   const projectCwd = useConversationMeta(store, selectWorkingDirectory);
   const projectRoot = useConversationMeta(store, selectProjectRoot);
+  const local = useComposerSkillText(hostId, store, provider, ownerKey, trigger, editor, onChangeDraftMessage);
   const skillList = useComposerSkills(hostId, store, projectCwd, trigger);
   const repositories = useComposerRepositories({
     store,
@@ -264,6 +271,19 @@ export function useComposerCommandMenu({
       }));
     }
 
+    if (trigger.kind === "skill-text") {
+      const query = trigger.query.toLowerCase();
+      return local.skills
+        .filter(skill => skill.name.toLowerCase().includes(query))
+        .map(skill => ({
+          id: `local:${skill.name}`,
+          type: "skill-text",
+          skill,
+          label: `:${skill.name}`,
+          description: skill.description,
+        }));
+    }
+
     if (trigger.kind === "slash-command") {
       return buildComposerSlashCommandItems(
         {
@@ -307,6 +327,15 @@ export function useComposerCommandMenu({
 
     return [];
   })();
+
+  if (trigger?.kind === "skill-text") {
+    return {
+      trigger, items, isLoading: local.isLoading, error: local.error,
+      onSelect(item: ComposerCommandItem) {
+        if (item.type === "skill-text") void local.insert(item.skill);
+      },
+    };
+  }
 
   const tooManyContextItems = () =>
     Dialog.alert(

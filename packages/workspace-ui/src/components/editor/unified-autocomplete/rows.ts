@@ -1,3 +1,4 @@
+import type { ComposerSkill } from "@solus/client-core/composer-skills";
 import { hostPathBaseName } from "@solus/contracts/host-path";
 import type { GitRepositoryRow } from "@solus/client-core/git-repositories";
 import type { User } from "@solus/contracts/user";
@@ -25,6 +26,7 @@ export interface MenuItem {
   command?: SlashCommand;
   mcpPrompt?: McpPromptChoice;
   skillCommand?: string;
+  localSkill?: ComposerSkill;
   kindNoun?: string;
   refKind?: RefKind;
   resource?: { entry: IntegrationResource | IntegrationResourceTemplate; serverSlug: string };
@@ -69,6 +71,7 @@ export function isSelectable(row: MenuRow): row is SelectableRow {
 }
 
 export function inlineTitlePrefix(row: SelectableRow): string {
+  if (row.type === "item" && row.item.localSkill) return ":";
   return row.type === "item" && row.item.token.kind === "slash" ? "/" : "";
 }
 
@@ -130,6 +133,21 @@ function uniqueItemsById(items: MenuItem[]): MenuItem[] {
     seen.add(item.id);
     return true;
   });
+}
+
+export function skillRows(skills: ComposerSkill[], query: string): MenuRow[] {
+  const items = skills.map((skill): MenuItem => ({
+    id: skill.name,
+    title: skill.name,
+    meta: skill.description,
+    when: "insert text",
+    icon: GLYPH.file,
+    mono: true,
+    monoMeta: false,
+    token: { kind: "slash", command: `:${skill.name}` },
+    localSkill: skill,
+  }));
+  return rank(items, query).map(match => itemRow(match, false, "skill"));
 }
 
 export function buildRows(input: RowInput): MenuRow[] {
