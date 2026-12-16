@@ -1,16 +1,17 @@
 import { createHash } from 'node:crypto'
 import { advertisedInputSchema, type AgentTool } from '../tools/agent-tool'
 import type { AgentRunRequest } from '../agent-runner'
+import { isProjectApprovalTool } from './codex-solus-tools'
 import type { CodexAppServerClient } from './codex-agent'
 import type { JsonRpcNotification } from './codex-protocol'
 
 
 const CLOSE_WAIT_MS = 10_000
 
-export function codexToolsDigest(tools: readonly AgentTool[], integrationInstructions: AgentRunRequest['integrationInstructions'], cliSkipConfig: Readonly<Record<string, false>>): string {
+export function codexToolsDigest(tools: readonly AgentTool[], integrationInstructions: AgentRunRequest['integrationInstructions'], cliSkipConfig: Readonly<Record<string, false>>, approvalTools?: ReadonlySet<string>): string {
   if (tools.length === 0) return ''
   const listed = tools
-    .map((tool) => [tool.name, tool.description, advertisedInputSchema(tool), tool.alwaysLoad === true])
+    .map((tool) => [tool.name, tool.description, advertisedInputSchema(tool), tool.alwaysLoad === true, isProjectApprovalTool(tool, approvalTools)])
     .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
   const skips = Object.keys(cliSkipConfig).sort().map((key) => [key, cliSkipConfig[key]])
   return createHash('sha256').update(JSON.stringify([listed, integrationInstructions ?? null, skips])).digest('hex').slice(0, 16)

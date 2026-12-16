@@ -1,3 +1,4 @@
+import type { CodexToolApproval } from '@solus/contracts/provider-instances'
 import type EventEmitter from 'events'
 import type {
   AgentId,
@@ -22,8 +23,14 @@ import type { ProviderRuntime } from '../seats/provider-runtime'
 import type { ThreadFile } from '../../sync/sessions/session-archive-writer'
 import type { ThreadImportRequest, ThreadImportResult } from './thread-import'
 
+export interface PendingToolApproval {
+  tool: string
+  allowSession: boolean
+  project?: { personKey: string; approval: CodexToolApproval }
+}
+
 export interface PermissionResponder {
-  getPendingInfo(questionId: string): { toolName: string; sessionId: string | null } | undefined
+  getPendingInfo(questionId: string): { toolName: string; sessionId: string | null; toolApproval?: PendingToolApproval } | undefined
   respondToPermission(questionId: string, decision: string, updatedPayload?: string, feedback?: string): boolean
   respondToQuestion(questionId: string, answers: Record<string, string>): boolean
   clearPendingForSession(sessionId: string): void

@@ -856,6 +856,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     publishProviderUpdateStatus(hostUpdates.status)
     onUsageProviderInstancesChanged?.()
   }
+  opts.sessionRuntime.on('provider-instances-changed', broadcastProviderInstancesChanged)
   registerSettingsHandlers(server, {
     sessionRuntime: opts.sessionRuntime,
     onHostConfigChanged: (snapshot) => {

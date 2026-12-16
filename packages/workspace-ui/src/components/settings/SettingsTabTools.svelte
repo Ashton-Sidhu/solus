@@ -12,6 +12,7 @@
   import type { HostApi } from "@solus/client-core/host-api";
   import type { CodeIntelLanguage } from "@solus/contracts/code-intel";
   import { Button } from "../ui/button";
+  import CodexToolApprovals from "./CodexToolApprovals.svelte";
   import SolusToolSettings from "./SolusToolSettings.svelte";
   import { matchingToolGroups } from "./lib/solus-tool-groups";
   import SettingsSection from "./SettingsSection.svelte";
@@ -136,6 +137,11 @@
 
 
 <SolusToolSettings {serverId} {searchQuery} />
+{#if isVisible("codex-approvals")}
+  {#key serverId}
+    <CodexToolApprovals {serverId} />
+  {/key}
+{/if}
 
 {#if !anyVisible}
   <div class="py-8 text-center text-workspace-chrome text-(--solus-text-tertiary)">

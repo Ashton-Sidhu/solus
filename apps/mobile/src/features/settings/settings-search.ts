@@ -6,7 +6,7 @@ import { m, type MessageResolver } from "../../i18n/messages";
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 
 const SETTINGS_SEARCH_TERMS = {
-  SettingsAgentProfile: ["skills", "MCP servers", "data connectors", "Atlassian", "model instructions"],
+  SettingsAgentProfile: ["skills", "MCP servers", "data connectors", "Atlassian", "model instructions", "Codex tool approvals", "always allow", "revoke"],
   SettingsSolusAccount: [
     msg("sign in", { $context: "settings search keyword" }),
     msg("sign out", { $context: "settings search keyword" }),

@@ -139,6 +139,8 @@ export function permissionScope(optionId: string, toolTitle: string, agentName: 
     case 'allow-session':
     case 'acceptForSession':
       return `Every ${toolTitle} call in this session, until the session ends.`
+    case 'acceptForProject':
+      return `Allow ${toolTitle} for this Codex instance in this project. Revoke in Settings → Tools.`
     case 'acceptWithExecpolicyAmendment':
       return 'Commands that match this one, in this and later sessions.'
     case 'deny':

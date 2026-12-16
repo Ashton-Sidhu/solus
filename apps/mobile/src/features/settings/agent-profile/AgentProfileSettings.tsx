@@ -16,6 +16,7 @@ import { SettingsPage, TextSetting } from "../SettingsPages";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
+import { CodexToolApprovals } from "./CodexToolApprovals";
 import { InstalledMcpServers } from "./InstalledMcpServers";
 import { AtlassianConnection } from "../connections/AtlassianConnection";
 import { useAgentProfile } from "./use-agent-profile";
@@ -123,6 +124,7 @@ export function AgentProfileSettings() {
           }}
         />
       </SettingsSection>
+      {profile.toolHost && <CodexToolApprovals hostId={profile.toolHost.hostId} hostLabel={profile.toolHost.label} />}
       {profile.toolHost && <InstalledMcpServers key={profile.toolHost.hostId} hostId={profile.toolHost.hostId} hostLabel={profile.toolHost.label} />}
       <SettingsSection title="Add a data connection">
         <AppTextInput

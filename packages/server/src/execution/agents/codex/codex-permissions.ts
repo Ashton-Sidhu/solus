@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { z } from 'zod'
 import { CodexAppServerClient } from './codex-agent'
 import type { CodexPendingServerRequest } from './codex-event-normalizer'
-import type { PermissionResponder } from '../agent-backend'
+import type { PendingToolApproval, PermissionResponder } from '../agent-backend'
 import type { PermissionOption, QuestionItem } from '@solus/contracts/types'
 import { chosenLabels } from '@solus/contracts/question-answer'
 import type { ElicitResult } from '@modelcontextprotocol/client'
@@ -54,7 +54,7 @@ const mcpSchemaSchema = z.object({
   required: z.array(z.string()).optional(),
 })
 const mcpPayloadSchema = z.object({
-  mode: z.enum(['url', 'form']).optional(),
+  mode: z.enum(['url', 'form', 'openai/form']).optional(),
   message: z.string().optional(),
   url: z.string().optional(),
   elicitationId: z.string().optional(),
@@ -93,6 +93,7 @@ function parsedString<Value>(value: Value): string | undefined {
 }
 
 interface PendingEntry {
+  toolApproval?: PendingToolApproval
   req: CodexPendingServerRequest
   client: CodexAppServerClient
 }
@@ -101,8 +102,8 @@ export class CodexPermissionResponder implements PermissionResponder {
   private pending = new Map<string, PendingEntry>()
   onAcceptedForSession: ((req: CodexPendingServerRequest) => void) | null = null
 
-  add(questionId: string, req: CodexPendingServerRequest, client: CodexAppServerClient): void {
-    this.pending.set(questionId, { req, client })
+  add(questionId: string, req: CodexPendingServerRequest, client: CodexAppServerClient, toolApproval?: PendingToolApproval): void {
+    this.pending.set(questionId, { req, client, toolApproval })
   }
 
   hasPendingOn(client: CodexAppServerClient): boolean {
@@ -112,9 +113,11 @@ export class CodexPermissionResponder implements PermissionResponder {
     return false
   }
 
-  getPendingInfo(questionId: string): { toolName: string; sessionId: string | null } | undefined {
-    const req = this.pending.get(questionId)?.req
-    return req ? { toolName: req.method, sessionId: req.sessionId } : undefined
+  getPendingInfo(questionId: string) {
+    const entry = this.pending.get(questionId)
+    if (!entry) return
+    const { req, toolApproval } = entry
+    return { toolName: toolApproval?.tool ?? req.method, sessionId: req.sessionId, toolApproval }
   }
 
   resolveServerRequest(questionId: string): { questionId: string; sessionId: string | null } | null {
@@ -126,8 +129,16 @@ export class CodexPermissionResponder implements PermissionResponder {
 
   respondToPermission(questionId: string, decision: string): boolean {
     const entry = this.pending.get(questionId)
-    if (!entry) return false
-    const { req, client } = entry
+    if (!entry || decision === 'acceptForProject') return false
+    const { req, client, toolApproval } = entry
+    if (req.method === 'mcpServer/elicitation/request') {
+      if (!toolApproval || (decision !== 'accept' && decision !== 'decline' && !(decision === 'acceptForSession' && toolApproval.allowSession))) return false
+      this.pending.delete(questionId)
+      client.respond(req.id, decision === 'decline' ? denialResponse(req.method) : {
+        action: 'accept', content: {}, ...(decision === 'acceptForSession' && { _meta: { persist: 'session' } }),
+      })
+      return true
+    }
     this.pending.delete(questionId)
 
     if (req.execute) {
@@ -153,7 +164,7 @@ export class CodexPermissionResponder implements PermissionResponder {
 
   respondToQuestion(questionId: string, answers: Record<string, string>): boolean {
     const entry = this.pending.get(questionId)
-    if (!entry) return false
+    if (!entry || entry.toolApproval) return false
     const { req, client } = entry
     this.pending.delete(questionId)
     if (req.method === 'mcpServer/elicitation/request') {
@@ -334,7 +345,7 @@ export function normalizeMcpElicitationRequest(params: any): {
     }
   }
 
-  if (payload?.mode !== 'form') return null
+  if (!payload?.mode) return null
 
   const schema = payload.requestedSchema || payload.schema
   const properties = schema?.properties ?? {}

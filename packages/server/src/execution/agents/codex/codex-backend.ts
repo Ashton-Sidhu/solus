@@ -106,7 +106,6 @@ import {
   permissionToolName,
   permissionDescription,
   permissionOptions,
-  mcpElicitationResponse,
 } from './codex-permissions'
 import {
   approvalPolicyFor,
@@ -131,7 +130,7 @@ import {
   codexSubagentWake,
 } from './codex-utils'
 import { bindRunTools, type RunToolAccess, type ToolArguments } from '../tools/agent-tool-endpoint'
-import { codexSolusServers, isSolusMcpServer, SolusCallItems } from './codex-solus-tools'
+import { codexSolusServers, solusApprovalScope, solusToolApproval, SolusCallItems, type SolusApprovalScope } from './codex-solus-tools'
 import { CodexLoadedThreads, codexToolsDigest, unloadThread } from './codex-loaded-threads'
 import { CodexNativeChildren, type ChildStop, type ChildTurn, type SettledChild } from './codex-native-children'
 import type { Turn } from './generated/v2/Turn'
@@ -293,6 +292,7 @@ type CodexRunHandle = RunHandle & {
   turnTraceId: string | undefined
   toolAccess: RunToolAccess | null
   solusCalls: SolusCallItems
+  approvalScope?: SolusApprovalScope
   persistent: boolean
   isCompaction: boolean
   stopTimer?: ReturnType<typeof setTimeout>
@@ -725,8 +725,10 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         [`shell_environment_policy.set.${RUNNING_SERVER_SESSION_ENV}`]: handle.sessionId ?? '',
         [`shell_environment_policy.set.${RUNNING_SERVER_PROVIDER_ENV}`]: 'codex',
       }
-      const toolsDigest = handle.toolAccess ? codexToolsDigest(tools, request.integrationInstructions, cliSkipConfig) : ''
-      if (handle.toolAccess) Object.assign(config, codexSolusServers(handle.toolAccess, tools, toolsDigest))
+      const approvalScope = solusApprovalScope(request, handle.actingScope?.personKey, tools)
+      const approvalTools = approvalScope?.project.tools
+      const toolsDigest = handle.toolAccess ? codexToolsDigest(tools, request.integrationInstructions, cliSkipConfig, approvalTools) : ''
+      if (handle.toolAccess) Object.assign(config, codexSolusServers(handle.toolAccess, tools, toolsDigest, approvalTools))
       const threadConfig: CodexThreadStartParams = {
         model,
         serviceTier: request.fastMode ? 'fast' : null,
@@ -792,6 +794,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         }
       }
 
+      if (toolsDigest && this.loadedThreads.digestOf(handle.client, threadId) === toolsDigest) handle.approvalScope = approvalScope
       handle.threadId = threadId
       const startingServers = handle.startingMcpServers?.get(threadId)
       handle.startingMcpServers?.clear()
@@ -1753,6 +1756,31 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     }
   }
 
+  private handleSolusApproval(
+    msg: Extract<JsonRpcRequest, { method: 'mcpServer/elicitation/request' }>,
+    client: CodexAppServerClient,
+    handle: CodexRunHandle | undefined,
+  ): boolean {
+    const { params } = msg
+    if (!handle?.approvalScope || handle.client !== client || handle.threadId !== params.threadId
+      || handle.interrupted || (params.turnId && params.turnId !== handle.turnId)) return false
+    const request = solusToolApproval(params, handle.approvalScope)
+    if (!request) return false
+    const { approval, options, toolInput } = request
+    const project = approval.project
+    if (project && privateProviderInstances().allowsCodexTool(project.personKey, project.approval)) {
+      client.respond(msg.id, { action: 'accept', content: {} })
+      return true
+    }
+    handle.sawPermissionRequest = true
+    const questionId = this.questionIdFor(client, msg.id)
+    this.permissions.add(questionId, { id: msg.id, method: msg.method, params, sessionId: params.threadId }, client, approval)
+    this.emit('normalized', params.threadId, {
+      type: 'permission_request', questionId, toolName: approval.tool, toolDescription: params.message, toolInput, options,
+    } satisfies NormalizedEvent)
+    return true
+  }
+
   private onServerRequest(msg: JsonRpcRequest, client: CodexAppServerClient): void {
     const params: any = msg.params || {}
 
@@ -1772,10 +1800,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       return
     }
 
-    if (msg.method === 'mcpServer/elicitation/request' && isSolusMcpServer(optionalString(params?.serverName))) {
-      client.respond(msg.id, mcpElicitationResponse(params, { __action: 'accept' }))
-      return
-    }
+    if (msg.method === 'mcpServer/elicitation/request' && this.handleSolusApproval(msg, client, handle)) return
 
     if (msg.method === 'item/tool/requestUserInput' || msg.method === 'mcpServer/elicitation/request') {
       const questionId = this.questionIdFor(client, msg.id)

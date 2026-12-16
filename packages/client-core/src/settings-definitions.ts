@@ -250,6 +250,10 @@ export const settingsDefinitions = {
     label: "Saved lenses",
     description: "Prompts for the Lens tab. Combine up to four in one lens.",
   },
+  "tools.codex-approvals": {
+    label: "Codex tool approvals",
+    description: "Your project approvals for built-in Solus tools on this host. Revoke an approval to ask again on the next call.",
+  },
   "tools.section-code-intelligence": {
     label: "Code intelligence",
   },

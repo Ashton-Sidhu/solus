@@ -259,7 +259,7 @@
           class:opacity-0={!hintedScope}
           aria-live="polite"
         >{hintedScope}</p>
-        <div class="flex items-center gap-1 max-[30rem]:w-full max-[30rem]:flex-col-reverse max-[30rem]:items-stretch">
+        <div class="flex flex-wrap items-center justify-end gap-1 max-[30rem]:w-full max-[30rem]:flex-col-reverse max-[30rem]:items-stretch">
           {#if actions.escape}
             <button
               type="button"

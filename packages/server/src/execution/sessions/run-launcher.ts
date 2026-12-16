@@ -25,7 +25,7 @@ import { SessionShelf } from '../../data/sessions/session-states'
 import { getSessionRecord, organizationOfSession, sessionIsOrganizationWork } from '../../data/sessions/session-records'
 import { workspaceToolContext } from '../../data/workspace/tool-context'
 import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
-import { ANY_ORGANIZATION, INTERNAL_PRINCIPAL, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
+import { ANY_ORGANIZATION, INTERNAL_PRINCIPAL, isHostAdmin, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
 import { clearForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
 import { workspaceThreadWasMoved, resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { recordPromptSender, type PromptTurnRecord, type RecordedPromptSender } from '../../data/activity/prompt-senders'
@@ -1172,6 +1172,9 @@ export class RunLauncher {
         prompt: withSkillInstructions(providerPrompt, projectAndIntegrations.toolbox.skill),
         cwd: effectiveCwd,
         projectRoot: resolvedProjectPath,
+        approvalProject: provider === 'codex' && runProject && !runProject.deletedAt && isHostAdmin(actor.principal)
+          ? { id: runProject.id, name: runProject.name, tools: new Set(request.tools.map((tool) => tool.name)) }
+          : undefined,
         tools: credentialScopedAgentTools([
           ...request.tools,
           ...integrationTools,
