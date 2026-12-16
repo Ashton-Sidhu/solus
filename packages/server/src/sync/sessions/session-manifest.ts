@@ -84,9 +84,10 @@ const checkpointCodeSchema = z.object({
 })
 
 export const THREAD_PIECE_BYTES = 31 * 1024 * 1024
+export const SESSION_MANIFEST_VERSION = 3
 
 export const sessionManifestSchema = z.object({
-  schemaVersion: z.literal(3),
+  schemaVersion: z.literal(SESSION_MANIFEST_VERSION),
   session: z.object({
     id: z.string(), organizationId: z.string(),
     title: z.string().nullable().optional(), model: z.string().nullable().optional(),
@@ -114,7 +115,7 @@ export type SessionManifestRepositoryCode = z.infer<typeof repositoryCodeSchema>
 export type SessionManifestCheckpointCode = z.infer<typeof checkpointCodeSchema>
 
 export function emptySessionManifest(sessionId: string, organizationId: string): SessionManifest {
-  return { schemaVersion: 3, session: { id: sessionId, organizationId }, threads: [], lineage: [], lastProjectRoot: null, repositories: [], unchangedMembers: [], turns: [], checkpoint: null }
+  return { schemaVersion: SESSION_MANIFEST_VERSION, session: { id: sessionId, organizationId }, threads: [], lineage: [], lastProjectRoot: null, repositories: [], unchangedMembers: [], turns: [], checkpoint: null }
 }
 
 export function storedCodeBundles(manifest: SessionManifest | null): Array<{ sha256: string; bytes: number }> {

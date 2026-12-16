@@ -3,13 +3,15 @@ import { createReadStream, createWriteStream } from 'node:fs'
 import { rm, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { z } from 'zod'
 import { storageRepositoryName } from '../../data/storage-repository-name'
 import { GitRemote, type CheckedPushResult } from '../git-storage/git-remote'
 import { GitRepository, repositoryPath, type GitFileEntry } from '../git-storage/git-repository'
-import { sessionManifestSchema, storedCodeBundles, type SessionManifest, type SessionManifestThreadFile } from './session-manifest'
+import { SESSION_MANIFEST_VERSION, sessionManifestSchema, storedCodeBundles, type SessionManifest, type SessionManifestThreadFile } from './session-manifest'
 
 
 const GIT_TIMEOUT_MS = 10 * 60_000
+const manifestVersionSchema = z.object({ schemaVersion: z.number() })
 
 export function sessionRepositoryName(organizationId: string, sessionId: string): string {
   return storageRepositoryName('session', organizationId, sessionId)
@@ -46,6 +48,12 @@ export class SessionHeadMovedError extends Error {
   }
 }
 
+export class UnsupportedSessionManifestError extends Error {
+  constructor(version: number) {
+    super(`This host cannot read session manifest version ${version}. It supports version ${SESSION_MANIFEST_VERSION}.`)
+  }
+}
+
 export class SessionBundleDivergedError extends Error {
   constructor() { super('The session bundle is not a fast-forward of the local head.') }
 }
@@ -64,7 +72,10 @@ export class SessionRepository extends GitRepository {
   }
 
   async readManifest(commit: string): Promise<SessionManifest> {
-    return sessionManifestSchema.parse(JSON.parse(await this.readText(commit, 'manifest.json')))
+    const manifest = JSON.parse(await this.readText(commit, 'manifest.json'))
+    const { schemaVersion } = manifestVersionSchema.parse(manifest)
+    if (schemaVersion !== SESSION_MANIFEST_VERSION) throw new UnsupportedSessionManifestError(schemaVersion)
+    return sessionManifestSchema.parse(manifest)
   }
 
   async writeThreadFile(commit: string, threadId: string, file: SessionManifestThreadFile, outFile: string): Promise<void> {

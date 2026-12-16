@@ -22,7 +22,7 @@ import { captureActingScope, withActingScope, withUserScope } from '../../connec
 import { emptySessionManifest, checkpointIsNewer, lastHeadOf, THREAD_PIECE_BYTES, type SessionManifest, type SessionManifestCheckpointCode, type SessionManifestCodeBundle, type SessionManifestRepositoryCode, type SessionManifestThreadFile, type SessionManifestUnchangedMember, type SessionManifestTurn } from './session-manifest'
 import { fileDigest } from './session-repository'
 import type { GitFileEntry } from '../git-storage/git-repository'
-import { SessionHeadMovedError, sessionRepositoryName, type SessionRepositories, type SessionRepository, type TurnCommit } from './session-repository'
+import { SessionHeadMovedError, UnsupportedSessionManifestError, sessionRepositoryName, type SessionRepositories, type SessionRepository, type TurnCommit } from './session-repository'
 import type { EndedTurn } from '../mirror/turn-diff-mirror'
 
 const log = createLogger('SessionArchive', 'session-archive-writer.ts')
@@ -100,6 +100,7 @@ type RepositoryFacts = z.infer<typeof repositoryFactsSchema>
 
 const pendingRowSchema = z.object({ operation_id: z.string(), facts: z.string() })
 const sessionIdRowSchema = z.object({ session_id: z.string() })
+const storageErrorRowSchema = z.object({ error: z.string().nullable() }).nullish()
 
 export interface SessionArchiveDeps {
   repositories: SessionRepositories
@@ -178,7 +179,7 @@ export class SessionArchiveWriter {
         const commit = this.sessionCommits.get(sessionId)
         if (commit) await commit
         if (capture !== this.sessionJobs.get(sessionId) || commit !== this.sessionCommits.get(sessionId)) continue
-        const row = this.database().prepare('SELECT error FROM session_storage WHERE session_id = ?').get(sessionId) as { error: string | null } | undefined
+        const row = storageErrorRowSchema.parse(this.database().prepare('SELECT error FROM session_storage WHERE session_id = ?').get(sessionId))
         return !row?.error && !this.captureErrors.has(sessionId)
       }
     }
@@ -279,17 +280,22 @@ export class SessionArchiveWriter {
     const job = () => scope ? withActingScope(scope, () => this.writePending(sessionId)) : withUserScope(null, () => this.writePending(sessionId))
     this.queue = this.queue.then(job).then(
       () => { this.clearRetry(sessionId) },
-      (error) => { this.failed(sessionId, error instanceof Error ? error.message : String(error)) },
+      (error) => { this.failed(sessionId, error instanceof Error ? error : new Error(String(error))) },
     )
     const scheduled = this.queue
     this.sessionCommits.set(sessionId, scheduled)
     void scheduled.then(() => { if (this.sessionCommits.get(sessionId) === scheduled) this.sessionCommits.delete(sessionId) })
   }
 
-  private failed(sessionId: string, reason: string): void {
-    log.warn('session_turn_commit_failed', { sessionId, error: reason })
+  private failed(sessionId: string, error: Error): void {
+    const unsupported = error instanceof UnsupportedSessionManifestError
+    log.warn('session_turn_commit_failed', { sessionId, error: error.message })
     this.database().prepare('UPDATE session_storage SET error = ? WHERE session_id = ?')
-      .run('The turn could not be written to the session repository; Solus will try again.', sessionId)
+      .run(unsupported ? error.message : 'The turn could not be written to the session repository; Solus will try again.', sessionId)
+    if (unsupported) {
+      this.clearRetry(sessionId)
+      return
+    }
     if (this.stopped) return
     const waitMs = Math.min(MAX_RETRY_MS, (this.retries.get(sessionId)?.waitMs ?? (this.deps.retryMs ?? 30_000) / 2) * 2)
     this.clearRetry(sessionId)
