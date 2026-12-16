@@ -105,7 +105,7 @@ export function chromiumProfiles(): CookieSourceDirectory[] {
       }
       if (blocked) directory.unavailable = blocked
       else if (process.platform === 'darwin') {
-        directory.unlockPrompt = 'macOS will ask for your keychain password once.'
+        directory.unlockPrompt = 'Keychain password required'
       }
       try {
         directory.lastUsedAt = statSync(path).mtimeMs

@@ -88,7 +88,7 @@ function CookieSheet({ hostId, page, dismiss }: Props) {
     return (
       <ControlPill
         variant="primary"
-        label={busy ? "Working…" : chosen ? "Import " + cookieCount(chosen.importable) : "Import cookies"}
+        label={busy ? "Working…" : chosen ? "Import " + cookieCount(chosen.importable) : "Import"}
         disabled={!chosen || busy}
         onPress={() => {
           if (!chosen) return;
@@ -102,7 +102,9 @@ function CookieSheet({ hostId, page, dismiss }: Props) {
     <Modal visible presentationStyle="pageSheet" animationType="slide" onRequestClose={dismiss}>
       <SafeAreaView style={{ flex: 1, backgroundColor: themeVariables["--color-sheet-solid"] }}>
         <View className="flex-row items-center justify-between gap-3 px-5 py-3">
-          <AppText accessibilityRole="header" className="flex-1 text-xl font-semibold">Import cookies</AppText>
+          <AppText accessibilityRole="header" className="flex-1 text-xl font-semibold">
+            {picker ? "Import cookies into " + picker.profileName : "Import cookies"}
+          </AppText>
           <ControlPill variant="pill" label={outcome ? "Done" : "Cancel"} onPress={dismiss} disabled={busy} />
         </View>
         <ScrollView contentContainerClassName="gap-3 px-5 pb-6">
@@ -110,15 +112,14 @@ function CookieSheet({ hostId, page, dismiss }: Props) {
             <View accessibilityLiveRegion="polite" className="gap-2">
               <AppText className="font-medium">{outcome.headline}</AppText>
               {outcome.detail && <AppText>{outcome.detail}</AppText>}
-              {outcome.imported > 0 && <AppText>Reload open pages to use the new cookies.</AppText>}
+              {outcome.imported > 0 && <AppText>Reload open pages.</AppText>}
             </View>
           ) : !picker ? (
-            !failure && <AppText className="text-muted">Looking for browsers on the host…</AppText>
+            !failure && <AppText className="text-muted">Scanning host…</AppText>
           ) : !picker.scan.supported || !picker.scan.sources.length ? (
-            <AppText>{picker.scan.unavailable ?? "No browser profiles found on this host."}</AppText>
+            <AppText>{picker.scan.unavailable ?? "No browser profiles found."}</AppText>
           ) : (
             <>
-              <AppText>Copy cookies from the host to <AppText className="font-medium">{picker.profileName}</AppText> in Solus.</AppText>
               {sources.available.map(source => {
                 const Icon = browserIcons[source.browser];
                 const selected = source.id === chosenId;
@@ -164,9 +165,7 @@ function CookieSheet({ hostId, page, dismiss }: Props) {
                 );
               })}
               {hasCookies && (
-                <AppText className="text-sm text-muted">
-                  Agents using {picker.profileName} can access sites where you’re signed in. Clear the profile’s browser data to remove the cookies.
-                </AppText>
+                <AppText className="text-sm text-muted">Agents can use your signed-in accounts.</AppText>
               )}
             </>
           )}

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
-  import { CircleCheck } from "@lucide/svelte";
   import { BROWSER_COOKIE_BROWSERS } from "@solus/contracts/browser-types";
   import { hosts } from "../../contexts/hosts/hosts.svelte";
   import { browserStore } from "../../contexts/browser/browser.store.svelte";
@@ -82,39 +81,12 @@
             id="browser-cookie-prompt-title"
             class="mt-5 text-[1.375rem] leading-tight font-semibold tracking-normal text-(--solus-text-primary)"
           >
-            Stay signed in to your sites
+            Stay signed in
           </h2>
           <p class="mt-2 leading-relaxed text-pretty text-(--solus-text-secondary)">
-            Import cookies from your browser so your sites open signed in. Agents
-            that use <span class="font-medium text-(--solus-text-primary)"
-              >{profileName}</span
-            > are signed in too.
+            Cookies stay on the host. Passwords stay in your browser.
           </p>
         </div>
-
-        <ul class="mt-6 flex flex-col gap-3.5 text-(--solus-text-secondary)">
-          <li class="flex items-center gap-3">
-            <CircleCheck
-              class="size-4 shrink-0 text-(--solus-text-tertiary)"
-              aria-hidden="true"
-            />
-            <span>Cookies only. Passwords are not imported.</span>
-          </li>
-          <li class="flex items-center gap-3">
-            <CircleCheck
-              class="size-4 shrink-0 text-(--solus-text-tertiary)"
-              aria-hidden="true"
-            />
-            <span>You choose the browser profile.</span>
-          </li>
-          <li class="flex items-center gap-3">
-            <CircleCheck
-              class="size-4 shrink-0 text-(--solus-text-tertiary)"
-              aria-hidden="true"
-            />
-            <span>Cookies stay on the computer that runs Solus.</span>
-          </li>
-        </ul>
 
         <div class="mt-7 flex flex-wrap items-center gap-2">
           <button

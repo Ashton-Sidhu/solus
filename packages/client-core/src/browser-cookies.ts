@@ -14,17 +14,17 @@ export function sourceDetail(source: BrowserCookieSource, now = Date.now()): str
   const cookies = cookieCount(source.importable)
   if (source.lastUsedAt === undefined) return cookies
   const days = Math.floor((now - source.lastUsedAt) / 86_400_000)
-  if (days <= 0) return `${cookies} · used today`
-  if (days === 1) return `${cookies} · used yesterday`
-  if (days < 30) return `${cookies} · used ${days} days ago`
-  return `${cookies} · used 30+ days ago`
+  if (days <= 0) return `${cookies} · today`
+  if (days === 1) return `${cookies} · yesterday`
+  if (days < 30) return `${cookies} · ${days} days ago`
+  return `${cookies} · 30+ days ago`
 }
 
 export type AccessStep = "idle" | "requested" | "rechecked"
 
 export function blockedSourceDetail(source: BrowserCookieSource, step: AccessStep): string {
-  if (step === "requested") return "Allow Solus in the settings that opened, then check again."
-  if (step === "rechecked") return "Still blocked. Restart Solus after allowing it, then check again."
+  if (step === "requested") return "Allow Solus in Settings, then check again."
+  if (step === "rechecked") return "Still blocked. Allow access and restart Solus."
   return source.unavailable ?? "Not available on this host."
 }
 

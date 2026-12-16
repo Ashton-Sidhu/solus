@@ -155,7 +155,7 @@
       >
         {#if modal}<X class="size-4" />{:else}<ChevronLeft class="size-4" />{/if}
       </Button>
-      <h2 class="flex-1 font-semibold @sm:text-xl">Import cookies</h2>
+      <h2 class="min-w-0 flex-1 font-semibold wrap-anywhere @sm:text-xl">Import cookies into {profileName}</h2>
     </div>
 
     {#if outcome}
@@ -171,14 +171,14 @@
             <p class="text-(--solus-text-secondary)">{outcome.detail}</p>
           {/if}
           {#if outcome.imported}
-            <p class="text-(--solus-text-secondary)">Reload open pages to use the new cookies.</p>
+            <p class="text-(--solus-text-secondary)">Reload open pages.</p>
           {/if}
         </div>
       </div>
       <Button class="self-end" onclick={onBack}>Done</Button>
     {:else if scanError || (scan && (!scan.supported || !scan.sources.length))}
       <p class="wrap-anywhere text-(--solus-text-secondary)" role="status">
-        {scanError ?? scan?.unavailable ?? "No browser profiles found on this host."}
+        {scanError ?? scan?.unavailable ?? "No browser profiles found."}
       </p>
       <Button variant="outline" class="self-end" onclick={rescan}>
         <RefreshCw />
@@ -190,9 +190,6 @@
         Looking for browsers…
       </div>
     {:else}
-      <p class="-mt-2 wrap-anywhere text-(--solus-text-secondary)">
-        Copy cookies to <strong class="font-medium text-(--solus-text-primary)">{profileName}</strong> in Solus.
-      </p>
       <fieldset class="min-w-0 space-y-2" disabled={importing}>
         <legend class="sr-only">Browser profile</legend>
         {#each sources.available as source (source.id)}
@@ -251,10 +248,7 @@
       {#if hasCookies}
         <div class="text-chrome-dense flex items-start gap-2 text-(--solus-text-secondary)">
           <ShieldCheck class="mt-0.5 size-4 shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
-          <p class="wrap-anywhere">
-            Agents using <strong class="font-medium">{profileName}</strong> can access sites where you’re signed in.
-            Clear the profile’s browser data to remove the cookies.
-          </p>
+          <p>Agents can use your signed-in accounts.</p>
         </div>
       {/if}
       {#if failure}
@@ -275,7 +269,7 @@
               <Loader2 class="motion-safe:animate-spin" aria-hidden="true" />
               Importing…
             {:else}
-              Import {chosen ? cookieCount(chosen.importable) : "cookies"}
+              {chosen ? "Import " + cookieCount(chosen.importable) : "Import"}
             {/if}
           </Button>
         {:else}
