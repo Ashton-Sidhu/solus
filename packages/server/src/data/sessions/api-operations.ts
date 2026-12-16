@@ -17,7 +17,7 @@ import { SESSION_TREE_MAX, workspaceAdmitSessionSchema, workspaceSessionGetQuery
 import { apiSessionExecution, apiSessionIssue, apiSessionPullRequest, apiSessionState, apiSessionView, apiTime, linkIdOf } from '@solus/contracts/solus-api/records'
 import type { WorkspaceAdmitSession, WorkspaceLinkEnds, WorkspacePageQuery, WorkspaceSession, WorkspaceSessionAdmission, WorkspaceSessionGetQuery, WorkspaceSessionLink, WorkspaceSessionLinkPage, WorkspaceSessionPage, WorkspaceSessionQuery, WorkspaceSessionSearchHit, WorkspaceSessionSearchMatch, WorkspaceSessionSearchPage, WorkspaceSessionSearchQuery, WorkspaceTranscriptPage, WorkspaceUpdateSession } from '@solus/contracts/solus-api'
 import { standingAllows } from '@solus/contracts/permissions'
-import type { WorkspaceCompleteSessionTree, WorkspaceSessionCompletion, WorkspaceSessionListAction, WorkspaceSessionListResult } from '@solus/contracts/solus-api'
+import type { WorkspaceSessionCompletion, WorkspaceSessionListAction, WorkspaceSessionListResult } from '@solus/contracts/solus-api'
 import type { SessionSearchTarget } from '@solus/contracts/session-search'
 import type { SessionArtifact } from '@solus/contracts/session-artifacts'
 import type { SessionPullRequestLink } from '@solus/contracts/session-pull-requests'
@@ -192,14 +192,7 @@ export class SessionApiOperations {
     await new SessionShelf(sessionId).recordPrompt(this.personKey(context))
   }
 
-  async completeTree(context: WorkspaceRequestContext, sessionId: string, input: WorkspaceCompleteSessionTree): Promise<WorkspaceSessionCompletion> {
-    const { items } = await this.changeList(context, { sessionIds: [sessionId], action: 'complete' }, input.completedRemoteIds)
-    const result = items[0]?.completion
-    if (!result) throw new SolusApiError(404, 'not_found', 'Resource not found.')
-    return result
-  }
-
-  async changeList(context: WorkspaceRequestContext, input: WorkspaceSessionListAction, completedRemoteIds: string[] = []): Promise<WorkspaceSessionListResult> {
+  async changeList(context: WorkspaceRequestContext, input: WorkspaceSessionListAction): Promise<WorkspaceSessionListResult> {
     requireScope(context, 'sessions:read')
     requireScope(context, 'sessions:write')
     const personKey = this.personKey(context)
@@ -210,7 +203,7 @@ export class SessionApiOperations {
         if (standingAllows(standing, 'read')) roots.set(id, standingAllows(standing, 'edit'))
       }
       if (!roots.size) return { items: [] }
-      if (input.action === 'complete') return this.completeGroups(context, personKey, [...roots.keys()], completedRemoteIds)
+      if (input.action === 'complete') return this.completeGroups(context, personKey, [...roots.keys()], input.completedRemoteIds ?? [])
       const rows = await getDatabase().all<{ session_id: string; organization_id: string }>(sql`
         SELECT session_id, organization_id FROM ${sessionTable}
         WHERE session_id IN (${sql.join([...roots.keys()].map(id => sql`${id}`), sql`, `)})

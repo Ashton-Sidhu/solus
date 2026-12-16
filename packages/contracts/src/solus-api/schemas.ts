@@ -285,11 +285,6 @@ export type WorkspaceSession = z.infer<typeof workspaceSessionSchema>
 
 export const SESSION_TREE_MAX = 1000
 
-export const workspaceCompleteSessionTreeSchema = z.strictObject({
-  completedRemoteIds: z.array(workspaceIdSchema).max(SESSION_TREE_MAX),
-}).meta({ description: 'The child sessions the caller has already completed on other hosts.' })
-export type WorkspaceCompleteSessionTree = z.infer<typeof workspaceCompleteSessionTreeSchema>
-
 export const workspaceSessionCompletionSchema = z.object({
   completed: z.array(z.object({ sessionId: workspaceIdSchema, view: workspaceSessionViewSchema })),
   remote: z.array(z.object({
@@ -302,11 +297,13 @@ export const SESSION_LIST_ACTION_MAX = 100
 export const workspaceSessionListActionSchema = z.strictObject({
   sessionIds: z.array(workspaceIdSchema).min(1).max(SESSION_LIST_ACTION_MAX),
   action: z.enum(['complete', 'reopen', 'archive', 'restore', 'snooze', 'orderActive', 'orderPinned']),
+  completedRemoteIds: z.array(workspaceIdSchema).max(SESSION_TREE_MAX).optional().meta({ description: 'For complete, the child sessions already completed on other hosts.' }),
   orderKeys: z.array(z.string().min(1).max(256)).max(SESSION_LIST_ACTION_MAX).optional().meta({ description: 'For ordering, one key per session in the same order as sessionIds.' }),
   snoozedUntil: datetime.nullable().optional(),
   snoozeNote: z.string().max(1000).optional(),
 }).refine(input => {
   if (new Set(input.sessionIds).size !== input.sessionIds.length) return false
+  if (input.action !== 'complete' && input.completedRemoteIds !== undefined) return false
   const ordered = input.action === 'orderActive' || input.action === 'orderPinned'
   if (ordered ? input.orderKeys?.length !== input.sessionIds.length : input.orderKeys !== undefined) return false
   return input.action === 'snooze' ? input.snoozedUntil !== undefined : input.snoozedUntil === undefined && input.snoozeNote === undefined

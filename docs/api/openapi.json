@@ -1195,7 +1195,7 @@
           "Sessions"
         ],
         "summary": "Apply a list action to selected sessions",
-        "description": "Requires sessions:read and sessions:write. Complete includes descendants. Other actions affect only selected sessions.",
+        "description": "Requires sessions:read and sessions:write. Select 1 to 100 sessions. Complete includes descendants, up to 1,000 sessions per request. If a result lists remote children, complete them on their hosts and retry that session with completedRemoteIds. Other actions affect only selected sessions.",
         "x-required-scope": "sessions:write",
         "parameters": [
           {
@@ -1236,84 +1236,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "oauth": []
-          },
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/v1/sessions/{sessionId}/complete": {
-      "post": {
-        "operationId": "completeSessionTree",
-        "tags": [
-          "Sessions"
-        ],
-        "summary": "Complete a session and its children in the caller’s list",
-        "description": "Requires sessions:read and sessions:write. A request can cover up to 1,000 sessions. If the response lists remote children, the server made no changes. Complete those trees first, then repeat with their ids.",
-        "x-required-scope": "sessions:write",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/SessionId"
-          },
-          {
-            "$ref": "#/components/parameters/SolusOrganization"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CompleteSessionTree"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The request succeeded.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionCompletion"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
@@ -2930,23 +2852,6 @@
           }
         ],
         "description": "Who did something: a person, the agent of a session and the person it worked for, an automation, an upstream system, or Solus."
-      },
-      "CompleteSessionTree": {
-        "type": "object",
-        "properties": {
-          "completedRemoteIds": {
-            "maxItems": 1000,
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Id"
-            }
-          }
-        },
-        "required": [
-          "completedRemoteIds"
-        ],
-        "additionalProperties": false,
-        "description": "The child sessions the caller has already completed on other hosts."
       },
       "CreateLink": {
         "type": "object",
@@ -6381,6 +6286,14 @@
               "orderActive",
               "orderPinned"
             ]
+          },
+          "completedRemoteIds": {
+            "description": "For complete, the child sessions already completed on other hosts.",
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
           },
           "orderKeys": {
             "description": "For ordering, one key per session in the same order as sessionIds.",

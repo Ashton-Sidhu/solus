@@ -9,6 +9,14 @@ export interface SessionCompletionTarget {
 
 type CompletionApi = Pick<HostApi, 'sessionCompleteTree' | 'sessionRecordList' | 'sessionRecordGet' | 'sessionUpdate'>
 
+const legacyRequests = new WeakMap<CompletionApi, Promise<void>>()
+
+function legacyRequest<T>(api: CompletionApi, request: () => Promise<T>): Promise<T> {
+  const result = (legacyRequests.get(api) ?? Promise.resolve()).then(request)
+  legacyRequests.set(api, result.then(() => {}, () => {}))
+  return result
+}
+
 interface SessionCompletion {
   apiFor(serverId: string): CompletionApi
   childHome(parentServerId: string, child: SessionTreeCompletion['remote'][number]): string
@@ -31,8 +39,10 @@ export async function completeSessionTree(
   async function completeOnOlderHost(serverId: string, sessionId: string, api: CompletionApi): Promise<SessionTreeCompletion> {
     const completed: SessionTreeCompletion['completed'] = []
     async function visit(parentSessionId: string, isSettled: boolean): Promise<void> {
-      checkConnection(serverId, api)
-      const { records } = await api.sessionRecordList({ parentSessionId, scope: 'all' })
+      const { records } = await legacyRequest(api, () => {
+        checkConnection(serverId, api)
+        return api.sessionRecordList({ parentSessionId, scope: 'all' })
+      })
       for (const child of records) {
         if (seen.has(child.sessionId)) continue
         seen.add(child.sessionId)
@@ -42,8 +52,10 @@ export async function completeSessionTree(
         else await visit(child.sessionId, settleFor(child.state, child.view).settledAt != null)
       }
       if (isSettled) return
-      checkConnection(serverId, api)
-      const { view } = await api.sessionUpdate(parentSessionId, { settled: true })
+      const { view } = await legacyRequest(api, () => {
+        checkConnection(serverId, api)
+        return api.sessionUpdate(parentSessionId, { settled: true })
+      })
       if (view) completed.push({ sessionId: parentSessionId, view })
     }
     await visit(sessionId, false)

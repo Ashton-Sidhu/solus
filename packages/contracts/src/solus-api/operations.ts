@@ -53,13 +53,8 @@ export const solusApiOperations = {
   },
   changeSessionList: {
     method: 'post', path: '/sessions/list-actions', tag: 'Sessions', summary: 'Apply a list action to selected sessions', scope: 'sessions:write',
-    description: 'Requires sessions:read and sessions:write. Complete includes descendants. Other actions affect only selected sessions.',
+    description: 'Requires sessions:read and sessions:write. Select 1 to 100 sessions. Complete includes descendants, up to 1,000 sessions per request. If a result lists remote children, complete them on their hosts and retry that session with completedRemoteIds. Other actions affect only selected sessions.',
     body: schemas.workspaceSessionListActionSchema, response: schemas.workspaceSessionListResultSchema, status: 200,
-  },
-  completeSessionTree: {
-    method: 'post', path: '/sessions/:sessionId/complete', tag: 'Sessions', summary: 'Complete a session and its children in the caller’s list', scope: 'sessions:write',
-    description: 'Requires sessions:read and sessions:write. A request can cover up to 1,000 sessions. If the response lists remote children, the server made no changes. Complete those trees first, then repeat with their ids.',
-    body: schemas.workspaceCompleteSessionTreeSchema, response: schemas.workspaceSessionCompletionSchema, status: 200,
   },
   updateSession: {
     method: 'patch', path: '/sessions/:sessionId', tag: 'Sessions', summary: 'Change the state of a session, or move it to the organization', scope: 'sessions:write',

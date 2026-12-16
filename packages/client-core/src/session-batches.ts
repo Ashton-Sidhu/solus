@@ -1,14 +1,11 @@
-import { SESSION_LIST_ACTION_MAX, type WorkspaceSession, type WorkspaceSessionListAction, type WorkspaceSessionListResult, type WorkspaceUpdateSession } from '@solus/contracts/solus-api/schemas'
+import { SESSION_LIST_ACTION_MAX, SESSION_TREE_MAX, type WorkspaceSession, type WorkspaceSessionListAction, type WorkspaceSessionListResult, type WorkspaceUpdateSession } from '@solus/contracts/solus-api/schemas'
 import { WORKSPACE_SESSION_IDS_MAX } from '@solus/contracts/solus-api/queries'
 import { ApiRequestError, pages, type SolusApi } from './sdk/solus-api'
 
-type Action = Omit<WorkspaceSessionListAction, 'sessionIds'>
+type Action = Omit<WorkspaceSessionListAction, 'sessionIds' | 'completedRemoteIds' | 'orderKeys'>
 type ListResult = WorkspaceSessionListResult['items'][number]
 
-interface PendingChange {
-  single(): Promise<ListResult>
-  orderKey?: string
-}
+type PendingChange = { update: WorkspaceUpdateSession } | { completedRemoteIds: string[] }
 
 interface SessionBatch<T, Input> {
   pending: Map<string, Input>
@@ -25,6 +22,25 @@ function listAction(body: WorkspaceUpdateSession): Action | null {
     return { action: 'snooze', snoozedUntil: body.snoozedUntil, snoozeNote: body.snoozeNote }
   }
   return null
+}
+
+function listActionBody(action: Action, sessionIds: string[], pending: Map<string, PendingChange>): WorkspaceSessionListAction {
+  const body: WorkspaceSessionListAction = { ...action, sessionIds }
+  if (action.action === 'complete') {
+    const completed = sessionIds.flatMap(id => {
+      const change = pending.get(id)!
+      return 'completedRemoteIds' in change ? change.completedRemoteIds : []
+    })
+    if (completed.length) body.completedRemoteIds = completed
+  }
+  if (action.action === 'orderActive' || action.action === 'orderPinned') {
+    body.orderKeys = sessionIds.map(id => {
+      const change = pending.get(id)!
+      if (!('update' in change)) throw new Error('Missing session order.')
+      return change.update.activeOrderKey ?? change.update.pinOrderKey!
+    })
+  }
+  return body
 }
 
 export class SessionBatches {
@@ -95,10 +111,7 @@ export class SessionBatches {
   async update(sessionId: string, body: WorkspaceUpdateSession): Promise<ListResult> {
     const action = listAction(body)
     if (!action) return this.updateOne(sessionId, body)
-    return this.change(sessionId, action, {
-      single: () => this.updateOne(sessionId, body),
-      orderKey: body.activeOrderKey ?? body.pinOrderKey,
-    })
+    return this.change(sessionId, action, { update: body })
   }
 
   private async updateOne(sessionId: string, body: WorkspaceUpdateSession): Promise<ListResult> {
@@ -107,9 +120,7 @@ export class SessionBatches {
   }
 
   async complete(sessionId: string, completedRemoteIds: string[]) {
-    const completeOne = (id: string) => this.api.completeSessionTree({ path: { sessionId: id }, body: { completedRemoteIds } })
-    if (completedRemoteIds.length) return completeOne(sessionId)
-    const { completion } = await this.change(sessionId, { action: 'complete' }, { single: async () => ({ sessionId, completion: await completeOne(sessionId) }) })
+    const { completion } = await this.change(sessionId, { action: 'complete' }, { completedRemoteIds })
     if (!completion) throw new Error('The host did not return a session completion.')
     return completion
   }
@@ -119,30 +130,44 @@ export class SessionBatches {
       const ids = [...pending.keys()]
       const results = new Map<string, ListResult | Error>()
       for (let start = 0; start < ids.length; start += SESSION_LIST_ACTION_MAX) {
-        const sessionIds = ids.slice(start, start + SESSION_LIST_ACTION_MAX)
-        check()
-        if (sessionIds.length > 1) {
-          try {
-            const orderKeys = action.action === 'orderActive' || action.action === 'orderPinned'
-              ? sessionIds.map(id => pending.get(id)!.orderKey!) : undefined
-            const { items } = await this.api.changeSessionList({ body: { ...action, sessionIds, orderKeys } })
-            for (const item of items) results.set(item.sessionId, item)
-            continue
-          } catch (error) {
-            if (!(error instanceof ApiRequestError) || (error.status !== 404 && error.status !== 413)) {
-              const failure = error instanceof Error ? error : new Error(String(error))
-              for (const id of sessionIds) results.set(id, failure)
-              continue
-            }
-          }
-        }
-        for (const id of sessionIds) {
-          check()
-          try { results.set(id, await pending.get(id)!.single()) }
-          catch (error) { results.set(id, error instanceof Error ? error : new Error(String(error))) }
-        }
+        await this.sendChanges(action, ids.slice(start, start + SESSION_LIST_ACTION_MAX), pending, results, check)
       }
       return results
     })
+  }
+
+  private async sendChanges(
+    action: Action, sessionIds: string[], pending: Map<string, PendingChange>,
+    results: Map<string, ListResult | Error>, check: () => void,
+  ): Promise<void> {
+    check()
+    const patch = async () => {
+      for (const id of sessionIds) {
+        check()
+        const change = pending.get(id)!
+        if (!('update' in change)) throw new Error('A session completion requires the list action endpoint.')
+        try { results.set(id, await this.updateOne(id, change.update)) }
+        catch (error) { results.set(id, error instanceof Error ? error : new Error(String(error))) }
+      }
+    }
+    if (sessionIds.length === 1 && action.action !== 'complete') return patch()
+    const body = listActionBody(action, sessionIds, pending)
+    const split = async () => {
+      const middle = Math.floor(sessionIds.length / 2)
+      await this.sendChanges(action, sessionIds.slice(0, middle), pending, results, check)
+      await this.sendChanges(action, sessionIds.slice(middle), pending, results, check)
+    }
+    if (sessionIds.length > 1 && (body.completedRemoteIds?.length ?? 0) > SESSION_TREE_MAX) return split()
+    try {
+      const { items } = await this.api.changeSessionList({ body })
+      for (const item of items) results.set(item.sessionId, item)
+    } catch (error) {
+      if (error instanceof ApiRequestError) {
+        if (error.status === 413 && sessionIds.length > 1) return split()
+        if (error.status === 404 && action.action !== 'complete') return patch()
+      }
+      const failure = error instanceof Error ? error : new Error(String(error))
+      for (const id of sessionIds) results.set(id, failure)
+    }
   }
 }

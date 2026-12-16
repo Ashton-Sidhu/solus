@@ -15,7 +15,6 @@ const components = {
   AgentProvider: agentIdSchema,
   AppActionInputValue: appActionInputValueSchema,
   Attribution: schemas.workspaceAttributionSchema,
-  CompleteSessionTree: schemas.workspaceCompleteSessionTreeSchema,
   CreateLink: schemas.workspaceCreateLinkSchema,
   CreateWork: schemas.workspaceCreateWorkSchema,
   Id: schemas.workspaceIdSchema,

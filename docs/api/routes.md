@@ -26,7 +26,6 @@ Contract: [openapi.json](openapi.json). Source: `packages/contracts/src/solus-ap
 | Sessions | GET | `/v1/sessions/{sessionId}` | `getSession` | Get a session |
 | Sessions | PATCH | `/v1/sessions/{sessionId}` | `updateSession` | Change the state of a session, or move it to the organization |
 | Sessions | POST | `/v1/sessions/list-actions` | `changeSessionList` | Apply a list action to selected sessions |
-| Sessions | POST | `/v1/sessions/{sessionId}/complete` | `completeSessionTree` | Complete a session and its children in the caller’s list |
 | Sessions | GET | `/v1/sessions/{sessionId}/messages` | `listSessionMessages` | List the text messages of a session, oldest first |
 | Sessions | GET | `/v1/sessions/{sessionId}/turns/{turnIndex}/diff` | `getSessionTurnDiff` | Get the file changes of one turn |
 | Works | GET | `/v1/works` | `listWorks` | List works, newest first |
