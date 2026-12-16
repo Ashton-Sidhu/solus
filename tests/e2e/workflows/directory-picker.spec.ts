@@ -43,7 +43,7 @@ test.describe('Directory picker typed-path UX', () => {
     await expect(page.locator(DIALOG)).toBeHidden()
   })
 
-  test('typing a leaf name filters the list by prefix without leaving the folder', async ({ page }) => {
+  test('typing a leaf name filters the list by prefix without leaving the folder', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
     await openPicker(page)
@@ -68,7 +68,7 @@ test.describe('Directory picker typed-path UX', () => {
     await expect(page.locator(DIALOG)).toBeHidden()
   })
 
-  test('a pasted absolute path replaces the trail instead of extending it', async ({ page }) => {
+  test('a pasted absolute path replaces the trail instead of extending it', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
     await openPicker(page)

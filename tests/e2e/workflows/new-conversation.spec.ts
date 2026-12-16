@@ -17,7 +17,7 @@ test.describe('New conversation workflow', () => {
     await expect.poll(() => conversation.getAllAssistantMessages()).toHaveLength(2)
   })
 
-  test('send button triggers message submission', async ({ page }) => {
+  test('send button triggers message submission', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     await app.waitForAppReady()
@@ -29,7 +29,7 @@ test.describe('New conversation workflow', () => {
     await expect(page.locator('.workspace-shell .tab-slot:not(.tab-hidden) [data-testid="assistant-message"]').first()).toBeVisible()
   })
 
-  test('plain URL text remains separate from following typed text', async ({ page }) => {
+  test('plain URL text remains separate from following typed text', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     const activeShell = page.locator('.workspace-shell')

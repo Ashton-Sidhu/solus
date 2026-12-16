@@ -1,10 +1,11 @@
 import { cpSync } from 'fs'
 import { dirname, resolve } from 'path'
 import { createRequire } from 'module'
-import { defineConfig, loadEnv } from 'electron-vite'
+import { defineConfig, loadEnv, type UserConfig } from 'electron-vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import tailwindcss from '@tailwindcss/vite'
 import { solusIconSubset } from './scripts/vite-icon-collections'
+import { lucideImports } from './scripts/vite-lucide-imports'
 import { devServeRoots } from './scripts/vite-fs-allow'
 import { workspaceStartupChunk, workspaceStartupPreloads } from './scripts/vite-workspace-preloads'
 import { bootSplash } from './scripts/vite-boot-splash'
@@ -34,7 +35,7 @@ export default defineConfig(({ command, mode }) => {
     'process.env.SOLUS_POSTHOG_KEY': JSON.stringify(env.VITE_POSTHOG_KEY ?? '')
   }
 
-  return {
+  const config: UserConfig = {
   main: {
     define: oauthDefines,
     plugins: [
@@ -139,6 +140,7 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       solusIconSubset(),
       svelte(),
+      lucideImports(),
       tailwindcss(),
       workspaceStartupPreloads(['/apps/desktop/src/renderer/App.svelte', '/packages/workspace-ui/src/components/layout/WorkspaceLayout.svelte']),
       bootSplash()
@@ -165,4 +167,7 @@ export default defineConfig(({ command, mode }) => {
     }
   }
   }
+  if (process.env.SOLUS_DESKTOP_BUNDLE === 'renderer') return { renderer: config.renderer }
+  if (process.env.SOLUS_DESKTOP_BUNDLE === 'node') return { main: config.main, preload: config.preload }
+  return config
 })

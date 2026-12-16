@@ -85,9 +85,12 @@ jobs:
             archive: zip
 
     steps:
-      - name: Keep LF line endings
+      - name: Keep LF line endings and the Bun cache on the checkout drive
         if: runner.os == 'Windows'
-        run: git config --global core.autocrlf false
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+          echo 'BUN_INSTALL_CACHE_DIR=D:\bun-cache' >> "$GITHUB_ENV"
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -95,22 +98,19 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
-      - name: Cache dependency downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            deps-${{ runner.os }}-${{ runner.arch }}-
-
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      - name: Setup Rust for the resource monitor
-        uses: dtolnay/rust-toolchain@stable
+      - name: Cache resource monitor
+        id: monitor-cache
+        uses: actions/cache@v4
+        with:
+          path: build/resource-monitor/bin
+          key: resource-monitor-v1-${{ runner.os }}-${{ matrix.arch == 'x64' && 'X64' || 'ARM64' }}-${{ hashFiles('native/resource-monitor/**', 'scripts/build-resource-monitor.ts') }}
 
       - name: Package headless server
         env:
+          SOLUS_MONITOR_CACHE_HIT: ${{ steps.monitor-cache.outputs.cache-hit }}
           SOLUS_GOOGLE_CLIENT_ID: ${{ secrets.SOLUS_GOOGLE_CLIENT_ID }}
           SOLUS_GOOGLE_CLIENT_SECRET: ${{ secrets.SOLUS_GOOGLE_CLIENT_SECRET }}
           SOLUS_GOOGLE_WORKSPACE_CLIENT_ID: ${{ secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID }}

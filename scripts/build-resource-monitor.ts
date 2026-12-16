@@ -33,6 +33,10 @@ function cargoAvailable(): boolean {
 export function buildResourceMonitor(target: ResourceMonitorTarget, hostPlatform = process.platform): boolean {
   if (target.platform !== hostPlatform && target.platform !== 'linux')
     throw new Error(`Build the resource monitor for ${target.platform} on ${target.platform}`)
+  if (process.env.SOLUS_MONITOR_CACHE_HIT === 'true' && existsSync(resolve(RESOURCE_MONITOR_OUTPUT, resourceMonitorBinaryName(target.platform)))) {
+    console.log('[resource-monitor] Using the cached binary')
+    return true
+  }
   rmSync(RESOURCE_MONITOR_OUTPUT, { recursive: true, force: true })
   if (!cargoAvailable()) {
     if (process.env.CI) throw new Error('A release needs cargo to build the resource monitor')

@@ -9,7 +9,7 @@ const ACTIVE_SHELL = '.workspace-shell'
 const ACTIVE_TAB = `${ACTIVE_SHELL} .tab-slot:not(.tab-hidden)`
 
 test.describe('Streaming text rendering', () => {
-  test('streamed text renders as markdown (not raw syntax) after commit', async ({ page }) => {
+  test('streamed text renders as markdown (not raw syntax) after commit', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     await app.waitForAppReady()

@@ -7,7 +7,7 @@ const ACTIVE_SHELL = '.workspace-shell'
 const ACTIVE_TAB = `${ACTIVE_SHELL} .tab-slot:not(.tab-hidden)`
 
 test.describe('Document creation workflow', () => {
-  test('document card appears in conversation after __MOCK_DOCUMENT__ prompt', async ({ page }) => {
+  test('document card appears in conversation after __MOCK_DOCUMENT__ prompt', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     await app.waitForAppReady()
@@ -45,7 +45,7 @@ test.describe('Document creation workflow', () => {
 })
 
 test.describe('Workspace page', () => {
-  test('shows saved document after document creation', async ({ page }) => {
+  test('shows saved document after document creation', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     const gallery = new WorkspacePage(page)

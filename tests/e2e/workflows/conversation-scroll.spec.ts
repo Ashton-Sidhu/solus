@@ -7,7 +7,7 @@ const ACTIVE_TAB = `${ACTIVE_SHELL} .tab-slot:not(.tab-hidden)`
 const CONVERSATION_SCROLL = `${ACTIVE_TAB} .conversation-selectable`
 
 test.describe('Conversation scrolling', () => {
-  test('sending a message returns a scrolled-up conversation to the bottom', async ({ page }) => {
+  test('sending a message returns a scrolled-up conversation to the bottom', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     await app.waitForAppReady()

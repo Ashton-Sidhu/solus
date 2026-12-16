@@ -1,0 +1,16 @@
+diff --git a/out/codeSign/windowsSignAzureManager.js b/out/codeSign/windowsSignAzureManager.js
+index 988ab7fd60c48aeae08884de09de94d120fe6bef..cb6df2daacb96c9dacce58c1d91eff5f2823f4c5 100644
+--- a/out/codeSign/windowsSignAzureManager.js
++++ b/out/codeSign/windowsSignAzureManager.js
+@@ -26,6 +26,11 @@ class WindowsSignAzureManager {
+     async initialize() {
+         const vm = await this.packager.vm.value;
+         const ps = await vm.powershellCommand.value;
++        const installed = await vm.exec(ps, ["-NoProfile", "-NonInteractive", "-Command", "Get-Module -ListAvailable -Name TrustedSigning | ForEach-Object Name"]);
++        if (installed.includes("TrustedSigning")) {
++            builder_util_1.log.info(null, "using the installed TrustedSigning module");
++            return;
++        }
+         builder_util_1.log.info(null, "installing required module (TrustedSigning) with scope CurrentUser");
+         try {
+             await vm.exec(ps, ["-NoProfile", "-NonInteractive", "-Command", "Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser"]);

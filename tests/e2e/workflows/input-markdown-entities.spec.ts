@@ -14,7 +14,7 @@ async function typeAndSend(page: import('@playwright/test').Page, text: string) 
 }
 
 test.describe('Input markdown entity serialization', () => {
-  test('keeps inline-code markdown and following prose as literal text', async ({ page }) => {
+  test('keeps inline-code markdown and following prose as literal text', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
 
@@ -26,7 +26,7 @@ test.describe('Input markdown entity serialization', () => {
     await expect(input).toHaveText('before `code` rest')
   })
 
-  test('keeps literal entities inside inline code when sending', async ({ page }) => {
+  test('keeps literal entities inside inline code when sending', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
 
@@ -36,7 +36,7 @@ test.describe('Input markdown entity serialization', () => {
     await expect(message.locator('code')).toHaveText('a &lt; b')
   })
 
-  test('preserves literal angle brackets in prose', async ({ page }) => {
+  test('preserves literal angle brackets in prose', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
 

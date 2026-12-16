@@ -4,7 +4,7 @@ import { ConversationPage } from '../helpers/conversation.page'
 import { WorkspacePage } from '../helpers/workspace.page'
 
 test.describe('Workspace page', () => {
-  test('shows "Nothing here yet." empty state when the mock backend has no artifacts', async ({ page }) => {
+  test('shows "Nothing here yet." empty state when the mock backend has no artifacts', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const workspace = new WorkspacePage(page)
     await app.waitForAppReady()
@@ -16,7 +16,7 @@ test.describe('Workspace page', () => {
     await expect(workspace.emptyTitle()).toHaveText('Nothing here yet.')
   })
 
-  test('closes via Escape key', async ({ page }) => {
+  test('closes via Escape key', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const workspace = new WorkspacePage(page)
     await app.waitForAppReady()
@@ -29,7 +29,7 @@ test.describe('Workspace page', () => {
     expect(await workspace.isOpen()).toBe(false)
   })
 
-  test('is global: project is a filter that starts on All projects', async ({ page }) => {
+  test('is global: project is a filter that starts on All projects', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const workspace = new WorkspacePage(page)
     await app.waitForAppReady()
@@ -42,7 +42,7 @@ test.describe('Workspace page', () => {
     await expect(page.getByRole('menuitemradio', { name: /All projects/ })).toBeVisible()
   })
 
-  test('leaves plans with their sessions', async ({ page }) => {
+  test('leaves plans with their sessions', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     const workspace = new WorkspacePage(page)
@@ -58,7 +58,7 @@ test.describe('Workspace page', () => {
     await expect(workspace.items()).toHaveCount(1)
   })
 
-  test('previews the artifact the pointer rests on, and nothing before it rests', async ({ page, electronApp }) => {
+  test('previews the artifact the pointer rests on, and nothing before it rests', { tag: '@ci' }, async ({ page, electronApp }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     const workspace = new WorkspacePage(page)
@@ -114,7 +114,7 @@ test.describe('Workspace page', () => {
     await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'false')
   })
 
-  test('can be toggled closed and reopened via the keyboard shortcut', async ({ page }) => {
+  test('can be toggled closed and reopened via the keyboard shortcut', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const workspace = new WorkspacePage(page)
     await app.waitForAppReady()

@@ -57,7 +57,7 @@ test.describe('Agent work tools — live update round-trip', () => {
     await expect(item).toContainText('revised this document', { timeout: 5_000 })
   })
 
-  test('delete removes the work and offers undo', async ({ page }) => {
+  test('delete removes the work and offers undo', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     const gallery = new WorkspacePage(page)
@@ -97,7 +97,7 @@ test.describe('Agent work tools — live update round-trip', () => {
     await expect(gallery.items().first()).toContainText('Approved via permission', { timeout: 5_000 })
   })
 
-  test('update_work permission: deny leaves the work unchanged', async ({ page }) => {
+  test('update_work permission: deny leaves the work unchanged', { tag: '@ci' }, async ({ page }) => {
     const conversation = new ConversationPage(page)
     const gallery = new WorkspacePage(page)
     await new AppPage(page).waitForAppReady()
