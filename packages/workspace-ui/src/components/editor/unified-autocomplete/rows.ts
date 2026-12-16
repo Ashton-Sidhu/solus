@@ -24,6 +24,7 @@ export interface MenuItem {
   directoryPath?: string;
   command?: SlashCommand;
   mcpPrompt?: McpPromptChoice;
+  skillCommand?: string;
   kindNoun?: string;
   refKind?: RefKind;
   resource?: { entry: IntegrationResource | IntegrationResourceTemplate; serverSlug: string };

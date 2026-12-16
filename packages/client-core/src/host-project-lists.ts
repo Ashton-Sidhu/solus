@@ -27,6 +27,7 @@ export interface HostListsSource {
 export interface HostProjectListsOptions<T> {
   read(api: HostApi, place: IntegrationPlace | undefined): Promise<T>
   empty: T
+  refreshOnOpen?: boolean
   rereadOn: readonly HostEventName[]
 }
 
@@ -54,7 +55,7 @@ export class HostProjectLists<T> {
 
   ensure(serverId: string, place: IntegrationPlace | undefined): void {
     const status = this.keptFor(serverId, place)?.status
-    if (status === 'loading' || status === 'loaded') return
+    if (status === 'loading' || (status === 'loaded' && !this.deps.refreshOnOpen)) return
     const key = keyOf(place)
     this.hostLists(serverId).places.set(key, place)
     void this.load(serverId, key)
@@ -69,7 +70,7 @@ export class HostProjectLists<T> {
     const read = (host.reads.get(projectPath) ?? 0) + 1
     host.reads.set(projectPath, read)
     const isCurrent = () => this.hosts.get(serverId) === host && host.reads.get(projectPath) === read
-    if (host.lists.get(projectPath)?.status !== 'loaded') {
+    if (this.deps.refreshOnOpen || host.lists.get(projectPath)?.status !== 'loaded') {
       host.lists.set(projectPath, { status: 'loading', value: this.deps.empty })
       this.deps.onChange?.()
     }

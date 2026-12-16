@@ -39,6 +39,8 @@ import type { IntegrationGateway } from '../../integrations/gateway'
 import type { IntegrationStore } from '../../integrations/integration-store'
 import type { IntegrationOAuth } from '../../integrations/oauth'
 import { authAtNewAddress, newRecordPlaceOf, probeAddress, type IntegrationWrites, type IntegrationWritesDeps, type NewRecordPlace } from '../../integrations/integration-create'
+import { listSkills } from '../../integrations/integration-skills'
+import { errorText } from '../../integrations/upstream-session'
 import { integrationPromptList, integrationPromptText } from '../../integrations/integration-prompts'
 import { COMMAND_CHANGE_REFUSAL, mayRunCommands } from '../../integrations/command-admission'
 import type { FoundServers } from '../../integrations/found-servers'
@@ -286,6 +288,33 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     }
     if (request.projectPath) assertPathInScope('integrationFoundChange', ctx.principal, request.projectPath)
     return deps.found.change(ctx.principal, request)
+  })
+
+  server.register('integrationSkillList', async (args, ctx) => {
+    const place = integrationPlaceSchema.nullish().parse(args[0])
+    const scope = await runPlaceOf(ctx.principal, place && 'projectPath' in place ? place.projectPath : null, place && 'projectId' in place ? place.projectId : null)
+    const integrations = await integrationsForRun(deps, ctx.actor, scope)
+    const personKey = currentPersonKey()
+    const answers = await Promise.all(integrations.map(async (integration) => {
+      const controller = new AbortController()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort()
+          reject(new Error('MCP skill discovery timed out.'))
+        }, RUN_LIST_TIMEOUT_MS)
+      })
+      try {
+        const listing = gateway.withBackgroundSession({ integrationId: integration.id, personKey }, (client) => listSkills(client, integration, controller.signal))
+        return await Promise.race([listing, late])
+      } catch (error) {
+        log.info('integration_skills_unavailable', { integrationId: integration.id, error: errorText(error) })
+        return []
+      } finally {
+        clearTimeout(timer)
+      }
+    }))
+    return answers.flat()
   })
 
   server.register('integrationPromptList', (args, ctx) => {

@@ -117,6 +117,7 @@ import type { AgentAuthFlowRequest, AgentAuthMcpTarget, AgentAuthStartResult, Ag
 import type { McpTask, McpTaskAnswerRequest, McpTaskIdRequest, McpTaskListRequest } from './integrations/mcp-task'
 import type { IntegrationResourceWatchListRequest, IntegrationResourceWatchStopRequest, ResourceWatch } from './integrations/resource-watch'
 import type { CatalogPage, Integration, IntegrationCatalogListRequest, IntegrationConnectCancelRequest, IntegrationConnection, IntegrationConnectStartRequest, IntegrationConnectStartResult, IntegrationConnectSubmitRequest, IntegrationCreateRequest, IntegrationFacts, IntegrationFoundAddRequest, IntegrationFoundAddResult, IntegrationFoundChangeRequest, IntegrationFoundChangeResult, IntegrationDiscoverRequest, IntegrationFoundListRequest, IntegrationDiscovery, IntegrationFoundTestRequest, IntegrationFoundTestResult, FoundServerList, IntegrationIdRequest, IntegrationProcessStartRequest, IntegrationProbeRequest, IntegrationProbeResult, IntegrationResourceAttachRequest, IntegrationResourceListRequest, IntegrationResourceLists, IntegrationToolSummary, IntegrationUpdateRequest, IntegrationPlace, IntegrationPlaceKeys } from './integration-types'
+import type { IntegrationSkill } from './integrations/skills'
 import type { IntegrationPromptGetRequest, IntegrationPromptList, IntegrationPromptListRequest, IntegrationPromptText } from './integrations/prompts'
 import type { SeatConnectCodeRequest, SeatConnectStartRequest, SeatConnectStartResult, SeatConnectTokenRequest, SeatProviderRequest, SeatRemoveRequest, SeatStatus } from './seats'
 import type { AccountAgentProfileResponse, AgentProfileCopy, AgentProfileDocumentPatch, AgentProfileEntriesWrite, AgentProfileStatus, HostAgentProfileDocument } from './agent-profile'
@@ -579,6 +580,7 @@ export interface SolusAPI {
   integrationFoundAdd(request: IntegrationFoundAddRequest): Promise<IntegrationFoundAddResult>
   integrationFoundTest(request: IntegrationFoundTestRequest): Promise<IntegrationFoundTestResult>
   integrationFoundChange(request: IntegrationFoundChangeRequest): Promise<IntegrationFoundChangeResult>
+  integrationSkillList(place?: IntegrationPlace): Promise<IntegrationSkill[]>
   integrationPromptList(request: IntegrationPromptListRequest): Promise<IntegrationPromptList>
   integrationPromptGet(request: IntegrationPromptGetRequest): Promise<IntegrationPromptText>
   integrationResourceList(request: IntegrationResourceListRequest): Promise<IntegrationResourceLists>

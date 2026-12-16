@@ -317,6 +317,7 @@ export const RPC_PLANES = {
   integrationFoundAdd: 'execution',
   integrationFoundTest: 'execution',
   integrationFoundChange: 'execution',
+  integrationSkillList: 'execution',
   integrationPromptList: 'execution',
   integrationPromptGet: 'execution',
   integrationResourceList: 'execution',

@@ -192,7 +192,7 @@
 
   function handleEditorInput() {
     if (readOnly) return;
-    ac.handleEditorChange(autocompleteEditor.textBeforeCursor(), true);
+    ac.handleEditorChange(autocompleteEditor.textBeforeCursor(), true, plainTextEditorEl?.isCaretOnFirstLine());
   }
 
   function handleEditorChange(md: string) {
@@ -225,6 +225,8 @@
     );
     ac.handleEditorChange(
       untrack(() => autocompleteEditor.textBeforeCursor() || text),
+      false,
+      plainTextEditorEl?.isCaretOnFirstLine(),
     );
   }
   export function clearEditor() {

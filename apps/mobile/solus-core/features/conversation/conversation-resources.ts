@@ -1,3 +1,5 @@
+import type { IntegrationPlace } from '@solus/contracts/integration-types'
+import type { IntegrationSkill } from '@solus/contracts/integrations/skills'
 import type { SessionArtifact } from '@solus/contracts/session-artifacts'
 import type { Work } from '@solus/contracts/types'
 import type { TurnSnapshot } from '@solus/contracts/git-types'
@@ -13,11 +15,21 @@ interface WorkRead {
 }
 
 export class ConversationResources {
+  readonly skills: HostQuery<IntegrationPlace | null, IntegrationSkill[]>
   readonly artifacts: HostQuery<string, SessionArtifact[]>
   readonly work: HostQuery<WorkRead, Pick<Work, 'type' | 'title' | 'content'> | null>
   readonly snapshots: HostQuery<string, TurnSnapshot[]>
 
   constructor(deps: Reads, conversation: (hostId: string, sessionId: string) => ConversationStore | null | undefined) {
+    this.skills = new HostQuery({
+      ...deps, staleTimeMs: 0,
+      read: ({ api }, place) => api.integrationSkillList(place ?? undefined),
+      follow: (connection, changed) => {
+        const stopServers = connection.events.subscribe('integration.changed', () => changed())
+        const stopConnections = connection.events.subscribe('integration.connectionChanged', () => changed())
+        return () => { stopServers(); stopConnections() }
+      },
+    })
     this.artifacts = new HostQuery({
       ...deps, retain: keepEqual,
       read: async ({ api }, id) => (await api.sessionArtifactsList(id)).own,
@@ -47,10 +59,10 @@ export class ConversationResources {
   }
 
   forgetHost(hostId: string): void {
-    for (const query of [this.artifacts, this.work, this.snapshots]) query.forgetHost(hostId)
+    for (const query of [this.skills, this.artifacts, this.work, this.snapshots]) query.forgetHost(hostId)
   }
 
   forgetScope(): void {
-    for (const query of [this.artifacts, this.work, this.snapshots]) query.forgetScope()
+    for (const query of [this.skills, this.artifacts, this.work, this.snapshots]) query.forgetScope()
   }
 }

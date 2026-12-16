@@ -401,6 +401,7 @@ export const RPC_INVOKE_METHODS = [
   'integrationFoundAdd',
   'integrationFoundTest',
   'integrationFoundChange',
+  'integrationSkillList',
   'integrationPromptList',
   'integrationPromptGet',
   'integrationResourceList',

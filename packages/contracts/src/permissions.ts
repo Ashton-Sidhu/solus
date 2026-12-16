@@ -242,6 +242,7 @@ const PERMISSION_OF_METHOD = {
   integrationProcessStart: HOST_USE, integrationProcessStop: HOST_USE, integrationResourceList: HOST_USE,
   integrationFoundList: HOST_USE, integrationDiscover: HOST_USE, integrationFoundAdd: HOST_USE,
   integrationFoundTest: 'host.admin', integrationFoundChange: 'host.admin',
+  integrationSkillList: HOST_USE,
   integrationPromptList: HOST_USE, integrationPromptGet: HOST_USE,
   integrationConnectionList: HOST_USE, integrationConnectStart: HOST_USE, integrationConnectSubmit: HOST_USE,
   integrationConnectCancel: HOST_USE, integrationDisconnect: HOST_USE, integrationCliSetup: HOST_USE, agentProfileApply: HOST_USE,

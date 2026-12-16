@@ -39,6 +39,7 @@ import { annotateDispatch, dispatchStep, dispatchStepSync } from '../observabili
 import { shareTurnTranscripts } from '../seats/member-transcripts'
 import { SeatRequiredError } from '../seats/seat-manager'
 import { HOST_ACTOR, ownerKeyOf, type Actor } from '../../admission/actor'
+import { skillRequest, withSkillInstructions } from '../../integrations/integration-skills'
 import { integrationToolbox } from '../../integrations/integration-tools'
 import { appOperationAgentTools } from '../agents/tools/app-tools'
 import { withActorScope } from '../seats/acting-identity'
@@ -174,6 +175,7 @@ export class RunLauncher {
     session: BackendSession,
     goalTurn?: Turn,
   ): Promise<SessionRunLifecycle | null> {
+    if (skillRequest(request.options)) return null
     if (!this.rt.sharesRunSeat(request.sessionId, request.actor)) return null
     const backend = this.rt.backendFor(session.backendId)
     if (goalTurn && !await this.hasActiveNativeGoal(backend, agentSessionId, request)) return null
@@ -1135,7 +1137,7 @@ export class RunLauncher {
         this.rt.sessionFolders.projectIdOf(sessionId).then(async (runProjectId) => {
           const [runProject, toolbox] = await Promise.all([
             runProjectId ? projectsFor(actor).get(runProjectId).catch(() => null) : Promise.resolve(null),
-            integrationToolbox(actor, effectiveCwd, runProjectId, sessionId),
+            integrationToolbox(actor, effectiveCwd, runProjectId, sessionId, skillRequest(options), turn.signal),
           ])
           return { runProject, toolbox }
         }),
@@ -1167,7 +1169,7 @@ export class RunLauncher {
       }, () => this.rt.runAgent({
         organizationId,
         provider,
-        prompt: providerPrompt,
+        prompt: withSkillInstructions(providerPrompt, projectAndIntegrations.toolbox.skill),
         cwd: effectiveCwd,
         projectRoot: resolvedProjectPath,
         tools: credentialScopedAgentTools([

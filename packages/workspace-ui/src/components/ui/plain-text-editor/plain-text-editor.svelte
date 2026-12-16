@@ -560,6 +560,10 @@
     if (view) showGhost(view, text);
   }
 
+  export function isCaretOnFirstLine(): boolean {
+    return !!view && view.state.selection.main.head <= view.state.doc.line(1).to;
+  }
+
   export function isCaretAtLineEnd(): boolean {
     if (!view) return true;
     const head = view.state.selection.main.head;

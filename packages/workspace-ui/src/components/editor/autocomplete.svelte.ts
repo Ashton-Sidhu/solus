@@ -54,7 +54,7 @@ import { searchFolders } from "../../lib/search-folders";
 import { serverConnections } from "@solus/client-core/server-connections";
 import { mcpStore } from "../../contexts/mcp";
 import type { McpPromptChoice } from "../input/lib/mcp-prompt-composer.svelte";
-import { mcpPromptItems } from "./unified-autocomplete/mcp-prompt-items";
+import { mcpPromptItems, mcpSkillItems } from "./unified-autocomplete/mcp-prompt-items";
 import type { IntegrationResource, IntegrationResourceTemplate } from "@solus/contracts/integration-types";
 import { templateArgumentFields } from "@solus/client-core/integration-prompts";
 import { atMenuFooter } from "./unified-autocomplete/footer";
@@ -124,6 +124,8 @@ const HOVER_SUPPRESSION_MS = 400;
 const SESSIONS_INDEXING: ReadonlySet<RefKind> = new Set(["session"]);
 export class UnifiedAutocompleteController {
   #anchor = $state<number | null>(null);
+  #firstLine = $state(false);
+  #atMessageStart = $derived(this.#firstLine && this.#anchor === 0);
   #textBeforeCursor = $state("");
   #dismissed = $state(false);
   #selectedIndex = $state(0);
@@ -228,6 +230,13 @@ export class UnifiedAutocompleteController {
       : [],
   );
 
+  #mcpItems = $derived.by(() => {
+    const serverId = this.deps.serverId?.();
+    if (!serverId || !this.deps.onMcpPrompt?.()) return this.#mcpPromptItems;
+    const skills = mcpStore.skills.listFor(serverId, this.#mcpPlace());
+    return [...this.#mcpPromptItems, ...mcpSkillItems(skills)];
+  });
+
   commandNames = $derived([
     ...this.#commandItems.map((item) => `/${item.title}`),
     ...this.#mcpPromptItems.flatMap((item) => item.mcpPrompt?.kind === "prompt" ? [item.mcpPrompt.prompt.command] : []),
@@ -304,7 +313,7 @@ export class UnifiedAutocompleteController {
     return buildRows({
       trigger,
       commands: this.#commandItems,
-      mcpPrompts: this.#mcpPromptItems,
+      mcpPrompts: this.#atMessageStart ? this.#mcpItems : this.#mcpPromptItems,
       openFiles: this.#openFileItems,
       projects: trigger.char === "@" && trigger.query.trim() ? this.deps.projectItems?.() : undefined,
       worktreeFiles: this.#worktreeFileItems,
@@ -403,7 +412,7 @@ export class UnifiedAutocompleteController {
     }
   }
 
-  handleEditorChange(textBeforeCursor: string, trackedRefsChanged = false) {
+  handleEditorChange(textBeforeCursor: string, trackedRefsChanged = false, firstLine?: boolean) {
     this.#textBeforeCursor = textBeforeCursor;
 
     let anchor = this.#anchor;
@@ -419,6 +428,7 @@ export class UnifiedAutocompleteController {
       if (anchor !== this.#anchor) this.#selectedIndex = 0;
     }
     this.#anchor = anchor;
+    this.#firstLine = firstLine === true;
     this.#dismissed = false;
 
     if (trackedRefsChanged) this.syncRefs();
@@ -484,7 +494,11 @@ export class UnifiedAutocompleteController {
 
   #warmCommands() {
     const serverId = this.deps.serverId?.();
-    if (serverId && this.deps.onMcpPrompt?.()) mcpStore.prompts.ensure(serverId, this.#mcpPlace());
+    if (serverId && this.deps.onMcpPrompt?.()) {
+      const place = this.#mcpPlace();
+      mcpStore.prompts.ensure(serverId, place);
+      if (this.#atMessageStart) mcpStore.skills.ensure(serverId, place);
+    }
     this.deps.onCommandsOpen?.()?.();
   }
 
@@ -546,6 +560,12 @@ export class UnifiedAutocompleteController {
 
     const pattern = triggerRunPattern(this.#textBeforeCursor, trigger.anchor);
     const editor = this.deps.getEditor();
+    if (item.skillCommand) {
+      editor?.replaceTrigger(pattern, item.skillCommand + " ");
+      this.clearCompletions();
+      editor?.focus();
+      return;
+    }
     if (item.resource) {
       editor?.replaceTrigger(pattern, "");
       this.clearCompletions();

@@ -1,3 +1,5 @@
+import { mcpListPlace } from "@solus/client-core/mcp-scope";
+import { skillCommandLine, type IntegrationSkill } from "@solus/contracts/integrations/skills";
 import { projectFolderMarkdown } from "@solus/contracts/project-folder-reference";
 import { useListened } from "@solus-mobile/app/app-context";
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
@@ -7,7 +9,7 @@ import {
 } from "@solus-mobile/features/composer/context-references";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
-import { selectProjectRoot, selectWorkingDirectory } from "@solus-mobile/features/conversation/meta-answers";
+import { selectProjectId, selectProjectRoot, selectWorkingDirectory } from "@solus-mobile/features/conversation/meta-answers";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@solus-mobile/lib/client/contracts/composerContext";
@@ -62,6 +64,7 @@ export function buildComposerSlashCommandItems(
   input: {
     readonly query: string;
     readonly atMessageStart: boolean;
+    readonly skills?: readonly IntegrationSkill[];
     readonly offersUsageLimits: boolean;
     readonly offersSideChat: boolean;
   },
@@ -78,7 +81,7 @@ export function buildComposerSlashCommandItems(
   if (input.atMessageStart && input.offersUsageLimits) {
     commands.push([USAGE_LIMITS_COMMAND, resolve(msg("Show this provider's usage limits"))]);
   }
-  return commands
+  const items: ComposerCommandItem[] = commands
     .filter(([command]) => command.includes(query))
     .map(([command, description]) => ({
       id: `cmd:${command}`,
@@ -87,6 +90,19 @@ export function buildComposerSlashCommandItems(
       label: `/${command}`,
       description,
     }));
+  if (input.atMessageStart) {
+    for (const skill of input.skills ?? []) {
+      if (!skill.command.includes(query)) continue;
+      items.push({
+        id: `skill:${skill.integrationId}:${skill.uri}`,
+        type: "slash-command",
+        command: skillCommandLine(skill).slice(1),
+        label: skill.command,
+        description: skill.description,
+      });
+    }
+  }
+  return items;
 }
 
 export function resolveComposerCommandSelection(input: {
@@ -154,6 +170,17 @@ function useComposerPullRequestList(
   };
 }
 
+function useComposerSkills(hostId: string, store: ConversationStore, cwd: string, trigger: ComposerTrigger | null) {
+  const projectId = useConversationMeta(store, selectProjectId);
+  const skills = solus.conversationResources.skills;
+  return useHostQuery(
+    skills,
+    trigger?.kind === "slash-command" && trigger.rangeStart === 0
+      ? skills.key(hostId, mcpListPlace(projectId, cwd) ?? null)
+      : null,
+  );
+}
+
 export function useComposerCommandMenu({
   ownerKey,
   hostId,
@@ -191,6 +218,7 @@ export function useComposerCommandMenu({
   );
   const projectCwd = useConversationMeta(store, selectWorkingDirectory);
   const projectRoot = useConversationMeta(store, selectProjectRoot);
+  const skillList = useComposerSkills(hostId, store, projectCwd, trigger);
   const repositories = useComposerRepositories({
     store,
     hostId,
@@ -241,6 +269,7 @@ export function useComposerCommandMenu({
         {
           query: trigger.query,
           atMessageStart: trigger.rangeStart === 0,
+          skills: skillList.data ?? [],
           offersUsageLimits,
           offersSideChat,
         },
@@ -372,7 +401,7 @@ export function useComposerCommandMenu({
     trigger,
     items,
     isLoading:
-      trigger?.kind === "pull-request" ? pullRequestList.isPending : pathSearch.isPending,
+      trigger?.kind === "pull-request" ? pullRequestList.isPending : skillList.isPending || pathSearch.isPending,
     error:
       trigger?.kind === "pull-request"
         ? projectRoot === null || pullRequestList.isUnavailable

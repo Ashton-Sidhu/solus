@@ -40,6 +40,25 @@ the session, or in its folder. Click it to turn each server on or off there, or 
 open Settings → Data connections for that place. The row shows only when the place has
 at least one server, so a chat or a place with no server has no row. You can hide the row in the panel's item list.
 
+## Use an MCP skill
+
+On desktop, web, or mobile, type `/` at the start of a message. Select a skill
+from a server that is on for this project. For example, the menu can show
+`/team:skill:review`. Solus adds the skill URI to the draft. Add your request
+and send the message. To cancel, delete the command and URI.
+
+You can also enter a command with a known URI if the server does not list the
+skill. For example, enter `/team:skill:review <skill://review/SKILL.md> Check the diff`.
+Without a URI, the name must match exactly one skill on that server.
+
+Solus reads the [MCP skill](https://modelcontextprotocol.io/extensions/skills/overview)
+when its turn starts. It checks the instructions against the server's metadata.
+For this turn, the agent can read supporting files from that skill through
+`read_mcp_skill_file`. This replaces the general MCP resource tools for the turn.
+Solus checks each file against the manifest when the server supplies one.
+Dynamic skills have no file digests. A failed check stops the read. Select the
+skill again to load the current version.
+
 ## The command palette
 
 Open the palette and type the name of a server: "Turn off <server> in this

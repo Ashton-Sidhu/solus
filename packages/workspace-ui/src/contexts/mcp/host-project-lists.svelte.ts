@@ -1,4 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity'
+import type { IntegrationSkill } from '@solus/contracts/integrations/skills'
 import type { IntegrationResourceLists } from '@solus/contracts/integration-types'
 import type { IntegrationPromptGetRequest, IntegrationPromptList, IntegrationPromptText } from '@solus/contracts/integrations/prompts'
 import { HostProjectLists, type HostListsSource } from '@solus/client-core/host-project-lists'
@@ -11,6 +12,19 @@ const source: HostListsSource = {
     if (hostId === serverId && readiness === 'ready') reconnected()
   }),
   onForgotten: (forgotten) => hostCatalog.onForgotten((host) => forgotten(host.id)),
+}
+
+export class IntegrationSkillsStore extends HostProjectLists<IntegrationSkill[]> {
+  constructor() {
+    super({
+      read: (api, place) => api.integrationSkillList(place),
+      empty: [],
+      refreshOnOpen: true,
+      rereadOn: ['integration.changed', 'integration.connectionChanged'],
+      source,
+      map: () => new SvelteMap(),
+    })
+  }
 }
 
 export class IntegrationPromptsStore extends HostProjectLists<IntegrationPromptList> {

@@ -1,4 +1,4 @@
-import { IntegrationPromptsStore, IntegrationResourceListsStore } from './host-project-lists.svelte'
+import { IntegrationPromptsStore, IntegrationResourceListsStore, IntegrationSkillsStore } from './host-project-lists.svelte'
 import { IntegrationsStore } from './integrations.store.svelte'
 import { McpTasksStore, ResourceWatchesStore } from './session-host-records.svelte'
 import { McpPlacesStore } from './mcp-places.svelte'
@@ -10,6 +10,7 @@ export type { CliApiTokenInput, CliSetupState } from './cli-setups.svelte'
 
 class McpStore {
   readonly integrations = new IntegrationsStore()
+  readonly skills = new IntegrationSkillsStore()
   readonly prompts = new IntegrationPromptsStore()
   readonly resources = new IntegrationResourceListsStore()
   readonly places = new McpPlacesStore()
