@@ -57,6 +57,8 @@ const components = {
   SessionIssue: schemas.workspaceSessionIssueSchema,
   SessionLink: schemas.workspaceSessionLinkSchema,
   SessionLinkPage: schemas.workspaceSessionLinkPageSchema,
+  SessionListAction: schemas.workspaceSessionListActionSchema,
+  SessionListResult: schemas.workspaceSessionListResultSchema,
   SessionPage: schemas.workspaceSessionPageSchema,
   SessionPullRequest: schemas.workspaceSessionPullRequestSchema,
   SessionReference: schemas.workspaceSessionReferenceSchema,

@@ -127,16 +127,16 @@ async function move(row: SessionRow, destination: SessionMoveDestination): Promi
           if (!(await pin(current, lifecycle.pin))) throw new Error("Could not move the session.");
         }
       }
-      for (const assignment of assignments) {
+      await Promise.all(assignments.map(async (assignment) => {
         const target = byKey.get(assignment.id);
-        if (!target) continue;
+        if (!target) return;
         check(target.hostId);
         await solus.threadList.setListControls(
           target.hostId,
           target.sessionId,
           section === "active" ? { activeOrderKey: assignment.orderKey } : { pinOrderKey: assignment.orderKey },
         );
-      }
+      }));
     });
   } finally {
     sessionOrder.setDropBusy(false);

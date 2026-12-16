@@ -298,6 +298,32 @@ export const workspaceSessionCompletionSchema = z.object({
 }).meta({ description: 'The completed sessions, or the children to complete on other hosts before trying again.' })
 export type WorkspaceSessionCompletion = z.infer<typeof workspaceSessionCompletionSchema>
 
+export const SESSION_LIST_ACTION_MAX = 100
+export const workspaceSessionListActionSchema = z.strictObject({
+  sessionIds: z.array(workspaceIdSchema).min(1).max(SESSION_LIST_ACTION_MAX),
+  action: z.enum(['complete', 'reopen', 'archive', 'restore', 'snooze', 'orderActive', 'orderPinned']),
+  orderKeys: z.array(z.string().min(1).max(256)).max(SESSION_LIST_ACTION_MAX).optional().meta({ description: 'For ordering, one key per session in the same order as sessionIds.' }),
+  snoozedUntil: datetime.nullable().optional(),
+  snoozeNote: z.string().max(1000).optional(),
+}).refine(input => {
+  if (new Set(input.sessionIds).size !== input.sessionIds.length) return false
+  const ordered = input.action === 'orderActive' || input.action === 'orderPinned'
+  if (ordered ? input.orderKeys?.length !== input.sessionIds.length : input.orderKeys !== undefined) return false
+  return input.action === 'snooze' ? input.snoozedUntil !== undefined : input.snoozedUntil === undefined && input.snoozeNote === undefined
+})
+  .meta({ description: 'Apply one action to selected sessions. For snooze, send a time or null to wake the sessions.' })
+export type WorkspaceSessionListAction = z.infer<typeof workspaceSessionListActionSchema>
+
+export const workspaceSessionListResultSchema = z.object({
+  items: z.array(z.object({
+    sessionId: workspaceIdSchema,
+    completion: workspaceSessionCompletionSchema.optional(),
+    view: workspaceSessionViewSchema.optional(),
+    state: workspaceSessionStateSchema.optional(),
+  })),
+}).meta({ description: 'The result for each accessible session. Completion includes the children of each selected session.' })
+export type WorkspaceSessionListResult = z.infer<typeof workspaceSessionListResultSchema>
+
 export const workspaceUpdateSessionSchema = z.strictObject({
   organizationId: workspaceIdSchema.optional().meta({ description: 'Move the caller’s personal session to this organization. It must be the organization of the request.' }),
   settled: z.boolean().optional().meta({ description: 'Settle the session in the caller’s list, or make it active again. When an editor makes it active again, the state that all people see also changes.' }),

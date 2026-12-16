@@ -1921,6 +1921,61 @@ export type SessionLinkPage = {
   nextCursor: string | null;
 }
 
+export const sessionListActionActionEnum = {
+  complete: 'complete',
+  reopen: 'reopen',
+  archive: 'archive',
+  restore: 'restore',
+  snooze: 'snooze',
+  orderActive: 'orderActive',
+  orderPinned: 'orderPinned',
+} as const;
+
+export type SessionListActionActionEnumKey = (typeof sessionListActionActionEnum)[keyof typeof sessionListActionActionEnum]
+
+/**
+ * @description Apply one action to selected sessions. For snooze, send a time or null to wake the sessions.
+ */
+export type SessionListAction = {
+  sessionIds: Id[];
+  action: SessionListActionActionEnumKey;
+  /**
+   * @description For ordering, one key per session in the same order as sessionIds.
+   */
+  orderKeys?: string[];
+  snoozedUntil?: string | null;
+  /**
+   * @maxLength 1000
+   */
+  snoozeNote?: string;
+}
+
+/**
+ * @description The result for each accessible session. Completion includes the children of each selected session.
+ */
+export type SessionListResult = {
+  items: {
+    /**
+     * @minLength 1
+     * @maxLength 256
+     * @pattern ^[A-Za-z0-9][A-Za-z0-9_.:-]*$
+     */
+    sessionId: Id;
+    /**
+     * @description The completed sessions, or the children to complete on other hosts before trying again.
+     */
+    completion?: SessionCompletion;
+    /**
+     * @description The place of the session in the caller’s list. Other people do not see it.
+     */
+    view?: SessionView;
+    /**
+     * @description The state that all people see. The session settles when its pull requests or issues end.
+     */
+    state?: SessionState;
+  }[];
+}
+
 export type SessionPage = {
   items: Session[];
   /**
@@ -3981,6 +4036,114 @@ export type UpdateSessionResponses = {
  * @description Union of all possible responses
  */
 export type UpdateSessionResponse = UpdateSessionStatus200
+
+export type ChangeSessionListHeaders = {
+  /**
+   * @description The id of the organization that the request works in. Send it when the access token has more than one organization.
+   * @minLength 1
+   * @maxLength 256
+   */
+  'Solus-Organization'?: string;
+}
+
+/**
+ * @description The result for each accessible session. Completion includes the children of each selected session.
+ */
+export type ChangeSessionListStatus200 = SessionListResult
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ChangeSessionListStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ChangeSessionListStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ChangeSessionListStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ChangeSessionListStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ChangeSessionListStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ChangeSessionListStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ChangeSessionListStatus503 = Problem
+
+export type ChangeSessionListStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type ChangeSessionListStatus400Headers = ChangeSessionListStatus200Headers
+
+export type ChangeSessionListStatus401Headers = ChangeSessionListStatus200Headers
+
+export type ChangeSessionListStatus403Headers = ChangeSessionListStatus200Headers
+
+export type ChangeSessionListStatus413Headers = ChangeSessionListStatus200Headers
+
+export type ChangeSessionListStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type ChangeSessionListStatus500Headers = ChangeSessionListStatus200Headers
+
+export type ChangeSessionListStatus503Headers = ChangeSessionListStatus429Headers
+
+/**
+ * @description Apply one action to selected sessions. For snooze, send a time or null to wake the sessions.
+ */
+export type ChangeSessionListBody = SessionListAction
+
+export type ChangeSessionListOptions = {
+  body: ChangeSessionListBody;
+  path?: never;
+  query?: never;
+  headers?: ChangeSessionListHeaders;
+}
+
+export type ChangeSessionListResponses = {
+  '200': ChangeSessionListStatus200;
+  '400': ChangeSessionListStatus400;
+  '401': ChangeSessionListStatus401;
+  '403': ChangeSessionListStatus403;
+  '413': ChangeSessionListStatus413;
+  '429': ChangeSessionListStatus429;
+  '500': ChangeSessionListStatus500;
+  '503': ChangeSessionListStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type ChangeSessionListResponse = ChangeSessionListStatus200
 
 export type CompleteSessionTreePath = {
   /**

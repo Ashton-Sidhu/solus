@@ -1,4 +1,5 @@
 import type {
+  WorkspaceSessionListAction, WorkspaceSessionListResult,
   WorkspaceCompleteSessionTree, WorkspaceSessionCompletion,
   WorkspaceAdmitSession, WorkspaceCreateLink, WorkspaceCreateWork, WorkspaceInsightDetail, WorkspaceInsightPage, WorkspaceInsightQuery, WorkspaceLink,
   WorkspaceNotification, WorkspaceNotificationCount, WorkspaceNotificationDetail, WorkspaceNotificationPage, WorkspaceNotificationQuery,
@@ -22,6 +23,7 @@ export interface WorkspaceOperations {
   listSessions(context: WorkspaceRequestContext, query: WorkspaceSessionQuery): Promise<WorkspaceSessionPage>
   searchSessions(context: WorkspaceRequestContext, query: WorkspaceSessionSearchQuery): Promise<WorkspaceSessionSearchPage>
   getSession(context: WorkspaceRequestContext, sessionId: string, query?: WorkspaceSessionGetQuery): Promise<WorkspaceSession>
+  changeSessionList(context: WorkspaceRequestContext, input: WorkspaceSessionListAction): Promise<WorkspaceSessionListResult>
   completeSessionTree(context: WorkspaceRequestContext, sessionId: string, input: WorkspaceCompleteSessionTree): Promise<WorkspaceSessionCompletion>
   updateSession(context: WorkspaceRequestContext, sessionId: string, input: WorkspaceUpdateSession): Promise<WorkspaceSession>
   listSessionMessages(context: WorkspaceRequestContext, sessionId: string, query: WorkspacePageQuery): Promise<WorkspaceTranscriptPage>

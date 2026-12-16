@@ -33,7 +33,7 @@ export function apiSessionState({ autoSettleDisabledAt, settledAt, settledBy }: 
   return { settledAt: apiTimeOrNull(settledAt), settledBy, ...(autoSettleDisabledAt !== undefined && { autoSettleDisabledAt: apiTime(autoSettleDisabledAt) }) }
 }
 
-function sessionState({ autoSettleDisabledAt, settledAt, settledBy }: WorkspaceSessionState): SessionState {
+export function sessionState({ autoSettleDisabledAt, settledAt, settledBy }: WorkspaceSessionState): SessionState {
   return { settledAt: recordTimeOrNull(settledAt), settledBy, ...(autoSettleDisabledAt !== undefined && { autoSettleDisabledAt: Date.parse(autoSettleDisabledAt) }) }
 }
 
