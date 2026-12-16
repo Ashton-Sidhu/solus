@@ -633,12 +633,13 @@ export function ThreadRowStatus(props: {
     );
   }
   const { glyph } = value;
+  const useSelectionColor = selected && !glyph.glyphOnly && !glyph.keepColorOnSelection;
   return (
     <View className="flex-row items-center gap-1">
       <SymbolView
         name={glyph.icon}
         size={13}
-        tintColorClassName={selected && !glyph.glyphOnly ? selectedThreadRowColors.iconTintClassName : glyph.iconTintClassName}
+        tintColorClassName={useSelectionColor ? selectedThreadRowColors.iconTintClassName : glyph.iconTintClassName}
         type="monochrome"
         weight="bold"
       />
@@ -646,7 +647,7 @@ export function ThreadRowStatus(props: {
         <Text
           className={cn(
             "text-xs font-t3-bold",
-            selected ? selectedThreadRowColors.foregroundClassName : glyph.className,
+            useSelectionColor ? selectedThreadRowColors.foregroundClassName : glyph.className,
           )}
         >
           {m(glyph.label)}

@@ -32,7 +32,9 @@
         ? "var(--warning)"
         : status === "finished"
           ? "var(--solus-status-complete)"
-          : "var(--primary)",
+          : status === "question"
+            ? "var(--solus-accent)"
+            : "var(--primary)",
   );
 
   const Glyph = $derived(

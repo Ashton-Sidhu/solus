@@ -9,6 +9,7 @@ import type { AppSymbolName } from "../../components/ui/AppSymbol";
 export interface StateGlyph {
   readonly label: string;
   readonly glyphOnly?: true;
+  readonly keepColorOnSelection?: true;
   readonly icon: AppSymbolName;
   readonly className: string;
   readonly iconTintClassName: string;
@@ -30,8 +31,9 @@ export const STATE_GLYPHS = {
   input: {
     label: msg("Input", { $context: "thread status, waiting for user input" }),
     icon: "questionmark.bubble",
-    className: "text-adaptive-indigo-600-300",
-    iconTintClassName: "accent-adaptive-indigo-600-300",
+    className: "text-primary",
+    iconTintClassName: "accent-primary",
+    keepColorOnSelection: true,
   },
   limited: {
     label: msg("Limited", { $context: "thread status, usage limit reached" }),
