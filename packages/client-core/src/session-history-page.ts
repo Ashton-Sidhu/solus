@@ -71,7 +71,9 @@ export async function loadSessionHistoryPage(
   const page = await read({ ...window, knownHistoryBlocks: [...offsets.keys()].slice(0, 128) })
   if (cached && (offsets.size > 0 || cached.messages.length === 0) && !page.messages.length &&
       page.historyBlocks?.every(block => block.reused) && sameHistoryManifest(cached, page)) {
-    return page.historyRevision && page.historyRevision !== cached.historyRevision ? { ...cached, historyRevision: page.historyRevision } : cached
+    const historyRevision = page.historyRevision || cached.historyRevision
+    if (historyRevision === cached.historyRevision && page.runningTurnStartedAt === cached.runningTurnStartedAt) return cached
+    return { ...cached, historyRevision, runningTurnStartedAt: page.runningTurnStartedAt }
   }
   return restoreHistoryBlocks(page, cached, offsets) ?? read(window)
 }

@@ -8,9 +8,10 @@ import { z } from 'zod'
 import type { ProviderHistoryPage, SessionLoadMessage } from '@solus/contracts/session-history'
 import type { AgentId, AgentMetadata, IpcContext, NormalizedEvent, PlanDescriptor, PluginCommandsResult, PromptOptions } from '@solus/contracts/types'
 import type { TurnSeat } from '../../seats/seat-manager'
-import { providerModelsFor } from '@solus/contracts/types'
+import { builtInModelFor, providerModelsFor } from '@solus/contracts/types'
 import { splitPromptFiles } from '@solus/contracts/injected-context'
 import { createLogger } from '../../../logger'
+import { trackAgentProcess } from '../../../host/agent-memory'
 import { resolveHomePath } from '../../../platform/paths'
 import { beginTurnCheckpoint, discardTurnCheckpoint, endTurnCheckpoint, type CheckpointTarget } from '../../../git/turn-checkpoints'
 import { indexSessionMessages } from '../../../db/session-indexer'
@@ -30,8 +31,6 @@ import { defaultSpawn, stderrSummary, stopChild, sweepLeftoverTemp, type SpawnAg
 export type { SpawnAgent } from './acp-process'
 import { AcpAgentRequests, CANCELLED_PERMISSION } from './acp-agent-requests'
 import {
-  ACP_PROTOCOL_VERSION,
-  initializeResultSchema,
   elicitationRequestSchema,
   readTextFileSchema,
   requestPermissionSchema,
@@ -51,6 +50,7 @@ import { readClientTextFile, type ClientFileAccess } from './acp-client-files'
 import { applyMode, applyModel, currentMode, currentModel, takeSessionSetting } from './acp-session-config'
 import { AcpThreadArchive } from './acp-thread-archive'
 import { AcpAgentWork, OPEN_REPLY_QUIET_MS } from './acp-agent-work'
+import { initializeAgent } from './acp-initialize'
 import { AcpBackgroundCommands, type DetachedCommandUpdate } from './acp-background-commands'
 import { AcpPrompt, AcpPromptSilentError, AcpSteerOrder } from './acp-prompt'
 import type { AcpAgent, AcpAgentLaunch, AcpTurnFailure } from './acp-agent'
@@ -149,14 +149,14 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       models,
       defaultModel,
       available: true,
-      capabilities: { planMode: true, permissions: true, transport: 'acp' },
+      capabilities: { planMode: true, permissions: true, transport: 'acp', audioInput: report.audioInput || undefined },
     }
     const offered = report.offeredModels()
     if (report.refreshError) metadata.modelsRefreshError = report.refreshError
     if (offered.length === 0) return metadata
     metadata.models = offered.map(({ id, profile }) => ({ id, label: profile.label }))
     metadata.modelProfiles = Object.fromEntries(offered.map(({ id, profile }) => [id, profile]))
-    metadata.defaultModel = offered.find(({ profile }) => profile.isDefault)?.id ?? offered[0]!.id
+    metadata.defaultModel = builtInModelFor(this.id, metadata.modelProfiles)
     metadata.modelsOffered = true
     return metadata
   }
@@ -228,6 +228,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     this.promoteToActive(handle, threadId)
     const model = request.model || this.metadataFor(request.seat).defaultModel
     this.emit('normalized', threadId, { type: 'session_init', sessionId: threadId, model, skills: [] } satisfies NormalizedEvent)
+    live.terminals?.bind(live.agentSessionId!, event => this.emit('normalized', threadId, event))
     if (request.prompt === this.agentWorkPrompt) return this.takeAgentWork(live, threadId, this.newTurn(handle, request, live), request)
     const limits = { signal: handle.abortController.signal, timeoutMs: this.startupTimeoutMs }
     await applyModel(live, request, this.agent.label, limits)
@@ -363,6 +364,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       this.closeLive(live, `${this.agent.label} stopped answering, so Solus restarted it.`)
       return 'end_turn'
     }
+    if (live.terminals) return reason
     return reason === 'end_turn' && request.persistence === 'session' ? this.holdAfterPrompt(live, turn, request, run) : reason
   }
 
@@ -454,6 +456,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       }),
       history: new TurnHistory(request.prompt),
       prompt: new AcpPrompt(live.connection, live.agentSessionId!, handle.abortController.signal, () => live.turn?.handle === handle, {
+        v2: !!live.terminals,
         inactivityMs: this.agent.promptInactivityMs,
         cancelReleaseMs: this.cancelReleaseMs,
         opensWithoutPrompt: request.prompt === this.agentWorkPrompt,
@@ -463,6 +466,10 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       releasedCommands: new Set(),
     }
     return turn
+  }
+
+  hasBackgroundTasks(threadId: string): boolean {
+    return this.live.get(threadId)?.terminals?.hasCommands ?? false
   }
 
   backgroundCommandsForWait(threadId: string): Array<{ id: string; command: string }> | undefined {
@@ -566,6 +573,8 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     if (!live) {
       sessionState?.reportStartupPhase?.(resumeId ? 'resuming' : 'starting')
       live = await this.open(request, launch, resumeId, sessionState?.sessionId, tools, toolsKey, { signal: handle.abortController.signal, timeoutMs: this.startupTimeoutMs })
+    } else {
+      trackAgentProcess(live.child, this.id, handle.sessionId)
     }
     this.clearIdle(live)
     return live
@@ -621,8 +630,9 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   private async open(request: AgentRunRequest, launch: AcpAgentLaunch, resumeId: string | null, solusSessionId: string | undefined, tools: RunToolAccess | null, toolsKey: string, limits: AcpRequestLimits): Promise<LiveSession> {
     const cwd = resolveHomePath(request.cwd)
     const live = this.spawnLive(launch, cwd, this.reports.forSeat(request.seat))
+    trackAgentProcess(live.child, this.id, request.persistence === 'session' ? solusSessionId : undefined)
     try {
-      const initialize = await this.handshake(live, launch, limits)
+      const initialize = await initializeAgent(this.agent, live, launch, limits)
       const mcpServers: JsonValue[] = tools && (this.agent.acceptsHttpMcp?.(initialize.parsed) ?? initialize.parsed.agentCapabilities?.mcpCapabilities?.http === true)
         ? [{ type: 'http', name: this.agent.mcpServerName, url: tools.url, headers: [{ name: 'Authorization', value: tools.authorization }] }]
         : []
@@ -671,7 +681,8 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
         log.warn('acp_runtime_failed', { provider: this.id, threadId: live.threadId })
         this.closeLive(live, `${this.agent.label} lost its local agent. Send a message to continue in a new agent process.`)
       },
-      onClose: () => {
+      onClose: (error) => {
+        if (live.terminals) live.turn?.prompt.disconnected(error)
         disconnected?.abort()
         this.onClosed(live)
       },
@@ -679,23 +690,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     child.once('error', (error) => live.connection.close(`The ${this.agent.label} agent could not start: ${error.message}`))
     child.once('exit', (code, signal) => live.connection.close(`The ${this.agent.label} agent exited (${signal ?? `code ${code}`}).${stderrSummary(live.connection.recentStderr)}`))
     return live
-  }
-
-  private async handshake(live: LiveSession, launch: AcpAgentLaunch, limits: AcpRequestLimits = {}): Promise<{ raw: JsonValue | undefined; parsed: AcpInitializeResult }> {
-    const raw = await live.connection.request('initialize', {
-      protocolVersion: ACP_PROTOCOL_VERSION,
-      clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false, elicitation: { form: {} } },
-      clientInfo: { name: 'solus', title: 'Solus', version: '1.0.0' },
-    }, limits)
-    const parsed = initializeResultSchema.parse(raw)
-    const refusal = this.agent.refusesRuntime?.(parsed)
-    if (refusal) throw new Error(refusal)
-    live.steersWithPrompt = this.agent.steersWithPrompt(parsed)
-    live.promptCapabilities = parsed.agentCapabilities?.promptCapabilities
-    if (launch.authMethod && parsed.authMethods?.some((method) => method.id === launch.authMethod)) {
-      await live.connection.request('authenticate', { methodId: launch.authMethod }, limits)
-    }
-    return { raw, parsed }
   }
 
   private async newSession(live: LiveSession, initializeResult: JsonValue | undefined, cwd: string, mcpServers: JsonValue[], systemPrompt: string | undefined, limits: AcpRequestLimits = {}): Promise<string> {
@@ -761,7 +755,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     const timer = setTimeout(() => live.connection.close(`${this.agent.label} did not report its models within ${REFRESH_TIMEOUT_MS / 1000} seconds.`), REFRESH_TIMEOUT_MS)
     timer.unref?.()
     try {
-      const initialize = await this.handshake(live, launch)
+      const initialize = await initializeAgent(this.agent, live, launch)
       agentSessionId = await this.newSession(live, initialize.raw, cwd, [], undefined)
       log.info('acp_models_refreshed', { provider: this.id, models: report.offeredModels().length })
     } catch (error) {
@@ -783,7 +777,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   private takeSetup(live: LiveSession, setup: AcpSessionSetupResult): void {
     live.configOptions = setup.configOptions ?? []
     live.modes = setup.modes ?? null
-    if (live.report.keepModels(modelsOffered(setup))) this.emit('models-reported')
+    if (live.report.keepModels(modelsOffered(setup), live.promptCapabilities?.audio === true)) this.emit('models-reported')
   }
 
   private emitChildEvent(turn: ActiveTurn, threadId: string, event: NormalizedEvent): void {
@@ -796,11 +790,21 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     this.emit('normalized', threadId, event)
   }
 
+  private takeTerminalState(live: LiveSession, { sessionId, update }: z.infer<typeof sessionNotificationSchema>): boolean {
+    if (update.sessionUpdate !== 'state_update' && update.sessionUpdate !== 'terminal_update') return false
+    const event = live.terminals?.receive(sessionId, update)
+    if (event?.sessionUpdate === 'state_update') live.turn?.prompt.state(event.state, event.stopReason)
+    if (event && !live.turn && !live.terminals?.pending) this.armIdle(live)
+    return true
+  }
+
   private onNotification(live: LiveSession, method: string, params: JsonValue | undefined): void {
     if (method !== 'session/update') return
     const notification = sessionNotificationSchema.safeParse(params)
-    const update = notification.success ? sessionUpdateSchema.safeParse(notification.data.update) : null
-    if (!notification.success || !update?.success) return
+    if (!notification.success) return
+    if (live.terminals && this.takeTerminalState(live, notification.data)) return
+    const update = sessionUpdateSchema.safeParse(notification.data.update)
+    if (!update.success) return
     if (takeSessionSetting(live, update.data)) return
     const turn = live.turn
     const threadId = live.threadId
@@ -903,6 +907,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
 
   private onClosed(live: LiveSession): void {
     this.clearIdle(live)
+    live.terminals?.close()
     live.commands.changed()
     if (live.threadId && this.live.get(live.threadId) === live) this.live.delete(live.threadId)
     if (live.threadId) {
@@ -919,7 +924,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   private armIdle(live: LiveSession): void {
     this.clearIdle(live)
     live.idleTimer = setTimeout(() => {
-      if (!live.turn && live.daemons.size === 0 && !live.commands.hasDetached) this.closeLive(live)
+      if (!live.turn && live.daemons.size === 0 && !live.commands.hasDetached && !live.terminals?.pending) this.closeLive(live)
     }, this.idleCloseMs)
     live.idleTimer.unref?.()
   }

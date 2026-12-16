@@ -37,7 +37,7 @@ export async function applyMode(live: LiveSession, request: AgentRunRequest, lim
   if (option) {
     const wanted = wantedMode(request, valuesOf(option))
     if (!wanted || option.currentValue === wanted) return
-    await live.connection.request('session/set_config_option', { sessionId: live.agentSessionId, configId: option.id, value: wanted }, limits)
+    await live.connection.request('session/set_config_option', { sessionId: live.agentSessionId, configId: option.id, ...(live.terminals && { type: 'id' }), value: wanted }, limits)
     option.currentValue = wanted
     return
   }
@@ -56,7 +56,9 @@ export async function applyModel(live: LiveSession, request: AgentRunRequest, la
   }
   const newModel = request.model && modelOption?.currentValue !== request.model ? request.model : null
   if (newModel) {
-    await live.connection.request('session/set_model', { sessionId: live.agentSessionId, modelId: newModel }, limits)
+    if (live.terminals && modelOption) {
+      await live.connection.request('session/set_config_option', { sessionId: live.agentSessionId, configId: modelOption.id, type: 'id', value: newModel }, limits)
+    } else if (!live.terminals) await live.connection.request('session/set_model', { sessionId: live.agentSessionId, modelId: newModel }, limits)
     if (modelOption) modelOption.currentValue = newModel
   }
   const thinking = live.configOptions.find((option) => option.category === 'thought_level')
@@ -64,7 +66,7 @@ export async function applyModel(live: LiveSession, request: AgentRunRequest, la
   if (!thinking || !effort || (newModel === null && thinking.currentValue === effort)) return
   const offered = (request.model ? live.report.reasoningLevelsOf(request.model) : undefined) ?? valuesOf(thinking)
   if (!offered.includes(effort)) return
-  await live.connection.request('session/set_config_option', { sessionId: live.agentSessionId, configId: thinking.id, value: effort }, limits)
+  await live.connection.request('session/set_config_option', { sessionId: live.agentSessionId, configId: thinking.id, ...(live.terminals && { type: 'id' }), value: effort }, limits)
   thinking.currentValue = effort
 }
 

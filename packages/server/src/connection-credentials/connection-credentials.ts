@@ -131,6 +131,7 @@ export function readHostCredential<T>(provider: VaultProvider, schema: z.ZodType
 }
 
 export interface VaultDeps {
+  onMcpRemoved?: (integrationId: string, personKey: string) => void
   reads?: Pick<AccountReads, 'cloud'>
   secrets?: SecretStore
   now?: () => number
@@ -172,6 +173,7 @@ export class ConnectionCredentials {
       return
     }
     if (!hasMcpCredentials(personKey)) return null
+    this.deps.onMcpRemoved?.(ref.integrationId, personKey)
     this.forget(personKey, ref)
     const key = mcpHostKey(ref.integrationId, personKey)
     const token = this.loadHost(key, oauthTokenSchema)
@@ -184,6 +186,7 @@ export class ConnectionCredentials {
       try {
         const token = this.loadHost(mcpHostKey(integrationId, fromKey), oauthTokenSchema)
         if (token && !this.loadHost(mcpHostKey(integrationId, toKey), oauthTokenSchema)) this.saveHost(mcpHostKey(integrationId, toKey), token)
+        this.deps.onMcpRemoved?.(integrationId, fromKey)
         this.removeHost(mcpHostKey(integrationId, fromKey))
         const values = this.loadHost(envHostKey(integrationId, fromKey), envValuesSchema)
         if (values && !this.loadHost(envHostKey(integrationId, toKey), envValuesSchema)) this.saveHost(envHostKey(integrationId, toKey), values)
@@ -212,6 +215,7 @@ export class ConnectionCredentials {
   forgetPerson(personKey: string, integrationIds: string[]): void {
     for (const key of Object.values(PROVIDER_HOST_KEYS)) this.removeHost(key)
     for (const integrationId of integrationIds) {
+      this.deps.onMcpRemoved?.(integrationId, personKey)
       this.removeHost(mcpHostKey(integrationId, personKey))
       this.removeHost(envHostKey(integrationId, personKey))
     }
@@ -285,6 +289,11 @@ export class ConnectionCredentials {
     throw new Error('Your account connection is unavailable. Open Connections on the account website.')
   }
 
+
+  readHostMcp(integrationId: string, personKey: string): OAuthToken | null {
+    if (!hasMcpCredentials(personKey) || credentialLocationOf(personKey).kind === 'none') return null
+    return this.loadHost(mcpHostKey(integrationId, personKey), oauthTokenSchema)
+  }
 
   private async readMcp(personKey: string | null, ref: McpCredentialRef): Promise<McpCredential | null> {
     if (!hasMcpCredentials(personKey)) return null

@@ -174,7 +174,7 @@
     {
       id: "voice",
       label: "Voice",
-      description: "Dictation, custom dictionary, and the voice model.",
+      description: "Raw audio, dictation, custom dictionary, and the voice model.",
       icon: MicrophoneIcon,
       group: "Preferences",
     },
@@ -329,6 +329,9 @@
     organization: organizationSearch,
     policy: policySearch,
     voice: [
+      "raw audio",
+      "microphone",
+      "recording",
       "dictation",
       "dictionary",
       "custom words",

@@ -1,3 +1,4 @@
+import type { ComposerMediaSource } from "../../lib/composerMediaLibrary";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 import { File } from "expo-file-system";
@@ -10,7 +11,7 @@ import type { ConversationStore } from "@solus-mobile/features/conversation/conv
 import type { PickedFile } from "@solus-mobile/features/conversation/lib/attachments";
 import { composerDelivery, type FollowUpAction } from "@solus-mobile/features/composer/composer-send";
 import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
-import { followUpBehaviorPreference } from "@solus-mobile/features/preferences/device-preference-fields";
+import { followUpBehaviorPreference, rawAudioPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { pickComposerFiles } from "@solus-mobile/features/threads/composer-attachment-pickers";
 import { parseSideChatCommand } from "@solus-mobile/lib/shared/composerTrigger";
 import { imageMimeType } from "@solus-mobile/lib/shared/image";
@@ -30,6 +31,8 @@ import { solus } from "../../runtime";
 import { incomingShareImports } from "../sharing/IncomingShareProvider";
 import {
   getComposerDraftSnapshot,
+  appendComposerDraftAttachments,
+  scheduleUnusedComposerAttachmentCleanup,
   hasComposerDraftOperations,
   isComposerContextImporting,
   clearComposerDraftContent,
@@ -92,6 +95,7 @@ export function useSessionComposer(input: {
   const { controller } = store;
   const navigation = useNavigation();
   const replyDestination = useReplyDestination();
+  const rawAudio = useDevicePreference(solus.devicePreferences, rawAudioPreference) ?? false;
   const followUpBehavior = useDevicePreference(solus.devicePreferences, followUpBehaviorPreference) ?? "queue";
   const threadKey = scopedThreadKey(hostId, sessionId);
   const edit = useQueuedRunEdit(threadKey);
@@ -125,6 +129,24 @@ export function useSessionComposer(input: {
         ? keptQueuedEditAttachments(live, draft.context).length + live.uploads.length
         : meta.attachments.length + meta.uploading + meta.failedAttachments.length) +
         draft.attachments.length;
+    };
+
+    const attachRecording = async (uri: string, signal: AbortSignal) => {
+      const current = () => !signal.aborted && connectionScope === hostReadScope(hostId) &&
+        composerKey === currentDraftKey() && controller.mayDrive && controller.mayAttachAudio;
+      if (!current()) throw new Error(m(msg("This draft is no longer available.")));
+      const names = new Set(getComposerDraftSnapshot(composerKey).attachments.map((item) => item.name));
+      let name = "Voice.m4a";
+      for (let n = 2; names.has(name); n++) name = `Voice ${n}.m4a`;
+      const attachment = await createComposerFileAttachment({
+        uri, name, mimeType: "audio/mp4", sizeBytes: null, maxBytes: MAX_ATTACHMENT_UPLOAD_BYTES,
+      });
+      if (!current() || existingMediaCount() >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+        scheduleUnusedComposerAttachmentCleanup([attachment]);
+        if (!current()) throw new Error(m(msg("This draft is no longer available.")));
+        throw new Error(m(msg("You can attach up to {max} files per message.", { max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS })));
+      }
+      appendComposerDraftAttachments(composerKey, [attachment]);
     };
 
     const pickInto = async (
@@ -386,6 +408,7 @@ export function useSessionComposer(input: {
       edit,
       followUpBehavior,
       offersSideChat,
+      attachRecording: rawAudio && attachUpload ? attachRecording : undefined,
       send,
       changeDraftText(value: string) {
         setComposerDraftText(currentDraftKey(), value);
@@ -396,18 +419,19 @@ export function useSessionComposer(input: {
       removeEditAttachment(attachmentId: string) {
         removeQueuedRunEditAttachment(threadKey, attachmentId);
       },
-      pickMedia: (onImagesSelected: (uris: readonly string[]) => void, onPreviewReady?: () => void) =>
+      pickMedia: (source: ComposerMediaSource, onImagesSelected: (uris: readonly string[]) => void, onPreviewReady?: () => void) =>
         pickInto(async (isCurrent) => {
           const result = await pickComposerMedia({
+            source,
             existingCount: existingMediaCount(),
             maxVideoBytes: MAX_VIDEO_UPLOAD_BYTES,
             acceptSelection: isCurrent,
             onImagesSelected,
           });
           return { files: await takeComposerMedia(result.attachments, isCurrent), error: result.error };
-        }, "Could not attach photo or video", onPreviewReady),
+        }, source === "camera" ? m(msg("Could not attach photo")) : "Could not attach photo or video", onPreviewReady),
       async pickFiles() {
-        await pickInto(async () => ({ files: await pickComposerFiles() }), "Could not attach file");
+        await pickInto(async () => ({ files: await pickComposerFiles("chat") }), "Could not attach file");
       },
       pasteImages: (uris: ReadonlyArray<string>, onPreviewReady: () => void) => pickInto(async (isCurrent) => {
         const result = await convertPastedMediaToAttachments({
@@ -424,7 +448,7 @@ export function useSessionComposer(input: {
         void controller.retryAttachment(id);
       },
       removeAttachment(id: string) {
-        if (editKey) {
+        if (editKey && !getComposerDraftSnapshot(composerKey).attachments.some((attachment) => attachment.id === id)) {
           changeQueuedEditUploads(editKey.threadKey, editKey.runId, (uploads) => uploads.filter((file) => file.id !== id));
           return;
         }
@@ -434,7 +458,7 @@ export function useSessionComposer(input: {
     };
   }, [
     store, controller, hostId, sessionId, inputKey, showingDraft, shareFlowKey, threadKey, edit, composerKey,
-    connectionScope, offersSideChat, attachUpload, followUpBehavior, navigation, replyDestination,
+    connectionScope, offersSideChat, attachUpload, rawAudio, followUpBehavior, navigation, replyDestination,
   ]);
 }
 

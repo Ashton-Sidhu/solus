@@ -3,6 +3,7 @@
   import TaskIcon from "../ui/TaskIcon.svelte";
   import UnreadDot from "./UnreadDot.svelte";
   import {
+    AlarmClockOff,
     Archive as ArchiveIcon,
     AppWindow as WindowIcon,
     ArchiveRestore as ArchiveRestoreIcon,
@@ -64,6 +65,7 @@
       done?: boolean;
       onToggleDone?: () => void;
       onSnooze?: (until?: number) => void;
+      onDismissReminder?: () => void;
       onWake?: () => void;
       onArchive?: () => void;
       onUnarchive?: () => void;
@@ -401,6 +403,16 @@
       <ContextMenu.Item onSelect={markUnread}>
         <UnreadDot size={14} />
         Mark Unread
+      </ContextMenu.Item>
+    {/if}
+    {#if canDrive && rowActions?.onDismissReminder}
+      <ContextMenu.Item onSelect={() => {
+        const dismiss = rowActions?.onDismissReminder;
+        onClose();
+        dismiss?.();
+      }}>
+        <AlarmClockOff />
+        Dismiss reminder
       </ContextMenu.Item>
     {/if}
     {#if canDrive && rowActions?.onSnooze}

@@ -86,6 +86,7 @@ import { deleteProjectAgentTool, listProjectsAgentTool, readProjectAgentTool } f
 import { checkoutStatusAgentTool, moveCheckoutAgentTool } from './worktree-tools'
 import { pullRequestTools } from './pull-request-tools'
 import { pullRequestGuideTools } from './pull-request-guide-tools'
+import { pullRequestArtifactTools } from './pull-request-artifact-tools'
 import { watchPullRequestAgentTool } from './pull-request-watch-tool'
 import { organizeSessionAgentTool } from './session-organize-tool'
 import { backgroundWaitAgentTool } from './background-wait-tool'
@@ -223,6 +224,7 @@ export const solusToolbox = {
     watchPullRequest: watchPullRequestAgentTool,
     ...pullRequestTools,
     ...pullRequestGuideTools,
+    ...pullRequestArtifactTools,
     unlink: unlinkAgentTool,
     listLinks: listLinksAgentTool,
     link: linkAgentTool,

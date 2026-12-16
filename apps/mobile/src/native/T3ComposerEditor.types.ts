@@ -83,5 +83,8 @@ export interface ComposerEditorProps {
   readonly enterBehavior?: ComposerEnterBehavior;
   readonly submitTitle?: string;
   readonly alternateSubmitTitle?: string;
+  readonly editMode?: "" | "history" | "list";
+  readonly onEffortStep?: (step: -1 | 1) => void;
+  readonly onEditCommand?: (command: "undo" | "redo" | "indent" | "outdent") => void;
   readonly onSubmit?: (alternate: boolean) => void;
 }

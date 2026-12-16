@@ -1,7 +1,6 @@
 <script lang="ts">
   import {
     Download as DownloadIcon,
-    ExternalLink as ExternalLinkIcon,
     Maximize as MaximizeIcon,
     Minimize as MinimizeIcon,
     Pause as PauseIcon,
@@ -313,7 +312,7 @@
   async function download() {
     if (!currentSrc) return;
     try {
-      await downloadVideo(currentSrc);
+      await downloadVideo(currentSrc, label);
     } catch {
       showFlash("Download failed");
     }
@@ -392,14 +391,11 @@
           <Button
             size="sm"
             variant="ghost"
-            href={src}
-            target="_blank"
-            rel="noopener noreferrer"
-            download={label || undefined}
+            onclick={() => void download()}
             class="pointer-coarse:tap-area "
           >
-            <ExternalLinkIcon aria-hidden="true" />
-            Open
+            <DownloadIcon aria-hidden="true" />
+            Download
           </Button>
         {/if}
       </span>

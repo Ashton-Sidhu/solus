@@ -214,12 +214,18 @@ Rules for both:
 
 | Field | Meaning |
 | --- | --- |
+| `optional` | Set to `true` to let the person leave this entry blank. Entries are required by default. |
 | `item` (optional) | The name of the item that the agent expects, for example "Stripe". The card selects it if it exists. |
 | `delivery` | `ref` (default) and `file` stay. New: `app`, which binds the chosen item to an app secret (§7.2). |
 | `app`, `appSecret` | With `delivery: "app"` only: the app and the declared secret name. |
 
 The card:
 
+- The card marks optional entries. Save needs at least one value or selected
+  item. A blank optional entry sends only `{ skip: true }` in its position.
+  The host checks that the entry was optional and omits it from the result.
+  It creates no reference, file, binding, or vault item for that entry.
+  An explicit decline still sends `null`. The person can decline all entries.
 - For each entry, the person picks a saved item, a 1Password item when
   1Password is connected, or types a value. A typed value has "Save to vault"
   with a name.

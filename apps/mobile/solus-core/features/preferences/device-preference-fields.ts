@@ -51,6 +51,8 @@ export const hostLoadDismissalsPreference: DevicePreferenceField<readonly HostLo
   schema: z.unknown().transform(readHostLoadDismissals),
 }
 
+export const resizeImageAttachmentsPreference: DevicePreferenceField<boolean> = { key: 'resizeImageAttachments', schema: z.boolean() }
+
 export const composerEnterBehaviorPreference: DevicePreferenceField<'send' | 'newline'> = {
   key: 'composerEnterBehavior',
   schema: z.enum(['send', 'newline']),
@@ -62,6 +64,8 @@ export const followUpBehaviorPreference: DevicePreferenceField<'queue' | 'steer'
 }
 
 export const languagePreference: DevicePreferenceField<string> = { key: 'language', schema: z.string() }
+
+export const rawAudioPreference: DevicePreferenceField<boolean> = { key: 'rawAudio', schema: z.boolean() }
 
 const microphoneKind = z.enum(['wired', 'bluetooth', 'builtIn', 'carPlay'])
 const microphoneEntry = z.union([

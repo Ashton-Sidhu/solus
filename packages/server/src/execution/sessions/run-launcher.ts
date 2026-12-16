@@ -178,6 +178,7 @@ export class RunLauncher {
     if (skillRequest(request.options)) return null
     if (!this.rt.sharesRunSeat(request.sessionId, request.actor)) return null
     const backend = this.rt.backendFor(session.backendId)
+    const targetTurn = request.automationId ? this.rt.turns.stoppable(request.sessionId) : undefined
     if (goalTurn && !await this.hasActiveNativeGoal(backend, agentSessionId, request)) return null
     const activeMode = session.runInput?.permissionMode
     if (activeMode) enforce(hostPolicies().forWork(await organizationOfSession(session.sessionId)).runDenial({ mode: activeMode, provider: session.backendId }))
@@ -189,7 +190,13 @@ export class RunLauncher {
     if (goalTurn && (this.rt.turns.stoppable(request.sessionId) !== goalTurn || goalTurn.wasStopped || goalTurn.isSettled
       || this.rt.activeSessions.get(request.sessionId) !== session || session.status !== 'running' || session.agentSessionId !== agentSessionId
       || !this.rt.sharesRunSeat(request.sessionId, request.actor))) return null
-    const handle = await backend.steerSession(agentSessionId, input)
+    if (request.automationId) {
+      if (!targetTurn || targetTurn.phase.phase !== 'running' || targetTurn.wasStopped || targetTurn.isParked
+        || targetTurn !== this.rt.turns.stoppable(request.sessionId)
+        || this.rt.activeSessions.get(request.sessionId) !== session || session.agentSessionId !== agentSessionId
+        || !this.rt.scheduler.canSteerAutomation(request, session)) return null
+    }
+    const handle = await backend.steerSession(agentSessionId, request.automationId ? { ...input, requireReady: true } : input)
     if (!handle) return null
     if (request.reportExchangeIds?.length) this.rt.orchestration?.reportsAccepted(request.reportExchangeIds)
     const steeredIds = request.exchangeIds?.splice(0) ?? []

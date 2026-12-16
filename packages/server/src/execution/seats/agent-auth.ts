@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import type { AgentAuthFinishedEvent, AgentAuthMcpTarget, AgentAuthStartResult, AgentAuthTarget } from '@solus/contracts/agent-auth'
 import type { Seat } from '@solus/contracts/seats'
 import { launchProcess, type LaunchedProcess } from '../../cli-env'
+import { mcpStartup } from '../../integrations/mcp-startup'
 import { createLogger } from '../../logger'
 import { resolveHomePath } from '../../platform/paths'
 import { claudeSeatOf } from '../agents/claude/claude-backend'
@@ -20,6 +21,7 @@ const MCP_STATUS_POLL_MS = 2_000
 const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
 
 interface Flow {
+  connected?: () => void
   seat: Seat
   submit(value: string): Promise<void>
   cancel(): void
@@ -50,11 +52,17 @@ export class AgentAuthFlows {
   start(seat: Seat, target: AgentAuthTarget): Promise<AgentAuthStartResult> {
     for (const [flowId, flow] of this.flows) if (seatKey(flow.seat) === seatKey(seat)) this.finish(flowId, false, 'Sign-in was replaced by a new one.')
     if (target.kind === 'claude-design') return this.startDesign(seat)
-    switch (target.provider) {
-      case 'claude-code': return this.startClaudeMcp(seat, target)
-      case 'codex': return this.startCodexMcp(seat, target)
-      case 'antigravity': return Promise.reject(new Error('Google Antigravity signs in to its MCP servers on its own.'))
-    }
+    if (target.provider === 'antigravity') return Promise.reject(new Error('Google Antigravity signs in to its MCP servers on its own.'))
+    const run = mcpStartup.run(seatKey(seat), target.provider, resolveHomePath(target.cwd))
+    const started = target.provider === 'codex' ? this.startCodexMcp(seat, target) : this.startClaudeMcp(seat, target)
+    return started.then(result => {
+      if (result.state === 'signed-in') run.report(target.server, 'ready')
+      if (result.state === 'waiting') {
+        const flow = this.flows.get(result.flowId)
+        if (flow) flow.connected = () => run.report(target.server, 'ready')
+      }
+      return result
+    })
   }
 
   async submit(seat: Seat, flowId: string, value: string): Promise<void> {
@@ -310,6 +318,7 @@ export class AgentAuthFlows {
     if (!flow) return
     this.flows.delete(flowId)
     flow.cancel()
+    if (ok) flow.connected?.()
     log.info('agent_auth_finished', { flowId, ok })
     for (const listener of this.listeners) listener({ seat: flow.seat, flowId, ok, message })
   }

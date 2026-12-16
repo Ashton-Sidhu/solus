@@ -3,7 +3,7 @@ import { z } from 'zod'
 import {
   NOTIFICATION_COUNT_CAP, NOTIFICATION_EVENTS_KEPT, NOTIFICATION_PAGE_MAX, solusNotificationSchema, subjectEventSchema,
 } from '../notifications'
-import { sessionExecutionPhaseSchema, sessionTurnOutcomeSchema } from '../session-execution'
+import { delegatedRequestSchema, sessionExecutionPhaseSchema, sessionTurnOutcomeSchema } from '../session-execution'
 import { resourceRoleSchema, shareRoleSchema } from '../sharing'
 import { sessionPlaceSchema, sessionStarterSchema } from '../session-starter'
 import { sessionAttachedFolderSchema } from '../projects'
@@ -234,7 +234,7 @@ export const workspaceSessionExecutionSchema = z.object({
   hasPendingQuestion: z.literal(true).optional(),
   needsUserAction: z.literal(true).optional(),
   awaitingApproval: z.literal(true).optional(),
-  delegatedRequest: z.enum(['question', 'permission', 'plan']).optional(),
+  delegatedRequest: delegatedRequestSchema.optional(),
 }).meta({ description: 'The turn that runs now and the last turn that ended.' })
 export type WorkspaceSessionExecution = z.infer<typeof workspaceSessionExecutionSchema>
 

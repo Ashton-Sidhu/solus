@@ -1,10 +1,11 @@
-import type { AgentMetadata, AgentTarget } from '@solus/contracts/types'
+import type { AgentMetadata, AgentTarget, ModelProfiles } from '@solus/contracts/types'
 import { MODEL_PROFILES } from '@solus/contracts/types'
 
-export function agentTargetFromMetadata(metadata: AgentMetadata): AgentTarget {
-  const profiles = MODEL_PROFILES[metadata.id] ?? {}
+export function agentTargetFromMetadata(metadata: AgentMetadata, catalog: ModelProfiles = MODEL_PROFILES): AgentTarget {
+  const profiles = catalog[metadata.id] ?? {}
   return {
     provider: metadata.id,
+    ...(metadata.modelsRefreshError && { modelsRefreshError: metadata.modelsRefreshError }),
     label: metadata.label,
     available: metadata.available !== false,
     unavailableReason: metadata.unavailableReason,

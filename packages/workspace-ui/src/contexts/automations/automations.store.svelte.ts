@@ -1,3 +1,4 @@
+import { untrack } from 'svelte'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import type { Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationsChangedEvent, AutomationTrigger } from '@solus/contracts/types'
 import { serverConnections } from '@solus/client-core/server-connections'
@@ -213,13 +214,12 @@ export class AutomationsStore {
     if (event.kind === 'run-started' || event.kind === 'run-updated' || event.kind === 'run-finished') {
       this.applyRecentRun(event.run)
       const existing = this.runs.get(event.automation.id)
-      if (!existing) return
-      this.runs.set(event.automation.id, upsertById(existing, event.run, 'start'))
+      if (existing) this.runs.set(event.automation.id, upsertById(existing, event.run, 'start'))
     }
   }
 
-  private applyRecentRun({ id, automationId, startedAt, finishedAt, status }: AutomationRun): void {
-    const point: AutomationRunPoint = { id, automationId, startedAt, finishedAt, status }
+  private applyRecentRun({ id, automationId, startedAt, finishedAt, status, queued }: AutomationRun): void {
+    const point: AutomationRunPoint = { id, automationId, startedAt, finishedAt, status, queued }
     const existing = this.recentRuns.get(automationId) ?? []
     const i = existing.findIndex((r) => r.id === id)
     const next = i === -1 ? [point, ...existing].slice(0, RUN_GRAPH_WINDOW) : existing.with(i, point)
@@ -234,7 +234,9 @@ export class AutomationsStore {
     enabled = true,
     executionPreferences: ExecutionPreferences = this.executionPreferences(),
   ): Promise<Automation> {
-    if ((await serverConnections.capabilitiesFor(serverId)).automations !== true) {
+    const capabilities = await serverConnections.capabilitiesFor(serverId)
+    if (action.targetSessionId && !capabilities.automationTargets) throw new Error('Update this host to target a session.')
+    if (capabilities.automations !== true) {
       throw new Error('Automations are not supported on this host')
     }
     const created = await serverConnections.apiFor(serverId).automationCreate(name, action, enabled, trigger, executionPreferences)
@@ -255,6 +257,11 @@ export class AutomationsStore {
     id: string,
     patch: { archived?: boolean; name?: string; enabled?: boolean; favorite?: boolean; action?: Partial<AutomationAction>; trigger?: AutomationTrigger },
   ): Promise<void> {
+    if (patch.action?.targetSessionId || this.get(id)?.action.targetSessionId) {
+      const serverId = this.hostFor(id)
+      if (!serverId || !(await serverConnections.capabilitiesFor(serverId)).automationTargets) throw new Error('Update this host to target a session.')
+      if (serverId !== this.hostFor(id)) throw new Error('The automation host changed. Reload the automation.')
+    }
     const edits = patch.action !== undefined || patch.trigger !== undefined
     const updated = await this.apiForAutomation(id).automationUpdate(id, edits ? { ...patch, executionPreferences: this.executionPreferences() } : patch)
     if (updated) this.upsert(updated)
@@ -314,12 +321,24 @@ export class AutomationsStore {
   }
 
   async refreshOne(id: string): Promise<void> {
+    const revision = this.revisions.get(id)
     const fresh = await this.apiForAutomation(id).automationRead(id)
-    if (fresh) this.upsert(fresh)
+    if (fresh && revision === this.revisions.get(id)) this.upsert(fresh)
   }
 
   async loadRuns(id: string): Promise<void> {
-    this.runs.set(id, await this.apiForAutomation(id).automationListRuns(id))
+    const host = this.hostFor(id)
+    const previous = untrack(() => this.runs.get(id))
+    if (!previous) this.runs.set(id, [])
+    const runs = await this.apiForAutomation(id).automationListRuns(id)
+    if (this.hostFor(id) !== host) return
+    const current = this.runs.get(id)
+    if (current?.length && current !== previous) {
+      const loaded = new Set(previous)
+      const updated = current.filter(run => !loaded.has(run))
+      const changedIds = new Set(updated.map(run => run.id))
+      this.runs.set(id, [...updated, ...runs.filter(run => !changedIds.has(run.id))])
+    } else this.runs.set(id, runs)
   }
 }
 

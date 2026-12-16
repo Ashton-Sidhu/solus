@@ -11,6 +11,7 @@ import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { automationScheduleText } from "../../settings/automations/automation-settings";
 import { InlineHtmlRender } from "../HtmlRenderWebView";
 import { ArtifactRow } from "./ArtifactRow";
+import { PublishWorkAction } from "./PublishWorkAction";
 import { useFeedRowScope } from "./feed-row-scope";
 import type { MessageRowEnvironment } from "./message-environment";
 
@@ -28,6 +29,7 @@ export function DocumentCard({ item, env }: { item: DocumentItem; env: MessageRo
   );
   const markdown = work.data?.content ?? item.content;
   const type = work.data?.type ?? item.workType;
+  const title = work.data?.title || item.title;
   return (
     <View>
       <Pressable
@@ -39,7 +41,7 @@ export function DocumentCard({ item, env }: { item: DocumentItem; env: MessageRo
         <SymbolView name="doc.text" size={18} tintColor={env.iconSubtleColor} />
         <View className="min-w-0 flex-1 gap-1">
           <AppText numberOfLines={2} className="font-t3-medium text-sm">
-            {work.data?.title || item.title}
+            {title}
           </AppText>
           <AppText className="text-xs text-foreground-muted">
             {type === "slides" ? "Slides" : type === "artifact" ? "Artifact" : "Document"}
@@ -71,6 +73,7 @@ export function DocumentCard({ item, env }: { item: DocumentItem; env: MessageRo
               <AppText>Retry</AppText>
             </Pressable>
           )}
+          <PublishWorkAction workId={item.workId} workType={type} title={title} />
         </View>
       )}
     </View>

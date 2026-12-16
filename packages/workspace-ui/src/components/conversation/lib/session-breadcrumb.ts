@@ -55,6 +55,7 @@ export function breadcrumbLeafLabels(
 
 export function statusColor(status: SidebarStatus): string | null {
   switch (status) {
+    case 'action':
     case 'question':
     case 'approval':
       return 'var(--solus-status-permission)'
@@ -79,7 +80,8 @@ export interface StatusNote {
 }
 
 const STATUS_TEXT = new Map<SidebarStatus, string>([
-  ['question', 'Needs you'],
+  ['question', 'Input'],
+  ['action', 'Needs you'],
   ['approval', 'Needs approval'],
   ['plan', 'Plan ready'],
   ['error', 'Failed'],

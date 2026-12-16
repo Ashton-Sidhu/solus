@@ -7,6 +7,15 @@ export function htmlBlockFileName(html: string): string {
 
 export { fenceLanguage, fenceRenderMode, isHtmlFence, type FenceRenderMode } from "@solus/document-model/fences";
 
+const SOURCE_TAIL_CHARS = 1600
+
+export function sourceTail(text: string): string {
+  if (text.length <= SOURCE_TAIL_CHARS) return text
+  const tail = text.slice(-SOURCE_TAIL_CHARS)
+  const lineStart = tail.indexOf("\n")
+  return lineStart < 0 ? tail : tail.slice(lineStart + 1)
+}
+
 export function fenceIsSettled(raw: string | undefined): boolean {
   if (!raw) return false;
   const open = /^[ \t]{0,3}(`{3,}|~{3,})/.exec(raw);

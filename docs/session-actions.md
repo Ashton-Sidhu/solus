@@ -4,7 +4,11 @@ On desktop and web, press `Cmd+K` or `Ctrl+K` while a conversation has focus. Th
 
 Use **Snooze session** to choose a preset or set a date and time. You can also search for a preset, such as **Snooze tomorrow**. Use **Wake session now** to end a snooze. **Complete session** marks the session as completed. Use **Reopen session** to make it active again. **Archive session** removes it from your list. Open an archived conversation from session search and use **Restore session** to return it to your list. Pin and archive actions apply to your own list.
 
+When a snooze expires, the blue alarm shows **Woke**. Open its menu and choose **Dismiss reminder** to clear the reminder without opening the session. Choose a snooze time to set a new reminder. On mobile, tap **Woke** or choose **Dismiss reminder** in the session menu.
+
 On mobile, use the session list menu for pin, snooze, wake, settle, un-settle, and archive. An open completed session also shows **Reopen** in the pill above the composer. Use the Archive screen to restore an archived session.
+
+To find an archived session, open **Settings → Sessions → Show archive** on desktop or web, or **Settings → Archive** on mobile. Search by session title, project name, folder path, or host name. On desktop and web, press `Escape` in the search field to clear it. Select **Restore** to return a session to your list.
 
 When you complete the session you are reading, Solus opens the next active session in the list. At the end of the list, Solus goes back to the first active session. If you complete a different session, the current conversation stays open.
 
@@ -96,6 +100,8 @@ has no diff.
 On desktop and web, open the session menu. Choose **Issues** → **Link issue…** or **Pull Requests** → **Link pull request…**. You can also open these menus from the corresponding sidebar badges. Search and select a result. Press `Escape` to cancel.
 
 On mobile, tap **+** in **Linked pull requests**. The picker shows open pull requests for the session repository. On all clients, you can search by title, enter a number such as `#123` for a known repository, or paste a GitHub pull request URL from any repository. The picker omits pull requests you already linked.
+
+When you collapse **Working**, the heading shows the session count. Other collapsed groups show the most urgent hidden session status. Questions, approvals, plan reviews, and tasks that need you come first. Rate limits, failures, reminders, and unread results take priority over running work. Expand the group to see each session. A group with no status keeps its count.
 
 The pull request icon in a project folder or section heading counts distinct sessions with at least one pull request. It follows the links used by the session rows, including closed and merged pull requests. Two sessions linked to the same pull request count twice. One session with several links or tabs counts once. The count includes hidden rows in the current group after filters, but excludes drafts and nested sessions. It disappears at zero. Mobile shows the count on the Working, Snoozed, and Settled shelves.
 

@@ -15,7 +15,8 @@
   import { serverConnections } from '@solus/client-core/server-connections'
   import { videoAttachmentPath } from '../../lib/video-attachment'
   import { requestFilePreview, type FilePreviewRequest } from '../../lib/filePreview'
-  import { attachmentLabel, isPastedText } from '../../lib/attachment-label'
+  import ToolAudioPlayer from "../conversation/ToolAudioPlayer.svelte"
+  import { attachmentLabel, isVoiceRecording, isPastedText } from '../../lib/attachment-label'
   import { browserMarkChips } from '../../lib/browser-annotation'
   import MarkChip from '../browser/MarkChip.svelte'
   import VideoAttachmentChip from './VideoAttachmentChip.svelte'
@@ -115,6 +116,7 @@
       {@const upload = attachmentUploads.stateFor(a.id)}
       {@const imageSrc = a.needsReattach ? undefined : imageSource(a)}
       {@const isAnnotation = a.type === 'design-selection'}
+      {@const recording = !a.needsReattach && !upload && host && a.hostPath && isVoiceRecording(a) ? { ...host, serverId: a.hostServerId ?? host.serverId, path: a.hostPath } : null}
       {@const isVideo = !a.needsReattach && !!host && isVideoAttachment(a)}
       {@const isPaste = !a.needsReattach && !!host && isPastedText(a)}
       {@const isFolder = a.mimeType === 'inode/directory'}
@@ -126,6 +128,8 @@
         out:scale={{ start: 0.85, duration: 120 }}
         class={isAnnotation
           ? "flex min-w-0 flex-wrap items-center gap-1.5"
+          : recording
+            ? "flex w-72 max-w-full items-end gap-1 [&>figure]:min-w-0 [&>figure]:flex-1"
           : isVideo
             ? "flex-shrink-0"
           : isPaste
@@ -167,6 +171,12 @@
               </span>
             </button>
           {/if}
+        {:else if recording}
+          <ToolAudioPlayer request={recording} {label} />
+          <button type="button" onclick={() => removeAttachment(a.id)} aria-label="Remove {label}"
+            class="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2">
+            <XIcon size={14} />
+          </button>
         {:else if isVideo && host}
           <VideoAttachmentChip
             attachment={a}

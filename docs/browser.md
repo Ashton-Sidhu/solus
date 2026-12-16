@@ -1,8 +1,22 @@
 # Solus browser
 
+## Claude in Chrome
+
+When a new Claude Code session has Solus browser tools, Solus checks common
+Chromium profiles on the host for the Claude in Chrome extension. If it finds
+the extension, Solus enables it for that launch. Claude Code selects the
+browser and can pair through Anthropic’s relay. The connected browser can
+differ from the browser on the host.
+
+To opt out, use `--no-chrome`, turn off the default in Claude Code’s `/chrome`
+menu, or set `CLAUDE_CODE_ENABLE_CFC=0` in the launch environment or Claude’s
+user or managed settings. Explicit launch options such as `--chrome` still
+apply. Solus skips detection for resumed sessions, forks, and runs under
+another operating system account.
+
 ## Browser start page
 
-On desktop and web, select **Browser** in the sidebar when Solus opens.
+On desktop and web, select **Browser** in the project panel or from the **+** menu in an open pane.
 In an open browser pane, press **Command+T** on macOS or **Ctrl+T** on
 Windows and Linux. On mobile, open the browser and select **⋯ → New tab**.
 
@@ -12,6 +26,18 @@ project, then pages you recently visited in this profile. A link appears
 only once. Each card shows a built-in site logo or the first letter of
 the hostname. Solus does not send your history to an icon service.
 Private tabs hide these groups.
+
+## While a page loads
+
+A progress bar at the bottom edge of the browser bar shows a page load on
+desktop, web, and mobile. It moves fast at first, slows near the end, and
+fills when the load ends. With reduced motion, it is a static bar.
+
+The page shows as soon as its first document arrives, and its content
+appears as it loads. The start page stays until that moment. During a
+navigation, the previous page stays on screen until the next one arrives.
+Before a page has content, its area is blank. A streamed page shows a
+spinner until its first picture arrives.
 
 ## Browser support by host
 

@@ -5,11 +5,12 @@ Opening a conversation in Solus uses optimizations across your device, the netwo
 ## 1. Open only recent turns first
 
 - **Small opening window.** Desktop and web request up to 5 recent turns when the cache is empty or its index is still loading. This also applies to restored tabs. A saved or prefetched page can supply up to 10 turns. Mobile normally starts with 5 turns on a cold open and 10 on a warm open. Large iOS sessions can start with 2 turns.
-- **Latest reply first.** For a large, finished conversation, the host can send the latest reply and nearby messages first. If a turn is very long, scroll up to load its earlier tool activity and the original prompt.
+- **Latest reply first.** For a large, finished conversation, the 5-turn page can hold only the latest reply and nearby messages. If a turn is very long, scroll up to load its earlier tool activity and the original prompt. The 10-turn page has no such limit: it holds whole turns up to the bounds on older pages below, so a warm open usually fills the screen with no extra request.
+- **Full page after a cold open.** On desktop and web, 1.5 seconds after a session opens with the 5-turn page, Solus gets the 10-turn page in the background and saves it. The next open of that session starts from the larger page. Solus does not do this for a session file of 16 MiB or more. Such a session is not kept in memory at startup, so its first open gets the small page from the host and shows the latest reply sooner.
 - **Follow-up messages.** When you send a follow-up, Solus scrolls to the end of the conversation without adding blank space below your message. This also applies when the original prompt has not loaded yet.
 - **Scroll-ahead paging:** As you scroll up, Solus loads earlier history in 20-turn pages starting 3 screens before you reach the top, so scrolling does not pause to wait. On mobile, older pages wait for an active drag or momentum scroll to finish before inserting so the list does not jump under your finger.
 - **Bounds on older pages.** Solus normally loads whole turns up to 500 rows or 1 MiB. It can split a turn at 2,000 rows, 4 MiB of output, or 16 MiB of raw transcript reads.
-- **Read from the end of the file.** For Claude Code and Antigravity sessions, the host reads backwards from the end of the JSONL transcript in chunks that grow from 64 KiB to 2 MiB. For completed Codex sessions with turn IDs, the host can request the latest 32 items first. If it needs more history, it can read up to 10 turns at a time.
+- **Read from the end of the file.** For Claude Code and Antigravity sessions, the host reads backwards from the end of the JSONL transcript in chunks that grow from 64 KiB to 2 MiB. For completed Codex sessions with turn IDs, the host can request the latest 32 items first. If it needs more history, it can read up to 4 turns at a time.
 
 ## 2. Keep payloads small
 
@@ -28,7 +29,7 @@ Sessions you have seen or warmed display immediately from your device while Solu
 
 - **Desktop and web two-tier cache:** Desktop and web keep up to 64 recent first pages (up to 16 MiB) in memory for instant frame-0 display, backed by a persistent IndexedDB store (up to 256 pages, 32 MiB, and 30 days per host). Individual pages over 4 MiB are not cached so one oversized session cannot evict others.
 - **Mobile two-tier cache:** The native mobile app keeps up to 32 recent first pages (up to 12 MiB) in memory for instant frame-0 display and same-tick delta confirmation, backed by a bounded on-device SQLite store for session list snapshots and saved/prefetched pages (painting them before the host responds).
-- **Block-level delta sync:** When refreshing a cached session, desktop, web, and mobile send hashes of the message blocks they already have. The host—and Solus Cloud—returns only new or changed blocks, cutting repeat transfer sizes by more than 95%. When the host confirms nothing changed, the UI skips rebuilding the message list.
+- **Block-level delta sync:** When refreshing a cached session, desktop, web, and mobile send hashes of the message blocks they already have. The host—and Solus Cloud—returns only new or changed blocks, cutting repeat transfer sizes by more than 95%. When the host confirms nothing changed, the UI skips rebuilding the message list and does not write the page to storage again.
 - **Bounded disk waits:** When opening a session that is not in memory yet, desktop and web wait at most 12 ms for a local disk lookup before sending the host request, so slow storage never delays the network read.
 - **Account and host isolation:** Cached pages are separated by account and host. Switching accounts clears in-memory entries, and forgetting a host deletes its stored cache.
 
@@ -55,12 +56,12 @@ The session list has your open sessions, and only the completed sessions that th
 
 When a host must answer a page request, it minimizes disk, IPC, and CPU work across every provider.
 
-- **In-memory provider page cache:** Hosts keep up to 64 parsed provider pages (up to 16 MiB) in memory for Claude Code, Codex, Antigravity, and Replay, keyed by exact transcript path and file revision (device, inode, size, and both change timestamps). Any edit to the transcript invalidates the cached entry immediately, and private user directories never cross.
+- **In-memory provider page cache:** Hosts keep up to 64 parsed provider pages (up to 16 MiB) in memory for Claude Code, Codex, Antigravity, and Replay, keyed by exact transcript path and file revision (device, inode, size, and both change timestamps). Any edit to the transcript invalidates the cached entry immediately, and private user directories never cross. A session that has only background work, and no running turn, uses this cache too.
 - **No JSON re-parse on warm hits:** Warm host cache hits return shallow-cloned rows with a precomputed content digest instead of serializing and re-parsing JSON on each open, while still running per-caller access checks, activity merges, and live state updates.
 - **Projected block cache:** The host and Solus Cloud also cache projected wire blocks per verified source digest, so full hits, partial deltas, and cold opens of already-warmed pages skip message projection and SHA-256 block re-hashing.
 - **Provider-specific fast paths:**
   - **Claude Code:** Resolved transcript paths are cached to avoid repeated filesystem lookups; cold reads pre-filter lines before JSON parsing, validate with a single specialized schema, size byte budgets lazily until near the page cap, and skip directory scans when no forked skills exist.
-  - **Codex:** Warm hits on idle threads validate the rollout file revision on disk with a single `stat` and return directly from memory with zero app-server IPC (skipping `thread/read`, `thread/resume`, `thread/turns/list`, and `thread/items/list`), skipping subagent reconciliation unless Codex subagent cards are present and skipping SQLite async-question queries when a session has none. Cold reads fetch up to 10 turns concurrently with lazy byte-budget sizing.
+  - **Codex:** Warm hits on idle threads validate the rollout file revision on disk with a single `stat` and return directly from memory with zero app-server IPC (skipping `thread/read`, `thread/resume`, `thread/turns/list`, and `thread/items/list`), skipping subagent reconciliation unless Codex subagent cards are present and skipping SQLite async-question queries when a session has none. Cold reads fetch up to 4 turns concurrently with lazy byte-budget sizing, so a read of one thread does not delay the next thread that you open.
   - **Antigravity:** Transcripts are stored as append-only JSONL and read asynchronously from the tail in growing chunks (64 KiB to 2 MiB) with detached tool updates resolved across page boundaries and revision-verified in-memory page caching.
   - **Solus Cloud copies:** Mirrored transcript pages are parsed in a single pass and reuse cached block manifests for full and partial delta responses.
 
@@ -70,7 +71,7 @@ Opening a session overlaps independent work and avoids extra round trips.
 
 - **Single combined open request:** Opening a session—both from the sidebar and when activating a cold restored tab—sends one combined `openSession` request that returns the history page, session description, and live watch subscription together in one round trip instead of three separate requests. On the host, reading the history page, describing the session, and joining the live watch all start in parallel.
 - **Instant re-activation and parallel secondary reads:** Clicking a tab that is already open activates it immediately without waiting on the host. When a restored tab already prefetched its history page at startup, description and watch requests run in parallel in one round trip. For new tabs, turn-snapshot refreshes run in parallel with history loading, while git status, environment checks, task bindings, and plugin commands load without blocking the conversation.
-- **Clean running-turn handoff:** If a session is currently running, the host replays the live turn from its in-memory turn log and leaves that in-progress turn out of the durable history page, so settled history and live output appear together with no duplicate bubbles or extra fetches.
+- **Clean running-turn handoff:** If a session is currently running, the host replays the live turn from its in-memory turn log and leaves that in-progress turn out of the durable history page, so settled history and live output appear together with no duplicate bubbles or extra fetches. The host reads the settled history one time for each running turn. Each later open of that session during the turn gets the page from memory.
 
 ## 7. Instant switching and smooth rendering
 
@@ -97,7 +98,7 @@ Once messages arrive, the interface keeps switching and rendering lightweight.
 | Paged first load (5 or 10 turns) and scroll-ahead paging | Yes | Yes | Yes | Yes | Yes |
 | Deferred tool outputs, inputs, and artifact HTML | Yes | Yes | Yes | Yes | Yes |
 | Host-side prewarming and in-memory provider cache (Claude, Codex, Antigravity) | Yes | Yes | — | Yes | Yes |
-| Fast cold reads (tail reads, 10-way Codex turns, single-pass cloud reads) | Yes | Yes | Yes | Yes | Yes |
+| Fast cold reads (tail reads, 4-way Codex turns, single-pass cloud reads) | Yes | Yes | Yes | Yes | Yes |
 | Projected block cache on host and cloud (`HistoryPageManifests`) | Yes | Yes | Yes | Yes | Yes |
 | Two-tier device cache (instant paint before host responds) | Yes | Yes | Yes (desktop & web) | Memory + IndexedDB | Memory + SQLite |
 | Block-level delta sync (`knownHistoryBlocks`) | Yes | Yes | Yes | Yes | Yes |

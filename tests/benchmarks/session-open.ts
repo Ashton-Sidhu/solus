@@ -126,7 +126,7 @@ async function waitFor<T>(read: () => T | null | undefined, what: string, timeou
 
 
 function installRpcProbe(): void {
-  type Probe = { rpcs: Map<string, { method: string; start: number; end?: number; bytesIn: number; bytesOut: number; text?: string }> }
+  type Probe = { socket?: WebSocket; rpcs: Map<string, { method: string; start: number; end?: number; bytesIn: number; bytesOut: number; text?: string }> }
   const probe: Probe = { rpcs: new Map() }
   Reflect.set(window, '__rpcProbe', probe)
   const size = (data: unknown): number => typeof data === 'string' ? data.length : data instanceof ArrayBuffer ? data.byteLength : data instanceof Blob ? data.size : 0
@@ -134,6 +134,7 @@ function installRpcProbe(): void {
   class ProbedSocket extends Native {
     constructor(url: string | URL, protocols?: string | string[]) {
       super(url, protocols)
+      probe.socket = this
       let heldParts = ''
       this.addEventListener('message', (event) => {
         const now = performance.now()
@@ -177,7 +178,7 @@ interface PageProbe {
 function armOpenProbe(title: string): void {
   const probe: PageProbe = { t0: 0, composerFocused: false, tabShown: null, contentPainted: null, lastMutation: 0, frameLoads: [], longTasks: [] }
   Reflect.set(window, '__openProbe', probe)
-  const activeTab = (): Element | null => document.querySelector('.tab-slot:not(.tab-hidden)')
+  const activeTab = (): Element | null => document.querySelector('.tab-slot:not(.tab-hidden):not([inert])')
   addEventListener('pointerdown', (event) => {
     probe.t0 = event.timeStamp
     probe.composerFocused = !!document.activeElement?.closest('[data-testid="message-input"]')
@@ -194,7 +195,7 @@ function armOpenProbe(title: string): void {
     if (probe.t0) {
       const tab = activeTab()
       if (probe.tabShown === null && [...document.querySelectorAll('header, [data-tab-title], nav')].some((el) => el.textContent?.includes(title))) probe.tabShown = performance.now()
-      if (probe.contentPainted === null && tab?.querySelector('[data-testid="assistant-message"]')) probe.contentPainted = performance.now()
+      if (probe.contentPainted === null && tab?.querySelector('[data-testid="assistant-message"]')?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) probe.contentPainted = performance.now()
     }
     if (probe.contentPainted === null || performance.now() - probe.lastMutation < 2000) requestAnimationFrame(frame)
   }
@@ -348,7 +349,7 @@ async function openOnce(page: Page, base: string, fixture: Fixture, cdp: CDPSess
     if (forgetFrameHeights) localStorage.removeItem('solus.artifact-heights')
   }, FORGET_FRAME_HEIGHTS)
   await page.goto(`${base}/?skip-onboarding`)
-  const row = page.locator(`[data-task-key="session:${fixture.sessionId}"]`).first()
+  const row = page.locator(`[role="treeitem"][data-row-key*="${fixture.sessionId}"]`).first()
   await row.waitFor({ timeout: OPEN_TIMEOUT_MS }).catch(async (error: Error) => {
     await page.screenshot({ path: join(root, `no-row-${fixture.key}.png`) })
     throw error
@@ -497,6 +498,20 @@ try {
   const page = await context.newPage()
   await page.goto(base + pairPath)
   await page.waitForFunction(() => /"token":"[^"]/.test(localStorage.getItem('solus.hostCredentials') ?? ''), null, { timeout: 30_000 })
+  const codexSessionIds = fixtures.filter((fixture) => fixture.key.startsWith('codex-')).map((fixture) => fixture.sessionId)
+  if (codexSessionIds.length) {
+    await page.goto(`${base}/?skip-onboarding`)
+    await page.waitForFunction(() => {
+      const probe = Reflect.get(window, '__rpcProbe')
+      return probe.socket?.readyState === WebSocket.OPEN && [...probe.rpcs.values()].some((rpc: Rpc) => rpc.end !== undefined)
+    }, null, { timeout: 30_000 })
+    await page.evaluate((sessionIds) => {
+      const { socket } = Reflect.get(window, '__rpcProbe')
+      for (const sessionId of sessionIds) {
+        socket.send(JSON.stringify({ t: 'rpc', id: `start-codex-${sessionId}`, method: 'loadSessionPage', args: [{ sessionId, provider: 'codex', turnLimit: 1 }] }))
+      }
+    }, codexSessionIds)
+  }
   await createFixtureWorks(base, await page.evaluate(() => localStorage.getItem('solus.hostCredentials') ?? '[]'))
 
   const samples: OpenSample[] = []

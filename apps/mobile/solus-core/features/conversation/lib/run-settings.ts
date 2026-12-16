@@ -114,8 +114,8 @@ export function selectModel(provider: AgentId, modelId: string, defaults: RunDef
   return { preferredModel: modelId, reasoningEffort: effort, contextWindow: window, fastMode: rememberedFastMode(provider, modelId, defaults, metadata) }
 }
 
-export function newSessionModel(provider: AgentId, defaults: RunDefaults | null, metadata?: Pick<AgentMetadata, 'modelProfiles'>): ModelSelection {
-  const modelId = providerDefaultModel(provider, defaults?.defaultModels[provider], metadata?.modelProfiles)
+export function newSessionModel(provider: AgentId, defaults: RunDefaults | null, metadata?: Pick<AgentMetadata, 'modelProfiles' | 'defaultModel'>): ModelSelection {
+  const modelId = providerDefaultModel(provider, defaults?.defaultModels[provider], metadata?.defaultModel)
   return modelId ? selectModel(provider, modelId, defaults, metadata) : { preferredModel: null, reasoningEffort: 'high', contextWindow: null, fastMode: false }
 }
 

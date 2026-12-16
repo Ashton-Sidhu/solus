@@ -1,15 +1,8 @@
+export { BOOT_SPLASH_MARK } from '@solus/contracts/database-upgrade-screen'
 
 export const BOOT_SPLASH_ID = 'solus-boot-shell'
 
 export const BOOT_SPLASH_MARK_SIZE = '5.25rem'
-
-export const BOOT_SPLASH_MARK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" aria-hidden="true">'
-  + '<circle cx="512" cy="512" r="180" fill="#B45A3C" />'
-  + '<g fill="none" stroke="#D97757" stroke-width="60" stroke-linecap="round">'
-  + '<path pathLength="1" d="M512,212 A300,300 0 0 1 812,512" />'
-  + '<path pathLength="1" d="M764,716 A300,300 0 0 1 416,800" />'
-  + '<path pathLength="1" d="M260,716 A300,300 0 0 1 212,416" />'
-  + '</g></svg>'
 
 export const LOADING_MARK_CLASS = 'solus-loading-mark'
 export const LOADING_ARC_CLASS = 'solus-loading-arc'

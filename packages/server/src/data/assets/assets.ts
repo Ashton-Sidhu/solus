@@ -1,3 +1,4 @@
+import { inspectAudio } from './audio'
 import { imagePixelSize } from '@solus/contracts/image-size'
 import { imageSizeFromFile } from 'image-size/fromFile'
 import { isInsideRoot } from '../../paths'
@@ -99,7 +100,7 @@ const assetTokenPayloadSchema = z
     expiresAt: z.number().int(),
     downloadName: z.string().optional(),
     uploadFile: z.object({ dev: z.number(), ino: z.number() }).optional(),
-    mime: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/octet-stream', 'text/html']).optional(),
+    mime: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/octet-stream', 'audio/wav', 'audio/mp4', 'text/html']).optional(),
   })
   .strict()
 
@@ -264,7 +265,7 @@ export async function createAssetUrl(
       if (!sessionId || !root || !target.startsWith(join(root, uploadFolderName(sessionId)) + sep)) {
         throw new Error('This asset type is not allowed.')
       }
-      hostMime = 'application/octet-stream'
+      hostMime = await recordingMime(target) ?? 'application/octet-stream'
     }
   }
 
@@ -273,10 +274,15 @@ export async function createAssetUrl(
       path: target,
       downloadName: assetId || mediaType?.kind === 'video' ? request.name : undefined,
       mime: hostMime,
-      ...(hostMime === 'application/octet-stream' && { uploadFile: { dev: targetStat.dev, ino: targetStat.ino } }),
+      ...((hostMime === 'application/octet-stream' || hostMime?.startsWith('audio/')) && { uploadFile: { dev: targetStat.dev, ino: targetStat.ino } }),
     }, options),
     ...await imageFrame(target, hostMime ?? mediaType?.mime),
   }
+}
+
+async function recordingMime(path: string): Promise<string | null> {
+  if (!/\.(wav|m4a)$/i.test(path) || !await inspectAudio(path).catch(() => null)) return null
+  return extname(path).toLowerCase() === '.wav' ? 'audio/wav' : 'audio/mp4'
 }
 
 export class NotAttachedError extends Error {
@@ -305,7 +311,7 @@ export async function createSessionAttachmentUrl(
   const { target, file } = await sessionUploadOf(sessionId, request.path, options.attachmentsDir ?? attachmentsRoot())
   const mediaType = request.download ? null : mediaTypeFor(target)
   const sniffed = request.download || mediaType ? null : rasterImageMimeOf(await readImageHeader(target))
-  const mime = mediaType ? undefined : sniffed ?? 'application/octet-stream'
+  const mime = mediaType ? undefined : sniffed ?? (request.download ? null : await recordingMime(target)) ?? 'application/octet-stream'
   return {
     ...signAssetUrl({
       path: target,
@@ -386,15 +392,28 @@ export async function findAssetUrl(
   return null
 }
 
+function imageCacheHeaders(mime: string, file: { size: number; mtimeMs: number; ino: number }, immutableSeconds: number | null) {
+  if (!mime.startsWith('image/')) return null
+  return {
+    'Cache-Control': immutableSeconds === null ? 'private, no-cache' : `private, max-age=${immutableSeconds}, immutable`,
+    ETag: `"${file.size}-${Math.round(file.mtimeMs)}-${file.ino}"`,
+  }
+}
+
+function isPinnedFile(payload: AssetTokenPayload, file: { dev: number; ino: number }): boolean {
+  return !payload.uploadFile || (file.dev === payload.uploadFile.dev && file.ino === payload.uploadFile.ino)
+}
+
 export async function serveAssetToken(
   token: string,
-  request: { method: string; range?: string },
+  request: { method: string; range?: string; ifNoneMatch?: string },
   options: { secret?: Buffer; now?: number } = {},
 ): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } })
   }
-  const payload = verifyAssetToken(token, options.secret ?? getAssetSigningSecret(), options.now)
+  const now = options.now ?? Date.now()
+  const payload = verifyAssetToken(token, options.secret ?? getAssetSigningSecret(), now)
   if (!payload) return new Response('Invalid or expired asset URL', { status: 403 })
 
   let fileStat
@@ -423,7 +442,12 @@ export async function serveAssetToken(
   }
   const start = range?.start ?? 0
   const end = range?.end ?? fileStat.size - 1
+  const imageCache = imageCacheHeaders(mime, fileStat, isStoredAsset ? Math.floor((payload.expiresAt - now) / 1000) : null)
+  if (imageCache && !range && request.ifNoneMatch === imageCache.ETag && isPinnedFile(payload, fileStat)) {
+    return new Response(null, { status: 304, headers: imageCache })
+  }
   const headers = {
+    ...imageCache,
     'Content-Type': mime,
     'Content-Length': String(range ? end - start + 1 : fileStat.size),
     'Accept-Ranges': 'bytes',

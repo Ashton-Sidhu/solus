@@ -134,6 +134,7 @@ import IconDownload from "@tabler/icons-react-native/IconDownload";
 import IconSitemap from "@tabler/icons-react-native/IconSitemap";
 import IconUpload from "@tabler/icons-react-native/IconUpload";
 import IconUserCircle from "@tabler/icons-react-native/IconUserCircle";
+import IconUserExclamation from "@tabler/icons-react-native/IconUserExclamation";
 import IconUserCheck from "@tabler/icons-react-native/IconUserCheck";
 import IconUserX from "@tabler/icons-react-native/IconUserX";
 import IconUserQuestion from "@tabler/icons-react-native/IconUserQuestion";
@@ -250,6 +251,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   paintbrush: IconPalette,
   pencil: IconPencil,
   "person.crop.circle": IconUserCircle,
+  "person.crop.circle.badge.exclamationmark": IconUserExclamation,
   "person.2": IconUsers,
   "person.fill.checkmark": IconUserCheck,
   "person.fill.xmark": IconUserX,

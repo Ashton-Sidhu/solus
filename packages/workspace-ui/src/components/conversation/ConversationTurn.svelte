@@ -13,7 +13,7 @@
   import { turnReplyCards } from "./lib/turn-reply-cards";
   import { NO_BURST, type UserBurst } from "./lib/user-burst";
   import { type Turn, type GroupedItem, isRelayTurn, itemKey, needsLiveRow, shouldAnimateTurnEntry, visibleTurnBody } from "./lib/turns";
-  import { backgroundWorkEntries, describeBackgroundWait, settledBackgroundWait } from "./lib/activity-summary";
+  import { backgroundRows, describeBackgroundWait } from "./lib/activity-summary";
   import BackgroundWorkRow from "./BackgroundWorkRow.svelte";
   import McpTaskRows from "./McpTaskRows.svelte";
   import ResourceWatchRows from "./ResourceWatchRows.svelte";
@@ -83,7 +83,8 @@
   const resourceWatches = $derived(
     index === total - 1 ? shownBackgroundRecords(RESOURCE_WATCHES, mcpStore.watches.recordsOf(ownSessionId), turn.startedAt) : [],
   );
-  const backgroundWorkIsMcpTasks = $derived(mcpTasks.some(MCP_TASKS.isLive) && describeBackgroundWait(turn.body) === null);
+  const hasAction = $derived(index === total - 1 && ownSession?.backgroundTasks?.some((task) => task.needsUserAction));
+  const backgroundWorkIsMcpTasks = $derived(!ownSession?.backgroundTasks?.length && mcpTasks.some(MCP_TASKS.isLive) && describeBackgroundWait(turn.body) === null);
   const backgroundServerStore = $derived(
     hasBackgroundWork && index === total - 1 && ownServerId ? runningServers.forHost(ownServerId) : null,
   );
@@ -93,9 +94,15 @@
   const backgroundServers = $derived(
     backgroundServerStore && ownSessionId ? backgroundServersOf(backgroundServerStore.servers, ownSessionId) : NO_BACKGROUND_SERVERS,
   );
-  const hidesBackgroundRow = $derived(
-    settings.hideServerBackgroundWork && !!ownSession && backgroundWorkIsServers(ownSession.status === "background", ownSession.backgroundTasks, backgroundServers.count),
-  );
+  const hidesBackgroundRow = $derived.by(() => {
+    if (!settings.hideServerBackgroundWork || !ownSession) return false;
+    const tasks = ownSession.backgroundTasks;
+    return backgroundWorkIsServers(
+      ownSession.status === "background" && !hasAction,
+      hasAction ? tasks?.filter((task) => !task.needsUserAction) : tasks,
+      backgroundServers.count,
+    );
+  });
   const disclosure = getTranscriptDisclosure();
   const outputs = $derived(turn.live || expanded ? EMPTY_TOOL_STRIP : toolStrip(turnStripTools(turn)));
 
@@ -168,7 +175,7 @@
             working={working && itemIdx === body.length - 1}
             {activityLabel}
             turnStart={working && providerStartup === undefined ? turnStart : null}
-            backgroundWait={working
+            backgroundWait={working && !hasAction
               ? describeBackgroundWait(turn.body)
               : null}
           />
@@ -221,10 +228,10 @@
     {serverId}
   />
 {/if}
-{#if hasBackgroundWork && isLastTurn && !live && !backgroundWorkIsMcpTasks && !hidesBackgroundRow}
+{@const showOrdinary = hasBackgroundWork && isLastTurn && !live && !backgroundWorkIsMcpTasks && !hidesBackgroundRow}
+{#if showOrdinary || hasAction}
   <BackgroundWorkRow
-    wait={settledBackgroundWait(turn.body, ownSession?.backgroundTasks)}
-    entries={backgroundWorkEntries(turn.body, ownSession?.backgroundTasks)}
+    {...backgroundRows(turn.body, ownSession?.backgroundTasks, showOrdinary)}
     serverAddresses={backgroundServers.addresses}
     onShowServers={shell.hasProjectPanel && isSectionShown(settings.projectPanelHiddenItems, "servers") ? () => session.revealRunningServers(tabId) : undefined}
     onStop={onStopBackgroundWork}
@@ -244,7 +251,7 @@
     {setupLabel}
     {providerStartup}
     turnStart={providerStartup === undefined ? turnStart : null}
-    backgroundWait={describeBackgroundWait(turn.body)}
+    backgroundWait={hasAction ? null : describeBackgroundWait(turn.body)}
     expanded={false}
     attempt={attempt}
     onToggle={() => {}}

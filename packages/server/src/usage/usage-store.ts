@@ -44,7 +44,8 @@ export class UsageLimitsStore {
   }
 
   applyWindows(agentId: AgentId, windows: UsageWindowUpdate[], now = Date.now()): void {
-    if (windows.length === 0) return
+    if (!windows.some((window) => Number.isFinite(window.usedPercent) &&
+      (window.windowDurationMins === FIVE_HOUR_WINDOW_MINS || window.windowDurationMins === WEEKLY_WINDOW_MINS))) return
     const current = this.byAgent.get(agentId)
     const next: AgentUsageLimits = current
       ? { ...current, fetchedAt: now, stale: false }
@@ -62,7 +63,7 @@ export class UsageLimitsStore {
     log.warn('usage_refresh_failed', { agentId, reason })
     const cached = this.byAgent.get(agentId)
     if (cached) {
-      cached.stale = true
+      this.byAgent.set(agentId, { ...cached, stale: true })
       return
     }
     this.byAgent.set(agentId, { provider: agentId, fiveHour: null, weekly: null, planType: null, fetchedAt: 0, stale: true })
@@ -86,9 +87,10 @@ export class UsageLimitsStore {
   }
 }
 
-function mergeWindow(current: UsageWindow | null, update: UsageWindowUpdate): UsageWindow {
+function mergeWindow(current: UsageWindow | null, update: UsageWindowUpdate): UsageWindow | null {
+  if (update.usedPercent === null || !Number.isFinite(update.usedPercent)) return current
   return {
-    usedPercent: update.usedPercent ?? current?.usedPercent ?? 0,
+    usedPercent: update.usedPercent,
     resetsAt: update.resetsAt ?? current?.resetsAt ?? null,
     resetsLabel: current?.resetsLabel ?? null,
   }

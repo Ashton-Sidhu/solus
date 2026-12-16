@@ -1,3 +1,4 @@
+import { McpStartupServers } from "./agent-profile/McpStartupServers";
 import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order";
 import {
   NAVIGATION_TAB_ICONS,
@@ -150,6 +151,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const workspace = useWorkspaceTabs();
   const query = workspace?.state.tabs.settings.query ?? "";
   const overflowRows = useOverflowRows();
+  const registered = useListened(solus.registry.changes, solus.registry.hosts);
   const indexSections = useSettingsIndexSections();
   const sections = filterSettingsSections(
     [
@@ -177,6 +179,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
               : Math.max(Math.max(insets.bottom, 18) + 18, workspace?.bottomClearance ?? 0),
         }}
       >
+        {!query && registered.map(host => <McpStartupServers key={host.id} hostId={host.id} summary />)}
         {sections.length ? (
           sections.map((section, index) => (
             <SettingsSection key={section.title ?? `untitled-${index}`} title={section.title}>

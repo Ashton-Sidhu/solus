@@ -23,6 +23,8 @@ const MEDIA_TYPE_BY_EXTENSION = new Map<string, MediaType>([
   ['svg', { kind: 'image', mime: 'image/svg+xml' }],
   ['pdf', { kind: 'pdf', mime: 'application/pdf' }],
   ['mp4', { kind: 'video', mime: 'video/mp4' }],
+  ['m2t', { kind: 'video', mime: 'video/mp2t' }],
+  ['m2ts', { kind: 'video', mime: 'video/mp2t' }],
   ['m4v', { kind: 'video', mime: 'video/mp4' }],
   ['mov', { kind: 'video', mime: 'video/quicktime' }],
   ['webm', { kind: 'video', mime: 'video/webm' }],

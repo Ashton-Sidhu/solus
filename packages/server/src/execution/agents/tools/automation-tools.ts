@@ -60,6 +60,8 @@ function manageFields(actions: readonly [AutomationToolAction, ...AutomationTool
     name: z.string().optional().describe('create: required. A short, human-readable name.'),
     prompt: z.string().optional().describe('create: required. The instruction the agent gets at each run.'),
     cwd: z.string().optional().describe('Exact working directory for the run. create: defaults to the active project root.'),
+    target_session_id: z.string().trim().min(1).max(256).nullish().describe('Use a session you own on this host in the same organization. It keeps its model, folder and permissions. Null restores a separate session per run.'),
+    delivery: z.enum(['queue', 'steer']).optional().describe('Target session delivery. Queue is the default. Steer or start tries a safe steer, otherwise queues. Both start a turn when idle.'),
     gate_script: z.string().max(32768).nullable().optional().describe('Pre-run script: a shell script that decides if a scheduled run starts the agent. Exit 0 starts it; any other exit skips the run and uses no model. It runs in the checkout of the run, in /bin/sh (cmd.exe on Windows), and its output is ignored, so the prompt must stand alone. To keep a value between runs, such as the last commit that was seen, read and write the file that SOLUS_GATE_STATE_FILE names; it does not exist at the first run. Manual and webhook runs do not use the script. Null removes it.'),
     gate_timeout_seconds: z.number().int().min(1).max(600).optional().describe('Time limit of the pre-run script in seconds. Default 60. A timeout fails the run.'),
     use_worktree: z.boolean().optional().describe('True: each run makes an isolated worktree from cwd. Defaults to false.'),
@@ -79,6 +81,8 @@ interface AutomationToolArgs {
   name?: string
   prompt?: string
   cwd?: string
+  target_session_id?: string | null
+  delivery?: AutomationAction['delivery']
   gate_script?: string | null
   gate_timeout_seconds?: number
   use_worktree?: boolean
@@ -91,7 +95,7 @@ interface AutomationToolArgs {
 
 
 const MANAGE_DESC =
-  'Change automations — the way recurring, scheduled, and "remind me to…" work that runs in its own session is set up in Solus. create: a saved prompt with a frozen agent, model, and reasoning level; returns the new automation id. Runs execute unattended with auto-approved permissions. To wait for a result and then continue in this conversation ("tell me when CI finishes", "watch CI and fix failures"), run the wait as a background command instead; its result wakes this conversation. Interpret “in 30 minutes” as a once trigger and “every 30 minutes” as an interval trigger. Creating a scheduled automation is sufficient: do not also run it unless the user asked for an immediate check. An explicit `cwd` is used unchanged. Set `use_worktree: true` only when each run must create an isolated worktree from that cwd. Provide a `trigger` to schedule it (one-time, interval, or cron); scheduled runs fire only while Solus is open and catch up a missed fire on the next launch. Set `gate_script`, the pre-run script, when a cheap shell check can tell that a scheduled run has nothing to do. update: any subset; unspecified fields stay. Pause or resume with enabled alone; archive with archived: true. A check already queued or running can still finish. delete: the automation and its run history, permanently. run: start it now, without the pre-run script; returns a run_id at once, and the run continues in the background. Use read_automations runs for its status and session_id, then solus_session_read for agent output.'
+  'Change automations — the way recurring, scheduled, and "remind me to…" work is set up in Solus. create: save a prompt for a new unattended session per run, or set target_session_id for an existing session. To wait for a result and then continue in this conversation ("tell me when CI finishes", "watch CI and fix failures"), run the wait as a background command instead; its result wakes this conversation. Interpret “in 30 minutes” as a once trigger and “every 30 minutes” as an interval trigger. Creating a scheduled automation is sufficient: do not also run it unless the user asked for an immediate check. An explicit `cwd` is used unchanged. Set `use_worktree: true` only when each run must create an isolated worktree from that cwd. Provide a `trigger` to schedule it (one-time, interval, or cron); scheduled runs fire only while Solus is open and catch up a missed fire on the next launch. Set `gate_script`, the pre-run script, when a cheap shell check can tell that a scheduled run has nothing to do. update: any subset; unspecified fields stay. Pause or resume with enabled alone; archive with archived: true. A check already queued or running can still finish. delete: the automation and its run history, permanently. run: start it now, without the pre-run script; returns a run_id at once, and the run continues in the background. Use read_automations runs for its status and session_id, then solus_session_read for agent output.'
 const READ_DESC =
   'Read automations. list: every automation with its id, name, state, and last run status. read: the full definition of one. runs: its runs newest first, with status, timing, session_id, and errors, including failures before a session starts. Use solus_session_read with a session_id for agent output.'
 
@@ -142,6 +146,7 @@ function toTrigger(raw: AutomationToolArgs['trigger']): TriggerResult {
 function describeRun(r: {
   id: string
   status: string
+  queued?: boolean
   startedAt: string
   finishedAt?: string
   sessionId?: string | null
@@ -150,6 +155,7 @@ function describeRun(r: {
   const lines = [
     `run_id: ${r.id}`,
     `status: ${r.status}`,
+    ...(r.queued ? ['queued: true'] : []),
     `started: ${r.startedAt}`,
     ...(r.finishedAt ? [`finished: ${r.finishedAt}`] : []),
     ...(r.sessionId ? [`session_id: ${r.sessionId}`] : []),
@@ -206,7 +212,7 @@ export async function executeAutomationTool(
       const automations = await listAutomations(toolActor())
       if (automations.length === 0) return { ok: true, text: 'No automations exist yet.' }
       const lines = automations.map(
-        (a) => `- ${a.id} — "${a.name}" (${a.archivedAt ? 'archived' : a.enabled ? 'enabled' : 'paused'})${a.lastRunStatus ? `, last run: ${a.lastRunStatus}` : ''}`,
+        (a) => `- ${a.id} — "${a.name}" (${a.archivedAt ? 'archived' : a.enabled ? 'enabled' : 'paused'})${a.lastRunStatus ? `, last run: ${a.lastRunQueued ? 'queued' : a.lastRunStatus}` : ''}`,
       )
       return { ok: true, text: `Automations:\n${lines.join('\n')}` }
     }
@@ -242,6 +248,8 @@ export async function executeAutomationTool(
         reasoningEffort: reasoning(args.reasoning_effort, 'medium'),
         cwd,
       }
+      if (args.target_session_id) automationAction.targetSessionId = args.target_session_id
+      if (args.delivery) automationAction.delivery = args.delivery
       if (args.gate_script !== undefined) automationAction.gateScript = args.gate_script
       if (args.gate_timeout_seconds !== undefined) automationAction.gateTimeoutSeconds = args.gate_timeout_seconds
       if (args.use_worktree === true) automationAction.useWorktree = true
@@ -249,8 +257,13 @@ export async function executeAutomationTool(
       const triggerResult = toTrigger(args.trigger)
       if (!triggerResult.ok) return { ok: false, text: `create: ${triggerResult.error}` }
       const preferences = sessionSettings(deps.ctx?.sessionId)?.preferences
-      enforce(hostPolicies().forWork(deps.ctx?.sessionId ? await organizationOfSession(deps.ctx.sessionId) : LOCAL_ORGANIZATION_ID).selectionDenial(automationAction.agentProvider, automationAction.modelId))
+      if (!automationAction.targetSessionId) enforce(hostPolicies().forWork(deps.ctx?.sessionId ? await organizationOfSession(deps.ctx.sessionId) : LOCAL_ORGANIZATION_ID).selectionDenial(automationAction.agentProvider, automationAction.modelId))
       const attribution = await toolAgentAttribution(deps.ctx)
+      if (automationAction.targetSessionId) {
+        const actor = toolActor()
+        if (actor.principal.kind !== 'owner' && actor.principal.kind !== 'org-member' && actor.principal.kind !== 'system') throw new Error('Only the session owner can set a target.')
+        if (actor.user && attribution.kind === 'agent') attribution.for = actor.user
+      }
       if (automationAction.gateScript?.trim()) {
         const actor = toolActor()
         const denial = await toolActionRefusal('manage_automations', actor.principal, 'host.terminal', null)
@@ -291,6 +304,8 @@ export async function executeAutomationTool(
       }
 
       const actionPatch: Partial<AutomationAction> = {}
+      if (args.target_session_id !== undefined) actionPatch.targetSessionId = args.target_session_id
+      if (args.delivery !== undefined) actionPatch.delivery = args.delivery
       if (args.prompt !== undefined) actionPatch.prompt = args.prompt
       if (args.gate_script !== undefined) actionPatch.gateScript = args.gate_script
       if (args.gate_timeout_seconds !== undefined) actionPatch.gateTimeoutSeconds = args.gate_timeout_seconds
@@ -317,7 +332,7 @@ export async function executeAutomationTool(
       if (automationPatch.action) {
         const current = await loadAutomation(id)
         const next = { ...current?.action, ...automationPatch.action }
-        if (current && next.agentProvider) enforce(hostPolicies().forWork(current.organizationId ?? LOCAL_ORGANIZATION_ID).selectionDenial(next.agentProvider, next.modelId))
+        if (current && !next.targetSessionId && next.agentProvider) enforce(hostPolicies().forWork(current.organizationId ?? LOCAL_ORGANIZATION_ID).selectionDenial(next.agentProvider, next.modelId))
       }
       const updated = await updateAutomation(id, automationPatch, toolActor())
       if (updated && deps.ctx?.sessionId) {

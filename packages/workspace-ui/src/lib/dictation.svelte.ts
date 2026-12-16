@@ -1,5 +1,5 @@
 import type { VoiceDictionary } from '@solus/contracts/voice-dictionary'
-import { VoiceRecorder, type VoiceErrorKind, type VoiceState } from './voice-recorder.svelte'
+import { VoiceRecorder, type SaveRecording, type VoiceErrorKind, type VoiceState } from './voice-recorder.svelte'
 import { dictationInsertion } from '../components/input/lib/dictation-text'
 
 export type DictationTarget = HTMLInputElement | HTMLTextAreaElement
@@ -75,6 +75,17 @@ class Dictation {
 
   get state(): VoiceState {
     return this.#voice.state
+  }
+
+  get rawAudio(): boolean {
+    return this.#voice.rawAudio
+  }
+
+  startRecording(owner: string, save: SaveRecording): void {
+    if (this.#voice.state !== 'idle' || this.#voice.starting || this.messageOwner !== owner) return
+    this.mode = 'message'
+    this.target = null
+    void this.#voice.start(save)
   }
 
   get starting(): boolean {
@@ -283,8 +294,8 @@ class Dictation {
     })
   }
 
-  stop(): void {
-    this.#voice.stop()
+  stop(send = false): void {
+    this.#voice.stop(send)
   }
 
   cancel(): void {

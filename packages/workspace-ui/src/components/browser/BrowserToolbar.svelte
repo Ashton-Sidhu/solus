@@ -189,7 +189,7 @@
           aria-label="Reload"
           onclick={() => onNavigate("reload")}
         >
-          <RotateCw class="size-3.5 {loading ? 'animate-spin' : ''}" />
+          <RotateCw class="size-3.5" />
         </button>
       {/snippet}
     </TooltipUI.Trigger>
@@ -406,38 +406,49 @@
   {/key}
   </div>
 
-  {#if loading}
+  {#key pageKey}
     <div
-      class="browser-loadbar pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden bg-[var(--wash-2)]"
+      class="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden"
+      class:browser-loadbar--loading={loading}
       role="progressbar"
       aria-label="Loading the browser page"
+      aria-hidden={!loading}
     >
-      <span class="browser-loadbar__run absolute top-0 h-0.5 bg-[var(--primary)]"
+      <span class="browser-loadbar__fill absolute inset-0 origin-left bg-[var(--primary)]"
       ></span>
     </div>
-  {/if}
+  {/key}
 </div>
 
 <style>
-  .browser-loadbar__run {
-    animation: browser-loadbar-run 1.4s ease-in-out infinite;
+  .browser-loadbar__fill {
+    opacity: 0;
+    transition:
+      transform 180ms ease-out,
+      opacity 240ms ease-out 180ms;
   }
 
-  @keyframes browser-loadbar-run {
+  .browser-loadbar--loading .browser-loadbar__fill {
+    opacity: 1;
+    transition: none;
+    animation: browser-loadbar-trickle 10s cubic-bezier(0.1, 0.6, 0.2, 1) forwards;
+  }
+
+  @keyframes browser-loadbar-trickle {
     from {
-      left: -38%;
-      width: 38%;
+      transform: scaleX(0);
     }
     to {
-      left: 100%;
-      width: 38%;
+      transform: scaleX(0.9);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .browser-loadbar__run {
-      left: 0;
-      width: 100%;
+    .browser-loadbar__fill {
+      transition: none;
+    }
+
+    .browser-loadbar--loading .browser-loadbar__fill {
       animation: none;
       opacity: 0.5;
     }

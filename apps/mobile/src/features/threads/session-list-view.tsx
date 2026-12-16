@@ -257,6 +257,7 @@ export function useSessionListView(input: SessionListViewInput) {
             kind="working"
             count={item.count}
             prCount={item.prCount}
+            hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
             onToggle={current.toggleWorkingShelf}
@@ -269,6 +270,7 @@ export function useSessionListView(input: SessionListViewInput) {
             kind="snoozed"
             count={item.count}
             prCount={item.prCount}
+            hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
             onToggle={current.toggleSnoozedShelf}
@@ -281,6 +283,7 @@ export function useSessionListView(input: SessionListViewInput) {
             kind="settled"
             count={item.count}
             prCount={item.prCount}
+            hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
             onToggle={current.toggleSettledShelf}

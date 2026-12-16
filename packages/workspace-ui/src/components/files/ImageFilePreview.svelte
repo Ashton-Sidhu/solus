@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { tick } from "svelte";
   import { fileDrag } from "../../lib/file-drag";
-  import { zoomScrollOffset } from "../conversation/lib/markdown-image";
+  import { imagePinch, resizeImage } from "./lib/image-pinch";
 
   let { src, title, dragSource }: { src: string; title: string; dragSource?: Parameters<typeof fileDrag>[1] } = $props();
   let failed = $state(false);
-  let zoomed = $state(false);
+  let width = $state<number | null>(null);
+  const zoomed = $derived(width !== null);
   let canZoom = $state(false);
   let viewport = $state<HTMLDivElement>();
   let picture = $state<HTMLImageElement>();
@@ -17,25 +17,14 @@
       picture.naturalHeight > picture.clientHeight + 1;
   }
 
-  async function toggleZoom(event: MouseEvent & { currentTarget: HTMLButtonElement }) {
+  function zoom(factor: number | null, x?: number, y?: number) {
+    if (picture && viewport) void resizeImage(picture, viewport, (value) => (width = value), factor, x, y);
+  }
+
+  function toggleZoom(event: MouseEvent) {
     measureFit();
-    if (zoomed) {
-      zoomed = false;
-      return;
-    }
-    if (!canZoom || !picture) return;
-    const fitted = picture.getBoundingClientRect();
-    const fromPointer = event.detail > 0;
-    const fractionX = fromPointer ? (event.clientX - fitted.left) / fitted.width : 0.5;
-    const fractionY = fromPointer ? (event.clientY - fitted.top) / fitted.height : 0.5;
-    zoomed = true;
-    await tick();
-    if (!viewport) return;
-    const frame = viewport.getBoundingClientRect();
-    const pointerX = fromPointer ? event.clientX - frame.left : frame.width / 2;
-    const pointerY = fromPointer ? event.clientY - frame.top : frame.height / 2;
-    viewport.scrollLeft = zoomScrollOffset(fractionX, viewport.scrollWidth, pointerX);
-    viewport.scrollTop = zoomScrollOffset(fractionY, viewport.scrollHeight, pointerY);
+    if (zoomed) width = null;
+    else if (canZoom) zoom(null, event.detail ? event.clientX : undefined, event.detail ? event.clientY : undefined);
   }
 </script>
 
@@ -58,6 +47,8 @@
     >
       <img
         bind:this={picture}
+        use:imagePinch={zoom}
+        style:width={width === null ? undefined : width + "px"}
         use:fileDrag={(target) => dragSource?.(target) ?? null}
         {src}
         alt={title}

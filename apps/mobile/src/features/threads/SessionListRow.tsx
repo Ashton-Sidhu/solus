@@ -216,7 +216,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
   const rowAccessibilityActions = useMemo(
     () => [
       ...(prBadgeLabel ? [{ name: "openPullRequests", label: prBadgeLabel }] : []),
-      ...(showsWoke ? [{ name: "dismissWoke", label: gt("Dismiss Woke notification") }] : []),
+      ...(showsWoke ? [{ name: "dismissWoke", label: gt("Dismiss reminder") }] : []),
     ],
     [gt, prBadgeLabel, showsWoke],
   );
@@ -346,6 +346,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
     const nested = Platform.OS === "ios";
     const localized = (action: MenuAction): MenuAction => ({ ...action, title: m(action.title) });
     const direct: MenuAction[] = [
+      ...(showsWoke ? [{ id: "dismiss-reminder", title: gt("Dismiss reminder"), image: "alarm" }] : []),
       ...(branch
         ? [
             {
@@ -447,6 +448,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
     pinMenuItems,
     reorderMenuItems,
     snoozePresetActions,
+    showsWoke,
     snoozedRow,
     gt,
     m,
@@ -460,6 +462,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
       if (event === "new-thread-on-branch") onNewSessionOnBranch(row);
       if (event === "settle") void handleSettle();
       if (event === "unsettle") void handleUnsettle();
+      if (event === "dismiss-reminder") handleAcknowledgeWoke();
       if (event === "unsnooze") void handleUnsnooze();
       if (event === "pin") void listActions.pin(row);
       if (event === "unpin") void listActions.unpin(row);
@@ -518,6 +521,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
       canMoveSession,
       continueBlock,
       gt,
+      handleAcknowledgeWoke,
       handleArchive,
       handleSettle,
       handleSnooze,

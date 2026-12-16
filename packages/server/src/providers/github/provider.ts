@@ -5,9 +5,11 @@ import { readActionsCheckLog, rerunActionsChecks } from './check-runs'
 import { githubCredentials } from './credentials'
 import { isGithubNotFound, type GitHubClient } from './octokit'
 import { runGithubRequest } from './request'
+import { githubRateLimitOf } from './rate-limit'
 import { resolveUploadTarget, uploadGithubAsset } from './asset-upload'
+import { deleteGithubPullRequestArtifact, listGithubPullRequestArtifacts, publishGithubPullRequestArtifact, readGithubPullRequestArtifact } from './pull-request-artifacts'
 import type { ChangedFileStat, MergeMethod } from '@solus/contracts/types'
-import type { PrPageRequest, PriorityNumbers, Provider, PullRequestWatchFingerprint, ReviewProvider } from '../types'
+import type { PrPageRequest, PriorityNumbers, Provider, PullRequestArtifact, PullRequestArtifactDetail, PullRequestArtifactDraft, PullRequestWatchFingerprint, ReviewProvider } from '../types'
 import { decodeWatchFingerprints, fingerprintRows } from './watch-fingerprints'
 import { pullRequestsByNumber } from './pull-requests-by-number'
 import { readPullRequestsByHead } from './pull-requests-by-head'
@@ -1345,6 +1347,45 @@ export class GitHubProvider implements ReviewProvider {
       const target = await resolveUploadTarget(client, repo.owner, repo.repo)
       return uploadGithubAsset(client, target, assetId)
     })
+  }
+
+  async listPullRequestArtifacts(repo: RepoRef, number: number): Promise<PullRequestArtifact[]> {
+    return this.withArtifacts(repo, number, 'list_pull_request_artifacts', 'Could not read the artifacts', (client) =>
+      listGithubPullRequestArtifacts(client, repo, number))
+  }
+
+  async readPullRequestArtifact(repo: RepoRef, number: number, artifactNumber: number): Promise<PullRequestArtifactDetail> {
+    return this.withArtifacts(repo, number, 'read_pull_request_artifact', `Could not read artifact ${artifactNumber}`, (client) =>
+      readGithubPullRequestArtifact(client, repo, number, artifactNumber))
+  }
+
+  async publishPullRequestArtifact(repo: RepoRef, number: number, draft: PullRequestArtifactDraft): Promise<{ artifact: PullRequestArtifact; created: boolean }> {
+    return this.withArtifacts(repo, number, 'publish_pull_request_artifact', `Could not publish the artifact "${draft.name}"`, (client) =>
+      publishGithubPullRequestArtifact(client, repo, number, draft))
+  }
+
+  async deletePullRequestArtifact(repo: RepoRef, number: number, name: string): Promise<void> {
+    return this.withArtifacts(repo, number, 'delete_pull_request_artifact', `Could not delete the artifact "${name}"`, (client) =>
+      deleteGithubPullRequestArtifact(client, repo, number, name))
+  }
+
+  private async withArtifacts<Result>(
+    repo: RepoRef,
+    number: number,
+    operation: string,
+    failure: string,
+    run: (client: GitHubClient) => Promise<Result>,
+  ): Promise<Result> {
+    try {
+      return await this.withClient(operation, repo.host, run)
+    } catch (error) {
+      if (githubRateLimitOf(error)) throw error
+      const place = `of #${number} in ${repo.owner}/${repo.repo}`
+      if (isGithubNotFound(error)) {
+        throw new Error(`${failure} ${place}: GitHub found nothing there. The pull request or the artifact does not exist, this GitHub account cannot reach it, or pull request artifacts (a public preview on github.com) are not available for it.`)
+      }
+      throw new Error(githubApiErrorMessage(error, `${failure} ${place}`))
+    }
   }
 
   async deleteIssueComment(repo: RepoRef, commentId: string): Promise<void> {

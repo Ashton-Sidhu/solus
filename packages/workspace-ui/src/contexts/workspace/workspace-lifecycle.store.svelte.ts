@@ -1,4 +1,5 @@
 import { agentForProject, needsOnlyConnection } from '@solus/contracts/provider-instance-models'
+import { availableSessionProvider } from '@solus/contracts/provider-model-settings'
 import type { HistoryFindRequest, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { isSessionBusyStatus, type AgentId, type IpcContext, type Message, type QueuedPromptSnapshot, type RunConfig, type Session, type StartInfo, type TurnSnapshot } from '@solus/contracts/types'
 import type { GitRefreshResult } from '../git/session-environment.store.svelte'
@@ -115,11 +116,10 @@ export class WorkspaceLifecycleStore {
       return
     }
     if (current && needsOnlyConnection(current) && run.provider !== preferred) return
-    const next = scoped.find((agent) => agent.id === preferred && agent.available)
-      ?? scoped.find((agent) => agent.available)
+    const next = availableSessionProvider(preferred, scoped)
     if (!next) return
-    run.provider = next.id
-    run.modelConfig = this.deps.config.defaultModelConfigFor(next.id, run)
+    run.provider = next
+    run.modelConfig = this.deps.config.defaultModelConfigFor(next, run)
     run.sessionSkills = []
   }
 

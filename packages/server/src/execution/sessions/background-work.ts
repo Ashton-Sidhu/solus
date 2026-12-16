@@ -70,7 +70,10 @@ export class BackgroundTasks {
       if (task) {
         if (setCommandWaiting) task.awaitable = true
         task.awaited = waiting
-        userActionMoved = markUserAction(task, waiting && needsUserAction) || userActionMoved
+        if (markUserAction(task, needsUserAction)) {
+          userActionMoved = true
+          this.publish(sessionId, { type: 'background_task_action', taskId: task.taskId, needsUserAction: task.needsUserActionAt !== undefined })
+        }
       }
       result.matched.push(taskId)
     }
@@ -106,7 +109,9 @@ export class BackgroundTasks {
   }
 
   list(sessionId: string): BackgroundTask[] {
-    return this.tasksOf(sessionId).flatMap(({ taskId, kind, description }) => (kind ? [{ taskId, kind, ...(description && { description }) }] : []))
+    return this.tasksOf(sessionId).flatMap(({ taskId, kind, description, needsUserActionAt }) => kind ? [{
+      taskId, kind, ...(description && { description }), ...(needsUserActionAt !== undefined && { needsUserAction: true }),
+    }] : [])
   }
 
   taskForTool(sessionId: string, toolUseId: string): TrackedTask | undefined {
@@ -115,7 +120,7 @@ export class BackgroundTasks {
 }
 
 function markUserAction(task: TrackedTask, needsUserAction: boolean): boolean {
-  if (needsUserAction) {
+  if (task.awaited && needsUserAction && task.backendId === 'claude-code') {
     task.needsUserActionAt = Date.now()
     return true
   }

@@ -1,3 +1,4 @@
+import { urgentGroupStatus, type SessionGroupStatus } from '@solus/client-core/session-groups'
 import { sameItems } from '@solus/client-core/keep-equal'
 import type { Listeners } from '../../lib/listeners'
 import { isSnoozedAt } from './session-list-rules'
@@ -70,6 +71,7 @@ export interface SessionListShelfItem {
   readonly key: string
   readonly count: number
   readonly prCount: number
+  readonly hiddenStatus: SessionGroupStatus | null
   readonly isExpanded: boolean
 }
 
@@ -162,7 +164,7 @@ function sameItem(left: SessionListItem, right: SessionListItem): boolean {
   if (left.kind === 'pending') {
     return right.kind === 'pending' && left.isSelected === right.isSelected && left.hasLeadingDivider === right.hasLeadingDivider && left.hasTrailingDivider === right.hasTrailingDivider
   }
-  return right.kind === left.kind && left.count === right.count && left.prCount === right.prCount && left.isExpanded === right.isExpanded
+  return right.kind === left.kind && left.count === right.count && left.prCount === right.prCount && left.hiddenStatus === right.hiddenStatus && left.isExpanded === right.isExpanded
 }
 
 export class SessionListLayout {
@@ -310,8 +312,16 @@ export class SessionListLayout {
     const shelf = (kind: SessionListShelfItem['kind'], members: readonly SessionPlacement[], isExpanded: boolean) => {
       if (!members.length) return
       const linked = new Set<string>()
-      for (const member of members) if (member.hasPullRequest) linked.add(member.sessionId)
-      items.push({ kind, key: kind, count: members.length, prCount: linked.size, isExpanded })
+      let hiddenStatus: SessionGroupStatus | null = null
+      for (const member of members) {
+        if (member.hasPullRequest) linked.add(member.sessionId)
+        if (isExpanded || kind === 'working-shelf' || isSelected(member)) continue
+        hiddenStatus = urgentGroupStatus(hiddenStatus, member.groupStatus)
+        for (const child of this.list.sessionGroups?.children(member.key) ?? []) {
+          hiddenStatus = urgentGroupStatus(hiddenStatus, child.placement.groupStatus)
+        }
+      }
+      items.push({ kind, key: kind, count: members.length, prCount: linked.size, hiddenStatus, isExpanded })
     }
     const isSelected = (placement: SessionPlacement) => placement.key === options.selectedKey
     let counts = { hiddenSettledCount: 0, workingCount: 0, snoozedCount: 0, settledCount: 0 }

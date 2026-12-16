@@ -1,5 +1,6 @@
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 
+export const OPENING_TURN_LIMIT = 5
 const OPENING_ROWS = 48
 const OPENING_BYTES = 256 * 1024
 

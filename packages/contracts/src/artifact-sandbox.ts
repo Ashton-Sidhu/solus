@@ -359,8 +359,17 @@ const RESIZE_REPORTER = `<script>(function(){
     return Math.max(root.getBoundingClientRect().height,
                     top + Math.max(b.scrollHeight, b.offsetHeight));
   }
+  var seenHeight = 0, seenViewport = 0, echoes = 0, growsWithViewport = false;
   function report(){
-    try { parent.postMessage({ type: "solus-artifact-height", h: measure() }, "*"); } catch (e) {}
+    var h = measure(), v = window.innerHeight;
+    if (h === seenHeight) { seenViewport = v; return; }
+    var echo = seenHeight > 0 && v > seenViewport && h > seenHeight
+      && Math.abs((h - seenHeight) - (v - seenViewport)) < 1.5;
+    if (echo) { if (++echoes > 1) growsWithViewport = true; } else echoes = 0;
+    seenHeight = h;
+    seenViewport = v;
+    if (echo && growsWithViewport) return;
+    try { parent.postMessage({ type: "solus-artifact-height", h: h }, "*"); } catch (e) {}
   }
   // Nothing reports before the document is parsed: this script runs ahead
   // of the render's own markup, and a render whose <script src> blocks the

@@ -12,7 +12,11 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import type { SessionFeedProps } from "./SessionFeed";
+import { CHAT_LIST_ANCHOR_OFFSET } from "@solus-mobile/lib/shared/chatList";
+import type { ConversationFeed } from "@solus-mobile/features/conversation/feed/conversation-feed";
 import { useOpeningHistoryFill } from "./use-opening-history-fill";
+
+const readingPositions = new WeakMap<ConversationFeed, { key: string; offset: number }>();
 
 export function useFeedScroll(props: SessionFeedProps, layout: {
   readonly feedSessionKey: string;
@@ -20,19 +24,35 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
   readonly hasRows: boolean;
   readonly reduceMotion: boolean;
   readonly viewportHeight: number;
+  readonly openAtLastMessage: boolean;
+  readonly anchorTopInset: number;
   readonly topInset: number;
 }) {
   const { feedSessionKey, startedAsDraft, hasRows, reduceMotion, viewportHeight, topInset } = layout;
   const {
     listRef, onIsAtEndChange, onHeaderMaterialVisibilityChange, contentInsetEndAdjustment, submissionMotion,
   } = props;
+  const { feed } = props.scope;
+  const { openAtLastMessage, anchorTopInset } = layout;
+  const positioning = useRef(false);
+  const readerMoved = useRef(false);
   const headerMaterialVisibleRef = useRef(false);
   const attachList = useCallback((list: LegendListRef | null) => {
+    const previous = listRef.current;
+    if (!list && previous && readerMoved.current) {
+      const state = previous.getState();
+      const anchor = previous.anchorVisibleContent({ hold: false });
+      if (state.isAtEnd || state.isFollowingEnd) readingPositions.delete(feed);
+      else if (anchor) readingPositions.set(feed, anchor);
+    }
     listRef.current = list;
-    if (!list) return;
+    if (!list) {
+      positioning.current = false;
+      return;
+    }
     const bottom = contentInsetEndAdjustment.get();
     if (bottom > 0) list.reportContentInset({ bottom });
-  }, [listRef, contentInsetEndAdjustment]);
+  }, [listRef, contentInsetEndAdjustment, feed]);
   const scrollRef = useAnimatedRef<React.ElementRef<typeof Animated.ScrollView>>();
   const contentHeight = useSharedValue(0);
   const onContentSizeChange = useCallback((_width: number, height: number) => {
@@ -89,16 +109,37 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
     }
     setLandedListKey(feedSessionKey);
   }, [feedSessionKey]);
+  const restoreReadingPosition = useCallback((list: LegendListRef) => {
+    const saved = readingPositions.get(feed);
+    readingPositions.delete(feed);
+    if (!settling || props.jumpToMessageId || readerMoved.current) return false;
+    const key = saved?.key ?? (openAtLastMessage ? feed.openingPromptKey() : null);
+    if (!key) return false;
+    const anchor = list.anchorVisibleContent({ key, hold: false });
+    if (!anchor || (!saved && anchor.offset + anchorTopInset <= 2)) return false;
+    positioning.current = true;
+    readerMoved.current = !!saved;
+    const viewOffset = (saved ? -saved.offset : anchorTopInset + CHAT_LIST_ANCHOR_OFFSET) - topInset;
+    const done = () => {
+      if (listRef.current !== list) return;
+      positioning.current = false;
+      finishOpening();
+    };
+    void list.scrollToKey({ key, viewOffset, viewPosition: 0, animated: false }).then(done, done);
+    return true;
+  }, [feed, settling, props.jumpToMessageId, openAtLastMessage, anchorTopInset, topInset, listRef, finishOpening]);
   const lastAtEnd = useRef<boolean | null>(null);
   const reportMetrics = useCallback((ready: boolean) => {
-    if (!ready || !composerInsetReady || props.pauseEndFollow) return;
-    const state = listRef.current?.getState();
-    if (!state) return;
+    if (!ready || !composerInsetReady || props.pauseEndFollow || positioning.current) return;
+    const list = listRef.current;
+    if (!list) return;
+    const state = list.getState();
     if (settling && openingCursor && !canScrollBack()) return;
     if (
       landedListKey !== feedSessionKey &&
       (!settling || state.distanceFromEnd <= 2 || !state.isFollowingEnd || props.jumpToMessageId)
     ) {
+      if (restoreReadingPosition(list)) return;
       finishOpening();
     }
     const atEnd = state.isAtEnd || state.isFollowingEnd;
@@ -107,14 +148,14 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
       onIsAtEndChange?.(atEnd);
     }
   }, [
-    composerInsetReady, props.pauseEndFollow, listRef, landedListKey, feedSessionKey,
+    restoreReadingPosition, composerInsetReady, props.pauseEndFollow, listRef, landedListKey, feedSessionKey,
     settling, openingCursor, canScrollBack, props.jumpToMessageId, finishOpening, onIsAtEndChange,
   ]);
   useLayoutEffect(() => {
-    if (settling && loadedListKey === feedSessionKey && composerInsetReady && !props.pauseEndFollow) {
+    if (settling && !positioning.current && loadedListKey === feedSessionKey && composerInsetReady && !props.pauseEndFollow) {
       const list = listRef.current;
       const state = list?.getState();
-      if (state && state.distanceFromEnd > 2 && !props.jumpToMessageId) {
+      if (state && !readerMoved.current && state.distanceFromEnd > 2 && !props.jumpToMessageId) {
         void list?.scrollToEnd({ animated: false });
       }
       reportMetrics(true);
@@ -203,6 +244,8 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
       onScroll: handleScroll,
       ...openingGestures,
       onScrollBeginDrag: () => {
+        readerMoved.current = true;
+        if (positioning.current) listRef.current?.cancelScroll();
         props.onUserDrag();
         openingGestures.onScrollBeginDrag();
       },

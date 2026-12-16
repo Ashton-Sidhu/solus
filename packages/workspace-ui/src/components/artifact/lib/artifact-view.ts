@@ -7,21 +7,21 @@ export const artifactHeightMessageSchema = z.object({
 
 const REPORTED_HEIGHTS_KEY = "solus.artifact-heights";
 const REPORTED_HEIGHT_LIMIT = 256;
-let reportedHeights: Map<string, number> | null = null;
+const REPORTED_WIDTH_LIMIT = 4;
+type ReportedSize = [width: number, height: number];
+const reportedHeightsSchema = z.array(z.tuple([
+  z.string(),
+  z.union([z.array(z.tuple([z.number(), z.number()])).min(1), z.number().transform((height): ReportedSize[] => [[0, height]])]),
+]));
+let reportedHeights: Map<string, ReportedSize[]> | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
-function storedHeights(): Map<string, number> {
+function storedHeights(): Map<string, ReportedSize[]> {
   if (reportedHeights) return reportedHeights;
   reportedHeights = new Map();
   try {
-    const stored: unknown = JSON.parse(globalThis.localStorage?.getItem(REPORTED_HEIGHTS_KEY) ?? "[]");
-    if (Array.isArray(stored)) {
-      for (const entry of stored) {
-        if (Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "number") {
-          reportedHeights.set(entry[0], entry[1]);
-        }
-      }
-    }
+    const stored = reportedHeightsSchema.safeParse(JSON.parse(globalThis.localStorage?.getItem(REPORTED_HEIGHTS_KEY) ?? "[]"));
+    if (stored.success) reportedHeights = new Map(stored.data);
   } catch {
   }
   return reportedHeights;
@@ -55,16 +55,21 @@ export function renderKeyOf(text: string): string {
 const HASHED_KEY_LIMIT = 64;
 const hashedKeys = new Map<string, string>();
 
-export function lastReportedHeight(html: string): number | undefined {
+export function lastReportedHeights(html: string): StoredFrameSizes["heights"] | undefined {
   return storedHeights().get(renderKeyOf(html));
 }
 
-export function rememberReportedHeight(html: string, height: number): void {
+export function rememberReportedHeight(html: string, width: number, height: number): void {
   const heights = storedHeights();
   const key = renderKeyOf(html);
-  const isUnchanged = heights.get(key) === height;
+  const sizes = (heights.get(key) ?? []).filter((size) => size[0] > 0);
+  const sameWidth = sizes.findIndex((size) => Math.abs(size[0] - width) <= SAME_FRAME_WIDTH_PX);
+  const isUnchanged = sameWidth >= 0 && sizes[sameWidth][1] === height;
+  if (sameWidth >= 0) sizes.splice(sameWidth, 1);
+  sizes.push([Math.round(width), height]);
+  if (sizes.length > REPORTED_WIDTH_LIMIT) sizes.shift();
   heights.delete(key);
-  heights.set(key, height);
+  heights.set(key, sizes);
   if (heights.size > REPORTED_HEIGHT_LIMIT) {
     heights.delete(heights.keys().next().value!);
   }

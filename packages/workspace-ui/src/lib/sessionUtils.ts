@@ -1,6 +1,7 @@
 import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
 import {
     MessageCircleQuestionMark as InputIcon,
+    CircleUserRound as ActionIcon,
     ShieldAlert as ApprovalIcon,
     FileText as FileTextIcon,
     CircleCheck as CheckCircleIcon,
@@ -27,7 +28,7 @@ export type StatusMarkVisual =
   | { kind: 'glyph'; component: any; color: string }
   | { kind: 'dot'; mark: DotMarkName; color: string }
 
-export type AttentionState = 'awaiting' | 'approval' | 'awaiting_plan' | 'error' | 'unread' | 'starting' | 'running' | 'background' | 'limited' | null
+export type AttentionState = 'action' | 'awaiting' | 'approval' | 'awaiting_plan' | 'error' | 'unread' | 'starting' | 'running' | 'background' | 'limited' | null
 
 function waitingAttention(sess: Session): 'approval' | 'awaiting' | null {
   if (sess.questionQueue.some((request) => !request.expired)) return 'awaiting'
@@ -52,11 +53,12 @@ function hasPendingPlanQuestion(plans: Record<string, Plan>): boolean {
   return false
 }
 
-export function delegatedAttention(execution: SessionExecution | undefined): 'approval' | 'awaiting' | 'awaiting_plan' | null {
+export function delegatedAttention(execution: SessionExecution | undefined): 'approval' | 'awaiting' | 'awaiting_plan' | 'action' | null {
   switch (execution?.delegatedRequest) {
     case 'permission': return 'approval'
     case 'question': return 'awaiting'
     case 'plan': return 'awaiting_plan'
+    case 'action': return 'action'
     default: return null
   }
 }
@@ -65,7 +67,7 @@ export function getAttentionState(sess: Session, plans?: Record<string, Plan>, e
   const status = execution ? sessionExecutionStatus(execution) : sess.status
   if (status === 'awaiting_plan') return 'awaiting_plan'
   if (status === 'awaiting_input') return (execution ? execution.awaitingApproval ? 'approval' : 'awaiting' : waitingAttention(sess)) ?? 'awaiting'
-  if (execution?.hasPendingQuestion || execution?.needsUserAction) return 'awaiting'
+  if (execution?.hasPendingQuestion) return 'awaiting'
   const waiting = waitingAttention(sess)
   if (waiting) return waiting
   if (plans && hasPendingPlanQuestion(plans)) {
@@ -78,6 +80,7 @@ export function getAttentionState(sess: Session, plans?: Record<string, Plan>, e
   }
   const delegated = delegatedAttention(execution)
   if (delegated) return delegated
+  if (execution?.needsUserAction || (!execution && sess.backgroundTasks?.some(task => task.needsUserAction))) return 'action'
   if (status === 'rate_limited') return 'limited'
   if (status === 'connecting') return 'starting'
   if (status === 'running') return 'running'
@@ -133,6 +136,7 @@ export function isLiveAttention(state: AttentionState): boolean {
 
 export function attentionLabel(state: AttentionState, limitResetsAt?: number | null, live: LiveMarkFacts = {}): string {
   if (live.isHostOffline && isLiveAttention(state)) return 'the host is offline, so this state can be old'
+  if (state === 'action') return 'Needs you · a background task is waiting for you'
   if (state === 'awaiting') return 'needs input: the agent asks a question'
   if (state === 'approval') return 'needs approval: the agent asks for permission'
   if (state === 'awaiting_plan') return 'waiting for plan'
@@ -169,6 +173,7 @@ export function liveDotMark(state: AttentionState, live: LiveMarkFacts = {}): Do
 export function getAttentionMark(state: AttentionState, live: LiveMarkFacts = {}): StatusMarkVisual | null {
   const dot = liveDotMark(state, live)
   if (dot) return { kind: 'dot', mark: dot, color: dot === 'offline' ? 'var(--muted-foreground)' : 'var(--solus-status-working)' }
+  if (state === 'action') return { kind: 'glyph', component: ActionIcon, color: 'var(--primary)' }
   if (state === 'awaiting') return { kind: 'glyph', component: InputIcon, color: 'var(--primary)' }
   if (state === 'approval') return { kind: 'glyph', component: ApprovalIcon, color: 'var(--primary)' }
   if (state === 'awaiting_plan') return { kind: 'glyph', component: FileTextIcon, color: 'var(--primary)' }
@@ -266,7 +271,7 @@ export const STATUS_GROUP_LABELS = {
 
 export function getStatusGroupKey(sess: Session, plans?: Record<string, Plan>): StatusGroupKey {
   const attention = getAttentionState(sess, plans)
-  if (attention === 'awaiting' || attention === 'approval' || attention === 'awaiting_plan') return 'waiting'
+  if (attention === 'action' || attention === 'awaiting' || attention === 'approval' || attention === 'awaiting_plan') return 'waiting'
   if (attention === 'limited') return 'rate-limited'
   if (attention === 'running' || attention === 'starting') return 'running'
   if (attention === 'error') return 'error'

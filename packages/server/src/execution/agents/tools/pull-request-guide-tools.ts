@@ -9,10 +9,11 @@ import { getSessionRecord } from '../../../data/sessions/session-records'
 import { LOCAL_ORGANIZATION_ID } from '../../../host/machine-kind'
 import type { ReviewGuideJobs } from '../../../review/guide-jobs'
 import { requestPrGuides, type PrGuideRequest, type PrGuideStart } from '../../../review/guide-warmer'
+import { REVIEW_GUIDE_ARTIFACT_NAME, reviewGuideMarkdown } from '../../../review/guide-artifact'
 import { readPrGuide } from '../../../review/pr-guide-store'
 import type { SessionRuntime } from '../../session-runtime'
 import type { AgentDispatcher } from '../agent-runner'
-import { environmentFields, pullRequestTool, targetFields, targetNumber, type ToolSession } from './pull-request-tools'
+import { assertMayWritePullRequest, environmentFields, locatePullRequest, pullRequestTool, targetFields, targetNumber, type ToolSession } from './pull-request-tools'
 
 export interface PullRequestGuideToolHost {
   guides: ReviewGuideJobs
@@ -122,4 +123,28 @@ const guideWrite = pullRequestTool(
   true,
 )
 
-export const pullRequestGuideTools = { guideRead, guideWrite }
+const guidePublish = pullRequestTool(
+  'pull_request_guide_publish',
+  `Publish the stored review guide of a PR on GitHub as the Markdown artifact "${REVIEW_GUIDE_ARTIFACT_NAME}", so that a reviewer on GitHub reads it. The artifact names the commit that the guide describes. describesHead is false when the PR has newer commits: write a new guide with pull_request_guide_write, then publish again. Publishing again adds a version; it does not make a second artifact.`,
+  targetFields, true, async (input, session) => {
+    await assertToolMay('readGuide')
+    const { review } = session.provider
+    if (!review.publishPullRequestArtifact) throw new Error('This code host has no pull request artifacts.')
+    const pr = await locatePullRequest(session, input)
+    await assertMayWritePullRequest(session, pr.number)
+    const guide = await readPrGuide({ kind: 'pr', ...session.repo, number: pr.number })
+    if (!guide) throw new Error(`#${pr.number} has no stored review guide. Start one with pull_request_guide_write.`)
+    const { artifact, created } = await review.publishPullRequestArtifact(session.repo, pr.number, {
+      name: REVIEW_GUIDE_ARTIFACT_NAME,
+      format: 'markdown',
+      body: reviewGuideMarkdown(guide, session.repo, pr.number),
+      commitOid: guide.headSha,
+    })
+    return {
+      repository: `${session.repo.owner}/${session.repo.repo}`, number: pr.number, url: pr.url, created,
+      artifact: { number: artifact.number, name: artifact.name, commitOid: artifact.commitOid, describesHead: guide.headSha === pr.headSha },
+    }
+  },
+)
+
+export const pullRequestGuideTools = { guideRead, guideWrite, guidePublish }

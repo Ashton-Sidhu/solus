@@ -570,12 +570,15 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
   );
 
   const feedSessionKey = JSON.stringify([hostId, sessionId]);
+  const openAtLastMessage = useListened(app.personal.changes, () => app.personal.current().openAtLastMessage);
   const { listProps, previewsReady, feedRevealStyle, loadedListKey } = useFeedScroll(props, {
     feedSessionKey,
     startedAsDraft,
     hasRows: rows.length > 0,
     reduceMotion,
     viewportHeight,
+    openAtLastMessage,
+    anchorTopInset,
     topInset: usesNativeAutomaticInsets ? barInset : 0,
   });
 

@@ -1,5 +1,6 @@
 import { applyVoiceDictionary, type VoiceDictionary } from '@solus/contracts/voice-dictionary'
-import { MAX_VOICE_SAMPLES } from '@solus/contracts/voice-audio'
+import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
+import { encodePcm16Wav, MAX_VOICE_SAMPLES } from '@solus/contracts/voice-audio'
 import type { VoicePartial } from '@solus/contracts/voice-stream'
 import { VoiceStreamSession } from './voice-stream'
 import { track } from './analytics'
@@ -61,7 +62,15 @@ type LegacyNavigator = Navigator & {
 export type VoiceState = 'idle' | 'recording' | 'transcribing'
 export type VoiceErrorKind = 'transient' | 'permission' | 'hardware' | 'unsupported' | null
 
+export type SaveRecording = (wav: ArrayBuffer, signal: AbortSignal, send: boolean) => Promise<void>
+
 export class VoiceRecorder {
+  #raw = $state.raw<{ save: SaveRecording; controller: AbortController } | null>(null)
+
+  get rawAudio(): boolean {
+    return this.#raw !== null
+  }
+
   state = $state<VoiceState>('idle')
   error = $state<string | null>(null)
   errorKind = $state<VoiceErrorKind>(null)
@@ -95,15 +104,16 @@ export class VoiceRecorder {
     this.#getVadMinSpeechMs = getVadMinSpeechMs
   }
 
-  async start(): Promise<void> {
+  async start(save?: SaveRecording): Promise<void> {
     if (this.#disposed || this.state !== 'idle' || this.starting) return
     this.#cancelled = false
-    if (this.#pendingTranscription) {
+    if (!save && this.#pendingTranscription) {
       this.#setError(null, null)
       this.#finishing = true
       await this.#transcribe(this.#pendingTranscription)
       return
     }
+    this.#raw = save ? { save, controller: new AbortController() } : null
     const generation = ++this.#startGeneration
     this.partialTranscript = { stable: '', tentative: '' }
     this.starting = true
@@ -112,10 +122,10 @@ export class VoiceRecorder {
 
     track('voice_recording_started', {})
 
-    this.#recordingHost = transcriptionHostApi()
-    this.#dictionary = this.getDictionary().map(entry => ({ term: entry.term, aliases: [...entry.aliases] }))
+    this.#recordingHost = save ? null : transcriptionHostApi()
+    this.#dictionary = save ? [] : this.getDictionary().map(entry => ({ term: entry.term, aliases: [...entry.aliases] }))
 
-    const earlyStream = this.#prepareStream(generation)
+    const earlyStream = save ? null : this.#prepareStream(generation)
 
     let stream: MediaStream
     try {
@@ -136,7 +146,7 @@ export class VoiceRecorder {
       return
     }
 
-    if (!supportsBatchTranscription()) {
+    if (save ? !('AudioWorkletNode' in globalThis) : !supportsBatchTranscription()) {
       this.#cancelEarlyStream(earlyStream)
       stream.getTracks().forEach((track) => track.stop())
       this.#setError('Voice input is not supported in this environment.', 'unsupported')
@@ -145,6 +155,21 @@ export class VoiceRecorder {
       return
     }
 
+    if (save) {
+      for (const track of stream.getAudioTracks()) {
+        const disconnect = () => {
+          if (generation !== this.#startGeneration || !this.#raw || this.#finishing) return
+          this.#setError('The microphone disconnected. Record again.', 'hardware')
+          this.cancel()
+        }
+        if (track.readyState === 'ended') {
+          disconnect()
+          stream.getTracks().forEach(item => item.stop())
+          return
+        }
+        track.addEventListener('ended', disconnect, { once: true })
+      }
+    }
     await this.#startCapture(stream, generation, earlyStream)
   }
 
@@ -170,13 +195,13 @@ export class VoiceRecorder {
     if (this.#stream === stream) this.#stream = null
   }
 
-  stop(): void {
+  stop(send = false): void {
     if (this.starting) {
       this.cancel()
       return
     }
     if (this.#capture) {
-      void this.#finish(false)
+      void this.#finish(false, send)
       return
     }
   }
@@ -184,6 +209,7 @@ export class VoiceRecorder {
   cancel(): void {
     this.#cancelled = true
     this.#pendingTranscription = null
+    this.#raw?.controller.abort()
     this.partialTranscript = { stable: '', tentative: '' }
     this.#stream?.cancel()
     this.#startGeneration++
@@ -192,7 +218,7 @@ export class VoiceRecorder {
       void this.#finish(true)
       return
     }
-    if (this.state === 'transcribing') this.#cleanup()
+    if (this.state === 'transcribing' || this.#raw) this.#cleanup()
     this.#toIdle(false)
   }
 
@@ -230,6 +256,15 @@ export class VoiceRecorder {
     let preSpeechSilenceMs = 0
     const capture = new PcmCapture(stream, (chunk) => {
       if (this.state !== 'recording' || this.#capture !== capture) return
+      if (this.#raw) {
+        const remaining = (MAX_ATTACHMENT_UPLOAD_BYTES - 44) / 2 - this.#recordedSamples
+        if (remaining <= 0) return
+        const samples = chunk.samples.subarray(0, remaining)
+        this.#buffer.push(samples)
+        this.#recordedSamples += samples.length
+        if (samples.length === remaining) this.stop()
+        return
+      }
       this.#recordedSamples += chunk.samples.length
       if (this.#recordedSamples > MAX_VOICE_SAMPLES) { this.stop(); return }
       const wasSpeechDetected = this.#speechDetected
@@ -281,7 +316,7 @@ export class VoiceRecorder {
       return
     }
 
-    if (!this.#stream && hosts.transcription?.capabilityRecord?.voiceStreaming && this.#recordingHost)
+    if (this.#recordingHost && !this.#stream && hosts.transcription?.capabilityRecord?.voiceStreaming)
       this.#stream = new VoiceStreamSession(this.#recordingHost, (partial) => {
         if (generation !== this.#startGeneration || this.#cancelled || !this.#speechDetected) return
         this.partialTranscript = partial
@@ -312,7 +347,7 @@ export class VoiceRecorder {
     return hasSpeech
   }
 
-  async #finish(cancelled: boolean): Promise<void> {
+  async #finish(cancelled: boolean, send = false): Promise<void> {
     if (!this.#capture || this.#finishing) return
     this.#finishing = true
     const recordingStartedAtMs = this.#recordingStartedAtMs
@@ -324,10 +359,27 @@ export class VoiceRecorder {
     this.#recordingStartedAtIso = null
     this.#capture.stop()
     const hadSpeech = this.#speechDetected
-    const samples = concatSamples(this.#buffer)
+    const samples = cancelled ? new Float32Array() : concatSamples(this.#buffer)
     const liveStream = this.#stream
     this.#capture = null
     this.rmsRef.current = 0
+
+    const raw = this.#raw
+    if (raw && !cancelled) {
+      this.state = 'transcribing'
+      try {
+        if (!samples.length) throw new Error('The recording is empty. Record again.')
+        await raw.save(encodePcm16Wav(samples), raw.controller.signal, send)
+      } catch (error) {
+        if (!raw.controller.signal.aborted) this.#setError(error instanceof Error ? error.message : 'Could not attach the recording.', 'transient')
+      } finally {
+        if (this.#raw === raw) {
+          this.#cleanup()
+          this.#toIdle(false)
+        }
+      }
+      return
+    }
 
     if (cancelled || !hadSpeech || samples.length === 0) {
       liveStream?.cancel()
@@ -415,6 +467,7 @@ export class VoiceRecorder {
   }
 
   #toIdle(allowAutoRearm: boolean): void {
+    this.#raw = null
     this.state = 'idle'
     this.onIdle?.(allowAutoRearm)
   }

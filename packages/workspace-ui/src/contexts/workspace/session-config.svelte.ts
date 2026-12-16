@@ -391,8 +391,7 @@ export class SessionConfigController {
 
   defaultModelConfigFor(agentId: AgentId, run?: RunConfig): ModelConfig {
     const metadata = this.deps.providerMetadataFor?.(agentId, run)
-    const modelId = providerDefaultModel(agentId, this.deps.settings.defaultModels[agentId], metadata?.modelProfiles)
-      ?? metadata?.defaultModel ?? null
+    const modelId = providerDefaultModel(agentId, this.deps.settings.defaultModels[agentId], metadata?.defaultModel)
     return this.modelConfigFor(agentId, modelId, run)
   }
 

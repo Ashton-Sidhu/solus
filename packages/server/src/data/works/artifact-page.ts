@@ -1,6 +1,8 @@
 import { readArtifactPageAttachmentId } from '@solus/contracts/artifact-page'
 import { SOLUS_THEME_SNAPSHOT, sandboxThemeCss, wrapSandboxDocument } from '@solus/contracts/artifact-sandbox'
+import type { PrArtifactFormat } from '@solus/contracts/pr-artifacts'
 import type { AssetCreateUrlResult } from '@solus/contracts/rpc'
+import type { WorkType } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
 import { createPageAssetUrl, writeAssetBytes } from '../assets/assets'
 import { Work } from './work'
@@ -55,6 +57,58 @@ const HAS_VIEWPORT_META = /<meta\b[^>]*name\s*=\s*["']?viewport\b/i
 export function artifactPageDocument(html: string): string {
   const viewport = HAS_VIEWPORT_META.test(html) ? '' : VIEWPORT_META
   return wrapSandboxDocument(viewport + PHONE_BRIDGE + html, LIGHT_THEME_CSS)
+}
+
+const START_SCRIPTS = `(function(starter){
+  starter.remove();
+  if (window.solusScriptsRan) return;
+  var scripts = Array.from(document.querySelectorAll("script")), index = 0;
+  (function next(){
+    if (index === scripts.length) {
+      document.dispatchEvent(new Event("DOMContentLoaded"));
+      window.dispatchEvent(new Event("load"));
+      return;
+    }
+    var inactive = scripts[index++], script = document.createElement("script");
+    Array.from(inactive.attributes).forEach(function(attribute){ script.setAttribute(attribute.name, attribute.value); });
+    script.textContent = inactive.textContent;
+    if (inactive.src) script.onload = script.onerror = next;
+    inactive.replaceWith(script);
+    if (!inactive.src) next();
+  })();
+})(this)`
+
+const SCRIPT_STARTER = `<script>window.solusScriptsRan=true</script><img hidden alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" onload="${START_SCRIPTS.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`
+
+export function withScriptStarter(html: string): string {
+  return /<script\b/i.test(html) ? html + SCRIPT_STARTER : html
+}
+
+export function publishedArtifactDocument(html: string): string {
+  const viewport = HAS_VIEWPORT_META.test(html) ? '' : VIEWPORT_META
+  return `<meta charset="utf-8">${viewport}<style>${LIGHT_THEME_CSS}@media (prefers-color-scheme:dark){${DARK_THEME_CSS}}html{overflow:auto}</style>${withScriptStarter(html)}`
+}
+
+const NETWORK_ELEMENT = /<(?:script|link|img|source|video|audio|iframe|embed|object)\b[^>]*?\b(?:src|href|data)\s*=\s*["']?((?:https?:)?\/\/[^"'\s>]+)/gi
+const NETWORK_CSS = /(?:\burl\(\s*|@import\s+)["']?((?:https?:)?\/\/[^"')\s]+)/gi
+
+export function networkResources(html: string): string[] {
+  const addresses = [...html.matchAll(NETWORK_ELEMENT), ...html.matchAll(NETWORK_CSS)].map((match) => match[1]!)
+  return [...new Set(addresses)].sort()
+}
+
+export interface WorkPullRequestArtifact {
+  format: PrArtifactFormat
+  body: string
+  blockedResources: string[]
+}
+
+export function pullRequestArtifactOfWork(work: { type: WorkType; title: string; content: string }): WorkPullRequestArtifact {
+  if (work.type === 'slides') throw new Error(`"${work.title}" is a slide deck. Publish an artifact or a document.`)
+  if (!work.content.trim()) throw new Error(`"${work.title}" is empty.`)
+  return work.type === 'artifact'
+    ? { format: 'html', body: publishedArtifactDocument(work.content), blockedResources: networkResources(work.content) }
+    : { format: 'markdown', body: work.content, blockedResources: [] }
 }
 
 async function artifactVersionBody(actor: Actor, workId: string, contentVersion: number): Promise<string | null> {

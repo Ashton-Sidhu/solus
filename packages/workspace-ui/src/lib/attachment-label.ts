@@ -7,6 +7,10 @@ export function isPastedText(attachment: Pick<Attachment, "type" | "name">): boo
   return attachment.type === "file" && GENERATED_PASTED_TEXT_NAME.test(attachment.name);
 }
 
+export function isVoiceRecording(attachment: Pick<Attachment, "type" | "name">): boolean {
+  return attachment.type === "file" && /^Voice(?: \d+)?\.(wav|m4a)$/i.test(attachment.name);
+}
+
 export function attachmentLabel(attachment: Pick<Attachment, "type" | "name">): string {
   if (
     attachment.type === "image" &&

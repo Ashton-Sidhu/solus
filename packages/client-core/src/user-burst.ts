@@ -9,7 +9,7 @@ export interface UserBurst {
 
 export const NO_BURST: UserBurst = { groupedWithNext: false, continuesBurst: false }
 
-function personMessage(turn: Turn<TurnMessage> | undefined): TurnMessage | null {
+export function personMessage(turn: Turn<TurnMessage> | undefined): TurnMessage | null {
   const lead = turn?.lead
   if (lead?.kind !== 'user') return null
   if (lead.message.sender || hostNoticeKind(lead.message)) return null

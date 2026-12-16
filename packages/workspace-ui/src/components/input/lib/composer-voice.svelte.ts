@@ -1,5 +1,9 @@
-import { untrack } from "svelte";
+import { onDestroy, untrack } from "svelte";
 import { getSettingsContext, getWorkspaceContext, getClientShellContext, hosts } from "../../../contexts";
+import { serverConnections } from "@solus/client-core/server-connections";
+import { acceptsAudio, agentForProject } from "@solus/contracts/provider-instance-models";
+import { uploadFileObjects } from "./attachment-uploads.svelte";
+import type { AgentId, IpcContext, Prompt } from "@solus/contracts/types";
 import type PromptEditor from "../../ui/PromptEditor.svelte";
 import { dictation, isDictationTarget } from "../../../lib/dictation.svelte";
 import { useKeybinding } from "../../../lib/keybindings/use-keybinding.svelte";
@@ -11,7 +15,13 @@ import { getOwnerWindow } from "../../../lib/owner-window";
 
 interface ComposerVoiceOptions {
   ownerId: () => string;
-  prompt: () => { text: string };
+  prompt: () => Prompt;
+  attachmentHost: () => { serverId: string; ctx: IpcContext };
+  canAttach: () => boolean;
+  provider: () => AgentId;
+  model: () => string | null | undefined;
+  cwd: () => string;
+  sendRecording: () => void;
   active: () => boolean;
   isPrimary: () => boolean;
   isReadOnly: () => boolean;
@@ -31,7 +41,14 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
   const clientShell = getClientShellContext();
   const ownerWindow = getOwnerWindow();
   const voiceHost = $derived(hosts.transcription);
-  const voiceModeEnabled = $derived(theme.voiceModeEnabled);
+  const canRecord = $derived.by(() => {
+    if (!theme.rawAudio || !options.canAttach()) return false;
+    const host = hosts.get(options.attachmentHost().serverId);
+    if (!host.capabilityRecord?.attachUpload) return false;
+    const agent = host.machineInfo?.agents.find((agent) => agent.id === options.provider());
+    return !!agent && acceptsAudio(agentForProject(agent, options.cwd()), options.model());
+  });
+  const voiceModeEnabled = $derived(theme.voiceModeEnabled && !canRecord);
   const voice = dictation;
   const voiceRetry = new VoiceRetryTracker();
   let retryClock = $state(Date.now());
@@ -60,6 +77,7 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
   );
 
   function deferSend(send: () => boolean): boolean {
+    if (ownsVoice && voice.rawAudio) return false;
     if (pendingSend) return true;
     if (voiceState === "idle") return ownsVoice && voice.mode === "message" && voice.starting;
     pendingSend = { send, preparation: options.preparation() };
@@ -121,11 +139,56 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
     if (claimed && startIfEnabled && canAutoStart()) voice.startConversational();
   }
 
+  let recording = $state.raw<{ owner: string; prompt: Prompt; serverId: string } | null>(null);
+
+  function startRecording() {
+    const owner = options.ownerId();
+    const prompt = options.prompt();
+    const { serverId, ctx } = options.attachmentHost();
+    const connection = serverConnections.connectionFor(serverId);
+    if (!connection || voice.state !== "idle" || voice.starting) return;
+    const generation = connection.link.sessionGeneration;
+    claimVoice();
+    if (!ownsVoice) return;
+    recording = { owner, prompt, serverId };
+    voice.startRecording(owner, async (wav, signal, send) => {
+      const current = () => !signal.aborted && options.ownerId() === owner && options.prompt() === prompt &&
+        options.attachmentHost().serverId === serverId && options.canAttach() && !options.isReadOnly() &&
+        serverConnections.connectionFor(serverId) === connection && connection.link.sessionGeneration === generation;
+      if (!current()) throw new Error("The draft or host changed. Record again.");
+      const names = new Set(prompt.attachments.map((item) => item.name));
+      let name = "Voice.wav";
+      for (let n = 2; names.has(name); n++) name = `Voice ${n}.wav`;
+      const file = new File([wav], name, { type: "audio/wav" });
+      const [attachment] = await uploadFileObjects(serverConnections.apiFor(serverId), ctx, serverId, [file]);
+      if (!current() || !attachment) throw new Error("The draft or host changed. Record again.");
+      prompt.attachments.push(attachment);
+      if (send && options.active() && canRecord && !options.isConnecting()) options.sendRecording();
+    });
+  }
+
+  $effect(() => {
+    if (!recording) return;
+    if (!voice.rawAudio || voice.messageOwner !== recording.owner) {
+      recording = null;
+      return;
+    }
+    if (options.ownerId() !== recording.owner || options.prompt() !== recording.prompt ||
+        options.attachmentHost().serverId !== recording.serverId || !options.canAttach() ||
+        options.isReadOnly() || (voice.starting && !canRecord)) voice.cancel();
+  });
+
+  onDestroy(() => {
+    if (recording && voice.rawAudio && voice.messageOwner === recording.owner) voice.cancel();
+  });
+
   function toggleVoice() {
     if (voice.messageOwner?.startsWith("composer:") && voice.isMessageInFlight(voice.messageOwner)) {
       voice.stop();
       return;
     }
+    if (!options.active() || options.isReadOnly() || options.isConnecting()) return;
+    if (canRecord) return startRecording();
     voice.toggleConversationalFor(options.ownerId(), transcriptHandler(), canAutoStart);
   }
 
@@ -172,7 +235,7 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
     if (error === prevVoiceError) return;
     prevVoiceError = error;
     if (error && options.active() && ownsVoice) {
-      toasts.error("Dictation unavailable", { description: error });
+      toasts.error(recording ? "Recording unavailable" : "Voice input unavailable", { description: error });
     }
   });
 
@@ -226,7 +289,7 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
     const retryReady =
       voice.errorKind === "transient" && voiceRetry.canRetry(retryClock);
 
-    if (prevVoiceMode && !enabled && (vstate === "recording" || voice.starting))
+    if (!voice.rawAudio && prevVoiceMode && !enabled && (vstate === "recording" || voice.starting))
       voice.cancel();
     if (!prevVoiceMode && enabled) {
       voiceRetry.reset();
@@ -265,7 +328,7 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
       (ownsVoice ||
         (!!voice.messageOwner?.startsWith("composer:") && voice.isMessageInFlight(voice.messageOwner))) &&
       !options.isReadOnly() &&
-      voiceHost?.transcribes === true &&
+      (canRecord || voice.rawAudio || voiceHost?.transcribes === true) &&
       !isDictationTarget(ownerWindow.document.activeElement),
   });
 
@@ -273,6 +336,7 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
     deferSend,
     cancel,
     get waitingToSend() { return !!pendingSend; },
+    get canRecord() { return canRecord; },
     get retryExhausted() { return voiceRetry.exhausted; },
     get ownsVoice() { return ownsVoice; },
     get state() { return voiceState; },

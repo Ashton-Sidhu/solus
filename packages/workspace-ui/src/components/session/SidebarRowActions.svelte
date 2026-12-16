@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    AlarmClock as AlarmIcon,
     Check as CheckIcon,
     CircleStop as StopIcon,
     Columns2 as BesideIcon,
@@ -19,6 +20,7 @@
 
   interface Props {
     actions: readonly SidebarRowActionId[];
+    woke?: boolean;
     onPin: () => void;
     onSnooze: (anchor: HTMLElement) => void;
     onWake: () => void;
@@ -29,7 +31,7 @@
     onCommand: (id: SidebarRowCommandId) => void;
   }
 
-  let { actions, onPin, onSnooze, onWake, onComplete, onArchive, onRename, onMore, onCommand }: Props = $props();
+  let { actions, woke = false, onPin, onSnooze, onWake, onComplete, onArchive, onRename, onMore, onCommand }: Props = $props();
 
   function run(event: MouseEvent, id: SidebarRowActionId) {
     event.stopPropagation();
@@ -63,11 +65,12 @@
 </script>
 
 {#snippet button(id: SidebarRowActionId, icon: Snippet)}
+  {@const label = woke && id === "snooze" ? "Snooze or dismiss reminder" : LABELS[id]}
   <button
     type="button"
     class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-[color,background] duration-[120ms] hover:bg-[color-mix(in_oklch,var(--foreground)_7%,transparent)] hover:text-foreground {id === 'snooze' ? '@max-[15rem]:hidden' : ''}"
-    title={LABELS[id]}
-    aria-label={LABELS[id]}
+    title={label}
+    aria-label={label}
     onclick={(event) => run(event, id)}
   >
     {@render icon()}
@@ -79,7 +82,9 @@
     {#snippet icon()}<PinIcon size={14} class="-rotate-35" />{/snippet}
     {@render button(id, icon)}
   {:else if id === "snooze"}
-    {#snippet icon()}<MoonIcon size={14} />{/snippet}
+    {#snippet icon()}
+      {#if woke}<AlarmIcon size={14} class="text-(--solus-status-unread)" />{:else}<MoonIcon size={14} />{/if}
+    {/snippet}
     {@render button(id, icon)}
   {:else if id === "wake"}
     {#snippet icon()}<SunIcon size={14} />{/snippet}

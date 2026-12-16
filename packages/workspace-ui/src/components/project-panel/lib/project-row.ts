@@ -12,7 +12,6 @@ export function projectRow(folderName: string, projectName?: string) {
 const CHECKOUT_LABELS = {
   worktree: 'Worktree',
   pending: 'New worktree',
-  checkout: 'Local checkout',
   folder: 'Folder',
 }
 

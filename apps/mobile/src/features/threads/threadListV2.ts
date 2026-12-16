@@ -27,6 +27,7 @@ import { m, type MessageResolver } from "../../i18n/messages";
 export type ThreadListV2Status =
   | "approval"
   | "input"
+  | "action"
   | "request"
   | "working"
   | "waiting"

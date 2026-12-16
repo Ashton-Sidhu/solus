@@ -117,6 +117,11 @@ export class SessionHistoryCache implements HostHistoryCache {
     if (!serverId || !isCacheableRequest(request) || page.messages.length === 0) return
     const savedAt = this.now()
     const activeScope = this.scope
+    const saved = this.memory.peek(memoryKey(activeScope, serverId, request))
+    if (saved?.page === page) {
+      saved.savedAt = savedAt
+      return
+    }
     const payload = JSON.stringify(page)
     const bytes = utf8Length(payload)
     if (!this.writeMemory(activeScope, serverId, request, page, bytes, savedAt)) return

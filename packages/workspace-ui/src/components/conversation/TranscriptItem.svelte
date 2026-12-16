@@ -37,7 +37,7 @@
   import { getArtifactRevisions, provideArtifactMessage } from "./lib/artifact-revisions-context";
   import { artifactGroupTabs } from "./lib/artifact-group";
   import { getSubagentOwner } from "./lib/subagent-owner";
-  import { setReplyFrameMessage } from "./lib/reply-frame-layout";
+  import { setReplyFrameMessage, setReplyIsStreaming } from "./lib/reply-frame-layout";
   import { embeddedReplyImages } from "@solus/client-core/reply-images";
   import { setMediaGallery } from "../media/lib/media-gallery";
   import ReviewGuideCard from "../review/ReviewGuideCard.svelte";
@@ -76,6 +76,12 @@
   const artifactRevisions = getArtifactRevisions();
   provideArtifactMessage(() => "message" in item ? item.message.id : undefined);
   setReplyFrameMessage(() => "message" in item ? item.message : undefined);
+  setReplyIsStreaming(() => {
+    if (!isStreamingText || item.kind !== "assistant") return false;
+    if (isSubagentItem) return true;
+    const messages = sess?.messages;
+    return messages?.[messages.length - 1]?.id === item.message.id;
+  });
   const replyText = $derived(item.kind === "assistant" ? item.message.content.slice(item.start, item.end) : "");
   setMediaGallery(() => embeddedReplyImages(replyText));
   function documentStackEntries(messages: Message[]): DocumentStackEntry[] {

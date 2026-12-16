@@ -751,4 +751,4 @@ const ciRerun = tool(
 
 export const pullRequestTools = { prRead, prList, prCreate, prUpdate, prRespond, prReview, prMerge, ciLogs, ciRerun, threadLinks }
 
-export { tool as pullRequestTool, targetFields, environmentFields, targetNumber, type ToolSession }
+export { tool as pullRequestTool, targetFields, environmentFields, targetNumber, locate as locatePullRequest, assertMayWrite as assertMayWritePullRequest, type ToolSession }

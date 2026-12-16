@@ -51,6 +51,8 @@ export const KEYBINDINGS = {
   'global.cycle-perm-mode':   { combo: { alt: true, shift: true, code: 'Tab' },           scope: 'global',             label: 'Cycle permission mode',    group: 'Agent' },
   'global.cycle-model':       { combo: { alt: true, shift: true, code: 'KeyM' },          scope: 'global',             label: 'Cycle model',              group: 'Agent' },
   'global.cycle-agent':       { combo: { alt: true, shift: true, code: 'KeyG' },          scope: 'global',             label: 'Cycle agent',              group: 'Agent' },
+  'global.lower-effort':      { combo: { ctrl: true, shift: true, code: 'Comma' },        scope: 'global',             label: 'Lower reasoning effort',   group: 'Agent' },
+  'global.raise-effort':      { combo: { ctrl: true, shift: true, code: 'Period' },       scope: 'global',             label: 'Raise reasoning effort',   group: 'Agent' },
   'global.toggle-reasoning':  { combo: { alt: true, shift: true, code: 'KeyZ' },          scope: 'global',             label: 'Open model menu',          group: 'Agent' },
   'global.run-picker':        { combo: { alt: true, shift: true, code: 'Comma' },         scope: 'global',             label: 'Open run picker',          group: 'Agent' },
   'global.settings':          { combo: { mod: true, code: 'Comma' },                      scope: 'global',             label: 'Settings',                 group: 'General' },

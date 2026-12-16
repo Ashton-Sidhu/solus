@@ -9259,6 +9259,10 @@
           "keepDiffSummaryOnEarlierTurns": {
             "type": "boolean"
           },
+          "openAtLastMessage": {
+            "type": "boolean",
+            "description": "Open a long reply at the latest user message when there is no saved reading position."
+          },
           "hideServerBackgroundWork": {
             "type": "boolean",
             "description": "Leave out the background row under a finished turn when the only work still running is servers that the agent started. The Running servers list shows them and can stop them."
@@ -10049,6 +10053,11 @@
                     "ci_rerun",
                     "pull_request_guide_read",
                     "pull_request_guide_write",
+                    "pull_request_guide_publish",
+                    "pull_request_artifact_list",
+                    "pull_request_artifact_read",
+                    "pull_request_artifact_publish",
+                    "pull_request_artifact_delete",
                     "unlink",
                     "list_links",
                     "link",
@@ -11113,7 +11122,7 @@
           },
           "reset": {
             "default": [],
-            "maxItems": 63,
+            "maxItems": 64,
             "type": "array",
             "items": {
               "type": "string",
@@ -11142,6 +11151,7 @@
                 "artifactChipSize",
                 "showDiffSummaryAfterTurn",
                 "keepDiffSummaryOnEarlierTurns",
+                "openAtLastMessage",
                 "hideServerBackgroundWork",
                 "collapseComposerWhenIdle",
                 "fontFamily",

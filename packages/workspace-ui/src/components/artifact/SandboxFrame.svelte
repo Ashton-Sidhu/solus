@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from "svelte";
+  import { prefersReducedMotion } from "svelte/motion";
+  import { fade } from "svelte/transition";
   import {
     Maximize as ArrowsOutIcon,
     Minimize as ArrowsInIcon,
@@ -12,13 +14,14 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import { getOwnerWindow } from "../../lib/owner-window";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
+  import { UNMEASURED_REPLY_HEIGHT } from "@solus/contracts/session-history";
   import { APP_DATA_CHANGED_MESSAGE, answerAppCall, appCallMessageSchema, appResultMessage, type AppFrameDesktop } from "@solus/client-core/app-calls";
   import { browserAppClient } from "./lib/app-client";
   import { buildSandboxThemeCss, wrapSandboxSrcdoc } from "../../lib/artifactSandbox";
   import {
     artifactHeightMessageSchema,
     expandScale,
-    lastReportedHeight,
+    lastReportedHeights,
     rememberReportedHeight,
     holdFrameHeight,
     renderKeyOf,
@@ -120,15 +123,17 @@
   });
 
   let frameEl = $state<HTMLDivElement | null>(null);
-  const rememberedHeight = untrack(() => {
+  const origin = getHtmlBlockOrigin();
+  const rememberedHeights = untrack(() => {
     const key = heightKey ?? html;
-    return key === undefined ? undefined : lastReportedHeight(key);
+    return key === undefined ? undefined : lastReportedHeights(key);
   });
-  let contentHeight = $state(rememberedHeight ?? 120);
+  let contentHeight = $state(origin ? UNMEASURED_REPLY_HEIGHT : 120);
   let hasHeight = $state(false);
   let frameWidth = $state(0);
   const storedHeight = $derived(hasHeight ? undefined : (
-    storedHeightAt(storedSizes?.heights, frameWidth) ?? rememberedHeight ?? storedSizes?.heights[0]?.[1]
+    storedHeightAt(storedSizes?.heights, frameWidth) ?? storedHeightAt(rememberedHeights, frameWidth)
+      ?? storedSizes?.heights[0]?.[1] ?? rememberedHeights?.[0]?.[1]
   ));
   const frameHeight = $derived(storedHeight ?? contentHeight);
   $effect(() => {
@@ -136,7 +141,6 @@
   });
   let expanded = $state(false);
 
-  const origin = getHtmlBlockOrigin();
   const groupActions = getArtifactGroupActions();
   const actionTarget = $derived(!expanded ? groupActions?.() : undefined);
   const disclosures = getTranscriptDisclosure();
@@ -188,16 +192,14 @@
       const parsed = artifactHeightMessageSchema.safeParse(e.data);
       if (!parsed.success || parsed.data.h <= 0) return;
       const height = Math.max(40, Math.ceil(parsed.data.h));
-      if (!hasHeight && origin && !expanded && height !== frameHeight) {
-        void tick().then(() => {
-          if (frameEl?.isConnected) origin().onFrameMeasured();
-        });
+      if (hasHeight && origin && !expanded && height !== contentHeight && ownerWindow.document.activeElement === iframeEl) {
+        origin().onFocusedFrameResized();
       }
       contentHeight = height;
       hasHeight = true;
       const key = heightKey ?? html;
       if (!expanded && !isWide && frameWidth > 0) {
-        if (key !== undefined) rememberReportedHeight(key, contentHeight);
+        if (key !== undefined) rememberReportedHeight(key, frameWidth, contentHeight);
         storedSizes?.report?.(frameWidth, contentHeight);
       }
     }
@@ -415,7 +417,7 @@
         class="artifact-iframe"
         class:is-pending={!frameSettled || frameResult?.failed}
         class:is-revealing={revealing && frameSettled && !frameResult?.failed}
-        class:animates-height={frameSettled && !isApp && !origin}
+        class:animates-height={!isApp && (origin ? !!loading || (hasHeight && frameSettled && !revealing) : frameSettled)}
         class:is-app={isApp}
         class:fill-available={fillAvailable}
         data-testid="artifact-iframe"
@@ -424,7 +426,7 @@
         style="color-scheme:{colorScheme};{frameSize}"
         onload={() => {
           frameResult = { srcdoc: srcdoc ?? "", reloadKey, failed: false };
-          revealing = !isApp;
+          revealing = !isApp && !loading;
           syncTheme();
           syncShortcuts();
         }}
@@ -437,11 +439,7 @@
         {srcdoc}
       ></iframe>
     {/key}
-    {#if !frameSettled && loading}
-      <div class="absolute inset-0 overflow-hidden bg-(--solus-container-bg)">
-        {@render loading()}
-      </div>
-    {:else if !frameSettled}
+    {#if !frameSettled && !loading}
       <div class="absolute inset-0" role="status" aria-busy="true" aria-label="Loading artifact"></div>
     {:else if frameResult?.failed}
       <div class="absolute inset-0 grid place-items-center text-sm text-destructive" role="alert">
@@ -450,6 +448,14 @@
     {/if}
   {:else}
     <div class="artifact-placeholder" style={isApp ? undefined : `height:${frameHeight}px`}></div>
+  {/if}
+  {#if loading && !children && !frameSettled}
+    <div
+      class="absolute inset-0 overflow-hidden bg-(--solus-container-bg)"
+      out:fade={{ duration: prefersReducedMotion.current ? 0 : 220 }}
+    >
+      {@render loading()}
+    </div>
   {/if}
 
   {#if (!header || expanded) && (children || (frameSettled && !frameResult?.failed)) && (actions || expandable || sideRoom > 0)}

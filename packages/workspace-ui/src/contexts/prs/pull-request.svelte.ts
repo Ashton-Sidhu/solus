@@ -11,6 +11,7 @@ import { changeBreakdown, type ChangeBreakdownPart } from '@solus/client-core/ch
 import type { HostApi } from '@solus/client-core/host-api'
 import { combinedChecksState, type PrChecksState, type PrChecksSummary } from '@solus/contracts/checks-types'
 import type * as Contracts from '@solus/contracts/providers'
+import type { PrArtifact, PrArtifactContent } from '@solus/contracts/pr-artifacts'
 import type {
   DraftReview,
   PrCommit,
@@ -131,6 +132,7 @@ export class PullRequest implements Contracts.PullRequest {
   threads = $state<ReviewThread[]>()
   changedFileStats = $state<ChangedFileStat[]>()
   pendingWorkflowRuns = $state<PrPendingWorkflowRuns>()
+  artifacts = $state<PrArtifact[]>()
 
   #described = $state(false)
 
@@ -613,6 +615,24 @@ export class PullRequest implements Contracts.PullRequest {
   async deleteComment(commentId: string): Promise<void> {
     await this.api.prDeleteIssueComment(await this.ref(), commentId)
     this.store.mirrors.comments.delete(this.key)
+  }
+
+  async loadArtifacts(opts: ReadOptions = {}): Promise<PrArtifact[]> {
+    const artifacts = await this.store.mirrors.artifacts.read(this.key, !!opts.force, () => this.ref().then((ref) => this.api.prListArtifacts(ref)))
+    if (this.store.mirrors.artifacts.holds(this.key, artifacts)) this.artifacts = artifacts
+    return artifacts
+  }
+
+  readArtifact(artifact: PrArtifact): Promise<PrArtifactContent> {
+    return this.store.mirrors.artifactContents.read(
+      `${this.key}:${artifact.number}:${artifact.updatedAt}`, false,
+      () => this.ref().then((ref) => this.api.prReadArtifact(ref, artifact.number)),
+    )
+  }
+
+  async deleteArtifact(name: string): Promise<void> {
+    await this.api.prDeleteArtifact(await this.ref(), name)
+    this.store.mirrors.artifacts.delete(this.key)
   }
 
   async submitReview(review: DraftReview): Promise<void> {

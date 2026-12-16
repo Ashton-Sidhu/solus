@@ -54,6 +54,7 @@ import { z } from 'zod'
 import { createServer as createNodeHttpServer, type IncomingMessage, type Server as HttpServer } from 'http'
 import { SolusServer } from './transport/server'
 import { buildHttpServer } from './transport/http'
+import { listenWithRetries } from './transport/listen'
 import { answerSocketRequest } from './transport/solus-api/router'
 import { AccessTokenVerifier, type TokenVerdict } from './admission/access-tokens'
 import { CloudflaredConnector, resolveCloudflaredBinary } from './transport/uplink/connector'
@@ -163,6 +164,7 @@ import { IntegrationConnections } from './integrations/connections'
 import { IntegrationOAuth, type IntegrationConnectionEvents } from './integrations/oauth'
 import { setIntegrationGateway } from './integrations/integration-tools'
 import { installProjectServers, onProjectServersChanged } from './integrations/project-servers'
+import { mcpStartup } from './integrations/mcp-startup'
 import { cliSkipLog } from './integrations/cli-skips'
 import { AgentProfileManager, hostProfileHomes, type AgentProfileTarget } from './execution/seats/agent-profile'
 import { antigravityProfileFilesHome } from './execution/agents/acp/antigravity-skills'
@@ -237,7 +239,7 @@ import type { HostEventMap } from '@solus/contracts/host-events'
 import type { AgentId, IpcContext } from '@solus/contracts/types'
 import { DEFAULT_SERVER_PORT, isSessionBusyStatus, projectScopeOf } from '@solus/contracts/types'
 import { registerWindowHandlers, type WindowDeps } from './transport/handlers/window-handlers'
-import { enrichAgentMetadata, registerSessionHandlers, type SessionDeps } from './transport/handlers/session-handlers'
+import { enrichAgentMetadata, invalidateAgentBinaries, registerSessionHandlers, type SessionDeps } from './transport/handlers/session-handlers'
 import { registerSessionRepositoryHandlers } from './transport/handlers/session-repository-handlers'
 import { SessionSync, SessionSyncError } from './execution/sessions/session-sync'
 import { fetchSessionBundle } from './execution/sessions/session-bundle-source'
@@ -262,7 +264,7 @@ import { publishGuideStatus } from './review/guide-events'
 import { localGuideSource, prGuideSource } from './review/guide-sources'
 import { registerAutomationHandlers } from './transport/handlers/automation-handlers'
 import { startAutomationScheduler, stopAutomationScheduler } from './execution/automations/automation-scheduler'
-import { hasAutomationWork, setAutomationUpdatesPaused, setAutomationBackgroundSessionDispatcher, setAutomationStandingReader, setAutomationWorktreeCreator } from './execution/automations/automation-runner'
+import { connectAutomationTargets, hasAutomationWork, setAutomationUpdatesPaused, setAutomationBackgroundSessionDispatcher, setAutomationStandingReader, setAutomationWorktreeCreator } from './execution/automations/automation-runner'
 import { listRuns, nextAutomationDueAt, onAutomationsChanged, pauseAutomationsOf } from './data/automations/automations-store'
 import { connectRemoteHost, setRemoteHosts, setSessionController, setSessionOrchestration, type ReachCaller } from './execution/agents/tools/session-tools'
 import { RemoteHosts, reachOfPrincipal } from './execution/orchestration/remote-hosts'
@@ -299,6 +301,7 @@ import { isLanDiscoveryDisabled, startLanDiscoveryService, type LanDiscoveryServ
 import { installPullRequestToolHost } from './execution/agents/tools/pull-request-tools'
 import { installPullRequestGuideToolHost } from './execution/agents/tools/pull-request-guide-tools'
 import { registerProviderHandlers } from './transport/handlers/provider-handlers'
+import { registerPrArtifactHandlers } from './transport/handlers/pr-artifact-handlers'
 import { PrSync } from './prs/pr-sync'
 import { liveCheckouts, sessionFolderCheckouts } from './prs/pr-sync-interest'
 import { PrWatcher } from './prs/pr-watcher'
@@ -394,7 +397,7 @@ import { setFolderToolHost } from './execution/agents/tools/folder-tools'
 import { sessionReadsFor } from './transport/handlers/session-reads'
 import { setProjectToolHost } from './execution/agents/tools/project-tools'
 import { setWorktreeMover } from './execution/agents/tools/worktree-tools'
-import { installToolAccess, toolCallActor } from './admission/workspace-tool-authority'
+import { installToolAccess, requireToolPrincipal, toolCallActor } from './admission/workspace-tool-authority'
 
 const log = createLogger('main', 'server-boot')
 
@@ -416,6 +419,7 @@ export interface BootOptions {
   }
   transcribeAudio?: (samples: Float32Array, options?: VoiceTranscriptionOptions) => Promise<{ error: string | null; transcript: string | null }>
   startupEnrollment?: Promise<HostRegistration | null>
+  startupPage?: import('./transport/database-upgrade').DatabaseUpgradePage
   mdmPolicy?: Awaited<ReturnType<typeof loadMachinePolicy>>
 }
 
@@ -437,8 +441,6 @@ export interface BootedServer {
 
 export const WEB_UI_PORT = parseInt(process.env.SOLUS_PORT ?? '') || DEFAULT_SERVER_PORT
 export const DEFAULT_TUNNEL_LISTENER_PORT = parseInt(process.env.SOLUS_TUNNEL_PORT ?? '') || 34118
-
-const systemErrorSchema = z.object({ code: z.string().optional() })
 
 async function adoptStartupRegistration(startupEnrollment?: Promise<HostRegistration | null>): Promise<HostRegistration | null> {
   if (startupEnrollment) {
@@ -1126,6 +1128,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   integrationGateway.onToolsChanged((integrationId) => { void events.broadcast('integration.changed', { integrationId, change: 'tools' }) })
   integrationGateway.onFactsChanged((integrationId) => { void events.broadcast('integration.changed', { integrationId, change: 'facts' }) })
   integrationIcons.onChanged((integrationId) => { void events.broadcast('integration.changed', { integrationId, change: 'updated' }) })
+  mcpStartup.install(dataDir(), () => { void events.broadcast('integration.changed', { change: 'list' }) })
   cliSkipLog.onChanged((integrationId) => { void events.broadcast('integration.changed', { integrationId, change: 'facts' }) })
   integrationGateway.onConnectNeeded((request) => { void events.broadcast('integration.connectNeeded', request) })
   integrationGateway.onCustomServerNeeded((request) => { void events.broadcast('integration.customServerNeeded', request) })
@@ -1164,9 +1167,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     },
     reads: accountReadsOfServer,
   })
-  const connectionCredentials = new ConnectionCredentials({ reads: accountReadsOfServer })
+  const connectionCredentials = new ConnectionCredentials({
+    reads: accountReadsOfServer,
+    onMcpRemoved: (integrationId, personKey) => integrationOAuth.refreshSchedule.cancel(integrationId, personKey),
+  })
   useConnectionCredentials(connectionCredentials)
   const integrationOAuth = new IntegrationOAuth({
+    tokenRenewed: (integrationId, personKey) => integrationGateway.tokenRenewed(integrationId, personKey),
     connections: integrationConnectionStore, integrations, credentials: connectionCredentials, clients: hostIntegrationClients, events: integrationConnectionEvents,
     recordRegisteredClient: (integration, clientId) => integrationWrites.recordRegisteredClient(integration, clientId),
   })
@@ -1261,6 +1268,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const guides = new ReviewGuideJobs((event) => publishGuideStatus(events, event), { pr: prGuideSource, local: localGuideSource })
   registerReviewHandlers(server, opts.sessionRuntime, events, guides)
   registerAutomationHandlers(server)
+  connectAutomationTargets(opts.sessionRuntime)
   setAutomationBackgroundSessionDispatcher(({ automationId, automationName, runId, ...o }) => opts.sessionRuntime.dispatch.startUnattendedSession({ ...o, startedBy: { kind: 'automation', automationId, runId }, automationName }))
   setAutomationStandingReader(() => hostOrganizations.fresh())
   setAutomationWorktreeCreator((prompt, cwd, abortSignal, preferences, organizationId, skipModelNaming) => (
@@ -1410,6 +1418,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       const held = delegations
       return held ? organizationApisOf(reachingPrincipal(caller), account.everyone(), account.accountId(), (userId, organizationId) => held.apiClient(userId, organizationId)) : []
     },
+    refreshAgentTargets: async () => {
+      const caller = { clientId: 'internal', principal: requireToolPrincipal() }
+      const status = await server.handle('modelProfilesRefresh', [], caller)
+      if (status.error) throw new Error(status.error)
+      const projects = await server.handle('listFolders', [], caller)
+      return projects.map(({ folderName, path }) => ({ name: folderName, path }))
+    },
     listAgentTargets: async () => Promise.all(
       opts.sessionRuntime
         .getBackendIds()
@@ -1480,7 +1495,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     reads: sessionShellReads(server),
     publish: (clientId, changes) => { void events.publish(clientId, 'sessionShell.changed', changes) },
     hostFolders: listFolders,
-    sessionsStartedBy: async (automationId) => (await listRuns(HOST_ACTOR, automationId)).flatMap(run => run.sessionId ? [run.sessionId] : []),
+    sessionsStartedBy: async (automationId) => (await listRuns(HOST_ACTOR, automationId)).flatMap(run => run.sessionId && !run.targetProvider ? [run.sessionId] : []),
     sessionsLastActiveBetween: sessionIdsLastActiveBetween,
   })
   const sessionShellIdleCheck = setInterval(() => { void sessionShell.checkIdleSessions() }, 60 * 60_000)
@@ -1533,6 +1548,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     guides,
     resources: shares,
   })
+  registerPrArtifactHandlers(server, { resources: shares })
   installPullRequestToolHost({
     resources: shares,
     prSync,
@@ -1679,8 +1695,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   server.register('modelProfilesStatus', () => modelProfiles.status)
   const reportingBackends = () => opts.sessionRuntime.getBackendIds().map((id) => opts.sessionRuntime.backendFor(id))
   server.register('modelProfilesRefresh', async (_args, ctx) => {
+    invalidateAgentBinaries()
     const refreshed = ctx.principal.kind === 'guest' ? null : refreshSeatModels(reportingBackends(), seats, seatFor(ctx.actor))
-    return (await Promise.all([modelProfiles.refresh(), refreshed]))[0]
+    const [status] = await Promise.all([modelProfiles.refresh(), refreshed])
+    return { ...status, agentCatalogRefreshed: true }
   })
   server.register('modelProfilesCheck', () => modelProfiles.checkIfStale())
   modelProfiles.start()
@@ -2400,37 +2418,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (left.composingSessionId) rooms.add(left.composingSessionId)
     for (const sessionId of rooms) publishSessionPresence(sessionId)
   }
-  const MAX_PORT_RETRIES = 20
-  async function listenWithRetries(startPort: number): Promise<number> {
-    let nextPort = startPort
-    for (let i = 0; i <= MAX_PORT_RETRIES; i++) {
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const onError = (err: NodeJS.ErrnoException) => {
-            http.off('listening', onListening)
-            reject(err)
-          }
-          const onListening = () => {
-            http.off('error', onError)
-            resolve()
-          }
-          http.once('error', onError)
-          http.once('listening', onListening)
-          http.listen(nextPort, host)
-        })
-        const address = z.object({ port: z.number() }).safeParse(http.address())
-        return address.success ? address.data.port : nextPort
-      } catch (err) {
-        const parsed = systemErrorSchema.safeParse(err)
-        const code = parsed.success ? parsed.data.code : undefined
-        if (code !== 'EADDRINUSE' || i === MAX_PORT_RETRIES) throw err
-        log.info('port_in_use_retrying', { port: nextPort, nextPort: nextPort + 1 })
-        nextPort += 1
-      }
-    }
-    return nextPort
-  }
-
   const tunnelHttp = createNodeHttpServer(requestListener)
   tunnelHttp.on('upgrade', (request, socket, head) => {
     if (isHostSocketPath(request.url)) ws.handleUpgrade(request, socket, head)
@@ -2447,14 +2434,15 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }
   }
   const hasOrgRegistration = !apiMode && Boolean(registrar.current()?.organizationId)
+  const listening = listenWithRetries(http, host, port, opts.startupPage)
   if (hasOrgRegistration) {
     const [boundPort] = await Promise.all([
-      listenWithRetries(port),
+      listening,
       prepareCloudRoute(uplinkManager.currentTunnel()?.proxiedPort),
     ])
     actualPort = boundPort
   } else {
-    actualPort = await listenWithRetries(port)
+    actualPort = await listening
   }
   setAgentToolEndpointUrl(`http://127.0.0.1:${actualPort}/mcp`)
   const serveSetting = getServerSettings().tailscaleServe
@@ -2556,7 +2544,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     prSync.dropClients()
     try { ws.close() } catch (err) { log.warn('ws_close_failed_during_rebind', { error: err instanceof Error ? err.message : String(err) }) }
     await new Promise<void>((resolve) => http.close(() => resolve()))
-    actualPort = await listenWithRetries(actualPort)
+    actualPort = await listenWithRetries(http, host, actualPort)
     hostAddresses.invalidate()
     setAgentToolEndpointUrl(`http://127.0.0.1:${actualPort}/mcp`)
     const serveSettingAfterBind = getServerSettings().tailscaleServe
@@ -2727,6 +2715,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   postBootTimer.unref?.()
   const backgroundWarmTimer = setTimeout(() => {
     if (isShuttingDown) return
+    integrationOAuth.refreshSchedule.resume()
     hostUpdates.refreshInstallations()
     hostUpdates.start()
     void refreshSeatModels(reportingBackends(), seats, HOST_LOGIN_SEAT)
@@ -2766,6 +2755,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       shutdownPromise = (async () => {
         const startedAt = Date.now()
         log.info('server_shutdown_started', { isRestarting })
+        await shutdownStep('integration_oauth', () => integrationOAuth.close())
         await shutdownStep('uptime', () => uptime.stop())
         await shutdownStep('worktree_cleanup', () => stopWorktreeCleanup())
         await shutdownStep('tailscale_serve', () => tailscaleServe.shutdown(actualPort).catch((error) => log.warn('tailscale_serve_shutdown_failed', { error: error instanceof Error ? error.message : String(error) })))

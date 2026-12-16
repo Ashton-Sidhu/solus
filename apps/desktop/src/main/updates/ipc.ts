@@ -53,6 +53,28 @@ function saveSettings(settings: UpdateSettings): void {
 
 type AutoUpdater = typeof import('electron-updater').autoUpdater
 
+async function checkExtractedAppImage(feedUrl: string | null): Promise<UpdateEvent> {
+  const { AppImageUpdater }: typeof import('electron-updater') = requireCjs('electron-updater')
+  class ReleaseCheck extends AppImageUpdater {
+    override isUpdaterActive(): boolean {
+      return app.isPackaged
+    }
+  }
+
+  const checker = new ReleaseCheck(feedUrl ? { provider: 'generic', url: feedUrl } : null)
+  checker.autoDownload = false
+  checker.autoInstallOnAppQuit = false
+  checker.logger = null
+  const result = await checker.checkForUpdates()
+  if (!result) throw new Error('The Linux update check did not run.')
+  const info = result.updateInfo
+  const hasInstaller = /^\d+\.\d+\.\d+$/.test(info.version) && info.files.some((file) => file.url === `Solus-${info.version}-x86_64.AppImage`)
+  if (!result.isUpdateAvailable || !hasInstaller) {
+    return { type: 'not-available', at: Date.now() }
+  }
+  return { type: 'manual-available', release: releaseFromUpdateInfo(info) }
+}
+
 export interface UpdateIpc {
   restartToUpdate(): void
 }
@@ -74,6 +96,7 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
   let policy: UpdatePolicy = updatePolicyOf(deps.policy.current())
   let status: DesktopUpdateStatus = {
     currentVersion: app.getVersion(),
+    extractedAppImage: mode === 'extracted',
     autoDownload: mode === 'automatic' && loadSettings().autoDownload,
     state: policy.managedMessage ? { kind: 'managed', message: policy.managedMessage } : unmanagedState(),
   }
@@ -144,8 +167,19 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
 
   deps.policy.onChanged(() => {
     const previousFeedUrl = policy.feedUrl
-    policy = updatePolicyOf(deps.policy.current())
+    const next = updatePolicyOf(deps.policy.current())
+    if (next.managedMessage === policy.managedMessage && next.feedUrl === previousFeedUrl) return
+    policy = next
     log.info('update_policy_changed', { managed: !!policy.managedMessage, customFeed: !!policy.feedUrl })
+    if (mode === 'extracted') {
+      clearTimeout(retryTimer)
+      pendingCheck = null
+      if (!managed()) {
+        publish({ ...status, state: unmanagedState() })
+        void check()
+      }
+      return
+    }
     if (updater) {
       if (policy.feedUrl && policy.feedUrl !== previousFeedUrl) updater.setFeedURL({ provider: 'generic', url: policy.feedUrl })
       else if (!policy.feedUrl && previousFeedUrl) updater.updateConfigPath = null
@@ -174,26 +208,41 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
       log.info('update_check_skipped', { state: status.state.kind })
       return
     }
-    const instance = loadUpdater()
-    if (!instance) {
-      if (!app.isPackaged) apply({ type: 'error', message: 'Updates run only in the packaged app.' })
-      return
-    }
     clearTimeout(retryTimer)
-    pendingCheck = instance.checkForUpdates().then((result) => {
+    const checkedPolicy = policy
+    const stale = () => mode === 'extracted' && checkedPolicy !== policy
+    const run = async (): Promise<void> => {
+      if (mode === 'extracted') {
+        apply({ type: 'checking' })
+        const event = await checkExtractedAppImage(policy.feedUrl)
+        if (!stale()) apply(event)
+        return
+      }
+      const instance = loadUpdater()
+      if (!instance) {
+        if (!app.isPackaged) apply({ type: 'error', message: 'Updates run only in the packaged app.' })
+        return
+      }
+      const result = await instance.checkForUpdates()
       if (result?.isUpdateAvailable && status.autoDownload) void downloadRelease(instance)
-    }).catch((err) => {
-      const message = err instanceof Error ? err.message : String(err)
+    }
+    pendingCheck = run().catch((err) => {
+      if (stale()) return
+      const message = mode === 'extracted' ? 'Could not check for a Linux update.' : err instanceof Error ? err.message : String(err)
       log.warn('update_check_failed', { error: message })
       apply({ type: 'check-error', message })
       if (retry) retryTimer = setTimeout(() => void check(false), CHECK_RETRY_DELAY_MS)
-    }).finally(() => { pendingCheck = null })
+    }).finally(() => { if (!stale()) pendingCheck = null })
     return pendingCheck
   }
 
   const download = async (): Promise<void> => {
     if (managed()) return
     if (mode === 'manual') { await openDownloads(); return }
+    if (mode === 'extracted') {
+      if (status.state.kind === 'manual-available') await shell.openExternal(policy.feedUrl ?? 'https://solus.sh/download/linux')
+      return
+    }
     await check()
     const instance = loadUpdater()
     if (instance) await downloadRelease(instance)
@@ -246,9 +295,7 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     if (enabled && status.state.kind === 'available') void download()
   })
 
-  if (mode !== 'automatic') {
-    log.info('auto_updater_skipped_dev')
-  } else {
+  if (mode === 'automatic' || mode === 'extracted') {
     setTimeout(() => void check(), FIRST_CHECK_DELAY_MS)
     setInterval(() => void check(), CHECK_INTERVAL_MS)
     let resumeTimer: ReturnType<typeof setTimeout> | undefined

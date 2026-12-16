@@ -1,6 +1,6 @@
 import type { ProviderConversation } from './agent-runner'
 import type { AgentId, IpcContext, SessionRunInput } from '@solus/contracts/types'
-import { MODEL_PROFILES } from '@solus/contracts/types'
+import { MODEL_PROFILES, builtInModelFor } from '@solus/contracts/types'
 import { DEFAULT_EXECUTION_PREFERENCES, type ExecutionPreferences } from '@solus/contracts/settings'
 import { providerModelOptions } from '@solus/contracts/provider-model-settings'
 
@@ -21,7 +21,7 @@ export function unattendedModelInputFor(
 ): Pick<SessionRunInput, 'contextWindow' | 'model' | 'preferredModel' | 'extraInstructions' | 'modelInstructions'> {
   const profiles = provider ? MODEL_PROFILES[provider] ?? {} : {}
   const preferredModel = modelId && modelId !== 'auto' ? modelId : null
-  const model = preferredModel || Object.entries(profiles).find(([, p]) => p.isDefault)?.[0] || null
+  const model = preferredModel || (provider && builtInModelFor(provider)) || null
   return {
     contextWindow: model ? profiles[model]?.defaultContextWindow ?? null : null,
     model: model ?? '',

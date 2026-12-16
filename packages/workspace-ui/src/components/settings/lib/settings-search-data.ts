@@ -9,6 +9,11 @@ export interface SettingItem extends SettingCopy {
 
 export const chatSettings = [
   {
+    id: "resize-images",
+    ...settingsDefinitions["chat.resize-images"],
+    keywords: ["resolution", "compression", "upload", "original"],
+  },
+  {
     id: "auto-open-artifacts",
     ...settingsDefinitions["chat.auto-open-artifacts"],
     keywords: ["pane", "output"],
@@ -17,6 +22,11 @@ export const chatSettings = [
     id: "artifact-chip-size",
     ...settingsDefinitions["chat.artifact-chip-size"],
     keywords: ["artifacts", "chips", "links", "works", "pull request", "larger", "smaller"],
+  },
+  {
+    id: "open-at-last-message",
+    ...settingsDefinitions["chat.open-at-last-message"],
+    keywords: ["reopen", "scroll", "history", "latest prompt", "position"],
   },
   {
     id: "response-streaming",
@@ -70,6 +80,11 @@ export const sessionSettings = [
     id: "completed-retention",
     ...settingsDefinitions["sessions.completed-retention"],
     keywords: ["done", "retention", "history", "shelf", "sidebar", "settled"],
+  },
+  {
+    id: "archive",
+    ...settingsDefinitions["sessions.archive"],
+    keywords: ["restore", "unarchive", "environment"],
   },
   {
     id: "worker-model",

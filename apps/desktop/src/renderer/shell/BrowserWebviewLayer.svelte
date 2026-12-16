@@ -2,7 +2,6 @@
   import { browserStore } from "@solus/workspace-ui/contexts/browser/browser.store.svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { browserOverlays } from "@solus/workspace-ui/components/browser/lib/browser-overlays.svelte";
-  import BrowserSkeleton from "@solus/workspace-ui/components/browser/BrowserSkeleton.svelte";
   import { nativeSurfaces } from "@solus/workspace-ui/components/browser/lib/native-surface-coordinator.svelte";
   import { stageDrag } from "@solus/workspace-ui/components/browser/lib/stage-drag.svelte";
   import {
@@ -107,6 +106,7 @@
                 if (nativeSurfaces.isReplacing(key)) return;
                 void browserStore.detachSurface(key).catch(settled);
               },
+              committed: () => nativeSurfaces.committed(key),
               report: (report) => {
                 nativeSurfaces.reported(key, report.loadState);
                 void browserStore.reportSurface(key, report).catch(settled);
@@ -116,7 +116,11 @@
           ></webview>
 
           {#if placement.onScreen && !nativeSurfaces.hasPainted(key) && !entry.page.problem}
-            <BrowserSkeleton label={entry.page.label} />
+            <div
+              class="absolute inset-0 bg-[var(--card)]"
+              role="status"
+              aria-label="Loading {entry.page.label}"
+            ></div>
           {/if}
         </div>
 

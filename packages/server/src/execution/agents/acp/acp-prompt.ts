@@ -2,8 +2,8 @@ import type { UsageData } from '@solus/contracts/types'
 import type { AgentRunRequest } from '../agent-runner'
 import type { AcpConnection } from './acp-connection'
 import { acpAttachmentBlocks, type AcpPromptFiles } from './acp-attachments'
-import { promptResultSchema, type AcpPromptUsage, type AcpSessionUpdate, type AcpStopReason } from './acp-protocol'
-import type { z } from 'zod'
+import { STOP_REASONS, promptResultSchema, type AcpPromptUsage, type AcpSessionUpdate, type AcpStopReason } from './acp-protocol'
+import { z } from 'zod'
 
 type JsonValue = z.core.util.JSONType
 
@@ -28,17 +28,21 @@ export class AcpPromptSilentError extends Error {
 }
 
 export interface AcpPromptWatch {
+  v2?: boolean
   inactivityMs?: number
   cancelReleaseMs?: number
   opensWithoutPrompt?: boolean
   isPaused(): boolean
 }
 
+type PromptAnswer = Promise<AcpStopReason | null>
 type PromptResult = { stopReason: AcpStopReason } | { error: Error }
 
 export class AcpPrompt {
-  private latest: Promise<AcpStopReason> | null = null
-  private result: PromptResult | null = null
+  private foreground = false
+  private idle: PromptResult | null = null
+  private latest: PromptAnswer | null = null
+  private result: PromptResult | 'accepted' | null = null
   private settled = false
   private lastProgressAt = 0
   private poke: () => void = () => {}
@@ -66,26 +70,50 @@ export class AcpPrompt {
     this.lastProgressAt = Date.now()
   }
 
+  state(state: string, reason?: string | null): void {
+    if (!this.latest || this.settled) return
+    this.progress()
+    if (state === 'running' || state === 'requires_action') this.foreground = true
+    if (state !== 'idle' || !this.foreground) return
+    this.foreground = false
+    this.idle = reason === 'error'
+      ? { error: new Error('The ACP agent reported a foreground error.') }
+      : { stopReason: z.enum(STOP_REASONS).catch('end_turn').parse(reason) }
+    this.poke()
+  }
+
+  disconnected(error: Error): void {
+    this.latest = null
+    this.result = { error }
+    this.poke()
+  }
+
   send(prompt: string, images: AgentRunRequest['imageAttachments'], files?: AcpPromptFiles): void {
     const blocks: JsonValue[] = [{ type: 'text', text: prompt }]
     for (const image of images ?? []) {
       const match = /^data:([^;,]+);base64,(.*)$/s.exec(image.dataUrl)
       if (match) blocks.push({ type: 'image', mimeType: match[1]!, data: match[2]! })
     }
+    this.idle = null
+    this.settled = false
     const answer = this.dispatch(blocks, files)
     if (!this.latest) this.progress()
     this.latest = answer
     this.result = null
     answer.then(
-      (stopReason) => this.settle(answer, { stopReason }),
+      (stopReason) => this.settle(answer, stopReason === null ? 'accepted' : { stopReason }),
       (error: Error) => this.settle(answer, { error }),
     )
     this.poke()
   }
 
-  private dispatch(blocks: JsonValue[], files: AcpPromptFiles | undefined): Promise<AcpStopReason> {
+  private dispatch(blocks: JsonValue[], files: AcpPromptFiles | undefined): PromptAnswer {
     const request = (prompt: JsonValue[]) => this.connection.request('session/prompt', { sessionId: this.sessionId, prompt })
       .then((result) => {
+        if (this.watch.v2) {
+          z.object({ messageId: z.string() }).parse(result)
+          return null
+        }
         const parsed = promptResultSchema.parse(result)
         if (parsed.usage && this.isCurrent()) addUsage(this.usage, parsed.usage)
         return parsed.stopReason
@@ -102,7 +130,7 @@ export class AcpPrompt {
     return sent
   }
 
-  private settle(answer: Promise<AcpStopReason>, result: PromptResult): void {
+  private settle(answer: PromptAnswer, result: PromptResult | 'accepted'): void {
     if (answer !== this.latest) return
     this.result = result
     this.poke()
@@ -124,7 +152,7 @@ export class AcpPrompt {
     else this.signal.addEventListener('abort', onAbort, { once: true })
     try {
       while (true) {
-        const result = this.result
+        const result = this.result === 'accepted' ? this.idle : this.result
         if (result) {
           this.settled = true
           if ('error' in result) throw result.error

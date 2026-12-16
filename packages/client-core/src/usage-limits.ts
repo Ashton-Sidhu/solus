@@ -7,10 +7,13 @@ import {
   type UsageWindow,
 } from '@solus/contracts/types'
 
-const SECOND = 1_000
+import { usageQuotaScope } from '@solus/contracts/usage-identity'
+import { accountMatchesState, checkUsageCoverage, knownUsageScope, safeUsageLabel, usageAccountGroups, usageAccountKey, usageBalances, type UsageBalance } from './usage-balances'
+import { formatResetCountdown, parseUsageResetLabel } from './usage-time'
+
+export * from './usage-time'
+
 const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
 
 export type UsageDisplayMode = 'remaining' | 'used'
 export type UsagePace = 'ahead' | 'on' | 'under'
@@ -88,6 +91,9 @@ export interface UsageAccountEntry {
   readonly displayName: string
   readonly email: string | null
   readonly planType: string | null
+  readonly quotaScope?: string | null
+  readonly source: UsageAccountHost
+  readonly balances: readonly UsageBalance[]
   readonly hosts: readonly UsageAccountHost[]
   readonly windows: readonly UsageWindowView[]
   readonly status: UsageAccountStatus
@@ -143,6 +149,7 @@ export interface UsageFailedHost {
 }
 
 export interface UsageOverview {
+  readonly checkedAt: number
   readonly providers: readonly UsageProviderGroup[]
   readonly loadingHosts: readonly string[]
   readonly failedHosts: readonly UsageFailedHost[]
@@ -180,11 +187,11 @@ export function unsupportedAccountOf(group: UsageProviderGroup): UsageAccountEnt
 }
 
 export function hasUsageSectionContent(group: UsageProviderGroup): boolean {
-  return group.windows.length > 0 || group.reading || unsupportedAccountOf(group) !== null
+  return group.accounts.some((account) => account.status === 'subscription') || group.reading || unsupportedAccountOf(group) !== null
 }
 
 export function awaitsUsageData(group: UsageProviderGroup): boolean {
-  return group.windows.length === 0 && group.reading
+  return group.reading && !group.accounts.some((account) => account.status === 'subscription')
 }
 
 export function usageReadingLayout(provider: AgentId): UsageReadingLayout {
@@ -200,159 +207,6 @@ export function usageReadingHosts(overview: UsageOverview): string[] {
     }
   }
   return [...labels]
-}
-
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
-const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
-const CLAUDE_DATE_LABEL = /^([A-Za-z]{3})\w* (\d{1,2}),? (?:at )?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s+\(([^)]+)\))?/i
-const CLAUDE_WEEKDAY_LABEL = /^([A-Za-z]{3})\w* at (\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s+\(([^)]+)\))?$/i
-
-export function parseUsageResetLabel(label: string, now: number): number | null {
-  const dateMatch = label.match(CLAUDE_DATE_LABEL)
-  if (dateMatch) return parseDateReset(dateMatch, now)
-
-  const weekdayMatch = label.match(CLAUDE_WEEKDAY_LABEL)
-  if (!weekdayMatch) return null
-  const weekday = WEEKDAYS.indexOf(weekdayMatch[1]!.slice(0, 3).toLowerCase())
-  if (weekday < 0) return null
-  const hours = clockHours(weekdayMatch[2]!, weekdayMatch[4]!)
-  const minutes = Number(weekdayMatch[3] ?? 0)
-  const timezone = weekdayMatch[5]?.toLowerCase()
-  if (timezone && timezone !== 'utc') return null
-
-  const current = new Date(now)
-  const currentWeekday = timezone === 'utc' ? current.getUTCDay() : current.getDay()
-  const daysAhead = (weekday - currentWeekday + 7) % 7
-  let reset = timezone === 'utc'
-    ? Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate() + daysAhead, hours, minutes)
-    : new Date(current.getFullYear(), current.getMonth(), current.getDate() + daysAhead, hours, minutes, 0, 0).getTime()
-  if (reset < now) reset += 7 * DAY
-  return reset
-}
-
-function parseDateReset(match: RegExpMatchArray, now: number): number | null {
-  const month = MONTHS.indexOf(match[1]!.slice(0, 3).toLowerCase())
-  if (month < 0) return null
-  const day = Number(match[2])
-  const minutes = Number(match[4] ?? 0)
-  const hours = clockHours(match[3]!, match[5]!)
-  const timezone = match[6]?.toLowerCase()
-  const current = new Date(now)
-  const reset = timezone === 'utc'
-    ? new Date(Date.UTC(current.getUTCFullYear(), month, day, hours, minutes, 0, 0))
-    : new Date(current.getFullYear(), month, day, hours, minutes, 0, 0)
-  if (reset.getTime() < now - 180 * DAY) {
-    if (timezone === 'utc') reset.setUTCFullYear(current.getUTCFullYear() + 1)
-    else reset.setFullYear(current.getFullYear() + 1)
-  }
-  return reset.getTime()
-}
-
-function clockHours(hour: string, meridiem: string): number {
-  let hours = Number(hour) % 12
-  if (meridiem.toLowerCase() === 'pm') hours += 12
-  return hours
-}
-
-export function formatDurationCompact(ms: number): string | null {
-  if (ms <= 0) return null
-  if (ms < HOUR) return `${Math.max(1, Math.round(ms / MINUTE))}m`
-  if (ms < DAY) {
-    const hours = Math.floor(ms / HOUR)
-    const minutes = Math.round((ms % HOUR) / MINUTE)
-    return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`
-  }
-  const days = Math.floor(ms / DAY)
-  const hours = Math.round((ms % DAY) / HOUR)
-  return hours === 0 ? `${days}d` : `${days}d ${hours}h`
-}
-
-function padTwo(value: number): string {
-  return String(value).padStart(2, '0')
-}
-
-export function formatLiveDuration(ms: number, compact = false): string | null {
-  if (ms <= 0) return null
-  const totalSeconds = Math.ceil(ms / SECOND)
-  const days = Math.floor(totalSeconds / 86_400)
-  const hours = Math.floor((totalSeconds % 86_400) / 3_600)
-  const minutes = Math.floor((totalSeconds % 3_600) / 60)
-  const seconds = totalSeconds % 60
-
-  if (compact) {
-    if (days > 0) return `${days}d ${padTwo(hours)}h`
-    if (hours > 0) return `${hours}h ${padTwo(minutes)}m`
-    if (minutes > 0) return `${minutes}m ${padTwo(seconds)}s`
-    return `${seconds}s`
-  }
-
-  if (days > 0) return `${days}d ${padTwo(hours)}h ${padTwo(minutes)}m ${padTwo(seconds)}s`
-  if (hours > 0) return `${hours}h ${padTwo(minutes)}m ${padTwo(seconds)}s`
-  if (minutes > 0) return `${minutes}m ${padTwo(seconds)}s`
-  return `${seconds}s`
-}
-
-export function formatLiveResetCountdown(
-  resetsAt: number | null,
-  resetsLabel: string | null,
-  now: number,
-  options?: { readonly verb?: string; readonly compact?: boolean },
-): string | null {
-  const verb = options?.verb ?? 'resets'
-  const compact = options?.compact ?? false
-  const prefix = verb ? `${verb} ` : ''
-  if (resetsAt !== null && Number.isFinite(resetsAt)) {
-    const remaining = resetsAt - now
-    if (remaining <= 0) return compact ? 'now' : `${prefix}now`
-    const duration = formatLiveDuration(remaining, compact)
-    if (!duration) return compact ? 'now' : `${prefix}now`
-    return compact ? duration : `${prefix}in ${duration}`
-  }
-  if (resetsLabel) {
-    return compact ? resetsLabel : `${prefix}${resetsLabel}`
-  }
-  return null
-}
-
-export function formatResetCountdown(
-  resetsAt: number | null,
-  resetsLabel: string | null,
-  now: number,
-): { full: string; compact: string } | null {
-  if (resetsAt !== null) {
-    const remaining = resetsAt - now
-    if (remaining <= 0) {
-      return { full: 'resets now', compact: 'now' }
-    }
-    if (remaining < MINUTE) {
-      return { full: 'Resets momentarily', compact: '<1m' }
-    }
-    const compact = formatDurationCompact(remaining)
-    if (!compact) return { full: 'resets now', compact: 'now' }
-    return { full: `resets in ${compact}`, compact }
-  }
-  if (resetsLabel) {
-    return { full: `resets ${resetsLabel}`, compact: resetsLabel }
-  }
-  return null
-}
-
-export function formatExactResetTime(resetsAt: number | null): string | null {
-  if (resetsAt === null || !Number.isFinite(resetsAt)) return null
-  return new Date(resetsAt).toLocaleString(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  })
-}
-
-export function formatCheckedAt(fetchedAt: number): string | null {
-  if (!Number.isFinite(fetchedAt) || fetchedAt <= 0) return null
-  return new Date(fetchedAt).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
 }
 
 export function toneForRemaining(remainingPercent: number): UsageTone {
@@ -417,7 +271,7 @@ function elapsedShare(resetsAt: number | null, windowDurationMins: number | null
   if (resetsAt === null || windowDurationMins === null || windowDurationMins <= 0) return null
   const length = windowDurationMins * MINUTE
   const remaining = resetsAt - now
-  if (remaining > length) return 0
+  if (remaining > length || remaining <= 0) return null
   return Math.max(0, Math.min(1, (length - remaining) / length))
 }
 
@@ -490,7 +344,7 @@ function buildWindowView(
   },
 ): UsageWindowView {
   let usedPercent = clampPercent(window.usedPercent)
-  let resetsAt = resolveWindowReset(window, now)
+  let resetsAt = resolveWindowReset(window, options?.fetchedAt || now)
   let resetsLabel = window.resetsLabel
   let durationMins = durationForKind(kind)
   let suppressedByWeekly = false
@@ -538,48 +392,25 @@ function buildWindowView(
 
 function buildAccountWindows(snapshot: AgentUsageLimits, now: number): UsageWindowView[] {
   const windows: UsageWindowView[] = []
+  function add(id: string, kind: UsageWindowKind, label: string, window?: UsageWindow | null, group?: { id: string; label: string }): void {
+    if (!window || !Number.isFinite(window.usedPercent) || window.usedPercent < 0) return
+    windows.push(buildWindowView(group ? group.id + ':' + id : id, kind, label, window, now, {
+      groupId: group?.id,
+      groupLabel: group?.label,
+      fetchedAt: snapshot.fetchedAt,
+    }))
+  }
   if (snapshot.modelGroups?.length) {
     for (const group of snapshot.modelGroups) {
-      const spentWeekly = group.weekly && clampPercent(group.weekly.usedPercent) >= 100 ? group.weekly : null
-      if (group.fiveHour) {
-        windows.push(buildWindowView(`${group.id}:fiveHour`, 'session', 'Session', group.fiveHour, now, {
-          groupId: group.id,
-          groupLabel: group.label,
-          spentWeekly,
-          fetchedAt: snapshot.fetchedAt,
-        }))
-      }
-      if (group.weekly) {
-        windows.push(buildWindowView(`${group.id}:weekly`, 'weekly', 'Weekly', group.weekly, now, {
-          groupId: group.id,
-          groupLabel: group.label,
-          fetchedAt: snapshot.fetchedAt,
-        }))
-      }
+      add('fiveHour', 'session', 'Session', group.fiveHour, group)
+      add('weekly', 'weekly', 'Weekly', group.weekly, group)
     }
-    return windows
-  }
-  const spentWeekly = snapshot.weekly && clampPercent(snapshot.weekly.usedPercent) >= 100 ? snapshot.weekly : null
-  if (snapshot.fiveHour) {
-    windows.push(buildWindowView('fiveHour', 'session', 'Session', snapshot.fiveHour, now, {
-      spentWeekly,
-      fetchedAt: snapshot.fetchedAt,
-    }))
-  }
-  if (snapshot.weekly) {
-    windows.push(buildWindowView('weekly', 'weekly', 'Weekly', snapshot.weekly, now, {
-      fetchedAt: snapshot.fetchedAt,
-    }))
-  }
-  if (snapshot.fableWeekly) {
-    windows.push(buildWindowView('fableWeekly', 'weekly', 'Fable weekly', snapshot.fableWeekly, now, {
-      fetchedAt: snapshot.fetchedAt,
-    }))
-  }
-  if (snapshot.monthly) {
-    windows.push(buildWindowView('monthly', 'monthly', 'Monthly', snapshot.monthly, now, {
-      fetchedAt: snapshot.fetchedAt,
-    }))
+  } else {
+    add('fiveHour', 'session', 'Session', snapshot.fiveHour)
+    add('weekly', 'weekly', 'Weekly', snapshot.weekly)
+    add('fableWeekly', 'weekly', 'Fable weekly', snapshot.fableWeekly)
+    add('monthly', 'monthly', 'Monthly', snapshot.monthly)
+    add('spendLimit', 'monthly', 'Spending', snapshot.spendLimit)
   }
   return windows
 }
@@ -588,14 +419,9 @@ function accountStatus(snapshot: AgentUsageLimits, windows: readonly UsageWindow
   if (snapshot.unavailableReason) return 'unsupported'
   if (snapshot.usageMode === 'api') return 'api'
   if (snapshot.usageMode === 'signed_out') return 'signed_out'
-  if (windows.length > 0) return 'subscription'
+  if (windows.length > 0 || snapshot.blockedBy) return 'subscription'
   if (snapshot.reading) return 'reading'
   return 'unavailable'
-}
-
-function normalizeEmail(email: string | null | undefined): string | null {
-  const trimmed = email?.trim().toLowerCase()
-  return trimmed ? trimmed : null
 }
 
 function planCapacity(provider: AgentId, planType: string | null, kind: UsageWindowKind): number | undefined {
@@ -629,20 +455,37 @@ function modelGroupRank(groupId: string | undefined, seenOrder: Map<string, numb
   return MODEL_GROUP_ORDER.length + (seenOrder.get(key) ?? Number.MAX_SAFE_INTEGER)
 }
 
-function poolProviderWindows(accounts: readonly UsageAccountEntry[], now: number): UsagePoolWindow[] {
+function groupCurrentWindows(accounts: readonly UsageAccountEntry[], now: number) {
   const byWindowId = new Map<string, Array<{ account: UsageAccountEntry; window: UsageWindowView }>>()
   const groupOrder = new Map<string, number>()
-  for (const account of accounts) {
-    if (account.status !== 'subscription') continue
-    for (const window of account.windows) {
-      const groupKey = window.groupId ?? ''
-      if (!groupOrder.has(groupKey)) groupOrder.set(groupKey, groupOrder.size)
-      const list = byWindowId.get(window.id)
-      if (list) list.push({ account, window })
-      else byWindowId.set(window.id, [{ account, window }])
+  const current = usageAccountGroups(accounts).flatMap(({ scopes }) => {
+    const fresh = scopes.filter((account) => !account.stale)
+    return fresh.length > 1 ? fresh.filter(knownUsageScope) : fresh
+  })
+  for (const account of current) {
+    for (const balance of account.balances) {
+      if (balance.excludeFromPool || balance.status === 'unknown' || balance.status === 'stale') continue
+      const weekly = balance.windows.find((entry) => entry.kind === 'weekly' && entry.remainingPercent === 0)
+      for (const reported of balance.windows) {
+        const window = weekly && reported.kind === 'session'
+          ? buildWindowView(reported.id, reported.kind, reported.label, reported, now, {
+              groupId: reported.groupId, groupLabel: reported.groupLabel, spentWeekly: weekly, fetchedAt: account.fetchedAt,
+            })
+          : reported
+        const groupKey = window.groupId ?? ''
+        if (!groupOrder.has(groupKey)) groupOrder.set(groupKey, groupOrder.size)
+        const list = byWindowId.get(window.id)
+        if (list) list.push({ account, window })
+        else byWindowId.set(window.id, [{ account, window }])
+      }
     }
   }
 
+  return { byWindowId, groupOrder }
+}
+
+function poolProviderWindows(accounts: readonly UsageAccountEntry[], now: number): UsagePoolWindow[] {
+  const { byWindowId, groupOrder } = groupCurrentWindows(accounts, now)
   const pools: UsagePoolWindow[] = []
   for (const [id, entries] of byWindowId) {
     const first = entries[0]!.window
@@ -723,60 +566,66 @@ function providerOrderIndex(provider: AgentId): number {
   return index === -1 ? PROVIDER_ORDER.length : index
 }
 
+function preferredReading(left: UsageAccountEntry, right: UsageAccountEntry): UsageAccountEntry {
+  const quality = (account: UsageAccountEntry) => account.status !== 'subscription' ? 0 : account.stale ? 1 : 2
+  const timestamp = (account: UsageAccountEntry) => Number.isFinite(account.fetchedAt) ? account.fetchedAt : 0
+  const priority = quality(left) - quality(right) || timestamp(left) - timestamp(right) ||
+    right.source.serverId.localeCompare(left.source.serverId) || right.instanceId.localeCompare(left.instanceId)
+  return priority >= 0 ? left : right
+}
+
 function mergeUsageAccount(
   accountsByKey: Map<string, UsageAccountEntry>,
   host: HostUsageInput,
   snapshot: AgentUsageLimits,
   now: number,
-): boolean {
+  index: number,
+): void {
   const windows = buildAccountWindows(snapshot, now)
   const status = accountStatus(snapshot, windows)
-  const stale = snapshot.stale || !host.connected
-  const email = normalizeEmail(snapshot.accountEmail)
+  const stale = snapshot.stale || !host.connected || !Number.isFinite(snapshot.fetchedAt) ||
+    snapshot.fetchedAt <= 0 || now - snapshot.fetchedAt > 10 * MINUTE
   const instanceId = snapshot.instanceId ?? snapshot.provider
   const providerLabel = usageProviderLabel(snapshot.provider)
-  const displayName = snapshot.instanceLabel?.trim() || providerLabel
-  const dedupKey = email
-    ? `${snapshot.provider}:email:${email}`
-    : `${host.serverId}:${snapshot.provider}:${instanceId}`
+  const displayName = safeUsageLabel(snapshot.instanceLabel?.trim() || providerLabel)
+  const dedupKey = usageAccountKey(snapshot, host.serverId, index)
+  const source = { serverId: host.serverId, label: host.label }
+  const balances = usageBalances(snapshot, windows, stale, now)
 
   const candidate: UsageAccountEntry = {
     key: dedupKey,
+    quotaScope: usageQuotaScope(snapshot),
     provider: snapshot.provider,
     providerLabel,
     instanceId,
     displayName,
-    email: snapshot.accountEmail?.trim() || null,
-    planType: snapshot.planType,
-    hosts: [{ serverId: host.serverId, label: host.label }],
+    email: snapshot.accountEmail?.includes('@') ? snapshot.accountEmail.trim() : null,
+    source,
+    balances,
+    planType: snapshot.planType ? safeUsageLabel(snapshot.planType) : null,
+    hosts: [source],
     windows,
     status,
     unavailableReason: snapshot.unavailableReason ?? null,
-    stale,
+    stale: stale || (balances.length > 0 && balances.every((balance) => balance.status === 'stale')),
     fetchedAt: snapshot.fetchedAt,
   }
 
-  const showsLastKnownValues = stale && status === 'subscription'
   const existing = accountsByKey.get(dedupKey)
   if (!existing) {
     accountsByKey.set(dedupKey, candidate)
-    return showsLastKnownValues
+    return
   }
 
   const mergedHosts = existing.hosts.some((entry) => entry.serverId === host.serverId)
     ? existing.hosts
     : [...existing.hosts, { serverId: host.serverId, label: host.label }]
-  const candidateFresher =
-    (candidate.stale !== existing.stale && !candidate.stale) ||
-    (candidate.stale === existing.stale && candidate.fetchedAt > existing.fetchedAt)
-  const winner = candidateFresher ? candidate : existing
+  const winner = preferredReading(candidate, existing)
   accountsByKey.set(dedupKey, {
     ...winner,
-    displayName: existing.displayName !== existing.providerLabel ? existing.displayName : winner.displayName,
-    planType: winner.planType ?? existing.planType,
+    planType: winner.planType ?? existing.planType ?? candidate.planType,
     hosts: mergedHosts,
   })
-  return showsLastKnownValues
 }
 
 function mergePlaceholderAccount(
@@ -796,6 +645,8 @@ function mergePlaceholderAccount(
       instanceId: provider,
       displayName: providerLabel,
       email: null,
+      source: { serverId: host.serverId, label: host.label },
+      balances: [],
       planType: null,
       hosts: [{ serverId: host.serverId, label: host.label }],
       windows: [],
@@ -820,7 +671,8 @@ export function buildUsageOverview(hosts: readonly HostUsageInput[], now: number
   const staleHostSet = new Set<string>()
   const accountsByKey = new Map<string, UsageAccountEntry>()
 
-  for (const host of hosts) {
+  for (const input of hosts) {
+    const host = { ...input, label: safeUsageLabel(input.label) }
     if (host.state === 'loading') {
       loadingHosts.push(host.label)
       for (const provider of host.availableProviders ?? []) {
@@ -836,16 +688,14 @@ export function buildUsageOverview(hosts: readonly HostUsageInput[], now: number
       failedHosts.push({
         serverId: host.serverId,
         label: host.label,
-        message: host.error || 'Could not read usage limits.',
+        message: 'Could not read usage limits.',
       })
       continue
     }
     const seenProviders = new Set<AgentId>()
-    for (const snapshot of host.snapshots) {
+    for (const [index, snapshot] of host.snapshots.entries()) {
       seenProviders.add(snapshot.provider)
-      if (mergeUsageAccount(accountsByKey, host, snapshot, now)) {
-        staleHostSet.add(host.label)
-      }
+      mergeUsageAccount(accountsByKey, host, snapshot, now, index)
     }
     for (const provider of host.availableProviders ?? []) {
       if (!UNSUPPORTED_USAGE_PROVIDERS.has(provider) || seenProviders.has(provider)) continue
@@ -855,6 +705,7 @@ export function buildUsageOverview(hosts: readonly HostUsageInput[], now: number
 
   const byProvider = new Map<AgentId, UsageAccountEntry[]>()
   for (const account of accountsByKey.values()) {
+    if (account.stale && account.status === 'subscription') staleHostSet.add(account.source.label)
     const list = byProvider.get(account.provider)
     if (list) list.push(account)
     else byProvider.set(account.provider, [account])
@@ -863,10 +714,11 @@ export function buildUsageOverview(hosts: readonly HostUsageInput[], now: number
   const providers: UsageProviderGroup[] = [...byProvider.entries()]
     .sort(([left], [right]) => providerOrderIndex(left) - providerOrderIndex(right) || left.localeCompare(right))
     .map(([provider, accounts]) => {
-      const sorted = [...accounts].sort((left, right) => {
+      const sorted = [...checkUsageCoverage(accounts)].sort((left, right) => {
         const leftReset = left.windows[0]?.resetsAt ?? Number.POSITIVE_INFINITY
         const rightReset = right.windows[0]?.resetsAt ?? Number.POSITIVE_INFINITY
-        return leftReset - rightReset || left.displayName.localeCompare(right.displayName)
+        return Number(left.stale) - Number(right.stale) || leftReset - rightReset ||
+          left.displayName.localeCompare(right.displayName) || left.key.localeCompare(right.key)
       })
       const windows = poolProviderWindows(sorted, now)
       const nonMeteredAccounts = sorted.filter((account) => account.status !== 'subscription' && account.status !== 'reading')
@@ -881,6 +733,7 @@ export function buildUsageOverview(hosts: readonly HostUsageInput[], now: number
     })
 
   return {
+    checkedAt: now,
     providers,
     loadingHosts,
     failedHosts,
@@ -889,7 +742,7 @@ export function buildUsageOverview(hosts: readonly HostUsageInput[], now: number
   }
 }
 
-export function unreachableHostsNotice(labels: readonly string[]): { hosts: string; detail: string } {
+export function unreachableHostsNotice(labels: readonly string[]) {
   const hosts = labels.length <= 2
     ? labels.join(' and ')
     : `${labels.slice(0, -1).join(', ')}, and ${labels[labels.length - 1]}`
@@ -899,28 +752,6 @@ export function unreachableHostsNotice(labels: readonly string[]): { hosts: stri
       ? 'is not connected, so its limits are not shown.'
       : 'are not connected, so their limits are not shown.',
   }
-}
-
-function windowMatchesState(window: UsagePoolWindow, state: UsageStateFilter): boolean {
-  if (state === 'all') return true
-  if (state === 'signed_out') return false
-  const isBlocked =
-    window.remainingPercent === 0 ||
-    window.tone === 'spent' ||
-    window.members.some((member) => member.window.suppressedByWeekly || member.window.tone === 'spent')
-  const isAhead =
-    window.remainingPercent > 0 &&
-    (window.pace === 'ahead' || window.members.some((member) => member.window.pace === 'ahead' && member.window.remainingPercent > 0))
-  if (state === 'ahead') return isAhead
-  if (state === 'blocked') return isBlocked
-  return isAhead || isBlocked || window.tone === 'low'
-}
-
-function nonMeteredMatchesState(account: UsageAccountEntry, state: UsageStateFilter): boolean {
-  if (state === 'all') return true
-  if (state === 'signed_out') return account.status === 'signed_out'
-  if (state === 'issues') return account.status === 'signed_out' || account.status === 'unavailable'
-  return false
 }
 
 export function filterUsageOverview(
@@ -935,13 +766,14 @@ export function filterUsageOverview(
   const providers: UsageProviderGroup[] = []
   for (const group of overview.providers) {
     if (filterByProvider && !providersFilter.has(group.provider)) continue
-    const windows = group.windows.filter((window) => windowMatchesState(window, state))
-    const nonMeteredAccounts = group.nonMeteredAccounts.filter((account) =>
-      nonMeteredMatchesState(account, state),
-    )
-    if (windows.length === 0 && nonMeteredAccounts.length === 0 && !(group.reading && state === 'all')) continue
+    const accounts = group.accounts.filter((account) => accountMatchesState(account, state))
+    if (!accounts.length) continue
+    const windows = state === 'all' ? group.windows : poolProviderWindows(accounts, overview.checkedAt)
+    const nonMeteredAccounts = group.nonMeteredAccounts.filter((account) => accounts.includes(account))
     providers.push({
       ...group,
+      accounts,
+      reading: accounts.some((account) => account.status === 'reading'),
       windows,
       nonMeteredAccounts,
     })

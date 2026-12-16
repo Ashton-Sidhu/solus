@@ -47,6 +47,7 @@
   import SidebarBrand from "./SidebarBrand.svelte";
   import SidebarPlaces from "./SidebarPlaces.svelte";
   import SidebarSky from "./SidebarSky.svelte";
+  import AppImageUpdateNotice from "./AppImageUpdateNotice.svelte";
   import HostLoadNotices from "./HostLoadNotices.svelte";
   import { SKY_HEADER_DROP_REM } from "./lib/sidebar-sky";
   import SnoozeTaskMenu from "./SnoozeTaskMenu.svelte";
@@ -532,6 +533,7 @@
     return (
       attention === "running" ||
       attention === "awaiting" ||
+      attention === "action" ||
       attention === "awaiting_plan" ||
       attention === "limited"
     );
@@ -551,6 +553,16 @@
 
   function wakeRow(rowKey: string) {
     sidebarStore.snoozeRow(rowKey, null);
+    requestInputFocus();
+  }
+
+  function dismissReminder(row: SidebarSession) {
+    const current = sidebarStore.allRows.find((item) => item.key === row.key);
+    if (current?.woke && current.snoozedUntil === row.snoozedUntil && sidebarStore.canShelve(current)) {
+      sidebarStore.snoozeRow(current.key, null);
+    }
+    snoozeTargets = [];
+    snoozeAnchor = null;
     requestInputFocus();
   }
 
@@ -606,6 +618,7 @@
     const snoozeRow = actions?.snoozeRow;
     return {
       ...actions,
+      onDismissReminder: snoozeRow?.woke ? () => dismissReminder(snoozeRow) : undefined,
       onStop:
         menuTabId && sidebarStore.childForTab(menuTabId).attention === "running"
           ? () => session.controls.interruptTabSession(menuTabId)
@@ -620,6 +633,7 @@
 
   function listedRowActions(row: SidebarSession) {
     return {
+      onDismissReminder: row.woke && sidebarStore.canShelve(row) ? () => dismissReminder(row) : undefined,
       onArchive: sidebarStore.canArchive(row) ? () => removeTask(row) : undefined,
       onPin: row.serverId && sidebarStore.canPinSession(row.sessionId)
         ? () => sidebarStore.toggleRowPin(row)
@@ -932,6 +946,7 @@
     {/if}
   </div>
   <HostLoadNotices />
+  <AppImageUpdateNotice />
 
   </div>
   </div>
@@ -979,15 +994,15 @@
 {/if}
 
 {#if snoozeTargets.length > 0 && snoozeAnchor}
+  {@const targetRow = snoozeTargets.length === 1 ? sidebarStore.allRows.find((row) => row.key === snoozeTargets[0].rowKey) : undefined}
   <SnoozeTaskMenu
     customTime={snoozeCustomTime}
     anchor={snoozeAnchor}
     taskTitle={snoozeTargets.length === 1
       ? snoozeTargets[0].title
       : `${snoozeTargets.length} selected sessions`}
-    limitResetsAt={snoozeTargets.length === 1
-      ? sidebarStore.allRows.find((row) => row.key === snoozeTargets[0].rowKey)?.limitResetsAt
-      : undefined}
+    limitResetsAt={targetRow?.limitResetsAt}
+    onDismissReminder={targetRow?.woke && sidebarStore.canShelve(targetRow) ? () => dismissReminder(targetRow) : undefined}
     onConfirm={(until, note) => void confirmSnooze(until, note)}
     onClose={() => {
       snoozeTargets = [];

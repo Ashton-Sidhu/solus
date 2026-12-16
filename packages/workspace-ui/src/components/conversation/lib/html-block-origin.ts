@@ -5,7 +5,7 @@ export interface HtmlBlockOrigin {
   tabId: string
   linkContext: TaskLinkContext
   sideRoom: number
-  onFrameMeasured: () => void
+  onFocusedFrameResized: () => void
 }
 
 export const WIDE_RENDER_EDGE_PX = 104

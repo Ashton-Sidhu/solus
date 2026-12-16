@@ -1,3 +1,4 @@
+import { urgentGroupStatus, type SessionGroupStatus } from "@solus/client-core/session-groups";
 import { agentCardStatus, type AgentItem } from "@solus-mobile/features/conversation/lib/agent-cards";
 import type { ToolItem } from "@solus-mobile/features/conversation/lib/tool-item";
 import {
@@ -113,14 +114,19 @@ export function workAgentsElapsedMs(
   return duration > 0 ? duration : null;
 }
 
-export function workAgentsSummaryStatus(
-  agents: ReadonlyArray<Pick<WorkAgent, "status">>,
-): WorkAgentStatus | undefined {
-  const statuses = agents.map((agent) => agent.status);
-  return (
-    statuses.find((status) => status === "running" || status === "waiting") ??
-    statuses.find((status) => status === "pending") ??
-    statuses.find((status) => status === "failed") ??
-    statuses.find((status) => status === "completed" || status === "interrupted")
-  );
+export function workAgentsSummaryStatus(agents: readonly WorkAgent[]): SessionGroupStatus | null {
+  let status: SessionGroupStatus | null = null;
+  let finished = false;
+  for (const agent of agents) {
+    if (agent.status === "completed" || agent.status === "interrupted") {
+      finished = true;
+      continue;
+    }
+    const state = agent.source.kind === "agent" ? agentCardStatus(agent.source) : null;
+    const next = state === "awaiting_input" ? "question" : state === "rate_limited" ? "limit"
+      : agent.status === "failed" ? "error" : agent.status === "pending" ? "starting"
+      : agent.status === "waiting" ? "background" : "running";
+    status = urgentGroupStatus(status, next);
+  }
+  return status ?? (finished ? "finished" : null);
 }

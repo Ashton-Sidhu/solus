@@ -37,10 +37,11 @@ function sentMessage(exchangeId: string, result: Prompted, waited: Orchestration
   return sent
 }
 
-const REQUEST_RANK: Record<DelegatedRequest, number> = { permission: 0, question: 1, plan: 2 }
+const REQUEST_RANK = { permission: 0, question: 1, plan: 2, action: 3 } satisfies Record<DelegatedRequest, number>
 
 function waitingRequestOf(exchange: Exchange): DelegatedRequest | undefined {
-  return exchange.state === 'awaiting_input' ? exchange.request?.kind : exchange.delegatedRequest
+  if (exchange.state === 'awaiting_input') return exchange.request?.kind
+  return exchange.questions?.length ? 'question' : exchange.delegatedRequest
 }
 
 interface Shown {
@@ -441,7 +442,7 @@ export class SessionOrchestrator {
 
   private targetRequestOf(targetSessionId: string, seen = new Set([targetSessionId])): DelegatedRequest | undefined {
     const delegated = this.delegatedRequestOf(targetSessionId, seen)
-    return delegated !== 'permission' && this.runtime.needsUserAction(targetSessionId) ? 'question' : delegated
+    return delegated ?? (this.runtime.needsUserAction(targetSessionId) ? 'action' : undefined)
   }
 
   userActionChanged(targetSessionId: string): void {

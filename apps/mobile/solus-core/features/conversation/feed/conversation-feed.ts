@@ -164,6 +164,12 @@ export class ConversationFeed {
 
   summary = (): FeedSummary => this.summaryValue
 
+  openingPromptKey(): string | null {
+    const latest = this.turns.at(-1)
+    const head = latest?.rows[0]
+    return latest?.isOwnPrompt && head?.kind === 'user' && latest.turns.at(-1)?.lead?.kind === 'user' ? head.key : null
+  }
+
   turnKeyOf(itemId: string): string | null {
     const segment = this.turnOfItem.get(itemId)
     if (!segment) return null

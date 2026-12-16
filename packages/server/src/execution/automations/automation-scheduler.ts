@@ -1,7 +1,7 @@
 import { createLogger } from '../../logger'
 import { getHostConfig } from '../../host/settings'
 import { claimDueAutomations, deleteExpiredArchivedAutomations, nextAutomationDueAt, onAutomationsChanged } from '../../data/automations/automations-store'
-import { automationUpdatesPaused, hasActiveRun, setAutomationRunSettledListener, triggerAutomationRun } from './automation-runner'
+import { automationUpdatesPaused, blocksSchedule, retryTarget, hasActiveRun, setAutomationRunSettledListener, triggerAutomationRun } from './automation-runner'
 
 const log = createLogger('automations', 'automation-scheduler.ts')
 
@@ -34,7 +34,7 @@ function arm(retryLater = false): void {
   timer = null
   if (!started || ticking) return
   try {
-    const dueAt = nextAutomationDueAt(hasActiveRun)
+    const dueAt = nextAutomationDueAt(blocksSchedule)
     if (dueAt === null) return
     const wait = retryLater || automationUpdatesPaused() ? MAX_WAIT_MS : Math.min(Math.max(dueAt - Date.now(), 0), MAX_WAIT_MS)
     timer = setTimeout(wake, wait)
@@ -56,8 +56,9 @@ async function tick(): Promise<void> {
   let failed = false
   try {
     await cleanUpArchives()
-    const due = await claimDueAutomations(new Date(), hasActiveRun)
+    const due = await claimDueAutomations(new Date(), blocksSchedule)
     for (const a of due) {
+      if (retryTarget(a)) continue
       log.info('automation_scheduled_fire', { automationId: a.id, automationName: a.name, triggerType: a.trigger.type })
       triggerAutomationRun(a, { scheduled: true }).catch((err) => {
         log.error('automation_scheduled_fire_failed', { automationId: a.id, error: err instanceof Error ? err.message : String(err) })

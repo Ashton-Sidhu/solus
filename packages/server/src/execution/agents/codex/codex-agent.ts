@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { findOnPath, hostCliEnv, warmCliPath, type LaunchOptions, launchedProcess } from '../../../cli-env'
 import { solusPluginsDir } from '../plugins'
 import { createLogger } from '../../../logger'
+import { trackAgentProcess } from '../../../host/agent-memory'
 import type {
   CodexResponseFor,
   CodexClientParams,
@@ -187,6 +188,7 @@ export class CodexAppServerClient extends EventEmitter {
       env: run.env,
       stdio: ['pipe', 'pipe', 'pipe'],
     })
+    trackAgentProcess(proc, 'codex')
     this.proc = proc
     this.buffer = ''
 

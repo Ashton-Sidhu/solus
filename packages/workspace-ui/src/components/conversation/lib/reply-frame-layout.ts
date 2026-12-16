@@ -15,6 +15,16 @@ export function getReplyFrameMessage(): (() => ReplyFrameMessage | undefined) | 
   return getContext<(() => ReplyFrameMessage | undefined) | undefined>(REPLY_FRAME_MESSAGE)
 }
 
+const REPLY_IS_STREAMING = Symbol('reply-is-streaming')
+
+export function setReplyIsStreaming(isStreaming: () => boolean): void {
+  setContext(REPLY_IS_STREAMING, isStreaming)
+}
+
+export function getReplyIsStreaming(): (() => boolean) | undefined {
+  return getContext<(() => boolean) | undefined>(REPLY_IS_STREAMING)
+}
+
 export function replyFrameLayoutOf(message: ReplyFrameMessage | undefined, html: string): ReplyHtmlLayout | undefined {
   for (const frame of message?.replyHtmlLayout ?? []) {
     if (frame.bodyEnd - frame.bodyStart === html.length && message!.content.slice(frame.bodyStart, frame.bodyEnd) === html) return frame

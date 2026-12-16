@@ -22,7 +22,7 @@
     try {
       if (updateCount) await installAllUpdates();
       else if (!managedMessage && updatesStore.isAvailable && command?.command === "restart") updatesStore.restart();
-      else if (!managedMessage && updatesStore.isAvailable && updateState.kind === "manual") await updatesStore.download();
+      else if (!managedMessage && updatesStore.isAvailable && command?.command === "download") await updatesStore.download();
       else await checkAllUpdates();
     } finally {
       pending = false;
@@ -53,8 +53,8 @@
     Updates managed
   {:else if updatesStore.isReady}
     Restart to update
-  {:else if updatesStore.isAvailable && updateState.kind === "manual"}
-    Download Linux update
+  {:else if updatesStore.isAvailable && command?.command === "download"}
+    {command.label}
   {:else}
     Check for updates
   {/if}

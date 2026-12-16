@@ -50,11 +50,18 @@ prompt until the turn ended.
 2. **A history read leaves the running turn out.** The newest page cuts the
    trailing turns whose turn-starting rows are dated from the second the prompt
    was recorded (`settledHistory` in `session-history.ts`). Codex dates every
-   row of a turn by the turn's start in whole seconds, hence the second. A row
+   row of a turn by the turn's start in whole seconds, hence the second. A Codex
+   turn with no start time takes the time in its turn id (`codexTurnStartedAt`),
+   not the time of the read, so the cut also finds an old turn. A row
    dated after the read began has no date of its own and is not cut. An ACP page
    has nothing to cut. The cut replaces the earlier `startingPrompt` row: the
    turn log holds the prompt from the moment it is published, before the run is
-   in `activeRunRequests`.
+   in `activeRunRequests`. The settled page does not change while its turn
+   runs, so the host reads it one time for each turn and turn limit
+   (`settledPage`) and each later open of that session gets a copy. The read
+   does not use the provider page cache, because the transcript file changes
+   with each event. A session with no running turn uses the provider page
+   cache, also when background work keeps its run open.
 3. **A watch replays the running turn.** `attachRuntime` replays the whole log.
    Each thought is replayed one time, at the place of its first update and with
    the text of its last one (`turnReplay`): each update holds the full text so

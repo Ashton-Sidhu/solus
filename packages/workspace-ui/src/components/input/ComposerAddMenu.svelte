@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     Camera as CameraIcon,
+    Scan as ScanIcon,
     FolderPlus as FolderPlusIcon,
     HardDrive as HostIcon,
     Paperclip as PaperclipIcon,
@@ -13,6 +14,7 @@
 
   interface Props {
     onAttachFile: () => void;
+    onTakePhoto: (() => void) | null;
     onAttachFolder?: (() => void) | null;
     onScreenshot?: (() => void) | null;
     onAddProject?: ((anchor: HTMLElement) => void) | null;
@@ -25,6 +27,7 @@
   }
   let {
     onAttachFile,
+    onTakePhoto,
     onAttachFolder,
     onScreenshot,
     onAddProject,
@@ -113,6 +116,12 @@
       </span>
       <DropdownMenu.Shortcut>{comboHint("global.attach-file")}</DropdownMenu.Shortcut>
     </DropdownMenu.Item>
+    {#if onTakePhoto}
+      <DropdownMenu.Item disabled={attachDisabled} onSelect={() => choose(onTakePhoto)}>
+        <CameraIcon class="size-4 text-(--solus-text-tertiary)" />
+        <span class="flex-1">Take photo</span>
+      </DropdownMenu.Item>
+    {/if}
     {#if onAttachFolder}
       <DropdownMenu.Item onSelect={() => choose(onAttachFolder)}>
         <FolderPlusIcon class="size-4 text-(--solus-text-tertiary)" />
@@ -121,7 +130,7 @@
     {/if}
     {#if onScreenshot}
       <DropdownMenu.Item onSelect={() => choose(onScreenshot)}>
-        <CameraIcon class="size-4 text-(--solus-text-tertiary)" />
+        <ScanIcon class="size-4 text-(--solus-text-tertiary)" />
         <span class="flex-1">Take screenshot</span>
         <DropdownMenu.Shortcut>{comboHint("global.screenshot")}</DropdownMenu.Shortcut>
       </DropdownMenu.Item>

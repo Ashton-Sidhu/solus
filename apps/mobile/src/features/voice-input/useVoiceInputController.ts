@@ -10,13 +10,14 @@ import {
   voiceInput,
 } from "./VoiceInputProvider";
 import { voiceInputBlocksSubmission } from "./voice-controller";
-import type { VoiceInputState } from "./voice-types";
+import type { AttachRecording, VoiceInputState } from "./voice-types";
 import { createVoiceInputTarget } from "./voiceInputSession";
 
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 
 export function useVoiceInputController(input: {
   readonly ownerKey: string | null;
+  readonly attachRecording?: AttachRecording;
   readonly label: string;
   readonly readDraftMessage: () => string | null;
   readonly selection: ComposerEditorSelection | { read: () => ComposerEditorSelection };
@@ -37,7 +38,7 @@ export function useVoiceInputController(input: {
   const isAvailable = useListened(voiceInput.changes, () => {
     const active = voiceInput.snapshot;
     return (
-      active.isAvailable &&
+      (active.isAvailable || !!input.attachRecording) &&
       (!voiceInputBlocksSubmission(active.state) || active.ownerKey === ownerKey)
     );
   });
@@ -60,6 +61,12 @@ export function useVoiceInputController(input: {
     }, [input.hidden, ownerKey]),
   );
 
+  useEffect(() => {
+    if (state.phase === "preparing" && state.rawAudio && !input.attachRecording) {
+      voiceInput.cancel(ownerKey);
+    }
+  }, [input.attachRecording, ownerKey, state]);
+
   const start = useCallback(() => {
     const captured = latestInput.current;
     if (!captured.ownerKey || captured.disabled || captured.hidden) return;
@@ -78,6 +85,7 @@ export function useVoiceInputController(input: {
       ),
       label: captured.label,
       flushDraft: () => ownsDraft() ? latestInput.current.flushDraft?.() : undefined,
+      attachRecording: captured.attachRecording,
     });
   }, []);
   const isBusy = voiceInputBlocksSubmission(state);

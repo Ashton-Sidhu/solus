@@ -2,7 +2,6 @@
   "claude-code": {
     "claude-opus-5-5": {
       "label": "Opus 5.5",
-      "isDefault": true,
       "reasoningLevels": ["low", "medium", "high", "xhigh", "max", "ultracode"],
       "defaultReasoningEffort": "high",
       "supportsFastMode": false,
@@ -36,7 +35,6 @@
     },
     "claude-sonnet-5": {
       "label": "Sonnet 5",
-      "isDefault": false,
       "isLegacy": true,
       "reasoningLevels": ["low", "medium", "high", "max"],
       "defaultReasoningEffort": "high",
@@ -90,7 +88,6 @@
     },
     "claude-opus-4-6": {
       "label": "Opus 4.6",
-      "isDefault": false,
       "isLegacy": true,
       "reasoningLevels": ["low", "medium", "high", "max"],
       "defaultReasoningEffort": "medium",
@@ -100,7 +97,6 @@
     },
     "claude-sonnet-4-6": {
       "label": "Sonnet 4.6",
-      "isDefault": true,
       "isLegacy": true,
       "reasoningLevels": ["low", "medium", "high", "max"],
       "defaultReasoningEffort": "medium",
@@ -121,7 +117,6 @@
   "codex": {
     "gpt-6.3-astra": {
       "label": "Gpt 6.3 Astra",
-      "isDefault": true,
       "reasoningLevels": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
       "defaultReasoningEffort": "high",
       "supportsFastMode": true,
@@ -264,9 +259,8 @@
   "antigravity": {
     "gemini-4-neon": {
       "label": "Gemini 4 Neon",
-      "isDefault": true,
       "reasoningLevels": ["low", "medium", "high", "xhigh"],
-      "defaultReasoningEffort": "medium",
+      "defaultReasoningEffort": "high",
       "supportsFastMode": false,
       "contextWindows": [524288],
       "defaultContextWindow": 524288

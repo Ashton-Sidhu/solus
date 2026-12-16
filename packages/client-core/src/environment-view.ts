@@ -8,13 +8,11 @@ export interface EnvironmentViewFacts {
   chosen?: EnvironmentView
   sessionShowsDevice: boolean
   artifactCount: number
-  artifactsKnown: boolean
 }
 
-export function environmentViewFor(facts: EnvironmentViewFacts): EnvironmentView | null {
+export function environmentViewFor(facts: EnvironmentViewFacts): EnvironmentView {
   if (facts.chosen) return facts.chosen
   if (facts.sessionShowsDevice) return 'devices'
   if (facts.artifactCount > 0) return 'artifacts'
-  if (!facts.artifactsKnown) return null
   return 'browser'
 }

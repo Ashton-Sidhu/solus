@@ -23,11 +23,12 @@ export function useBackgroundStatusLines(
   const gt = useGT();
   const navigation = useNavigation();
   const work = useSessionBackgroundWork(store);
-  const isServers = useBackgroundWorkIsServers(hostId, sessionId, work?.items ?? NO_TASKS);
+  const ordinary = useMemo(() => work?.items.filter((task) => !task.needsUserAction) ?? NO_TASKS, [work]);
+  const isServers = useBackgroundWorkIsServers(hostId, sessionId, ordinary);
   const [stopping, setStopping] = useState(false);
   const canOperate = store.controller.mayDrive;
   return useMemo(() => {
-    if (work === null || !isReady || isServers) return NO_LINES;
+    if (work === null || !isReady) return NO_LINES;
     const stop = async () => {
       if (stopping || !canOperate) return;
       setStopping(true);
@@ -36,24 +37,38 @@ export function useBackgroundStatusLines(
       if (!result.ok)
         Dialog.alert(gt("Could not update thread"), errorDisplayMessage(result.error, m) ?? gt("Try again."));
     };
-    return [{
-      key: "background",
-      icon: work.waiting ? "person.2" : "terminal",
-      label: work.title,
-      accessibilityLabel: `${work.title}: ${work.items.map((item) => item.label).join(", ")}`,
-      onOpen: () => {
-        Keyboard.dismiss();
-        navigation.navigate("ThreadBackgroundWork", {
-          environmentId: hostId,
-          threadId: sessionId,
-        });
-      },
-      action: {
-        label: stopping ? gt("Stopping...") : gt("Stop", { $context: "verb, button" }),
-        accessibilityLabel: gt("Stop background work"),
-        disabled: !canOperate || stopping,
-        onPress: () => void stop(),
-      },
-    }];
-  }, [work, isReady, isServers, stopping, canOperate, store, hostId, sessionId, navigation, gt]);
+    const onOpen = () => {
+      Keyboard.dismiss();
+      navigation.navigate("ThreadBackgroundWork", { environmentId: hostId, threadId: sessionId });
+    };
+    const action = {
+      label: stopping ? gt("Stopping...") : gt("Stop", { $context: "verb, button" }),
+      accessibilityLabel: gt("Stop background work"),
+      disabled: !canOperate || stopping,
+      onPress: () => void stop(),
+    };
+    const showOrdinary = work.title !== null && !isServers;
+    const lines: ThreadStatusLineModel[] = [];
+    for (const item of work.items) {
+      if (!item.needsUserAction) continue;
+      lines.push({
+        key: `action-${item.taskId}`,
+        icon: "person.crop.circle.badge.exclamationmark",
+        label: gt("Waiting on you · {label}", { label: item.label }),
+        onOpen,
+        action: !showOrdinary && !lines.length ? action : undefined,
+      });
+    }
+    if (showOrdinary && work.title) {
+      lines.push({
+        key: "background",
+        icon: work.waiting ? "person.2" : "terminal",
+        label: work.title,
+        accessibilityLabel: [work.title, ...ordinary.map((item) => item.label)].join(", "),
+        onOpen,
+        action,
+      });
+    }
+    return lines;
+  }, [work, ordinary, isReady, isServers, stopping, canOperate, store, hostId, sessionId, navigation, gt]);
 }

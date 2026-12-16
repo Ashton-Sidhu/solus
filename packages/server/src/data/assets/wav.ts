@@ -1,7 +1,5 @@
 import { open } from 'node:fs/promises'
 
-export const MAX_WAV_INPUT_BYTES = 50 * 1024 * 1024
-
 function wavFrameBytes(header: Buffer): number {
   const format = header.readUInt16LE(8)
   const channels = header.readUInt16LE(10)

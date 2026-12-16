@@ -1,3 +1,4 @@
+import { configureComposerImages } from "./lib/composerImageFit";
 import { flushComposerDrafts, followComposerDraftScope } from "./features/threads/composer-drafts";
 import { AppState } from "react-native";
 import { useSyncExternalStore } from "react";
@@ -22,6 +23,7 @@ export const solus = new SolusApp({
   sessionShellStore: sessionShellCache(clientDatabase),
   waitForSessionShellWrite: () => isListScrolling() ? waitUntilScrollIdle() : undefined,
 });
+configureComposerImages(solus.devicePreferences);
 export const nearby = new NearbyDiscovery(solus, expoPlatform.storage);
 let loaded = false;
 let shellCachesRead = false;

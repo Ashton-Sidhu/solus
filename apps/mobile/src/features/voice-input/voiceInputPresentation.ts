@@ -60,13 +60,14 @@ export function resolveVoiceComposerPresentation(
         confirmationEnabled: true,
       };
     }
+    case "saving":
     case "transcribing":
       return {
         leadingAction: "cancel",
         trailingAction: "confirm",
         showsSend: false,
         statusKind: "active",
-        statusLabel: resolve(msg("Transcribing", { $context: "voice input status" })),
+        statusLabel: state.phase === "saving" ? resolve(msg("Attaching audio…")) : resolve(msg("Transcribing", { $context: "voice input status" })),
         confirmationEnabled: false,
       };
   }

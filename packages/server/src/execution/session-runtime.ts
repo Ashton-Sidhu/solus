@@ -92,6 +92,8 @@ export type DispatchTarget =
   | { kind: 'session'; sessionId: string }
 
 export interface SessionRunRequest {
+  automationId?: string
+  automaticDelivery?: boolean
   target: DispatchTarget
   input: SessionRunInput
   options: PromptOptions
@@ -552,7 +554,7 @@ export class SessionRuntime extends EventEmitter {
           const goalTurn = request.options.promptSource === 'agent' && request.options.via === 'pull-request-watch'
             && request.options.delivery === 'queue' && turn?.phase.phase === 'running' && !turn.wasStopped
             ? turn : undefined
-          if ((request.options.delivery !== 'queue' || goalTurn) && !isOtherProvider) {
+          if ((this.scheduler.shouldSteer(request) || goalTurn) && !isOtherProvider) {
             const steered = session.agentSessionId && isSteerableStatus(session.status)
               ? await this.launcher.steerActiveTurn(request, session.agentSessionId, session, goalTurn)
               : null

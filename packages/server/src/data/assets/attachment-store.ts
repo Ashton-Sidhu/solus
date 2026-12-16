@@ -7,6 +7,7 @@ import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 import { VIDEO_FILE_EXTENSIONS, heicJpegName, isHeicFile, videoMimeType } from '@solus/contracts/media-types'
 import { dataDir } from '../../platform/paths'
 import { memberUsers } from '../../host/member-users'
+import { AUDIO_SUFFIX } from './audio'
 import { heicToJpeg } from '../../platform/heic-to-jpeg'
 
 
@@ -56,7 +57,9 @@ export async function removeAttachmentFolder(bucketId: string, attachmentsDir = 
 
 function safeFileName(name: string): string {
   const leaf = basename(name.replaceAll('\\', '/'))
-  return leaf.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 96) || 'attachment'
+  const safe = leaf.replace(/[^a-zA-Z0-9._-]/g, '_') || 'attachment'
+  const suffix = safe.match(AUDIO_SUFFIX)?.[0] ?? ''
+  return safe.length > 96 ? safe.slice(0, 96 - suffix.length) + suffix : safe
 }
 
 const IMAGE_SIGNATURES: ReadonlyArray<{ mime: string; matches: (head: Uint8Array) => boolean }> = [
@@ -111,7 +114,6 @@ export async function attachmentUploadPath(
   if (sharedFilesRoot()) await chmod(bucketDir, SHARED_FOLDER_MODE)
 
   let leaf = safeFileName(name)
-  if (/\.wav$/i.test(name) && !/\.wav$/i.test(leaf)) leaf = leaf.slice(0, 92) + '.wav'
   const video = videoMimeType({ name, mimeType: mime })
   if (video && videoMimeType({ name: leaf }) !== video) {
     const extension = VIDEO_FILE_EXTENSIONS.find((extension) => videoMimeType({ name: `file.${extension}` }) === video)

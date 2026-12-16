@@ -30,6 +30,7 @@ const FEATURE_WORDING = {
   hostLoad: 'machine load warnings',
   voiceStreaming: null,
   automations: 'automations',
+  automationTargets: 'automation target sessions',
   codeIntel: 'code intelligence',
   githubProvider: 'GitHub',
   atlassianProvider: 'Atlassian',

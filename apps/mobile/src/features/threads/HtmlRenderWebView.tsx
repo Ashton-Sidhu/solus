@@ -94,11 +94,16 @@ function readOverflowMessage(message: unknown): Overflow | null {
     : null;
 }
 
-function imagePreviewSource(message: unknown, documentUrl: string | undefined): FilePreviewSource | null {
+function imagePreviewSource(
+  message: unknown,
+  documentUrl: string | undefined,
+  isolated: boolean,
+): FilePreviewSource | null {
   const request = readHtmlRenderImageRequest(message);
   if (!request) return null;
   const allowed = (url: string) => {
     if (/^data:image\//i.test(url)) return true;
+    if (isolated) return false;
     try {
       const image = new URL(url);
       return image.protocol === "https:" ||
@@ -127,8 +132,8 @@ export const ThreadHtmlPreviewsReady = createContext(true);
 
 export function HtmlRenderWebView(
   props: (
-    | { readonly uri: string; readonly html?: never }
-    | { readonly html: string; readonly uri?: never }
+    | { readonly uri: string; readonly html?: never; readonly isolated?: never }
+    | { readonly html: string; readonly uri?: never; readonly isolated?: boolean }
   ) & {
     readonly onHeight?: (height: number) => void;
     readonly onContentSize?: (width: number, height: number) => void;
@@ -155,12 +160,14 @@ export function HtmlRenderWebView(
       props.html === undefined
         ? { uri: props.uri + htmlRenderThemeFragment(initialTheme) }
         : {
-            html: injectMcpAppCsp(injectHtmlRenderBootstrap(props.html), {
-              resourceDomains: ["https:"],
-              connectDomains: ["https:"],
-            }),
+            html: injectMcpAppCsp(
+              injectHtmlRenderBootstrap(props.html),
+              props.isolated
+                ? undefined
+                : { resourceDomains: ["https:"], connectDomains: ["https:"] },
+            ),
           },
-    [props.html, props.uri, initialTheme],
+    [props.html, props.uri, props.isolated, initialTheme],
   );
   useEffect(() => {
     if (shownTheme.current === null || shownTheme.current === theme) return;
@@ -252,7 +259,7 @@ export function HtmlRenderWebView(
           }
           onMessage={(event: WebViewMessageEvent) => {
             const message = parseMessage(event.nativeEvent.data);
-            const image = imagePreviewSource(message, props.uri);
+            const image = imagePreviewSource(message, props.uri, props.isolated === true);
             if (image) {
               setPreview({ url: props.uri, source: image });
               return;
@@ -286,6 +293,7 @@ export function ThreadHtmlRender(props: {
   readonly render: HtmlRenderReference;
   readonly frameWidth: number;
   readonly iconColor: ColorValue;
+  readonly action?: ReactNode;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
@@ -325,7 +333,8 @@ export function ThreadHtmlRender(props: {
 
   return (
     <View style={{ marginBottom: ROW_BOTTOM_MARGIN }}>
-      <View style={{ height: ACTION_ROW_HEIGHT }} className="flex-row items-start justify-end">
+      <View style={{ height: ACTION_ROW_HEIGHT }} className="flex-row items-start justify-end gap-3">
+        {props.action}
         {uri !== null && !failed ? (
           <Pressable
             accessibilityRole="button"
@@ -402,6 +411,7 @@ function rememberInlineHeight(key: string, value: number) {
 export function InlineHtmlRender({
   html,
   title,
+  isolated,
   height: frameHeight,
   initialHeight,
   heightCacheKey,
@@ -410,6 +420,7 @@ export function InlineHtmlRender({
 }: {
   readonly html: string;
   readonly title: string;
+  readonly isolated?: boolean;
   readonly height?: number;
   readonly initialHeight?: number;
   readonly heightCacheKey?: string;
@@ -442,6 +453,7 @@ export function InlineHtmlRender({
       <HtmlRenderWebView
         html={html}
         title={title}
+        isolated={isolated}
         nested={nested}
         onHeight={nested && frameHeight === undefined ? handleMeasuredHeight : undefined}
         onContentSize={nested ? reportHeight : undefined}

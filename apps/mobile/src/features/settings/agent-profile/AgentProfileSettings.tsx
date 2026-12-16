@@ -1,3 +1,4 @@
+import { McpStartupServers } from "./McpStartupServers";
 import { useHostDisplay } from "../../../lib/use-host-display";
 import { useState } from "react";
 import { Alert } from "react-native";
@@ -92,6 +93,7 @@ export function AgentProfileSettings() {
           />
         </SettingsSection>
       ))}
+      {profile.connectedHosts.map(host => <McpStartupServers key={host.hostId} hostId={host.hostId} />)}
       <SettingsSection title="Environment for skills and servers">
         {profile.connectedHosts.length === 0 && (
           <SettingsRow

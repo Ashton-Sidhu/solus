@@ -207,6 +207,7 @@ function observeRun(
           toolCallCount: handle.toolCallCount,
         })
       }
+      if (request.automationId && status !== 'completed') throw new Error(status === 'interrupted' ? 'Interrupted' : 'The session turn failed.')
       return handle.resultText ? { output: handle.resultText } : {}
     },
     (error) => {

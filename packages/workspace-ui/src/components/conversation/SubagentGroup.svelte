@@ -8,7 +8,7 @@
   import { getSubagentOwner } from "./lib/subagent-owner";
   import { runHost } from "../../contexts/workspace/run-location";
   import { sessionTreeStore } from "../../contexts/sessions/session-tree.store.svelte";
-  import AgentStateMark from "./AgentStateMark.svelte";
+  import GroupStatusGlyph from "./../session/GroupStatusGlyph.svelte";
   import AgentAvatar from "./AgentAvatar.svelte";
   import SubagentLink from "./SubagentLink.svelte";
   import TranscriptCard from "./TranscriptCard.svelte";
@@ -103,10 +103,10 @@
       </span>
     {/snippet}
     {#snippet rail()}
-      {#if elapsedMs !== null && elapsedMs > 0 && summary.mark && agentMarkShowsElapsed(summary.mark)}
+      {#if elapsedMs !== null && elapsedMs > 0 && summary.showsElapsed}
         <span class="font-mono">{formatActivityDuration(elapsedMs)}</span>
       {/if}
-      {#if summary.mark}<AgentStateMark mark={summary.mark} label={summary.status} />{/if}
+      {#if summary.groupStatus}<GroupStatusGlyph status={summary.groupStatus} />{/if}
     {/snippet}
     {#snippet body()}
       {#each rows as entry (entry.row.id)}

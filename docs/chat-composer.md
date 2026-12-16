@@ -1,15 +1,32 @@
 # Chat composer
 
+## Text editing
+
+Use **Command+Z** on Apple devices or **Ctrl+Z** on other devices to undo.
+Add **Shift** to redo. On mobile, use a hardware keyboard. Each draft has
+its own edit history. You can switch between a new session and an existing
+session, then return and undo a deletion. Solus keeps up to 20 recent draft
+histories in memory. Sending or clearing a draft resets its history.
+
+Select list items and press **Tab** to indent them or **Shift+Tab** to move
+them back. A selected child moves with its selected parent. Solus updates
+the numbers in ordered lists and keeps the selection in the composer.
+
 ## Default model for new sessions
 
 In **Settings → Sessions**, open **Default model**. Use the same picker as in
 the composer to choose a provider, model, and reasoning level. For models that
 support fast mode, you can set it in the picker too.
 
-New sessions use this choice, even in the same folder. Changes in a session
-do not change your default. Existing sessions and saved drafts keep their
-selections. To use the provider’s built-in model again, select **Reset** on
-desktop or web, or **Use built-in default model** on mobile.
+Solus saves a model for each provider. New sessions use your last choice in
+Settings, even if the model catalog changes. Changes in a session do not
+change your default. Existing sessions and saved drafts keep their selections.
+If you have not saved a model, Solus uses the provider's built-in default.
+Claude Code starts with Opus 5.5, Codex with GPT-6.3 Astra, and Google
+Antigravity with Gemini 4 Neon. All three start with High reasoning unless
+you saved a different level for that model.
+To return to that default, select **Reset** on desktop or web, or **Use
+built-in default model** on mobile.
 
 ## Send and open the next session
 
@@ -80,8 +97,10 @@ model sheet keeps that agent's models and offers "Connect <agent>", and the send
 button does the same. The phone leaves out an agent that it cannot use for any
 other reason.
 
-If your default provider is unavailable, desktop and web use an available
-provider for new chats on that host. This does not change your saved default.
+New users start with Claude Code. If the selected provider is unavailable on
+the host, Solus checks Claude Code, Codex, then Google Antigravity. It uses
+the first available provider and its saved model or built-in default.
+This does not change the provider you saved in Settings.
 A chat that you put on another provider to connect stays on it. When you
 connect or disconnect a provider, Solus updates the picker and the send button.
 On a cloud machine, a provider that you connect on your account's Connections
@@ -121,20 +140,32 @@ copied to the clipboard can contain only image data. This behavior follows
 the [T3 Code attachment fallback](https://github.com/pingdotgg/t3code/pull/49745).
 
 Use **Attach files** on desktop and web or **Choose Files** on mobile to
-attach a WAV recording. When you send a message or steer a live turn,
-Solus checks the active Codex model for audio support. If the model accepts
-audio, Solus sends the recording with the file path. On desktop, Solus
-saves a copy of a local WAV attachment on the host for Codex.
+attach WAV, MP3, M4A, Ogg, audio-only MP4, or audio-only WebM files.
+When you send a message or steer a live turn, Solus checks the files and
+the active Codex model. If the model accepts audio, Solus sends valid
+recordings in attachment order and keeps their paths in the prompt.
 
-The prompt keeps the file path if the model does not accept audio, the
-model list is unavailable, or the file fails the WAV check. If the valid
-recordings total more than 50 MiB, Solus sends only their paths. The
-existing 10 MiB limit per uploaded file still applies. This follows the
-[T3 Code WAV attachment change](https://github.com/pingdotgg/t3code/pull/54065).
+Video and unrecognized files keep their paths only. Solus sends only paths
+if the model lacks audio support, the model list is unavailable, or the
+valid recordings total more than 50 MiB. The 10 MiB limit per uploaded
+file still applies. See the [T3 Code audio change](https://github.com/pingdotgg/t3code/pull/54619).
 
-On mobile, the composer shows a preview when the photo library returns a
-selected image. Solus prepares and uploads the image to the selected host.
-Pasted images and photos use the same preparation tile.
+In **Settings → Chat**, **Resize image attachments** is on by default on
+each device. Solus limits new JPEG and PNG attachments to 2,000 pixels on
+the longest side. Turn it off to keep the original dimensions of tall
+screenshots and photos. Solus can still shrink files over 10 MiB to fit
+the upload limit. A provider can apply stricter limits. Restoring a stashed
+prompt keeps the image as it was when you attached it.
+
+On mobile, select **Take Photo** to use the camera. Solus asks for camera
+access the first time. If you deny access or have denied it before, Solus
+opens its app settings. Enable **Camera** (under **Permissions** on Android),
+then return to the composer and select **Take Photo** again.
+
+On mobile, a spinner replaces the attachment button while the picker prepares
+your selection. When the photo library returns the images, the composer shows
+a preview and upload progress for each image. Pasted images and photos use
+the same preparation tile.
 
 On desktop and web, a paste of 100 or more line breaks, or of 32 KB or more,
 becomes a chip instead of text in the composer. The chip shows immediately, with the first
@@ -212,6 +243,23 @@ from a host on another address opens in a new tab: use the browser's own save
 command there. On mobile, touch and hold the video tile and select **Save or
 share**.
 
+## Record an audio attachment
+
+The composer uses dictation by default. To attach the sound itself, turn on
+**Raw audio** in **Settings → Voice** on this device. The waveform button
+appears when the selected model accepts audio and you can attach files.
+Other models keep the dictation button. Text fields still use dictation.
+
+Select the waveform and allow microphone access. Select the check mark to
+add the recording to the draft, or select the cross to cancel. You can add
+more recordings, text, and files before you send. Raw audio does not use a
+dictation model or the automatic send setting for transcripts.
+
+Desktop and web save a WAV file on the session host when you finish recording.
+You can press Escape to cancel. If you select Send during recording, Solus
+waits for the upload to finish. Mobile saves an M4A file in the local draft
+and uploads it when you send.
+
 ## Voice dictation
 
 On desktop, web, and mobile, you can type, select text, and attach files
@@ -231,3 +279,21 @@ If the desktop voice model download stops, Solus saves the bytes it has
 downloaded. Retry from Voice settings, or restart Solus to resume the download.
 If the download server requires a full transfer, Solus starts that transfer
 from the beginning. Solus checks the model before it makes dictation available.
+
+## Change reasoning effort
+
+With the composer focused, press **Ctrl+Shift+comma** to lower reasoning
+effort or **Ctrl+Shift+period** to raise it. Use Control on a Mac too.
+On mobile, use a hardware keyboard. Each press moves one step through
+the levels available for the selected model. The shortcuts stop at the
+first and last levels. On desktop and web, you can change the shortcuts
+in **Settings → Keybindings**.
+
+## Read a long reply from the start
+
+Turn on **Settings → Chat → Open at the last user message**. This personal
+setting is off by default. When you reopen a session, Solus shows the
+last prompt above a long reply. A saved reading position or a search
+result takes priority. Short replies stay at the end as new text arrives.
+If the latest turn has no loaded user prompt, Solus stays at the end.
+You can still load earlier messages.

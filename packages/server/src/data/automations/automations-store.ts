@@ -11,7 +11,7 @@ import { LOCAL_ORGANIZATION_ID, cloudOrganizationId } from '../../host/machine-k
 import { getSessionRecord, organizationOfSession } from '../sessions/session-records'
 import { ANY_ORGANIZATION } from '../../admission/principal'
 import { roleOf, visibleTo, type ResourceRow } from '../../admission/access'
-import type { Actor } from '../../admission/actor'
+import { ownerKeyOf, type Actor } from '../../admission/actor'
 import { hostKeyOf, hostUserKey } from '../../host/host-user'
 import type {
   Automation,
@@ -42,6 +42,8 @@ const automationTriggerSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('cron'), expr: z.string(), timezone: z.string().optional(), endsAt: z.string().optional() }),
 ])
 const automationActionSchema = z.object({
+  targetSessionId: z.string().trim().min(1).max(256).nullish(),
+  delivery: z.enum(['queue', 'steer']).optional(),
   gateScript: z.string().max(32768).nullish(),
   gateTimeoutSeconds: z.number().int().min(1).max(600).optional(),
   prompt: z.string(),
@@ -70,9 +72,14 @@ const automationMetadataSchema = z.object({
   executionPreferences: executionPreferenceSnapshotSchema.optional(),
   lastRunId: z.string().optional(),
   lastRunStatus: runStatusSchema.optional(),
+  lastRunQueued: z.boolean().optional(),
   lastRunAt: z.string().optional(),
 })
 const automationRunDataSchema = z.object({
+  queued: z.boolean().optional(),
+  targetSessionId: z.string().optional(),
+  targetProvider: agentIdSchema.optional(),
+  targetCwd: z.string().optional(),
   sessionId: z.string().nullable().optional(),
   branch: z.string().optional(),
   worktreePath: z.string().optional(),
@@ -276,8 +283,20 @@ function pruneRuns(db: DatabaseSync, automationId: string): void {
 
 const database = getDb
 
+export function automationTarget(sessionId: string, ownerKey: string, organizationId: string) {
+  const target = z.object({ provider: agentIdSchema, cwd: z.string().min(1).nullable() }).nullish().parse(database().prepare(`
+    SELECT provider, cwd FROM session_records
+    WHERE session_id = ? AND created_by = ? AND organization_id = ?
+      AND started_at IS NOT NULL AND runner_host_id IS NULL
+  `).get(sessionId, ownerKey, organizationId))
+  if (!target?.cwd) throw new Error('Choose a session you own on this host in the same organization.')
+  return { provider: target.provider, cwd: target.cwd }
+}
+
 function assertValidAction(action: AutomationAction): void {
   automationActionSchema.parse(action)
+  if (action.targetSessionId && action.useWorktree) throw new Error('A target session uses its own checkout.')
+  if (!action.targetSessionId && action.delivery === 'steer') throw new Error('Steer or start requires a target session.')
   if (!SESSION_AGENT_IDS.some((agent) => agent === action.agentProvider)) {
     throw new Error(`Unsupported automation agent provider: ${action.agentProvider}`)
   }
@@ -317,7 +336,12 @@ export async function createAutomation(
     createdBy,
   }
   if (executionPreferences) automation.executionPreferences = { capturedAt: now.getTime(), preferences: executionPreferences }
-  writeAutomation(database(), automation, await creatorKeyOf(createdBy) ?? hostUserKey())
+  const ownerKey = await creatorKeyOf(createdBy) ?? hostUserKey()
+  if (action.targetSessionId) {
+    automationTarget(action.targetSessionId, ownerKey, automation.organizationId!)
+    automation.action = { ...action, delivery: action.delivery ?? 'queue' }
+  }
+  writeAutomation(database(), automation, ownerKey)
   emitChanged({ kind: 'saved', automation })
   return automation
 }
@@ -384,6 +408,18 @@ function checkGateOwner(actor: Actor | null, row: AutomationRow, patch: Automati
   if (!actor || roleOf(actor, automationResource(row.id, home)) !== 'owner') throw new Error('Only the automation owner can change or enable a pre-run script.')
 }
 
+function validateTargetChange(actor: Actor | null, row: AutomationRow, patch: AutomationPatch, saved: AutomationAction, next: AutomationAction): void {
+  if (!saved.targetSessionId && !next.targetSessionId) return
+  if (!patch.action && !patch.trigger && patch.enabled !== true && patch.archived !== false) return
+  if (!actor || (actor.principal.kind !== 'system' && ownerKeyOf(actor) !== row.created_by)) {
+    throw new Error('Only the automation owner can change or enable a target session.')
+  }
+  if (next.targetSessionId) {
+    automationTarget(next.targetSessionId, row.created_by, row.organization_id)
+    next.delivery ??= 'queue'
+  } else if (patch.action?.targetSessionId === null && !patch.action.delivery) delete next.delivery
+}
+
 export async function updateAutomation(
   id: string,
   patch: AutomationPatch,
@@ -397,6 +433,7 @@ export async function updateAutomation(
   const existing = automationFromRow(row)
   const nextAction = patch.action ? { ...existing.action, ...patch.action } : existing.action
   checkGateOwner(actor, row, patch, existing.action, nextAction)
+  validateTargetChange(actor, row, patch, existing.action, nextAction)
   const nextTrigger = patch.trigger ?? existing.trigger
   assertValidAction(nextAction)
   assertValidTrigger(nextTrigger)
@@ -527,8 +564,8 @@ const runPointRowSchema = automationRunRowSchema.pick({ id: true, automation_id:
 
 export async function listRecentRuns(perAutomation: number, actor: Actor): Promise<AutomationRunPoint[]> {
   const visible = visibleAutomations(actor)
-  const rows = runPointRowSchema.array().parse(database().prepare(`
-    SELECT id, automation_id, started_at, finished_at, status
+  const rows = runPointRowSchema.extend({ queued: z.number().nullish() }).array().parse(database().prepare(`
+    SELECT id, automation_id, started_at, finished_at, status, json_extract(data, '$.queued') AS queued
     FROM (
       SELECT *, ROW_NUMBER() OVER (PARTITION BY automation_id ORDER BY started_at DESC, rowid DESC) AS recency
       FROM automation_runs
@@ -542,16 +579,24 @@ export async function listRecentRuns(perAutomation: number, actor: Actor): Promi
     automationId: row.automation_id,
     startedAt: isoTime(row.started_at),
     status: row.status,
+    ...(row.queued && { queued: true }),
     finishedAt: row.finished_at === null ? undefined : isoTime(row.finished_at),
   }))
 }
 
-export async function startRun(automationId: string): Promise<AutomationRun> {
+export function unfinishedTargetRuns(): AutomationRun[] {
+  return automationRunRowSchema.array().parse(database().prepare(`
+    SELECT * FROM automation_runs WHERE status = 'running' AND json_extract(data, '$.targetSessionId') IS NOT NULL
+  `).all()).map(runFromRow)
+}
+
+export async function startRun(automationId: string, targetSessionId?: string | null): Promise<AutomationRun> {
   const run: AutomationRun = {
     id: randomUUID(),
     automationId,
     startedAt: new Date().toISOString(),
     status: 'running',
+    ...(targetSessionId && { targetSessionId }),
   }
   const db = database()
   const automation = withTx(() => {
@@ -565,6 +610,7 @@ export async function startRun(automationId: string): Promise<AutomationRun> {
     const stored = automationFromRow(row)
     stored.lastRunId = run.id
     stored.lastRunStatus = 'running'
+    delete stored.lastRunQueued
     stored.lastRunAt = run.startedAt
     writeAutomation(db, stored)
     return stored
@@ -573,13 +619,14 @@ export async function startRun(automationId: string): Promise<AutomationRun> {
   return run
 }
 
-export async function attachRunSession(
+export function attachRunSession(
   automationId: string,
   runId: string,
   sessionId: string,
   branch?: string,
   worktreePath?: string,
-): Promise<void> {
+  target?: { queued: boolean; provider: AutomationAction['agentProvider']; cwd: string },
+): void {
   const db = database()
   const result = withTx(() => {
     const runRow = automationRunRowSchema.nullish().parse(db.prepare(`
@@ -590,6 +637,11 @@ export async function attachRunSession(
     const run = runRow ? runFromRow(runRow) : null
     if (!run || run.status !== 'running') return { automation: null, run: null }
     run.sessionId = sessionId
+    if (target) {
+      run.queued = target.queued
+      run.targetProvider = target.provider
+      run.targetCwd = target.cwd
+    }
     if (branch) run.branch = branch
     if (worktreePath) run.worktreePath = worktreePath
     writeRun(db, run)
@@ -597,10 +649,12 @@ export async function attachRunSession(
     const automationRow = automationRowSchema.nullish().parse(
       db.prepare('SELECT * FROM automations WHERE id = ?').get(automationId),
     )
-    return {
-      automation: automationRow ? automationFromRow(automationRow) : null,
-      run,
+    const automation = automationRow ? automationFromRow(automationRow) : null
+    if (target && automation?.lastRunId === runId) {
+      automation.lastRunQueued = target.queued
+      writeAutomation(db, automation)
     }
+    return { automation, run }
   })
   if (result.automation && result.run) {
     emitChanged({ kind: 'run-updated', automation: result.automation, run: result.run })
@@ -631,6 +685,7 @@ export async function finishRun(
     `).get(automationId, runId))
     const finished = runRow ? runFromRow(runRow) : null
     if (finished) {
+      delete finished.queued
       Object.assign(finished, outcome, { finishedAt: new Date().toISOString() })
       writeRun(db, finished)
     }
@@ -640,6 +695,7 @@ export async function finishRun(
     )
     const automation = automationRow ? automationFromRow(automationRow) : null
     if (automation?.lastRunId === runId) {
+      delete automation.lastRunQueued
       automation.lastRunStatus = outcome.status
       if (outcome.status === 'failed') automation.lastRunError = firstLine(outcome.error?.slice(0, 200))
       if (automation.archiveRequested) {

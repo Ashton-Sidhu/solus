@@ -65,7 +65,7 @@
     type Turn,
   } from "./lib/turns";
   import { TranscriptTurns } from "./lib/transcript-turns.svelte";
-  import type { UserBurst } from "./lib/user-burst";
+  import { personMessage, type UserBurst } from "./lib/user-burst";
   import type { ReplySegment } from "@solus/client-core/reply-pull-requests";
   import { ConversationViewState } from "./lib/conversation-view-state.svelte";
   import { provideConversationVisibility } from "./lib/conversation-visibility";
@@ -197,7 +197,7 @@
     serverId: runHost(sess?.run),
     conversationTaskId,
   });
-  setHtmlBlockOrigin(() => ({ tabId, linkContext, sideRoom: view.size.wideRoom, onFrameMeasured: () => view.followEnd() }));
+  setHtmlBlockOrigin(() => ({ tabId, linkContext, sideRoom: view.size.wideRoom, onFocusedFrameResized: () => view.follower?.release() }));
   const sessionHostId = $derived(runHost(sess?.run));
   const hostState = $derived(sessionHostId ? serversStore.readinessFor(sessionHostId) : null);
   const isHostAway = $derived(!!hostState?.away);
@@ -248,11 +248,15 @@
     messages: () => sess?.messages ?? [],
     visibleMessages: () => visibleMessages,
     isVisible: () => isVisible,
-    isLive: () => isTurnLive,
     isWaitingForHistory: () => waitingForHistory,
     hasOlder: () => !detachedHistory && !!sess?.agentSessionId && !!sess.historyTruncated && sess.historyCursor != null,
     loadOlder: (turnLimit) => session.lifecycle.expandHistory(tabId, { turnLimit }),
     loadAllOlder,
+    openingPrompt: () => {
+      if (!settings.openAtLastMessage || detachedHistory) return null;
+      const turn = transcript.turns.at(-1);
+      return turn && personMessage(turn) ? { key: turn.id, offset: -topInset } : null;
+    },
     openingSearch: () => searchNavigation.opening,
     pendingRowData: () => sess && settings.showDiffSummaryAfterTurn && !(sess.id in session.lifecycle.turnSnapshots)
       ? session.lifecycle.pendingTurnSnapshots(sess.id) : undefined,
@@ -339,35 +343,38 @@
       hasMountedScrollTrigger = true;
       if (!questionMounted) return;
     }
-    if (view.follower?.atEnd) {
-      if (questionMounted) {
-        view.follower?.hold();
-        requestAnimationFrame(() => {
-          const el = view.scroll;
-          const card = el?.querySelector<HTMLElement>(
-            '[data-testid="question-card"]',
-          );
-          if (!el || !card || !isVisible) return;
-          const scrollRect = el.getBoundingClientRect();
-          const cardRect = card.getBoundingClientRect();
-          el.scrollTop = questionAnchorScrollTop(
-            el.scrollTop,
-            cardRect.top - scrollRect.top,
-            el.clientHeight,
-          );
-          view.follower?.release();
-        });
-      } else {
-        requestAnimationFrame(() => view.followEnd());
-      }
+    const follower = view.follower;
+    if (!follower?.isFollowing) return;
+    if (!questionMounted) {
+      requestAnimationFrame(() => view.holdPlace());
+      return;
     }
+    follower.release();
+    requestAnimationFrame(() => {
+      const el = view.scroll;
+      const card = el?.querySelector<HTMLElement>(
+        '[data-testid="question-card"]',
+      );
+      if (view.follower !== follower) return;
+      if (!el || !card || !isVisible) {
+        follower.jump();
+        return;
+      }
+      const scrollRect = el.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
+      el.scrollTop = questionAnchorScrollTop(
+        el.scrollTop,
+        cardRect.top - scrollRect.top,
+        el.clientHeight,
+      );
+      if (el.scrollHeight - el.clientHeight - el.scrollTop < 1) follower.jump();
+    });
   });
 
 
   function loadHistoryGap(direction: "older" | "newer") {
     const current = sess;
     if (!current) return;
-    view.follower?.hold();
     void historyWindow.loadGap(current, direction, readFindHistory, () => sess === current);
   }
 

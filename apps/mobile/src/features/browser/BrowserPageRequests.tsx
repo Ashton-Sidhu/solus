@@ -196,7 +196,7 @@ function FileChooserCard(props: { readonly hostId: string; readonly page: Browse
   const answer = (pick: boolean) => {
     setBusy(true);
     void (async () => {
-      const files = pick ? await pickComposerFiles() : null;
+      const files = pick ? await pickComposerFiles("browser") : null;
       if (pick && files?.length === 0) return;
       await app.browser.answerFileChooser(
         props.hostId,

@@ -1,10 +1,11 @@
+import { prepareImage } from './prepare-image'
 import { SvelteMap } from 'svelte/reactivity'
 import type { HostApi } from '@solus/client-core/host-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { AttachmentUploadTokenResult } from '@solus/contracts/rpc'
 import type { Attachment, HostCapabilities, IpcContext } from '@solus/contracts/types'
 import { uuid } from '@solus/contracts/uuid'
-import { attachmentKind, heicJpegName, landedAttachmentKind } from '@solus/contracts/media-types'
+import { attachmentKind, heicJpegName, landedAttachmentKind, mimeTypeFor } from '@solus/contracts/media-types'
 import { attachmentLabel } from '../../../lib/attachment-label'
 import {
   attachmentUploadRoute,
@@ -274,9 +275,9 @@ async function uploadBlob(
   file: Blob,
   name: string,
 ): Promise<Attachment> {
-  const kind = attachmentKind({ name, mimeType: file.type })
-  const typed = file.type === kind.mimeType ? file : new Blob([file], { type: kind.mimeType })
-  if (attachmentUploadRoute({ name, mimeType: kind.mimeType, size: file.size }, capabilities) === 'stream') {
+  const kind = attachmentKind({ name, mimeType: file.type || mimeTypeFor(name) })
+  const typed = await prepareImage(file.type === kind.mimeType ? file : new Blob([file], { type: kind.mimeType }))
+  if (attachmentUploadRoute({ name, mimeType: kind.mimeType, size: typed.size }, capabilities) === 'stream') {
     return attachmentUploads.start({
       api,
       ctx,
@@ -297,7 +298,7 @@ async function uploadBlob(
     hostPath,
     hostServerId: serverId,
     mimeType: landed.mimeType,
-    size: file.size,
+    size: typed.size,
   }
   if (kind.type === 'image') attachment.dataUrl = dataUrl
   return attachment
@@ -315,6 +316,13 @@ export async function uploadLocalAttachments(
   const uploaded: Attachment[] = []
   for (const attachment of attachments) {
     const kind = attachmentKind({ name: attachment.name, mimeType: attachment.mimeType })
+    if (kind.type === 'image' && (kind.mimeType === 'image/png' || kind.mimeType === 'image/jpeg')) {
+      const dataUrl = attachment.dataUrl ?? (await readBytes(attachment.path, kind.mimeType)).dataUrl
+      if (!/^data:image\/(png|jpeg);base64,/i.test(dataUrl)) throw new Error('The image is invalid.')
+      const blob = await (await fetch(dataUrl)).blob()
+      uploaded.push(await uploadBlob(api, ctx, serverId, capabilities, blob, attachment.name))
+      continue
+    }
     const route = attachmentUploadRoute(
       { name: attachment.name, mimeType: kind.mimeType, size: attachment.size ?? 0 },
       capabilities,

@@ -209,7 +209,6 @@ export class SessionStatuses {
     const hadUserAction = this.userActionAttention.delete(sessionId)
     if (!pending && (newStatus === 'running' || newStatus === 'completed' || newStatus === 'background' || newStatus === 'idle')) {
       const projectKey = projectKeyOf(session)
-      if (this.setUserActionAttention(agentSessionId, sessionId, projectKey)) return
       const asyncQuestion = asyncQuestionStore.pendingQuestions(sessionId).at(-1)
       if (asyncQuestion) {
         this.rt.attention.set({
@@ -221,6 +220,7 @@ export class SessionStatuses {
         })
         return
       }
+      if (this.setUserActionAttention(agentSessionId, sessionId, projectKey)) return
     }
 
     const action = attentionActionForStatus(newStatus, pending)

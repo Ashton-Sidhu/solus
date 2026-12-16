@@ -33,6 +33,7 @@ export function shouldUseNativeBrowser(
 export interface BrowserGuestHandlers {
   attach(webContentsId: number): void
   detach(): void
+  committed(): void
   report(report: BrowserSurfaceReport): void
   crashed(): void
 }
@@ -43,11 +44,11 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
   let failure: string | undefined
   let titleFrame: number | null = null
 
-  const report = (failedUrl?: string): void => {
+  const report = (failedUrl?: string): boolean => {
     if (titleFrame !== null) cancelAnimationFrame(titleFrame)
     titleFrame = null
     const url = failedUrl || safe(() => node.getURL(), '')
-    if (!url || url === BROWSER_BLANK_URL) return
+    if (!url || url === BROWSER_BLANK_URL) return false
     const payload: BrowserSurfaceReport = {
       url,
       title: safe(() => node.getTitle(), ''),
@@ -57,6 +58,7 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
     }
     if (failure) payload.failure = failure
     current.report(payload)
+    return true
   }
 
   let attached = false
@@ -80,7 +82,12 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
     failure = undefined
     report()
   }
-  const onNavigate = (): void => report()
+  const onCommit = (): void => {
+    if (report()) current.committed()
+  }
+  const onNavigateInPage = (): void => {
+    report()
+  }
   const onTitle = (): void => {
     titleFrame ??= requestAnimationFrame(() => {
       titleFrame = null
@@ -104,8 +111,8 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
   node.addEventListener('did-start-navigation', onStartNavigation)
   node.addEventListener('did-finish-load', onStopLoading)
   node.addEventListener('did-stop-loading', onStopLoading)
-  node.addEventListener('did-navigate', onNavigate)
-  node.addEventListener('did-navigate-in-page', onNavigate)
+  node.addEventListener('did-navigate', onCommit)
+  node.addEventListener('did-navigate-in-page', onNavigateInPage)
   node.addEventListener('page-title-updated', onTitle)
   node.addEventListener('did-fail-load', onFail)
 
@@ -121,8 +128,8 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
       node.removeEventListener('did-start-navigation', onStartNavigation)
       node.removeEventListener('did-finish-load', onStopLoading)
       node.removeEventListener('did-stop-loading', onStopLoading)
-      node.removeEventListener('did-navigate', onNavigate)
-      node.removeEventListener('did-navigate-in-page', onNavigate)
+      node.removeEventListener('did-navigate', onCommit)
+      node.removeEventListener('did-navigate-in-page', onNavigateInPage)
       node.removeEventListener('page-title-updated', onTitle)
       node.removeEventListener('did-fail-load', onFail)
       if (titleFrame !== null) cancelAnimationFrame(titleFrame)

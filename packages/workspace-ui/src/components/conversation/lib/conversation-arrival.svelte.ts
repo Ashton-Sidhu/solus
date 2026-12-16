@@ -1,12 +1,13 @@
 import { tick } from 'svelte'
 import type { ConversationViewState } from './conversation-view-state.svelte'
-import { settleScroll, type createEndFollow } from './response-scroll'
+import { AT_END_PX, settleScroll, type EndFollow } from './response-scroll'
 import { hasFrameWithoutHeightIn, waitForFrameHeightsIn } from '../../artifact/lib/artifact-view'
 
 interface ConversationArrivalOptions {
   viewState: ConversationViewState
   scroll: () => HTMLElement | null
-  follower: () => ReturnType<typeof createEndFollow> | undefined
+  follower: () => EndFollow | undefined
+  openingPrompt?: () => ConversationViewState['position']
   openingSearch: () => boolean
   pendingRowData: () => Promise<void> | undefined
   backfill: () => Promise<void> | undefined
@@ -19,12 +20,26 @@ export class ConversationArrival {
   pending = $state(true)
   isAwayFromEnd = $state(false)
   jumpingToEnd = $state(false)
+  private hasOpened = false
 
   constructor(private readonly options: ConversationArrivalOptions) {}
 
-  open(): () => void {
+  open(isSameTranscript = false): () => void {
     let cancelled = false
     const { viewState, follower } = this.options
+    if (isSameTranscript && this.hasOpened && !this.options.openingSearch()) {
+      this.pending = false
+      void tick().then(() => {
+        if (cancelled) return
+        this.isAwayFromEnd = follower()?.isAwayFromEnd ?? false
+        void this.options.backfill()
+      })
+      return () => {
+        cancelled = true
+        this.pending = true
+      }
+    }
+    this.hasOpened = false
     const position = viewState.position
     const needsHiddenSettle = position !== null || this.options.openingSearch()
     if (position) follower()?.release()
@@ -46,6 +61,7 @@ export class ConversationArrival {
           if (cancelled) return
           follower()?.jump()
         }
+        await this.openAtPrompt(element, () => cancelled)
       } else {
         await this.waitFor(rowData, ROW_DATA_WAIT_MS)
         if (cancelled) return
@@ -55,13 +71,38 @@ export class ConversationArrival {
         if (target && await waitForFrameHeightsIn(element, () => cancelled)) await settleScroll(element, target, () => cancelled)
       }
       if (cancelled) return
-      this.isAwayFromEnd = !(follower()?.atEnd ?? true)
+      this.isAwayFromEnd = follower()?.isAwayFromEnd ?? false
       this.pending = false
+      this.hasOpened = true
       if (needsHiddenSettle) void this.options.backfill()
     })
     return () => {
       cancelled = true
       this.pending = true
+    }
+  }
+
+  private positionTarget(position: NonNullable<ConversationViewState['position']>) {
+    return () => {
+      const top = this.options.viewState.virtualizer.top(position.key)
+      return top === undefined ? undefined : top + position.offset
+    }
+  }
+
+  private async openAtPrompt(element: HTMLElement, isCancelled: () => boolean): Promise<void> {
+    const prompt = this.options.openingPrompt?.()
+    if (!prompt) return
+    await new Promise(requestAnimationFrame)
+    if (isCancelled()) return
+    const { viewState, follower } = this.options
+    const target = this.positionTarget(prompt)
+    follower()?.release()
+    await settleScroll(element, target, isCancelled)
+    if (isCancelled()) return
+    if (target() === undefined || element.scrollHeight - element.clientHeight - element.scrollTop < AT_END_PX) {
+      follower()?.jump()
+    } else {
+      viewState.position = viewState.virtualizer.position()
     }
   }
 
@@ -81,10 +122,7 @@ export class ConversationArrival {
     const { viewState, follower } = this.options
     if (this.options.openingSearch()) return undefined
     if (position && await viewState.virtualizer.restore(position, isCancelled)) {
-      return () => {
-        const top = viewState.virtualizer.top(position.key)
-        return top === undefined ? undefined : top + position.offset
-      }
+      return this.positionTarget(position)
     }
     if (isCancelled()) return undefined
     viewState.position = null
@@ -110,7 +148,7 @@ export class ConversationArrival {
       }
       if (readerMoved || !isVisible()) return
       this.options.follower()?.jump(true)
-      if (this.options.follower()?.moving) {
+      if (this.options.follower()?.isGliding) {
         await new Promise<void>((resolve) => {
           const done = () => {
             clearTimeout(timer)

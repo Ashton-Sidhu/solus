@@ -22,8 +22,9 @@ import { Platform, Pressable, useWindowDimensions, View, type TextLayoutEvent } 
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { DotMatrix } from "../../components/ui/DotMatrix";
-import { DOT_MARK_LABEL, type StateGlyph } from "./state-marks";
-import { StateMarkDuration } from "./StateMark";
+import type { SessionGroupStatus } from "@solus/client-core/session-groups";
+import { DOT_MARK_LABEL, GROUP_GLYPHS, type StateGlyph } from "./state-marks";
+import { GroupStatusGlyph, StateMarkDuration } from "./StateMark";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
@@ -89,6 +90,7 @@ export function PullRequestBadge(props: { readonly mutedIcon: string } & (
 }
 
 function ThreadListV2Section(props: {
+  readonly hiddenStatus?: SessionGroupStatus | null;
   readonly prCount?: number;
   readonly label: string;
   readonly pane?: "screen" | "sidebar";
@@ -136,6 +138,9 @@ function ThreadListV2Section(props: {
           />
         </View>
       ) : null}
+      {props.hiddenStatus && (
+        <GroupStatusGlyph glyph={GROUP_GLYPHS[props.hiddenStatus]} />
+      )}
       {props.disclosure ? (
         <SymbolView
           name="chevron.down"
@@ -183,6 +188,7 @@ const ThreadListV2SectionDivider = memo(function ThreadListV2SectionDivider(prop
 });
 
 type ThreadListV2ShelfHeaderProps = {
+  readonly hiddenStatus: SessionGroupStatus | null;
   readonly prCount: number;
   readonly count: number;
   readonly disabled?: boolean;
@@ -219,11 +225,13 @@ export const ThreadListV2ShelfHeader = memo(function ThreadListV2ShelfHeader(
   const m = useMessages();
   const copy = SHELF_COPY[props.kind];
   const label = m(copy.label);
-  const count = m(copy.count, { count: props.count });
+  const countLabel = m(copy.count, { count: props.count });
+  const count = props.hiddenStatus ? [countLabel, m(GROUP_GLYPHS[props.hiddenStatus].label)].join(", ") : countLabel;
   return (
     <ThreadListV2Section
       prCount={props.prCount}
-      label={props.expanded ? label : gt("{label} ({count})", { label, count: props.count })}
+      hiddenStatus={props.hiddenStatus}
+      label={props.expanded || props.hiddenStatus ? label : gt("{label} ({count})", { label, count: props.count })}
       pane={props.pane}
       tone={props.kind === "snoozed" ? "snoozed" : "default"}
       disclosure={{
@@ -556,16 +564,16 @@ export function ThreadRowStatus(props: {
       <Pressable
         className="-m-2.5 flex-row items-center gap-1 p-2.5"
         accessibilityRole="button"
-        accessibilityLabel={gt("Dismiss Woke notification")}
+        accessibilityLabel={gt("Dismiss reminder")}
         onPress={value.onDismiss}
         onLongPress={() => undefined}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
         <SymbolView
-          name="bell.badge"
+          name="alarm"
           size={13}
           tintColorClassName={
-            selected ? selectedThreadRowColors.iconTintClassName : "accent-warning-foreground"
+            selected ? selectedThreadRowColors.iconTintClassName : "accent-primary"
           }
           type="monochrome"
           weight="semibold"
@@ -573,7 +581,7 @@ export function ThreadRowStatus(props: {
         <Text
           className={cn(
             "text-xs font-t3-bold",
-            selected ? selectedThreadRowColors.foregroundClassName : "text-warning-foreground",
+            selected ? selectedThreadRowColors.foregroundClassName : "text-primary",
           )}
         >
           {gt("Woke", { $context: "thread came back from snooze" })}

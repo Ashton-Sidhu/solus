@@ -1,3 +1,4 @@
+import { urgentGroupStatus, type SessionGroupStatus } from '@solus/client-core/session-groups'
 import { agentActivityOfTool, type AgentActivity } from '@solus/contracts/agent-activity'
 import { DOT_MARK_FOR_ACTIVITY, type DotMarkName } from '@solus/client-core/dot-marks'
 import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
@@ -22,7 +23,7 @@ export function dotMarkOfActivity(activity: AgentActivity | null | undefined): D
   return activity ? DOT_MARK_FOR_ACTIVITY[activity] : 'working'
 }
 
-const executionLabels: Record<SessionStatus, string> = {
+const executionLabels = {
   connecting: 'Starting',
   running: 'Running',
   background: 'Background',
@@ -34,6 +35,20 @@ const executionLabels: Record<SessionStatus, string> = {
   failed: 'Failed',
   interrupted: 'Interrupted',
   dead: 'Run lost',
+} satisfies Record<SessionStatus, string>
+
+function agentRequestLink(execution: SessionExecution, status: SessionStatus): AgentLinkStatus | null {
+  if (status === 'awaiting_plan') return { standing: 'live', mark: { kind: 'glyph', status: 'plan' }, label: executionLabels[status] }
+  if (execution.awaitingApproval) return { standing: 'live', mark: { kind: 'glyph', status: 'approval' }, label: 'Waiting for approval' }
+  if (execution.hasPendingQuestion || status === 'awaiting_input' || execution.delegatedRequest === 'question') {
+    return { standing: 'live', mark: { kind: 'glyph', status: 'question' }, label: 'Waiting for answer' }
+  }
+  if (execution.delegatedRequest === 'permission') return { standing: 'live', mark: { kind: 'glyph', status: 'approval' }, label: 'Waiting for approval' }
+  if (execution.delegatedRequest === 'plan') return { standing: 'live', mark: { kind: 'glyph', status: 'plan' }, label: 'Waiting for plan approval' }
+  if (execution.needsUserAction || execution.delegatedRequest === 'action') {
+    return { standing: 'live', mark: { kind: 'glyph', status: 'action' }, label: 'Needs you' }
+  }
+  return null
 }
 
 export function agentExecutionLink(
@@ -43,12 +58,8 @@ export function agentExecutionLink(
   if (!execution) return { standing: 'stopped', mark: null, label: 'Unknown' }
   const status = sessionExecutionStatus(execution)
   const label = executionLabels[status]
-  if (status === 'awaiting_plan') return { standing: 'live', mark: { kind: 'glyph', status: 'plan' }, label }
-  if (execution.awaitingApproval) return { standing: 'live', mark: { kind: 'glyph', status: 'approval' }, label: 'Waiting for approval' }
-  if (execution.hasPendingQuestion || execution.needsUserAction || status === 'awaiting_input') {
-    const waitLabel = execution.hasPendingQuestion ? 'Waiting for answer' : execution.needsUserAction ? 'Waiting for you to act' : label
-    return { standing: 'live', mark: { kind: 'glyph', status: 'question' }, label: waitLabel }
-  }
+  const request = agentRequestLink(execution, status)
+  if (request) return request
   if (status === 'rate_limited') {
     const limitResetsAt = execution.current?.rateLimitResetsAt
     return { standing: 'live', mark: { kind: 'glyph', status: 'limit', ...(limitResetsAt !== undefined && { limitResetsAt }) }, label }
@@ -87,21 +98,34 @@ export function agentGroupElapsedMs(executions: readonly (SessionExecution | und
 
 type AgentGroupTone = 'working' | 'waiting' | 'done' | 'failed' | 'stopped' | 'unknown'
 
+export function agentGroupStatus(rows: readonly Pick<AgentLinkStatus, 'mark'>[]): SessionGroupStatus | null {
+  let status: SessionGroupStatus | null = null
+  let finished = false
+  for (const { mark } of rows) {
+    if (!mark) continue
+    const next = mark.kind === 'glyph' ? mark.status
+      : mark.mark === 'background' || mark.mark === 'delegating' ? 'background' : mark.mark === 'starting' ? 'starting' : 'running'
+    if (next === 'finished') finished = true
+    else status = urgentGroupStatus(status, next)
+  }
+  return status ?? (finished ? 'finished' : null)
+}
+
 export function summarizeAgentLinks(links: readonly AgentLinkStatus[]) {
-  const counts: Record<AgentGroupTone, number> = { working: 0, waiting: 0, done: 0, failed: 0, stopped: 0, unknown: 0 }
-  const marks = new Map<AgentGroupTone, AgentStateMark>()
+  const counts = { working: 0, waiting: 0, done: 0, failed: 0, stopped: 0, unknown: 0 } satisfies Record<AgentGroupTone, number>
   for (const link of links) {
     const tone = link.standing === 'live' ? link.mark?.kind === 'glyph' ? 'waiting' : 'working'
       : link.label === 'Unknown' ? 'unknown' : link.standing
     counts[tone] += 1
-    if (link.mark && !marks.has(tone)) marks.set(tone, link.mark)
   }
+  const groupStatus = agentGroupStatus(links)
   const order: readonly AgentGroupTone[] = ['working', 'waiting', 'done', 'failed', 'stopped', 'unknown']
   return {
     status: order.filter((tone) => counts[tone] > 0).map((tone) => `${counts[tone]} ${tone}`).join(' · '),
     live: counts.working + counts.waiting > 0,
     failed: counts.failed > 0,
-    mark: marks.get('waiting') ?? marks.get('working') ?? marks.get('failed') ?? marks.get('done') ?? null,
+    groupStatus,
+    showsElapsed: groupStatus === 'running' || groupStatus === 'finished' || groupStatus === 'error',
   }
 }
 

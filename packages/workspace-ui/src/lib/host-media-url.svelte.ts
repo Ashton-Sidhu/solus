@@ -1,7 +1,7 @@
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { IpcContext } from '@solus/contracts/types'
 import { untrack } from 'svelte'
-import { assetUrlCache } from '../components/artifact/lib/asset-url'
+import { assetUrlCache, type SignedAsset } from '../components/artifact/lib/asset-url'
 import { assetSignerFor } from './host-asset-signer'
 import { githubMediaUrls, type GithubMedia } from './github-media-urls'
 
@@ -17,10 +17,14 @@ export interface HostMediaRequest {
 }
 
 export async function resolveHostMediaUrl(request: HostMediaRequest): Promise<string> {
-  if (request.github) return githubMediaUrls.resolve(request.serverId, request.github, request.refresh)
+  return (await resolveHostMedia(request)).url
+}
+
+async function resolveHostMedia(request: HostMediaRequest): Promise<SignedAsset> {
+  if (request.github) return { url: await githubMediaUrls.resolve(request.serverId, request.github, request.refresh) }
   const capabilities = await serverConnections.capabilitiesFor(request.serverId)
   if (capabilities.assetUrls !== true) throw new Error('Update the host to show media from it.')
-  return assetUrlCache.resolve({
+  return assetUrlCache.resolveAsset({
     serverId: request.serverId,
     path: request.assetId ? undefined : request.path,
     assetId: request.assetId,
@@ -35,6 +39,7 @@ export async function resolveHostMediaUrl(request: HostMediaRequest): Promise<st
 
 export class HostMediaUrl {
   url = $state<string | null>(null)
+  imageDimensions = $state.raw<SignedAsset['imageDimensions'] | null>(null)
   hasFailed = $state(false)
   private generation = 0
   private readonly request: () => HostMediaRequest | null
@@ -71,14 +76,16 @@ export class HostMediaUrl {
   private async load(request: HostMediaRequest | null, refresh: boolean): Promise<void> {
     const generation = ++this.generation
     this.url = null
+    this.imageDimensions = null
     this.hasFailed = false
     if (!request || (!request.path && !request.assetId && !request.github)) {
       return
     }
     try {
-      const url = await resolveHostMediaUrl({ ...request, refresh })
+      const media = await resolveHostMedia({ ...request, refresh })
       if (generation !== this.generation) return
-      this.url = url
+      this.imageDimensions = media.imageDimensions ?? null
+      this.url = media.url
       this.hasFailed = false
     } catch {
       if (generation !== this.generation) return

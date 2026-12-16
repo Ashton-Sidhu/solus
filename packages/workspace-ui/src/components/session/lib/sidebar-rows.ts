@@ -12,11 +12,12 @@ import { shareSortAt, type SessionShare } from '../../../contexts/workspace/shar
 import type { SidebarSection } from './sidebar-list-items'
 import type { SessionEnvironment } from '../../../contexts/git/session-environment.store.svelte'
 
-export type SidebarStatus = 'question' | 'approval' | 'error' | 'plan' | 'limit' | 'starting' | 'running' | 'background' | 'idle' | 'done'
+export type SidebarStatus = 'action' | 'question' | 'approval' | 'error' | 'plan' | 'limit' | 'starting' | 'running' | 'background' | 'idle' | 'done'
 
 export const STATUS_RANK = {
   approval: 0,
   question: 0,
+  action: 0,
   error: 1,
   plan: 2,
   limit: 3,
@@ -29,6 +30,7 @@ export const STATUS_RANK = {
 
 export const ATTENTION_RANK = {
   awaiting: 6,
+  action: 6,
   approval: 6,
   awaiting_plan: 6,
   limited: 5,
@@ -43,7 +45,7 @@ export function hasStatusMark(status: SidebarStatus): boolean {
   return status !== 'starting' && status !== 'running' && status !== 'idle' && status !== 'done'
 }
 
-export type GlyphStatus = Extract<SidebarStatus, 'question' | 'approval' | 'error' | 'plan' | 'limit'> | 'finished'
+export type GlyphStatus = Extract<SidebarStatus, 'action' | 'question' | 'approval' | 'error' | 'plan' | 'limit'> | 'finished'
 
 export function isGlyphStatus(status: SidebarStatus | 'finished'): status is GlyphStatus {
   return status === 'finished' || (hasStatusMark(status) && status !== 'background')
@@ -51,6 +53,7 @@ export function isGlyphStatus(status: SidebarStatus | 'finished'): status is Gly
 
 export function glyphWord(status: GlyphStatus): string | null {
   if (status === 'question') return 'Input'
+  if (status === 'action') return 'Needs you'
   if (status === 'approval') return 'Approval'
   if (status === 'limit') return 'Limited'
   return null
@@ -95,6 +98,8 @@ export function tabRowBranchName(
 
 export function sidebarStatusFor(attention: AttentionState, markedDone = false): SidebarStatus {
   switch (attention) {
+    case 'action':
+      return 'action'
     case 'awaiting':
       return 'question'
     case 'approval':
@@ -265,7 +270,7 @@ export function filterSidebarSessions(
 }
 
 function outranksSnooze(attention: AttentionState): boolean {
-  return attention === 'awaiting' || attention === 'approval' || attention === 'awaiting_plan' || attention === 'error'
+  return attention === 'action' || attention === 'awaiting' || attention === 'approval' || attention === 'awaiting_plan' || attention === 'error'
 }
 
 export function resolveSidebarSessionLifecycle(input: {

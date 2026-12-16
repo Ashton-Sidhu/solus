@@ -105,8 +105,9 @@
       readOnlyReason={effectiveReadOnlyReason}
       bind:prompt
     >
-      {#snippet leadingActions()}
+      {#snippet leadingActions(onTakePhoto)}
         <InputToolbar
+          {onTakePhoto}
           {active}
           spacious
           showDestination={false}

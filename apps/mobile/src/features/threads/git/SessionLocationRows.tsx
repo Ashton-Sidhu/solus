@@ -40,8 +40,7 @@ export function SessionLocationRows(props: {
     worktreePath: props.isRepository === false ? null : props.worktreePath ?? savedWorktree,
     isRepository: props.isRepository,
   });
-  const checkoutLabel = checkout?.kind === "worktree" ? gt("Worktree")
-    : checkout?.kind === "checkout" ? gt("Local checkout") : gt("Folder");
+  const checkoutLabel = checkout?.kind === "worktree" ? gt("Worktree") : gt("Folder");
   const badge = checkout && !isPanelRowVisible(hidden, "environment.checkout") ? checkoutLabel : undefined;
   const hostLabel = hostName || gt("Host unavailable");
   return (
@@ -61,7 +60,7 @@ export function SessionLocationRows(props: {
         const isHost = id === "environment.host";
         const shown = isPanelRowVisible(hidden, id);
         if (editing) {
-          const label = isHost ? gt("Host") : gt("Checkout or worktree");
+          const label = isHost ? gt("Host") : gt("Folder or worktree");
           return (
             <ListRowLayout
               key={id}

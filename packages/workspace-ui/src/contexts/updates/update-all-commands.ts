@@ -13,7 +13,7 @@ export function eligibleHostUpdates() {
 }
 
 export async function installAllUpdates(): Promise<void> {
-  const desktop = updatesStore.isAvailable && updatesStore.state.kind !== 'manual'
+  const desktop = updatesStore.supportsAutomaticUpdates && updatesStore.state.kind !== 'managed'
   await Promise.allSettled([
     hostUpdatesStore.checkAll().then(() => hostUpdater.update(eligibleHostUpdates())),
     ...(desktop ? [updatesStore.download()] : []),

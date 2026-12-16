@@ -1,3 +1,4 @@
+import type { ComposerMediaSource } from "../../lib/composerMediaLibrary";
 import { questionAttachmentDraftKey } from "@solus-mobile/features/composer/question-attachments";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { settle } from "@solus-mobile/lib/settle";
@@ -106,7 +107,7 @@ export function QuestionAttachments(props: {
       );
   });
   const attachments = draft.attachments;
-  const pick = async (kind: "media" | "files") => {
+  const pick = async (kind: ComposerMediaSource | "files") => {
     const scope = pickerScope.current;
     const picked = await settle(() => pickQuestionAttachments(scopeOf(scope), kind, MAX_ATTACHMENT_UPLOAD_BYTES));
     if (!picked.ok) {
@@ -169,7 +170,7 @@ export function QuestionAttachments(props: {
             disabled={props.disabled}
             icon="paperclip"
             supportsFiles
-            onPickMedia={() => pick("media")}
+            onPickMedia={pick}
             onPickFiles={() => pick("files")}
           />
         ) : null}

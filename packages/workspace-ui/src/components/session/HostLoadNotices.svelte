@@ -1,16 +1,26 @@
 <script lang="ts">
   import { TriangleAlert as WarningIcon, X } from "@lucide/svelte";
   import type { HostLoadHide } from "@solus/client-core/host-load-notice";
+  import { getWorkspaceContext } from "../../contexts";
   import {
     hostLoadNoticesStore,
     type HostLoadNoticeEntry,
   } from "../../contexts/hosts/host-load-notices.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
+  import { toasts } from "../../lib/toasts";
   import { Button } from "../ui/button";
   import * as Popover from "../ui/popover";
 
+  const workspace = getWorkspaceContext();
   const notices = $derived(hostLoadNoticesStore.notices);
   let openHostId = $state<string | null>(null);
+
+  async function openSession(hostId: string, sessionId: string): Promise<void> {
+    openHostId = null;
+    const tabId = await workspace.revealSession(sessionId, hostId).catch(() => null);
+    if (!tabId) toasts.error("Could not open this session on the host.");
+    requestInputFocus();
+  }
 
   function hide(entry: HostLoadNoticeEntry, choice: HostLoadHide): void {
     openHostId = null;
@@ -59,7 +69,7 @@
           align="start"
           sideOffset={6}
           collisionPadding={8}
-          class="w-96 max-w-(--bits-floating-available-width) gap-1 border border-border p-3 text-xs ring-0 lg:text-xs"
+          class="max-h-(--bits-floating-available-height) w-96 max-w-(--bits-floating-available-width) gap-1 overflow-y-auto border border-border p-3 text-xs ring-0 lg:text-xs"
         >
           <Popover.Title class="text-sm">{entry.title}</Popover.Title>
           {#if entry.metrics.length > 0}
@@ -84,6 +94,29 @@
                 </li>
               {/each}
             </ul>
+          {/if}
+          {#if entry.agents.length}
+            <div class="mb-1 flex flex-col gap-1 border-t border-border pt-2">
+              <div class="font-medium">Largest agents</div>
+              {#each entry.agents as agent}
+                {@const target = agent.session}
+                <div class="flex min-h-6 items-center gap-2">
+                  {#if target}
+                    <Button
+                      variant="link"
+                      size="xs"
+                      class="h-auto min-w-0 shrink justify-start p-0 text-popover-foreground underline decoration-muted-foreground/50 underline-offset-2 any-pointer-coarse:min-h-10"
+                      title={target.title}
+                      onclick={() => openSession(entry.hostId, target.id)}
+                    >
+                      <span class="truncate">{target.title}</span>
+                    </Button>
+                  {/if}
+                  <span class="shrink-0 text-muted-foreground">{agent.provider}</span>
+                  <span class="ms-auto shrink-0 font-medium tabular-nums">{agent.value}</span>
+                </div>
+              {/each}
+            </div>
           {/if}
           <Popover.Description class="leading-[1.4] text-muted-foreground">{entry.description}</Popover.Description>
           <div class="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-border pt-2">

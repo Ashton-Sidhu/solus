@@ -11,8 +11,8 @@ export function sessionCheckoutDetail(input: {
   if (input.pendingWorktree) return { kind: 'pending', path: null, name: null } as const
   const path = input.worktreePath || input.cwd
   if (!path?.trim() || path === '~' || isChat(path)) return null
-  const kind = input.worktreePath || (input.isRepository !== false && isSolusWorktreePath(path))
-    ? 'worktree'
-    : input.isRepository ? 'checkout' : 'folder'
+  const isWorktree = !!input.worktreePath || (input.isRepository !== false && isSolusWorktreePath(path))
+  if (!isWorktree && input.isRepository !== false) return null
+  const kind = isWorktree ? 'worktree' : 'folder'
   return { kind, path, name: hostPathBaseName(path) || path } as const
 }

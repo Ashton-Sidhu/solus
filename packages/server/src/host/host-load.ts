@@ -13,6 +13,7 @@ import {
 } from '@solus/contracts/host-resources'
 import { cpuUtilizationBetween, readAvailableMemory, readCpuCounters, readDiskSpace, type CpuCounters } from './host-resources'
 import { readMountedDisks } from './mounted-disks'
+import { readSolusFootprint, visibleFootprint, type SolusFootprint, type VisibleSessions } from './agent-memory'
 
 export interface HostLoadSample {
   mountedDisks?: HostLoad['mountedDisks']
@@ -44,13 +45,17 @@ function holds(wasSevere: boolean, value: number, threshold: number): boolean {
   return value >= (wasSevere ? threshold * EXIT_RATIO : threshold)
 }
 
-export function nextSevereKinds(previous: SevereKinds, sample: HostLoadSample): Set<HostLoadKind> {
+function underPressure(level: number | null): boolean {
+  return level === 2 || level === 4
+}
+
+export function nextSevereKinds(previous: SevereKinds, sample: HostLoadSample, footprint?: SolusFootprint | null): Set<HostLoadKind> {
   const next = new Set<HostLoadKind>()
   const was = (kind: HostLoadKind) => previous.has(kind)
 
   if (sample.memoryFull !== null || sample.darwinMemoryLevel !== null) {
     const linux = sample.memoryFull !== null && holds(was('memory'), sample.memoryFull, HOST_LOAD_SEVERE.memoryStalledPercent)
-    const darwin = sample.darwinMemoryLevel !== null && sample.darwinMemoryLevel >= HOST_LOAD_SEVERE.darwinMemoryLevel
+    const darwin = underPressure(sample.darwinMemoryLevel) && (footprint?.totalBytes ?? 0) > HOST_LOAD_SEVERE.darwinMemoryLimitBytes
     if (linux || darwin) next.add('memory')
   } else if (was('memory')) next.add('memory')
 
@@ -188,6 +193,7 @@ async function sampleHostLoad(): Promise<Omit<HostLoadSample, 'cpuCount' | 'cpuU
 const SAMPLE_INTERVAL_MS = 5_000
 
 export interface HostLoadWatchDeps {
+  readFootprint?: () => Promise<SolusFootprint | null>
   sample?: () => Promise<HostLoadSample>
   readMemory?: () => Promise<HostMemorySample>
   publish: (clientIds: string[], load: HostLoad) => void
@@ -201,13 +207,20 @@ function every(tick: () => void, ms: number): () => void {
   return () => clearInterval(timer)
 }
 
+interface Watcher {
+  readSessions?: VisibleSessions
+  load?: HostLoad
+}
+
 export class HostLoadWatch {
-  private readonly watchers = new Set<string>()
+  private readonly watchers = new Map<string, Watcher>()
+  private footprint: SolusFootprint | null = null
+  private macWarning: { since: number; lastSeen: number; critical: boolean } | null = null
   private severe: SevereKinds = new Set()
   private load: HostLoad = { severeSince: {}, diskAvailableBytes: null, readings: {} }
   private lastSampledAt: number | null = null
   private stopTimer: (() => void) | null = null
-  private pending: Promise<HostLoad> | null = null
+  private pending: Promise<void> | null = null
   private readonly sample: () => Promise<HostLoadSample>
   private readonly readMemory: () => Promise<HostMemorySample>
   private readonly now: () => number
@@ -218,11 +231,15 @@ export class HostLoadWatch {
     this.now = deps.now ?? Date.now
   }
 
-  async watch(clientId: string): Promise<HostLoad> {
-    this.watchers.add(clientId)
-    if (this.stopTimer) return this.pending ?? this.load
-    this.stopTimer = (this.deps.every ?? every)(() => { void this.read() }, SAMPLE_INTERVAL_MS)
-    return this.read()
+  async watch(clientId: string, readSessions?: VisibleSessions): Promise<HostLoad> {
+    const watcher: Watcher = { readSessions }
+    this.watchers.set(clientId, watcher)
+    if (!this.stopTimer) {
+      this.stopTimer = (this.deps.every ?? every)(() => { void this.read() }, SAMPLE_INTERVAL_MS)
+      await this.read()
+    } else if (this.pending) await this.pending
+    if (!watcher.load) watcher.load = await this.visibleLoad(watcher)
+    return watcher.load
   }
 
   unwatch(clientId: string): void {
@@ -232,25 +249,52 @@ export class HostLoadWatch {
     this.stopTimer = null
   }
 
-  private read(): Promise<HostLoad> {
+  private read(): Promise<void> {
     this.pending ??= this.sample()
       .catch((): HostLoadSample => ({ memoryFull: null, darwinMemoryLevel: null, cpuSome: null, loadPerCpu: null, diskAvailableBytes: null, diskTotalBytes: null, cpuCount: 0, cpuUtilization: null }))
       .then(async (sample) => {
-        const severe = nextSevereKinds(this.severe, sample)
-        const memory = severe.has('memory') ? await this.readMemory().catch(() => null) : null
-        return this.apply(sample, severe, memory)
+        const level = sample.darwinMemoryLevel
+        const footprint = underPressure(level) && this.watchers.size
+          ? await (this.deps.readFootprint ?? readSolusFootprint)().catch(() => null) : null
+        const severe = nextSevereKinds(this.severe, sample, footprint)
+        if (level === null && this.load.darwinMemoryLevel !== undefined) severe.delete('memory')
+        const memory = severe.has('memory') ? await this.readMemory().catch(() => ({ totalBytes: totalmem(), availableBytes: null })) : null
+        this.footprint = severe.has('memory') ? footprint : null
+        await this.apply(sample, severe, memory)
       })
       .finally(() => { this.pending = null })
     return this.pending
   }
 
-  private apply(sample: HostLoadSample, severe: SevereKinds, memory: HostMemorySample | null): HostLoad {
+  private async visibleLoad(watcher: Watcher): Promise<HostLoad> {
+    const load = this.load
+    const memory = load.readings.memory
+    if (!this.footprint || !memory) return load
+    const solus = await visibleFootprint(this.footprint, watcher.readSessions)
+    return { ...load, readings: { ...load.readings, memory: { ...memory, solus } } }
+  }
+
+  private episodeStarts(level: number | null, severe: SevereKinds): HostLoad['severeSince'] {
     const now = this.now()
     const unwatched = this.lastSampledAt === null || now - this.lastSampledAt > EPISODE_GAP_MS
     this.lastSampledAt = now
+    if (unwatched || (level === 1 && this.load.darwinMemoryLevel === 1)) this.macWarning = null
+    const severeSince = nextSevereSince(this.load.severeSince, severe, now, unwatched)
+    if (this.footprint) {
+      const last = this.macWarning
+      const critical = level === 4
+      const since = !last || now - last.lastSeen > EPISODE_GAP_MS || (critical && !last.critical) ? now : last.since
+      this.macWarning = { since, lastSeen: now, critical }
+      severeSince.memory = since
+    }
+    return severeSince
+  }
+
+  private async apply(sample: HostLoadSample, severe: SevereKinds, memory: HostMemorySample | null): Promise<void> {
     this.severe = severe
     const next: HostLoad = {
-      severeSince: nextSevereSince(this.load.severeSince, this.severe, now, unwatched),
+      severeSince: this.episodeStarts(sample.darwinMemoryLevel, severe),
+      darwinMemoryLevel: sample.darwinMemoryLevel ?? undefined,
       diskAvailableBytes: this.severe.has('disk') && sample.diskAvailableBytes !== null
         ? roundCoarsely(sample.diskAvailableBytes)
         : null,
@@ -264,7 +308,16 @@ export class HostLoadWatch {
       this.load.dataDisk?.totalBytes === next.dataDisk.totalBytes) next.dataDisk = this.load.dataDisk
     const changed = JSON.stringify(next) !== JSON.stringify(this.load)
     this.load = next
-    if (changed && this.watchers.size > 0) this.deps.publish([...this.watchers], next)
-    return next
+    if (!this.footprint) {
+      if (changed && this.watchers.size > 0) this.deps.publish([...this.watchers.keys()], next)
+      for (const watcher of this.watchers.values()) watcher.load = next
+      return
+    }
+    await Promise.all([...this.watchers].map(async ([clientId, watcher]) => {
+      const visible = await this.visibleLoad(watcher)
+      if (this.watchers.get(clientId) !== watcher) return
+      if (JSON.stringify(visible) !== JSON.stringify(watcher.load)) this.deps.publish([clientId], visible)
+      watcher.load = visible
+    }))
   }
 }

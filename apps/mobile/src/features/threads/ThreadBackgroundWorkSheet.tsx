@@ -76,20 +76,23 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
 
 function BackgroundWorkRow(props: { readonly item: SessionBackgroundTask }) {
   const { item } = props;
+  const gt = useGT();
   const m = useMessages();
   return (
     <View accessible className="flex-row items-center gap-3 border-b border-border py-3.5">
       <SymbolView
         name={
-          item.kind === "subagent" ? "person.2" : item.kind === "monitor" ? "clock" : "terminal"
+          item.needsUserAction ? "person.crop.circle.badge.exclamationmark" : item.kind === "subagent" ? "person.2" : item.kind === "monitor" ? "clock" : "terminal"
         }
         size={15}
-        tintColorClassName="accent-foreground-muted"
+        tintColorClassName={item.needsUserAction ? "accent-adaptive-indigo-600-300" : "accent-foreground-muted"}
         type="monochrome"
       />
       <View className="min-w-0 flex-1">
         <Text className="font-t3-medium text-sm text-foreground">{item.label}</Text>
-        <Text className="text-xs text-foreground-muted">{m(KIND_LABELS[item.kind])}</Text>
+        <Text className={item.needsUserAction ? "text-xs text-adaptive-indigo-600-300" : "text-xs text-foreground-muted"}>
+          {item.needsUserAction ? gt("Waiting on you · {kind}", { kind: m(KIND_LABELS[item.kind]) }) : m(KIND_LABELS[item.kind])}
+        </Text>
       </View>
     </View>
   );

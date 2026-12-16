@@ -1,3 +1,4 @@
+import { ComposerEditHistory } from "./composer-edit-history";
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import type { PermissionMode } from "@solus/contracts/types";
@@ -231,6 +232,7 @@ export function abortComposerDraftOperationsWhere(matches: (draftKey: string) =>
 
 export function followComposerDraftScope(): void {
   abortComposerDraftOperationsWhere(() => true);
+  for (const key of histories.keys()) forgetEdits(key);
   composerDrafts.followScope();
 }
 
@@ -342,6 +344,36 @@ function withReferencedContextFiles(
     { ...draft, text, attachments: attachments.length === draft.attachments.length ? draft.attachments : attachments },
     context,
   );
+}
+
+const histories = new Map<string, {
+  host?: string;
+  unsubscribe: () => void;
+  edits: ComposerEditHistory;
+  context: ReturnType<typeof createComposerDraftContextHistory>;
+}>();
+
+function forgetEdits(key: string) {
+  histories.get(key)?.unsubscribe();
+  histories.get(key)?.context.dispose();
+  histories.delete(key);
+}
+
+export function composerEditHistory(key: string, host: string | undefined) {
+  const text = getComposerDraftSnapshot(key).text;
+  let saved = histories.get(key);
+  if (!saved || saved.host !== host || saved.edits.text !== text) {
+    forgetEdits(key);
+    const edits = new ComposerEditHistory(text);
+    const unsubscribe = composerDrafts.subscribe(key, "text", () => {
+      if (edits.text !== composerDrafts.field(key, "text")) forgetEdits(key);
+    });
+    saved = { host, edits, unsubscribe, context: createComposerDraftContextHistory() };
+  }
+  histories.delete(key);
+  histories.set(key, saved);
+  if (histories.size > 20) forgetEdits(histories.keys().next().value!);
+  return saved;
 }
 
 export function createComposerDraftContextHistory() {
@@ -677,6 +709,7 @@ export function clearComposerDraftContent(
   },
 ): void {
   const existing = getComposerDraftSnapshot(draftKey);
+  forgetEdits(draftKey);
   composerDrafts.markReset(draftKey);
   if (composerDrafts.has(draftKey)) {
     const {
@@ -700,6 +733,7 @@ export function clearComposerDraftContent(
 
 export function clearComposerDraft(draftKey: string, options?: { readonly deferAttachmentCleanup?: boolean }): void {
   abortComposerDraftOperations(draftKey);
+  forgetEdits(draftKey);
   composerDrafts.markReset(draftKey);
   const previous = getComposerDraftSnapshot(draftKey).attachments;
   composerDrafts.remove(draftKey);
@@ -868,6 +902,7 @@ export function retargetSavedNewTaskDraft(draftKey: string, project: DraftProjec
 export function clearComposerDraftsEnvironment(environmentId: string): void {
   const prefix = `${environmentId}:`;
   const removed: ComposerDraft[] = [];
+  for (const [key, saved] of histories) if (saved.host === environmentId || key.startsWith(prefix)) forgetEdits(key);
   for (const draftKey of [...composerDrafts.keys()]) {
     const draft = composerDrafts.draft(draftKey);
     if (!draftKey.startsWith(prefix) && draft.project?.environmentId !== environmentId) continue;

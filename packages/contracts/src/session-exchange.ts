@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { DelegatedRequest } from './session-execution'
 import { cutText } from './text-cut'
 import { solusAgentToolName } from './agent-tools'
 import { AGENT_IDS, type AgentConversationUpdate, type AgentId, type NormalizedEvent, type PermissionOption, type PermissionRequest, type QuestionRequest, type WorkType } from './types'
@@ -101,7 +102,7 @@ export interface ExchangeUpdate {
   rateLimit?: { resetsAt?: number; limitType?: string }
   stops: number
   outputs: SessionOutput[]
-  delegatedRequest?: 'permission' | 'question' | 'plan'
+  delegatedRequest?: DelegatedRequest
   report?: SessionReport
   reportedBy?: string
   toolCallCount?: number

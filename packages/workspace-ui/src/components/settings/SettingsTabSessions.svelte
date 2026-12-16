@@ -16,7 +16,8 @@
   import RateLimitSetting from "./RateLimitSetting.svelte";
   import CompletedRetentionSetting from "./CompletedRetentionSetting.svelte";
   import DelegationSettingsSection from "./DelegationSettingsSection.svelte";
-  let { searchQuery = "" }: { searchQuery?: string } = $props();
+  import ArchivedSessions from "./ArchivedSessions.svelte";
+  let { searchQuery = "", hosts }: { searchQuery?: string; hosts: { serverId: string; label: string }[] } = $props();
   const theme = getSettingsContext();
   const session = getWorkspaceContext();
   const agents = getAgentContext();
@@ -69,6 +70,7 @@
 {#if isVisible("default-model")}
   <ProviderModelSettings
     provider={theme.activeAgent}
+    modelId={selection.modelId}
     modelProfiles={agents.activeMetadata?.modelProfiles}
     label="Default model options"
     description="These options apply to the selected model on every host."
@@ -79,8 +81,11 @@
 
 <SettingsSection
   {...settingsDefinitions["sessions.section-sessions"]}
-  visible={["ratelimit", "completed-retention"].some(isVisible)}
+  visible={["ratelimit", "completed-retention", "archive"].some(isVisible)}
 >
   <RateLimitSetting visible={isVisible("ratelimit")} />
   <CompletedRetentionSetting visible={isVisible("completed-retention")} />
+  {#if isVisible("archive")}
+    <ArchivedSessions {hosts} />
+  {/if}
 </SettingsSection>

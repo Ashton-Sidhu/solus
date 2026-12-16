@@ -69,7 +69,7 @@ export class TranscriptModel {
     this.metaChanged = true
   }
   backgroundWorkRunning = false
-  backgroundTasks: readonly { taskId: string; kind?: BackgroundTaskKind; description?: string }[] = []
+  backgroundTasks: readonly { taskId: string; kind?: BackgroundTaskKind; description?: string; needsUserAction?: boolean }[] = []
   sessionFolders: readonly SessionFolder[] = []
   agentRows: readonly (AgentItem | ToolItem)[] = []
 
@@ -414,11 +414,16 @@ export class TranscriptModel {
         const description = event.description ?? previous?.description
         const kind = (event.type === 'background_task_started' ? event.kind : undefined) ?? previous?.kind
         if (!previous || (description && previous.description !== description) || kind !== previous.kind) {
-          this.backgroundTasks = [...this.backgroundTasks.filter(task => task !== previous), {taskId: event.taskId, ...(kind && {kind}), ...(description && {description})}]
+          this.backgroundTasks = [...this.backgroundTasks.filter(task => task !== previous), {...previous, taskId: event.taskId, ...(kind && {kind}), ...(description && {description})}]
           this.metaChanged = true
         }
         return true
       }
+      case 'background_task_action':
+        this.backgroundTasks = this.backgroundTasks.map(task =>
+          task.taskId === event.taskId ? { ...task, needsUserAction: event.needsUserAction } : task)
+        this.metaChanged = true
+        return true
       case 'background_task_settled':
         if (event.toolUseId) {
           const id = this.toolRows.find(this, event.toolUseId, true)

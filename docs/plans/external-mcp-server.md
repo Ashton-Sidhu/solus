@@ -175,7 +175,7 @@ The rule: an outside app acts directly on records. Anything that needs a live en
 | Sessions | `list_agent_targets`, `solus_session_list`, `solus_session_search`, `solus_session_read`, `solus_session_start`, `solus_session_send`, `read_session_exchange`, `solus_session_stop`, `solus_session_organize`, `solus_session_queue` | `t3_thread_*`, `t3_thread_launch`, `orchestrator_capabilities`, `t3_queue` |
 | Projects | `solus_project_list`, `solus_project_read`, `solus_project_create`, `solus_project_update` | `t3_project_*` |
 | Issues | `list_issues`, `read_issue`, `create_issue`, `comment_issue`, `update_issue_status` | issues |
-| Pull requests | `pull_request_list`, `pull_request_read`, `pull_request_create`, `pull_request_update`, `pull_request_respond`, `pull_request_review`, `pull_request_merge`, `ci_logs`, `ci_rerun`, `list_thread_pull_requests`, `link`, `unlink`, `list_links` | pullRequests |
+| Pull requests | `pull_request_list`, `pull_request_read`, `pull_request_create`, `pull_request_update`, `pull_request_respond`, `pull_request_review`, `pull_request_merge`, `ci_logs`, `ci_rerun`, `pull_request_artifact_list`, `pull_request_artifact_read`, `list_thread_pull_requests`, `link`, `unlink`, `list_links` | pullRequests |
 | Automations | `create_automation`, `list_automations`, `read_automation`, `update_automation`, `delete_automation`, `run_automation`, `list_automation_runs` | `schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task`, `run_scheduled_task_now` |
 | Works | `list_works`, `read_work`, `create_work`, `update_work` | none (T3 Code has no works) |
 

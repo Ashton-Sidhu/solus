@@ -45,8 +45,10 @@
   const fileName = $derived(markdownImageFileName(href, path, markdownAssetId(href)));
   const knownSize = $derived.by(() => {
     if (attributes.width || attributes.height) return undefined;
-    if (path) return replyImageSizeOf(replyMessage?.(), path, location.cwd);
-    return /^\s*data:image\//i.test(href) ? (dataUrlPixelSize(href.trim()) ?? undefined) : undefined;
+    const hinted = path ? replyImageSizeOf(replyMessage?.(), path, location.cwd) : undefined;
+    if (hinted) return hinted;
+    if (/^\s*data:image\//i.test(href)) return dataUrlPixelSize(href.trim()) ?? undefined;
+    return variant === "reply" ? (source.size ?? undefined) : undefined;
   });
   const isTall = $derived(!!knownSize && knownSize.height > knownSize.width);
   const maxHeightRem = $derived(variant === "reply" ? (isTall ? 30 : 40) : undefined);
@@ -123,7 +125,7 @@
     src={source.url ?? undefined}
     {title}
     alt={text}
-    loading={variant === "document" ? undefined : "lazy"}
+    loading={variant === "plain" ? "lazy" : undefined}
     role={canView ? "button" : undefined}
     tabindex={canView ? 0 : undefined}
     aria-haspopup={canView ? "dialog" : undefined}
@@ -137,6 +139,7 @@
       variant === "plain" && "block h-auto max-w-full",
       canView && "cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
     ]}
+    onload={(event) => source.loaded(event.currentTarget)}
     onerror={() => source.loadFailed()}
     onclick={canView ? viewImage : undefined}
     onkeydown={canView ? (event) => {

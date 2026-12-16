@@ -8,6 +8,8 @@ import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { GROUP_GLYPHS } from "../state-marks";
+import { GroupStatusGlyph } from "../StateMark";
 import { WorkLogBlock } from "../work-log-layout";
 import { useFeedRowScope } from "./feed-row-scope";
 import {
@@ -20,7 +22,6 @@ import {
   WorkAgentElapsed,
   WorkAgentLine,
   WorkAgentProviderIcon,
-  WorkAgentStatusMark,
 } from "./work-agent-line";
 import type { WorkRowEnvironment } from "./work-environment";
 import { useOptionalConversationMeta } from "./work-meta";
@@ -76,6 +77,7 @@ export const AgentGroupRow = memo(function AgentGroupRow(props: {
     count: agents.length,
   });
   const summaryStatus = workAgentsSummaryStatus(agents);
+  const glyph = summaryStatus ? GROUP_GLYPHS[summaryStatus] : null;
 
   return (
     <WorkLogBlock>
@@ -111,7 +113,7 @@ export const AgentGroupRow = memo(function AgentGroupRow(props: {
             {label}
           </Text>
           <WorkAgentElapsed agents={agents} />
-          {summaryStatus === undefined ? null : <WorkAgentStatusMark status={summaryStatus} />}
+          {glyph && <GroupStatusGlyph glyph={glyph} compact />}
           <SymbolView
             name={isExpanded ? "chevron.up" : "chevron.down"}
             size={11}

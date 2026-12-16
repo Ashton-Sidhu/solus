@@ -1,3 +1,4 @@
+import type { SessionGroupStatus } from '@solus/client-core/session-groups'
 import type { AgentActivity } from '@solus/contracts/agent-activity'
 import { hostPathBaseName } from '@solus/contracts/host-path'
 import type { Project } from '@solus/contracts/projects'
@@ -37,6 +38,7 @@ export interface SessionPlacement {
   readonly snoozedUntil: number | null
   readonly hasPullRequest: boolean
   readonly hasRaisedHand: boolean
+  readonly groupStatus: SessionGroupStatus | null
   readonly isWorking: boolean
   readonly pinOrderKey: string | null
   readonly activeOrderKey: string | null
@@ -90,6 +92,7 @@ interface RowInputs {
   readonly liveStatus: SessionStatus | undefined
   readonly since: number | null
   readonly hasPendingQuestion: boolean
+  readonly needsUserAction: boolean
   readonly agentActivity: AgentActivity | undefined
   readonly isHostAway: boolean
   readonly links: readonly SessionPullRequestLink[] | undefined
@@ -107,12 +110,12 @@ const ATTENTION_STATUS = {
 const NO_LINKS: readonly SessionPullRequestLink[] = []
 
 const INPUT_FIELDS = [
-  'shell', 'view', 'state', 'pinnedAt', 'automationName', 'liveStatus', 'since', 'hasPendingQuestion',
+  'shell', 'view', 'state', 'pinnedAt', 'automationName', 'liveStatus', 'since', 'hasPendingQuestion', 'needsUserAction',
   'agentActivity', 'isHostAway', 'links', 'folderPath', 'project',
 ] as const satisfies readonly (keyof RowInputs)[]
 
 const PLACEMENT_FIELDS = [
-  'folderPath', 'isListed', 'archivedAt', 'pinnedAt', 'settledAt', 'snoozedUntil', 'hasPullRequest', 'hasRaisedHand', 'isWorking',
+  'folderPath', 'isListed', 'archivedAt', 'pinnedAt', 'settledAt', 'snoozedUntil', 'hasPullRequest', 'hasRaisedHand', 'groupStatus', 'isWorking',
   'pinOrderKey', 'activeOrderKey', 'createdAt', 'completedAt', 'lastActivityAt',
 ] as const satisfies readonly (keyof SessionPlacement)[]
 
@@ -134,7 +137,7 @@ function readInputs(shell: SolusThreadShell, context: SessionRowContext): RowInp
     : facts.awaitingApprovals?.has(key) === true || attention?.kind === 'needs_approval'
   const delegatedApproval = execution?.delegatedRequest === 'permission' || execution?.delegatedRequest === 'plan'
   const needsApproval = (live === 'awaiting_input' && isAwaitingApproval)
-    || (delegatedApproval && live !== 'awaiting_input' && !execution.hasPendingQuestion && !execution.needsUserAction)
+    || (delegatedApproval && live !== 'awaiting_input' && !execution.hasPendingQuestion)
   return {
     shell,
     view,
@@ -144,8 +147,9 @@ function readInputs(shell: SolusThreadShell, context: SessionRowContext): RowInp
     liveStatus: needsApproval ? 'awaiting_plan' : live ?? (attention && ATTENTION_STATUS[attention.kind]),
     since: execution?.current?.startedAt ?? execution?.lastTurn?.endedAt ?? facts.statusSince?.get(key) ?? attention?.since ?? null,
     hasPendingQuestion: execution
-      ? execution.hasPendingQuestion === true || execution.needsUserAction === true || execution.delegatedRequest === 'question'
+      ? execution.hasPendingQuestion === true || execution.delegatedRequest === 'question'
       : live === undefined ? record.hasPendingQuestion === true : facts.pendingQuestions?.has(key) === true,
+    needsUserAction: execution?.needsUserAction === true || execution?.delegatedRequest === 'action',
     agentActivity: facts.agentActivity?.get(key),
     isHostAway: context.awayHosts.has(hostId),
     links: facts.pullRequests.get(key)?.items ?? record.pullRequests,
@@ -155,8 +159,21 @@ function readInputs(shell: SolusThreadShell, context: SessionRowContext): RowInp
 }
 
 function overridesSnooze(status: SessionListStatus, view: SessionView | null): boolean {
-  if (status === 'approval' || status === 'input') return true
+  if (status === 'approval' || status === 'input' || status === 'action') return true
   return status === 'failed' && view?.readState?.unread === 'failed'
+}
+
+function groupStatusOf(inputs: RowInputs, status: SessionListStatus): SessionGroupStatus | null {
+  switch (status) {
+    case 'approval': return 'approval'
+    case 'input': return 'question'
+    case 'action': return 'action'
+    case 'limited': return 'limit'
+    case 'working': return inputs.liveStatus === 'connecting' ? 'starting' : 'running'
+    case 'waiting': return 'background'
+    case 'failed': return overridesSnooze(status, inputs.view) ? 'error' : null
+    case 'ready': return inputs.view?.readState?.unread ? 'finished' : null
+  }
 }
 
 function placementOf(inputs: RowInputs, status: SessionListStatus, completedAt: number | null, held: SessionPlacement | undefined): SessionPlacement {
@@ -173,6 +190,7 @@ function placementOf(inputs: RowInputs, status: SessionListStatus, completedAt: 
     snoozedUntil: view?.snoozedUntil ?? null,
     hasPullRequest: (inputs.links ?? NO_LINKS).some(isShownPullRequest),
     hasRaisedHand: overridesSnooze(status, inputs.view),
+    groupStatus: groupStatusOf(inputs, status),
     isWorking: status === 'working' || status === 'waiting',
     pinOrderKey: view?.pinOrderKey ?? null,
     activeOrderKey: view?.activeOrderKey ?? null,
@@ -203,7 +221,7 @@ export function createSessionRowBuilder() {
       const hasFailed = live === 'failed' || live === 'dead' || live === 'rate_limited'
       const isBusy = (live === undefined ? record.status : sessionRecordStatusOf(live)) === 'running' && !hasFailed
       const turn: SessionTurn = hasFailed ? 'failed' : isBusy ? 'active' : live === 'completed' || live === 'background' ? 'ended' : 'none'
-      const status = resolveThreadListV2Status(record, live, inputs.hasPendingQuestion)
+      const status = resolveThreadListV2Status(record, live, inputs.hasPendingQuestion, inputs.needsUserAction)
       const completedAt = turn === 'ended' || turn === 'failed' ? inputs.since ?? record.lastActivityAt : null
       const fallbackPath = threadFaviconRoot(record, null)
       const row: SessionRow = {

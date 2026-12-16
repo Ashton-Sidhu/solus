@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod footprints;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, BufWriter, Write};
@@ -775,6 +777,10 @@ fn write_history(
 
 fn main() -> io::Result<()> {
     let mut writer = BufWriter::new(io::stdout().lock());
+    #[cfg(target_os = "macos")]
+    if std::env::args().nth(1).as_deref() == Some("--footprints") {
+        return write_event(&mut writer, &footprints::read()?);
+    }
     write_event(
         &mut writer,
         &HelloEvent {

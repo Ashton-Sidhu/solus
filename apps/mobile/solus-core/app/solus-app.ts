@@ -68,6 +68,7 @@ import { PullRequestGuides } from '../features/prs/pull-request-guides'
 import { PullRequestReviewDrafts } from '../features/prs/pull-request-review-drafts'
 import { PullRequestChoices } from '../features/prs/pull-request-choices'
 import { PullRequestActions } from '../features/prs/pull-request-actions'
+import { PullRequestArtifacts } from '../features/prs/pull-request-artifacts'
 import { IssueDirectory } from '../features/issues/issue-directory'
 import { IssueRecords } from '../features/issues/issue-records'
 import { IssueCommentDrafts } from '../features/issues/comment-drafts'
@@ -235,6 +236,7 @@ export class SolusApp {
   readonly reviewDrafts: PullRequestReviewDrafts
   readonly pullRequestChoices: PullRequestChoices
   readonly pullRequestActions: PullRequestActions
+  readonly pullRequestArtifacts: PullRequestArtifacts
   readonly issues: IssueDirectory
   readonly issueRecords: IssueRecords
   readonly issueCommentDrafts = new IssueCommentDrafts()
@@ -467,6 +469,7 @@ export class SolusApp {
     this.pullRequestGuides = new PullRequestGuides({ ...hostReads, organizationId, cache: this.offlineCache })
     this.reviewDrafts = new PullRequestReviewDrafts(this.offlineCache, platform.uuid)
     this.pullRequestChoices = new PullRequestChoices({ ...hostReads, directory: this.pullRequests })
+    this.pullRequestArtifacts = new PullRequestArtifacts({ ...hostReads, directory: this.pullRequests })
     this.pullRequestActions = new PullRequestActions({
       connectionFor,
       may: hostReads.may,
@@ -966,6 +969,7 @@ export class SolusApp {
       this.pullRequestChoices.forgetScope()
       this.pullRequestDiffs.forgetScope()
       this.pullRequestGuides.forgetScope()
+      this.pullRequestArtifacts.forgetScope()
       this.files.forgetScope()
       this.issues.forgetScope()
       this.issueRecords.forgetScope()
@@ -1032,6 +1036,7 @@ export class SolusApp {
     this.pullRequests.forgetHost(hostId)
     this.pullRequestDiffs.forgetHost(hostId)
     this.pullRequestGuides.forgetHost(hostId)
+    this.pullRequestArtifacts.forgetHost(hostId)
     this.reviewDrafts.forgetHost(hostId)
     this.pullRequestChoices.forgetHost(hostId)
     this.issues.forgetHost(hostId)

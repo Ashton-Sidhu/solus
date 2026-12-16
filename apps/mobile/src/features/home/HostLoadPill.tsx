@@ -10,16 +10,19 @@ import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
 import { hostLoadDismissalsPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
 import { Toast } from "../../components/ui/Toast";
 import { useNowMinuteMs } from "../../lib/clock";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useHostLoads } from "./host-loads";
 import { solus } from "../../runtime";
 
 export function HostLoadPill() {
   const gt = useGT();
+  const selectDetail = useSelectWorkspaceDetail();
+  const { height } = useWindowDimensions();
   const loads = useHostLoads();
   const dismissals = useDevicePreference(solus.devicePreferences, hostLoadDismissalsPreference) ?? [];
   const minute = useNowMinuteMs();
@@ -52,16 +55,48 @@ export function HostLoadPill() {
       message={shown.notice.title}
       badge={shown.notice.headline}
       tone="warning"
-      singleLine
+      singleLine={!shown.load.readings.memory?.solus}
       dismissMode="swipe"
       onDismiss={() => hide("untilClear")}
       expanded={expanded}
       onExpandedChange={setExpanded}
     >
-      <View className="gap-3">
+      <ScrollView style={{ maxHeight: height * 0.55 }} contentContainerClassName="gap-3">
         {shown.notice.metrics.map((metric) => (
           <MetricRow key={metric.label} metric={metric} />
         ))}
+        {shown.notice.agents.length > 0 ? (
+          <View className="gap-1 border-t border-border pt-2">
+            <AppText textRole="footnote" className="font-t3-medium">{gt("Largest agents")}</AppText>
+            {shown.notice.agents.map((agent, index) => {
+              const target = agent.session;
+              return (
+                <View key={target?.id ?? index} className="min-h-8 flex-row items-center gap-2">
+                  {target ? (
+                    <Pressable
+                      accessibilityRole="link"
+                      className="min-h-10 min-w-0 flex-1 justify-center active:opacity-70"
+                      onPress={() => {
+                        setExpanded(false);
+                        selectDetail({ name: "Thread", params: { environmentId: shown.hostId, threadId: target.id } });
+                      }}
+                    >
+                      <AppText textRole="footnote" numberOfLines={1} className="font-t3-medium text-primary-text underline">
+                        {target.title}
+                      </AppText>
+                      <AppText textRole="label" className="text-foreground-muted">{agent.provider}</AppText>
+                    </Pressable>
+                  ) : (
+                    <AppText textRole="footnote" className="flex-1 text-foreground-muted">{agent.provider}</AppText>
+                  )}
+                  <AppText textRole="footnote" className="font-t3-medium" style={{ fontVariant: ["tabular-nums"] }}>
+                    {agent.value}
+                  </AppText>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
         <AppText textRole="footnote" className="text-foreground-muted">
           {shown.notice.description}
         </AppText>
@@ -73,7 +108,7 @@ export function HostLoadPill() {
           <HideOption label={gt("1 hour")} onPress={() => hide("hour")} />
           <HideOption label={gt("Tomorrow")} onPress={() => hide("tomorrow")} />
         </View>
-      </View>
+      </ScrollView>
     </Toast>
   );
 }
@@ -92,7 +127,7 @@ function MetricRow(props: { readonly metric: HostLoadMetric }) {
       </View>
       {metric.fill !== null ? (
         <View className="h-1.5 rounded-full bg-subtle-strong" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <View className="h-full rounded-full bg-warning" style={{ width: `${metric.fill * 100}%` }} />
+          <View className="h-full rounded-full bg-warning-foreground" style={{ width: `${metric.fill * 100}%` }} />
           {metric.limit !== null ? (
             <View
               className="absolute h-3 w-0.5 rounded-full bg-foreground-muted"

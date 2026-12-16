@@ -2,7 +2,6 @@
   import { untrack } from "svelte";
   import {
     LibraryBig as BooksIcon,
-    Globe as BrowserIcon,
     Search as SearchIcon,
     Workflow as WorkflowIcon,
     FolderGit2 as ProjectsIcon,
@@ -10,6 +9,7 @@
     MessagesSquare as SessionsIcon,
   } from "@lucide/svelte";
   import { projectScopeOf } from "@solus/contracts/types";
+  import { localApi } from "@solus/client-core/local-api";
   import { getPullRequestsContext, getSettingsContext, getWorkspaceContext, hosts, serversStore } from "../../contexts";
   import { appsStore, type AppRow } from "../../contexts/apps/apps.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -154,13 +154,6 @@
           isActive: session.router.at("tasks"),
           onclick: () => session.toggleTasks(),
           icon: IssueOpenedIcon,
-        };
-      case "browser":
-        return {
-          label: "Browser",
-          isActive: session.router.companionSurface?.name === "browser",
-          onclick: () => session.openBrowser(),
-          icon: BrowserIcon,
         };
       case "search":
         return {
@@ -330,7 +323,7 @@
 
 <div
   bind:this={column}
-  class="relative flex w-11 shrink-0 flex-col items-center gap-1 pb-2"
+  class="relative flex w-11 shrink-0 flex-col items-center gap-1"
   role="presentation"
   oncontextmenu={openMenuAt}
   onkeydown={openMenuFromKeyboard}
@@ -390,7 +383,10 @@
       </nav>
     {/if}
   </div>
-  <div class="mt-auto flex flex-col items-center gap-0.5 pointer-coarse:gap-2">
+  <div
+    class="flex w-full flex-1 flex-col items-center justify-end gap-0.5 pb-2 pointer-coarse:gap-2"
+    style:-webkit-app-region={localApi.getPlatform() === "web" ? undefined : "drag"}
+  >
     <div role="group" aria-label="Settings and account" class="flex shrink-0 flex-col items-center gap-[inherit]">
       <SidebarAccountFooter />
     </div>

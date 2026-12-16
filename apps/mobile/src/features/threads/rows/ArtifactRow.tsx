@@ -3,6 +3,7 @@ import { artifactHtmlRender } from "@solus-mobile/features/conversation/lib/arti
 import { useTranscriptItem } from "@solus-mobile/features/threads/use-transcript-items";
 import { memo, useMemo } from "react";
 import { ThreadHtmlRender } from "../HtmlRenderWebView";
+import { PublishWorkAction } from "./PublishWorkAction";
 import { useFeedRowScope } from "./feed-row-scope";
 import type { MessageRowEnvironment } from "./message-environment";
 
@@ -16,7 +17,7 @@ export const ArtifactRow = memo(function ArtifactRow(props: {
     () => (item?.kind === "artifact" ? artifactHtmlRender(item) : null),
     [item],
   );
-  if (!render) return null;
+  if (!render || item?.kind !== "artifact") return null;
   return (
     <ThreadHtmlRender
       environmentId={scope.hostId}
@@ -24,6 +25,9 @@ export const ArtifactRow = memo(function ArtifactRow(props: {
       render={render}
       frameWidth={props.env.contentWidth}
       iconColor={props.env.iconSubtleColor}
+      action={
+        <PublishWorkAction compact workId={item.workId} workType="artifact" title={item.title} />
+      }
     />
   );
 });

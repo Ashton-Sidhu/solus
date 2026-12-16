@@ -1231,6 +1231,7 @@ export const sessionExecutionDelegatedRequestEnum = {
   question: 'question',
   permission: 'permission',
   plan: 'plan',
+  action: 'action',
 } as const;
 
 export type SessionExecutionDelegatedRequestEnumKey = (typeof sessionExecutionDelegatedRequestEnum)[keyof typeof sessionExecutionDelegatedRequestEnum]

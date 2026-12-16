@@ -1,4 +1,5 @@
 <script lang="ts">
+  import McpStartupServers from "./McpStartupServers.svelte";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { onDestroy, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
@@ -626,10 +627,10 @@
           >
         </div>
       {/if}
-      <ul class="divide-y divide-border/60" aria-label="Installed">
+      <ul aria-label="Installed">
         {#each installedRows as { integration, heading } (integration.id)}
           {#if heading}
-            <li class="pt-3 pb-1">
+            <li class="pt-4 pb-1 first:pt-1">
               <h3 class="text-chrome-dense font-medium text-muted-foreground">
                 {heading}
               </h3>
@@ -877,6 +878,7 @@
       </nav>
 
       <div class="flex min-w-0 flex-col gap-8">
+        <McpStartupServers kind="issues" />
         {#if typedUrl}
           <SettingsSection
             {...settingsDefinitions["mcp.section-connect-by-address"]}
@@ -918,6 +920,7 @@
 
         {#if view === "all" || view === "installed"}
           {@render installedSection()}
+          <McpStartupServers kind="disabled" />
         {/if}
         {#if view === "found"}
           {@render foundSection()}

@@ -7,7 +7,7 @@ import { formatExchangeTag, formatSessionReport } from '@solus/contracts/session
 import { attributionSchema } from '@solus/contracts/user'
 import type { AgentConversationUpdate, ContextCompaction, NormalizedEvent } from '@solus/contracts/types'
 import { createLogger } from '../../logger'
-import { OpeningHistory } from './opening-history'
+import { OPENING_TURN_LIMIT, OpeningHistory } from './opening-history'
 import { historyFileRevision, ProviderHistoryPages } from './history-page-cache'
 import {
   buildJsonlAnchor,
@@ -245,11 +245,11 @@ export class KeptHistory {
         if (startsTurn) turns += 1
         const fullOnTurn = startsTurn && historyPageIsFull(reversed.length, bytes)
         const mustStop = historyPageMustCut(reversed.length, bytes)
-          || (pendingUpdates.size === 0 && window.full(reversed.length, stat.size - entry.offset, startsTurn))
+        const openingEnds = pendingUpdates.size === 0 && window.full(reversed.length, stat.size - entry.offset, startsTurn)
         let computedCursor: string | null | undefined
         while (nextLimitIndex < sortedLimits.length) {
           const limit = sortedLimits[nextLimitIndex]!
-          const pageEnds = (startsTurn && turns >= limit) || fullOnTurn
+          const pageEnds = (startsTurn && turns >= limit) || fullOnTurn || (openingEnds && limit <= OPENING_TURN_LIMIT)
           if (!pageEnds && !mustStop) break
           if (computedCursor === undefined) {
             computedCursor = entry.offset > 0 ? encodeCursor(entry.offset, inode, entry.bytes, pendingUpdates) : null

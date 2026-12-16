@@ -99,7 +99,7 @@ interface PullRequestCaller {
   resources: ResourceAccess
 }
 
-async function writePullRequest<T>(
+export async function writePullRequest<T>(
   caller: PullRequestCaller,
   ref: PrRef,
   write: (target: { repo: RepoRef; provider: Provider; pullRequest: PullRequest }) => Promise<T>,

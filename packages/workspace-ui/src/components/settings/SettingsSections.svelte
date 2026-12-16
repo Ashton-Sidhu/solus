@@ -77,7 +77,7 @@
   {#await settingsSection("sessions")}
     {@render loading()}
   {:then { default: SettingsTabSessions }}
-    <SettingsTabSessions searchQuery={pageQuery} />
+    <SettingsTabSessions searchQuery={pageQuery} hosts={scopedSettingsHosts} />
   {:catch}
     {@render loadError()}
   {/await}

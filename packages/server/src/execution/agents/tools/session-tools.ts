@@ -8,9 +8,9 @@ import { matchSessionIndex, pageSessionMatches } from '../../../db/session-searc
 import { visibleProjectRoots, visibleSessionIds } from '../../../data/sessions/session-records'
 import { formatPendingInputReport } from '../../sessions/pending-input'
 import { plainSnippet } from '@solus/contracts/search-snippet'
-import { MODEL_PROFILES, isLegacyModel } from '@solus/contracts/types'
+import { MODEL_PROFILES, builtInModelFor, isLegacyModel } from '@solus/contracts/types'
 import { formatExchangeTag, formatOrchestrationItem, ORCHESTRATION_LIMITS, type OrchestrationItem } from '@solus/contracts/session-exchange'
-import type { AgentId, AgentTarget, NormalizedEvent, PlanDescriptor, PermissionMode, QuestionRequest, SessionMeta, SessionStatus } from '@solus/contracts/types'
+import type { AgentId, AgentTarget, ModelProfiles, NormalizedEvent, PlanDescriptor, PermissionMode, QuestionRequest, SessionMeta, SessionStatus } from '@solus/contracts/types'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 import { readIssuesOfSession } from '../../../data/tasks/task-sessions'
 import { exactSessionLinks } from '../../../data/sessions/search-links'
@@ -74,6 +74,7 @@ export function setRemoteHosts(hosts: RemoteHosts | null): void {
 }
 
 export interface SessionController {
+  refreshAgentTargets?(): Promise<{ name: string; path: string }[]>
   listAgentTargets?(): Promise<AgentTarget[]>
   permissionModeFor?(sessionId: string): PermissionMode | undefined
   projectIdFor?(sessionId: string): Promise<string | null>
@@ -162,6 +163,7 @@ export const ATTACHMENTS_FIELD = z
   .describe(`Up to ${MAX_SESSION_TOOL_ATTACHMENTS} files on this host, 10 MB each, as absolute or cwd-relative paths. Copied now to the target host. PNG, JPEG, GIF and WebP arrive as images; other files arrive as readable paths.`)
 
 const listAgentTargetsFields = {
+  refresh: z.boolean().optional().describe('Refresh provider models and read current project folders on the selected host before listing.'),
   host: HOST_FIELD.describe('Optional. List what another of your hosts offers, by its id or name, with its projects to use as solus_session_start cwd. Omit for this host.'),
 }
 
@@ -198,9 +200,9 @@ const sendSessionFields = {
   message: z.string().describe('The message to send into the target session. Empty with release_rate_limit only releases the hold.'),
   attachments: ATTACHMENTS_FIELD,
   delivery: z
-    .enum(['queue', 'steer', 'restart'])
+    .enum(['queue', 'steer', 'auto', 'restart'])
     .default('queue')
-    .describe("When the target is busy: 'queue' (default) runs it after the current turn; 'steer' redirects the turn in progress (falls back to queue); 'restart' stops the turn, then runs this after the queued ones."),
+    .describe("When the target is busy: 'auto' steers unless this sender has queued work or the message starts with a slash. 'queue' (default) runs it after the current turn; 'steer' redirects the turn in progress (falls back to queue); 'restart' stops the turn, then runs this after the queued ones."),
   agent_provider: z.enum(AGENT_PROVIDER_VALUES).optional()
     .describe("Run this message on another provider; the session hands off with its context. Only when the user asks."),
   model_id: z.string().trim().min(1).optional().describe("Run this message on this model. Omit to keep the session's."),
@@ -243,7 +245,7 @@ function fallbackAgentTargets(): AgentTarget[] {
       provider: agentProvider,
       label: agentProvider === 'claude-code' ? 'Claude Code' : 'Codex',
       available: true,
-      defaultModel: models.find((model) => profiles[model.id]?.isDefault)?.id ?? models[0]?.id ?? '',
+      defaultModel: builtInModelFor(agentProvider),
       models,
     }
   })
@@ -381,19 +383,29 @@ async function listAgentTargetsTool(args: z.infer<z.ZodObject<typeof listAgentTa
   if (args.host) {
     const remote = await connectRemoteHost(args.host, reachCallerOf(deps.ctx))
     if ('error' in remote) return { ok: false, text: remote.error }
-    const targets = await remoteAgentTargets(remote)
+    let profiles: ModelProfiles | undefined
+    if (args.refresh) {
+      const status = await remote.call('the agent catalog refresh', () => remote.api.modelProfilesRefresh())
+      if (status.error) return { ok: false, text: status.error }
+      if (!status.agentCatalogRefreshed) return { ok: false, text: 'This host cannot confirm a full catalog refresh. Update it or omit refresh to list the available catalog.' }
+      profiles = status.profiles
+    }
+    const targets = await remoteAgentTargets(remote, profiles)
     if ('error' in targets) return { ok: false, text: targets.error }
     const projects = await remoteProjects(remote)
-    return { ok: true, text: JSON.stringify({ host: remote.label, targets: currentModelsOnly(targets), ...(projects && { projects }) }, null, 2) }
+    if (args.refresh && !projects) return { ok: false, text: 'Could not read current project folders on the selected host.' }
+    return { ok: true, text: JSON.stringify({ host: remote.label, targets: currentModelsOnly(targets, profiles), ...(projects && { projects }) }, null, 2) }
   }
-  return { ok: true, text: JSON.stringify({ targets: currentModelsOnly(await listAgentTargets()) }, null, 2) }
+  const projects = args.refresh ? await sessionController?.refreshAgentTargets?.() : undefined
+  if (args.refresh && !projects) return { ok: false, text: 'Agent catalog refresh is unavailable on this host.' }
+  return { ok: true, text: JSON.stringify({ targets: currentModelsOnly(await listAgentTargets()), ...(projects && { projects }) }, null, 2) }
 }
 
 type ListedTarget = AgentTarget & { legacyModelsOmitted?: number }
 
-function currentModelsOnly(targets: readonly AgentTarget[]): ListedTarget[] {
+function currentModelsOnly(targets: readonly AgentTarget[], profiles: ModelProfiles = MODEL_PROFILES): ListedTarget[] {
   return targets.map((target) => {
-    const models = target.models.filter((model) => !isLegacyModel(target.provider, model.id))
+    const models = target.models.filter((model) => !isLegacyModel(target.provider, model.id, profiles[target.provider] ?? {}))
     const omitted = target.models.length - models.length
     return omitted > 0 ? { ...target, models, legacyModelsOmitted: omitted } : target
   })
@@ -425,10 +437,10 @@ function reachRequestOf(caller: ReachCaller): ReachRequest | null {
   return sessionController?.reachRequestFor ? sessionController.reachRequestFor(caller) : { account: null, isOwner: true }
 }
 
-export async function remoteAgentTargets(remote: RemoteHost): Promise<AgentTarget[] | { error: string }> {
+export async function remoteAgentTargets(remote: RemoteHost, profiles?: ModelProfiles): Promise<AgentTarget[] | { error: string }> {
   try {
     const info = await remote.call('the agent list', () => remote.api.start())
-    return info.agents.map(agentTargetFromMetadata)
+    return info.agents.map((metadata) => agentTargetFromMetadata(metadata, profiles))
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) }
   }

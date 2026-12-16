@@ -1,11 +1,12 @@
 import { tick } from 'svelte'
+import { afterPaint } from '../../../lib/after-paint'
 import { COLD_HISTORY_TURNS, OLDER_HISTORY_TURNS } from '@solus/client-core/session-history-page'
 import { shouldReadOlderHistory } from './history-prefetch'
-import type { createEndFollow } from './response-scroll'
+import type { EndFollow } from './response-scroll'
 
 interface OlderHistoryLoaderOptions {
   scroll: () => HTMLElement | null
-  follower: () => ReturnType<typeof createEndFollow> | undefined
+  follower: () => EndFollow | undefined
   hasOlder: () => boolean
   canLoad: () => boolean
   isPaused: () => boolean
@@ -25,7 +26,7 @@ export class OlderHistoryLoader {
       scrollTop: element.scrollTop,
       clientHeight: element.clientHeight,
       scrollHeight: element.scrollHeight,
-      atEnd: this.options.follower()?.atEnd ?? false,
+      atEnd: this.options.follower()?.isFollowing ?? false,
     })
   }
 
@@ -36,7 +37,7 @@ export class OlderHistoryLoader {
   }
 
   async load(force = false): Promise<void> {
-    const { scroll, follower, hasOlder, canLoad, isPaused, loadPage } = this.options
+    const { scroll, hasOlder, canLoad, isPaused, loadPage } = this.options
     const element = scroll()
     if (!element || this.pending || !canLoad() || !hasOlder()) return
     if (!force && (element.clientHeight === 0 || isPaused() || this.error || !this.nearTop(element))) return
@@ -44,7 +45,6 @@ export class OlderHistoryLoader {
     this.error = ''
     const filling = element.clientHeight > 0 && element.scrollHeight <= element.clientHeight
     if (filling) this.fillsFromEnd = true
-    else follower()?.hold()
     try {
       this.loading = true
       await loadPage(filling ? COLD_HISTORY_TURNS : OLDER_HISTORY_TURNS)
@@ -55,7 +55,9 @@ export class OlderHistoryLoader {
       this.loading = false
       this.pending = false
     }
-    if (!this.error) return this.load()
+    if (this.error) return
+    if (!filling) await afterPaint()
+    return this.load()
   }
 
   async loadAll(loadRest: () => Promise<void>): Promise<void> {

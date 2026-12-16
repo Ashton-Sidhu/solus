@@ -121,6 +121,9 @@ interface NativeComposerEditorProps extends ViewProps {
   readonly onComposerContentSizeChange?: (
     event: NativeSyntheticEvent<{ readonly width: number; readonly height: number }>,
   ) => void;
+  readonly effortShortcuts: boolean;
+  readonly editMode: string;
+  readonly onComposerEdit?: (event: NativeSyntheticEvent<{ command: "undo" | "redo" | "indent" | "outdent" | "lowerEffort" | "raiseEffort" }>) => void;
   readonly onComposerSubmit?: (event: NativeSyntheticEvent<{ alternate: boolean }>) => void;
 }
 
@@ -401,6 +404,12 @@ export function ComposerEditor({
             ? undefined
             : (event) => onContentSizeChange(event.nativeEvent)
         }
+        editMode={props.editMode ?? ""}
+        effortShortcuts={!!props.onEffortStep}
+        onComposerEdit={({ nativeEvent: { command } }) => {
+          if (command === "lowerEffort" || command === "raiseEffort") props.onEffortStep?.(command === "lowerEffort" ? -1 : 1);
+          else props.onEditCommand?.(command);
+        }}
         onComposerSubmit={
           onSubmit === undefined
             ? undefined

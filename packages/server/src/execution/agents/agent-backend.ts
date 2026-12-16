@@ -86,7 +86,7 @@ export interface AgentBackend extends EventEmitter {
   startRun(request: AgentRunRequest, sessionState?: AgentRunSessionState): RunHandle
   steerSession(
     sessionId: string,
-    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'> & Pick<AgentRunRequest, 'fileAttachments'>,
+    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'> & Pick<AgentRunRequest, 'fileAttachments'> & { requireReady?: boolean },
   ): Promise<RunHandle | null>
   cancelSession(sessionId: string): boolean
   keepHostEvent?(sessionId: string, event: NormalizedEvent): void

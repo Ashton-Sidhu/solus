@@ -1,5 +1,4 @@
-
-
+import type { AgentId } from './types'
 
 export const MAX_TELEMETRY_PROCESS_ROWS = 20
 export const MAX_TELEMETRY_NAME_LENGTH = 80
@@ -30,6 +29,7 @@ export const HOST_LOAD_KINDS = ['memory', 'disk', 'cpu'] as const
 export type HostLoadKind = (typeof HOST_LOAD_KINDS)[number]
 
 export interface HostLoad {
+  darwinMemoryLevel?: number
   severeSince: Partial<Record<HostLoadKind, number>>
   diskAvailableBytes: number | null
   mountedDisks?: HostMountedDisks
@@ -39,7 +39,7 @@ export interface HostLoad {
 
 export const HOST_LOAD_SEVERE = {
   memoryStalledPercent: 10,
-  darwinMemoryLevel: 4,
+  darwinMemoryLimitBytes: 8 * 1024 ** 3,
   cpuWaitingPercent: 60,
   loadPerCpu: 3,
 } as const
@@ -51,6 +51,15 @@ export interface HostLoadReadings {
 }
 
 export interface HostMemoryReading {
+  solus?: {
+    totalBytes: number
+    agentBytes: number
+    agents: Array<{
+      provider: AgentId
+      bytes: number
+      session?: { id: string; title: string }
+    }>
+  }
   availableBytes: number | null
   totalBytes: number
   stalledPercent: number | null

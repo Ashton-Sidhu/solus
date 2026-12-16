@@ -8,7 +8,7 @@ import { captureActingScope, requireActingScope, withActingScope, type ActingSco
 import { asyncQuestionStore } from '../../../data/sessions/async-questions'
 import { sameHostPath, trimTrailingSeparators } from '@solus/contracts/host-path'
 import { historyFileRevision, ProviderHistoryPages } from '../history-page-cache'
-import { historyPageTurnId, historyPageWholeTurnId, loadCodexHistoryPage, loadCodexHistoryPages } from './codex-history-page'
+import { historyPageTurnId, historyPageWholeTurnId, loadCodexHistoryPage } from './codex-history-page'
 import { readCodexHistoryFind } from './codex-history-find'
 import { BaseAgentBackend } from '../base-backend'
 import { randomUUID } from 'node:crypto'
@@ -130,7 +130,8 @@ import {
   codexSubagentWake,
 } from './codex-utils'
 import { bindRunTools, type RunToolAccess, type ToolArguments } from '../tools/agent-tool-endpoint'
-import { codexSolusServers, solusApprovalScope, solusToolApproval, SolusCallItems, type SolusApprovalScope } from './codex-solus-tools'
+import { mcpStartup } from '../../../integrations/mcp-startup'
+import { codexSolusServers, isSolusMcpServer, solusApprovalScope, solusToolApproval, SolusCallItems, type SolusApprovalScope } from './codex-solus-tools'
 import { CodexLoadedThreads, codexToolsDigest, unloadThread } from './codex-loaded-threads'
 import { CodexNativeChildren, type ChildStop, type ChildTurn, type SettledChild } from './codex-native-children'
 import type { Turn } from './generated/v2/Turn'
@@ -280,6 +281,8 @@ type CodexRunHandle = RunHandle & {
   startedTurnId?: string
   reportStartupPhase?: (phase: ProviderStartupPhase) => void
   startupPhase?: ProviderStartupPhase
+  mcpRun?: ReturnType<typeof mcpStartup.run>
+  pendingMcp?: Map<string, Map<string, 'ready' | 'failed' | 'needs-auth'>>
   startingMcpServers?: Map<string, Set<string>>
   shouldRetryInterruptOnStart?: boolean
   permissionMode: PermissionMode
@@ -328,12 +331,21 @@ type CodexImageAttachment = NonNullable<PromptOptions['imageAttachments']>[numbe
 export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements AgentBackend {
   readonly id: AgentId = 'codex'
   get metadata(): AgentMetadata {
-    const listed = { ...STATIC_CODEX_METADATA, ...providerModelsFor('codex') }
-    const unlisted = unlistedCodexModelProfiles(this.liveModels)
+    return this.metadataFor(undefined)
+  }
+
+  metadataFor(seat: TurnSeat | undefined): AgentMetadata {
+    const models = this.catalogs.get(seatKey(seat?.seat ?? HOST_LOGIN_SEAT))?.models ?? []
+    const audioInput = models.filter(model => model.inputModalities?.includes('audio')).map(model => model.id)
+    const listed = {
+      ...STATIC_CODEX_METADATA,
+      ...providerModelsFor('codex'),
+      capabilities: { ...STATIC_CODEX_METADATA.capabilities, audioInput },
+    }
+    const unlisted = unlistedCodexModelProfiles(models)
     return Object.keys(unlisted).length ? { ...listed, modelProfiles: unlisted } : listed
   }
-  private liveModels: Model[] = []
-  private liveModelsRead: Promise<void> | null = null
+  private readonly catalogs = new Map<string, { models?: Model[]; read?: Promise<void> }>()
   readonly permissions: CodexPermissionResponder
 
   private client = getCodexAppServerClient()
@@ -655,6 +667,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     const runPromise = new Promise<void>((res, rej) => { _resolveRun = res; _rejectRun = rej })
 
     handle = {
+      mcpRun: request.bare ? undefined : mcpStartup.run(seatKey(request.seat?.seat ?? HOST_LOGIN_SEAT), 'codex', resolveHomePath(request.cwd)),
       agentSessionId: conversation.kind === 'resume' ? conversation.threadId : null,
       sessionId: sessionState?.sessionId,
       persistence: request.persistence,
@@ -720,6 +733,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         }, tools, request.integrationInstructions),
       ].filter(Boolean).join('\n\n')
       const cliSkipConfig = await readCodexSkipConfig(handle.client, handle.cwd, request)
+      for (const name of handle.mcpRun?.disabled() ?? []) cliSkipConfig[`mcp_servers.${name}.enabled`] = false
       const config: NonNullable<CodexThreadStartParams['config']> = {
         ...THREAD_CONFIG,
         [`shell_environment_policy.set.${RUNNING_SERVER_SESSION_ENV}`]: handle.sessionId ?? '',
@@ -744,7 +758,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
       if (threadId && !(conversation.kind === 'fork' && conversation.pointId)) await this.forceStopUnansweredTurn(threadId)
 
-      if (handle.reportStartupPhase) handle.startingMcpServers = new Map()
+      if (handle.reportStartupPhase || handle.mcpRun) handle.startingMcpServers = new Map()
       let response: CodexThreadStartResponse
       if (conversation.kind === 'fork' && threadId) {
         const sourceThreadId = threadId
@@ -796,6 +810,8 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
       if (toolsDigest && this.loadedThreads.digestOf(handle.client, threadId) === toolsDigest) handle.approvalScope = approvalScope
       handle.threadId = threadId
+      for (const [name, status] of handle.pendingMcp?.get(threadId) ?? []) handle.mcpRun?.report(name, status)
+      handle.pendingMcp = undefined
       const startingServers = handle.startingMcpServers?.get(threadId)
       handle.startingMcpServers?.clear()
       if (startingServers?.size) {
@@ -989,7 +1005,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
   async steerSession(
     sessionId: string,
-    options: CodexPrompt,
+    options: CodexPrompt & { requireReady?: boolean },
   ): Promise<RunHandle | null> {
     const handle = this.activeRuns.get(sessionId)
     if (!handle?.threadId || !handle.turnId || handle.isCompaction) return null
@@ -1001,10 +1017,13 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       input: await this.buildTurnInput(handle, options),
     }
 
+    if (options.requireReady && (handle.abortController.signal.aborted || this.activeRuns.get(sessionId) !== handle
+      || handle.turnId !== expectedTurnId || handle.isCompaction)) return null
     try {
       const response = await handle.client.request<CodexTurnSteerResponse>('turn/steer', params)
       if (response.turnId !== expectedTurnId) {
         log.warn('steer_turn_mismatch', { turnId: response.turnId, expectedTurnId })
+        if (options.requireReady) throw new Error('The provider did not confirm the expected turn. Check the session before retrying.')
         return null
       }
       log.info('steer_accepted', { sessionId, expectedTurnId })
@@ -1042,8 +1061,8 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
   async activateRelease(update: CodexReleaseUpdate): Promise<void> {
     await this.processUpdate.activate(update)
-    this.liveModelsRead = null
-    if (this.client.hasStarted) this.readLiveModels()
+    this.catalogs.clear()
+    if (this.client.hasStarted) void this.refreshModels()
   }
 
   shutdown(): void {
@@ -1062,17 +1081,28 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     this.client.shutdown()
   }
 
-  private readLiveModels(): void {
-    if (this.liveModelsRead) return
-    this.liveModelsRead = (async () => {
-      const models = await listCodexModels(this.client, false)
-      this.liveModels = models
-      rememberCodexModels(models)
+  forgetModels(seat: TurnSeat): void {
+    if (this.catalogs.delete(seatKey(seat.seat))) this.emit('models-reported')
+  }
+
+  refreshModels(seat?: TurnSeat): Promise<void> {
+    const key = seatKey(seat?.seat ?? HOST_LOGIN_SEAT)
+    const catalog = this.catalogs.get(key) ?? {}
+    if (catalog.read) return catalog.read
+    this.catalogs.set(key, catalog)
+    catalog.read = Promise.resolve().then(() => listCodexModels(this.clientFor(seat), false, 5000)).then(models => {
+      if (this.catalogs.get(key) !== catalog) return
+      catalog.models = models
+      if (key === seatKey(HOST_LOGIN_SEAT)) rememberCodexModels(models)
       this.emit('models-reported')
-    })().catch((error) => {
-      this.liveModelsRead = null
+    }).catch(error => {
+      if (this.catalogs.get(key) === catalog) {
+        this.catalogs.delete(key)
+        if (catalog.models) this.emit('models-reported')
+      }
       log.warn('codex_model_list_failed', { error: error instanceof Error ? error.message : String(error) })
-    })
+    }).finally(() => { catalog.read = undefined })
+    return catalog.read
   }
 
   private async refreshSessionIndex(): Promise<void> {
@@ -1087,7 +1117,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
   requestSessionIndexRefresh(): void {
     if (!this.client.hasStarted) return
-    this.readLiveModels()
+    if (!this.catalogs.has(seatKey(HOST_LOGIN_SEAT))) void this.refreshModels()
     if (this.sessionIndexRefreshTimer) return
     this.sessionIndexRefreshTimer = setTimeout(() => {
       this.sessionIndexRefreshTimer = null
@@ -1407,19 +1437,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
           itemRequestMs += performance.now() - requestedAt
         }
       }
-      const companionLimits = key && file && before === undefined && turnLimit > 5 ? [5, turnLimit] : null
-      const loadPage = async () => {
-        if (!companionLimits || !file) return loadCodexHistoryPage(sessionId, turns, readItem, turnLimit, before)
-        const pages = await loadCodexHistoryPages(sessionId, turns, readItem, companionLimits)
-        if (!this.isSessionRunning(sessionId) && file.revision === await historyFileRevision(file.path)) {
-          for (const [limit, loadedPage] of pages) {
-            if (limit !== turnLimit) {
-              this.historyPages.save(JSON.stringify([sessionId, file.path, limit, undefined]), file.revision, loadedPage)
-            }
-          }
-        }
-        return pages.get(turnLimit) ?? { messages: [], before: null }
-      }
+      const loadPage = () => loadCodexHistoryPage(sessionId, turns, readItem, turnLimit, before)
       const { page, hit } = key && file
         ? await this.historyPages.readOrLoad(
             key,
@@ -1540,7 +1558,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     const account = await client.request('account/read', { refreshToken: false })
     const accountEmail = account.account?.type === 'chatgpt' ? account.account.email ?? null : null
     const isSignedOut = account.account === null && account.requiresOpenaiAuth
-    if (account.account?.type === 'apiKey' || isSignedOut) {
+    if (account.account?.type === 'apiKey' || account.account?.type === 'amazonBedrock' || isSignedOut) {
       return {
         provider: this.id,
         accountEmail,
@@ -1555,6 +1573,13 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
     const response = await client.request('account/rateLimits/read', {})
     const snapshot = response.rateLimits
+    const reason = snapshot?.rateLimitReachedType
+    const spend = snapshot?.individualLimit
+    const blockedBy = reason === 'workspace_owner_credits_depleted' || reason === 'workspace_member_credits_depleted'
+      ? 'workspace_credits'
+      : reason === 'workspace_owner_usage_limit_reached' || reason === 'workspace_member_usage_limit_reached'
+        ? 'workspace_limit'
+        : snapshot?.spendControlReached ? 'spend_limit' : reason === 'rate_limit_reached' ? 'rate_limit' : undefined
     const windowOf = (durationMins: number): UsageWindow | null => {
       const match = [snapshot?.primary, snapshot?.secondary]
         .find((window) => window?.windowDurationMins === durationMins)
@@ -1570,7 +1595,11 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       accountEmail,
       fiveHour: windowOf(300),
       weekly: windowOf(10080),
-      planType: snapshot?.planType ?? null,
+      planType: snapshot?.planType ?? (account.account?.type === 'chatgpt' ? account.account.planType : null),
+      blockedBy,
+      spendLimit: spend && Number.isFinite(spend.remainingPercent)
+        ? { usedPercent: 100 - spend.remainingPercent, resetsAt: spend.resetsAt > 0 ? spend.resetsAt * 1000 : null, resetsLabel: null }
+        : null,
       usageMode: 'subscription',
       fetchedAt: Date.now(),
       stale: false,
@@ -1589,8 +1618,19 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       const candidates = active ? [active] : this.pendingRuns
       for (const handle of candidates) {
         const serversByThread = handle.startingMcpServers
-        if (!serversByThread || handle.client !== client || handle.isCompaction
+        if ((!serversByThread && !active) || handle.client !== client || handle.isCompaction
           || (handle.threadId && handle.threadId !== threadId)) continue
+        if (handle.mcpRun && !isSolusMcpServer(name) && (status === 'failed' || status === 'ready')) {
+          const result = status === 'failed' && msg.params.failureReason === 'reauthenticationRequired' ? 'needs-auth' : status
+          if (handle.threadId === threadId) handle.mcpRun.report(name, result)
+          else {
+            const pending = handle.pendingMcp ??= new Map()
+            const results = pending.get(threadId) ?? new Map<string, 'ready' | 'failed' | 'needs-auth'>()
+            results.set(name, result)
+            pending.set(threadId, results)
+          }
+        }
+        if (!serversByThread) continue
         let servers = serversByThread.get(threadId)
         if (status === 'starting') {
           if (!servers) serversByThread.set(threadId, servers = new Set())
@@ -2145,8 +2185,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   }
 
   private resolveModel(model: string | null | undefined): string {
-    if (model && this.metadata.models.some((m) => m.id === model)) return model
-    return this.metadata.defaultModel
+    return model && model !== 'auto' ? model : this.metadata.defaultModel
   }
 
   private async buildTurnInput(

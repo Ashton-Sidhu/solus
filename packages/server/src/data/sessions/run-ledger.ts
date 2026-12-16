@@ -31,6 +31,7 @@ export const savedRunInputSchema = z.custom<SessionRunInput>((value) => inputFie
 const savedOptions = z.custom<PromptOptions>((value) => optionFields.safeParse(value).success)
 
 export const savedQueueEntrySchema = z.object({
+  automationId: z.string().optional(),
   queueId: z.string(), sessionId: z.string(), prompt: z.string(), enqueuedAt: z.number(),
   reason: z.enum(['busy', 'rate_limit']), revision: z.number().int().nonnegative(),
   held: z.boolean(), error: z.string().optional(),

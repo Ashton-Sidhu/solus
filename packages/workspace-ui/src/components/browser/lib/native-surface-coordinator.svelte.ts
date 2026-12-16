@@ -66,12 +66,17 @@ export class NativeSurfaceCoordinator {
     this.#setPhase(key, 'loading')
   }
 
+  committed(key: string): void {
+    if (!this.#mountedKeys.has(key)) return
+    this.#painted.add(key)
+    this.#publishedPainted.add(key)
+    this.#setPhase(key, this.#publishedRects.has(key) ? 'presented' : 'ready')
+  }
+
   reported(key: string, loadState: BrowserLoadState): void {
     if (!this.#mountedKeys.has(key)) return
     if (loadState === 'ready') {
-      this.#painted.add(key)
-      this.#publishedPainted.add(key)
-      this.#setPhase(key, this.#publishedRects.has(key) ? 'presented' : 'ready')
+      this.committed(key)
       return
     }
     if (loadState === 'failed') {

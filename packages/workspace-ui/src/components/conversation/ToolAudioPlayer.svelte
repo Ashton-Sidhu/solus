@@ -1,16 +1,21 @@
 <script lang="ts">
   import { Pause, Play } from "@lucide/svelte";
   import type { ToolResultAudio } from "@solus/contracts/types";
-  import { HostMediaUrl } from "../../lib/host-media-url.svelte";
+  import { HostMediaUrl, type HostMediaRequest } from "../../lib/host-media-url.svelte";
   import { Button } from "../ui/button";
   import { getMarkdownImageContext } from "./lib/markdown-image";
   import { audioPlayedFraction, audioSeekForKey, audioSeekForPointer, formatAudioTime } from "@solus/client-core/tool-audio";
 
-  let { audio, label }: { audio: ToolResultAudio; label: string } = $props();
+  type Props = { label: string } & (
+    | { audio: ToolResultAudio; request?: never }
+    | { audio?: never; request: HostMediaRequest }
+  );
+  let { audio, request, label }: Props = $props();
   const context = getMarkdownImageContext();
   const media = new HostMediaUrl(() => {
+    if (request) return request;
     const serverId = context?.serverId();
-    return serverId ? { serverId, assetId: audio.assetId, ctx: context?.ctx() } : null;
+    return serverId && audio ? { serverId, assetId: audio.assetId, ctx: context?.ctx() } : null;
   });
   let playbackFailed = $state(false);
   let hasRetried = false;

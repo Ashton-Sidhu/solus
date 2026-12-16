@@ -49,6 +49,15 @@ export function weeklySchedule(expr: string) {
   return { hour: Number(parts[2]), minute: Number(parts[1]), days };
 }
 
+function targetPatch(saved: AutomationAction, edit: Pick<AutomationAction, "targetSessionId" | "delivery">) {
+  const patch: Partial<AutomationAction> = {};
+  if (edit.targetSessionId !== undefined && edit.targetSessionId !== (saved.targetSessionId ?? null)) {
+    patch.targetSessionId = edit.targetSessionId;
+  }
+  if (edit.targetSessionId && edit.delivery !== saved.delivery) patch.delivery = edit.delivery;
+  return patch;
+}
+
 export function automationEditPatch(
   saved: Pick<Automation, "name" | "enabled" | "trigger" | "action">,
   edit: {
@@ -56,7 +65,7 @@ export function automationEditPatch(
     enabled: boolean;
     trigger: AutomationTrigger;
     action: Pick<AutomationAction, "prompt" | "modelId" | "agentProvider" | "cwd" | "useWorktree"> &
-      Partial<Pick<AutomationAction, "reasoningEffort" | "fastMode" | "gateScript" | "gateTimeoutSeconds">>;
+      Partial<Pick<AutomationAction, "reasoningEffort" | "fastMode" | "gateScript" | "gateTimeoutSeconds" | "targetSessionId" | "delivery">>;
   },
 ) {
   const { action } = edit;
@@ -67,6 +76,7 @@ export function automationEditPatch(
       trigger: edit.trigger,
     }),
     action: {
+      ...targetPatch(saved.action, action),
       ...((action.gateScript ?? null) !== (saved.action.gateScript ?? null) && { gateScript: action.gateScript }),
       ...(action.gateTimeoutSeconds !== (saved.action.gateTimeoutSeconds ?? 60) && { gateTimeoutSeconds: action.gateTimeoutSeconds }),
       ...(action.prompt !== saved.action.prompt && { prompt: action.prompt }),

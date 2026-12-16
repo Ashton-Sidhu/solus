@@ -469,7 +469,7 @@ export function ComposerDictationCancelAction(props: {
   return (
     <VoiceActionButton
       size={props.size}
-      accessibilityLabel={gt("Cancel dictation")}
+      accessibilityLabel={gt("Cancel voice input")}
       icon="xmark"
       onPress={props.onCancel}
     />
@@ -498,7 +498,7 @@ export function ComposerDictationPrimaryAction({
         size={props.size}
         accessibilityLabel={
           props.presentation.confirmationEnabled
-            ? gt("Finish dictation")
+            ? props.state.rawAudio ? gt("Attach recording") : gt("Finish dictation")
             : (props.presentation.statusLabel ?? gt("Preparing voice input"))
         }
         disabled={!props.presentation.confirmationEnabled}
@@ -521,6 +521,7 @@ export function ComposerDictationStartAction({
   readonly size?: "regular" | "large";
   readonly state: VoiceInputState;
   readonly isAvailable: boolean;
+  readonly rawAudio?: boolean;
   readonly disabled?: boolean;
   readonly onStart: () => void;
   readonly onCancel: () => void;
@@ -532,9 +533,9 @@ export function ComposerDictationStartAction({
     <VoiceActionButton
       ref={ref}
       size={props.size}
-      accessibilityLabel={openSettings ? gt("Open microphone settings") : gt("Start dictation")}
+      accessibilityLabel={openSettings ? gt("Open microphone settings") : props.rawAudio ? gt("Record audio to attach") : gt("Start dictation")}
       disabled={props.disabled}
-      icon="mic"
+      icon={props.rawAudio ? "waveform.path.ecg" : "mic"}
       onPress={
         openSettings
           ? () => {

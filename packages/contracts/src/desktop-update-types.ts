@@ -11,6 +11,7 @@ export type DesktopUpdateState =
   | { kind: 'checking' }
   | { kind: 'up-to-date'; checkedAt: number }
   | { kind: 'available'; release: DesktopUpdateRelease }
+  | { kind: 'manual-available'; release: DesktopUpdateRelease }
   | { kind: 'downloading'; release: DesktopUpdateRelease; percent: number }
   | { kind: 'ready'; release: DesktopUpdateRelease }
   | { kind: 'error'; message: string; release: DesktopUpdateRelease | null }
@@ -19,5 +20,6 @@ export type DesktopUpdateState =
 export interface DesktopUpdateStatus {
   currentVersion: string
   autoDownload: boolean
+  extractedAppImage?: boolean
   state: DesktopUpdateState
 }

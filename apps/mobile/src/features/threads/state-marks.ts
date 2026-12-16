@@ -1,3 +1,4 @@
+import type { SessionGroupStatus } from "@solus/client-core/session-groups";
 import type { ThreadListV2Status } from "./threadListV2";
 import { type DotMarkName } from "@solus/client-core/dot-marks";
 import { msg } from "gt-react-native";
@@ -19,6 +20,12 @@ export const STATE_GLYPHS = {
     icon: "exclamationmark.shield",
     className: "text-warning-foreground",
     iconTintClassName: "accent-warning-foreground",
+  },
+  action: {
+    label: msg("Needs you"),
+    icon: "person.crop.circle.badge.exclamationmark",
+    className: "text-adaptive-indigo-600-300",
+    iconTintClassName: "accent-adaptive-indigo-600-300",
   },
   input: {
     label: msg("Input", { $context: "thread status, waiting for user input" }),
@@ -81,6 +88,7 @@ export type StateMark =
 export const STATUS_LABEL_BY_STATUS = {
   approval: STATE_GLYPHS.approval,
   input: STATE_GLYPHS.input,
+  action: STATE_GLYPHS.action,
   request: {
     label: msg("Request", { $context: "thread status, a guest request is waiting" }),
     icon: "person.crop.circle",
@@ -93,3 +101,21 @@ export const STATUS_LABEL_BY_STATUS = {
   waiting: undefined,
   ready: undefined,
 } satisfies Record<ThreadListV2Status, StateGlyph | undefined>;
+
+export type GroupGlyph =
+  | Pick<StateGlyph, "icon" | "label" | "iconTintClassName">
+  | { readonly mark: DotMarkName; readonly label: string };
+
+export const GROUP_GLYPHS = {
+  approval: STATE_GLYPHS.approval,
+  question: STATE_GLYPHS.input,
+  action: STATE_GLYPHS.action,
+  plan: STATE_GLYPHS.approval,
+  error: STATE_GLYPHS.failed,
+  limit: STATE_GLYPHS.limited,
+  finished: STATE_GLYPHS.done,
+  woke: { icon: "alarm", label: msg("Woke"), iconTintClassName: "accent-primary" },
+  starting: { mark: "starting", label: DOT_MARK_LABEL.starting },
+  running: { mark: "working", label: DOT_MARK_LABEL.working },
+  background: { mark: "background", label: DOT_MARK_LABEL.background },
+} satisfies Record<SessionGroupStatus, GroupGlyph>;

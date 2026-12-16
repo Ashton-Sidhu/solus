@@ -182,6 +182,12 @@ class T3ComposerEditorModule : Module() {
       Prop("editable") { view: T3ComposerEditorView, editable: Boolean ->
         view.setEditable(editable)
       }
+      Prop("effortShortcuts") { view: T3ComposerEditorView, enabled: Boolean ->
+        view.setEffortShortcuts(enabled)
+      }
+      Prop("editMode") { view: T3ComposerEditorView, mode: String ->
+        view.setEditMode(mode)
+      }
       Prop("readOnly") { view: T3ComposerEditorView, readOnly: Boolean ->
         view.setReadOnly(readOnly)
       }
@@ -221,6 +227,7 @@ class T3ComposerEditorModule : Module() {
         "onComposerSelectionChange",
         "onComposerFocus",
         "onComposerBlur",
+        "onComposerEdit",
         "onComposerSubmit",
         "onComposerPasteImages",
         "onComposerPasteImagesPending",

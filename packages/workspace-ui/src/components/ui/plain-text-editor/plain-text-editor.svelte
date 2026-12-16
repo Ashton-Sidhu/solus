@@ -3,10 +3,10 @@
   import type { VoicePartial } from "@solus/contracts/voice-stream";
   import {
     Compartment,
-    EditorState,
     Prec,
     type Extension,
   } from "@codemirror/state";
+  import { draftState, saveDraftHistory } from "./lib/draft-history";
   import { history } from "@codemirror/commands";
   import {
     HighlightStyle,
@@ -56,6 +56,7 @@
 
   interface Props extends ReferenceDecorationCallbacks {
     value: string;
+    historyKey?: string;
     onValueChange: (value: string) => void;
     onInput?: () => void;
     onEmptyChange?: (empty: boolean) => void;
@@ -84,6 +85,7 @@
 
   let {
     value,
+    historyKey,
     onValueChange,
     onInput,
     onEmptyChange,
@@ -125,6 +127,7 @@
   let wrapper: HTMLDivElement | null = $state(null);
   let editorHost: HTMLDivElement | null = $state(null);
   let view: EditorView | null = $state.raw(null);
+  let loadedKey: string | undefined;
   let lastLocalValue: string | null = null;
   let isApplyingValue = false;
   let isFocused = $state(false);
@@ -347,17 +350,15 @@
     if (!host) return;
     return untrack(() => {
       const initialValue = value;
+      loadedKey = historyKey;
       const editorView = new EditorView({
         parent: host,
-        state: EditorState.create({
-          doc: initialValue,
-          selection: { anchor: initialValue.length },
-          extensions: editorExtensions(),
-        }),
+        state: draftState(loadedKey, initialValue, editorExtensions()),
       });
       view = editorView;
       onEmptyChange?.(initialValue.length === 0);
       return () => {
+        saveDraftHistory(loadedKey, editorView.state);
         editorView.destroy();
         if (view === editorView) view = null;
       };
@@ -367,12 +368,23 @@
   $effect(() => {
     const externalValue = value;
     if (!view) return;
+    if (loadedKey !== historyKey) {
+      saveDraftHistory(loadedKey, view.state);
+      loadedKey = historyKey;
+      lastLocalValue = null;
+      view.setState(draftState(loadedKey, externalValue, untrack(editorExtensions)));
+      untrack(() => onEmptyChange?.(externalValue.length === 0));
+      return;
+    }
     if (externalValue === lastLocalValue) {
       lastLocalValue = null;
       return;
     }
     const currentValue = view.state.doc.toString();
-    if (currentValue !== externalValue) {
+    if (currentValue !== externalValue && loadedKey) {
+      view.setState(draftState(undefined, externalValue, untrack(editorExtensions)));
+      untrack(() => onEmptyChange?.(externalValue.length === 0));
+    } else if (currentValue !== externalValue) {
       isApplyingValue = true;
       try {
         view.dispatch({
@@ -490,7 +502,9 @@
     lastLocalValue = null;
     isApplyingValue = true;
     try {
-      if (current === text) {
+      if (loadedKey && (current !== text || !text)) {
+        view.setState(draftState(undefined, text, editorExtensions()));
+      } else if (current === text) {
         view.dispatch({
           selection: { anchor: text.length },
           scrollIntoView: autoFocus,

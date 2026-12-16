@@ -5,6 +5,7 @@
   import CodeBlock from "../ui/CodeBlock.svelte";
   import SandboxFrame from "../artifact/SandboxFrame.svelte";
   import HtmlBlock from "./HtmlBlock.svelte";
+  import HtmlBlockBuilding from "./HtmlBlockBuilding.svelte";
   import ConversationArtifact from "./ConversationArtifact.svelte";
   import { fenceArtifactIdentity } from "./lib/artifact-revisions";
   import { getArtifactRevisions, getArtifactMessage } from "./lib/artifact-revisions-context";
@@ -12,6 +13,8 @@
   import { fenceIsSettled, fenceLanguage, fenceRenderMode, isHtmlFence } from "./lib/html-block";
   import { isMermaidFence, mermaidRenderMode, preloadMermaid } from "./lib/mermaid-block";
   import { isMarkdownFence } from "./lib/markdown-fence";
+  import { getReplyIsStreaming } from "./lib/reply-frame-layout";
+  import { UNMEASURED_REPLY_HEIGHT } from "@solus/contracts/session-history";
 
   interface Props {
     text: string;
@@ -28,8 +31,11 @@
   const artifactMessage = getArtifactMessage();
   const revisions = $derived(artifactRevisions?.().get(`fence:${fenceArtifactIdentity(lang)}`));
   const revision = $derived(revisions?.find((entry) => entry.messageId === artifactMessage?.() && entry.html === text));
+  const replyIsStreaming = getReplyIsStreaming();
   const mode = $derived.by(() => {
-    if (!fenceIsSettled(raw)) return "code";
+    if (!fenceIsSettled(raw)) {
+      return isHtmlFence(lang) && replyIsStreaming?.() && fenceRenderMode(lang, text) === "block" ? "pending-block" : "code";
+    }
     if (isHtmlFence(lang)) return fenceRenderMode(lang, text);
     if (isMermaidFence(lang) && mermaidRenderMode(lang) === "diagram") return "diagram";
     if (isMarkdownFence(lang)) return "markdown";
@@ -40,7 +46,12 @@
     if (mode === "code" && isMermaidFence(lang)) preloadMermaid();
   });
 
+  function buildShown() {
+    continuesBuild = true;
+  }
+
   let rendered = $state(false);
+  let continuesBuild = $state(false);
   let previewsMarkdown = $state(false);
 </script>
 
@@ -80,8 +91,16 @@
   {#if revisions && revision}
     <ConversationArtifact {revisions} {revision} />
   {:else}
-    <HtmlBlock html={text} />
+    <HtmlBlock html={text} {continuesBuild} />
   {/if}
+{:else if mode === "pending-block"}
+  <div
+    {@attach buildShown}
+    class="not-prose my-2 w-full animate-in fade-in duration-150 motion-reduce:animate-none"
+    style:height="{UNMEASURED_REPLY_HEIGHT}px"
+  >
+    <HtmlBlockBuilding source={text} />
+  </div>
 {:else if mode === "diagram"}
   <MermaidBlock {text} />
 {:else if rendered}

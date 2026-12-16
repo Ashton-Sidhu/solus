@@ -4,32 +4,40 @@ import { isHeicFile } from '@solus/contracts/media-types'
 import { imageMimeType } from '../../lib/shared/image'
 import { videoMimeType } from '../../lib/shared/video'
 import type { PickedFile } from '../conversation/lib/attachments'
-import { renderPhoto } from '../../../src/lib/composerImageFit'
+import { MAX_IMAGE_SOURCE_BYTES } from '@solus/client-core/image-attachments'
+import { fitComposerImageFile, renderPhotoFile } from '../../../src/lib/composerImageFit'
 
 function pickedMediaMimeType(name: string, mimeType: string) {
   return videoMimeType({ name, mimeType }) ?? imageMimeType({ name, mimeType })
 }
 
-async function prepareJpeg(uri: string, name: string): Promise<PickedFile> {
-  const photo = await renderPhoto(uri)
+async function prepareJpeg(uri: string, name: string, forChat: boolean): Promise<PickedFile> {
+  const photo = await renderPhotoFile(uri, 'jpeg', forChat ? undefined : true)
   return {
     uri: photo.uri,
     name: `${name.replace(/\.[^.]+$/, '')}.jpg`,
     mimeType: 'image/jpeg',
-    size: new File(photo.uri).size,
+    size: photo.sizeBytes,
   }
 }
 
-async function preparePickedFile(file: PickedFile): Promise<PickedFile> {
-  if (!isHeicFile(file)) return file
+async function preparePickedFile(file: PickedFile, forChat: boolean): Promise<PickedFile> {
+  const heic = isHeicFile(file)
+  if (!heic && (!forChat || !file.mimeType?.startsWith('image/'))) return file
+  const size = file.size ?? new File(file.uri).size
+  if (size != null && size > MAX_IMAGE_SOURCE_BYTES) return file
+  if (!heic) {
+    const fitted = await fitComposerImageFile({ uri: file.uri, mimeType: file.mimeType ?? '', sizeBytes: size ?? undefined })
+    return fitted ? { ...file, uri: fitted.uri, size: fitted.sizeBytes, width: fitted.width, height: fitted.height } : file
+  }
   try {
-    return await prepareJpeg(file.uri, file.name)
+    return await prepareJpeg(file.uri, file.name, forChat)
   } catch {
     return file
   }
 }
 
-export async function pickComposerFiles(): Promise<PickedFile[]> {
+export async function pickComposerFiles(destination: 'chat' | 'browser'): Promise<PickedFile[]> {
   const result = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true })
   if (result.canceled) return []
   const files: PickedFile[] = []
@@ -39,7 +47,7 @@ export async function pickComposerFiles(): Promise<PickedFile[]> {
       name: asset.name,
       mimeType: pickedMediaMimeType(asset.name, asset.mimeType ?? '') ?? asset.mimeType ?? null,
       size: asset.size ?? null,
-    }))
+    }, destination === 'chat'))
   }
   return files
 }

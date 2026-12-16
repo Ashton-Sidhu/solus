@@ -12,15 +12,38 @@ no notice. The host checks three causes. The most actionable cause is first:
 
 | Cause    | Severe when                                                                                   | Leaves when            |
 | -------- | --------------------------------------------------------------------------------------------- | ---------------------- |
-| `memory` | Linux PSI `memory full avg10` ≥ 10 %, or macOS `kern.memorystatus_vm_pressure_level` is 4      | PSI < 4 %, or level < 4 |
+| `memory` | Linux PSI `memory full avg10` ≥ 10 %, or macOS reports warning or critical pressure and Solus uses more than 8 GiB | PSI < 4 %, or either Mac condition ends |
 | `disk`   | Free space on the disk of the Solus data folder < the smaller of 5 GiB and 5 % of the disk    | Free space ≥ 1.25 × that |
 | `cpu`    | Linux PSI `cpu some avg60` ≥ 60 %, else the one-minute load average per CPU ≥ 3               | 40 % of the threshold   |
 
-A cause that the host cannot read keeps its last state. A failed read is not
-evidence that the problem ended. Windows has no PSI and no load average, so on
+An unreadable signal keeps its last state except for Mac memory, which needs
+both readings. Windows has no PSI and no load average, so on
 Windows only the disk cause applies.
 
 The code is `packages/server/src/host/host-load.ts`.
+
+## Memory on a Mac
+
+The host reports the macOS pressure level even when the notice is hidden.
+Only a warning (2) or critical reading (4) starts a single footprint check.
+The packaged resource monitor reads physical memory for the host process and
+its descendants, including agents, tools and terminals. On desktop the host
+runs in the Electron main process. A remote connection measures only the
+reporting host. An absent monitor or missing total suppresses the notice.
+
+The host counts each process once. A tool belongs to its nearest live agent
+ancestor. A process that started after its agent registration cannot own that
+agent's session. The notice estimates total agent memory and lists the three
+largest groups. Shared Codex servers form one group. Claude and ACP sessions
+can have links when the host can verify ownership and the reader can see the
+session. Open a link to use the session's normal Stop action. The host sends
+rounded amounts and visible session names and IDs. It sends no process table.
+
+A brief dip hides the notice but keeps its dismissal for up to 30 seconds.
+Two consecutive normal pressure readings clear the episode. A change from
+warning to critical starts another episode. Timed hides still apply.
+
+See [T3 Code #55323](https://github.com/pingdotgg/t3code/pull/55323).
 
 ## How a client gets it
 
@@ -101,7 +124,7 @@ and a tick on the bar marks where the cause becomes severe
 
 ## Differences from T3 Code
 
-- Solus does not list the heaviest agents or offer a force stop in the notice.
+- The notice opens sessions. The Stop action stays in the session.
 - Solus does not read I/O pressure.
 - Every Solus host that has the capability sends `severeSince`, so "until it
   clears" is always offered.

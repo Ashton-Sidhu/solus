@@ -80,14 +80,6 @@ export function markdownImageFileName(href: string, path: string | null, assetId
   return source.split(/[\\/]/).filter(Boolean).pop() ?? null;
 }
 
-export function zoomScrollOffset(
-  fraction: number,
-  zoomedSize: number,
-  pointerOffset: number,
-): number {
-  return Math.max(0, fraction * zoomedSize - pointerOffset);
-}
-
 export function knownImageWidth(size: { width: number; height: number }, maxHeightRem?: number): string {
   return maxHeightRem === undefined ? `${size.width}px` : `min(${size.width}px, ${(maxHeightRem * size.width) / size.height}rem)`;
 }

@@ -16,6 +16,10 @@ export class TurnInputChannel {
     this.readyGate = gate.catch(() => {})
   }
 
+  get waitingForInput(): boolean {
+    return !this.isClosed && !this.isSealed && this.waiting !== null
+  }
+
   get closed(): boolean {
     return this.isClosed
   }

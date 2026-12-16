@@ -43,7 +43,8 @@
     type PrChoice,
     type SidebarSession,
   } from "./lib/sidebar-rows";
-  import { groupActivityLabel, nestedRequestMark, nestedStateMarks, revealSessionGroup } from "./lib/session-tree";
+  import GroupStatusGlyph from "./GroupStatusGlyph.svelte";
+  import { childGroupStatus, GROUP_STATUS_LABEL, groupActivityLabel, revealSessionGroup } from "./lib/session-tree";
   import {
     isSidebarRowItemShown,
     resolveSidebarRowLines,
@@ -253,18 +254,9 @@
         )
       : null,
   );
-  const nestedMarks = $derived(
-    hasStartedSessions && (!isNestedOpen || !preview || preview.hiddenCount > 0) ? nestedStateMarks(nestedSessions) : [],
-  );
-  const nestedMarksLabel = $derived(
-    nestedMarks
-      .map((nested) =>
-        nested.kind === "dot" ? `a session it started is ${nested.mark}` : `a session it started: ${nested.status}`,
-      )
-      .join("; "),
-  );
+  const nestedStatus = $derived(hasStartedSessions && !isNestedOpen ? childGroupStatus(nestedSessions) : null);
   const nestedToggleLabel = $derived(
-    `${isNestedOpen ? "Hide" : "Show"} ${nestedSessions.length} ${nestedSessions.length === 1 ? "child session" : "child sessions"}${unreadCount ? `, ${unreadCount} unread` : ""}`,
+    `${isNestedOpen ? "Hide" : "Show"} ${nestedSessions.length} ${nestedSessions.length === 1 ? "child session" : "child sessions"}${unreadCount ? `, ${unreadCount} unread` : ""}${nestedStatus ? ", " + GROUP_STATUS_LABEL[nestedStatus] : ""}`,
   );
   const branchName = $derived(sessionRowBranchName(task.branchName, sessions));
   const tooltipSession = $derived(sessions.length === 1 ? sessions[0] : null);
@@ -344,7 +336,7 @@
       live,
     }),
   );
-  const nestedRequest = $derived(nestedRequestMark(mark, nestedMarks));
+
 
   const renamingRow = $derived(
     !!task.tabIds[0] && renamingTabId === task.tabIds[0],
@@ -369,11 +361,7 @@
 </script>
 
 {#snippet stateMark()}
-  {#if nestedRequest}
-    <span class="flex shrink-0 items-center" title="A session it started needs you">
-      <TaskStatusGlyph status={nestedRequest.status} label="A session it started needs you" showsWord={false} />
-    </span>
-  {:else if mark?.kind === "glyph"}
+  {#if mark?.kind === "glyph"}
     <TaskStatusGlyph
       status={mark.status}
       label={stateLabel || "Finished"}
@@ -381,12 +369,13 @@
     />
   {:else if mark?.kind === "woke"}
     <span
-      class="flex shrink-0 items-center text-[color-mix(in_oklch,var(--primary)_72%,var(--foreground))]"
+      class="flex shrink-0 items-center gap-1 text-(--solus-status-unread)"
       role="img"
-      aria-label="Snooze reminder"
+      aria-label="Woke"
       title="Snooze reminder"
     >
       <AlarmIcon size={14} />
+      <span class="text-xs font-semibold @max-[18rem]:hidden">Woke</span>
     </span>
   {:else if mark?.kind === "dot" && hasStartedSessions}
     <span class="text-chrome-dense whitespace-nowrap text-muted-foreground tabular-nums" title={stateLabel}>
@@ -419,29 +408,11 @@
       title={`Completed ${new Date(task.completedAt).toLocaleString()}`}
       >{mark.label}</span
     >
-  {:else if nestedMarks.length > 0}
-
-    <span
-      class="flex shrink-0 items-center gap-[0.1875rem]"
-      role="img"
-      aria-label={nestedMarksLabel}
-      title={nestedMarksLabel}
-    >
-      {#each nestedMarks as nested, index (index)}
-        <span class="flex shrink-0 items-center">
-          {#if nested.kind === "glyph"}
-            <TaskStatusGlyph status={nested.status} label="" showsWord={false} />
-          {:else}
-            <span class="text-chrome-dense text-muted-foreground">{groupActivityLabel(nested.mark)}</span>
-          {/if}
-        </span>
-      {/each}
-    </span>
   {/if}
 {/snippet}
 
 {#snippet trailingSlot(pushesToEnd: boolean)}
-  {@const hasMark = !!mark || nestedMarks.length > 0}
+  {@const hasMark = !!mark}
   {@const hasActions = (isSample || !!(task.tabIds[0] || task.sessionId)) && offeredActions.length > 0}
   {@const isEmptySlimSlot = isSlim && !hasMark}
   <span
@@ -463,6 +434,7 @@
       >
         <SidebarRowActions
           actions={offeredActions}
+          woke={mark?.kind === "woke"}
           onPin={() => onTogglePin?.()}
           {onSnooze}
           {onWake}
@@ -497,7 +469,11 @@
         toggleGroup();
       }}
     >
-      <span class="tabular-nums {!isNestedOpen && unreadCount ? 'font-semibold text-foreground' : 'opacity-80'}">{nestedSessions.length}</span>
+      {#if nestedStatus}
+        <GroupStatusGlyph status={nestedStatus} />
+      {:else}
+        <span class="tabular-nums opacity-80">{nestedSessions.length}</span>
+      {/if}
       <span class="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
         <ChevronRightIcon size={14} class="transition-transform duration-(--group-duration) ease-out motion-reduce:transition-none {isNestedOpen ? 'rotate-90' : ''}" />
       </span>
@@ -665,7 +641,7 @@
     aria-owns={hasStartedSessions && isNestedOpen ? groupId : undefined}
     aria-selected={isCurrentSession || !!collapsedChild}
     aria-expanded={hasStartedSessions ? isNestedOpen : undefined}
-    aria-label={`${task.automationName ?? task.title}${collapsedChild ? `, reading ${collapsedChild.label}` : ""}${hasStartedSessions ? `, ${nestedToggleLabel}` : ""}${task.automationId ? ", automation" : ""}${nestedRequest ? " — a session it started needs you" : mark?.kind === "glyph" || mark?.kind === "dot" ? ` — ${stateLabel || "unread"}` : ""}${showsProvider ? `. ${sidebarProviderLabel(rowProvider, earlierProviders)}` : ""}`}
+    aria-label={`${task.automationName ?? task.title}${collapsedChild ? `, reading ${collapsedChild.label}` : ""}${hasStartedSessions ? `, ${nestedToggleLabel}` : ""}${task.automationId ? ", automation" : ""}${mark?.kind === "woke" ? ", Woke" : mark?.kind === "glyph" || mark?.kind === "dot" ? ` — ${stateLabel || "unread"}` : ""}${showsProvider ? `. ${sidebarProviderLabel(rowProvider, earlierProviders)}` : ""}`}
     title={task.snoozeNote && task.snoozedUntil > 0 && task.snoozedUntil <= Date.now()
       ? `Snooze reminder: ${task.snoozeNote}`
       : task.lifecycle === "snoozed" && task.snoozeNote

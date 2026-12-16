@@ -1,5 +1,7 @@
 # Desktop session windows
 
+To move the main desktop window, drag the empty space in the sidebar above or beside Settings, Notifications and Account. You can still click each button.
+
 Choose **Open session in own window** from the session menu or command palette. The default shortcut is Alt+Shift+0 (Option+Shift+0 on Mac). Use the same shortcut or the return button to bring the session back to the main window. The placeholder in the main window can show or return the session.
 
 The window has its own Files and Changes pane. File links, changed file summaries, turn diffs and file links in diffs open there. Changes keeps the selected review scope. Use the maximize control to give the pane the whole window. On a narrow window, choose Chat, Files, Changes or Terminal to use the available space. The session draft stays in the window.

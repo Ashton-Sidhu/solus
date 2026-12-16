@@ -1,3 +1,4 @@
+import { storedHeightAt } from '../../artifact/lib/artifact-view'
 import type { GroupedItem, Turn } from './turns'
 
 export interface TranscriptRange { start: number; end: number; before: number; after: number }
@@ -6,26 +7,58 @@ const DEFAULT_TURN_HEIGHT = 240
 const MIN_ESTIMATED_TURN_HEIGHT = 96
 const MAX_ESTIMATED_TURN_HEIGHT = 2400
 
-function estimateItemHeight(item: GroupedItem): number {
-  if (item.kind === 'assistant' || item.kind === 'user') {
-    const length = item.message.content.length
-    const lines = Math.max(1, Math.ceil(length / 96))
-    return 32 + Math.min(840, lines * 21)
+const MAX_REPLY_IMAGE_HEIGHT = 640
+const REPLY_BLOCK_GAP = 16
+
+function textHeight(length: number): number {
+  return 32 + Math.min(840, Math.max(1, Math.ceil(length / 96)) * 21)
+}
+
+function estimateReplyHeight(item: Extract<GroupedItem, { kind: 'assistant' }>, sized: SizedBlocks): number {
+  const { content, replyHtmlLayout, replyImageSizes } = item.message
+  const start = item.start ?? 0
+  const end = item.end ?? content.length
+  let length = end - start
+  for (const frame of replyHtmlLayout ?? []) {
+    if (frame.start < start || frame.end > end) continue
+    length -= frame.end - frame.start
+    sized.height += (storedHeightAt(frame.heights, sized.width) ?? frame.height) + REPLY_BLOCK_GAP
   }
-  if (item.kind === 'artifact' || item.kind === 'artifact-group' || item.kind === 'plan' || item.kind === 'document' || item.kind === 'review-guide' || item.kind === 'browser-snapshot') {
+  for (const image of replyImageSizes ?? []) {
+    const at = content.indexOf(image.src, start)
+    if (at < 0 || at >= end || image.width <= 0) continue
+    const scale = sized.width > 0 ? Math.min(1, sized.width / image.width) : 1
+    sized.height += Math.min(MAX_REPLY_IMAGE_HEIGHT, image.height * scale) + REPLY_BLOCK_GAP
+  }
+  return textHeight(Math.max(0, length))
+}
+
+function estimateItemHeight(item: GroupedItem, sized: SizedBlocks): number {
+  if (item.kind === 'user') return textHeight(item.message.content.length)
+  if (item.kind === 'assistant') return estimateReplyHeight(item, sized)
+  if (item.kind === 'artifact') {
+    const layout = item.message.workRef?.layout
+    if (!layout) return 260
+    sized.height += (storedHeightAt(layout.heights, sized.width) ?? layout.height) + REPLY_BLOCK_GAP
+    return 0
+  }
+  if (item.kind === 'artifact-group' || item.kind === 'plan' || item.kind === 'document' || item.kind === 'review-guide' || item.kind === 'browser-snapshot') {
     return 260
   }
   return 56
 }
 
-export function estimateTurnHeight(turn: Turn): number {
+interface SizedBlocks { width: number; height: number }
+
+export function estimateTurnHeight(turn: Turn, width = 0): number {
+  const sized: SizedBlocks = { width, height: 0 }
   let height = 32
-  if (turn.lead) height += Math.min(260, estimateItemHeight(turn.lead))
+  if (turn.lead) height += Math.min(260, estimateItemHeight(turn.lead, { width, height: 0 }))
   if (turn.tools.length > 0 || turn.body.length > 0) height += 44
-  for (const item of turn.visibleWhenCollapsed) height += estimateItemHeight(item)
-  for (const item of turn.tail) height += estimateItemHeight(item)
+  for (const item of turn.visibleWhenCollapsed) height += estimateItemHeight(item, sized)
+  for (const item of turn.tail) height += estimateItemHeight(item, sized)
   if (turn.images.length > 0) height += 160
-  return Math.max(MIN_ESTIMATED_TURN_HEIGHT, Math.min(MAX_ESTIMATED_TURN_HEIGHT, height))
+  return Math.max(MIN_ESTIMATED_TURN_HEIGHT, Math.min(MAX_ESTIMATED_TURN_HEIGHT, height)) + sized.height
 }
 
 export class TranscriptGeometry {
@@ -58,10 +91,6 @@ export class TranscriptGeometry {
 
   private heightFor(key: string): number {
     return this.heights.get(key) ?? this.estimates.get(key) ?? DEFAULT_TURN_HEIGHT
-  }
-
-  isMeasured(key: string): boolean {
-    return this.heights.has(key)
   }
 
   measure(key: string, height: number): boolean {

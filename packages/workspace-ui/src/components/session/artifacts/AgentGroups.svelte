@@ -13,6 +13,8 @@
   import SessionContextMenu from "../SessionContextMenu.svelte";
   import SnoozeTaskMenu from "../SnoozeTaskMenu.svelte";
   import AgentRow from "./AgentRow.svelte";
+  import GroupStatusGlyph from "../GroupStatusGlyph.svelte";
+  import { agentGroupStatus } from "../../conversation/lib/agent-link";
   import { agentGroups, type AgentGroupKey } from "./lib/overview-view";
 
   interface Props {
@@ -76,6 +78,7 @@
 
 {#each groups as group (group.key)}
   {@const open = !folded.has(group.key)}
+  {@const status = open ? null : agentGroupStatus(group.rows)}
   <div class="flex flex-col gap-px pt-1 first:pt-0" data-testid="artifacts-agent-group" data-group={group.key}>
     <button
       type="button"
@@ -84,6 +87,9 @@
       onclick={() => toggle(group.key)}
     >
       <span class="truncate">{group.label}</span>
+      {#if status}
+        <GroupStatusGlyph {status} />
+      {/if}
       <CaretIcon size={12} class="shrink-0 transition-transform duration-(--duration-base) ease-(--ease-premium) motion-reduce:transition-none {open ? '' : '-rotate-90'}" />
     </button>
     {#if open}

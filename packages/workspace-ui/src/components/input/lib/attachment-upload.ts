@@ -166,7 +166,8 @@ export function pastedImageAttachment(dataUrl: string, serverId: string): Attach
   if (!match) throw new Error('The pasted image is invalid.')
   const mime = match[1]
   const extension = match[2] === 'jpeg' ? 'jpg' : match[2]
-  const size = Math.floor((dataUrl.length - dataUrl.indexOf(',') - 1) * 3 / 4)
+  const padding = dataUrl.endsWith('==') ? 2 : dataUrl.endsWith('=') ? 1 : 0
+  const size = Math.floor((dataUrl.length - dataUrl.indexOf(',') - 1) * 3 / 4) - padding
   assertUploadSize(size)
   const name = `pasted image.${extension}`
   return {

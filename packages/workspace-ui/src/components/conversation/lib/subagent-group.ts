@@ -1,6 +1,6 @@
 import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { cutText } from '@solus/contracts/text-cut'
-import { MODEL_PROFILES, REASONING_EFFORT_LABELS, modelLabelFor, type AgentId, type Message } from '@solus/contracts/types'
+import { MODEL_PROFILES, REASONING_EFFORT_LABELS, builtInModelFor, modelLabelFor, type AgentId, type Message } from '@solus/contracts/types'
 import type { DotMarkName } from '@solus/client-core/dot-marks'
 import { liveToolStep } from './activity-summary'
 import { subagentDotMark } from './agent-link'
@@ -115,9 +115,7 @@ export function subagentIdentity(
 export function subagentModelMeta(message: Message, fallback: SubagentModelFallback): string[] {
   const parsed = parseSubagentInput(message.toolInput)
   const backend = subagentBackend(message.subagentType)
-  const defaultModel = backend
-    ? (Object.entries(MODEL_PROFILES[backend] ?? {}).find(([, profile]) => profile.isDefault)?.[0] ?? '')
-    : ''
+  const defaultModel = backend ? builtInModelFor(backend) : ''
 
   const model = (parsed.model || defaultModel || fallback.model).trim()
   const effort = (parsed.reasoning_effort || (backend ? 'high' : fallback.effort) || '').trim()

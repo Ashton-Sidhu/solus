@@ -64,6 +64,7 @@ const nativeApi: NativeSolusAPI = {
   serverForwardList: () => ipcRenderer.invoke('solus:server-forward-list'),
   getPlatform: () => process.platform,
   getLocalConnection: () => localConnectionPromise,
+  databaseUpgradeProgress: () => ipcRenderer.invoke('solus:database-upgrade'),
   refreshLocalSessionToken: () =>
     ipcRenderer.invoke(LOCAL_CONNECTION_CHANNEL).then((info: LocalConnectionInfo | null) => info?.token ?? ''),
   setLocalHostEnabled: (enabled: boolean) => ipcRenderer.invoke('solus:set-local-host-enabled', enabled),

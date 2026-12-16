@@ -26,6 +26,7 @@ import { activityLeases } from '../../execution/activity-leases'
 import { queuedComposerSchema } from '@solus/contracts/session-queue'
 import { AGENT_IDS, PERMISSION_MODES, reasoningEffortSchema, type AgentId, type AgentMetadata, type HeadlessPromptRequest, type HeadlessPromptResult, type IpcContext, type PromptDispatchResult, type PromptOptions } from '@solus/contracts/types'
 import type { ExchangeUpdate } from '@solus/contracts/session-exchange'
+import { senderSessionOf } from '../../execution/orchestration/exchange'
 import type { SessionExchanges } from '../../execution/orchestration/session-exchanges'
 import { planIsolatedWorkspace } from '../../execution/sessions/isolated-workspace'
 import type { SessionChildColumns } from '../../data/sessions/session-delegations'
@@ -76,7 +77,7 @@ const claudeAutoModeTargetSchema = z.object({
 const headlessPromptSchema = z.object({
   sessionId: z.string().min(1).max(200),
   prompt: z.string().min(1),
-  delivery: z.enum(['queue', 'steer']),
+  delivery: z.enum(['queue', 'steer', 'auto']),
   promptId: z.string().min(1).max(200),
   imageAttachmentRefs: imageRefsSchema,
   sender: z.string().min(1).max(300).optional(),
@@ -134,6 +135,12 @@ function loadPersistedBinaries(): PersistedAgentBinaries {
   return _persistedBinaries
 }
 
+export function invalidateAgentBinaries(): void {
+  _agentBinaryCache.clear()
+  _persistedBinaries = {}
+  savePersistedBinaries()
+}
+
 function savePersistedBinaries(): void {
   try {
     mkdirSync(SOLUS_DIR, { recursive: true })
@@ -187,7 +194,7 @@ async function resolveAgentBinary(agentId: AgentId): Promise<string | null> {
     _agentBinaryCache.set(agentId, persistedPath)
     log.info('agent_binary_persisted_cache_hit', { agentId, path: persistedPath })
     void probeAgentBinary(agentId).then((fresh) => {
-      if (fresh && fresh !== persistedPath) {
+      if (persisted === _persistedBinaries && fresh && fresh !== persistedPath) {
         _agentBinaryCache.set(agentId, fresh)
         persisted[agentId] = fresh
         savePersistedBinaries()
@@ -198,7 +205,7 @@ async function resolveAgentBinary(agentId: AgentId): Promise<string | null> {
 
   log.info('agent_binary_cache_miss', { agentId, persistedPath: persistedPath ?? null })
   const result = await probeAgentBinary(agentId)
-  if (result) {
+  if (persisted === _persistedBinaries && result) {
     _agentBinaryCache.set(agentId, result)
     persisted[agentId] = result
     savePersistedBinaries()
@@ -540,6 +547,9 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
 
   function headlessPromptOrigin(request: HeadlessPromptRequest, handlerCtx: HandlerCtx): NonNullable<Parameters<SessionRuntime['dispatch']['promptSession']>[3]> {
     const origin: NonNullable<Parameters<SessionRuntime['dispatch']['promptSession']>[3]> = { actor: handlerCtx.actor, clientPromptId: request.promptId }
+    const hostId = handlerCtx.actingHostId ?? handlerCtx.deviceId
+    const sessionId = request.sender && senderSessionOf(request.sender)
+    if (hostId && sessionId) origin.linkedSender = { hostId, sessionId }
     if (request.imageAttachmentRefs?.length) origin.imageAttachmentRefs = request.imageAttachmentRefs
     if (request.permissionMode) origin.permissionMode = request.permissionMode
     if (request.model) origin.model = request.model

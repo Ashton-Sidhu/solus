@@ -242,6 +242,17 @@ function subagentWait(message: Message): string {
   return purpose ? `Waiting on a subagent ${purpose}` : `Waiting on the subagent “${description}”`
 }
 
+export function backgroundRows(items: GroupedItem[], tasks: readonly BackgroundTask[] | undefined, showOrdinary: boolean) {
+  const actions = tasks?.filter(task => task.needsUserAction) ?? []
+  const ordinary = actions.length ? tasks?.filter(task => !task.needsUserAction) : tasks
+  const showWait = showOrdinary && (!actions.length || ordinary?.length || agentsAwaitingReply(items))
+  return {
+    actions,
+    wait: showWait ? settledBackgroundWait(items, ordinary) : null,
+    entries: showWait && (!actions.length || ordinary?.length) ? backgroundWorkEntries(items, ordinary) : [],
+  }
+}
+
 export function settledBackgroundWait(items: GroupedItem[], tasks?: readonly BackgroundTask[]): BackgroundWait {
   const wait = (tasks?.length && !agentsAwaitingReply(items) && backgroundTasksWait(tasks)) || describeBackgroundWait(items)
   return {

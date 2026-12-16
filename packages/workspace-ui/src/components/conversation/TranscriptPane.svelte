@@ -95,8 +95,8 @@
       class={[
         "w-full",
         (options.hasOlder() || older.fillsFromEnd) && "flex min-h-full flex-col *:shrink-0 [&>.cv-list]:grow [&>.cv-list]:content-end",
-        options.isWaitingForHistory() || (isHidden && older.loading) ? "opacity-0" : "motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out",
-        older.fillsFromEnd && "motion-safe:[&>.cv-list>.virtual-turn]:transition-opacity",
+        options.isWaitingForHistory() || (isHidden && older.loading) ? "opacity-0" : "motion-safe:transition-opacity motion-safe:duration-100 motion-safe:ease-out",
+        older.fillsFromEnd && "motion-safe:[&>.cv-list>.virtual-turn]:transition-opacity motion-safe:[&>.cv-list>.virtual-turn]:duration-100",
         older.fillsFromEnd && older.loading && !isHidden && !arrival.isAwayFromEnd && "motion-safe:starting:[&>.cv-list>.virtual-turn]:opacity-0",
       ]}
       class:invisible={isHidden}
@@ -115,7 +115,7 @@
         {reservedTurn}
         scrollElement={view.scroll}
         paintReady={!view.isSettling}
-        followingEnd={() => view.isFollowingEnd()}
+        endFollow={() => view.follower}
         active={options.isVisible()}
         bind:element={view.rows}
         {children}

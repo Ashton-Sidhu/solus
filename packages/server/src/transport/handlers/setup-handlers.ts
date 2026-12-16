@@ -163,27 +163,28 @@ export interface CapabilityProbeOptions {
 }
 
 export async function probeHostCapabilities(opts: CapabilityProbeOptions): Promise<ProbedHostCapabilities> {
-  const projects = projectsVisibleTo(opts.principal, await listFolders().catch(() => []))
+  const [folders, claude, codex, agy, fileManager, claudeAuth, githubAuth] = await Promise.all([
+    listFolders().catch(() => []),
+    whichAgentBinary('claude-code'),
+    whichAgentBinary('codex'),
+    whichAgentBinary('antigravity'),
+    hostFileManager(),
+    hasClaudeAuth(),
+    hasGithubAuth(),
+  ])
+  const projects = projectsVisibleTo(opts.principal, folders)
   const memberFolders = memberFoldersFor(opts.principal)
   return {
     headless: opts.headless,
     desktopHandlers: opts.desktopHandlers,
-    agents: {
-      claude: !!await whichAgentBinary('claude-code'),
-      codex: !!await whichAgentBinary('codex'),
-      agy: !!await whichAgentBinary('antigravity'),
-    },
+    agents: { claude: !!claude, codex: !!codex, agy: !!agy },
     dictation: hasInstalledVoiceModel(),
     platform: process.platform,
-    fileManager: await hostFileManager(),
+    fileManager,
     version: opts.version,
     projectCount: projects.length,
-    agentAuth: {
-      claude: await hasClaudeAuth(),
-    },
-    gitAuth: {
-      github: await hasGithubAuth(),
-    },
+    agentAuth: { claude: claudeAuth },
+    gitAuth: { github: githubAuth },
     ...ensureProjectsBaseDirectoryFor(opts.principal),
     ...(memberFolders.length > 0 && { memberFolders }),
   }

@@ -29,10 +29,10 @@ type ZoomableImagePressableProps = Omit<ComponentProps<typeof Pressable>, "child
 
 export function ZoomableImagePressable(props: ZoomableImagePressableProps) {
   if (Platform.OS !== "ios") return <Pressable {...props} />;
-  return <IosZoomableImagePressable {...props} />;
+  return <PinchZoomImagePressable {...props} />;
 }
 
-function IosZoomableImagePressable({
+export function PinchZoomImagePressable({
   children,
   onTouchStart,
   onPress,

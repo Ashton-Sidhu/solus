@@ -1,13 +1,26 @@
-import type { SDKControlGetUsageResponse } from '@anthropic-ai/claude-agent-sdk'
+import { createHash } from 'node:crypto'
+import type { AccountInfo, SDKControlGetUsageResponse } from '@anthropic-ai/claude-agent-sdk'
+import { personalClaudePlan } from '@solus/contracts/usage-identity'
 import type { AgentUsageLimits, UsageWindow } from '@solus/contracts/types'
 
 export type ClaudeUsageWindows = Pick<AgentUsageLimits, 'fiveHour' | 'weekly' | 'fableWeekly'>
 
-export type ClaudeUsageReport = Pick<AgentUsageLimits, 'fiveHour' | 'weekly' | 'fableWeekly' | 'monthly' | 'planType' | 'accountEmail'>
+export type ClaudeUsageReport = Pick<AgentUsageLimits, 'fiveHour' | 'weekly' | 'fableWeekly' | 'monthly' | 'planType' | 'accountEmail' | 'workspaceKey'>
 
 type ApiUsageWindow = { utilization: number | null; resets_at: string | null } | null | undefined
 type ApiRateLimits = NonNullable<SDKControlGetUsageResponse['rate_limits']>
 type ApiExtraUsage = ApiRateLimits['extra_usage']
+
+export function claudeUsageWithAccount(report: ClaudeUsageReport, account?: AccountInfo): ClaudeUsageReport {
+  if (!account || (account.apiProvider && account.apiProvider !== 'firstParty')) return report
+  const planType = report.planType?.trim() || account.subscriptionType?.trim() || null
+  const organization = account.organization?.trim().toLowerCase()
+  const workspaceKey = organization && !personalClaudePlan(planType) &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(organization)
+    ? createHash('sha256').update(organization).digest('hex')
+    : undefined
+  return { ...report, planType, accountEmail: account.email?.trim() || null, workspaceKey }
+}
 
 export function claudeUsageFromApi(response: SDKControlGetUsageResponse): ClaudeUsageReport | null {
   if (!response.rate_limits_available || !response.rate_limits) return null

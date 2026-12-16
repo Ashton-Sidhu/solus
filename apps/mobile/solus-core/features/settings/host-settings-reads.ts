@@ -29,6 +29,7 @@ export class HostSettingsReads {
   readonly projectConfig: HostQuery<string, ProjectConfig>
   readonly automations: HostQuery<null, Automation[]>
   readonly automation: HostQuery<string, AutomationRead>
+  readonly mcpStartup: HostQuery<null, import('@solus/contracts/agent-auth').McpStartupIssue[]>
   readonly mcpServers: HostQuery<null, Integration[]>
   readonly mcpConnections: HostQuery<null, IntegrationConnection[]>
   readonly mcpPlaceServers: HostQuery<IntegrationPlace, McpPlaceServers>
@@ -49,6 +50,7 @@ export class HostSettingsReads {
     this.projectConfig = query(async ({ api }, path) => (await api.projectConfigLoad(path)) ?? { version: 1 })
     this.automations = query(({ api }) => api.automationList(), 'automation.changed')
     this.automation = query(async ({ api }, automationId) => ({ automation: await api.automationRead(automationId) }))
+    this.mcpStartup = query(({ api }) => api.mcpStartupList(), 'integration.changed')
     this.mcpServers = query(({ api }) => api.integrationList(), 'integration.changed')
     this.mcpConnections = query(({ api }) => api.integrationConnectionList(), 'integration.connectionChanged')
     this.mcpPlaceServers = query<IntegrationPlace, McpPlaceServers>(async ({ api }, place) => {
@@ -68,6 +70,6 @@ export class HostSettingsReads {
   }
 
   private queries(): { forgetHost(hostId: string): void; forgetScope(): void }[] {
-    return [this.updateStatus, this.projectConfig, this.automations, this.automation, this.mcpServers, this.mcpConnections, this.mcpPlaceServers, this.voiceModel, this.vault]
+    return [this.updateStatus, this.projectConfig, this.automations, this.automation, this.mcpStartup, this.mcpServers, this.mcpConnections, this.mcpPlaceServers, this.voiceModel, this.vault]
   }
 }

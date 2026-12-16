@@ -51,6 +51,7 @@
   import PrPanelHeader from "./PrPanelHeader.svelte";
   import PrOverflowMenu from "./PrOverflowMenu.svelte";
   import PrViewTabs from "./PrViewTabs.svelte";
+  import PrArtifactsTab from "./artifacts/PrArtifactsTab.svelte";
   import PrReviewButton from "./PrReviewButton.svelte";
   import { viewerMayApprove } from "@solus/contracts/pull-request-merge";
   import PrApproveAction from "./PrApproveAction.svelte";
@@ -238,7 +239,7 @@
     ? `${reviewDetail.changedFiles} files changed`
     : undefined);
 
-  type ContentTab = "activity" | "map" | "guide" | "lens" | "diff";
+  type ContentTab = "activity" | "map" | "guide" | "lens" | "artifacts" | "diff";
   const sub = $derived(
     pr ? (activeTab ?? pullRequests.view.tab) : "activity",
   );
@@ -456,12 +457,14 @@
   let mountedActivity = $state(untrack(() => sub === "activity"));
   let mountedMap = $state(untrack(() => sub === "map"));
   let mountedLens = $state(untrack(() => sub === "lens"));
+  let mountedArtifacts = $state(untrack(() => sub === "artifacts"));
   $effect(() => {
     if (sub === "lens") mountedLens = true;
     else if (sub === "guide") mountedGuide = true;
     else if (sub === "diff") { if (inlineDiff) mountedDiff = true; }
     else if (sub === "activity") mountedActivity = true;
     else if (sub === "map") mountedMap = true;
+    else if (sub === "artifacts") mountedArtifacts = true;
   });
 
   const inlineDiff = $derived(headless || embedded);
@@ -923,6 +926,22 @@
             sourceTabId={reviewTabId ?? undefined}
             pullRequest={lensPullRequest}
           />
+        </div>
+      </div>
+    {/if}
+    {#if mountedArtifacts && pr}
+      <div class="absolute inset-0 flex flex-col" class:hidden={sub !== "artifacts"}>
+        {#if !headless && !embedded}
+          <div
+            class="mx-auto w-full max-w-[92rem] pt-[clamp(20px,1.8cqi,32px)] pr-8 pl-14 2xl:max-w-[104rem]"
+          >
+            {@render detailMasthead()}
+          </div>
+        {/if}
+        <div class="min-h-0 flex-1">
+          {#key indexedPullRequest}
+            <PrArtifactsTab pullRequest={indexedPullRequest} active={sub === "artifacts"} />
+          {/key}
         </div>
       </div>
     {/if}

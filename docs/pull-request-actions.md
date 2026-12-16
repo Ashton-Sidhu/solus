@@ -35,6 +35,16 @@ Open **More pull request actions**. If **Regenerate review guide** shows **Outda
 
 On a phone or tablet, open **Guide** and select **Rewrite guide**.
 
+## Read and publish artifacts
+
+An artifact is a Markdown or HTML page that GitHub shows on a pull request as evidence for reviewers. Open a pull request and select **Artifacts**. The tab shows the artifacts of every author, and it opens the newest one. On desktop and web, each artifact is a pill at the top: select one to read it, and hold the pointer on it to see its format, its author, the time of its last update, and its commit. On a phone or tablet, the tab is a list, and a tap opens an artifact. Solus shows an HTML artifact with no network access, as GitHub does.
+
+**Outdated** (a warning mark on the pill on desktop and web) means the artifact describes an older commit than the head commit of the pull request. Ask the agent to publish it again, or publish the work again.
+
+To publish a work, open the work, open **More actions**, and select **Publish to pull request…**. On a phone or tablet, use **Publish to pull request** on the work in the session. Choose one of the pull requests that are linked to the session of the work, give the artifact a name, and select **Publish**. To publish the same name again adds a version. A slide deck cannot be an artifact.
+
+Everyone who can read the pull request can read its artifacts. You can delete only your own artifacts, and GitHub cannot restore a deleted artifact. Artifacts are a public preview on github.com: if GitHub does not offer them for the repository, Solus shows GitHub's answer.
+
 ## Merge queue
 
 When the base branch requires a queue, select **Add to merge queue** as soon as the pull request is ready. GitHub chooses the merge method. If requirements are pending and the repository permits auto-merge, you can turn on auto-merge while you wait.

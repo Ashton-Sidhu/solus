@@ -17,7 +17,7 @@
   import { Switch } from "../ui/switch";
   import * as Select from "../ui/select";
   import InterruptCard from "./InterruptCard.svelte";
-  import { canSubmitSecrets, SECRET_PLACEHOLDER, secretAnswer, secretPrivacyNote, secretRequestLink, secretRequestPrompts, type SecretAnswerValue, type SecretField } from "@solus/contracts/secret-request";
+  import { canSubmitSecrets, SECRET_PLACEHOLDER, secretAnswer, secretFieldLabel, secretPrivacyNote, secretRequestLink, secretRequestPrompts, type SecretAnswerValue, type SecretField } from "@solus/contracts/secret-request";
   import { vaultStore } from "../../contexts/vault/vault.store.svelte";
   import { ALWAYS_ALLOW_AGENTS_HINT, applySuggestedItems, chosenFieldName, defaultSaveAs, saveNameProblem } from "@solus/client-core/secret-vault";
 
@@ -38,13 +38,13 @@
   const vaultItems = $derived(serverId ? vaultStore.items(serverId) : []);
   const TYPED = "typed";
 
-  let fields = $state<SecretField[]>(untrack(() => prompts.map(() => ({ value: "", isDeclined: false }))));
+  let fields = $state<SecretField[]>(untrack(() => prompts.map(({ optional }) => ({ value: "", isDeclined: false, optional }))));
   let revealed = $state<boolean[]>(untrack(() => prompts.map(() => false)));
   const failedFavicons = new SvelteSet<string>();
   let isSending = $state(false);
   let responded = $state(false);
   const closed = $derived(responded || !!request.expired);
-  const isReady = $derived(canSubmitSecrets(fields) && fields.every((field) => !field.saveAs || field.item || field.isDeclined || !saveNameProblem(vaultItems, field.saveAs.name)));
+  const isReady = $derived(canSubmitSecrets(fields) && fields.every((field) => !saveNameProblem(vaultItems, field)));
 
   onMount(() => {
     const id = untrack(() => serverId);
@@ -130,7 +130,7 @@
         {/if}
         <div class="flex min-w-0 flex-col gap-2">
           <div class="flex min-w-0 flex-col gap-0.5">
-            <label for={inputId} class="text-[0.9375rem] leading-normal font-medium text-(--solus-text-primary)">{prompt.name}</label>
+            <label for={inputId} class="text-[0.9375rem] leading-normal font-medium text-(--solus-text-primary)">{secretFieldLabel(prompt)}</label>
             <p class="m-0 text-sm leading-[1.3125rem] text-(--solus-text-secondary) wrap-anywhere">{prompt.reason}</p>
             {#if link}
               {@const icon = webLinkIcon(link.href)}
@@ -221,7 +221,7 @@
               </div>
             {/if}
             {#if !field.item}
-              {@const problem = field.saveAs ? saveNameProblem(vaultItems, field.saveAs.name) : null}
+              {@const problem = saveNameProblem(vaultItems, field)}
               <div class="flex min-w-0 flex-col" class:interrupt-field={prompt.vault}>
                 <div class="interrupt-bar">
                   <div class="min-w-0 flex-1">

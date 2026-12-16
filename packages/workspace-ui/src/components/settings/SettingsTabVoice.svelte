@@ -84,6 +84,19 @@
   }
 </script>
 
+<SettingsSection {...settingsDefinitions["voice.section-microphone"]}>
+  <SettingsRow {...settingsDefinitions["voice.raw-audio"]}>
+    {#snippet control()}
+      <Switch
+        checked={settings.rawAudio}
+        onCheckedChange={(enabled) => settings.setDevice("rawAudio", enabled)}
+        size="default"
+        aria-label="Raw audio"
+      />
+    {/snippet}
+  </SettingsRow>
+</SettingsSection>
+
 {#if capabilities === undefined}
   <div class="py-10 text-center text-workspace-chrome text-(--solus-text-tertiary)" role="status">
     Checking voice support…

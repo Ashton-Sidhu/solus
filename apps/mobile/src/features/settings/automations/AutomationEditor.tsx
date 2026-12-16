@@ -1,3 +1,4 @@
+import { AutomationTarget } from "./AutomationTarget";
 import { useHostDisplay } from "../../../lib/use-host-display";
 import {
   WeeklyScheduleFields,
@@ -52,6 +53,11 @@ export function TaskEditor({
     selectedFolders.find((folder) => folder.hostId === id)?.folderPath ??
     folderChoices.choicesOf(id)[0]?.folder.path ??
     "";
+  const [targetSessionId, setTargetSessionId] = useState(task?.action.targetSessionId ?? "");
+  const [delivery, setDelivery] = useState<"queue" | "steer">(task?.action.delivery ?? "queue");
+  const supportsTargets = useListened(solus.connections.changes, () =>
+    solus.connections.existing(host)?.facts.value("capabilities")?.automationTargets === true,
+  );
   const [gateScript, setGateScript] = useState(task?.action.gateScript ?? "");
   const [gateTimeout, setGateTimeout] = useState(String(task?.action.gateTimeoutSeconds ?? 60));
   const [cwd, setCwd] = useState(task?.action.cwd ?? initialCwd ?? defaultCwd(host));
@@ -171,7 +177,8 @@ export function TaskEditor({
     run(async () => {
       const api = solus.connections.connection(host)?.api;
       if (!canSave || !api) throw new Error("Reconnect to the environment to save.");
-      if (!title.trim() || !prompt.trim() || !cwd)
+      if (targetSessionId && !supportsTargets) throw new Error("Update this host to target a session.");
+      if (!title.trim() || !prompt.trim() || (!cwd && !targetSessionId))
         throw new Error("Enter a name, prompt and project.");
       const trigger = editedTrigger(
         mode,
@@ -187,8 +194,10 @@ export function TaskEditor({
         modelId: model || null,
         reasoningEffort,
         fastMode,
-        cwd,
-        useWorktree: worktree,
+        cwd: cwd || "~",
+        targetSessionId: targetSessionId || null,
+        ...(targetSessionId && { delivery }),
+        useWorktree: !targetSessionId && worktree,
       };
       if (task) {
         if (
@@ -241,11 +250,26 @@ export function TaskEditor({
             if (chosen) {
               change(setHost)(chosen.hostId);
               setCwd(defaultCwd(id));
+              setTargetSessionId("");
+              setDelivery("queue");
             }
           },
         }}
         name={{ value: title, onChange: change(setTitle), disabled: busy }}
-        project={{
+        target={(supportsTargets || targetSessionId) ? (
+          <AutomationTarget
+            hostId={host}
+            organizationId={task?.organizationId}
+            targetSessionId={targetSessionId}
+            delivery={delivery}
+            disabled={!canEditGate || !supportsTargets}
+            onChange={(id, mode) => {
+              change(setTargetSessionId)(id);
+              setDelivery(mode);
+            }}
+          />
+        ) : null}
+        project={targetSessionId ? null : {
           value: isChat(cwd) ? "Chat" : folders.find((choice) => choice.folder.path === cwd)?.folder.folderName ?? cwd,
           actions: folders.map((choice) => ({
             id: choice.folder.path,
@@ -253,7 +277,7 @@ export function TaskEditor({
           })),
           onSelect: change(setCwd),
         }}
-        model={{
+        model={targetSessionId ? null : {
           value: modelItems.find((m) => m.id === model)?.label ?? model,
           onPress: () => {
             automationModelDrafts.open(route.key, {
@@ -313,11 +337,13 @@ export function TaskEditor({
       />
       <SettingsSection>
         <SettingsSwitchRow label="Enabled" value={enabled} onValueChange={change(setEnabled)} />
-        <SettingsSwitchRow
-          label="Run in a new worktree"
-          value={worktree}
-          onValueChange={change(setWorktree)}
-        />
+        {!targetSessionId && (
+          <SettingsSwitchRow
+            label="Run in a new worktree"
+            value={worktree}
+            onValueChange={change(setWorktree)}
+          />
+        )}
       </SettingsSection>
       <SettingsSection title="Schedule">
         <View className="px-4 py-3">
@@ -392,7 +418,7 @@ export function TaskEditor({
       <Button
         label={busy ? "Saving…" : task ? "Save changes" : "Create scheduled task"}
         disabled={
-          !canSave || busy || voiceInput.blocksSubmission || !title.trim() || !prompt.trim() || !cwd
+          !canSave || busy || voiceInput.blocksSubmission || !title.trim() || !prompt.trim() || (!cwd && !targetSessionId)
         }
         onPress={() => void save()}
       />

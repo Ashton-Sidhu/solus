@@ -1,3 +1,6 @@
+import { settingsDefinitions } from "@solus/client-core/settings-definitions";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { rawAudioPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { useHostDisplay } from "../../lib/use-host-display";
 import {
   useCallback,
@@ -139,6 +142,7 @@ export function InstructionSettings() {
 }
 
 export function SolusVoice() {
+  const rawAudio = useDevicePreference(solus.devicePreferences, rawAudioPreference) ?? false;
   const rows = useListened(hostRows.changes, hostRows.rows);
   const navigation=useNavigation();
   const { voiceDictionary } = useListened(
@@ -147,6 +151,14 @@ export function SolusVoice() {
   );
   return (
     <SettingsPage title="Voice">
+      <SettingsSection title={settingsDefinitions["voice.section-microphone"].label}>
+        <SettingsSwitchRow
+          label={settingsDefinitions["voice.raw-audio"].label}
+          subtitle={settingsDefinitions["voice.raw-audio"].description}
+          value={rawAudio}
+          onValueChange={(value) => solus.devicePreferences.set(rawAudioPreference, value)}
+        />
+      </SettingsSection>
       <TextSetting
         label="Dictation dictionary"
         hint="Enter one term per line. For alternate spellings, use Term = phrase | another phrase. Desktop and web dictation use this dictionary."

@@ -1,4 +1,4 @@
-import { MODEL_PROFILES, providerModelsFor, type AgentId, type AgentMetadata, type ModelProfile } from './types'
+import { SESSION_AGENT_IDS, builtInModelFor, providerModelsFor, type AgentId, type AgentMetadata, type ModelProfile } from './types'
 import { modelProfileForAgent } from './provider-instance-models'
 import type { ModelOptions, PersonalSettings } from './settings'
 
@@ -13,9 +13,14 @@ export function defaultModelAgents(agents: readonly AgentMetadata[]): AgentMetad
     ?? { id, label, ...providerModelsFor(id), available: true })
 }
 
-export function providerDefaultModel(provider: AgentId, savedModel?: string, profiles = MODEL_PROFILES[provider] ?? {}): string | null {
-  if (savedModel && profiles[savedModel]) return savedModel
-  return Object.entries(profiles).find(([, profile]) => profile.isDefault)?.[0] ?? null
+export function availableSessionProvider(preferred: AgentId, agents: readonly Pick<AgentMetadata, 'id' | 'available'>[]): AgentId | undefined {
+  const available = (provider: AgentId) => agents.some((agent) => agent.id === provider && agent.available)
+  return available(preferred) ? preferred : SESSION_AGENT_IDS.find(available)
+}
+
+export function providerDefaultModel(provider: AgentId, savedModel?: string, defaultModel?: string): string | null {
+  if (savedModel && savedModel !== 'auto') return savedModel
+  return (defaultModel ?? builtInModelFor(provider)) || null
 }
 
 export interface SessionModelSelection extends Pick<ModelOptions, 'reasoningEffort' | 'fastMode'> {

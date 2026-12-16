@@ -10,7 +10,7 @@ export function agentDeviceSettingsOf(settings: SettingsContext): AgentDeviceSet
 
 export function applyAgentDeviceSettings(settings: SettingsContext, patch: AgentDeviceSettingsPatch): boolean {
   if (patch.keybindings && Object.keys(patch.keybindings).some((id) => !(id in KEYBINDINGS))) return false
-  for (const key of ['voiceModeEnabled', 'autoSendVoiceTranscripts', 'vadSilenceMs', 'defaultEditor', 'fallbackTerminal', 'fontSmoothing'] as const) {
+  for (const key of ['voiceModeEnabled', 'rawAudio', 'autoSendVoiceTranscripts', 'vadSilenceMs', 'defaultEditor', 'fallbackTerminal', 'fontSmoothing'] as const) {
     const value = patch[key]
     if (value !== undefined) settings.setDevice(key, value)
   }

@@ -1,6 +1,7 @@
 import type { DotMarkName } from '@solus/client-core/dot-marks'
-import { isGlyphStatus, sidebarStatusFor, type GlyphStatus } from './sidebar-rows'
-import type { SidebarRowMark, SidebarSession } from './sidebar-rows'
+import { urgentGroupStatus, type SessionGroupStatus } from '@solus/client-core/session-groups'
+import { isGlyphStatus, sidebarStatusFor } from './sidebar-rows'
+import type { SidebarSession, SidebarStatus } from './sidebar-rows'
 import type { AttentionState } from '../../../lib/sessionUtils'
 
 export function nestedRowParents(
@@ -69,40 +70,53 @@ export function groupActivityLabel(mark: DotMarkName): string {
   return 'Working'
 }
 
-export type NestedStateMark =
-  | { kind: 'glyph'; status: GlyphStatus }
-  | { kind: 'dot'; mark: DotMarkName }
+type GroupChild = { attention: AttentionState; unread: boolean }
 
-const GLYPH_ORDER: GlyphStatus[] = ['error', 'approval', 'question', 'plan', 'limit']
-
-export function nestedStateMarks(sessions: readonly { attention: AttentionState }[]): NestedStateMark[] {
-  const glyphs = new Set<GlyphStatus>()
-  let running = false
-  let starting = false
-  for (const session of sessions) {
-    const status = sidebarStatusFor(session.attention)
-    if (isGlyphStatus(status)) glyphs.add(status)
-    if (status === 'running') running = true
-    if (status === 'starting') starting = true
-  }
-  const marks: NestedStateMark[] = GLYPH_ORDER.filter((status) => glyphs.has(status)).map((status) => ({ kind: 'glyph', status }))
-  if (running) marks.push({ kind: 'dot', mark: 'working' })
-  else if (starting) marks.push({ kind: 'dot', mark: 'starting' })
-  return marks
+function groupStatus(status: SidebarStatus, unread: boolean, woke = false): SessionGroupStatus | null {
+  if (isGlyphStatus(status)) return status
+  if (status === 'running' || status === 'starting' || status === 'background') return status
+  if (woke) return 'woke'
+  return unread ? 'finished' : null
 }
 
-const ASKS_PERSON: GlyphStatus[] = ['approval', 'question', 'plan']
-
-export function nestedRequestMark(
-  rowMark: SidebarRowMark | null,
-  nestedMarks: readonly NestedStateMark[],
-): { kind: 'glyph'; status: GlyphStatus } | null {
-  if (rowMark?.kind === 'glyph' && (rowMark.status === 'error' || ASKS_PERSON.includes(rowMark.status))) return null
-  for (const mark of nestedMarks) {
-    if (mark.kind === 'glyph' && ASKS_PERSON.includes(mark.status)) return mark
+export function childGroupStatus(children: readonly GroupChild[]): SessionGroupStatus | null {
+  let status: SessionGroupStatus | null = null
+  for (const child of children) {
+    status = urgentGroupStatus(status, groupStatus(sidebarStatusFor(child.attention), child.unread))
   }
-  return null
+  return status
 }
+
+export function hiddenGroupStatus(
+  rows: readonly SidebarSession[],
+  children: (row: SidebarSession) => readonly GroupChild[],
+  revealedId?: string | null,
+  start = 0,
+): SessionGroupStatus | null {
+  let status: SessionGroupStatus | null = null
+  for (let index = start; index < rows.length; index++) {
+    const row = rows[index]
+    if (row.id === revealedId) continue
+    status = urgentGroupStatus(status, groupStatus(row.status, row.unread, row.woke))
+    status = urgentGroupStatus(status, childGroupStatus(children(row)))
+    if (status === 'question') break
+  }
+  return status
+}
+
+export const GROUP_STATUS_LABEL = {
+  approval: 'Approval needed',
+  question: 'Input needed',
+  plan: 'Plan ready',
+  action: 'Needs you',
+  error: 'Failed',
+  limit: 'Rate limited',
+  woke: 'Woke',
+  finished: 'Finished',
+  starting: 'Starting',
+  running: 'Working',
+  background: 'Background work',
+} satisfies Record<SessionGroupStatus, string>
 
 export function revealSessionGroup(group: HTMLElement, smooth: boolean): void {
   const parent = group.parentElement

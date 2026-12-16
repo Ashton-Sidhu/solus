@@ -16,7 +16,8 @@ import { join } from 'node:path'
 import type { ModelInfo, Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { ClaudeAgent, claudeConfigDir, type ClaudeSeat } from './claude-agent'
 import { reportedModelEffort, unlistedClaudeModelProfiles } from './claude-models'
-import type { TurnSeat } from '../../seats/seat-manager'
+import { HOST_LOGIN_SEAT } from '@solus/contracts/seats'
+import { seatKey, type TurnSeat } from '../../seats/seat-manager'
 import { TurnInputChannel } from './claude-turn-input'
 import { bindRunTools } from '../tools/agent-tool-endpoint'
 import { enabledAgentTools, type AgentTool } from '../tools/agent-tool'
@@ -159,6 +160,12 @@ export function claudeSeatForRun(seat?: TurnSeat | null, runtime?: ProviderRunti
 }
 
 const SOLUS_TOOL_TIMEOUT_MS = 65 * 60 * 1000
+
+function canDefaultToClaudeChrome(request: AgentRunRequest): boolean {
+  if (request.persistence !== 'session' || request.bare || request.operation || request.providerRuntime?.launch.user) return false
+  if (request.conversation && request.conversation.kind !== 'start') return false
+  return enabledAgentTools(request.tools.filter(tool => tool.name === 'browser_status')).length > 0
+}
 
 export function claudeAllowedTools(tools: AgentTool[]): string[] {
   return enabledAgentTools(tools).filter((agentTool) => !agentTool.requiresApproval).map((agentTool) => `mcp__solus__${agentTool.name}`)
@@ -343,6 +350,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
         mcpServers,
         allowedTools: claudeAllowedTools(request.tools),
         mcpAppTools: claudeMcpAppTools(request.tools),
+        defaultToClaudeChrome: canDefaultToClaudeChrome(request),
         systemPromptAppend: [
           request.systemPrompt,
           runtimeInstructions(
@@ -370,6 +378,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
         abortController,
         onMcpApp: request.persistence === 'session' ? claudeAppSaver(() => handle.sessionId) : undefined,
         cliSkip: request.cliSkip,
+        startupOwner: seatKey(request.seat?.seat ?? HOST_LOGIN_SEAT),
         reportStartupPhase: sessionState?.reportStartupPhase,
         onTurnComplete: checkpointTarget
           ? (facts) => endTurnCheckpoint(checkpointTarget, { ...facts, traceId: sessionState?.turnTraceId })
@@ -453,10 +462,10 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
 
   async steerSession(
     sessionId: string,
-    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'>,
+    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'> & { requireReady?: boolean },
   ): Promise<RunHandle | null> {
     const handle = this.activeRuns.get(sessionId)
-    if (!handle) return null
+    if (!handle || (options.requireReady && (handle.abortController.signal.aborted || !handle.input.waitingForInput))) return null
     const accepted = handle.input.push({
       ...buildUserMessage(options.prompt, options.imageAttachments),
       priority: 'next',

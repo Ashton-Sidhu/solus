@@ -12,18 +12,21 @@ import { ClaudeTurnNormalizer, isAbortSeamResult } from './claude-event-normaliz
 import { resumeCompactionDialog } from './claude-resume-compaction'
 import { TurnInputChannel } from './claude-turn-input'
 import { resolveClaudeToolSearchOverride } from './claude-tool-search'
+import { shouldEnableClaudeChrome } from './claude-chrome'
+import { mcpStartup } from '../../../integrations/mcp-startup'
 import { claudeRunSkip } from './claude-cli-skip'
 import type { RunCliSkip } from '../../../integrations/cli-skips'
 import { createLogger } from '../../../logger'
+import { trackAgentProcess } from '../../../host/agent-memory'
 import { realPathOf } from '../../../paths'
 import { resolveHomePath } from '../../../platform/paths'
 import { endTreeAfterExit } from '../../../platform/process-tree'
 import { agentExecutables, findOnPath, getCliPath, launchedProcess, startableCommand, warmCliPath, type ProcessUser } from '../../../cli-env'
 import { solusPluginsDir } from '../plugins'
-import { claudeUsageFromApi, parseClaudeUsageReport } from './claude-usage'
+import { claudeUsageFromApi, claudeUsageWithAccount, parseClaudeUsageReport } from './claude-usage'
 import { gatewayDiscoveryWaitMs } from './claude-models'
 import { toContextBreakdown } from './claude-context-usage'
-import type { ClaudeUsageReport, ClaudeUsageWindows } from './claude-usage'
+import type { ClaudeUsageReport } from './claude-usage'
 import type { AgentSlashCommand, ContextUsage, NormalizedEvent, PermissionMode, ReasoningEffort } from '@solus/contracts/types'
 import type { ResultEvent } from '@solus/contracts/claude-types'
 import { isScheduleTaskId, ScheduledWakes } from './scheduled-wakes'
@@ -184,7 +187,7 @@ export function claudeConfigDir(seat?: ClaudeSeat): string {
   return env.CLAUDE_CONFIG_DIR?.trim() || join(env.HOME ?? homedir(), '.claude')
 }
 
-export function claudeLaunch(seat?: ClaudeSeat, stopSignal?: AbortSignal): Pick<Options, 'env' | 'spawnClaudeCodeProcess'> {
+export function claudeLaunch(seat?: ClaudeSeat, stopSignal?: AbortSignal, session?: Pick<ClaudeRunOptions, 'persistSession' | 'solusSessionId'>): Pick<Options, 'env' | 'spawnClaudeCodeProcess'> {
   const launch: Pick<Options, 'env' | 'spawnClaudeCodeProcess'> = { env: claudeEnv(seat) }
   const user = seat?.user
   const ownsGroup = !!stopSignal && process.platform !== 'win32'
@@ -192,6 +195,7 @@ export function claudeLaunch(seat?: ClaudeSeat, stopSignal?: AbortSignal): Pick<
     launch.spawnClaudeCodeProcess = (options) => {
       const run = launchedProcess({ env: options.env, user }, options.command, [...options.args, ...(seat?.launchArgs ?? [])])
       const child = spawn(run.file, run.args, { cwd: resolveHomePath(options.cwd ?? homedir()), env: run.env, signal: options.signal, stdio: ['pipe', 'pipe', 'pipe'], detached: ownsGroup })
+      trackAgentProcess(child, 'claude-code', session?.persistSession === false ? undefined : session?.solusSessionId)
       child.stderr.setEncoding('utf8')
       child.stderr.on('data', (chunk: string) => {
         const text = chunk.trim()
@@ -232,6 +236,7 @@ export interface ClaudeRunOptions {
   additionalDirectories?: string[]
   allowedTools?: string[]
   mcpAppTools?: ReadonlySet<string>
+  defaultToClaudeChrome?: boolean
   mcpServers?: Options['mcpServers']
   systemPromptAppend?: string
   maxTurns?: number
@@ -247,6 +252,7 @@ export interface ClaudeRunOptions {
   resumeSessionAt?: string
   seat?: ClaudeSeat
   onMcpApp?: (app: ClaudeMcpApp) => Promise<void>
+  startupOwner?: string
   cliSkip?: RunCliSkip
 }
 
@@ -269,11 +275,11 @@ const autoAllow: CanUseTool = async (_toolName, input) => ({ behavior: 'allow', 
 
 
 
-async function accountEmailOf(usageQuery: Query): Promise<string | null> {
+async function usageIdentity(usageQuery: Query) {
   try {
-    return (await usageQuery.accountInfo()).email?.trim() || null
+    return await usageQuery.accountInfo()
   } catch {
-    return null
+    return undefined
   }
 }
 
@@ -343,7 +349,7 @@ export class ClaudeAgent {
           }],
         }],
       },
-      ...claudeLaunch(opts.seat, abortController.signal),
+      ...claudeLaunch(opts.seat, abortController.signal, opts),
       env: { ...claudeEnv(opts.seat), [RUNNING_SERVER_SESSION_ENV]: opts.solusSessionId ?? '', [RUNNING_SERVER_PROVIDER_ENV]: 'claude-code' },
     }
     if (opts.seat?.idleCompaction) {
@@ -364,6 +370,8 @@ export class ClaudeAgent {
     if (opts.seat?.autoCompactWindow) flagSettings = { ...flagSettings, autoCompactWindow: opts.seat.autoCompactWindow }
     if (opts.seat?.autoMemoryOff) flagSettings = { ...flagSettings, autoMemoryEnabled: false }
     const cliSkip = claudeRunSkip(opts)
+    const servers = !opts.bare && opts.startupOwner ? mcpStartup.run(opts.startupOwner, 'claude-code', cwd) : null
+    for (const serverName of servers?.disabled() ?? []) cliSkip.denied.push({ serverName })
     if (cliSkip.denied.length) flagSettings = { ...flagSettings, deniedMcpServers: cliSkip.denied }
 
     if (opts.sessionId) {
@@ -402,7 +410,13 @@ export class ClaudeAgent {
         const configuredBinary = opts.seat?.binaryPath
         const executable = configuredBinary && (configuredBinary !== 'claude' || opts.seat?.user)
           ? configuredBinary : await resolveClaudeExecutable()
-        const toolSearch = opts.bare ? undefined : await resolveClaudeToolSearchOverride(cwd, configDirectory, claudeOptions.env)
+        const env = claudeOptions.env
+        const [toolSearch, enableChrome] = await Promise.all([
+          opts.bare ? undefined : resolveClaudeToolSearchOverride(cwd, configDirectory, env),
+          opts.defaultToClaudeChrome && !opts.seat?.user && env
+            && shouldEnableClaudeChrome(cwd, env, opts.seat?.launchArgs ?? []),
+        ])
+        if (enableChrome && env) env.CLAUDE_CODE_ENABLE_CFC = '1'
         abortController.signal.throwIfAborted()
         if (toolSearch) flagSettings = { ...flagSettings, env: { ENABLE_TOOL_SEARCH: toolSearch } }
         const { query } = await import('@anthropic-ai/claude-agent-sdk')
@@ -414,6 +428,12 @@ export class ClaudeAgent {
         cliSkip.report()
         const appCapture = opts.onMcpApp ? new ClaudeAppCapture(cquery, opts.onMcpApp) : null
 
+        let pendingServers: Set<string> | undefined
+        const reportServer = (name: string, status: string) => {
+          if (name === 'solus') return
+          if (status === 'connected') servers?.report(name, 'ready')
+          else if (status === 'failed' || status === 'needs-auth') servers?.report(name, status)
+        }
         let startup: 'starting' | 'connecting' | 'done' = 'starting'
         for await (const msg of claudeMessagesWithForkPoll(cquery, forks)) {
           if (!msg) {
@@ -434,6 +454,20 @@ export class ClaudeAgent {
           const initMessage = initMessageSchema.safeParse(msg)
           if (initMessage.success) {
             state.sessionId = initMessage.data.session_id
+            if (servers && msg.type === 'system' && msg.subtype === 'init') {
+              for (const { name, status } of msg.mcp_servers ?? []) {
+                if (status === 'pending') (pendingServers ??= new Set()).add(name)
+                else reportServer(name, status)
+              }
+            }
+          }
+
+          if (pendingServers && (msg.type === 'assistant' || msg.type === 'result')) {
+            const pending = pendingServers
+            pendingServers = undefined
+            void cquery.mcpServerStatus().then(rows => {
+              for (const row of rows) if (pending.has(row.name)) reportServer(row.name, row.status)
+            }).catch(() => {})
           }
 
           logRawClaudeEvent(state.sessionId, msg)
@@ -613,8 +647,7 @@ export class ClaudeAgent {
     } catch (error) {
       log.warn('claude_usage_api_failed', { error: error instanceof Error ? error.message : String(error) })
     }
-    const windows = await this.readUsageFromSlashCommand(executable, seat)
-    return windows && { ...windows, planType: null }
+    return this.readUsageFromSlashCommand(executable, seat)
   }
 
   private async readUsageFromApi(executable: string, seat?: ClaudeSeat): Promise<ClaudeUsageReport | null> {
@@ -634,22 +667,23 @@ export class ClaudeAgent {
       if (typeof usageQuery.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET !== 'function') {
         throw new Error('usage API not available in this Claude Agent SDK')
       }
-      const [response, accountEmail] = await Promise.all([
+      const [response, identity] = await Promise.all([
         usageQuery.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
-        accountEmailOf(usageQuery),
+        usageIdentity(usageQuery),
       ])
       const report = claudeUsageFromApi(response)
-      return report && { ...report, accountEmail }
+      return report && claudeUsageWithAccount(report, identity)
     } finally {
       abortController.abort()
       await drain.catch(() => {})
     }
   }
 
-  private async readUsageFromSlashCommand(executable: string, seat?: ClaudeSeat): Promise<ClaudeUsageWindows | null> {
+  private async readUsageFromSlashCommand(executable: string, seat?: ClaudeSeat): Promise<ClaudeUsageReport | null> {
     const abortController = new AbortController()
     const { query } = await import('@anthropic-ai/claude-agent-sdk')
     const usageQuery = query({ prompt: '/usage', options: usageQueryOptions(executable, seat, abortController) })
+    const identity = usageIdentity(usageQuery)
     try {
       for await (const message of usageQuery) {
         if (message.type !== 'result') continue
@@ -662,10 +696,9 @@ export class ClaudeAgent {
           log.warn('usage_report_partially_parsed', {
             hasFiveHour: !!windows?.fiveHour,
             hasWeekly: !!windows?.weekly,
-            report: message.result,
           })
         }
-        return windows
+        return windows && claudeUsageWithAccount({ ...windows, planType: null }, await identity)
       }
       return null
     } finally {

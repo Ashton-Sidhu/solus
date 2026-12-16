@@ -8,6 +8,7 @@ import { worktreeProjectRoot, type PinnedSession, type SessionPlace, type Sessio
 export type ThreadListV2Status =
   | "approval"
   | "input"
+  | "action"
   | "working"
   | "waiting"
   | "failed"
@@ -22,13 +23,12 @@ export function resolveThreadListV2Status(
   record: Pick<SessionRecord, "status" | "hasPendingQuestion">,
   liveStatus: SessionStatus | undefined,
   hasPendingQuestion = liveStatus === undefined && record.hasPendingQuestion === true,
+  needsUserAction = false,
 ): ThreadListV2Status {
-  if (hasPendingQuestion && liveStatus !== "awaiting_plan") return "input";
+  if (liveStatus === "awaiting_plan") return "approval";
+  if (hasPendingQuestion || liveStatus === "awaiting_input") return "input";
+  if (needsUserAction) return "action";
   switch (liveStatus) {
-    case "awaiting_plan":
-      return "approval";
-    case "awaiting_input":
-      return "input";
     case "connecting":
     case "running":
       return "working";

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import {
+    AlarmClockOff,
     CalendarClock as CalendarClockIcon,
     Clock as ClockIcon,
     Moon as MoonIcon,
@@ -30,9 +31,10 @@
     customTime?: boolean;
     limitResetsAt?: number;
     onConfirm: (until: number, note: string) => void;
+    onDismissReminder?: () => void;
     onClose: () => void;
   }
-  let { taskTitle, anchor, customTime = false, limitResetsAt, onConfirm, onClose }: Props = $props();
+  let { taskTitle, anchor, customTime = false, limitResetsAt, onConfirm, onDismissReminder, onClose }: Props = $props();
 
   const openedAt = Date.now();
   const limitResetUntil = $derived(limitResetSnoozeUntil(limitResetsAt, openedAt));
@@ -139,6 +141,13 @@
       />
     </div>
     <div bind:this={rowsEl} class="p-1.5" onkeydown={onRowsKeydown} role="none">
+      {#if onDismissReminder}
+        <button type="button" class={cn(menuRowVariants(), "w-full")} onclick={onDismissReminder}>
+          <AlarmClockOff size={13} class="shrink-0 text-(--solus-status-unread)" />
+          <span class="min-w-0 flex-1 truncate text-left">Dismiss reminder</span>
+        </button>
+        <div class="my-1 h-px bg-(--solus-menu-hairline)"></div>
+      {/if}
       {#if limitResetUntil}
         <button
           type="button"

@@ -34,6 +34,7 @@
     onRun?: (next: RunConfig) => void;
     selection?: PickerSelection;
     onAttachFile: () => void;
+    onTakePhoto: () => void;
     onScreenshot?: (() => void) | null;
     trailingActions?: Snippet;
     chatSourceId?: string | null;
@@ -51,6 +52,7 @@
     onRun,
     selection = $bindable(),
     onAttachFile,
+    onTakePhoto,
     onScreenshot,
     trailingActions,
     chatSourceId = null,
@@ -143,6 +145,7 @@
 >
   <ComposerAddMenu
     {onAttachFile}
+    onTakePhoto={typeof navigator.mediaDevices?.getUserMedia === "function" ? onTakePhoto : null}
     onAttachFolder={canPickFolder && !suggestsOnly ? attachFolder : null}
     onScreenshot={suggestsOnly ? null : onScreenshot}
     onAddProject={chatSourceId && !suggestsOnly && (hosts.get(chatHostId)?.me.may("host.projects.read") ?? true) ? addProject : null}

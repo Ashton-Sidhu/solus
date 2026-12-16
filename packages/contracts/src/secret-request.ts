@@ -3,6 +3,7 @@ import type { QuestionRequest } from './types'
 import { vaultFieldNameSchema, vaultItemNameSchema } from './vault-items'
 
 export interface SecretRequestPrompt {
+  optional?: boolean
   name: string
   reason: string
   delivery: 'ref' | 'file' | 'app'
@@ -16,6 +17,7 @@ export interface SecretRequestPrompt {
 }
 
 export interface SecretField {
+  optional?: boolean
   value: string
   isDeclined: boolean
   /** The vault item chosen in place of a typed value, and the field of it; no field means its secret part. */
@@ -28,11 +30,17 @@ export interface SecretField {
  * host also saves to the vault. Only the machine owner may name or save an item.
  */
 export const secretAnswerValueSchema = z.union([
-  z.string().min(1),
+  z.string().min(1).transform((value) => ({ value })),
+  z.object({ skip: z.literal(true) }).strict(),
   z.object({ itemId: z.string().min(1).max(64), field: vaultFieldNameSchema.optional() }).strict(),
   z.object({ value: z.string().min(1), saveAs: z.object({ name: vaultItemNameSchema, alwaysAllowAgents: z.boolean() }).strict() }).strict(),
 ])
-export type SecretAnswerValue = z.infer<typeof secretAnswerValueSchema>
+export type SecretAnswerValue = z.input<typeof secretAnswerValueSchema>
+export type ParsedSecretAnswer = z.output<typeof secretAnswerValueSchema>
+
+export function secretFieldLabel(prompt: SecretRequestPrompt): string {
+  return prompt.optional ? `${prompt.name} (optional)` : prompt.name
+}
 
 export function isSecretRequest(request: QuestionRequest): boolean {
   return request.kind === 'secret'
@@ -48,6 +56,7 @@ export function secretRequestPrompts(request: Pick<QuestionRequest, 'questions' 
       delivery: question.secretDelivery === 'file' || question.secretDelivery === 'app' ? question.secretDelivery : 'ref',
       vault: question.secretVault === true,
     }
+    if (question.secretOptional === true) prompt.optional = true
     if (question.secretUrl) prompt.url = question.secretUrl
     if (question.secretItem) prompt.item = question.secretItem
     if (question.secretApp) prompt.app = question.secretApp
@@ -105,19 +114,20 @@ export function canSubmitSecret(value: string): boolean {
 }
 
 function isFieldReady(field: SecretField): boolean {
-  if (field.isDeclined || field.item) return true
+  if (field.isDeclined || field.item || (field.optional && !field.value)) return true
   if (field.saveAs && !field.saveAs.name.trim()) return false
   return canSubmitSecret(field.value)
 }
 
-export function canSubmitSecrets(fields: SecretField[]): boolean {
-  return fields.length > 0 && fields.every(isFieldReady)
+export function canSubmitSecrets(fields: readonly SecretField[]): boolean {
+  return fields.every(isFieldReady) && fields.some((field) => !field.isDeclined && (field.item || canSubmitSecret(field.value)))
 }
 
 export function secretAnswer(fields: SecretField[]): (SecretAnswerValue | null)[] {
   return fields.map((field): SecretAnswerValue | null => {
     if (field.isDeclined) return null
     if (field.item) return field.item.field ? { itemId: field.item.id, field: field.item.field } : { itemId: field.item.id }
+    if (field.optional && !field.value) return { skip: true }
     if (field.saveAs) return { value: field.value, saveAs: { name: field.saveAs.name.trim(), alwaysAllowAgents: field.saveAs.alwaysAllowAgents } }
     return field.value
   })

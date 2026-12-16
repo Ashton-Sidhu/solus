@@ -6060,7 +6060,8 @@
             "enum": [
               "question",
               "permission",
-              "plan"
+              "plan",
+              "action"
             ]
           }
         },

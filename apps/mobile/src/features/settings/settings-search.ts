@@ -81,6 +81,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg("hardware keyboard", { $context: "settings search keyword" }),
   ],
   SettingsVoice: [
+    msg("Raw audio"),
     msg("microphone", { $context: "settings search keyword" }),
     msg("dictation", { $context: "settings search keyword" }),
     msg("transcription", { $context: "settings search keyword" }),
@@ -142,6 +143,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg("thread behavior", { $context: "settings search keyword" }),
   ],
   SettingsFollowUp: [
+    "open at the last user message", "reopen", "scroll", "long replies", "latest prompt",
+    "resize image attachments", "photos", "screenshots", "resolution",
     msg("follow-ups", { $context: "settings search keyword" }),
     msg("queue", { $context: "settings search keyword" }),
     msg("steer", { $context: "settings search keyword" }),

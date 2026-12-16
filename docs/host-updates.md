@@ -24,6 +24,38 @@ Web and mobile can still check and install server updates on connected hosts.
 The host's update policy and your permissions control which updates you can
 install. Solus Cloud updates the hosts it manages.
 
+## Database upgrades at startup
+
+When Solus upgrades an existing host database, the desktop startup screen
+and the host's web page show the current step and elapsed time. The solid
+part of the bar counts steps that SQLite committed. The lighter part shows
+the current step. Steps can take different amounts of time.
+
+Solus shows a notice when a step can rewrite a table or when it takes
+15 seconds. The workspace opens automatically when the host is ready.
+The mobile app connects to hosts and does not upgrade this database.
+
+## Linux desktop
+
+[Choose a Linux installer](https://solus.sh/download/linux) for Intel or AMD
+x64 computers. Ubuntu and Debian use the amd64 package. For an AppImage, make
+the file executable and run it directly. The Linux ARM64 server archive does
+not contain the desktop app.
+
+If you run your own extracted copy of the Solus AppImage, the desktop app
+checks the release feed for a newer version. It reads only the release
+information. **Install updates** skips this copy. **View downloads** opens the
+installer page or the update site that your organization configured.
+After installation, change your shortcut to open the installed app or the new
+AppImage file. Older extracted copies need one manual update to get this notice.
+
+Dismiss the sidebar notice to hide that version. You can still find it under
+**Settings → About Solus** or use **Check for updates**. A newer version shows
+the notice again. System packages and system-owned copies keep their manual
+update path. An organization can disable checks through its update policy.
+
+## Server installation
+
 The server supervisor updates the host in three steps:
 
 1. **Download.** The supervisor uses the staged release if it is valid.

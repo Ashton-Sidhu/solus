@@ -5,9 +5,17 @@ export const settingsDefinitions = {
   "chat.section-conversation": {
     label: "Conversation",
   },
+  "chat.open-at-last-message": {
+    label: "Open at the last user message",
+    description: "Read long replies from the start. If you scrolled up, keep your place.",
+  },
   "chat.response-streaming": {
     label: "Response streaming",
     description: "Show paragraphs and code blocks as they finish, or wait for each segment.",
+  },
+  "chat.resize-images": {
+    label: "Resize image attachments",
+    description: "Limit photos and screenshots to 2,000 pixels on the longest side on this device. Larger files may still shrink to fit the 10 MB upload limit.",
   },
   "chat.turn-diff-summary": {
     label: "Show changed files after turns",
@@ -115,6 +123,10 @@ export const settingsDefinitions = {
   "sessions.completed-retention": {
     label: "Completed sessions",
     description: "Days to keep settled sessions on the Completed shelf.",
+  },
+  "sessions.archive": {
+    label: "Archived sessions",
+    description: "Search by title, project name, folder path, or host name.",
   },
   "sessions.rate-limit-behavior": {
     label: "Rate limit behavior",
@@ -418,6 +430,13 @@ export const settingsDefinitions = {
     label: "Policy",
     description: "Insights, limits, and locked settings of each organization's work.",
   },
+  "voice.section-microphone": {
+    label: "Composer microphone",
+  },
+  "voice.raw-audio": {
+    label: "Raw audio",
+    description: "Attach a recording to the draft on this device when the model accepts audio. Other models use dictation.",
+  },
   "voice.section-dictation": {
     label: "Dictation",
   },
@@ -511,8 +530,8 @@ export const settingsDefinitions = {
     description: "The CLI saves its login in this instance's home.",
   },
   "providers.saved-model-unavailable": {
-    label: "Saved model unavailable",
-    description: "New sessions use the built-in default until you choose another model.",
+    label: "Saved model not listed",
+    description: "New sessions still request this model. If the provider rejects it, choose another model or reset the default.",
   },
   "providers.context-window": {
     label: "Context window",

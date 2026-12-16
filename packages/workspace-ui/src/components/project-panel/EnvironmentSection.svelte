@@ -1,10 +1,14 @@
+<script lang="ts" module>
+  let mcpRowModule: Promise<typeof import("./EnvironmentMcpRow.svelte")> | undefined;
+  const loadMcpRow = () => (mcpRowModule ??= import("./EnvironmentMcpRow.svelte"));
+</script>
+
 <script lang="ts">
   import {
     Boxes as ArtifactIcon,
     Check as CheckIcon,
     ChevronDown as CaretDownIcon,
     Folder as FolderIcon,
-    FolderGit2 as CheckoutIcon,
     GitFork as WorktreeIcon,
     Globe as GlobeIcon,
     Laptop as LaptopIcon,
@@ -96,7 +100,7 @@
   const projectInfo = $derived(projectRow(projectDirLabel(projectRoot), project?.name));
   const checkout = $derived(inChat || !sectionRun ? null : checkoutRow(env, pendingClone(sectionRun)));
   const CheckoutTypeIcon = $derived(checkout?.kind === "worktree" || checkout?.kind === "pending"
-    ? WorktreeIcon : checkout?.kind === "checkout" ? CheckoutIcon : FolderIcon);
+    ? WorktreeIcon : FolderIcon);
   const HostIcon = $derived(hostAffinity?.icon ?? LaptopIcon);
   const hostLabel = $derived((sectionRun && runHostLabel) || "Host unavailable");
   const hostBadge = $derived(locationRows.length === 1 ? checkout?.label : undefined);
@@ -132,7 +136,6 @@
     chosen: environmentViewChoices.chosenFor(detailServerId, choiceKey),
     sessionShowsDevice,
     artifactCount,
-    artifactsKnown: !sessionId || sessionArtifactsStore.isLoaded(sessionId) || sessionArtifactsStore.hasFailed(sessionId),
   });
   const view = $derived(environmentViewFor(viewFacts));
   const mayUseHost = $derived(me?.may("host.use") ?? true);
@@ -253,15 +256,13 @@
         split
         item={{
           key: "view",
-          label: view ? ENVIRONMENT_VIEW_LABELS[view] : "Checking session…",
-          icon: VIEW_ICON[view ?? "browser"],
+          label: ENVIRONMENT_VIEW_LABELS[view],
+          icon: VIEW_ICON[view],
           badge: view === "artifacts" && artifactCount > 1 ? String(artifactCount) : undefined,
-          phase: view ? "idle" : "loading",
-          disabled: !view || !mayUseHost,
+          phase: "idle",
+          disabled: !mayUseHost,
         }}
-        onActivate={() => {
-          if (view) openView(view);
-        }}
+        onActivate={() => openView(view)}
       />
       <button
         type="button"
@@ -286,7 +287,7 @@
     </div>
     {/if}
     {#if !inChat && mcpShown && active && (projectId || runProjectRoot(sectionRun))}
-      {#await import("./EnvironmentMcpRow.svelte") then { default: EnvironmentMcpRow }}
+      {#await loadMcpRow() then { default: EnvironmentMcpRow }}
         <EnvironmentMcpRow serverId={detailServerId} place={projectId ? { projectId } : { projectPath: runProjectRoot(sectionRun)! }} />
       {/await}
     {/if}

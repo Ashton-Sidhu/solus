@@ -32,6 +32,7 @@
 
   interface Props {
     value: string;
+    historyKey?: string;
     onValueChange: (md: string) => void;
     pluginCommands: PluginCommandsResult;
     skillPicker?: ComposerSkills;
@@ -78,6 +79,7 @@
 
   let {
     value,
+    historyKey,
     onValueChange,
     pluginCommands,
     skillPicker,
@@ -291,6 +293,7 @@
 <PlainTextEditor
   bind:this={plainTextEditorEl}
   {value}
+  {historyKey}
   onValueChange={handleEditorChange}
   onInput={handleEditorInput}
   {onEmptyChange}

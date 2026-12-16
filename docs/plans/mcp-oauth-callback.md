@@ -25,6 +25,21 @@ The third must be stable and conventional. Servers that accept only the callback
 6. **The server's client ID is kept.** When Solus registers itself, the record keeps the public client ID the server gave it (`auth.registeredClientId`). Some servers give every client one static ID (HiddenLayer's). The owner's client form starts from the owner's own ID, else from this one, so nobody has to find and type it (`IntegrationLabels.startingClientId`). Solus registers when a server that offers registration is added, for the loopback callback, so the ID is on the record before the sign-in step shows; the sign-in from the host reuses that registration. A refusal at the add is not an error: the sign-in meets it again and says so.
 7. **Publish before switching.** `solus-client-metadata.json` names the new callback next to the old ones; older hosts still send the old ones. The document is published from the site (`apps/site`, `/oauth/client-metadata.json`) before hosts with this change ship. Until a host reads the new document, it registers dynamically.
 
+## Renewal on the host
+
+The host renews a saved OAuth grant while the server is idle if the grant has
+a refresh token and an expiry time. It schedules renewal five minutes before
+expiry, with at least one minute between background attempts. On restart, it
+reads the host connection records and restores these timers. Solus Cloud
+continues to own renewal for connections stored in the account.
+
+A request and a timer for the same person and server share one renewal.
+The host saves the new token before it uses it. If the issuer omits a new
+refresh token, the old one stays in use. A temporary failure keeps an access
+token usable until it expires. A refused grant requires a new sign-in.
+Disconnecting, removing the server, or moving the grant to the account
+stops renewal. Shutdown clears the timers and waits for a renewal in progress.
+
 ## Not done, on purpose
 
 - No retry with `/callback` after a refusal: that gives a client two identities, chosen by a guess.

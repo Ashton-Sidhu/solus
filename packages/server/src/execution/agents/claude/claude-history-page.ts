@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
-import { OpeningHistory } from '../opening-history'
+import { OPENING_TURN_LIMIT, OpeningHistory } from '../opening-history'
 import { claudeHistoryRows } from './claude-session-helpers'
 import {
   buildJsonlAnchor,
@@ -56,11 +56,11 @@ export async function loadClaudeHistoryPages(filePath: string, turnLimits: reado
       if (startsTurn) turns++
       const fullOnTurn = startsTurn && historyPageIsFull(messages.length, bytes)
       const mustStop = historyPageMustCut(messages.length, bytes) || lineBytes >= TURN_READ_BYTES
-        || window?.full(messages.length, lineBytes, startsTurn)
+      const openingEnds = window?.full(messages.length, lineBytes, startsTurn) === true
       let computedAnchor: string | null | undefined
       while (nextLimitIndex < sortedLimits.length) {
         const limit = sortedLimits[nextLimitIndex]!
-        const pageEnds = (startsTurn && turns >= limit) || fullOnTurn
+        const pageEnds = (startsTurn && turns >= limit) || fullOnTurn || (openingEnds && limit <= OPENING_TURN_LIMIT)
         if (!pageEnds && !mustStop) break
         if (computedAnchor === undefined) {
           computedAnchor = line.offset > 0 ? JSON.stringify(buildJsonlAnchor(line.offset, inode, line.bytes)) : null

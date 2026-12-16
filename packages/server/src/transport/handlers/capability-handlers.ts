@@ -43,6 +43,7 @@ export function registerCapabilityHandlers(
       hostLoad: server.hasHandler('hostLoadWatch'),
       voiceStreaming: server.hasHandler('voiceStreamStart'),
       automations: server.hasHandler('automationList'),
+      automationTargets: ctx.principal.kind !== 'guest' && server.hasHandler('automationCreate'),
       codeIntel: server.hasHandler('codeIntelStatus'),
       githubProvider: server.hasHandler('providerStatus'),
       browser: server.hasHandler('browserListPages'),

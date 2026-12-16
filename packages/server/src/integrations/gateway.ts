@@ -763,6 +763,12 @@ export class IntegrationGateway {
     return { ok: false, text: `CONNECTION_REQUIRED: Sign in to ${integration.name} in Settings → MCP, then try again.` }
   }
 
+  tokenRenewed(integrationId: string, personKey: string): void {
+    const key = sessionKey({ integrationId, personKey })
+    const session = this.sessions.get(key)
+    if (session && !this.holdsUpstream(session)) this.retire(key)
+  }
+
   private retire(key: string): void {
     const session = this.sessions.get(key)
     if (!session) return

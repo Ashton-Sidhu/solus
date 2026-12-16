@@ -26,7 +26,7 @@
     home = "band",
     onSelect,
   }: {
-    tab: "activity" | "map" | "guide" | "lens" | null;
+    tab: "activity" | "map" | "guide" | "lens" | "artifacts" | null;
     diffOpen: boolean;
     guideDisabled?: boolean;
     guideStatus?: ReviewGuideStatus;
@@ -36,7 +36,7 @@
     diffHint?: string;
     changeCounts?: { additions: number; deletions: number };
     home?: "band" | "toolbar";
-    onSelect: (tab: "activity" | "map" | "guide" | "lens" | "diff") => void;
+    onSelect: (tab: "activity" | "map" | "guide" | "lens" | "artifacts" | "diff") => void;
   } = $props();
 
   const changeCountsId = $props.id();
@@ -46,6 +46,7 @@
     { id: "map" as const, label: "Map" },
     { id: "guide" as const, label: "Guide" },
     { id: "lens" as const, label: "Lens" },
+    { id: "artifacts" as const, label: "Artifacts" },
     { id: "diff" as const, label: "Diff" },
   ];
 

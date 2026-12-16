@@ -72,6 +72,11 @@ export function installDesktopUpdates(core: DesktopAppCore): void {
       if (outcome === "up-to-date") {
         const version = updatesStore.currentVersion;
         toasts.success(version ? `Solus ${version} is up to date` : "Solus is up to date");
+      } else if (outcome === "manual-available" && state.kind === "manual-available") {
+        toasts.info(`Solus ${state.release.version} is available`, {
+          description: "This extracted AppImage needs a manual update.",
+          action: { label: "View downloads", onAction: () => void updatesStore.download() },
+        });
       } else if (state.kind === "error") {
         toasts.error("Update check failed", { description: state.message });
       }

@@ -10,7 +10,7 @@ import { ConversationFind } from './conversation-find.svelte'
 import type { ConversationViewState } from './conversation-view-state.svelte'
 import type { ConversationFindMatch } from './find'
 import { OlderHistoryLoader } from './older-history-loader.svelte'
-import { createEndFollow, scrollConversationTo, settleScroll } from './response-scroll'
+import { createEndFollow, scrollConversationTo, settleScroll, type EndFollow } from './response-scroll'
 import { provideTranscriptDisclosure } from './transcript-disclosure.svelte'
 import { revealTranscriptMatch } from './transcript-navigation'
 import { TranscriptSize } from './transcript-size.svelte'
@@ -24,11 +24,11 @@ interface TranscriptViewOptions {
   messages: () => Message[]
   visibleMessages: () => Message[]
   isVisible: () => boolean
-  isLive: () => boolean
   isWaitingForHistory: () => boolean
   hasOlder: () => boolean
   loadOlder: (turnLimit: number) => Promise<void>
   loadAllOlder: () => Promise<void>
+  openingPrompt?: () => ConversationViewState['position']
   openingSearch?: () => boolean
   pendingRowData?: ConstructorParameters<typeof ConversationArrival>[0]['pendingRowData']
   findEarlier?: (text: string, isWanted: () => boolean) => Promise<HistoryFindHit[]>
@@ -42,7 +42,7 @@ export class TranscriptView {
   column = $state<HTMLElement | null>(null)
   rows = $state<HTMLDivElement | null>(null)
   findBar = $state<{ focusInput(select?: boolean): Promise<void> } | null>(null)
-  follower: ReturnType<typeof createEndFollow> | undefined
+  follower: EndFollow | undefined
   readonly size = new TranscriptSize()
   readonly arrival: ConversationArrival
   readonly older: OlderHistoryLoader
@@ -66,6 +66,7 @@ export class TranscriptView {
       viewState,
       scroll: () => this.scroll,
       follower: () => this.follower,
+      openingPrompt: options.openingPrompt,
       openingSearch: () => options.openingSearch?.() ?? false,
       pendingRowData: () => options.pendingRowData?.(),
       backfill: () => this.older.backfill(),
@@ -112,9 +113,12 @@ export class TranscriptView {
           isInitial = false
           return
         }
-        if (this.isSettling) return
+        if (this.isSettling || !options.isVisible()) return
         if (scroll.clientHeight > 0 && scroll.scrollHeight <= scroll.clientHeight && options.hasOlder()) void this.older.backfill()
-        else this.followEnd()
+        else {
+          this.holdPlace()
+          this.readEndState()
+        }
       })
       observer.observe(scroll)
       observer.observe(column)
@@ -123,10 +127,19 @@ export class TranscriptView {
   }
 
   openWhenReady(): void {
+    let opened: { conversationId: string; scroll: HTMLElement } | null = null
     $effect(() => {
       const { conversationId, isVisible, isWaitingForHistory } = this.options
-      if (!conversationId() || !isVisible() || !this.scroll || isWaitingForHistory()) return
-      return untrack(() => this.arrival.open())
+      const id = conversationId()
+      const scroll = this.scroll
+      if (!id || !scroll || isWaitingForHistory()) {
+        opened = null
+        return
+      }
+      if (!isVisible()) return
+      const isSameTranscript = opened?.conversationId === id && opened.scroll === scroll
+      opened = { conversationId: id, scroll }
+      return untrack(() => this.arrival.open(isSameTranscript))
     })
   }
 
@@ -148,26 +161,36 @@ export class TranscriptView {
   }
 
   setExpanded(turn: Turn, expanded: boolean): void {
-    this.follower?.hold()
+    const follower = this.follower
+    if (follower?.isFollowing) {
+      follower.release()
+      requestAnimationFrame(() => {
+        if (this.follower !== follower) return
+        follower.followWhenNearEnd()
+        this.readEndState()
+      })
+    }
     this.options.viewState.turnExpansion.set(turn.id, expanded)
     if (expanded) this.options.loadTurn?.(turn)
   }
 
-  isFollowingEnd(): boolean {
-    return !!this.follower?.atEnd && !this.follower.isReaderScrolling && !this.options.viewState.position
-  }
-
-  followEnd(): void {
-    if (this.options.isVisible() && !this.isSettling) this.follower?.follow(this.options.isLive())
+  holdPlace(): void {
+    if (this.options.isVisible() && !this.isSettling) this.options.viewState.virtualizer.holdPlace()
   }
 
   scrolled(): void {
-    if (!this.scroll || !this.options.isVisible() || this.arrival.pending || this.arrival.jumpingToEnd) return
-    this.follower?.measure()
-    const atEnd = this.follower?.atEnd ?? true
-    this.arrival.isAwayFromEnd = !atEnd
-    this.options.viewState.position = this.follower?.atEnd ? null : this.options.viewState.virtualizer.position()
+    if (!this.scroll || !this.options.isVisible()) return
+    this.follower?.scrolled()
+    if (this.arrival.pending || this.arrival.jumpingToEnd) return
+    this.readEndState()
     void this.older.load()
+  }
+
+  private readEndState(): void {
+    if (!this.options.isVisible() || this.arrival.pending || this.arrival.jumpingToEnd) return
+    const isFollowing = this.follower?.isFollowing ?? true
+    this.arrival.isAwayFromEnd = this.follower?.isAwayFromEnd ?? false
+    this.options.viewState.position = isFollowing ? null : this.options.viewState.virtualizer.position()
   }
 
   async jumpToEnd(): Promise<void> {

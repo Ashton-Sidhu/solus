@@ -188,6 +188,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
   artifactChipSize: z.enum(ARTIFACT_CHIP_SIZES).describe('The size of the chips under a reply that list the items the turn linked.'),
   showDiffSummaryAfterTurn: z.boolean(),
   keepDiffSummaryOnEarlierTurns: z.boolean(),
+  openAtLastMessage: z.boolean().describe('Open a long reply at the latest user message when there is no saved reading position.'),
   hideServerBackgroundWork: z.boolean().describe('Leave out the background row under a finished turn when the only work still running is servers that the agent started. The Running servers list shows them and can stop them.'),
   collapseComposerWhenIdle: z.boolean(),
   fontFamily: fontPresetSchema('fontFamily'),
@@ -322,6 +323,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   artifactChipSize: 'medium',
   showDiffSummaryAfterTurn: false,
   keepDiffSummaryOnEarlierTurns: true,
+  openAtLastMessage: false,
   hideServerBackgroundWork: false,
   collapseComposerWhenIdle: true,
   fontFamily: 'system',
@@ -515,6 +517,7 @@ export const CLIENT_DEVICE_LAYOUT_KEYS = [
 
 export interface DeviceSettings {
   voiceModeEnabled: boolean
+  rawAudio: boolean
   autoSendVoiceTranscripts: boolean
   vadSilenceMs: number
   defaultEditor: EditorId | null
@@ -538,6 +541,7 @@ const fontOverrideSchema = z.string().trim().min(1).max(FONT_FAMILY_PREFERENCE_M
 
 export const deviceSettingsSchema = z.object({
   voiceModeEnabled: z.boolean().catch(false),
+  rawAudio: z.boolean().catch(false),
   autoSendVoiceTranscripts: z.boolean().catch(false),
   vadSilenceMs: z.number().transform((value) => Math.max(1000, Math.min(8000, value))).catch(1500),
   defaultEditor: z.enum(EDITOR_IDS).nullable().catch(null),
@@ -552,6 +556,7 @@ export const deviceSettingsSchema = z.object({
 
 export const DEFAULT_DEVICE_SETTINGS: DeviceSettings = {
   voiceModeEnabled: false,
+  rawAudio: false,
   autoSendVoiceTranscripts: false,
   vadSilenceMs: 1500,
   defaultEditor: 'vim',

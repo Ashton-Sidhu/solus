@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, ChevronRight, CircleAlert, CircleCheck, CirclePause, CircleX, Ellipsis, LoaderCircle, Pencil, Search, SquareTerminal, ToggleLeft, ToggleRight, Trash2 } from "@lucide/svelte";
+  import { ChevronDown, ChevronRight, Ellipsis, LoaderCircle, Pencil, Search, SquareTerminal, ToggleLeft, ToggleRight, Trash2 } from "@lucide/svelte";
   import { availabilityLabel, type McpPlaceChoice, type McpScope } from "@solus/client-core/mcp-scope";
   import { tick, untrack, type Snippet } from "svelte";
   import type { FoundPlace, FoundServer, Integration, IntegrationFoundChange } from "@solus/contracts/integration-types";
@@ -12,6 +12,7 @@
   import * as Tooltip from "../ui/tooltip";
   import IntegrationConnectForm from "./IntegrationConnectForm.svelte";
   import McpServerIcon from "./McpServerIcon.svelte";
+  import McpServerLabel from "./McpServerLabel.svelte";
   import McpConfirmPopover from "./McpConfirmPopover.svelte";
   import McpFoundFileItems from "./McpFoundFileItems.svelte";
   import McpCliSkipNote from "./McpCliSkipNote.svelte";
@@ -301,16 +302,7 @@
     >
       <McpServerIcon name={integration.name} url={isCli ? ATLASSIAN_LOGO_ADDRESS : integration.url} serverIcon={integration.icon} />
       <span class="flex min-w-0 flex-1 flex-col @min-[44rem]/mcp:grid @min-[44rem]/mcp:grid-cols-2 @min-[44rem]/mcp:items-center @min-[44rem]/mcp:gap-4">
-        <span class="flex min-w-0 items-center gap-2">
-          <span class="truncate text-workspace-chrome leading-5 font-medium text-foreground" title={integration.name}>{integration.name}</span>
-          <span title={rowStatus.isIconOnly ? rowStatus.text : undefined} class="flex max-w-[50%] shrink-0 items-center gap-1.5 overflow-hidden text-chrome-dense leading-5 {rowStatus.tone === 'error' ? 'text-(--solus-status-error)' : rowStatus.tone === 'attention' ? 'text-(--solus-status-permission)' : 'text-muted-foreground'}">
-            {#if rowStatus.tone === "ready"}<CircleCheck size={14} class="shrink-0 text-(--solus-status-complete)" aria-hidden="true" />
-            {:else if rowStatus.tone === "error"}<CircleX size={14} class="shrink-0" aria-hidden="true" />
-            {:else if rowStatus.tone === "attention"}<CircleAlert size={14} class="shrink-0" aria-hidden="true" />
-            {:else}<CirclePause size={14} class="shrink-0" aria-hidden="true" />{/if}
-            <span class={rowStatus.isIconOnly ? "sr-only" : "truncate"}>{rowStatus.text}</span>
-          </span>
-        </span>
+        <McpServerLabel name={integration.name} status={rowStatus} />
         {#if !(isCommand && isOpen)}
           <span title={addressLine} class="truncate group-focus-visible/server:whitespace-normal group-focus-visible/server:break-all text-chrome-dense leading-5 text-muted-foreground {isCommand ? 'font-mono' : ''}">{!scope && (integration.folderKey || integration.projectId) ? scopeLabel + " · " : ""}{addressLine}</span>
         {/if}

@@ -27,6 +27,7 @@ import { IntegrationSignIn } from '@solus/contracts/integrations/integration-sig
 import { boundFetch } from './solus-servers/solus-server'
 import { INTEGRATION_OAUTH_LOOPBACK_PORT, INTEGRATION_OAUTH_LOOPBACK_URL } from '@solus/contracts/integrations/oauth-callback'
 import { isLoopbackHostname } from '@solus/contracts/integration-types'
+import { OAuthRefreshSchedule } from './oauth-refresh'
 import { IntegrationCallbackPortBusyError, LoopbackCallbackListener } from './oauth-loopback'
 
 
@@ -115,7 +116,8 @@ export interface IntegrationOAuthCallbackResult {
 export interface IntegrationOAuthDeps {
   connections: IntegrationConnectionStore
   integrations: Pick<IntegrationStore, 'get'>
-  credentials: Pick<ConnectionCredentials, 'save'>
+  credentials: Pick<ConnectionCredentials, 'save' | 'readHostMcp' | 'remove'>
+  tokenRenewed?: (integrationId: string, personKey: string) => void
   clients: IntegrationClients
   events: IntegrationConnectionEvents
   loopbackPort?: number
@@ -145,6 +147,8 @@ function errorText(cause: unknown): string {
 
 export class IntegrationOAuth {
   private readonly flows = new Map<string, PendingFlow>()
+  readonly refreshSchedule: OAuthRefreshSchedule
+  private closed = false
   private readonly refreshing = new Map<string, Promise<OAuthToken | null>>()
   private readonly protocol: McpOAuth
   private readonly clientMetadata: PublishedClientMetadata
@@ -157,6 +161,8 @@ export class IntegrationOAuth {
   constructor(private readonly deps: IntegrationOAuthDeps) {
     this.fetch = deps.fetch ?? fetch
     this.now = deps.now ?? Date.now
+    this.refreshSchedule = new OAuthRefreshSchedule(this.now, deps,
+      (integrationId, personKey, token) => this.refreshIfDue(integrationId, personKey, token, true))
     this.protocol = new McpOAuth({ fetch: this.fetch, now: this.now })
     this.clientMetadata = new PublishedClientMetadata({ fetch: this.fetch, now: this.now })
     this.documentClients = new DocumentClientCheck({ fetch: this.fetch, now: this.now })
@@ -290,16 +296,34 @@ export class IntegrationOAuth {
     return true
   }
 
-  refreshIfDue(integrationId: string, personKey: string, token: OAuthToken): Promise<OAuthToken | null> {
-    if (!this.protocol.isRefreshDue(token)) return Promise.resolve(token)
-    if (!token.refreshToken) {
-      this.record(integrationId, personKey, 'needs-sign-in', 'The sign-in expired. Sign in again.')
-      return Promise.resolve(null)
-    }
+  async close(): Promise<void> {
+    this.closed = true
+    this.refreshSchedule.close()
+    this.flows.clear()
+    this.settleLoopback()
+    await Promise.allSettled(this.refreshing.values())
+  }
+
+  refreshIfDue(integrationId: string, personKey: string, token: OAuthToken, idle = false): Promise<OAuthToken | null> {
+    if (this.closed) return Promise.resolve(null)
     const key = `${integrationId}\u0000${personKey}`
     const pending = this.refreshing.get(key)
     if (pending) return pending
-    const refreshed = this.refresh(integrationId, personKey, token, token.refreshToken).finally(() => this.refreshing.delete(key))
+    if (!idle && !this.protocol.isRefreshDue(token)) {
+      this.refreshSchedule.schedule(integrationId, personKey, token)
+      return Promise.resolve(token)
+    }
+    const current = idle ? token : this.refreshSchedule.hostGrant(integrationId, personKey)
+    if (!current || current.issuer !== token.issuer) return Promise.resolve(null)
+    if (current.accessToken !== token.accessToken || current.refreshToken !== token.refreshToken || current.expiresAt !== token.expiresAt) {
+      return Promise.resolve(current)
+    }
+    this.refreshSchedule.cancel(integrationId, personKey)
+    if (!current.refreshToken) {
+      this.record(integrationId, personKey, 'needs-sign-in', 'The sign-in expired. Sign in again.')
+      return Promise.resolve(null)
+    }
+    const refreshed = this.refresh(integrationId, personKey, current, current.refreshToken).finally(() => this.refreshing.delete(key))
     this.refreshing.set(key, refreshed)
     return refreshed
   }
@@ -409,10 +433,12 @@ export class IntegrationOAuth {
       this.deps.credentials.save(user, mcpCredentialRef(integration), token)
       const connection = this.deps.connections.upsert(integrationId, user, {
         status: 'connected',
+        source: 'host',
         label,
         info: label ? { displayName: label } : null,
         error: null,
       })
+      this.refreshSchedule.schedule(integrationId, user, token)
       this.deps.events.connectionChanged(user, { integrationId, connection })
       this.deps.events.authFinished(user, { flowId, integrationId, outcome: 'connected' })
       log.info('integration_oauth_connected', { integrationId, flowId, personKey: user })
@@ -426,20 +452,30 @@ export class IntegrationOAuth {
 
   private async refresh(integrationId: string, personKey: string, token: OAuthToken, refreshToken: string): Promise<OAuthToken | null> {
     const integration = this.deps.integrations.get(integrationId, ANY_ORGANIZATION)
-    if (!integration) return null
+    if (integration?.auth.kind !== 'oauth') return null
+    const stillCurrent = () => {
+      const current = this.refreshSchedule.hostGrant(integrationId, personKey, integration)
+      return current?.refreshToken === refreshToken && current.accessToken === token.accessToken && current.issuer === token.issuer && current.expiresAt === token.expiresAt
+    }
     try {
       const metadata = await this.metadata(integration)
-      if (token.issuer !== metadata.issuer) {
+      if (this.closed || !stillCurrent()) return null
+      if (token.issuer !== metadata.issuer || (integration.auth.clientId && integration.auth.clientId !== token.clientId)) {
         this.record(integrationId, personKey, 'needs-sign-in', 'The sign-in server changed. Sign in again.')
         return null
       }
       const refreshed = await this.protocol.refresh({ tokenEndpoint: metadata.tokenEndpoint, client: this.clientForToken(integration, token), refreshToken, resource: signInFor(integration).resource })
+      if (!stillCurrent()) return null
       refreshed.issuer = metadata.issuer
       try {
         this.deps.credentials.save(personKey, mcpCredentialRef(integration), refreshed)
-      } catch (error) {
-        log.warn('integration_token_persist_failed', { integrationId, error: errorText(error) })
+      } catch {
+        log.warn('integration_token_persist_failed', { integrationId })
+        this.record(integrationId, personKey, 'needs-sign-in', 'Solus could not save the renewed sign-in. Sign in again.')
+        return null
       }
+      this.refreshSchedule.schedule(integrationId, personKey, refreshed)
+      if (integration.kind === 'mcp') this.deps.tokenRenewed?.(integrationId, personKey)
       log.info('integration_token_refreshed', { integrationId, personKey })
       if (this.deps.connections.get(integrationId, personKey)?.status === 'error') {
         const connection = this.deps.connections.upsert(integrationId, personKey, { status: 'connected', error: null })
@@ -447,9 +483,17 @@ export class IntegrationOAuth {
       }
       return refreshed
     } catch (error) {
-      log.warn('integration_token_refresh_failed', { integrationId, personKey, error: errorText(error) })
-      if (error instanceof OAuthGrantRefusedError) this.record(integrationId, personKey, 'needs-sign-in', 'The server ended the sign-in. Sign in again.')
-      else this.record(integrationId, personKey, 'error', 'Solus could not renew the sign-in. It tries again on the next call.')
+      if (!stillCurrent()) return null
+      const refused = error instanceof OAuthGrantRefusedError
+      log.warn('integration_token_refresh_failed', { integrationId, personKey, refused })
+      if (refused) {
+        this.deps.credentials.remove(personKey, mcpCredentialRef(integration))
+        this.record(integrationId, personKey, 'needs-sign-in', 'The server ended the sign-in. Sign in again.')
+        return null
+      }
+      this.refreshSchedule.schedule(integrationId, personKey, token)
+      if (token.expiresAt !== undefined && token.expiresAt > this.now()) return token
+      this.record(integrationId, personKey, 'error', 'Solus could not renew the sign-in. It will try again.')
       return null
     }
   }

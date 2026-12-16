@@ -12,7 +12,7 @@ import {
 import type { DocumentPickerResult } from "expo-document-picker";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
-import { estimateBase64ByteSize } from "./base64";
+import { MAX_IMAGE_SOURCE_BYTES, MAX_IMAGE_SOURCE_PIXELS } from "@solus/client-core/image-attachments";
 import {
   COMPOSER_ATTACHMENT_DIRECTORY,
   isComposerAttachmentFileRetained,
@@ -21,11 +21,11 @@ import {
 import { imageMimeType } from "@solus-mobile/lib/shared/image";
 import { imageMimeTypeFromBytes } from "@solus/contracts/media-types";
 import { videoMimeType } from "@solus-mobile/lib/shared/video";
-import { fitComposerImage, fitComposerImageFile, readImageHeaderBytes, renderPhoto, renderPhotoFile } from "./composerImageFit";
+import { fitComposerImageFile, readImageHeaderBytes, renderPhotoFile } from "./composerImageFit";
 import { readImageDimensions } from "@solus-mobile/lib/shared/imageDimensions";
 import { rememberDraftImage } from "./sentImageHandoff";
 import { beginForegroundHandoff } from "./foreground-handoff";
-import { openComposerMediaLibrary } from "./composerMediaLibrary";
+import { openComposerMediaPicker, type ComposerMediaSource } from "./composerMediaLibrary";
 import { uuidv4 } from "./uuid";
 import { writeFileAtomically } from "./atomic-file";
 
@@ -98,6 +98,7 @@ export function composerStripAttachments(
   return attachments.filter(
     (attachment) =>
       attachment.uploadFailure !== undefined ||
+      attachment.mimeType.startsWith("audio/") ||
       attachment.type === "image" ||
       imageMimeType(attachment) !== null ||
       videoMimeType(attachment) !== null,
@@ -363,28 +364,23 @@ export async function pickComposerFiles(input: {
         mimeType: file.mimeType || "application/octet-stream",
         sizeBytes: file.size ?? null,
         maxBytes:
-          mimeType === null ? maxBytes : Math.max(maxBytes, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES),
+          mimeType === null ? maxBytes : MAX_IMAGE_SOURCE_BYTES,
       });
-      if (mimeType === null || attachment.sizeBytes > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
+      if (mimeType === null) {
         attachments.push(attachment);
         continue;
       }
       const { File } = await import("expo-file-system");
       let fileUri = attachment.fileUri;
       try {
-        const original = await new File(fileUri).base64();
-        const candidate = await fitComposerImage({ uri: fileUri, mimeType, base64: original });
-        const fitted =
-          candidate !== null &&
-          estimateBase64ByteSize(candidate.base64) <= PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
-            ? candidate
-            : null;
+        const fitted = await fitComposerImageFile({ uri: fileUri, mimeType, sizeBytes: attachment.sizeBytes });
         if (fitted !== null) {
-          fileUri = await persistComposerAttachmentFile(
-            fitted.uri,
-            name,
-            PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-          );
+          try {
+            fileUri = await persistComposerAttachmentFile(fitted.uri, name, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
+          } finally {
+            const temporary = new File(fitted.uri);
+            if (temporary.exists) temporary.delete();
+          }
           await removePersistedComposerAttachmentFile(attachment.fileUri);
         }
       } catch (cause) {
@@ -406,14 +402,6 @@ export async function pickComposerFiles(input: {
   return { files: attachments, error };
 }
 
-async function loadImagePicker() {
-  try {
-    return await import("expo-image-picker");
-  } catch (error) {
-    throw new Error(m(msg("The photo library is unavailable right now.")), { cause: error });
-  }
-}
-
 export async function pickComposerImages(input: { readonly existingCount: number }): Promise<{
   readonly images: ReadonlyArray<DraftComposerImageAttachment>;
   readonly error: string | null;
@@ -426,6 +414,7 @@ export async function pickComposerImages(input: { readonly existingCount: number
 }
 
 export async function pickComposerMedia(input: {
+  readonly source?: ComposerMediaSource;
   readonly existingCount: number;
   readonly maxVideoBytes?: number;
   readonly acceptSelection?: () => boolean;
@@ -446,26 +435,28 @@ export async function pickComposerMedia(input: {
     };
   }
 
-  let imagePicker: Awaited<ReturnType<typeof loadImagePicker>>;
+  const source = input.source ?? "library";
+  let result: Awaited<ReturnType<typeof openComposerMediaPicker>>;
   try {
-    imagePicker = await loadImagePicker();
-  } catch (error) {
-    return {
-      attachments: [],
-      error: errorDisplayMessage(error, m) ?? m(msg("The photo library is unavailable right now.")),
-    };
-  }
-
-  let result: Awaited<ReturnType<typeof imagePicker.launchImageLibraryAsync>>;
-  try {
-    result = await openComposerMediaLibrary(imagePicker.launchImageLibraryAsync, {
+    const picker = await import("expo-image-picker");
+    if (input.acceptSelection?.() === false) return { attachments: [], error: null };
+    result = await openComposerMediaPicker(picker, {
+      source,
       allowVideos: input.maxVideoBytes !== undefined,
       selectionLimit: remainingSlots,
     });
   } catch (error) {
     return {
       attachments: [],
-      error: errorDisplayMessage(error, m) ?? m(msg("Could not open the photo library.")),
+      error: source === "camera"
+        ? m(msg("Could not open the camera. Check camera access in Settings or choose a photo from your library."))
+        : errorDisplayMessage(error, m) ?? m(msg("Could not open the photo library.")),
+    };
+  }
+  if (!result) {
+    return {
+      attachments: [],
+      error: m(msg("Camera access was denied for this app. Open Settings to enable it.")),
     };
   }
 
@@ -559,6 +550,10 @@ export async function pickComposerMedia(input: {
         temporaryUri?: string;
       };
       try {
+        if ((sourceBytes ?? 0) > MAX_IMAGE_SOURCE_BYTES ||
+          (originalMimeType === null && asset.width * asset.height > MAX_IMAGE_SOURCE_PIXELS)) {
+          throw new Error("The photo is too large to process.");
+        }
         if (originalMimeType !== null) {
           const fitted = await fitComposerImageFile({
             uri: asset.uri,
@@ -710,6 +705,11 @@ async function processPastedImageUri(input: {
     let mimeType = isProviderSendTurnSupportedImageMimeType(sourceMimeType)
       ? sourceMimeType
       : "image/jpeg";
+    if ((file.size ?? 0) > MAX_IMAGE_SOURCE_BYTES ||
+      (headerDimensions && headerDimensions.width * headerDimensions.height > MAX_IMAGE_SOURCE_PIXELS &&
+        (mimeType !== sourceMimeType || (file.size ?? 0) > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES))) {
+      throw new Error("The pasted image is too large to process.");
+    }
     const rendered = mimeType === sourceMimeType ? null : await renderPhotoFile(uri);
     if (rendered !== null) temporaryUris.push(rendered.uri);
     const fitted =

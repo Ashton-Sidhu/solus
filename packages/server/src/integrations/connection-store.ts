@@ -54,6 +54,17 @@ function connectionFromRow(row: ConnectionRow): IntegrationConnection {
 }
 
 export class IntegrationConnectionStore {
+  hostOAuthConnections(): { integrationId: string; personKey: string }[] {
+    const rows = getDb().prepare(`
+      SELECT integration_id, user_id FROM integration_connection
+      JOIN integration ON integration.id = integration_id
+      WHERE source = 'host' AND user_id IS NOT NULL AND status IN ('connected', 'error')
+        AND json_extract(integration.auth, '$.kind') = 'oauth'
+    `).all()
+    return connectionRowSchema.pick({ integration_id: true, user_id: true }).array().parse(rows)
+      .map((row) => ({ integrationId: row.integration_id, personKey: row.user_id }))
+  }
+
   list(personKey: string): IntegrationConnection[] {
     const rows = getDb().prepare(`SELECT ${COLUMNS} FROM integration_connection WHERE user_id = ? ORDER BY integration_id`).all(personKey)
     return connectionRowSchema.array().parse(rows).map(connectionFromRow)

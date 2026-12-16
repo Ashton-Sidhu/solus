@@ -501,6 +501,7 @@ function showAndFocusWindow(window: BrowserWindow): void {
 
 interface LocalHostRuntimeModules {
   closeDb: typeof import('@solus/server/db').closeDb
+  databaseUpgradeProgress: typeof import('@solus/server/db').databaseUpgradeProgress
   closeDatabase: typeof import('@solus/server/db/database').closeDatabase
   destroyAllFinders: typeof import('@solus/server/files/file-finder').destroyAllFinders
 }
@@ -513,6 +514,7 @@ if (!isHeadless) {
   app.on('browser-window-focus', () => void accountSession?.verify('focus'))
 }
 
+ipcMain.handle('solus:database-upgrade', () => localHostModules?.databaseUpgradeProgress() ?? null)
 ipcMain.handle(LOCAL_CONNECTION_CHANNEL, async () => {
   const connect = await bootPromise
   return connect ? connect() : null
@@ -797,6 +799,7 @@ async function bootLocalHost(
   ] = await loadLocalHostGraph()
   localHostModules = {
     closeDb: dbModule.closeDb,
+    databaseUpgradeProgress: dbModule.databaseUpgradeProgress,
     closeDatabase: databaseModule.closeDatabase,
     destroyAllFinders: finderModule.destroyAllFinders,
   }

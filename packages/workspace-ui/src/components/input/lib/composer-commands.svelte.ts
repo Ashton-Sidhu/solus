@@ -1,3 +1,4 @@
+import { prepareImage } from './prepare-image'
 import { getWorkspaceContext, getSettingsContext, getClientShellContext, getSessionSidebarStore, resourceAttachments } from '../../../contexts';
 import { openAgentConnect } from '../../../contexts/seats/agent-connection'
 import type { Attachment, Prompt, PromptDelivery, RunConfig, PluginCommandsResult } from '@solus/contracts/types';
@@ -615,10 +616,10 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     if (blobs.length === 0) return;
     e.preventDefault();
 
-    return attachClipboardFiles(blobs, paste);
+    return attachFiles(blobs, paste);
   }
 
-  async function attachClipboardFiles(blobs: File[], paste: ComposerPaste) {
+  async function attachFiles(blobs: File[], paste?: ComposerPaste) {
     const { run, prompt, targetTabId, draftId } = getOptions();
     const api = session.apiForRun(run);
     const composerSourceId = targetTabId ?? draftId;
@@ -650,7 +651,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         if (nativePaste && !/^image\/\w+$/i.test(kind.mimeType)) {
           throw new AttachmentEligibilityError("The desktop cannot attach this image format.");
         }
-        const dataUrl = await readFileDataUrl(blob);
+        const dataUrl = await readFileDataUrl(await prepareImage(blob.type === kind.mimeType ? blob : blob.slice(0, blob.size, kind.mimeType)));
         const placeholder = pastedImageAttachment(dataUrl, serverId);
         prompt.attachments.push(placeholder);
         imageUploads.push(finishPastedImage(placeholder, async () => {
@@ -671,7 +672,8 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         }
       }
     }
-    if (references.length && (!canUsePaths() || !paste.replaceSelection(references.join(" ")))) {
+    const insertReferences = () => canUsePaths() && paste?.replaceSelection(references.join(" "));
+    if (references.length && !insertReferences()) {
       success = false;
       toasts.info("The composer changed. Paste the files again to insert their paths.");
     }
@@ -699,7 +701,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     }
   }
   return {
-    sendPrompt, handleSend, handleSolusCommand, attachResource, stopRun, handleKeyDown, handleEditorChange, handlePaste,
+    sendPrompt, handleSend, handleSolusCommand, attachResource, stopRun, handleKeyDown, handleEditorChange, handlePaste, attachFiles,
     get mcpPrompts() {
       return mcpPrompts;
     },

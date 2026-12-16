@@ -1,3 +1,4 @@
+import { checkTargetDelivery, markTargetDelivery } from '../automations/target-delivery'
 import { organizationOfSession } from '../../data/sessions/session-records'
 import { enforce, hostPolicies } from '../../host/policy/host-policy-store'
 import type { WorkPolicy } from '@solus/contracts/host-policies'
@@ -8,7 +9,7 @@ import { createLogger } from '../../logger'
 import type { AgentTool } from '../agents/tools/agent-tool'
 import { solusToolbox } from '../agents/tools/solus-toolbox'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
-import type { BackendSession, NormalizedEvent, IpcContext, QueuedPromptSnapshot, QueuedPromptReason, SessionRunInput } from '@solus/contracts/types'
+import type { BackendSession, PromptOptions, NormalizedEvent, IpcContext, QueuedPromptSnapshot, QueuedPromptReason, SessionRunInput } from '@solus/contracts/types'
 import { isSessionBusyStatus, isSteerableStatus } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
 import type { ActivityKind } from '@solus/contracts/activity'
@@ -19,6 +20,15 @@ import { hasOpenBackgroundQuery, type BackgroundTasks } from './background-work'
 const log = createLogger('SessionRuntime', 'run-scheduler.ts')
 
 const MAX_QUEUE_DEPTH = 32
+
+function sameAgentSender(left: PromptOptions, right: PromptOptions): boolean {
+  if (right.promptSource !== 'agent' || right.via) return false
+  if (left.linkedSender || right.linkedSender) {
+    return left.linkedSender?.hostId === right.linkedSender?.hostId && left.linkedSender?.sessionId === right.linkedSender?.sessionId
+  }
+  const sender = left.sender?.kind === 'agent' ? left.sender.sessionId : undefined
+  return sender === (right.sender?.kind === 'agent' ? right.sender.sessionId : undefined)
+}
 
 export class RunScheduler {
   readonly requestQueue: SessionRequestQueue
@@ -33,6 +43,45 @@ export class RunScheduler {
       sessionId: entry.sessionId, queueId: entry.queueId, exchangeIds: entry.run.exchangeIds ?? [],
       reportExchangeIds: entry.run.reportExchangeIds ?? [], started: !!entry.started,
     })))
+  }
+
+  shouldSteer(request: SessionRunRequest): boolean {
+    if (!request.automaticDelivery) return request.options.delivery !== 'queue'
+    if (request.options.prompt.trimStart().startsWith('/')) return false
+    return !this.requestQueue.hasPromptMatching(request.sessionId, (queued) => sameAgentSender(request.options, queued))
+  }
+
+  private automationBlocked(sessionId: string): boolean {
+    return this.rt.workspaceMoves.has(sessionId) || this.rt.isShuttingDown
+      || this.rt.restarts.restartRuns?.get(sessionId)?.state === 'delivering'
+      || this.rt.inputRequests.pendingInputEventsForSession(sessionId).length > 0
+      || !!this.rt.backgroundTasks.userAction(sessionId)
+  }
+
+  canSteerAutomation(run: SessionRunRequest, session: BackendSession): boolean {
+    const { sessionId, input } = run
+    const queue = this.requestQueue.get(sessionId)
+    return session.status === 'running' && !session.hasPendingInput && !session.handoffFrom
+      && (session.backendId === 'codex' || session.backendId === 'claude-code')
+      && input.provider === session.backendId && usesActiveModel(input, session.runInput)
+      && input.permissionMode === session.runInput?.permissionMode
+      && this.rt.sharesRunSeat(sessionId, run.actor) && !this.rt.statuses.isStoppingProviderRun(sessionId)
+      && !this.automationBlocked(sessionId)
+      && !!queue && queue[0]?.reason !== 'rate_limit' && queue[0]?.run.runId === run.runId && !queue.some((item) => item.held && item.run.runId !== run.runId)
+  }
+
+  async deliverAutomation(entry: QueuedRequest): Promise<void> {
+    const { sessionId, run } = entry
+    if (entry.held || this.requestQueue.get(sessionId)?.[0] !== entry) return
+    const active = this.rt.activeSessions.get(sessionId)
+    if (run.options.delivery === 'steer' && run.actor && active && this.canSteerAutomation(run, active)) {
+      try {
+        await this.changeSessionQueue(sessionId, { kind: 'steer', queueId: entry.queueId, revision: entry.revision ?? 0 }, run.actor)
+      } catch (error) {
+        log.info('automation_steer_deferred', { sessionId, queueId: entry.queueId, error: String(error) })
+      }
+    }
+    if (!entry.held && this.requestQueue.get(sessionId)?.[0] === entry) this.processQueueForSession(sessionId)
   }
 
   hasQueuedPrompt(sessionId: string, queueId: string): boolean {
@@ -212,35 +261,50 @@ export class RunScheduler {
       this.requestQueue.edit(entry, mutation, undefined, this.defaultModelForEdit(entry, mutation, policy))
       this.recordHeldPromptChange(entry, actor, 'edited')
     } else {
-      if (entry.held) throw new Error('Resume the queue before steering a prompt.')
-      const active = this.rt.activeSessions.get(entry.sessionId)
-      if (!active?.agentSessionId || !isSteerableStatus(active.status)) throw new Error('There is no active turn to steer.')
-      if (entry.run.input.provider !== active.backendId) throw new Error('A prompt cannot steer across a queued provider switch.')
-      if (entry.hasEditedModel && !usesActiveModel(entry.run.input, active.runInput)) {
-        throw new Error('This prompt has different model settings. It can run after the active turn.')
+      await this.promoteQueued(entry, actor)
+    }
+  }
+
+  private async promoteQueued(entry: QueuedRequest, actor: Actor): Promise<void> {
+    const active = this.steerDestination(entry, actor)
+    entry.held = true
+    entry.revision = (entry.revision ?? 0) + 1
+    this.requestQueue.save(entry.sessionId)
+    this.publishQueue(entry.sessionId)
+    this.reservedQueueEntries.add(entry.queueId)
+    let accepted: SessionRunLifecycle | null = null
+    try {
+      accepted = await this.rt.launcher.steerActiveTurn({ ...entry.run, actor, options: { ...entry.run.options, delivery: 'steer' } }, active.agentSessionId, active.session)
+      if (!accepted) {
+        entry.held = false
+        throw new Error('The turn ended before steering was accepted. The prompt remains queued.')
       }
-      const author = entry.run.actor?.user ?? entry.author
-      if (author && (!actor.user || !sameUser(author.id, actor.user.id))) throw new Error('Only its author can promote a prompt to steering.')
-      if (!this.rt.sharesRunSeat(entry.sessionId, actor)) throw new Error('This turn runs on another person\'s login. The prompt runs after it, on yours.')
-      entry.held = true
-      entry.revision = (entry.revision ?? 0) + 1
+    } catch (error) {
+      if (!entry.run.automationId) entry.held = false
+      else if (entry.held) entry.error = 'Delivery is uncertain. Check the session before resuming.'
       this.requestQueue.save(entry.sessionId)
       this.publishQueue(entry.sessionId)
-      this.reservedQueueEntries.add(entry.queueId)
-      let accepted: SessionRunLifecycle | null
-      try {
-        accepted = await this.rt.launcher.steerActiveTurn({ ...entry.run, actor, options: { ...entry.run.options, delivery: 'steer' } }, active.agentSessionId, active)
-        if (!accepted) throw new Error('The turn ended before steering was accepted. The prompt remains queued.')
-      } catch (error) {
-        entry.held = false
-        this.requestQueue.save(entry.sessionId)
-        this.publishQueue(entry.sessionId)
-        throw error
-      } finally { this.reservedQueueEntries.delete(entry.queueId) }
-      this.requestQueue.remove(entry.sessionId, entry.queueId)
-      this.rt.publish(entry.sessionId, { type: 'prompt_dequeued', queueId: entry.queueId })
-      void accepted.done.then(() => entry.resolve(), (error) => entry.reject(error))
+      throw error
+    } finally { this.reservedQueueEntries.delete(entry.queueId) }
+    this.requestQueue.remove(entry.sessionId, entry.queueId)
+    this.rt.publish(entry.sessionId, { type: 'prompt_dequeued', queueId: entry.queueId })
+    if (entry.run.automationId) entry.resolve()
+    else void accepted.done.then(() => entry.resolve(), (error) => entry.reject(error))
+  }
+
+  private steerDestination(entry: QueuedRequest, actor: Actor) {
+    if (entry.held) throw new Error('Resume the queue before steering a prompt.')
+    if (entry.run.automationId) checkTargetDelivery(this.rt, { ...entry.run, actor })
+    const active = this.rt.activeSessions.get(entry.sessionId)
+    if (!active?.agentSessionId || !isSteerableStatus(active.status)) throw new Error('There is no active turn to steer.')
+    if (entry.run.input.provider !== active.backendId) throw new Error('A prompt cannot steer across a queued provider switch.')
+    if (entry.hasEditedModel && !usesActiveModel(entry.run.input, active.runInput)) {
+      throw new Error('This prompt has different model settings. It can run after the active turn.')
     }
+    const author = entry.run.actor?.user ?? entry.author
+    if (author && (!actor.user || !sameUser(author.id, actor.user.id))) throw new Error('Only its author can promote a prompt to steering.')
+    if (!this.rt.sharesRunSeat(entry.sessionId, actor)) throw new Error('This turn runs on another person\'s login. The prompt runs after it, on yours.')
+    return { session: active, agentSessionId: active.agentSessionId }
   }
 
   private defaultModelForEdit(entry: QueuedRequest, mutation: Extract<SessionQueueMutation, { kind: 'edit' }>, policy: WorkPolicy | undefined): string | undefined {
@@ -274,7 +338,7 @@ export class RunScheduler {
     const queue = this.requestQueue.get(sessionId)
     if (!queue) return false
     const idx = queue.findIndex((r) => r.queueId === queueId)
-    if (idx === -1) return false
+    if (idx === -1 || this.reservedQueueEntries.has(queueId)) return false
     this.rt.cancelRunExchanges(queue[idx]!.run)
     const req = this.requestQueue.remove(sessionId, queueId)!
     this.rebindQueue(sessionId)
@@ -338,12 +402,31 @@ export class RunScheduler {
       && req.hasEditedModel && hasOpenBackgroundQuery(session, this.rt.backgroundTasks) && !usesActiveModel(req.run.input, session.runInput)
       && this.rt.backendFor(session.backendId).isSessionRunning(session.agentSessionId)) return false
     if (session && this.waitsForAnotherLogin(req, session)) return false
-    if (req.reason !== 'rate_limit') return true
+    if (req.run.automationId && (this.automationBlocked(req.sessionId)
+      || (session && hasOpenBackgroundQuery(session, this.rt.backgroundTasks)))) return false
+    return req.reason !== 'rate_limit' || this.rateLimitReleased(req)
+  }
+
+  private rateLimitReleased(req: QueuedRequest): boolean {
     if (!req.rateLimitSessionId) return true
     const event = this.rt.rateLimitPark.rateLimits.current(req.rateLimitSessionId, Date.now() / 1000)
     if (!event) return true
     if (event.resetsAt === null) return false
     return event.resetsAt * 1000 <= Date.now()
+  }
+
+  private validateTarget(entry: QueuedRequest): boolean {
+    try {
+      checkTargetDelivery(this.rt, entry.run)
+      entry.run.tools = this.rt.dispatch.unattendedTools(true)
+      return true
+    } catch (error) {
+      this.requestQueue.remove(entry.sessionId, entry.queueId)
+      entry.reject(error instanceof Error ? error : new Error(String(error)))
+      this.rt.publish(entry.sessionId, { type: 'prompt_dequeued', queueId: entry.queueId })
+      this.publishQueue(entry.sessionId)
+      return false
+    }
   }
 
   processQueueForSession(sessionId: string): boolean {
@@ -356,6 +439,7 @@ export class RunScheduler {
     const req = queue[0]
     if (!this.isQueuedRequestReady(req)) return false
 
+    if (req.run.automationId && !this.validateTarget(req)) return this.processQueueForSession(sessionId)
     try { this.requestQueue.claim(sessionId) } catch (error) {
       req.held = true
       req.error = `The host could not save the delivery receipt: ${error instanceof Error ? error.message : String(error)}`
@@ -368,6 +452,13 @@ export class RunScheduler {
 
     this.rt.publish(req.sessionId, { type: 'prompt_dequeued', queueId: req.queueId })
 
+    if (req.run.automationId) markTargetDelivery(req.run, false)
+    this.startClaimedRequest(req)
+    return true
+  }
+
+  private startClaimedRequest(req: QueuedRequest): void {
+    const sessionId = req.sessionId
     const reqInput = req.run.input
     const dispatchSession = this.rt.activeSessions.get(req.sessionId)
     const freshProvider = reqInput.provider
@@ -384,26 +475,41 @@ export class RunScheduler {
       sessionId: req.sessionId,
       servedQueueId: req.queueId,
       servedEnqueuedAt: req.enqueuedAt,
-      tools: req.run.tools.length ? req.run.tools : Object.values(solusToolbox).flatMap((group) => Object.values(group)) as AgentTool[],
-      options: { ...req.run.options, promptSource: 'queued' },
+      tools: req.run.automationId || req.run.tools.length ? req.run.tools : Object.values(solusToolbox).flatMap((group) => Object.values(group)) as AgentTool[],
+      options: { ...req.run.options, promptSource: req.run.automationId ? 'automation' : 'queued' },
     }
+    const attempt = req.attempt
     const backgroundThreadId = dispatchSession && queuedBackgroundThread(req, dispatchSession, this.rt.backgroundTasks)
     const lifecycle = dispatchSession && backgroundThreadId
       ? this.rt.launcher.steerActiveTurn(run, backgroundThreadId, dispatchSession)
         .then((steered) => steered ?? this.rt.launcher.startRunLifecycle(run))
       : this.rt.launcher.startRunLifecycle(run)
     lifecycle
-      .then((lifecycle) => lifecycle.done)
-      .then(() => { this.requestQueue.settle(req); req.resolve(); this.publishQueue(sessionId) })
+      .then((lifecycle) => {
+        if (req.run.automationId) {
+          void lifecycle.agentSessionId.catch(() => {})
+          if (attempt === req.attempt) req.cancelTurn = lifecycle.cancel
+        }
+        return lifecycle.done
+      })
+      .then(() => {
+        if (attempt !== req.attempt) return
+        this.requestQueue.settle(req)
+        req.resolve()
+        this.publishQueue(sessionId)
+      })
       .catch((error) => {
-        try { this.requestQueue.settle(req, error instanceof Error ? error.message : String(error)) } catch (saveError) {
+        if (attempt !== req.attempt) return
+        const failedTurn = req.run.automationId && req.cancelTurn
+        req.cancelTurn = undefined
+        try { this.requestQueue.settle(req, failedTurn ? undefined : error instanceof Error ? error.message : String(error)) } catch (saveError) {
           this.requestQueue.holdUncertain(req, `The host could not save the result. Check its history before resuming: ${String(saveError)}`)
           log.error('queue_settlement_save_failed', { sessionId, queueId: req.queueId, error: String(saveError) })
         }
-        req.reject(error)
+        if (req.run.automationId && this.hasQueuedPrompt(sessionId, req.queueId)) markTargetDelivery(req.run, true)
+        else req.reject(error)
         this.publishQueue(sessionId)
       })
-    return true
   }
 
   queuedPromptsForSession(sessionId: string): QueuedPromptSnapshot[] {

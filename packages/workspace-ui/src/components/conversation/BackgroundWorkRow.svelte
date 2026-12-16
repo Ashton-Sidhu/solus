@@ -8,7 +8,7 @@
     SquareTerminal as CommandIcon,
     Workflow as WorkflowIcon,
   } from "@lucide/svelte";
-  import type { BackgroundTaskKind } from "@solus/contracts/types";
+  import type { BackgroundTask, BackgroundTaskKind } from "@solus/contracts/types";
   import { formatShellCommand } from "@solus/client-core/tool-call-code";
   import ActivityRow from "./ActivityRow.svelte";
   import CodeBlock from "../ui/CodeBlock.svelte";
@@ -20,13 +20,14 @@
   import TaskStatusGlyph from "../session/TaskStatusGlyph.svelte";
 
   interface Props {
-    wait: BackgroundWait;
+    wait: BackgroundWait | null;
+    actions?: readonly BackgroundTask[];
     entries?: readonly BackgroundWorkEntry[];
     serverAddresses?: readonly string[];
     onShowServers?: () => void;
     onStop: () => Promise<void>;
   }
-  let { wait, entries = [], serverAddresses = [], onShowServers, onStop }: Props = $props();
+  let { wait, actions = [], entries = [], serverAddresses = [], onShowServers, onStop }: Props = $props();
   const serversText = $derived(
     serverAddresses.length > 1 ? `${serverAddresses[0]} +${serverAddresses.length - 1}` : (serverAddresses[0] ?? ""),
   );
@@ -37,13 +38,13 @@
     subagent: SubagentIcon,
     workflow: WorkflowIcon,
     schedule: ScheduleIcon,
-  } satisfies Record<BackgroundTaskKind, unknown>;
+  } satisfies Record<BackgroundTaskKind, typeof CommandIcon>;
 
   let isStopping = $state(false);
   let expanded = $state(false);
 
   function showAgents(event: MouseEvent): void {
-    if (wait.agentCardKey && event.currentTarget instanceof HTMLElement) {
+    if (wait?.agentCardKey && event.currentTarget instanceof HTMLElement) {
       revealTurnItem(event.currentTarget, wait.agentCardKey);
     }
   }
@@ -54,6 +55,7 @@
   }
 
   async function stop(): Promise<void> {
+    if (isStopping) return;
     isStopping = true;
     try {
       await onStop();
@@ -63,7 +65,7 @@
   }
 </script>
 
-{#snippet commandText()}{wait.command || serversText}{/snippet}
+{#snippet commandText()}{wait?.command || serversText}{/snippet}
 
 {#snippet fullText()}
   {#if entries.length}
@@ -82,7 +84,7 @@
         </li>
       {/each}
     </ul>
-  {:else}
+  {:else if wait}
     <p class="m-0 whitespace-pre-wrap break-words text-(length:--text-activity-label) leading-relaxed text-muted-foreground">{wait.label}</p>
     {#if wait.command}
       <div class="mt-1.5"><div class="background-code [&_pre]:max-h-80 [&_pre]:overflow-y-auto [&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere" data-slot="tool-call-code">
@@ -117,24 +119,41 @@
   />
 {/snippet}
 
-<ActivityRow
-  target={wait.command || serversText ? commandText : undefined}
-  rail={stopRail}
-  onActivate={wait.agentCardKey ? showAgents : undefined}
-  onToggle={wait.agentCardKey ? undefined : () => (expanded = !expanded)}
-  {expanded}
-  detail={fullText}
-  testid="background-work-row"
->
-  {#snippet glyph()}
-    {#if wait.agentsNeedYou}
-      <TaskStatusGlyph status="question" label={wait.label} size={15} showsWord={false} />
-    {:else}
-      <span class="flex items-center text-(--solus-status-working)"><DotMatrix mark={wait.agentCardKey ? "delegating" : "background"} /></span>
-    {/if}
-  {/snippet}
-  {#snippet label()}<span class:activity-shimmer={!wait.agentCardKey}>{wait.label}</span>{/snippet}
-</ActivityRow>
+{#each actions as task, index (task.taskId)}
+  {@const description = task.description?.trim() || task.taskId}
+  <ActivityRow
+    rail={!wait && index === 0 ? stopRail : undefined}
+    testid="background-action-row"
+    multilineTarget
+    proseTarget
+    foregroundTarget
+  >
+    {#snippet glyph()}<TaskStatusGlyph status="action" label="Needs you" size={15} showsWord={false} />{/snippet}
+    {#snippet label()}<span class="text-primary">Waiting on you</span>{/snippet}
+    {#snippet target()}<span class="whitespace-normal wrap-anywhere" title={description}>{description}</span>{/snippet}
+  </ActivityRow>
+{/each}
+
+{#if wait}
+  <ActivityRow
+    target={wait.command || serversText ? commandText : undefined}
+    rail={stopRail}
+    onActivate={wait.agentCardKey ? showAgents : undefined}
+    onToggle={wait.agentCardKey ? undefined : () => (expanded = !expanded)}
+    {expanded}
+    detail={fullText}
+    testid="background-work-row"
+  >
+    {#snippet glyph()}
+      {#if wait.agentsNeedYou}
+        <TaskStatusGlyph status="question" label={wait.label} size={15} showsWord={false} />
+      {:else}
+        <span class="flex items-center text-(--solus-status-working)"><DotMatrix mark={wait.agentCardKey ? "delegating" : "background"} /></span>
+      {/if}
+    {/snippet}
+    {#snippet label()}<span class:activity-shimmer={!wait.agentCardKey}>{wait.label}</span>{/snippet}
+  </ActivityRow>
+{/if}
 
 <style>
   .background-entries {

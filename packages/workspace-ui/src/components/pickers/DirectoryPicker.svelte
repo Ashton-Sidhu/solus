@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import DirectoryRowsSkeleton from "./DirectoryRowsSkeleton.svelte";
   import { fade, fly } from "svelte/transition";
@@ -46,7 +46,7 @@
   import { abbreviateHome } from "../../lib/paths";
   import { fileManagerNameFor } from "../../lib/file-manager";
   import Kbd from "../ui/Kbd.svelte";
-  import type { DirectoryEntry } from "@solus/contracts/types";
+  import type { DirectoryEntry, DirectoryListResult, HostCapabilities } from "@solus/contracts/types";
   import type { HostApi } from "@solus/client-core/host-api";
   import {
     appendPathSegment,
@@ -119,8 +119,8 @@
   let reloadVersion = $state(0);
   let highlightedIndex = $state(-1);
   let showHidden = $state(false);
-  let sidebarLocations = $state<Place[]>([]);
-  let sidebarMembers = $state<Place[]>([]);
+  let home = $state<DirectoryListResult | null>(null);
+  let hasHomeListing = $state(false);
   let nameDraft = $state("");
   let popoverEl: HTMLDivElement | null = $state(null);
   const resizable = new ResizableModal("directory-picker");
@@ -137,6 +137,11 @@
     onChanged: showChange,
   });
   const renaming = $derived(edits.edit?.kind === "rename" ? edits.edit : null);
+
+  const hostCapabilities = $derived(hosts.get(serverId).capabilityRecord ?? null);
+  const placesReady = $derived(hostReady && hasHomeListing);
+  const sidebarLocations: Place[] = $derived(placesReady ? placesFor(hostPlatform, hostCapabilities, home) : []);
+  const sidebarMembers: Place[] = $derived(placesReady ? memberPlacesFor(hostPlatform, hostCapabilities) : []);
 
   const directoryPath = $derived(browseDirectoryPath(path, hostPlatform));
   const leaf = $derived(browseLeafSegment(path, hostPlatform));
@@ -235,8 +240,8 @@
     resolvedParentDirectory = null;
     highlightedIndex = -1;
     loadError = null;
-    sidebarLocations = [];
-    sidebarMembers = [];
+    home = null;
+    hasHomeListing = false;
     contextMenu = null;
     edits.cancel();
 
@@ -244,19 +249,15 @@
 
     if (shouldAutofocus) requestAnimationFrame(() => pathInputEl?.focus());
 
-    const recents = foldersStore.loadRecentProjects(serverId);
-    const browsedHost = hosts.get(serverId);
-    void Promise.all([
-      browsedHost?.refresh("capabilities").then(() => browsedHost.capabilityRecord ?? null).catch(() => null) ?? null,
-      browseApi.listDirectory("~", true).catch(() => null),
-      recents.catch(() => []),
-    ]).then(([capabilities, home]) => {
+    void foldersStore.loadRecentProjects(serverId);
+    void browseApi.listDirectory("~", true).catch(() => null).then((listing) => {
       if (cancelled) return;
+      home = listing;
+      hasHomeListing = true;
+    });
+
+    const showStartFolder = (capabilities: HostCapabilities | null) => {
       hostPlatform = browsePathPlatform(capabilities?.platform, initialPath);
-
-      sidebarLocations = placesFor(hostPlatform, capabilities, home);
-      sidebarMembers = memberPlacesFor(hostPlatform, capabilities);
-
       const seed = initialPath || capabilities?.projectsBaseDirectory || "~";
       relativeAnchor = isRootedPath(seed, hostPlatform)
         ? seed
@@ -264,7 +265,17 @@
       path = ensureDirectoryPath(seed, hostPlatform);
       history.reset(path);
       hostReady = true;
+      reloadVersion++;
       if (shouldAutofocus) requestAnimationFrame(() => pathInputEl?.focus());
+    };
+    const browsedHost = hosts.get(serverId);
+    const refreshed = browsedHost.refresh("capabilities").then(() => browsedHost.capabilityRecord ?? null, () => null);
+    untrack(() => {
+      const known = browsedHost.capabilityRecord;
+      if (known) showStartFolder(known);
+      else void refreshed.then((capabilities) => {
+        if (!cancelled) showStartFolder(capabilities);
+      });
     });
     return () => {
       cancelled = true;
@@ -564,7 +575,7 @@
       <DirectoryPlaces
         locations={sidebarLocations}
         members={sidebarMembers}
-        recents={hostReady
+        recents={placesReady
           ? recentProjects.slice(0, 6).map((project) => ({
               label: project.folderName,
               path: ensureDirectoryPath(project.path, hostPlatform),

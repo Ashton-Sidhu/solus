@@ -444,7 +444,7 @@
                     targetCtx={postingContext ?? session.ctx}
                     activeTab={views.get(entry.prNumber) ?? "guide"}
                     onActiveTabChange={(view) => {
-                      if (view !== "lens") views.set(entry.prNumber, view);
+                      if (view !== "lens" && view !== "artifacts") views.set(entry.prNumber, view);
                     }}
                     onUnresolvedCountChange={(count) => unresolvedByPr.set(entry.prNumber, count)}
                     headless

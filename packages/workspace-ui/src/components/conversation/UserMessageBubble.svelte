@@ -34,7 +34,8 @@
   import { shouldCollapseUserMessage } from "./lib/user-message";
   import { collageCell, fileCardDetail, userMessageLayout } from "./lib/user-message-layout";
   import type { UserBurst } from "./lib/user-burst";
-  import { attachmentLabel } from "../../lib/attachment-label";
+  import ToolAudioPlayer from "./ToolAudioPlayer.svelte";
+  import { attachmentLabel, isVoiceRecording } from "../../lib/attachment-label";
   import { clipboardAttachmentRefs } from "@solus/client-core/attachment-clipboard";
   import { writeAttachmentClipboard } from "../../lib/attachment-clipboard";
   import { fileDrag } from "../../lib/file-drag";
@@ -121,11 +122,14 @@
   const videoAttachments = $derived(
     allAttachments?.filter((a) => isVideoAttachment(a) && !!videoAttachmentPath(a)) ?? [],
   );
+  const recordings = $derived(
+    allAttachments?.filter((a) => isVoiceRecording(a) && !!videoAttachmentPath(a)) ?? [],
+  );
   const fileAttachments = $derived(
     allAttachments?.filter(
       (a) => a.type !== 'design-selection'
         && (!(a.dataUrl || a.hostPath) || a.type === 'file')
-        && !videoAttachments.includes(a),
+        && !videoAttachments.includes(a) && !recordings.includes(a),
     ) ?? [],
   );
   const layout = $derived(userMessageLayout({
@@ -344,6 +348,15 @@
       {/each}
     </div>
   {/if}
+
+  {#each recordings as recording (recording.id)}
+    <div class="w-72 max-w-[85%] self-end">
+      <ToolAudioPlayer
+        label={recording.name}
+        request={{ serverId: imageHost(recording), path: videoAttachmentPath(recording)!, ctx: session?.ctxFor(attachmentTabId) }}
+      />
+    </div>
+  {/each}
 
   {#if layout.files === 'chips'}
     <div class="flex gap-1.5 flex-wrap justify-end" style="max-width:85%">

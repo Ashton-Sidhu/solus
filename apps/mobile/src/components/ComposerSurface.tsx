@@ -22,22 +22,10 @@ import {
   useNativeLayoutMetrics,
 } from "../native/native-layout-metrics";
 import type { ScaledTextRole } from "../features/settings/appearance/useScaledTextRole";
-import { MOBILE_TYPOGRAPHY } from "../lib/typography";
 import { useUniwindTheme } from "../lib/useUniwindTheme";
 import { GlassSurface } from "./ui/GlassSurface";
 
 const COLLAPSED_EDITOR_DEFAULT_INSET = 6;
-
-const LOWERCASE_MIDLINE_EM = 0.562;
-
-function lowercaseMidline(text: ScaledTextRole): number {
-  return text.lineHeight - LOWERCASE_MIDLINE_EM * text.fontSize;
-}
-
-function collapsedEditorInset(text: ScaledTextRole): number {
-  const shift = lowercaseMidline(text) - lowercaseMidline(MOBILE_TYPOGRAPHY.body);
-  return Math.max(0, Math.round(COLLAPSED_EDITOR_DEFAULT_INSET - shift));
-}
 
 export const COMPOSER_CONTENT_INSET = 14;
 const EXPANDED_EDITOR_BOTTOM = 52;
@@ -48,9 +36,8 @@ export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean,
   const contentWidth = useRef(0);
   const [rowWidth, setRowWidth] = useState(0);
   const [slot, setSlot] = useState({ x: 0, width: 0 });
-  const inset =
-    Platform.OS === "android" ? COLLAPSED_EDITOR_DEFAULT_INSET : collapsedEditorInset(text);
-  const minimum = Math.max(INLINE_EDITOR_HEIGHT, Math.ceil(text.lineHeight) + 2 * inset);
+  const minimum = Math.max(INLINE_EDITOR_HEIGHT, Math.ceil(text.lineHeight) + 2 * COLLAPSED_EDITOR_DEFAULT_INSET);
+  const inset = Platform.OS === "ios" ? (minimum - text.lineHeight) / 2 : COLLAPSED_EDITOR_DEFAULT_INSET;
   const height = Math.max(
     minimum,
     Math.min(text.lineHeight * 4 + 2 * inset, contentHeight + 2 * inset),
@@ -70,7 +57,6 @@ export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean,
     isRTL: I18nManager.isRTL,
   });
   const compactWidth = Math.max(0, slot.width - 2 * COMPACT_EDITOR_SLOT_INSET);
-  const editorWidth = isExpanded ? rowWidth - 2 * COMPOSER_CONTENT_INSET : compactWidth;
   const targetHeight = isExpanded ? height : minimum;
   const editorHeight = useDerivedValue(() =>
     animate ? withTiming(targetHeight, LINE_TIMING) : targetHeight,
@@ -126,11 +112,11 @@ export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean,
       onContentSizeChange: (size: { width: number; height: number }) => {
         contentWidth.current = size.width;
         const measuredHeight = Math.min(size.height, text.lineHeight * 4);
-        if (measuredHeight !== contentHeight) setContentHeight(measuredHeight);
+        setContentHeight(measuredHeight);
         const overflow = compactWidth > 0 && size.width > compactWidth;
-        if (overflow !== overflowsWidth) setOverflowsWidth(overflow);
+        setOverflowsWidth(overflow);
       },
-      style: { flex: 1, width: animate && editorWidth > 0 ? editorWidth : undefined },
+      style: { flex: 1 },
     },
   };
 }

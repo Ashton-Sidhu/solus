@@ -111,9 +111,9 @@ Solus resolves the primary working directory and granted folders for each turn. 
 
 ## 5. Models and prices
 
-- Add the models to `model-profiles.json`. Mark one model `isDefault`.
-- New Codex sessions use GPT-6.3 Astra unless the user has a saved model choice that is available. Astra uses High reasoning unless the user has saved a different level. If the instance hides the built-in default or its catalog omits it, Solus uses the first visible built-in model in catalog order, with current models before legacy models. Custom models require an explicit choice. Existing sessions keep their model.
-- An ACP agent's own model list is the picker's list after its first session (`modelsOffered` in the metadata): the published list only gives a model's label, effort levels, legacy flag, and default, and is the list only before that session. A provider instance's controls (hide, order, groups, custom models) then apply to the offered models (`offeredModelProfiles`).
+- Add the models to `model-profiles.json`. Set the provider's built-in model ID in `BUILT_IN_MODEL_IDS` in `packages/contracts/src/types.ts`. The published list cannot select the default model. Solus uses the bundled reasoning level for the built-in model when the provider supports it.
+- A saved model ID takes priority over the published catalog for that provider. A catalog update must not silently replace a requested model. Without a saved choice, the bundled Codex default is GPT-6.3 Astra with High reasoning. If the instance hides the built-in default or its catalog omits it, Solus uses the first visible built-in model in catalog order, with current models before legacy models. Custom models require an explicit choice. Existing sessions keep their model.
+- An ACP agent's own model list is the picker's list after its first session (`modelsOffered` in the metadata): the published list supplies model labels, reasoning levels, context windows, and legacy flags. Solus uses that list until the agent reports its own models. A provider instance's controls (hide, order, groups, custom models) then apply to the offered models (`offeredModelProfiles`).
 - Insights prices tokens from LiteLLM's price list (`docs/model-prices.md`). A provider that reports no cost gets its cost from that list, by the model maker's own API name. Add the provider to `applyTaskCompleteAttrs` (`execution/observability/session-emitter-support.ts`) when it reports tokens but no cost.
 
 ## 6. Solus tools

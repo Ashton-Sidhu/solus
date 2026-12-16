@@ -10,6 +10,7 @@ import type { SecretAnswerValue } from './secret-request'
 import type { OnePasswordItemSummary, VaultImportRequest, VaultImportResult, VaultItem, VaultItemRevealRequest, VaultItemSaveRequest, VaultOnePasswordConnectRequest, VaultState } from './vault-items'
 import type { PrReactionContent, PrReactions } from './pr-social'
 import type { PrRef, RepoRef } from './providers'
+import type { PrArtifact, PrArtifactContent, PrArtifactPublished, PrWorkArtifact } from './pr-artifacts'
 import type { TaskInvolvement, TaskProviderData, TaskReactionContent, TaskTemplate, TaskExternalIssue } from './task-data'
 import type { RunningServer, StopRunningServerResult, RunningServerTunnel, NativeServerForward, NativeServerForwardRequest } from './running-servers'
 import type { VoiceTranscriptionOptions } from './voice-dictionary'
@@ -494,6 +495,8 @@ export interface SolusAPI {
   seatConnectToken(request: SeatConnectTokenRequest): Promise<SeatStatus>
   seatDisconnect(request: SeatProviderRequest): Promise<SeatStatus>
   seatRemove(request: SeatRemoveRequest): Promise<{ removed: number }>
+  mcpStartupList(): Promise<import('./agent-auth').McpStartupIssue[]>
+  mcpStartupToggle(issue: import('./agent-auth').McpStartupIssue): Promise<void>
   agentAuthStart(target: AgentAuthTarget): Promise<AgentAuthStartResult>
   agentAuthSubmit(request: AgentAuthSubmitRequest): Promise<{ submitted: true }>
   agentAuthCancel(request: AgentAuthFlowRequest): Promise<{ cancelled: boolean }>
@@ -715,6 +718,10 @@ export interface SolusAPI {
   prSubmitReview(pr: PrRef, review: DraftReview, checkout?: IpcContext): Promise<void>
   prAddIssueComment(pr: PrRef, body: string): Promise<void>
   prDeleteIssueComment(pr: PrRef, commentId: string): Promise<void>
+  prListArtifacts(pr: PrRef): Promise<PrArtifact[]>
+  prReadArtifact(pr: PrRef, artifactNumber: number): Promise<PrArtifactContent>
+  prPublishWorkArtifact(pr: PrRef, work: PrWorkArtifact): Promise<PrArtifactPublished>
+  prDeleteArtifact(pr: PrRef, name: string): Promise<void>
   prInterdiff(ctx: IpcContext, pr: PrReviewContext): Promise<import('@solus/contracts/types').PrInterdiffResult>
   prReplyThread(pr: PrRef, threadId: string, body: string): Promise<ReviewComment>
   prResolveThread(pr: PrRef, threadId: string): Promise<void>
@@ -1097,6 +1104,7 @@ export interface NativeSolusAPI {
   serverForwardList(): Promise<NativeServerForward[]>
   getPlatform(): string
   getLocalConnection(): Promise<LocalConnectionInfo | null>
+  databaseUpgradeProgress(): Promise<import('./database-upgrade').DatabaseUpgrade | null>
   refreshLocalSessionToken(): Promise<string>
   setLocalHostEnabled(enabled: boolean): Promise<void>
   openExternal(url: string, options?: { hideAppAfterOpen?: boolean }): Promise<boolean>

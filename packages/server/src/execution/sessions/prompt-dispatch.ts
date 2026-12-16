@@ -240,8 +240,8 @@ export class PromptDispatch {
   async promptSession(
     sessionId: string,
     prompt: string,
-    delivery: PromptDelivery = 'queue',
-    origin?: Pick<PromptOptions, 'via' | 'sender' | 'imageAttachmentRefs' | 'clientPromptId'> & {
+    delivery: PromptDelivery | 'auto' = 'queue',
+    origin?: Pick<PromptOptions, 'via' | 'sender' | 'linkedSender' | 'imageAttachmentRefs' | 'clientPromptId'> & {
       permissionMode?: SessionRunInput['permissionMode']
       actor?: Actor
       exchangeIds?: string[]
@@ -293,7 +293,8 @@ export class PromptDispatch {
         solusToolbox.tasks,
         solusToolbox.config,
       ),
-      options: { prompt, displayPrompt: prompt, delivery, promptSource: 'agent', ...promptOrigin },
+      automaticDelivery: delivery === 'auto',
+      options: { prompt, displayPrompt: prompt, delivery: delivery === 'auto' ? 'queue' : delivery, promptSource: 'agent', ...promptOrigin },
     })
     return { disposition: lifecycle.disposition, queueId: lifecycle.queueId, rateLimitHold: lifecycle.rateLimitHold }
   }
@@ -380,6 +381,26 @@ export class PromptDispatch {
     return { sessionId, agentSessionId: started.agentSessionId }
   }
 
+  unattendedTools(automation: boolean): AgentTool[] {
+    return selectAgentTools(
+      solusToolbox.works,
+      solusToolbox.artifact,
+      solusToolbox.apps,
+      solusToolbox.connections,
+      solusToolbox.hosts,
+      solusToolbox.organization,
+      solusToolbox.sharing,
+      solusToolbox.insights,
+      solusToolbox.browser,
+      solusToolbox.devices,
+      solusToolbox.sessions,
+      solusToolbox.projects,
+      solusToolbox.tasks,
+      solusToolbox.config,
+      automation ? { read: solusToolbox.automations.read, update: updateAutomationAgentTool } : {},
+    )
+  }
+
   async startUnattendedSession(req: {
     prompt: string
     organizationId: string
@@ -420,23 +441,7 @@ export class PromptDispatch {
       actor: req.actor,
       startedBy: req.startedBy,
       title: req.automationName,
-      tools: selectAgentTools(
-        solusToolbox.works,
-        solusToolbox.artifact,
-        solusToolbox.apps,
-        solusToolbox.connections,
-        solusToolbox.hosts,
-        solusToolbox.organization,
-        solusToolbox.sharing,
-        solusToolbox.insights,
-        solusToolbox.browser,
-        solusToolbox.devices,
-        solusToolbox.sessions,
-        solusToolbox.projects,
-        solusToolbox.tasks,
-        solusToolbox.config,
-        req.startedBy.kind === 'automation' ? { read: solusToolbox.automations.read, update: updateAutomationAgentTool } : {},
-      ),
+      tools: this.unattendedTools(req.startedBy.kind === 'automation'),
       options: req.startedBy.kind === 'automation'
         ? { prompt: req.prompt, promptSource: 'automation', displayPrompt: req.prompt, via: 'automation', sender: { kind: 'automation', automationId: req.startedBy.automationId, name: req.automationName } }
         : { prompt: req.prompt, promptSource: 'automation', displayPrompt: req.prompt },

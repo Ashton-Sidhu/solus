@@ -10,6 +10,7 @@ import { startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPage } f
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { SecretAnswerValue } from '@solus/contracts/secret-request'
 import { agentForProject } from '@solus/contracts/provider-instance-models'
+import { availableSessionProvider } from '@solus/contracts/provider-model-settings'
 import type { SendOutbox } from '@solus/client-core/send-outbox'
 import { searchTargetMatches } from '@solus/contracts/session-search'
 import { historySearchMessageId, historySearchTarget } from './lib/history-search-target'
@@ -304,8 +305,8 @@ export class ConversationController {
       const info = connection.facts.value('machine')
       if (!info) return
       this.agents = info.agents.map((agent) => agentForProject(agent, this.agentProject))
-      if (!this.run.agentSessionId) {
-        if (!this.modelPicked) Object.assign(this.run, newSessionModel(this.run.provider, this.settings, this.agents.find((agent) => agent.id === this.run.provider)))
+      if (this.isDraftSession) {
+        this.applyDraftModel()
         this.settleRun()
       }
       this.flush(true)
@@ -364,6 +365,10 @@ export class ConversationController {
 
   get mayDrive(): boolean {
     return resourceAllows({ role: this.target.record?.role }, 'drive.prompt')
+  }
+
+  get mayAttachAudio(): boolean {
+    return resourceAllows({ role: this.target.record?.role }, 'drive.attach')
   }
 
   get mayApprove(): boolean {
@@ -650,11 +655,20 @@ export class ConversationController {
     }
   }
 
+  private applyDraftModel(): void {
+    if (!this.isDraftSession || this.modelPicked) return
+    const preferred = this.target.newSession?.provider ?? this.run.provider
+    const provider = availableSessionProvider(preferred, this.agents ?? []) ?? preferred
+    this.run.provider = provider
+    Object.assign(this.run, newSessionModel(provider, this.settings, this.agents?.find((agent) => agent.id === provider)))
+  }
+
   private async applyRunSettingsOnce(): Promise<void> {
     if (this.settings) return
     this.settings = await this.deps.runSettings()
     this.run.permissionMode = this.started ? this.settings.defaultPermissionMode : this.policy.defaultMode(this.settings.defaultPermissionMode)
-    if (!this.target.record || !this.run.preferredModel) Object.assign(this.run, newSessionModel(this.run.provider, this.settings, this.agents?.find((agent) => agent.id === this.run.provider)))
+    if (this.isDraftSession) this.applyDraftModel()
+    else if (!this.run.preferredModel) Object.assign(this.run, newSessionModel(this.run.provider, this.settings, this.agents?.find((agent) => agent.id === this.run.provider)))
     else this.run.fastMode = rememberedFastMode(this.run.provider, this.run.preferredModel, this.settings)
     this.settleRun()
   }
@@ -679,7 +693,7 @@ export class ConversationController {
     const prevFast = this.run.fastMode
     if (agents) {
       this.agents = agents.map((agent) => agentForProject(agent, this.agentProject))
-      if (!this.target.record && !this.modelPicked && !this.run.agentSessionId) Object.assign(this.run, newSessionModel(this.run.provider, this.settings, this.agents.find((agent) => agent.id === this.run.provider)))
+      this.applyDraftModel()
     }
     this.settleRun()
     const changed = this.agents !== prevAgents ||
@@ -1534,6 +1548,7 @@ export class ConversationController {
 
   pickProvider(provider: Exclude<AgentId, 'opencode'>): void {
     if (provider === this.run.provider || this.policy.providerDenial(provider)) return
+    this.modelPicked = true
     this.run.provider = provider
     Object.assign(this.run, newSessionModel(provider, this.settings, this.agents?.find((agent) => agent.id === provider)))
     this.settleRun()

@@ -456,6 +456,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
     return serveAssetToken(token, {
       method: c.req.method,
       range: c.req.header('range'),
+      ifNoneMatch: c.req.header('if-none-match'),
     })
   }
   app.get('/api/assets/:token', serveSignedAsset)

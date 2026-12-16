@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ComposerCamera from "./ComposerCamera.svelte";
   import { untrack } from "svelte";
   import { useComposerCommands } from "./lib/composer-commands.svelte";
   import {
@@ -24,8 +25,9 @@
     cycledModelId,
     nextPermissionMode,
   } from "../../contexts/workspace/run-config";
-  import {
-  } from "../pickers/lib/picker-selection";
+  import { agentForProject } from "@solus/contracts/provider-instance-models";
+  import { stepReasoningEffort } from "@solus/client-core/reasoning-effort";
+  import { workPolicy } from "../../contexts/policy/work-policy.svelte";
   import { track } from "../../lib/analytics";
   import type {
     Attachment,
@@ -82,7 +84,7 @@
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
   import { useComposerFold } from "./lib/composer-fold.svelte";
   import { useSkyScene } from "../../lib/sky-scene.svelte";
-  import { sessionComposerMode, SUGGEST_ONLY_REASON, VIEW_ONLY_REASON } from "../../contexts/sharing/resource-roles";
+  import { canDriveSession, sessionComposerMode, SUGGEST_ONLY_REASON, VIEW_ONLY_REASON } from "../../contexts/sharing/resource-roles";
 
   import type { Snippet } from "svelte";
   import { checkoutGit, checkoutPlace, runHost, workingPlace, isChatRun, checkoutHost } from "../../contexts/workspace/run-location";
@@ -108,7 +110,7 @@
     collapseWhenIdle?: boolean;
     readOnlyReason?: string | null;
     idlePlaceholder?: string;
-    leadingActions?: Snippet;
+    leadingActions?: Snippet<[() => void]>;
   }
   let {
     active,
@@ -208,7 +210,6 @@
       })
       .catch(() => {});
   }
-  const voiceModeEnabled = $derived(theme.voiceModeEnabled);
   const pluginCommands = $derived(
     suppliedPluginCommands ?? sess?.pluginCommands ?? session.pluginCommands,
   );
@@ -231,6 +232,25 @@
   const canPreviewLocalImages = $derived(
     clientShell.supportsLocalAttachments && hostPolicy.isClientMachine(attachmentHost.serverId),
   );
+
+  let camera = $state.raw<{ prompt: Prompt; serverId: string } | null>(null);
+
+  const cameraActive = $derived(
+    active && !isReadOnly && camera?.prompt === prompt && camera.serverId === attachmentHost.serverId &&
+      canDriveSession(camera.serverId, sessionId, "drive.attach"),
+  );
+  $effect(() => {
+    if (camera && !cameraActive) camera = null;
+  });
+
+  function openCamera() {
+    camera = { prompt, serverId: attachmentHost.serverId };
+  }
+
+  function closeCamera() {
+    camera = null;
+    if (active) refocusComposer();
+  }
 
   async function editDraftImage(attachment: Attachment, render: () => Promise<Blob>) {
     const owner = prompt;
@@ -307,6 +327,13 @@
   const composerVoice = useComposerVoice({
     ownerId: () => `composer:${targetTabId ?? draftId ?? voiceOwnerId}`,
     prompt: () => prompt,
+    attachmentHost: () => attachmentHost,
+    canAttach: () => !pendingPlan && !pendingQuestion && !permissionTakesFeedback && composerMode === "prompt" &&
+      canDriveSession(attachmentHost.serverId, sessionId, "drive.attach"),
+    provider: () => activeProvider,
+    model: () => run?.modelConfig.modelId,
+    cwd: () => checkoutGit(run)?.repoRoot ?? composerCwd,
+    sendRecording: () => handleSend(),
     active: () => active,
     isPrimary: () => isPrimary,
     isReadOnly: () => isReadOnly,
@@ -319,6 +346,7 @@
     uploading: () => attachmentUploads.isUploading(attachments),
     send: (): boolean => commands.handleSend("steer", { refocus: false }),
   });
+  const voiceModeEnabled = $derived(theme.voiceModeEnabled && !composerVoice.canRecord);
   const ownsVoice = $derived(composerVoice.ownsVoice);
   const voiceState = $derived(composerVoice.state);
   const isListening = $derived(composerVoice.isListening);
@@ -377,9 +405,10 @@
       workRefs.length > 0 ||
       sessionRefs.length > 0,
   );
+  const recordingAudio = $derived(ownsVoice && voice.rawAudio && voiceState === "recording");
   const canSend = $derived(
     !isConnecting && !isReadOnly && !waitingToSend && !(ownsVoice && voice.starting) &&
-      (hasContent || voiceState !== "idle"),
+      (ownsVoice && voice.rawAudio ? recordingAudio : hasContent || voiceState !== "idle"),
   );
   const stopsRun = $derived(!isReadOnly && isBusy && !hasContent && voiceState === "idle");
   const boundWork = $derived.by(() => {
@@ -420,6 +449,7 @@
   const idleVoiceTooltip = $derived(
     isReadOnly
       ? "Read-only session"
+      : composerVoice.canRecord ? `Record audio to attach (${comboHint("voice.toggle-recorder")})`
       : (voiceModelTooltip ??
           voicePausedTooltip ??
           (isVoiceWaiting
@@ -441,10 +471,10 @@
         ? SUGGEST_ONLY_REASON
       : isConnecting
         ? "Initializing..."
-        : voiceState === "recording"
-          ? "Listening..."
-        : voiceState === "transcribing"
-          ? "Transcribing..."
+        : voiceControlState === "recording"
+          ? voice.rawAudio ? "Recording audio…" : "Listening..."
+        : voiceControlState === "transcribing"
+          ? voice.rawAudio ? "Attaching audio…" : "Transcribing..."
           : pendingPlan
             ? "Send feedback to revise the pending plan..."
             : pendingQuestion
@@ -531,6 +561,30 @@
     }
     refocusComposer();
   }
+  function canAdjustEffort() {
+    if (!ownsComposerShortcuts || composerMode !== "prompt" || voiceState !== "idle") return false;
+    const { activeElement, body } = ownerWindow.document;
+    if (activeElement === body) return true;
+    if (activeElement?.closest("[data-composer-prompt]") && composerRootEl?.contains(activeElement)) return true;
+    return !!targetTabId && !activeElement?.closest('input, textarea, select, [contenteditable], [role="textbox"]') &&
+      activeElement?.closest("[data-conversation-tab-id]")?.getAttribute("data-conversation-tab-id") === targetTabId;
+  }
+  function adjustEffort(step: -1 | 1) {
+    if (!run) return;
+    const host = hosts.get(runHost(run));
+    const metadata = host.machineInfo?.agents.find((entry) => entry.id === activeProvider);
+    if (!metadata) return;
+    const provider = agentForProject(metadata, checkoutGit(run)?.repoRoot ?? composerCwd);
+    const model = run.modelConfig.modelId ?? provider.defaultModel;
+    const policy = workPolicy(runHost(run), sess?.organizationId);
+    if (policy?.providerDenial(activeProvider) || policy?.modelDenial(activeProvider, model)) return;
+    const next = stepReasoningEffort(provider, model, run.modelConfig.reasoningEffort, step);
+    if (!next) return;
+    if (onRun) onRun({ ...run, modelConfig: { ...run.modelConfig, reasoningEffort: next } });
+    else if (targetTabId) session.updateModelConfig({ reasoningEffort: next }, targetTabId, "keybinding");
+  }
+  useKeybinding("global.lower-effort", () => adjustEffort(-1), { enabled: canAdjustEffort });
+  useKeybinding("global.raise-effort", () => adjustEffort(1), { enabled: canAdjustEffort });
   useKeybinding("global.cycle-model", cycleModel, {
     enabled: () => ownsComposerShortcuts,
   });
@@ -681,6 +735,18 @@
     <ComposerStash {stash} anchor={composerRootEl} refocus={refocusComposer} />
   {/if}
 
+  {#if cameraActive}
+    <ComposerCamera
+      onClose={closeCamera}
+      onPhoto={(photo) => {
+        if (!cameraActive) return;
+        const { serverId, ctx } = attachmentHost;
+        void attachmentUploads.prepare(serverId, ctx, () => commands.attachFiles([photo]));
+        closeCamera();
+      }}
+    />
+  {/if}
+
   {#if active && voiceControlState !== "idle"}
     <div class="flex items-center gap-1 pt-2">
       {@render voiceButtons()}
@@ -706,7 +772,7 @@
           <div
             class="flex items-center pr-[calc(var(--composer-actions-width)_+_0.5rem)] min-h-(--composer-actions-height)"
           >
-            {@render leadingActions()}
+            {@render leadingActions(openCamera)}
           </div>
         </div>
       </div>
@@ -768,6 +834,7 @@
         defer={!draftId}
         holdMount={!active || (!draftId && (!targetTabId || (isPrimary && !session.showsConversation) || !!sess?.loadingHistory))}
         value={editorValue}
+        historyKey={sessionId || draftId ? JSON.stringify([composerServerId, run && checkoutHost(run), sessionId, draftId]) : undefined}
         onValueChange={handlePromptChange}
         onEmptyChange={(empty) => (editorHasText = !empty)}
         {pluginCommands}
@@ -790,7 +857,7 @@
         {placeholder}
         ariaLabel={composerLabel}
         readOnly={isReadOnly}
-        disabled={isReadOnly || (waitingToSend && !composing)}
+        disabled={isReadOnly || (ownsVoice && voice.rawAudio) || (waitingToSend && !composing)}
         maxHeight={maxHeight}
       />
     </div>
@@ -807,7 +874,7 @@
           <button
             {...tooltipProps}
             onmousedown={(event) => { if (isCollapsed && !stopsRun) event.preventDefault(); }}
-            onclick={() => (stopsRun ? stopRun() : handleSend("steer", { refocus: !isCollapsed }))}
+            onclick={() => (stopsRun ? stopRun() : recordingAudio ? voice.stop(true) : handleSend("steer", { refocus: !isCollapsed }))}
             disabled={!canSend && !stopsRun}
             data-testid={stopsRun ? "stop-button" : "send-button"}
             data-send-sky={stopsRun ? undefined : sendSky}
@@ -865,9 +932,10 @@
     rmsRef={voice.rmsRef}
     partial={hasPartialTranscript ? voice.partialTranscript : null}
     waiting={isVoiceWaiting}
-    showMic={voiceHost?.transcribes === true && !isTouch}
-    disabled={isConnecting || isReadOnly || !voiceReady}
-    progressPct={!voiceReady ? voiceHost?.voiceProgressPct ?? null : null}
+    rawAudio={voiceControlState === "idle" ? composerVoice.canRecord : voice.rawAudio}
+    showMic={composerVoice.canRecord || (voiceHost?.transcribes === true && !isTouch)}
+    disabled={isConnecting || isReadOnly || (!composerVoice.canRecord && !voiceReady)}
+    progressPct={!composerVoice.canRecord && !voiceReady ? voiceHost?.voiceProgressPct ?? null : null}
     idleTooltip={idleVoiceTooltip}
     onCancel={composerVoice.cancel}
     onConfirm={() => voice.stop()}

@@ -9,9 +9,12 @@ import {
   selectTitle,
   selectWorkingDirectory,
 } from "@solus-mobile/features/conversation/meta-answers";
+import { acceptsAudio } from "@solus/contracts/provider-instance-models";
+import type { AttachRecording } from "../voice-input/voice-types";
 import { modelLabel } from "@solus-mobile/features/conversation/lib/run-settings";
 import { useListened } from "@solus-mobile/app/app-context";
-import { keptQueuedEditAttachments, type QueuedRunEdit } from "./queued-edit";
+import { stepReasoningEffort } from "@solus/client-core/reasoning-effort";
+import { keptQueuedEditAttachments, selectQueuedRunModel, type QueuedRunEdit } from "./queued-edit";
 import { DraftImageEditor } from "./DraftImageEditor";
 import { useDraftImageEdit, type SaveHostDraftImage } from "./useDraftImageEdit";
 import { ConnectToSendButton } from "./ConnectToSendButton";
@@ -157,6 +160,7 @@ export interface ThreadComposerProps {
   readonly hostAttachmentCount?: number;
   readonly hostMedia?: readonly DraftComposerAttachment[];
   readonly onPickDraftMedia: PickComposerMedia;
+  readonly onAttachRecording?: AttachRecording;
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>, onPreviewReady: () => void) => Promise<boolean>;
   readonly onSaveHostDraftImage?: SaveHostDraftImage;
@@ -356,8 +360,14 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   );
   const sendLabel = sendPresentation.label;
 
+  const attachRecording = props.onAttachRecording && props.canOperateThread && !props.redirectsApproval &&
+    mayUseHost && store.controller.mayAttachAudio && acceptsAudio(
+      agents?.find((agent) => agent.id === shownProvider),
+      editedModel ? editedModel.modelConfig.modelId : sessionModel,
+    ) ? props.onAttachRecording : undefined;
   const blocked = props.interactionLocked === true || queuedEdit?.saving === true;
   const voiceInput = useVoiceInputController({
+    attachRecording,
     disabled: blocked,
     readResetGeneration,
     flushDraft: async () => {
@@ -406,8 +416,8 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   });
 
   const isSubmissionLocked = blocked || nativeImageSubmit.waitingForVoice;
-  const canDictateAndSend = voiceInput.state.phase === "recording" || voiceInput.state.phase === "transcribing";
-  const sendBlocked = isSubmissionLocked || sendBlockedReason !== null || contextImporting || voiceInput.state.phase === "preparing";
+  const canDictateAndSend = !attachRecording && (voiceInput.state.phase === "recording" || voiceInput.state.phase === "transcribing");
+  const sendBlocked = isSubmissionLocked || sendBlockedReason !== null || contextImporting || voiceInput.state.phase === "preparing" || (attachRecording && voiceInput.blocksSubmission) || voiceInput.state.phase === "saving";
   const canSend =
     (props.canOperateThread || props.connectionState !== "connected") &&
     (hasContent || canDictateAndSend) && !sendBlocked;
@@ -587,6 +597,22 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     </>
   ) : null;
 
+  const adjustEffort = (step: -1 | 1) => {
+    const { controller } = store;
+    if (!controller.mayDrive || isSubmissionLocked || props.hidden || controller.policy.providerDenial(shownProvider)) return;
+    const agent = agents?.find((entry) => entry.id === shownProvider);
+    if (!agent) return;
+    const model = (editedModel ? editedModel.modelConfig.modelId : sessionModel) ?? agent.defaultModel;
+    if (controller.policy.modelDenial(shownProvider, model)) return;
+    const next = stepReasoningEffort(agent, model, editedModel?.modelConfig.reasoningEffort ?? sessionReasoningEffort, step);
+    if (!next) return;
+    if (!queuedEdit) controller.updateRun({ reasoningEffort: next });
+    else if (editedModel) selectQueuedRunModel(composerOwnerKey, composerDraftKey, {
+      provider: shownProvider,
+      modelConfig: { ...editedModel.modelConfig, reasoningEffort: next },
+    });
+  };
+
   const modelControl = (
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
       <ComposerModelControl
@@ -735,7 +761,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                 size={usesLargeControls ? "large" : "regular"}
                 disabled={isSubmissionLocked}
                 supportsFiles
-                onPickMedia={() => nativeImageSubmit.pickMedia(props.onPickDraftMedia)}
+                onPickMedia={(source) => nativeImageSubmit.pickMedia(props.onPickDraftMedia, source)}
                 onPickFiles={props.onPickDraftFiles}
               />
               <Animated.View
@@ -756,6 +782,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
               <Animated.View style={compactEditor.editorStyle}>
                 <DraftComposerEditor
                   hidden={props.hidden}
+                  onEffortStep={adjustEffort}
                   draftKey={composerDraftKey}
                   environmentId={hostId}
                   onOpenMention={(path) => {
@@ -855,6 +882,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                 </Animated.View>
                 <ComposerDictationStartAction
                   ref={dictationStartRef}
+                  rawAudio={!!attachRecording}
                   size={usesLargeControls ? "large" : "regular"}
                   state={voiceInput.state}
                   isAvailable={!isVoiceInputPresented && !nativeImageSubmit.waitingForVoice && voiceInput.isAvailable}

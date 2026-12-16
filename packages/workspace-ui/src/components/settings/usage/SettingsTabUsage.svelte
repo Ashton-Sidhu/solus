@@ -4,6 +4,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import type { AgentId } from "@solus/contracts/types";
   import { isSolusApiId } from "@solus/contracts/uplink";
+  import { usageAccountGroups } from "@solus/client-core/usage-balances";
   import { serverConnections } from "@solus/client-core/server-connections";
   import {
     buildUsageOverview,
@@ -18,7 +19,6 @@
     usageUnsupportedMessage,
     type HostUsageInput,
     type UsageDisplayMode,
-    type UsageProviderGroup,
     type UsageStateFilter,
     unreachableHostsNotice,
   } from "@solus/client-core/usage-limits";
@@ -45,7 +45,7 @@
   import UsageCallout from "./UsageCallout.svelte";
   import UsageModelGroupPanel from "./UsageModelGroupPanel.svelte";
   import UsageProviderIcon from "./UsageProviderIcon.svelte";
-  import UsageResetTimer from "./UsageResetTimer.svelte";
+  import UsageAccounts from "./UsageAccounts.svelte";
   import UsageReadingSkeleton from "./UsageReadingSkeleton.svelte";
   import UsageSectionSkeleton from "./UsageSectionSkeleton.svelte";
   import UsageWindowCard from "./UsageWindowCard.svelte";
@@ -66,6 +66,7 @@
   let now = $state(Date.now());
   let displayMode = $state<UsageDisplayMode>(readStoredDisplayMode());
   let refreshing = $state(false);
+  const expandedReports = new SvelteSet<AgentId>();
   const selectedHostIds = new SvelteSet<string>();
   const selectedProviders = new SvelteSet<AgentId>();
   let stateFilter = $state<UsageStateFilter>("all");
@@ -234,23 +235,6 @@
     }
   }
 
-  function singleHeaderAccount(group: UsageProviderGroup) {
-    const subscriptionAccounts = group.accounts.filter((account) => account.status === "subscription");
-    return subscriptionAccounts.length === 1 ? subscriptionAccounts[0]! : null;
-  }
-
-  function nextPoolRefill(group: UsageProviderGroup) {
-    for (const window of group.windows) {
-      if (window.members.length > 1 && window.nextRefill) {
-        return window.nextRefill;
-      }
-    }
-    return null;
-  }
-
-  function pooledAccountCount(group: UsageProviderGroup): number {
-    return group.accounts.filter((account) => account.status === "subscription").length;
-  }
 </script>
 
 <div class="flex flex-col gap-6">
@@ -477,121 +461,77 @@
       {@const awaitsData = awaitsUsageData(group)}
       {@const windowGroups = groupUsageWindowsByModelGroup(group.windows)}
       {@const hasModelGroups = windowGroups.length > 1 && windowGroups.every((section) => section.groupLabel !== null)}
-      {@const headerAccount = singleHeaderAccount(group)}
-      {@const pooledCount = pooledAccountCount(group)}
-      {@const refillBadge = nextPoolRefill(group)}
-      {@const unsupportedAccount = group.windows.length === 0 && !awaitsData ? unsupportedAccountOf(group) : null}
+      {@const accounts = usageAccountGroups(group.accounts)}
+      {@const unsupportedAccount = unsupportedAccountOf(group)}
 
       <section class="flex flex-col gap-5 border-b border-border/60 pb-6 last-of-type:border-b-0">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex min-w-0 flex-wrap items-center gap-2.5">
-            <UsageProviderIcon provider={group.provider} size={18} />
-            <h2 class="text-base font-semibold tracking-[-0.01em] text-foreground">
-              {group.label}
-            </h2>
-
-            {#if unsupportedAccount}
-              <span class="rounded-full border border-border px-2 py-px text-[11px] font-medium text-muted-foreground">
-                Unavailable
-              </span>
-              {#if showHostNames && unsupportedAccount.hosts.length > 0}
-                <span class="text-xs text-muted-foreground">
-                  · {unsupportedAccount.hosts.map((host) => host.label).join(", ")}
-                </span>
-              {/if}
-            {:else if pooledCount > 1}
-              <span class="text-xs text-muted-foreground">
-                {pooledCount} accounts pooled · weighted by plan
-              </span>
-            {:else if hasModelGroups}
-              <span class="text-xs text-muted-foreground">
-                {windowGroups.length} model groups{#if headerAccount && showHostNames && headerAccount.hosts.length > 0}
-                  · {headerAccount.hosts.map((host) => host.label).join(", ")}
-                {/if}
-              </span>
-            {:else if headerAccount}
-              {#if headerAccount.planType}
-                <span class="rounded-full border border-border px-2 py-px text-[11px] font-medium text-muted-foreground">
-                  {headerAccount.planType}
-                </span>
-              {/if}
-              {#if headerAccount.email}
-                <UsageAccountEmail email={headerAccount.email} />
-              {/if}
-              {#if showHostNames && headerAccount.hosts.length > 0}
-                <span class="text-xs text-muted-foreground">
-                  · {headerAccount.hosts.map((host) => host.label).join(", ")}
-                </span>
-              {/if}
-            {/if}
-          </div>
-
-          {#if refillBadge}
-            <span
-              class="rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums text-(--solus-art-positive)"
-              style="background-color: color-mix(in oklch, var(--solus-art-positive) 12%, transparent);"
-              title="Next scheduled pool refill"
-            >
-              ↻ +{refillBadge.restoresPercent}% <UsageResetTimer resetsAt={refillBadge.at} verb="" />
-            </span>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <UsageProviderIcon provider={group.provider} size={18} />
+          <h2 class="text-base font-semibold tracking-[-0.01em] text-foreground">{group.label}</h2>
+          {#if accounts.length > 1}
+            <span class="text-xs text-muted-foreground">{accounts.length} accounts</span>
           {/if}
         </div>
 
         {#if awaitsData}
           <UsageReadingSkeleton layout={usageReadingLayout(group.provider)} index={groupIndex} />
-        {:else if unsupportedAccount}
-          <div class="flex flex-col gap-3 @min-[36rem]/pane:flex-row @min-[36rem]/pane:items-center @min-[36rem]/pane:gap-7">
-            <div class="flex shrink-0 flex-col gap-0.5 @min-[36rem]/pane:w-37">
-              <span class="text-xs font-medium text-muted-foreground">Quota</span>
-              <span
-                class="text-[30px] leading-[34px] font-semibold tracking-[-0.03em] text-muted-foreground/50 select-none"
-                aria-hidden="true"
-              >
-                —
-              </span>
-            </div>
-            <div class="flex min-w-0 flex-1 flex-col gap-2">
-              <div class="flex h-4.5 items-center" aria-hidden="true">
-                <div class="h-2.5 w-full rounded-full border border-dashed border-border/80 bg-(--wash-1)/50"></div>
+        {:else if accounts.length}
+          <UsageAccounts {accounts} {displayMode} />
+        {/if}
+        {#if unsupportedAccount}
+          <p class="text-xs text-muted-foreground">
+            {unsupportedAccount.hosts.map((host) => host.label).join(", ")} · {usageUnsupportedMessage(unsupportedAccount)}
+          </p>
+        {/if}
+        {#if group.windows.length > 0 && stateFilter === "all"}
+          <details
+            open={expandedReports.has(group.provider)}
+            ontoggle={(event) => {
+              if (event.currentTarget.open) expandedReports.add(group.provider);
+              else expandedReports.delete(group.provider);
+            }}
+          >
+            <summary class="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+              {group.windows.some((window) => window.members.length > 1) ? "Pooled quota and pace" : "Quota and pace"} · Current readings
+            </summary>
+            {#if expandedReports.has(group.provider)}
+              <div class="pt-4">
+                {#if hasModelGroups}
+                  <div class="grid grid-cols-1 gap-6 @min-[40rem]/pane:grid-cols-2 @min-[40rem]/pane:gap-0">
+                    {#each windowGroups as section, index (section.groupId ?? index)}
+                      <div
+                        class={index % 2 === 1
+                          ? "@min-[40rem]/pane:border-l @min-[40rem]/pane:border-border/60 @min-[40rem]/pane:pl-7"
+                          : "@min-[40rem]/pane:pr-7"}
+                      >
+                        <UsageModelGroupPanel
+                          {section}
+                          providerLabel={group.label}
+                          {displayMode}
+                        />
+                      </div>
+                    {/each}
+                  </div>
+                {:else}
+                  <div class="flex flex-col gap-5">
+                    {#each windowGroups as section (section.groupId ?? "__default__")}
+                      {#if section.groupLabel}
+                        <span class="text-xs font-medium text-muted-foreground">{section.groupLabel}</span>
+                      {/if}
+                      {#each section.windows as window (window.id)}
+                        <UsageWindowCard
+                          {window}
+                          providerLabel={group.label}
+                          {displayMode}
+                          {showHostNames}
+                        />
+                      {/each}
+                    {/each}
+                  </div>
+                {/if}
               </div>
-              <p class="text-xs text-muted-foreground">
-                {usageUnsupportedMessage(unsupportedAccount)}
-              </p>
-            </div>
-          </div>
-        {:else if hasModelGroups}
-          <div class="grid grid-cols-1 gap-6 @min-[40rem]/pane:grid-cols-2 @min-[40rem]/pane:gap-0">
-            {#each windowGroups as section, index (section.groupId ?? index)}
-              <div
-                class={index % 2 === 1
-                  ? "@min-[40rem]/pane:border-l @min-[40rem]/pane:border-border/60 @min-[40rem]/pane:pl-7"
-                  : "@min-[40rem]/pane:pr-7"}
-              >
-                <UsageModelGroupPanel
-                  {section}
-                  providerLabel={group.label}
-                  {displayMode}
-                />
-              </div>
-            {/each}
-          </div>
-        {:else}
-          <div class="flex flex-col gap-5">
-            {#each windowGroups as section (section.groupId ?? "__default__")}
-              {#if section.groupLabel}
-                <span class="text-xs font-medium text-muted-foreground">{section.groupLabel}</span>
-              {/if}
-              {#each section.windows as window (window.id)}
-                <UsageWindowCard
-                  {window}
-                  providerLabel={group.label}
-                  {displayMode}
-                  {showHostNames}
-                  hideSingleAccountMeta={headerAccount !== null}
-                />
-              {/each}
-            {/each}
-          </div>
+            {/if}
+          </details>
         {/if}
       </section>
     {/each}
@@ -625,7 +565,7 @@
           {#if rawOverview.staleHosts.length > 0}
             <li>
               <span class="font-medium text-foreground">{rawOverview.staleHosts.join(", ")}</span>
-              <span class="text-muted-foreground">could not refresh limits. Showing last known values{latestCheckedLabel ? ` from ${latestCheckedLabel}` : ""}.</span>
+              <span class="text-muted-foreground">reported old limits. Refresh to check current availability.</span>
             </li>
           {/if}
           {#each nonMeteredNotices as item (item.account.key)}

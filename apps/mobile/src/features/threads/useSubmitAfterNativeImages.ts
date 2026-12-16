@@ -1,7 +1,9 @@
+import type { ComposerMediaSource } from "../../lib/composerMediaLibrary";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ActiveTurnComposerAction } from "@solus-mobile/lib/client/state/composerDispatch";
 
 export type PickComposerMedia = (
+  source: ComposerMediaSource,
   onImagesSelected: (uris: readonly string[]) => void,
   onPreviewReady?: () => void,
 ) => Promise<boolean>;
@@ -146,11 +148,12 @@ export function useSubmitAfterNativeImages(props: {
       }
       return true;
     },
-    pickMedia: async (pick: PickComposerMedia) => {
+    pickMedia: async (pick: PickComposerMedia, source: ComposerMediaSource) => {
       const version = draftVersion.current;
       let preparation: ReturnType<typeof beginPreparation> | undefined;
       try {
         const success = await pick(
+          source,
           (uris) => { if (draftVersion.current === version) preparation = beginPreparation(uris, 0); },
           () => { preparation?.finishPreview(); },
         );

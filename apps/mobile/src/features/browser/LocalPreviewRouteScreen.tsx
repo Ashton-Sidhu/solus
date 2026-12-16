@@ -88,6 +88,7 @@ export function LocalPreviewScreen(props: {
           url: current,
           editable: true,
           canGoBack,
+          loading: !failed && page?.loading === true,
           onClose: props.onClose,
           onBack: back,
           onReload: retry,

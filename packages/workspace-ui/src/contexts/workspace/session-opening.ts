@@ -615,6 +615,7 @@ export class SessionOpening {
         if (!tabActivated) activateTabNow()
         if (earlyAttachFailure !== undefined && watchedTurn === pageTurn) this.workspace.eventReducer.releaseEvents(resumedSessionId)
         measureOpenStep('transcriptApplied', openedAt, { sessionId: resumedSessionId, tabId })
+        this.workspace.sessionLoader.keepFullPage({ ...loadTarget, provider: threadProvider }, () => currentResumeTarget() !== null)
         if (applied.endsInRefusedLogin) this.workspace.offerSignInAgain(session.id, session)
         const { planIds } = applied
 

@@ -2,7 +2,7 @@ export const QUOTA_PROVIDER_IDS = ['claude-code', 'codex', 'antigravity'] as con
 
 const SESSION_LOCATION_ROWS = [
   { id: "environment.host", label: "Host" },
-  { id: "environment.checkout", label: "Checkout or worktree" },
+  { id: "environment.checkout", label: "Folder or worktree" },
 ] as const
 
 export function sessionLocationRows(checkoutFirst: boolean) {

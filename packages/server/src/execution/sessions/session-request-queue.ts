@@ -26,6 +26,8 @@ export interface QueuedRequest {
   author?: User
   requestedInput?: SessionRunInput
   started?: boolean
+  cancelTurn?: () => void
+  attempt?: number
   hasEditedModel?: boolean
 }
 
@@ -60,6 +62,7 @@ export class SessionRequestQueue {
         ...entry, held: true,
         error: entry.started ? 'The host stopped after this entry started. Check its history before resuming.' : entry.error,
         run: {
+          automationId: entry.automationId,
           input: entry.input, options: entry.options, tools: [], sessionId: entry.sessionId,
           target: { kind: 'session', sessionId: entry.sessionId }, runId: entry.runId, exchangeIds: entry.exchangeIds, reportExchangeIds: entry.reportExchangeIds,
         },
@@ -169,6 +172,23 @@ export class SessionRequestQueue {
     return entry
   }
 
+  parkAutomation(sessionId: string, queueId: string, releaseAt?: number, rateLimitType?: string): QueuedRequest | undefined {
+    const claimed = this.claimed.get(sessionId)
+    const entry = claimed?.find(item => item.queueId === queueId && item.run.automationId)
+    if (!claimed || !entry) return
+    claimed.splice(claimed.indexOf(entry), 1)
+    entry.attempt = (entry.attempt ?? 0) + 1
+    entry.cancelTurn = undefined
+    entry.reason = 'rate_limit'
+    entry.rateLimitSessionId = sessionId
+    entry.releaseAt = releaseAt
+    entry.rateLimitType = rateLimitType
+    try { this.enqueue(entry, 'first') } catch (error) {
+      this.holdUncertain(entry, 'Could not save the rate limit retry. Check the session history before resuming. ' + String(error))
+    }
+    return entry
+  }
+
   settle(entry: QueuedRequest, error?: string): void {
     const claimed = this.claimed.get(entry.sessionId)
     const index = claimed?.indexOf(entry) ?? -1
@@ -247,6 +267,7 @@ export class SessionRequestQueue {
       requestedInput: entry.requestedInput, hasEditedModel: entry.hasEditedModel,
       author: entry.run.actor?.user ?? entry.author, sourceSessionId: entry.sourceSessionId,
       rateLimitSessionId: entry.rateLimitSessionId, releaseAt: entry.releaseAt, rateLimitType: entry.rateLimitType,
+      automationId: entry.run.automationId,
       runId: entry.run.runId, exchangeIds: entry.run.exchangeIds, reportExchangeIds: entry.run.reportExchangeIds, started: entry.started || active.includes(entry),
     }))
     this.ledger?.saveQueue(sessionId, entries)

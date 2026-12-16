@@ -1,3 +1,5 @@
+import { MAX_IMAGE_SOURCE_BYTES } from "@solus/client-core/image-attachments";
+import { fitComposerImageFile } from "./composerImageFit";
 import { File, Paths } from "expo-file-system";
 import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@solus-mobile/lib/client/contracts/chatAttachment";
 import { msg } from "gt-react-native";
@@ -25,15 +27,19 @@ export async function prepareEditedDraftImage(name: string, base64: string) {
   }
   const pngName = `${name.replace(/\.[^.]+$/, "")}.png`;
   const temporary = new File(Paths.cache, `draft-image-${uuidv4()}.png`);
+  let rendered: File | undefined;
   try {
-    if (size > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
+    if (size > MAX_IMAGE_SOURCE_BYTES) {
       throw new Error(m(msg("The edited image exceeds the 10 MB attachment limit.")));
     }
     temporary.create();
     await temporary.write(base64, { encoding: "base64" });
-    const fileUri = await persistComposerAttachmentFile(temporary.uri, pngName, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
+    const fitted = await fitComposerImageFile({ uri: temporary.uri, mimeType: "image/png", sizeBytes: size });
+    if (fitted) rendered = new File(fitted.uri);
+    const fileUri = await persistComposerAttachmentFile(rendered?.uri ?? temporary.uri, pngName, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
     return await ownedComposerImageAttachment({ fileUri, name: pngName, mimeType: "image/png" });
   } finally {
+    if (rendered?.exists) rendered.delete();
     if (temporary.exists) temporary.delete();
   }
 }

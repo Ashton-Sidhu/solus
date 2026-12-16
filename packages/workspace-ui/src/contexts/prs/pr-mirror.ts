@@ -20,6 +20,7 @@ import type {
   PullRequestOverview,
   ReviewThread,
 } from '@solus/contracts/providers'
+import type { PrArtifact, PrArtifactContent } from '@solus/contracts/pr-artifacts'
 
 const REVALIDATE_MS = 30_000
 export const PR_MIRROR_MAX_ENTRIES = 64
@@ -129,4 +130,6 @@ export class PrMirrors {
   readonly changedFiles = new PrMirror<ChangedFileStat[]>()
   readonly interdiff = new PrMirror<PrInterdiffResult>(PR_LARGE_MIRROR_MAX_ENTRIES)
   readonly viewer = new PrMirror<ProviderViewer>()
+  readonly artifacts = new PrMirror<PrArtifact[]>()
+  readonly artifactContents = new PrMirror<PrArtifactContent>(PR_LARGE_MIRROR_MAX_ENTRIES)
 }

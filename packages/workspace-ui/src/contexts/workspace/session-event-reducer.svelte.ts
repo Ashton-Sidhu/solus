@@ -244,7 +244,7 @@ export class SessionEventReducer {
     const session = this.deps.sessions.byId[sessionId]
     if (!session) return
 
-    if (session.status === 'interrupted' && !['task_complete', 'turn_started', 'turn_settled', 'checkpoint', 'session_init', 'user_message', 'status_change', 'git_context', 'git_status', 'session_folders', 'session_project', 'goal_updated', 'goal_cleared', 'activity', 'background_work'].includes(event.type)) {
+    if (session.status === 'interrupted' && !['task_complete', 'turn_started', 'turn_settled', 'checkpoint', 'session_init', 'user_message', 'status_change', 'git_context', 'git_status', 'session_folders', 'session_project', 'goal_updated', 'goal_cleared', 'activity', 'background_work', 'background_task_started', 'background_task_action', 'background_task_settled'].includes(event.type)) {
       return
     }
 
@@ -537,10 +537,18 @@ export class SessionEventReducer {
           const msg = this.findToolMsg(session.messages, event.toolUseId)
           if (msg) msg.backgroundTaskId = event.taskId
         }
-        if (event.kind && !session.backgroundTasks?.some((task) => task.taskId === event.taskId)) {
+        const existing = session.backgroundTasks?.find((task) => task.taskId === event.taskId)
+        if (existing && event.description) existing.description = event.description
+        if (event.kind && !existing) {
           session.backgroundTasks ??= []
           session.backgroundTasks.push({ taskId: event.taskId, kind: event.kind, ...(event.description && { description: event.description }) })
         }
+        break
+      }
+
+      case 'background_task_action': {
+        const task = session.backgroundTasks?.find((task) => task.taskId === event.taskId)
+        if (task) task.needsUserAction = event.needsUserAction
         break
       }
 

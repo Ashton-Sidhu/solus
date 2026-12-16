@@ -26,7 +26,7 @@
   const isLegacy = (id: string) => catalog.modelProfiles[id]?.isLegacy === true;
   const current = $derived(shown.filter((model) => !isLegacy(model.id)));
   const legacy = $derived(shown.filter((model) => isLegacy(model.id)));
-  const defaultModelId = $derived(providerDefaultModel(instance.provider, settings.defaultModels[instance.provider], catalog.modelProfiles));
+  const defaultModelId = $derived(providerDefaultModel(instance.provider, settings.defaultModels[instance.provider], catalog.defaultModel));
   let legacyOpen = $state(false);
   function moveGroup(id: string) {
     if (!isLegacy(id)) legacyOpen = true;

@@ -2,7 +2,7 @@
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { MODEL_PROFILES, type AgentId, type ModelProfile } from "@solus/contracts/types";
   import { MAX_INSTRUCTIONS, type ModelOptions } from "@solus/contracts/settings";
-  import { providerDefaultModel, providerModelOptions } from "@solus/contracts/provider-model-settings";
+  import { providerModelOptions } from "@solus/contracts/provider-model-settings";
   import { getSettingsContext } from "../../contexts";
   import { Button } from "../ui/button";
   import SettingsSelect from "./SettingsSelect.svelte";
@@ -13,10 +13,9 @@
   import { saveModelInstructions } from "./lib/model-instructions.svelte";
   import { savedOrProblem } from "./lib/unsaved-settings";
 
-  let { provider, label, description, modelProfiles }: { provider: AgentId; label: string; description?: string; modelProfiles?: Record<string, ModelProfile> } = $props();
+  let { provider, modelId, label, description, modelProfiles }: { provider: AgentId; modelId: string | null; label: string; description?: string; modelProfiles?: Record<string, ModelProfile> } = $props();
   const settings = getSettingsContext();
   const savedModel = $derived(settings.defaultModels[provider] ?? "");
-  const modelId = $derived(providerDefaultModel(provider, savedModel, modelProfiles));
   const profiles = $derived(modelProfiles ?? MODEL_PROFILES[provider] ?? {});
   const profile = $derived(modelId ? profiles[modelId] : undefined);
   const options = $derived(providerModelOptions(provider, modelId, modelId ? settings.modelOptionsByProvider[provider]?.[modelId] : undefined, profile));

@@ -64,7 +64,17 @@ const AGENT_DISPLAY_NAMES = new Map<AgentId, string>([
   ['antigravity', 'Google Antigravity'],
 ])
 
+interface SettledPage {
+  sessionId: string
+  key: string
+  turn: number
+  lineageToken: string | undefined
+  page: Promise<ProviderHistoryPage>
+}
+
 export class SessionHistory {
+  private readonly settledPages = new Map<string, SettledPage>()
+
   constructor(private readonly rt: SessionRuntime) {}
 
   async listPlansForProviders(actor: Actor, agentIds: AgentId[], projectPath: string | undefined, allProjects: boolean): Promise<PlanDescriptor[]> {
@@ -103,11 +113,11 @@ export class SessionHistory {
     const lineage = resolveSessionLineageById(sessionId)
     const segments = historySegments(lineage, provider, sessionId, projectPath)
     const lineageAt = performance.now()
-    const page = await loadHistoryPage(
-      JSON.stringify(lineage ? [lineage.sessionId] : [provider, sessionId]), segments,
-      request.turnLimit, request.before,
+    const scope = JSON.stringify(lineage ? [lineage.sessionId] : [provider, sessionId])
+    const readHistory = (cachePage: boolean) => loadHistoryPage(
+      scope, segments, request.turnLimit, request.before,
       async (segment, turnLimit, before) => {
-        const page = await this.readProviderPage(segment, turnLimit, before, before !== undefined || !this.rt.hasRun(sessionId))
+        const page = await this.readProviderPage(segment, turnLimit, before, cachePage)
         if (!lineage || !segment.sessionId || !page.messages.some((message) => message.forkPointId)) return page
         const messages = page.messages.map((message) => message.forkPointId
           ? { ...message, sourceSessionId: segment.sessionId ?? undefined }
@@ -116,10 +126,34 @@ export class SessionHistory {
         return { ...page, messages }
       },
     )
-    const leftOutTurn = await runningTurnStartedAt
-    if (!request.before && leftOutTurn != null) {
-      page.messages = settledHistory(page.messages, leftOutTurn, readAt)
-      page.runningTurnStartedAt = leftOutTurn
+    const turnAtRead = request.before === undefined ? this.rt.runningTurnStartedAt(sessionId) : undefined
+    let page: ProviderHistoryPage
+    if (turnAtRead === undefined) {
+      if (request.before === undefined) this.forgetSettledPages(sessionId)
+      page = await readHistory(true)
+      const leftOutTurn = await runningTurnStartedAt
+      if (!request.before && leftOutTurn != null) {
+        page.messages = settledHistory(page.messages, leftOutTurn, readAt)
+        page.runningTurnStartedAt = leftOutTurn
+      }
+    } else {
+      const settled = this.settledPage(
+        { sessionId, key: JSON.stringify([scope, request.turnLimit]), turn: turnAtRead, lineageToken: lineage?.lineageToken },
+        async () => {
+          const read = await readHistory(false)
+          return { messages: settledHistory(read.messages, turnAtRead, readAt), before: read.before }
+        },
+      )
+      const [leftOutTurn, kept] = await Promise.all([runningTurnStartedAt, settled])
+      if (leftOutTurn === turnAtRead) {
+        page = { messages: kept.messages.map((row) => ({ ...row })), before: kept.before, runningTurnStartedAt: turnAtRead }
+      } else {
+        page = await readHistory(leftOutTurn == null)
+        if (leftOutTurn != null) {
+          page.messages = settledHistory(page.messages, leftOutTurn, readAt)
+          page.runningTurnStartedAt = leftOutTurn
+        }
+      }
     }
     const providerAt = performance.now()
     await withPromptSenders(ANY_ORGANIZATION, lineage?.sessionId ?? sessionId, page.messages)
@@ -129,6 +163,26 @@ export class SessionHistory {
       profile.sendersMs += performance.now() - providerAt
     }
     return page
+  }
+
+  private settledPage(turn: Omit<SettledPage, 'page'>, read: () => Promise<ProviderHistoryPage>): Promise<ProviderHistoryPage> {
+    const kept = this.settledPages.get(turn.key)
+    if (kept && kept.turn === turn.turn && kept.lineageToken === turn.lineageToken) return kept.page
+    for (const [key, other] of this.settledPages) {
+      if (this.rt.runningTurnStartedAt(other.sessionId) !== other.turn) this.settledPages.delete(key)
+    }
+    const entry: SettledPage = { ...turn, page: read() }
+    this.settledPages.set(turn.key, entry)
+    entry.page.catch(() => {
+      if (this.settledPages.get(turn.key) === entry) this.settledPages.delete(turn.key)
+    })
+    return entry.page
+  }
+
+  private forgetSettledPages(sessionId: string): void {
+    for (const [key, kept] of this.settledPages) {
+      if (kept.sessionId === sessionId) this.settledPages.delete(key)
+    }
   }
 
   async findSessionHistory(request: SessionHistoryPageRequest, find: HistoryFindRequest, before: string | undefined) {

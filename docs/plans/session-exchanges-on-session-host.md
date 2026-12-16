@@ -16,6 +16,19 @@ another host must behave as a session on this host does:
 - **In a failure.** A restart or a lost connection must not lose a result or
   leave a card that shows work which has ended.
 
+Use `list_agent_targets` with `refresh: true` to refresh the model profiles,
+provider reports, and executable paths on the selected host. This needs the
+host's model refresh and folder read permissions. The tool reads the current
+folders there. If an older host cannot confirm the refresh, omit `refresh`
+to read its available catalog.
+
+`solus_session_send` defaults to `queue`. With `delivery: "auto"`, a slash
+command waits in the queue. A plain message can steer a busy turn unless
+the same sender has work in the queue. The session host uses the sender's
+session ID and the authenticated host ID (the device ID for a paired link).
+A local session has its own order. Messages without a session ID share one
+order. Explicit `steer` and `queue` keep their existing behavior.
+
 Three differences are permitted, because they are facts and not gaps:
 
 1. A path names a folder on the session's host. The sender's host cannot read

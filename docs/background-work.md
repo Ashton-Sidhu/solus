@@ -30,6 +30,7 @@ keeps the **task list** of each Solus session. It is on `SessionRuntime` as
 | `background_work: true` | the owner only | the list of a session gets its first task |
 | `background_work: false` | the owner only, and Stop (below) | the last task of a session settles |
 | `background_task_started` | the provider | a task starts |
+| `background_task_action` | the owner | a task starts or stops waiting on the user |
 | `background_task_settled` | the provider, or the owner when the host reports | a task ends |
 
 A client that joins gets `backgroundWorkRunning` and `backgroundTasks` in its
@@ -57,12 +58,16 @@ flag and mark nothing.
 
 - The task still holds, and the agent still wakes when the task ends.
 - The session gets the wait fact `needsUserAction` in `session.statusChanged`
-  and in its `SessionExecution`. The clients show it as Input (`awaiting`), the
-  same as an open question.
+  and in its `SessionExecution`. The clients show **Needs you**. A question
+  still shows **Input**. Requests for an answer or approval take priority.
+- Each marked task shows **Waiting on you** and its description. The task
+  list in `RuntimeSessionInfo` includes the same flag after a reconnect.
+  Other tasks have a separate row. One **Stop** control stops all background
+  work. On mobile, tap a row to see the full list with marked tasks first.
 - The host sets the attention entry `question` ("Action needed: …"), so the
   normal alerts go out. An open permission or plan request comes first.
 - A sender of an open exchange to the session gets `delegatedRequest:
-  'question'`, also across hosts.
+  'action'`, also across hosts.
 - Each mark replaces the last one. `waiting: false`, a mark without the flag,
   or the end of the task clears it. Marks live only in host memory, so a host
   restart clears them too.

@@ -30,6 +30,7 @@ async function unarchiveSession(hostId: string, sessionId: string): Promise<void
 export function ArchivedThreadsRouteScreen() {
   const hosts = useArchiveHosts();
   const folders = useListened(solus.threads.changes, solus.threads.folders);
+  const projects = useListened(solus.projects.changes, () => solus.projects.projects());
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedHostId, setSelectedHostId] = useState<string | null>(null);
   const [sortOrder, setSortOrder] = useState<ArchivedSessionSortOrder>("newest");
@@ -38,6 +39,7 @@ export function ArchivedThreadsRouteScreen() {
     [hosts],
   );
   const hostLabels = useMemo(() => new Map(hosts.map((host) => [host.hostId, host.label])), [hosts]);
+  const projectNames = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
   const folderTitles = useMemo(
     () => new Map(folders.map((folder) => [folder.key, folder.folder.folderName])),
     [folders],
@@ -49,11 +51,12 @@ export function ArchivedThreadsRouteScreen() {
         hosts: archived.hosts,
         hostLabels,
         folderTitles,
+        projectNames,
         hostId: selectedHostId,
         searchQuery,
         sortOrder,
       }),
-    [archived.hosts, folderTitles, hostLabels, searchQuery, selectedHostId, sortOrder],
+    [archived.hosts, folderTitles, hostLabels, projectNames, searchQuery, selectedHostId, sortOrder],
   );
   const refresh = useCallback(() => refreshArchivedSessions(connectedHostIds), [connectedHostIds]);
   const error =

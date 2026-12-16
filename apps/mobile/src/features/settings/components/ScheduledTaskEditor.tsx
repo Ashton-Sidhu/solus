@@ -85,8 +85,9 @@ export function ScheduledTaskDetails(props: {
   name: Omit<ComponentProps<typeof FormField>, "label" | "placeholder">;
   preRunScript: ReactNode;
   prompt: ReactNode;
-  project: Omit<ComponentProps<typeof SelectRow>, "label">;
-  model: Omit<ComponentProps<typeof PickerRow>, "label" | "borderTop">;
+  target: ReactNode;
+  project: Omit<ComponentProps<typeof SelectRow>, "label"> | null;
+  model: Omit<ComponentProps<typeof PickerRow>, "label" | "borderTop"> | null;
 }) {
   const gt = useGT();
   return (
@@ -100,8 +101,9 @@ export function ScheduledTaskDetails(props: {
         {props.prompt}
       </SettingsSection>
       <SettingsSection title={gt("Context", { $context: "section heading: project and model" })}>
-        <SelectRow label={gt("Project")} {...props.project} />
-        <PickerRow label={gt("Model")} borderTop {...props.model} />
+        {props.project && <SelectRow label={gt("Project")} {...props.project} />}
+        {props.model && <PickerRow label={gt("Model")} borderTop {...props.model} />}
+        {props.target}
       </SettingsSection>
     </>
   );

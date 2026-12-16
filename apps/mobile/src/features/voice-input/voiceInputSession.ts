@@ -8,6 +8,7 @@ import {
   type VoiceInputControllerDependencies,
 } from "./voice-controller";
 import type {
+  AttachRecording,
   VoiceDraftSnapshot,
   VoiceInputPhase,
   VoiceInputState,
@@ -22,6 +23,7 @@ const SILENT_LEVELS: ReadonlyArray<number> = Array<number>(VOICE_WAVEFORM_SAMPLE
 export type VoiceInputTarget = {
   readonly ownerKey: string;
   readonly label?: string;
+  readonly attachRecording?: AttachRecording;
   readonly readDraft: () => VoiceDraftSnapshot | null;
   readonly commitDraft: VoiceInputControllerDependencies["commitDraft"];
   readonly flushDraft?: VoiceInputControllerDependencies["flushDraft"];
@@ -45,7 +47,7 @@ export type VoiceInputSessionDependencies = Omit<
   VoiceInputControllerDependencies,
   "getTranscriber" | "readDraft" | "commitDraft" | "onStateChange"
 > & {
-  readonly sampleRecording: () => VoiceRecordingSample | null;
+  readonly sampleRecording: (rawAudio: boolean) => VoiceRecordingSample | null;
   readonly publishAudioLevels: (levels: ReadonlyArray<number>) => void;
   readonly keepAwake: () => () => void;
 };
@@ -164,7 +166,7 @@ export class VoiceInputSession {
   }
 
   retry(): Promise<void> {
-    return this.target ? this.start(this.target) : Promise.resolve();
+    return this.target && !this.target.attachRecording ? this.start(this.target) : Promise.resolve();
   }
 
   start(target: VoiceInputTarget): Promise<void> {
@@ -179,7 +181,7 @@ export class VoiceInputSession {
     }, { once: true });
     this.target = target;
     this.startText = target.readDraft()?.text ?? null;
-    return this.controller.start();
+    return this.controller.start(target.attachRecording);
   }
 
   private handleStateChange(state: VoiceInputState): void {
@@ -201,7 +203,7 @@ export class VoiceInputSession {
     }
     this.publish({
       ...this.current,
-      state,
+      state: this.target?.attachRecording && state.phase !== "idle" ? { ...state, rawAudio: true } : state,
       ownerKey: this.ownerKey,
       label: this.label,
       elapsedSeconds,
@@ -226,7 +228,7 @@ export class VoiceInputSession {
 
   private sampleRecording(): void {
     if (this.controller.currentState.phase !== "recording") return;
-    const sample = this.dependencies.sampleRecording();
+    const sample = this.dependencies.sampleRecording(!!this.target?.attachRecording);
     if (!sample) return;
 
     const level = normalizeVoiceInputDecibels(sample.metering);

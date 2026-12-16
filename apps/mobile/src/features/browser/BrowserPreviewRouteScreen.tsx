@@ -264,6 +264,7 @@ function BrowserPreviewScreen({
               )
             : undefined,
           canGoBack: ready && (tab?.canGoBack ?? false),
+          loading: tab?.loadState === "loading",
           onClose,
           onBack: () => navigate({ kind: "back" }),
           onReload: () => navigate({ kind: "reload" }),

@@ -11,6 +11,7 @@
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import ArtifactRail from "../artifact/ArtifactRail.svelte";
   import SandboxFrame from "../artifact/SandboxFrame.svelte";
+  import HtmlBlockBuilding from "./HtmlBlockBuilding.svelte";
   import { frameHeightReporter } from "../artifact/lib/artifact-view";
   import { getReplyFrameMessage, replyFrameLayoutOf } from "./lib/reply-frame-layout";
   import { downloadPayload } from "../work/lib/work-export";
@@ -21,10 +22,11 @@
 
   interface Props {
     html: string;
+    continuesBuild?: boolean;
     onShowSource?: () => void;
   }
 
-  let { html, onShowSource }: Props = $props();
+  let { html, continuesBuild = false, onShowSource }: Props = $props();
 
   const session = getSurfaceContext().workspace;
   const origin = getHtmlBlockOrigin();
@@ -126,7 +128,10 @@
       />
     {/if}
   {/snippet}
-  <SandboxFrame html={page.html ?? undefined} heightKey={html} {storedSizes} expandable={false} header={saved ? rail : undefined}>
+  {#snippet building()}
+    <HtmlBlockBuilding source={html} />
+  {/snippet}
+  <SandboxFrame html={page.html ?? undefined} heightKey={html} {storedSizes} expandable={false} header={saved ? rail : undefined} loading={continuesBuild ? building : undefined}>
     {#snippet actions()}
       {#if onShowSource}
         {@render action("Show source", "html-block-source", onShowSource, CodeIcon)}
