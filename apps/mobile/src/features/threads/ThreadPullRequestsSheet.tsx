@@ -1,3 +1,6 @@
+import { LINKED_PR_SORTS } from "@solus/client-core/linked-pr-sort";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { linkedPrSortPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { LegendList } from "@legendapp/list/react-native";
 import { useGT } from "gt-react-native";
@@ -31,7 +34,14 @@ export function ThreadPullRequestsSheet(
   const { environmentId, threadId } = route.params;
   const row = useSessionRow(solus.sessionList, threadKey(environmentId, threadId));
   const context = useMemo(() => (row ? sessionPullRequestContext(row) : undefined), [row]);
-  const lines = useLinkedPullRequestLines(environmentId, threadId);
+  const sort = useDevicePreference(solus.devicePreferences, linkedPrSortPreference) ?? "updated";
+  const { items: lines, canSort } = useLinkedPullRequestLines(environmentId, row?.pullRequests, sort);
+  const sortLabels = {
+    ready: gt("Merge readiness"),
+    blocked: gt("Blocked on me"),
+    updated: gt("Recently updated"),
+    number: gt("PR number"),
+  };
   const openCount = useMemo(() => lines.filter(isOpenPullRequestLink).length, [lines]);
   const openPullRequest = useOpenPullRequest({
     replace: true,
@@ -90,6 +100,17 @@ export function ThreadPullRequestsSheet(
       <SheetHeader
         title={gt("Linked pull requests")}
         onClose={() => navigation.goBack()}
+        menus={canSort ? [{
+          title: gt("Sort"),
+          icon: "line.3.horizontal.decrease",
+          status: sortLabels[sort],
+          items: LINKED_PR_SORTS.map((id) => ({
+            id,
+            title: sortLabels[id],
+            selected: sort === id,
+            onPress: () => solus.devicePreferences.set(linkedPrSortPreference, id),
+          })),
+        }] : undefined}
         actions={
           actions.canLink
             ? [

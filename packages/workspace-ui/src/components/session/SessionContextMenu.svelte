@@ -524,6 +524,7 @@
           </ContextMenu.SubTrigger>
           <ContextMenu.SubContent class="w-[min(20rem,calc(100vw-2rem))] max-h-96 overflow-y-auto overscroll-contain">
             <PullRequestsMenu
+              serverId={pullRequestServerId ?? null}
               choices={pullRequestChoices}
               onOpen={openPullRequest}
               onUnlink={unlinkPullRequest}

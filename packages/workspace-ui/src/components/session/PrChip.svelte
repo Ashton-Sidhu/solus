@@ -15,6 +15,7 @@
   import { type PrChip, type PrChoice } from "./lib/sidebar-rows";
 
   interface RowProps {
+    serverId: string | null;
     chip: PrChip;
     choices: PrChoice[];
     onOpen: (choice: PrChoice) => void;
@@ -131,7 +132,7 @@
       sideOffset={7}
       class="w-[min(20rem,calc(100vw-2rem))] min-w-0 max-h-[min(24rem,var(--bits-dropdown-menu-content-available-height))] overscroll-contain text-workspace-chrome"
     >
-      <PullRequestsMenu {choices} {onOpen} {onUnlink} {onLink} />
+      <PullRequestsMenu serverId={row.serverId} {choices} {onOpen} {onUnlink} {onLink} />
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 {/if}

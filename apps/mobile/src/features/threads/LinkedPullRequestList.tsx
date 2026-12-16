@@ -1,8 +1,11 @@
 import type { SessionPullRequestLink } from "@solus/contracts/session-pull-requests";
-import { useSessionRow } from "@solus-mobile/app/use-session-list";
-import { threadKey } from "@solus-mobile/features/threads/thread-directory";
+import { sortLinkedPullRequests, type LinkedPrSort } from "@solus/client-core/linked-pr-sort";
+import { sameItems } from "@solus/client-core/keep-equal";
+import { useListened } from "@solus-mobile/app/app-context";
+import { isShownPullRequest } from "@solus-mobile/features/sessions/session-row";
+import type { PullRequest } from "@solus/contracts/providers";
 import { useGT, useMessages } from "gt-react-native";
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -23,16 +26,36 @@ export function isOpenPullRequestLink(link: SessionPullRequestLink): boolean {
   return !link.snapshot || link.snapshot.state === "open";
 }
 
-export function linkedPullRequestLines(
-  links: readonly SessionPullRequestLink[],
-): readonly SessionPullRequestLink[] {
-  const shown = links.filter((link) => !link.missing);
-  return [...shown.filter(isOpenPullRequestLink), ...shown.filter((link) => !isOpenPullRequestLink(link))];
-}
-
-export function useLinkedPullRequestLines(hostId: string, sessionId: string) {
-  const links = useSessionRow(solus.sessionList, threadKey(hostId, sessionId))?.pullRequests ?? NO_LINKS;
-  return useMemo(() => linkedPullRequestLines(links), [links]);
+export function useLinkedPullRequestLines(
+  hostId: string,
+  links: readonly SessionPullRequestLink[] = NO_LINKS,
+  sort: LinkedPrSort,
+) {
+  const shown = useMemo(() => links.filter(isShownPullRequest), [links]);
+  useEffect(() => {
+    if (shown.length < 2) return;
+    const stops = shown.map((link) => solus.pullRequests.wantLinked(hostId, link.repository, link.number));
+    return () => stops.forEach((stop) => stop());
+  }, [hostId, shown]);
+  const read = useMemo(() => {
+    let held: (PullRequest | null)[] = [];
+    return () => {
+      const next = shown.map((link) => solus.pullRequests.linkedOf(hostId, link.repository, link.number));
+      if (!sameItems(next, held)) held = next;
+      return held;
+    };
+  }, [hostId, shown]);
+  const live = useListened(solus.pullRequests.changes, read);
+  return useMemo(() => {
+    const rows = shown.map((link, index) => {
+      const pr = live[index];
+      if (!pr || (link.snapshot && Date.parse(link.snapshot.updatedAt) > Date.parse(pr.updatedAt))) return link;
+      return { ...link, snapshot: pr };
+    });
+    return sortLinkedPullRequests(rows, sort, (link) => ({
+      repository: link.repository, number: link.number, pullRequest: link.snapshot,
+    }));
+  }, [shown, live, sort]);
 }
 
 export function linkedPullRequestKey(link: SessionPullRequestLink) {

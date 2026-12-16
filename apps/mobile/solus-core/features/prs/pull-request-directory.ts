@@ -422,17 +422,24 @@ export class PullRequestDirectory {
     const signature = JSON.stringify(Array.from(byJson.keys()).sort())
     if (interest.sent === signature) return
     interest.sent = signature
+    const scope = this.deps.scope()
+    const generation = connection.state.sessionGeneration
+    const current = () => interest.sent === signature && this.deps.scope() === scope
+      && connection.state.sessionGeneration === generation && this.deps.connectionFor(interest.hostId) === connection
     if (interest.byScreen.size === 0) this.interests.delete(key)
     const reviewRefs = Array.from(byJson.values()).flatMap((entry): PullRequestRef[] =>
       entry.kind === 'review' ? [{ hostId: interest.hostId, projectPath: interest.projectPath, number: entry.number }] : [])
     try {
       const checkout = repositoryOfScope(interest.projectPath) ? undefined : this.context(interest.projectPath)
       const repo = await this.repository(interest.hostId, interest.projectPath, connection)
+      if (!current()) return
       const known = await connection.api.prSetInterest(repo, Array.from(byJson.values()), checkout)
+      if (!current()) return
       this.repositories.set(key, known.repo)
       for (const ref of reviewRefs) if (this.checksHeard.get(detailKey(ref))?.ok === false) this.checksHeard.delete(detailKey(ref))
       this.applyChange(interest.hostId, known)
     } catch {
+      if (!current()) return
       interest.sent = undefined
       for (const ref of reviewRefs) {
         if (this.checksHeard.get(detailKey(ref))?.ok) continue
@@ -460,6 +467,29 @@ export class PullRequestDirectory {
     return listing.projects.some((project) => project.kind === 'page' && this.repositories.get(projectKey(hostId, project.projectPath)) === repo)
   }
 
+  private updateLinked(hostId: string, change: PrSyncChange): void {
+    const project = projectKey(hostId, change.repo)
+    if (!this.interests.has(project)) return
+    let changed = false
+    for (const pr of change.pullRequests) {
+      const key = `${project}\u0000${pr.number}`
+      const shown = this.linked.get(key)
+      if (shown && !isNotOlder(pr, shown)) continue
+      this.linked.set(key, pr)
+      changed = true
+    }
+    for (const { number, summary } of change.checks) {
+      const key = `${project}\u0000${number}`
+      const shown = this.linked.get(key)
+      if (!shown || summary.headSha !== shown.headSha) continue
+      const checksState = combinedChecksState(summary)
+      if (shown.checksState === checksState) continue
+      this.linked.set(key, { ...shown, checksState })
+      changed = true
+    }
+    if (changed) this.changes.notify()
+  }
+
   private applyChange(hostId: string, change: PrSyncChange): void {
     if (change.listChanged) {
       const stale = new Set(this.lists.shownOf(hostId).filter(({ value }) => this.showsRepository(hostId, value, change.repo)).map(({ input }) => JSON.stringify(input)))
@@ -467,18 +497,7 @@ export class PullRequestDirectory {
     }
     if (change.pullRequests.length === 0 && change.checks.length === 0) return
     const pushed = new Map(change.pullRequests.map((pr) => [pr.number, pr]))
-    const linkedProject = projectKey(hostId, change.repo)
-    if (this.interests.has(linkedProject)) {
-      let changed = false
-      for (const pr of change.pullRequests) {
-        const key = `${linkedProject}\u0000${pr.number}`
-        const shown = this.linked.get(key)
-        if (shown && !isNotOlder(pr, shown)) continue
-        this.linked.set(key, pr)
-        changed = true
-      }
-      if (changed) this.changes.notify()
-    }
+    this.updateLinked(hostId, change)
     const checks = new Map(change.checks.map((entry) => [entry.number, entry.summary]))
     for (const [key, repo] of this.repositories) {
       if (!key.startsWith(`${hostId}\u0000`) || repo !== change.repo) continue

@@ -1,3 +1,4 @@
+import { LINKED_PR_SORTS, type LinkedPrSort } from '@solus/client-core/linked-pr-sort'
 import { readHostDisplay, type HostDisplay } from '@solus/client-core/host-display'
 import { readHostLoadDismissals, type HostLoadDismissal } from '@solus/client-core/host-load-notice'
 import { z } from 'zod'
@@ -180,6 +181,11 @@ export interface PullRequestSavedViewScope {
   readonly projectId: string | null
 }
 export type PullRequestSavedView = PullRequestSavedViewScope & { readonly id: string; readonly name: string }
+export const linkedPrSortPreference: DevicePreferenceField<LinkedPrSort> = {
+  key: 'linkedPrSort',
+  schema: z.enum(LINKED_PR_SORTS),
+}
+
 export const pullRequestSavedViewsPreference: DevicePreferenceField<readonly PullRequestSavedView[]> = {
   key: 'savedPullRequestViews',
   schema: validItems(z.object({

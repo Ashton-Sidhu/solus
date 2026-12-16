@@ -511,7 +511,7 @@
       ? 'opacity-75 group-hover/row:opacity-100'
       : ''}"
   >
-    <PrChip chip={prChip!} choices={prChoices} onOpen={onOpenPr} onWarm={onWarmPr} onUnlink={onUnlinkPr} onLink={onLinkPr} />
+    <PrChip serverId={task.serverId} chip={prChip!} choices={prChoices} onOpen={onOpenPr} onWarm={onWarmPr} onUnlink={onUnlinkPr} onLink={onLinkPr} />
   </span>
 {/snippet}
 

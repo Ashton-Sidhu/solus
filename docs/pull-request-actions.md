@@ -18,6 +18,17 @@ Each open row shows one status. Failing checks come first, then conflicts with t
 
 The checks icon includes required and optional checks. A running check keeps the icon from showing a pass. Open the list to see each check’s status icon and the available links to details.
 
+## Sort the pull requests of a session
+
+Open the pull request count on the session row and select **Sort**. On desktop and web, you can also use **Pull Requests** in the session menu or **Show more** in the Git panel. On a phone or tablet, use the sort menu in **Linked pull requests**. Solus remembers the order on this device.
+
+- **Recently updated** is the default. The newest update comes first.
+- **Merge readiness** puts approved pull requests with passing checks first, then other non-draft pull requests with passing checks.
+- **Blocked on me** puts merge conflicts first, then requested changes, failing checks, and drafts.
+- **PR number** sorts from low to high within each repository.
+
+Solus keeps each stack together, with the base first. The highest priority layer sets the position of the stack. For example, a conflict on the last layer moves the full stack up in **Blocked on me**. The sort menu appears only when there are at least two separate pull requests or stacks. Until the host supplies stack and check data, Solus uses the last known status of each link.
+
 ## Update a review guide
 
 Open **More pull request actions**. If **Regenerate review guide** shows **Outdated**, select it to update the guide. If you can only open the saved guide, the **Outdated** label appears beside **Open review guide**.

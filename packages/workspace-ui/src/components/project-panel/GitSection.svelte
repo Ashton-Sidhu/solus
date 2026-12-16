@@ -1,9 +1,14 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { sortLinkedPullRequests } from "@solus/client-core/linked-pr-sort";
+  import { repositoryKeyOf } from "@solus/contracts/repository-key";
+  import LinkedPrSortOptions from "../session/LinkedPrSortOptions.svelte";
+  import { linkedPrSortLabels } from "../session/lib/pull-requests-menu";
   import { pullRequestIdentityOf } from "@solus/contracts/session-pull-requests";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { localApi } from "@solus/client-core/local-api";
   import {
+    ArrowDownUp,
     ArrowDownToLine as GitPullIcon,
     ChevronDown as CaretDownIcon,
     CloudUpload as CloudArrowUpIcon,
@@ -385,9 +390,16 @@
         pullRequests.projects.at(prServerId, projectScopeOf(ctx.session))?.prFor(number) ?? null,
     }),
   );
-  const shownPr = $derived(cardPrs[0] ?? null);
-  const otherPrs = $derived(cardPrs.slice(1));
   let otherPrsExpanded = $state(false);
+  const showFirstPr = $derived(isPanelItemShown(hiddenItems, "git.pullRequest"));
+  const hasOtherPrs = $derived(cardPrs.length > 1 && isPanelItemShown(hiddenItems, "git.otherPullRequests"));
+  const visiblePrs = $derived(
+    hasOtherPrs && otherPrsExpanded
+      ? sortLinkedPullRequests(showFirstPr ? cardPrs : cardPrs.slice(1), sessionPullRequestsStore.sort, ({ pr }) => ({
+          repository: repositoryKeyOf(pr.baseRepo), number: pr.number, pullRequest: pr,
+        }))
+      : { items: showFirstPr ? cardPrs.slice(0, 1) : [], canSort: false },
+  );
   function watchFor(card: CardPullRequest) {
     return (
       sessionLinks.find(
@@ -637,7 +649,7 @@
   {#if conflictRow && isGitActionRowShown(hiddenItems, conflictRow.key)}
     <MenuRow item={conflictRow} onActivate={resolveWithAgent} />
   {/if}
-  {#snippet prRows(card: CardPullRequest)}
+  {#each visiblePrs.items as card (card.key)}
     <LinkedPullRequestRows
       pr={card.pr}
       ctx={card.ctx}
@@ -651,16 +663,8 @@
       onMerged={() => void loadOpenPrs()}
       onAgentDraft={openAgentDraft}
     />
-  {/snippet}
-  {#if shownPr && isPanelItemShown(hiddenItems, "git.pullRequest")}
-    {@render prRows(shownPr)}
-  {/if}
-  {#if otherPrs.length && isPanelItemShown(hiddenItems, "git.otherPullRequests")}
-    {#if otherPrsExpanded}
-      {#each otherPrs as card (card.key)}
-        {@render prRows(card)}
-      {/each}
-    {/if}
+  {/each}
+  {#if hasOtherPrs}
     <div class="flex items-center px-0.5 text-chrome-dense text-(--solus-text-tertiary)">
       <button
         type="button"
@@ -672,8 +676,22 @@
         }}
         ><PlusIcon size={14} class={otherPrsExpanded ? "rotate-45" : ""} />{otherPrsExpanded
           ? "Show less"
-          : `Show ${otherPrs.length} more`}</button
+          : `Show ${cardPrs.length - 1} more`}</button
       >
+      {#if visiblePrs.canSort}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger
+            class="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline-2"
+            title={`Sort by ${linkedPrSortLabels[sessionPullRequestsStore.sort]}`}
+            aria-label={`Sort linked pull requests by ${linkedPrSortLabels[sessionPullRequestsStore.sort]}`}
+          >
+            <ArrowDownUp size={14} />Sort
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" class="min-w-48 text-workspace-chrome">
+            <LinkedPrSortOptions />
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      {/if}
     </div>
   {/if}
   {#if !folder && sessionId && isPanelItemShown(hiddenItems, "git.issues")}

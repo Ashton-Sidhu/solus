@@ -1,3 +1,4 @@
+import { pullRequestChains } from '@solus/contracts/pull-request-chains'
 import { parseGitHubPullRequestUrl, type PullRequest } from '@solus/contracts/providers'
 import type { SessionPullRequestLink } from '@solus/contracts/session-pull-requests'
 import { repositoryKeyOf } from '@solus/contracts/repository-key'
@@ -7,22 +8,6 @@ import type { CodeHost } from '../../../prs/code-host'
 import type { RepoRef } from '@solus/contracts/providers'
 
 type State = PullRequest['state']
-
-interface Entry {
-  link: SessionPullRequestLink
-  known?: AgentLinkedPullRequest
-  key: string
-}
-
-interface Layer {
-  entry: Entry
-  depth: number
-}
-
-interface Chain {
-  kind: 'native' | 'derived'
-  layers: Layer[]
-}
 
 function keyOf(link: SessionPullRequestLink) {
   return `${link.repository}#${link.number}`
@@ -63,61 +48,6 @@ export async function readLinkedMetadata(links: SessionPullRequestLink[], checko
   return metadata
 }
 
-function nativeChains(entries: Entry[]): Chain[] {
-  const native = new Map<string, Layer[]>()
-  for (const entry of entries) {
-    const stack = entry.known?.stack
-    if (!stack) continue
-    const key = `${entry.link.repository}#${stack.number}`
-    const layers = native.get(key) ?? []
-    layers.push({ entry, depth: stack.position })
-    native.set(key, layers)
-  }
-  return [...native.values()].map(layers => ({
-    kind: 'native', layers: layers.sort((a, b) => a.depth - b.depth).map((layer, index) => ({ ...layer, depth: index + 1 })),
-  }))
-}
-
-function collectChains(entries: Entry[]): Chain[] {
-  const chains = nativeChains(entries)
-  const eligible = entries.filter(entry => entry.known && !entry.known.stack)
-  const heads = new Map<string, Entry[]>()
-  for (const entry of eligible) {
-    if (entry.known!.isFork) continue
-    const key = `${entry.link.repository}:${entry.known!.headRef}`
-    heads.set(key, [...(heads.get(key) ?? []), entry])
-  }
-  const children = new Map<string, Entry[]>()
-  const hasParent = new Set<string>()
-  for (const entry of eligible) {
-    const parents = heads.get(`${entry.link.repository}:${entry.known!.baseRef}`)
-    if (parents?.length !== 1 || parents[0].key === entry.key) continue
-    const parent = parents[0].key
-    children.set(parent, [...(children.get(parent) ?? []), entry])
-    hasParent.add(entry.key)
-  }
-  const placed = new Set<string>()
-  for (const root of entries.filter(entry => !entry.known?.stack)) {
-    if (hasParent.has(root.key)) continue
-    const layers: Layer[] = []
-    const pending: Layer[] = [{ entry: root, depth: 1 }]
-    for (let layer = pending.pop(); layer; layer = pending.pop()) {
-      if (placed.has(layer.entry.key)) continue
-      placed.add(layer.entry.key)
-      layers.push(layer)
-      const below = children.get(layer.entry.key) ?? []
-      for (let index = below.length - 1; index >= 0; index--) {
-        pending.push({ entry: below[index], depth: layer.depth + 1 })
-      }
-    }
-    chains.push({ kind: 'derived', layers })
-  }
-  for (const entry of eligible) {
-    if (!placed.has(entry.key)) chains.push({ kind: 'derived', layers: [{ entry, depth: 1 }] })
-  }
-  return chains
-}
-
 function listPosition(link: SessionPullRequestLink) {
   return `${String(link.linkedAt).padStart(16, '0')} ${link.repository} ${String(link.number).padStart(10, '0')}`
 }
@@ -127,8 +57,8 @@ export function threadPullRequestPage(
   input: { cursor?: string; states?: State[] },
 ) {
   const entries = links.map(link => ({ link, known: metadata.get(keyOf(link)), key: keyOf(link) }))
-  const chains = collectChains(entries)
-  const membership = new Map<string, { kind: Chain['kind']; position: number; size: number }>()
+  const chains = pullRequestChains(entries)
+  const membership = new Map<string, { kind: 'native' | 'derived'; position: number; size: number }>()
   for (const chain of chains) {
     for (const { entry, depth } of chain.layers) {
       const size = chain.layers.length
