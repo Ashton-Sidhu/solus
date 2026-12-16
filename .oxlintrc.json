@@ -4,7 +4,6 @@
     "src/main/agents/codex/generated/**",
     "client/src/demo/**",
     "packages/client-core/src/sdk/generated/**",
-    "packages/server/vendor/agentic-vault/**",
     "**/tests/**"
   ],
   "jsPlugins": [

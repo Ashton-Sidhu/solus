@@ -56,7 +56,6 @@
     "dist:linux": "bun run build:desktop && bun run build:client && electron-builder --linux --x64",
     "dist:win": "bun run build:desktop && bun run build:client && electron-builder --win --x64",
     "voice:build": "bun scripts/build-transcription.ts",
-    "vault:sync": "bun scripts/sync-agentic-vault.ts",
     "monitor:build": "bun scripts/build-resource-monitor.ts",
     "mobile:install": "cd apps/mobile && npm exec --yes --package=pnpm@12.14.0 -- pnpm --filter @solus/mobile... install --frozen-lockfile"
   },
@@ -269,10 +268,6 @@
       {
         "from": "build/resource-monitor/bin",
         "to": "resource-monitor"
-      },
-      {
-        "from": "build/agentic-vault/release/${platform}-${arch}",
-        "to": "agentic-vault"
       }
     ]
   },

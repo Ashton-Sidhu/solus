@@ -1,5 +1,0 @@
-export { VaultClient, VaultClient as AgenticVault, clientPath } from './client.js'
-export type { ClientContext, JobResult, Permission, PermissionMode, VaultClientOptions, VaultOperation, VaultResult } from './client.js'
-export * from './items.js'
-export * from './manager.js'
-export * from './mcp.js'

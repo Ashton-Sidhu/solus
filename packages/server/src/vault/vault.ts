@@ -51,7 +51,6 @@ export interface OnePasswordSource {
 }
 
 export interface VaultDeps {
-  agentic?: AgenticItems
   secrets?: () => SecretStore
   now?: () => number
   /** Every app binding, for "used by" and a refused delete (§7). */
@@ -97,16 +96,15 @@ export class VaultError extends Error {}
 export class Vault {
   private stopWatching?: () => void
   private readonly listeners = new Set<(event: VaultChangedEvent) => void>()
-  private readonly agentic: AgenticItems | null
+  private readonly agentic = process.env.SOLUS_VAULT_ITEMS !== undefined
+    ? new AgenticItems(process.env.SOLUS_VAULT_PROFILE ?? '', process.env.SOLUS_VAULT_ITEMS)
+    : null
   private readonly secrets: () => SecretStore
   private readonly now: () => number
   private readonly bindings: () => Promise<VaultBinding[]>
   private readonly onePassword: () => OnePasswordSource | null
 
   constructor(deps: VaultDeps = {}) {
-    this.agentic = deps.agentic ?? (process.env.SOLUS_VAULT_ITEMS !== undefined
-      ? new AgenticItems(process.env.SOLUS_VAULT_PROFILE ?? '', process.env.SOLUS_VAULT_ITEMS)
-      : null)
     this.secrets = deps.secrets ?? secretStore
     this.now = deps.now ?? Date.now
     this.bindings = deps.bindings ?? (async () => [])
