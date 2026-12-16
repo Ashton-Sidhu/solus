@@ -1,6 +1,12 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+  import { serverConnections } from "@solus/client-core/server-connections";
+  import { getPullRequestsContext, getWorkspaceContext } from "../../contexts";
+  import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
+  import LinkedPrSortOptions from "./LinkedPrSortOptions.svelte";
   import { localApi } from "@solus/client-core/local-api";
   import {
+    ArrowDownUp,
     ExternalLink as ExternalLinkIcon,
     Plus as PlusIcon,
     X as XIcon,
@@ -8,19 +14,35 @@
   import { GitPullRequestIcon } from "../ui/octicons";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { Button } from "../ui/button";
-  import { pullRequestMenuRows } from "./lib/pull-requests-menu";
+  import { linkedPrSortLabels, pullRequestMenuRows, type PullRequestMenuRow } from "./lib/pull-requests-menu";
   import type { PrChoice } from "./lib/sidebar-rows";
 
   interface Props {
+    serverId: string | null;
     choices: readonly PrChoice[];
     onOpen: (choice: PrChoice) => void;
     onUnlink?: (choice: PrChoice) => (() => void) | null;
     onLink?: () => void;
   }
-  let { choices, onOpen, onUnlink, onLink }: Props = $props();
+  let { serverId, choices, onOpen, onUnlink, onLink }: Props = $props();
 
-  const rows = $derived(pullRequestMenuRows(choices));
-  const firstSettled = $derived(rows.findIndex((row) => row.isSettled));
+  const session = getWorkspaceContext();
+  const pullRequests = getPullRequestsContext();
+  const list = $derived(pullRequestMenuRows(choices, sessionPullRequestsStore.sort));
+  const choiceKeys = $derived(
+    choices.length > 1 ? choices.map((choice) => `${choice.targetScope}#${choice.number}`).join("\n") : null,
+  );
+  let sorting = $state(false);
+  let sortTrigger = $state<HTMLButtonElement | null>(null);
+
+  $effect(() => {
+    const host = serverId;
+    if (!host || !choiceKeys) return;
+    return untrack(() => pullRequests.projects.wantLinkedPrs(
+      serverConnections.apiFor(host), host, session.ctxForEnvironment("~", null),
+      choices.map(({ targetScope, number }) => ({ targetScope, number })),
+    ));
+  });
 
   function openOnWeb(choice: PrChoice) {
     const pageUrl = choice.url ?? choice.pullRequest?.url;
@@ -28,17 +50,10 @@
   }
 </script>
 
-<div class="flex items-center justify-between gap-2 px-2.5 pt-1.5 pb-1 text-xs text-(--solus-text-tertiary)">
-  <span class="font-medium">Pull requests</span>
-  {#if rows.length}<span class="tabular-nums">{rows.length}</span>{/if}
-</div>
-{#each rows as row, index (row.key)}
+{#snippet pullRequestRow(row: PullRequestMenuRow)}
   {@const StateIcon = row.badge?.Icon ?? GitPullRequestIcon}
   {@const unlink = onUnlink?.(row.choice) ?? null}
   {@const pageUrl = row.choice.url ?? row.choice.pullRequest?.url}
-  {#if index === firstSettled && index > 0}
-    <DropdownMenu.Separator />
-  {/if}
   <DropdownMenu.Item
     class="group/pr items-start text-workspace-chrome"
     textValue={`${row.reference} ${row.title}`}
@@ -113,11 +128,45 @@
       {/if}
     </span>
   </DropdownMenu.Item>
-{/each}
-{#if onLink}
-  {#if rows.length}<DropdownMenu.Separator />{/if}
-  <DropdownMenu.Item class="text-workspace-chrome" onSelect={onLink}>
-    <PlusIcon />
-    Link pull request…
-  </DropdownMenu.Item>
-{/if}
+{/snippet}
+
+<div class="grid grid-cols-1">
+  {#each list.items as row (row.key)}
+    {@render pullRequestRow(row)}
+  {/each}
+  {#if onLink}
+    {#if list.items.length}<DropdownMenu.Separator />{/if}
+    <DropdownMenu.Item class="text-workspace-chrome" onSelect={onLink}>
+      <PlusIcon />
+      Link pull request…
+    </DropdownMenu.Item>
+  {/if}
+  <div class="order-first flex items-center gap-2 pl-2.5 text-xs text-(--solus-text-tertiary) {list.canSort ? 'pb-1' : 'pt-1.5 pr-2.5 pb-1'}">
+    <span class="mr-auto font-medium">Pull requests</span>
+    {#if list.items.length}<span class="tabular-nums">{list.items.length}</span>{/if}
+    {#if list.canSort}
+      <DropdownMenu.Sub bind:open={sorting}>
+        <DropdownMenu.SubTrigger>
+          {#snippet child({ props })}
+            <button
+              {...props}
+              bind:this={sortTrigger}
+              type="button"
+              class="menu-row inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11"
+              aria-label="Sort pull requests"
+              title={`Sort pull requests by ${linkedPrSortLabels[sessionPullRequestsStore.sort]}`}
+            >
+              <ArrowDownUp size={16} aria-hidden="true" />
+            </button>
+          {/snippet}
+        </DropdownMenu.SubTrigger>
+        <DropdownMenu.SubContent class="min-w-48 text-workspace-chrome">
+          <LinkedPrSortOptions onSelect={() => {
+            sorting = false;
+            sortTrigger?.focus();
+          }} />
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Sub>
+    {/if}
+  </div>
+</div>
