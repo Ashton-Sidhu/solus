@@ -64,6 +64,11 @@ function probePackagedRuntime(context) {
   const voiceVersion = execFileSync(voiceBinary, ['--probe'], { encoding: 'utf8', env: voiceEnv, timeout: VOICE_PROBE_TIMEOUT_MS })
   if (!voiceVersion.startsWith('solus-transcription/2 transcribe.cpp/'))
     throw new Error('[afterPack] Packaged voice runtime failed its protocol check')
+  if (process.platform !== 'win32') {
+    const probe = name => execFileSync(path.join(resourcesDir, 'agentic-vault', name), ['--version'], { encoding: 'utf8', timeout: PROBE_TIMEOUT_MS }).trim()
+    if (probe('av') !== 'agentic-vault/2 agent/1' || !probe('av-iroh').endsWith(' agentic-vault/sync/2'))
+      throw new Error('[afterPack] Packaged Agentic Vault failed its protocol check')
+  }
   const monitorBinary = path.join(resourcesDir, 'resource-monitor', process.platform === 'win32' ? 'solus-resource-monitor.exe' : 'solus-resource-monitor')
   if (process.env.CI || fs.existsSync(monitorBinary)) {
     const hello = JSON.parse(execFileSync(monitorBinary, [], { input: '', encoding: 'utf8', timeout: PROBE_TIMEOUT_MS }).split('\n')[0])

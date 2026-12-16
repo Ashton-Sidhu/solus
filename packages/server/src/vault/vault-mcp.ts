@@ -38,10 +38,10 @@ function configuration() {
   return { binary, directory: profile ?? profileDirectory(!!developmentProject), developmentProject }
 }
 
-export async function startVaultMcp() {
+export async function startVaultMcp(managed?: { binary: string; directory: string; developmentProject?: never } | null) {
   if (service || !isMachineOwner(hostUserKey())) return
   try {
-    const options = configuration()
+    const options = managed === undefined ? configuration() : managed
     if (!options) return
     const actor = actorFor(CREDENTIAL_FREE_PRINCIPAL)
     const ownerKey = hostUserKey()

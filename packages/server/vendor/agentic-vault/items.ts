@@ -48,11 +48,11 @@ export class SecretStore<S extends string = string> {
     this.code = code.replace(/:[a-f0-9]{64}$/, '')
   }
 
-  private validHeader(item: ItemSummary<S> | Saved<S>): boolean {
+  private validHeader(item: ItemSummary<S> | Saved<S>, creating = false): boolean {
     return !!item && typeof item.id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(item.id) &&
       validName(item.name, 100) && validName(item.source, 64) && (!this.sources || this.sources.includes(item.source)) &&
       Number.isSafeInteger(item.createdAt) && item.createdAt >= 0 && Number.isSafeInteger(item.updatedAt) && item.updatedAt >= 0 &&
-      typeof item.revision === 'string' && /^[A-Z2-7]{26,64}$/.test(item.revision)
+      (creating ? item.revision === '' : typeof item.revision === 'string' && /^[A-Z2-7]{26,64}$/.test(item.revision))
   }
 
   watch(changed: () => void): () => void {
@@ -152,6 +152,15 @@ export class SecretStore<S extends string = string> {
       createdAt: existing?.createdAt ?? now, updatedAt: now,
     }] })
     return id
+  }
+
+  async restore(items: Omit<Saved<S>, 'revision'>[]) {
+    const records = items.map(({ id, name, fields, source, createdAt, updatedAt }) =>
+      ({ id, name, fields, source, createdAt, updatedAt, revision: '' }))
+    if (records.some(item => !this.validHeader(item, true)) || new Set(records.map(item => item.id)).size !== records.length) {
+      throw new Error('Invalid items for restore.')
+    }
+    if (records.length) await this.send({ action: 'save', items: records })
   }
 
   async remove(item: ItemSummary<S>) {

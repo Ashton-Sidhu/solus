@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'path'
 import { tmpdir } from 'os'
 import { spawn } from 'child_process'
 import { once } from 'events'
+import { buildAgenticVault } from './build-agentic-vault'
 import { buildResourceMonitor, RESOURCE_MONITOR_OUTPUT } from './build-resource-monitor'
 
 const NODE_VERSION = '24.18.0'
@@ -44,8 +45,12 @@ async function main(): Promise<void> {
     writeLaunchers(staging, target.platform)
     if (target.platform === 'linux') copyManagedBoot(staging)
     installResourceMonitor(target, staging)
-    const vault = join(repoRoot, 'build', 'agentic-vault', targetName)
-    if (existsSync(vault)) cpSync(vault, join(staging, 'libexec', 'native', 'agentic-vault'), { recursive: true })
+    const vault = buildAgenticVault(target.platform, target.arch)
+    if (vault) {
+      const directory = join(staging, 'libexec', 'native', 'agentic-vault')
+      mkdirSync(directory, { recursive: true })
+      for (const name of ['av', 'av-iroh', 'REVISION']) cpSync(join(vault, name), join(directory, name))
+    }
     writeNativeNote(staging)
     writeFileSync(join(staging, 'server-release.json'), JSON.stringify({
       version: JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).version,

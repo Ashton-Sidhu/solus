@@ -162,6 +162,7 @@ import { integrationIcons } from './integrations/integration-icons'
 import { hostIntegrationClients, IntegrationConnectionStore } from './integrations/connection-store'
 import { IntegrationConnections } from './integrations/connections'
 import { IntegrationOAuth, type IntegrationConnectionEvents } from './integrations/oauth'
+import { openDesktopVault } from './vault/agentic-items'
 import { startVaultMcp, stopVaultMcp } from './vault/vault-mcp'
 import { setIntegrationGateway } from './integrations/integration-tools'
 import { installProjectServers, onProjectServersChanged } from './integrations/project-servers'
@@ -1111,7 +1112,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const vaultOnePassword = new OnePasswordConnection()
   // The host's own reads, for "used by" and for the apps a changed item reloads (§7, §8.2).
   const appsOfHost = async () => (await apps.list({ principal: INTERNAL_PRINCIPAL, actor: actorFor(INTERNAL_PRINCIPAL) })).map((app) => ({ id: app.id, name: app.name }))
-  const hostVault = new Vault({ onePassword: () => vaultOnePassword, bindings: async () => appVaultBindings(await appsOfHost()) })
+  const desktopVault = !apiMode && machineKind() === 'personal' && roles.has('execution') ? await openDesktopVault() : null
+  const hostVault = new Vault({ agentic: desktopVault?.items, onePassword: () => vaultOnePassword, bindings: async () => appVaultBindings(await appsOfHost()) })
   useVault(hostVault)
   registerVaultHandlers(server, { vault: hostVault, onePassword: vaultOnePassword })
   domainEventUnsubscribes.push(
@@ -2704,7 +2706,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }),
   })
 
-  if (roles.has('execution')) void startVaultMcp()
+  if (roles.has('execution')) void startVaultMcp(desktopVault?.mcp)
   let stopWorktreeCleanup: () => void = () => {}
   const postBootTimer = setTimeout(() => {
     if (isShuttingDown) return
@@ -2796,6 +2798,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         mcpTasks.stop()
         resourceWatches.stop()
         await shutdownStep('vault_mcp', stopVaultMcp)
+        await shutdownStep('vault_broker', () => desktopVault?.manager?.shutdown())
         await shutdownStep('integration_gateway', () => integrationGateway.close())
         agentAuth.stopAll()
         await shutdownStep('lan_discovery', async () => {

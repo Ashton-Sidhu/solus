@@ -271,7 +271,7 @@
         "to": "resource-monitor"
       },
       {
-        "from": "build/agentic-vault/${platform}-${arch}",
+        "from": "build/agentic-vault/release/${platform}-${arch}",
         "to": "agentic-vault"
       }
     ]

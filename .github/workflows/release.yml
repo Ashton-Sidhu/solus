@@ -10,6 +10,8 @@ on:
       - 'native/**'
       - 'scripts/beforePack.js'
       - 'scripts/build-resource-monitor.ts'
+      - 'scripts/build-agentic-vault.ts'
+      - 'scripts/sign-agentic-vault.sh'
       - 'scripts/build-transcription.ts'
   workflow_dispatch:
     inputs:
@@ -138,6 +140,12 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - &vault-go
+        if: hashFiles('native/agentic-vault/go.mod') != ''
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: native/agentic-vault/go.mod
+          cache-dependency-path: native/agentic-vault/go.sum
       - &voice-image
         name: Read the runner image family
         id: voice-image
@@ -164,18 +172,7 @@ jobs:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
         run: |
-          echo "$MACOS_CERTIFICATE" | base64 --decode > certificate.p12
-          KEYCHAIN_PATH=$RUNNER_TEMP/build.keychain
-          security create-keychain -p "" $KEYCHAIN_PATH
-          security default-keychain -s $KEYCHAIN_PATH
-          security unlock-keychain -p "" $KEYCHAIN_PATH
-          # A new keychain relocks after 5 idle minutes. When the build runs longer,
-          # codesign waits on an unlock prompt that a headless runner never answers.
-          security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
-          security import certificate.p12 -k $KEYCHAIN_PATH -P "$MACOS_CERTIFICATE_PWD" -T /usr/bin/codesign -T /usr/bin/productsign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" $KEYCHAIN_PATH
-          security list-keychains -d user -s $KEYCHAIN_PATH login.keychain
-          rm certificate.p12
+          bash scripts/import-mac-certificate.sh
 
       - name: Write release notes for the update feed
         if: github.ref_type == 'tag'
@@ -353,7 +350,7 @@ jobs:
 
       - name: Cleanup keychain
         if: always() && github.ref_type == 'tag'
-        run: security delete-keychain $RUNNER_TEMP/build.keychain 2>/dev/null || true
+        run: security delete-keychain "$RUNNER_TEMP/build.keychain" 2>/dev/null || true
 
   build-linux:
     runs-on: ubuntu-22.04
@@ -371,6 +368,7 @@ jobs:
       - name: Install desktop libraries
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libgbm1 libasound2 libsecret-1-0 xvfb zsh tmux
       - run: bun install --frozen-lockfile
+      - *vault-go
       - *voice-image
       - *voice-cache
       - &vulkan-sdk
@@ -412,6 +410,11 @@ jobs:
             release/*.blockmap
 
   publish-linux:
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      attestations: write
     needs: build-linux
     if: inputs.release_tag || github.ref_type == 'tag'
     runs-on: ubuntu-22.04
@@ -425,6 +428,12 @@ jobs:
           name: linux-release
           path: release
       - *wait-jobs
+      - name: Sign Linux package provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            release/*.AppImage
+            release/*.deb
       - name: Upload Linux feed and packages
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}

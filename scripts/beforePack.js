@@ -14,5 +14,6 @@ module.exports = async function beforePack(context) {
   } else {
     execFileSync('bun', [path.join(__dirname, 'build-transcription.ts'), `--arch=${arch}`], { stdio: 'inherit' })
   }
+  if (process.platform !== 'win32') execFileSync('bun', [path.join(__dirname, 'build-agentic-vault.ts'), arch], { stdio: 'inherit' })
   execFileSync('bun', [path.join(__dirname, 'build-resource-monitor.ts'), `--arch=${arch}`], { stdio: 'inherit' })
 }
