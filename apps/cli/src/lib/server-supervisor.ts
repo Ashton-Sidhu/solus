@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { basename } from 'node:path'
 import { rmSync } from 'node:fs'
 import { supervisorMessageSchema, type ServerUpdateSupport, type SupervisorMessage } from '@solus/contracts/server-update'
+import { compareVersions } from '@solus/contracts/version'
 import { stageServerRelease } from './server-release'
 import { runtimePaths } from './runtime'
 import { ServerUpdate } from './server-update'
@@ -28,6 +29,27 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
   let paths = runtimePaths(options.dataDir, initial.launchInstallDir)
   let update = initial.update
   const { supported, reason, lockPath, ownsLock } = initial
+  let staging: {
+    version: string
+    controller: AbortController
+    progress?: (fraction: number) => void
+    result: Promise<string>
+  } | null = null
+  const stage: typeof stageServerRelease = (runtimeDir, installDir, version, progress) => {
+    if (staging?.version === version) {
+      if (progress) staging.progress = progress
+      return staging.result
+    }
+    staging?.controller.abort()
+    const controller = new AbortController()
+    const report = (fraction: number) => {
+      if (staging?.controller === controller) staging.progress?.(fraction)
+    }
+    const result = (options.stage ?? stageServerRelease)(runtimeDir, installDir, version, report, controller.signal)
+      .finally(() => { if (staging?.controller === controller) staging = null })
+    staging = { version, controller, progress, result }
+    return result
+  }
 
   let child: ChildProcess | null = null
   let stopping = false
@@ -43,6 +65,12 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
     if (child?.connected) child.send(message, () => {})
   }
   const publish = () => send({ type: 'solus:update-status', support: support() })
+  const prepare = (version: string) => {
+    if (!supported || update?.isActive || staging?.version === version || compareVersions(version, basename(paths.installDir)) <= 0) return
+    void stage(options.runtimeDir, paths.installDir, version).catch((error) => {
+      if (!stopping && !update?.isActive) console.warn('Could not stage the Solus server update.', error)
+    })
+  }
   const clearTimers = () => {
     if (startupTimer) clearTimeout(startupTimer)
     if (shutdownTimer) clearTimeout(shutdownTimer)
@@ -89,11 +117,13 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
           waiting.abandon('Server shutdown did not finish, so Solus started the current version again. Retry the update.')
           launched.kill('SIGKILL')
         }, options.shutdownTimeoutMs ?? 60_000)
+      } else if (message.type === 'solus:stage-update') {
+        prepare(message.version)
       } else if (message.type === 'solus:update' && supported && !update?.isActive) {
         const started = ServerUpdate.start(location, message.operation, basename(paths.installDir))
         update = started
         publish()
-        void started.download(options.stage ?? stageServerRelease, paths.installDir, publish).then(() => {
+        void started.download(stage, paths.installDir, publish).then(() => {
           if (stopping || child !== launched) started.abandon('The server stopped before the update could finish.')
           else publish()
         }).catch((error) => {
@@ -107,6 +137,8 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
     const onExit = (code: number | null) => {
       if (exited) return
       exited = true
+      staging?.controller.abort()
+      staging = null
       clearTimers()
       if (stopping) { update?.release(); finish(code ?? 1); return }
       if (relaunchAfterExit) { relaunchAfterExit = false; launch(); return }
@@ -114,7 +146,7 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
         const installDir = update.rollBack('The new version did not start, so the old one is still running.')
         paths = runtimePaths(paths.dataDir, installDir ?? paths.installDir)
         launch()
-      } else if (update?.hasStagedRelease && code === 0) {
+      } else if (update?.canInstall && code === 0) {
         const installDir = update.install()
         if (installDir) paths = runtimePaths(paths.dataDir, installDir)
         launch()

@@ -16,6 +16,7 @@ interface UpdateServiceDeps {
   currentVersion: string
   install: HostInstallKind
   latest(): Promise<LatestRelease>
+  stageServer?(version: string): void
   agents?: Readonly<Record<SetupAgent, AgentSoftware>>
   automaticUpdates?: () => boolean
   activateCodex?: AgentSoftwareOptions['activate']
@@ -152,6 +153,14 @@ export class UpdateStatusService {
       log.warn('host_update_check_failed', { target: 'solus', error: message })
       if (previous.kind === 'available') return
       this.status.check = { kind: 'error', message, latestVersion, checkedAt: this.now() }
+    }
+    const { install, check, serverUpdate } = this.status
+    if (install === 'managed' && check.kind === 'available' && serverUpdate?.supported && !isServerUpdateActive(serverUpdate.operation)) {
+      try {
+        this.deps.stageServer?.(check.latestVersion)
+      } catch (error) {
+        log.warn('host_update_stage_request_failed', { error: String(error) })
+      }
     }
     this.publish()
   }

@@ -9,14 +9,15 @@ export function serverArchiveName(platform: NodeJS.Platform, arch: string): stri
   return 'solus-server-win32-x64.zip'
 }
 
+const releaseVersion = z.string().regex(/^\d+\.\d+\.\d+$/)
 export const serverReleaseManifestSchema = z.object({
-  version: z.string().regex(/^\d+\.\d+\.\d+$/),
+  version: releaseVersion,
   protocol: z.literal(SERVER_UPDATE_PROTOCOL),
   storage: z.string(),
 })
 export const serverUpdateOperationSchema = z.object({
   operationId: z.uuid(),
-  version: z.string().regex(/^\d+\.\d+\.\d+$/),
+  version: releaseVersion,
   phase: z.enum(['waiting', 'downloading', 'restarting', 'succeeded', 'failed', 'cancelled']),
   message: z.string().optional(),
   progress: z.number().min(0).max(1).optional(),
@@ -28,6 +29,7 @@ export interface ServerUpdateSupport {
   operation: ServerUpdateOperation | null
 }
 export const supervisorMessageSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('solus:stage-update'), version: releaseVersion }),
   z.object({ type: z.literal('solus:update'), operation: serverUpdateOperationSchema }),
   z.object({ type: z.literal('solus:update-status'), support: z.object({ supported: z.boolean(), reason: z.string().nullable(), operation: serverUpdateOperationSchema.nullable() }) }),
   z.object({ type: z.literal('solus:stop-for-update'), operationId: z.string() }),

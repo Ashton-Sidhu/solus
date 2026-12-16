@@ -1,8 +1,8 @@
 import { createRequire } from 'node:module'
-import { readFileSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { desktopUpdateMode } from './update-mode'
-import { app, ipcMain, powerMonitor, shell } from 'electron'
+import { app, autoUpdater as nativeUpdater, ipcMain, powerMonitor, shell } from 'electron'
 import { z } from 'zod'
 import type { DesktopUpdateStatus } from '@solus/contracts/desktop-update-types'
 import type { HostPolicies } from '@solus/contracts/host-policies'
@@ -78,6 +78,9 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     state: policy.managedMessage ? { kind: 'managed', message: policy.managedMessage } : unmanagedState(),
   }
   let updater: AutoUpdater | null = null
+  let checkedFeed = policy.feedUrl
+  let downloadedFile: string | null = null
+  let restarting = false
   let pendingCheck: Promise<void> | null = null
   let retryTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -87,6 +90,7 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     deps.onStatusChange?.(status)
   }
   const apply = (event: UpdateEvent): void => {
+    if (updater && checkedFeed !== policy.feedUrl) return
     const state = reduceUpdateState(status.state, event)
     if (state === status.state) return
     log.info('update_state_changed', { from: status.state.kind, to: state.kind })
@@ -97,7 +101,7 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     if (updater) return updater
     if (mode !== 'automatic') return null
     try {
-      const { autoUpdater } = requireCjs('electron-updater') as typeof import('electron-updater')
+      const { autoUpdater }: typeof import('electron-updater') = requireCjs('electron-updater')
       autoUpdater.logger = {
         info: (msg: string) => log.info('electron_updater_log', { message: msg }),
         warn: (msg: string) => log.warn('electron_updater_log', { message: msg }),
@@ -105,15 +109,22 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
         debug: (msg: string) => log.debug('electron_updater_log', { message: msg }),
       }
       autoUpdater.autoDownload = false
-      autoUpdater.autoInstallOnAppQuit = !policy.managedMessage
+      autoUpdater.autoInstallOnAppQuit = false
       if (policy.feedUrl) autoUpdater.setFeedURL({ provider: 'generic', url: policy.feedUrl })
-      autoUpdater.on('checking-for-update', () => apply({ type: 'checking' }))
+      autoUpdater.on('checking-for-update', () => {
+        checkedFeed = policy.feedUrl
+        apply({ type: 'checking' })
+      })
       autoUpdater.on('update-not-available', () => apply({ type: 'not-available', at: Date.now() }))
       autoUpdater.on('update-available', (info) => {
         apply({ type: 'available', release: releaseFromUpdateInfo(info) })
       })
       autoUpdater.on('download-progress', (progress) => apply({ type: 'progress', percent: progress.percent }))
-      autoUpdater.on('update-downloaded', (info) => apply({ type: 'downloaded', release: releaseFromUpdateInfo(info) }))
+      autoUpdater.on('update-downloaded', (info) => {
+        if (status.state.kind !== 'downloading' || info.version !== status.state.release.version) return
+        downloadedFile = info.downloadedFile
+        apply({ type: 'downloaded', release: releaseFromUpdateInfo(info) })
+      })
       updater = autoUpdater
       return updater
     } catch (err) {
@@ -136,11 +147,11 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     policy = updatePolicyOf(deps.policy.current())
     log.info('update_policy_changed', { managed: !!policy.managedMessage, customFeed: !!policy.feedUrl })
     if (updater) {
-      updater.autoInstallOnAppQuit = !policy.managedMessage
       if (policy.feedUrl && policy.feedUrl !== previousFeedUrl) updater.setFeedURL({ provider: 'generic', url: policy.feedUrl })
+      else if (!policy.feedUrl && previousFeedUrl) updater.updateConfigPath = null
     }
     if (managed()) return
-    if (status.state.kind === 'managed') publish({ ...status, state: unmanagedState() })
+    if (status.state.kind === 'managed' || policy.feedUrl !== previousFeedUrl) publish({ ...status, state: unmanagedState() })
   })
 
   const downloadRelease = async (instance: AutoUpdater): Promise<void> => {
@@ -190,11 +201,37 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
 
   const restart = (): void => {
     if (managed()) return
-    if (!updater || status.state.kind !== 'ready') return
+    if (!updater || restarting || status.state.kind !== 'ready') return
+    if (!downloadedFile || !existsSync(downloadedFile)) {
+      const { release } = status.state
+      publish({ ...status, state: { kind: 'available', release } })
+      void downloadRelease(updater).then(() => {
+        if (status.state.kind === 'ready' && status.state.release.version === release.version && downloadedFile && existsSync(downloadedFile)) restart()
+      })
+      return
+    }
     log.info('update_restart_requested', { version: status.state.release.version })
-    deps.onBeforeQuitAndInstall()
-    updater.quitAndInstall(true, true)
-    setTimeout(() => app.exit(0), 3000)
+    restarting = true
+    const beforeQuit = () => {
+      updater?.off('error', failed)
+      deps.onBeforeQuitAndInstall()
+      setTimeout(() => app.exit(0), 3000)
+    }
+    const failed = (error: Error) => {
+      nativeUpdater.off('before-quit-for-update', beforeQuit)
+      updater?.off('error', failed)
+      restarting = false
+      if (!managed() && status.state.kind === 'ready') {
+        publish({ ...status, state: { kind: 'error', message: error.message, release: status.state.release } })
+      }
+    }
+    nativeUpdater.once('before-quit-for-update', beforeQuit)
+    updater.once('error', failed)
+    try {
+      updater.quitAndInstall(true, true)
+    } catch (error) {
+      failed(error instanceof Error ? error : new Error(String(error)))
+    }
   }
 
   ipcMain.handle(UPDATE_CHANNELS.status, () => status)

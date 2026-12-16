@@ -1615,6 +1615,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     currentVersion: packageJson.version,
     install: hasManagedCompute() ? 'cloud' : detectInstallKind(),
     latest: () => fetchLatestRelease(packageJson.version, supervisor?.support.supported ? serverArchiveName(process.platform, process.arch) : undefined),
+    stageServer: (version) => supervisor?.send({ type: 'solus:stage-update', version }),
     activateCodex: codexBackend instanceof CodexBackend ? (update) => codexBackend.activateRelease(update) : undefined,
     automaticUpdates: () => getServerSettings().hostConfig.agentAutoUpdates,
     canCheck: updatesAllowed,
