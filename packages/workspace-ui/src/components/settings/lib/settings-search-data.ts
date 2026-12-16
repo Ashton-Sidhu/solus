@@ -243,6 +243,7 @@ export const reviewSettings: SettingItem[] = [
 
 
 export const toolSettings: SettingItem[] = [
+  { id: "codex-approvals", ...settingsDefinitions["tools.codex-approvals"], keywords: ["always allow", "revoke", "reset", "permissions"] },
   { id: "code-intel", ...settingsDefinitions["tools.section-code-intelligence"], keywords: ["scip", "index", "definition", "references", "symbol", "navigation", "typescript", "python", "go", "rust"] },
 ];
 

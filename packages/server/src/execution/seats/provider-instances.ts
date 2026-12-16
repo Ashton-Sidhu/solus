@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import {
+  codexToolApprovalKey, codexToolApprovalSchema, type CodexToolApproval,
   INSTANCE_PROVIDERS, newProviderInstance, providerInstancesSnapshotSchema, providerInstancesWriteSchema,
   type InstanceProvider, type ProviderInstance, type ProviderProjectOverride, type ProviderInstancesSnapshot, type ProviderInstancesWrite,
 } from '@solus/contracts/provider-instances'
@@ -70,6 +71,25 @@ export class ProviderInstances {
     return { ...snapshot, configurationVersion: 2 }
   }
 
+  allowsCodexTool(personKey: string, approval: CodexToolApproval): boolean {
+    const key = codexToolApprovalKey(approval)
+    return this.read(personKey).codexToolApprovals?.some((entry) => codexToolApprovalKey(entry) === key) ?? false
+  }
+
+  approveCodexTool(personKey: string, approval: CodexToolApproval): void {
+    const state = this.read(personKey)
+    if (!state.instances.some((instance) => instance.provider === 'codex' && instance.id === approval.instanceId)) {
+      throw new Error('This Codex instance is no longer available.')
+    }
+    const approvals = state.codexToolApprovals ??= []
+    const key = codexToolApprovalKey(approval)
+    if (approvals.some((entry) => codexToolApprovalKey(entry) === key)) return
+    if (approvals.length >= 1000) throw new Error('Revoke a Codex tool approval before you add another.')
+    approvals.push(codexToolApprovalSchema.parse(approval))
+    state.revision++
+    this.save(personKey, state)
+  }
+
   write(personKey: string, input: ProviderInstancesWrite): ProviderInstancesSnapshot {
     const request = providerInstancesWriteSchema.parse(input)
     const state = this.read(personKey)
@@ -79,6 +99,9 @@ export class ProviderInstances {
       this.saveInstance(state, change.instance)
     } else if (change.kind === 'project') {
       this.saveProjectOverride(state, change.override)
+    } else if (change.kind === 'revokeCodexTools') {
+      const revoked = new Set(change.approvals.map(codexToolApprovalKey))
+      state.codexToolApprovals = state.codexToolApprovals?.filter((entry) => !revoked.has(codexToolApprovalKey(entry)))
     } else if (change.kind === 'remove') {
       this.removeInstance(state, change.instanceId)
     } else if (change.kind === 'select') {
@@ -127,6 +150,7 @@ export class ProviderInstances {
     const instance = state.instances.find((candidate) => candidate.id === instanceId)
     if (!instance) throw new Error('This provider instance no longer exists.')
     state.instances.splice(state.instances.indexOf(instance), 1)
+    state.codexToolApprovals = state.codexToolApprovals?.filter((entry) => entry.instanceId !== instanceId)
     for (const project of state.projects) {
       delete project.enabled[instance.id]
       if (project.selected[instance.provider] === instance.id) delete project.selected[instance.provider]

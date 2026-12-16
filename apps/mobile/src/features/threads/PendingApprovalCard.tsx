@@ -81,6 +81,11 @@ export function PendingApprovalCard({
         <WaitingForAuthor store={store} questionId={permission.questionId} author={waitsOn} />
       ) : (
         <View className="gap-2">
+          {permission.options.some((option) => option.id === "acceptForProject") ? (
+            <Text className="font-sans text-sm leading-5 text-foreground-muted">
+              <T>Project approval applies to this Codex instance on this host. Revoke it in Settings → Agent profile.</T>
+            </Text>
+          ) : null}
           {permission.options.map((option) => (
             <Button
               key={option.id}

@@ -154,7 +154,9 @@ These tools can be reached from the harness turns of organization members today:
 
 The harnesses must not ask a second time:
 - Claude gets `mcp__solus__*` in `allowedTools`.
-- Codex sends its own MCP approval requests to the app as `mcpServer/elicitation/request`, which Solus already handles (`codex-backend.ts`). The endpoint asks by card, never by elicitation, for a session caller. So an elicitation from the `solus` or `solus-direct` server can only be Codex's own approval request, and the adapter accepts it at once. No Codex config key is needed. (T3 Code routes these requests in `CodexAdapterV2.ts:6532`.)
+- Codex keeps automatic provider approval for tools that require a separate Solus action confirmation. The endpoint checks each action.
+
+For other built-in Solus tools in interactive Codex project sessions, the host can enable Codex tool approval. The adapter verifies the active client, loaded thread, registered server, exact tool, and empty Codex approval form. Only a persistent approval offered by Codex can use **Always allow in this project**. The host verifies that the person who answers started the turn and can change host settings. It stores the project ID, instance ID, server and tool in that person's private provider settings. Codex receives a one-time acceptance. The host reads the approval on each request, so revocation works in open sessions. The settings RPC can revoke approvals and cannot create them. See [Permission modes](../user/permission-modes.md).
 
 **A client caller with a `destructive` tool.**
 - If the client supports MCP elicitation, the endpoint asks through elicitation.
@@ -298,7 +300,7 @@ Other apps use their own connector screens with the same URL.
 
 1. **Access foundation.** Add `access` to every tool, fix the gaps in §5.4, delete the fallbacks in §5.3, and add the toolbox test. Harness behavior does not change.
 2. **Endpoint and Claude.** Add `/mcp`, session tokens, `ActiveRun`, the gate, and approval. Move the cards to tool results (§9.1). Move Claude to HTTP. Delete the in-process server.
-3. **Codex.** Move Codex to `mcp_servers` with `solus-direct`, and accept its approval elicitations for the Solus servers. Delete the dynamic tools.
+3. **Codex.** Move Codex to `mcp_servers` with `solus-direct`, and apply the approval rules in §6. Delete the dynamic tools.
 4. **Outside apps.** Add OAuth on the host with approval in the app and by pairing code, client admission, `exposeToApps`, the `session_id` arguments, requester keys, `solus_session_start` as the person, and the UI on all three clients.
 5. **Account approval.** Add approval with a Solus account on linked hosts, for organization members.
 6. **Docs.** Add the user page and update `docs/` where tool behavior changed.
@@ -322,5 +324,5 @@ Other apps use their own connector screens with the same URL.
 ## 15. Settled questions
 
 1. **Call ids from the harness.** Not needed. Cards come from the tool result and progress from MCP progress notifications (§9.1). T3 Code reads no call id from `_meta`.
-2. **Codex approval of Solus tools.** No config key. The Codex adapter accepts Codex's own approval elicitations for the Solus servers (§6).
+2. **Codex approval of Solus tools.** The host stores project approvals. The endpoint keeps per-action confirmation (§6).
 3. **Hosts with no account.** They use the host's own OAuth with approval in the app or by pairing code (§10). Only cloud apps need a linked host, because they need a public `https` address.

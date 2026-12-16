@@ -44,6 +44,7 @@ export interface AgentRunRequest {
   organizationId: string
   providerRuntime?: ProviderRuntime
   projectRoot?: string
+  approvalProject?: { id: string; name: string; tools: ReadonlySet<string> }
   prompt: string
   cwd: string
   tools: AgentTool[]

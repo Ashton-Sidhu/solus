@@ -1786,7 +1786,7 @@ export type AgentUsageUnavailableReason = 'update_cli' | 'separate_user' | 'sign
 
 export type RateLimitDecisionAction = 'send_now' | 'stop' | 'wait'
 
-export type PermissionDecision = 'approved' | 'approved_for_session' | 'denied'
+export type PermissionDecision = 'approved' | 'approved_for_session' | 'approved_for_project' | 'denied'
 
 export type ThreadGoalStatus = 'active' | 'paused' | 'complete' | 'blocked' | 'budgetLimited' | 'usageLimited'
 

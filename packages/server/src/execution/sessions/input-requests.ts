@@ -8,7 +8,9 @@ import { asyncQuestionStore } from '../../data/sessions/async-questions'
 import type { ResolvedInput } from '../orchestration/session-outputs'
 import type { AgentBackend } from '../agents/agent-backend'
 import type { NormalizedEvent, PermissionDecision, QuestionAnswer } from '@solus/contracts/types'
-import { attributionOf, type Actor, type AgentVia } from '../../admission/actor'
+import { privateProviderInstances } from '../seats/provider-instances'
+import { isHostAdmin } from '../../admission/principal'
+import { attributionOf, ownerKeyOf, type Actor, type AgentVia } from '../../admission/actor'
 import { mayAnswerFor } from './turn-organization'
 import type { SessionRuntime } from '../session-runtime'
 import { declineSecretRequests } from './secret-requests'
@@ -19,6 +21,12 @@ import { getDatabase } from '../../db/database'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 
 const log = createLogger('SessionRuntime', 'input-requests.ts')
+
+interface PendingInput {
+  sessionId: string
+  backend: AgentBackend
+  event: NormalizedEvent
+}
 
 function permissionAnswer(
   pendingEvent: NormalizedEvent | undefined,
@@ -38,6 +46,7 @@ export function permissionDecisionFor(pendingEvent: NormalizedEvent | undefined,
   const option = options.find((candidate) => candidate.id === optionId)
   if (option?.kind === 'deny') return 'denied'
   if (option?.kind !== 'allow') return undefined
+  if (optionId === 'acceptForProject') return 'approved_for_project'
   return /session|always/i.test(`${option.id} ${option.label}`) ? 'approved_for_session' : 'approved'
 }
 
@@ -135,16 +144,36 @@ export class InputRequests {
     event.decision ??= decision
   }
 
-  respondToPermission(askingSessionId: string, questionId: string, optionId: string, updatedPlan: string | undefined, actor: Actor, feedback?: string): boolean {
-    const pending = this.pendingQuestion(askingSessionId, questionId)
-    if (!pending) return false
+  private sendPermissionDecision(
+    pending: PendingInput, questionId: string, optionId: string, actor: Actor, updatedPlan?: string, feedback?: string,
+  ) {
     const { sessionId, backend: b, event: pendingEvent } = pending
     if (feedback !== undefined && !takesFeedback(pendingEvent, optionId)) throw new Error('This request does not take feedback')
     const pendingInfo = b.permissions.getPendingInfo(questionId)
-    if (!b.permissions.respondToPermission(questionId, optionId, updatedPlan, feedback)) return false
     const decision = permissionDecisionFor(pendingEvent, optionId)
-    if (b.id === 'codex') { if (decision) this.permissionAnswers.set(questionId, decision) }
-    else this.rt.publish(sessionId, { type: 'permission_resolved', questionId, decision })
+    if (optionId === 'acceptForProject') {
+      const project = pendingInfo?.toolApproval?.project
+      if (b.id !== 'codex' || decision !== 'approved_for_project' || !project
+        || !isHostAdmin(actor.principal) || project.personKey !== ownerKeyOf(actor)) return false
+      privateProviderInstances().approveCodexTool(project.personKey, project.approval)
+    }
+    if (!b.permissions.respondToPermission(questionId, optionId === 'acceptForProject' ? 'accept' : optionId, updatedPlan, feedback)) return false
+    if (decision === 'approved_for_project') this.rt.emit('provider-instances-changed')
+    if (b.id === 'codex' && !pendingInfo?.toolApproval) {
+      if (decision) this.permissionAnswers.set(questionId, decision)
+    } else {
+      this.rt.publish(sessionId, { type: 'permission_resolved', questionId, decision })
+    }
+    return { pendingInfo, decision }
+  }
+
+  respondToPermission(askingSessionId: string, questionId: string, optionId: string, updatedPlan: string | undefined, actor: Actor, feedback?: string): boolean {
+    const pending = this.pendingQuestion(askingSessionId, questionId)
+    if (!pending) return false
+    const result = this.sendPermissionDecision(pending, questionId, optionId, actor, updatedPlan, feedback)
+    if (!result) return false
+    const { sessionId, backend: b, event: pendingEvent } = pending
+    const { pendingInfo, decision } = result
     if (decision && actor.user) {
       const tool = pendingInfo?.toolName ?? (pendingEvent.type === 'permission_request' ? pendingEvent.toolName : 'a permission request')
       void this.rt.recordActivity({ kind: 'session', id: sessionId }, actor, { kind: 'permission_decided', questionId, tool, decision })
@@ -251,7 +280,7 @@ export class InputRequests {
   private pendingQuestion(
     askingSessionId: string,
     questionId: string,
-  ): { sessionId: string; backend: AgentBackend; event: NormalizedEvent } | null {
+  ): PendingInput | null {
     const sessionId = askingSessionId
     const owner = this.questionIdToSession.get(questionId)
     if (owner !== sessionId) {
