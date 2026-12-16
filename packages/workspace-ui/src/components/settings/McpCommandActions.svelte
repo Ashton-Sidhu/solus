@@ -31,7 +31,7 @@
 </script>
 
 {#if actions.length > 0}
-  <div bind:this={rootEl} class="flex shrink-0 items-center gap-1.5 @max-[30rem]/mcp:mr-auto {isOpen ? '' : 'justify-end @min-[44rem]/mcp:w-28'}">
+  <div bind:this={rootEl} class="flex shrink-0 items-center gap-1 {isOpen ? '' : 'justify-end @max-[30rem]/mcp:mr-auto @min-[44rem]/mcp:w-28'}">
     {#each actions as action (action.kind)}
       {@const Icon = ICONS[action.kind]}
       {@const isStart = action.kind === "start" || action.kind === "start-again"}
@@ -39,13 +39,13 @@
       <Tooltip.Root>
         <Tooltip.Trigger>
           {#snippet child({ props })}
-            <Button {...props} variant={isStart ? "default" : isTest ? "ghost" : "outline"} size={isTest ? "icon-sm" : "sm"}
-              class={isTest ? "text-(--solus-text-secondary) pointer-coarse:tap-area" : "text-workspace-chrome pointer-coarse:min-h-11"}
+            <Button {...props} variant={isStart ? "default" : isTest ? "ghost" : "outline"} size="sm"
+              class="text-workspace-chrome pointer-coarse:min-h-11 {isTest ? 'font-normal text-(--solus-text-secondary)' : ''}"
               disabled={!action.isEnabled || isOffline} aria-label="{action.label} {integration.name}"
               aria-describedby={isOpen && !action.isEnabled ? `command-blocked-${integration.id}` : undefined}
               onclick={() => run(action.kind)}>
               <Icon size={16} aria-hidden="true" />
-              {#if !isTest}{action.kind === "start" ? "Start" : action.label}{/if}
+              {action.kind === "start" ? "Start" : action.label}
             </Button>
           {/snippet}
         </Tooltip.Trigger>

@@ -15,8 +15,8 @@
   const idleStop = $derived(integration.idleStop ?? DEFAULT_IDLE_STOP_MINUTES);
 </script>
 
-<div class="flex min-w-0 items-center justify-between gap-3">
-  <span id="idle-stop-{integration.id}" class="min-w-0 truncate text-workspace-chrome text-foreground">Stop when not used</span>
+<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @min-[31rem]:ml-auto">
+  <span id="idle-stop-{integration.id}" class="text-workspace-chrome text-(--solus-text-secondary)">Stop when idle</span>
   <Select.Root
     type="single"
     value={String(idleStop)}
@@ -29,11 +29,11 @@
     <Select.Trigger
       size="sm"
       aria-labelledby="idle-stop-{integration.id}"
-      class="h-8 w-32 shrink-0 rounded-lg bg-white text-xs shadow-xs/5 dark:bg-input/30 dark:hover:bg-input/30 pointer-coarse:min-h-11"
+      class="shrink-0 text-workspace-chrome hover:bg-muted pointer-coarse:min-h-11"
     >
       {idleStopChoiceText(idleStop)}
     </Select.Trigger>
-    <Select.Content align="end" class="min-w-32">
+    <Select.Content align="end">
       {#each IDLE_STOP_CHOICES as choice (choice)}
         <Select.Item value={String(choice)} label={idleStopChoiceText(choice)} />
       {/each}

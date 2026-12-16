@@ -130,23 +130,21 @@
     {/if}
   </form>
 {:else}
-  <div class="flex min-w-0 items-start gap-1.5">
-    <div class="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/50 py-1.5 pr-2 pl-2.5 pointer-coarse:min-h-11">
-      <Terminal size={14} class="shrink-0 text-muted-foreground" aria-hidden="true" />
-      <code class="min-w-0 flex-1 font-mono text-chrome-dense leading-5 whitespace-pre-wrap text-(--solus-text-secondary) select-text [overflow-wrap:anywhere]">{integration.launch ? commandLineText(integration.launch) : ""}</code>
-      <span class="flex max-w-[35%] min-w-0 items-center gap-1.5 text-chrome-dense text-muted-foreground">
-        <span class="sr-only">In</span>{@render folderChip(integration.launch?.cwd ?? "", false)}
+  <div class="flex min-h-9 min-w-0 items-center gap-2 rounded-lg bg-muted/50 py-1 pr-1 pl-2.5 pointer-coarse:min-h-11">
+    <Terminal size={14} class="shrink-0 text-muted-foreground" aria-hidden="true" />
+    <code class="min-w-0 flex-1 py-0.5 font-mono text-chrome-dense leading-5 whitespace-pre-wrap text-(--solus-text-secondary) select-text [overflow-wrap:anywhere]">{integration.launch ? commandLineText(integration.launch) : ""}</code>
+    <span class="flex max-w-[35%] min-w-0 items-center gap-1.5 text-chrome-dense text-muted-foreground">
+      <span class="sr-only">In</span>{@render folderChip(integration.launch?.cwd ?? "", false)}
+    </span>
+    {#if savedNames.length}
+      <span class="flex shrink-0 items-center gap-1 text-chrome-dense text-muted-foreground" title={savedNames.join(", ")}>
+        <Variable size={14} aria-hidden="true" /><span class="tabular-nums">{savedNames.length}</span><span class="sr-only">environment variables</span>
       </span>
-      {#if savedNames.length}
-        <span class="flex shrink-0 items-center gap-1 text-chrome-dense text-muted-foreground" title={savedNames.join(", ")}>
-          <Variable size={14} aria-hidden="true" /><span class="tabular-nums">{savedNames.length}</span><span class="sr-only">environment variables</span>
-        </span>
-      {/if}
-    </div>
+    {/if}
     <Tooltip.Root>
       <Tooltip.Trigger>
         {#snippet child({ props })}
-          <Button {...props} variant="outline" size="icon-lg" class="shrink-0 pointer-coarse:tap-area" disabled={!canEdit}
+          <Button {...props} variant="ghost" size="icon-sm" class="shrink-0 text-(--solus-text-secondary) pointer-coarse:tap-area" disabled={!canEdit}
             aria-label={editBlockedReason ? `Edit the command. ${editBlockedReason}` : "Edit the command"} onclick={onEdit}><Pencil size={14} /></Button>
         {/snippet}
       </Tooltip.Trigger>

@@ -104,9 +104,11 @@ An installed command opens as a card in the Installed list.
 
 - **Header.** The name and the process state show one time. The row shows
   a labeled Start, Start again, Stop, or Cancel button even when closed.
-  Start runs the command and checks its tools. The open card also shows
-  the Test again icon when available. The green check means "Running".
-- **Stop when not used.** A select below the process state sets when the host
+  Start runs the command and checks its tools. The green check means "Running".
+- **Controls.** In the open card, the buttons appear below the command.
+  Test again has a text label. The status message moves below the controls
+  when the pane is narrow.
+- **Stop when idle.** A menu beside the controls sets when the host
   stops the command if no call uses it: after 5, 10 (the default), or 30
   minutes, after 1 hour, or never (`Integration.idleStop`). A server that keeps
   state between calls, such as a browser or a database connection, needs
@@ -172,7 +174,8 @@ removes the others. A person adds the server again to use those accounts.
 
 For an installed command, the agent profile shows the command as plain text,
 the process state, and the available Start, Start again, Stop, Cancel, and
-Test again buttons.
+Test again buttons. A host administrator can change the idle timeout
+from the Stop when idle menu.
 
 Mobile has no MCP add dialog and no card for an unlisted server. Its agent
 profile field "Add an MCP server" uses the same reader. It takes an address or

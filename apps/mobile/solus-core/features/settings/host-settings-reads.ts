@@ -1,12 +1,13 @@
 import { settledHostUpdate } from '@solus/client-core/server-update-steps'
 import type { HostEventName } from '@solus/contracts/host-events'
 import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
-import type { Integration, IntegrationConnection, IntegrationFacts, IntegrationPlace, IntegrationPlaceKeys } from '@solus/contracts/integration-types'
+import type { Integration, IntegrationConnection, IntegrationFacts, IntegrationIdleStop, IntegrationPlace, IntegrationPlaceKeys } from '@solus/contracts/integration-types'
 import type { CommandProcessActionKind } from '@solus/contracts/integrations/command-server'
 import type { Permission } from '@solus/contracts/permissions'
 import type { Automation, ProjectConfig, VoiceModelStatus } from '@solus/contracts/types'
 import type { VaultState } from '@solus/contracts/vault-items'
 import { HostQuery, type HostQueryDeps, type HostRead } from '../../lib/host-query'
+import { settle } from '../../lib/settle'
 import type { Listeners } from '../../lib/listeners'
 import type { HostConnection } from '../hosts/host-connections'
 
@@ -72,6 +73,17 @@ export class HostSettingsReads {
     }, 'integration.changed')
     this.voiceModel = query(({ api }) => api.voiceModelStatus(), 'voice.modelStatusChanged')
     this.vault = query(({ api }) => api.vaultList(), 'vault.changed')
+  }
+
+  async setMcpIdleStop(hostId: string, id: string, idleStop: IntegrationIdleStop): Promise<void> {
+    const connection = this.deps.connectionFor(hostId)
+    if (connection?.state.readiness !== 'ready') throw new Error('Reconnect to this host.')
+    if (!this.deps.may(hostId, 'host.admin')) throw new Error('Only a host administrator can change the idle timeout.')
+    const scope = this.deps.scope()
+    const generation = connection.state.sessionGeneration
+    const result = await settle(() => connection.api.integrationUpdate({ id, idleStop }))
+    if (this.deps.scope() !== scope || this.deps.connectionFor(hostId) !== connection || connection.state.sessionGeneration !== generation) return
+    if (!result.ok) throw result.error
   }
 
   async runMcpCommand(hostId: string, integrationId: string, kind: CommandProcessActionKind): Promise<void> {

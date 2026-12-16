@@ -20,7 +20,7 @@
 </script>
 
 {#if status && hasContent}
-  <div class="flex flex-col gap-2" data-testid="command-process" data-state={status.state}>
+  <div class="flex min-w-0 flex-col gap-2 {inCard ? 'flex-1 @max-[52rem]:order-last @max-[52rem]:basis-full' : ''}" data-testid="command-process" data-state={status.state}>
     {#if !inCard}
       <p role="status" class="flex items-center gap-2 text-workspace-chrome {status.tone === 'error' ? 'text-(--solus-status-error)' : status.tone === 'ready' ? 'text-foreground' : 'text-(--solus-text-secondary)'}">
         {#if status.state === "starting"}<LoaderCircle size={14} class="shrink-0 animate-spin motion-reduce:animate-none" />{/if}
@@ -29,7 +29,7 @@
       </p>
     {/if}
     {#if status.detail}
-      <p class="break-words text-chrome-dense text-(--solus-text-secondary)">{status.detail}</p>
+      <p class="text-chrome-dense text-muted-foreground [overflow-wrap:anywhere]">{status.detail}</p>
     {/if}
     {#if processError}
       <p role="alert" class="break-words text-chrome-dense text-(--solus-status-error)">{processError}</p>
