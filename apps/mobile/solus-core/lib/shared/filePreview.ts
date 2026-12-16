@@ -25,6 +25,43 @@ export type FilePreviewKind =
   | 'text'
   | 'unsupported'
 
+const TEXT_EXTENSIONS = new Set(`
+  txt log json jsonc yaml yml toml ini conf config cfg env csv tsv xml properties lock diff patch
+  tf tfvars hcl proto thrift capnp fbs avsc pbtxt textproto kdl ron hjson dhall prisma cue jsonnet libsonnet rego
+  css scss sass less js jsx mjs cjs ts tsx mts cts vue svelte astro graphql gql code-workspace
+  py pyi rb rake gemspec podspec erb go rs swift kt kts java php sql r lua ex exs erl hrl dart nix pl pm
+  sh bash zsh fish ksh csh tcl awk sed nu ps1 bat cmd vim lisp scm rkt el
+  c h cc cpp hpp cxx hxx hh ipp tpp inl m mm xcconfig pbxproj entitlements
+  cs csproj fsproj vbproj props targets sln xaml resx vb
+  hs lhs purs lean agda idr tla clj cljs cljc edn scala sc sbt groovy fs fsi fsx ml mli elm cabal
+  zig jl nim cr gleam sol gd gdshader glsl vert frag wgsl hlsl metal
+  cmake mk mak ninja gn gni bp gradle bzl bazel
+  v sv vhd vhdl s asm f90 f f95 f03 f08 for d pas ada adb ads cob cbl
+  hbs handlebars mustache njk liquid pug haml slim twig ejs eex heex leex jinja j2
+  vtt ass ics vcf tex latex texi texinfo bib rst adoc org rmd qmd typ cls sty textile pod rdoc
+`.trim().split(/\s+/))
+
+const TEXT_FILE_NAMES = new Set(`
+  .node-version .python-version .ruby-version .tool-versions .java-version .go-version
+  .terraform-version .bazelversion .php-version .swift-version notice authors contributors changelog
+  build workspace meson.build snakefile earthfile dangerfile guardfile capfile cartfile berksfile project.godot
+`.trim().split(/\s+/))
+
+function hasTextName(name: string, extension: string): boolean {
+  if (TEXT_EXTENSIONS.has(extension.slice(1))) return true
+  const basename = name.split(/[\\/]/).at(-1) ?? ''
+  return TEXT_FILE_NAMES.has(basename) ||
+    /^(dockerfile|makefile|gemfile|rakefile|fastfile|appfile|license|readme|\.gitignore|\.gitattributes|\.editorconfig|\.env)(\.|$)/.test(basename)
+}
+
+function hasTextMime(mime: string, extension: string): boolean {
+  return mime.startsWith('text/') ||
+    (extension === '.tsx' && mime === 'application/x-tiled-tsx') ||
+    (extension === '.code-workspace' && mime === 'application/x-code-workspace') ||
+    /^application\/(json|.*\+json|xml|.*\+xml|javascript|x-javascript|typescript|yaml|x-yaml|toml|sql|node)$/.test(mime) ||
+    /^application\/x-(shellscript|fishscript|perl|awk|csh|powershell|bat|sql|sh|httpd-php|tcl|tex|latex|texinfo|nuscript|cue|gdscript|godot-shader|godot-project)$/.test(mime)
+}
+
 export function filePreviewKind(
   file: { readonly name: string; readonly mimeType?: string },
   options?: { readonly richDocuments?: boolean },
@@ -57,7 +94,6 @@ export function filePreviewKind(
   if (mime.startsWith('image/')) return 'image'
   if (mime.startsWith('video/') && !generic) return 'video'
   if (mime.startsWith('audio/')) return 'audio'
-  if (extension === '.tsx' && mime === 'application/x-tiled-tsx') return 'text'
   if (extension === '.mdx' && mime === 'application/x-genesis-32x-rom') return 'markdown'
   if (generic) {
     if (extension === '.pdf') return 'pdf'
@@ -70,24 +106,9 @@ export function filePreviewKind(
     if (media?.startsWith('image/')) return 'image'
     if (media?.startsWith('video/')) return 'video'
     if (audioMimeTypeFromExtension(extension) !== null) return 'audio'
-    if (
-      /^\.(txt|log|json|jsonc|yaml|yml|toml|ini|conf|config|env|csv|tsv|xml|css|scss|sass|less|js|jsx|mjs|cjs|ts|tsx|mts|cts|py|pyi|rb|go|rs|swift|kt|kts|java|c|h|cc|cpp|hpp|cs|php|sh|bash|zsh|fish|csh|pl|pm|awk|sql|graphql|gql|vue|svelte|r|lua|ex|exs|erl|hs|clj|dart|diff|patch|lock|properties|gradle|ps1|bat|cmd)$/.test(
-        extension,
-      ) ||
-      /^(dockerfile|makefile|gemfile|rakefile|license|readme|\.gitignore|\.gitattributes|\.editorconfig|\.env)(\.|$)/i.test(
-        name.split(/[\\/]/).at(-1) ?? '',
-      )
-    )
-      return 'text'
+    if (hasTextName(name, extension)) return 'text'
   }
-  if (
-    mime.startsWith('text/') ||
-    /^(application\/(json|.*\+json|xml|.*\+xml|javascript|x-javascript|typescript|yaml|x-yaml|toml|sql|x-shellscript|x-fishscript|x-perl|x-awk|x-csh|x-powershell|x-bat))$/.test(
-      mime,
-    )
-  )
-    return 'text'
-  return 'unsupported'
+  return hasTextMime(mime, extension) ? 'text' : 'unsupported'
 }
 
 const BINARY_MIME_TYPES = new Map([
