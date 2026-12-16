@@ -230,6 +230,9 @@ class T3ComposerEditorModule : Module() {
         "onComposerContentSizeChange",
       )
 
+      AsyncFunction("readState") { view: T3ComposerEditorView ->
+        view.readState()
+      }
       AsyncFunction("focus") { view: T3ComposerEditorView ->
         view.focusEditor()
       }

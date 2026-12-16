@@ -224,6 +224,7 @@ class Dictation {
     onMessage: (transcript: string) => void
     autoRearm: () => boolean
   }): void {
+    if (this.messageOwner !== consumer.owner) this.#voice.discardRetry()
     this.messageOwner = consumer.owner
     this.#onMessage = consumer.onMessage
     this.#autoRearmFn = consumer.autoRearm
@@ -240,6 +241,7 @@ class Dictation {
   }
 
   #applyStart(next: DictationTarget | 'message'): void {
+    if (next !== (this.mode === 'message' ? 'message' : this.target)) this.#voice.discardRetry()
     if (next === 'message') {
       this.mode = 'message'
       this.target = null

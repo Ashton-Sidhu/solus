@@ -109,9 +109,15 @@
     if (editor) editor.insertText(text);
     else props.onValueChange(`${props.value}${text}`);
   }
-  export function insertTranscript(transcript: string) {
-    if (editor) editor.insertTranscript(transcript);
-    else props.onValueChange(props.value ? `${props.value} ${transcript}` : transcript);
+  export function insertTranscript(transcript: string, appendTo?: string) {
+    if (editor) return editor.insertTranscript(transcript, appendTo);
+    const field = standIn;
+    if (!field || (appendTo !== undefined && field.value !== appendTo)) return false;
+    const end = field.value.length;
+    const insertion = dictationInsertion(transcript, field.value);
+    field.setRangeText(insertion, end, end, field.selectionStart === end ? "end" : "preserve");
+    publishStandIn(field);
+    return true;
   }
   export function isCaretAtStart(): boolean {
     if (editor) return editor.isCaretAtStart();

@@ -1,6 +1,5 @@
 import { untrack } from "svelte";
 import { getSettingsContext, getWorkspaceContext, getClientShellContext, hosts } from "../../../contexts";
-import type { PromptDelivery } from "@solus/contracts/types";
 import type PromptEditor from "../../ui/PromptEditor.svelte";
 import { dictation, isDictationTarget } from "../../../lib/dictation.svelte";
 import { useKeybinding } from "../../../lib/keybindings/use-keybinding.svelte";
@@ -20,7 +19,10 @@ interface ComposerVoiceOptions {
   isBusy: () => boolean;
   text: () => string;
   editor: () => ReturnType<typeof PromptEditor> | null;
-  sendPrompt: (text: string, options?: { refocus?: boolean; delivery?: PromptDelivery; background?: boolean }) => boolean;
+  composing: () => boolean;
+  preparation: () => { failed: boolean } | undefined;
+  uploading: () => boolean;
+  send: () => boolean;
 }
 
 export function useComposerVoice(options: ComposerVoiceOptions) {
@@ -34,15 +36,18 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
   const voiceRetry = new VoiceRetryTracker();
   let retryClock = $state(Date.now());
 
+  let pendingSend = $state.raw<{ send: () => boolean; preparation?: { failed: boolean } } | null>(null);
+  let mounted = true;
+  let result = $state.raw<{ prompt: { text: string }; owner: string; text: string } | null>(null);
   const ownsVoice = $derived(voice.messageOwner === options.ownerId());
   const voiceState = $derived(
-    ownsVoice && voice.mode === "message" ? voice.state : "idle",
+    result ? "transcribing" : ownsVoice && voice.mode === "message" ? voice.state : "idle",
   );
 
   const isListening = $derived(
     voiceState === "recording" ||
       (voiceState === "transcribing" && voiceModeEnabled) ||
-      (voiceState === "idle" && voiceModeEnabled && voice.starting),
+      (ownsVoice && voice.mode === "message" && voice.starting),
   );
   const voiceControlState = $derived<"idle" | "recording" | "transcribing">(
     voice.starting && isListening ? "recording" : voiceState,
@@ -54,24 +59,61 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
       (ownsVoice && voice.mode === "message" && voice.starting),
   );
 
+  function deferSend(send: () => boolean): boolean {
+    if (pendingSend) return true;
+    if (voiceState === "idle") return ownsVoice && voice.mode === "message" && voice.starting;
+    pendingSend = { send, preparation: options.preparation() };
+    options.editor()?.clearCompletions();
+    if (voiceState === "recording") voice.stop();
+    return true;
+  }
+
+  function cancel() {
+    pendingSend = null;
+    result = null;
+    voice.cancel();
+  }
+
   function transcriptHandler() {
     const prompt = options.prompt();
     const owner = options.ownerId();
     return (transcript: string) => {
       const text = transcript.trim();
       if (!text) return;
-      if (options.active() && options.ownerId() === owner && options.prompt() === prompt &&
-        !options.isConnecting() && !options.isReadOnly()) {
-        if (theme.autoSendVoiceTranscripts && options.sendPrompt(text, { refocus: false })) return;
-        const editor = options.editor();
-        if (editor) {
-          editor.insertTranscript(text);
-          return;
-        }
+      if (!mounted || !options.active() || options.ownerId() !== owner || options.prompt() !== prompt) {
+        prompt.text += dictationInsertion(text, prompt.text);
+        return;
       }
-      prompt.text += dictationInsertion(text, prompt.text);
+      result = { prompt, owner, text };
+      if (theme.autoSendVoiceTranscripts && !pendingSend) {
+        pendingSend = { send: options.send, preparation: options.preparation() };
+      }
     };
   }
+
+  $effect(() => () => {
+    mounted = false;
+    if (result) result.prompt.text += dictationInsertion(result.text, result.prompt.text);
+  });
+
+  $effect(() => {
+    if (!result && !pendingSend) return;
+    const current = options.active() && ownsVoice && !options.isReadOnly() && !options.isConnecting();
+    if (!current || (!result && voiceState === "idle")) pendingSend = null;
+    if (!result) return;
+    const { prompt, owner, text } = result;
+    const attached = current && options.ownerId() === owner && options.prompt() === prompt;
+    if (attached && (options.composing() || options.preparation() || options.uploading())) return;
+    const send = pendingSend?.preparation?.failed ? null : pendingSend?.send;
+    pendingSend = null;
+    result = null;
+    untrack(() => {
+      if (!attached || !options.editor()?.insertTranscript(text, prompt.text)) {
+        prompt.text += dictationInsertion(text, prompt.text);
+      }
+      if (attached) send?.();
+    });
+  });
 
   function claimVoice(startIfEnabled = false) {
     if (!options.active() || options.isReadOnly()) return;
@@ -102,7 +144,7 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
       voice.errorKind === null ||
       (voice.errorKind === "transient" && voiceRetry.canRetry(retryClock));
     return (
-      voiceModeEnabled &&
+      mounted && !result && !pendingSend && voiceModeEnabled &&
       voiceHost?.voiceReady === true &&
       options.active() &&
       ownsVoice &&
@@ -228,6 +270,9 @@ export function useComposerVoice(options: ComposerVoiceOptions) {
   });
 
   return {
+    deferSend,
+    cancel,
+    get waitingToSend() { return !!pendingSend; },
     get retryExhausted() { return voiceRetry.exhausted; },
     get ownsVoice() { return ownsVoice; },
     get state() { return voiceState; },

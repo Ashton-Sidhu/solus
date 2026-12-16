@@ -526,23 +526,24 @@
     view.focus();
   }
 
-  export function insertTranscript(transcript: string): void {
-    if (!view) return;
+  export function insertTranscript(transcript: string, appendTo?: string): boolean {
+    if (!view) return false;
     const documentText = view.state.doc.toString();
+    if (appendTo !== undefined && documentText !== appendTo) return false;
     const selection = view.state.selection.main;
-    const insertion = dictationInsertion(
-      transcript,
-      documentText.slice(0, selection.from),
-      documentText.slice(selection.to),
-    );
-    if (!insertion) return;
+    const from = appendTo?.length ?? selection.from;
+    const to = appendTo?.length ?? selection.to;
+    const insertion = dictationInsertion(transcript, documentText.slice(0, from), documentText.slice(to));
+    if (!insertion) return false;
+    const follow = appendTo === undefined || selection.from === documentText.length;
     view.dispatch({
-      changes: { from: selection.from, to: selection.to, insert: insertion },
-      selection: { anchor: selection.from + insertion.length },
+      changes: { from, to, insert: insertion },
+      selection: follow ? { anchor: from + insertion.length } : view.state.selection,
       effects: setVoicePreview.of(null),
-      scrollIntoView: voiceInsertionVisible(view),
+      scrollIntoView: follow && voiceInsertionVisible(view),
     });
-    view.focus();
+    if (appendTo === undefined) view.focus();
+    return true;
   }
 
   export function removeFirstText(text: string) {

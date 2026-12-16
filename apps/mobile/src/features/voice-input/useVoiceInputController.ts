@@ -19,8 +19,10 @@ export function useVoiceInputController(input: {
   readonly ownerKey: string | null;
   readonly label: string;
   readonly readDraftMessage: () => string | null;
-  readonly selection: ComposerEditorSelection | (() => ComposerEditorSelection);
+  readonly selection: ComposerEditorSelection | { read: () => ComposerEditorSelection };
   readonly disabled?: boolean;
+  readonly readResetGeneration?: () => number;
+  readonly flushDraft?: () => Promise<void> | undefined;
   readonly hidden?: boolean;
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onChangeSelection: (selection: ComposerEditorSelection) => void;
@@ -60,20 +62,22 @@ export function useVoiceInputController(input: {
 
   const start = useCallback(() => {
     const captured = latestInput.current;
-    if (!captured.ownerKey || captured.disabled) return;
+    if (!captured.ownerKey || captured.disabled || captured.hidden) return;
+    const generation = captured.readResetGeneration?.();
+    const ownsDraft = () => mounted.current && latestInput.current.ownerKey === captured.ownerKey;
     void voiceInput.start({
       ...createVoiceInputTarget(
         captured.ownerKey,
-        captured.readDraftMessage,
+        () => captured.readResetGeneration?.() === generation ? captured.readDraftMessage() : null,
         (text, selection) => {
           captured.onChangeDraftMessage(text);
-          if (mounted.current && latestInput.current.ownerKey === captured.ownerKey) {
-            latestInput.current.onChangeSelection(selection);
-          }
+          if (ownsDraft()) latestInput.current.onChangeSelection(selection);
+          else if ("read" in captured.selection) captured.onChangeSelection(selection);
         },
-        typeof captured.selection === "function" ? captured.selection() : captured.selection,
+        captured.selection,
       ),
       label: captured.label,
+      flushDraft: () => ownsDraft() ? latestInput.current.flushDraft?.() : undefined,
     });
   }, []);
   const isBusy = voiceInputBlocksSubmission(state);
@@ -85,6 +89,7 @@ export function useVoiceInputController(input: {
     isBusy,
     freezesEditor: isBusy,
     blocksSubmission: isBusy,
+    finishForSend: () => ownerKey ? voiceInput.finishForSend(ownerKey) : Promise.resolve(false),
     start,
     stop: stopVoiceInput,
     cancel: cancelVoiceInput,

@@ -171,7 +171,6 @@ export class VoiceRecorder {
   }
 
   stop(): void {
-    this.#cancelled = false
     if (this.starting) {
       this.cancel()
       return
@@ -184,6 +183,7 @@ export class VoiceRecorder {
 
   cancel(): void {
     this.#cancelled = true
+    this.#pendingTranscription = null
     this.partialTranscript = { stable: '', tentative: '' }
     this.#stream?.cancel()
     this.#startGeneration++
@@ -192,12 +192,17 @@ export class VoiceRecorder {
       void this.#finish(true)
       return
     }
-    if (this.state !== 'transcribing') this.#toIdle(false)
+    if (this.state === 'transcribing') this.#cleanup()
+    this.#toIdle(false)
   }
 
   toggle(): void {
     if (this.state === 'recording') this.stop()
     else if (this.state === 'idle') void this.start()
+  }
+
+  discardRetry(): void {
+    this.#pendingTranscription = null
   }
 
   clearError(): void {
@@ -343,6 +348,7 @@ export class VoiceRecorder {
   }
 
   async #transcribe(pending: PendingVoiceTranscription, liveStream: VoiceStreamSession | null = null): Promise<void> {
+    const generation = this.#startGeneration
     this.state = 'transcribing'
     const transcribeStartedAt = performance.now()
     let allowAutoRearm = false
@@ -353,10 +359,10 @@ export class VoiceRecorder {
       } catch {
         result = null
       }
-      if (this.#cancelled) return
+      if (generation !== this.#startGeneration) return
       if (!result || result.error || !result.transcript?.trim())
         result = await pending.host.transcribeAudio(pending.samples, { vocabulary: pending.dictionary.map(entry => entry.term) })
-      if (this.#cancelled) return
+      if (generation !== this.#startGeneration) return
       this.#logDevTranscriptionSession({
         transcript: result.transcript,
         startedAtIso: pending.startedAtIso,
@@ -376,7 +382,7 @@ export class VoiceRecorder {
         }
       }
     } catch (err: any) {
-      if (this.#cancelled) return
+      if (generation !== this.#startGeneration) return
       this.#pendingTranscription = pending
       this.#logDevTranscriptionSession({
         transcript: null,
@@ -387,8 +393,10 @@ export class VoiceRecorder {
       })
       this.#setError(`Voice failed: ${err.message ?? String(err)}`, 'transient')
     } finally {
-      this.#cleanup()
-      this.#toIdle(allowAutoRearm)
+      if (generation === this.#startGeneration) {
+        this.#cleanup()
+        this.#toIdle(allowAutoRearm)
+      }
     }
   }
 

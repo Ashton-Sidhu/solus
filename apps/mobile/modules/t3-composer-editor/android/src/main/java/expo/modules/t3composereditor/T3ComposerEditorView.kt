@@ -99,6 +99,7 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
   private var autoCorrect = true
   private var spellCheck = true
   private var nativeEventCount = 0
+  private var lastPasteEventCount = 0
 
   init {
     editor.setBackgroundColor(Color.TRANSPARENT)
@@ -148,6 +149,7 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
     }
     editor.pasteContextListener = { payload ->
       nativeEventCount += 1
+      lastPasteEventCount = nativeEventCount
       onComposerPasteContext(
         payload + mapOf(
           "value" to editor.text.toString(),
@@ -192,6 +194,7 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
     }
     editor.pasteTextListener = { text, start, end ->
       nativeEventCount += 1
+      lastPasteEventCount = nativeEventCount
       onComposerPasteText(
         mapOf(
           "value" to editor.text.toString(),
@@ -466,6 +469,13 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
     applySelectionTheme(defaultSelectionColor)
     editor.highlightColor = defaultHighlightColor
   }
+
+  fun readState() = mapOf(
+    "value" to editor.text.toString(),
+    "selection" to currentSelectionPayload(),
+    "eventCount" to nativeEventCount,
+    "pasteEventCount" to lastPasteEventCount,
+  )
 
   private fun currentSelectionPayload(
     start: Int = editor.selectionStart,

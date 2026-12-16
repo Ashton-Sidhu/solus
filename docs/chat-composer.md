@@ -185,10 +185,18 @@ share**.
 
 ## Voice dictation
 
-You can scroll up in a long draft while you record. On desktop and web,
-scroll back to the end of the live transcript to follow new words again.
-On mobile, the expanded draft stays visible above the recording controls.
-Solus adds the transcript when you finish recording.
+On desktop, web, and mobile, you can type, select text, and attach files
+while you dictate. The recording controls stay above the editor. When you
+finish, Solus adds the transcript to the end of the current draft. A caret
+at the end follows the transcript. Other carets and selections stay in place.
+
+Use **Send** to finish dictation and send the combined message once. The
+editor locks while Solus waits for the transcript and pending attachments.
+Cancel dictation to keep your edits and attachments without the recording.
+On desktop and web, press **Esc** to cancel after you close any suggestions.
+If you switch sessions, Solus keeps the transcript in the original draft
+and cancels the pending send. This follows the
+[T3 Code dictation change](https://github.com/pingdotgg/t3code/pull/56328).
 
 If the desktop voice model download stops, Solus saves the bytes it has
 downloaded. Retry from Voice settings, or restart Solus to resume the download.

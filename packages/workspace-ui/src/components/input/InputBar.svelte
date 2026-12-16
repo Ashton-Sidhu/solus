@@ -290,7 +290,9 @@
     !pendingPlan && !pendingQuestion && !permissionTakesFeedback && composerMode !== "suggest"
       ? effectiveCombo("composer.send-and-next", theme.keybindings) : null,
   );
+  let composing = $state(false);
   const commands = useComposerCommands(() => ({
+    deferSend: (send): boolean => composerVoice.deferSend(send),
     isReadOnly, suggestsOnly: composerMode === "suggest", isConnecting, isTouch, run, prompt, sessionId, targetTabId,
     draftId, composerCwd, pluginCommands, onDispatch, onDispatchInBackground, advanceCombo,
     onSent, editor: composerEl, refocusComposer, connectsFirst: !!connectAgent,
@@ -307,8 +309,10 @@
     isBusy: () => isBusy,
     text: () => inputText,
     editor: () => composerEl,
-    sendPrompt: (text, options) =>
-      !prompt.attachments.some((attachment) => attachment.needsReattach) && commands.sendPrompt(text, options),
+    composing: () => composing,
+    preparation: () => attachmentUploads.preparation(attachmentHost.serverId, attachmentHost.ctx),
+    uploading: () => attachmentUploads.isUploading(attachments),
+    send: (): boolean => commands.handleSend("steer", { refocus: false }),
   });
   const ownsVoice = $derived(composerVoice.ownsVoice);
   const voiceState = $derived(composerVoice.state);
@@ -325,7 +329,7 @@
   const voiceControlState = $derived(
     backgroundVoiceState === "idle" ? composerVoice.controlState : backgroundVoiceState,
   );
-  const meterFillsRow = $derived(isListening || backgroundVoiceState === "recording");
+  const waitingToSend = $derived(composerVoice.waitingToSend);
   const micHoldsBarOpen = $derived(composerVoice.holdsBarOpen);
   const claimVoice = composerVoice.claim;
   const toggleVoice = composerVoice.toggle;
@@ -368,8 +372,11 @@
       workRefs.length > 0 ||
       sessionRefs.length > 0,
   );
-  const canSend = $derived(!isConnecting && !isReadOnly && hasContent && voiceState === "idle");
-  const stopsRun = $derived(!isReadOnly && isBusy && !hasContent);
+  const canSend = $derived(
+    !isConnecting && !isReadOnly && !waitingToSend && !(ownsVoice && voice.starting) &&
+      (hasContent || voiceState !== "idle"),
+  );
+  const stopsRun = $derived(!isReadOnly && isBusy && !hasContent && voiceState === "idle");
   const boundWork = $derived.by(() => {
     const workId = sess?.boundWorkId ?? draftBoundWorkId;
     return workId ? session.worksStore.get(workId) : null;
@@ -429,11 +436,9 @@
         ? SUGGEST_ONLY_REASON
       : isConnecting
         ? "Initializing..."
-        : hasPartialTranscript
-          ? ""
-        : voiceControlState === "recording"
+        : voiceState === "recording"
           ? "Listening..."
-        : voiceControlState === "transcribing"
+        : voiceState === "transcribing"
           ? "Transcribing..."
           : pendingPlan
             ? "Send feedback to revise the pending plan..."
@@ -587,11 +592,13 @@
   bind:this={composerRootEl}
   class="flex flex-col w-full relative {leadingActions ? (spacious ? 'pl-1.5' : 'pl-2.5') : ''}"
   style="contain:layout"
+  oncompositionstart={() => composing = true}
+  oncompositionend={() => composing = false}
   onfocusin={fold.handleFocusIn}
   onfocusout={fold.handleFocusOut}
 >
   {#if boundWork}
-    <div class="flex pt-1.5">
+    <div class="flex pt-1.5" inert={waitingToSend}>
       <div
         class="inline-flex items-center gap-1.5 rounded-lg bg-(--solus-accent-light) px-2 py-1 text-xs font-medium text-(--solus-accent) max-w-full"
         data-testid="bound-work-chip"
@@ -647,7 +654,7 @@
   {/if}
 
   {#if attachments.length > 0}
-    <div class="pt-2">
+    <div class="pt-2" inert={waitingToSend}>
       <AttachmentChips
         {attachments}
         tabId={targetTabId}
@@ -669,6 +676,11 @@
     <ComposerStash {stash} anchor={composerRootEl} refocus={refocusComposer} />
   {/if}
 
+  {#if active && voiceControlState !== "idle"}
+    <div class="flex items-center gap-1 pt-2">
+      {@render voiceButtons()}
+    </div>
+  {/if}
   {#if leadingActions}
     <div
       class="relative flex w-full flex-col"
@@ -683,11 +695,11 @@
         class="grid -ml-2.5 {isCollapsed
           ? 'invisible grid-rows-[0fr]'
           : 'visible grid-rows-[1fr]'}"
-        inert={isCollapsed}
+        inert={isCollapsed || waitingToSend}
       >
         <div class="min-h-0 overflow-hidden">
           <div
-            class="flex items-center pr-[calc(var(--composer-actions-width)_+_0.5rem)] min-h-(--composer-actions-height) {meterFillsRow ? 'invisible' : ''}"
+            class="flex items-center pr-[calc(var(--composer-actions-width)_+_0.5rem)] min-h-(--composer-actions-height)"
           >
             {@render leadingActions()}
           </div>
@@ -697,7 +709,7 @@
         data-composer-actions
         bind:clientWidth={actionsWidth}
         bind:clientHeight={actionsHeight}
-        class="absolute bottom-0 right-0 flex shrink-0 items-center justify-end gap-1 pointer-coarse:gap-2 {meterFillsRow ? 'left-0' : ''}"
+        class="absolute bottom-0 right-0 flex shrink-0 items-center justify-end gap-1 pointer-coarse:gap-2"
       >
         {@render actionButtons()}
       </div>
@@ -717,7 +729,7 @@
 </div>
 
 {#snippet actionButtons()}
-  {@render voiceButtons()}
+  {#if voiceControlState === "idle"}{@render voiceButtons()}{/if}
   {@render sendButton()}
 {/snippet}
 
@@ -739,6 +751,7 @@
           : '[--plain-editor-padding:0.9375rem_0]'}"
   >
     <div
+      inert={waitingToSend && !composing}
       use:fileDrag={(target) => {
         const fileRef = target.getAttribute("data-file-ref");
         return fileRef ? { ...attachmentHost, path: fileMentionTarget(fileRef).path } : null;
@@ -771,8 +784,7 @@
         {placeholder}
         ariaLabel={composerLabel}
         readOnly={isReadOnly}
-        disabled={isReadOnly || voiceState !== "idle"}
-        voicePartial={hasPartialTranscript ? voice.partialTranscript : null}
+        disabled={isReadOnly || (waitingToSend && !composing)}
         maxHeight={maxHeight}
       />
     </div>
@@ -782,7 +794,7 @@
 {#snippet sendButton()}
   {#if connectAgent && agentHost && (targetTabId ?? draftId)}
     <ConnectToSendButton serverId={agentHost} provider={connectAgent} sourceId={(targetTabId ?? draftId)!} />
-  {:else if voiceControlState !== "recording" || stopsRun}
+  {:else}
     <TooltipUI.Root>
       <TooltipUI.Trigger>
         {#snippet child({ props: tooltipProps })}
@@ -845,12 +857,13 @@
     variant="bar"
     state={voiceControlState}
     rmsRef={voice.rmsRef}
+    partial={hasPartialTranscript ? voice.partialTranscript : null}
     waiting={isVoiceWaiting}
     showMic={voiceHost?.transcribes === true && !isTouch}
     disabled={isConnecting || isReadOnly || !voiceReady}
     progressPct={!voiceReady ? voiceHost?.voiceProgressPct ?? null : null}
     idleTooltip={idleVoiceTooltip}
-    onCancel={() => voice.cancel()}
+    onCancel={composerVoice.cancel}
     onConfirm={() => voice.stop()}
     onToggle={toggleVoice}
   />

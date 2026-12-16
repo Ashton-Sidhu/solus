@@ -58,6 +58,7 @@ export type VoiceInputState = {
 };
 
 export type VoiceDraftSnapshot = {
+  readonly appendTranscript?: boolean;
   readonly ownerKey: string;
   readonly text: string;
   readonly selection: { readonly start: number; readonly end: number };
