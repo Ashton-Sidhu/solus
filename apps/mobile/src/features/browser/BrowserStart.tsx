@@ -1,9 +1,36 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import type { BrowserStartSection } from "@solus/client-core/browser-start";
+import type { Icon } from "@tabler/icons-react-native/types";
+import IconBrandAppleFilled from "@tabler/icons-react-native/IconBrandAppleFilled";
+import IconBrandGithubFilled from "@tabler/icons-react-native/IconBrandGithubFilled";
+import IconBrandGoogleFilled from "@tabler/icons-react-native/IconBrandGoogleFilled";
+import IconBrandGitlab from "@tabler/icons-react-native/IconBrandGitlab";
+import IconBrandNpm from "@tabler/icons-react-native/IconBrandNpm";
+import IconBrandStackoverflow from "@tabler/icons-react-native/IconBrandStackoverflow";
+import IconBrandFigma from "@tabler/icons-react-native/IconBrandFigma";
+import IconBrandVercelFilled from "@tabler/icons-react-native/IconBrandVercelFilled";
+import IconBrandOpenai from "@tabler/icons-react-native/IconBrandOpenai";
+import IconBrandSlack from "@tabler/icons-react-native/IconBrandSlack";
+import IconBrandYoutubeFilled from "@tabler/icons-react-native/IconBrandYoutubeFilled";
+import { browserStartCard, type BrowserSiteLogo, type BrowserStartSection } from "@solus/client-core/browser-start";
 import { useListened } from "@solus-mobile/app/app-context";
 import { solus } from "../../runtime";
 import { AppText } from "../../components/ui/AppText";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+
+const siteLogos = {
+  apple: IconBrandAppleFilled,
+  github: IconBrandGithubFilled,
+  google: IconBrandGoogleFilled,
+  gitlab: IconBrandGitlab,
+  npm: IconBrandNpm,
+  stackoverflow: IconBrandStackoverflow,
+  figma: IconBrandFigma,
+  vercel: IconBrandVercelFilled,
+  openai: IconBrandOpenai,
+  slack: IconBrandSlack,
+  youtube: IconBrandYoutubeFilled,
+} satisfies Record<BrowserSiteLogo, Icon>;
 
 interface StartProps {
   hostId: string;
@@ -36,6 +63,7 @@ function StartLinks({ hostId, projectId, onOpen }: {
   projectId?: string;
   onOpen: (url: string) => void;
 }) {
+  const { themeVariables } = useAppearancePreferences();
   const revision = useListened(solus.browser.changes, () => solus.browser.libraryRevision(hostId));
   const [sections, setSections] = useState<BrowserStartSection[]>();
   const [failed, setFailed] = useState(false);
@@ -65,12 +93,34 @@ function StartLinks({ hostId, projectId, onOpen }: {
       {sections.map((section) => (
         <View key={section.title} className="px-5 pt-5 pb-2">
           <AppText accessibilityRole="header" className="mb-2 font-medium">{section.title}</AppText>
-          {section.items.map((item) => (
-            <Pressable key={item.url} accessibilityRole="link" className="min-h-11 justify-center py-2 active:opacity-60" onPress={() => onOpen(item.url)}>
-              <AppText numberOfLines={1}>{item.title || item.url}</AppText>
-              {item.title && item.title !== item.url ? <AppText className="text-muted text-sm" numberOfLines={1}>{item.url}</AppText> : null}
-            </Pressable>
-          ))}
+          <View className="flex-row flex-wrap gap-2.5">
+            {section.items.map((item) => {
+              const card = browserStartCard(item);
+              const Logo = card.logo && siteLogos[card.logo];
+              return (
+                <Pressable
+                  key={item.url}
+                  accessibilityRole="link"
+                  accessibilityLabel={card.title}
+                  accessibilityHint={item.url}
+                  className="min-h-16 min-w-52 max-w-full grow basis-[47%] flex-row items-center gap-3 rounded-xl border border-border-subtle bg-grouped-card px-3 py-2.5 active:bg-subtle"
+                  onPress={() => onOpen(item.url)}
+                >
+                  <View className="size-9 items-center justify-center rounded-[10px] bg-subtle">
+                    {Logo ? (
+                      <Logo size={22} color={themeVariables["--color-foreground"]} />
+                    ) : (
+                      <AppText className="font-semibold">{card.initial}</AppText>
+                    )}
+                  </View>
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    <AppText className="font-medium" numberOfLines={1}>{card.title}</AppText>
+                    {card.detail ? <AppText className="text-sm text-foreground-muted" numberOfLines={1}>{card.detail}</AppText> : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
       ))}
     </ScrollView>

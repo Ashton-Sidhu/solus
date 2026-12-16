@@ -31,3 +31,35 @@ export async function browserStartSections(
   add('Recently visited', history.items)
   return sections
 }
+
+const siteLogos = [
+  ['apple.com', 'apple'],
+  ['github.com', 'github'],
+  ['google.com', 'google'],
+  ['gitlab.com', 'gitlab'],
+  ['npmjs.com', 'npm'],
+  ['stackoverflow.com', 'stackoverflow'],
+  ['figma.com', 'figma'],
+  ['vercel.com', 'vercel'],
+  ['openai.com', 'openai'],
+  ['chatgpt.com', 'openai'],
+  ['slack.com', 'slack'],
+  ['youtube.com', 'youtube'],
+] as const
+
+export type BrowserSiteLogo = (typeof siteLogos)[number][1]
+
+export function browserStartCard(item: Pick<LibraryItem, 'title' | 'url'>) {
+  let url: URL
+  try {
+    url = new URL(item.url)
+  } catch {
+    return { title: item.title || item.url, detail: '', logo: undefined, initial: '?' }
+  }
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, '')
+  const logo = siteLogos.find(([domain]) => hostname === domain || hostname.endsWith(`.${domain}`))?.[1]
+  const initial = hostname.replace(/^www\./, '').charAt(0).toUpperCase()
+  const title = item.title && item.title !== item.url ? item.title : url.host
+  const path = url.pathname === '/' ? '' : url.pathname
+  return { title, detail: title === url.host ? path : url.host, logo, initial }
+}

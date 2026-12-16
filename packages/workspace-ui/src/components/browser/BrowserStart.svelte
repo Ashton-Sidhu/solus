@@ -1,11 +1,17 @@
 <script lang="ts">
+  import SiteIcon, { getIcon } from "@iconify/svelte";
+  import { browserStartCard } from "@solus/client-core/browser-start";
   import { Bookmark, Clock, Star } from "@lucide/svelte";
   import { LibraryStore, type LibraryLocation } from "../../contexts/browser/library.store.svelte";
-  import { addressParts } from "./lib/address";
+  import { ensureIconCollections } from "../../lib/iconify";
+  import { BROWSER_SITE_LOGOS } from "./lib/site-logos";
 
   let { location, onOpen }: { location: LibraryLocation; onOpen: (url: string) => void } = $props();
   const library = new LibraryStore();
   const icons = { Favorites: Star, "Project bookmarks": Bookmark, "Recently visited": Clock };
+
+  let logosReady = $state(false);
+  void ensureIconCollections().then(() => (logosReady = true)).catch(() => {});
 
   $effect(() => library.watch(location.serverId));
   $effect(() => {
@@ -25,28 +31,36 @@
 {:else}
   {#each library.sections as section (section.title)}
     {@const Icon = icons[section.title]}
-    <section class="flex min-w-0 flex-col gap-1.5" aria-label={section.title}>
-      <h2 class="text-chrome-dense flex items-center gap-2 px-2.5 font-medium text-(--solus-text-secondary)">
+    <section class="@container flex min-w-0 flex-col gap-3" aria-label={section.title}>
+      <h2 class="text-chrome-dense flex items-center gap-2 px-1 font-medium text-(--solus-text-secondary)">
         <Icon class="size-3.5" aria-hidden="true" />
         {section.title}
       </h2>
-      <div class="@container">
-        <div class="grid grid-cols-1 gap-1 {section.title === 'Favorites' ? '@[24rem]:grid-cols-2' : ''}">
-          {#each section.items as item (item.url)}
-            {@const host = addressParts(item.url).host}
-            <button
-              type="button"
-              title={item.url}
-              class="text-workspace-chrome flex min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--wash-2)] focus-visible:bg-[var(--wash-2)] {section.title === 'Favorites' ? 'bg-[var(--wash-1)]' : ''}"
-              onclick={() => onOpen(item.url)}
-            >
-              <span class="min-w-0 flex-1 truncate">{item.title === item.url ? host : item.title || host}</span>
-              {#if item.title && item.title !== item.url && item.title !== host}
-                <span class="text-chrome-dense max-w-[42%] truncate text-(--solus-text-tertiary)">{host}</span>
+      <div class="grid grid-cols-1 gap-2.5 @[26rem]:grid-cols-2">
+        {#each section.items as item (item.url)}
+          {@const card = browserStartCard(item)}
+          {@const logo = logosReady && card.logo && getIcon(BROWSER_SITE_LOGOS[card.logo])}
+          <button
+            type="button"
+            title={item.url}
+            class="text-workspace-chrome flex min-h-16 min-w-0 items-center gap-3 rounded-xl border border-(--hairline-strong) bg-card px-3 py-2.5 text-left shadow-xs transition-colors only:col-span-full hover:border-(--hairline-strongest) hover:bg-(--wash-1) focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:bg-(--wash-2)"
+            onclick={() => onOpen(item.url)}
+          >
+            <span class="grid size-9 shrink-0 place-items-center rounded-[10px] bg-(--wash-2) font-semibold text-(--solus-text-primary)" aria-hidden="true">
+              {#if logo}
+                <SiteIcon icon={logo} width={21} height={21} />
+              {:else}
+                {card.initial}
               {/if}
-            </button>
-          {/each}
-        </div>
+            </span>
+            <span class="flex min-w-0 flex-col gap-0.5">
+              <span class="truncate font-medium text-(--solus-text-primary)">{card.title}</span>
+              {#if card.detail}
+                <span class="text-chrome-dense truncate text-foreground/70">{card.detail}</span>
+              {/if}
+            </span>
+          </button>
+        {/each}
       </div>
     </section>
   {/each}

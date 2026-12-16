@@ -9,7 +9,9 @@ Windows and Linux. On mobile, open the browser and select **⋯ → New tab**.
 Enter a web address or search Google. The start page shows up to six
 links in each group. Favorites come first, then bookmarks for the current
 project, then pages you recently visited in this profile. A link appears
-only once. Private tabs hide these groups.
+only once. Each card shows a built-in site logo or the first letter of
+the hostname. Solus does not send your history to an icon service.
+Private tabs hide these groups.
 
 ## Browser support by host
 

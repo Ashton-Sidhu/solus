@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { IconifyIcon, IconifyJSON } from '@iconify/types'
 import type { Plugin } from 'vite'
+import { BROWSER_SITE_LOGOS } from '../packages/workspace-ui/src/components/browser/lib/site-logos'
 import { APP_LOGO_NAMES } from '../packages/workspace-ui/src/components/settings/lib/app-logos'
 import { PROVIDER_LOGO_NAMES } from '../packages/workspace-ui/src/components/settings/lib/provider-logos'
 import { WEBHOOK_SENDER_LOGO_NAMES } from '../packages/workspace-ui/src/components/webhooks/lib/webhook-sender-logos'
@@ -11,6 +12,7 @@ const VIRTUAL_ID = 'virtual:solus-icons'
 const RESOLVED_ID = `\0${VIRTUAL_ID}`
 
 const LOCAL_ICON_NAMES = Array.from(new Set([
+  ...Object.values(BROWSER_SITE_LOGOS),
   ...APP_LOGO_NAMES,
   ...PROVIDER_LOGO_NAMES,
   ...WEBHOOK_SENDER_LOGO_NAMES,
