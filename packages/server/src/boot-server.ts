@@ -162,6 +162,7 @@ import { integrationIcons } from './integrations/integration-icons'
 import { hostIntegrationClients, IntegrationConnectionStore } from './integrations/connection-store'
 import { IntegrationConnections } from './integrations/connections'
 import { IntegrationOAuth, type IntegrationConnectionEvents } from './integrations/oauth'
+import { startVaultMcp, stopVaultMcp } from './vault/vault-mcp'
 import { setIntegrationGateway } from './integrations/integration-tools'
 import { installProjectServers, onProjectServersChanged } from './integrations/project-servers'
 import { mcpStartup } from './integrations/mcp-startup'
@@ -2703,6 +2704,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }),
   })
 
+  if (roles.has('execution')) void startVaultMcp()
   let stopWorktreeCleanup: () => void = () => {}
   const postBootTimer = setTimeout(() => {
     if (isShuttingDown) return
@@ -2793,6 +2795,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         await shutdownStep('seats', () => seatConnector.stopAll())
         mcpTasks.stop()
         resourceWatches.stop()
+        await shutdownStep('vault_mcp', stopVaultMcp)
         await shutdownStep('integration_gateway', () => integrationGateway.close())
         agentAuth.stopAll()
         await shutdownStep('lan_discovery', async () => {

@@ -5,6 +5,7 @@ import { HOST_USE } from '@solus/contracts/permissions'
 import { ownerKeyOf, type Actor } from '../admission/actor'
 import { recordScopeOf } from '../admission/principal'
 import { createLogger } from '../logger'
+import { vaultForRun } from '../vault/vault-mcp'
 import { runPlaceOf, type RunPlace } from './integration-places'
 import type { AgentTool } from '../execution/agents/tools/agent-tool'
 import type { IntegrationGateway, UpstreamTool } from './gateway'
@@ -108,7 +109,8 @@ export async function integrationsForRun(source: Pick<IntegrationGateway, 'store
   return withoutReplaced(integrations.filter((integration) => joinsProjectRun(integration, project.id, members)))
 }
 
-export async function integrationToolbox(actor: Actor, projectPath?: string | null, projectId?: string | null, sessionId?: string, skill?: SkillRequest | null, signal?: AbortSignal): Promise<{
+export async function integrationToolbox(actor: Actor, projectPath?: string | null, projectId?: string | null, sessionId?: string, skill?: SkillRequest | null, signal?: AbortSignal, provider?: string): Promise<{
+  hasVault?: boolean
   tools: AgentTool[]
   instructions: IntegrationInstruction[]
   cliSkip: RunCliSkip
@@ -124,14 +126,26 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
     void askForProjectServers(current, projectServers, place.project.id, personKey, sessionId)
       .catch((error) => log.warn('project_servers_ask_failed', { sessionId, error: error instanceof Error ? error.message : String(error) }))
   }
-  const integrations = await integrationsForRun(current, actor, place)
+  const [available, vault] = await Promise.all([
+    integrationsForRun(current, actor, place),
+    vaultForRun(actor, provider, projectPath, place.project?.id),
+  ])
+  const disabledVaultTools = new Set<string>()
+  const integrations = vault ? available.filter(entry => {
+    if (entry.kind !== 'stdio' || JSON.stringify(entry.launch?.args) !== JSON.stringify(vault.integration.launch?.args)) return true
+    for (const name of entry.disabledTools) disabledVaultTools.add(name)
+    return false
+  }) : available
   const [listed, loaded] = await Promise.all([
     Promise.all(integrations.map((integration) => toolsForRun(current, integration, personKey))),
     skill ? loadSkill(current, personKey, integrations, skill, signal, actor.principal) : null,
   ])
-  const tools: AgentTool[] = []
+  const tools = vault ? vault.tools
+    .filter(tool => !disabledVaultTools.has(tool.name))
+    .map(tool => upstreamToolToAgentTool(vault.integration, tool, vault.gateway, actor.principal)) : []
+  const hasVaultTools = tools.length > 0
   const included = new Set<string>()
-  const names = new Set<string>()
+  const names = new Set(tools.map(tool => tool.name))
   integrations.forEach((integration, index) => {
     const disabled = new Set(integration.disabledTools)
     const account = current.accountOf(integration.id, personKey)
@@ -157,6 +171,11 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
   const listedIntegrations = integrations.filter((_integration, index) => listed[index] !== null)
   const facts = await Promise.all(listedIntegrations.map((integration) => current.factsFor(integration.id, personKey)))
   const instructions: IntegrationInstruction[] = []
+  if (vault && hasVaultTools) instructions.push({
+    name: vault.integration.name,
+    slug: vault.integration.slug,
+    text: 'Use approved vault routes for credentials. Never ask for a value in chat or read vault files. A pending request needs the owner to decide in Agentic Vault.',
+  })
   listedIntegrations.forEach((integration, index) => {
     const text = facts[index].instructions
     if (text && included.has(integration.id)) instructions.push({ name: integration.name, slug: integration.slug, text })
@@ -172,6 +191,7 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
   const skips = integrations.filter((integration) => included.has(integration.id)).map(cliSkipOf).filter((skip): skip is CliSkip => skip !== null)
   return {
     tools, instructions,
+    ...(vault && { hasVault: true }),
     ...(loaded && { skill: { prefix: loaded.prefix, instructions: loaded.instructions } }),
     cliSkip: runCliSkip(personKey, integrations.map((integration) => integration.id), skips),
   }

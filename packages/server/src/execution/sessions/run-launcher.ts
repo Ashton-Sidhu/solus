@@ -1144,13 +1144,16 @@ export class RunLauncher {
         this.rt.sessionFolders.projectIdOf(sessionId).then(async (runProjectId) => {
           const [runProject, toolbox] = await Promise.all([
             runProjectId ? projectsFor(actor).get(runProjectId).catch(() => null) : Promise.resolve(null),
-            integrationToolbox(actor, effectiveCwd, runProjectId, sessionId, skillRequest(options), turn.signal),
+            integrationToolbox(actor, effectiveCwd, runProjectId, sessionId, skillRequest(options), turn.signal, provider),
           ])
           return { runProject, toolbox }
         }),
       ])
       const { runProject, toolbox: { tools: integrationTools, instructions: integrationInstructions, cliSkip } } = projectAndIntegrations
-      const appTools = await appOperationAgentTools(actor, new Set([...request.tools, ...integrationTools].map((tool) => tool.name)))
+      const sessionTools = projectAndIntegrations.toolbox.hasVault
+        ? request.tools.filter(tool => tool.name !== 'vault_agent' && tool.name !== 'request_secret')
+        : request.tools
+      const appTools = await appOperationAgentTools(actor, new Set([...sessionTools, ...integrationTools].map((tool) => tool.name)))
       if (this.rt.isShuttingDown) throw new Error('Interrupted')
       turn.signal.throwIfAborted()
       releaseLaunch()
@@ -1180,10 +1183,10 @@ export class RunLauncher {
         cwd: effectiveCwd,
         projectRoot: resolvedProjectPath,
         approvalProject: provider === 'codex' && runProject && !runProject.deletedAt && isHostAdmin(actor.principal)
-          ? { id: runProject.id, name: runProject.name, tools: new Set(request.tools.map((tool) => tool.name)) }
+          ? { id: runProject.id, name: runProject.name, tools: new Set(sessionTools.map((tool) => tool.name)) }
           : undefined,
         tools: credentialScopedAgentTools([
-          ...request.tools,
+          ...sessionTools,
           ...integrationTools,
           ...appTools,
         ], request.actor),

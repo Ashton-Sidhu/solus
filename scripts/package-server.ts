@@ -44,6 +44,8 @@ async function main(): Promise<void> {
     writeLaunchers(staging, target.platform)
     if (target.platform === 'linux') copyManagedBoot(staging)
     installResourceMonitor(target, staging)
+    const vault = join(repoRoot, 'build', 'agentic-vault', targetName)
+    if (existsSync(vault)) cpSync(vault, join(staging, 'libexec', 'native', 'agentic-vault'), { recursive: true })
     writeNativeNote(staging)
     writeFileSync(join(staging, 'server-release.json'), JSON.stringify({
       version: JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).version,
