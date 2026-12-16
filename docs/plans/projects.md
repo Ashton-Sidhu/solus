@@ -311,7 +311,10 @@ and are the same on desktop, web, and mobile:
   not show there (a black mark in dark mode, a white mark in light mode) gets a
   tile of the opposite tone on desktop and web. A full-square favicon has the
   round corners of a tile. With no favicon, a tile shows letters on a solid
-  colour.
+  colour. After the favicon files in the folder root, Solus checks
+  `public/favicon.ico`, `static/favicon.ico`, `apps/web/public/favicon.ico`,
+  `static/favicon.svg`, `static/favicon.png`, and `src/lib/assets/favicon.svg`
+  in that order.
 - **More than one folder, or a container,** is a tile in two parts, so that a
   project never looks the same as one of its folders. The left part has the
   letters on the colour of the project. The right part has two of its folders:
