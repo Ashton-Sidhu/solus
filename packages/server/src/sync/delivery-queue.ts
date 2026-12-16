@@ -74,35 +74,49 @@ export function appendDelivery(destination: DeliveryDestination, kind: DeliveryK
   return { count: items.length, lastSeq }
 }
 
-export function queueSessionFacts(destination: DeliveryDestination, facts: SessionRecordUpsert): number {
-  const record = wireRecordOf(facts)
-  let seq = 0
-  withTx(() => {
-    const existing = z.object({ seq: z.number(), payload: z.string() }).nullish().parse(
-      getDb().prepare("SELECT seq, payload FROM delivery_queue WHERE kind = 'session' AND key = ? AND error IS NULL").get(record.sessionId),
-    )
-    let merged = record
-    if (existing) {
-      const queued = z.custom<SessionRecordUpsertWire>().parse(JSON.parse(existing.payload))
-      merged = { ...queued, ...record, lastActivityAt: Math.max(queued.lastActivityAt, record.lastActivityAt) }
-      if (queued.execution && (!record.execution || queued.execution.revision > record.execution.revision)) {
-        merged.execution = queued.execution
-      }
-      getDb().prepare('DELETE FROM delivery_queue WHERE seq = ?').run(existing.seq)
-    }
-    seq = nextDeliverySeq()
-    getDb().prepare("INSERT INTO delivery_queue(seq, kind, key, payload, organization_id, user_id) VALUES (?, 'session', ?, ?, ?, ?)")
-      .run(seq, record.sessionId, JSON.stringify(merged), destination.organizationId, destination.actorUserId)
-  })
-  emitQueued()
-  return seq
+interface SessionReport {
+  destination: DeliveryDestination
+  record: SessionRecordUpsert
 }
 
-export function queuePersonalSession(destination: DeliveryDestination, payload: PersonalSessionPayload): void {
+const pendingSession = z.object({ key: z.string(), payload: z.string() })
+
+function mergeSessionFacts(record: SessionRecordUpsertWire, previous: string | undefined): SessionRecordUpsertWire {
+  if (!previous) return record
+  const queued = z.custom<SessionRecordUpsertWire>().parse(JSON.parse(previous))
+  const merged = { ...queued, ...record, lastActivityAt: Math.max(queued.lastActivityAt, record.lastActivityAt) }
+  if (queued.execution && (!record.execution || queued.execution.revision > record.execution.revision)) {
+    merged.execution = queued.execution
+  }
+  return merged
+}
+
+export function queueSessionReports(batch:
+  | { kind: 'session'; items: SessionReport[] }
+  | { kind: 'personal-session'; items: { destination: DeliveryDestination; payload: PersonalSessionPayload }[] }
+): void {
+  if (!batch.items.length) return
   withTx(() => {
-    getDb().prepare("DELETE FROM delivery_queue WHERE kind = 'personal-session' AND key = ? AND error IS NULL").run(payload.record.sessionId)
-    appendDelivery(destination, 'personal-session', [{ key: payload.record.sessionId, payload: { ...payload, record: wireRecordOf(payload.record) } }])
+    const ids = batch.items.map(item => ('payload' in item ? item.payload.record : item.record).sessionId)
+    const remove = `DELETE FROM delivery_queue WHERE kind = ? AND key IN (${ids.map(() => '?').join(',')}) AND error IS NULL`
+    const previous = new Map<string, string>()
+    if (batch.kind === 'session') {
+      const prior = getDb().prepare(`${remove} RETURNING key, payload`).all(batch.kind, ...ids)
+      for (const row of pendingSession.array().parse(prior)) previous.set(row.key, row.payload)
+    } else {
+      getDb().prepare(remove).run(batch.kind, ...ids)
+    }
+    const firstSeq = nextDeliverySeq(ids.length)
+    const values = batch.items.flatMap((item, index) => {
+      const id = ids[index]
+      const payload = 'payload' in item
+        ? { ...item.payload, record: wireRecordOf(item.payload.record) }
+        : mergeSessionFacts(wireRecordOf(item.record), previous.get(id))
+      return [firstSeq + index, batch.kind, id, JSON.stringify(payload), item.destination.organizationId, item.destination.actorUserId]
+    })
+    getDb().prepare(`INSERT INTO delivery_queue(seq, kind, key, payload, organization_id, user_id) VALUES ${ids.map(() => '(?, ?, ?, ?, ?, ?)').join(',')}`).run(...values)
   })
+  emitQueued()
 }
 
 const sizeRowSchema = z.object({ seq: z.number(), size: z.number() })

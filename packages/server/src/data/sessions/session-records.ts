@@ -874,10 +874,16 @@ export async function hasSessionRecords(): Promise<boolean> {
   return (await getDatabase().all(sql`SELECT 1 FROM ${session} LIMIT 1`)).length > 0
 }
 
+const ownPublished = sql`publication = 'published' AND runner_host_id IS NULL AND organization_id <> ${LOCAL_ORGANIZATION_ID}`
+
+export function readOwnPublishedSessions(sessionIds: readonly string[]) {
+  return recordsWhere(ownPublished, sessionIds)
+}
+
 export async function ownPublishedSessionIds(): Promise<string[]> {
   const rows = z.array(z.object({ session_id: z.string() })).parse(await getDatabase().all(sql`
     SELECT session_id FROM ${session}
-    WHERE publication = 'published' AND runner_host_id IS NULL AND organization_id <> ${LOCAL_ORGANIZATION_ID} AND ${STARTED}
+    WHERE ${ownPublished} AND ${STARTED}
   `))
   return rows.map((row) => row.session_id)
 }
