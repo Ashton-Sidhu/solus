@@ -51,18 +51,28 @@ class AttachmentUploads {
     return this.preparations.has(this.preparationKey(serverId, ctx))
   }
 
-  async prepare(serverId: string, ctx: IpcContext, action: () => Promise<void | boolean>): Promise<void> {
+  beginPreparation(serverId: string, ctx: IpcContext) {
     const key = this.preparationKey(serverId, ctx)
     const batch = this.preparations.get(key) ?? { count: 0, failed: false }
     if (batch.count === 0) this.preparations.set(key, batch)
     batch.count++
+    let finished = false
+    return (success = true) => {
+      if (finished) return
+      finished = true
+      if (!success) batch.failed = true
+      batch.count--
+      if (batch.count === 0) this.preparations.delete(key)
+    }
+  }
+
+  async prepare(serverId: string, ctx: IpcContext, action: () => Promise<void | boolean>): Promise<void> {
+    const finish = this.beginPreparation(serverId, ctx)
     let success = false
     try {
       success = await action() !== false
     } finally {
-      if (!success) batch.failed = true
-      batch.count--
-      if (batch.count === 0) this.preparations.delete(key)
+      finish(success)
     }
   }
 
