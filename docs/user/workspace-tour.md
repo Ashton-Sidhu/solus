@@ -9,6 +9,7 @@ The tour is the last part of setup on desktop and web. Each tip points to a cont
 5. **Browse project files.** Select the project name in the panel to browse files. Just Chat skips this step.
 6. **Open the browser.** Select **Browser** to see a page beside the conversation. If the row shows **Devices** or **Threads**, use the arrow to select **Browser**.
 7. **Find your work.** Open Workspace in the sidebar for documents and plans. Use Search to find an earlier conversation.
+8. **Settings and Solus Cloud.** Select the gear at the bottom of the sidebar to change your settings. Open the account menu and select **Sign in** to connect to Solus Cloud. If you already signed in, use this menu to manage your account. If the web client has no account menu, sign in at [Solus Cloud](https://app.solus.sh).
 
 The tour skips tips for hidden or unavailable tools.
 
@@ -24,3 +25,4 @@ The tour appears in sections on each device. The first section starts when a hos
 - In a project, tap the folder button to browse files.
 - In a project or Just Chat, tap **More actions**, then **Browser** to open a page or select a tab.
 - Use the navigation tabs to find pull requests, issues and usage.
+- Tap the gear to open **Settings**. Select **Solus Cloud** to sign in or manage your account.

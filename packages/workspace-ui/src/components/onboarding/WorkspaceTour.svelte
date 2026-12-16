@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { ArrowRight, Check, ChevronLeft, PanelLeft, X } from "@lucide/svelte";
+  import { ArrowRight, Check, ChevronLeft, PanelLeft, Settings, UserRound, X } from "@lucide/svelte";
   import { tourLayout } from "@solus/client-core/tour-layout";
+  import { DEFAULT_CLOUD_ORIGIN } from "@solus/contracts/cloud-address";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Button } from "../ui/button";
-  import { getWorkspaceContext } from "../../contexts";
+  import { accountStore, getWorkspaceContext } from "../../contexts";
   import { isChatRun } from "../../contexts/workspace/run-location";
   import { frameChrome } from "../layout/frame-chrome.store.svelte";
   import { availableTourSteps, followTourTarget, hasPanelTarget, type TourTarget } from "./lib/workspace-tour";
@@ -159,6 +160,19 @@
               <span class="hidden pointer-coarse:inline">Each chat is a session. Use Search to find one. Choose Mark Done from its menu to move it to Completed.</span>
             {:else if step.id === "context"}
               Use <PanelLeft class="inline-block align-text-bottom" size={16} mirrored aria-hidden="true" /><span class="sr-only">the panel button</span> at the top right to open this panel. {step.body}
+            {:else if step.id === "settings"}
+              <Settings class="inline-block align-text-bottom" size={16} aria-hidden="true" /> {step.body}
+              <span class="mt-2 block">
+                {#if accountStore.isSignedIn}
+                  <UserRound class="inline-block align-text-bottom" size={16} aria-hidden="true" /> Select the profile icon to manage your Solus Cloud account.
+                {:else if accountStore.state.kind === "signing-in"}
+                  Finish signing in to Solus Cloud in your browser.
+                {:else if accountStore.isAvailable}
+                  <UserRound class="inline-block align-text-bottom" size={16} aria-hidden="true" /> Open Account and choose Sign in to connect to Solus Cloud.
+                {:else}
+                  Sign in to Solus Cloud at {new URL(DEFAULT_CLOUD_ORIGIN).host}.
+                {/if}
+              </span>
             {:else}
               {step.body}
             {/if}

@@ -391,7 +391,9 @@
     {/if}
   </div>
   <div class="mt-auto flex flex-col items-center gap-0.5 pointer-coarse:gap-2">
-    <SidebarAccountFooter />
+    <div role="group" aria-label="Settings and account" class="flex shrink-0 flex-col items-center gap-[inherit]">
+      <SidebarAccountFooter />
+    </div>
   </div>
 </div>
 

@@ -57,6 +57,12 @@ const tourSteps = (inChat: boolean) => [
       : 'Open Workspace for saved plans and documents. The sidebar also has your projects, issues and pull requests.',
     target: places,
   },
+  {
+    id: 'settings',
+    title: 'Settings and Solus Cloud',
+    body: 'Open Settings to change your theme or keyboard shortcuts.',
+    target: '[data-slot="session-sidebar"] [role="group"][aria-label="Settings and account"]',
+  },
 ] as const
 
 type TourStep = ReturnType<typeof tourSteps>[number]

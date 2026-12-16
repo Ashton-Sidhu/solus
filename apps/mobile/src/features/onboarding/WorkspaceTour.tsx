@@ -1,14 +1,15 @@
 import { createContext, use, useEffect, useState, type RefObject } from "react";
 import { useIsFocused } from "@react-navigation/native";
-import { Keyboard, Modal, Pressable, ScrollView, View, type ViewInstance, useWindowDimensions } from "react-native";
+import { Keyboard, Modal, Platform, Pressable, ScrollView, View, type ViewInstance, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
 import Svg, { Defs, Mask, Rect } from "react-native-svg";
 import { useGT } from "gt-react-native";
 import { z } from "zod";
 import { tourLayout, type TourRect } from "@solus/client-core/tour-layout";
+import { useListened } from "@solus-mobile/app/app-context";
 import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
-import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { useAndroidFloatingTabs, useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -59,7 +60,7 @@ export function WorkspaceTour(props: TourProps) {
   return <TourDialog {...props} key={props.section} />;
 }
 
-function tourSteps(props: TourProps, gt: ReturnType<typeof useGT>) {
+function tourSteps(props: TourProps, gt: ReturnType<typeof useGT>, signedIn: boolean) {
   if (props.section === "home") return [
     {
       id: "sessions",
@@ -72,6 +73,13 @@ function tourSteps(props: TourProps, gt: ReturnType<typeof useGT>) {
       body: props.sidebar
         ? gt("Your sessions stay in the sidebar. Use the tabs for pull requests, issues and usage.")
         : gt("Use the tabs to find your sessions, pull requests, issues and usage."),
+    },
+    {
+      id: "settings",
+      title: gt("Settings and Solus Cloud"),
+      body: signedIn
+        ? gt("Tap the gear to change your settings. Choose Solus Cloud to manage your account.")
+        : gt("Tap the gear to change your settings. Choose Solus Cloud to sign in."),
     },
   ];
   if (props.section === "draft") return [
@@ -120,16 +128,18 @@ function TourDialog(props: TourProps) {
   const [selectedIndex, setIndex] = useState(0);
   const [target, setTarget] = useState<TourRect | null>();
   const [cardHeight, setCardHeight] = useState(0);
-  const steps = tourSteps(props, gt);
+  const signedIn = useListened(solus.account.changes, () => solus.account.isSignedIn);
+  const steps = tourSteps(props, gt, signedIn);
   const index = Math.min(selectedIndex, steps.length - 1);
   const step = steps[index]!;
   const last = index === steps.length - 1;
   const project = use(ProjectTourAnchor);
   const anchor = step.id === "projects" ? project : props.anchor;
   const example = step.id === "sessions" && props.emptyList === true;
-  const barEdge = metrics?.verticalBarEdge;
   const topInset = props.topInset ?? 0;
   const sidebar = props.sidebar;
+  const floatingTabs = useAndroidFloatingTabs();
+  const barEdge = sidebar && Platform.OS === "android" && !floatingTabs ? "left" : metrics?.verticalBarEdge;
 
   useEffect(() => {
     Keyboard.dismiss();
@@ -137,14 +147,18 @@ function TourDialog(props: TourProps) {
     const measure = () => {
       anchor?.current?.measureInWindow((left, top, w, h) => {
         if (disposed || !w || !h) return;
-        if (step.id === "sidebar") {
-          if (sidebar) {
+        if (step.id === "sidebar" || step.id === "settings") {
+          const settings = step.id === "settings";
+          if (sidebar && !settings) {
             setTarget({ left: left + 4, top: top + 4, width: w - 8, height: h - 8 });
+          } else if (sidebar && Platform.OS === "ios") {
+            setTarget({ left: left + w - 68, top: insets.top, width: 64, height: 56 });
           } else if (barEdge === "left" || barEdge === "right") {
             setTarget({ left: barEdge === "left" ? 4 : width - 76, top: insets.top, width: 72, height: height - insets.top - insets.bottom });
           } else {
             const barHeight = Math.max(82, metrics?.bottomBarInset ?? 0);
-            setTarget({ left: left + 4, top: height - barHeight - insets.bottom, width: w - 8, height: barHeight });
+            const start = settings ? w / 2 : 4;
+            setTarget({ left: left + start, top: height - barHeight - insets.bottom, width: w - start - 4, height: barHeight });
           }
         } else if (props.section === "session") {
           const toolsWidth = step.id === "files" ? 136 : 96;
