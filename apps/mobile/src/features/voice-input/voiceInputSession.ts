@@ -24,6 +24,7 @@ export type VoiceInputTarget = {
   readonly label?: string;
   readonly readDraft: () => VoiceDraftSnapshot | null;
   readonly commitDraft: VoiceInputControllerDependencies["commitDraft"];
+  readonly flushDraft?: VoiceInputControllerDependencies["flushDraft"];
 };
 
 export type VoiceInputSnapshot = {
@@ -53,13 +54,16 @@ export function createVoiceInputTarget(
   ownerKey: string,
   readText: () => string | null,
   commitDraft: VoiceInputTarget["commitDraft"],
-  selection: VoiceDraftSnapshot["selection"],
+  selection: VoiceDraftSnapshot["selection"] | { read: () => VoiceDraftSnapshot["selection"] },
 ): VoiceInputTarget {
   return {
     ownerKey,
     readDraft: () => {
       const text = readText();
-      return text === null ? null : { ownerKey, text, selection };
+      if (text === null) return null;
+      return "read" in selection
+        ? { ownerKey, text, selection: selection.read(), appendTranscript: true }
+        : { ownerKey, text, selection };
     },
     commitDraft,
   };
@@ -70,6 +74,7 @@ export class VoiceInputSession {
   readonly controller: VoiceInputController;
   private readonly dependencies: VoiceInputSessionDependencies;
   private target: VoiceInputTarget | null = null;
+  private resolveSend: ((committed: boolean) => void) | null = null;
   private startText: string | null = null;
   private transcriber: VoiceTranscriber | null = null;
   private current: VoiceInputSnapshot = {
@@ -93,9 +98,14 @@ export class VoiceInputSession {
       onStateChange: (state) => this.handleStateChange(state),
       readDraft: () => {
         const draft = this.target?.readDraft() ?? null;
-        return draft?.text === this.startText ? draft : null;
+        return draft?.appendTranscript || draft?.text === this.startText ? draft : null;
       },
-      commitDraft: (text, selection) => this.target?.commitDraft(text, selection),
+      flushDraft: () => this.target?.flushDraft?.(),
+      commitDraft: (text, selection) => {
+        if (!this.target) return;
+        this.target.commitDraft(text, selection);
+        this.completeSend(true);
+      },
     });
   }
 
@@ -124,6 +134,9 @@ export class VoiceInputSession {
 
   setOwnerFocused(ownerKey: string, focused: boolean): void {
     if (this.current.focusedOwners.has(ownerKey) === focused) return;
+    if (!focused && this.ownerKey === ownerKey) {
+      this.completeSend(false);
+    }
     const focusedOwners = new Set(this.current.focusedOwners);
     if (focused) focusedOwners.add(ownerKey);
     else focusedOwners.delete(ownerKey);
@@ -132,6 +145,22 @@ export class VoiceInputSession {
 
   cancel(ownerKey: string | null): void {
     if (ownerKey !== null && this.ownerKey === ownerKey) this.controller.cancel();
+  }
+
+  private completeSend(committed: boolean) {
+    this.resolveSend?.(committed);
+    this.resolveSend = null;
+  }
+
+  finishForSend(ownerKey: string): Promise<boolean> {
+    const phase = this.controller.currentState.phase;
+    if (this.ownerKey !== ownerKey || this.resolveSend || (phase !== "recording" && phase !== "transcribing")) {
+      return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+      this.resolveSend = resolve;
+      if (phase === "recording") void this.controller.stop();
+    });
   }
 
   retry(): Promise<void> {
@@ -154,6 +183,9 @@ export class VoiceInputSession {
   }
 
   private handleStateChange(state: VoiceInputState): void {
+    if (state.phase === "idle" || state.phase === "error") {
+      this.completeSend(false);
+    }
     if (state.phase === "idle") {
       this.finishDraftOperation?.();
       this.finishDraftOperation = null;

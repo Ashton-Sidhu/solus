@@ -242,6 +242,17 @@ export function isComposerContextImporting(draftKey: string): boolean {
   return composerDrafts.isImporting(draftKey);
 }
 
+export function waitForComposerContext(draftKey: string): Promise<void> | undefined {
+  if (!composerDrafts.isImporting(draftKey)) return;
+  return new Promise((resolve) => {
+    const unsubscribe = composerDrafts.subscribeImporting(draftKey, () => {
+      if (composerDrafts.isImporting(draftKey)) return;
+      unsubscribe();
+      resolve();
+    });
+  });
+}
+
 export function rememberComposerDraftSelection(
   draftKey: string,
   text: string,

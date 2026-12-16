@@ -31,6 +31,7 @@ export type VoiceInputControllerDependencies = {
   readonly releaseRecording: () => Promise<void>;
   readonly deleteRecording: (uri: string) => void;
   readonly readDraft: () => VoiceDraftSnapshot | null;
+  readonly flushDraft?: () => Promise<void> | undefined;
   readonly commitDraft: (
     text: string,
     selection: { readonly start: number; readonly end: number },
@@ -71,6 +72,17 @@ function mapPosition(before: string, text: string, position: number, suffixFirst
   return text.length - suffix;
 }
 
+function transcriptRange(captured: VoiceDraftSnapshot, current: VoiceDraftSnapshot) {
+  const { text } = current;
+  if (current.appendTranscript) return { start: text.length, end: text.length };
+  if (text === captured.text) return captured.selection;
+  const end = Math.max(
+    mapPosition(captured.text, text, captured.selection.end, false),
+    mapPosition(captured.text, text, captured.selection.end, true),
+  );
+  return { start: end, end };
+}
+
 function resolveTranscriptCommit(
   captured: VoiceDraftSnapshot,
   current: VoiceDraftSnapshot | null,
@@ -87,14 +99,7 @@ function resolveTranscriptCommit(
   }
 
   const { text } = current;
-  const unchanged = text === captured.text;
-  const end = unchanged
-    ? captured.selection.end
-    : Math.max(
-        mapPosition(captured.text, text, captured.selection.end, false),
-        mapPosition(captured.text, text, captured.selection.end, true),
-      );
-  const start = unchanged ? captured.selection.start : end;
+  const { start, end } = transcriptRange(captured, current);
   const isEmptySelection = start === end;
   const language = locale.split(/[-_]/)[0]!.toLowerCase();
   let insertion = replacement;
@@ -119,7 +124,9 @@ function resolveTranscriptCommit(
   return {
     kind: "commit",
     text: result.text,
-    selection: { start: result.cursor, end: result.cursor },
+    selection: current.appendTranscript && current.selection.start !== text.length
+      ? current.selection
+      : { start: result.cursor, end: result.cursor },
   };
 }
 
@@ -420,26 +427,7 @@ export class VoiceInputController {
       }
       if (!this.isCurrent(operationToken)) return;
 
-      const result = resolveTranscriptCommit(
-        capturedDraft,
-        this.dependencies.readDraft(),
-        transcript,
-        transcription.locale,
-      );
-      if (result.kind === "stale") {
-        this.setError(
-          m(msg("The draft changed while voice input was running. The transcript was not added.")),
-          "retry",
-        );
-        return;
-      }
-      if (result.kind === "empty") {
-        this.setError(m(msg("No speech was detected.")), "retry");
-        return;
-      }
-
-      this.dependencies.commitDraft(result.text, result.selection);
-      this.setState(IDLE_STATE);
+      await this.commitTranscript(operationToken, capturedDraft, transcript, transcription.locale);
     } catch {
       if (this.isCurrent(operationToken)) {
         this.setError(m(msg("Could not finish voice recording.")), "retry");
@@ -448,6 +436,39 @@ export class VoiceInputController {
       this.finishing = false;
       await this.releaseResources();
     }
+  }
+
+  private async commitTranscript(
+    operationToken: number,
+    capturedDraft: VoiceDraftSnapshot,
+    transcript: string,
+    locale: string,
+  ): Promise<void> {
+    const flush = this.dependencies.flushDraft?.();
+    if (flush) {
+      await flush;
+      if (!this.isCurrent(operationToken)) return;
+    }
+    const result = resolveTranscriptCommit(
+      capturedDraft,
+      this.dependencies.readDraft(),
+      transcript,
+      locale,
+    );
+    if (result.kind === "stale") {
+      this.setError(
+        m(msg("The draft changed while voice input was running. The transcript was not added.")),
+        "retry",
+      );
+      return;
+    }
+    if (result.kind === "empty") {
+      this.setError(m(msg("No speech was detected.")), "retry");
+      return;
+    }
+
+    this.dependencies.commitDraft(result.text, result.selection);
+    this.setState(IDLE_STATE);
   }
 
   private async discardRecording(error: string | null): Promise<void> {

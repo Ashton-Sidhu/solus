@@ -33,7 +33,7 @@ interface StreamedUpload {
 const TOKEN_REUSE_MARGIN_MS = 60_000
 
 class AttachmentUploads {
-  private readonly preparations = new Map<string, number>()
+  private readonly preparations = new SvelteMap<string, { count: number; failed: boolean }>()
   private readonly states = new SvelteMap<string, AttachmentUploadState>()
   private readonly uploads = new Map<string, StreamedUpload>()
   private readonly reads = new Map<string, () => void>()
@@ -43,24 +43,27 @@ class AttachmentUploads {
     return this.states.get(attachmentId)
   }
 
-  beginPreparation(serverId: string, ctx: IpcContext): () => void {
-    const key = this.preparationKey(serverId, ctx)
-    this.preparations.set(key, (this.preparations.get(key) ?? 0) + 1)
-    return () => {
-      const remaining = (this.preparations.get(key) ?? 1) - 1
-      if (remaining > 0) this.preparations.set(key, remaining)
-      else this.preparations.delete(key)
-    }
+  preparation(serverId: string, ctx: IpcContext) {
+    return this.preparations.get(this.preparationKey(serverId, ctx))
   }
 
   isPreparing(serverId: string, ctx: IpcContext): boolean {
     return this.preparations.has(this.preparationKey(serverId, ctx))
   }
 
-  async prepare(serverId: string, ctx: IpcContext, action: () => Promise<void>): Promise<void> {
-    const finish = this.beginPreparation(serverId, ctx)
-    try { await action() }
-    finally { finish() }
+  async prepare(serverId: string, ctx: IpcContext, action: () => Promise<void | boolean>): Promise<void> {
+    const key = this.preparationKey(serverId, ctx)
+    const batch = this.preparations.get(key) ?? { count: 0, failed: false }
+    if (batch.count === 0) this.preparations.set(key, batch)
+    batch.count++
+    let success = false
+    try {
+      success = await action() !== false
+    } finally {
+      if (!success) batch.failed = true
+      batch.count--
+      if (batch.count === 0) this.preparations.delete(key)
+    }
   }
 
   private preparationKey(serverId: string, ctx: IpcContext): string {

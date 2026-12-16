@@ -76,6 +76,7 @@ type NativePasteTextEvent = NativeSyntheticEvent<{
 }>;
 
 interface NativeComposerEditorRef {
+  readState: () => Promise<NativeEditorEvent["nativeEvent"] & { readonly pasteEventCount: number }>;
   focus: () => Promise<void>;
   blur: () => Promise<void>;
   setSelection: (start: number, end: number) => Promise<void>;
@@ -161,18 +162,6 @@ export function ComposerEditor({
   const nativeEventSnapshotsRef = useRef<ComposerNativeEventSnapshot[]>([]);
   const tokens = useComposerInlineTokens(props.value);
   const theme = useUniwindTheme();
-
-  useImperativeHandle(
-    ref,
-    () => ({
-      focus: () => settleViewCommand(nativeRef.current?.focus()),
-      blur: () => settleViewCommand(nativeRef.current?.blur()),
-      setSelection: (nextSelection) =>
-        settleViewCommand(nativeRef.current?.setSelection(nextSelection.start, nextSelection.end)),
-      flushPendingInput: async () => {},
-    }),
-    [],
-  );
 
   const skillLabels = useMemo(() => composerSkillLabels(skills), [skills]);
   const { modelsBySource, modelTokens } = useComposerModelTokens(props.value, models);
@@ -297,6 +286,26 @@ export function ComposerEditor({
     },
     [nativeEventSnapshotsRef],
   );
+  const applyNativeChange = (event: NativeEditorEvent["nativeEvent"]) => {
+    const acknowledged = acceptNativeEvent(event.eventCount, event.value, event.selection);
+    if (acknowledged === false) return;
+    onChangeText(event.value);
+    onSelectionChange?.(event.selection);
+    setMostRecentEventCount(acknowledged);
+  };
+  useImperativeHandle(ref, () => ({
+    focus: () => settleViewCommand(nativeRef.current?.focus()),
+    blur: () => settleViewCommand(nativeRef.current?.blur()),
+    setSelection: (nextSelection) =>
+      settleViewCommand(nativeRef.current?.setSelection(nextSelection.start, nextSelection.end)),
+    flushPendingInput: async () => {
+      const editor = nativeRef.current;
+      const generation = props.readResetGeneration?.();
+      const state = await editor?.readState?.();
+      if (state && editor === nativeRef.current && generation === props.readResetGeneration?.() &&
+          state.pasteEventCount <= mostRecentEventCountRef.current) applyNativeChange(state);
+    },
+  }));
   const { systemColorsActive, fontFamilies } = useAppearancePreferences();
   const themeJson = JSON.stringify({
     ...createNativeComposerTheme(theme),
@@ -342,17 +351,7 @@ export function ComposerEditor({
         preservePastedLinks={props.onPasteContext !== undefined}
         maxInputChars={PROVIDER_SEND_TURN_MAX_INPUT_CHARS}
         style={{ flex: 1, minHeight: 0 }}
-        onComposerChange={(event) => {
-          const acknowledgedEventCount = acceptNativeEvent(
-            event.nativeEvent.eventCount,
-            event.nativeEvent.value,
-            event.nativeEvent.selection,
-          );
-          if (acknowledgedEventCount === false) return;
-          onChangeText(event.nativeEvent.value);
-          onSelectionChange?.(event.nativeEvent.selection);
-          setMostRecentEventCount(acknowledgedEventCount);
-        }}
+        onComposerChange={(event) => applyNativeChange(event.nativeEvent)}
         onComposerSelectionChange={(event) => {
           const acknowledgedEventCount = acceptNativeEvent(
             event.nativeEvent.eventCount,

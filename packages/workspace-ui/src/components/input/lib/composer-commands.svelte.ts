@@ -42,6 +42,7 @@ import { pastedTexts } from "./pasted-texts.svelte";
 
 interface ComposerCommandOptions {
   isReadOnly: boolean;
+  deferSend: (send: () => boolean) => boolean;
   suggestsOnly?: boolean;
   isConnecting: boolean;
   isTouch: boolean;
@@ -360,13 +361,12 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     options: { refocus?: boolean; background?: boolean; advance?: boolean } = {},
   ): boolean {
     const { isReadOnly, isConnecting, prompt, refocusComposer, pluginCommands, editor: composerEl } = getOptions();
+    if (isReadOnly || isConnecting || getOptions().deferSend(() => handleSend(delivery, options))) return false;
     const inputText = prompt.text;
     const { attachments } = prompt;
     const providerSkills = [...pluginCommands.project, ...pluginCommands.global].filter(command => command.kind === 'skill');
-    if (isReadOnly) return false;
     let text = inputText.trim();
     if (!text && !promptHasMoreThanText(prompt)) return false;
-    if (isConnecting) return false;
     const uploadBlocker = attachmentUploads.sendBlocker(attachments);
     if (uploadBlocker) {
       toasts.info(uploadBlocker);
@@ -604,7 +604,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     if (blobs.length === 0) return;
     e.preventDefault();
 
-    await attachClipboardFiles(blobs, paste);
+    return attachClipboardFiles(blobs, paste);
   }
 
   async function attachClipboardFiles(blobs: File[], paste: ComposerPaste) {
@@ -623,6 +623,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         current.prompt === prompt && !!composerSourceId && session.runFor(composerSourceId) === current.run &&
         canInsertAttachmentPath(serverId, current.run, session.sessionFor(composerSourceId));
     };
+    let success = true;
     const imageUploads: Promise<void>[] = [];
     for (const blob of blobs) {
       try {
@@ -653,13 +654,18 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       } catch (error) {
         const reference = error instanceof AttachmentEligibilityError && canUsePaths() ? localFileReference(blob) : null;
         if (reference) references.push(reference);
-        else toasts.error(error instanceof Error ? error.message : "Couldn't attach file");
+        else {
+          success = false;
+          toasts.error(error instanceof Error ? error.message : "Couldn't attach file");
+        }
       }
     }
     if (references.length && (!canUsePaths() || !paste.replaceSelection(references.join(" ")))) {
+      success = false;
       toasts.info("The composer changed. Paste the files again to insert their paths.");
     }
     await Promise.all(imageUploads);
+    return success;
 
     async function finishPastedImage(placeholder: Attachment, upload: () => Promise<Attachment | null>) {
       const indexOfPlaceholder = () => prompt.attachments.findIndex((a) => a.id === placeholder.id);
@@ -669,8 +675,12 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         const index = indexOfPlaceholder();
         if (index < 0) return;
         if (result.attachment) prompt.attachments[index] = { ...result.attachment, id: placeholder.id };
-        else prompt.attachments.splice(index, 1);
+        else {
+          success = false;
+          prompt.attachments.splice(index, 1);
+        }
       } catch (error) {
+        success = false;
         const index = indexOfPlaceholder();
         if (index >= 0) prompt.attachments.splice(index, 1);
         toasts.error(error instanceof Error ? error.message : "Couldn't attach pasted image");
