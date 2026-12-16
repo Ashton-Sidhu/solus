@@ -681,11 +681,11 @@
       {#if visiblePrs.canSort}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger
-            class="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline-2"
-            title={`Sort by ${linkedPrSortLabels[sessionPullRequestsStore.sort]}`}
-            aria-label={`Sort linked pull requests by ${linkedPrSortLabels[sessionPullRequestsStore.sort]}`}
+            class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11"
+            title={`Sort pull requests by ${linkedPrSortLabels[sessionPullRequestsStore.sort]}`}
+            aria-label="Sort pull requests"
           >
-            <ArrowDownUp size={14} />Sort
+            <ArrowDownUp size={16} aria-hidden="true" />
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="min-w-48 text-workspace-chrome">
             <LinkedPrSortOptions />

@@ -5,9 +5,11 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { LegendList } from "@legendapp/list/react-native";
 import { useGT } from "gt-react-native";
 import { useMemo, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { Menu } from "../../components/ui/Menu";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
@@ -81,9 +83,34 @@ export function ThreadPullRequestsSheet(
         }}
         ListHeaderComponent={
           lines.length > 0 ? (
-            <Text className="px-4 pt-2 pb-1 text-xs text-foreground-muted">
-              {gt("{open} open · {linked} linked", { open: openCount, linked: lines.length })}
-            </Text>
+            <View className="flex-row items-center gap-2 pl-4 pr-1">
+              <Text className="flex-1 pt-2 pb-1 text-xs text-foreground-muted">
+                {gt("{open} open · {linked} linked", { open: openCount, linked: lines.length })}
+              </Text>
+              {canSort ? (
+                <Menu
+                  title={gt("Sort pull requests")}
+                  actions={LINKED_PR_SORTS.map((id) => ({
+                    id,
+                    title: sortLabels[id],
+                    state: sort === id ? "on" : "off",
+                  }))}
+                  onPressAction={({ nativeEvent }) => {
+                    const next = LINKED_PR_SORTS.find((id) => id === nativeEvent.event);
+                    if (next) solus.devicePreferences.set(linkedPrSortPreference, next);
+                  }}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={gt("Sort pull requests")}
+                    accessibilityHint={gt("Sorted by {order}", { order: sortLabels[sort] })}
+                    className="size-12 items-center justify-center rounded-full active:bg-row-hover"
+                  >
+                    <SymbolView name="arrow.up.arrow.down" size={18} tintColorClassName="accent-icon-muted" />
+                  </Pressable>
+                </Menu>
+              ) : null}
+            </View>
           ) : null
         }
         ListEmptyComponent={
@@ -100,17 +127,6 @@ export function ThreadPullRequestsSheet(
       <SheetHeader
         title={gt("Linked pull requests")}
         onClose={() => navigation.goBack()}
-        menus={canSort ? [{
-          title: gt("Sort"),
-          icon: "line.3.horizontal.decrease",
-          status: sortLabels[sort],
-          items: LINKED_PR_SORTS.map((id) => ({
-            id,
-            title: sortLabels[id],
-            selected: sort === id,
-            onPress: () => solus.devicePreferences.set(linkedPrSortPreference, id),
-          })),
-        }] : undefined}
         actions={
           actions.canLink
             ? [

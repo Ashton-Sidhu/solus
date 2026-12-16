@@ -14,7 +14,7 @@
   import { GitPullRequestIcon } from "../ui/octicons";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { Button } from "../ui/button";
-  import { linkedPrSortLabels, pullRequestMenuRows } from "./lib/pull-requests-menu";
+  import { linkedPrSortLabels, pullRequestMenuRows, type PullRequestMenuRow } from "./lib/pull-requests-menu";
   import type { PrChoice } from "./lib/sidebar-rows";
 
   interface Props {
@@ -33,7 +33,7 @@
     choices.length > 1 ? choices.map((choice) => `${choice.targetScope}#${choice.number}`).join("\n") : null,
   );
   let sorting = $state(false);
-  let sortTrigger = $state<HTMLDivElement | null>(null);
+  let sortTrigger = $state<HTMLButtonElement | null>(null);
 
   $effect(() => {
     const host = serverId;
@@ -50,11 +50,7 @@
   }
 </script>
 
-<div class="flex items-center justify-between gap-2 px-2.5 pt-1.5 pb-1 text-xs text-(--solus-text-tertiary)">
-  <span class="font-medium">Pull requests</span>
-  {#if list.items.length}<span class="tabular-nums">{list.items.length}</span>{/if}
-</div>
-{#each list.items as row (row.key)}
+{#snippet pullRequestRow(row: PullRequestMenuRow)}
   {@const StateIcon = row.badge?.Icon ?? GitPullRequestIcon}
   {@const unlink = onUnlink?.(row.choice) ?? null}
   {@const pageUrl = row.choice.url ?? row.choice.pullRequest?.url}
@@ -132,26 +128,45 @@
       {/if}
     </span>
   </DropdownMenu.Item>
-{/each}
-{#if list.items.length && (list.canSort || onLink)}<DropdownMenu.Separator />{/if}
-{#if list.canSort}
-  <DropdownMenu.Sub bind:open={sorting}>
-    <DropdownMenu.SubTrigger bind:ref={sortTrigger} class="text-workspace-chrome">
-      <ArrowDownUp />
-      Sort
-      <span class="ml-auto text-chrome-dense text-muted-foreground">{linkedPrSortLabels[sessionPullRequestsStore.sort]}</span>
-    </DropdownMenu.SubTrigger>
-    <DropdownMenu.SubContent class="min-w-48 text-workspace-chrome">
-      <LinkedPrSortOptions onSelect={() => {
-        sorting = false;
-        sortTrigger?.focus();
-      }} />
-    </DropdownMenu.SubContent>
-  </DropdownMenu.Sub>
-{/if}
-{#if onLink}
-  <DropdownMenu.Item class="text-workspace-chrome" onSelect={onLink}>
-    <PlusIcon />
-    Link pull request…
-  </DropdownMenu.Item>
-{/if}
+{/snippet}
+
+<div class="grid grid-cols-1">
+  {#each list.items as row (row.key)}
+    {@render pullRequestRow(row)}
+  {/each}
+  {#if onLink}
+    {#if list.items.length}<DropdownMenu.Separator />{/if}
+    <DropdownMenu.Item class="text-workspace-chrome" onSelect={onLink}>
+      <PlusIcon />
+      Link pull request…
+    </DropdownMenu.Item>
+  {/if}
+  <div class="order-first flex items-center gap-2 pl-2.5 text-xs text-(--solus-text-tertiary) {list.canSort ? 'pb-1' : 'pt-1.5 pr-2.5 pb-1'}">
+    <span class="mr-auto font-medium">Pull requests</span>
+    {#if list.items.length}<span class="tabular-nums">{list.items.length}</span>{/if}
+    {#if list.canSort}
+      <DropdownMenu.Sub bind:open={sorting}>
+        <DropdownMenu.SubTrigger>
+          {#snippet child({ props })}
+            <button
+              {...props}
+              bind:this={sortTrigger}
+              type="button"
+              class="menu-row inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11"
+              aria-label="Sort pull requests"
+              title={`Sort pull requests by ${linkedPrSortLabels[sessionPullRequestsStore.sort]}`}
+            >
+              <ArrowDownUp size={16} aria-hidden="true" />
+            </button>
+          {/snippet}
+        </DropdownMenu.SubTrigger>
+        <DropdownMenu.SubContent class="min-w-48 text-workspace-chrome">
+          <LinkedPrSortOptions onSelect={() => {
+            sorting = false;
+            sortTrigger?.focus();
+          }} />
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Sub>
+    {/if}
+  </div>
+</div>

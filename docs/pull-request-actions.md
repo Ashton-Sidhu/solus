@@ -20,7 +20,7 @@ The checks icon includes required and optional checks. A running check keeps the
 
 ## Sort the pull requests of a session
 
-Open the pull request count on the session row and select **Sort**. On desktop and web, you can also use **Pull Requests** in the session menu or **Show more** in the Git panel. On a phone or tablet, use the sort menu in **Linked pull requests**. Solus remembers the order on this device.
+Open the pull request count on the session row. Select the **Sort pull requests** icon beside the count. On desktop and web, you can also open **Pull Requests** in the session menu or expand the list in the Git panel and select the icon beside **Show less**. Solus remembers the order on this device.
 
 - **Recently updated** is the default. The newest update comes first.
 - **Merge readiness** puts approved pull requests with passing checks first, then other non-draft pull requests with passing checks.
