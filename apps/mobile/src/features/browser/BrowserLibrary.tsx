@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Keyboard, Modal, Pressable, ScrollView, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useListened } from "@solus-mobile/app/app-context";
+import { ADDRESS_SUGGESTION_DELAY_MS } from "@solus/client-core/browser-address";
 import type { BrowserPage } from "@solus/contracts/browser-types";
 import {
   findInBrowser,
@@ -174,11 +175,13 @@ function useLibrarySearch({
   page,
   open,
   query,
+  delayMs = 150,
   collection,
   offset = 0,
 }: LibraryLocation & {
   open: boolean;
   query: string;
+  delayMs?: number;
   collection?: LibraryCollection;
   offset?: number;
 }) {
@@ -219,13 +222,13 @@ function useLibrarySearch({
             if (active) setMessage(error.message);
           });
       },
-      query ? 150 : 0,
+      query ? delayMs : 0,
     );
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [hostId, projectId, projectRoot, profileId, revision, open, query, collection, offset]);
+  }, [hostId, projectId, projectRoot, profileId, revision, open, query, delayMs, collection, offset]);
 
   return { scope, result, message, setMessage };
 }
@@ -239,7 +242,7 @@ export function BrowserSuggestions({
   query: string;
   onOpen: (url: string) => void;
 }) {
-  const { result } = useLibrarySearch({ ...location, open: true });
+  const { result } = useLibrarySearch({ ...location, open: true, delayMs: ADDRESS_SUGGESTION_DELAY_MS });
   if (!result?.items.length) return null;
 
   return (

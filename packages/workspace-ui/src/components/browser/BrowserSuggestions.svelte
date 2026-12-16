@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Bookmark, History, Star } from "@lucide/svelte";
+  import { ADDRESS_SUGGESTION_DELAY_MS } from "@solus/client-core/browser-address";
   import * as Popover from "../ui/popover";
   import { LibraryStore, type LibraryLocation } from "../../contexts/browser/library.store.svelte";
   let { location, anchor, query, onOpen, onDismiss }: {
@@ -26,7 +27,7 @@
     library.revision;
     selected = -1;
     const scope = location, text = query;
-    const timer = setTimeout(() => void library.load(scope, text), text ? 140 : 0);
+    const timer = setTimeout(() => void library.load(scope, text), ADDRESS_SUGGESTION_DELAY_MS);
     return () => clearTimeout(timer);
   });
 </script>

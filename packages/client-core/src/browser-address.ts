@@ -2,6 +2,7 @@
 
 const NON_WEB_SCHEME = /^(?:about|blob|data|javascript|mailto|sms|tel|vbscript|view-source):/i
 const SEARCH_URL = 'https://www.google.com/search?q='
+export const ADDRESS_SUGGESTION_DELAY_MS = 30
 
 function isSearch(address: string): boolean {
   if (/\s/.test(address)) return true
