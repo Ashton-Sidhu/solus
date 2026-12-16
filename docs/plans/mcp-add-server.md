@@ -102,11 +102,10 @@ add dialog on the same host, with the field already filled
 
 An installed command opens as a card in the Installed list.
 
-- **Header.** The name and the process state show one time. The process
-  actions (Start, Stop, Test again, Cancel) are icons beside the state. Each
-  icon gives its action as a tooltip and as its accessible name. On the
-  closed row, a running command shows the green check alone; the word
-  "Running" is its tooltip and its accessible name.
+- **Header.** The name and the process state show one time. The row shows
+  a labeled Start, Start again, Stop, or Cancel button even when closed.
+  Start runs the command and checks its tools. The open card also shows
+  the Test again icon when available. The green check means "Running".
 - **Stop when not used.** A select below the process state sets when the host
   stops the command if no call uses it: after 5, 10 (the default), or 30
   minutes, after 1 hour, or never (`Integration.idleStop`). A server that keeps
@@ -116,9 +115,9 @@ An installed command opens as a card in the Installed list.
   the process that runs. Agents set it with `solus_mcp_server_update`
   (`server: { idle_stop }`, alone). A server at an address has no process on
   the host, so it takes no stop time.
-- **Reading.** The command is in a quiet well. Each word that the host starts
-  has a tile, so the person sees how Solus split the line. The folder and the
-  number of variable names follow the words. The pencil opens the editor.
+- **Reading.** The command wraps as plain text. Quotes keep paths with
+  spaces together as one argument. The folder and the number of variable
+  names follow the command. The pencil opens the editor.
 - **Editing.** The command is one field of plain text. Plain text does not look
   like a suggestion. The folder and the variable names are chips in the field,
   and each chip opens a popover. Cancel (✕) and Save (✓) are icons. Save stops
@@ -170,6 +169,10 @@ one integration, chosen with a `solus_account` tool input). The migration
 removes the others. A person adds the server again to use those accounts.
 
 ## Mobile
+
+For an installed command, the agent profile shows the command as plain text,
+the process state, and the available Start, Start again, Stop, Cancel, and
+Test again buttons.
 
 Mobile has no MCP add dialog and no card for an unlisted server. Its agent
 profile field "Add an MCP server" uses the same reader. It takes an address or

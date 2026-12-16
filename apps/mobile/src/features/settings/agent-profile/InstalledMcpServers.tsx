@@ -1,4 +1,8 @@
 import { Fragment, useMemo } from "react";
+import { View } from "react-native";
+import type { Integration } from "@solus/contracts/integration-types";
+import { commandProcessStatus } from "@solus/contracts/integrations/command-server";
+import { useListened } from "@solus-mobile/app/app-context";
 import { availabilityLabel } from "@solus/client-core/mcp-scope";
 import { mcpSignInRows } from "@solus/client-core/mcp-sign-in-groups";
 import {
@@ -7,6 +11,7 @@ import {
   type ConnectionListState,
 } from "@solus-mobile/features/settings/integrations";
 import { AppText } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
@@ -68,10 +73,59 @@ export function InstalledMcpServers({ hostId, hostLabel }: { hostId: string; hos
                 availabilityLabel(integration, []),
                 server.addressLine,
               ].join(" · ")}
+              meta={integration.kind === "stdio" ? (
+                <CommandActions hostId={hostId} integration={integration} connections={state} />
+              ) : null}
             />
           </Fragment>
         );
       })}
     </SettingsSection>
+  );
+}
+
+function CommandActions({ hostId, integration, connections }: {
+  hostId: string;
+  integration: Integration;
+  connections: ConnectionListState;
+}) {
+  const process = useHostRead(solus.settingsReads.mcpProcess, hostId, integration.id);
+  const mayRunCommands = useListened(solus.connections.changes, () => solus.connections.may(hostId, "host.admin"));
+  if (!process.api) return null;
+  if (process.error) {
+    return (
+      <View className="gap-2">
+        <AppText textRole="footnote" className="text-danger-foreground">{process.error}</AppText>
+        <Button size="compact" label="Refresh status" onPress={process.refresh} />
+      </View>
+    );
+  }
+  const connection = connections.kind === "loaded" ? connections.byIntegration.get(integration.id) : undefined;
+  const status = commandProcessStatus({
+    facts: process.data?.facts,
+    isStarting: process.isRefreshing && !!process.data?.isStarting,
+    mayRunCommands,
+    needsValues: integration.auth.kind === "env" && connection?.status !== "connected",
+    idleStop: integration.idleStop,
+  });
+  return (
+    <View className="gap-2 pt-1">
+      <AppText textRole="footnote" className="text-foreground-muted">
+        {[status.label, status.blockedReason].filter(Boolean).join(" · ")}
+      </AppText>
+      <View className="flex-row flex-wrap gap-2">
+        {status.actions.map((action) => (
+          <Button
+            key={action.kind}
+            label={action.kind === "start" ? "Start" : action.label}
+            accessibilityLabel={`${action.label} ${integration.name}`}
+            size="compact"
+            tone={action.kind === "start" || action.kind === "start-again" ? "primary" : "secondary"}
+            disabled={!action.isEnabled || (process.isRefreshing && action.kind !== "cancel")}
+            onPress={() => void solus.settingsReads.runMcpCommand(hostId, integration.id, action.kind)}
+          />
+        ))}
+      </View>
+    </View>
   );
 }

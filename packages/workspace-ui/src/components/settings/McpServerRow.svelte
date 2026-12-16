@@ -102,6 +102,7 @@
   const cliStatus = $derived(isCli && !toolsListable ? cliSetupStatusText(mcpStore.cliSetups.states.get(serverId)?.setup ?? null) : null);
   const takesValues = $derived(labels.valueNames.length > 0);
   const mayRunCommands = $derived(hosts.get(serverId)?.me.may("host.admin") ?? true);
+  const processError = $derived(isCommand && !isOpen ? hostState?.processes.errorOf(integration.id) : null);
   const processStatus = $derived(hostState?.processes.statusOf(integration, connection, mayRunCommands) ?? null);
   const rowStatus = $derived<{ text: string; tone: "ready" | "muted" | "attention" | "error"; isIconOnly?: boolean }>(isOff
     ? { text: "Off", tone: "muted" }
@@ -292,10 +293,10 @@
 
 <li class="min-w-0 {isOpen ? 'col-span-full my-2 rounded-xl border border-border bg-white px-4 pt-1 pb-2 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_12px_-6px_rgb(0_0_0/0.08)] dark:bg-card dark:shadow-none' : '-mx-2 rounded-md px-2 py-1.5 transition-colors duration-100 hover:bg-muted/50'}"
   data-testid="integration-row" data-integration-id={integration.id}>
-  <div class="flex min-w-0 items-center gap-3 {isOpen ? 'py-2' : ''}">
+  <div class="flex min-w-0 items-center gap-3 {isOpen ? 'py-2' : ''} {isCommand ? '@max-[30rem]/mcp:flex-wrap @max-[30rem]/mcp:gap-y-2' : ''}">
     <button
       type="button"
-      class="group/server flex min-w-0 flex-1 items-center gap-3.5 overflow-hidden rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+      class="group/server flex min-w-0 flex-1 items-center gap-3.5 {isCommand ? '@max-[30rem]/mcp:flex-[0_0_100%]' : ''} overflow-hidden rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
       aria-expanded={isOpen}
       aria-label="{integration.name}, {scopeLabel}, {rowStatus.text}, {addressLine}"
       onclick={toggleOpen}
@@ -308,7 +309,9 @@
         {/if}
       </span>
     </button>
-    {#if !isOpen}
+    {#if processStatus && !showConnect}
+      <McpCommandActions {serverId} {integration} status={processStatus} {isOpen} />
+    {:else if !isOpen}
       <div class="{showConnect ? 'flex' : 'hidden @min-[44rem]/mcp:flex'} shrink-0 justify-end @min-[44rem]/mcp:w-28">
         {#if showConnect && takesValues}
           <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={isOffline}
@@ -318,9 +321,6 @@
             onclick={onConnect} aria-label="{connection ? 'Reconnect' : 'Connect'} {integration.name}">{connection ? "Reconnect" : "Connect"}</Button>
         {/if}
       </div>
-    {/if}
-    {#if isCommand && isOpen}
-      <McpCommandActions {serverId} {integration} {mayRunCommands} />
     {/if}
     {#if scope}
       <McpServerScope {serverId} {integration} {scope} {isReplacedHere} isDisabled={!canEdit || isBusy || isOffline} />
@@ -385,6 +385,9 @@
     </Button>
   </div>
 
+  {#if processError}
+    <p role="alert" class="break-words text-chrome-dense text-(--solus-status-error)">{processError}</p>
+  {/if}
   {#if isOpen}
     <div class="flex flex-col border-t border-border/70 @min-[30rem]/pane:ml-11.5 [&>*+*]:relative [&>*+*]:before:absolute [&>*+*]:before:inset-x-0 [&>*+*]:before:top-0 [&>*+*]:before:h-px [&>*+*]:before:bg-border/70">
       {#if isRenaming}

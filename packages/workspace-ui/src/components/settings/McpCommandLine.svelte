@@ -26,7 +26,6 @@
   let isVariablesOpen = $state(false);
 
   const idPrefix = $derived(`mcp-command-edit-${integration.id}`);
-  const words = $derived(integration.launch ? [integration.launch.command, ...integration.launch.args] : []);
   const savedNames = $derived(envNamesOf(integration));
   const problem = $derived(editor
     ? editor.problemOf("line") ?? editor.lineProblem ?? editor.problemOf("cwd") ?? editor.problemOf("envNames") ?? editor.problemOf("form")
@@ -134,13 +133,8 @@
   <div class="flex min-w-0 items-start gap-1.5">
     <div class="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/50 py-1.5 pr-2 pl-2.5 pointer-coarse:min-h-11">
       <Terminal size={14} class="shrink-0 text-muted-foreground" aria-hidden="true" />
-      <code class="flex min-w-0 flex-1 flex-wrap items-center gap-1 font-mono text-chrome-dense text-foreground">
-        <span class="sr-only">{integration.launch ? commandLineText(integration.launch) : ""}</span>
-        {#each words as word, index (index)}
-          <span class="max-w-full truncate rounded bg-muted px-1 leading-5" aria-hidden="true">{word || " "}</span>
-        {/each}
-      </code>
-      <span class="flex min-w-0 shrink-0 items-center gap-1.5 text-chrome-dense text-muted-foreground">
+      <code class="min-w-0 flex-1 font-mono text-chrome-dense leading-5 whitespace-pre-wrap text-(--solus-text-secondary) select-text [overflow-wrap:anywhere]">{integration.launch ? commandLineText(integration.launch) : ""}</code>
+      <span class="flex max-w-[35%] min-w-0 items-center gap-1.5 text-chrome-dense text-muted-foreground">
         <span class="sr-only">In</span>{@render folderChip(integration.launch?.cwd ?? "", false)}
       </span>
       {#if savedNames.length}
