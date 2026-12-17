@@ -4,6 +4,12 @@ Open **Files** from the project panel, or select a file link in chat to open its
 
 You can browse and preview files with paths up to 4,096 characters when the host file system supports those paths. Host file permissions and operating system limits still apply.
 
+## Keep a file open in its own tab
+
+A click in the **Files** tree shows the file in the tree's preview, and the next click replaces it. To keep a file open, open its context menu in the tree and select **Open in new tab**. The file opens in its own tab beside the tree, on the same host. The tree keeps its preview, so you can keep several files open, PDFs included. Select a tab to switch back, and close it from the tab strip. This is not available in a session window.
+
+On a tablet, touch and hold a file in the file inspector and select **Open in new screen**. The current file stays one step back.
+
 ## Quote source lines in chat
 
 Open **Files** from a conversation. In the source view, select text or drag across line numbers and choose **Quote**. On mobile, tap the first and last lines, then tap **Quote**. Tap **Cancel** to clear the selection.

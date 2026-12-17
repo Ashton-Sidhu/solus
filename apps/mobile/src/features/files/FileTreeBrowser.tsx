@@ -29,16 +29,25 @@ const FileTreeRow = memo(function FileTreeRow(props: {
   readonly onPressDirectory: (path: string) => void;
   readonly onPreviewFile: (path: string) => void;
   readonly onPressFile: (path: string) => void;
+  readonly onOpenFileInNewScreen?: (path: string) => void;
 }) {
   const { row } = props;
   const gt = useGT();
+  const canOpenInNewScreen = !row.isDir && props.onOpenFileInNewScreen !== undefined;
 
   return (
     <Menu
       shouldOpenOnLongPress
-      actions={[{ id: "copy-path", title: gt("Copy path"), image: "doc.on.doc" }]}
+      actions={[
+        ...(canOpenInNewScreen
+          ? [{ id: "open-in-new-screen", title: gt("Open in new screen"), image: "plus.square.on.square" }]
+          : []),
+        { id: "copy-path", title: gt("Copy path"), image: "doc.on.doc" },
+      ]}
       onPressAction={({ nativeEvent }) => {
-        if (nativeEvent.event === "copy-path") {
+        if (nativeEvent.event === "open-in-new-screen") {
+          props.onOpenFileInNewScreen?.(row.path);
+        } else if (nativeEvent.event === "copy-path") {
           copyTextWithHaptic(resolveWorkspaceFilePath(props.cwd, row.path));
         }
       }}
@@ -103,8 +112,9 @@ export function FileTreeBrowser(props: {
   readonly selectedPath: string | null;
   readonly onPreviewFile?: (path: string) => void;
   readonly onSelectFile: (path: string) => void;
+  readonly onOpenFileInNewScreen?: (path: string) => void;
 }) {
-  const { tree, view, onPreviewFile, onSelectFile, selectedPath: controlledSelectedPath } = props;
+  const { tree, view, onPreviewFile, onSelectFile, onOpenFileInNewScreen, selectedPath: controlledSelectedPath } = props;
   const { expandedPaths, loadingPaths } = view;
   const isSearching = props.searchQuery.trim().length > 0;
   const gt = useGT();
@@ -134,12 +144,16 @@ export function FileTreeBrowser(props: {
     [],
   );
 
-  const latest = useRef({ controlledSelectedPath, onPreviewFile, onSelectFile });
+  const latest = useRef({ controlledSelectedPath, onPreviewFile, onSelectFile, onOpenFileInNewScreen });
   useLayoutEffect(() => {
-    latest.current = { controlledSelectedPath, onPreviewFile, onSelectFile };
+    latest.current = { controlledSelectedPath, onPreviewFile, onSelectFile, onOpenFileInNewScreen };
   });
   const toggleDirectory = useCallback((path: string) => tree?.toggle(path), [tree]);
   const previewFile = useCallback((path: string) => latest.current.onPreviewFile?.(path), []);
+  const openFileInNewScreen = useCallback(
+    (path: string) => latest.current.onOpenFileInNewScreen?.(path),
+    [],
+  );
   const handleSelectFile = useCallback((path: string) => {
     if (pendingSelectionTimeoutRef.current !== null) {
       clearTimeout(pendingSelectionTimeoutRef.current);
@@ -164,6 +178,7 @@ export function FileTreeBrowser(props: {
       onPressDirectory={toggleDirectory}
       onPreviewFile={previewFile}
       onPressFile={handleSelectFile}
+      onOpenFileInNewScreen={onOpenFileInNewScreen ? openFileInNewScreen : undefined}
     />
   );
 

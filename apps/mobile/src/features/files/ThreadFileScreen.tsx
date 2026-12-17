@@ -225,7 +225,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     Platform.OS === "ios" && resolvedActiveMode === "source" && fileContents !== null;
   const selectingText = canSelectText && textSelectionPath === relativePath;
 
-  const handleSelectFile = (path: string) => {
+  const handleSelectFile = (path: string, inNewScreen = false) => {
     const targetPath =
       directoryPath === null ? path : resolveWorkspaceFilePath(directoryPath, path);
     const segments = fileRoutePathSegments(
@@ -249,7 +249,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       projectName,
       path: segments,
     };
-    if (directoryPath !== null) navigation.dispatch(StackActions.push("ThreadFile", destination));
+    if (directoryPath !== null || inNewScreen) navigation.dispatch(StackActions.push("ThreadFile", destination));
     else navigation.navigate("ThreadFile", destination);
   };
   const renderInspector = () =>
@@ -264,6 +264,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           if (directoryPath !== null) directoryTree.tree?.select(path);
           handleSelectFile(path);
         }}
+        onOpenFileInNewScreen={(path) => handleSelectFile(path, true)}
       />
     ) : undefined;
   const inspector = fileInspector.supported ? (
