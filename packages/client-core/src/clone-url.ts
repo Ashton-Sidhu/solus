@@ -65,7 +65,7 @@ const FORGEJO: PageProvider = {
 }
 const GITHUB: PageProvider = {
   ownsHost: isGitHubHost,
-  repositoryUrlFromPage: onHost(isGitHubHost, /^\/([^/]+\/[^/]+)\/(?:tree|blob)\/[^/]/u),
+  repositoryUrlFromPage: onHost(isGitHubHost, /^\/([^/]+\/[^/]+)\/(?:tree|blob|pull|issues|commit)\/[^/]/u),
 }
 const GITLAB: PageProvider = {
   ownsHost: (hostname) => hostname === 'gitlab.com' || hostname.split('.').includes('gitlab'),
@@ -107,7 +107,9 @@ export function githubCloneUrl(repository: string): string {
 export function normalizePastedCloneUrl(input: string): string {
   const trimmed = input.trim()
   if (REPOSITORY_SHORTHAND.test(trimmed)) return githubCloneUrl(trimmed)
-  return repositoryUrlFromPage(trimmed) ?? trimmed
+  const repositoryUrl = repositoryUrlFromPage(trimmed)
+  if (repositoryUrl === null) return trimmed
+  return repositoryUrl.endsWith('.git') ? repositoryUrl : `${repositoryUrl}.git`
 }
 
 export function isIncompleteGithubOwnerPath(input: string): boolean {
