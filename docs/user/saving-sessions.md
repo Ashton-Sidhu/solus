@@ -2,7 +2,7 @@
 
 Solus can keep a copy of each session in Solus Cloud: the prompts, the answers, and the code changes of each turn. With a copy, a session can be read when the computer that ran it is off. Without a copy, each conversation stays on its computer, and you read it only from there.
 
-**Save sessions to Solus Cloud** is on by default. A host has no switch for it.
+**Save sessions to Solus Cloud** is on by default. On a personal host, check **Access** and choose **Connected to my account** to allow copies. With **Reachable from my devices**, sessions stay on that host even if you sign in on a client.
 
 ## Where to turn it off
 

@@ -53,4 +53,4 @@ version under `~/.local/share/solus/versions/<version>`, points
 launchd (macOS) service; `solus update` and the shared **Update Solus** RPC
 repoint `current` at a newly downloaded, verified version and roll back on a
 failed startup. See the "Headless server" section of `README.md` and
-[host updates](../../docs/host-updates.md).
+[host updates](../../docs/user/host-updates.md).

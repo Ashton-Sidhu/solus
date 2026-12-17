@@ -26,17 +26,17 @@ A project can include an API and a web app. If a session starts in the API and a
 
 | Term | Meaning |
 | --- | --- |
-| Project | A named set of one or more folders with shared setup for its sessions. A [`Project`](../../packages/contracts/src/projects.ts) identifies repositories by key. Each host keeps its own copy of the record and resolves the checkout paths locally. |
-| Shared project | A Solus Cloud organization’s project. Each host links its local record to the shared project through `details.sharedProjectId`. |
-| Folder | A directory or repository on a host. The host’s `listFolders` returns a `FolderEntry` for each listed folder. |
+| Project | A named set of one or more folders with shared setup for its sessions. |
+| Shared project | A Solus Cloud organization’s project. |
+| Folder | A directory or repository on a host. |
 | Container | A directory outside Git that holds at least two repositories. It can be a project’s only folder. The container itself stays out of the host’s folder list. |
 | Working directory | The directory on the host where the agent runs (`cwd`). |
 | Project folder | The repository root containing the working directory, or the working directory itself if outside Git. A container session uses the container. A worktree session keeps the original folder as its project folder. |
 | Session folder | An additional folder available to one session. It can be another project member on that host, a repository discovered in a container, or a folder attached to the session. |
-| [Worktree](../worktrees.md) | A separate Git checkout where a session can work on a branch without changing files in the original checkout. |
+| [Worktree](../user/worktrees.md) | A separate Git checkout where a session can work on a branch without changing files in the original checkout. |
 | Task folder | A directory for a session working in isolated checkouts of several repositories. It holds one worktree per selected repository and preserves their relative paths. |
 
-Before 2026-12-09, Solus called a project a **codebase**. The stored names `codebases`, `codebase_id`, `codebaseNaming`, and `codebase_formed` still use that term.
+Older storage and code use **codebase** for a project.
 
 ## Workspace and conversation
 
@@ -53,7 +53,7 @@ Before 2026-12-09, Solus called a project a **codebase**. The stored names `code
 
 | Term | Meaning |
 | --- | --- |
-| [Provider](../adding-a-provider.md) or agent backend | The runtime and adapter that Solus uses to run an agent. |
+| [Provider](adding-a-provider.md) or agent backend | The runtime and adapter that Solus uses to run an agent. |
 | Adapter | The code that translates between Solus operations and a provider’s protocol, including converting native events into Solus events. |
 | [Provider instance](../../packages/contracts/src/provider-instances.ts) | A named configuration of a provider, with settings such as its executable path and default model. |
 | Provider session | The conversation state a provider maintains for an agent. A single Solus session can span several provider sessions. |
@@ -67,7 +67,7 @@ Before 2026-12-09, Solus called a project a **codebase**. The stored names `code
 | Event | A report that something happened, such as a tool finishing or a session changing status. Some events are transient. |
 | [Session orchestrator](../../packages/server/src/execution/orchestration/session-orchestrator.ts) | The service that coordinates requests, progress, and replies between sessions, including sessions on different hosts. |
 | Projection or read model | A view of data prepared for a reader. For example, a [transcript projection](../../packages/server/src/data/sessions/result-projection.ts) can give the client a tool result’s status and size while leaving the full result on the host. |
-| Outbox | A queue of [issue writes between hosts](../issue-writes-between-hosts.md). A desktop or web client delivers each write to the host that handles the issue. |
+| Outbox | A queue of [issue writes between hosts](issue-writes-between-hosts.md). A desktop or web client delivers each write to the host that handles the issue. |
 | Receipt | A record the receiving host keeps for a person and a write so that delivery retries apply the change only once. |
 
 ## T3 Code terminology

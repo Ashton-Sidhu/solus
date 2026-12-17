@@ -78,6 +78,4 @@ credential stays on HTTPS.
 
 To change where new projects and clones go, open **Settings → General → Projects
 folder**. You can also ask a Solus agent to change the folder on the host where
-it runs. The agent can read `host.projectsBaseDirectory` with
-`solus_config_read` and set it with `solus_config_update`. An empty string
-restores the host default. Existing projects stay in their current folders.
+it runs. Existing projects stay in their current folders.

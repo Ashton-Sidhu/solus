@@ -21,3 +21,9 @@ During **Push** or **Commit and push**, select **Cancel** in the progress messag
 - If Solus cannot reach the remote to check, it tells you that the result is not known. Refresh the Git status to see the branch state.
 
 The host must run a version of Solus that can cancel a push. With an older host, **Cancel** does not show.
+
+## Choose a repository
+
+For sessions with several repositories, select the one you want before running a Git action. If you cannot see the repositories, open **Settings → Appearance → Project panel → Git** and turn on **Repositories**.
+
+A second worktree of an existing repository does not appear automatically. Attach it as a folder to work there. If the agent changed a different repository, **Not attached** identifies it.
