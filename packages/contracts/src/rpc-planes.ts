@@ -174,6 +174,7 @@ export const RPC_PLANES = {
   diffStatsBatch: 'execution',
   listTurnSnapshots: 'execution',
   gitRunAction: 'execution',
+  gitCancelAction: 'execution',
   gitDiscard: 'execution',
   gitSync: 'execution',
   gitCheckoutBranch: 'execution',

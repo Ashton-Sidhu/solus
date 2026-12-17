@@ -154,6 +154,7 @@ const PERMISSION_OF_METHOD = {
   worktreeBranches: 'host.git.read',
   gitBranchPage: 'host.git.read',
   gitRunAction: 'host.git.write',
+  gitCancelAction: 'host.git.write',
   gitDiscard: 'host.git.write',
   gitSync: 'host.git.write',
   gitCheckoutBranch: 'host.git.write',

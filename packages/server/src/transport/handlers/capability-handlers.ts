@@ -28,6 +28,7 @@ export function registerCapabilityHandlers(
       sessionComposer: { sideChatCommands: false },
       stopSessionTurn: server.hasHandler('stopSessionTurn'),
       gitBranchPage: server.hasHandler('gitBranchPage'),
+      gitCancelAction: server.hasHandler('gitCancelAction'),
       linkedSessions: ctx.principal.kind !== 'guest' && server.hasHandler('linkedSessions'),
       attachUpload: server.hasHandler('attachUpload'),
       attachStreamUpload: server.hasHandler('attachUploadToken'),

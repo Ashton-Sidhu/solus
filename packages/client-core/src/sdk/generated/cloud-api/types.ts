@@ -645,7 +645,7 @@ export type PersonalSettings = {
    */
   projectPanelCheckoutFirst?: boolean;
   /**
-   * @description Hidden project panel items, including the session details on mobile, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage is hidden by default.
+   * @description Hidden project panel items, including the session details on mobile, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage and the Git action rows (git.commit, git.pullRequestAction, git.discard) are hidden by default.
    */
   projectPanelHiddenItems?: string[];
   /**

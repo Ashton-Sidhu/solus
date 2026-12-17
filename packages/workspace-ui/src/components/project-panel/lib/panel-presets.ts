@@ -22,6 +22,7 @@ export const PANEL_PRESETS: readonly PanelPreset[] = [
       "environment.view",
       "environment.mcp",
       "environment.usage",
+      "git.commit",
       "git.pullRequestAction",
       "git.discard",
       "git.pullRequest",
@@ -42,7 +43,7 @@ export const PANEL_PRESETS: readonly PanelPreset[] = [
   {
     id: "standard",
     label: "Standard",
-    description: "All rows except usage",
+    description: "All rows except usage and Git actions",
     hiddenItems: DEFAULT_PERSONAL_SETTINGS.projectPanelHiddenItems,
     preview: [
       { tone: "row", width: 62 },

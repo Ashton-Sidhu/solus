@@ -930,6 +930,7 @@ export interface SolusAPI {
   diffStatsBatch(ctx: IpcContext, requests: DiffRequest[]): Promise<ChangedFileStat[][]>
   listTurnSnapshots(ctx: IpcContext, repositoryPath?: string): Promise<TurnSnapshot[]>
   gitRunAction(ctx: IpcContext, request: GitActionRequest): Promise<GitActionResult>
+  gitCancelAction(actionId: string): Promise<boolean>
   gitDiscard(ctx: IpcContext): Promise<GitDiscardResult>
   gitSync(ctx: IpcContext): Promise<GitSyncResult>
   gitCheckoutBranch(ctx: IpcContext, branch: string, options?: { create?: boolean; remoteOnly?: boolean }): Promise<GitCheckoutBranchResult>

@@ -36,6 +36,7 @@ const FEATURE_WORDING = {
   atlassianProvider: 'Atlassian',
   hostUpdates: 'update checks',
   modelProfiles: 'new models',
+  gitCancelAction: 'push cancel',
 } satisfies Record<HostBooleanCapability, string | null>
 
 export function versionSkewNotice(

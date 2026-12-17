@@ -259,6 +259,7 @@ export const RPC_INVOKE_METHODS = [
   'diffStatsBatch',
   'listTurnSnapshots',
   'gitRunAction',
+  'gitCancelAction',
   'gitDiscard',
   'gitSync',
   'gitCheckoutBranch',

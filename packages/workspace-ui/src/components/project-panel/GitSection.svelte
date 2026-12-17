@@ -169,6 +169,7 @@
   const isCommitActionRunning = $derived(
     actions.running &&
       (actions.activeAction === "commit" ||
+        actions.activeAction === "push" ||
         actions.activeAction === "commit_push" ||
         actions.activeAction === "commit_push_pull_request"),
   );
@@ -193,8 +194,7 @@
   }
 
   const commitPhase = $derived<ActionDef["phase"]>(
-    isCommitActionRunning &&
-      (actions.activePhase === "branch" || actions.activePhase === "commit")
+    isCommitActionRunning && !isPullRequestActionRunning
       ? "loading"
       : actions.lastResult?.commit.status === "created"
         ? "success"
@@ -287,7 +287,14 @@
           if (commitPrimary.kind !== "run") return;
           void actions.run(commitPrimary.action);
         },
-        caretAction: { ariaLabel: "More commit actions", menu: "commit" },
+        caretAction: isCommitActionRunning && actions.canCancel
+          ? {
+              ariaLabel: actions.cancelling ? "Canceling push" : "Cancel push",
+              icon: XIcon,
+              disabled: actions.cancelling,
+              run: () => void actions.cancel(),
+            }
+          : { ariaLabel: "More commit actions", menu: "commit" },
       });
     defs.push({
       key: "changes",

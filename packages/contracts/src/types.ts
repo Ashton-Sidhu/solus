@@ -69,6 +69,7 @@ export interface HostCapabilities {
   sessionListSettledAfter?: boolean
   stopSessionTurn?: boolean
   gitBranchPage?: boolean
+  gitCancelAction?: boolean
   linkedSessions?: boolean
   sessionWorkspace?: boolean
   sessionComposer?: { sideChatCommands: boolean }

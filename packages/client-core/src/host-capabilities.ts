@@ -23,6 +23,7 @@ export const HOST_BOOLEAN_CAPABILITY_KEYS = [
   'atlassianProvider',
   'hostUpdates',
   'modelProfiles',
+  'gitCancelAction',
 ] as const
 
 export type HostBooleanCapability = (typeof HOST_BOOLEAN_CAPABILITY_KEYS)[number]
@@ -39,6 +40,7 @@ const hostCapabilitiesSchema = z.object({
   sessionListSettledAfter: tolerantBoolean,
   stopSessionTurn: tolerantBoolean,
   gitBranchPage: tolerantBoolean,
+  gitCancelAction: tolerantBoolean,
   linkedSessions: tolerantBoolean,
   sessionWorkspace: tolerantBoolean,
   attachUpload: tolerantBoolean,
