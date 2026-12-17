@@ -1,5 +1,4 @@
-import { fitsWorktreeDefault } from '@solus/client-core/projects'
-import { PROJECT_WORKTREE_DEFAULT_MAX, type ProjectMemberFolder } from '@solus/contracts/projects'
+import type { ProjectMemberFolder } from '@solus/contracts/projects'
 import { hostPathKey, isWindowsHostPath, sameHostPath } from '@solus/contracts/host-path'
 
 
@@ -25,7 +24,6 @@ export interface WorktreeRepositoryChoice {
   working: { path: string; name: string; isRepository: boolean }
   rows: WorktreeRepositoryRow[]
   isDefault: boolean
-  note: string | null
 }
 
 function driveOf(path: string): string {
@@ -51,21 +49,16 @@ export function worktreeRepositoryChoice(
     .filter((member) => member.state === 'git' && !sameHostPath(member.path, working.path))
     .map((member) => ({ member, refusal: refusalOf(member, working.path) }))
     .sort((a, b) => a.member.name.localeCompare(b.member.name) || a.member.path.localeCompare(b.member.path))
-  const candidates = others.filter((each) => !each.refusal)
-  const fitsDefault = fitsWorktreeDefault(candidates.length, isRepository)
   const chosenKeys = chosen ? new Set(chosen.map(hostPathKey)) : null
   return {
     working: { path: working.path, name: working.name, isRepository },
     rows: others.map(({ member, refusal }) => ({
       path: member.path,
       name: member.name,
-      isChosen: !refusal && (chosenKeys ? chosenKeys.has(hostPathKey(member.path)) : fitsDefault),
+      isChosen: !refusal && (!chosenKeys || chosenKeys.has(hostPathKey(member.path))),
       refusal,
     })),
     isDefault: chosen === null,
-    note: chosen === null && !fitsDefault
-      ? `This work has more than ${PROJECT_WORKTREE_DEFAULT_MAX} repositories, so none gets a worktree unless you choose it.`
-      : null,
   }
 }
 
