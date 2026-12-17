@@ -5713,5 +5713,8 @@
   "36056d19b9ee7679": "This session continues on {host}",
   "bf1952ee761056fa": "Could not continue on {host}",
   "b3da0064b6c4d977": "Sending a message keeps it here instead.",
-  "bd07db573369b739": "Its next turn runs there."
+  "bd07db573369b739": "Its next turn runs there.",
+  "0a9747374286c41d": "Watched pull requests",
+  "f879911bee8e6154": "Watching pull request #{number}",
+  "c25dc6955308dc05": "Watching {count} pull requests"
 }

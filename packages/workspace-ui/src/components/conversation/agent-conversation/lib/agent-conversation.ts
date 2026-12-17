@@ -126,6 +126,26 @@ export function agentsAwaitingReply(items: GroupedItem[]): AwaitedAgents | null 
   return firstItemKey ? { needYou: needYou.size, working: waiting.size - needYou.size, firstItemKey } : null
 }
 
+export interface AwaitedAgent {
+  sessionId: string
+  title: string
+  cardKey: string
+  needsYou: boolean
+}
+
+export function awaitedAgents(items: GroupedItem[]): AwaitedAgent[] {
+  const agents = new Map<string, AwaitedAgent>()
+  for (const item of items) {
+    if (item.kind !== 'agent-conversation-group') continue
+    for (const message of item.messages) {
+      const ref = message.agentConversationRef
+      if (!ref || !isAwaitingReply(ref) || agents.has(ref.sessionId)) continue
+      agents.set(ref.sessionId, { sessionId: ref.sessionId, title: ref.title, cardKey: itemKey(item), needsYou: agentConversationCardState(ref) === 'waiting' })
+    }
+  }
+  return [...agents.values()]
+}
+
 export function waitingOnLabel({ needYou, working }: AwaitedAgents): string {
   const workingClause = working === 1 ? 'an agent is working' : `${working} agents are working`
   if (needYou === 0) return `${capitalize(workingClause)} in the background…`
