@@ -45,9 +45,7 @@ The base stylesheet sets a 14px font. Use sentence-case labels and regular or me
 
 ### Layout
 
-The frame is the page: it is as wide as the conversation, the side pane, or the share view, often 736 to 1088px. Lay out to the full width; do not put the root in a fixed or maximum-width column. Limit only two things:
-- the line length of prose, for example `max-width: 70ch` on a paragraph
-- an SVG diagram: give it a `max-width` equal to its `viewBox` width. An SVG with `width: 100%` scales its text with the frame, so in a wide column its text grows far larger than the page text.
+Use the full width of the conversation, side pane, or share view. The usual preview widths of 736px and 1088px are test sizes. Do not set a fixed width or a maximum width on the root or diagram. You can limit the line length of prose with `max-width: 70ch` on a paragraph.
 
 The frame is borderless and aligned with the text around it: give `html`, `body`, and the outermost element no background colour (this overrides a style preference for a page background), no horizontal padding, and no outer card, border, or banner title.
 
@@ -55,7 +53,13 @@ A box with its own background gets at least 16px padding and `var(--radius)` cor
 
 ### Diagrams
 
+Use the full frame width for the drawing. Keep label sizes, line weights, and arrowheads consistent as the frame changes width. Give extra space to the nodes and the gaps between them.
+
+- For inline SVG, use `width: 100%`. Position nodes, labels, and connector endpoints from the same layout. Use percentages in an unscaled SVG, or use a `ResizeObserver` on the container to recalculate positions and match the `viewBox` to the rendered dimensions. Scaling a fixed `viewBox` also scales its text.
+- In a narrow frame, wrap labels or rearrange the nodes and reroute the connectors. Keep all labels at least 11px and the page free of horizontal scrolling.
+
 Show the real mechanism with real names: the components, the domains, the stores. Abstract slots make a weak diagram.
+
 - Draw each trust boundary or layer as a zone: a tint of one chart colour with white cards (`--card`) inside it.
 - Draw connectors in inline SVG with arrow markers. Do not use text arrows between boxes.
 - Number each connection with a small filled circle, and explain each number in a list under the diagram.
@@ -72,9 +76,12 @@ Use finite transitions only when they make a change clear, and respect reduced m
 ## Check
 
 Check each page with `render_artifact` and `preview: true` before you show it:
+
 - at the default width (736px, the narrowest usual column) and at `preview_width: 1088` for a wide layout
 - in `light` and `dark` with `preview_appearance`
 - in the console output: no errors and no missing images
+
+For diagrams, also preview at 390px. Check that the drawing uses the available width, labels stay readable at the same size, and connectors meet their nodes at each width.
 
 After every change, preview again. Do not show a page that you changed after its last preview. Also check what applies: a representative control, reset, empty and boundary values, keyboard focus, chart details on hover, focus and touch, and values that match the data. Do not claim checks that you did not run. Do not create duplicate saved works for testing.
 

@@ -16,9 +16,9 @@ import { hasAnyCommit } from './git-init'
 
 const githubStatusErrorSchema = z.object({ status: z.number().optional() })
 
-function isNotFoundError<T>(err: T): boolean {
+function githubStatus<T>(err: T): number | undefined {
   const parsed = githubStatusErrorSchema.safeParse(err)
-  return parsed.success && parsed.data.status === 404
+  return parsed.data?.status
 }
 
 async function ensureGithubRepository(
@@ -34,13 +34,16 @@ async function ensureGithubRepository(
       const { data: existing } = await client.rest.repos.get({ owner: targetOwner, repo: name })
       return { status: 'found', url: existing.clone_url, fullName: existing.full_name }
     } catch (err) {
-      if (!isNotFoundError(err)) throw err
+      if (githubStatus(err) !== 404) throw err
     }
     const response = viewer.login.toLowerCase() === targetOwner.toLowerCase()
       ? await client.rest.repos.createForAuthenticatedUser({ name, private: isPrivate })
       : await client.rest.repos.createInOrg({ org: targetOwner, name, private: isPrivate })
     return { status: 'created', url: response.data.clone_url, fullName: response.data.full_name }
   } catch (err) {
+    if (githubStatus(err) === 401) {
+      return { status: 'failed', reason: 'auth-required', error: 'GitHub rejected the credential. Connect GitHub again.' }
+    }
     return { status: 'failed', error: githubApiErrorMessage(err, 'Could not create the GitHub repository') }
   }
 }

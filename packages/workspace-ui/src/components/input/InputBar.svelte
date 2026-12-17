@@ -360,8 +360,9 @@
       ? (voice.starting ? "recording" : voice.state) : "idle",
   );
   const voiceControlState = $derived(
-    backgroundVoiceState === "idle" ? composerVoice.controlState : backgroundVoiceState,
+    !active ? "idle" : backgroundVoiceState === "idle" ? composerVoice.controlState : backgroundVoiceState,
   );
+  const meterFillsRow = $derived(active && (isListening || backgroundVoiceState === "recording"));
   const waitingToSend = $derived(composerVoice.waitingToSend);
   const micHoldsBarOpen = $derived(composerVoice.holdsBarOpen);
   const claimVoice = composerVoice.claim;
@@ -376,7 +377,7 @@
     tabId: () => targetTabId,
     enabled: () => collapseWhenIdle,
     loading: () => !!sess?.loadingHistory,
-    recording: () => micHoldsBarOpen,
+    recording: () => micHoldsBarOpen || meterFillsRow,
     claimVoice: () => claimVoice(true),
   });
   const isCollapsed = $derived(fold.collapsed);
@@ -408,9 +409,9 @@
   const recordingAudio = $derived(ownsVoice && voice.rawAudio && voiceState === "recording");
   const canSend = $derived(
     !isConnecting && !isReadOnly && !waitingToSend && !(ownsVoice && voice.starting) &&
-      (ownsVoice && voice.rawAudio ? recordingAudio : hasContent || voiceState !== "idle"),
+      (recordingAudio || (hasContent && voiceState === "idle")),
   );
-  const stopsRun = $derived(!isReadOnly && isBusy && !hasContent && voiceState === "idle");
+  const stopsRun = $derived(!isReadOnly && isBusy && !hasContent && !recordingAudio);
   const boundWork = $derived.by(() => {
     const workId = sess?.boundWorkId ?? draftBoundWorkId;
     return workId ? session.worksStore.get(workId) : null;
@@ -471,6 +472,8 @@
         ? SUGGEST_ONLY_REASON
       : isConnecting
         ? "Initializing..."
+        : hasPartialTranscript
+          ? ""
         : voiceControlState === "recording"
           ? voice.rawAudio ? "Recording audio…" : "Listening..."
         : voiceControlState === "transcribing"
@@ -747,11 +750,6 @@
     />
   {/if}
 
-  {#if active && voiceControlState !== "idle"}
-    <div class="flex items-center gap-1 pt-2">
-      {@render voiceButtons()}
-    </div>
-  {/if}
   {#if leadingActions}
     <div
       class="relative flex w-full flex-col"
@@ -766,11 +764,11 @@
         class="grid -ml-2.5 {isCollapsed
           ? 'invisible grid-rows-[0fr]'
           : 'visible grid-rows-[1fr]'}"
-        inert={isCollapsed || waitingToSend}
+        inert={isCollapsed || meterFillsRow || waitingToSend}
       >
         <div class="min-h-0 overflow-hidden">
           <div
-            class="flex items-center pr-[calc(var(--composer-actions-width)_+_0.5rem)] min-h-(--composer-actions-height)"
+            class="flex items-center pr-[calc(var(--composer-actions-width)_+_0.5rem)] min-h-(--composer-actions-height) {meterFillsRow ? 'invisible' : ''}"
           >
             {@render leadingActions(openCamera)}
           </div>
@@ -780,7 +778,7 @@
         data-composer-actions
         bind:clientWidth={actionsWidth}
         bind:clientHeight={actionsHeight}
-        class="absolute bottom-0 right-0 flex shrink-0 items-center justify-end gap-1 pointer-coarse:gap-2"
+        class="absolute bottom-0 right-0 flex shrink-0 items-center justify-end gap-1 pointer-coarse:gap-2 {meterFillsRow ? 'left-0' : ''}"
       >
         {@render actionButtons()}
       </div>
@@ -800,8 +798,10 @@
 </div>
 
 {#snippet actionButtons()}
-  {#if voiceControlState === "idle"}{@render voiceButtons()}{/if}
-  {@render sendButton()}
+  {@render voiceButtons()}
+  {#if voiceControlState !== "recording" || stopsRun || recordingAudio}
+    {@render sendButton()}
+  {/if}
 {/snippet}
 
 {#snippet editor()}
@@ -857,7 +857,8 @@
         {placeholder}
         ariaLabel={composerLabel}
         readOnly={isReadOnly}
-        disabled={isReadOnly || (ownsVoice && voice.rawAudio) || (waitingToSend && !composing)}
+        disabled={isReadOnly || micHoldsBarOpen || (waitingToSend && !composing)}
+        voicePartial={hasPartialTranscript ? voice.partialTranscript : null}
         maxHeight={maxHeight}
       />
     </div>
@@ -930,7 +931,6 @@
     variant="bar"
     state={voiceControlState}
     rmsRef={voice.rmsRef}
-    partial={hasPartialTranscript ? voice.partialTranscript : null}
     waiting={isVoiceWaiting}
     rawAudio={voiceControlState === "idle" ? composerVoice.canRecord : voice.rawAudio}
     showMic={composerVoice.canRecord || (voiceHost?.transcribes === true && !isTouch)}

@@ -16,17 +16,10 @@ export class RepositorySetupStore {
   private initErrorByKey = $state<Record<string, string | null>>({})
   private publishErrorByKey = $state<Record<string, string | null>>({})
   private publishResultByKey = $state<Record<string, GithubPublishRepositoryResult | null>>({})
-  private githubConnectedByKey = $state<Record<string, boolean>>({})
-  private connectionInflight = new Set<string>()
 
   statusFor(serverId: string, cwd: string | null): GitRepositoryStatus | null | undefined {
     return cwd === null ? null : this.statusByKey[hostKey(serverId, cwd)]
   }
-
-  githubConnectedFor(serverId: string, cwd: string | null): boolean | null {
-    return cwd === null ? null : this.githubConnectedByKey[hostKey(serverId, cwd)] ?? null
-  }
-
 
   isInitializing(serverId: string, cwd: string | null): boolean {
     return cwd !== null && this.initializingKeys.has(hostKey(serverId, cwd))
@@ -73,26 +66,6 @@ export class RepositorySetupStore {
     return pending
   }
 
-  ensureGithubConnection(api: HostApi, serverId: string, ctx: IpcContext, cwd: string | null): void {
-    if (cwd === null || hostKey(serverId, cwd) in this.githubConnectedByKey) return
-    void this.refreshGithubConnection(api, serverId, ctx, cwd)
-  }
-
-  async refreshGithubConnection(api: HostApi, serverId: string, ctx: IpcContext, cwd: string | null): Promise<void> {
-    if (cwd === null) return
-    const key = hostKey(serverId, cwd)
-    if (this.connectionInflight.has(key)) return
-    this.connectionInflight.add(key)
-    try {
-      const result = await api.providerStatus(ctx)
-      this.githubConnectedByKey[key] = result.connected
-    } catch {
-      this.githubConnectedByKey[key] = false
-    } finally {
-      this.connectionInflight.delete(key)
-    }
-  }
-
   async initialize(api: HostApi, serverId: string, cwd: string | null): Promise<boolean> {
     if (cwd === null) return false
     const key = hostKey(serverId, cwd)
@@ -122,7 +95,7 @@ export class RepositorySetupStore {
     const key = hostKey(serverId, cwd)
     if (this.publishingKeys.has(key)) return null
     this.publishingKeys.add(key)
-    this.publishErrorByKey[key] = null
+    this.clearPublishResult(serverId, cwd)
     try {
       const result = await api.githubPublishRepository(ctx, request)
       this.publishResultByKey[key] = result

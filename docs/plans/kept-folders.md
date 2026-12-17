@@ -35,6 +35,11 @@ the folder.
    choice, and each folder that fails is a separate error. The folder menu has
    the same actions: Keep in Solus (a host folder of a shared project), Publish
    to GitHub (any host folder), and Move to GitHub (a kept folder).
+   The Git panel also shows **Publish to GitHub** for a repository with no
+   remote. When the user publishes, the host checks the credentials available
+   for that checkout, including delegated credentials and the GitHub CLI.
+   **Connect GitHub** appears if the host has no credential or GitHub rejects
+   it with HTTP 401. Other failures show the publishing error.
 2. **Only a shared project has kept folders.** Solus Cloud owns them, next to
    the project (`project_kept_folder`). A person who can change the project
    makes one. A person who can see the project reads and writes it.

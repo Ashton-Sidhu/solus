@@ -158,10 +158,6 @@
     gitPublishModel(status, {
       branchPullRequestDismissed,
       repository: repositorySetupStore.statusFor(detailServerId, env.cwd),
-      githubConnected: repositorySetupStore.githubConnectedFor(
-        detailServerId,
-        env.cwd,
-      ),
     }),
   );
   const primaryAction = $derived(model.pullRequest.primary);
@@ -222,7 +218,8 @@
       openPrUrl(primaryAction.url);
       return;
     }
-    if (primaryAction.kind === "publish" || primaryAction.kind === "connect") {
+    if (primaryAction.kind === "publish") {
+      repositorySetupStore.clearPublishResult(detailServerId, env.cwd);
       publishDialogOpen = true;
       return;
     }
@@ -235,6 +232,34 @@
       createFeatureBranch: primaryAction.createFeatureBranch,
     });
   }
+
+  const remoteAction = $derived.by<ActionDef | null>(() => {
+    if (primaryAction.kind === "publish") {
+      return {
+        key: "pull-requests",
+        label: primaryAction.label,
+        icon: CloudArrowUpIcon,
+        phase: "idle",
+        disabled: !canGit || actions.running,
+        run: runPrimaryAction,
+      };
+    }
+    if (activePr && prPhase === "idle" && primaryAction.kind !== "sync") return null;
+    const syncing = primaryAction.kind === "sync" && actions.syncing;
+    return {
+      key: "pull-requests",
+      label: isPullRequestActionRunning && actions.activeLabel
+        ? actions.activeLabel
+        : syncing ? "Syncing…" : primaryAction.label,
+      icon: primaryAction.kind === "sync" ? GitPullIcon : GitPullRequestIcon,
+      phase: syncing ? "loading" : prPhase,
+      disabled: primaryAction.kind === "disabled" || actions.running || syncing ||
+        (primaryAction.kind === "sync" && !canGit),
+      tooltip: primaryAction.kind === "disabled" ? primaryAction.reason : undefined,
+      run: runPrimaryAction,
+      caretAction: { ariaLabel: "More pull request actions", menu: "pull-requests" },
+    };
+  });
 
   const actionDefs = $derived.by<ActionDef[]>(() => {
     const commitPrimary = model.commit.primary;
@@ -275,34 +300,7 @@
       disabled: !env.repoRoot,
       run: () => (onOpenChanges ? onOpenChanges() : openReviewView("diff")),
     });
-    if (!(activePr && prPhase === "idle" && primaryAction.kind !== "sync"))
-      defs.push({
-        key: "pull-requests",
-        label:
-          isPullRequestActionRunning && actions.activeLabel
-            ? actions.activeLabel
-            : primaryAction.kind === "sync" && actions.syncing
-              ? "Syncing…"
-              : primaryAction.label,
-        icon: primaryAction.kind === "sync" ? GitPullIcon : GitPullRequestIcon,
-        phase:
-          primaryAction.kind === "sync" && actions.syncing
-            ? "loading"
-            : prPhase,
-        disabled:
-          primaryAction.kind === "disabled" ||
-          actions.running ||
-          (primaryAction.kind === "sync" && (!canGit || actions.syncing)),
-        tooltip:
-          primaryAction.kind === "disabled"
-            ? primaryAction.reason
-            : undefined,
-        run: runPrimaryAction,
-        caretAction: {
-          ariaLabel: "More pull request actions",
-          menu: "pull-requests",
-        },
-      });
+    if (remoteAction) defs.push(remoteAction);
     defs.push({
       key: "discard",
       danger: true,
@@ -461,8 +459,6 @@
     get serverId() { return detailServerId; },
     get cwd() { return detailCwd; },
     get api() { return prApi; },
-    get readiness() { return model.readiness; },
-    context: () => session.ctxForEnvironment(env.cwd, env.checkout, sourceId),
     environment: environmentStore,
     repository: repositorySetupStore,
   });

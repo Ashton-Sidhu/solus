@@ -736,6 +736,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       for (const name of handle.mcpRun?.disabled() ?? []) cliSkipConfig[`mcp_servers.${name}.enabled`] = false
       const config: NonNullable<CodexThreadStartParams['config']> = {
         ...THREAD_CONFIG,
+        'features.async_compaction': !request.providerRuntime?.backgroundCompactionOff,
         [`shell_environment_policy.set.${RUNNING_SERVER_SESSION_ENV}`]: handle.sessionId ?? '',
         [`shell_environment_policy.set.${RUNNING_SERVER_PROVIDER_ENV}`]: 'codex',
       }

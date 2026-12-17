@@ -58,7 +58,7 @@ export interface GitActionInput {
 }
 
 export interface CheckoutWork {
-  readonly kind: 'action' | 'sync' | 'branch'
+  readonly kind: 'action' | 'sync' | 'branch' | 'publish'
   readonly phase: string | null
 }
 
@@ -210,6 +210,17 @@ export class CheckoutGit {
       } finally {
         stop()
       }
+    })
+  }
+
+  publish(target: CheckoutTarget, name: string): Promise<'published' | 'auth-required'> {
+    return this.write(target, 'publish', async ({ api }) => {
+      const result = await api.githubPublishRepository(target.context(), { name, private: true, protocol: 'https' })
+      if (result.repository.status === 'failed' && result.repository.reason === 'auth-required') return 'auth-required'
+      for (const step of [result.repository, result.remote, result.push]) {
+        if (step.status === 'failed') throw new Error(step.error)
+      }
+      return 'published'
     })
   }
 

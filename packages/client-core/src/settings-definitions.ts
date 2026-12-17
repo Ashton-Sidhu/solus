@@ -500,6 +500,10 @@ export const settingsDefinitions = {
     label: "Auto-compact after",
     description: "100,000 to 1,000,000 tokens. Empty uses Claude's default.",
   },
+  "providers.background-compaction": {
+    label: "Background compaction",
+    description: "Write the summary before the context is full, so a turn does not wait to compact.",
+  },
   "providers.auto-memory": {
     label: "Auto memory",
     description: "Claude's notes across sessions on this host. CLAUDE.md files always load.",

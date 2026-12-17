@@ -22,21 +22,27 @@ export async function hasAnyCommit(cwd: string): Promise<boolean> {
   return runAsync('git', ['rev-parse', '--verify', 'HEAD'], cwd).then(() => true).catch(() => false)
 }
 
+async function primaryRemote(cwd: string) {
+  const output = await runAsync('git', ['remote', '-v'], cwd)
+  const remotes = [...output.matchAll(/^([^\t\n]+)\t(.+) \(fetch\)/gm)]
+  const remote = remotes.find((match) => match[1] === 'origin') ?? remotes[0]
+  return { primaryRemoteName: remote?.[1] ?? null, primaryRemoteUrl: remote?.[2] ?? null }
+}
+
 export async function computeGitRepositoryStatus(cwd: string): Promise<GitRepositoryStatus> {
   const repoRoot = await resolveRepoRoot(cwd)
   if (!repoRoot) {
     return { isRepository: false, hasCommits: false, branch: null, primaryRemoteName: null, primaryRemoteUrl: null }
   }
-  const [hasCommits, branch, remoteUrl] = await Promise.all([
+  const [hasCommits, branch, remote] = await Promise.all([
     hasAnyCommit(cwd),
     runAsync('git', ['symbolic-ref', '--short', 'HEAD'], cwd).catch(() => null),
-    runAsync('git', ['remote', 'get-url', 'origin'], cwd).catch(() => null),
+    primaryRemote(cwd),
   ])
   return {
     isRepository: true,
     hasCommits,
     branch,
-    primaryRemoteName: remoteUrl ? 'origin' : null,
-    primaryRemoteUrl: remoteUrl,
+    ...remote,
   }
 }

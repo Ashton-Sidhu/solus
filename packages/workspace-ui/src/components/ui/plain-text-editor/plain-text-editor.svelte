@@ -540,23 +540,20 @@
     view.focus();
   }
 
-  export function insertTranscript(transcript: string, appendTo?: string): boolean {
+  export function insertTranscript(transcript: string, expectedText?: string): boolean {
     if (!view) return false;
     const documentText = view.state.doc.toString();
-    if (appendTo !== undefined && documentText !== appendTo) return false;
-    const selection = view.state.selection.main;
-    const from = appendTo?.length ?? selection.from;
-    const to = appendTo?.length ?? selection.to;
+    if (expectedText !== undefined && documentText !== expectedText) return false;
+    const { from, to } = view.state.selection.main;
     const insertion = dictationInsertion(transcript, documentText.slice(0, from), documentText.slice(to));
     if (!insertion) return false;
-    const follow = appendTo === undefined || selection.from === documentText.length;
     view.dispatch({
       changes: { from, to, insert: insertion },
-      selection: follow ? { anchor: from + insertion.length } : view.state.selection,
+      selection: { anchor: from + insertion.length },
       effects: setVoicePreview.of(null),
-      scrollIntoView: follow && voiceInsertionVisible(view),
+      scrollIntoView: voiceInsertionVisible(view),
     });
-    if (appendTo === undefined) view.focus();
+    if (expectedText === undefined) view.focus();
     return true;
   }
 

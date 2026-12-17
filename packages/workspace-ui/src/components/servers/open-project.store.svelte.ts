@@ -170,11 +170,14 @@ export class OpenProjectStore {
     return this.request || this.newProject ? 'Add' : 'Open'
   }
 
+  get projectParent(): string | null {
+    return this.newProject?.parent ?? this.readiness?.projectsRoot ?? this.capabilities?.projectsBaseDirectory ?? null
+  }
+
   get projectDestination(): string | null {
-    const project = this.newProject
-    const parent = project?.parent ?? this.readiness?.projectsRoot ?? this.capabilities?.projectsBaseDirectory
+    const parent = this.projectParent
     if (!parent) return null
-    return project?.folderName ? joinHostPath(parent, project.folderName, this.platform) : parent
+    return this.newProject?.folderName ? joinHostPath(parent, this.newProject.folderName, this.platform) : parent
   }
 
   get browseTitle(): string {

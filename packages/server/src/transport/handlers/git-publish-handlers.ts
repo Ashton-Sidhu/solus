@@ -57,7 +57,14 @@ export function registerGitPublishHandlers(server: SolusServer, deps: { sessionF
     if (!status.isRepository) throw new Error('Initialize Git before publishing to GitHub.')
 
     const [credential] = await githubCredentials().chain('github.com', cwd)
-    if (!credential) throw new Error('Connect GitHub on this host before publishing.')
+    if (!credential) {
+      return {
+        success: false,
+        repository: { status: 'failed', reason: 'auth-required', error: 'Connect GitHub on this host before publishing.' },
+        remote: { status: 'skipped' },
+        push: { status: 'skipped' },
+      }
+    }
 
     const result = await publishRepositoryToGithub({
       client: await clientFor(credential),

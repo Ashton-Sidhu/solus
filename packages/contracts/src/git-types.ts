@@ -351,7 +351,7 @@ export interface GithubPublishRepositoryRequest {
 export type GithubPublishRepositoryStep =
   | { status: 'created'; url: string; fullName: string }
   | { status: 'found'; url: string; fullName: string }
-  | { status: 'failed'; error: string }
+  | { status: 'failed'; error: string; reason?: 'auth-required' }
 
 export type GithubPublishRemoteStep =
   | { status: 'added'; name: string; url: string }

@@ -23,6 +23,7 @@ export interface ProviderRuntime {
   idleCompaction?: 'onReturn' | 'off'
   autoCompactWindow?: number
   autoMemoryOff?: boolean
+  backgroundCompactionOff?: boolean
   modelProfiles?: Record<string, ModelProfile>
   launch: LaunchOptions
 }
@@ -75,6 +76,7 @@ export function instanceRuntime(instance: ProviderInstance, seatLaunch?: LaunchO
   const runtime: ProviderRuntime = { key, historyReference, binaryPath, launchArgs: instance.launchArgs, launch: { ...launch, env } }
   if (instance.customModels.length) runtime.modelProfiles = instanceModelCatalog(instance).modelProfiles
   if (instance.autoCompactWindow !== null) runtime.autoCompactWindow = instance.autoCompactWindow
+  if (instance.backgroundCompaction === false) runtime.backgroundCompactionOff = true
   if (paths.sharedHomePath) runtime.sharedHomePath = paths.sharedHomePath
   if (homePath) runtime.homePath = homePath
   return runtime
@@ -108,7 +110,7 @@ export function providerHistoryInstanceId(reference: string, personKey: string):
 }
 
 function hasRuntimeOverrides(instance: ProviderInstance): boolean {
-  return !!instance.binaryPath || !!instance.homePath || !!instance.shadowHomePath || instance.launchArgs.length > 0 || instance.environment.length > 0 || instance.autoCompactWindow !== null || instance.customModels.length > 0
+  return !!instance.binaryPath || !!instance.homePath || !!instance.shadowHomePath || instance.launchArgs.length > 0 || instance.environment.length > 0 || instance.autoCompactWindow !== null || instance.backgroundCompaction === false || instance.customModels.length > 0
 }
 
 function instanceEnvironment(instance: ProviderInstance, base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

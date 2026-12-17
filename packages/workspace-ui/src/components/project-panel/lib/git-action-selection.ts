@@ -6,7 +6,6 @@ export type GitPrimaryAction =
   | { kind: 'run'; label: string; action: GitAction; createFeatureBranch?: boolean }
   | { kind: 'view'; label: string; url: string }
   | { kind: 'publish'; label: string }
-  | { kind: 'connect'; label: string }
   | { kind: 'sync'; label: string }
   | { kind: 'disabled'; label: string; reason: string }
 
@@ -27,11 +26,10 @@ export interface GitPublishModel {
 
 export interface GitRepositorySetup {
   repository: GitRepositoryStatus | null | undefined
-  githubConnected: boolean | null
   branchPullRequestDismissed?: boolean
 }
 
-const NO_REMOTE_REASON = 'This project has no remote. Publish it from Pull requests.'
+const NO_REMOTE_REASON = 'This project has no remote. Publish it to GitHub first.'
 
 export function isPullRequestRunning(
   action: GitAction | null,
@@ -54,7 +52,7 @@ function hasUncommittedChanges(status: GitState): boolean {
 
 export function gitPublishModel(
   status: GitState | null | undefined,
-  setup: GitRepositorySetup = { repository: undefined, githubConnected: null },
+  setup: GitRepositorySetup = { repository: undefined },
 ): GitPublishModel {
   const readiness = gitReadiness(setup.repository)
   const unavailable = !status
@@ -99,10 +97,7 @@ export function gitPublishModel(
         hasWork: !changesReason,
       },
       pullRequest: {
-        primary:
-          setup.githubConnected === false
-            ? { kind: 'connect', label: 'Connect GitHub…' }
-            : { kind: 'publish', label: 'Publish to GitHub…' },
+        primary: { kind: 'publish', label: 'Publish to GitHub…' },
         steps: [createPullRequestStep(true, NO_REMOTE_REASON)],
       },
       sync: { disabled: true, reason: 'This project has no remote.' },

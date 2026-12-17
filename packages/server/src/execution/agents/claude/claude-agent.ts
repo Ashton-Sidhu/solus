@@ -157,6 +157,7 @@ export interface ClaudeSeat {
   idleCompaction?: 'onReturn' | 'off'
   autoCompactWindow?: number
   autoMemoryOff?: boolean
+  backgroundCompactionOff?: boolean
   launchArgs?: string[]
   environmentOverrides?: NodeJS.ProcessEnv
   isHostLogin?: boolean
@@ -359,12 +360,12 @@ export class ClaudeAgent {
     if (opts.mcpServers) claudeOptions.mcpServers = opts.mcpServers
     if (opts.onElicitation) claudeOptions.onElicitation = opts.onElicitation
     if (opts.bare) claudeOptions.tools = bareTools
-    let flagSettings: Settings | undefined
+    let flagSettings: Settings = { precomputeCompactionEnabled: !opts.seat?.backgroundCompactionOff }
     if (!opts.disableReasoning) {
       claudeOptions.effort = opts.reasoningEffort ?? 'high'
       claudeOptions.thinking = { type: 'adaptive', display: 'summarized' }
       claudeOptions.extraArgs = { ...claudeOptions.extraArgs, 'thinking-display': 'summarized' }
-      flagSettings = { showThinkingSummaries: true }
+      flagSettings = { ...flagSettings, showThinkingSummaries: true }
     }
 
     if (opts.seat?.autoCompactWindow) flagSettings = { ...flagSettings, autoCompactWindow: opts.seat.autoCompactWindow }

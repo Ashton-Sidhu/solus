@@ -44,6 +44,7 @@ export const providerInstanceSchema = z.object({
   environment: z.array(instanceEnvironmentSchema).max(100),
   autoCompactWindow: z.number().int().min(100_000).max(1_000_000).nullable(),
   idleCompaction: z.enum(['default', 'onReturn', 'off']),
+  backgroundCompaction: z.boolean().optional(),
   autoMemory: claudeAutoMemorySchema.optional(),
   customModels: z.array(customProviderModelSchema).max(100),
   hiddenModels: z.array(z.string().max(200)).max(500),

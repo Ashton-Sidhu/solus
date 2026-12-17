@@ -281,6 +281,10 @@ function GitOverviewSheetContent(
       return;
     }
     if (!canWriteSourceControl) return;
+    if (item.kind === "publish") {
+      git.promptPublish(presentRoute);
+      return;
+    }
     if (item.dialogAction === "commit") {
       presentRoute(() =>
         navigation.navigate("GitCommit", {

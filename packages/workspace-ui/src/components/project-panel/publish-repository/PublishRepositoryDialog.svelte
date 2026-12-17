@@ -49,9 +49,6 @@ import Icon from "@iconify/svelte";
   const shell = getClientShellContext();
   const hostLabel = $derived(serversStore.hostFor(serverId)?.label ?? "this host");
 
-  const githubConnected = $derived(
-    repositorySetupStore.githubConnectedFor(serverId, cwd),
-  );
   const publishing = $derived(repositorySetupStore.isPublishing(serverId, cwd));
   const publishError = $derived(
     repositorySetupStore.publishErrorFor(serverId, cwd),
@@ -76,7 +73,7 @@ import Icon from "@iconify/svelte";
 
   let prefilled = false;
   $effect(() => {
-    if (prefilled || !api || !cwd || cwd === "~" || githubConnected === false) return;
+    if (prefilled || !api || !cwd || cwd === "~") return;
     prefilled = true;
     name = repoNameFromPath(cwd);
   });
@@ -169,13 +166,13 @@ import Icon from "@iconify/svelte";
         </button>
       </div>
 
-      {#if githubConnected === false}
+      {#if lastResult?.repository.status === "failed" && lastResult.repository.reason === "auth-required"}
         <div class="flex flex-col gap-1 px-[1.125rem] py-3.5" role="alert">
           <p class="text-workspace-chrome font-medium text-(--solus-text-primary)">
-            GitHub is not connected on {hostLabel}
+            GitHub sign-in required on {hostLabel}
           </p>
           <p class="text-pretty text-xs leading-relaxed text-muted-foreground">
-            Connect a GitHub account on this host to create the repository and push this project.
+            Connect GitHub on this host, then try publishing again.
           </p>
         </div>
 

@@ -61,7 +61,7 @@
 </script>
 
 {#if variant === 'bar'}
-  {#if state !== 'idle'}
+  {#if state === 'recording'}
     <TooltipUI.Root>
       <TooltipUI.Trigger>
         {#snippet child({ props: tooltipProps })}
@@ -76,16 +76,7 @@
       </TooltipUI.Trigger>
       <TooltipUI.Content value={{ label: 'Cancel', shortcut: 'Esc' }} />
     </TooltipUI.Root>
-    <span class="mx-1 flex min-w-16 flex-1 items-center gap-2">
-      {#if state === 'recording'}
-        <span class={partial ? "w-16 shrink-0" : "flex-1"} aria-hidden="true">
-          <WaveformVisualizer {rmsRef} color="var(--solus-text-secondary)" />
-        </span>
-      {/if}
-      {#if partial}<VoiceTranscriptPreview {partial} compact />{/if}
-    </span>
-  {/if}
-  {#if state === 'recording'}
+    <span class="mx-1 min-w-16 flex-1" aria-hidden="true"><WaveformVisualizer {rmsRef} color="var(--solus-text-secondary)" /></span>
     <TooltipUI.Root>
       <TooltipUI.Trigger>
         {#snippet child({ props: tooltipProps })}

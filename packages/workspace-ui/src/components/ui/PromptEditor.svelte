@@ -263,8 +263,8 @@
   export function insertText(text: string) {
     plainTextEditorEl?.insertTextAtSelection(text);
   }
-  export function insertTranscript(transcript: string, appendTo?: string) {
-    return plainTextEditorEl?.insertTranscript(transcript, appendTo) ?? false;
+  export function insertTranscript(transcript: string, expectedText?: string) {
+    return plainTextEditorEl?.insertTranscript(transcript, expectedText) ?? false;
   }
   export function isCaretAtStart(): boolean {
     return autocompleteEditor.isCaretAtStart();

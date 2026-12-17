@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { BranchRef } from "@solus/contracts/git-types";
-import { sameHostPath } from "@solus/contracts/host-path";
+import { hostPathBaseName, sameHostPath } from "@solus/contracts/host-path";
 import { isSessionPullRequestDismissed, pullRequestIdentityOf } from "@solus/contracts/session-pull-requests";
 import { resourceRoleAtLeast } from "@solus/contracts/sharing";
 import { useListened } from "@solus-mobile/app/app-context";
@@ -162,6 +162,41 @@ export function useCheckoutGit(
       ...(input.filePaths && { selectedPaths: [...input.filePaths] }),
       ...gitRepositoryRouteParams(repository),
     });
+  const publish = async (name: string, presentRoute: (show: () => void) => void) => {
+    if (!name.trim()) {
+      Dialog.alert(gt("Enter a repository name."));
+      return;
+    }
+    try {
+      const result = await solus.git.publish(sessionCheckout(controller, cwd, target), name.trim());
+      if (result === "auth-required") {
+        Dialog.confirm({
+          title: gt("GitHub sign-in required"),
+          message: gt("Connect GitHub on this host, then try publishing again."),
+          confirmText: gt("Connect GitHub"),
+          onConfirm: () => presentRoute(() =>
+            navigation.navigate("SettingsSourceControlProvider", {
+              environmentId: controller.hostId,
+              kind: "github",
+            }),
+          ),
+        });
+      } else {
+        Dialog.alert(gt("Published to GitHub"));
+      }
+    } catch (error) {
+      Dialog.alert(gt("Could not publish to GitHub"), error instanceof Error ? error.message : String(error));
+    }
+  };
+  const promptPublish = (presentRoute: (show: () => void) => void = (show) => show()) => {
+    Dialog.prompt({
+      title: gt("Publish to GitHub"),
+      message: gt("Enter a repository name. Solus pushes commits to that repository in your account. If it does not exist, Solus creates a private one."),
+      initialValue: hostPathBaseName(cwd),
+      confirmText: gt("Publish"),
+      onConfirm: (name) => void publish(name, presentRoute),
+    });
+  };
   const pull = async () => {
     const result = await settle(() => solus.git.sync(sessionCheckout(controller, cwd, target)));
     if (!result.ok) report(result.error);
@@ -175,6 +210,7 @@ export function useCheckoutGit(
     work,
     busy: work !== null,
     perform,
+    promptPublish,
     confirm,
     pull,
     canWrite: mayWriteGit && controller.mayDrive && (repository === undefined || !!folder),
@@ -201,6 +237,7 @@ export function useCheckoutGitControls(
     work: git.work,
     canWriteGit: git.canWrite,
     onPull: git.pull,
+    onPublish: git.promptPublish,
     confirmDefaultBranchAction: git.confirm,
     onRunAction: git.perform,
   };

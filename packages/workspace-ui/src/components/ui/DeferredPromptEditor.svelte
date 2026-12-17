@@ -109,13 +109,13 @@
     if (editor) editor.insertText(text);
     else props.onValueChange(`${props.value}${text}`);
   }
-  export function insertTranscript(transcript: string, appendTo?: string) {
-    if (editor) return editor.insertTranscript(transcript, appendTo);
+  export function insertTranscript(transcript: string, expectedText?: string) {
+    if (editor) return editor.insertTranscript(transcript, expectedText);
     const field = standIn;
-    if (!field || (appendTo !== undefined && field.value !== appendTo)) return false;
-    const end = field.value.length;
-    const insertion = dictationInsertion(transcript, field.value);
-    field.setRangeText(insertion, end, end, field.selectionStart === end ? "end" : "preserve");
+    if (!field || (expectedText !== undefined && field.value !== expectedText)) return false;
+    const { selectionStart, selectionEnd } = field;
+    const insertion = dictationInsertion(transcript, field.value.slice(0, selectionStart), field.value.slice(selectionEnd));
+    field.setRangeText(insertion, selectionStart, selectionEnd, "end");
     publishStandIn(field);
     return true;
   }

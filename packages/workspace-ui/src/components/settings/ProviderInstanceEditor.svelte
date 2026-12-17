@@ -41,6 +41,7 @@
   const isDirty = $derived(JSON.stringify(draft) !== JSON.stringify(instance));
   function discard() { draft = structuredClone(instance); expectedRevision = revision; }
   function setAutoMemory(value: "default" | "off") { if (value === "off") draft.autoMemory = value; else delete draft.autoMemory; }
+  function setBackgroundCompaction(isOn: boolean) { if (isOn) delete draft.backgroundCompaction; else draft.backgroundCompaction = false; }
   function addVariable() { draft.environment.push({ name: "", value: "", sensitive: true }); }
 </script>
 
@@ -76,6 +77,9 @@
       {#snippet control()}<SettingsSelect value={draft.autoMemory ?? "default"} options={[{ value: "default", label: "Use Claude's setting" }, { value: "off", label: "Off" }]} onSelect={setAutoMemory} ariaLabel="Claude auto memory" />{/snippet}
     </SettingsRow>
   {/if}
+  <SettingsRow {...settingsDefinitions["providers.background-compaction"]}>
+    {#snippet control()}<Switch checked={draft.backgroundCompaction !== false} onCheckedChange={setBackgroundCompaction} aria-label="Background compaction" />{/snippet}
+  </SettingsRow>
   <SettingsRow {...settingsDefinitions["providers.launch-arguments"]} managed={launch.launchArgs}>
     {#snippet control()}<Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => draft.launchArgs.push("")}>Add argument</Button>{/snippet}
     {#snippet body()}
