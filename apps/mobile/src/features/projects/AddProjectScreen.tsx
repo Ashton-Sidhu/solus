@@ -1,3 +1,4 @@
+import { AddProjectShell, HostOptionRow, ListRow, ListSection, PrimaryActionButton } from "./AddProjectControls";
 import { useHostDisplay } from "../../lib/use-host-display";
 import { useListened } from "@solus-mobile/app/app-context";
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
@@ -14,9 +15,6 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import * as Dialog from "../../components/ui/Dialog";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { NavigationRow } from "../../components/ui/NavigationRow";
-import { SettingsScreen } from "../settings/components/SettingsScreen";
-import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { Button } from "../../components/ui/Button";
 import {
   githubCloneUrl,
@@ -28,7 +26,6 @@ import {
   getCloneDestinationBrowsePath,
   getCloneDestinationPath,
   getCloneDirectoryName,
-  getNewProjectPathPreview,
   resolveAddProjectPath,
 } from "@solus-mobile/lib/client/operations/projects";
 import { visibleBrowseEntries } from "@solus-mobile/lib/shared/browse-entries";
@@ -46,30 +43,27 @@ import {
   type ParamListBase,
 } from "@react-navigation/native";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { msg, useGT, useMessages } from "gt-react-native";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Platform, Pressable, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { cn } from "../../lib/cn";
+import { msg, useGT } from "gt-react-native";
+import { useEffect, useState } from "react";
+import { Platform, View } from "react-native";
 import { m } from "../../i18n/messages";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { GITHUB_SOURCE_ICON, SourceControlIcon } from "./SourceControlIcon";
-import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { resolveAddProjectHost } from "./AddProjectScreen.logic";
 import {
   createNewTaskDraft,
   setComposerDraftText,
 } from "../threads/composer-drafts";
 
-function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown): string {
   return error instanceof Error && errorDisplayMessage(error, m) !== null
     ? (errorDisplayMessage(error, m) ?? error.message)
     : m(msg("An error occurred."));
 }
 
-function stringParam(value: string | string[] | undefined): string | null {
+export function stringParam(value: string | string[] | undefined): string | null {
   if (Array.isArray(value)) return value[0] ?? null;
   return value ?? null;
 }
@@ -98,139 +92,6 @@ function SectionTitle(props: { readonly children: string }) {
   );
 }
 
-function AddProjectShell(props: { readonly children: ReactNode; readonly title: string }) {
-  const insets = useSafeAreaInsets();
-
-  return (
-    <SettingsScreen title={props.title}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={{
-          paddingHorizontal: Platform.OS === "android" ? 16 : 20,
-          paddingTop: 16,
-          paddingBottom: Math.max(insets.bottom, 18) + 18,
-          gap: Platform.OS === "android" ? 16 : 10,
-        }}
-      >
-        {props.children}
-      </ScrollView>
-    </SettingsScreen>
-  );
-}
-
-function ListSection(props: { readonly children: ReactNode }) {
-  return (
-    <View
-      className={
-        Platform.OS === "android"
-          ? "overflow-hidden rounded-[28px] bg-grouped-card"
-          : "overflow-hidden rounded-[24px] bg-grouped-card"
-      }
-    >
-      {props.children}
-    </View>
-  );
-}
-
-function HostOptionRow(
-  props: Omit<Parameters<typeof ListRow>[0], "subtitle"> & {
-    readonly host: SetupHost;
-  },
-) {
-  const { host, ...row } = props;
-  const messages = useMessages();
-  return (
-    <ListRow
-      {...row}
-      subtitle={
-        host.readiness === "ready"
-          ? undefined
-          : isWaitingForHost(host.readiness)
-            ? messages(msg("Connecting..."))
-            : messages(msg("Offline", { $context: "connection status" }))
-      }
-    />
-  );
-}
-
-function ListRow(props: {
-  readonly title: string;
-  readonly subtitle?: string | null;
-  readonly icon: ReactNode;
-  readonly disabled?: boolean;
-  readonly selected?: boolean;
-  readonly isFirst?: boolean;
-  readonly right?: ReactNode;
-  readonly onPress?: () => void;
-}) {
-  if (Platform.OS === "android") {
-    return (
-      <NavigationRow
-        className="bg-grouped-card"
-        title={props.title}
-        subtitle={props.subtitle}
-        leading={props.icon}
-        trailing={props.right}
-        disabled={props.disabled}
-        onPress={props.onPress}
-        accessibilityRole={props.selected !== undefined ? "radio" : "button"}
-        accessibilityState={props.selected !== undefined ? { checked: props.selected } : undefined}
-      />
-    );
-  }
-  return (
-    <Pressable
-      disabled={props.disabled}
-      onPress={props.onPress}
-      className={cn(
-        "bg-grouped-card px-3.5 py-2.5 active:opacity-70",
-        !props.isFirst && "border-t border-border-subtle",
-        props.disabled && "opacity-[0.45]",
-      )}
-    >
-      <View className="flex-row items-center gap-3">
-        <View
-          className={
-            props.selected
-              ? "h-7 w-7 items-center justify-center rounded-full bg-primary"
-              : "h-7 w-7 items-center justify-center"
-          }
-        >
-          {props.icon}
-        </View>
-        <View className="flex-1 gap-0.5">
-          <Text className="text-base leading-snug font-t3-bold">{props.title}</Text>
-          {props.subtitle ? (
-            <Text className="text-sm leading-snug text-foreground-muted" numberOfLines={2}>
-              {props.subtitle}
-            </Text>
-          ) : null}
-        </View>
-        {"right" in props ? (
-          props.right
-        ) : !props.disabled ? (
-          <SymbolView
-            name="chevron.right"
-            size={13}
-            tintColorClassName="accent-chevron"
-            type="monochrome"
-          />
-        ) : null}
-      </View>
-    </Pressable>
-  );
-}
-
-function PrimaryActionButton(props: {
-  readonly label: string;
-  readonly disabled?: boolean;
-  readonly loading?: boolean;
-  readonly onPress: () => void;
-}) {
-  return <Button {...props} tone="primary" fullWidth />;
-}
-
 function ProjectPathInput(props: {
   readonly value: string;
   readonly onChangeText: (value: string) => void;
@@ -250,7 +111,7 @@ function ProjectPathInput(props: {
   );
 }
 
-function useBrowsePathInput(
+export function useBrowsePathInput(
   host: SetupHost | null,
   pinnedDirectoryName = "",
   initialPath?: string,
@@ -296,7 +157,7 @@ function useBrowsePathInput(
   return { pathInput, setPathInput, navigateToBrowsePath };
 }
 
-function useSetupHosts(selectedHostId: string | null = null): ReadonlyArray<SetupHost> {
+export function useSetupHosts(selectedHostId: string | null = null): ReadonlyArray<SetupHost> {
   useEffect(() => projectSetup.watchHosts(), []);
   const hosts = useListened(projectSetup.changes, projectSetup.hosts);
   return hosts.filter((host) => host.readiness === "ready" || host.hostId === selectedHostId);
@@ -326,7 +187,7 @@ function useSelectedHost(requestedHostId: string | null): {
   };
 }
 
-function EmptyHostState() {
+export function EmptyHostState() {
   const navigation = useNavigation();
   const gt = useGT();
 
@@ -542,7 +403,7 @@ export function AddProjectSourceScreen(props: {
   );
 }
 
-function getActiveRoute(navigation: {
+export function getActiveRoute(navigation: {
   getState: () => NavigationState<ParamListBase> | undefined;
 }) {
   const state = navigation.getState();
@@ -560,7 +421,7 @@ function useLeaveAddProject() {
   };
 }
 
-function useOpenNewTaskDraft() {
+export function useOpenNewTaskDraft() {
   const navigation = useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList>>();
   const selectDetail = useSelectWorkspaceDetail();
   return (
@@ -693,7 +554,7 @@ export function AddProjectRepositoryScreen(props: {
   );
 }
 
-function FolderBrowser(props: {
+export function FolderBrowser(props: {
   readonly host: SetupHost;
   readonly pathInput: string;
   readonly setPathInput: (path: string) => void;
@@ -788,182 +649,6 @@ function FolderBrowser(props: {
         ))}
       </ListSection>
     </>
-  );
-}
-
-export function AddProjectNewScreen(props: { readonly environmentId?: string | string[] }) {
-  const openNewTaskDraft = useOpenNewTaskDraft();
-  const navigation = useNavigation();
-  const hostOptions = useSetupHosts().filter((option) => option.projectsRoot !== null);
-  const [selectedHostId, setSelectedHostId] = useState(() => stringParam(props.environmentId));
-  const host = resolveAddProjectHost(hostOptions, selectedHostId);
-  const [name, setName] = useState("");
-  const [publishes, setPublishes] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const trimmedName = name.trim();
-  const gt = useGT();
-  const pathPreview =
-    host?.projectsRoot != null ? getNewProjectPathPreview(host.projectsRoot, trimmedName) : null;
-
-  const visibleHosts = useHostDisplay().rows(hostOptions, (option) => option.hostId);
-  const showMachines = visibleHosts.length > 0 && (hostOptions.length > 1 || host === null);
-  const machineRows = showMachines ? (
-    <ListSection>
-      {visibleHosts.map((option, index) => {
-        const selected = option.hostId === host?.hostId;
-        return (
-          <ListRow
-            key={option.hostId}
-            title={option.label}
-            icon={
-              <EnvironmentMachineSymbol
-                kind="server"
-                size={Platform.OS === "android" ? 24 : 17}
-                tintColorClassName="accent-icon"
-              />
-            }
-            selected={selected}
-            disabled={isSubmitting}
-            isFirst={index === 0}
-            right={
-              selected ? (
-                <SymbolView
-                  name="checkmark"
-                  size={Platform.OS === "android" ? 20 : 14}
-                  tintColorClassName="accent-icon"
-                  type="monochrome"
-                />
-              ) : null
-            }
-            onPress={() => setSelectedHostId(option.hostId)}
-          />
-        );
-      })}
-    </ListSection>
-  ) : null;
-
-  const submittingRef = useRef(false);
-  const submit = async () => {
-    if (!host || trimmedName.length === 0 || submittingRef.current) return;
-    const originRoute = getActiveRoute(navigation);
-    submittingRef.current = true;
-    setError(null);
-    setIsSubmitting(true);
-    try {
-      const { project, publishError } = await projectSetup.create(
-        host.hostId,
-        trimmedName,
-        publishes && host.canPublish,
-      );
-      if (publishError) Dialog.alert(gt("Project created"), errorMessage(publishError));
-      openNewTaskDraft(
-        {
-          environmentId: host.hostId,
-          projectId: project.path,
-          title: trimmedName,
-        },
-        originRoute,
-      );
-    } catch (error) {
-      setError(errorMessage(error));
-    } finally {
-      submittingRef.current = false;
-      setIsSubmitting(false);
-    }
-  };
-
-  return (
-    <AddProjectShell title={gt("New project")}>
-      {error ? <ErrorBanner message={error} /> : null}
-      {host ? (
-        <>
-          <TextInput
-            className="h-12 min-h-12 rounded-[24px] px-4 py-0 text-base leading-snug"
-            value={name}
-            onChangeText={setName}
-            autoCorrect={false}
-            autoFocus
-            placeholder={gt("Project name")}
-            returnKeyType="done"
-            onSubmitEditing={() => void submit()}
-          />
-          {pathPreview !== null ? (
-            <Text className="px-1 text-sm leading-snug text-foreground-muted" numberOfLines={2}>
-              {trimmedName.length > 0
-                ? showMachines
-                  ? gt("Creates {path} on {environment}", {
-                      path: pathPreview,
-                      environment: host.label,
-                    })
-                  : gt("Creates {path}", { path: pathPreview })
-                : showMachines
-                  ? gt("Goes in {path} on {environment}", {
-                      path: host.projectsRoot,
-                      environment: host.label,
-                    })
-                  : gt("Goes in {path}", { path: host.projectsRoot })}
-            </Text>
-          ) : null}
-          {machineRows}
-          {host.canPublish && (
-            <ListSection>
-              <ListRow
-                isFirst
-                title={gt("Create private repository on {provider}", { provider: "GitHub" })}
-                icon={
-                  <SourceControlIcon
-                    icon={GITHUB_SOURCE_ICON}
-                    size={18}
-                    colorClassName="accent-icon"
-                  />
-                }
-                right={
-                  <ThemedSwitch
-                    accessibilityLabel={gt("Create private repository on {provider}", {
-                      provider: "GitHub",
-                    })}
-                    value={publishes}
-                    onValueChange={setPublishes}
-                  />
-                }
-                onPress={() => setPublishes((value) => !value)}
-              />
-            </ListSection>
-          )}
-          <PrimaryActionButton
-            label={gt("Create project")}
-            disabled={isSubmitting || trimmedName.length === 0}
-            onPress={() => void submit()}
-            loading={isSubmitting}
-          />
-          <ListSection>
-            <ListRow
-              title={gt("Add existing project")}
-              subtitle={gt("Open a folder or clone a repository")}
-              icon={
-                <SymbolView
-                  name="folder.badge.plus"
-                  size={Platform.OS === "android" ? 24 : 17}
-                  tintColorClassName="accent-icon"
-                  type="monochrome"
-                />
-              }
-              isFirst
-              onPress={() =>
-                navigation.canGoBack()
-                  ? navigation.goBack()
-                  : navigation.dispatch(StackActions.replace("AddProject"))
-              }
-            />
-          </ListSection>
-        </>
-      ) : hostOptions.length > 0 ? (
-        machineRows
-      ) : (
-        <EmptyHostState />
-      )}
-    </AddProjectShell>
   );
 }
 

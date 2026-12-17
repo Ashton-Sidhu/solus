@@ -462,22 +462,29 @@ Repository names, paths, and commands use the UI font, not the monospace font.
 - **New project.** One dialog, the step `new` of the Open project dialog
   (`components/projects/NewProjectPanel.svelte`, `lib/new-project.svelte.ts`).
   **New project** on the Projects page, the composer, and Open project
-  (opt+N) all open it. The person chooses folders, and all else has a value.
-  - **One field** takes a folder name, a path, or a Git URL. The list below
-    shows recent folders, GitHub repositories, and the projects folder. Enter
-    or a click chooses a row, and the same action removes it. A chosen folder
-    is a token in the field. Backspace in an empty field removes the last one.
-    A name that no folder has gives the row **New folder**. **Browse…** (⌘O)
-    opens the folder picker and adds its folder. A folder of a different
-    project is dim, names that project, and cannot be chosen.
-  - **The name** comes from the folders: the first word that two or more
-    folders share, or the name of the first folder. The person can type a
-    different name. An empty name goes back to the automatic one.
+  (opt+N) all open it.
+  - **New folder** is the default. Type a project name. The icon and name
+    are editable from the start. Location shows the full path that the host
+    will create, using the same folder name rule as the host. Browse (⌘O)
+    chooses the parent folder on the selected host. A host change resets
+    the location to that host’s projects folder. Enter in the name field
+    creates the folder, initializes Git, and saves the project.
+  - **Use existing folders or Git** opens the folder and repository list.
+    The Back arrow returns to the new folder form. Only the active choice
+    supplies folders when the person creates the project.
+    Search by name, path, or Git URL. Enter or a click chooses a row, and
+    the same action removes it. Backspace in an empty field removes the last
+    choice. Browse (⌘O) adds an existing folder. After the first choice,
+    a name that no folder has gives the row **New folder**.
+    A folder of a different project is dim and cannot be chosen.
+  - **The suggested name** in the list comes from the first word that two or
+    more folders share, or the name of the first folder. Clear a typed name
+    to use the suggestion again.
   - **The icon** opens the fields of `ProjectBadgeEditor.svelte`.
   - **Share with** starts at **Only you**. It shows only to a person who can
     share.
-  - **The line below the name** says what is important: the folders that only
-    the person will see, the repositories that clone, or a problem.
+  - The footer of the list shows the folder count, which folders stay private,
+    or which repositories will clone. Errors appear above the actions.
   - The description is not in the dialog. The project page has it.
   - **Create project** (⌘Enter) makes the new folders and the record, and
     closes the dialog at once. The clones run after that
@@ -534,9 +541,10 @@ Repository names, paths, and commands use the UI font, not the monospace font.
 
 ## 10. Open questions
 
-1. **Mobile New project form.** §7 gives mobile all capabilities. Confirm, or
-   approve an exception: mobile opens, sets up, and pins, but does not make or
-   edit projects.
+1. **Mobile New project form.** The person can name a project, edit its icon,
+   and choose a parent folder on the host. The app saves the project with its
+   new Git folder. Existing folders and clones are separate choices on Add
+   project.
 2. **Rename in code.** Done on 2026-12-09: `ProjectEntry` is `FolderEntry`, and
    `Codebase` is `Project`. Saved names stay: the tables `codebases` and
    `codebase_checkouts`, the setting `codebaseNaming`, the activity

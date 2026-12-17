@@ -1,6 +1,7 @@
+import { safeProjectDirName } from '@solus/contracts/project-folder-name'
 import { mFallback, msg } from 'gt-react-native'
 import { ensureBrowseDirectoryPath, appendBrowsePathSegment, isUnsupportedWindowsProjectPath, resolveProjectPathForDispatch } from '../state/projects'
-import { isAbsolutePath, isExplicitRelativePath, isHostPath, newProjectFolderName, isExplicitRelativePath as isExplicitRelativeProjectPath } from '../../shared/path'
+import { isAbsolutePath, isExplicitRelativePath, isHostPath, isExplicitRelativePath as isExplicitRelativeProjectPath } from '../../shared/path'
 
 type MFunctionType = typeof mFallback
 
@@ -48,7 +49,7 @@ export function getCloneDestinationPath(
 }
 
 export function getNewProjectPathPreview(newProjectsRoot: string, name: string): string {
-  return getCloneDestinationPath(newProjectsRoot, newProjectFolderName(name))
+  return name.trim() ? getCloneDestinationPath(newProjectsRoot, safeProjectDirName(name)) : newProjectsRoot
 }
 
 export function getCloneDestinationBrowsePath(input: {

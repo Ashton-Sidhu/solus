@@ -1,5 +1,6 @@
 import { projectRootKey, rootFor, rootHeldElsewhere, rootRefusal, rootRefusalText } from '@solus/client-core/projects'
 import { serverConnections } from '@solus/client-core/server-connections'
+import { safeProjectDirName } from '@solus/contracts/project-folder-name'
 import type { ProjectBadge } from '@solus/contracts/project-badge'
 import type { ProjectRepository } from '@solus/contracts/shared-projects'
 import type { Place } from '@solus/contracts/types'
@@ -23,6 +24,8 @@ import {
 const HOST_NOT_READY = 'This host is not ready. Wait until it is connected, then try again.'
 
 export class NewProjectState {
+  fromFolders = $state(false)
+  parent = $state<string | null>(null)
   folders = $state.raw<DraftFolder[]>([])
   typedName = $state<string | null>(null)
   badge = $state.raw<ProjectBadge | undefined>(undefined)
@@ -32,13 +35,16 @@ export class NewProjectState {
   private readonly readingKeys = new SvelteSet<string>()
   private readonly reads = new Set<Promise<void>>()
 
-  readonly suggestedName: string = $derived(suggestedProjectName(this.folders.map((folder) => folder.name)))
+  private readonly chosenFolders = $derived(this.fromFolders ? this.folders : [])
+  readonly suggestedName = $derived(suggestedProjectName(this.chosenFolders.map((folder) => folder.name)))
   readonly name: string = $derived(this.typedName?.trim() || this.suggestedName)
-  readonly icon = $derived(draftIcon(this.name, this.badge, this.folders))
+  readonly folderName = $derived(this.name ? safeProjectDirName(this.name) : '')
+  readonly icon = $derived(draftIcon(this.name, this.badge, this.chosenFolders))
   readonly note: string = $derived(draftNote(this.folders, this.share))
 
   get canCreate(): boolean {
-    return !this.isCreating && (this.folders.length > 0 || this.readingKeys.size > 0)
+    if (this.isCreating) return false
+    return this.fromFolders ? this.folders.length > 0 || this.readingKeys.size > 0 : !!this.name
   }
 
   hasFolder(place: Place): boolean {
@@ -112,21 +118,38 @@ export class NewProjectState {
     if (!this.canCreate) return null
     this.isCreating = true
     this.problem = null
+    let createdFolder: DraftFolder | undefined
     try {
-      await Promise.all(this.reads)
-      if (this.problem || this.folders.length === 0) return null
-      await this.makeFolders()
+      if (this.fromFolders) {
+        await Promise.all(this.reads)
+        if (this.problem || this.folders.length === 0) return null
+        await this.makeFolders()
+      } else {
+        const hostId = this.hostIdOf(serverId)
+        if (!hostId) throw new Error(HOST_NOT_READY)
+        const { path } = await serverConnections.apiFor(serverId).setupCreateProject({
+          name: this.name,
+          parent: this.parent ?? undefined,
+        })
+        createdFolder = draftFolderOfRoot({ hostId, path, name: this.folderName })
+      }
+      const folders = createdFolder ? [createdFolder] : this.folders
       return await projectsStore.create({
         name: this.name,
         description: '',
         badge: this.badge,
-        roots: draftRoots(this.folders),
-        clones: draftRepositories(this.folders),
+        roots: draftRoots(folders),
+        clones: draftRepositories(folders),
         share: this.share,
         serverId,
       })
     } catch (error) {
-      this.problem = error instanceof Error && error.message ? error.message : 'Solus could not make the project.'
+      if (createdFolder) {
+        this.folders = [createdFolder]
+        this.fromFolders = true
+      }
+      const message = error instanceof Error && error.message ? error.message : 'Solus could not make the project.'
+      this.problem = createdFolder ? `Folder created. Retry to save the project. ${message}` : message
       return null
     } finally {
       this.isCreating = false

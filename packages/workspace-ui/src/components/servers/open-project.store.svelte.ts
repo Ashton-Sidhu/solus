@@ -110,6 +110,7 @@ export class OpenProjectStore {
   private initialPath: string | undefined = undefined
   private startedInPicker = $state(false)
   private startedInNewProject = false
+  private folderListRequested = false
   private pathTimer: ReturnType<typeof setTimeout> | null = null
   private pathReads = 0
   private hostEpoch = 0
@@ -169,18 +170,28 @@ export class OpenProjectStore {
     return this.request || this.newProject ? 'Add' : 'Open'
   }
 
+  get projectDestination(): string | null {
+    const project = this.newProject
+    const parent = project?.parent ?? this.readiness?.projectsRoot ?? this.capabilities?.projectsBaseDirectory
+    if (!parent) return null
+    return project?.folderName ? joinHostPath(parent, project.folderName, this.platform) : parent
+  }
+
   get browseTitle(): string {
+    if (this.browsePurpose === 'project-parent') return 'Choose where to create the project'
     if (this.browsePurpose === 'clone-parent') return 'Choose where to clone'
     if (this.newProject) return 'Add a folder to the new project'
     return this.request ? `Add a folder to ${this.request.target}` : 'Open project'
   }
 
   get browseAction(): string {
+    if (this.browsePurpose === 'project-parent') return 'Choose location'
     if (this.browsePurpose === 'clone-parent') return 'Clone into'
     return this.actionLabel
   }
 
   get browseInitialPath(): string | undefined {
+    if (this.browsePurpose === 'project-parent') return this.newProject?.parent ?? this.projectsRoot
     if (this.browsePurpose === 'clone-parent') return this.cloneParent ?? this.projectsRoot
     return this.initialPath
   }
@@ -215,7 +226,7 @@ export class OpenProjectStore {
       folders: this.folders,
       repositories: searchRepositories(this.repositories, this.homeQuery),
       offersGithubConnect: this.needsGithubOnHost && this.capabilities?.gitAuth?.github === true,
-      offersNewFolder: this.newProject !== null,
+      offersNewFolder: !!this.newProject?.fromFolders && this.newProject.folders.length > 0,
     })
   })
 
@@ -304,9 +315,6 @@ export class OpenProjectStore {
     this.initialPath = options.initialPath
     this.isOpen = true
 
-    const host = options.host ?? machines[0]
-    if (host) this.selectHost(host)
-
     if (options.source === 'local') {
       this.startedInPicker = true
       this.browseFolders()
@@ -314,6 +322,8 @@ export class OpenProjectStore {
       this.startedInNewProject = true
       this.startNewProject()
     }
+    const host = options.host ?? machines[0]
+    if (host) this.selectHost(host)
   }
 
   selectHost(host: HostOption): void {
@@ -348,7 +358,7 @@ export class OpenProjectStore {
   }
 
   browseFolders(): void {
-    this.browsePurpose = 'folder'
+    this.browsePurpose = this.newProject && !this.newProject.fromFolders ? 'project-parent' : 'folder'
     this.gitSection = null
     this.step = 'browse'
   }
@@ -374,6 +384,15 @@ export class OpenProjectStore {
     this.newProject = new NewProjectState()
     this.setHomeQuery('')
     this.step = 'new'
+  }
+
+  changeProjectSource(): void {
+    const project = this.newProject
+    if (!project || project.isCreating) return
+    project.problem = null
+    project.fromFolders = !project.fromFolders
+    this.setHomeQuery('')
+    if (project.fromFolders && !this.folderListRequested) void this.loadHost()
   }
 
   back(): void {
@@ -425,6 +444,12 @@ export class OpenProjectStore {
   chooseBrowsedFolder(path: string): void {
     if (this.browsePurpose === 'folder') {
       this.deliver(path, 'opened')
+      return
+    }
+    if (this.browsePurpose === 'project-parent' && this.newProject) {
+      this.newProject.parent = path
+      this.newProject.problem = null
+      this.back()
       return
     }
     this.cloneParent = path
@@ -488,7 +513,11 @@ export class OpenProjectStore {
     const project = this.newProject
     if (!options || !project || !this.serverId) return
     const created = await project.create(this.serverId)
-    if (!created || !this.isOpen || this.newProject !== project) return
+    if (!this.isOpen || this.newProject !== project) return
+    if (!created) {
+      if (project.fromFolders && !this.folderListRequested) void this.loadHost()
+      return
+    }
     this.close()
     options.onProjectCreated(created)
   }
@@ -627,9 +656,14 @@ export class OpenProjectStore {
     const serverId = this.serverId
     if (!api || !setup || !serverId) return
     const issuedAt = this.hostEpoch
-    void this.projects.loadRecentProjects(serverId)
-    void this.loadRepos()
+    const needsFolders = !this.newProject || this.newProject.fromFolders
+    if (needsFolders) {
+      this.folderListRequested = true
+      void this.projects.loadRecentProjects(serverId)
+      void this.loadRepos()
+    }
     await Promise.all([setup.refreshReadiness(), hosts.get(serverId)?.refresh('capabilities')])
+    if (!needsFolders) return
     if (this.hostEpoch !== issuedAt || !this.isOpen) return
     if (this.typedPath) this.schedulePathRead()
     const listing = await api.listDirectory(this.projectsRoot, false, true).catch(() => null)
@@ -686,6 +720,7 @@ export class OpenProjectStore {
     this.cancelPathRead()
     this.retainedSetup?.release()
     this.retainedSetup = null
+    this.folderListRequested = false
     this.projectsFolder = []
     this.pathListing = null
     this.repos = []
@@ -694,6 +729,10 @@ export class OpenProjectStore {
     this.reposError = null
     this.sshAccess = null
     this.highlightedIndex = 0
+    if (this.newProject) {
+      this.newProject.parent = null
+      this.newProject.problem = null
+    }
     this.cloneParent = null
     this.cloneStatus = 'idle'
     this.cloneError = null

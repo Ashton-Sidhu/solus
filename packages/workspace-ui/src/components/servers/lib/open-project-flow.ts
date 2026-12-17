@@ -6,7 +6,7 @@ export type ProjectSource = 'local' | 'new'
 
 export type OpenProjectStep = 'home' | 'browse' | 'new' | 'cloning'
 
-export type BrowsePurpose = 'folder' | 'clone-parent'
+export type BrowsePurpose = 'folder' | 'clone-parent' | 'project-parent'
 
 export type FolderOutcome = 'opened' | 'cloned'
 
