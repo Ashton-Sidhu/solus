@@ -109,6 +109,23 @@ request.
 Review Mode does not show the capsule. It shows the move in its status card
 and keeps the comment button in the corner.
 
+## Fix a linked pull request in its session
+
+On desktop and web, the Git section of the project panel shows the pull
+requests of the session. When a pull request has conflicts or failing checks,
+its row shows **Resolve** or **Fix**. Select it to add the task to the composer
+of this session. Solus keeps the text that is already in the composer and adds
+the task after it. Read the task, then send it.
+
+The task names the repository, the pull request, and its branches. If the
+checkout of the session is on a different branch, the task tells the agent to
+switch to the pull request branch first, and to stop if the checkout has
+uncommitted changes. If the checkout is of a different repository, the task
+tells the agent to work in a separate checkout of that repository.
+
+On mobile, open the pull request, select **Resolve conflicts** or **Address
+feedback**, and then select the session.
+
 ## Review a pull request with an agent
 
 On desktop and web, select **Agent review** on the pull request page.

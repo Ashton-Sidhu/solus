@@ -5,7 +5,7 @@
   import LinkedPrSortOptions from "../session/LinkedPrSortOptions.svelte";
   import { linkedPrSortLabels } from "../session/lib/pull-requests-menu";
   import { pullRequestIdentityOf } from "@solus/contracts/session-pull-requests";
-  import { canDriveSession } from "../../contexts/sharing/resource-roles";
+  import { canDriveSession, sessionComposerMode } from "../../contexts/sharing/resource-roles";
   import { localApi } from "@solus/client-core/local-api";
   import {
     ArrowDownUp,
@@ -46,7 +46,7 @@
     type ActionRowIcon,
     type ActionRowItem,
   } from "./MenuRow.svelte";
-  import { checksPresentation } from "../prs/lib/checks";
+  import { checksPresentation, isFailing, orderedChecks } from "../prs/lib/checks";
   import {
     parseGitHubPullRequestUrl,
     type PullRequest,
@@ -73,6 +73,11 @@
     sessionPullRequestsStore,
   } from "../../contexts/prs/session-pull-requests.store.svelte";
   import CommitComposer from "./commit-composer/CommitComposer.svelte";
+  import {
+    conversationPullRequestTask,
+    withComposerTask,
+    type PullRequestAgentTaskKind,
+  } from "./lib/linked-pull-request-row";
   import LinkedPullRequestRows from "./LinkedPullRequestRows.svelte";
   import LinkedIssueRows from "./LinkedIssueRows.svelte";
   import type { SessionFolderPlace } from "../../contexts/git/session-environment.store.svelte";
@@ -413,6 +418,27 @@
     );
   }
 
+  const conversationPrompt = $derived(
+    session.sessionFor(sourceId)?.prompt ?? session.drafts.sessionDrafts.get(sourceId)?.prompt ?? null,
+  );
+  const canAddAgentTask = $derived(
+    !!conversationPrompt && sessionComposerMode(sessionServerId, sessionId) !== "view",
+  );
+
+  function addPullRequestTask(card: CardPullRequest, kind: PullRequestAgentTaskKind) {
+    if (!conversationPrompt || !canAddAgentTask) return;
+    conversationPrompt.text = withComposerTask(
+      conversationPrompt.text,
+      conversationPullRequestTask({
+        kind,
+        pr: card.pr,
+        checkout: { inRepository: card.otherRepository === null, branch: currentBranch, path: env.cwd },
+        failingChecks: orderedChecks(card.pr.checks).filter(isFailing),
+      }),
+    );
+    requestInputFocus({ tabId: sourceId });
+  }
+
   function checksFor({ pr }: CardPullRequest) {
     return checksPresentation(pr.checks, pr.headSha, pr.checksLoadFailed);
   }
@@ -664,7 +690,7 @@
       {active}
       onUnlink={mayEditSession ? () => void changePullRequestLink(card.pr.url, false) : undefined}
       onMerged={() => void loadOpenPrs()}
-      onAgentDraft={openAgentDraft}
+      onAgentTask={canAddAgentTask ? (kind) => addPullRequestTask(card, kind) : null}
     />
   {/each}
   {#if hasOtherPrs}
