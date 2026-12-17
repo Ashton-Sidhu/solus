@@ -36,6 +36,13 @@ sidebar order. It skips completed and snoozed sessions. After the last session,
 it opens a new draft. A failed send keeps the current session open. New drafts
 and busy sessions keep their existing send, background, queue, and steer actions.
 
+## Steer Claude Code while subagents work
+
+Choose **Steer** to give Claude new instructions while it waits for subagents.
+Solus asks Claude Code to move those subagents into the background. They keep
+working and report back when they finish. If background tasks are disabled,
+Claude reads your message after the foreground work finishes.
+
 ## Run on
 
 When you change **Run on**, the folder or project stays selected. Solus uses
