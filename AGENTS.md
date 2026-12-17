@@ -42,7 +42,7 @@ Solus has three primary client surfaces:
 - **Web** — the standalone client in `apps/client/`, served by the headless Solus server and connected through WebSockets. It has one layout, the wide workspace layout, on every device. A phone browser gets the same layout.
 - **Mobile** — the native iOS and Android app in `apps/mobile/` (Expo and React Native), for controlling agent work remotely from a phone or tablet. It shares `@solus/contracts` and `@solus/client-core` with the other clients, but not the Svelte components.
 
-The mobile app is Solus code. Its screens read the Solus stores in `apps/mobile/solus-core/` and render Solus types directly, with no translation layer and no T3 Code runtime (`docs/plans/mobile-native.md`). Follow `apps/mobile/AGENTS.md` and `.agents/skills/solus-mobile/SKILL.md`.
+The mobile app is Solus code. Its screens read the Solus stores in `apps/mobile/solus-core/` and render Solus types directly (see [Solus stores](docs/plans/mobile-native.md)). Follow `apps/mobile/AGENTS.md` and `.agents/skills/solus-mobile/SKILL.md`.
 
 Phone UI belongs in `apps/mobile/` only. Do not add a phone layout, a phone shell, or a viewport-width switch between layouts to `apps/client/` or `packages/workspace-ui/`. Layout in those packages adapts to its container (`@container`) and to the pointer (`pointer-coarse:`), as the Product and UX rules say.
 
@@ -71,7 +71,8 @@ Most Solus development happens from inside Solus. Be careful with processes, loc
 
 ## Glossary
 
-Use the [Solus glossary](docs/internals/00_glossary.md) in code, plans, and conversation. It also maps T3 Code terms to their Solus equivalents.
+- **You** are the agent reading this file. **We**, **us**, and **maintainers** refer to the people building Solus. A **user** directs an **agent** through Solus.
+- Use the [Solus glossary](docs/internals/00_glossary.md) for domain terms such as host, project, folder, session, turn, and provider.
 
 ## Rules — non-negotiable
 
@@ -101,24 +102,24 @@ The desktop app's Electron `userData` directory and the standalone server's `SOL
 
 Read-only inspection is acceptable when the task requires it. Never start development code against live data, open its database read-write, migrate it, seed it, clean it up, or copy partial live SQLite files. Use a worktree-local or temporary `SOLUS_DATA_DIR` for tests and manual development.
 
-### 3. Assuming “local” across a transport boundary
+### 3. Assuming the client and host share a machine
 
-The web client may be on a different device from the server. Do not send local-only paths, Electron objects, unbounded filesystem data, or provider-native events to the renderer. Do not call Electron IPC directly from shared web behavior. Do not hardcode localhost, ports, or origins into a client bundle.
+The web client can load from `app.solus.sh` and run a session on a different host. Route requests through the session’s host API. Never hardcode localhost, ports, or origins in a client bundle. Resolve filesystem paths on the host and keep Electron IPC in the desktop bridge.
 
-Route server capability through the typed RPC layer. Keep transport-specific behavior at the transport or preload boundary.
+## Hit every surface
 
-## Hit every applicable surface
+Before calling a change done, say which surfaces it affects, what you verified, and what remains untested.
 
-The most common class of defect is a change that works on the path tested and is absent or stale elsewhere. Before calling product work done, walk this list and state which entries applied:
-
-- **Entry points.** A behavior reachable from the conversation may also be reachable from Settings, the command palette, a context menu, the project panel, and a keybinding.
-- **Clients.** Implement every UI change across mobile, desktop, and web. Desktop and web share the Svelte workspace UI; mobile is the native app in `apps/mobile/` and needs its own React Native implementation. Desktop uses Electron IPC and native capabilities; web and mobile connect remotely and cannot assume Electron APIs. Surface-specific interaction is acceptable; missing capability is not.
-- **Providers.** Claude and Codex each have an adapter and different lifecycle semantics. Provider-shaped features need an explicit decision for each backend, even when the decision is “unsupported.”
-- **Contracts.** Data crossing a process or network boundary is declared in `packages/contracts/src/rpc.ts` and shared types. Update the server handler, preload bridge, clients, and event topic together.
-- **Reverse states.** If you add a way in, add the way out and a way to see the current state. Pause needs resume; pin needs unpin; open needs close or restore.
-- **Connection modes.** Desktop-local, desktop-hosted, and standalone remote connections can differ in origin, filesystem access, auth, latency, and reconnect behavior.
-- **Persistence and refresh.** Durable state needs clear ownership, stale guards, and an update path. Reconnects and multiple mounted tabs must not show contradictory state.
-- **Docs.** User-visible behavior and architectural decisions belong in `docs/`; vocabulary and implementation decisions for substantial features belong in `docs/plans/`.
+- **Entry points.** Check the conversation, project panel, Settings, command palette, context menus, and keyboard shortcuts for other ways to trigger the same action.
+- **Desktop and web.** `apps/desktop` and `apps/client` share the Svelte workspace in `packages/workspace-ui`. Check both `app.solus.sh` and locally served web clients. Keep native shell behavior in Electron.
+- **Mobile.** Implement the same capability on iOS and Android in the React Native app. Follow [the mobile guide](apps/mobile/AGENTS.md) for screens in `apps/mobile/src` and stores in `apps/mobile/solus-core`. Put logic shared by all clients in `packages/client-core`.
+- **Providers.** Check Claude Code, Codex, and Antigravity against the [provider guide](docs/adding-a-provider.md). State any unsupported behavior for each affected adapter.
+- **Agents and automations.** Keep shared operations in the service that owns them so the UI, [agent tools](packages/server/src/execution/agents/tools/), and [automations](docs/automations.md) use the same rules.
+- **Contracts.** For RPC changes, update [methods and event topics](packages/contracts/src/rpc.ts), shared types, server handlers, the desktop preload bridge, and affected clients together.
+- **Connection modes.** Check local Electron IPC and WebSocket connections to desktop and standalone hosts over LAN, Tailscale, or a Solus Cloud tunnel. With multiple hosts connected, verify that actions reach the intended host.
+- **State and recovery.** Show the current state and the reverse action, such as pause and resume. Check that tabs and devices agree after a refresh, reconnect, or host switch.
+- **Languages.** Use `gt-react-native` for mobile copy. From `apps/mobile`, use `pnpm run i18n:generate` and `pnpm run i18n:translate` to update [translations](apps/mobile/src/i18n/translations/).
+- **Docs.** Update [user guides](docs/user/) for changed behavior, [plans](docs/plans/) for architectural decisions, and the [glossary](docs/internals/00_glossary.md) for new terms.
 
 ## Product and UX
 
@@ -363,7 +364,7 @@ Before reporting completion:
 - [ ] The UI change is implemented across mobile, desktop, and web, or an explicit
 
   platform exception was approved and documented.
-- [ ] Claude/Codex and local/remote applicability were decided.
+- [ ] Provider and connection coverage was checked against [Hit every surface](#hit-every-surface).
 - [ ] Loading, error, reverse, reconnect, and stale states were considered.
 - [ ] No large reactive object or transcript was rebuilt for a small update.
 - [ ] No live Solus data or unrelated process was modified.
