@@ -2062,6 +2062,7 @@ export interface AgentMetadata {
     terminalResume?: boolean
     audioInput?: true | string[]
     transport?: string
+    managedPermissionModes?: PermissionMode[]
   }
 }
 
