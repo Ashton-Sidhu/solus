@@ -16,6 +16,7 @@ import {
   type ReasoningEffort,
 } from '@solus/contracts/types'
 import type { PersonalSettings } from '@solus/contracts/settings'
+import { managedPermissionMode } from '@solus/contracts/managed-permission-modes'
 
 
 export const PERMISSION_MODE_TEXT = {
@@ -64,7 +65,8 @@ export function permissionModesFor(capabilities: AgentCapabilities): PermissionM
 
 
 export function supportedPermissionMode(mode: PermissionMode, capabilities: AgentCapabilities, defaultMode: PermissionMode): PermissionMode {
-  return permissionModesFor(capabilities).includes(mode) ? mode : defaultMode === 'plan' ? 'full-access' : defaultMode
+  const supported = permissionModesFor(capabilities).includes(mode) ? mode : defaultMode === 'plan' ? 'full-access' : defaultMode
+  return managedPermissionMode(supported, capabilities?.managedPermissionModes)
 }
 
 export function rememberedFastMode(provider: AgentId, modelId: string | null, defaults: RunDefaults | null, metadata?: Pick<AgentMetadata, 'modelProfiles'>): boolean {
