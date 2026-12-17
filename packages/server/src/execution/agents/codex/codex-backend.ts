@@ -20,6 +20,7 @@ import { reconcileCodexSubagentHistory } from './codex-subagent-history'
 import { CodexAppServerClient, CodexRpcError, getCodexAppServerClient } from './codex-agent'
 import { CodexProcessUpdate, type CodexReleaseUpdate } from './codex-process-update'
 import { readCodexSkipConfig } from './codex-cli-skip'
+import { codexAsyncCompaction } from './codex-background-compaction'
 import { watchCommandStops } from '../../../host/running-servers/command-stops'
 import { codexAudioInput } from './codex-audio'
 import { listCodexModels, unlistedCodexModelProfiles } from './codex-models'
@@ -732,11 +733,14 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
           projectInstructions: request.projectInstructions,
         }, tools, request.integrationInstructions),
       ].filter(Boolean).join('\n\n')
-      const cliSkipConfig = await readCodexSkipConfig(handle.client, handle.cwd, request)
+      const [cliSkipConfig, asyncCompaction] = await Promise.all([
+        readCodexSkipConfig(handle.client, handle.cwd, request),
+        codexAsyncCompaction(handle.client, handle.cwd, !!request.providerRuntime?.backgroundCompactionOff),
+      ])
       for (const name of handle.mcpRun?.disabled() ?? []) cliSkipConfig[`mcp_servers.${name}.enabled`] = false
       const config: NonNullable<CodexThreadStartParams['config']> = {
         ...THREAD_CONFIG,
-        'features.async_compaction': !request.providerRuntime?.backgroundCompactionOff,
+        'features.async_compaction': asyncCompaction,
         [`shell_environment_policy.set.${RUNNING_SERVER_SESSION_ENV}`]: handle.sessionId ?? '',
         [`shell_environment_policy.set.${RUNNING_SERVER_PROVIDER_ENV}`]: 'codex',
       }
