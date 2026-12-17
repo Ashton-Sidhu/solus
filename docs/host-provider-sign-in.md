@@ -15,8 +15,7 @@ Antigravity". That provider must be signed in on the new machine.
      **Sign in** card, "Sign in to Google Antigravity on Build Mac".
 3. You sign in. The account stays on the new machine, never on the device that
    you sign in from. This is also true for a cloud machine: Solus Cloud does not
-   keep the login and does not copy it to another machine
-   (`plans/provider-terms-compliance.md`).
+   keep the login and does not copy it to another machine.
 4. The new machine reports the sign-in. The session host closes the card on
    every client, and the agent continues the work. You do not type the request
    again.
@@ -62,8 +61,7 @@ Solus runs the machine's own `claude auth login`.
   machine's providers show "Connected until" the end date. When 10 days or
   less remain, they show **Sign in again**.
 - **Token.** "Paste a token" is only on a machine that you operate. A cloud
-  machine that Solus operates refuses a Claude token
-  (`plans/provider-terms-compliance.md`).
+  machine that Solus operates refuses a Claude token.
 
 The phone does not show the end date yet.
 

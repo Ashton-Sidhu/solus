@@ -47,7 +47,7 @@ person to each host and, with sync on, to each client.
   empty. When the count goes down, the items of each line that goes away move
   to the end of the new last line, so no item is lost or hidden.
 - Items: session title, status and time, project icon, project name, owner
-  (shared sessions only), host, branch, issues (docs/plans/session-issues.md),
+  (shared sessions only), host, branch, issues,
   pull request, started sessions, provider, and spacers. For a row with one session, Provider shows the current
   provider and up to two distinct earlier provider logos when the host has the
   session lineage. The session list supplies the provider before the conversation opens.

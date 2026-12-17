@@ -312,6 +312,6 @@ if (import.meta.main) {
       console.log(`  ${failure.path}:${failure.line} — ${failure.detail}`)
     }
   }
-  console.log('\nWidth is declared by containers: docs/plans/responsive-surfaces.md')
+  console.log('\nWidth is declared by containers: packages/workspace-ui/CLAUDE.md')
   process.exit(1)
 }

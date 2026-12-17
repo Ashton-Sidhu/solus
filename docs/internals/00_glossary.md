@@ -22,7 +22,7 @@ Use these terms in code, plans, and conversation. When reading T3 Code or older 
 
 ## Projects and folders
 
-A [project](../plans/projects.md) can include an API and a web app. If a session starts in the API and also uses the web app, the API is its **project folder** and the web app is a **session folder**.
+A project can include an API and a web app. If a session starts in the API and also uses the web app, the API is its **project folder** and the web app is a **session folder**.
 
 | Term | Meaning |
 | --- | --- |
@@ -72,7 +72,7 @@ Before 2026-12-09, Solus called a project a **codebase**. The stored names `code
 
 ## T3 Code terminology
 
-The [T3 Code glossary](https://github.com/pingdotgg/t3code/blob/main/docs/internals/00_glossary.md) uses some familiar words differently. Use the Solus terms above for new code, including [mobile code](../plans/mobile-native.md#3-vocabulary).
+The [T3 Code glossary](https://github.com/pingdotgg/t3code/blob/main/docs/internals/00_glossary.md) uses some familiar words differently. Use the Solus terms above for new code, including [mobile code](../../apps/mobile/AGENTS.md#rules).
 
 | T3 Code term | How to read it in Solus |
 | --- | --- |

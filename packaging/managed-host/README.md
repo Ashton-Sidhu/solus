@@ -1,6 +1,6 @@
 # Managed host
 
-A managed host (docs/plans/managed-hosts.md) is the same standalone Solus server a
+A managed host is the same standalone Solus server a
 personal host installs, on one Fly
 **Sprite** per organization. The Sprite's disk is persistent and backed by object
 storage; the release installed on it is replaceable. The server knows it is a managed
@@ -15,8 +15,7 @@ The control plane creates the Sprite with a public URL and writes two files into
   `solus-server-linux-x64.tar.gz` and `SHA256SUMS` for the pinned release,
   verifies the checksum, and installs the release read-only under
   `/opt/solus/releases/<version>`.
-- The link code of the machine, for the boot that joins it
-  (plans/034-one-cloud-machine-kind.md §3). The bootstrap puts it in
+- The link code of the machine, for the boot that joins it. The bootstrap puts it in
   `SOLUS_LINK_CODE`. The server enrolls with it before it listens, and removes
   it from its environment. The control plane's bootstrap and this release's
   `sprite-boot.sh` name the same variable: release the server, then deploy the
@@ -52,7 +51,7 @@ scheduled automation is due. It reports "busy" and the next due time to the cont
 plane (`PUT /v1/hosts/:id/activity`); the control plane's five-minute sweep starts the
 service, which wakes a paused Sprite, five to ten minutes before that time, and puts
 off a restart for a new release while the host is busy. The `solus` user must be able
-to open the socket; check this on a real Sprite (plan 004, stage 5, step 13).
+to open the socket; check this on a real Sprite.
 Stopping the host stops the service; starting it is the control plane starting the
 service again.
 

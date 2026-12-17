@@ -2,7 +2,7 @@
 
 This guide tells you how to add an agent provider to Solus. A provider is the runtime and adapter through which Solus runs an agent, such as Claude Code, Codex, or Antigravity.
 
-The guide comes from the work that added Antigravity (`docs/plans/antigravity-provider.md`). Use that plan and its code as the worked example. Every file that this guide names has an Antigravity entry that you can copy.
+Use the [Antigravity integration](../packages/server/src/execution/agents/acp/antigravity.ts) as a worked example.
 
 ## 1. Before you write code
 
@@ -12,7 +12,7 @@ Do these steps first. They decide most of the work.
    - If the agent speaks ACP (Agent Client Protocol, JSON-RPC over stdio), use the generic ACP backend (`execution/agents/acp/acp-backend.ts`). You write one small agent definition. This is the short path.
    - If the agent has its own protocol, write a backend that implements `AgentBackend` (`execution/agents/agent-backend.ts`). Use the Codex backend (an app server over JSON-RPC) or the Claude backend (an SDK) as the model. This is the long path.
 2. **Look for a reference implementation.** T3 Code (`pingdotgg/t3code`) supports many providers. A port of its rules saves time, because it shows the protocol facts that the documentation of the agent leaves out. T3 Code is MIT. Keep its notice in each file that ports its logic (see `acp/antigravity-auth.ts`).
-3. **Write a plan** in `docs/plans/<provider>-provider.md`. Lock the vocabulary and the decisions in it. Copy the sections of `docs/plans/antigravity-provider.md`.
+3. **Record the vocabulary and decisions** in the GitHub issue or project item for the provider. Keep temporary notes outside the worktree.
 4. **Make a decision for each capability** in the table in §2. "Unsupported" is a valid decision. An accidental gap is not.
 5. **Find out how the agent signs in, and where it keeps its files.** Seats (one sign-in for each person on a host) need a profile folder that the agent reads. An agent that keeps its sign-in in one OS keyring entry for all profiles needs a workaround (Antigravity: `SSH_CONNECTION`, see `antigravityEnvironment`).
 
@@ -139,7 +139,7 @@ Every client must show the provider. Desktop and web share the Svelte workspace 
 ## 8. Docs and tests
 
 - Write the user doc, `docs/<provider>.md`: setup, sign-in, what works in a session, and the limits. Copy `docs/antigravity.md`.
-- Keep the plan current: update it when a decision changes.
+- Update the issue or project item when a decision changes.
 - Test at the lowest layer:
   - Protocol rules: tool names, questions, the sign-in error, the steering rule.
   - The backend with a fake agent. Build the fake agent's messages from the real agent's output: record it with a small probe and a temporary profile, never the live one.
@@ -175,13 +175,13 @@ Before you call the provider done, state for each line whether it applies:
 - [ ] The provider id is in every list of §2 that applies, and in no new copy.
 - [ ] The backend runs a turn, stops, resumes, and keeps history after a restart.
 - [ ] Permissions follow the permission mode. Full access does not ask, also when the provider has a safety check of its own. For example, Claude Code asks before some `rm` commands in each mode. In Full access, `claude/removal-check.ts` approves the ones that only have an unclear path, and Solus still asks before an `rm` of the home folder, a system folder, or a folder of the session. A rule that the person wrote (`permissions.ask`) still asks. Questions show as question cards.
-- [ ] Project folders reach the provider on start and resume. The plan records any limits on access or attachment timing.
+- [ ] Project folders reach the provider on start and resume. The user guide explains any limits on access or attachment timing.
 - [ ] Install, setup, sign-in, sign-out, and seats work. A failed sign-in shows `/login`.
 - [ ] The model picker shows the models. Insights shows the turns, tokens, and cost.
-- [ ] Settings → Providers has the provider's tab, or the plan records why not.
+- [ ] Settings → Providers has the provider's tab, or the user guide explains why it is unavailable.
 - [ ] Plan mode gives a plan card, and a session continues after a switch, in another member's seat, and on another host.
-- [ ] Solus tools reach the agent, or the plan records why not.
+- [ ] Solus tools reach the agent, or the user guide explains why they are unavailable.
 - [ ] Desktop, web, and mobile show the provider's mark, label, and models.
 - [ ] Session search finds the provider's sessions.
-- [ ] The user doc and the plan are current.
+- [ ] The user guide is current.
 - [ ] Focused tests cover each rule, and the related tests pass.

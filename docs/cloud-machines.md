@@ -13,8 +13,6 @@ There are two ways to get one:
 
 Both use an organization enrollment code. To connect a personal computer, use direct pairing.
 
-The design and its rules are in `plans/034-one-cloud-machine-kind.md`.
-
 ## Before you start
 
 - Use a machine with new data. A Solus server that is registered already, or
@@ -151,8 +149,6 @@ An organization can give Claude Code to all members on its cloud machine:
   then accepts only an Admin Console login of those organizations. API keys
   still work. Remove the field to remove the file.
 
-The reasons are in `plans/provider-terms-compliance.md`.
-
 ## Status, updates, and removal
 
 - To rename a cloud machine, open its details in Solus and select **Rename in
@@ -169,8 +165,7 @@ The reasons are in `plans/provider-terms-compliance.md`.
 
 ## Agents can manage your hosts
 
-An agent can do these tasks for you in a conversation
-(`plans/035-cloud-machine-tools.md`, `plans/036-host-tools.md`). Each tool
+An agent can do these tasks for you in a conversation. Each tool
 applies only where its action is real. `solus_host_list` shows, for each host, the
 actions that apply to it.
 

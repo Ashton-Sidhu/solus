@@ -144,7 +144,7 @@ and the host parses the answer with it.
 
 There are no task record routes: GitHub and Jira own every task
 ([tasks](../tasks.md)), and the API stores only what Solus attaches to a task.
-`POST /v1/links` names a task by its task key. See [Plan 008](../../plans/008-workspace-http-api.md).
+`POST /v1/links` names a task by its task key.
 There is no GitHub PR proxy, automation API, SQL endpoint, aggregate query, or
 caller-supplied organization selector. The API has no activity routes: no client used them.
 
@@ -153,7 +153,7 @@ subject, such as a session, with its events. `GET /v1/me/notifications/{notifica
 has the events, and a `PATCH` sets `read` and `done`. A notification of a session or a
 work shows only when the caller can open the record and the credential has the read scope
 of it. The Solus clients read notifications with the RPC methods of the host
-([notifications](../plans/notifications.md)).
+([notifications](../notifications.md)).
 
 Covered record methods now use HTTP in the shared desktop/web/mobile connection
 client. Their previous RPC handlers and registry entries are removed. Agent work
@@ -180,11 +180,11 @@ and the host itself are refused with `401`. A record request costs one round tri
 
 Every record request over HTTP needs a bearer, including loopback requests. The
 bearer is the caller's own credential; there is no second credential to exchange it
-for (docs/plans/simplify-auth-and-sync.md §4.2). On the Solus API it is the access
+for. On the Solus API it is the access
 token for our servers (`aud` includes `urn:solus:api`), or a host's delegated token.
 On a host it is a paired device's session token, or an access token for that host.
 Local pairing works without a cloud connection. The configured issuer and JWKS
-verifier admit cloud and on-premises access tokens (plans/010-standard-oauth.md).
+verifier admit cloud and on-premises access tokens.
 
 A person's token lists the organizations they may work in. A request names one in
 the `Solus-Organization` header, and the API admits it only when the token lists it.
@@ -197,15 +197,14 @@ operations; the operation itself checks them, so an in-process agent tool and an
 HTTP caller cannot differ. Scopes do not replace resource ownership, sharing, or
 parent access checks.
 
-The query of each read decides what the caller sees (plans/038-access-in-the-query.md).
+The query of each read decides what the caller sees.
 A record that the caller cannot see answers `404`, as a record that does not exist.
 An owner or an admin of the organization sees all its records. A list and the record
 behind it use the same rule, so each item of a list opens. A share with custom
 permissions shows a session only when it holds `read.transcript`, and shows the
 patch of a turn only when it also holds `read.diffs`.
 
-An execution host does organization work with a **delegated token**
-(plans/010-standard-oauth.md): the first time a person's organization work reaches
+An execution host does organization work with a **delegated token**: the first time a person's organization work reaches
 the host, the host trades the access token the person's client presented there for
 its own tokens (OAuth token exchange, RFC 8693). The access token names the person
 (`sub`), the organization, and the host as the actor (`act.host_id`). The host keeps

@@ -1,8 +1,7 @@
 # Atlassian through the Atlassian CLI
 
 Solus connects an agent to Atlassian in two ways. This page is about the
-second one. The design and its decisions are in
-[plans/atlassian-cli-server.md](plans/atlassian-cli-server.md).
+second one.
 
 | Connection method | What it is | When to use it |
 | --- | --- | --- |

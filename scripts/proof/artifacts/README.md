@@ -10,9 +10,7 @@ offline behavior. Publication transfers their history to Artifacts.
 
 ## Prerequisites
 
-- Install workspace dependencies. The recorded run reused the primary checkout's
-  dependencies through a temporary `node_modules` link. Bun's workspace paths
-  resolved source files in this worktree.
+- Install workspace dependencies.
 - Bun, Node, Git, and npm are needed for the local proof.
 - Cloud tests need Workers Paid and an authenticated Wrangler with
   `artifacts:write`. Set `CLOUDFLARE_ACCOUNT_ID` explicitly. Credentials are read
@@ -91,10 +89,6 @@ daemon PID and stops only that process. The copied binary, bundle, askpass helpe
 directories on the VM must be removed after their reports are copied back.
 
 ## Interpretation
-
-`results/` contains the recorded evidence. See
-`docs/plans/cloudflare-artifacts-proof.md` for the outcome and remaining product
-checks.
 
 - Disk samples count allocated filesystem blocks. FUSE samples measure its
   backing state, not the apparent size of its mounted tree.

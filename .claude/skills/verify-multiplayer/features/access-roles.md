@@ -1,6 +1,6 @@
 # Access roles
 
-Every resource on a host follows one rule (`roleOf`, docs/plans/access-model.md §2.3). A member sees and changes their own automations; a host administrator sees and changes all of them. A notification is its recipient's alone. In Insights a member reads the turns they ran; an administrator reads every turn, and only an administrator runs SQL. A browser profile is its owner's alone, an administrator included. A browser page is used by its owner alone; a person who can read the conversation of the session that owns the page can watch it (`docs/browser.md`). A write to an issue of another host that waits for delivery is its owner's alone, an administrator included (`docs/issue-writes-between-hosts.md`). A guest reaches none of these.
+Every resource on a host follows one rule (`roleOf`). A member sees and changes their own automations; a host administrator sees and changes all of them. A notification is its recipient's alone. In Insights a member reads the turns they ran; an administrator reads every turn, and only an administrator runs SQL. A browser profile is its owner's alone, an administrator included. A browser page is used by its owner alone; a person who can read the conversation of the session that owns the page can watch it (`docs/browser.md`). A write to an issue of another host that waits for delivery is its owner's alone, an administrator included (`docs/issue-writes-between-hosts.md`). A guest reaches none of these.
 
 ## Sub-features
 
@@ -8,7 +8,7 @@ Every resource on a host follows one rule (`roleOf`, docs/plans/access-model.md 
 - `notification-personal` — a run's notification reaches its owner only; nobody else lists or marks it, an administrator included.
 - `insights-own-turns` — the turn page, its summary, and a trace hold the reader's own turns; an administrator reads all; `metricsRunSql` is an administrator's.
 - `guest-none` — a guest is refused every one of these reads.
-- `browser-profile-personal` — bob's browser profile is listed, renamed, cleared, made a default, and deleted by bob alone; dan and alice are answered as if it does not exist (docs/plans/member-isolation.md §6).
+- `browser-profile-personal` — bob's browser profile is listed, renamed, cleared, made a default, and deleted by bob alone; dan and alice are answered as if it does not exist.
 - `integration-personal` — an MCP server is its owner's alone (not driven by the Lab; see Gotchas).
 
 ## How to get to it (user POV)

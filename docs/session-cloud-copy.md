@@ -13,7 +13,7 @@ A personal host saves sessions to Solus Cloud only when its owner connects it to
 their account: its availability on its **Access** page is **Connected to my
 account**. A sign-in on a client does not connect a host. The default
 availability is **Reachable from my devices**, and no session data leaves the
-host in that state (`docs/plans/host-availability.md`).
+host in that state.
 
 ## Where the setting is
 
@@ -61,8 +61,6 @@ stores no conversation of your sessions". Do not say that nothing from a prompt
 reaches Solus Cloud.
 
 ## Limits of the cloud copy of a session repository
-
-The format is in `docs/plans/session-storage.md`.
 
 - A host sends only a repository whose first manifest is version 2. A session
   that began on an older release stays on its host. Another host gets it only
@@ -171,8 +169,7 @@ web (`cloudTranscripts.hasNoMachine`):
 
   The bar shows the first action of this list that applies. When the machine
   is known to this client but offline, its own action stays first, and the menu
-  of the bar has **Move to <machine>…**. Address sharing is in
-  `docs/plans/host-availability.md`, decisions 10 to 15.
+  of the bar has **Move to <machine>…**.
 - **The project panel** and its button are hidden, because no machine can
   answer for the folder or for Git.
 - When there is no copy, or its read fails, the page says this in plain text

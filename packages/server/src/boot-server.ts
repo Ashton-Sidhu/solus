@@ -1106,7 +1106,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onAppActivity((event) => events.broadcast('apps.activity', event)),
     onAppSignalOccurred((event) => events.broadcast('apps.signalOccurred', event)),
   )
-  // The vault (docs/plans/password-vault.md): the machine owner's credentials for agents and apps.
+  // The vault: the machine owner's credentials for agents and apps.
   const vaultOnePassword = new OnePasswordConnection()
   // The host's own reads, for "used by" and for the apps a changed item reloads (§7, §8.2).
   const appsOfHost = async () => (await apps.list({ principal: INTERNAL_PRINCIPAL, actor: actorFor(INTERNAL_PRINCIPAL) })).map((app) => ({ id: app.id, name: app.name }))

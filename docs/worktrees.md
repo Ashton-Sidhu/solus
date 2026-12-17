@@ -7,7 +7,7 @@ Solus makes two kinds of worktree for a session:
   working tree, so no project needs a `.gitignore` entry for it.
 - A **task folder** for a session of a project, in
   `<data dir>/solus-task-folders/<name>`. It has one worktree of each of its
-  repositories, all on one branch (`docs/plans/projects.md` §7).
+  repositories, all on one branch.
 
 ## See and delete them
 

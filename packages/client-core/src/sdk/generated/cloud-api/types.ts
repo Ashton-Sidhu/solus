@@ -688,7 +688,7 @@ export type PersonalSettings = {
     appId: string;
   }[];
   /**
-   * @description The projects in the project picker of the person, in order: shared project ids and the ids of the other projects (docs/plans/projects.md decision 8).
+   * @description The projects in the project picker of the person, in order: shared project ids and the ids of the other projects.
    */
   pinnedProjectIds?: string[];
   /**

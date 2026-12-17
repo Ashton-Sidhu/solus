@@ -17,7 +17,7 @@ import {
 } from '@solus/contracts/vault-items'
 
 /**
- * The vault of each host on desktop and web (docs/plans/password-vault.md §10):
+ * The vault of each host on desktop and web:
  * its items with names only, the key protection, and the 1Password state. A
  * `vault.changed` event loads a host's vault again. No value is kept here: a
  * reveal answers its caller and nothing else.

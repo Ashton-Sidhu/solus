@@ -225,7 +225,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
     host: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
     appId: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
   }).strict()).max(MAX_SIDEBAR_APPS).describe('The apps pinned in the places column of the sidebar on desktop and web, below the Solus places, in order. host: the installation id of the host that runs the app.'),
-  pinnedProjectIds: z.array(z.string().min(1).max(200)).max(PINNED_PROJECTS_MAX).describe('The projects in the project picker of the person, in order: shared project ids and the ids of the other projects (docs/plans/projects.md decision 8).'),
+  pinnedProjectIds: z.array(z.string().min(1).max(200)).max(PINNED_PROJECTS_MAX).describe('The projects in the project picker of the person, in order: shared project ids and the ids of the other projects.'),
   issueSources: z.array(issueSourceSchema).max(MAX_ISSUE_SOURCES).describe('Where the person reads issues from: GitHub repositories, GitHub Projects, Jira projects, Jira boards and Linear teams. Tasks belong to no Solus project (docs/tasks.md).'),
   prSavedViews: prSavedViewsSchema.describe('Named personal PR filters, synced across clients.'),
   issueSavedViews: issueSavedViewsSchema.describe('Named personal issue filters, synced across clients.'),

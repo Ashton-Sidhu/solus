@@ -1,5 +1,5 @@
 /**
- * Google Antigravity as an ACP agent (docs/plans/antigravity-provider.md).
+ * Google Antigravity as an ACP agent.
  *
  * The launch environment, the sign-in errors, the login arguments, and the
  * tool titles port T3 Code (`pingdotgg/t3code` commit b8ef0600,

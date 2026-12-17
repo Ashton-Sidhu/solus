@@ -9,7 +9,7 @@ the background row ("Running in the background") with a Stop button.
 
 `BackgroundTasks` in `packages/server/src/execution/sessions/background-work.ts`
 keeps the **task list** of each Solus session. It is on `SessionRuntime` as
-`backgroundTasks`. The plan is `docs/plans/background-tasks-owner.md`.
+`backgroundTasks`.
 
 - The list belongs to the Solus session, not to a run record. A run record can
   be replaced or deleted while a task runs, and the task stays in the list.

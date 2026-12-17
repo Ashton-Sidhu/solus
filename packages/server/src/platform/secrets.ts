@@ -92,7 +92,7 @@ export class FileSecretStore implements SecretStore {
 }
 
 /**
- * Secrets in the key store of the OS (docs/plans/password-vault.md §4.2). An
+ * Secrets in the key store of the OS. An
  * entry that a file still holds from before is read from there, and moves to
  * the key store on its next save.
  */

@@ -31,7 +31,7 @@ Open the webhook in **Settings → Webhooks**. **Addresses** lists the addresses
 
 A new webhook takes every address. While it takes every address, it also takes an address that a later version of Solus adds; after you remove one, it takes only the ones in its list. An agent chooses them with the `addresses` field of `manage_webhooks`.
 
-The webhook list follows the Settings host menu (**On {host}**, all servers by default; see [Settings host scope](plans/settings-scope.md)). The list and its **Reach** filter show the widest reach that a webhook has now: **Internet**, **Tailnet**, **Local network**, **This machine**, or **No URL**. The organization admin view shows the same reach.
+The webhook list follows the Settings host menu (**On {host}**, all servers by default; see [Settings host scope](internals/settings-scope.md)). The list and its **Reach** filter show the widest reach that a webhook has now: **Internet**, **Tailnet**, **Local network**, **This machine**, or **No URL**. The organization admin view shows the same reach.
 
 When the URL that you copied last stops working (the host lost the address, or you removed it), the webhook shows **The URL you copied changed**.
 

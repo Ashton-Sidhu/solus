@@ -650,7 +650,7 @@ export interface QuestionItem {
   secretUrl?: string
   /** A `request_secret` card only: the vault item the agent expects, such as "Stripe". The card selects it if it exists. */
   secretItem?: string
-  /** A `request_secret` card only: the card may offer the vault, because the session is the machine owner's (docs/plans/password-vault.md §6). */
+  /** A `request_secret` card only: the card may offer the vault, because the session is the machine owner's. */
   secretVault?: true
   /** A `request_secret` card only, with `secretDelivery: 'app'`: the app and the secret it declares. */
   secretApp?: { appId: string; appName: string; secret: string }

@@ -1,18 +1,5 @@
 # App windows and app shortcuts
 
-Status: built 2026-11-26 in the desktop app for macOS, Windows, and Linux.
-2026-11-27: the app's own icon, the refresh of a launcher by its icon key and
-on each deploy, the Trash for removed launchers, the shortcut link from the
-web client, the app window's menus and desktop capabilities (with system
-audio and the menu-bar page in a popover), and the clean-up of an app that
-any client deleted. §6 says what each client has. §7 says what is not built,
-what each operating system cannot do, and what was not exercised on a real
-machine.
-
-The reference is Executor (`UsefulSoftwareCo/executor`, read at `c5693792` on
-2026-11-25), which installs an app with a UI as a desktop app. §8 says what
-Solus takes from it and what it does not.
-
 ## 1. Vocabulary
 
 - **app window** — a desktop window that shows one app and no workspace.
@@ -31,8 +18,7 @@ Solus takes from it and what it does not.
   beside `index.html`). The desktop app shows it in the **popover**, a small
   window under the app's menu-bar item (§5.1).
 
-Solus does not say "install" for this. The apps plan keeps that word for a
-copy of an app on another host.
+Solus uses "install" for a copy of an app on another host.
 
 ## 2. The app window
 
@@ -246,7 +232,7 @@ computer, and sets each permission to Ask, Allow, or Don't allow.
 ### 5.1 Desktop capabilities
 
 An app in its app window can use native capabilities, each one behind a
-permission that the person answers once (`docs/plans/app-desktop-capabilities.md`):
+permission that the person answers once:
 
 | Permission | What the app gets |
 |---|---|
@@ -273,8 +259,7 @@ App authors use `desktop` from `@solus/app`
 **The menu-bar page.** The bundler builds `menubar.html` with its entry
 `src/menubar.tsx` into the build as `menubar.html`. Its meta
 `<meta name="solus:menubar" content="width=320, height=240">` sets the size of
-the popover (200–640 by 120–720; 320 × 400 without it), as Executor's
-`ui/menubar.html` does. `appUi({ appId, page: 'menubar' })` reads it, and the
+the popover (200–640 by 120–720; 320 × 400 without it). `appUi({ appId, page: 'menubar' })` reads it, and the
 main page's `AppUi.menuBarPage` gives its size, so the app window tells the
 main process with no second read. A click on the item shows the popover
 under it, centred, below an item at the top of the display and above one at
@@ -395,10 +380,7 @@ cannot write a launcher, so it hands the app to the desktop app with a link.
 A phone browser shows the same dialog with one sentence in place of the link,
 because there is no Solus for desktop on a phone (no phone layout).
 
-Mobile (the native app in `apps/mobile/`) has no command. Decision of
-2026-11-27: the mobile app has no app surface at all, so there is no menu to
-put it in, and a shortcut is a file of a desktop computer. When the mobile app
-gets an app surface, it shows no shortcut command; the reason is the same.
+The native mobile app has no shortcut command. A shortcut is a file on a desktop computer.
 
 The desktop capabilities are the same exception. A menu-bar item, a global
 shortcut, a login item, and a badge belong to a desktop operating system and
@@ -407,9 +389,7 @@ desktop app, the frame says `solusApp.desktop === false`: `desktop.available`
 is false, `permission` resolves `unavailable`, and every other call fails with
 `DesktopUnavailable`. An app checks `available` and works without them.
 
-## 7. Not built, and not exercised
-
-Not built:
+## 7. Platform limits
 
 - A second window of an app (`desktop.window.open`).
 - The web `Notification` and `navigator.clipboard.readText` APIs in an app's
@@ -433,8 +413,7 @@ Not built:
   the workspace window, which preloads the workspace's code files. The app
   window does not run them.
 
-What an operating system cannot do, and what Solus does in its place
-(`docs/plans/app-desktop-capabilities.md` §6):
+What an operating system cannot do, and what Solus does in its place:
 
 - **Text beside a tray icon** (Windows, Linux): Electron's `tray.setTitle` is
   macOS only. The title is the tooltip and the first line of the tray menu.
@@ -449,61 +428,9 @@ What an operating system cannot do, and what Solus does in its place
   with the LauncherEntry D-Bus API (Ubuntu Dock, KDE Plasma, Plank).
 - **System audio** before macOS 13: ScreenCaptureKit has no audio there; the
   permission is `unavailable`.
-- **The Trash** (Linux): a removed desktop entry is deleted (§4). Not exercised on a real machine: the Windows shortcut, the Linux desktop
-entry, the two Electron parts (the app window itself and the delivery of an
-app link to Solus), the drawing of an `icon.svg` to the launcher's PNG in a
-renderer (its source, the key, and the refresh are tested; the canvas is
-not), and `shell.trashItem` itself (the tests use a Trash that moves the
-file, and one that refuses it). The tests pin their rules with no operating system. The shortcut link was not opened from a real browser on any system: the
-registration of the scheme on Windows and Linux, the browser's question
-before it opens Solus, the web dialog, the offer in the app window, and the
-Add host and account steps were not run. The tests pin the link, its
-parser, the queue of waiting links, the window's request, the host states,
-the check of the address, and the Linux handler entry. None of the desktop capabilities was exercised on a real machine: the menus,
-the tray item, the permission dialog, global shortcuts, keep on top, the
-login item on each operating system, the badge, the clipboard, and `getUserMedia` from the app frame (which needs the frame's
-`allow="microphone *; camera *"` and the session's permission handler). Not run either: the popover window and its place under a real
-tray icon, the right click on macOS, the tray icon drawn from the app's icon,
-a capture of system audio on any system (the display-media handler, macOS
-Screen & System Audio Recording, Windows loopback, the PulseAudio loopback
-flag on Linux with PulseAudio or PipeWire), `wasOpenedAtLogin` at a real
-login on macOS, the Windows privacy switch for a device, and the follower
-against a real delete from another client. Their rules are tested. On macOS the launcher was made and checked with `plutil`, `iconutil`, and a
-launch of a copy whose program only wrote a file.
+- **The Trash** (Linux): a removed desktop entry is deleted (§4).
 
-## 8. What Executor does
-
-| Executor | Solus |
-|---|---|
-| A launcher that opens `executor://app/<server>/<app>`; on macOS a compiled program in a generated bundle. | Taken, with a shell script as the program: Solus has no build step for a native one, and macOS runs a script the same way. |
-| A window on the app's own origin, with the dashboard's session cookie. | Not needed. The window is a Solus client: it has the host connection of the desktop app. |
-| A bridge of native capabilities with nine permissions, a native prompt, and grants kept by app. | Taken, with eight of them: an app notifies with a signal. The bridge is `@desktop/` calls on `window.solusApp`, because the app frame has no origin and no preload. |
-| Notifications and clipboard through the web APIs, which its preload wraps. | A signal notifies through the Inbox, on each device, also when the app is closed. `desktop.clipboard.readText` reads the clipboard: no preload reaches the frame. |
-| A menu-bar item for an app with a `ui/menubar.html` popover: asked for when the app opens, a click toggles the popover, a right click shows the menu on macOS, blur hides it. | Taken, as `menubar.html` beside `index.html` with `<meta name="solus:menubar">`. An app with no such page still gets an item when it sets a title. Linux has a menu item for the popover. |
-| `desktop.audio.system()` on Windows and macOS 13 and later: the grant, the macOS screen access (else `SystemAudioBlocked`), then `getDisplayMedia` answered with `audio: 'loopback'`. | Taken. Linux too, with Chromium's PulseAudio loopback. |
-| A start at login seen by `--executor-login`, and on macOS by `wasOpenedAtLogin`. | Taken, with `--solus-login`; on macOS only while Solus turned the login item on for the apps, so a login item the person made shows the workspace. |
-| A menu of each app window, and a tray menu. | Taken. |
-| No launcher on Linux. | A desktop entry. |
-| Installed apps on this device only, keyed by server and app. | Taken (§3). |
-| `ui/icon.svg`, at most 64 KiB, checked at deploy: one SVG root, no `script` or `foreignObject`, no `on*` attribute, `href` only to `#id`, no DOCTYPE or processing instruction. | Taken as `icon.svg` beside `app.ts`, since a Solus app has its UI in `src/`. Checked at the save too, so an agent learns at once. Solus also refuses `image`, HTML, an animation of a link, and a `url()` outside the icon, and requires a `viewBox` so the icon scales. |
-| The icon served at a route of the app's origin, read by the desktop app over HTTP. | An RPC (`appIcon`) with the hash in the app's summary: a Solus client has no app origin, and the hash lets each client read an icon once. |
-| The icon drawn in a hidden, sandboxed window at each size, with the monogram when it fails. | Drawn once at 1024 pixels in the renderer, which already reads the icon, and made into each size by the main process, as the tile was. |
-| `refresh` on each open: an icon key (`svg:<hash>` or `monogram:<name>`) and `launcherOutdated` (a launcher whose program is an old script) write the launcher again. | Taken. The key of the tile has the letter and the hue, because a Solus tile has a colour the owner picks. The outdated check is a format number in the record, since all of Solus's launchers are text files that it writes. |
-| The dashboard shows the icon in an `<img>`, with the next source on an error. | Taken: `AppTile` shows the icon and the monogram on an error. |
-| An uninstall moves the macOS launcher to the Trash and deletes the Windows shortcut; a failure is a warning. | Taken for macOS, and Windows uses the Recycle Bin too. A launcher that the Trash refuses stays (Executor logs and goes on as well). Linux deletes (§4). |
-| **Installing…** and **Uninstalling…** on the buttons, the failure text beside them, and **Check again** when the desktop's answer could not be read. | Taken (§5): the labels of the menu command and a toast with **Try again**; **Check again** in Settings. |
-| App pages for **signed-out**, **gone** (with **Uninstall**), and **offline** (with **Retry**). | Taken as the states of §2: unavailable, no longer available (both with **Remove app shortcut**), and not connected (with **Try again**). |
-| **Sign out** keeps installed apps; **Remove from this computer…** of an account uninstalls its apps, in one confirmed step. | Sign out is taken. A Solus host is not an account: removing it offers to remove its shortcuts after it is gone, and does not remove them unasked, because a host that is paired again opens them again. |
-| **Install as app** on the web dashboard: a dialog with **Open in Executor**, **Nothing opened? Update Executor**, the download buttons, and one sentence on a phone or a tablet (also an iPad that asks for desktop sites). | Taken, as **Add app shortcut** (§5). "Download Solus" in place of "Update", because the person may not have Solus for desktop. Linux has a download too. |
-| `executor://install?server=<origin>&app=…&org=…&name=…&team=…`, read strictly: an unknown or a repeated parameter, or an id of another shape, refuses it. `name` and `team` only label the prompt. | Taken, as the shortcut link. The host is in the path by host id, as in the app link, because a Solus client names hosts by it. The `address` is optional: a page can reach its host only through the account. Solus has no team on a host, so `account` (the subject) takes the place of `org`, and only to tell "signed out" and "another account" from "not added". |
-| `server` must be `https:`, or `http:` on a loopback address. | Not taken. Solus pairs hosts on a local network over `http:` and proves the host's identity key at the pairing. The address only fills the Add host dialog, which asks for the pairing code. |
-| The desktop reads `/.well-known/executor` at `server` with no cookies before it acts. | Taken, as a read of `/health`: the window offers to add the host only when the address answers with the link's host id. |
-| One link at a time; a link that already waits is ignored, and at most four wait. | Taken for the links that wait for the app to be ready. After that, a link opens a window, and one app has one window. |
-| A native **Install** dialog in the main process before the install. | Taken as a question in the app window, above the app frame, with the name that the host gives. The main process of Solus does not read hosts: the window does. The app frame is sandboxed and cannot press it. |
-| Prompts to sign in, to sign in to another team, or to sign in again. | Taken as the states of the app window (§5): another account, signed out, not added. They open the account settings; the person signs in there. |
-| The scheme is registered with `setAsDefaultProtocolClient` on macOS and Windows, in a packaged app only. | Taken. Linux too, with a hidden desktop entry, because Solus has launchers on Linux. |
-
-## 9. Where the code is
+## 8. Where the code is
 
 - `packages/contracts/src/app-shortcuts.ts` — the app link, the address of
   an app window's page, and the icon key; `app-shortcut-links.ts` — the

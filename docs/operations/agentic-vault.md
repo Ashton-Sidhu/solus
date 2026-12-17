@@ -41,8 +41,8 @@ Saved item names, fields and values go into the encrypted profile. There is no a
 
 A profile change invalidates the list without requesting a deployment. Bound apps read current values without the old in-memory cache. Local owner saves still send the existing item-specific change event. Review app bindings before enabling sync. The legacy request and deployment flows can still hand raw values to approved consumers.
 
-## Verification and gaps
+## Test host limits
 
-The Node adapter was exercised against a disposable daemon, test key storage and a temporary Solus database. Bun's HTTPS client failed the owner socket check. Use Node for the host. The normal Solus RPC handlers remain in place for desktop, web and mobile. New client screens for pairing, approvals, conflict resolution and status are pending. The old always-allow control can still be visible and the server rejects enabling it.
+Use Node for the host. Bun’s HTTPS client fails the owner socket check. Manage pairing, approvals, conflicts and status with the CLI. The host rejects the always-allow option even if the client still shows it.
 
-Bundling, signing, automatic daemon startup, OS-level agent isolation, managed Cloud enrollment and an independent protocol review remain open. No production vault should be switched yet.
+Keep production vaults on their existing storage. This preview requires a separately started daemon and lacks OS-level agent isolation.
