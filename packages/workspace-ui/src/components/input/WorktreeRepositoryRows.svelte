@@ -58,10 +58,5 @@
         {/if}
       </Command.Item>
     {/each}
-    {#if choice.note}
-      <p class="text-pretty px-2.5 pb-1 text-xs leading-snug text-(--solus-text-tertiary)">
-        {choice.note}
-      </p>
-    {/if}
   </Command.Group>
 {/if}

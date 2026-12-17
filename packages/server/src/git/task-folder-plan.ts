@@ -1,5 +1,4 @@
 import path from 'node:path'
-import { fitsWorktreeDefault } from '@solus/client-core/projects'
 import type { ProjectMemberFolder } from '@solus/contracts/projects'
 import { hostPathKey, isWindowsHostPath, sameHostPath } from '@solus/contracts/host-path'
 
@@ -60,8 +59,7 @@ export function planTaskFolder(input: TaskFolderPlanInput): TaskFolderPlan | nul
 
   let chosen: ProjectMemberFolder[]
   if (input.repositories === null) {
-    const all = input.members.filter((member) => isOther(member) && canHaveWorktree(member) && sharesFolder(member))
-    chosen = fitsWorktreeDefault(all.length, workingMemberIsRepository) ? all : []
+    chosen = input.members.filter((member) => isOther(member) && canHaveWorktree(member) && sharesFolder(member))
   } else {
     chosen = input.repositories.map((named) => {
       const member = input.members.find((each) => sameHostPath(each.path, named))
