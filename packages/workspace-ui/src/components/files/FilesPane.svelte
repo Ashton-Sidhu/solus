@@ -793,11 +793,13 @@
       </div>
     {/if}
     <div role="group" aria-label="File actions" class={PAGE_PILL_GROUP}>
-      {#if canWriteFiles && !isLinkedPath(newEntryDirectory)}
-        {@render treeAction("New file", () => void startCreate(newEntryDirectory, "file"), newFileIcon)}
-        {@render treeAction("New folder", () => void startCreate(newEntryDirectory, "folder"), newFolderIcon)}
+      {#if !treeCollapsed}
+        {#if canWriteFiles && !isLinkedPath(newEntryDirectory)}
+          {@render treeAction("New file", () => void startCreate(newEntryDirectory, "file"), newFileIcon)}
+          {@render treeAction("New folder", () => void startCreate(newEntryDirectory, "folder"), newFolderIcon)}
+        {/if}
+        {@render treeAction("Refresh files", () => void loadFiles(), refreshIcon)}
       {/if}
-      {@render treeAction("Refresh files", () => void loadFiles(), refreshIcon)}
       {@render treeAction(treeCollapsed ? "Show file tree" : "Hide file tree", toggleTree, fileTreeIcon, treeHint, !treeCollapsed)}
     </div>
   </div>
