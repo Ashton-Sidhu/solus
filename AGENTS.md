@@ -69,31 +69,9 @@ Channel both “measure twice, cut once” and YAGNI:
 
 Most Solus development happens from inside Solus. Be careful with processes, local data, active sessions, worktrees, and dev servers: the instance you damage may be the one the developer is using to direct you.
 
-## A small glossary
+## Glossary
 
-Use these terms consistently in code, plans, and conversation:
-
-- **you** — the agent reading this file and changing Solus.
-- **we, us, and maintainers** — the people building Solus and talking to you now.
-- **user** — the person using Solus to direct coding agents.
-- **agent** — a coding agent running inside Solus, currently Claude Code or Codex.
-- **provider** or **agent backend** — the runtime and adapter through which Solus runs an agent.
-- **client** — the mobile, desktop, or web UI.
-- **host** — the machine and Solus server a client connects to.
-- **project** — a named set of one or more folders, with the setup that its sessions share (`Project` in `contracts/src/projects.ts`). It names its Git folders by their repository, not by a path. Each host keeps a copy of the record and its own checkouts (`docs/plans/projects.md`). Until 2026-12-09 the code called it a codebase; the saved names `codebases`, `codebase_id`, `codebaseNaming`, and `codebase_formed` stay.
-- **folder** — one directory or one repository on a host, in the host's folder list (`FolderEntry`, `listFolders`). In `apps/mobile/`, T3's `project` and `projectId` mean a folder; the id of a Solus project beside them is `solusProjectId`.
-- **project folder** — the member that a session works in: the root of the repository of its working directory, else the working directory (for a session in a container, the container folder). For a session in a worktree, the original folder.
-- **session** — the durable provider conversation and work history for a project.
-- **tab** — the mounted UI state through which a user interacts with a session.
-- **turn** — one user-to-agent cycle and its emitted events.
-- **worktree** — a git worktree used to isolate a branch and agent work.
-- **shared project** — a project of an organization in Solus Cloud, named by its repositories, not by paths. Each host links its project record to it with `details.sharedProjectId`.
-- **container** — a folder that is not a repository and that holds two or more repositories. A project can have a container as its one folder. The container itself is in no folder list.
-- **session folder** — a folder that one session works in besides its working directory: a member folder of its project on its host (for a container, each repository that the host finds inside it), or an attached folder.
-- **task folder** — the folder that a worktree session of more than one repository works in: one directory with a worktree of each chosen repository at the same relative places as the originals.
-- **work** — a durable document, slide deck, or artifact managed by Folio.
-- **pane** — a content region in the workspace; use the canonical pane/slot terminology from the pane model rather than inventing “viewer,” “split,” or “secondary” synonyms.
-- **workspace** — the focused interface where the user directs agent work.
+Use the [Solus glossary](docs/internals/00_glossary.md) in code, plans, and conversation. It also maps T3 Code terms to their Solus equivalents.
 
 ## Rules — non-negotiable
 
