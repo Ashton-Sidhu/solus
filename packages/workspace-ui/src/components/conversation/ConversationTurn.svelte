@@ -6,7 +6,7 @@
   import type { ReplySegment } from "@solus/client-core/reply-pull-requests";
   import { getClientShellContext, getSettingsContext, getWorkspaceContext, hosts } from "../../contexts";
   import { runningServers } from "../../contexts/running-servers/running-servers.store.svelte";
-  import { backgroundWorkIsServers } from "@solus/client-core/background-work";
+  import { backgroundWorkIsServers, watchedPullRequests } from "@solus/client-core/background-work";
   import { backgroundServersOf, NO_BACKGROUND_SERVERS } from "./lib/background-servers";
   import { isSectionShown } from "../project-panel/lib/panel-items";
   import { sessionArtifactsStore } from "../../contexts/sessions/session-artifacts.store.svelte";
@@ -83,6 +83,11 @@
   const resourceWatches = $derived(
     index === total - 1 ? shownBackgroundRecords(RESOURCE_WATCHES, mcpStore.watches.recordsOf(ownSessionId), turn.startedAt) : [],
   );
+  const watchedPulls = $derived.by(() => {
+    if (index !== total - 1 || turn.live) return [];
+    const artifacts = sessionArtifactsStore.artifactsFor(ownSessionId)?.own ?? [];
+    return watchedPullRequests(artifacts.flatMap((artifact) => (artifact.kind === "pull-request" ? [artifact.link] : [])));
+  });
   const hasAction = $derived(index === total - 1 && ownSession?.backgroundTasks?.some((task) => task.needsUserAction));
   const backgroundWorkIsMcpTasks = $derived(!ownSession?.backgroundTasks?.length && mcpTasks.some(MCP_TASKS.isLive) && describeBackgroundWait(turn.body) === null);
   const backgroundServerStore = $derived(
@@ -229,10 +234,13 @@
   />
 {/if}
 {@const showOrdinary = hasBackgroundWork && isLastTurn && !live && !backgroundWorkIsMcpTasks && !hidesBackgroundRow}
-{#if showOrdinary || hasAction}
+{#if showOrdinary || hasAction || watchedPulls.length}
   <BackgroundWorkRow
+    {tabId}
     {...backgroundRows(turn.body, ownSession?.backgroundTasks, showOrdinary)}
+    pullRequests={watchedPulls}
     serverAddresses={backgroundServers.addresses}
+    onOpenSubagent={ownSessionId ? (call) => session.openSubagent({ sessionId: ownSessionId, serverId: ownServerId }, call) : undefined}
     onShowServers={shell.hasProjectPanel && isSectionShown(settings.projectPanelHiddenItems, "servers") ? () => session.revealRunningServers(tabId) : undefined}
     onStop={onStopBackgroundWork}
   />

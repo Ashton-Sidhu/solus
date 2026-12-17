@@ -158,3 +158,12 @@ pull request can still appear in other sessions that use the checkout.
 
 To show it in the session again, use the link action in the Git menu or link
 the pull request by URL. You can still find and review it in **Pull requests**.
+
+## See what a session watches
+
+When a session watches a pull request, the status line at the end of the
+conversation shows it, with the subagents and background commands that still
+run. On desktop and web, click the line to expand the list below it: open a
+pull request or a subagent there, or stop watching a pull request. On mobile,
+tap the line to open the background work sheet. Tap a pull request to open it,
+or touch and hold it to stop watching.
