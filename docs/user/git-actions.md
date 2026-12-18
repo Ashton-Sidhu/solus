@@ -26,4 +26,4 @@ The host must run a version of Solus that can cancel a push. With an older host,
 
 For sessions with several repositories, select the one you want before running a Git action. If you cannot see the repositories, open **Settings → Appearance → Project panel → Git** and turn on **Repositories**.
 
-A second worktree of an existing repository does not appear automatically. Attach it as a folder to work there. If the agent changed a different repository, **Not attached** identifies it.
+A second worktree of an existing repository does not appear automatically. Attach it as a folder to work there. If the agent changes files in another repository, it can appear in the Git list without being attached to the session.
