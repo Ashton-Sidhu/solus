@@ -256,7 +256,6 @@ export function useSessionListView(input: SessionListViewInput) {
           <ThreadListV2ShelfHeader
             kind="working"
             count={item.count}
-            prCount={item.prCount}
             hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
@@ -269,7 +268,6 @@ export function useSessionListView(input: SessionListViewInput) {
           <ThreadListV2ShelfHeader
             kind="snoozed"
             count={item.count}
-            prCount={item.prCount}
             hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
@@ -282,7 +280,6 @@ export function useSessionListView(input: SessionListViewInput) {
           <ThreadListV2ShelfHeader
             kind="settled"
             count={item.count}
-            prCount={item.prCount}
             hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}

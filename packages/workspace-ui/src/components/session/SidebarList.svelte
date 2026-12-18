@@ -268,7 +268,6 @@
               section={header.section}
               count={header.count}
               hiddenStatus={header.isOpen || header.section === "working" ? null : hiddenGroupStatus(header.members, (row) => sidebar.nestedSessionsFor(row), shelfRows[0]?.kind === "session" ? shelfRows[0].session.id : null)}
-              prCount={sidebar.prSessionCount(header.members)}
               isOpen={header.isOpen}
               canToggle={header.canToggle}
               onToggle={header.section === "completed" ? toggleCompletedShelf : () => onToggleSection(header.section)}

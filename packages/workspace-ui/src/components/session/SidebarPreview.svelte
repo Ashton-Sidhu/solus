@@ -125,12 +125,12 @@
     </div>
     <div class="min-h-3 flex-1"></div>
     <div class="flex flex-col gap-[0.1875rem] px-2">
-      <SidebarSectionHeader section="working" count={working.length} prCount={working.filter((item) => item.prChip).length} isOpen canToggle onToggle={noop} />
+      <SidebarSectionHeader section="working" count={working.length} isOpen canToggle onToggle={noop} />
       {#each working as preview (preview.task.id)}
         {@render row(preview.task, preview)}
       {/each}
-      <SidebarSectionHeader section="snoozed" count={4} prCount={1} isOpen={false} canToggle onToggle={noop} />
-      <SidebarSectionHeader section="completed" count={64} prCount={12} isOpen={false} canToggle onToggle={noop} />
+      <SidebarSectionHeader section="snoozed" count={4} isOpen={false} canToggle onToggle={noop} />
+      <SidebarSectionHeader section="completed" count={64} isOpen={false} canToggle onToggle={noop} />
     </div>
   </div>
 </div>

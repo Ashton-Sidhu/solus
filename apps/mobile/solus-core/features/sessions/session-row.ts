@@ -36,7 +36,6 @@ export interface SessionPlacement {
   readonly pinnedAt: number | null
   readonly settledAt: number | null
   readonly snoozedUntil: number | null
-  readonly hasPullRequest: boolean
   readonly hasRaisedHand: boolean
   readonly groupStatus: SessionGroupStatus | null
   readonly isWorking: boolean
@@ -115,7 +114,7 @@ const INPUT_FIELDS = [
 ] as const satisfies readonly (keyof RowInputs)[]
 
 const PLACEMENT_FIELDS = [
-  'folderPath', 'isListed', 'archivedAt', 'pinnedAt', 'settledAt', 'snoozedUntil', 'hasPullRequest', 'hasRaisedHand', 'groupStatus', 'isWorking',
+  'folderPath', 'isListed', 'archivedAt', 'pinnedAt', 'settledAt', 'snoozedUntil', 'hasRaisedHand', 'groupStatus', 'isWorking',
   'pinOrderKey', 'activeOrderKey', 'createdAt', 'completedAt', 'lastActivityAt',
 ] as const satisfies readonly (keyof SessionPlacement)[]
 
@@ -188,7 +187,6 @@ function placementOf(inputs: RowInputs, status: SessionListStatus, completedAt: 
     pinnedAt: inputs.pinnedAt,
     settledAt: view?.settledAt ?? state?.settledAt ?? null,
     snoozedUntil: view?.snoozedUntil ?? null,
-    hasPullRequest: (inputs.links ?? NO_LINKS).some(isShownPullRequest),
     hasRaisedHand: overridesSnooze(status, inputs.view),
     groupStatus: groupStatusOf(inputs, status),
     isWorking: status === 'working' || status === 'waiting',
