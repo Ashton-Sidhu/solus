@@ -11,7 +11,7 @@ const log = createLogger('SessionRuntime', 'session-command-cleanup.ts')
 export function watchSessionCommandCleanup(rt: SessionRuntime): () => void {
   // A personal list change can only retire that person's commands. Shared settlement
   // and deletion apply to the whole session. Never carry a request into a new turn.
-  const pending = new WeakMap<Turn, Set<string | null>>()
+  const pending = new WeakMap<Turn, Map<string | null, number | null>>()
   const deletedTurns = new WeakSet<Turn>()
 
   function release(sessionId: string, personKey: string | null, deleted = false): void {
@@ -24,13 +24,13 @@ export function watchSessionCommandCleanup(rt: SessionRuntime): () => void {
     for (const backend of rt.backends.values()) backend.releaseIdleCommands?.(sessionId, personKey)
   }
 
-  function request(sessionId: string, personKey: string | null): void {
+  function request(sessionId: string, personKey: string | null, expiresAt: number | null = null): void {
     const turn = rt.turns.current(sessionId)
     if (!turn || (!rt.statuses.isSessionBusy(sessionId) && rt.statuses.liveSessionStatus(sessionId) !== 'background')) {
       return release(sessionId, personKey)
     }
-    const owners = pending.get(turn) ?? new Set<string | null>()
-    owners.add(personKey)
+    const owners = pending.get(turn) ?? new Map<string | null, number | null>()
+    owners.set(personKey, expiresAt)
     pending.set(turn, owners)
   }
 
@@ -48,13 +48,24 @@ export function watchSessionCommandCleanup(rt: SessionRuntime): () => void {
     const owners = pending.get(turn)
     if (!owners) return
     pending.delete(turn)
-    if (owners.has(null)) release(sessionId, null)
-    else for (const owner of owners) release(sessionId, owner)
+    if (owners.has(null)) return release(sessionId, null)
+    for (const [owner, expiresAt] of owners) {
+      if (expiresAt === null || expiresAt > Date.now()) release(sessionId, owner)
+    }
   }
 
   const offView = onSessionViewChanged(({ sessionId, personKey, view }, action) => {
-    if (action === 'complete' || action === 'archive') request(sessionId, personKey)
-    else if (view.settledAt === null && view.archivedAt === null) cancel(sessionId, personKey)
+    const snoozed = view.snoozedUntil !== null && view.snoozedUntil > Date.now()
+    const closed = view.settledAt !== null || view.archivedAt !== null
+    if (!closed && !snoozed) return cancel(sessionId, personKey)
+    const expiresAt = closed ? null : view.snoozedUntil
+    if (action === 'complete' || action === 'archive' || (action === 'snooze' && snoozed)) {
+      request(sessionId, personKey, expiresAt)
+    } else {
+      const turn = rt.turns.current(sessionId)
+      const owners = turn && pending.get(turn)
+      if (owners?.has(personKey)) owners.set(personKey, expiresAt)
+    }
   })
   const offState = onSessionStateChanged((sessionId, state, justSettled) => {
     if (justSettled) request(sessionId, null)

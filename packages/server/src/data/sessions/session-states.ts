@@ -297,7 +297,7 @@ export class SessionViewer {
   }
 
   async settle(at = Date.now()): Promise<boolean> {
-    return this.write(sql`settled_at = ${at}`, sql`settled_at IS NULL`, { settled_at: at })
+    return this.write(sql`settled_at = ${at}`, sql`settled_at IS NULL`, { settled_at: at }, 'complete')
   }
 
   async unsettle(): Promise<boolean> {
@@ -305,7 +305,7 @@ export class SessionViewer {
   }
 
   async archive(at = Date.now()): Promise<boolean> {
-    return this.write(sql`archived_at = ${at}, pinned_at = NULL`, sql`archived_at IS NULL`, { archived_at: at })
+    return this.write(sql`archived_at = ${at}, pinned_at = NULL`, sql`archived_at IS NULL`, { archived_at: at }, 'archive')
   }
 
   async unarchive(): Promise<boolean> {
@@ -314,7 +314,7 @@ export class SessionViewer {
 
   async snooze(until: number | null, note = ''): Promise<void> {
     const snoozeNote = until === null ? null : note.trim() || null
-    await this.write(sql`snoozed_until = ${until}, snooze_note = ${snoozeNote}`, undefined, { snoozed_until: until, snooze_note: snoozeNote })
+    await this.write(sql`snoozed_until = ${until}, snooze_note = ${snoozeNote}`, undefined, { snoozed_until: until, snooze_note: snoozeNote }, 'snooze')
   }
 
   async returnToList(): Promise<void> {
@@ -331,7 +331,11 @@ export class SessionViewer {
     else await this.write(sql`pin_order_key = ${key}`, undefined, { pin_order_key: key })
   }
 
-  private async write(set: SQL, when: SQL | undefined, insert?: { active_order_key?: string; pin_order_key?: string; settled_at?: number | null; archived_at?: number | null; snoozed_until?: number | null; snooze_note?: string | null }): Promise<boolean> {
+  private async write(
+    set: SQL, when: SQL | undefined,
+    insert?: { active_order_key?: string; pin_order_key?: string; settled_at?: number | null; archived_at?: number | null; snoozed_until?: number | null; snooze_note?: string | null },
+    action?: WorkspaceSessionListAction['action'],
+  ): Promise<boolean> {
     const organizationId = await organizationOfSession(this.sessionId)
     const database = getDatabase()
     let changed = false
@@ -350,7 +354,6 @@ export class SessionViewer {
     }
     if (changed) {
       const change: SessionViewChange = { sessionId: this.sessionId, personKey: this.personKey, organizationId, view: await this.view() }
-      const action = insert?.settled_at != null ? 'complete' : insert?.archived_at != null ? 'archive' : undefined
       await afterDatabaseCommit(async () => {
         for (const listener of viewListeners) listener(change, action)
       })
