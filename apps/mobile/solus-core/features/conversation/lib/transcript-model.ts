@@ -319,7 +319,8 @@ export class TranscriptModel {
         const loadedId = this.toolRows.find(this, event.toolId)
         const loaded = loadedId ? this.items.get(loadedId) : undefined
         if (loadedId && loaded?.kind === 'tool' && this.order.indexOf(loadedId) > this.order.indexOf(this.latestPromptId ?? '')) {
-          this.replace({ ...loaded, status: 'running', input: event.toolInput ?? loaded.input }, loadedId)
+          const launch = event.isSubagent ? { toolName: event.toolName, subagent: event.subagentType ?? 'agent' } : null
+          this.replace({ ...loaded, ...launch, status: 'running', input: event.toolInput ?? loaded.input }, loadedId)
           return true
         }
         const item: TranscriptItem = {

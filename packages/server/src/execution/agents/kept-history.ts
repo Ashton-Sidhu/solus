@@ -424,6 +424,15 @@ export class TurnHistory {
   }
 
   private recordToolCall(event: Extract<NormalizedEvent, { type: 'tool_call' }>): void {
+    const launch = event.isSubagent ? this.tools.get(event.toolId) : undefined
+    if (launch) {
+      launch.isSubagent = true
+      launch.toolName = event.toolName
+      launch.toolStatus = 'running'
+      if (event.subagentType) launch.subagentType = event.subagentType
+      if (event.toolInput !== undefined) launch.toolInput = event.toolInput
+      return
+    }
     const row: SessionLoadMessage = { role: 'tool', content: event.content ?? '', toolName: event.toolName, toolId: event.toolId, toolStatus: 'running', timestamp: Date.now() }
     if (event.toolInput !== undefined) row.toolInput = event.toolInput
     if (event.parentToolUseId) row.parentToolUseId = event.parentToolUseId

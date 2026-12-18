@@ -411,6 +411,11 @@ export class SessionEventReducer {
           loaded.toolStatus = 'running'
           loaded.toolCompletedAt = undefined
           if (event.toolInput) loaded.toolInput = event.toolInput
+          if (event.isSubagent) {
+            loaded.toolName = event.toolName
+            loaded.subMessages ??= []
+            loaded.subagentType = event.subagentType
+          }
           break
         }
         const toolMessage: Message = {
