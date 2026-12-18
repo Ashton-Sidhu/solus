@@ -194,7 +194,7 @@ export class SessionSidebarRows {
     const attention = getAttentionState(session, this.planStore.plans, execution, unread)
     const runStartedAt = attention === 'running' ? execution?.current?.startedAt ?? turnStartedAt(session) : 0
     const limitResetsAt = execution?.current?.rateLimitResetsAt ?? sessionLimitResetsAt(session) ?? undefined
-    return { serverId, state, unread, attention, runStartedAt, limitResetsAt }
+    return { serverId, state, unread, attention, runStartedAt, limitResetsAt, waitingForAgents: execution?.current?.waitingForAgents }
   }
 
   private buildSessionRow(
@@ -208,7 +208,7 @@ export class SessionSidebarRows {
     const listed = sessionListStore.listed(session.id)
     const isCloudCopy = !!listed?.cloudOnly
     const { projectKey, groupKey } = tabRowProject(listed, environment, session.run)
-    const { serverId, state, unread, attention, runStartedAt, limitResetsAt } = this.tabStatus(session)
+    const { serverId, state, unread, attention, runStartedAt, limitResetsAt, waitingForAgents } = this.tabStatus(session)
     const isSettled = !!state?.settledAt
     const lifecycle = sessionRowLifecycle(state, attention, this.lifecycleNow, state?.viewedAt ?? 0)
     const automationId = session.startedBy?.kind === 'automation'
@@ -228,6 +228,7 @@ export class SessionSidebarRows {
       worktreePath: environment.worktreePath,
       serverId,
       status: sidebarStatusFor(attention, isSettled),
+      waitingForAgents,
       attention,
       unread,
       createdAt: firstActivityAt(session),
@@ -272,6 +273,7 @@ export class SessionSidebarRows {
       serverId: listed.serverId,
       provider: listed.opensWith.provider,
       status: sidebarStatusFor(attention, !!state?.settledAt),
+      waitingForAgents: execution?.current?.waitingForAgents,
       attention,
       limitResetsAt: execution?.current?.rateLimitResetsAt,
       unread: unread || isUnopenedShare(share, sessionListStore.openedGrantAt(listed.sessionId)),

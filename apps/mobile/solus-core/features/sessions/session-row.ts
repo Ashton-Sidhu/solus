@@ -91,6 +91,7 @@ interface RowInputs {
   readonly liveStatus: SessionStatus | undefined
   readonly since: number | null
   readonly hasPendingQuestion: boolean
+  readonly waitingForAgents: boolean
   readonly needsUserAction: boolean
   readonly agentActivity: AgentActivity | undefined
   readonly isHostAway: boolean
@@ -110,7 +111,7 @@ const NO_LINKS: readonly SessionPullRequestLink[] = []
 
 const INPUT_FIELDS = [
   'shell', 'view', 'state', 'pinnedAt', 'automationName', 'liveStatus', 'since', 'hasPendingQuestion', 'needsUserAction',
-  'agentActivity', 'isHostAway', 'links', 'folderPath', 'project',
+  'waitingForAgents', 'agentActivity', 'isHostAway', 'links', 'folderPath', 'project',
 ] as const satisfies readonly (keyof RowInputs)[]
 
 const PLACEMENT_FIELDS = [
@@ -144,6 +145,7 @@ function readInputs(shell: SolusThreadShell, context: SessionRowContext): RowInp
     pinnedAt: facts.pins?.get(key)?.pinnedAt ?? null,
     automationName: starter?.kind === 'automation' ? context.automationName(hostId, starter.automationId) ?? null : undefined,
     liveStatus: needsApproval ? 'awaiting_plan' : live ?? (attention && ATTENTION_STATUS[attention.kind]),
+    waitingForAgents: execution?.current?.waitingForAgents === true,
     since: execution?.current?.startedAt ?? execution?.lastTurn?.endedAt ?? facts.statusSince?.get(key) ?? attention?.since ?? null,
     hasPendingQuestion: execution
       ? execution.hasPendingQuestion === true || execution.delegatedRequest === 'question'
@@ -189,7 +191,7 @@ function placementOf(inputs: RowInputs, status: SessionListStatus, completedAt: 
     snoozedUntil: view?.snoozedUntil ?? null,
     hasRaisedHand: overridesSnooze(status, inputs.view),
     groupStatus: groupStatusOf(inputs, status),
-    isWorking: status === 'working' || status === 'waiting',
+    isWorking: status === 'working' || (status === 'waiting' && !inputs.waitingForAgents),
     pinOrderKey: view?.pinOrderKey ?? null,
     activeOrderKey: view?.activeOrderKey ?? null,
     createdAt: record.createdAt,
