@@ -21,7 +21,7 @@ import { bindRunTools, type RunToolAccess } from '../tools/agent-tool-endpoint'
 import { listedToolNamesKey } from '../tools/deferred-tool-proxy'
 import type { AgentBackend, PermissionResponder, ProviderPageRequest, RunHandle } from '../agent-backend'
 import type { AgentRunRequest, AgentRunSessionState } from '../agent-runner'
-import { projectBlock, integrationInstructionBlock, projectInstructionsBlock } from '../runtime-instructions'
+import { childFollowUpInstructions, projectBlock, integrationInstructionBlock, projectInstructionsBlock } from '../runtime-instructions'
 import type { SessionFolderGate } from '../session-folder-gate'
 import { KeptHistory, TurnHistory } from '../kept-history'
 import type { ThreadImportRequest, ThreadImportResult } from '../thread-import'
@@ -431,10 +431,11 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     })
     const newIntegrations = (request.integrationInstructions ?? []).filter((entry) => !live.announcedIntegrations.has(entry.slug))
     for (const entry of newIntegrations) live.announcedIntegrations.add(entry.slug)
-    const backgroundWait = hasTools && live.acceptsTools && turn.toolsByName.has('background_wait')
+    const has = (name: string) => hasTools && live.acceptsTools && turn.toolsByName.has(name)
+    const backgroundWait = has('background_wait')
       ? 'For an Antigravity command you intend to leave running, find Solus background_wait and call it with waiting=false. Use the ACP tool call ID. If your task ID is unmatched, retry with the ACP ID from the running command list in the result.'
       : null
-    return [project, projectInstructionsBlock(request.projectInstructions), backgroundWait, integrationInstructionBlock(newIntegrations), request.prompt].filter(Boolean).join('\n\n')
+    return [project, projectInstructionsBlock(request.projectInstructions), childFollowUpInstructions(has), backgroundWait, integrationInstructionBlock(newIntegrations), request.prompt].filter(Boolean).join('\n\n')
   }
 
   private newTurn(handle: RunHandle, request: AgentRunRequest, live: LiveSession): ActiveTurn {

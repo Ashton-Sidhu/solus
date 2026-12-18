@@ -200,7 +200,7 @@ const searchSessionsFields = {
 const sendSessionFields = {
   session_id: z.string().describe('The target session id. Cannot be your own session.'),
   forward_message: FORWARD_MESSAGE_FIELD,
-  message: z.string().default('').describe('Your message, or optional assignment when forwarding. Empty with release_rate_limit alone releases the hold.'),
+  message: z.string().default('').describe('For your own instructions only. Never copy or paraphrase the user here. Use forward_message="current" for their question or correction. Empty with release_rate_limit alone releases the hold.'),
   attachments: ATTACHMENTS_FIELD,
   delivery: z
     .enum(['queue', 'steer', 'auto', 'restart'])
@@ -227,9 +227,9 @@ const LIST_AGENT_TARGETS_DESC =
 const SEARCH_SESSIONS_DESC =
   "Full-text search over ALL your past Solus conversations (every project and its worktrees). Reach for it WHENEVER the user refers to a prior discussion — 'the X thread', 'when we talked about Y', 'like we decided before' — instead of answering from memory. Put the topic in `query` and leave `project` unset (topic and working directory routinely differ). Every result carries a clickable session link and a `session id`; call `solus_session_read` with that id and the result's `item id` as `item_id` to read the passage, then page around its position, before you answer. When you cite one of these sessions, copy its link exactly as returned."
 const READ_SESSION_DESC =
-  "Read any Solus session by id: its status, task, pending input, and timeline (view messages or activity). Keep reads small. A session not on this host is looked up on your other hosts, then on your organizations' Solus APIs. Name it by its `link`."
+  "Read any Solus session by id: its status, task, pending input, and timeline (view messages or activity). Keep reads small. If the user wants a child’s reason for a decision and the transcript lacks it, ask that child with solus_session_send and forward_message='current' even if it finished. A session not on this host is looked up on your other hosts, then on your organizations' Solus APIs. Name it by its `link`."
 const SEND_SESSION_DESC =
-  "Send a message to another Solus session. `delivery` 'queue' (default) runs it after the session's current turn; 'steer' changes the turn in progress now, and falls back to queue if that turn cannot take it. Its outcome comes back to you like a solus_session_start report. Cannot target your own session."
+  'Message another Solus session. For a user follow-up, pass forward_message="current" and omit message unless adding context. Queue a question or new investigation after the current turn (default). Use delivery="steer" for a change to ongoing work. It falls back to queue if unavailable. The result comes back to you.'
 const STOP_SESSION_DESC =
   "Stop another running Solus session and clear its queued prompts. Cannot target your own session."
 
