@@ -15,15 +15,15 @@ import type {
   WebContents,
   WindowOpenHandlerResponse,
 } from 'electron'
+import type { Page } from 'playwright-core'
 import { z } from 'zod'
-import {
-  BROWSER_RING_LIMIT,
-  type BrowserConsoleEntry,
-  type BrowserHostKind,
-  type BrowserNetworkEntry,
-  type BrowserNavigateOp,
+import type {
+  BrowserConsoleEntry,
+  BrowserHostKind,
+  BrowserNetworkEntry,
+  BrowserNavigateOp,
 } from '@solus/contracts/browser-types'
-import { cutText } from '@solus/contracts/text-cut'
+import { BrowserDiagnostics, type DiagnosticEventParams } from '@solus/server/browser/browser-diagnostics'
 import {
   BrowserDialogTracker,
   BrowserFileChooserSlot,
@@ -45,6 +45,7 @@ import { BROWSER_GUEST_MARK_SCRIPT } from '@solus/server/browser/guest-mark'
 import { browserGuestStyleScript } from '@solus/server/browser/guest-style'
 import { createLogger } from '@solus/server/logger'
 import { withTimeout } from './cdp-timeout'
+import { GuestAutomation } from './guest-automation'
 import { beforeGuestClick, GuestClick, restoreGuestClickFocus } from './guest-click'
 import { GuestNavigation } from './guest-navigation'
 import { GuestPaint } from './guest-paint'
@@ -58,8 +59,6 @@ const POPUP_WINDOW_OPTIONS: BrowserWindowConstructorOptions = {
   height: 800,
   webPreferences: { backgroundThrottling: false },
 }
-
-const MAX_ENTRY_CHARS = 2000
 
 const CDP_TIMEOUT_MS = 10_000
 
@@ -85,28 +84,6 @@ type CdpCommandParams =
   | { text: string }
   | { source: string }
 
-const consoleApiSchema = z.object({
-  type: z.string().optional(),
-  args: z.array(z.object({
-    value: z.union([z.string(), z.number(), z.boolean()]).optional(),
-    description: z.string().optional(),
-  })).default([]),
-})
-
-const logEntrySchema = z.object({
-  entry: z.object({
-    level: z.string().optional(),
-    text: z.string().default(''),
-    url: z.string().optional(),
-  }),
-})
-
-const networkResponseSchema = z.object({
-  response: z.object({ url: z.string().min(1), status: z.number().default(0) }),
-})
-
-const networkFailureSchema = z.object({ errorText: z.string().default('Request failed') })
-
 const screenshotResultSchema = z.object({ data: z.string().min(1) })
 
 const screencastFrameSchema = z.object({
@@ -131,10 +108,6 @@ const fileChooserOpenedSchema = z.object({ mode: z.string(), backendNodeId: z.nu
 const dialogClosedSchema = z.object({ result: z.boolean().default(false) })
 
 type CdpEventParams =
-  | z.input<typeof consoleApiSchema>
-  | z.input<typeof logEntrySchema>
-  | z.input<typeof networkResponseSchema>
-  | z.input<typeof networkFailureSchema>
   | z.input<typeof screencastFrameSchema>
   | z.input<typeof dialogOpeningSchema>
   | z.input<typeof dialogClosedSchema>
@@ -147,14 +120,14 @@ export interface GuestOwnership {
 
 export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
   readonly kind: Exclude<BrowserHostKind, 'none'>
-  private readonly console: BrowserConsoleEntry[] = []
-  private readonly network: BrowserNetworkEntry[] = []
+  private readonly diagnostics = new BrowserDiagnostics()
   private disposed = false
   private appliedEmulation: AppliedEmulation | null = null
   private screencastFrame: BrowserFrameListener | null = null
   private screencastOptions: BrowserScreencastOptions | null = null
   private pausedScreencast: { options: BrowserScreencastOptions; onFrame: BrowserFrameListener } | null = null
   private devToolsOpen = false
+  private automation?: GuestAutomation
   private readonly dialogTracker = new BrowserDialogTracker()
   private readonly fileChooser = new BrowserFileChooserSlot()
   private guestEvents: BrowserGuestEvents | null = null
@@ -188,6 +161,7 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
     contents.setWindowOpenHandler(driver.onWindowOpen)
     contents.on('did-create-window', driver.onPopupWindow)
     cdp.on('message', driver.onProtocolMessage)
+    cdp.on('message', driver.onDiagnosticMessage)
     cdp.on('message', driver.guestClick.onTargetMessage)
     cdp.on('detach', driver.onDebuggerDetach)
     contents.session.on('will-download', driver.onWillDownload)
@@ -206,6 +180,17 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
     }
   }
 
+  async automationPage(): Promise<Page> {
+    this.refuseWhileInspected('Automate')
+    if (this.disposed || this.contents.isDestroyed() || !this.cdp.isAttached()) {
+      throw new Error('This browser page has no live debugger.')
+    }
+    if (!this.automation || this.automation.closed) {
+      this.automation = new GuestAutomation(this.cdp, CDP_TIMEOUT_MS)
+    }
+    return this.automation.page
+  }
+
   async openDevTools(onClosed: () => void): Promise<void> {
     if (this.contents.isDestroyed()) throw new Error('This browser page has no live guest.')
     if (this.contents.isDevToolsOpened()) {
@@ -214,6 +199,7 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
     }
     await this.stopScreencast().catch(() => {})
     this.devToolsOpen = true
+    this.automation?.close()
     if (this.cdp.isAttached()) this.cdp.detach()
     this.contents.once('devtools-closed', () => {
       this.devToolsOpen = false
@@ -631,11 +617,11 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
   }
 
   consoleEntries(): BrowserConsoleEntry[] {
-    return this.console
+    return this.diagnostics.console
   }
 
   networkEntries(): BrowserNetworkEntry[] {
-    return this.network
+    return this.diagnostics.network
   }
 
   async dispose(): Promise<void> {
@@ -647,6 +633,7 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
     this.fileChooser.listener = null
     this.onDebuggerDetach()
     this.cdp.off('message', this.onProtocolMessage)
+    this.cdp.off('message', this.onDiagnosticMessage)
     this.cdp.off('message', this.guestClick.onTargetMessage)
     this.cdp.off('detach', this.onDebuggerDetach)
     if (this.contents.isDestroyed()) return
@@ -664,17 +651,20 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
   private onProtocolMessage = (_event: Electron.Event, method: string, params: CdpEventParams, sessionId?: string): void => {
     if (method === 'Page.frameDetached') this.guestEvents?.selectMenuInvalidated()
     if (sessionId) return
-    if (method === 'Runtime.consoleAPICalled') this.recordConsoleApi(params)
-    else if (method === 'Log.entryAdded') this.recordLogEntry(params)
-    else if (method === 'Network.responseReceived') this.recordResponse(params)
-    else if (method === 'Network.loadingFailed') this.recordFailure(params)
-    else if (method === 'Page.screencastFrame') this.forwardScreencastFrame(params)
+    if (method === 'Page.screencastFrame') this.forwardScreencastFrame(params)
     else if (method === 'Page.javascriptDialogOpening') this.recordDialogOpening(params)
     else if (method === 'Page.javascriptDialogClosed') this.recordDialogClosed(params)
     else if (method === 'Page.fileChooserOpened') this.recordFileChooser(params)
   }
 
+  private onDiagnosticMessage = (_event: Electron.Event, method: string, params: DiagnosticEventParams, sessionId?: string): void => {
+    if (!sessionId) this.diagnostics.handlers.get(method)?.(params)
+  }
+
   private onDebuggerDetach = (): void => {
+    this.automation?.close()
+    this.automation = undefined
+    this.diagnostics.clearRequests()
     this.guestEvents?.selectMenuInvalidated()
     this.guestClick.clear()
     this.guestPaint.stop()
@@ -727,82 +717,6 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
   private recordDialogClosed(params: CdpEventParams): void {
     const parsed = dialogClosedSchema.safeParse(params)
     this.dialogTracker.closed(parsed.success && parsed.data.result)
-  }
-
-  private recordConsoleApi(params: CdpEventParams): void {
-    const parsed = consoleApiSchema.safeParse(params)
-    if (!parsed.success) return
-    const text = cutText(
-      parsed.data.args
-        .map((arg) => (arg.value === undefined ? arg.description ?? '' : String(arg.value)))
-        .join(' '),
-      MAX_ENTRY_CHARS,
-    )
-    if (!text) return
-    this.pushConsole({ at: Date.now(), level: consoleLevel(parsed.data.type), text })
-  }
-
-  private recordLogEntry(params: CdpEventParams): void {
-    const parsed = logEntrySchema.safeParse(params)
-    if (!parsed.success || !parsed.data.entry.text) return
-    const { entry } = parsed.data
-    const record: BrowserConsoleEntry = {
-      at: Date.now(),
-      level: consoleLevel(entry.level),
-      text: cutText(entry.text, MAX_ENTRY_CHARS),
-    }
-    if (entry.url) record.source = entry.url
-    this.pushConsole(record)
-  }
-
-  private recordResponse(params: CdpEventParams): void {
-    const parsed = networkResponseSchema.safeParse(params)
-    if (!parsed.success) return
-    this.pushNetwork({
-      at: Date.now(),
-      method: 'GET',
-      url: parsed.data.response.url,
-      status: parsed.data.response.status,
-    })
-  }
-
-  private recordFailure(params: CdpEventParams): void {
-    const parsed = networkFailureSchema.safeParse(params)
-    this.pushNetwork({
-      at: Date.now(),
-      method: 'GET',
-      url: '',
-      status: 0,
-      failure: parsed.success ? parsed.data.errorText : 'Request failed',
-    })
-  }
-
-  private pushConsole(entry: BrowserConsoleEntry): void {
-    this.console.push(entry)
-    if (this.console.length > BROWSER_RING_LIMIT) this.console.splice(0, this.console.length - BROWSER_RING_LIMIT)
-  }
-
-  private pushNetwork(entry: BrowserNetworkEntry): void {
-    this.network.push(entry)
-    if (this.network.length > BROWSER_RING_LIMIT) this.network.splice(0, this.network.length - BROWSER_RING_LIMIT)
-  }
-}
-
-function consoleLevel(raw: string | undefined): BrowserConsoleEntry['level'] {
-  switch (raw) {
-    case 'error':
-    case 'assert':
-      return 'error'
-    case 'warning':
-    case 'warn':
-      return 'warn'
-    case 'debug':
-    case 'verbose':
-      return 'debug'
-    case 'info':
-      return 'info'
-    default:
-      return 'log'
   }
 }
 

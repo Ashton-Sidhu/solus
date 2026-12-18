@@ -170,6 +170,10 @@ export class Host {
       : null
   }
 
+  setBrowserControl(pageId: string, action: 'take' | 'release', generation: number): Promise<void> {
+    return serverConnections.apiFor(this.id).browserSetControl(pageId, action, generation)
+  }
+
   async retryVoiceModel(): Promise<void> {
     if (this.capabilityRecord?.voiceModel !== true) return
     this.#facts.set('voiceModel', await serverConnections.apiFor(this.id).voiceModelRetry())

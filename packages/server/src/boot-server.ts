@@ -1832,7 +1832,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   const browserRegistry = registerBrowserHandlers(server, {
     events,
-    clients: { ids: () => clientEvents.routableClientIds(), principalOf: (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL },
+    clients: {
+      ids: () => clientEvents.routableClientIds(),
+      connected: (clientId) => !!ws?.principalOf(clientId),
+      principalOf: (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL,
+    },
     frames: browserFrames,
     checkouts: opts.sessionRuntime.checkouts,
     resources: shares,
@@ -2415,6 +2419,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     for (const sessionId of opts.sessionRuntime.watchers.sessionsWatchedBy(clientId)) publishSessionPresence(sessionId)
   }
   function handlePresenceDisconnected(clientId: string): void {
+    void browserRegistry.releaseClientControl(clientId)
     sessionReads.disconnected(clientId)
     const room = presence.organizationOf(clientId)
     const left = presence.leave(clientId)

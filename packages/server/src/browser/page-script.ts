@@ -1,29 +1,7 @@
 
 import type { BrowserSnapshotOptions } from '@solus/contracts/browser-types'
-import { recordingGlideExpression } from './recording-overlay-script'
 
 export const REF_ATTRIBUTE = 'data-solus-browser-ref'
-
-export function refSelector(ref: string): string {
-  const bare = ref.trim()
-  return /^e\d+$/.test(bare) ? `[${REF_ATTRIBUTE}="${bare}"]` : ref
-}
-
-const DESCRIBE_ELEMENT = `function describeElement(el) {
-    const id = el.id ? '#' + el.id : '';
-    const className = typeof el.className === 'string' ? el.className.trim().split(/\\s+/)[0] : '';
-    return (el.tagName.toLowerCase() + (id || (className ? '.' + className : ''))).slice(0, 60);
-  }`
-
-const COVERED_BY = `function coveredBy(el, rect) {
-    const x = rect.x + rect.width / 2;
-    const y = rect.y + rect.height / 2;
-    if (typeof document.elementFromPoint !== 'function') return '';
-    if (x < 0 || y < 0 || !(x < window.innerWidth) || !(y < window.innerHeight)) return '';
-    const hit = document.elementFromPoint(x, y);
-    if (!hit || hit === el || el.contains(hit) || hit.contains(el)) return '';
-    return describeElement(hit);
-  }`
 
 const VISIBLE_TEXT = `function visibleText(limit) {
     if (!document.body || typeof document.createTreeWalker !== 'function') return '';
@@ -45,73 +23,18 @@ const VISIBLE_TEXT = `function visibleText(limit) {
       parts.push(text);
       length += text.length + 3;
     }
-    return parts.join(' · ').slice(0, limit).replace(/[\\uD800-\\uDBFF]$/, '');
+    return parts.join(' · ');
   }`
 
 const SNAPSHOT_WATCH = '__solusSnapshotWatch'
+const VITALS_WATCH = '__solusVitalsWatch'
 
-const SNAPSHOT_TEXT_LIMIT = 1000
+export const SNAPSHOT_TEXT_LIMIT = 8000
 
-export function elementSnapshotExpression({ maxElements = 120, screenshot, vitals }: BrowserSnapshotOptions): string {
+export function elementSnapshotExpression({ screenshot, vitals }: BrowserSnapshotOptions, watchId = 0): string {
   return `(() => {
-  const REF = ${JSON.stringify(REF_ATTRIBUTE)};
-  const MAX = ${Math.max(1, Math.trunc(maxElements))};
-  const LONE_HALF = /[\\uD800-\\uDBFF]$/;
-  ${DESCRIBE_ELEMENT}
-  ${COVERED_BY}
   ${VISIBLE_TEXT}
-  const SELECTOR = 'a[href], button, input, select, textarea, summary, [role], [tabindex], [data-testid], [contenteditable="true"]';
-  const stale = new Set(document.querySelectorAll('[' + REF + ']'));
-  const elements = [];
-  const out = [];
-  for (const el of document.querySelectorAll(SELECTOR)) {
-    if (out.length >= MAX) break;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) continue;
-    if (rect.bottom < 0 || rect.top > window.innerHeight) continue;
-    const style = window.getComputedStyle(el);
-    if (style.visibility === 'hidden' || style.display === 'none') continue;
-    elements.push(el);
-    stale.delete(el);
-    const ref = 'e' + elements.length;
-    const label = (
-      el.getAttribute('aria-label') ||
-      (el.getAttribute('aria-labelledby')
-        ? (document.getElementById(el.getAttribute('aria-labelledby')) || {}).textContent
-        : '') ||
-      el.getAttribute('title') ||
-      el.getAttribute('placeholder') ||
-      (el.textContent || '')
-    ).replace(/\\s+/g, ' ').trim().slice(0, 120).replace(LONE_HALF, '');
-    const entry = {
-      role: el.getAttribute('role') || el.tagName.toLowerCase(),
-      label,
-      rect: {
-        x: Math.round(rect.x),
-        y: Math.round(rect.y),
-        width: Math.round(rect.width),
-        height: Math.round(rect.height),
-      },
-      ref: '[' + REF + '="' + ref + '"]',
-    };
-    const identifier = el.getAttribute('data-testid') || el.id;
-    if (identifier) entry.identifier = identifier;
-    if (el.disabled) entry.disabled = true;
-    const cover = coveredBy(el, rect);
-    if (cover) entry.coveredBy = cover;
-    const textSecurity = style.webkitTextSecurity || (style.getPropertyValue ? style.getPropertyValue('-webkit-text-security') : '');
-    const isMasked = el.type === 'password' || (!!textSecurity && textSecurity !== 'none');
-    if (typeof el.value === 'string' && el.value && !isMasked) entry.value = el.value.slice(0, 200).replace(LONE_HALF, '');
-    const meta = el.__svelte_meta && el.__svelte_meta.loc;
-    if (meta && meta.file) entry.source = { file: meta.file, line: meta.line || 0, column: meta.column || 0 };
-    out.push(entry);
-  }
   const text = visibleText(${SNAPSHOT_TEXT_LIMIT});
-  for (const el of stale) el.removeAttribute(REF);
-  for (let i = 0; i < elements.length; i++) {
-    const ref = 'e' + (i + 1);
-    if (elements[i].getAttribute(REF) !== ref) elements[i].setAttribute(REF, ref);
-  }
   const prior = window.${SNAPSHOT_WATCH};
   if (prior) {
     prior.observer.disconnect();
@@ -119,12 +42,13 @@ export function elementSnapshotExpression({ maxElements = 120, screenshot, vital
   }
   let watching = false;
   if (${screenshot !== false} && typeof MutationObserver === 'function' && document.documentElement) {
-    const watch = { changes: 0, observer: null };
+    const watch = { id: ${watchId}, changes: 0, observer: null };
     watch.observer = new MutationObserver((records) => { watch.changes += records.length; });
     watch.observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
     window.${SNAPSHOT_WATCH} = watch;
     watching = true;
   }
+  ${vitals === false ? `performance.${VITALS_WATCH}?.stop();` : ''}
   return JSON.stringify({
     title: document.title,
     url: location.href,
@@ -132,15 +56,14 @@ export function elementSnapshotExpression({ maxElements = 120, screenshot, vital
     visibleText: text,
     ${vitals === false ? '' : `vitals: ${WEB_VITALS},`}
     watching,
-    elements: out,
   });
 })()`
 }
 
-export function snapshotChangesExpression(): string {
+export function snapshotChangesExpression(watchId = 0): string {
   return `(() => {
   const watch = window.${SNAPSHOT_WATCH};
-  if (!watch) return JSON.stringify(null);
+  if (!watch || watch.id !== ${watchId}) return JSON.stringify(null);
   watch.observer.disconnect();
   window.${SNAPSHOT_WATCH} = undefined;
   return JSON.stringify({ changes: watch.changes, url: location.href });
@@ -164,7 +87,7 @@ export function settleExpression(quietMs: number, timeoutMs: number): string {
       loading: document.readyState !== 'complete',
       url: location.href,
       title: document.title,
-      visibleText: visibleText(300),
+      visibleText: visibleText(300).slice(0, 300).replace(/[\\uD800-\\uDBFF]$/, ''),
     }));
   };
   const check = () => {
@@ -203,137 +126,6 @@ export function waitConditionExpression(conditions: {
   return checks.join(' && ')
 }
 
-export function elementRectExpression(selector: string): string {
-  return `(() => {
-  ${DESCRIBE_ELEMENT}
-  ${COVERED_BY}
-  const el = document.querySelector(${JSON.stringify(selector)});
-  if (!el) return JSON.stringify(null);
-  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-  const rect = el.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return JSON.stringify(null);
-  if (typeof el.focus === 'function') el.focus();
-  const point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-  const cover = coveredBy(el, rect);
-  if (cover) point.coveredBy = cover;
-  return JSON.stringify(point);
-})()`
-}
-
-export function visiblePointExpression(selector: string, scroll: boolean): string {
-  return `(() => {
-  const el = document.querySelector(${JSON.stringify(selector)});
-  if (!el) return JSON.stringify(null);
-  if (${scroll}) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-  const rect = el.getBoundingClientRect();
-  const x = rect.x + rect.width / 2;
-  const y = rect.y + rect.height / 2;
-  if (rect.width <= 0 || rect.height <= 0 || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return JSON.stringify(null);
-  return JSON.stringify({ x, y });
-})()`
-}
-
-export function selectOptionsExpression(selector: string, values: string[]): string {
-  return `(() => {
-  const el = document.querySelector(${JSON.stringify(selector)});
-  if (!el) return JSON.stringify({ error: 'No element matches that ref.' });
-  if (!(el instanceof HTMLSelectElement)) {
-    return JSON.stringify({ error: 'That element is not a native <select>. Click a custom dropdown open, then click its option.' });
-  }
-  const wanted = ${JSON.stringify(values)};
-  if (!el.multiple && wanted.length !== 1) return JSON.stringify({ error: 'This <select> takes exactly one option.' });
-  const options = Array.prototype.slice.call(el.options);
-  const byValue = new Map();
-  const byLabel = new Map();
-  if (wanted.length > 1) {
-    for (const option of options) {
-      const value = option.value;
-      if (!byValue.has(value)) byValue.set(value, option);
-    }
-    if (wanted.some(value => !byValue.has(value))) {
-      for (const option of options) {
-        const label = option.label.trim();
-        if (!byLabel.has(label)) byLabel.set(label, option);
-      }
-    }
-  }
-  const chosen = [];
-  for (const value of wanted) {
-    const option = wanted.length === 1
-      ? options.find(o => o.value === value) ?? options.find(o => o.label.trim() === value.trim())
-      : byValue.get(value) ?? byLabel.get(value.trim());
-    if (!option) {
-      const names = options.slice(0, 30).map((o) => o.label.trim()).join(', ');
-      return JSON.stringify({ error: 'No option has the value or label ' + JSON.stringify(value) + '. Options: ' + names });
-    }
-    chosen.push(option);
-  }
-  const selected = new Set(chosen);
-  for (const option of options) option.selected = selected.has(option);
-  el.dispatchEvent(new Event('input', { bubbles: true }));
-  el.dispatchEvent(new Event('change', { bubbles: true }));
-  return JSON.stringify({ selected: chosen.map((o) => o.label.trim()) });
-})()`
-}
-
-export function fileInputExpression(selector: string): string {
-  return `(() => {
-  const el = document.querySelector(${JSON.stringify(selector)});
-  if (!el) return null;
-  const isFileInput = (node) => node instanceof HTMLInputElement && node.type === 'file';
-  if (isFileInput(el)) return el;
-  if (el instanceof HTMLLabelElement && isFileInput(el.control)) return el.control;
-  for (let node = el; node; node = node.parentElement) {
-    const found = node.querySelector('input[type=file]');
-    if (found) return found;
-  }
-  return null;
-})()`
-}
-
-export function isHtmlDragSourceExpression(selector: string): string {
-  return `(() => {
-  for (let node = document.querySelector(${JSON.stringify(selector)}); node; node = node.parentElement) {
-    if (node.draggable) return JSON.stringify(true);
-  }
-  return JSON.stringify(false);
-})()`
-}
-
-export function htmlDragExpression(selector: string, to: { x: number; y: number }, recording = false): string {
-  return `(${recording ? 'async ' : ''}() => {
-  const source = document.querySelector(${JSON.stringify(selector)});
-  const target = document.elementFromPoint(${to.x}, ${to.y});
-  if (!source || !target) return JSON.stringify(false);
-  const data = new DataTransfer();
-  const rect = source.getBoundingClientRect();
-  const fire = (node, type, x, y) => node.dispatchEvent(new DragEvent(type, {
-    bubbles: true, cancelable: true, composed: true, dataTransfer: data, clientX: x, clientY: y,
-  }));
-  fire(source, 'dragstart', rect.x + rect.width / 2, rect.y + rect.height / 2);
-  ${recording ? `await ${recordingGlideExpression(to)};` : ''}
-  fire(target, 'dragenter', ${to.x}, ${to.y});
-  const accepted = !fire(target, 'dragover', ${to.x}, ${to.y});
-  if (accepted) fire(target, 'drop', ${to.x}, ${to.y});
-  fire(source, 'dragend', ${to.x}, ${to.y});
-  return JSON.stringify(accepted);
-})()`
-}
-
-export function clearFieldExpression(selector: string): string {
-  return `(() => {
-  const el = document.querySelector(${JSON.stringify(selector)});
-  if (!el) return JSON.stringify(false);
-  if ('value' in el) {
-    el.value = '';
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-  } else if (el.isContentEditable) {
-    el.textContent = '';
-  }
-  return JSON.stringify(true);
-})()`
-}
-
 const WEB_VITALS = `(() => {
   const out = {};
   const nav = performance.getEntriesByType('navigation')[0];
@@ -344,14 +136,58 @@ const WEB_VITALS = `(() => {
   }
   const fcp = performance.getEntriesByName('first-contentful-paint')[0];
   if (fcp) out.fcpMs = Math.round(fcp.startTime);
-  const lcp = performance.getEntriesByType('largest-contentful-paint');
-  if (lcp.length) out.lcpMs = Math.round(lcp[lcp.length - 1].startTime);
-  const shifts = performance.getEntriesByType('layout-shift');
-  if (shifts.length) {
+  if (typeof PerformanceObserver !== 'function') return out;
+  let watch = performance.${VITALS_WATCH};
+  if (!watch) {
+    const supported = PerformanceObserver.supportedEntryTypes;
+    const types = ['largest-contentful-paint', 'layout-shift'].filter(type => supported?.includes(type));
+    if (!types.length) return out;
+    let lcp;
     let cls = 0;
-    for (const shift of shifts) if (!shift.hadRecentInput) cls += shift.value;
-    out.cls = Math.round(cls * 1000) / 1000;
+    let sessionStart;
+    let lastShift;
+    let sessionScore = 0;
+    const record = (entries) => {
+      for (const entry of entries) {
+        const time = entry.startTime;
+        if (entry.entryType === 'largest-contentful-paint') {
+          lcp = time;
+        } else if (!entry.hadRecentInput) {
+          if (sessionStart === undefined || time - lastShift >= 1000 || time - sessionStart >= 5000) {
+            sessionStart = time;
+            sessionScore = 0;
+          }
+          lastShift = time;
+          sessionScore += entry.value;
+          cls = Math.max(cls, sessionScore);
+        }
+      }
+    };
+    let observer;
+    try {
+      observer = new PerformanceObserver(list => record(list.getEntries()));
+      for (const type of types) observer.observe({ type, buffered: true });
+    } catch {
+      observer?.disconnect();
+      return out;
+    }
+    const stop = () => {
+      observer.disconnect();
+      window.removeEventListener('pagehide', stop);
+      delete performance.${VITALS_WATCH};
+    };
+    window.addEventListener('pagehide', stop);
+    watch = {
+      stop,
+      read(result) {
+        record(observer.takeRecords());
+        if (lcp !== undefined) result.lcpMs = Math.round(lcp);
+        if (types.includes('layout-shift')) result.cls = Math.round(cls * 1000) / 1000;
+      },
+    };
+    performance.${VITALS_WATCH} = watch;
   }
+  watch.read(out);
   return out;
 })()`
 

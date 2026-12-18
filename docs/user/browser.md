@@ -1,5 +1,18 @@
 # Solus browser
 
+## Agent actions
+
+On desktop and web, go to **Settings → Tools → Browser**. The **Browser actions
+and file uploads** switch controls `browser_act`. It lets an agent click, type,
+press a key, scroll, hover, select options, drag or upload files.
+If you disabled any of these actions before the change, Solus keeps the
+combined tool off. Turn it on only if you want to allow all eight actions.
+
+The agent uses the page ID from `browser_status` and element references from
+`browser_snapshot`. If the page changes and a reference expires, the agent
+can take another snapshot. For uploads, the files must be on the browser
+host. Relative paths start in the agent’s working directory.
+
 ## Claude in Chrome
 
 When a new Claude Code session has Solus browser tools, Solus checks common
@@ -29,6 +42,20 @@ to search the page. On mobile, use the search field in **Bookmarks and history**
 
 Mobile can control imports on the host. Use desktop or web for HTML files.
 A streamed page uses the host's browser. It does not use the phone's passkeys.
+
+### Take control of a page
+
+Select **Take control** on the browser toolbar or above the page on mobile.
+Solus lets the current action finish and cancels queued input. Only your
+viewer can use the page until you select **Release control** or disconnect.
+Other viewers can still watch. Agents can still read the page, take
+snapshots and wait for text, an element or a URL. Use a private tab for
+information that agents must not see.
+
+If an agent opened the page, only that session can act on it after release.
+Other regular pages become available to agents again. Each change of
+control cancels old element references. The agent needs a new snapshot
+before it uses an element again.
 
 ### Bookmarks and history
 
@@ -183,7 +210,12 @@ for its normal HTTP authentication scope.
 
 ## Captures in the conversation
 
-When an agent takes a screenshot or a recording of a browser page, the
+By default, an agent reads page text and controls without taking a screenshot.
+For a visual check, the agent can request an image with `includeImage: true`.
+To keep the full PNG, ask the agent to save the screenshot (`save: true`).
+Attaching a screenshot to an issue or pull request also saves it.
+
+When an agent saves a screenshot or a recording of a browser page, the
 conversation shows it as a card. The host keeps a record of each card. After a
 reload, a reconnect, or a restart of the server, the card is in the same place.
 Another device that opens the session shows it too. The image or video stays

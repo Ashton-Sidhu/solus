@@ -750,6 +750,7 @@ export const RPC_INVOKE_METHODS = [
   'browserListTargets',
   'browserListPages',
   'browserOpen',
+  'browserSetControl',
   'browserClose',
   'browserNavigate',
   'browserSetViewport',

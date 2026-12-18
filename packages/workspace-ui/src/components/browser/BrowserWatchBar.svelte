@@ -6,9 +6,10 @@
   interface Props {
     page: BrowserPage;
     notice: string;
+    control: import("svelte").Snippet;
   }
 
-  let { page, notice }: Props = $props();
+  let { page, notice, control }: Props = $props();
 </script>
 
 <div
@@ -18,5 +19,8 @@
     <Eye class="size-3.5 shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
     <MiddleTruncate value={page.url || page.label} class="min-w-0" />
   </div>
-  <p role="status" class="text-(--solus-text-tertiary)">{notice}</p>
+  <div class="flex items-center justify-between gap-2">
+    <p role="status" class="text-(--solus-text-tertiary)">{notice}</p>
+    {@render control()}
+  </div>
 </div>

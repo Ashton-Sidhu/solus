@@ -661,6 +661,7 @@ export const RPC_PLANES = {
   browserRuntimeInstall: 'execution',
   browserListPages: 'execution',
   browserOpen: 'execution',
+  browserSetControl: 'execution',
   browserClose: 'execution',
   browserNavigate: 'execution',
   browserSetViewport: 'execution',

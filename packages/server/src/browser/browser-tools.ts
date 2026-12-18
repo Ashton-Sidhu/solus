@@ -1,3 +1,4 @@
+import { browserActionName } from '@solus/contracts/agent-tools'
 import { bookmarkFields, findInBrowser } from '@solus/contracts/browser-library'
 import { projectIdOfSession } from '../execution/agents/tools/project-catalog'
 import { browserLibrary } from './browser-library'
@@ -5,7 +6,7 @@ import { browserWebviewHost } from './surface-driver'
 import { MAX_VIDEO_UPLOAD_BYTES } from '@solus/contracts/media-types'
 import { toolAgentAttribution } from '../execution/agents/tools/agent-attribution'
 import { statSync } from 'node:fs'
-import { isAbsolute, join, resolve } from 'path'
+import { isAbsolute, resolve } from 'path'
 import { z } from 'zod'
 import {
   DEVICE_PRESETS,
@@ -25,22 +26,34 @@ import {
   type BrowserViewportRequest,
   type BrowserWebVitals,
 } from '@solus/contracts/browser-types'
-import { agentToolImageFromDataUrl, type AgentTool, type AgentToolContext, type AgentToolImage, type AgentToolResult } from '../execution/agents/tools/agent-tool'
+import {
+  agentToolImage,
+  MAX_AGENT_TOOL_IMAGE_BYTES,
+  MAX_AGENT_TOOL_IMAGE_EDGE,
+  type AgentTool,
+  type AgentToolContext,
+  type AgentToolResult,
+} from '../execution/agents/tools/agent-tool'
+import { downscalePng } from '../execution/agents/tools/bounded-png'
 import { createLogger } from '../logger'
-import { dataDir, resolveHomePath } from '../platform/paths'
-import { writeAssetUpload } from '../data/assets/assets'
+import { resolveHomePath } from '../platform/paths'
+import { rasterImageMimeOf, writeAssetBytes } from '../data/assets/assets'
+import { storedAssetPath } from '../data/assets/asset-paths'
 import { agentReadablePath } from '../data/assets/attachment-store'
 import { actorFor } from '../admission/actor'
 import { requireToolPrincipal, workspaceToolAuthority } from '../admission/workspace-tool-authority'
 import { attachEvidence, stopAndFileRecording } from './browser-evidence'
 import { browserRecorder } from './browser-recorder'
 import { browserProfiles, profileForOpen } from './browser-profiles'
-import { browserRegistry, type BrowserSettleResult } from './browser-registry'
+import { browserRegistry, type BrowserRegistry, type BrowserSettleResult } from './browser-registry'
 import { browserCaptureChatRef } from './capture-attachment'
 import type { BrowserDialogAnswer } from './surface-driver'
-import { refSelector, waitConditionExpression } from './page-script'
+import { waitConditionExpression } from './page-script'
 import { discoverBrowserTargets } from './target-scanner'
 import { servedPages } from './served-pages'
+import { budgetSnapshotText } from './snapshot-budget'
+import { snapshotDiagnostics } from './snapshot-diagnostics'
+import { renderSnapshotTree } from './snapshot-tree'
 import { currentPersonKey } from '../connection-credentials/acting-scope'
 
 
@@ -53,12 +66,16 @@ type BrowserToolFields = NonNullable<AgentTool['inputFields']>
 const VERB_DEADLINE_MS = 30_000
 const WAIT_DEADLINE_MS = 90_000
 
+const OBSERVATIONS = new Set(['browser_snapshot', 'browser_history', 'browser_profiles', 'browser_downloads', 'browser_permissions'])
+
 function browserTool<Fields extends BrowserToolFields>(spec: {
   name: string
   description: string
   inputFields: Fields
   deadlineMs?: number
   requiresApproval?: boolean
+  strictInput?: boolean
+  verbOf?: (input: z.output<z.ZodObject<Fields>>) => string
   pageOf?: (input: z.output<z.ZodObject<Fields>>) => string
   execute: (
     input: z.output<z.ZodObject<Fields>>,
@@ -66,41 +83,56 @@ function browserTool<Fields extends BrowserToolFields>(spec: {
   ) => Promise<AgentToolResult>
 }): AgentTool {
   const deadlineMs = spec.deadlineMs ?? VERB_DEADLINE_MS
-  const inputSchema = z.object(spec.inputFields)
+  const inputSchema = spec.strictInput ? z.strictObject(spec.inputFields) : z.object(spec.inputFields)
   return {
     name: spec.name,
     description: spec.description,
     inputFields: spec.inputFields,
     requiresApproval: spec.requiresApproval ?? false,
+    strictInput: spec.strictInput ?? false,
     execute: async (input, context) => {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      let releaseAgentUse: (() => void) | null = null
+      let finishAction: ReturnType<BrowserRegistry['beginAgentAction']> | undefined
       try {
         const parsed = inputSchema.parse(input)
-        if (spec.pageOf) {
-          await browserRegistry().assertDrivableBy(spec.pageOf(parsed), currentPersonKey(), workspaceToolAuthority())
-          browserRegistry().assertAgentAccess(spec.pageOf(parsed))
-          releaseAgentUse = browserRegistry()
-            .beginAgentUse(spec.pageOf(parsed), spec.name, context.sessionId())
+        const pageId = spec.pageOf?.(parsed)
+        if (pageId !== undefined) {
+          await browserRegistry().assertDrivableBy(pageId, currentPersonKey(), workspaceToolAuthority())
+          browserRegistry().assertAgentAccess(pageId)
         }
-        const work = spec.execute(parsed, context)
-        return await Promise.race([
-          work,
-          new Promise<never>((_resolve, reject) => {
-            timer = setTimeout(
-              () => reject(new Error(
-                `${spec.name} did not finish within ${Math.round(deadlineMs / 1000)}s. `
-                + 'The browser guest stopped answering — check the dev server, or reopen the page.',
-              )),
-              deadlineMs,
-            )
-          }),
-        ])
+        const execute = async () => {
+          const verb = spec.verbOf?.(parsed)
+          const release = pageId ? browserRegistry().beginAgentUse(pageId, verb ?? spec.name, context.sessionId()) : undefined
+          let timer: ReturnType<typeof setTimeout> | undefined
+          try {
+            const action = spec.name === 'browser_navigate' ? 'navigate' : verb
+            if (pageId && action) finishAction = browserRegistry().beginAgentAction(pageId, action, context.abortSignal)
+            const result = await Promise.race([
+              spec.execute(parsed, context),
+              new Promise<never>((_resolve, reject) => {
+                timer = setTimeout(
+                  () => reject(new Error(
+                    `${spec.name} did not finish within ${Math.round(deadlineMs / 1000)}s. `
+                    + 'The browser guest stopped answering — check the dev server, or reopen the page.',
+                  )),
+                  deadlineMs,
+                )
+              }),
+            ])
+            finishAction?.(result.ok ? 'succeeded' : 'failed')
+            return result
+          } finally {
+            clearTimeout(timer)
+            release?.()
+          }
+        }
+        const observe = OBSERVATIONS.has(spec.name) || (spec.name === 'browser_wait_for' && !('expression' in parsed))
+        if (pageId === undefined || observe || (spec.name === 'browser_record_stop' && !browserRegistry().get(pageId))) {
+          return await execute()
+        }
+        return await browserRegistry().agentAction(pageId, context.sessionId(), execute)
       } catch (err) {
+        finishAction?.(err instanceof Error && err.name === 'AbortError' ? 'interrupted' : 'failed')
         return { ok: false, text: err instanceof Error ? err.message : String(err) }
-      } finally {
-        clearTimeout(timer)
-        releaseAgentUse?.()
       }
     },
   }
@@ -130,7 +162,20 @@ function viewportRequestFrom(input: {
   return null
 }
 
-function describePage(page: BrowserPage): string {
+function describeControl(page: BrowserPage, sessionId?: string): string[] {
+  const controller = page.control?.controller
+  const owner = page.openedBySessionId && page.openedBySessionId !== sessionId
+    ? 'another agent session'
+    : controller === 'agent' ? 'this session' : 'unclaimed'
+  const control = controller === 'another-viewer' ? 'human' : controller === 'changing' ? 'changing' : owner
+  const lines = [`  control: ${control} (generation ${page.control?.generation ?? 0})`]
+  if (control === 'human' || control === 'changing' || owner === 'another agent session') {
+    lines.push('  Observe only. Take a new snapshot after control changes.')
+  }
+  return lines
+}
+
+function describePage(page: BrowserPage, sessionId?: string): string {
   const viewport = `${page.viewport.width}×${page.viewport.height} @${page.viewport.deviceScaleFactor}x `
     + `(${viewportLabel(page.viewport)}, ${page.viewport.orientation}`
     + `${page.viewport.hasTouch ? ', touch' : ''})`
@@ -141,10 +186,11 @@ function describePage(page: BrowserPage): string {
     `  appearance: ${page.appearance}   host: ${page.hostKind}   state: ${page.loadState}`,
     `  profile: ${page.profileId}`,
   ]
+  lines.push(...describeControl(page, sessionId))
   if (page.problem) lines.push(`  problem: ${page.problem.kind} — ${page.problem.message}`)
   const dialog = browserRegistry().openDialog(page.browserPageId)
   if (dialog) lines.push(`  dialog: ${dialog.type} "${dialog.message}" is open — answer it with browser_dialog`)
-  if (page.fileChooser) lines.push(`  file chooser: open — give it files with browser_upload on the file input`)
+  if (page.fileChooser) lines.push(`  file chooser: open — use browser_act with action "upload" on the file input`)
   if (page.openerPageId) lines.push(`  popup of: ${page.openerPageId} — it closes when that page closes or when it calls window.close()`)
   if (page.linkSource) lines.push(`  opened from a link on: ${page.linkSource.browserPageId}`)
   if (page.zoomFactor && page.zoomFactor !== 1) lines.push(`  zoom: ${Math.round(page.zoomFactor * 100)}%`)
@@ -277,13 +323,13 @@ export const browserStatusAgentTool = browserTool({
     + 'browser profiles each project has: a project can hold several signed-in identities, and a page '
     + 'opens as one of them.',
   inputFields: {},
-  execute: async () => {
+  execute: async (_input, context) => {
     const personKey = currentPersonKey()
     const pages = browserRegistry().list().filter((page) => page.ownerKey === personKey && !page.temporaryId)
     const targets = await discoverBrowserTargets()
     return ok([
       pages.length
-        ? `Open browser pages:\n${pages.map(describePage).join('\n')}`
+        ? `Open browser pages:\n${pages.map(page => describePage(page, context.sessionId())).join('\n')}`
         : 'No browser pages are open.',
       targets.length
         ? `Discovered dev servers:\n${targets
@@ -354,7 +400,7 @@ export const browserOpenAgentTool = browserTool({
     const page = browserRegistry().open(request, personKey, sessionId)
     browserRegistry().noteAgentUse(page.browserPageId, 'browser_open', sessionId)
     if (sessionId) void servedPages().follow(page.browserPageId, page.url, sessionId)
-    return ok(`${describePage(page)}\n\nUse browser_snapshot with this browserPageId to see it.`)
+    return ok(`${describePage(page, sessionId)}\n\nUse browser_snapshot with this browserPageId to see it.`)
   },
 })
 
@@ -368,7 +414,8 @@ export const browserCloseAgentTool = browserTool({
     registry.assertAgentAccess(input.browserPageId)
     const user = registry.get(input.browserPageId)?.agentUse?.sessionId
     const own = !user || user === context.sessionId()
-    const result = await registry.close(input.browserPageId, { force: own })
+    const result = await registry.agentAction(input.browserPageId, context.sessionId(), () =>
+      registry.close(input.browserPageId, { force: own }))
     if (!result.closed) {
       return fail(`Another session is ${result.agentUse.verb} on ${input.browserPageId} right now. Leave it open.`)
     }
@@ -413,12 +460,12 @@ export const browserResizeAgentTool = browserTool({
     touch: z.boolean().optional().describe('Emulate touch at a custom size. Default false.'),
   },
   pageOf: (input) => input.browserPageId,
-  execute: async (input) => {
+  execute: async (input, context) => {
     const request = viewportRequestFrom(input)
     if (!request) return fail('browser_resize needs either a preset, or both width and height.')
     await browserRegistry().setViewport(input.browserPageId, request)
     const page = browserRegistry().get(input.browserPageId)
-    return ok(page ? describePage(page) : `Resized ${input.browserPageId}.`)
+    return ok(page ? describePage(page, context.sessionId()) : `Resized ${input.browserPageId}.`)
   },
 })
 
@@ -436,21 +483,17 @@ export const browserAppearanceAgentTool = browserTool({
 export const browserSnapshotAgentTool = browserTool({
   name: 'browser_snapshot',
   description:
-    'See a browser page: a screenshot you see in the result, the interactive elements with '
-    + 'their refs and Svelte source locations, and the console and network history the page has '
-    + 'accumulated, plus the page\'s Web Vitals (TTFB, FCP, LCP, CLS) so a layout that looks right '
-    + 'but paints slowly is visible too. It also gives the text on screen, says when the page is still loading '
-    + 'or changed during the capture, and names what covers an element. When it says so, the picture can be '
-    + 'wrong: wait for the page with browser_wait_for and take the snapshot again. '
-    + 'This is how you verify a UI change at a viewport instead of guessing. The user '
-    + 'sees the screenshot in the conversation as soon as you take it, so report what you found '
-    + 'rather than narrating the picture. Pass attach_to_issue_id or attach_to_pr_number to file the '
-    + 'capture where it will outlive this session — a UI change needs before/after images on its '
-    + 'pull request, and this is how they get there.',
+    'Read page text, element refs, source locations, coverage, console and network problems, and Web Vitals. '
+    + 'By default this skips screen capture. For visual UI checks, use includeImage: true. '
+    + 'If the page is loading or changed during capture, use browser_wait_for and take another snapshot. '
+    + 'Use save: true for durable evidence. Attaching to an issue or pull request implies save.',
   inputFields: {
     browserPageId: z.string(),
-    screenshot: z.boolean().optional().describe('Default true. Set false for structure only.'),
-    maxElements: z.number().optional().describe('Cap on returned elements. Default 120.'),
+    includeImage: z.boolean().optional().describe('Return a size-limited image with the page details. Default false.'),
+    save: z.boolean().optional().describe(
+      'Save the full PNG on the host and show a card in the conversation. Return only the path unless includeImage is true. Default false.',
+    ),
+    maxElements: z.number().int().positive().optional().describe('Limit the number of referenced nodes in the tree.'),
     attach_to_issue_id: z.string().optional().describe(
       'File the capture as a comment on this issue. It renders inline in Solus and stays local.',
     ),
@@ -462,13 +505,27 @@ export const browserSnapshotAgentTool = browserTool({
   },
   pageOf: (input) => input.browserPageId,
   execute: async (input, context) => {
-    const options: BrowserSnapshotOptions = {}
-    if (input.screenshot !== undefined) options.screenshot = input.screenshot
+    const target = evidenceTargetFrom(input, context)
+    const save = input.save === true || target !== null
+    const options: BrowserSnapshotOptions = { screenshot: save || input.includeImage === true }
     if (input.maxElements !== undefined) options.maxElements = input.maxElements
     const snapshot = await browserRegistry().snapshot(input.browserPageId, options)
-    const { text, assetId, image } = await renderSnapshot(snapshot)
-    const filed = assetId ? await fileCapture(input, assetId, snapshot, context) : null
-    if (assetId) {
+    if (!options.screenshot) return ok(renderSnapshot(snapshot, input.maxElements))
+
+    const prefix = 'data:image/png;base64,'
+    if (!snapshot.screenshot?.startsWith(prefix)) return fail('The browser did not return the requested PNG.')
+    const png = Buffer.from(snapshot.screenshot.slice(prefix.length), 'base64')
+    if (rasterImageMimeOf(png) !== 'image/png') return fail('The browser returned an invalid PNG.')
+    const lines: string[] = []
+    if (save) {
+      const startedAt = Date.now()
+      const { id: assetId } = await writeAssetBytes(png, 'png')
+      log.debug('browser_snapshot_stage', {
+        browserPageId: snapshot.browserPageId,
+        stage: 'asset',
+        detail: assetId,
+        ms: Date.now() - startedAt,
+      })
       context.emit({
         type: 'browser_snapshot_captured',
         snapshot: {
@@ -484,26 +541,36 @@ export const browserSnapshotAgentTool = browserTool({
           capturedAt: snapshot.capturedAt,
         },
       })
+      const path = await agentReadablePath(storedAssetPath(assetId))
+      lines.push(input.includeImage ? `screenshotPath: ${path}` : path)
+      if (target) lines.push(await fileCapture(target, input.caption, assetId, snapshot, context))
+      if (!input.includeImage) return ok(lines.join('\n'))
     }
-    const result = ok(filed ? `${text}\n\n${filed}` : text)
+    const maxEdge = png.byteLength > MAX_AGENT_TOOL_IMAGE_BYTES ? 1080 : MAX_AGENT_TOOL_IMAGE_EDGE
+    const image = agentToolImage(await downscalePng(png, maxEdge))
+    if (!image) {
+      lines.push(save
+        ? 'The image was too large to include. Read the saved PNG on the host.'
+        : 'The image was too large to include. Try a smaller viewport or use save: true.')
+    }
+    const result = ok(renderSnapshot(snapshot, input.maxElements, lines))
     if (image) result.images = [image]
     return result
   },
 })
 
 async function fileCapture(
-  input: { attach_to_issue_id?: string | undefined; attach_to_pr_number?: number | undefined; caption?: string | undefined },
+  target: BrowserEvidenceTarget,
+  caption: string | undefined,
   assetId: string,
   snapshot: BrowserSnapshot,
   context: AgentToolContext,
-): Promise<string | null> {
-  const target = evidenceTargetFrom(input, context)
-  if (!target) return null
+): Promise<string> {
   const page = browserRegistry().get(snapshot.browserPageId)
   if (!page) return 'The browser page closed before the capture could be filed.'
   try {
     const by = await toolAgentAttribution({ sessionId: context.sessionId(), agentProvider: context.provider })
-    const attached = await attachEvidence(assetId, target, { page, caption: input.caption, by, actor: actorFor(requireToolPrincipal()) })
+    const attached = await attachEvidence(assetId, target, { page, caption, by, actor: actorFor(requireToolPrincipal()) })
     return `Filed on ${attached.attachedTo}.${attached.publishedUrl ? ` Published at ${attached.publishedUrl}` : ''}`
   } catch (error) {
     return `The capture was stored but not filed: ${error instanceof Error ? error.message : String(error)}`
@@ -524,7 +591,7 @@ export const browserRecordStartAgentTool = browserTool({
   description:
     'Start recording a browser page to an MP4. Record when the thing to show moves: an animation, a '
     + 'transition, timing, focus moving, a flicker, or a flow of more than one step. A still screenshot '
-    + 'from browser_snapshot is enough for layout. Clicks and key presses show on the recording. Drive '
+    + 'from browser_snapshot with includeImage: true is enough for layout. Clicks and key presses show on the recording. Drive '
     + 'the page as usual, then call browser_record_stop. A recording stops by itself after 5 minutes or at the 50 MiB size limit.',
   inputFields: { browserPageId: z.string() },
   pageOf: (input) => input.browserPageId,
@@ -583,57 +650,60 @@ export const browserRecordStopAgentTool = browserTool({
   },
 })
 
-export const browserClickAgentTool = browserTool({
-  name: 'browser_click',
-  description: 'Click an element in a browser page, named by a ref from browser_snapshot.',
-  inputFields: {
-    browserPageId: z.string(),
-    ref: z.string().describe('An element ref from browser_snapshot: e4, or [data-solus-browser-ref="e4"].'),
-  },
-  pageOf: (input) => input.browserPageId,
-  execute: async (input) => interact(input.browserPageId, { kind: 'click', ref: refSelector(input.ref) }),
-})
+const snapshotRef = z.string().regex(/^(?:aria-ref=)?[\w-]+$/, 'Use a ref from browser_snapshot.')
+const actionFields = {
+  ref: snapshotRef.optional(),
+  toRef: snapshotRef.optional(),
+  text: z.string().optional(),
+  clear: z.boolean().optional(),
+  key: z.string().min(1).optional(),
+  deltaY: z.number().optional(),
+  values: z.array(z.string()).min(1).optional(),
+  paths: z.array(z.string().min(1)).min(1).optional(),
+}
 
-export const browserTypeAgentTool = browserTool({
-  name: 'browser_type',
-  description: 'Type text into a field in a browser page.',
-  inputFields: {
-    browserPageId: z.string(),
-    ref: z.string().describe('An element ref from browser_snapshot.'),
-    text: z.string(),
-    clear: z.boolean().optional().describe('Empty the field first. Default false.'),
-  },
-  pageOf: (input) => input.browserPageId,
-  execute: async (input) => {
-    const op: BrowserInteractOp = { kind: 'type', ref: refSelector(input.ref), text: input.text }
-    if (input.clear !== undefined) op.clear = input.clear
-    return interact(input.browserPageId, op)
-  },
-})
+const actionArguments = z.strictObject(actionFields).required()
+const byRef = actionArguments.pick({ ref: true })
+const browserAction = z.discriminatedUnion('kind', [
+  byRef.extend({ kind: z.literal('click') }),
+  actionArguments.pick({ ref: true, text: true }).extend({ kind: z.literal('type'), clear: actionFields.clear }),
+  actionArguments.pick({ key: true }).extend({ kind: z.literal('press') }),
+  actionArguments.pick({ deltaY: true }).extend({ kind: z.literal('scroll'), ref: actionFields.ref }),
+  byRef.extend({ kind: z.literal('hover') }),
+  actionArguments.pick({ ref: true, values: true }).extend({ kind: z.literal('select') }),
+  actionArguments.pick({ ref: true, toRef: true }).extend({ kind: z.literal('drag') }),
+  actionArguments.pick({ ref: true, paths: true }).extend({ kind: z.literal('upload') }),
+])
 
-export const browserPressAgentTool = browserTool({
-  name: 'browser_press',
+export const browserActAgentTool = browserTool({
+  name: 'browser_act',
   description:
-    'Press a key in a browser page — Enter, Tab, Escape, Backspace, Delete, or an Arrow key. '
-    + 'Solus is keyboard-first, so this is how you verify a shortcut actually works.',
-  inputFields: { browserPageId: z.string(), key: z.string() },
-  pageOf: (input) => input.browserPageId,
-  execute: async (input) => interact(input.browserPageId, { kind: 'press', key: input.key }),
-})
-
-export const browserScrollAgentTool = browserTool({
-  name: 'browser_scroll',
-  description: 'Scroll a browser page, or a scrollable element inside it, by a pixel delta.',
+    'Click or hover with ref from browser_snapshot (s123-e1 or aria-ref=s123-e1). '
+    + 'Type text into ref. Set clear=true to replace the contents. Press sends key to the focused element. '
+    + 'Scroll by deltaY pixels (positive down), optionally over ref. For select, give a native <select> ref '
+    + 'and values (option values or labels). Drag from ref to toRef. For upload, give the file input '
+    + 'or its associated label ref and paths on this host (absolute or relative to your working directory). Do not click first.',
   inputFields: {
-    browserPageId: z.string(),
-    deltaY: z.number().describe('Positive scrolls down.'),
-    ref: z.string().optional().describe('Scroll over this element instead of the page centre.'),
+    browserPageId: z.string().min(1),
+    action: browserActionName,
+    ...actionFields,
   },
-  pageOf: (input) => input.browserPageId,
-  execute: async (input) => {
-    const op: BrowserInteractOp = { kind: 'scroll', deltaY: input.deltaY }
-    if (input.ref) op.ref = refSelector(input.ref)
-    return interact(input.browserPageId, op)
+  strictInput: true,
+  pageOf: input => input.browserPageId,
+  verbOf: input => input.action,
+  execute: async ({ browserPageId, action, ...fields }, context) => {
+    const parsed = browserAction.safeParse({ kind: action, ...fields })
+    if (!parsed.success) return fail(`Invalid arguments for ${action}: ${z.prettifyError(parsed.error)}`)
+    const op = parsed.data
+    if (op.kind !== 'upload') return interact(browserPageId, op)
+    const paths = op.paths.map((path) => {
+      const expanded = resolveHomePath(path)
+      return isAbsolute(expanded) ? expanded : resolve(resolveHomePath(context.cwd), expanded)
+    })
+    const missing = paths.filter((path) => !isFile(path))
+    if (missing.length) return fail(`These are not files on this host: ${missing.join(', ')}`)
+    await browserRegistry().setInputFiles(browserPageId, op.ref, paths)
+    return ok(`Gave ${paths.length === 1 ? paths[0] : `${paths.length} files`} to the file input.`)
   },
 })
 
@@ -684,74 +754,6 @@ export const browserWaitForAgentTool = browserTool({
   },
 })
 
-export const browserHoverAgentTool = browserTool({
-  name: 'browser_hover',
-  description: 'Move the mouse over an element in a browser page, to show its tooltip, hover menu, or hover style.',
-  inputFields: {
-    browserPageId: z.string(),
-    ref: z.string().describe('An element ref from browser_snapshot.'),
-  },
-  pageOf: (input) => input.browserPageId,
-  execute: async (input) => interact(input.browserPageId, { kind: 'hover', ref: refSelector(input.ref) }),
-})
-
-export const browserSelectAgentTool = browserTool({
-  name: 'browser_select',
-  description:
-    'Choose options in a native <select> in a browser page, by option value or visible label. A click '
-    + 'cannot do this: the browser draws the option list outside the page. A custom dropdown is not a '
-    + '<select>: click it open, then click the option.',
-  inputFields: {
-    browserPageId: z.string(),
-    ref: z.string().describe('The ref of the <select> from browser_snapshot.'),
-    values: z.array(z.string()).min(1).describe('One value or label, or more for a <select multiple>.'),
-  },
-  pageOf: (input) => input.browserPageId,
-  execute: async (input) => interact(input.browserPageId, { kind: 'select', ref: refSelector(input.ref), values: input.values }),
-})
-
-export const browserDragAgentTool = browserTool({
-  name: 'browser_drag',
-  description:
-    'Drag an element onto another element in a browser page, for example a card to another column or '
-    + 'an item to a new place in a list. Both elements must show on screen together.',
-  inputFields: {
-    browserPageId: z.string(),
-    ref: z.string().describe('The ref of the element to drag, from browser_snapshot.'),
-    toRef: z.string().describe('The ref of the element to drop it on.'),
-  },
-  pageOf: (input) => input.browserPageId,
-  execute: async (input) => interact(input.browserPageId, {
-    kind: 'drag',
-    ref: refSelector(input.ref),
-    toRef: refSelector(input.toRef),
-  }),
-})
-
-export const browserUploadAgentTool = browserTool({
-  name: 'browser_upload',
-  description:
-    'Give files on this host to a file input in a browser page, as if the user chose them. Name the '
-    + '<input type=file>, its label, or the upload button beside it. Do not click the upload button '
-    + 'first: that opens the system file chooser, which you cannot use.',
-  inputFields: {
-    browserPageId: z.string(),
-    ref: z.string().describe('The ref of the file input, its label, or the upload button, from browser_snapshot.'),
-    paths: z.array(z.string()).min(1).describe('Files on this host. A relative path is read from your working directory.'),
-  },
-  pageOf: (input) => input.browserPageId,
-  execute: async (input, context) => {
-    const paths = input.paths.map((path) => {
-      const expanded = resolveHomePath(path)
-      return isAbsolute(expanded) ? expanded : resolve(resolveHomePath(context.cwd), expanded)
-    })
-    const missing = paths.filter((path) => !isFile(path))
-    if (missing.length) return fail(`These are not files on this host: ${missing.join(', ')}`)
-    await browserRegistry().setInputFiles(input.browserPageId, refSelector(input.ref), paths)
-    return ok(`Gave ${paths.length === 1 ? paths[0] : `${paths.length} files`} to the file input.`)
-  },
-})
-
 export const browserDialogAgentTool = browserTool({
   name: 'browser_dialog',
   description:
@@ -764,11 +766,10 @@ export const browserDialogAgentTool = browserTool({
     accept: z.boolean().describe('True accepts (OK), false dismisses (Cancel).'),
     promptText: z.string().optional().describe('The text a prompt returns when accepted.'),
   },
+  pageOf: (input) => input.browserPageId,
   execute: async (input) => {
     const answer: BrowserDialogAnswer = { accept: input.accept }
     if (input.promptText !== undefined) answer.promptText = input.promptText
-    await browserRegistry().assertDrivableBy(input.browserPageId, currentPersonKey(), workspaceToolAuthority())
-    browserRegistry().assertAgentAccess(input.browserPageId)
     const answered = await browserRegistry().answerDialog(input.browserPageId, answer)
     const verb = input.accept ? 'Accepted' : 'Dismissed'
     return ok(answered
@@ -795,66 +796,29 @@ function isFile(path: string): boolean {
   }
 }
 
-async function renderSnapshot(
-  snapshot: BrowserSnapshot,
-): Promise<{ text: string; assetId: string | null; image: AgentToolImage | null }> {
-  const lines: string[] = [
-    `${snapshot.url} — ${snapshot.title || '(untitled)'}`,
+function renderSnapshot(snapshot: BrowserSnapshot, maxElements?: number, evidence: string[] = []): string {
+  const details = [
+    `browserPageId: ${snapshot.browserPageId}`,
     `viewport ${snapshot.viewport.width}×${snapshot.viewport.height} @${snapshot.viewport.deviceScaleFactor}x `
     + `(${viewportLabel(snapshot.viewport)}, ${snapshot.viewport.orientation}), appearance ${snapshot.appearance}`,
+    ...snapshotWarnings(snapshot),
+    ...evidence,
   ]
-  lines.push(...snapshotWarnings(snapshot), `visible text: ${snapshot.visibleText || '(none)'}`)
-  let assetId: string | null = null
-  let image: AgentToolImage | null = null
-
-  if (snapshot.screenshot) {
-    const startedAt = Date.now()
-    const stored = await writeAssetUpload({
-      name: `browser-${snapshot.browserPageId}.png`,
-      mime: 'image/png',
-      dataUrl: snapshot.screenshot,
-    })
-    log.debug('browser_snapshot_stage', {
-      browserPageId: snapshot.browserPageId,
-      stage: 'asset',
-      detail: stored.id,
-      ms: Date.now() - startedAt,
-    })
-    assetId = stored.id
-    image = await agentToolImageFromDataUrl(snapshot.screenshot)
-    const path = await agentReadablePath(join(dataDir(), 'assets', stored.id))
-    lines.push(image ? `screenshot: attached to this result, scaled down; full resolution saved at ${path}` : `screenshot: ${path}  (too large to attach; read this path to look at it)`)
-  }
-
   const vitals = snapshot.vitals ? describeVitals(snapshot.vitals) : ''
-  if (vitals) lines.push(`web vitals: ${vitals}`)
-
-  lines.push('', `elements (${snapshot.elements.length}):`)
-  for (const element of snapshot.elements) {
-    const source = element.source ? `  ${element.source.file}:${element.source.line}` : ''
-    const identifier = element.identifier ? ` #${element.identifier}` : ''
-    const covered = element.coveredBy ? `  (covered by ${element.coveredBy})` : ''
-    lines.push(
-      `  ${element.ref} ${element.role}${identifier} "${element.label}" `
-      + `@${element.rect.x},${element.rect.y} ${element.rect.width}×${element.rect.height}${source}${covered}`,
-    )
-  }
-
-  const loud = snapshot.console.filter((entry) => entry.level === 'error' || entry.level === 'warn')
-  if (loud.length) {
-    lines.push('', `console (${loud.length} warnings/errors of ${snapshot.console.length} entries):`)
-    for (const entry of loud.slice(-20)) lines.push(`  [${entry.level}] ${entry.text}`)
-  }
-
-  const failures = snapshot.network.filter((entry) => entry.failure || entry.status >= 400)
-  if (failures.length) {
-    lines.push('', `network failures (${failures.length}):`)
-    for (const entry of failures.slice(-20)) {
-      lines.push(`  ${entry.status || '-'} ${entry.url || '(unknown)'}${entry.failure ? ` — ${entry.failure}` : ''}`)
-    }
-  }
-
-  return { text: lines.join('\n'), assetId, image }
+  if (vitals) details.push(`web vitals: ${vitals}`)
+  return budgetSnapshotText({
+    url: snapshot.url,
+    title: snapshot.title || '(untitled)',
+    details,
+    tree: renderSnapshotTree(snapshot, maxElements),
+    visibleText: snapshot.visibleText || '(none)',
+    ...snapshotDiagnostics(snapshot),
+    timeline: (snapshot.actionTimeline ?? []).map(event => {
+      const duration = event.completedAt === undefined ? '' : ` (${event.completedAt - event.startedAt}ms)`
+      const error = event.error ? ` — ${event.error}` : ''
+      return `  ${event.startedAt} ${event.action} ${event.status}${duration}${error}`
+    }),
+  })
 }
 
 function snapshotWarnings(snapshot: BrowserSnapshot): string[] {

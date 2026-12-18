@@ -977,6 +977,7 @@ export interface SolusAPI {
   browserListTargets(ctx?: IpcContext): Promise<BrowserDiscoveredTarget[]>
   browserListPages(): Promise<BrowserPage[]>
   browserOpen(request: BrowserOpenRequest): Promise<BrowserPage>
+  browserSetControl(browserPageId: string, action: 'take' | 'release', generation: number): Promise<void>
   browserClose(browserPageId: string, force?: boolean): Promise<BrowserCloseResult>
   browserNavigate(browserPageId: string, op: BrowserNavigateOp): Promise<void>
   browserSetViewport(browserPageId: string, request: BrowserViewportRequest): Promise<void>

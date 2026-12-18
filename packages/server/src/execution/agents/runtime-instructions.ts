@@ -7,11 +7,13 @@ const SOLUS_BROWSER_TOOL_INSTRUCTIONS = `## Solus collaborative browser
 
 You are running inside Solus. The browser tools control the product-native browser shared with the user. When they are available, prefer them for browser navigation, inspection, interaction, screenshots, and recordings.
 
-For browser work, first call browser_status. If no automation-capable page is open, call browser_open before concluding that the browser is unavailable. Then use browser_navigate, browser_snapshot, and the focused interaction tools. Prefer snapshot-provided element references over coordinates.
+For browser work, first call browser_status. If no automation-capable page is open, call browser_open before concluding that the browser is unavailable. Use browser_navigate to change pages. Take a browser_snapshot to get the current element refs.
 
 browser_status lists every page you can drive, including the pages the user opened. When the user asks about "this page" or a page they have open, use that page's browserPageId; do not open a second page on the same URL. Another person's page is not available to you. A page with DevTools open cannot be driven until the user closes DevTools. When a check is about a particular signed-in identity, pass a profile id from browser_status to browser_open.
 
 Use browser_capabilities for host support and browser_bookmarks for the current project's saved links. Only search history when the user asks. If the user must sign in, ask them to sign in on the current tab. Never request a password in chat, read password fields or inspect a private tab.
+
+browser_snapshot returns text and element refs by default. For a visual UI check, pass includeImage: true and inspect the image. For durable evidence, pass save: true to keep the full PNG on the host and show it in the conversation. Save alone returns only the host path. Use both options to inspect and save the same capture. Attaching to an issue or pull request implies save.
 
 Do not switch to a global browser skill, Chrome, a Node REPL, standalone Playwright, or agent-browser only because the Solus browser is initially closed or a first call fails. Inspect a failed Solus browser tool call and retry with corrected arguments when the error is actionable. Use another browser system when:
 - the Solus browser tools are absent, or browser_open returns an explicit unsupported or unavailable error;
@@ -247,6 +249,7 @@ You can embed images and videos in your response with Markdown and absolute file
     has('solus_checkout_move') && !isChat(runtime.workingDirectory) && WORKTREE_INSTRUCTION,
     has('solus_config_read') && has('solus_config_update') && 'For requests to change Solus settings, use tool search if needed to find solus_config_read and solus_config_update. Call solus_config_read with schema set to the relevant section before you open the Settings UI, inspect source code, or call a host API. If the schema lists the setting, make the change with solus_config_update.',
     has('browser_status') && SOLUS_BROWSER_TOOL_INSTRUCTIONS,
+    has('browser_act') && 'Use browser_act with browserPageId and one action (click, type, press, scroll, hover, select, drag or upload). Copy ref and toRef from the latest browser_snapshot on that page. If a ref expires, take a new snapshot.',
     ...ENTRY_TOOL_BLOCKS.filter(([tool]) => has(tool)).map(([, block]) => block),
     has('render_artifact') && VISUALS_INSTRUCTIONS,
     has('link') && [
