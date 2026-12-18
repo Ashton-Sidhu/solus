@@ -1,13 +1,14 @@
 <script lang="ts">
   import PanelSection from './PanelSection.svelte';
-  import { ArrowUpRight, Copy, Check, Globe, Bot, SquareTerminal, Square, Cable, Unplug, LoaderCircle } from '@lucide/svelte';
+  import { ChevronRight, ArrowUpRight, Copy, Check, Globe, Bot, SquareTerminal, Square, Cable, Unplug, LoaderCircle } from '@lucide/svelte';
   import type { Component } from 'svelte';
   import * as Tooltip from '../ui/tooltip';
   import ProviderMark from '../ui/ProviderMark.svelte';
   import { providerMark, providerName } from '../insights/lib/provider';
   import { hostPathBaseName } from '@solus/contracts/host-path';
   import { stopRefusalText, type ServerEndpoint } from '@solus/contracts/running-servers';
-  import type { RunningServers, RunningServersRow } from '@solus/client-core/running-servers';
+  import { SvelteSet } from 'svelte/reactivity';
+  import { groupRunningServers, type RunningServers, type RunningServersRow } from '@solus/client-core/running-servers';
   import { hostSettingsStore } from '../../contexts/app/host-settings.store.svelte';
   import { hosts, getWorkspaceContext } from '../../contexts';
   import { browserStore } from '../../contexts/browser/browser.store.svelte';
@@ -37,8 +38,10 @@
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => () => clearTimeout(copiedTimer));
   let expanded = $state(false);
-  const extraRowCount = $derived(rows.length - initialRowCount);
-  const visibleRows = $derived(expanded ? rows : rows.slice(0, initialRowCount));
+  const openGroups = new SvelteSet<string>();
+  const groups = $derived(groupRunningServers(rows));
+  const extraRowCount = $derived(groups.length - initialRowCount);
+  const visibleGroups = $derived(expanded ? groups : groups.slice(0, initialRowCount));
 
   function starterTitle(sessionId: string) {
     const listed = sessionListStore.listed(sessionId);
@@ -117,51 +120,85 @@
   </Tooltip.Root>
 {/snippet}
 
+{#snippet serverRow(row: RunningServersRow, grouped: boolean)}
+  {@const { server, endpoint } = row}
+  {@const forwarded = server.forwarded(endpoint)}
+  {@const copied = copiedAction === `copy:${endpoint.endpointId}`}
+  {@const provider = server.startedBy.kind === 'agent' ? server.startedBy.provider : undefined}
+  {@const agentMark = providerMark(provider)}
+  {@const SourceIcon = server.startedBy.kind === 'agent' ? Bot : server.startedBy.kind === 'terminal' ? SquareTerminal : Globe}
+  {@const sessionId = grouped ? null : server.startedBySessionId}
+  {@const title = sessionId && starterTitle(sessionId)}
+  {@const folder = grouped || title ? null : server.location.projectRoot ?? row.checkoutPath}
+  {@const detail = [folder ? hostPathBaseName(folder) : null, forwarded ? `localhost:${forwarded.localPort}` : null].filter(Boolean).join(' · ')}
+  <div class="group relative flex items-center rounded-md hover:bg-(--solus-surface-hover)" data-active={copied || pendingAction?.endsWith(`:${endpoint.endpointId}`) || undefined}>
+    <button type="button" aria-label={`${endpoint.response?.pageTitle || server.process.name} ${row.label}`}
+      title={`${endpoint.url}\n${providerName(provider) ?? server.sourceLabel} · ${server.process.name}${row.checkoutPath ? `\n${row.checkoutPath}` : ''}`}
+      class="flex min-h-8 min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-md px-1.5 after:absolute after:inset-0 focus-visible:outline-2 {title ? 'max-w-[45%] shrink-0' : 'flex-1'}"
+      onclick={(event) => void ((forwardingEnabled || host === hosts.device) && (event.metaKey || event.ctrlKey || event.shiftKey) ? external(server, endpoint) : open(server, endpoint))}
+      onauxclick={(event) => { if (event.button === 1) { event.preventDefault(); void (forwardingEnabled || host === hosts.device ? external(server, endpoint) : open(server, endpoint)); } }}>
+      <span class="flex size-4 shrink-0 items-center justify-center text-(--solus-text-tertiary)" aria-hidden="true">
+        {#if agentMark}<ProviderMark mark={agentMark} size={14} transparent />{:else}<SourceIcon size={16} />{/if}
+      </span>
+      <span class="min-w-0 flex-1 truncate text-left">
+        {endpoint.response?.pageTitle || server.process.name}
+        {#if detail}<span class="ml-1 text-chrome-dense text-(--solus-text-tertiary)">{detail}</span>{/if}
+      </span>
+    </button>
+    {#if sessionId && title}
+      <button type="button" {title} aria-label={`Open session ${title}`} onclick={() => void openSession(sessionId)}
+        class="relative flex min-h-8 min-w-0 cursor-pointer items-center gap-0.5 overflow-hidden rounded text-chrome-dense text-(--solus-text-secondary) hover:text-(--solus-text-primary) hover:underline focus-visible:outline-2">
+        <span class="truncate">{title}</span>
+        <ArrowUpRight size={12} class="shrink-0" aria-hidden="true" />
+      </button>
+    {/if}
+    {#if grouped}
+      <span class="hidden shrink-0 pr-1 text-chrome-dense text-(--solus-text-secondary) tabular-nums group-hover:inline group-has-[:focus-visible]:inline group-data-[active]:inline">:{endpoint.port}</span>
+    {/if}
+    <span class="ml-auto shrink-0 whitespace-nowrap pr-2 pl-1.5 text-chrome-dense text-(--solus-text-tertiary) tabular-nums group-hover:hidden group-has-[:focus-visible]:hidden group-data-[active]:hidden">{row.label}</span>
+    <div class="relative ml-auto hidden shrink-0 items-center gap-0.5 pr-1 pl-1 group-hover:flex group-has-[:focus-visible]:flex group-data-[active]:flex pointer-coarse:flex pointer-coarse:gap-2">
+      {@render rowAction(copied ? 'Copied' : forwarded ? 'Copy forwarded URL' : 'Copy URL', copied ? Check : Copy, false, false, false, () => void copy(endpoint, forwarded?.url ?? endpoint.url))}
+      {#if server.canForward && host !== hosts.device && (forwarded || forwardingEnabled)}
+        {@render rowAction(forwarded ? `Stop forwarding localhost:${forwarded.localPort}` : 'Forward to this computer', forwarded ? Unplug : Cable, pendingAction === `forward:${endpoint.endpointId}`, false, false, () => void (forwarded ? stopForward(server, endpoint, forwarded.forwardId) : forward(server, endpoint)))}
+      {/if}
+      {#if server.actions.canStop && host.me.may('host.admin')}
+        {@render rowAction('Stop server', Square, pendingAction === `stop:${endpoint.endpointId}`, true, busy !== null, () => void stop(server, endpoint))}
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
 <PanelSection title="Running servers" sectionId="servers" {collapsed} {onToggle} {onResizePointerDown}>
 <section class="flex flex-col gap-0.5 px-1.5" aria-label="Running servers">
-    {#each visibleRows as row (`${row.server.serverId}:${row.endpoint.endpointId}`)}
-      {@const { server, endpoint } = row}
-      {@const forwarded = server.forwarded(endpoint)}
-      {@const copied = copiedAction === `copy:${endpoint.endpointId}`}
-      {@const provider = server.startedBy.kind === 'agent' ? server.startedBy.provider : undefined}
-      {@const agentMark = providerMark(provider)}
-      {@const SourceIcon = server.startedBy.kind === 'agent' ? Bot : server.startedBy.kind === 'terminal' ? SquareTerminal : Globe}
-      {@const sessionId = server.startedBySessionId}
-      {@const title = sessionId && starterTitle(sessionId)}
-      {@const folder = title ? null : server.location.projectRoot ?? row.checkoutPath}
-      {@const detail = [folder ? hostPathBaseName(folder) : null, forwarded ? `localhost:${forwarded.localPort}` : null].filter(Boolean).join(' · ')}
-      <div class="group relative flex items-center rounded-md hover:bg-(--solus-surface-hover)" data-active={copied || pendingAction?.endsWith(`:${endpoint.endpointId}`) || undefined}>
-        <button type="button" aria-label={`${endpoint.response?.pageTitle || server.process.name} ${row.label}`}
-          title={`${endpoint.url}\n${providerName(provider) ?? server.sourceLabel} · ${server.process.name}${row.checkoutPath ? `\n${row.checkoutPath}` : ''}`}
-          class="flex min-h-8 min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-md px-1.5 after:absolute after:inset-0 focus-visible:outline-2 {title ? 'max-w-[45%] shrink-0' : 'flex-1'}"
-          onclick={(event) => void ((forwardingEnabled || host === hosts.device) && (event.metaKey || event.ctrlKey || event.shiftKey) ? external(server, endpoint) : open(server, endpoint))}
-          onauxclick={(event) => { if (event.button === 1) { event.preventDefault(); void (forwardingEnabled || host === hosts.device ? external(server, endpoint) : open(server, endpoint)); } }}>
-          <span class="flex size-4 shrink-0 items-center justify-center text-(--solus-text-tertiary)" aria-hidden="true">
-            {#if agentMark}<ProviderMark mark={agentMark} size={14} transparent />{:else}<SourceIcon size={16} />{/if}
-          </span>
-          <span class="min-w-0 flex-1 truncate text-left">
-            {endpoint.response?.pageTitle || server.process.name}
-            {#if detail}<span class="ml-1 text-chrome-dense text-(--solus-text-tertiary)">{detail}</span>{/if}
-          </span>
-        </button>
-        {#if sessionId && title}
-          <button type="button" {title} aria-label={`Open session ${title}`} onclick={() => void openSession(sessionId)}
-            class="relative flex min-h-8 min-w-0 cursor-pointer items-center gap-0.5 overflow-hidden rounded text-chrome-dense text-(--solus-text-secondary) hover:text-(--solus-text-primary) hover:underline focus-visible:outline-2">
-            <span class="truncate">{title}</span>
-            <ArrowUpRight size={12} class="shrink-0" aria-hidden="true" />
+    {#each visibleGroups as group (group.key)}
+      {@const { sessionId } = group}
+      {@const grouped = sessionId !== null && group.rows.length > 1}
+      {@const isOpen = openGroups.has(group.key)}
+      {#if grouped && sessionId}
+        {@const title = starterTitle(sessionId)}
+        <div class="flex items-center rounded-md hover:bg-(--solus-surface-hover)">
+          <button type="button" aria-expanded={isOpen}
+            class="flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-left focus-visible:outline-2"
+            onclick={() => { if (isOpen) openGroups.delete(group.key); else openGroups.add(group.key); }}>
+            <ChevronRight size={16} class="shrink-0 text-(--solus-text-tertiary) {isOpen ? 'rotate-90' : ''}" />
+            <span class="truncate" title={title ?? undefined}>{title ?? sessionId.slice(0, 8)}</span>
+            <span class="ml-auto shrink-0 text-chrome-dense text-(--solus-text-tertiary) tabular-nums">{group.rows.length} ports</span>
           </button>
-        {/if}
-        <span class="ml-auto shrink-0 whitespace-nowrap pr-2 pl-1.5 text-chrome-dense text-(--solus-text-tertiary) tabular-nums group-hover:hidden group-has-[:focus-visible]:hidden group-data-[active]:hidden">{row.label}</span>
-        <div class="relative ml-auto hidden shrink-0 items-center gap-0.5 pr-1 pl-1 group-hover:flex group-has-[:focus-visible]:flex group-data-[active]:flex pointer-coarse:flex pointer-coarse:gap-2">
-          {@render rowAction(copied ? 'Copied' : forwarded ? 'Copy forwarded URL' : 'Copy URL', copied ? Check : Copy, false, false, false, () => void copy(endpoint, forwarded?.url ?? endpoint.url))}
-          {#if server.canForward && host !== hosts.device && (forwarded || forwardingEnabled)}
-            {@render rowAction(forwarded ? `Stop forwarding localhost:${forwarded.localPort}` : 'Forward to this computer', forwarded ? Unplug : Cable, pendingAction === `forward:${endpoint.endpointId}`, false, false, () => void (forwarded ? stopForward(server, endpoint, forwarded.forwardId) : forward(server, endpoint)))}
-          {/if}
-          {#if server.actions.canStop && host.me.may('host.admin')}
-            {@render rowAction('Stop server', Square, pendingAction === `stop:${endpoint.endpointId}`, true, busy !== null, () => void stop(server, endpoint))}
+          {#if title}
+            <button type="button" title={`Open session ${title}`} aria-label={`Open session ${title}`} onclick={() => void openSession(sessionId)}
+              class="flex h-8 w-6 shrink-0 cursor-pointer pointer-coarse:w-8 items-center justify-center rounded-md text-(--solus-text-secondary) hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline-2">
+              <ArrowUpRight size={14} />
+            </button>
           {/if}
         </div>
-      </div>
+      {/if}
+      {#if !grouped || isOpen}
+        <div class={grouped ? 'ml-3.5 border-l border-(--solus-container-border) pl-1' : ''}>
+          {#each group.rows as row (JSON.stringify([row.server.serverId, row.endpoint.endpointId]))}
+            {@render serverRow(row, grouped)}
+          {/each}
+        </div>
+      {/if}
     {/each}
     {#if extraRowCount > 0 || otherCheckoutCount > 0}
       <div class="flex items-center gap-3 px-1.5 pt-0.5 text-chrome-dense text-(--solus-text-tertiary)">

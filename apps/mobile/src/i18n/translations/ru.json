@@ -1,4 +1,5 @@
 {
+  "8a07b56587bc00fa": "{count, plural, one {{count} порт} few {{count} порта} many {{count} портов} other {{count} порта}}",
   "5d13a61b02162d8d": "Переслано от {author}",
   "1b505bb60fb04e78": "Пересланное сообщение",
   "140ef15db7f4fa1a": "Задание от {agent}",
