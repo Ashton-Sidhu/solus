@@ -43,6 +43,32 @@ Solus asks Claude Code to move those subagents into the background. They keep
 working and report back when they finish. If background tasks are disabled,
 Claude reads your message after the foreground work finishes.
 
+## Session actions
+
+On desktop and web, `Option+Shift+Q` (`Alt+Shift+Q`) opens the session actions
+above the composer. The search field gets the focus. Type to filter, use the
+arrow keys to move, and press Enter to run an action. Escape or the same
+shortcut closes the list, and the focus goes back to the composer. A click
+outside the list closes it and leaves the focus where you clicked. The composer
+stays open while the list is open.
+
+## Linked pull requests and issues
+
+On desktop and web, the session action row above the composer shows the
+session's linked pull requests and, beside them, its linked issues, at the
+right end of the row. These are the same chips as in the session sidebar. With
+one issue, select the chip to open the issue. With more, the chip opens a menu
+of every linked issue. Right-click a chip to open its menu at any time. In the
+menu you can open an item, open it on the web, or unlink it.
+
+The chips show and hide with the action row. In a narrower pane they show only
+their icons, and in a narrow pane they do not show.
+Open the session actions (`Option+Shift+Q` or `Alt+Shift+Q`) to find each link
+there, for example **Open issue ENG-12**. Enter opens a chip, the arrow keys
+move in its menu, and Escape closes it. The focus then goes back to the
+composer. The mobile composer does not have these chips: the session list shows
+the issue badge.
+
 ## Run on
 
 When you change **Run on**, the folder or project stays selected. Solus uses

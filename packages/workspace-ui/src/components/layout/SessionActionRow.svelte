@@ -37,6 +37,15 @@
   import { checkoutGit, runHost, workingPlace } from "../../contexts/workspace/run-location";
   import RunOnPicker from "../servers/RunOnPicker.svelte";
   import { CONTINUE_ON_HOST_LABEL } from "../servers/lib/continue-on-host";
+  import type { Issue } from "@solus/contracts/task-types";
+  import { GitPullRequestIcon, IssueOpenedIcon } from "../ui/octicons";
+  import PrChip from "../session/PrChip.svelte";
+  import IssueChip from "../session/IssueChip.svelte";
+  import { prOpenTarget } from "../session/lib/pr-open-target";
+  import { prChipForChoices, sidebarLinkedIssue, type PrChoice } from "../session/lib/sidebar-rows";
+  import { taskRef } from "../tasks/lib/tasks-api";
+  import { issuesOfTab, unlinkTabFromIssue } from "../../contexts/workspace/session-task-link";
+  import { canDriveSession } from "../../contexts/sharing/resource-roles";
 
   let {
     tabId,
@@ -99,6 +108,18 @@
 
   const offersContinue = $derived(session.continuations.offers(tabId));
   const continueBlockedReason = $derived(offersContinue ? session.continuations.blockedReason(tabId) : null);
+  const linkServerId = $derived(session.serverIdFor(tabId));
+  const prChoices = $derived(sess ? sidebarStore.prChoicesForSession(linkServerId, sess.id, tabId) : []);
+  const prChip = $derived(prChipForChoices(prChoices));
+  const linkedIssues = $derived(issuesOfTab(session, tabId));
+  const linkedIssue = $derived(sidebarLinkedIssue(linkedIssues));
+  const canUnlinkIssue = $derived(!!sess && canDriveSession(linkServerId, sess.id));
+  const showLinks = $derived(!!prChip || !!linkedIssue);
+  let linksWidth = $state(0);
+
+  const reservedWidth = $derived(
+    Math.max(leftReservedWidth, showLinks ? linksWidth : 0),
+  );
 
   const progress = $derived(sess?.progress ?? null);
   const hasProgress = $derived(!!progress && progress.totalSteps > 0);
@@ -161,6 +182,51 @@
     const sessionId = sess?.id;
     if (!sessionId) return;
     session.openInsightsSession(sessionId, "click", "companion");
+  }
+
+  function focusComposer() {
+    requestInputFocus({ tabId });
+  }
+
+  function focusComposerOnMenuClose(event: Event) {
+    event.preventDefault();
+    focusComposer();
+  }
+
+  function openPullRequest(choice: PrChoice) {
+    void session.prReview.openPullRequest(prOpenTarget(choice), { serverId: linkServerId, via: "click" });
+    focusComposer();
+  }
+
+  function unlinkPullRequest(choice: PrChoice): (() => void) | null {
+    const unlink = sidebarStore.pullRequestUnlink(linkServerId, sess?.id ?? null, choice);
+    if (!unlink) return null;
+    return () =>
+      void unlink().then(
+        () => {
+          if (!prChip) focusComposer();
+        },
+        (error) =>
+          toasts.error("Couldn't unlink pull request", {
+            description: error instanceof Error ? error.message : String(error),
+          }),
+      );
+  }
+
+  function openIssue(issueId: string) {
+    session.goToTask(issueId, "click");
+    focusComposer();
+  }
+
+  async function unlinkIssue(issue: Issue) {
+    try {
+      await unlinkTabFromIssue(session, tabId, issue);
+      if (!linkedIssue) focusComposer();
+    } catch (error) {
+      toasts.error("Couldn't unlink the session from the issue", {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   function handleTogglePin() {
@@ -280,11 +346,29 @@
     return actions;
   });
 
+  const linkActions = $derived<SessionAction[]>([
+    ...prChoices.map((choice) => ({
+      id: `pull-request:${choice.targetScope}#${choice.number}`,
+      label: `Open pull request #${choice.number}: ${choice.pullRequest?.title || choice.title}`,
+      icon: GitPullRequestIcon,
+      shortcut: "",
+      run: () => openPullRequest(choice),
+    })),
+    ...linkedIssues.map((issue) => ({
+      id: `issue:${issue.id}`,
+      label: taskRef(issue) ? `Open issue ${taskRef(issue)}: ${issue.title}` : `Open issue: ${issue.title}`,
+      icon: IssueOpenedIcon,
+      shortcut: "",
+      run: () => openIssue(issue.id),
+    })),
+  ]);
+
   const listActions = $derived.by(() => {
     const actions = jumpToEndAction ? [jumpToEndAction, ...rowActions] : [...rowActions];
     if (hasWindowTerminal && canOpenSessionTerminal) {
       actions.push({ id: "resume-external", label: terminalLabel, icon: TerminalIcon, shortcut: "", run: handleOpenTerminal });
     }
+    actions.push(...linkActions);
     return actions;
   });
 
@@ -294,9 +378,9 @@
     isActionListOpen = true;
   }
 
-  function closeActionList() {
+  function closeActionList(restoreFocus = true) {
     isActionListOpen = false;
-    requestInputFocus();
+    if (restoreFocus) requestInputFocus({ tabId });
   }
 
   function isVisibleRow() {
@@ -350,7 +434,7 @@
     {:else}
       <div
         class="pointer-events-auto absolute bottom-0.5 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap text-workspace-chrome text-(--solus-text-tertiary)"
-        style:max-width="calc(100% - {leftReservedWidth * 2}px - 1rem)"
+        style:max-width="calc(100% - {reservedWidth * 2}px - 1rem)"
         role="toolbar"
         aria-label="Session actions"
       >
@@ -404,6 +488,38 @@
           </Popover.Root>
         {/if}
       </div>
+      {#if showLinks}
+        <div
+          bind:clientWidth={linksWidth}
+          class="pointer-events-auto absolute right-0 bottom-0.5 flex h-7 items-center gap-3 px-2 text-workspace-chrome @max-[52rem]/pane:[&_[data-chip-label]]:hidden @max-[36rem]/pane:hidden"
+          role="group"
+          aria-label="Linked pull requests and issues"
+          data-testid="session-link-chips"
+        >
+          {#if prChip}
+            <PrChip
+              serverId={linkServerId}
+              chip={prChip}
+              choices={prChoices}
+              onOpen={openPullRequest}
+              onWarm={(choice) => session.prReview.warmPullRequest(prOpenTarget(choice), { serverId: linkServerId })}
+              onUnlink={unlinkPullRequest}
+              onCloseAutoFocus={focusComposerOnMenuClose}
+              side="top"
+            />
+          {/if}
+          {#if linkedIssue}
+            <IssueChip
+              linked={linkedIssue}
+              issuesOf={() => linkedIssues}
+              onOpen={openIssue}
+              onUnlink={canUnlinkIssue ? (issue) => void unlinkIssue(issue) : undefined}
+              onCloseAutoFocus={focusComposerOnMenuClose}
+              side="top"
+            />
+          {/if}
+        </div>
+      {/if}
     {/if}
   </div>
 </div>
