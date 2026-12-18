@@ -193,14 +193,14 @@ async function batchedPages(
   const groups = new Map<string, { provider: Provider; requests: PrPageRequest[] }>()
   targets.forEach((target, index) => {
     if (!target) return
-    const key = `${target.provider.id}:${target.repo.host}`
+    const key = `${target.provider.id}:${target.repo.host}:${target.provider.review.accountKey(target.repo)}`
     const group = groups.get(key) ?? { provider: target.provider, requests: [] }
     const after = cursorOf(index)
     group.requests.push({ repo: target.repo, page: after?.page ?? 1, cursor: after?.cursor ?? null })
     groups.set(key, group)
   })
   await Promise.all([...groups.values()].map(async ({ provider, requests }) => {
-    const viewer = await provider.review.getViewer().catch(() => null)
+    const viewer = await provider.review.getViewer(requests[0].repo).catch(() => null)
     if (!viewer) return
     for (const [key, page] of await prIndex.listPages(provider, requests, viewer, filter)) {
       found.set(key, { page, viewer })

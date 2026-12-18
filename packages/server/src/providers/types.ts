@@ -267,6 +267,7 @@ export interface ReviewProvider {
   setFilesViewed(repo: RepoRef, number: number, changes: PrViewedFileChange[]): Promise<void>
   listPullRequestFileStats(repo: RepoRef, number: number): Promise<ChangedFileStat[]>
   getViewer(repo?: RepoRef): Promise<string>
+  accountKey(repo: RepoRef): string
   getViewerProfile(): Promise<ProviderViewer>
   listRepositories(): Promise<ProviderRepository[]>
 }

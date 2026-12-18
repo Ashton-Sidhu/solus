@@ -257,6 +257,7 @@ export interface HostReadiness {
     solusScopes?: string[]
     ghCli: boolean
     ghAuthenticated: boolean
+    ghLogins: string[]
   }
   ssh: {
     publicKeys: string[]
