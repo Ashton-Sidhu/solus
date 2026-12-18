@@ -1442,7 +1442,7 @@ export type NormalizedEvent =
   | { type: 'provider_startup'; startup: ProviderStartup }
   | { type: 'session_init'; sessionId: string; model: string; skills: string[]; handoffFrom?: SessionHandoffLineage; claudeAutoFallback?: { restriction: import('./claude-auto-mode').ClaudeAutoRestriction | null } }
   | { type: 'text_pending' }
-  | { type: 'text_chunk'; text: string; parentToolUseId?: string; streaming?: boolean }
+  | { type: 'text_chunk'; text: string; messageId?: string; parentToolUseId?: string; streaming?: boolean }
   | { type: 'thinking'; state: 'start' | 'update' | 'stop'; thoughtId?: string; savedThoughtId?: string; parentToolUseId?: string; text?: string; delta?: boolean }
   | { type: 'tool_call'; toolName: string; toolId: string; index: number; toolInput?: string; content?: string; parentToolUseId?: string; isSubagent?: boolean; subagentType?: string; startedAtMs?: number }
   | { type: 'tool_call_update'; toolId: string; index?: number; toolInput?: string; content?: string; parentToolUseId?: string; toolImages?: ToolResultImage[]; toolAudio?: ToolResultAudio[]; toolLeftOut?: string[]; inputPartial?: true }
@@ -1451,7 +1451,7 @@ export type NormalizedEvent =
   | { type: 'subagent_report'; toolUseId: string; text: string; isError?: boolean }
   | { type: 'subagent_running'; toolUseId: string }
   | { type: 'tool_progress'; toolUseId: string; progress: number; total?: number; message?: string }
-  | { type: 'assistant_message'; text: string; parentToolUseId?: string; isFinal?: boolean }
+  | { type: 'assistant_message'; text: string; messageId?: string; parentToolUseId?: string; isFinal?: boolean }
   | { type: 'task_complete'; result: string; costUsd: number; durationMs: number; numTurns: number; usage: UsageData; sessionId: string; forkPointId?: string; permissionDenials?: Array<{ toolName: string; toolUseId: string }> }
   | { type: 'turn_started'; turnId: string; startedAt: number }
   | { type: 'turn_settled'; turnId: string; outcome: 'completed' | 'failed' | 'interrupted' | 'dead'; settledAt: number }
