@@ -69,6 +69,9 @@ Contract: [cloud-openapi.json](cloud-openapi.json). Source: `packages/contracts/
 | Host control | POST | `/v1/hosts/{hostId}/delegation-token` | `createHostDelegationToken` | Get an access token to act for a person |
 | Host control | GET | `/v1/hosts/{hostId}/delegations` | `listHostDelegations` | List the persons that the host can act for |
 | Host control | DELETE | `/v1/hosts/{hostId}/delegations/{userId}` | `deleteHostDelegation` | Delete the delegation of a person |
+| Host control | GET | `/v1/hosts/{hostId}/run-signals` | `streamHostSignals` | Wait for runs |
+| Host control | POST | `/v1/hosts/{hostId}/runs/claim` | `claimRuns` | Take the runs that wait for the host |
+| Host control | POST | `/v1/hosts/{hostId}/runs/{runId}/events` | `reportRunEvents` | Report the acceptance, the progress, and the end of a run |
 | Hosts | GET | `/v1/host-directory` | `getHostDirectory` | Get the hosts and the organizations that the caller can reach |
 | Hosts | POST | `/v1/enrollment-tickets` | `createEnrollmentTicket` | Create a ticket that lets one host enroll |
 | Hosts | POST | `/v1/hosts/enroll` | `enrollHost` | Enroll a host with a ticket |
@@ -78,6 +81,7 @@ Contract: [cloud-openapi.json](cloud-openapi.json). Source: `packages/contracts/
 | Hosts | POST | `/v1/hosts/{hostId}/start` | `startHost` | Start a cloud host |
 | Hosts | POST | `/v1/hosts/{hostId}/stop` | `stopHost` | Stop a cloud host |
 | Hosts | POST | `/v1/hosts/{hostId}/restart` | `restartHost` | Restart a cloud host |
+| Hosts | POST | `/v1/hosts/{hostId}/keep` | `keepHost` | Keep a machine that Solus made for a service |
 | Hosts | GET | `/v1/hosts/{hostId}/spec` | `getHostSpec` | Get the size and the software of a cloud host |
 | Hosts | PATCH | `/v1/hosts/{hostId}/spec` | `updateHostSpec` | Change the software or the idle time of a cloud host |
 | Meta | GET | `/v1/cloud-openapi.json` | `getOpenApiDocument` | Get the OpenAPI document of this API |
@@ -109,6 +113,23 @@ Contract: [cloud-openapi.json](cloud-openapi.json). Source: `packages/contracts/
 | Published apps | DELETE | `/v1/apps/{appId}/machine` | `deleteAppMachine` | Delete the machine of a published app |
 | Published apps | POST | `/v1/apps/{appId}/machine/sleep` | `sleepAppMachine` | Put the machine of a published app to sleep |
 | Published apps | POST | `/v1/apps/entry` | `exchangeAppEntry` | Exchange the code of a visitor for the identity and the role of the visitor |
+| Runs | POST | `/v1/runs` | `startRun` | Start work in a new session or in a session that the service has |
+| Runs | GET | `/v1/runs` | `listRuns` | List the runs of an installation, newest first |
+| Runs | GET | `/v1/runs/{runId}` | `getRun` | Get a run |
+| Runs | POST | `/v1/runs/{runId}/cancel` | `cancelRun` | Stop a run |
+| Runs | GET | `/v1/runs/{runId}/events` | `streamRunEvents` | Follow a run |
+| Runs | GET | `/v1/runs/{runId}/trace` | `getRunTrace` | Get the trace of a run |
+| Services | GET | `/v1/organizations/{organizationId}/services` | `listServices` | List the services that an organization registered |
+| Services | POST | `/v1/organizations/{organizationId}/services` | `createService` | Register a service |
+| Services | GET | `/v1/organizations/{organizationId}/services/{serviceId}` | `getService` | Get a service |
+| Services | PATCH | `/v1/organizations/{organizationId}/services/{serviceId}` | `updateService` | Change the name or the addresses of a service |
+| Services | DELETE | `/v1/organizations/{organizationId}/services/{serviceId}` | `deleteService` | Delete a service and revoke each installation of it |
+| Services | POST | `/v1/organizations/{organizationId}/services/{serviceId}/client-secret` | `rotateServiceClientSecret` | Make a new client secret for a service |
+| Services | POST | `/v1/organizations/{organizationId}/services/{serviceId}/signing-secret` | `rotateServiceSigningSecret` | Make a new signing secret for a service |
+| Services | GET | `/v1/organizations/{organizationId}/service-installations` | `listServiceInstallations` | List the installations in an organization that the person can see |
+| Services | GET | `/v1/organizations/{organizationId}/service-installations/{installationId}` | `getServiceInstallation` | Get an installation |
+| Services | PATCH | `/v1/organizations/{organizationId}/service-installations/{installationId}` | `updateServiceInstallation` | Change what a service can do in an installation |
+| Services | DELETE | `/v1/organizations/{organizationId}/service-installations/{installationId}` | `revokeServiceInstallation` | Revoke an installation |
 | Vault | GET | `/v1/vault/credentials` | `listVaultCredentials` | List the connections of the person |
 | Vault | POST | `/v1/vault/credentials` | `createVaultCredential` | Move a credential from a host to the account |
 | Vault | POST | `/v1/vault/credentials/{credentialKey}/deliveries` | `deliverVaultCredential` | Get the secret of a credential |

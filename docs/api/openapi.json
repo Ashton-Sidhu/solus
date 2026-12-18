@@ -2736,6 +2736,31 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "service"
+              },
+              "installationId": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "for": {
+                "$ref": "#/components/schemas/User"
+              }
+            },
+            "required": [
+              "kind",
+              "installationId",
+              "name"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "upstream"
               },
               "provider": {
@@ -2760,7 +2785,7 @@
             ]
           }
         ],
-        "description": "Who did something: a person, the agent of a session and the person it worked for, an automation, an upstream system, or Solus."
+        "description": "Who did something: a person, the agent of a session and the person it worked for, an automation, a service outside Solus, an upstream system, or Solus."
       },
       "CreateLink": {
         "type": "object",
@@ -4639,6 +4664,57 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "machine.deletion_planned"
+              },
+              "deletesAt": {
+                "type": "number"
+              },
+              "service": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "sessions": {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "otherSessions": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "deletesAt",
+              "service",
+              "sessions"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "service.client_secret_rotated"
+              },
+              "service": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "kind",
+              "service"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "app.signal"
               },
               "signal": {
@@ -4729,6 +4805,8 @@
           "pr.guide_ready",
           "pr.lens_ready",
           "automation.finished",
+          "machine.deletion_planned",
+          "service.client_secret_rotated",
           "app.signal"
         ]
       },
@@ -4901,6 +4979,40 @@
             "required": [
               "kind",
               "automationId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "machine"
+              },
+              "hostId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "hostId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "service"
+              },
+              "installationId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "installationId"
             ]
           },
           {
@@ -5446,6 +5558,37 @@
                       "kind",
                       "webhookId",
                       "deliveryId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "service"
+                      },
+                      "installationId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "serviceName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "runId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "installationId",
+                      "serviceName",
+                      "runId"
                     ],
                     "additionalProperties": false
                   },

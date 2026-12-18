@@ -70,8 +70,18 @@ export function isRemoteSender(sender: string): boolean {
   return sender.startsWith(REMOTE_SENDER_PREFIX)
 }
 
+const SERVICE_SENDER_PREFIX = 'service:'
+
+export function serviceSenderKey(installationId: string): string {
+  return `${SERVICE_SENDER_PREFIX}${installationId}`
+}
+
+export function isWatchedSender(sender: string): boolean {
+  return isRemoteSender(sender) || sender.startsWith(SERVICE_SENDER_PREFIX)
+}
+
 export function senderSessionOf(sender: string): string | undefined {
-  return sender.startsWith(CLIENT_REQUESTER_PREFIX) || sender.startsWith(REMOTE_SENDER_PREFIX) ? undefined : sender
+  return sender.startsWith(CLIENT_REQUESTER_PREFIX) || isWatchedSender(sender) ? undefined : sender
 }
 
 export function exchangeUpdateOf(exchange: Exchange, delegatedRequest: DelegatedRequest | undefined): ExchangeUpdate {

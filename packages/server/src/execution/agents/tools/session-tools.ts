@@ -26,6 +26,7 @@ import type { ProviderUsageReaders } from '../../sessions/provider-usage'
 import type { ListedRemoteHost, ReachRequest, RemoteHost, RemoteHosts } from '../../orchestration/remote-hosts'
 import { agentTargetFromMetadata } from '../agent-targets'
 import { checkAttachments } from '../../orchestration/prompt-attachments'
+import { currentIdentity } from '../../../connection-credentials/acting-scope'
 import { findRemoteSession, type OrganizationApi, type RemoteSession } from '../../orchestration/remote-session-read'
 import type { AwaitedTasksResult } from '../../sessions/background-work'
 import { messageItemId, readTimeline, type TimelineRequest } from './session-timeline'
@@ -716,7 +717,7 @@ function recipientLink(recipient: SendRecipient, provider: AgentId): string {
 
 export async function attachTo(order: { attachments?: string[] }, paths: string[] | undefined, deps: SessionToolDeps): Promise<string | null> {
   if (!paths?.length) return null
-  const checked = await checkAttachments(paths, deps.ctx?.cwd ?? resolveHomePath('~'))
+  const checked = await checkAttachments(paths, deps.ctx?.cwd ?? resolveHomePath('~'), currentIdentity('an attachment check').processUser())
   if ('error' in checked) return checked.error
   order.attachments = checked
   return null

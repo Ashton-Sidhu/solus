@@ -7,6 +7,7 @@ import { accountDocumentCall } from '@solus/client-core/account-documents'
 import { agentProfileCloudRequests, type AgentProfileCloudRequests } from '@solus/client-core/agent-profile-requests'
 import { httpClient } from '@solus/client-core/http-request'
 import { cloudApi, type ApiFailure, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
+import { serviceInstallationRequests, type ServiceInstallationRequests } from '@solus/client-core/service-installations'
 import { settingsCloudRequests, type SettingsCloudRequests } from '@solus/client-core/settings-requests'
 import type { SyncAccount } from '@solus/client-core/document-sync'
 import { AccountUser } from '@solus/client-core/account-user'
@@ -153,6 +154,10 @@ export class AccountSession implements HostDirectoryReader {
     return agentProfileCloudRequests(this.cloud)
   }
 
+  serviceInstallationRequests(): ServiceInstallationRequests {
+    return serviceInstallationRequests(this.cloud)
+  }
+
   async startSignIn(): Promise<void> {
     const end = await this.oauth.signIn()
     if (end === 'approved') {
@@ -252,6 +257,13 @@ export class AccountSession implements HostDirectoryReader {
   async removeHost(host: KnownHost): Promise<boolean> {
     if (!this.identity || !host.uplink) return false
     if (!await this.uplink.removeHost(host.uplink.hostId)) return false
+    await this.refreshDirectory()
+    return true
+  }
+
+  async keepHost(host: KnownHost): Promise<boolean> {
+    if (!this.identity || !host.uplink?.serviceMachine?.canKeep) return false
+    if (!await this.uplink.keepHost(host.uplink.hostId)) return false
     await this.refreshDirectory()
     return true
   }

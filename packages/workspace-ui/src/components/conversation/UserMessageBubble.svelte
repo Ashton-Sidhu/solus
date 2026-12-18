@@ -54,10 +54,11 @@
     deliveryState?: 'sent' | OutboundPromptState;
     tabId?: string;
     author?: User;
+    serviceName?: string;
     suggestedBy?: User;
     burst?: UserBurst;
   }
-  let { message, content, attachments, deliveryState = 'sent', tabId, author, suggestedBy, burst }: Props = $props();
+  let { message, content, attachments, deliveryState = 'sent', tabId, author, serviceName, suggestedBy, burst }: Props = $props();
 
   const session = getSurfaceContext().workspace;
   const attachmentTabId = $derived(tabId ?? session?.focusedChatTabId ?? session?.activeTabId ?? "");
@@ -423,7 +424,9 @@
             {#snippet body()}{@render prose()}{/snippet}
           </SenderPrompt>
         {:else}
-        {#if !burst?.continuesBurst}
+        {#if serviceName}
+          <span class="mb-[0.1875rem] block truncate text-xs font-medium text-(--solus-text-secondary)">{serviceName}</span>
+        {:else if !burst?.continuesBurst}
           <TurnAuthorLabel author={author ?? message?.author} suggestedBy={suggestedBy ?? message?.suggestedBy} serverId={imageServerId} />
         {/if}
         <div class="relative">

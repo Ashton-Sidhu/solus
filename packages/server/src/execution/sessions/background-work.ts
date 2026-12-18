@@ -14,6 +14,7 @@ export interface TrackedTask {
   awaitable: boolean
   awaited: boolean
   needsUserActionAt?: number
+  byService?: boolean
 }
 
 export interface AwaitedTasksResult {
@@ -35,7 +36,7 @@ export class BackgroundTasks {
     const isFirst = !tasks?.size
     if (!tasks) this.bySession.set(sessionId, tasks = new Map())
     const known = tasks.get(task.taskId)
-    tasks.set(task.taskId, { ...task, awaited: known?.awaited ?? false, ...(known?.needsUserActionAt !== undefined && { needsUserActionAt: known.needsUserActionAt }) })
+    tasks.set(task.taskId, { ...task, ...(known?.byService && { byService: true }), awaited: known?.awaited ?? false, ...(known?.needsUserActionAt !== undefined && { needsUserActionAt: known.needsUserActionAt }) })
     if (isFirst) this.publish(sessionId, { type: 'background_work', running: true })
   }
 

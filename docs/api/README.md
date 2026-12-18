@@ -5,7 +5,7 @@ Two generated contracts describe the HTTP APIs of Solus:
 | Document | Served by | Content | Source |
 | --- | --- | --- | --- |
 | [openapi.json](openapi.json) | A Solus host and the Solus API, at `GET /v1/openapi.json` | Works, sessions, links, notifications, session admissions, Insights | `packages/contracts/src/solus-api/` |
-| [cloud-openapi.json](cloud-openapi.json) | Solus Cloud, at `GET /v1/cloud-openapi.json` | Account, vault, hosts, organizations, policies, shared projects, organization Insights, published apps | `packages/contracts/src/cloud-api/` |
+| [cloud-openapi.json](cloud-openapi.json) | Solus Cloud, at `GET /v1/cloud-openapi.json` | Account, vault, hosts, organizations, policies, shared projects, organization Insights, published apps, outside services | `packages/contracts/src/cloud-api/` |
 
 Run `bun run sdk:generate` after a contract change: it makes the documents and
 [the TypeScript SDKs](#the-typescript-sdks). `bun run api:generate` makes only the
@@ -40,12 +40,14 @@ has no named schema.
   `stale_version`.
 - **Creates** need an `Idempotency-Key` of 16 to 128 characters. The same key with
   the same body answers the same record for 24 hours. The same key with a
-  different body answers 409 `idempotency_conflict`.
+  different body answers 409 `idempotency_conflict`. `createService` takes no key: its
+  answer has secrets that Solus Cloud does not keep in clear text, so it cannot give the
+  same answer again.
 - **Strict input.** A body or a query with an unknown field answers 400
   `invalid_request`.
 - **Security** is declared for each operation: an OAuth 2 access token, and in
   the Solus Cloud document also the browser session, the delegated token of a
-  host, and the control token of a host. In the Solus Cloud registry, `access`
+  host, the control token of a host, and the token of an outside service. In the Solus Cloud registry, `access`
   is the one source for this. It has the kind of caller, the scope, the boundary
   (the organization or the host that the path names), and the minimum role. The
   document shows the scope as `x-required-scope` and the role as
@@ -111,8 +113,8 @@ review.
 
 ### The binding
 
-The hand-written files are `api-client.ts` (the shared rules), `throwing-client.ts` (the
-client of the Solus API), `result-client.ts` (the client of Solus Cloud), `solus-api.ts`,
+The hand-written files are `api-client.ts` (the shared rules), `event-stream.ts` (the reader of an
+event stream), `throwing-client.ts` (the client of the Solus API), `result-client.ts` (the client of Solus Cloud), `solus-api.ts`,
 and `cloud-api.ts`. They have no type assertion. They have these rules:
 
 - The caller supplies the transport. Over HTTP it is `httpClient`, which has the
@@ -139,6 +141,60 @@ The host and the Solus API use one schema for each `/runner/*` route. The path, 
 request, the answer, and the refusal are in `runner-delivery.ts` and
 `session-repositories.ts` of `@solus/contracts`. The server parses the request with it,
 and the host parses the answer with it.
+
+## Outside services
+
+An outside service is software that is not Solus, such as a task tracker, and that starts
+Solus sessions ([plan 039](../../plans/039-service-runs.md)). An organization registers it.
+A person of an organization then installs it, and chooses the projects, the hosts, the
+highest permission mode, and the limits. This person is the sponsor: the service acts for
+them, and only in what they chose.
+
+[Outside services](../outside-services.md) is the guide for the developer of a service: the
+sign-in, the request, the statuses, the events, the callback, environment variables, and the limits. This
+section has what a developer of Solus must know.
+
+| Operation | Use |
+| --- | --- |
+| `startRun` | Starts a session or continues one. The answer is 202 with the run, before the work. |
+| `getRun`, `listRuns`, `cancelRun` | A service with its token, or the sponsor and an admin with theirs. |
+| `streamRunEvents` | The events as `text/event-stream`. The stream reads the database when a run changes, and makes no query while it is idle. |
+| `getRunTrace` | The turns of a run from the organization Insights, for a service with `runs:trace`. |
+
+- The token of a service comes from `POST /api/auth/oauth2/token` with `client_credentials` and
+  one installation as `resource`. It only says who calls. Each operation reads in its query if the
+  installation is live, if the sponsor is still a member, and if the service still exists. A revoke
+  thus stops a token that is not expired. No host, no Solus API, and no operation that is only
+  for a person accepts this token.
+- An operation with `eventData` in the registry answers an event stream. The generated SDK gives a
+  typed reader for it: `streamRunEvents({ path, lastEventId, signal })` gives the events, or `null`
+  for 204. Each event is decoded with the contract.
+- Solus Cloud sends a callback for `waiting_for_input` and for each end status, with a Standard
+  Webhooks signature. The callback has the same body as an event of the stream.
+
+For a new session, give `hostId` or allow Solus Cloud to make a machine. Each continuation
+uses the original host. The caller can specify `agent.provider` and the model, effort and mode.
+The host resolves any omitted options and checks the agent credentials.
+
+A host asks Solus Cloud for its runs: it holds `streamHostSignals` open, takes the runs with
+`claimRuns`, and reports with `reportRunEvents`. Solus Cloud signs a token for each run. The
+host verifies it, checks the sponsor, the policy, and the sign-in of the agent, and starts no
+work before Solus Cloud confirms that the run is its run.
+
+- The session is an ordinary session of the sponsor, with the name of the service as its
+  starter. The sponsor can open it, write in it, stop it, and archive it. A prompt of the
+  service shows its name, and nobody edits it in the queue.
+- A turn of a service has a small set of Solus tools, the MCP servers of the project, and no
+  personal connections and no MCP servers of the agent program. A turn of a person has all.
+- `session.onBusy` says what happens when the session works: `queue`, `steer` (only into a turn
+  of a service, with the same model and mode), or `reject`.
+- `agent.onInputRequest` says what happens when the agent asks: `wait` for the sponsor for at
+  most 24 hours, `deny` and continue, or `fail`.
+- The host sends complete messages, the start and the end of each tool, and each output as events.
+  Tool events omit input and output. Agent messages can include printed environment values.
+- The host checks the object of `output.schema` before it reports `completed`. Solus Cloud refuses
+  a schema with a reference to another document, with a recursion, or over the limits, and the host
+  refuses one that does not compile.
 
 ## Scope and ownership
 

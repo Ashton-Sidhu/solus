@@ -11,8 +11,8 @@ import { searchTargetMatches } from '@solus/contracts/session-search'
 import { historySearchMessageId, historySearchTarget } from './lib/history-search-target'
 import { sessionFeedHistoryOptions } from '@solus/contracts/session-feed-item'
 import { INITIAL_HISTORY_TURNS, OLDER_HISTORY_TURNS, loadSessionHistoryPage, sameHistoryPage } from '@solus/client-core/session-history-page'
-import type { AgentId, AgentMetadata, PermissionMode, ReasoningEffort, SessionDescription, SessionMeta, SessionStarterFromHost, SessionRecord, SessionStatus, StatusCardState, WatchSessionResult, GitCheckoutBranchResult, WireNormalizedEvent } from '@solus/contracts/types'
-import { hostStarterOf } from '@solus/contracts/session-starter'
+import type { AgentId, AgentMetadata, PermissionMode, ReasoningEffort, SessionDescription, SessionMeta, SessionOrigin, SessionRecord, SessionStatus, StatusCardState, WatchSessionResult, GitCheckoutBranchResult, WireNormalizedEvent } from '@solus/contracts/types'
+import { sessionOriginOf } from '@solus/contracts/session-starter'
 import type { BranchRef } from '@solus/contracts/git-types'
 import { isChat } from '@solus/contracts/chat'
 import type { ModelOptions } from '@solus/contracts/settings'
@@ -178,7 +178,7 @@ export class ConversationController {
   retained = false
   phase: ConversationPhase = { kind: 'loading' }
   run: ConversationRun
-  startedBy: SessionStarterFromHost | null = null
+  startedBy: SessionOrigin | null = null
   attachments: readonly UploadedAttachment[] = []
   private uploads: InFlightUpload[] = []
   private attachmentOrder: string[] = []
@@ -796,7 +796,7 @@ export class ConversationController {
     const description = opened ?? await (descriptionPromise ?? api.describeSession(this.run.sessionId).catch(() => null))
     waitingForDescription = false
     if (generation !== this.loadGeneration) return null
-    this.startedBy = hostStarterOf(description?.meta?.startedBy)
+    this.startedBy = sessionOriginOf(description?.meta?.startedBy)
     this.deps.runHosts?.noteMeta(this.hostId, description?.meta)
     this.followHostCopy(description?.meta ?? null)
     const lineage = description?.lineage

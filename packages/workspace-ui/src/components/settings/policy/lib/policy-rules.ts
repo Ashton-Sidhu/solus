@@ -190,6 +190,7 @@ function limitRules(limits: SessionLimits | undefined): PolicyRule[] {
   }
   if (limits.sessionCloudSync !== undefined) rules.push({ label: 'Cloud copy of sessions', value: onOff(limits.sessionCloudSync) })
   if (limits.insights) rules.push({ label: 'Send all Insights', value: onOff(limits.insights.syncAll) })
+  if (limits.services) rules.push({ label: 'Outside services', value: limits.services.allowed.join(', ') || 'Not allowed' })
   if (limits.webhooks) rules.push({ label: 'Unverified webhooks', value: limits.webhooks.allowUnverified ? 'Allowed' : 'Not allowed' })
   return rules
 }

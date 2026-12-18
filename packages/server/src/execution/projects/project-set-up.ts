@@ -32,6 +32,7 @@ export interface ProjectSetUpCaller {
 export interface ProjectSetUpDeps {
   prepareCheckout: PrepareDispatchCheckout
   folderList: () => Promise<string[]>
+  isWanted?: (repositoryKey: string) => boolean
 }
 
 interface ProjectToSetUp {
@@ -163,6 +164,7 @@ async function setUp(request: ProjectSetUpRequest, caller: ProjectSetUpCaller, d
   const signal = caller.signal ?? new AbortController().signal
   const finder = new CheckoutFinder((path) => !!roots.heldElsewhere(path), deps.folderList)
   for (const repository of sharedRepositories ?? withNamedRepositories({ ...base, roots: roots.roots }).details?.repositories ?? []) {
+    if (deps.isWanted && !deps.isWanted(keyOf(repository.repositoryKey))) continue
     await setUpRepository(repository, { request, caller, deps, projectId: base.id, roots, finder, signal })
   }
   const project = await savedOverEdits({ ...base, roots: roots.roots }, stored, actor)

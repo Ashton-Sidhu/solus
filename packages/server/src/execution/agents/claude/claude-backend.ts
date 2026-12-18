@@ -356,6 +356,8 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
         canUseTool,
         onElicitation,
         seat: claudeSeatForRun(request.seat, request.providerRuntime),
+        environment: request.environment,
+        outputSchema: request.outputSchema,
         persistSession: request.persistence === 'session',
         abortController,
         onMcpApp: request.persistence === 'session' ? claudeAppSaver(() => handle.sessionId) : undefined,

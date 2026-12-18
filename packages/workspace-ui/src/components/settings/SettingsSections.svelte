@@ -89,7 +89,7 @@
   {:catch}
     {@render loadError()}
   {/await}
-{:else if session.settingsTab === "account" || session.settingsTab === "cloud" || session.settingsTab === "organization" || session.settingsTab === "policy"}
+{:else if session.settingsTab === "account" || session.settingsTab === "cloud" || session.settingsTab === "organization" || session.settingsTab === "services" || session.settingsTab === "policy"}
   {#await settingsSection("cloud")}
     {@render loading()}
   {:then { default: SolusCloudPage }}

@@ -265,6 +265,8 @@ export const agentProfileSearchWords = ["agent profile", "profile", "instruction
 
 export const organizationSearchWords = ["organization", "organizations", "owner", "member", "members", "invite", "role", "rename", "cloud hosts", "personal hosts", "leave", "insights"];
 
+export const servicesSearchWords = ["service", "services", "outside service", "installation", "installed", "runs", "limits", "revoke", "trace"];
+
 export const mcpSearchWords = ["mcp", "server", "catalog", "integrations.sh", "remote tools", "connector"];
 
 export const retentionSearchWords = ["automation", "archived", "recording", "video", "delete", "retention", "days", "history"];

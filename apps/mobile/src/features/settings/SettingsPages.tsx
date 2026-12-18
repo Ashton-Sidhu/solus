@@ -35,6 +35,7 @@ import { HostAccessSection } from "./hosts/HostAccessSection";
 import { HostAccountsSection } from "./hosts/HostAccountsSection";
 import { HostRoutesSection } from "./hosts/HostRoutesSection";
 import { ReachedMachinesSection } from "./ReachedMachinesSection";
+import { ServiceMachineSection } from "./hosts/ServiceMachineSection";
 import { nearby, solus } from "../../runtime";
 import { useHostConnection } from "@solus-mobile/features/hosts/use-host-api";
 import { SYNC_STATE_LABELS } from "./settings-labels";
@@ -265,6 +266,9 @@ export function SolusAccount() {
         />
       </SettingsSection>
       <HostAccountsSection />
+      <SettingsSection footer="The outside services that can start agent work for you.">
+        <SettingsRow label="Services" icon="link" target="SettingsServices" />
+      </SettingsSection>
       {account.kind === "signed-in" && insightsOrganizations.length > 0 ? (
         <SettingsSection title="Insights">
           {insightsOrganizations.map((organization) => (
@@ -443,6 +447,7 @@ export function SolusHostDetail({
           }
         />
       </SettingsSection>
+      <ServiceMachineSection hostId={id} />
       <HostRoutesSection hostId={id} />
       <HostAccessSection
         hostId={id}

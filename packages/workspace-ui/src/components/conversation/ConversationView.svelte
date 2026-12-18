@@ -5,7 +5,7 @@
   import TranscriptPane from "./TranscriptPane.svelte";
   import SessionOriginDivider from "./SessionOriginDivider.svelte";
   import { sessionExecutionStatus } from "@solus/contracts/session-execution";
-  import { hostStarterOf } from "@solus/contracts/session-starter";
+  import { sessionOriginOf } from "@solus/contracts/session-starter";
   import PendingHandoffDivider from "./PendingHandoffDivider.svelte";
   import { SearchMessageNavigation } from "./lib/search-message-navigation.svelte";
   import { tick, untrack } from "svelte";
@@ -119,7 +119,7 @@
   const sess = $derived(session.sessionFor(tabId));
   const execution = $derived(sess ? session.sessions.executionFor(runHost(sess.run), sess.id) : undefined);
   const displayedStatus = $derived(execution ? sessionExecutionStatus(execution) : sess?.status);
-  const hostStarter = $derived(hostStarterOf(sess?.startedBy));
+  const origin = $derived(sessionOriginOf(sess?.startedBy));
   const isTurnLive = $derived(runIsLive(sess?.status));
   const transcript = new TranscriptTurns(
     () => sess?.messages ?? [],
@@ -488,8 +488,8 @@
             error={historyWindow.error?.direction === "older" ? historyWindow.error.message : undefined}
             load={() => loadHistoryGap("older")} />
         {/if}
-        {#if hostStarter && !view.options.hasOlder() && !detachedHistory?.older}
-          <SessionOriginDivider origin={hostStarter} />
+        {#if origin && !view.options.hasOlder() && !detachedHistory?.older}
+          <SessionOriginDivider {origin} />
         {/if}
       {/snippet}
 

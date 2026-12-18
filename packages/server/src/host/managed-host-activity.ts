@@ -1,6 +1,6 @@
 import { writeFile, rename } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
-import type { HostActivityReport, HostRegistration } from '@solus/contracts/uplink'
+import type { HostActivityReport, HostRegistration, MachineSessionUse } from '@solus/contracts/uplink'
 import { cloudApi, failureError } from '@solus/client-core/sdk/cloud-api'
 import { httpClient } from '@solus/client-core/http-request'
 import { apiTime } from '@solus/contracts/solus-api/records'
@@ -32,6 +32,7 @@ export function parseIdleTimeoutGraceMs(raw: string | undefined): number | null 
 
 export interface ManagedHostActivityFacts {
   busy: boolean
+  running: boolean
   nextDueAt: number | null
   lastForegroundAt: number | null
 }
@@ -51,8 +52,10 @@ export type SpriteTaskCall = (method: 'PUT' | 'DELETE', path: string, body?: str
 
 export interface ManagedHostActivityDeps {
   isBusy: () => boolean
+  isRunning?: (now: number) => boolean
   nextDueAt: () => number | null
   lastForegroundAt: () => number | null
+  sessionUse?: () => Promise<MachineSessionUse[]>
   registration: () => HostRegistration | null
   credential: () => Pick<HostCredential, 'hostAccessToken'> | null
   fetchImpl?: FetchLike
@@ -67,6 +70,8 @@ export class ManagedHostActivity {
   private holdFailed = false
   private reported: HostActivityReport | null = null
   private reportedAt = 0
+  private lastBusyAt: number | null = null
+  private lastRunningAt: number | null = null
   private timer: ReturnType<typeof setInterval> | null = null
   private checking: Promise<void> | null = null
 
@@ -97,7 +102,7 @@ export class ManagedHostActivity {
       return
     }
     const now = this.now()
-    const facts: ManagedHostActivityFacts = { busy: this.deps.isBusy(), nextDueAt: this.deps.nextDueAt(), lastForegroundAt: this.deps.lastForegroundAt() }
+    const facts: ManagedHostActivityFacts = { busy: this.deps.isBusy(), running: this.deps.isRunning?.(now) ?? false, nextDueAt: this.deps.nextDueAt(), lastForegroundAt: this.deps.lastForegroundAt() }
     const graceMs = this.deps.foregroundHoldGraceMs !== undefined
       ? this.deps.foregroundHoldGraceMs
       : parseIdleTimeoutGraceMs(process.env.SOLUS_IDLE_TIMEOUT_MINUTES)
@@ -112,7 +117,16 @@ export class ManagedHostActivity {
       }
     } else if (hold) await this.hold(now)
     else await this.release()
-    await this.report({ busy: facts.busy, nextWakeAt: facts.nextDueAt === null ? null : apiTime(facts.nextDueAt) }, now)
+    if (facts.busy) this.lastBusyAt = now
+    if (facts.running) this.lastRunningAt = now
+    await this.report({
+      busy: facts.busy,
+      nextWakeAt: facts.nextDueAt === null ? null : apiTime(facts.nextDueAt),
+      lastBusyAt: this.lastBusyAt === null ? null : apiTime(this.lastBusyAt),
+      running: facts.running,
+      lastRunningAt: this.lastRunningAt === null ? null : apiTime(this.lastRunningAt),
+      sessionUse: await this.deps.sessionUse?.(),
+    }, now)
   }
 
   private async hold(now: number): Promise<void> {
@@ -136,7 +150,8 @@ export class ManagedHostActivity {
   }
 
   private async report(next: HostActivityReport, now: number): Promise<void> {
-    const unchanged = this.reported && this.reported.busy === next.busy && this.reported.nextWakeAt === next.nextWakeAt
+    const unchanged = this.reported && this.reported.busy === next.busy && this.reported.running === next.running && this.reported.nextWakeAt === next.nextWakeAt
+      && peopleOf(this.reported) === peopleOf(next)
     if (unchanged && now - this.reportedAt < REPORT_RENEW_MS) return
     const registration = this.deps.registration()
     const credential = registration ? this.deps.credential() : null
@@ -164,6 +179,8 @@ export class ManagedHostActivity {
     return this.deps.now?.() ?? Date.now()
   }
 }
+
+const peopleOf = (report: HostActivityReport): string => (report.sessionUse ?? []).map((use) => use.userId ?? '').sort().join(',')
 
 const spriteSocketTask: SpriteTaskCall = (method, path, body) => new Promise((resolve, reject) => {
   const request = httpRequest({

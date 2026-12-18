@@ -1,4 +1,5 @@
 import type { ProviderStartupPhase } from '@solus/contracts/provider-startup'
+import type { RunOutputJsonSchema } from '@solus/contracts/run-output-schema'
 import { RUNNING_SERVER_PROVIDER_ENV, RUNNING_SERVER_SESSION_ENV } from '@solus/contracts/running-servers'
 import { readFile } from 'fs/promises'
 import { spawn } from 'child_process'
@@ -179,6 +180,10 @@ export function claudeEnv(seat?: ClaudeSeat): NodeJS.ProcessEnv {
   return { ...env, ...seat.environmentOverrides }
 }
 
+export function claudeRunEnv(seat: ClaudeSeat | undefined, environment: Readonly<Record<string, string>> | undefined, solusSessionId: string | undefined): NodeJS.ProcessEnv {
+  return { ...claudeEnv(seat), ...environment, ...seat?.environmentOverrides, [RUNNING_SERVER_SESSION_ENV]: solusSessionId ?? '', [RUNNING_SERVER_PROVIDER_ENV]: 'claude-code' }
+}
+
 export function claudeConfigDir(seat?: ClaudeSeat): string {
   const env = claudeEnv(seat)
   return env.CLAUDE_CONFIG_DIR?.trim() || join(env.HOME ?? homedir(), '.claude')
@@ -245,6 +250,8 @@ export interface ClaudeRunOptions {
   forkSession?: boolean
   resumeSessionAt?: string
   seat?: ClaudeSeat
+  environment?: Readonly<Record<string, string>>
+  outputSchema?: RunOutputJsonSchema
   onMcpApp?: (app: ClaudeMcpApp) => Promise<void>
   cliSkip?: RunCliSkip
 }
@@ -327,7 +334,7 @@ export class ClaudeAgent {
       abortController,
       includePartialMessages: true,
       settingSources: opts.bare ? [] : CLAUDE_TURN_SETTING_SOURCES,
-      strictMcpConfig: !!opts.bare,
+      strictMcpConfig: !!opts.bare || !!opts.cliSkip?.all,
       canUseTool: opts.canUseTool ?? autoAllow,
       permissionMode: sdkPermissionMode,
       allowDangerouslySkipPermissions: sdkPermissionMode === 'bypassPermissions',
@@ -343,7 +350,7 @@ export class ClaudeAgent {
         }],
       },
       ...claudeLaunch(opts.seat, abortController.signal),
-      env: { ...claudeEnv(opts.seat), [RUNNING_SERVER_SESSION_ENV]: opts.solusSessionId ?? '', [RUNNING_SERVER_PROVIDER_ENV]: 'claude-code' },
+      env: claudeRunEnv(opts.seat, opts.environment, opts.solusSessionId),
     }
     if (opts.seat?.idleCompaction) {
       claudeOptions.supportedDialogKinds = ['resume_return']
@@ -352,6 +359,7 @@ export class ClaudeAgent {
     if (opts.mcpServers) claudeOptions.mcpServers = opts.mcpServers
     if (opts.onElicitation) claudeOptions.onElicitation = opts.onElicitation
     if (opts.bare) claudeOptions.tools = bareTools
+    if (opts.outputSchema) claudeOptions.outputFormat = { type: 'json_schema', schema: opts.outputSchema }
     let flagSettings: Settings | undefined
     if (!opts.disableReasoning) {
       claudeOptions.effort = opts.reasoningEffort ?? 'high'

@@ -107,17 +107,21 @@ export async function integrationsForRun(source: Pick<IntegrationGateway, 'store
   return withoutReplaced(integrations.filter((integration) => joinsProjectRun(integration, project.id, members)))
 }
 
-export async function integrationToolbox(actor: Actor, projectPath?: string | null, projectId?: string | null, sessionId?: string): Promise<{ tools: AgentTool[]; instructions: IntegrationInstruction[]; cliSkip: RunCliSkip }> {
+const isProjectServer = ({ projectId, folderKey }: Integration): boolean => projectId !== undefined || folderKey !== undefined
+
+export async function integrationToolbox(actor: Actor, projectPath?: string | null, projectId?: string | null, sessionId?: string, servers: 'all' | 'project' = 'all'): Promise<{ tools: AgentTool[]; instructions: IntegrationInstruction[]; cliSkip: RunCliSkip }> {
   const current = gateway
-  if (!current) return { tools: [], instructions: [], cliSkip: runCliSkip(null, [], []) }
+  const skipsAll = servers === 'project'
+  if (!current) return { tools: [], instructions: [], cliSkip: runCliSkip(null, [], [], skipsAll) }
   const personKey = ownerKeyOf(actor)
   const place = await runPlaceOf(actor.principal, projectPath, projectId)
   const projectServers = place.project ? await syncProjectServers(actor, place.project.record) : []
-  if (place.project && sessionId && projectServers.length) {
+  if (place.project && sessionId && projectServers.length && servers === 'all') {
     void askForProjectServers(current, projectServers, place.project.id, personKey, sessionId)
       .catch((error) => log.warn('project_servers_ask_failed', { sessionId, error: error instanceof Error ? error.message : String(error) }))
   }
-  const integrations = await integrationsForRun(current, actor, place)
+  const joined = await integrationsForRun(current, actor, place)
+  const integrations = servers === 'project' ? joined.filter(isProjectServer) : joined
   const listed = await Promise.all(integrations.map((integration) => toolsForRun(current, integration, personKey)))
   const tools: AgentTool[] = []
   const included = new Set<string>()
@@ -158,11 +162,11 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
     tools.push(resourceTool)
   }
   const skips = integrations.filter((integration) => included.has(integration.id)).map(cliSkipOf).filter((skip): skip is CliSkip => skip !== null)
-  return { tools, instructions, cliSkip: runCliSkip(personKey, integrations.map((integration) => integration.id), skips) }
+  return { tools, instructions, cliSkip: runCliSkip(personKey, integrations.map((integration) => integration.id), skips, skipsAll) }
 }
 
-function runCliSkip(personKey: string | null, joined: string[], servers: CliSkip[]): RunCliSkip {
-  return { servers, report: (provider, applied) => cliSkipLog.record(personKey, provider, joined, applied) }
+function runCliSkip(personKey: string | null, joined: string[], servers: CliSkip[], all: boolean): RunCliSkip {
+  return { servers, all, report: (provider, applied) => cliSkipLog.record(personKey, provider, joined, applied) }
 }
 
 export function upstreamToolToAgentTool(

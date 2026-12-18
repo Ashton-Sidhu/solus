@@ -54,8 +54,12 @@ import { ProviderHandoffs } from './sessions/provider-handoffs'
 import { SessionCheckouts } from './sessions/session-checkouts'
 import { SessionFolders } from './sessions/session-folders'
 import { SessionTaskFolders } from './sessions/session-task-folders'
+import type { WorktreeStarts } from '../git/task-folders'
+import { RunFollowers } from './service-runs/run-followers'
+import { RunResources } from './service-runs/run-resources'
+import { ServiceTurns } from './service-runs/service-turns'
 import { PromptDispatch } from './sessions/prompt-dispatch'
-import { BackgroundTasks, hasOpenBackgroundQuery } from './sessions/background-work'
+import { BackgroundTasks, hasOpenBackgroundQuery, type TrackedTask } from './sessions/background-work'
 import { Turns } from './sessions/turns'
 import type { SessionContinuations } from './sessions/session-continuations'
 import type { SessionArchiveWriter } from '../sync/sessions/session-archive-writer'
@@ -97,6 +101,7 @@ export interface SessionRunRequest {
   tools: AgentTool[]
   sessionId: string
   sourceClientId?: string
+  writtenByPerson?: boolean
   servedQueueId?: string
   servedEnqueuedAt?: number
   runId?: string
@@ -110,6 +115,8 @@ export interface SessionRunRequest {
   repository?: RepositoryRun
   deviceId?: string
   projectCopy?: ProjectCopyRun
+  worktreeStarts?: WorktreeStarts
+  beforeStart?: () => Promise<void>
 }
 
 interface SessionRuntimeOptions {
@@ -123,6 +130,10 @@ export class SessionRuntime extends EventEmitter {
   activeSessions = new Map<string, BackendSession>()
   agentSessionToSession = new Map<string, string>()
   activeRunRequests = new Map<string, SessionRunRequest>()
+  readonly serviceTurns = new ServiceTurns()
+  readonly runResources = new RunResources()
+  readonly runFollowers = new RunFollowers((sessionId) =>
+    this.activeRunRequests.get(sessionId)?.exchangeIds ?? this.orchestration?.received.backgroundExchangeIds(sessionId) ?? [])
   private readonly sessionActors = new Map<string, Actor>()
 
   rememberSessionActor(sessionId: string, actor: Actor | undefined): void {
@@ -132,6 +143,11 @@ export class SessionRuntime extends EventEmitter {
 
   actorOfSession(sessionId: string): Actor | undefined {
     return this.activeRunRequests.get(sessionId)?.actor ?? this.sessionActors.get(sessionId)
+  }
+
+  assertDecidesPlan(callerSessionId: string, targetSessionId: string, actor: Actor): void {
+    const seatSessionId = this.activeSessions.has(targetSessionId) ? targetSessionId : callerSessionId
+    if (!this.sharesRunSeat(seatSessionId, actor)) throw new Error('This turn runs on another person\'s login. Only that person can answer it.')
   }
 
   sharesRunSeat(sessionId: string, actor: Actor | undefined): boolean {
@@ -326,6 +342,7 @@ export class SessionRuntime extends EventEmitter {
 
   async acceptPlan(ctx: IpcContext, request: AcceptPlanRequest, actor: Actor): Promise<AcceptPlanResult> {
     const sessionId = this.sessionIdForCtx(ctx) ?? ctx.session.sessionId
+    if (!this.sharesRunSeat(sessionId, actor)) throw new Error('This turn runs on another person\'s login. Only that person can answer it.')
     if (this.statuses.isSessionBusy(sessionId)) this.stopSession(sessionId, HOST_ACTOR)
     const result: AcceptPlanResult = {}
     const decided: Extract<ActivityKind, { kind: 'plan_decided' }> = { kind: 'plan_decided', planId: request.planId, decision: 'accepted' }
@@ -431,11 +448,12 @@ export class SessionRuntime extends EventEmitter {
     return this.seats ? this.seats.needsConnection(seat, provider) : Promise.resolve(false)
   }
 
-  async seatForTurn(actor: Actor | undefined, provider: AgentId): Promise<TurnSeat | null> {
+  async seatForTurn(actor: Actor | undefined, provider: AgentId, exchangeIds?: readonly string[]): Promise<TurnSeat | null> {
     if (!actor) return null
     if (actor.principal.kind === 'guest') throw new Error('A guest\'s message runs only when a person who can prompt sends it.')
     if (!this.seats) return null
-    return this.seats.resolveForTurn(seatFor(actor), provider)
+    const geminiApiKey = provider === 'antigravity' && exchangeIds ? this.runResources.geminiKeyFor(actor, exchangeIds) : undefined
+    return this.seats.resolveForTurn(seatFor(actor), provider, geminiApiKey)
   }
 
   commandSeatFor(actor: Actor, provider: AgentId): TurnSeat | undefined {
@@ -572,10 +590,11 @@ export class SessionRuntime extends EventEmitter {
             sessionId,
             reason: 'busy',
             deviceId,
+            position: this.runResources.continuesRun(request) ? 'first' : 'last',
           })
         }
         if (hasOpenBackgroundQuery(session, this.backgroundTasks) && session.agentSessionId && !isOtherProvider) {
-          if (!this.sharesRunSeat(sessionId, request.actor)) return this.scheduler.enqueueRequest(request, { sessionId, reason: 'busy', deviceId })
+          if (this.scheduler.waitsForOpenBackground(request, session)) return this.scheduler.enqueueRequest(request, { sessionId, reason: 'busy', deviceId })
           const steered = await this.launcher.steerActiveTurn(request, session.agentSessionId, session)
           if (steered) return steered
         }
@@ -601,7 +620,25 @@ export class SessionRuntime extends EventEmitter {
       return true
     }
     const tasksByThread = Map.groupBy(this.backgroundTasks.tasksOf(sessionId), (task) => task.threadId)
-    const stopsListedTasks = [...tasksByThread].map(async ([threadId, tasks]) => {
+    const stopsListedTasks = this.stopListedTasks(sessionId, tasksByThread)
+    const cancelsPreviousThreads = [...this.handoffs.previousWork.get(sessionId) ?? []]
+      .filter(([threadId]) => !tasksByThread.has(threadId))
+      .map(([threadId, session]) => {
+        const backend = this.backendFor(session.backendId)
+        return !!backend.hasBackgroundTasks?.(threadId) && backend.cancelSession(threadId)
+      })
+    const stopped = await Promise.all(stopsListedTasks)
+    return [...stopped, ...cancelsPreviousThreads].some(Boolean)
+  }
+
+  async stopServiceBackgroundTasks(sessionId: string): Promise<boolean> {
+    const tasks = this.backgroundTasks.tasksOf(sessionId).filter((task) => task.byService)
+    if (tasks.length === 0) return false
+    return (await Promise.all(this.stopListedTasks(sessionId, Map.groupBy(tasks, (task) => task.threadId)))).some(Boolean)
+  }
+
+  private stopListedTasks(sessionId: string, tasksByThread: Map<string, TrackedTask[]>): Promise<boolean>[] {
+    return [...tasksByThread].map(async ([threadId, tasks]) => {
       const backend = this.backendFor(tasks[0]!.backendId)
       const stopBackgroundTask = backend.stopBackgroundTask?.bind(backend)
       if (!stopBackgroundTask) return false
@@ -620,14 +657,6 @@ export class SessionRuntime extends EventEmitter {
       }))
       return results.some(Boolean)
     })
-    const cancelsPreviousThreads = [...this.handoffs.previousWork.get(sessionId) ?? []]
-      .filter(([threadId]) => !tasksByThread.has(threadId))
-      .map(([threadId, session]) => {
-        const backend = this.backendFor(session.backendId)
-        return !!backend.hasBackgroundTasks?.(threadId) && backend.cancelSession(threadId)
-      })
-    const stopped = await Promise.all(stopsListedTasks)
-    return [...stopped, ...cancelsPreviousThreads].some(Boolean)
   }
 
   async stopSessionSubagent(sessionId: string, toolId: string): Promise<boolean> {

@@ -1,5 +1,6 @@
 
 
+import type { z } from 'zod'
 import type { PermissionOption, PermissionToolInput } from './types'
 
 export interface ClaudeToolInput extends PermissionToolInput {
@@ -133,6 +134,7 @@ export interface ResultEvent {
   duration_ms: number
   num_turns: number
   result?: string
+  structured_output?: z.core.util.JSONType
   errors?: string[]
   terminal_reason?: TerminalReason
   total_cost_usd: number

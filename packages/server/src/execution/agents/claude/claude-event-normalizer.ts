@@ -670,13 +670,10 @@ function normalizeResult(event: ResultEvent): NormalizedEvent[] {
     if (isRateLimitMessage(message)) {
       return [{ type: 'rate_limit', status: 'limited', resetsAt: null, rateLimitType: 'Claude', isUsingOverage: false }]
     }
-    return [{
-      type: 'error',
-      message,
-      isError: true,
-      sessionId: event.session_id,
-      ...(isAuthFailureMessage(message) && { kind: 'auth' as const }),
-    }]
+    const failure: NormalizedEvent = { type: 'error', message, isError: true, sessionId: event.session_id }
+    if (event.subtype === 'error_max_structured_output_retries') failure.kind = 'structured_output'
+    else if (isAuthFailureMessage(message)) failure.kind = 'auth'
+    return [failure]
   }
 
   const parsedDenials = permissionDenialsSchema.safeParse(event.permission_denials)
@@ -689,7 +686,7 @@ function normalizeResult(event: ResultEvent): NormalizedEvent[] {
 
   const completed: NormalizedEvent = {
     type: 'task_complete',
-    result: event.result || '',
+    result: event.structured_output ? JSON.stringify(event.structured_output) : event.result || '',
     costUsd: event.total_cost_usd || 0,
     durationMs: event.duration_ms || 0,
     numTurns: event.num_turns || 0,

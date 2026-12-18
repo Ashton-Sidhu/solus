@@ -8,7 +8,7 @@ import { attributionOf, type Actor } from '../../admission/actor'
 import { storeAttachment } from '../../data/assets/attachment-store'
 import { createLogger } from '../../logger'
 import { describePendingInput, type PendingInputDescription } from '../sessions/pending-input'
-import { exchangeUpdateOf, isOpenExchange, isRemoteSender, remoteSenderKey, senderSessionOf, type Exchange, type ExchangeEvent } from './exchange'
+import { exchangeUpdateOf, isOpenExchange, isRemoteSender, isWatchedSender, senderSessionOf, type Exchange, type ExchangeEvent } from './exchange'
 import type { ExchangeLedger } from './exchange-ledger'
 import { exchangeRequestFrom, finishOutputs, sessionLinkOf, type TurnEnding } from './exchange-reports'
 import { recordPlanDecision } from './plan-decisions'
@@ -35,10 +35,10 @@ export interface SenderPort {
 
 export type ExchangeWatcher = (update: ExchangeUpdate) => void
 
-export interface RemoteMessage {
+export interface ReceivedMessage {
   exchangeId: string
   kind: 'create' | 'prompt'
-  sender: string
+  senderKey: string
   sessionId: string
   provider: AgentId
 }
@@ -58,8 +58,8 @@ export class SessionExchanges implements SessionHost {
   }
 
 
-  accept(message: RemoteMessage, watcher: ExchangeWatcher): Exchange {
-    const senderSessionId = remoteSenderKey(message.sender)
+  accept(message: ReceivedMessage, watcher: ExchangeWatcher): Exchange {
+    const senderSessionId = message.senderKey
     const existing = this.exchanges.get(message.exchangeId)
     if (existing && (existing.senderSessionId !== senderSessionId || existing.targetSessionId !== message.sessionId)) {
       throw new Error(`Exchange ${message.exchangeId} is already in use on this host.`)
@@ -86,7 +86,7 @@ export class SessionExchanges implements SessionHost {
   }
 
   delegatedRequestChanged(exchange: Exchange): void {
-    if (isRemoteSender(exchange.senderSessionId)) this.tell(exchange)
+    if (isWatchedSender(exchange.senderSessionId)) this.tell(exchange)
   }
 
   private updateOf(exchange: Exchange): ExchangeUpdate {
@@ -94,7 +94,7 @@ export class SessionExchanges implements SessionHost {
   }
 
   private tell(exchange: Exchange): void {
-    if (!isRemoteSender(exchange.senderSessionId)) return this.senders.changed(exchange)
+    if (!isWatchedSender(exchange.senderSessionId)) return this.senders.changed(exchange)
     this.watchers.get(exchange.exchangeId)?.(this.updateOf(exchange))
     if (!isOpenExchange(exchange)) this.watchers.delete(exchange.exchangeId)
   }

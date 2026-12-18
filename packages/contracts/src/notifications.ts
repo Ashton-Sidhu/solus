@@ -9,6 +9,7 @@ export const NOTIFICATION_PAGE_MAX = 100
 export const NOTIFICATION_COUNT_CAP = 100
 export const NOTIFICATION_EVENTS_KEPT = 50
 export const NOTIFICATION_TITLE_MAX = 300
+export const MACHINE_SESSIONS_NAMED = 20
 export const NOTIFICATION_TEXT_MAX = 500
 
 
@@ -42,6 +43,8 @@ export const notificationSubjectSchema = z.discriminatedUnion('kind', [
     runId: z.string().min(1).optional(),
     sessionId: z.string().min(1).optional(),
   }),
+  z.object({ kind: z.literal('machine'), hostId: z.string().min(1) }),
+  z.object({ kind: z.literal('service'), installationId: z.string().min(1) }),
   z.object({
     kind: z.literal('app'),
     appId: z.string().min(1),
@@ -66,6 +69,8 @@ export function subjectKey(subject: NotificationSubject): string {
     }
     case 'automation': return `automation:${subject.automationId}`
     case 'app': return `app:${subject.appId}:${subject.thread}`
+    case 'machine': return `machine:${subject.hostId}`
+    case 'service': return `service:${subject.installationId}`
   }
 }
 
@@ -246,6 +251,20 @@ export const NOTIFICATION_KINDS = defineNotificationKinds({
     facts: z.object({ kind: z.literal('automation.finished'), status: z.enum(['succeeded', 'failed', 'cancelled']) }),
     subjects: ['automation'], asks: 'when_failed', group: 'results', actorCanReceive: true,
   },
+  'machine.deletion_planned': {
+    facts: z.object({
+      kind: z.literal('machine.deletion_planned'),
+      deletesAt: z.number(),
+      service: z.string().max(200),
+      sessions: z.array(z.string().max(300)).max(MACHINE_SESSIONS_NAMED),
+      otherSessions: z.number().int().min(0).optional(),
+    }),
+    subjects: ['machine'], asks: true, group: 'runs', actorCanReceive: true,
+  },
+  'service.client_secret_rotated': {
+    facts: z.object({ kind: z.literal('service.client_secret_rotated'), service: z.string().max(200) }),
+    subjects: ['service'], asks: false, group: 'runs', actorCanReceive: true,
+  },
   'app.signal': {
     facts: z.object({
       kind: z.literal('app.signal'),
@@ -368,6 +387,26 @@ export interface NotificationsChanged {
 
 export interface NotificationsCapability {
   version: number
+}
+
+export interface MachineNoticeRecipient {
+  userId: string
+  sessions: string[]
+  otherSessions: number
+}
+
+export interface MachineDeletionNotice {
+  organizationId: string
+  recipients: MachineNoticeRecipient[]
+  hostId: string
+  machine: string
+  service: string
+  deletesAt: number | null
+}
+
+export interface ServiceSecretNotice {
+  service: string
+  installations: { organizationId: string; installationId: string; userId: string }[]
 }
 
 export const systemAlertTargetSchema = z.object({ sourceId: z.string().min(1), eventId: z.string().min(1) })

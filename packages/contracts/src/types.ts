@@ -402,9 +402,14 @@ export type SessionStarter =
   | { kind: 'person'; personKey: string; fork?: SessionForkPoint }
   | { kind: 'automation'; automationId: string; runId: string }
   | { kind: 'webhook'; webhookId: string; deliveryId: string }
+  | { kind: 'service'; installationId: string; serviceName: string; runId: string }
   | { kind: 'session'; sessionId: string; hostLabel?: string }
 
 export type SessionStarterFromHost = Extract<SessionStarter, { kind: 'session' }> & { hostLabel: string }
+
+export type ServiceStarter = Extract<SessionStarter, { kind: 'service' }>
+
+export type SessionOrigin = SessionStarterFromHost | ServiceStarter
 
 export interface SessionForkPoint {
   sourceSessionId: string
@@ -1436,7 +1441,7 @@ export type NormalizedEvent =
   | { type: 'background_task_progress'; taskId: string; toolUseId?: string; description?: string; toolUses?: number; totalTokens?: number; durationMs?: number; lastToolName?: string; workflow?: import('./session-digest').DigestWorkflow }
   | { type: 'background_task_settled'; taskId: string; status: 'completed' | 'failed' | 'stopped' | 'killed'; toolUseId?: string }
   | { type: 'background_work'; running: boolean }
-  | { type: 'error'; message: string; isError: boolean; sessionId?: string; kind?: 'auth' }
+  | { type: 'error'; message: string; isError: boolean; sessionId?: string; kind?: 'auth' | 'structured_output' }
   | { type: 'session_dead'; exitCode: number | null; signal: string | null; stderrTail: string[] }
   | { type: 'rate_limit'; status: string; resetsAt: number | null; rateLimitType: string; isUsingOverage?: boolean; windowDurationMins?: number; info?: RateLimitInfo; deferCurrentRun?: boolean; turnAuthor?: User }
   | { type: 'usage_limits'; windows: UsageWindowUpdate[] }
@@ -1458,7 +1463,7 @@ export type NormalizedEvent =
   | { type: 'session_continuation'; continuation: import('./session-continuation').SessionContinuation | null }
   | { type: 'git_status'; cwd: string; state: GitState | null }
   | { type: 'user_message'; text: string; attachedFilePaths?: string[]; delivery?: PromptDelivery; clientPromptId?: string; imageAttachments?: Array<{ mimeType: string; dataUrl: string }>; imageAttachmentRefs?: PromptImageRef[]; via?: PromptVia; sender?: PromptSender; author?: User; suggestedBy?: User }
-  | { type: 'prompt_queued'; text: string; queueId: string; clientPromptId?: string; enqueuedAt: number; reason?: QueuedPromptReason; releaseAt?: number; rateLimitType?: string; images?: Array<{ mimeType: string; dataUrl: string }>; imageRefs?: PromptImageRef[]; via?: PromptVia; author?: User; suggestedBy?: User }
+  | { type: 'prompt_queued'; text: string; queueId: string; clientPromptId?: string; enqueuedAt: number; reason?: QueuedPromptReason; releaseAt?: number; rateLimitType?: string; images?: Array<{ mimeType: string; dataUrl: string }>; imageRefs?: PromptImageRef[]; via?: PromptVia; sender?: PromptSender; author?: User; suggestedBy?: User }
   | { type: 'prompt_dequeued'; queueId: string }
   | { type: 'session_queue'; held: boolean; entries: QueuedPromptSnapshot[] }
   | { type: 'prompt_queue_updated'; queueId: string; text: string }
@@ -1498,7 +1503,7 @@ export type PromptSource = 'typed' | 'queued' | 'automation' | 'agent' | 'dispat
 
 export type PromptVia = 'automation' | 'background-command' | 'session-report' | 'question-answer' | 'pull-request-watch' | 'mcp-task' | 'resource-watch'
 
-export type PromptSender = Extract<Attribution, { kind: 'agent' | 'automation' }>
+export type PromptSender = Extract<Attribution, { kind: 'agent' | 'automation' | 'service' }>
 
 export interface PromptDispatchResult {
   disposition: 'started' | 'steered' | 'queued' | 'duplicate'
@@ -1703,6 +1708,7 @@ export interface QueuedPromptSnapshot extends QueueEntryDetails {
   images?: Array<{ mimeType: string; dataUrl: string }>
   imageRefs?: PromptImageRef[]
   author?: User
+  sender?: PromptSender
   suggestedBy?: User
 }
 
@@ -1725,6 +1731,7 @@ export interface OutboundPrompt extends Omit<QueueEntryDetails, 'attachments'> {
   sessionRefs?: SessionReference[]
   error?: string
   author?: User
+  sender?: PromptSender
   suggestedBy?: User
 }
 

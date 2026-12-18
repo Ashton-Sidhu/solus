@@ -30,6 +30,7 @@ export interface ListedSession {
   sessionId: string
   organizationId?: string
   automationId?: string
+  serviceName?: string
   title: string | null
   projectPath: string | null
   projectId?: string
@@ -457,6 +458,7 @@ export class SessionListStore {
       sessionId: record.sessionId,
       organizationId: record.organizationId,
       automationId: record.startedBy?.kind === 'automation' ? record.startedBy.automationId : undefined,
+      serviceName: record.startedBy?.kind === 'service' ? record.startedBy.serviceName : undefined,
       title: record.customTitle ?? record.title ?? record.slug,
       projectPath: record.projectRoot ?? record.cwd ?? null,
       repositoryKey: record.projectRemote,

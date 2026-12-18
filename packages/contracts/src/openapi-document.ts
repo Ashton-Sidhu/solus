@@ -11,11 +11,14 @@ export interface ApiOperation {
   body?: z.ZodType
   response?: z.ZodType
   responseType?: string
+  eventData?: z.ZodType
+  noContent?: string
   status: 200 | 201 | 202 | 204
   errors?: readonly ApiErrorStatus[]
   idempotencyKey?: 'required' | 'none'
   ifMatch?: 'required' | 'optional' | 'none'
   ifNoneMatch?: true
+  lastEventId?: true
   entityTag?: true
   location?: true
   scope?: string
@@ -31,6 +34,7 @@ export const API_ERROR_RESPONSES = {
   409: { name: 'Conflict', description: 'The request does not agree with the present state of the resource, or the idempotency key was used for a different request.' },
   412: { name: 'PreconditionFailed', description: 'The resource changed after the caller read it. Read it again, then send the change with its new version.' },
   413: { name: 'PayloadTooLarge', description: 'The request body is too large.' },
+  422: { name: 'UnprocessableContent', description: 'Each field of the request is valid, but the fields do not go together, or the server cannot do what they ask.' },
   428: { name: 'PreconditionRequired', description: 'The request has no If-Match header.' },
   429: { name: 'TooManyRequests', description: 'The caller sent too many requests. Wait for the time in Retry-After.' },
   500: { name: 'InternalServerError', description: 'The server could not complete the request.' },
@@ -62,6 +66,7 @@ type SecurityScheme =
   | { type: 'http'; scheme: 'bearer'; bearerFormat?: string; description: string }
   | { type: 'apiKey'; in: 'cookie'; name: string; description: string }
   | { type: 'oauth2'; description: string; flows: { authorizationCode: { authorizationUrl: string; tokenUrl: string; refreshUrl: string; scopes: Readonly<Record<string, string>> } } }
+  | { type: 'oauth2'; description: string; flows: { clientCredentials: { tokenUrl: string; scopes: Readonly<Record<string, string>> } } }
 
 interface Reference { $ref: string }
 
@@ -107,6 +112,10 @@ const REQUEST_HEADERS = {
     name: 'If-None-Match', required: false, schema: { type: 'string' },
     description: 'The ETag of an earlier response. The answer is 304 with no body when nothing changed.',
   },
+  LastEventId: {
+    name: 'Last-Event-ID', required: false, schema: { type: 'string', pattern: '^[1-9][0-9]{0,8}$' },
+    description: 'The `id` of the last event that the caller has. The stream starts after it. Without it, the stream starts at the first event.',
+  },
 } satisfies Record<string, HeaderParameter>
 
 const RESPONSE_HEADERS = {
@@ -123,6 +132,7 @@ const requestHeadersOf = (operation: ApiOperation): (keyof typeof REQUEST_HEADER
   ...(operation.ifMatch === 'required' ? ['IfMatch' as const] : []),
   ...(operation.ifMatch === 'optional' ? ['OptionalIfMatch' as const] : []),
   ...(operation.ifNoneMatch ? ['IfNoneMatch' as const] : []),
+  ...(operation.lastEventId ? ['LastEventId' as const] : []),
 ]
 
 function statusesOf(operation: ApiOperation, isPublic: boolean): ApiErrorStatus[] {
@@ -195,7 +205,7 @@ export function apiOpenApiDocument(options: ApiDocumentOptions) {
         ...(operation.location && { Location: reference('headers', 'Location') }),
       },
       ...(operation.response && { content: { 'application/json': { schema: reference('schemas', componentName(operation.response, operationId)) } } }),
-      ...(operation.responseType && { content: { [operation.responseType]: { schema: {} } } }),
+      ...(operation.responseType && { content: { [operation.responseType]: { schema: operation.eventData ? reference('schemas', componentName(operation.eventData, operationId)) : {} } } }),
     }
     return {
       operationId, tags: [operation.tag], summary: operation.summary,
@@ -206,6 +216,7 @@ export function apiOpenApiDocument(options: ApiDocumentOptions) {
       ...(operation.body && { requestBody: { required: true, content: { 'application/json': { schema: reference('schemas', componentName(operation.body, operationId)) } } } }),
       responses: {
         [operation.status]: success,
+        ...(operation.noContent && { 204: { description: operation.noContent, headers: REQUEST_ID_HEADER } }),
         ...(operation.ifNoneMatch && { 304: { description: 'Nothing changed after the ETag in If-None-Match. The response has no body.' } }),
         ...Object.fromEntries(statusesOf(operation, security.length === 0).map(status => [status, reference('responses', API_ERROR_RESPONSES[status].name)])),
       },

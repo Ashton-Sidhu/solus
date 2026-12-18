@@ -43,6 +43,8 @@ const hostNameFiles = new Map([
   ['packages/server/src/execution/sessions/restart-recovery.ts', 'recovery of the host’s own runs'],
   ['packages/server/src/execution/sessions/managed-worktree-cleanup.ts', 'removes only local Solus checkouts on an opted-in, unshared personal host'],
   ['packages/server/src/execution/orchestration/orchestrate-sessions.ts', 'the orchestrator stops and answers as the host'],
+  ['packages/server/src/execution/service-runs/service-runs.ts', 'the claim and the reports of service runs are the host’s; each run works in the scope of its sponsor'],
+  ['packages/server/src/execution/service-runs/hosted-run.ts', 'the host stops a run and refuses its requests; its turn works as its sponsor'],
   ['packages/server/src/execution/automations/automation-runner.ts', 'a system automation is the host’s'],
   ['packages/server/src/execution/webhooks/webhook-runtime.ts', 'a webhook of the host’s own user, or of no person, is the host’s'],
   ['packages/server/src/apps/app-signal-runtime.ts', 'a signal action of an app of the host’s own user is the host’s'],

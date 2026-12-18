@@ -414,6 +414,27 @@ export const settingsDefinitions = {
     label: "Policy",
     description: "Insights, limits, and locked settings of each organization's work.",
   },
+  "services.section-installations": {
+    label: "Services",
+    description: "The outside services that can start agent work in this organization.",
+  },
+  "services.max-open-runs": {
+    label: "Runs at one time",
+  },
+  "services.max-runs-per-day": {
+    label: "Runs for each day",
+  },
+  "services.max-minutes": {
+    label: "Minutes for each run",
+  },
+  "services.max-permission-mode": {
+    label: "Highest permission mode",
+    description: "A request for a higher mode is refused.",
+  },
+  "services.read-trace": {
+    label: "Read the trace of a run",
+    description: "The trace has the input of each tool, so it can contain commands and the content of your files.",
+  },
   "voice.section-dictation": {
     label: "Dictation",
   },

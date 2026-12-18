@@ -9,7 +9,7 @@ import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useMemo } from "react";
 import { Platform, Pressable, View, type ColorValue } from "react-native";
 import Animated, { Easing, FadeInDown, ReduceMotion } from "react-native-reanimated";
-import { SymbolView } from "../../../components/ui/AppSymbol";
+import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Menu } from "../../../components/ui/Menu";
 import { cn } from "../../../lib/cn";
@@ -75,7 +75,8 @@ export function PromptCopyButton(props: { readonly text: string; readonly tintCo
   );
 }
 
-function AgentPromptHeader(props: {
+function SenderPromptHeader(props: {
+  readonly icon: AppSymbolName;
   readonly title: string | null;
   readonly summary: string;
   readonly isExpanded: boolean;
@@ -102,7 +103,7 @@ function AgentPromptHeader(props: {
       }}
     >
       <SymbolView
-        name="bubble.left.and.bubble.right"
+        name={props.icon}
         size={14}
         weight="medium"
         tintColorClassName="accent-user-bubble-foreground-muted"
@@ -141,17 +142,18 @@ export function PromptBubble(props: {
   readonly isEntering: boolean;
   readonly onEdit: (() => void) | null;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const { env, store, expansion, messageId, sessionId, text, attachments, attribution } = props;
   const messageKey = `user-message:${messageId}`;
   const agentKey = `agent-message:${messageId}`;
   const isMessageExpanded = useFeedOpen(expansion, messageKey);
-  const isAgentExpanded = useFeedOpen(expansion, agentKey);
+  const isSenderExpanded = useFeedOpen(expansion, agentKey);
   const linkSource = useMemo(() => ({ sessionId, itemId: messageId }), [sessionId, messageId]);
-  const isAgent = attribution.kind === "agent";
-  const isBodyVisible = !isAgent || isAgentExpanded;
+  const hasSender = attribution.kind === "agent" || attribution.kind === "service";
+  const isBodyVisible = !hasSender || isSenderExpanded;
   const hasText = text.trim().length > 0;
-  const hasStandaloneMedia = !isAgent && attribution.kind !== "suggested";
+  const hasStandaloneMedia = !hasSender && attribution.kind !== "suggested";
   const allMedia = attachments.filter(isMediaAttachment);
   const media = hasStandaloneMedia ? allMedia : [];
   const bubbleAttachments = hasStandaloneMedia
@@ -164,7 +166,7 @@ export function PromptBubble(props: {
     attachments.every(isPlainFileAttachment)
       ? attachments.filter(isPlainFileAttachment)
       : null;
-  const hasBubble = fileCards === null && (isAgent || hasText || bubbleAttachments.length > 0);
+  const hasBubble = fileCards === null && (hasSender || hasText || bubbleAttachments.length > 0);
   const bubbleMaxWidth = env.isDuoColumns ? "85%" : env.userBubbleMaxWidth;
   const contentMaxWidth = env.userBubbleMaxWidth - USER_BUBBLE_HORIZONTAL_PADDING * 2;
   const agentSessionId = attribution.kind === "agent" ? attribution.sessionId : null;
@@ -219,23 +221,24 @@ export function PromptBubble(props: {
               ? null
               : text.includes("<review_comment")
                 ? { width: env.reviewCommentBubbleWidth }
-                : hasWideMarkdownBlock(text, WIDE_MARKDOWN_BLOCK_OPTIONS) || isAgent
+                : hasWideMarkdownBlock(text, WIDE_MARKDOWN_BLOCK_OPTIONS) || hasSender
                   ? { width: bubbleMaxWidth }
                   : null),
           }}
         >
           {attribution.kind === "suggested" ? <GuestBubbleTint /> : null}
-          {attribution.kind === "agent" ? (
-            <AgentPromptHeader
-              title={attribution.title}
+          {attribution.kind === "agent" || attribution.kind === "service" ? (
+            <SenderPromptHeader
+              icon={attribution.kind === "agent" ? "bubble.left.and.bubble.right" : "square.grid.2x2"}
+              title={attribution.kind === "agent" ? attribution.title : attribution.name}
               summary={composerFileLinksToPlainText(promptSummaryLine(text)).trim()}
-              isExpanded={isAgentExpanded}
+              isExpanded={isSenderExpanded}
               onToggle={() => expansion.toggle(agentKey)}
               iconColor={env.iconSubtleColor}
             />
           ) : null}
           {isBodyVisible ? (
-            <View className={cn("gap-2 px-3.5 pb-2.5", !isAgent && "pt-2.5")}>
+            <View className={cn("gap-2 px-3.5 pb-2.5", !hasSender && "pt-2.5")}>
               {bubbleAttachments.length > 0 ? (
                 <View className="gap-2">
                   {bubbleAttachments.map((attachment) => {
@@ -284,7 +287,7 @@ export function PromptBubble(props: {
               {hasText ? (
                 <MarkdownImageAvailableWidthContext value={contentMaxWidth}>
                   <CollapsibleUserMessageBody
-                    collapsible={!isAgent}
+                    collapsible={!hasSender}
                     expanded={isMessageExpanded}
                     onToggle={() => expansion.toggle(messageKey)}
                     bubbleColor={env.userBubbleColor}
@@ -317,6 +320,11 @@ export function PromptBubble(props: {
                 <T>Open thread</T>
               </Text>
             </Pressable>
+          ) : null}
+          {attribution.kind === "service" && attribution.sponsor !== null ? (
+            <Text className="shrink font-t3-medium text-xs text-foreground-secondary" numberOfLines={1}>
+              {gt("For {name}", { name: attribution.sponsor })}
+            </Text>
           ) : null}
           <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
             {props.statusLabel}

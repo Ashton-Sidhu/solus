@@ -22,10 +22,17 @@ export interface HttpRequest {
   headers?: HeadersInit
   signal?: AbortSignal
   timeoutMs?: number
+  isStream?: boolean
 }
 
 export interface HttpClient {
   request(path: string, init?: HttpRequest): Promise<HttpResult>
+}
+
+function startLimit(timeoutMs: number) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(new DOMException('The request took too long to start.', 'TimeoutError')), timeoutMs)
+  return { signal: controller.signal, clear: () => clearTimeout(timer) }
 }
 
 export function httpClient(options: HttpClientOptions): HttpClient {
@@ -37,7 +44,9 @@ export function httpClient(options: HttpClientOptions): HttpClient {
     if (!headers.has('accept')) headers.set('accept', 'application/json')
     if (token) headers.set('authorization', `Bearer ${token}`)
     if (init.body !== undefined) headers.set('content-type', 'application/json')
-    const timeout = AbortSignal.timeout(init.timeoutMs ?? options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+    const timeoutMs = init.timeoutMs ?? options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    const start = init.isStream ? startLimit(timeoutMs) : null
+    const timeout = start?.signal ?? AbortSignal.timeout(timeoutMs)
     const request: RequestInit = {
       method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
       headers,
@@ -51,6 +60,8 @@ export function httpClient(options: HttpClientOptions): HttpClient {
       return { kind: 'response', response: await fetchImpl(url, request) }
     } catch (error) {
       return { kind: 'unreachable', error: error instanceof Error ? error : new Error(String(error)) }
+    } finally {
+      start?.clear()
     }
   }
 

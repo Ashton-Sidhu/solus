@@ -6,6 +6,7 @@ export const settingsSectionLoaders = {
   'account': () => import('../SettingsTabAccount.svelte'),
   'agent-profile': () => import('../SettingsTabAgentProfile.svelte'),
   'organization': () => import('../SettingsTabOrganization.svelte'),
+  'services': () => import('../SettingsTabServices.svelte'),
   'policy': () => import('../policy/PolicyPage.svelte'),
   'host': () => import('../SettingsTabHost.svelte'),
   'appearance': () => import('../SettingsTabAppearance.svelte'),

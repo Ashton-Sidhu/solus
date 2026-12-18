@@ -1,4 +1,5 @@
 import type { ProviderStartupPhase } from '@solus/contracts/provider-startup'
+import type { RunOutputJsonSchema } from '@solus/contracts/run-output-schema'
 import { enforce, hostPolicies } from '../../host/policy/host-policy-store'
 import type { ProviderRuntime } from '../seats/provider-runtime'
 import { ROOT_CONTEXT, type Span } from '@opentelemetry/api'
@@ -72,6 +73,8 @@ export interface AgentRunRequest {
   timeoutMs?: number
   bare?: { webAccess: boolean }
   seat?: TurnSeat
+  environment?: Readonly<Record<string, string>>
+  outputSchema?: RunOutputJsonSchema
   onEvent?: (event: NormalizedEvent) => void
 }
 

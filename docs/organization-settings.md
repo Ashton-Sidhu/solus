@@ -12,6 +12,7 @@ Settings → Solus Cloud → Organization shows the settings of an organization 
 | Allow cloud hosts, allow personal hosts | Read | Change |
 | Default packages and default setup script for new cloud hosts | Read | Change |
 | Policy | Open Settings → Policy | Open Settings → Policy |
+| Services | Open Settings → Services: your own installations | Open Settings → Services: each installation in the organization |
 | Insights visibility: which turns members see in Insights | Read | Change |
 | Open Insights | Open Insights in the organization scope | Open Insights in the organization scope |
 | Audit log | Not shown | Open the Solus console: read and export |
@@ -51,6 +52,21 @@ The Policy page has three parts, from top to bottom:
 
 When you edit a policy, the editor opens on its rules. **Add rule** adds a common rule (for example the highest permission mode, the allowed agents, or remote access), and each rule has a choice and a remove button. Each change writes the JSON. **Show JSON** opens the JSON for the rules that have no building block, such as model lists and instructions. An organization policy offers no host settings.
 
+**Outside services** in the same editor says which services a member can install: each service, or only the services whose ids you write. An empty list allows no service. Solus Cloud reads it at the installation, and a host reads it before a run of a service.
+
+## Settings → Services
+
+This page shows the outside services that work in an organization: software that is not Solus and that can start sessions for a person ([Outside services](api/README.md#outside-services)). It is in the Solus Cloud group on desktop and web, and below the account in the settings of the mobile app.
+
+- A member sees the installations that they made. An owner or an admin sees each installation in the organization.
+- Each installation shows its service, its sponsor (the person for whom it acts), its projects, its hosts, its highest permission mode, its limits, and if it can read the trace. The name of a project or a host that you cannot see is not shown.
+- **Last runs** shows the last five runs of an installation: the status, the time, and the reason of a failure. It does not show the prompt or the result.
+- Only the sponsor changes an installation. **Limits** changes the limits, the highest permission mode, and the trace. **Projects and hosts** opens the installation page in the Solus console, because the choice is the same as at the installation.
+- The sponsor, an owner, or an admin revokes an installation. The service can then do nothing more for the person, also with a token that it has. A revoke is final: install the service again to use it again.
+- An installation also ends when the sponsor leaves the organization, and when the service is deleted.
+
+An owner or an admin registers a service on the **Services** page of the organization in the Solus console. The console shows the client secret and the signing secret one time. A new client secret stops the old one at once. After a new signing secret, Solus signs with the two secrets for 24 hours.
+
 ## Settings sidebar order
 
 The settings sidebar uses the group order of T3 Code:
@@ -58,7 +74,7 @@ The settings sidebar uses the group order of T3 Code:
 1. Preferences, with no heading: General, Appearance, Chat, Notifications, Keybindings, Voice.
 2. Agents: Providers, Sessions, Agent profile, Tools, MCP, Skills, Devices.
 3. Code: Source Control, Projects, Tasks, Review companion.
-4. Connections: Hosts, Sharing & access, Solus Cloud (tabs: Account, Cloud hosts, Organization, Policy), Integrations, Vault, Webhooks.
+4. Connections: Hosts, Sharing & access, Solus Cloud (tabs: Account, Cloud hosts, Organization, Policy, Services), Integrations, Vault, Webhooks.
 5. More, with no heading: Host, Telemetry, Experimental.
 
 Settings has no sign-in control in its sidebar. Sign in from the account footer of the session sidebar.

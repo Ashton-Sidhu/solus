@@ -29,7 +29,8 @@ export function credentialScopedAgentTools(tools: AgentTool[], actor: Actor = HO
     const scoped: AgentTool = {
       ...agentTool,
       execute: async (input, context) => {
-        const refusal = await toolAccessRefusal(agentTool, input, context.sessionId(), actor.principal)
+        const sessionId = context.sessionId()
+        const refusal = await toolAccessRefusal(agentTool, input, sessionId, actor.principal)
         if (refusal) return { ok: false, text: refusal }
         return withActorScope(actor, () => withWorkspaceToolAuthority(actor.principal, () => agentTool.execute(input, context)))
       },
@@ -81,6 +82,7 @@ export async function startRun(
     actor,
     organizationId,
   })
+  rt.runFollowers.turnStarted(request.exchangeIds, turnTraceId)
   let startedRun: StartedRun
   try {
     startedRun = await rt.sessionEmitter.runDispatch(

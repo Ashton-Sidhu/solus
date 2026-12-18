@@ -132,7 +132,7 @@ import {
 } from './codex-utils'
 import { bindRunTools, type RunToolAccess, type ToolArguments } from '../tools/agent-tool-endpoint'
 import { codexSolusServers, isSolusMcpServer, SolusCallItems } from './codex-solus-tools'
-import { CodexLoadedThreads, codexToolsDigest, unloadThread } from './codex-loaded-threads'
+import { CodexLoadedThreads, codexToolsDigest, hasRunEnvironment, unloadThread, withEnvironmentDigest } from './codex-loaded-threads'
 import { CodexNativeChildren, type ChildStop, type ChildTurn, type SettledChild } from './codex-native-children'
 import type { Turn } from './generated/v2/Turn'
 import type { UserInput } from './generated/v2/UserInput'
@@ -582,19 +582,23 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     }
   }
 
-  private async reloadForNewTools(handle: CodexRunHandle, threadId: string, toolsDigest: string): Promise<void> {
+  private async reloadForNewTools(handle: CodexRunHandle, threadId: string, threadDigest: string): Promise<void> {
     const loadedWith = this.loadedThreads.digestOf(handle.client, threadId)
-    if (loadedWith === undefined || loadedWith === toolsDigest) return
+    if (loadedWith === undefined || loadedWith === threadDigest) return
+    const changesEnvironment = hasRunEnvironment(loadedWith) || hasRunEnvironment(threadDigest)
     if (this.hasBackgroundTasks(threadId)) {
+      if (changesEnvironment) throw new Error('The background work of an earlier turn still runs, so this turn cannot get its own environment. Stop that work, then send the prompt again.')
       log.info('codex_thread_tools_kept', { sessionId: threadId, reason: 'background_tasks' })
       return
     }
     try {
       const closed = await unloadThread(handle.client, threadId)
+      if (!closed && changesEnvironment) throw new Error('Codex did not close the earlier turn, so this turn cannot get its own environment. Send the prompt again.')
       this.loadedThreads.unloaded(handle.client, threadId)
       log.info('codex_thread_reloaded_for_tools', { sessionId: threadId, closed, known: loadedWith !== null })
     } catch (error) {
       log.warn('codex_thread_reload_failed', { sessionId: threadId, error: error instanceof Error ? error.message : String(error) })
+      if (changesEnvironment) throw error
     }
   }
 
@@ -722,7 +726,9 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         [`shell_environment_policy.set.${RUNNING_SERVER_SESSION_ENV}`]: handle.sessionId ?? '',
         [`shell_environment_policy.set.${RUNNING_SERVER_PROVIDER_ENV}`]: 'codex',
       }
+      for (const [name, value] of Object.entries(request.environment ?? {})) config[`shell_environment_policy.set.${name}`] = value
       const toolsDigest = handle.toolAccess ? codexToolsDigest(tools, request.integrationInstructions, cliSkipConfig) : ''
+      const threadDigest = withEnvironmentDigest(toolsDigest, request.environment)
       if (handle.toolAccess) Object.assign(config, codexSolusServers(handle.toolAccess, tools, toolsDigest))
       const threadConfig: CodexThreadStartParams = {
         model,
@@ -756,14 +762,14 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
           config: { ...config, ...cliSkipConfig },
         }))
         threadId = response.thread.id
-        this.loadedThreads.loadedWith(handle.client, threadId, toolsDigest)
+        this.loadedThreads.loadedWith(handle.client, threadId, threadDigest)
       } else if (!threadId) {
         response = await handle.client.request<CodexThreadStartResponse>('thread/start', { ...threadConfig, reasoning_effort: reasoningEffort })
         threadId = response.thread.id
-        this.loadedThreads.loadedWith(handle.client, threadId, toolsDigest)
+        this.loadedThreads.loadedWith(handle.client, threadId, threadDigest)
       } else {
         const resumedThreadId = threadId
-        if (!handle.isCompaction) await this.reloadForNewTools(handle, resumedThreadId, toolsDigest)
+        if (!handle.isCompaction) await this.reloadForNewTools(handle, resumedThreadId, threadDigest)
         const wasLoaded = this.loadedThreads.digestOf(handle.client, resumedThreadId) !== undefined
         response = await withUnarchivedThread(handle.client, resumedThreadId, async () => {
           this.reportStartup(handle, 'resuming')
@@ -778,7 +784,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         })
         threadId = response.thread.id || threadId
         if (handle.isCompaction) this.loadedThreads.loadedUnknown(handle.client, threadId)
-        else if (!wasLoaded) this.loadedThreads.loadedWith(handle.client, threadId, toolsDigest)
+        else if (!wasLoaded) this.loadedThreads.loadedWith(handle.client, threadId, threadDigest)
       }
 
       if (request.persistence !== 'ephemeral') {
@@ -849,6 +855,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
           reasoning_effort: collaborationReasoningEffort,
         }}
       }
+      if (request.outputSchema) turnParams.outputSchema = JSON.parse(JSON.stringify(request.outputSchema))
       const turn = await handle.client.request<CodexTurnStartResponse>('turn/start', turnParams)
       const turnId = turn.turn.id
       const owner = this.turnOwners.get(turnId)

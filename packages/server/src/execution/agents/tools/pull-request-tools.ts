@@ -36,6 +36,7 @@ import type { PrSync } from '../../../prs/pr-sync'
 import type { AgentTool, AgentToolContext } from './agent-tool'
 import { linkCallerPullRequest } from './session-link-tools'
 import { connectRemoteHost } from './session-tools'
+import { serviceRunRepositoryProblem } from '../../service-runs/service-run-tools'
 import { personFolderHolding } from './project-catalog'
 import { encodeCursor, readAgentSummary, readSections, readCursor, pullRequestReadSection } from './pull-request-read'
 
@@ -100,6 +101,13 @@ async function toolCodeHost(cwd: string): Promise<{ scoped: CodeHost; syncHost: 
 }
 
 async function toolSession(admission: AdmittedToolSession, input: { repository?: string; number?: number }): Promise<ToolSession> {
+  const session = await repositorySession(admission, input)
+  const problem = serviceRunRepositoryProblem(admission.sessionId, repositoryKeyOf(session.repo))
+  if (problem) throw new Error(problem)
+  return session
+}
+
+async function repositorySession(admission: AdmittedToolSession, input: { repository?: string; number?: number }): Promise<ToolSession> {
   const target = await toolCodeHost(admission.cwd)
   if (!target) throw new Error('This checkout has no supported code host.')
   const session = { ...admission, ...target.scoped, syncHost: target.syncHost }

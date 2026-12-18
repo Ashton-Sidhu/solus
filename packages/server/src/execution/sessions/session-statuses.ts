@@ -49,6 +49,8 @@ const RUN_WATCHDOG_INTERVAL_MS = 30_000
 
 const RUN_WATCHDOG_MISSES = 2
 
+const RUNNING_QUIET_MS = 60 * 60_000
+
 export class SessionStatuses {
   recordStatusWritten = new Map<string, SessionRecordStatus>()
   private hadActiveWork = false
@@ -94,6 +96,14 @@ export class SessionStatuses {
     if (this.rt.activeUnattendedAgentRuns.size > 0) return true
     for (const session of this.rt.activeSessions.values()) {
       if (session.status === 'connecting' || session.status === 'running' || session.status === 'background') return true
+    }
+    return false
+  }
+
+  hasRunningTurn(now: number): boolean {
+    for (const session of this.rt.activeSessions.values()) {
+      const runs = session.status === 'connecting' || session.status === 'running' || session.status === 'background'
+      if (runs && now - session.lastActivityAt <= RUNNING_QUIET_MS) return true
     }
     return false
   }

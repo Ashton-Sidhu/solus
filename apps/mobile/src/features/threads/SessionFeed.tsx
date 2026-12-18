@@ -4,7 +4,7 @@ import { StackActions, useIsFocused, useNavigation } from "@react-navigation/nat
 import { useApp, useListened } from "@solus-mobile/app/app-context";
 import type { FeedRow, TurnFoldRow } from "@solus-mobile/features/conversation/feed/feed-rows";
 import type { ConversationMeta } from "@solus-mobile/features/conversation/conversation-store";
-import { isSessionBusyStatus, type SessionStatus } from "@solus/contracts/types";
+import { isSessionBusyStatus, type SessionOrigin, type SessionStatus } from "@solus/contracts/types";
 import { turnKeyOfPrompt } from "@solus-mobile/features/conversation/feed/conversation-feed";
 import { useFeedRows, useFeedSummary } from "@solus-mobile/features/conversation/feed/use-feed";
 import { artifactHtmlRender } from "@solus-mobile/features/conversation/lib/artifacts";
@@ -97,7 +97,7 @@ import { useMessageMedia } from "./rows/use-message-link-handlers";
 import type { WorkRowEnvironment } from "./rows/work-environment";
 import { useOptionalConversationMeta } from "./rows/work-meta";
 import { fixedWorkRowHeight } from "./rows/work-sizing";
-import { ThreadStatusLine, type ThreadStatusLineModel } from "./thread-context-divider";
+import { SessionOriginDivider, ThreadStatusLine, type ThreadStatusLineModel } from "./thread-context-divider";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { watchShownPage } from "./threadForkNavigation";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
@@ -169,6 +169,8 @@ const FEED_PADDING_TOP = 12;
 const ASSISTANT_ROW_HORIZONTAL_PADDING = 3.5;
 const MEDIA_VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 0 };
 const selectSessionStatus = (meta: ConversationMeta): SessionStatus | null => meta.status;
+const selectShownOrigin = (meta: ConversationMeta): SessionOrigin | null =>
+  meta.history.hasMoreHistory || meta.historyGapOrdinal !== null ? null : meta.startedBy;
 
 function GapSlot(props: { readonly rowKey: string }) {
   const slots = use(RowSlotsContext);
@@ -240,6 +242,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
   const rows = useFeedRows(feed);
   const summary = useFeedSummary(feed);
   const sessionStatus = useOptionalConversationMeta(scope.store, selectSessionStatus, null);
+  const origin = useOptionalConversationMeta(scope.store, selectShownOrigin, null);
   const latestTurnKey = summary.latestPromptId === null ? null : turnKeyOfPrompt(summary.latestPromptId);
   const latestTurnRef = useRef({ feed, latestTurnKey, sessionStatus });
   useLayoutEffect(() => {
@@ -956,6 +959,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
                 {usesNativeAutomaticInsets ? null : <View style={{ height: topContentInset }} />}
                 {setupRowIndex < 0 ? setupNode : null}
                 {props.historyControls ? <FeedLoadEarlierControl {...props.historyControls} /> : null}
+                {origin ? <SessionOriginDivider origin={origin} iconColor={iconSubtleColor} /> : null}
               </>
             }
             ListFooterComponent={

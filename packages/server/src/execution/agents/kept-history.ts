@@ -33,7 +33,7 @@ const rowSchema = z.object({
   subagentType: z.string().optional(),
   parentToolUseId: z.string().optional(),
   sender: attributionSchema.transform((sender) =>
-    sender.kind === 'agent' || sender.kind === 'automation' ? sender : undefined,
+    sender.kind === 'agent' || sender.kind === 'automation' || sender.kind === 'service' ? sender : undefined,
   ).optional(),
   planContent: z.string().optional(),
   planToolUseId: z.string().optional(),

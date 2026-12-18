@@ -62,9 +62,10 @@ export const workspaceAttributionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('user'), user: workspaceUserSchema }),
   z.object({ kind: z.literal('agent'), sessionId: z.string().max(256), provider: agentIdSchema.optional(), title: z.string().max(500).optional(), for: workspaceUserSchema.optional() }),
   z.object({ kind: z.literal('automation'), automationId: z.string().max(256), name: z.string().max(500).optional(), for: workspaceUserSchema.optional() }),
+  z.object({ kind: z.literal('service'), installationId: z.string().max(256), name: z.string().max(500), for: workspaceUserSchema.optional() }),
   z.object({ kind: z.literal('upstream'), provider: workspaceIssueProviderSchema }),
   z.object({ kind: z.literal('system') }),
-]).meta({ description: 'Who did something: a person, the agent of a session and the person it worked for, an automation, an upstream system, or Solus.' })
+]).meta({ description: 'Who did something: a person, the agent of a session and the person it worked for, an automation, a service outside Solus, an upstream system, or Solus.' })
 
 export const workspaceWorkTypeSchema = z.enum(['doc', 'slides', 'artifact'])
 const workExample = { id: 'work_example', home: { kind: 'local' as const, hostId: 'host_example' }, organizationId: null, ownerKey: 'local:host_user_example', role: 'owner' as const, version: 'v1-example', createdAt: '2026-09-28T16:00:00Z', updatedAt: '2026-09-28T16:00:00Z', title: 'API notes', type: 'doc' as const, preview: 'Review notes', sessionIds: [], pinned: false, cwd: '~', agentProvider: 'codex' as const }

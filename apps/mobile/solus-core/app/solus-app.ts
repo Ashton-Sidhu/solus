@@ -12,6 +12,7 @@ import type { DocumentSyncEnvironment } from '@solus/client-core/document-sync'
 import type { BrowserAuthorizer, OAuthSessionDeps } from '@solus/client-core/oauth-session'
 import { DEFAULT_CLOUD_ORIGIN } from '@solus/contracts/cloud-address'
 import { AccountSession } from '../features/account/account-session'
+import { ServiceInstallations } from '../features/account/service-installations'
 import { conversationOutboxPrefix, type ConversationTarget } from '../features/conversation/conversation-controller'
 import type { AttachmentIo } from '../features/conversation/lib/attachments'
 import { ConversationStore } from '../features/conversation/conversation-store'
@@ -211,6 +212,7 @@ export class SolusApp {
   readonly personal: PersonalSettingsStore
   readonly agentProfile: AgentProfileLocalStore
   readonly accountSync: AccountSync
+  readonly services: ServiceInstallations
   readonly appearance: AppearancePreference
   readonly hostSettings: HostSettings
   readonly settingsSync: SettingsSync
@@ -362,6 +364,7 @@ export class SolusApp {
     this.personal.changes.subscribe(followFoundHostAnswers)
     followFoundHostAnswers()
     this.agentProfile = new AgentProfileLocalStore(storage)
+    this.services = new ServiceInstallations(this.account)
     this.accountSync = new AccountSync(this.personal, this.agentProfile, {
       settingsRequests: this.account.settingsRequests(),
       profileRequests: this.account.agentProfileRequests(),

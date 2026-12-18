@@ -63,6 +63,9 @@ import { UplinkLinkError, UplinkLinkManager, type WebhookDrainReason } from './t
 import { HostRegistrar, HostRegistrationError, enrollAtBoot, readStoredCloudMachine, readStoredRegistration } from './host/host-registration'
 import { moveHostFilesToSolusDir } from './host/host-files-repair'
 import { createWebhookServices } from './execution/webhooks/webhook-runtime'
+import { RunAdmission } from './execution/service-runs/run-admission'
+import { RunWorkspaces } from './execution/service-runs/run-workspace'
+import { ServiceRuns } from './execution/service-runs/service-runs'
 import { createWebhookService } from './execution/webhooks/webhook-service'
 import { onWebhookChanged, onWebhookDelivery } from './execution/webhooks/webhook-events'
 import { registerWebhookHandlers } from './transport/handlers/webhook-handlers'
@@ -142,6 +145,7 @@ import { AppWebhooks, webhookInput } from './apps/app-webhooks'
 import { AppWorkflows } from './apps/app-workflows'
 import { failInterruptedBuilds, failInterruptedCalls } from './data/apps/app-store'
 import { unlinkAppFromSessions } from './data/sessions/session-links'
+import { sessionUseByPerson } from './data/sessions/session-use'
 import { useAppsForTools } from './execution/agents/tools/app-tools'
 import { IntegrationApps } from './integrations/mcp-apps'
 import { ClaudeAppProcesses, useClaudeAppCapture } from './execution/agents/claude/claude-mcp-apps'
@@ -353,7 +357,7 @@ import { createLogger, isDebugEnabled } from './logger'
 import { acquireLock } from './host/server-lock'
 import { getHostId, issueSessionToken, revokeDevice } from './admission/auth'
 import { hostIdentity } from './host/host-identity'
-import { probeHostCapabilities, registerSetupHandlers } from './transport/handlers/setup-handlers'
+import { probeHostCapabilities, projectsVisibleTo, registerSetupHandlers } from './transport/handlers/setup-handlers'
 import packageJson from '../../../package.json'
 import { appVersion, dataDir, solusDir } from './platform/paths'
 import { onTasksChanged } from './data/tasks/task-store'
@@ -1442,6 +1446,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   server.register('decideSessionPlan', async (args, ctx) => {
     const [sessionCtx, targetSessionId, decision, comment] = args
     await assertRpcAccess('stopSession', ctx.principal, [targetSessionId], shares)
+    opts.sessionRuntime.assertDecidesPlan(sessionCtx.session.sessionId, targetSessionId, ctx.actor)
     return orchestrator.decidePlan(sessionCtx.session.sessionId, targetSessionId, decision === 'approve' ? 'approve' : 'request_changes', ctx.actor, comment)
   })
   server.register('stopSession', async (args, ctx) => {
@@ -1586,6 +1591,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerSessionReadStateHandlers(server)
   registerPersonHistoryHandlers(server, () => LOCAL_ORGANIZATION_ID)
   phaseDone('domain_handlers_registered')
+  let serviceRuns: ServiceRuns | null = null
   const updatesAllowed = () => hostPolicies().hostSetting('updates')?.value.mode !== 'off'
   const supervisor = opts.updateSupervisor
   function publishProviderUpdateStatus(status: UpdateStatusService['status']): void {
@@ -1623,7 +1629,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     refresh: async () => { await hostUpdates.refreshServer(); assertUpdatesAllowed() },
     publish: (support) => hostUpdates.setServerUpdate(support),
     blockNewTurns: (blocked) => { opts.sessionRuntime.setUpdatePending(blocked); setAutomationUpdatesPaused(blocked) },
-    hasWork: () => hostUpdates.isUpdatingAgents || activeSetupSteps > 0 || hasAutomationWork() || opts.sessionRuntime.hasWorkForUpdate(),
+    hasWork: () => hostUpdates.isUpdatingAgents || activeSetupSteps > 0 || !!serviceRuns?.hasOpenRuns() || hasAutomationWork() || opts.sessionRuntime.hasWorkForUpdate(),
     send: (message) => { if (!supervisor) throw new Error('No update supervisor.'); supervisor.send(message) },
   }, supervisor?.support ?? { supported: false, reason: 'Start a supported installation through solus start or solus-server to enable remote updates.', operation: null })
   let isStoppingForUpdate = false
@@ -1922,6 +1928,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     hostOrganizations.registrationChanged(registration?.hostId ?? null)
     uplinkManager?.registrationChanged(registration)
     localClient.registrationChanged()
+    serviceRuns?.linkChanged()
   }
   let drainWebhooks: (reason: WebhookDrainReason) => void = () => {}
   const uplinkStatus = () => ({ registration: registrar.status(), link: uplinkManager.status() })
@@ -1968,9 +1975,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   hostOrganizationsDeps.registrationRefused = () => { void registrar.check() }
   followRegistration(registrar.current())
   const managedHostActivity = new ManagedHostActivity({
-    isBusy: () => opts.sessionRuntime.statuses.hasWorkToKeepAwake(),
+    isBusy: () => opts.sessionRuntime.statuses.hasWorkToKeepAwake() || !!serviceRuns?.hasOpenRuns(),
+    isRunning: (now) => opts.sessionRuntime.statuses.hasRunningTurn(now),
     nextDueAt: nextAutomationDueAt,
     lastForegroundAt: () => activityLeases.lastForegroundAt(),
+    sessionUse: sessionUseByPerson,
     registration: () => registrar.current(),
     credential: () => registrar.credential(),
   })
@@ -2059,9 +2068,29 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       transcriptMirror,
       interruptSweep,
     })
+    serviceRuns = new ServiceRuns({
+      runtime: opts.sessionRuntime,
+      exchanges: () => orchestrator.received,
+      admission: new RunAdmission({
+        runtime: opts.sessionRuntime,
+        readStanding: async () => { await Promise.all([hostDelegations.refresh(), hostOrganizations.fresh()]) },
+        ownerUserId: () => hostOrganizations.owner()?.userId ?? null,
+      }),
+      workspaces: new RunWorkspaces({
+        runtime: opts.sessionRuntime,
+        readProjects: (reader) => sharedProjects.directory(reader, { refresh: true }),
+        prepareCheckout: setup.prepareDispatchCheckout,
+        folderListFor: ({ principal }) => async () => projectsVisibleTo(principal, await listFolders()).map((project) => project.path),
+      }),
+      registration: () => registrar.current(),
+      controlToken: () => registrar.controlToken(),
+      isConnected: () => machineKind() === 'cloud' || account.connectionAnswer() === 'connected',
+      verify: (token, hostId) => tokenVerifier?.verifyRun(token, hostId) ?? Promise.resolve({ ok: false, reason: 'not-linked' }),
+    })
     domainEventUnsubscribes.push(followHostAccountLinks(getDatabase()))
     domainEventUnsubscribes.push(account.onChanged((state, previous) => {
       void events.broadcast('host.accountChanged', state)
+      serviceRuns?.linkChanged()
       if (state.kind === 'signed-out') {
         if (previous) sessionPusher?.signedOut()
         githubCredentials().forgetOwnerAccountCopy()
@@ -2468,6 +2497,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     runnerDelivery?.start()
     hostOrganizations.start()
     managedHostActivity.start()
+    serviceRuns?.start()
   }
   if (hasOrgRegistration) {
     if (uplinkManager.isReachedDirectly()) managedHostActivity.start()
@@ -2658,6 +2688,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const changeAccountConnection = (connection: HostAccountConnection): void => {
     setAccountConnection(connection)
     account.setConnection(connection)
+    serviceRuns?.linkChanged()
   }
   registerUplinkHandlers(server, {
     connectAccount: async (accessToken) => {
@@ -2748,6 +2779,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       shutdownPromise = (async () => {
         const startedAt = Date.now()
         log.info('server_shutdown_started', { isRestarting })
+        serviceRuns?.stop()
         await shutdownStep('uptime', () => uptime.stop())
         await shutdownStep('worktree_cleanup', () => stopWorktreeCleanup())
         await shutdownStep('tailscale_serve', () => tailscaleServe.shutdown(actualPort).catch((error) => log.warn('tailscale_serve_shutdown_failed', { error: error instanceof Error ? error.message : String(error) })))

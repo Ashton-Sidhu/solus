@@ -1,4 +1,4 @@
-import type { AgentId, AgentMetadata, PermissionMode, RateLimitInfo, ReasoningEffort, SessionStarterFromHost, SessionStatus, ThreadGoal } from '@solus/contracts/types'
+import type { AgentId, AgentMetadata, PermissionMode, RateLimitInfo, ReasoningEffort, SessionOrigin, SessionStatus, ThreadGoal } from '@solus/contracts/types'
 import type { SessionQueueSnapshot } from '@solus/contracts/session-queue'
 import type { WorkPolicy } from '@solus/contracts/host-policies'
 import { mcpAppLiveFor } from '@solus/client-core/mcp-app-live'
@@ -42,7 +42,7 @@ export interface ConversationMeta {
   hasOpeningPage: boolean
   historyGapOrdinal: number | null
   history: HistoryMeta
-  startedBy: SessionStarterFromHost | null
+  startedBy: SessionOrigin | null
   pendingPlan: Extract<TranscriptItem, { kind: 'plan' }> | null
   setupStep: string | null
   agentPlans: readonly AgentPlanAwaiting[]

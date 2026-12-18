@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import { hostedAppIdSchema } from '../app-deployments'
+import { runIdSchema } from '../service-runs'
+import { serviceIdSchema, serviceInstallationIdSchema } from '../services'
 import { workspaceInsightIdSchema } from '../solus-api/schemas'
 import { hostIdSchema } from '../uplink'
 import { credentialKeySchema } from '../vault'
@@ -15,4 +17,7 @@ export const cloudApiPathParameters = {
   userId: resourceIdSchema,
   credentialKey: credentialKeySchema,
   appId: hostedAppIdSchema,
+  serviceId: serviceIdSchema,
+  installationId: serviceInstallationIdSchema,
+  runId: runIdSchema,
 }

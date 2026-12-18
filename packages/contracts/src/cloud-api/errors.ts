@@ -15,6 +15,11 @@ export const cloudApiErrorCodeSchema = z.enum([...new Set([
   'refused_by_host_policy', 'managed_hosts_not_configured', 'managed_provisioning_failed',
   'tunnel_not_configured', 'tunnel_provisioning_failed', 'hook_inbox_unavailable', 'push_not_configured', 'push_delivery_failed',
 
+  'service_not_found', 'service_installation_not_found', 'service_address_invalid', 'service_not_allowed',
+
+  'run_not_found', 'run_session_not_found', 'run_session_conflict', 'run_session_busy', 'run_request_invalid',
+  'run_limit_reached', 'outside_installation', 'project_ambiguous',
+
   'published_app_not_found', 'published_apps_not_configured', 'published_app_limit', 'published_app_subject_refused', 'published_app_failed', 'invalid_app_entry',
 
   ...delegationRefusalSchema.options,

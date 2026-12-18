@@ -6,6 +6,7 @@ import { workspaceToolContext } from '../../../data/workspace/tool-context'
 import { startSessionPullRequestWatch, type WatchStartOutcome } from '../../../prs/start-pull-request-watch'
 import type { AgentTool, AgentToolResult } from './agent-tool'
 import { linkCallerPullRequest, namedPullRequest, type SessionLinkCtx } from './session-link-tools'
+import { serviceRunRepositoryProblem } from '../../service-runs/service-run-tools'
 
 
 const DESCRIPTION =
@@ -29,6 +30,8 @@ async function watchPullRequest(input: z.output<typeof inputSchema>, ctx: Sessio
   }
   if (!identity) return { ok: false, text: `watch_pull_request could not find pull request "${input.pull_request}". Pass its number or URL.` }
   const label = `pull request #${identity.number} (${identity.repository})`
+  const problem = input.watching === false ? null : serviceRunRepositoryProblem(sessionId, identity.repository)
+  if (problem) return { ok: false, text: problem }
 
   if (input.watching === false) {
     return await stopPullRequestWatch(sessionId, identity.repository, identity.number)

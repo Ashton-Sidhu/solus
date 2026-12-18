@@ -25,7 +25,7 @@ for (const [key, definition] of Object.entries(settingsDefinitions)) {
 export function settingsPageMatches(page: string, query: string): boolean {
   if (page === 'notifications') return [...Object.values(NOTIFICATION_CHANNEL_COPY), ...Object.values(NOTIFICATION_GROUP_COPY)].some((row) => settingMatches(query, row))
   if (page === 'account') {
-    return ['account', 'cloud', 'organization', 'policy'].some(
+    return ['account', 'cloud', 'organization', 'services', 'policy'].some(
       (subpage) => rowsForPage(subpage).some((item) => settingMatches(query, item)) ||
         (pageDefinitions.get(subpage) ?? []).some((item) => settingMatches(query, item)),
     )

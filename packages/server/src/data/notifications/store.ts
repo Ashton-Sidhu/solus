@@ -130,6 +130,13 @@ async function pruneEvents(tx: Db, organizationId: string, recipientKey: string,
   return new Set(rows.map((row) => row.id))
 }
 
+export async function hasOpenEvent(db: Db, organizationId: string, recipientKey: string, eventId: string): Promise<boolean> {
+  const rows = await db.all(sql`
+    SELECT 1 FROM ${notifications} WHERE organization_id = ${organizationId} AND user_id = ${recipientKey} AND event_id = ${eventId} AND resolved_at IS NULL LIMIT 1
+  `)
+  return rows.length > 0
+}
+
 interface ResolveScope {
   recipients?: readonly string[]
   eventIds?: readonly string[]

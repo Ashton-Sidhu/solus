@@ -167,6 +167,53 @@ The reasons are in `plans/provider-terms-compliance.md`.
   on its page in Solus or in the console. The Solus server keeps running until
   you stop it. To use the computer again, start with a new data directory.
 
+## Machines that a service makes
+
+An installation of an outside service can permit new machines: the sponsor
+chooses a machine size, a maximum number (1 to 10), and a number of days
+(`docs/outside-services.md`). Then a run of the service can make a cloud
+machine that Solus makes, with the sponsor as its maker. Its label is the name of
+the service and a number, and the host row has `service_installation_id`.
+
+- A new session without a host ID creates a machine if the installation and organization allow it.
+  Continuations use that same machine. The host checks agent credentials before it starts work.
+- It sleeps as each cloud machine does. A new run of the service wakes it.
+- **Its life is tied to its sessions.** While a session on it is open, Solus
+  keeps it for the chosen number of days (30 by default) after its last work.
+  Each session counts: a service session, and a session of each person on the
+  machine that is not archived and had a turn. After the installation is revoked,
+  a service session counts only when a person wrote a prompt in it after that.
+  Each person who wrote a prompt in a service session counts as a person with a
+  session on the machine, so they also get the notification below.
+  When no session is open, or after the revoke, it keeps it for 3 more days. The
+  last work is the latest of the machine's start, its last report of a turn that
+  runs, the last turn of each session on it, and the start and end of its service
+  runs. A session that waits for an answer or for a plan decision is not work. A
+  turn counts as running only while its agent sent something in the last hour.
+  Work in the editor or the terminal does not count.
+- The sponsor, the owners and admins of the organization, and each person who
+  has a session on the machine get a notification 3 days before the deletion.
+  It names only the open service sessions that the person can see: the sponsor
+  sees all of them, each other person sees the titles of the sessions in their
+  projects, and a number for the others ("and 2 other sessions"). When the
+  organization has nobody to tell, Solus delivers no notification, deletes
+  nothing, and writes `record_notice_failed` in its log. When the sponsor left the
+  organization, the owners and admins can still keep the machine. New work moves
+  the date, and Solus then withdraws the notification. When the date comes
+  earlier, a new notification gives 3 days again.
+- Solus saves the date only after the notification was delivered, and deletes no
+  machine without a delivered notification at least 3 days before.
+- Solus deletes the machine only when it has no open run and did not report
+  work. It checks this again in the transaction that deletes it.
+- **Keep this machine** on its page (in Solus on desktop, web, and the phone,
+  and in the console) makes it an ordinary cloud machine of the organization.
+  The sponsor, an owner, or an admin can do this. Then only an owner or an
+  admin deletes it.
+- When the machine does not start, its run fails with `machine_failed`, and
+  Solus deletes it.
+
+Deletion destroys work on the machine that is not pushed.
+
 ## Agents can manage your hosts
 
 An agent can do these tasks for you in a conversation

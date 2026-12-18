@@ -89,7 +89,7 @@ export const issueProvider = {
 export type IssueProviderKey = (typeof issueProvider)[keyof typeof issueProvider]
 
 /**
- * @description Who did something: a person, the agent of a session and the person it worked for, an automation, an upstream system, or Solus.
+ * @description Who did something: a person, the agent of a session and the person it worked for, an automation, a service outside Solus, an upstream system, or Solus.
  */
 export type Attribution = {
   kind: 'user';
@@ -122,6 +122,20 @@ export type Attribution = {
    * @maxLength 500
    */
   name?: string;
+  /**
+   * @description A person, a user of one host, or a guest with a share link.
+   */
+  for?: User;
+} | {
+  kind: 'service';
+  /**
+   * @maxLength 256
+   */
+  installationId: string;
+  /**
+   * @maxLength 500
+   */
+  name: string;
   /**
    * @description A person, a user of one host, or a guest with a share link.
    */
@@ -689,6 +703,18 @@ export type NotificationSubject = {
    */
   sessionId?: string;
 } | {
+  kind: 'machine';
+  /**
+   * @minLength 1
+   */
+  hostId: string;
+} | {
+  kind: 'service';
+  /**
+   * @minLength 1
+   */
+  installationId: string;
+} | {
   kind: 'app';
   /**
    * @minLength 1
@@ -877,6 +903,24 @@ export type NotificationFacts = {
   kind: 'automation.finished';
   status: NotificationFactsStatusEnum3Key;
 } | {
+  kind: 'machine.deletion_planned';
+  deletesAt: number;
+  /**
+   * @maxLength 200
+   */
+  service: string;
+  sessions: string[];
+  /**
+   * @minimum 0
+   */
+  otherSessions?: number;
+} | {
+  kind: 'service.client_secret_rotated';
+  /**
+   * @maxLength 200
+   */
+  service: string;
+} | {
   kind: 'app.signal';
   /**
    * @minLength 1
@@ -913,7 +957,7 @@ export type NotificationEvent = {
   subject: NotificationSubject;
   facts: NotificationFacts;
   /**
-   * @description Who did something: a person, the agent of a session and the person it worked for, an automation, an upstream system, or Solus.
+   * @description Who did something: a person, the agent of a session and the person it worked for, an automation, a service outside Solus, an upstream system, or Solus.
    */
   by: Attribution;
   text: string | null;
@@ -1053,6 +1097,8 @@ export const notificationKind = {
   'pr.guide_ready': 'pr.guide_ready',
   'pr.lens_ready': 'pr.lens_ready',
   'automation.finished': 'automation.finished',
+  'machine.deletion_planned': 'machine.deletion_planned',
+  'service.client_secret_rotated': 'service.client_secret_rotated',
   'app.signal': 'app.signal',
 } as const;
 
@@ -1370,7 +1416,7 @@ export type SessionPullRequest = {
    */
   source: SessionPullRequestSourceEnumKey;
   /**
-   * @description Who did something: a person, the agent of a session and the person it worked for, an automation, an upstream system, or Solus.
+   * @description Who did something: a person, the agent of a session and the person it worked for, an automation, a service outside Solus, an upstream system, or Solus.
    */
   createdBy?: Attribution;
   /**
@@ -1663,6 +1709,23 @@ export type Session = {
      * @maxLength 256
      */
     deliveryId: string;
+  } | {
+    kind: 'service';
+    /**
+     * @minLength 1
+     * @maxLength 256
+     */
+    installationId: string;
+    /**
+     * @minLength 1
+     * @maxLength 256
+     */
+    serviceName: string;
+    /**
+     * @minLength 1
+     * @maxLength 256
+     */
+    runId: string;
   } | {
     kind: 'session';
     /**

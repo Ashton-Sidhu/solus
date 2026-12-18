@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, wri
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
-import { LINK_CODE_ENV, hostPublicJwkSchema, type HostRegistrationRequest, type MachineKind } from '@solus/contracts/uplink'
+import { HOST_ID_ENV, LINK_CODE_ENV, hostPublicJwkSchema, type HostRegistrationRequest, type MachineKind } from '@solus/contracts/uplink'
 import { ORGANIZATION_ID } from './personas'
 import { LAB_BUILD_ENTRY, LAB_REGISTER_ENTRY } from './build'
 import type { LabIssuer } from './issuer'
@@ -58,7 +58,7 @@ function mintLocalOwnerToken(entry: string, dataDir: string, env: NodeJS.Process
   return new Promise((resolveToken, reject) => {
     execFile(process.execPath.endsWith('bun') ? 'node' : process.execPath, [entry, 'auth', 'session', 'create', '--data-dir', dataDir, '--json'], { cwd: dataDir, env }, (error, stdout) => {
       if (error) return reject(error)
-      resolveToken(z.object({ sessionToken: z.string().min(1) }).parse(JSON.parse(stdout)).sessionToken)
+      resolveToken(z.object({ sessionToken: z.string().min(1) }).parse(JSON.parse(stdout.trim().split('\n').at(-1)!)).sessionToken)
     })
   })
 }
@@ -149,6 +149,7 @@ export async function bootLabHost(options: LabHostOptions): Promise<LabHost> {
     SOLUS_DEV_LOG: join(dataDir, 'dev.log'),
     HOME: join(dataDir, 'home'),
     CODEX_HOME: join(dataDir, 'home', '.codex'),
+    ...(options.unregistered ? {} : { [HOST_ID_ENV]: hostId }),
     ...options.environment,
   }
   if (restarting) {

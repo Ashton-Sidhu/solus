@@ -14,7 +14,7 @@ import { sessionSettings } from './session-settings'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { responseForkStart } from './session-forks'
 import { type CreateSessionOrder, type ModelChoice } from '../orchestration/session-orchestrator'
-import type { AgentId, GitCheckout, IpcContext, PromptOptions, PromptDelivery, PromptSender, PromptDispatchResult, SessionRunInput, SessionStarter, SessionStarterFromHost, ReasoningEffort } from '@solus/contracts/types'
+import type { AgentId, GitCheckout, IpcContext, PromptOptions, PromptDelivery, PromptSender, PromptDispatchResult, ServiceStarter, SessionRunInput, SessionStarter, SessionStarterFromHost, ReasoningEffort } from '@solus/contracts/types'
 import { defaultContextWindowFor } from '@solus/contracts/types'
 import { HOST_ACTOR, insightsAccountOf, ownerKeyOf, type Actor } from '../../admission/actor'
 import { toolCallActor } from '../../admission/workspace-tool-authority'
@@ -35,9 +35,11 @@ function selectAgentTools(...groups: Array<Record<string, AgentTool>>): AgentToo
 export interface CreateSessionRequest extends Omit<CreateSessionOrder, 'modelId'> {
   modelId: string | null
   executionPreferences?: ExecutionPreferences
-  startedBy?: SessionStarterFromHost
+  startedBy?: SessionStarterFromHost | ServiceStarter
   organizationId?: string
   sender?: PromptSender
+  worktreeRepositories?: string[]
+  worktreeStarts?: SessionRunRequest['worktreeStarts']
 }
 
 function personStarter(actor: Actor | undefined): SessionStarter {
@@ -162,6 +164,7 @@ export class PromptDispatch {
         target,
         sessionId,
         sourceClientId: origin?.clientId,
+        writtenByPerson: isWrittenByAPerson(options),
         actor: origin?.actor,
         startedBy: target.kind === 'new-session' ? personStarter(origin?.actor) : undefined,
         ...repositoryRunOf(ctx, origin?.deviceId),
@@ -247,10 +250,11 @@ export class PromptDispatch {
       exchangeIds?: string[]
       reportExchangeIds?: string[]
       model?: ModelChoice
+      beforeStart?: SessionRunRequest['beforeStart']
     },
   ): Promise<Pick<SessionRunLifecycle, 'disposition' | 'queueId' | 'rateLimitHold'>> {
     this.assertSessionCurrent(sessionId)
-    const { permissionMode, actor: originActor, exchangeIds, reportExchangeIds, model, ...promptOrigin } = origin ?? {}
+    const { permissionMode, actor: originActor, exchangeIds, reportExchangeIds, model, beforeStart, ...promptOrigin } = origin ?? {}
     const actor = originActor ?? this.rt.actorOfSession(sessionId)
     const { input } = await this.unattendedRunInput(sessionId)
     if (permissionMode) input.permissionMode = permissionMode
@@ -267,7 +271,7 @@ export class PromptDispatch {
     if (input.provider === 'claude-code' && promptOrigin.via === 'session-report' && reportExchangeIds?.length) {
       delivery = 'steer'
     }
-    await this.rt.seatForTurn(actor, input.provider)
+    await this.rt.seatForTurn(actor, input.provider, exchangeIds)
     const lifecycle = await this.rt.runTurn({
       input,
       target: forkStart ? { kind: 'new-session' } : { kind: 'session', sessionId },
@@ -275,6 +279,7 @@ export class PromptDispatch {
       actor,
       exchangeIds,
       reportExchangeIds,
+      beforeStart,
       tools: selectAgentTools(
         solusToolbox.works,
         solusToolbox.artifact,
@@ -311,7 +316,7 @@ export class PromptDispatch {
     const runActor = actor ?? (parentId ? this.rt.actorOfSession(parentId) : toolCallActor())
     const sessionId = req.sessionId ?? crypto.randomUUID()
     await this.admitNewSession(req, sessionId, runActor)
-    await this.rt.seatForTurn(runActor, req.provider)
+    await this.rt.seatForTurn(runActor, req.provider, req.exchangeIds)
     const parentMode = parentId ? this.rt.activeSessions.get(parentId)?.runInput?.permissionMode ?? this.rt.sessionPermissionModes.get(parentId) : undefined
     if (parentId && !parentMode) throw new Error('The parent permission policy is unavailable. Start the child from an active parent turn.')
     const preferences = req.executionPreferences ?? sessionSettings(parentId)?.preferences ?? (parentId ? await sessionExecutionPreferences(parentId) : undefined)
@@ -329,6 +334,7 @@ export class PromptDispatch {
       gitContext: null,
       worktreeBaseBranch: req.worktreeBaseBranch ?? null,
       worktreeSiblingBaseBranch: req.worktreeSiblingBaseBranch,
+      worktreeRepositories: req.worktreeRepositories,
       contextWindow: req.contextWindow,
       model,
       preferredModel: req.modelId,
@@ -355,6 +361,7 @@ export class PromptDispatch {
       delegation,
       place: req.place,
       title: req.title,
+      worktreeStarts: req.worktreeStarts,
       startedBy: req.startedBy ?? (parentId ? { kind: 'session', sessionId: parentId } : personStarter(runActor)),
       tools: selectAgentTools(
         solusToolbox.works,

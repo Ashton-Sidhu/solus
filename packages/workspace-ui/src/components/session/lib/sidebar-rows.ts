@@ -193,6 +193,7 @@ export interface SidebarSession {
   title: string
   automationId?: string
   automationName?: string
+  serviceName?: string
   projectKey: string
   projectLabel: string
   groupKey: string
@@ -259,7 +260,7 @@ export function filterSidebarSessions(
   const needle = query.trim().toLocaleLowerCase()
   if (!needle) return tasks
   return tasks.filter((task) =>
-    `${task.title} ${task.automationName ?? ''} ${task.projectLabel}`.toLocaleLowerCase().includes(needle),
+    `${task.title} ${task.automationName ?? ''} ${task.serviceName ?? ''} ${task.projectLabel}`.toLocaleLowerCase().includes(needle),
   )
 }
 
@@ -332,6 +333,7 @@ export function reconcileSidebarSessions(
       previous.title === next.title &&
       previous.automationId === next.automationId &&
       previous.automationName === next.automationName &&
+      previous.serviceName === next.serviceName &&
       previous.projectKey === next.projectKey &&
       previous.projectLabel === next.projectLabel &&
       previous.branchName === next.branchName &&

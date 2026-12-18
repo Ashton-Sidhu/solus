@@ -60,6 +60,8 @@ import { taskFolderStages, type CreateSessionTaskFolder, type CreatedSessionTask
 import type { SessionFoldersTurn } from './session-folders'
 import type { SyncedSession } from './session-sync'
 import type { TaskFolderPlan } from '../../git/task-folder-plan'
+import { runEnvironmentText } from '../service-runs/service-instructions'
+import { serviceRunTools } from '../service-runs/service-run-tools'
 
 const log = createLogger('SessionRuntime', 'run-launcher.ts')
 
@@ -71,7 +73,7 @@ interface SetupStepUpdate extends Pick<StatusCardStep, 'percent' | 'detail' | 's
   status: StatusCardStepStatus
 }
 
-interface TaskFolderSetup extends Pick<CreateSessionTaskFolder, 'actor' | 'naming' | 'baseBranch' | 'siblingBaseBranch' | 'signal'> {
+interface TaskFolderSetup extends Pick<CreateSessionTaskFolder, 'actor' | 'naming' | 'baseBranch' | 'siblingBaseBranch' | 'starts' | 'signal'> {
   onStage: (stage: string, update: SetupStepUpdate) => void
   note: (line: string) => void
 }
@@ -168,13 +170,20 @@ export class RunLauncher {
     }
   }
 
+  mayJoinTurn(request: SessionRunRequest, session: BackendSession): boolean {
+    if (request.beforeStart || !this.rt.sharesRunSeat(request.sessionId, request.actor) || !this.rt.serviceTurns.mayJoin(request)) return false
+    const isTurnActive = isSessionBusyStatus(session.status) && session.status !== 'background'
+    if (!this.rt.runResources.mayJoin(request, isTurnActive)) return false
+    return request.options.sender?.kind !== 'service' || hasSameAgentSettings(request.input, session.runInput)
+  }
+
   async steerActiveTurn(
     request: SessionRunRequest,
     agentSessionId: string,
     session: BackendSession,
     goalTurn?: Turn,
   ): Promise<SessionRunLifecycle | null> {
-    if (!this.rt.sharesRunSeat(request.sessionId, request.actor)) return null
+    if (!this.mayJoinTurn(request, session)) return null
     const backend = this.rt.backendFor(session.backendId)
     if (goalTurn && !await this.hasActiveNativeGoal(backend, agentSessionId, request)) return null
     const activeMode = session.runInput?.permissionMode
@@ -186,7 +195,7 @@ export class RunLauncher {
     }
     if (goalTurn && (this.rt.turns.stoppable(request.sessionId) !== goalTurn || goalTurn.wasStopped || goalTurn.isSettled
       || this.rt.activeSessions.get(request.sessionId) !== session || session.status !== 'running' || session.agentSessionId !== agentSessionId
-      || !this.rt.sharesRunSeat(request.sessionId, request.actor))) return null
+      || !this.mayJoinTurn(request, session))) return null
     const handle = await backend.steerSession(agentSessionId, input)
     if (!handle) return null
     if (request.reportExchangeIds?.length) this.rt.orchestration?.reportsAccepted(request.reportExchangeIds)
@@ -326,6 +335,7 @@ export class RunLauncher {
           naming: options.naming,
           baseBranch: options.baseBranch,
           siblingBaseBranch: options.siblingBaseBranch,
+          starts: options.starts,
           signal: options.signal,
           onRepository: taskFolderStages(repositories, options.onStage, (name, count) => options.note(`Worktree ${count} of ${repositories.length}: ${name}`)),
         })
@@ -460,6 +470,7 @@ export class RunLauncher {
   private async launchRun(request: SessionRunRequest, turnTraceId: string, turn: Turn, releaseLaunch: () => void): Promise<StartedRun> {
     const synced = await this.syncSession(request, turn)
     await this.rt.sessionCheckouts.finishHeldMove(request.sessionId)
+    await request.beforeStart?.()
     const lineage = resolveSessionLineageById(request.sessionId)
     if (lineage && workspaceThreadWasMoved(lineage) && !synced) {
       const { active } = lineage
@@ -792,6 +803,7 @@ export class RunLauncher {
           naming: input.executionPreferences?.worktreeBranchNaming,
           baseBranch,
           siblingBaseBranch: input.worktreeSiblingBaseBranch,
+          starts: request.worktreeStarts,
           signal: setupController.signal,
           onStage,
           note: (line) => { if (stagesOpen) setupOutput.push(line) },
@@ -1075,11 +1087,14 @@ export class RunLauncher {
     } else {
       clearForeignTaskSnapshot(sessionId)
     }
-    if (request.exchangeIds?.length) {
+    const isServiceTurn = this.rt.serviceTurns.isServiceTurn(request)
+    if (request.exchangeIds?.length && !isServiceTurn) {
       options.systemPrompt = [options.systemPrompt, ANSWERING_ANOTHER_SESSION].filter(Boolean).join('\n\n')
     }
     const standing = options.via === 'session-report' ? null : this.rt.orchestration?.standingOf(sessionId)
     if (standing) options.systemPrompt = [options.systemPrompt, standing].filter(Boolean).join('\n\n')
+    const serviceInstructions = provider === 'antigravity' ? null : this.rt.serviceTurns.instructionsOf(request)
+    if (serviceInstructions) options.systemPrompt = [options.systemPrompt, serviceInstructions].filter(Boolean).join('\n\n')
 
     this.rt.publish(sessionId, this.userMessageEvent(options, undefined, request.actor))
     void this.recordSender(sessionId, options, request.actor)
@@ -1100,6 +1115,8 @@ export class RunLauncher {
           () => logNewSessionPrompt(effectiveInput, options, backend.id),
         )
       }
+      const resources = this.rt.runResources.ofTurn(request)
+      const environmentNames = Object.keys(resources?.environment ?? {})
       const userInstructions = buildSystemPrompt({
         extraInstructions: effectiveInput.extraInstructions,
         modelInstructions: effectiveInput.modelInstructions,
@@ -1108,6 +1125,7 @@ export class RunLauncher {
       const systemPrompt = [
         userInstructions,
         options.systemPrompt,
+        environmentNames.length > 0 ? runEnvironmentText(environmentNames) : null,
         handoffPayload?.seedSystemAppend,
         pathNote ? portableSessionPathNote(pathNote.from, pathNote.to) : null,
         this.rt.appModelContexts.systemSection(sessionId),
@@ -1125,19 +1143,23 @@ export class RunLauncher {
       ] = await Promise.all([
         resolvePromptImages(options),
         resolvePromptFiles(options),
-        this.rt.seatForTurn(request.actor, provider),
+        this.rt.seatForTurn(request.actor, provider, request.exchangeIds),
         organizationOfSession(sessionId),
         inlineSessionGuidePrompt(options.prompt, sessionId, effectiveCwd),
         this.rt.sessionFolders.projectIdOf(sessionId).then(async (runProjectId) => {
           const [runProject, toolbox] = await Promise.all([
             runProjectId ? projectsFor(actor).get(runProjectId).catch(() => null) : Promise.resolve(null),
-            integrationToolbox(actor, effectiveCwd, runProjectId, sessionId),
+            integrationToolbox(actor, effectiveCwd, runProjectId, sessionId, isServiceTurn ? 'project' : 'all'),
           ])
           return { runProject, toolbox }
         }),
       ])
-      const { runProject, toolbox: { tools: integrationTools, instructions: integrationInstructions, cliSkip } } = projectAndIntegrations
-      const appTools = await appOperationAgentTools(actor, new Set([...request.tools, ...integrationTools].map((tool) => tool.name)))
+      const { runProject, toolbox: { tools: connectedTools, instructions: integrationInstructions, cliSkip } } = projectAndIntegrations
+      const runTools = resources?.tools ?? []
+      const runToolNames = new Set(runTools.map((tool) => tool.name))
+      const integrationTools = [...runTools, ...connectedTools.filter((tool) => !runToolNames.has(tool.name))]
+      const solusTools = isServiceTurn ? serviceRunTools(request.tools) : request.tools
+      const appTools = isServiceTurn ? [] : await appOperationAgentTools(actor, new Set([...solusTools, ...integrationTools].map((tool) => tool.name)))
       if (this.rt.isShuttingDown) throw new Error('Interrupted')
       turn.signal.throwIfAborted()
       releaseLaunch()
@@ -1146,6 +1168,8 @@ export class RunLauncher {
         this.rt.restarts.restartRuns?.save({ ...savedRestart, input: effectiveInput, state: 'running', options: undefined })
       }
       const launchedSession = this.rt.activeSessions.get(sessionId)
+      this.rt.serviceTurns.launched(request)
+      this.rt.runResources.launched(request)
       const agentRun = dispatchStepSync('agent_launch', {
         provider,
         model: effectiveInput.model ?? '',
@@ -1167,7 +1191,7 @@ export class RunLauncher {
         cwd: effectiveCwd,
         projectRoot: resolvedProjectPath,
         tools: credentialScopedAgentTools([
-          ...request.tools,
+          ...solusTools,
           ...integrationTools,
           ...appTools,
         ], request.actor),
@@ -1192,6 +1216,8 @@ export class RunLauncher {
         maxTurns: options.maxTurns,
         maxBudgetUsd: options.maxBudgetUsd,
         seat: seat ?? undefined,
+        environment: resources?.environment,
+        outputSchema: resources?.outputSchema,
       }, {
         sessionId,
         turnTraceId: turnTraceId || undefined,
@@ -1226,6 +1252,10 @@ export class RunLauncher {
 
     return { handle, run: activeRun }
   }
+}
+
+function hasSameAgentSettings(input: SessionRunInput, active: SessionRunInput | undefined): boolean {
+  return !!active && input.model === active.model && input.reasoningEffort === active.reasoningEffort && input.permissionMode === active.permissionMode
 }
 
 async function admitTurnAtHome(sessionId: string): Promise<void> {

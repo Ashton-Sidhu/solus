@@ -4,6 +4,8 @@ import type { AgentTool } from './agent-tool'
 import { HOST_ACTOR, type Actor } from '../../../admission/actor'
 import { runAsync } from '../../../git/exec'
 import { listBranchRefs } from '../../../git/worktree-manager'
+import { resolveRepositoryKey } from '../../../git/git-helpers'
+import { serviceRunRepositoryProblem } from '../../service-runs/service-run-tools'
 import { resolveHomePath } from '../../../platform/paths'
 import { sessionSettings } from '../../sessions/session-settings'
 import type { AgentMoveResult, WorktreeMover, WorktreeStatus } from '../../sessions/worktree-move'
@@ -44,6 +46,9 @@ export const moveCheckoutAgentTool: AgentTool = {
     const sessionId = context.sessionId()
     if (!sessionId) return { ok: false, text: 'solus_checkout_move needs a Solus session. A sub-agent cannot move its parent session.' }
     if (!worktreeMover) return { ok: false, text: 'Checkout moves are not available on this host.' }
+    const target = resolveHomePath(input.checkout === 'new_worktree' ? context.cwd : input.checkout)
+    const problem = serviceRunRepositoryProblem(sessionId, await resolveRepositoryKey(target).catch(() => null))
+    if (problem) return { ok: false, text: problem }
     const result = await worktreeMover.moveForAgent({
       sessionId,
       cwd: resolveHomePath(context.cwd),

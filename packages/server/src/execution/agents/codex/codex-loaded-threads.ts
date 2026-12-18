@@ -6,6 +6,7 @@ import type { JsonRpcNotification } from './codex-protocol'
 
 
 const CLOSE_WAIT_MS = 10_000
+const RUN_ENVIRONMENT = 'run-environment:'
 
 export function codexToolsDigest(tools: readonly AgentTool[], integrationInstructions: AgentRunRequest['integrationInstructions'], cliSkipConfig: Readonly<Record<string, false>>): string {
   if (tools.length === 0) return ''
@@ -14,6 +15,16 @@ export function codexToolsDigest(tools: readonly AgentTool[], integrationInstruc
     .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
   const skips = Object.keys(cliSkipConfig).sort().map((key) => [key, cliSkipConfig[key]])
   return createHash('sha256').update(JSON.stringify([listed, integrationInstructions ?? null, skips])).digest('hex').slice(0, 16)
+}
+
+export function withEnvironmentDigest(toolsDigest: string, environment: AgentRunRequest['environment']): string {
+  const entries = Object.entries(environment ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  if (entries.length === 0) return toolsDigest
+  return `${RUN_ENVIRONMENT}${createHash('sha256').update(JSON.stringify([toolsDigest, entries])).digest('hex').slice(0, 16)}`
+}
+
+export function hasRunEnvironment(digest: string | null | undefined): boolean {
+  return !!digest?.startsWith(RUN_ENVIRONMENT)
 }
 
 export class CodexLoadedThreads {

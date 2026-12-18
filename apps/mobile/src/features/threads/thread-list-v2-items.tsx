@@ -1168,6 +1168,8 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
       </Text>
     </Pressable>
   ) : null;
+  const starter = row.record.startedBy;
+  const shownHostLabel = hostRow?.label ?? row.hostLabel;
   const rowItemContent: ThreadRowItemContent = {
     environmentId: hostId,
     title,
@@ -1187,7 +1189,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
     issues,
     pr,
     pullRequestAction: prBadgeLabel ? { label: prBadgeLabel, onPress: handleOpenPullRequests } : null,
-    environmentLabel: hostRow?.label ?? row.hostLabel,
+    environmentLabel: starter?.kind === "service" ? `${starter.serviceName} · ${shownHostLabel}` : shownHostLabel,
     environmentMachine: machineOf(hostRow?.kind),
     agents: providerInstance
       ? { instance: providerInstance, iconUrl: undefined, nameLabel: null }

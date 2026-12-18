@@ -1225,6 +1225,47 @@ export type AtlassianDelivery = {
   products: 'jira'[];
 }
 
+export type ClaimedRun = {
+  /**
+   * @description A signed token for this host, this run, and this claim. It lives for five minutes.
+   * @minLength 1
+   */
+  runToken: string;
+  /**
+   * @description The number of the first event that the host reports.
+   * @minimum 1
+   */
+  nextSequence: number;
+  /**
+   * @description The input of the run as JSON text, with its attachments and environment. The token has the SHA-256 digest of this text.
+   */
+  input: string;
+}
+
+export type ClaimedRuns = {
+  /**
+   * @description The host starts no work on a run before its acceptance is confirmed. Claim again until this list is empty.
+   */
+  runs: ClaimedRun[];
+  /**
+   * @description The runs of `known` that the host must stop.
+   */
+  stop: string[];
+}
+
+export type ClaimRuns = {
+  /**
+   * @description Each run that the host has and that did not end there.
+   */
+  known: string[];
+  /**
+   * @description How many more runs the host can take.
+   * @minimum 0
+   * @maximum 100
+   */
+  capacity: number;
+}
+
 export type CreateEnrollmentTicket = {
   /**
    * @minLength 1
@@ -1418,6 +1459,9 @@ export type PolicyDocument = {
       apps?: {
         allowed: PolicyDocumentSessionsLimitsAppsAllowedEnumKey[];
       };
+      services?: {
+        allowed: string[];
+      };
     };
   };
 }
@@ -1459,6 +1503,27 @@ export type CreateManagedHost = {
    */
   label?: string;
   spec?: HostSpecRequest;
+}
+
+export type CreateService = {
+  /**
+   * @minLength 1
+   * @maxLength 80
+   */
+  name: string;
+  /**
+   * @maxLength 500
+   */
+  description: string;
+  homepageUrl: string | null;
+  /**
+   * @description Where Solus Cloud sends the changes of a run. A public HTTPS address, or null.
+   */
+  callbackUrl: string | null;
+  /**
+   * @description The addresses to which the consent page can return.
+   */
+  redirectUris: string[];
 }
 
 export type McpRef = {
@@ -1655,6 +1720,11 @@ export type DirectoryHost = {
   organizationIds: string[];
   hasManagedCompute?: boolean;
   managedState?: HostLifecycleKey;
+  serviceMachine?: {
+    serviceName: string;
+    deletesAt: string | null;
+    canKeep: boolean;
+  };
 }
 
 export type DirectoryWorkspace = {
@@ -1814,6 +1884,17 @@ export type Host = {
 export type HostActivity = {
   busy: boolean;
   nextWakeAt: string | null;
+  lastBusyAt?: string | null;
+  running?: boolean;
+  lastRunningAt?: string | null;
+  sessionUse?: {
+    userId: string | null;
+    /**
+     * @description
+     * Format: `date-time`
+     */
+    lastActivityAt: string;
+  }[];
 }
 
 export type HostAddress = {
@@ -2524,6 +2605,18 @@ export const problemCodeEnum = {
   hook_inbox_unavailable: 'hook_inbox_unavailable',
   push_not_configured: 'push_not_configured',
   push_delivery_failed: 'push_delivery_failed',
+  service_not_found: 'service_not_found',
+  service_installation_not_found: 'service_installation_not_found',
+  service_address_invalid: 'service_address_invalid',
+  service_not_allowed: 'service_not_allowed',
+  run_not_found: 'run_not_found',
+  run_session_not_found: 'run_session_not_found',
+  run_session_conflict: 'run_session_conflict',
+  run_session_busy: 'run_session_busy',
+  run_request_invalid: 'run_request_invalid',
+  run_limit_reached: 'run_limit_reached',
+  outside_installation: 'outside_installation',
+  project_ambiguous: 'project_ambiguous',
   published_app_not_found: 'published_app_not_found',
   published_apps_not_configured: 'published_apps_not_configured',
   published_app_limit: 'published_app_limit',
@@ -2763,6 +2856,684 @@ export type ProjectList = {
   nextCursor: null;
 }
 
+export const serviceAvailabilityEnum = {
+  organization: 'organization',
+  public: 'public',
+} as const;
+
+export type ServiceAvailabilityEnumKey = (typeof serviceAvailabilityEnum)[keyof typeof serviceAvailabilityEnum]
+
+export type Service = {
+  /**
+   * @description The id of the service. It is also its OAuth `client_id`.
+   * @pattern ^svc_[0-9a-f]{32}$
+   */
+  id: string;
+  /**
+   * @minLength 1
+   */
+  organizationId: string;
+  organizationName: string;
+  /**
+   * @minLength 1
+   * @maxLength 80
+   */
+  name: string;
+  /**
+   * @maxLength 500
+   */
+  description: string;
+  homepageUrl: string | null;
+  /**
+   * @description Where Solus Cloud sends the changes of a run. A public HTTPS address, or null.
+   */
+  callbackUrl: string | null;
+  /**
+   * @description The addresses to which the consent page can return.
+   */
+  redirectUris: string[];
+  availability: ServiceAvailabilityEnumKey;
+  callbackFailingSince: string | null;
+  /**
+   * @description Until this time a callback also has a signature with the earlier signing secret.
+   */
+  previousSigningSecretUntil: string | null;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  createdAt: string;
+}
+
+export type RegisteredService = {
+  service: Service;
+  /**
+   * @description Solus Cloud shows this secret one time.
+   * @minLength 1
+   */
+  clientSecret: string;
+  /**
+   * @description Solus Cloud shows this secret one time.
+   * @minLength 1
+   */
+  signingSecret: string;
+}
+
+export const runInputRequestKindEnum = {
+  permission: 'permission',
+  question: 'question',
+  plan: 'plan',
+} as const;
+
+export type RunInputRequestKindEnumKey = (typeof runInputRequestKindEnum)[keyof typeof runInputRequestKindEnum]
+
+export type RunInputRequest = {
+  kind: RunInputRequestKindEnumKey;
+  /**
+   * @maxLength 500
+   */
+  title: string;
+}
+
+export const runOutputKindEnum = {
+  pull_request: 'pull_request',
+  changed_files: 'changed_files',
+  document: 'document',
+} as const;
+
+export type RunOutputKindEnumKey = (typeof runOutputKindEnum)[keyof typeof runOutputKindEnum]
+
+export type RunOutput = {
+  kind: RunOutputKindEnumKey;
+  /**
+   * @maxLength 500
+   */
+  title: string;
+  url: string | null;
+}
+
+export type RunResult = {
+  /**
+   * @description The last reply of the agent.
+   * @maxLength 65536
+   */
+  text: string;
+  /**
+   * @description The object that fits `output.schema`.
+   */
+  structured: {
+    [key: string]: unknown;
+  } | null;
+  outputs: RunOutput[];
+}
+
+export const runErrorCodeEnum = {
+  host_lost: 'host_lost',
+  host_restarted: 'host_restarted',
+  machine_failed: 'machine_failed',
+  admission_refused: 'admission_refused',
+  agent_sign_in_required: 'agent_sign_in_required',
+  agent_not_available: 'agent_not_available',
+  tools_not_available: 'tools_not_available',
+  policy_refused: 'policy_refused',
+  repository_not_available: 'repository_not_available',
+  ref_not_found: 'ref_not_found',
+  workspace_dirty: 'workspace_dirty',
+  session_busy: 'session_busy',
+  session_ended: 'session_ended',
+  session_moved: 'session_moved',
+  input_requested: 'input_requested',
+  input_not_answered: 'input_not_answered',
+  time_limit: 'time_limit',
+  output_not_valid: 'output_not_valid',
+  output_check_timed_out: 'output_check_timed_out',
+  output_check_failed: 'output_check_failed',
+  agent_error: 'agent_error',
+  not_started_in_time: 'not_started_in_time',
+} as const;
+
+export type RunErrorCodeEnumKey = (typeof runErrorCodeEnum)[keyof typeof runErrorCodeEnum]
+
+export type RunError = {
+  code: RunErrorCodeEnumKey;
+  /**
+   * @maxLength 2000
+   */
+  detail: string;
+}
+
+export const runToolStateEnum = {
+  started: 'started',
+  finished: 'finished',
+  failed: 'failed',
+} as const;
+
+export type RunToolStateEnumKey = (typeof runToolStateEnum)[keyof typeof runToolStateEnum]
+
+export type RunTool = {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  id: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  state: RunToolStateEnumKey;
+}
+
+export const reportedRunEventStatusEnum = {
+  queued: 'queued',
+  running: 'running',
+  rate_limited: 'rate_limited',
+} as const;
+
+export type ReportedRunEventStatusEnumKey = (typeof reportedRunEventStatusEnum)[keyof typeof reportedRunEventStatusEnum]
+
+export type ReportedRunEvent = {
+  /**
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  type: 'run.accepted';
+} | {
+  /**
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  type: 'run.status';
+  status: ReportedRunEventStatusEnumKey;
+} | {
+  /**
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  type: 'run.input_requested';
+  inputRequest: RunInputRequest;
+} | {
+  /**
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  type: 'run.completed';
+  result: RunResult;
+} | {
+  /**
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  type: 'run.failed';
+  error: RunError;
+  result: RunResult | null;
+} | {
+  /**
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  type: 'run.cancelled';
+} | {
+  /**
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  type: 'run.message';
+  /**
+   * @maxLength 65536
+   */
+  text: string;
+} | {
+  /**
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  type: 'run.tool';
+  tool: RunTool;
+} | {
+  /**
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  type: 'run.output';
+  output: RunOutput;
+}
+
+export type ReportedRunEvents = {
+  /**
+   * @description The last event that Solus Cloud has. Send the events after it again.
+   * @minimum 0
+   */
+  acceptedThrough: number;
+  /**
+   * @description True when the host must stop the run, or must not start it.
+   */
+  stop: boolean;
+}
+
+export type ReportRunEvents = {
+  /**
+   * @description The claim number of the run token.
+   * @minimum 1
+   */
+  claim: number;
+  /**
+   * @description In the order of `sequence`, with no gap.
+   */
+  events: ReportedRunEvent[];
+  /**
+   * @description The trace of each turn of the run until now.
+   * @default []
+   */
+  traceIds?: string[];
+}
+
+export const runStatus = {
+  waiting_for_host: 'waiting_for_host',
+  starting: 'starting',
+  queued: 'queued',
+  running: 'running',
+  waiting_for_input: 'waiting_for_input',
+  rate_limited: 'rate_limited',
+  completed: 'completed',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  expired: 'expired',
+} as const;
+
+export type RunStatusKey = (typeof runStatus)[keyof typeof runStatus]
+
+export const runWorkspaceKind = {
+  none: 'none',
+  project: 'project',
+  repository: 'repository',
+} as const;
+
+export type RunWorkspaceKindKey = (typeof runWorkspaceKind)[keyof typeof runWorkspaceKind]
+
+export const runIsolation = {
+  worktree: 'worktree',
+  shared: 'shared',
+} as const;
+
+export type RunIsolationKey = (typeof runIsolation)[keyof typeof runIsolation]
+
+export type RunWorkspace = {
+  kind: RunWorkspaceKindKey;
+  projectId: string | null;
+  /**
+   * @description Null with `kind: "none"`. Also null for an administrator who is not the sponsor and cannot see the project.
+   */
+  repository: string | null;
+  /**
+   * @description Null with `kind: "none"`.
+   */
+  isolation: RunIsolationKey | null;
+}
+
+export type RunAgent = {
+  /**
+   * @description Omitted: the agent in the settings of the sponsor, for a new session.
+   */
+  provider?: AgentIdKey;
+  /**
+   * @description Omitted: the model of the session, or the default model of the sponsor for this agent.
+   * @minLength 1
+   * @maxLength 200
+   */
+  modelId?: string;
+  /**
+   * @description Omitted: the effort of the session, or the effort of the sponsor for this model.
+   */
+  reasoningEffort?: ReasoningEffortKey;
+  /**
+   * @description Not above the maximum of the installation. Omitted: the mode of the session, or the default mode of the sponsor, not above the maximum.
+   */
+  permissionMode?: PermissionModeKey;
+}
+
+export const runInputRequestKindEnum2 = {
+  permission: 'permission',
+  question: 'question',
+  plan: 'plan',
+} as const;
+
+export type RunInputRequestKindEnum2Key = (typeof runInputRequestKindEnum2)[keyof typeof runInputRequestKindEnum2]
+
+export const runErrorCodeEnum2 = {
+  host_lost: 'host_lost',
+  host_restarted: 'host_restarted',
+  machine_failed: 'machine_failed',
+  admission_refused: 'admission_refused',
+  agent_sign_in_required: 'agent_sign_in_required',
+  agent_not_available: 'agent_not_available',
+  tools_not_available: 'tools_not_available',
+  policy_refused: 'policy_refused',
+  repository_not_available: 'repository_not_available',
+  ref_not_found: 'ref_not_found',
+  workspace_dirty: 'workspace_dirty',
+  session_busy: 'session_busy',
+  session_ended: 'session_ended',
+  session_moved: 'session_moved',
+  input_requested: 'input_requested',
+  input_not_answered: 'input_not_answered',
+  time_limit: 'time_limit',
+  output_not_valid: 'output_not_valid',
+  output_check_timed_out: 'output_check_timed_out',
+  output_check_failed: 'output_check_failed',
+  agent_error: 'agent_error',
+  not_started_in_time: 'not_started_in_time',
+} as const;
+
+export type RunErrorCodeEnum2Key = (typeof runErrorCodeEnum2)[keyof typeof runErrorCodeEnum2]
+
+export type Run = {
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  id: string;
+  status: RunStatusKey;
+  session: {
+    /**
+     * @minLength 1
+     */
+    id: string;
+    /**
+     * @description Null when the session has no name. An administrator who is not the sponsor gets null.
+     */
+    externalId: string | null;
+    /**
+     * @description True when this run made the session.
+     */
+    created: boolean;
+  };
+  hostId: string | null;
+  workspace: RunWorkspace;
+  /**
+   * @description Requested agent settings. The host applies defaults for omitted fields.
+   */
+  agent: RunAgent;
+  limits: {
+    maxDurationSeconds: number;
+  };
+  /**
+   * @description An administrator who is not the sponsor gets null.
+   */
+  metadata: {
+    [key: string]: string;
+  } | null;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  createdAt: string;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  startBefore: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  cancelRequested: boolean;
+  /**
+   * @description What the agent asks for while the run waits.
+   */
+  inputRequest: {
+    kind: RunInputRequestKindEnum2Key;
+    /**
+     * @description An administrator who is not the sponsor gets null.
+     */
+    title: string | null;
+  } | null;
+  /**
+   * @description Null until the end. It is also null for an administrator who is not the sponsor.
+   */
+  result: RunResult | null;
+  error: {
+    code: RunErrorCodeEnum2Key;
+    /**
+     * @description An administrator who is not the sponsor gets null.
+     */
+    detail: string | null;
+  } | null;
+}
+
+export type RunAttachment = {
+  /**
+   * @minLength 1
+   * @maxLength 255
+   */
+  name: string;
+  /**
+   * @maxLength 200
+   * @pattern ^[\w.+-]+\/[\w.+-]+$
+   */
+  mediaType: string;
+  /**
+   * @description The content of the file in base64.
+   * @minLength 1
+   */
+  data: string;
+}
+
+/**
+ * @description One complete message of the agent.
+ */
+export type RunMessage = {
+  /**
+   * @maxLength 65536
+   */
+  text: string;
+}
+
+/**
+ * @description A change of a run. A callback has the same form. More types can come: ignore a type that you do not know.
+ */
+export type RunEvent = {
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  runId: string;
+  /**
+   * @pattern ^ins_[0-9a-f]{32}$
+   */
+  installationId: string;
+  /**
+   * @description The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep.
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  session: {
+    /**
+     * @minLength 1
+     */
+    id: string;
+    externalId: string | null;
+  };
+  /**
+   * @description The metadata of the run.
+   */
+  metadata: {
+    [key: string]: string;
+  };
+  type: 'run.status';
+  data: Run;
+} | {
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  runId: string;
+  /**
+   * @pattern ^ins_[0-9a-f]{32}$
+   */
+  installationId: string;
+  /**
+   * @description The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep.
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  session: {
+    /**
+     * @minLength 1
+     */
+    id: string;
+    externalId: string | null;
+  };
+  /**
+   * @description The metadata of the run.
+   */
+  metadata: {
+    [key: string]: string;
+  };
+  type: 'run.message';
+  /**
+   * @description One complete message of the agent.
+   */
+  data: RunMessage;
+} | {
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  runId: string;
+  /**
+   * @pattern ^ins_[0-9a-f]{32}$
+   */
+  installationId: string;
+  /**
+   * @description The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep.
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  session: {
+    /**
+     * @minLength 1
+     */
+    id: string;
+    externalId: string | null;
+  };
+  /**
+   * @description The metadata of the run.
+   */
+  metadata: {
+    [key: string]: string;
+  };
+  type: 'run.tool';
+  data: RunTool;
+} | {
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  runId: string;
+  /**
+   * @pattern ^ins_[0-9a-f]{32}$
+   */
+  installationId: string;
+  /**
+   * @description The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep.
+   * @minimum 1
+   */
+  sequence: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  session: {
+    /**
+     * @minLength 1
+     */
+    id: string;
+    externalId: string | null;
+  };
+  /**
+   * @description The metadata of the run.
+   */
+  metadata: {
+    [key: string]: string;
+  };
+  type: 'run.output';
+  data: RunOutput;
+}
+
+export type RunPage = {
+  items: Run[];
+  /**
+   * @description The `cursor` of the next page. It is null on the last page.
+   */
+  nextCursor: string | null;
+}
+
+/**
+ * @description The agent turns of a run. Each turn has its steps with their times, and a tool step has its input. No step has the output of a tool. The log events of the host, the name of the machine, and the person are left out.
+ */
+export type RunTrace = {
+  /**
+   * @description True when the run ended and each of its turns is in `turns`.
+   */
+  complete: boolean;
+  turns: InsightTurnDetail[];
+}
+
 export type SaveVaultApiKey = {
   ref: McpRef | {
     kind: 'provider';
@@ -2776,8 +3547,365 @@ export type SaveVaultApiKey = {
   scheme?: KeySchemeKey;
 }
 
+export type ServiceClientSecret = {
+  /**
+   * @description Solus Cloud shows this secret one time.
+   * @minLength 1
+   */
+  clientSecret: string;
+}
+
+export const serviceScope = {
+  'runs:write': 'runs:write',
+  'runs:read': 'runs:read',
+  'runs:trace': 'runs:trace',
+} as const;
+
+export type ServiceScopeKey = (typeof serviceScope)[keyof typeof serviceScope]
+
+export type ServiceInstallationLimits = {
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  maxOpenRuns: number;
+  /**
+   * @minimum 1
+   * @maximum 5000
+   */
+  maxRunsPerDay: number;
+  /**
+   * @minimum 60
+   * @maximum 86400
+   */
+  maxDurationSeconds: number;
+}
+
+/**
+ * @description The cloud machines that Solus can make for the installation. It deletes one after this number of days without work.
+ */
+export type ServiceNewMachine = {
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  size: string;
+  /**
+   * @minimum 1
+   * @maximum 10
+   */
+  maxMachines: number;
+  /**
+   * @minimum 1
+   * @maximum 365
+   */
+  idleDays: number;
+}
+
+export type ServiceInstallation = {
+  /**
+   * @pattern ^ins_[0-9a-f]{32}$
+   */
+  id: string;
+  /**
+   * @minLength 1
+   */
+  organizationId: string;
+  service: {
+    /**
+     * @pattern ^svc_[0-9a-f]{32}$
+     */
+    id: string;
+    name: string;
+    organizationName: string;
+    /**
+     * @description The time from which the callback address of the service does not take the callbacks of Solus. Null when it takes them.
+     */
+    callbackFailingSince: string | null;
+  };
+  /**
+   * @description The person for whom the service acts.
+   */
+  sponsor: {
+    /**
+     * @minLength 1
+     */
+    userId: string;
+    name: string;
+  };
+  scopes: ServiceScopeKey[];
+  projects: {
+    /**
+     * @minLength 1
+     */
+    id: string;
+    /**
+     * @description Null when the caller cannot see the project.
+     */
+    name: string | null;
+  }[];
+  hosts: {
+    /**
+     * @pattern ^[a-z0-9]{16,32}$
+     */
+    id: string;
+    kind: MachineKindKey;
+    /**
+     * @description Null when the caller cannot reach the host.
+     */
+    label: string | null;
+  }[];
+  maxPermissionMode: PermissionModeKey;
+  canReadTrace: boolean;
+  limits: ServiceInstallationLimits;
+  newMachine: ServiceNewMachine | null;
+  /**
+   * @description True when the caller is the sponsor. Only the sponsor can change an installation.
+   */
+  isSponsor: boolean;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  createdAt: string;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  updatedAt: string;
+}
+
+export type ServiceInstallationList = {
+  items: ServiceInstallation[];
+  /**
+   * @description Always null: the list is complete and has one page.
+   */
+  nextCursor: null;
+}
+
+export type ServiceList = {
+  items: Service[];
+  /**
+   * @description Always null: the list is complete and has one page.
+   */
+  nextCursor: null;
+}
+
+export type ServiceSigningSecret = {
+  /**
+   * @description Solus Cloud shows this secret one time.
+   * @minLength 1
+   */
+  signingSecret: string;
+  previousSigningSecretUntil: string | null;
+}
+
 export type StartHost = {
   idleTimeoutMinutes?: 0 | number;
+}
+
+export const startRunSessionOnBusyEnum = {
+  queue: 'queue',
+  steer: 'steer',
+  reject: 'reject',
+} as const;
+
+export type StartRunSessionOnBusyEnumKey = (typeof startRunSessionOnBusyEnum)[keyof typeof startRunSessionOnBusyEnum]
+
+export const startRunAgentOnInputRequestEnum = {
+  wait: 'wait',
+  deny: 'deny',
+  fail: 'fail',
+} as const;
+
+export type StartRunAgentOnInputRequestEnumKey = (typeof startRunAgentOnInputRequestEnum)[keyof typeof startRunAgentOnInputRequestEnum]
+
+export type StartRun = {
+  /**
+   * @default {}
+   */
+  session?: {
+    /**
+     * @description The Solus id of a session that this installation started. Continue it.
+     * @minLength 1
+     * @maxLength 200
+     */
+    id?: string;
+    /**
+     * @description Your name of the session. Solus starts the session with the first run that has this name, and each later run continues it. Do not send `id` with it.
+     * @minLength 1
+     * @maxLength 256
+     */
+    externalId?: string;
+    /**
+     * @description The title of a new session.
+     * @minLength 1
+     * @maxLength 200
+     */
+    title?: string;
+    /**
+     * @description What to do when the session works. `queue`: after the present work. `steer`: give the prompt to the present work. `reject`: refuse the run.
+     * @default 'queue'
+     */
+    onBusy?: StartRunSessionOnBusyEnumKey;
+  };
+  input: {
+    /**
+     * @minLength 1
+     * @maxLength 200000
+     */
+    prompt: string;
+    /**
+     * @default []
+     */
+    attachments?: RunAttachment[];
+  };
+  /**
+   * @description Where a new session works. Omitted: in no project.
+   */
+  workspace?: {
+    kind?: RunWorkspaceKindKey;
+    /**
+     * @description A branch, a tag, a full ref such as `refs/pull/12/head`, or a commit.
+     * @minLength 1
+     * @maxLength 255
+     * @pattern ^(?!-)[^\s\\~^:?*[\0]+$
+     */
+    ref?: string;
+    /**
+     * @minLength 1
+     * @maxLength 200
+     */
+    projectId?: string;
+    /**
+     * @description A repository, such as `github.com/acme/web`. Solus finds the project of the installation that has it.
+     * @minLength 1
+     * @maxLength 512
+     */
+    repository?: string;
+    /**
+     * @description The ref of each repository. Omit it for the default branch. In a session that exists, a new ref moves the worktree.
+     */
+    checkouts?: {
+      /**
+       * @minLength 1
+       * @maxLength 512
+       */
+      repository: string;
+      /**
+       * @description A branch, a tag, a full ref such as `refs/pull/12/head`, or a commit.
+       * @minLength 1
+       * @maxLength 255
+       * @pattern ^(?!-)[^\s\\~^:?*[\0]+$
+       */
+      ref: string;
+    }[];
+    /**
+     * @description `worktree`: the session has its own copy of the files. `shared`: it works in the folder of the host. The default is `worktree`.
+     */
+    isolation?: RunIsolationKey;
+  };
+  /**
+   * @default {}
+   */
+  agent?: {
+    /**
+     * @description Omitted: the agent in the settings of the sponsor, for a new session.
+     */
+    provider?: AgentIdKey;
+    /**
+     * @description Omitted: the model of the session, or the default model of the sponsor for this agent.
+     * @minLength 1
+     * @maxLength 200
+     */
+    modelId?: string;
+    /**
+     * @description Omitted: the effort of the session, or the effort of the sponsor for this model.
+     */
+    reasoningEffort?: ReasoningEffortKey;
+    /**
+     * @description Not above the maximum of the installation. Omitted: the mode of the session, or the default mode of the sponsor, not above the maximum.
+     */
+    permissionMode?: PermissionModeKey;
+    /**
+     * @description Your standing instructions for the session. A new value replaces the old one.
+     * @maxLength 32768
+     */
+    instructions?: string;
+    /**
+     * @description What to do when the agent asks for a permission or an answer. `wait`: the sponsor answers in Solus. `deny`: refuse and continue. `fail`: end the run.
+     * @default 'wait'
+     */
+    onInputRequest?: StartRunAgentOnInputRequestEnumKey;
+  };
+  /**
+   * @description A new session without a host ID needs a new cloud machine. A continuation stays on its host.
+   * @pattern ^[a-z0-9]{16,32}$
+   */
+  hostId?: string;
+  /**
+   * @minimum 0
+   * @maximum 86400
+   * @default 900
+   */
+  startWithinSeconds?: number;
+  /**
+   * @default {}
+   */
+  tools?: {
+    /**
+     * @default []
+     */
+    mcpServers?: {
+      /**
+       * @pattern ^[A-Za-z][A-Za-z0-9_-]{0,63}$
+       */
+      name: string;
+      /**
+       * @maxLength 2048
+       */
+      url: string;
+      /**
+       * @description Sent only to this MCP server.
+       * @maxLength 32768
+       * @pattern ^[\x21-\x7e]+$
+       */
+      bearerToken?: string;
+    }[];
+  };
+  /**
+   * @description Environment variables for this run only. Commands can print their values.
+   * @default {}
+   */
+  env?: {
+    [key: string]: string;
+  };
+  /**
+   * @description A JSON Schema of an object. `result.structured` then has an object that fits it. At most 64 KiB, with no reference to another document, no recursion, and no `pattern`.
+   */
+  output?: {
+    schema: {
+      type: 'object';
+      [key: string]: unknown;
+    };
+  };
+  /**
+   * @default {}
+   */
+  limits?: {
+    /**
+     * @minimum 60
+     * @maximum 86400
+     */
+    maxDurationSeconds?: number;
+  };
+  /**
+   * @description Solus gives it back with the run and does not use it.
+   * @default {}
+   */
+  metadata?: {
+    [key: string]: string;
+  };
 }
 
 export type StartVaultSignIn = {
@@ -2905,6 +4033,36 @@ export type UpdateOrganization = {
   name?: string;
   hostRules?: OrganizationHostRules;
   insightsVisibility?: InsightsVisibilityKey;
+}
+
+export type UpdateService = {
+  /**
+   * @minLength 1
+   * @maxLength 80
+   */
+  name?: string;
+  /**
+   * @maxLength 500
+   */
+  description?: string;
+  homepageUrl?: string | null;
+  /**
+   * @description Where Solus Cloud sends the changes of a run. A public HTTPS address, or null.
+   */
+  callbackUrl?: string | null;
+  /**
+   * @description The addresses to which the consent page can return.
+   */
+  redirectUris?: string[];
+}
+
+export type UpdateServiceInstallation = {
+  projectIds?: string[];
+  hostIds?: string[];
+  maxPermissionMode?: PermissionModeKey;
+  canReadTrace?: boolean;
+  limits?: ServiceInstallationLimits;
+  newMachine?: ServiceNewMachine | null;
 }
 
 export const vaultConnectionMaterialEnum = {
@@ -5542,6 +6700,104 @@ export type RestartHostResponses = {
  * @description Union of all possible responses
  */
 export type RestartHostResponse = RestartHostStatus200
+
+export type KeepHostPath = {
+  /**
+   * @pattern ^[a-z0-9]{16,32}$
+   */
+  hostId: string;
+}
+
+export type KeepHostStatus204 = unknown
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type KeepHostStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type KeepHostStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type KeepHostStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type KeepHostStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type KeepHostStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type KeepHostStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type KeepHostStatus503 = Problem
+
+export type KeepHostStatus204Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type KeepHostStatus400Headers = KeepHostStatus204Headers
+
+export type KeepHostStatus401Headers = KeepHostStatus204Headers
+
+export type KeepHostStatus403Headers = KeepHostStatus204Headers
+
+export type KeepHostStatus404Headers = KeepHostStatus204Headers
+
+export type KeepHostStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type KeepHostStatus500Headers = KeepHostStatus204Headers
+
+export type KeepHostStatus503Headers = KeepHostStatus429Headers
+
+export type KeepHostOptions = {
+  body?: never;
+  path: KeepHostPath;
+  query?: never;
+  headers?: never;
+}
+
+export type KeepHostResponses = {
+  '204': KeepHostStatus204;
+  '400': KeepHostStatus400;
+  '401': KeepHostStatus401;
+  '403': KeepHostStatus403;
+  '404': KeepHostStatus404;
+  '429': KeepHostStatus429;
+  '500': KeepHostStatus500;
+  '503': KeepHostStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type KeepHostResponse = KeepHostStatus204
 
 export type GetHostSpecPath = {
   /**
@@ -9576,6 +10832,2155 @@ export type GetInsightTurnResponses = {
  * @description Union of all possible responses
  */
 export type GetInsightTurnResponse = GetInsightTurnStatus200
+
+export type ListServicesPath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+}
+
+export type ListServicesStatus200 = ServiceList
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServicesStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServicesStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServicesStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServicesStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServicesStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServicesStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServicesStatus503 = Problem
+
+export type ListServicesStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type ListServicesStatus400Headers = ListServicesStatus200Headers
+
+export type ListServicesStatus401Headers = ListServicesStatus200Headers
+
+export type ListServicesStatus403Headers = ListServicesStatus200Headers
+
+export type ListServicesStatus404Headers = ListServicesStatus200Headers
+
+export type ListServicesStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type ListServicesStatus500Headers = ListServicesStatus200Headers
+
+export type ListServicesStatus503Headers = ListServicesStatus429Headers
+
+export type ListServicesOptions = {
+  body?: never;
+  path: ListServicesPath;
+  query?: never;
+  headers?: never;
+}
+
+export type ListServicesResponses = {
+  '200': ListServicesStatus200;
+  '400': ListServicesStatus400;
+  '401': ListServicesStatus401;
+  '403': ListServicesStatus403;
+  '404': ListServicesStatus404;
+  '429': ListServicesStatus429;
+  '500': ListServicesStatus500;
+  '503': ListServicesStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type ListServicesResponse = ListServicesStatus200
+
+export type CreateServicePath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+}
+
+export type CreateServiceStatus201 = RegisteredService
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateServiceStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateServiceStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateServiceStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateServiceStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateServiceStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateServiceStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateServiceStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateServiceStatus503 = Problem
+
+export type CreateServiceStatus201Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The path of the new resource.
+   */
+  Location?: string;
+}
+
+export type CreateServiceStatus400Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type CreateServiceStatus401Headers = CreateServiceStatus400Headers
+
+export type CreateServiceStatus403Headers = CreateServiceStatus400Headers
+
+export type CreateServiceStatus404Headers = CreateServiceStatus400Headers
+
+export type CreateServiceStatus413Headers = CreateServiceStatus400Headers
+
+export type CreateServiceStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type CreateServiceStatus500Headers = CreateServiceStatus400Headers
+
+export type CreateServiceStatus503Headers = CreateServiceStatus429Headers
+
+export type CreateServiceBody = CreateService
+
+export type CreateServiceOptions = {
+  body: CreateServiceBody;
+  path: CreateServicePath;
+  query?: never;
+  headers?: never;
+}
+
+export type CreateServiceResponses = {
+  '201': CreateServiceStatus201;
+  '400': CreateServiceStatus400;
+  '401': CreateServiceStatus401;
+  '403': CreateServiceStatus403;
+  '404': CreateServiceStatus404;
+  '413': CreateServiceStatus413;
+  '429': CreateServiceStatus429;
+  '500': CreateServiceStatus500;
+  '503': CreateServiceStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type CreateServiceResponse = CreateServiceStatus201
+
+export type GetServicePath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @pattern ^svc_[0-9a-f]{32}$
+   */
+  serviceId: string;
+}
+
+export type GetServiceStatus200 = Service
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceStatus503 = Problem
+
+export type GetServiceStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type GetServiceStatus400Headers = GetServiceStatus200Headers
+
+export type GetServiceStatus401Headers = GetServiceStatus200Headers
+
+export type GetServiceStatus403Headers = GetServiceStatus200Headers
+
+export type GetServiceStatus404Headers = GetServiceStatus200Headers
+
+export type GetServiceStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type GetServiceStatus500Headers = GetServiceStatus200Headers
+
+export type GetServiceStatus503Headers = GetServiceStatus429Headers
+
+export type GetServiceOptions = {
+  body?: never;
+  path: GetServicePath;
+  query?: never;
+  headers?: never;
+}
+
+export type GetServiceResponses = {
+  '200': GetServiceStatus200;
+  '400': GetServiceStatus400;
+  '401': GetServiceStatus401;
+  '403': GetServiceStatus403;
+  '404': GetServiceStatus404;
+  '429': GetServiceStatus429;
+  '500': GetServiceStatus500;
+  '503': GetServiceStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type GetServiceResponse = GetServiceStatus200
+
+export type UpdateServicePath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @pattern ^svc_[0-9a-f]{32}$
+   */
+  serviceId: string;
+}
+
+export type UpdateServiceStatus200 = Service
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceStatus503 = Problem
+
+export type UpdateServiceStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type UpdateServiceStatus400Headers = UpdateServiceStatus200Headers
+
+export type UpdateServiceStatus401Headers = UpdateServiceStatus200Headers
+
+export type UpdateServiceStatus403Headers = UpdateServiceStatus200Headers
+
+export type UpdateServiceStatus404Headers = UpdateServiceStatus200Headers
+
+export type UpdateServiceStatus413Headers = UpdateServiceStatus200Headers
+
+export type UpdateServiceStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type UpdateServiceStatus500Headers = UpdateServiceStatus200Headers
+
+export type UpdateServiceStatus503Headers = UpdateServiceStatus429Headers
+
+export type UpdateServiceBody = UpdateService
+
+export type UpdateServiceOptions = {
+  body: UpdateServiceBody;
+  path: UpdateServicePath;
+  query?: never;
+  headers?: never;
+}
+
+export type UpdateServiceResponses = {
+  '200': UpdateServiceStatus200;
+  '400': UpdateServiceStatus400;
+  '401': UpdateServiceStatus401;
+  '403': UpdateServiceStatus403;
+  '404': UpdateServiceStatus404;
+  '413': UpdateServiceStatus413;
+  '429': UpdateServiceStatus429;
+  '500': UpdateServiceStatus500;
+  '503': UpdateServiceStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type UpdateServiceResponse = UpdateServiceStatus200
+
+export type DeleteServicePath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @pattern ^svc_[0-9a-f]{32}$
+   */
+  serviceId: string;
+}
+
+export type DeleteServiceStatus204 = unknown
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type DeleteServiceStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type DeleteServiceStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type DeleteServiceStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type DeleteServiceStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type DeleteServiceStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type DeleteServiceStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type DeleteServiceStatus503 = Problem
+
+export type DeleteServiceStatus204Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type DeleteServiceStatus400Headers = DeleteServiceStatus204Headers
+
+export type DeleteServiceStatus401Headers = DeleteServiceStatus204Headers
+
+export type DeleteServiceStatus403Headers = DeleteServiceStatus204Headers
+
+export type DeleteServiceStatus404Headers = DeleteServiceStatus204Headers
+
+export type DeleteServiceStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type DeleteServiceStatus500Headers = DeleteServiceStatus204Headers
+
+export type DeleteServiceStatus503Headers = DeleteServiceStatus429Headers
+
+export type DeleteServiceOptions = {
+  body?: never;
+  path: DeleteServicePath;
+  query?: never;
+  headers?: never;
+}
+
+export type DeleteServiceResponses = {
+  '204': DeleteServiceStatus204;
+  '400': DeleteServiceStatus400;
+  '401': DeleteServiceStatus401;
+  '403': DeleteServiceStatus403;
+  '404': DeleteServiceStatus404;
+  '429': DeleteServiceStatus429;
+  '500': DeleteServiceStatus500;
+  '503': DeleteServiceStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type DeleteServiceResponse = DeleteServiceStatus204
+
+export type RotateServiceClientSecretPath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @pattern ^svc_[0-9a-f]{32}$
+   */
+  serviceId: string;
+}
+
+export type RotateServiceClientSecretStatus200 = ServiceClientSecret
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceClientSecretStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceClientSecretStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceClientSecretStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceClientSecretStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceClientSecretStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceClientSecretStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceClientSecretStatus503 = Problem
+
+export type RotateServiceClientSecretStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type RotateServiceClientSecretStatus400Headers = RotateServiceClientSecretStatus200Headers
+
+export type RotateServiceClientSecretStatus401Headers = RotateServiceClientSecretStatus200Headers
+
+export type RotateServiceClientSecretStatus403Headers = RotateServiceClientSecretStatus200Headers
+
+export type RotateServiceClientSecretStatus404Headers = RotateServiceClientSecretStatus200Headers
+
+export type RotateServiceClientSecretStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type RotateServiceClientSecretStatus500Headers = RotateServiceClientSecretStatus200Headers
+
+export type RotateServiceClientSecretStatus503Headers = RotateServiceClientSecretStatus429Headers
+
+export type RotateServiceClientSecretOptions = {
+  body?: never;
+  path: RotateServiceClientSecretPath;
+  query?: never;
+  headers?: never;
+}
+
+export type RotateServiceClientSecretResponses = {
+  '200': RotateServiceClientSecretStatus200;
+  '400': RotateServiceClientSecretStatus400;
+  '401': RotateServiceClientSecretStatus401;
+  '403': RotateServiceClientSecretStatus403;
+  '404': RotateServiceClientSecretStatus404;
+  '429': RotateServiceClientSecretStatus429;
+  '500': RotateServiceClientSecretStatus500;
+  '503': RotateServiceClientSecretStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type RotateServiceClientSecretResponse = RotateServiceClientSecretStatus200
+
+export type RotateServiceSigningSecretPath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @pattern ^svc_[0-9a-f]{32}$
+   */
+  serviceId: string;
+}
+
+export type RotateServiceSigningSecretStatus200 = ServiceSigningSecret
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceSigningSecretStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceSigningSecretStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceSigningSecretStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceSigningSecretStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceSigningSecretStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceSigningSecretStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RotateServiceSigningSecretStatus503 = Problem
+
+export type RotateServiceSigningSecretStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type RotateServiceSigningSecretStatus400Headers = RotateServiceSigningSecretStatus200Headers
+
+export type RotateServiceSigningSecretStatus401Headers = RotateServiceSigningSecretStatus200Headers
+
+export type RotateServiceSigningSecretStatus403Headers = RotateServiceSigningSecretStatus200Headers
+
+export type RotateServiceSigningSecretStatus404Headers = RotateServiceSigningSecretStatus200Headers
+
+export type RotateServiceSigningSecretStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type RotateServiceSigningSecretStatus500Headers = RotateServiceSigningSecretStatus200Headers
+
+export type RotateServiceSigningSecretStatus503Headers = RotateServiceSigningSecretStatus429Headers
+
+export type RotateServiceSigningSecretOptions = {
+  body?: never;
+  path: RotateServiceSigningSecretPath;
+  query?: never;
+  headers?: never;
+}
+
+export type RotateServiceSigningSecretResponses = {
+  '200': RotateServiceSigningSecretStatus200;
+  '400': RotateServiceSigningSecretStatus400;
+  '401': RotateServiceSigningSecretStatus401;
+  '403': RotateServiceSigningSecretStatus403;
+  '404': RotateServiceSigningSecretStatus404;
+  '429': RotateServiceSigningSecretStatus429;
+  '500': RotateServiceSigningSecretStatus500;
+  '503': RotateServiceSigningSecretStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type RotateServiceSigningSecretResponse = RotateServiceSigningSecretStatus200
+
+export type ListServiceInstallationsPath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+}
+
+export type ListServiceInstallationsStatus200 = ServiceInstallationList
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServiceInstallationsStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServiceInstallationsStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServiceInstallationsStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServiceInstallationsStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServiceInstallationsStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServiceInstallationsStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListServiceInstallationsStatus503 = Problem
+
+export type ListServiceInstallationsStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type ListServiceInstallationsStatus400Headers = ListServiceInstallationsStatus200Headers
+
+export type ListServiceInstallationsStatus401Headers = ListServiceInstallationsStatus200Headers
+
+export type ListServiceInstallationsStatus403Headers = ListServiceInstallationsStatus200Headers
+
+export type ListServiceInstallationsStatus404Headers = ListServiceInstallationsStatus200Headers
+
+export type ListServiceInstallationsStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type ListServiceInstallationsStatus500Headers = ListServiceInstallationsStatus200Headers
+
+export type ListServiceInstallationsStatus503Headers = ListServiceInstallationsStatus429Headers
+
+export type ListServiceInstallationsOptions = {
+  body?: never;
+  path: ListServiceInstallationsPath;
+  query?: never;
+  headers?: never;
+}
+
+export type ListServiceInstallationsResponses = {
+  '200': ListServiceInstallationsStatus200;
+  '400': ListServiceInstallationsStatus400;
+  '401': ListServiceInstallationsStatus401;
+  '403': ListServiceInstallationsStatus403;
+  '404': ListServiceInstallationsStatus404;
+  '429': ListServiceInstallationsStatus429;
+  '500': ListServiceInstallationsStatus500;
+  '503': ListServiceInstallationsStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type ListServiceInstallationsResponse = ListServiceInstallationsStatus200
+
+export type GetServiceInstallationPath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @pattern ^ins_[0-9a-f]{32}$
+   */
+  installationId: string;
+}
+
+export type GetServiceInstallationStatus200 = ServiceInstallation
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceInstallationStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceInstallationStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceInstallationStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceInstallationStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceInstallationStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceInstallationStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetServiceInstallationStatus503 = Problem
+
+export type GetServiceInstallationStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type GetServiceInstallationStatus400Headers = GetServiceInstallationStatus200Headers
+
+export type GetServiceInstallationStatus401Headers = GetServiceInstallationStatus200Headers
+
+export type GetServiceInstallationStatus403Headers = GetServiceInstallationStatus200Headers
+
+export type GetServiceInstallationStatus404Headers = GetServiceInstallationStatus200Headers
+
+export type GetServiceInstallationStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type GetServiceInstallationStatus500Headers = GetServiceInstallationStatus200Headers
+
+export type GetServiceInstallationStatus503Headers = GetServiceInstallationStatus429Headers
+
+export type GetServiceInstallationOptions = {
+  body?: never;
+  path: GetServiceInstallationPath;
+  query?: never;
+  headers?: never;
+}
+
+export type GetServiceInstallationResponses = {
+  '200': GetServiceInstallationStatus200;
+  '400': GetServiceInstallationStatus400;
+  '401': GetServiceInstallationStatus401;
+  '403': GetServiceInstallationStatus403;
+  '404': GetServiceInstallationStatus404;
+  '429': GetServiceInstallationStatus429;
+  '500': GetServiceInstallationStatus500;
+  '503': GetServiceInstallationStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type GetServiceInstallationResponse = GetServiceInstallationStatus200
+
+export type UpdateServiceInstallationPath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @pattern ^ins_[0-9a-f]{32}$
+   */
+  installationId: string;
+}
+
+export type UpdateServiceInstallationStatus200 = ServiceInstallation
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceInstallationStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceInstallationStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceInstallationStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceInstallationStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceInstallationStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceInstallationStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceInstallationStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type UpdateServiceInstallationStatus503 = Problem
+
+export type UpdateServiceInstallationStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type UpdateServiceInstallationStatus400Headers = UpdateServiceInstallationStatus200Headers
+
+export type UpdateServiceInstallationStatus401Headers = UpdateServiceInstallationStatus200Headers
+
+export type UpdateServiceInstallationStatus403Headers = UpdateServiceInstallationStatus200Headers
+
+export type UpdateServiceInstallationStatus404Headers = UpdateServiceInstallationStatus200Headers
+
+export type UpdateServiceInstallationStatus413Headers = UpdateServiceInstallationStatus200Headers
+
+export type UpdateServiceInstallationStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type UpdateServiceInstallationStatus500Headers = UpdateServiceInstallationStatus200Headers
+
+export type UpdateServiceInstallationStatus503Headers = UpdateServiceInstallationStatus429Headers
+
+export type UpdateServiceInstallationBody = UpdateServiceInstallation
+
+export type UpdateServiceInstallationOptions = {
+  body: UpdateServiceInstallationBody;
+  path: UpdateServiceInstallationPath;
+  query?: never;
+  headers?: never;
+}
+
+export type UpdateServiceInstallationResponses = {
+  '200': UpdateServiceInstallationStatus200;
+  '400': UpdateServiceInstallationStatus400;
+  '401': UpdateServiceInstallationStatus401;
+  '403': UpdateServiceInstallationStatus403;
+  '404': UpdateServiceInstallationStatus404;
+  '413': UpdateServiceInstallationStatus413;
+  '429': UpdateServiceInstallationStatus429;
+  '500': UpdateServiceInstallationStatus500;
+  '503': UpdateServiceInstallationStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type UpdateServiceInstallationResponse = UpdateServiceInstallationStatus200
+
+export type RevokeServiceInstallationPath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @pattern ^ins_[0-9a-f]{32}$
+   */
+  installationId: string;
+}
+
+export type RevokeServiceInstallationStatus204 = unknown
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RevokeServiceInstallationStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RevokeServiceInstallationStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RevokeServiceInstallationStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RevokeServiceInstallationStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RevokeServiceInstallationStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RevokeServiceInstallationStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type RevokeServiceInstallationStatus503 = Problem
+
+export type RevokeServiceInstallationStatus204Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type RevokeServiceInstallationStatus400Headers = RevokeServiceInstallationStatus204Headers
+
+export type RevokeServiceInstallationStatus401Headers = RevokeServiceInstallationStatus204Headers
+
+export type RevokeServiceInstallationStatus403Headers = RevokeServiceInstallationStatus204Headers
+
+export type RevokeServiceInstallationStatus404Headers = RevokeServiceInstallationStatus204Headers
+
+export type RevokeServiceInstallationStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type RevokeServiceInstallationStatus500Headers = RevokeServiceInstallationStatus204Headers
+
+export type RevokeServiceInstallationStatus503Headers = RevokeServiceInstallationStatus429Headers
+
+export type RevokeServiceInstallationOptions = {
+  body?: never;
+  path: RevokeServiceInstallationPath;
+  query?: never;
+  headers?: never;
+}
+
+export type RevokeServiceInstallationResponses = {
+  '204': RevokeServiceInstallationStatus204;
+  '400': RevokeServiceInstallationStatus400;
+  '401': RevokeServiceInstallationStatus401;
+  '403': RevokeServiceInstallationStatus403;
+  '404': RevokeServiceInstallationStatus404;
+  '429': RevokeServiceInstallationStatus429;
+  '500': RevokeServiceInstallationStatus500;
+  '503': RevokeServiceInstallationStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type RevokeServiceInstallationResponse = RevokeServiceInstallationStatus204
+
+export type StartRunHeaders = {
+  /**
+   * @description A new random value for each new request, such as a UUID. Send the same value to send the same request again: the server does the work one time and gives the same result. A key is kept for 24 hours.
+   * @minLength 16
+   * @maxLength 128
+   */
+  'Idempotency-Key': string;
+}
+
+export type StartRunStatus202 = Run
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus409 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus422 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus503 = Problem
+
+export type StartRunStatus202Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The path of the new resource.
+   */
+  Location?: string;
+}
+
+export type StartRunStatus400Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type StartRunStatus401Headers = StartRunStatus400Headers
+
+export type StartRunStatus403Headers = StartRunStatus400Headers
+
+export type StartRunStatus404Headers = StartRunStatus400Headers
+
+export type StartRunStatus409Headers = StartRunStatus400Headers
+
+export type StartRunStatus413Headers = StartRunStatus400Headers
+
+export type StartRunStatus422Headers = StartRunStatus400Headers
+
+export type StartRunStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type StartRunStatus500Headers = StartRunStatus400Headers
+
+export type StartRunStatus503Headers = StartRunStatus429Headers
+
+export type StartRunBody = StartRun
+
+export type StartRunOptions = {
+  body: StartRunBody;
+  path?: never;
+  query?: never;
+  headers: StartRunHeaders;
+}
+
+export type StartRunResponses = {
+  '202': StartRunStatus202;
+  '400': StartRunStatus400;
+  '401': StartRunStatus401;
+  '403': StartRunStatus403;
+  '404': StartRunStatus404;
+  '409': StartRunStatus409;
+  '413': StartRunStatus413;
+  '422': StartRunStatus422;
+  '429': StartRunStatus429;
+  '500': StartRunStatus500;
+  '503': StartRunStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type StartRunResponse = StartRunStatus202
+
+export type ListRunsQuery = {
+  /**
+   * @description Necessary for a person. A service reads only the installation of its token.
+   * @pattern ^ins_[0-9a-f]{32}$
+   */
+  installationId?: string;
+  /**
+   * @description Only the runs of this session.
+   * @minLength 1
+   * @maxLength 200
+   */
+  sessionId?: string;
+  /**
+   * @description Only the runs of the sessions with this name.
+   * @minLength 1
+   * @maxLength 256
+   */
+  externalId?: string;
+  status?: RunStatusKey;
+  /**
+   * @description The largest number of items in the page. A page can have fewer items, also when there are more pages.
+   * @minimum 1
+   * @maximum 200
+   * @default 50
+   */
+  limit?: number;
+  /**
+   * @description The `nextCursor` of the page before this one. Send the same filters with it.
+   * @minLength 1
+   * @maxLength 2048
+   */
+  cursor?: string;
+}
+
+export type ListRunsStatus200 = RunPage
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus503 = Problem
+
+export type ListRunsStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type ListRunsStatus400Headers = ListRunsStatus200Headers
+
+export type ListRunsStatus401Headers = ListRunsStatus200Headers
+
+export type ListRunsStatus403Headers = ListRunsStatus200Headers
+
+export type ListRunsStatus404Headers = ListRunsStatus200Headers
+
+export type ListRunsStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type ListRunsStatus500Headers = ListRunsStatus200Headers
+
+export type ListRunsStatus503Headers = ListRunsStatus429Headers
+
+export type ListRunsOptions = {
+  body?: never;
+  path?: never;
+  query?: ListRunsQuery;
+  headers?: never;
+}
+
+export type ListRunsResponses = {
+  '200': ListRunsStatus200;
+  '400': ListRunsStatus400;
+  '401': ListRunsStatus401;
+  '403': ListRunsStatus403;
+  '404': ListRunsStatus404;
+  '429': ListRunsStatus429;
+  '500': ListRunsStatus500;
+  '503': ListRunsStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type ListRunsResponse = ListRunsStatus200
+
+export type GetRunPath = {
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  runId: string;
+}
+
+export type GetRunStatus200 = Run
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus503 = Problem
+
+export type GetRunStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type GetRunStatus400Headers = GetRunStatus200Headers
+
+export type GetRunStatus401Headers = GetRunStatus200Headers
+
+export type GetRunStatus403Headers = GetRunStatus200Headers
+
+export type GetRunStatus404Headers = GetRunStatus200Headers
+
+export type GetRunStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type GetRunStatus500Headers = GetRunStatus200Headers
+
+export type GetRunStatus503Headers = GetRunStatus429Headers
+
+export type GetRunOptions = {
+  body?: never;
+  path: GetRunPath;
+  query?: never;
+  headers?: never;
+}
+
+export type GetRunResponses = {
+  '200': GetRunStatus200;
+  '400': GetRunStatus400;
+  '401': GetRunStatus401;
+  '403': GetRunStatus403;
+  '404': GetRunStatus404;
+  '429': GetRunStatus429;
+  '500': GetRunStatus500;
+  '503': GetRunStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type GetRunResponse = GetRunStatus200
+
+export type CancelRunPath = {
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  runId: string;
+}
+
+export type CancelRunStatus202 = Run
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus503 = Problem
+
+export type CancelRunStatus202Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type CancelRunStatus400Headers = CancelRunStatus202Headers
+
+export type CancelRunStatus401Headers = CancelRunStatus202Headers
+
+export type CancelRunStatus403Headers = CancelRunStatus202Headers
+
+export type CancelRunStatus404Headers = CancelRunStatus202Headers
+
+export type CancelRunStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type CancelRunStatus500Headers = CancelRunStatus202Headers
+
+export type CancelRunStatus503Headers = CancelRunStatus429Headers
+
+export type CancelRunOptions = {
+  body?: never;
+  path: CancelRunPath;
+  query?: never;
+  headers?: never;
+}
+
+export type CancelRunResponses = {
+  '202': CancelRunStatus202;
+  '400': CancelRunStatus400;
+  '401': CancelRunStatus401;
+  '403': CancelRunStatus403;
+  '404': CancelRunStatus404;
+  '429': CancelRunStatus429;
+  '500': CancelRunStatus500;
+  '503': CancelRunStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type CancelRunResponse = CancelRunStatus202
+
+export type StreamRunEventsPath = {
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  runId: string;
+}
+
+export type StreamRunEventsHeaders = {
+  /**
+   * @description The `id` of the last event that the caller has. The stream starts after it. Without it, the stream starts at the first event.
+   * @pattern ^[1-9][0-9]{0,8}$
+   */
+  'Last-Event-ID'?: string;
+}
+
+/**
+ * @description A change of a run. A callback has the same form. More types can come: ignore a type that you do not know.
+ */
+export type StreamRunEventsStatus200 = RunEvent
+
+export type StreamRunEventsStatus204 = unknown
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamRunEventsStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamRunEventsStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamRunEventsStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamRunEventsStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamRunEventsStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamRunEventsStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamRunEventsStatus503 = Problem
+
+export type StreamRunEventsStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type StreamRunEventsStatus204Headers = StreamRunEventsStatus200Headers
+
+export type StreamRunEventsStatus400Headers = StreamRunEventsStatus200Headers
+
+export type StreamRunEventsStatus401Headers = StreamRunEventsStatus200Headers
+
+export type StreamRunEventsStatus403Headers = StreamRunEventsStatus200Headers
+
+export type StreamRunEventsStatus404Headers = StreamRunEventsStatus200Headers
+
+export type StreamRunEventsStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type StreamRunEventsStatus500Headers = StreamRunEventsStatus200Headers
+
+export type StreamRunEventsStatus503Headers = StreamRunEventsStatus429Headers
+
+export type StreamRunEventsOptions = {
+  body?: never;
+  path: StreamRunEventsPath;
+  query?: never;
+  headers?: StreamRunEventsHeaders;
+}
+
+export type StreamRunEventsResponses = {
+  '200': StreamRunEventsStatus200;
+  '204': StreamRunEventsStatus204;
+  '400': StreamRunEventsStatus400;
+  '401': StreamRunEventsStatus401;
+  '403': StreamRunEventsStatus403;
+  '404': StreamRunEventsStatus404;
+  '429': StreamRunEventsStatus429;
+  '500': StreamRunEventsStatus500;
+  '503': StreamRunEventsStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type StreamRunEventsResponse = StreamRunEventsStatus200 | StreamRunEventsStatus204
+
+export type GetRunTracePath = {
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  runId: string;
+}
+
+/**
+ * @description The agent turns of a run. Each turn has its steps with their times, and a tool step has its input. No step has the output of a tool. The log events of the host, the name of the machine, and the person are left out.
+ */
+export type GetRunTraceStatus200 = RunTrace
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunTraceStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunTraceStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunTraceStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunTraceStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunTraceStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunTraceStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunTraceStatus503 = Problem
+
+export type GetRunTraceStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type GetRunTraceStatus400Headers = GetRunTraceStatus200Headers
+
+export type GetRunTraceStatus401Headers = GetRunTraceStatus200Headers
+
+export type GetRunTraceStatus403Headers = GetRunTraceStatus200Headers
+
+export type GetRunTraceStatus404Headers = GetRunTraceStatus200Headers
+
+export type GetRunTraceStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type GetRunTraceStatus500Headers = GetRunTraceStatus200Headers
+
+export type GetRunTraceStatus503Headers = GetRunTraceStatus429Headers
+
+export type GetRunTraceOptions = {
+  body?: never;
+  path: GetRunTracePath;
+  query?: never;
+  headers?: never;
+}
+
+export type GetRunTraceResponses = {
+  '200': GetRunTraceStatus200;
+  '400': GetRunTraceStatus400;
+  '401': GetRunTraceStatus401;
+  '403': GetRunTraceStatus403;
+  '404': GetRunTraceStatus404;
+  '429': GetRunTraceStatus429;
+  '500': GetRunTraceStatus500;
+  '503': GetRunTraceStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type GetRunTraceResponse = GetRunTraceStatus200
+
+export type StreamHostSignalsPath = {
+  /**
+   * @pattern ^[a-z0-9]{16,32}$
+   */
+  hostId: string;
+}
+
+export type StreamHostSignalsStatus200 = Blob
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamHostSignalsStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamHostSignalsStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamHostSignalsStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamHostSignalsStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamHostSignalsStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamHostSignalsStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StreamHostSignalsStatus503 = Problem
+
+export type StreamHostSignalsStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type StreamHostSignalsStatus400Headers = StreamHostSignalsStatus200Headers
+
+export type StreamHostSignalsStatus401Headers = StreamHostSignalsStatus200Headers
+
+export type StreamHostSignalsStatus403Headers = StreamHostSignalsStatus200Headers
+
+export type StreamHostSignalsStatus404Headers = StreamHostSignalsStatus200Headers
+
+export type StreamHostSignalsStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type StreamHostSignalsStatus500Headers = StreamHostSignalsStatus200Headers
+
+export type StreamHostSignalsStatus503Headers = StreamHostSignalsStatus429Headers
+
+export type StreamHostSignalsOptions = {
+  body?: never;
+  path: StreamHostSignalsPath;
+  query?: never;
+  headers?: never;
+}
+
+export type StreamHostSignalsResponses = {
+  '200': StreamHostSignalsStatus200;
+  '400': StreamHostSignalsStatus400;
+  '401': StreamHostSignalsStatus401;
+  '403': StreamHostSignalsStatus403;
+  '404': StreamHostSignalsStatus404;
+  '429': StreamHostSignalsStatus429;
+  '500': StreamHostSignalsStatus500;
+  '503': StreamHostSignalsStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type StreamHostSignalsResponse = StreamHostSignalsStatus200
+
+export type ClaimRunsPath = {
+  /**
+   * @pattern ^[a-z0-9]{16,32}$
+   */
+  hostId: string;
+}
+
+export type ClaimRunsStatus200 = ClaimedRuns
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ClaimRunsStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ClaimRunsStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ClaimRunsStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ClaimRunsStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ClaimRunsStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ClaimRunsStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ClaimRunsStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ClaimRunsStatus503 = Problem
+
+export type ClaimRunsStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type ClaimRunsStatus400Headers = ClaimRunsStatus200Headers
+
+export type ClaimRunsStatus401Headers = ClaimRunsStatus200Headers
+
+export type ClaimRunsStatus403Headers = ClaimRunsStatus200Headers
+
+export type ClaimRunsStatus404Headers = ClaimRunsStatus200Headers
+
+export type ClaimRunsStatus413Headers = ClaimRunsStatus200Headers
+
+export type ClaimRunsStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type ClaimRunsStatus500Headers = ClaimRunsStatus200Headers
+
+export type ClaimRunsStatus503Headers = ClaimRunsStatus429Headers
+
+export type ClaimRunsBody = ClaimRuns
+
+export type ClaimRunsOptions = {
+  body: ClaimRunsBody;
+  path: ClaimRunsPath;
+  query?: never;
+  headers?: never;
+}
+
+export type ClaimRunsResponses = {
+  '200': ClaimRunsStatus200;
+  '400': ClaimRunsStatus400;
+  '401': ClaimRunsStatus401;
+  '403': ClaimRunsStatus403;
+  '404': ClaimRunsStatus404;
+  '413': ClaimRunsStatus413;
+  '429': ClaimRunsStatus429;
+  '500': ClaimRunsStatus500;
+  '503': ClaimRunsStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type ClaimRunsResponse = ClaimRunsStatus200
+
+export type ReportRunEventsPath = {
+  /**
+   * @pattern ^[a-z0-9]{16,32}$
+   */
+  hostId: string;
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  runId: string;
+}
+
+export type ReportRunEventsStatus200 = ReportedRunEvents
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ReportRunEventsStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ReportRunEventsStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ReportRunEventsStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ReportRunEventsStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ReportRunEventsStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ReportRunEventsStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ReportRunEventsStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ReportRunEventsStatus503 = Problem
+
+export type ReportRunEventsStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type ReportRunEventsStatus400Headers = ReportRunEventsStatus200Headers
+
+export type ReportRunEventsStatus401Headers = ReportRunEventsStatus200Headers
+
+export type ReportRunEventsStatus403Headers = ReportRunEventsStatus200Headers
+
+export type ReportRunEventsStatus404Headers = ReportRunEventsStatus200Headers
+
+export type ReportRunEventsStatus413Headers = ReportRunEventsStatus200Headers
+
+export type ReportRunEventsStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type ReportRunEventsStatus500Headers = ReportRunEventsStatus200Headers
+
+export type ReportRunEventsStatus503Headers = ReportRunEventsStatus429Headers
+
+export type ReportRunEventsBody = ReportRunEvents
+
+export type ReportRunEventsOptions = {
+  body: ReportRunEventsBody;
+  path: ReportRunEventsPath;
+  query?: never;
+  headers?: never;
+}
+
+export type ReportRunEventsResponses = {
+  '200': ReportRunEventsStatus200;
+  '400': ReportRunEventsStatus400;
+  '401': ReportRunEventsStatus401;
+  '403': ReportRunEventsStatus403;
+  '404': ReportRunEventsStatus404;
+  '413': ReportRunEventsStatus413;
+  '429': ReportRunEventsStatus429;
+  '500': ReportRunEventsStatus500;
+  '503': ReportRunEventsStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type ReportRunEventsResponse = ReportRunEventsStatus200
 
 export type SetAppAccessPath = {
   /**

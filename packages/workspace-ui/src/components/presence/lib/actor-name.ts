@@ -13,6 +13,7 @@ export function attributionName(by: Attribution, self: UserId | null): string {
     case 'user': return actorName(by.user, self) ?? by.user.displayName
     case 'agent': return by.for ? (self && sameUser(by.for.id, self) ? 'Solus agent' : `${possessive(by.for, self)} agent`) : by.title ?? 'an agent'
     case 'automation': return by.for ? `${possessive(by.for, self)} automation` : by.name ?? 'an automation'
+    case 'service':
     case 'upstream':
     case 'system': return attributionLabel(by)
   }

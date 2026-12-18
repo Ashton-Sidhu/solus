@@ -29,6 +29,8 @@ const SUBJECT_LABELS = {
   issue: "Issue",
   "pull-request": "Pull request",
   automation: "Automation",
+  machine: "Machine",
+  service: "Service",
 } satisfies Record<Exclude<NotificationSubjectKind, "app">, string>;
 
 export function subjectLabel({ head: { subject } }: SolusNotification): string {

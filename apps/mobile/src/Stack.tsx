@@ -7,6 +7,7 @@ import type { AutomationModelPicker } from "./features/settings/automations/Auto
 import type { WorktreeSettings, MaintenanceSettings, LabsSettings, ProjectSettings } from "./features/settings/hosts/HostSettingsControls";
 import type { ScheduledSettings, NewScheduledSettings, EditScheduledSettings } from "./features/settings/automations/AutomationSettings";
 import type { UsageSettings, UsageAccountSettings, VoiceModelSettings } from "./features/settings/UsageVoiceSettings";
+import type { ServicesSettings } from "./features/settings/services/ServicesSettings";
 import type { VaultSettings } from "./features/settings/vault/VaultSettings";
 import type { SolusThreadSettings } from "./features/settings/ThreadSettings";
 import type { NotificationSettingsScreen } from "./features/settings/NotificationSettings";
@@ -165,6 +166,9 @@ const LazyIssueTrackerSettings = lazyScreen<ComponentProps<typeof IssueTrackerSe
 );
 const LazyWorktreeSettings = lazyScreen<ComponentProps<typeof WorktreeSettings>>(
   () => require("./features/settings/hosts/HostSettingsControls").WorktreeSettings,
+);
+const LazyServicesSettings = lazyScreen<ComponentProps<typeof ServicesSettings>>(
+  () => require("./features/settings/services/ServicesSettings").ServicesSettings,
 );
 const LazyVaultSettings = lazyScreen<ComponentProps<typeof VaultSettings>>(
   () => require("./features/settings/vault/VaultSettings").VaultSettings,
@@ -433,6 +437,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsAddSkill: msg("Add a skill"),
   SettingsSkill: msg("Skill"),
   SettingsSolusAccount: msg("Solus Cloud"),
+  SettingsServices: msg("Services"),
   SettingsSharingAccess: msg("Sharing & access"),
   SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Threads"),
@@ -513,6 +518,11 @@ const SETTINGS_SCREENS = {
   SettingsWorktrees: createNativeStackScreen({
     screen: LazyWorktreeSettings,
     linking: "settings/worktrees",
+    options: settingsPage(),
+  }),
+  SettingsServices: createNativeStackScreen({
+    screen: LazyServicesSettings,
+    linking: "settings/services",
     options: settingsPage(),
   }),
   SettingsVault: createNativeStackScreen({

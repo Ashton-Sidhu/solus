@@ -16,7 +16,7 @@ import type { DelegatedRequest } from '@solus/contracts/session-execution'
 import type { AgentConversationUpdate, AgentId, ExchangeProgress, QuestionRequest, SessionMeta } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
 import { createLogger } from '../../logger'
-import { isOpenExchange, isRemoteSender, senderSessionOf, type Exchange } from './exchange'
+import { isOpenExchange, isWatchedSender, senderSessionOf, type Exchange } from './exchange'
 import { ParentDelivery } from './parent-delivery'
 import type { RemoteHost } from './remote-hosts'
 import { RemoteSessionHost } from './remote-session-host'
@@ -99,7 +99,7 @@ export class SessionOrchestrator {
       delegatedRequestOf: (sessionId) => this.targetRequestOf(sessionId),
     })
     for (const exchange of this.exchanges.values()) {
-      if (!isOpenExchange(exchange) || isRemoteSender(exchange.senderSessionId)) continue
+      if (!isOpenExchange(exchange) || isWatchedSender(exchange.senderSessionId)) continue
       this.shown.set(exchange.exchangeId, shownOf(exchange))
       if (exchange.targetHostId) this.restored.add(exchange.exchangeId)
     }

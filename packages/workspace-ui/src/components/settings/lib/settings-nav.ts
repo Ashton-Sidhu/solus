@@ -12,11 +12,11 @@ export interface SettingsNavPage<Tab extends { id: SettingsTab; group: SettingsN
 }
 
 export function settingsNavTabId(tabId: SettingsTab): SettingsTab {
-  return tabId === 'cloud' || tabId === 'organization' || tabId === 'policy' ? 'account' : tabId
+  return tabId === 'cloud' || tabId === 'organization' || tabId === 'services' || tabId === 'policy' ? 'account' : tabId
 }
 
 export function settingsTabShown(tabId: SettingsTab, _isSignedIn: boolean): boolean {
-  return tabId !== 'cloud' && tabId !== 'organization' && tabId !== 'policy'
+  return tabId !== 'cloud' && tabId !== 'organization' && tabId !== 'services' && tabId !== 'policy'
 }
 
 export function settingsTabGroup(tab: { id: SettingsTab; group: SettingsNavGroup }, _isSignedIn: boolean): SettingsNavGroup {

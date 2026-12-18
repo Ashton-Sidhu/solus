@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import {
+    Blocks as BlocksIcon,
     CalendarClock as CalendarClockIcon,
     ChevronDown as ChevronDownIcon,
     MessagesSquare as MessagesSquareIcon,
@@ -34,7 +35,7 @@
   const summary = $derived(promptSummary(text));
 
   async function openSender(): Promise<void> {
-    if (!session) return;
+    if (!session || sender.kind === "service") return;
     if (sender.kind === "automation") {
       session.openAutomations(sender.automationId);
       return;
@@ -54,6 +55,8 @@
 >
   {#if sender.kind === "agent"}
     <MessagesSquareIcon size={16} class="shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
+  {:else if sender.kind === "service"}
+    <BlocksIcon size={16} class="shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
   {:else}
     <CalendarClockIcon size={16} class="shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
   {/if}
@@ -68,7 +71,11 @@
 {#if view.expanded}
   <div class="px-3 pb-2.5">
     {@render body()}
-    {#if session}
+    {#if sender.kind === "service"}
+      {#if sender.for}
+        <p class="mt-1.5 text-right text-xs text-(--solus-text-tertiary)">For {sender.for.displayName}</p>
+      {/if}
+    {:else if session}
       <div class="mt-1.5 flex justify-end">
         <button
           type="button"

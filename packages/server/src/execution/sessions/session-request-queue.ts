@@ -1,6 +1,6 @@
 import type { PromptOptions, QueuedPromptReason, SessionRunInput } from '@solus/contracts/types'
 import type { User } from '@solus/contracts/user'
-import type { QueuedModelSelection, SessionQueueMutation } from '@solus/contracts/session-queue'
+import { canEditQueuedPrompt, type QueuedModelSelection, type SessionQueueMutation } from '@solus/contracts/session-queue'
 import type { RunLedger, SavedQueueEntry } from '../../data/sessions/run-ledger'
 import type { SessionRunRequest } from '../session-runtime'
 import { instructionsFor } from '../agents/run-input'
@@ -55,6 +55,7 @@ export class SessionRequestQueue {
 
   constructor(private readonly ledger?: RunLedger) {
     for (const entry of ledger?.loadQueue() ?? []) {
+      if (entry.options.sender?.kind === 'service') continue
       const queue = this.queues.get(entry.sessionId) ?? []
       queue.push({
         ...entry, held: true,
@@ -98,7 +99,7 @@ export class SessionRequestQueue {
 
   edit(entry: QueuedRequest, mutation: Extract<SessionQueueMutation, { kind: 'edit' }>, reports?: { reportExchangeIds?: string[]; exchangeIds?: string[] }, defaultModel?: string): void {
     const options = entry.run.options
-    if (options.suggestedBy) throw new Error('A suggestion cannot be edited in the queue. Remove it instead.')
+    if (!canEditQueuedPrompt(options)) throw new Error(options.suggestedBy ? 'A suggestion cannot be edited in the queue. Remove it instead.' : 'The prompt of a service cannot be edited in the queue. Remove it instead.')
     const text = turnTextOf(options)
     const isSameText = mutation.text === (options.displayPrompt ?? options.prompt) && mutation.attachmentContext === undefined
     if (!isSameText && !text) throw new Error('This queued prompt cannot be edited here. Remove it and send it again.')
@@ -169,7 +170,8 @@ export class SessionRequestQueue {
     return entry
   }
 
-  settle(entry: QueuedRequest, error?: string): void {
+  settle(entry: QueuedRequest, failure?: string): void {
+    const error = entry.run.options.sender?.kind === 'service' ? undefined : failure
     const claimed = this.claimed.get(entry.sessionId)
     const index = claimed?.indexOf(entry) ?? -1
     const previous = { error: entry.error, held: entry.held, revision: entry.revision }

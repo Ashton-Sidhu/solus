@@ -896,6 +896,7 @@ export class SessionEventReducer {
           existing.rateLimitType = event.rateLimitType
           existing.images = event.images
           if (event.author) existing.author = event.author
+          if (event.sender) existing.sender = event.sender
           if (event.suggestedBy) existing.suggestedBy = event.suggestedBy
           if (!existing.attachments) existing.attachments = imageRefAttachments(event.imageRefs)
         } else {
@@ -911,6 +912,7 @@ export class SessionEventReducer {
             images: event.images,
             attachments: imageRefAttachments(event.imageRefs),
             author: event.author,
+            sender: event.sender,
             suggestedBy: event.suggestedBy,
           })
         }

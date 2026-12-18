@@ -83,6 +83,14 @@ An app that runs on your host can notify you. Solus shows the name and the icon 
 
 To stop the notifications of one signal, open the app, select **Manage → Signals**, select **Notify me**, and turn it off. To stop only the alerts, press Mute for one notification, or set the **Apps** group to **Off** for all apps.
 
+### A machine that Solus will delete
+
+When an outside service made a cloud machine, Solus tells the sponsor, the owners and admins of the organization, and each person who has a session on the machine 3 days before it deletes the machine (`docs/cloud-machines.md`, "Machines that a service makes"). The notification has the date and the names of the open service sessions that you can see; the other sessions are a number ("and 2 other sessions"). **Open** goes to the machine, where **Keep this machine** keeps it. The notification is in **Needs you** until you keep the machine, new work moves the date, or Solus deletes the machine. A new date replaces it. On the phone, the machine page shows the date and the Keep button, but no alert comes, because the phone alerts only about sessions.
+
+### A new client secret of a service
+
+When an administrator of the organization that registered a service makes a new client secret, Solus tells each person who installed the service. Whoever holds the secret can start runs through the installation. **Open** goes to **Settings → Services**, where you can revoke it. The notification is in **Updates**. On the phone, no alert comes.
+
 ## Alerts
 
 Solus can alert you about a new notification in three ways:

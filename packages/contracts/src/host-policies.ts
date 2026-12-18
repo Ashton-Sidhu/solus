@@ -12,6 +12,7 @@ import {
   permissionCeilingMessage,
   providerDeniedMessage,
   appDeniedMessage,
+  serviceDeniedMessage,
   settingManagedMessage,
   summarizePolicySet,
   type ManagedHostKey,
@@ -188,6 +189,13 @@ export class WorkPolicy {
     const rule = this.limit('apps')
     if (!rule || rule.value.allowed.includes(app)) return null
     return { code: 'APP_NOT_ALLOWED', message: appDeniedMessage(rule.source, app) }
+  }
+
+  serviceDenial(service: { id: string; name: string }): PolicyRefusal | null {
+    if (this.refusal) return this.refusal
+    const rule = this.limit('services')
+    if (!rule || rule.value.allowed.includes(service.id)) return null
+    return { code: 'SERVICE_NOT_ALLOWED', message: serviceDeniedMessage(rule.source, service.name) }
   }
 
   selectionDenial(provider: AgentId, model?: string | null): PolicyRefusal | null {

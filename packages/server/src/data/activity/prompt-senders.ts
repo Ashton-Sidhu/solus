@@ -68,7 +68,7 @@ export function stampPromptSenders(messages: SessionLoadMessage[], records: Acti
   const stampedIndices = new Set<number>()
   for (const record of records) {
     const by = record.by
-    if (record.kind !== 'prompt_sent' || (by.kind !== 'agent' && by.kind !== 'automation' && by.kind !== 'user')) continue
+    if (record.kind !== 'prompt_sent' || (by.kind !== 'agent' && by.kind !== 'automation' && by.kind !== 'service' && by.kind !== 'user')) continue
     let nearest: { index: number; message: SessionLoadMessage } | null = null
     for (const entry of prompts) {
       const { message } = entry

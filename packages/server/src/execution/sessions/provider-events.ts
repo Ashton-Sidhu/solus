@@ -19,6 +19,7 @@ import type { BackgroundSessionTitleRequest } from './background-session-title'
 import { linkPreparedTask } from './run-task-context'
 import { antigravityGoalObjective, offersAdvertisedCommand } from './antigravity-goals'
 import type { TrackedTask } from './background-work'
+import { isServiceTurnNow } from '../service-runs/service-turns'
 import type { TurnOutcome } from './derived-status'
 import type { ActivityKind } from '@solus/contracts/activity'
 import { turnActivity } from '../../git/turn-activity'
@@ -34,9 +35,10 @@ function exitOutcome(isStopped: boolean, code: number | null, signal: string | n
 
 type BackgroundTaskStarted = Extract<NormalizedEvent, { type: 'background_task_started' }>
 
-function trackedTask(event: BackgroundTaskStarted, threadId: string, backend: AgentBackend): Omit<TrackedTask, 'awaited'> {
+function trackedTask(event: BackgroundTaskStarted, threadId: string, backend: AgentBackend, sessionId: string): Omit<TrackedTask, 'awaited'> {
   return {
     taskId: event.taskId, threadId, backendId: backend.id, awaitable: !!event.awaitable,
+    ...(isServiceTurnNow(sessionId) && { byService: true }),
     ...(event.kind && { kind: event.kind }),
     ...(event.description && { description: event.description }),
     ...(event.lineageTask && { lineageToolUseId: event.toolUseId ?? event.taskId }),
@@ -120,7 +122,7 @@ export class ProviderEvents {
     const session = this.previousSession(threadId)
     if (!session) return
     if (event.type === 'background_task_started') {
-      this.rt.backgroundTasks.start(session.sessionId, trackedTask(event, threadId, backend))
+      this.rt.backgroundTasks.start(session.sessionId, trackedTask(event, threadId, backend, session.sessionId))
       this.rt.publish(session.sessionId, event)
     } else if (event.type === 'background_task_settled') {
       if (this.rt.backgroundTasks.settle(session.sessionId, event.taskId, event.status, 'provider')) this.rt.publish(session.sessionId, event)
@@ -159,6 +161,7 @@ export class ProviderEvents {
       && !isSessionBusyStatus(session.status) && session.status !== 'background') {
       this.rt.activeSessions.delete(sessionId)
     }
+    if (endsWait) this.rt.scheduler.processQueueForSession(sessionId)
   }
 
   wire(backend: AgentBackend): void {
@@ -361,9 +364,10 @@ export class ProviderEvents {
         turnActivity.observe(sessionId, event)
         this.rt.sessionFolders.observe(sessionId, event)
         this.rt.sessionEmitter.onEvent(sessionId, event)
+        this.rt.runFollowers.observe(sessionId, event)
       }
       if (sessionId && event.type === 'background_task_started') {
-        this.rt.backgroundTasks.start(sessionId, trackedTask(event, agentSessionId, backend))
+        this.rt.backgroundTasks.start(sessionId, trackedTask(event, agentSessionId, backend, sessionId))
         log.info('task_started', { taskId: event.taskId, sessionId, inFlight: this.rt.backgroundTasks.tasksOf(sessionId).length, awaitable: !!event.awaitable })
       }
       if (sessionId && event.type === 'background_task_settled') {
@@ -641,7 +645,9 @@ export class ProviderEvents {
       const sessionId = this.rt.sessionOfThread(agentSessionId)
       if (!sessionId) return
       const exchangeIds = this.rt.orchestration?.received.backgroundExchangeIds(sessionId)
-      void this.rt.dispatch.promptSession(sessionId, prompt, 'queue', { via, exchangeIds }).catch((error) => {
+      void this.rt.dispatch.promptSession(sessionId, prompt, 'queue', { via, exchangeIds }).then(() => {
+        this.rt.scheduler.processQueueForSession(sessionId)
+      }).catch((error) => {
         log.warn('background_task_wake_failed', { agentSessionId, error: error instanceof Error ? error.message : String(error) })
         const sessionId = this.rt.agentSessionToSession.get(agentSessionId)
         if (sessionId && !this.rt.handoffs.previousThreads.has(agentSessionId)) this.endBackgroundWait(sessionId)
@@ -665,7 +671,9 @@ export class ProviderEvents {
         return
       }
       const sessionId = this.rt.agentSessionToSession.get(agentSessionId)
-      if (sessionId) this.endBackgroundWait(sessionId)
+      if (!sessionId) return
+      this.endBackgroundWait(sessionId)
+      this.rt.scheduler.processQueueForSession(sessionId)
     })
 
     backend.on('error', (agentSessionId: string | null, err: Error, run?: RunHandle) => {

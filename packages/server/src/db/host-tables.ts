@@ -443,11 +443,39 @@ export const sessionContinuations = defineTable('session_continuations', {
   updated_at: bigint({ notNull: true }),
 })
 
+export const serviceRun = defineTable('service_run', {
+  run_id: text({ primaryKey: true }),
+  installation_id: text({ notNull: true }),
+  session_id: text({ notNull: true }),
+  state: text({ notNull: true }),
+  claim: integer({ notNull: true }),
+  next_sequence: integer({ notNull: true }),
+  created_at: bigint({ notNull: true }),
+  trace_ids: json({ notNull: true, default: '[]' }),
+}, { indexes: [{ name: 'service_run_by_created_at', columns: ['created_at'] }] })
+
+export const serviceRunEvent = defineTable('service_run_event', {
+  run_id: text({ notNull: true }),
+  sequence: integer({ notNull: true }),
+  data: json({ notNull: true }),
+}, { primaryKey: ['run_id', 'sequence'] })
+
+export const serviceSession = defineTable('service_session', {
+  session_id: text({ primaryKey: true }),
+  installation_id: text({ notNull: true }),
+  service_name: text({ notNull: true }),
+  instructions: text(),
+  checkouts: json({ notNull: true }),
+  repositories: json({ notNull: true, default: '[]' }),
+  created_at: bigint({ notNull: true }),
+  person_turns: json({ notNull: true, default: '{}' }),
+})
+
 export const HOST_TABLES = [
   transcriptIndex, sessionMessages, sessionFiles, sessionKeys, sessionLineageMembers, sessionThreadAliases,
   runs, runQueue, runExchanges, asyncQuestions,
   outboxOps, deliveryQueue, transcriptMirrorRows, activityMirrorRows,
   kv, projects, taskFolders, memberFolder, memberProjects, vaultItems, automations, automationRuns, browserProfiles,
   integration, integrationConnection, integrationServerFacts, mcpTask, integrationResourceWatch, pullRequestFacts, savedMetricsQueries, turnFlags,
-  sessionStorage, sessionStorageTurns, sessionContinuations,
+  sessionStorage, sessionStorageTurns, sessionContinuations, serviceRun, serviceRunEvent, serviceSession,
 ] as const

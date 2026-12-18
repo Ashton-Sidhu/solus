@@ -25,6 +25,7 @@ import { activityLeases } from '../../execution/activity-leases'
 import { queuedComposerSchema } from '@solus/contracts/session-queue'
 import { AGENT_IDS, PERMISSION_MODES, reasoningEffortSchema, type AgentId, type AgentMetadata, type HeadlessPromptRequest, type HeadlessPromptResult, type IpcContext, type PromptDispatchResult, type PromptOptions } from '@solus/contracts/types'
 import type { ExchangeUpdate } from '@solus/contracts/session-exchange'
+import { remoteSenderKey } from '../../execution/orchestration/exchange'
 import type { SessionExchanges } from '../../execution/orchestration/session-exchanges'
 import { planIsolatedWorkspace } from '../../execution/sessions/isolated-workspace'
 import type { SessionChildColumns } from '../../data/sessions/session-delegations'
@@ -464,7 +465,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     }, handlerCtx.actor)
     if (!message) return create()
     const { received } = deps.exchanges
-    const exchange = received.accept({ ...message, kind: 'create', sessionId: request.sessionId, provider: request.provider }, exchangeWatcher(handlerCtx))
+    const exchange = received.accept({ exchangeId: message.exchangeId, kind: 'create', senderKey: remoteSenderKey(message.sender), sessionId: request.sessionId, provider: request.provider }, exchangeWatcher(handlerCtx))
     return received.launch(exchange, () => create([exchange.exchangeId]))
   })
 
@@ -511,8 +512,10 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     return sessionRuntime.rateLimitPark.releaseHeld(sessionId, handlerCtx.actor)
   })
 
-  server.register('decidePendingPlan', (args, handlerCtx) => {
+  server.register('decidePendingPlan', async (args, handlerCtx) => {
     const [sessionId, decision, comment] = args
+    if (!await mayAnswer(sessionId, handlerCtx.principal)) return { decided: false }
+    assertAnswersOnRunSeat(sessionId, handlerCtx.actor)
     return deps.exchanges.received.decidePlan(sessionId, decision === 'approve' ? 'approve' : 'request_changes', handlerCtx.actor, comment ?? undefined)
   })
 
@@ -551,7 +554,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     prompt: (exchangeIds: string[]) => Promise<HeadlessPromptResult>,
   ): Promise<HeadlessPromptResult> {
     const { received } = deps.exchanges
-    const exchange = received.accept({ exchangeId: request.promptId, kind: 'prompt', sender: request.sender, sessionId: request.sessionId, provider }, exchangeWatcher(handlerCtx))
+    const exchange = received.accept({ exchangeId: request.promptId, kind: 'prompt', senderKey: remoteSenderKey(request.sender), sessionId: request.sessionId, provider }, exchangeWatcher(handlerCtx))
     try {
       const rateLimitReleased = request.releaseRateLimit ? sessionRuntime.rateLimitPark.releaseHeld(request.sessionId, handlerCtx.actor) : undefined
       const result = await prompt([exchange.exchangeId])
@@ -650,7 +653,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
 
   server.register('prompt', async ([ctx, sent], handlerCtx) => {
     log.info('rpc_prompt', { sessionId: ctx.session.sessionId })
-    return startPromptTurn(ctx, withoutClaimedPeople(sent), handlerCtx)
+    return startPromptTurn(ctx, withoutClaimedSenders(sent), handlerCtx)
   })
 
   server.register('activityLease', (args, handlerCtx) => {
@@ -673,7 +676,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     if (handlerCtx.principal.kind === 'guest') ctx.session.permissionMode = 'supervised'
     await sessionRuntime.dispatch.admitTurn(ctx, handlerCtx.actor, options)
     await checkTurnPolicy(ctx)
-    return sessionRuntime.dispatch.retry(ctx, withoutClaimedPeople(options), handlerCtx.clientId, handlerCtx.actor, handlerCtx.deviceId, forkPointId)
+    return sessionRuntime.dispatch.retry(ctx, withoutClaimedSenders(options), handlerCtx.clientId, handlerCtx.actor, handlerCtx.deviceId, forkPointId)
   })
 
   server.register('respondPermission', async (args, handlerCtx) => {
@@ -770,10 +773,11 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
   return { startPromptTurn }
 }
 
-function withoutClaimedPeople(sent: PromptOptions): PromptOptions {
-  if (!sent.suggestedBy) return sent
+function withoutClaimedSenders(sent: PromptOptions): PromptOptions {
+  if (!sent.suggestedBy && !sent.sender) return sent
   const options = { ...sent }
   delete options.suggestedBy
+  delete options.sender
   return options
 }
 

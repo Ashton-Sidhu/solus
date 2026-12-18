@@ -15,6 +15,8 @@ import { problemCodeSchema, problemFieldErrorSchema, problemSchema } from '../pr
 import { projectBadgeSchema } from '../project-badge'
 import * as publishedApps from '../published-apps'
 import { seatProviderSchema } from '../seats'
+import * as runs from '../service-runs'
+import * as services from '../services'
 import * as settings from '../settings'
 import * as projects from '../shared-projects'
 import { shareNamedSubjectSchema } from '../sharing'
@@ -51,10 +53,14 @@ const components = {
   AssignHostPolicy: policies.hostPolicyAssignRequestSchema,
   AtlassianApiToken: atlassianApiTokenCredentialSchema,
   AtlassianDelivery: vault.atlassianDeliverySchema,
+  ClaimedRun: runs.claimedRunSchema,
+  ClaimedRuns: runs.claimRunsResponseSchema,
+  ClaimRuns: runs.claimRunsRequestSchema,
   CreateEnrollmentTicket: uplink.enrollmentTicketRequestSchema,
   CreateHostDelegationToken: uplink.hostDelegationTokenRequestSchema,
   CreateHostPolicy: policies.hostPolicyCreateRequestSchema,
   CreateManagedHost: uplink.createManagedHostRequestSchema,
+  CreateService: services.serviceDraftSchema,
   CreateVaultCredential: vault.vaultUploadRequestSchema,
   CredentialRef: vault.credentialRefSchema,
   DeliverVaultCredential: vault.vaultDeliveryRequestSchema,
@@ -148,13 +154,43 @@ const components = {
   ProjectSetup: projects.projectSetupSchema,
   ProjectVisibility: projects.projectVisibilitySchema,
   ProjectNaming: settings.PERSONAL_SETTING_SCHEMAS.codebaseNaming,
+  RegisteredService: services.registeredServiceSchema,
   RateLimitBehavior: settings.PERSONAL_SETTING_SCHEMAS.rateLimitBehavior,
   ReasoningEffort: settings.reasoningEffortSchema,
   RemoteIntegrationAuth: integrations.remoteIntegrationAuthSchema,
+  ReportedRunEvent: runs.reportedRunEventSchema,
+  ReportedRunEvents: runs.reportRunEventsResponseSchema,
+  ReportRunEvents: runs.reportRunEventsRequestSchema,
+  Run: runs.serviceRunSchema,
+  RunAgent: runs.runAgentSchema,
+  RunAttachment: runs.runAttachmentSchema,
+  RunError: runs.runErrorSchema,
+  RunEvent: runs.runEventSchema,
+  RunMessage: runs.runMessageEventSchema,
+  RunInputRequest: runs.runInputRequestSchema,
+  RunIsolation: runs.runIsolationSchema,
+  RunOutput: runs.runOutputSchema,
+  RunPage: runs.serviceRunPageSchema,
+  RunResult: runs.runResultSchema,
+  RunStatus: runs.runStatusSchema,
+  RunTool: runs.runToolEventSchema,
+  RunTrace: runs.runTraceSchema,
+  RunWorkspace: runs.runWorkspaceSchema,
+  RunWorkspaceKind: runs.runWorkspaceKindSchema,
   SaveVaultApiKey: vault.vaultSaveKeyRequestSchema,
+  Service: services.serviceSchema,
+  ServiceClientSecret: services.serviceClientSecretSchema,
+  ServiceInstallation: services.serviceInstallationSchema,
+  ServiceInstallationLimits: services.serviceInstallationLimitsSchema,
+  ServiceInstallationList: services.serviceInstallationListSchema,
+  ServiceList: services.serviceListSchema,
+  ServiceNewMachine: services.serviceNewMachineSchema,
+  ServiceScope: services.serviceScopeSchema,
+  ServiceSigningSecret: services.serviceSigningSecretSchema,
   SidebarRowChoices: settings.sidebarRowChoicesSchema,
   SourceControlWriting: settings.PERSONAL_SETTING_SCHEMAS.sourceControlWriting,
   StartHost: uplink.managedHostStartRequestSchema,
+  StartRun: runs.startRunRequestSchema,
   StartVaultSignIn: vault.vaultConnectRequestSchema,
   UpdateAccountSettings: settings.accountSettingsPatchRequestSchema,
   UpdateAgentProfile: agentProfile.agentProfileEntriesWriteSchema,
@@ -163,6 +199,8 @@ const components = {
   UpdateHostList: hostList.accountHostListPatchRequestSchema,
   UpdateHostSpec: uplink.managedHostSpecChangeRequestSchema,
   UpdateOrganization: policies.updateOrganizationRequestSchema,
+  UpdateService: services.updateServiceRequestSchema,
+  UpdateServiceInstallation: services.updateServiceInstallationRequestSchema,
   VaultConnection: vault.vaultConnectionSchema,
   VaultConnectionList: vault.vaultConnectionListSchema,
   VaultDelivery: vault.vaultDeliverySchema,
@@ -178,7 +216,7 @@ export function cloudApiOpenApi(): OpenApiDocument {
   return apiOpenApiDocument({
     info: {
       title: 'Solus Cloud API', version: '1.0.0',
-      description: 'Read and change the account of a person: the organizations, hosts, policies, shared projects, connections, and published apps. Solus Cloud serves this API and the Solus API at the same address.',
+      description: 'Read and change the account of a person: the organizations, hosts, policies, shared projects, connections, services, and published apps. Solus Cloud serves this API and the Solus API at the same address.',
     },
     servers: [{ url: 'https://app.solus.sh', description: 'Solus Cloud' }],
     tags: [
@@ -190,6 +228,8 @@ export function cloudApiOpenApi(): OpenApiDocument {
       { name: 'Policies', description: 'What an organization locks and limits for its sessions and its hosts.' },
       { name: 'Projects', description: 'The projects that the members of an organization share.' },
       { name: 'Organization insights', description: 'Measurements of the agent turns of an organization.' },
+      { name: 'Services', description: 'The outside programs that start sessions for a person, and the installations that permit them.' },
+      { name: 'Runs', description: 'The work that a service starts in an installation. Solus Cloud gives each run to a host.' },
       { name: 'Published apps', description: 'The apps that a person publishes to Solus Cloud.' },
       { name: 'Meta', description: 'The description of this API.' },
     ],
@@ -216,6 +256,16 @@ export function cloudApiOpenApi(): OpenApiDocument {
       session: { type: 'apiKey', in: 'cookie', name: '__Host-solus.session_token', description: 'The browser session of the person. A request that changes something must come from the origin of Solus Cloud.' },
       delegated: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'The access token of a host that acts for a person, for the resource `urn:solus:account`. Get it with `createHostDelegationToken`.' },
       hostControl: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'The access token of a host for itself, for the resource `urn:solus:control`. The host gets it at the token endpoint with a signed client assertion.' },
+      serviceToken: {
+        type: 'oauth2',
+        description: 'The access token of a service for one installation. Ask for the resource `urn:solus:installation:<installation id>`, with the service id and the client secret in HTTP Basic.',
+        flows: {
+          clientCredentials: {
+            tokenUrl: 'https://app.solus.sh/api/auth/oauth2/token',
+            scopes: { 'runs:write': 'Start and cancel runs.', 'runs:read': 'Read runs and their events.', 'runs:trace': 'Read the trace of a run, with the input of each tool.' },
+          },
+        },
+      },
     },
     defaultSecurity: ['oauth'],
   })

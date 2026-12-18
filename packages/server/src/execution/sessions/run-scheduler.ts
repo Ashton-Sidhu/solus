@@ -83,6 +83,7 @@ export class RunScheduler {
       clientPromptId: options.clientPromptId,
     }
     if (options.via) queuedEvent.via = options.via
+    if (options.sender) queuedEvent.sender = options.sender
     if (run.actor?.user) queuedEvent.author = run.actor.user
     if (options.suggestedBy) queuedEvent.suggestedBy = options.suggestedBy
 
@@ -323,10 +324,11 @@ export class RunScheduler {
     return !!next && this.isQueuedRequestReady(next)
   }
 
-  private waitsForAnotherLogin(req: QueuedRequest, session: BackendSession): boolean {
-    return !!session.agentSessionId && hasOpenBackgroundQuery(session, this.rt.backgroundTasks)
-      && !this.rt.sharesRunSeat(req.sessionId, req.run.actor)
-      && this.rt.backendFor(session.backendId).isSessionRunning(session.agentSessionId)
+  waitsForOpenBackground(request: SessionRunRequest, session: BackendSession): boolean {
+    const { agentSessionId, backendId, sessionId } = session
+    if (!agentSessionId || !hasOpenBackgroundQuery(session, this.rt.backgroundTasks) || this.rt.launcher.mayJoinTurn(request, session)) return false
+    return this.rt.backendFor(backendId).isSessionRunning(agentSessionId)
+      || (!this.rt.runResources.mayJoin(request, false) && this.rt.backgroundTasks.ofThread(sessionId, agentSessionId).length > 0)
   }
 
   private isQueuedRequestReady(req: QueuedRequest): boolean {
@@ -337,7 +339,7 @@ export class RunScheduler {
     if (session?.agentSessionId && session.backendId === req.run.input.provider
       && req.hasEditedModel && hasOpenBackgroundQuery(session, this.rt.backgroundTasks) && !usesActiveModel(req.run.input, session.runInput)
       && this.rt.backendFor(session.backendId).isSessionRunning(session.agentSessionId)) return false
-    if (session && this.waitsForAnotherLogin(req, session)) return false
+    if (session && this.waitsForOpenBackground(req.run, session)) return false
     if (req.reason !== 'rate_limit') return true
     if (!req.rateLimitSessionId) return true
     const event = this.rt.rateLimitPark.rateLimits.current(req.rateLimitSessionId, Date.now() / 1000)
@@ -426,6 +428,7 @@ export class RunScheduler {
         images: r.run.options.imageAttachments,
         imageRefs: r.run.options.imageAttachmentRefs,
         author: r.run.actor?.user ?? r.author,
+        sender: r.run.options.sender,
         suggestedBy: r.run.options.suggestedBy,
       }))
   }

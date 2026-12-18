@@ -482,7 +482,7 @@
       class="size-4 shrink-0 opacity-70 pointer-fine:[&_.lucide-icon]:size-[82%]"
     />
   {:else if cell.token.id === "projectName"}
-    <span class="min-w-0 overflow-hidden text-chrome-dense text-ellipsis whitespace-nowrap opacity-70">{task.projectLabel}</span>
+    <span class="min-w-0 overflow-hidden text-chrome-dense text-ellipsis whitespace-nowrap opacity-70">{task.serviceName ? `${task.serviceName} · ${task.projectLabel}` : task.projectLabel}</span>
   {:else if cell.token.id === "owner" && task.share}
     <span
       class="flex min-w-0 shrink items-center gap-1 opacity-70"
