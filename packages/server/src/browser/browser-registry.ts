@@ -56,6 +56,7 @@ import {
   guardedExpression,
   settleExpression,
 } from './page-script'
+import { pageFavicon } from './page-favicon'
 import { readSnapshot } from './read-snapshot'
 import type { SnapshotDestination } from './snapshot-budget'
 import { emitBrowserCapture, emitBrowserLoad, type BrowserCaptureSpanInput } from './browser-emitter'
@@ -130,7 +131,7 @@ export interface BrowserRecordingSink {
 }
 
 export interface BrowserEventSink {
-  visit?(page: BrowserPage, collection: 'history' | 'closed'): void
+  visit?(page: BrowserPage, collection: 'history' | 'closed', readFavicon?: () => Promise<string | undefined>): void
   libraryChanged?(ownerKey: string): void
   pageChanged(page: BrowserPage): void
   pageClosed(browserPageId: string): void
@@ -517,7 +518,14 @@ export class BrowserRegistry {
       record.loadStartedAt = null
     }
     page.loadState = report.loadState
-    if (ready || changed) this.events.visit?.(page, 'history')
+    if (ready || changed) {
+      const address = page.url
+      this.events.visit?.(page, 'history', async () => {
+        // The first navigation can report before the headless driver is attached.
+        if (!record.driver) await record.driverQueue
+        if (record.driver && !record.closing && page.url === address) return pageFavicon(record.driver, address)
+      })
+    }
     page.canGoBack = report.canGoBack
     page.canGoForward = report.canGoForward
     this.updateLoadProblem(record, report)

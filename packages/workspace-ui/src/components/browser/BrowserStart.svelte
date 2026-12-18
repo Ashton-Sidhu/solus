@@ -43,11 +43,13 @@
           <button
             type="button"
             title={item.url}
-            class="text-workspace-chrome flex min-h-16 min-w-0 items-center gap-3 rounded-xl border border-(--hairline-strong) bg-card px-3 py-2.5 text-left shadow-xs transition-colors only:col-span-full hover:border-(--hairline-strongest) hover:bg-(--wash-1) focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:bg-(--wash-2)"
+            class="text-workspace-chrome flex min-h-16 min-w-0 items-center gap-3 overflow-hidden rounded-xl border border-(--hairline-strong) bg-card px-3 py-2.5 text-left shadow-xs transition-colors only:col-span-full hover:border-(--hairline-strongest) hover:bg-(--wash-1) focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:bg-(--wash-2)"
             onclick={() => onOpen(item.url)}
           >
             <span class="grid size-9 shrink-0 place-items-center rounded-[10px] bg-(--wash-2) font-semibold text-(--solus-text-primary)" aria-hidden="true">
-              {#if logo}
+              {#if item.favicon}
+                <img src={item.favicon} alt="" width="22" height="22" />
+              {:else if logo}
                 <SiteIcon icon={logo} width={21} height={21} />
               {:else}
                 {card.initial}
