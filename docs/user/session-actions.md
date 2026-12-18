@@ -93,6 +93,11 @@ The pull request icon in a project folder or section heading counts distinct ses
 
 ## Move a session to another project
 
+Ask the agent to move the session to another project on the same host. If the
+project has several folders, name the one you want. The move takes effect
+when the turn ends. If you ask the agent to keep working, it resumes there.
+
+To move the session yourself, wait for running and queued work to finish.
 Open the session menu or the command palette and choose **Move to project…**. On mobile, choose a folder in the move sheet and tap **Move session**.
 
 On desktop and web, you can also drag one session onto another folder heading in the sidebar project view. A ring marks a folder with a checkout on the session’s host. Drop the session to open **Move to project** with that checkout selected. Check the path, choose another destination if necessary, then confirm or cancel. The drop alone changes nothing.
@@ -108,10 +113,7 @@ in their current folders. Worktree files also stay in place. When the session
 moves, it leaves its previous project and folder grants. The next turn starts
 a fresh thread with the same agent and carries prior conversation context.
 A divider in the conversation shows where the session moved, with the name of
-the new project. An agent that moves a chat into a project shows the same
-divider.
-After that turn, you can switch agents as usual.
+the new project. After that turn, you can switch agents as usual.
 
-Wait for running and queued work to finish before you move the session. If a
-guest link gives access to the current workspace, remove that access before
+If a guest link gives access to the current workspace, remove that access before
 moving. The session and its existing transcript remain available by the link.
