@@ -100,7 +100,6 @@
     keepTranscriptVisible = false,
     onReady,
     viewState = new ConversationViewState(),
-    paneId,
   }: {
     tabId: string;
     forceVisible?: boolean;
@@ -110,7 +109,6 @@
     keepTranscriptVisible?: boolean;
     onReady?: () => void;
     viewState?: ConversationViewState;
-    paneId?: string;
   } = $props();
   const { historyWindow, virtualizer } = untrack(() => viewState);
 
@@ -631,7 +629,6 @@
           <div class={floatingCardsHeight > 0 ? "hidden" : "contents"}>
             <SessionActionRow
               {tabId}
-              {paneId}
               isAwayFromEnd={arrival.isAwayFromEnd}
               onJumpToEnd={() => view.jumpToEnd()}
               leftReservedWidth={showActivityStrip ? activityReservedWidth : 0}

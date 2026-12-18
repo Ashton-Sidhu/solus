@@ -20,7 +20,8 @@
     onAddProject?: ((anchor: HTMLElement) => void) | null;
     onRunOn?: ((anchor: HTMLElement) => void) | null;
     runOnLabel?: string | null;
-    isPrimary?: boolean;
+    triggerEl?: HTMLButtonElement | null;
+    tabId?: string;
     disabled?: boolean;
     attachDisabled?: boolean;
     attachNote?: string | null;
@@ -33,14 +34,14 @@
     onAddProject,
     onRunOn,
     runOnLabel = null,
-    isPrimary = false,
+    triggerEl = $bindable(null),
+    tabId,
     disabled = false,
     attachDisabled = false,
     attachNote = null,
   }: Props = $props();
 
   let open = $state(false);
-  let triggerEl = $state<HTMLButtonElement | null>(null);
   let handedOff = false;
   let pendingList: ((anchor: HTMLElement) => void) | null = null;
 
@@ -59,7 +60,7 @@
     event.preventDefault();
     const tookFocus = handedOff;
     handedOff = false;
-    if (!tookFocus && isPrimary) requestInputFocus();
+    if (!tookFocus) requestInputFocus({ tabId });
   }
 
   function handleOpenChangeComplete(isOpen: boolean) {
