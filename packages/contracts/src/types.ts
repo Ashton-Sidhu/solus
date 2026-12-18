@@ -92,6 +92,7 @@ export interface HostCapabilities {
   browser?: boolean
   browserRecording?: boolean
   attachStreamUpload?: boolean
+  directFileUploadBytes?: number
   atlassianProvider?: boolean
   hostUpdates?: boolean
   modelProfiles?: boolean

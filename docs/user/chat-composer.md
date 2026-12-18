@@ -130,6 +130,26 @@ unsent. After the draft starts, the chip points to its conversation.
 
 ## Attachments
 
+The size limit of an attachment depends on the connection to the host:
+
+| Attachment | Host on this machine, or direct over Tailscale | Other connections |
+| --- | --- | --- |
+| Image | 10 MB | 10 MB |
+| Video | 2 GB | 50 MB |
+| Other file | 2 GB | 10 MB |
+
+The 2 GB limit applies to desktop and web. A direct Tailscale connection uses
+the Tailscale address of the host or Tailscale Serve. The Solus tunnel,
+Tailscale Funnel, an SSH host, a custom public address, a proxy, and the local
+network keep the usual limits. Guests and mobile also keep them. The host finds
+the connection type again for each upload.
+
+Solus streams a large file to the disk of the host. The host accepts the file
+only when at least 1 GB of free space stays after the upload. Uploads that run
+at the same time reserve their space. If an upload stops, the host deletes the
+incomplete file, and **Retry** on the attachment starts the upload again from
+the beginning. The host stops an upload that sends no data for two minutes.
+
 On desktop, a Full access session on this machine can use a local file
 reference when the host cannot receive an upload. Pick or drop the file,
 or paste it into the composer. Paste also accepts a path when the file
@@ -149,8 +169,8 @@ recordings in attachment order and keeps their paths in the prompt.
 
 Video and unrecognized files keep their paths only. Solus sends only paths
 if the model lacks audio support, the model list is unavailable, or the
-valid recordings total more than 50 MiB. The 10 MiB limit per uploaded
-file still applies.
+valid recordings total more than 50 MiB. The size limit of each uploaded
+file in the table above still applies.
 
 In **Settings → Chat**, **Resize image attachments** is on by default on
 each device. Solus limits new JPEG and PNG attachments to 2,000 pixels on

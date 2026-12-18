@@ -1120,7 +1120,6 @@ export interface NativeSolusAPI {
   getPathForFile(file: File): string
   prepareFileDrag?(name: string, data: ArrayBuffer): Promise<string | null>
   startFileDrag?(token: string): Promise<boolean>
-  readAttachmentBytes(path: string, mime: string): Promise<{ dataUrl: string; size: number }>
   setZoomFactor(factor: number): void
   allowSessionWindow?(name: string): Promise<boolean>
   revealSessionWindow?(name: string | null): Promise<void>

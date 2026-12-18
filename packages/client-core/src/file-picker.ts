@@ -1,6 +1,6 @@
-export function pickFiles(): Promise<File[]> {
+export function pickFiles(pickerDocument = document): Promise<File[]> {
   return new Promise((resolve) => {
-    const input = document.createElement('input')
+    const input = pickerDocument.createElement('input')
     input.type = 'file'
     input.multiple = true
     input.hidden = true
@@ -10,7 +10,7 @@ export function pickFiles(): Promise<File[]> {
     }
     input.addEventListener('change', () => finish(Array.from(input.files ?? [])), { once: true })
     input.addEventListener('cancel', () => finish([]), { once: true })
-    document.body.append(input)
+    pickerDocument.body.append(input)
     input.click()
   })
 }

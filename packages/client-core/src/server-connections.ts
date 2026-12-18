@@ -25,7 +25,7 @@ import { HostGoneError } from './rpc-error'
 import { HostIntroducer } from './host-introducer'
 import { answersAsSavedHost, HostLink, isSavedHost } from './host-link'
 import { readHostHealth, type HostHealth } from './host-http'
-import { dialChoicesOf, isEncryptedRouteUrl, routesForMachine, type HostRoute } from '@solus/contracts/host-routes'
+import { dialChoicesOf, isEncryptedRouteUrl, routesForMachine, type HostRoute, type RouteKind } from '@solus/contracts/host-routes'
 
 const CACHE_TTL_MS = 60_000
 const CHOSEN_PRIMARY_KEY = 'solus.activeServerId'
@@ -498,9 +498,17 @@ export class ServerConnections {
   }
 
   hasEncryptedConnection(serverId: string): boolean {
+    return isEncryptedRouteUrl(this.ensure(this.resolveId(serverId)).transport.serverUrl, this.routeKindOf(serverId))
+  }
+
+  hasForwardedConnection(serverId: string): boolean {
+    return this.routeKindOf(serverId) === 'forwarded'
+  }
+
+  private routeKindOf(serverId: string): RouteKind | undefined {
     const resolvedId = this.resolveId(serverId)
     const url = this.ensure(resolvedId).transport.serverUrl
-    return isEncryptedRouteUrl(url, this.catalog.find(resolvedId)?.routes.find((route) => route.url === url)?.kind)
+    return this.catalog.find(resolvedId)?.routes.find((route) => route.url === url)?.kind
   }
 
   onPrimaryChange(listener: () => void): () => void {

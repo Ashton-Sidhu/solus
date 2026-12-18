@@ -28,7 +28,7 @@ import {
   uploadPastedImage,
 } from './attachment-upload';
 import { canInsertAttachmentPath, localFileReference } from './attachment-path';
-import { attachmentKind } from '@solus/contracts/media-types';
+import { attachmentKind, attachmentSizeLimit, type AttachmentKind } from '@solus/contracts/media-types';
 import { uuid } from '@solus/contracts/uuid';
 import { attachmentUploads, uploadFileObjects } from './attachment-uploads.svelte';
 import type { AttachedIntegrationResource, IntegrationResource, IntegrationResourceTemplate } from '@solus/contracts/integration-types';
@@ -686,16 +686,17 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         canInsertAttachmentPath(serverId, current.run, session.sessionFor(composerSourceId));
     };
     let success = true;
+    const insertsReference = (blob: File) => {
+      const reference = canUsePaths() ? localFileReference(blob) : null;
+      if (reference) references.push(reference);
+      return !!reference;
+    };
     const imageUploads: Promise<void>[] = [];
     for (const blob of blobs) {
       try {
         const kind = attachmentKind({ name: blob.name, mimeType: blob.type });
         if (kind.type === "file") {
-          if ((await serverConnections.capabilitiesFor(serverId)).attachUpload !== true) {
-            throw new AttachmentEligibilityError(kind.isVideo ? "Update the host to attach videos." : "Update the host to attach files.");
-          }
-          const uploaded = await uploadFileObjects(api, ctx, serverId, [blob]);
-          prompt.attachments.push(...uploaded);
+          await attachFile(blob, kind);
           continue;
         }
         if (nativePaste && !/^image\/\w+$/i.test(kind.mimeType)) {
@@ -714,12 +715,9 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
             : placeholder;
         }));
       } catch (error) {
-        const reference = error instanceof AttachmentEligibilityError && canUsePaths() ? localFileReference(blob) : null;
-        if (reference) references.push(reference);
-        else {
-          success = false;
-          toasts.error(error instanceof Error ? error.message : "Couldn't attach file");
-        }
+        if (error instanceof AttachmentEligibilityError && insertsReference(blob)) continue;
+        success = false;
+        toasts.error(error instanceof Error ? error.message : "Couldn't attach file");
       }
     }
     const insertReferences = () => canUsePaths() && paste?.replaceSelection(references.join(" "));
@@ -729,6 +727,14 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     }
     await Promise.all(imageUploads);
     return success;
+
+    async function attachFile(blob: File, kind: AttachmentKind) {
+      if ((await serverConnections.capabilitiesFor(serverId)).attachUpload !== true) {
+        throw new AttachmentEligibilityError(kind.isVideo ? "Update the host to attach videos." : "Update the host to attach files.");
+      }
+      if (blob.size > attachmentSizeLimit(kind) && insertsReference(blob)) return;
+      prompt.attachments.push(...await uploadFileObjects(api, ctx, serverId, [blob]));
+    }
 
     async function finishPastedImage(placeholder: Attachment, upload: () => Promise<Attachment | null>) {
       const indexOfPlaceholder = () => prompt.attachments.findIndex((a) => a.id === placeholder.id);

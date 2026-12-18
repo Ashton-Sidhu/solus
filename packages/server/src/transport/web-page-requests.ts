@@ -15,6 +15,9 @@ type ProxyHeaders = {
   'x-forwarded-proto'?: string | string[]
   'x-forwarded-host'?: string | string[]
   'tailscale-funnel-request'?: string | string[]
+  'x-forwarded-for'?: string | string[]
+  forwarded?: string | string[]
+  'cf-ray'?: string | string[]
 }
 
 function isLoopbackAddress(address: string | undefined): boolean {
@@ -61,6 +64,14 @@ export function addressSourceOf(address: string | undefined, headers: ProxyHeade
   if (isLoopbackAddress(address)) return isProxiedRequest(address, headers) ? 'tailscale-serve' : 'localhost'
   if (address && isTailscaleAddress(address)) return 'tailnet'
   return 'lan'
+}
+
+export function isDirectConnection(address: string | undefined, headers: ProxyHeaders, viaTunnel: boolean): boolean {
+  if (headers['cf-ray'] !== undefined || headers.forwarded !== undefined) return false
+  const forwardedFor = headers['x-forwarded-for']
+  const source = addressSourceOf(address, headers, viaTunnel)
+  if (source === 'localhost' || source === 'tailnet') return forwardedFor === undefined
+  return source === 'tailscale-serve' && isTailscaleAddress(String(forwardedFor).trim())
 }
 
 export function requestOrigin(address: string | undefined, headers: ProxyHeaders): string | null {
