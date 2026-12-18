@@ -61,6 +61,8 @@ Child sessions finish without a notification sound.
 
 When you submit an answer, Solus closes the question card and shows the next question, if there is one. You can keep typing while the host processes your answer. If delivery fails and the question is still open, the card returns with your selections and text. The transcript shows the answer after the host confirms it.
 
+On desktop and web, the find bar of the conversation also finds text in answered questions: the question, the options that you chose with their descriptions, and your note. It does not find the options that you did not choose. When you go to a match, Solus opens the card. The find bar does not find answered questions in earlier history that is not loaded.
+
 ## Let an agent answer a question
 
 Tell your agent which question to answer in another session on the same host.
