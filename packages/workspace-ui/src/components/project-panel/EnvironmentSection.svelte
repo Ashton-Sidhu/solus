@@ -103,8 +103,6 @@
     ? WorktreeIcon : FolderIcon);
   const HostIcon = $derived(hostAffinity?.icon ?? LaptopIcon);
   const hostLabel = $derived((sectionRun && runHostLabel) || "Host unavailable");
-  const hostBadge = $derived(locationRows.length === 1 ? checkout?.label : undefined);
-  const hostHint = $derived([hostAffinity?.tooltip ?? hostLabel, hostBadge].filter(Boolean).join(" · "));
 
   const fileManager = $derived(
     me?.may("host.local.window") ? hosts.get(detailServerId)?.capabilityRecord?.fileManager : undefined,
@@ -223,18 +221,10 @@
   {/if}
   {#each locationRows as row (row.id)}
     {#if row.id === "environment.host"}
-      <div class="flex min-h-8 min-w-0 items-center gap-2 px-2 text-(--solus-text-secondary)" title={hostHint}>
-        <span class="relative inline-flex shrink-0" aria-hidden="true">
-          <HostIcon size={16} />
-          {#if hostBadge}
-            <span class="absolute -right-1.5 -bottom-1 rounded-sm bg-(--solus-container-bg) p-px">
-              <CheckoutTypeIcon size={11} />
-            </span>
-          {/if}
-        </span>
+      <div class="flex min-h-8 min-w-0 items-center gap-2 px-2 text-(--solus-text-secondary)" title={hostAffinity?.tooltip ?? hostLabel}>
+        <HostIcon size={16} class="shrink-0" aria-hidden="true" />
         <span class="sr-only">Host</span>
         <span class="truncate">{hostLabel}</span>
-        {#if hostBadge}<span class="sr-only">{hostBadge}</span>{/if}
       </div>
     {:else if checkout}
       <div class="flex min-h-8 min-w-0 items-center gap-2 px-2 text-(--solus-text-secondary)" title={checkout.path ?? checkout.label}>
