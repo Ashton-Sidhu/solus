@@ -191,11 +191,13 @@ Files and chat attachments show animated PNG (`.apng`) files as images.
 Animation depends on the image viewer on the device. Solus sends the original
 image bytes to the agent as PNG.
 
-If a file picker gives no file type or a generic one, Solus can still show
-source code, build files, version pins, templates, schemas, subtitles,
-calendar entries, and contacts as text. For example, open `BUILD`,
-`service.thrift`, `Proof.lean`, `captions.vtt`, `report.qmd`, or `main.f95`
-to read the source. The preview still checks for binary data.
+Solus shows an attachment as text when its name or file type is unknown, for
+example `BUILD`, `service.thrift`, `captions.vtt`, `run.out`, or a file with
+no extension. Before it shows the text, Solus examines the first bytes of the
+file. It shows UTF-8 and UTF-16 text, also with ANSI color codes. If the bytes
+are binary data, the preview shows no text. On mobile, Solus then opens the
+file in the file viewer. On desktop and web, the preview says that it cannot
+show this file type. A UTF-16 file is read-only in the preview.
 
 Open an image in a conversation and select **Add to chat** from the preview
 toolbar or menu. Solus adds the current image to the draft and keeps the

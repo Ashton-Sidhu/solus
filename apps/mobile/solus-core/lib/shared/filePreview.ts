@@ -1,3 +1,4 @@
+import { textEncodingOf } from '@solus/contracts/text-encoding'
 import { GENERIC_MIME_TYPES } from './image'
 import { mediaMimeTypeFromExtension, audioMimeTypeFromExtension } from './mediaPreview'
 import { videoMimeType } from './video'
@@ -25,43 +26,6 @@ export type FilePreviewKind =
   | 'text'
   | 'unsupported'
 
-const TEXT_EXTENSIONS = new Set(`
-  txt log json jsonc yaml yml toml ini conf config cfg env csv tsv xml properties lock diff patch
-  tf tfvars hcl proto thrift capnp fbs avsc pbtxt textproto kdl ron hjson dhall prisma cue jsonnet libsonnet rego
-  css scss sass less js jsx mjs cjs ts tsx mts cts vue svelte astro graphql gql code-workspace
-  py pyi rb rake gemspec podspec erb go rs swift kt kts java php sql r lua ex exs erl hrl dart nix pl pm
-  sh bash zsh fish ksh csh tcl awk sed nu ps1 bat cmd vim lisp scm rkt el
-  c h cc cpp hpp cxx hxx hh ipp tpp inl m mm xcconfig pbxproj entitlements
-  cs csproj fsproj vbproj props targets sln xaml resx vb
-  hs lhs purs lean agda idr tla clj cljs cljc edn scala sc sbt groovy fs fsi fsx ml mli elm cabal
-  zig jl nim cr gleam sol gd gdshader glsl vert frag wgsl hlsl metal
-  cmake mk mak ninja gn gni bp gradle bzl bazel
-  v sv vhd vhdl s asm f90 f f95 f03 f08 for d pas ada adb ads cob cbl
-  hbs handlebars mustache njk liquid pug haml slim twig ejs eex heex leex jinja j2
-  vtt ass ics vcf tex latex texi texinfo bib rst adoc org rmd qmd typ cls sty textile pod rdoc
-`.trim().split(/\s+/))
-
-const TEXT_FILE_NAMES = new Set(`
-  .node-version .python-version .ruby-version .tool-versions .java-version .go-version
-  .terraform-version .bazelversion .php-version .swift-version notice authors contributors changelog
-  build workspace meson.build snakefile earthfile dangerfile guardfile capfile cartfile berksfile project.godot
-`.trim().split(/\s+/))
-
-function hasTextName(name: string, extension: string): boolean {
-  if (TEXT_EXTENSIONS.has(extension.slice(1))) return true
-  const basename = name.split(/[\\/]/).at(-1) ?? ''
-  return TEXT_FILE_NAMES.has(basename) ||
-    /^(dockerfile|makefile|gemfile|rakefile|fastfile|appfile|license|readme|\.gitignore|\.gitattributes|\.editorconfig|\.env)(\.|$)/.test(basename)
-}
-
-function hasTextMime(mime: string, extension: string): boolean {
-  return mime.startsWith('text/') ||
-    (extension === '.tsx' && mime === 'application/x-tiled-tsx') ||
-    (extension === '.code-workspace' && mime === 'application/x-code-workspace') ||
-    /^application\/(json|.*\+json|xml|.*\+xml|javascript|x-javascript|typescript|yaml|x-yaml|toml|sql|node)$/.test(mime) ||
-    /^application\/x-(shellscript|fishscript|perl|awk|csh|powershell|bat|sql|sh|httpd-php|tcl|tex|latex|texinfo|nuscript|cue|gdscript|godot-shader|godot-project)$/.test(mime)
-}
-
 export function filePreviewKind(
   file: { readonly name: string; readonly mimeType?: string },
   options?: { readonly richDocuments?: boolean },
@@ -71,26 +35,20 @@ export function filePreviewKind(
   const extension = name.slice(name.lastIndexOf('.'))
   const generic = !mime || GENERIC_MIME_TYPES.has(mime) || mime === 'text/plain'
   const richDocuments = options?.richDocuments !== false
-  const office = richDocuments ? officePreviewKind(file) : null
-  if (office) return office
+  const office = officePreviewKind(file)
+  if (office) {
+    if (richDocuments) return office
+    return office === 'ipynb' || mime.startsWith('text/') ? 'text' : 'unsupported'
+  }
   const binary = binaryPreviewKind(file)
   if (binary) return binary
   if (mime === 'application/pdf') return 'pdf'
-  if (
-    (/^\.(jsonl|ndjson|json5|srt|smi|sami|coffee|litcoffee)$/.test(extension) &&
-      (generic || mime.startsWith('text/'))) ||
-    /^application\/((x-)?(ndjson|jsonl|jsonlines|json5|subrip|sami|coffeescript)|vnd\.coffeescript)$/.test(mime)
-  ) return 'text'
   if (mime === 'text/html') return 'html'
   if (mime === 'text/markdown' || mime === 'text/x-markdown') return 'markdown'
   if (richDocuments && mime === 'text/vnd.mermaid') return 'mermaid'
-  if (richDocuments && mime.startsWith('font/')) return 'font'
-  if (
-    richDocuments &&
-    extension === '.otf' &&
-    mime === 'application/vnd.oasis.opendocument.formula-template'
-  )
-    return 'font'
+  if (mime.startsWith('font/')) return richDocuments ? 'font' : 'unsupported'
+  if (extension === '.otf' && mime === 'application/vnd.oasis.opendocument.formula-template')
+    return richDocuments ? 'font' : 'unsupported'
   if (mime.startsWith('image/')) return 'image'
   if (mime.startsWith('video/') && !generic) return 'video'
   if (mime.startsWith('audio/')) return 'audio'
@@ -100,15 +58,13 @@ export function filePreviewKind(
     if (/^\.html?$/.test(extension)) return 'html'
     if (/^\.(md|markdown|mdown|mkd|mdx)$/.test(extension)) return 'markdown'
     if (richDocuments && /^\.(mmd|mermaid)$/.test(extension)) return 'mermaid'
-    if (richDocuments && isWorkspaceFontPreviewPath(name)) return 'font'
-    if (richDocuments && extension === '.rtf') return 'text'
+    if (isWorkspaceFontPreviewPath(name)) return richDocuments ? 'font' : 'unsupported'
     const media = mediaMimeTypeFromExtension(extension)
     if (media?.startsWith('image/')) return 'image'
     if (media?.startsWith('video/')) return 'video'
     if (audioMimeTypeFromExtension(extension) !== null) return 'audio'
-    if (hasTextName(name, extension)) return 'text'
   }
-  return hasTextMime(mime, extension) ? 'text' : 'unsupported'
+  return 'text'
 }
 
 const BINARY_MIME_TYPES = new Map([
@@ -186,19 +142,30 @@ function officePreviewKind(file: {
   return null
 }
 
+export class FilePreviewDecodeError extends Error {
+  constructor(readonly code: 'text-binary' | 'text-not-utf8') {
+    super(
+      code === 'text-binary'
+        ? 'This file contains binary data and cannot be shown as text.'
+        : 'This file is not UTF-8 text. Open it in another app to view its contents.',
+    )
+    this.name = 'FilePreviewDecodeError'
+  }
+}
+
 export function decodeFilePreviewText(bytes: Uint8Array, truncated = false) {
   const bounded = bytes.subarray(0, FILE_TEXT_PREVIEW_MAX_BYTES)
-  if (bounded.some((byte) => byte === 0))
-    throw new Error('This file contains binary data and cannot be shown as text.')
-  const decoder = new TextDecoder('utf-8', { fatal: true })
+  const isTruncated = truncated || bytes.length > bounded.length
+  const encoding = textEncodingOf(bounded)
+  if (encoding === 'binary') throw new FilePreviewDecodeError('text-binary')
+  let text: string
   try {
-    return {
-      text: decoder.decode(bounded, { stream: truncated || bytes.length > bounded.length }),
-      truncated: truncated || bytes.length > bounded.length,
-    }
+    text = new TextDecoder(encoding, { fatal: true }).decode(bounded, { stream: isTruncated })
   } catch {
-    throw new Error('This file is not UTF-8 text. Open it in another app to view its contents.')
+    throw new FilePreviewDecodeError(encoding === 'utf-8' ? 'text-not-utf8' : 'text-binary')
   }
+  if (text.includes('\0')) throw new FilePreviewDecodeError('text-binary')
+  return { text, truncated: isTruncated }
 }
 
 const WORKSPACE_BROWSER_PREVIEW_EXTENSIONS = ['.htm', '.html', '.pdf'] as const
