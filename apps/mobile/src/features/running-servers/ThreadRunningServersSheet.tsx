@@ -239,6 +239,7 @@ function RunningServerList({ target, store, rows, isEmpty, otherCount, isShowing
   onEditUrls?: () => void;
 }) {
   const { environmentId } = target;
+  const gt = useGT();
   const mayStop = useListened(solus.connections.changes, () => solus.connections.may(environmentId, "host.admin"));
   const groups = groupRunningServers(rows, target.threadId);
   const [expanded, setExpanded] = useState(false);
@@ -281,7 +282,7 @@ function RunningServerList({ target, store, rows, isEmpty, otherCount, isShowing
         <Button label={expanded ? "Show less" : `Show ${groups.length - shownByDefault} more`} onPress={() => setExpanded(!expanded)} />
       ) : null}
       {otherCount ? (
-        <Button label={isShowingOther ? "Session folders" : `${otherCount} in other checkouts`} onPress={() => {
+        <Button label={isShowingOther ? gt("Back to this session") : gt("{count} in other checkouts", { count: otherCount })} onPress={() => {
           onToggleOther();
           setExpanded(false);
         }} />
