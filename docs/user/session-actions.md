@@ -4,6 +4,8 @@ On desktop and web, press `Cmd+K` or `Ctrl+K` while a conversation has focus. Th
 
 Use **Snooze session** to choose a preset or set a date and time. You can also search for a preset, such as **Snooze tomorrow**. Use **Wake session now** to end a snooze. **Complete session** marks the session as completed. Use **Reopen session** to make it active again. **Archive session** removes it from your list. Open an archived conversation from session search and use **Restore session** to return it to your list. Pin and archive actions apply to your own list.
 
+When you complete or archive a session, Solus stops background commands your agent left running, such as a development server. If the agent is still working, cleanup waits until it finishes. Automatic completion also stops these commands. Snoozing keeps them running. If you reopen or restore the session, ask the agent to restart any servers you need.
+
 When a snooze expires, the blue alarm shows **Woke**. Open its menu and choose **Dismiss reminder** to clear the reminder without opening the session. Choose a snooze time to set a new reminder. On mobile, tap **Woke** or choose **Dismiss reminder** in the session menu.
 
 On mobile, use the session list menu for pin, snooze, wake, settle, un-settle, and archive. An open completed session also shows **Reopen** in the pill above the composer. Use the Archive screen to restore an archived session.

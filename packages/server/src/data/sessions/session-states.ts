@@ -37,7 +37,7 @@ const viewRowSchema = z.object({
   read_revision: z.number(),
 })
 
-type ChangeListener = (sessionId: string, state: SessionState) => void
+type ChangeListener = (sessionId: string, state: SessionState, justSettled?: boolean) => void
 const listeners = new Set<ChangeListener>()
 
 export function onSessionStateChanged(listener: ChangeListener): () => void {
@@ -53,7 +53,7 @@ export interface SessionViewChange {
   view: SessionView
 }
 
-type ViewListener = (change: SessionViewChange) => void
+type ViewListener = (change: SessionViewChange, action?: WorkspaceSessionListAction['action']) => void
 const viewListeners = new Set<ViewListener>()
 
 export function onSessionViewChanged(listener: ViewListener): () => void {
@@ -104,7 +104,9 @@ export class SessionShelf {
     const state = row && stateFromColumns(row)
     if (!state) return null
     await stopSessionPullRequestWatches(this.sessionId)
-    for (const listener of listeners) listener(this.sessionId, state)
+    await afterDatabaseCommit(async () => {
+      for (const listener of listeners) listener(this.sessionId, state, true)
+    })
     return state
   }
 
@@ -276,7 +278,7 @@ export async function changeSessionViews(
   }))
   await afterDatabaseCommit(async () => {
     for (const change of results) {
-      if (changedIds.has(change.sessionId)) for (const listener of viewListeners) listener(change)
+      if (changedIds.has(change.sessionId)) for (const listener of viewListeners) listener(change, input.action)
     }
   })
   return results
@@ -348,7 +350,10 @@ export class SessionViewer {
     }
     if (changed) {
       const change: SessionViewChange = { sessionId: this.sessionId, personKey: this.personKey, organizationId, view: await this.view() }
-      for (const listener of viewListeners) listener(change)
+      const action = insert?.settled_at != null ? 'complete' : insert?.archived_at != null ? 'archive' : undefined
+      await afterDatabaseCommit(async () => {
+        for (const listener of viewListeners) listener(change, action)
+      })
     }
     return changed
   }

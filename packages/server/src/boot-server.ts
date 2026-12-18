@@ -229,6 +229,7 @@ import { SshDeviceHost, sshDeviceTarget } from './devices/ssh-device-host'
 import { SshClient } from './platform/ssh'
 import { registerDeviceHandlers } from './transport/handlers/device-handlers'
 import type { SessionRuntime } from './execution/session-runtime'
+import { watchSessionCommandCleanup } from './execution/sessions/session-command-cleanup'
 import { setAgentToolEndpointUrl } from './execution/agents/tools/agent-tool-endpoint'
 import { installAppAccessChecks } from './admission/app-sign-in'
 import { LOCAL_POLICY_ORGANIZATION_ID } from '@solus/contracts/policy'
@@ -786,6 +787,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }),
     onTaskSourcesChanged((sourceKeys) => { void events.broadcast('issues.sourcesChanged', { sourceKeys }) }),
     stopTaskSourcePolling,
+    watchSessionCommandCleanup(opts.sessionRuntime),
     onSessionStateChanged((sessionId, state) => events.broadcast('session.stateChanged', { sessionId, state })),
     publishSessionReadStates(events, personConnections),
     onPullRequestWatchesChanged((sessionId) => {
@@ -810,6 +812,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   ]
   const isBusyForPullRequestSettlement = (sessionId: string) =>
     opts.sessionRuntime.statuses.isSessionBusy(sessionId)
+    || opts.sessionRuntime.statuses.liveSessionStatus(sessionId) === 'background'
     || opts.sessionRuntime.scheduler.requestQueue.hasPromptMatching(sessionId, isPullRequestMergeWake)
   const prSync = new PrSync({
     publish: (change) => events.broadcast('pr.changed', change),

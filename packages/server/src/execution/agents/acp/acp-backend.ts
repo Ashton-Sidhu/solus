@@ -223,6 +223,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     handle.releaseTools = tools?.release
     const live = await this.connectionFor(handle, request, tools, sessionState)
     const threadId = live.threadId!
+    if (sessionState && !live.owner) live.owner = { sessionId: sessionState.sessionId, personKey: sessionState.personKey }
     if (handle.abortController.signal.aborted) return this.endStopped(handle, live, threadId)
 
     this.promoteToActive(handle, threadId)
@@ -466,6 +467,15 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       releasedCommands: new Set(),
     }
     return turn
+  }
+
+  // ACP owns its terminals in a dedicated process and has no per-command stop.
+  releaseIdleCommands(sessionId: string, personKey: string | null): void {
+    for (const live of this.live.values()) {
+      if (live.owner?.sessionId !== sessionId || (personKey !== null && live.owner.personKey !== personKey)) continue
+      if (live.turn || live.agentWork.isWaiting || live.daemons.size || live.terminals?.hasOtherWork) continue
+      if (live.commands.hasDetached || live.terminals?.hasCommands) this.closeLive(live)
+    }
   }
 
   hasBackgroundTasks(threadId: string): boolean {

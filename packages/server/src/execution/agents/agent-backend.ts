@@ -38,6 +38,7 @@ export interface PermissionResponder {
 }
 
 export interface RunHandle {
+  personKey?: string
   agentSessionId: string | null
   sessionId?: string
   persistence: 'session' | 'ephemeral'
@@ -92,6 +93,7 @@ export interface AgentBackend extends EventEmitter {
   keepHostEvent?(sessionId: string, event: NormalizedEvent): void
   setBackgroundCommandWaiting?(sessionId: string, taskId: string, waiting: boolean): string | null
   backgroundCommandsForWait?(sessionId: string): Array<{ id: string; command: string }> | undefined
+  releaseIdleCommands?(sessionId: string, personKey: string | null): void
   stopBackgroundTask?(sessionId: string, taskId: string): Promise<boolean | 'missing'>
   stopNativeSubagent?(sessionId: string, toolId: string): Promise<boolean>
   hasBackgroundTasks?(sessionId: string): boolean

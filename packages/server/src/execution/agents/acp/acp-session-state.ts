@@ -55,6 +55,7 @@ export interface ActiveTurn {
 }
 
 export interface LiveSession {
+  owner?: { sessionId: string; personKey?: string }
   key: string
   workspaceKey?: string
   place?: string
