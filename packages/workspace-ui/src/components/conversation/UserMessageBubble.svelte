@@ -420,7 +420,7 @@
     </div>
   {/if}
 
-  {#if text}
+  {#if text || (sender?.kind === "agent" && sender.forwarded)}
     <div class="flex w-full items-center justify-end gap-2">
       <div
         data-slot="user-message"

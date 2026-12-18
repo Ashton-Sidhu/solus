@@ -14,6 +14,7 @@ import { sessionSettings } from './session-settings'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { responseForkStart } from './session-forks'
 import { type CreateSessionOrder, type ModelChoice } from '../orchestration/session-orchestrator'
+import { agentPromptOptions } from './agent-text'
 import type { AgentId, GitCheckout, IpcContext, PromptOptions, PromptDelivery, PromptSender, PromptDispatchResult, SessionRunInput, SessionStarter, SessionStarterFromHost, ReasoningEffort } from '@solus/contracts/types'
 import { defaultContextWindowFor } from '@solus/contracts/types'
 import { HOST_ACTOR, insightsAccountOf, ownerKeyOf, type Actor } from '../../admission/actor'
@@ -54,12 +55,7 @@ function repositoryRunOf(ctx: IpcContext, deviceId: string | undefined): Pick<Se
 }
 
 function buildCreatedSessionPromptOptions(request: CreateSessionRequest): PromptOptions {
-  const options: PromptOptions = {
-    prompt: request.prompt,
-    promptSource: 'agent',
-    displayPrompt: request.prompt,
-  }
-  if (request.sender) options.sender = request.sender
+  const options = agentPromptOptions(request.prompt, request.sender)
   if (request.imageAttachmentRefs?.length) options.imageAttachmentRefs = request.imageAttachmentRefs
   return options
 }
@@ -294,7 +290,7 @@ export class PromptDispatch {
         solusToolbox.config,
       ),
       automaticDelivery: delivery === 'auto',
-      options: { prompt, displayPrompt: prompt, delivery: delivery === 'auto' ? 'queue' : delivery, promptSource: 'agent', ...promptOrigin },
+      options: { ...agentPromptOptions(prompt, promptOrigin.sender), delivery: delivery === 'auto' ? 'queue' : delivery, ...promptOrigin },
     })
     return { disposition: lifecycle.disposition, queueId: lifecycle.queueId, rateLimitHold: lifecycle.rateLimitHold }
   }

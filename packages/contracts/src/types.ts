@@ -13,7 +13,7 @@ import type { IssueSnapshot, SessionIssueLink } from './task-types'
 import type { PrReviewTarget, PullRequest } from './providers'
 import type { BrowserRecordingRef, BrowserSnapshotRef } from './browser-types'
 import type { DeviceRunProfile } from './device-types'
-import type { Attribution, User } from './user'
+import type { Attribution, ForwardedMessage, User } from './user'
 import type { Activity } from './activity'
 import type { ResourceRole, ShareSummary } from './sharing'
 import type { SessionState, SessionView } from './session-state'
@@ -360,6 +360,7 @@ export interface ModelConfig {
 }
 
 export interface HeadlessSessionRequest {
+  forwarded?: ForwardedMessage
   sessionId?: string
   permissionMode?: PermissionMode
   prompt: string
@@ -385,6 +386,7 @@ export interface HeadlessExchange {
 }
 
 export interface HeadlessPromptRequest {
+  forwarded?: ForwardedMessage
   sessionId: string
   prompt: string
   delivery: PromptDelivery | 'auto'

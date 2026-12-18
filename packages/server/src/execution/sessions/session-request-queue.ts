@@ -31,6 +31,14 @@ export interface QueuedRequest {
   hasEditedModel?: boolean
 }
 
+function assertEditable(options: PromptOptions, edit: Extract<SessionQueueMutation, { kind: 'edit' }>): void {
+  if (options.suggestedBy) throw new Error('A suggestion cannot be edited in the queue. Remove it instead.')
+  if (options.sender?.kind !== 'agent' || !options.sender.forwarded) return
+  if (edit.text !== options.displayPrompt || edit.attachmentContext !== undefined || edit.attachments || edit.images || edit.imageRefs) {
+    throw new Error('A forwarded message cannot be rewritten. Remove it and send a new message instead.')
+  }
+}
+
 function editedPromptOptions(
   previous: PromptOptions,
   edit: Extract<SessionQueueMutation, { kind: 'edit' }>,
@@ -101,7 +109,7 @@ export class SessionRequestQueue {
 
   edit(entry: QueuedRequest, mutation: Extract<SessionQueueMutation, { kind: 'edit' }>, reports?: { reportExchangeIds?: string[]; exchangeIds?: string[] }, defaultModel?: string): void {
     const options = entry.run.options
-    if (options.suggestedBy) throw new Error('A suggestion cannot be edited in the queue. Remove it instead.')
+    assertEditable(options, mutation)
     const text = turnTextOf(options)
     const isSameText = mutation.text === (options.displayPrompt ?? options.prompt) && mutation.attachmentContext === undefined
     if (!isSameText && !text) throw new Error('This queued prompt cannot be edited here. Remove it and send it again.')

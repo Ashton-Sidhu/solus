@@ -1406,6 +1406,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     cliSetups: atlassianCliSetups,
   })
   setSessionController({
+    currentMessage: (sessionId) => {
+      const message = opts.sessionRuntime.turnLog.get(sessionId)?.findLast((event) => event.type === 'user_message')
+      const id = message && opts.sessionRuntime.eventCursor(message)
+      return message && id ? { message, id } : undefined
+    },
     fork: {
       runtime: opts.sessionRuntime,
       readsFor: (principal) => sessionReadsFor(server, { clientId: 'agent-tool', principal }),

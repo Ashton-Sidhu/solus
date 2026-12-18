@@ -28,6 +28,7 @@ import type { SessionForkHost } from './session-fork-tool'
 import type { ProviderUsageReaders } from '../../sessions/provider-usage'
 import type { ListedRemoteHost, ReachRequest, RemoteHost, RemoteHosts } from '../../orchestration/remote-hosts'
 import { agentTargetFromMetadata } from '../agent-targets'
+import { FORWARD_MESSAGE_FIELD, forwardSource, type ForwardSource } from './forward-message'
 import { checkAttachments } from '../../orchestration/prompt-attachments'
 import { findRemoteSession, type OrganizationApi, type RemoteSession } from '../../orchestration/remote-session-read'
 import type { AwaitedTasksResult } from '../../sessions/background-work'
@@ -74,6 +75,7 @@ export function setRemoteHosts(hosts: RemoteHosts | null): void {
 }
 
 export interface SessionController {
+  currentMessage?(sessionId: string): { message: Extract<NormalizedEvent, { type: 'user_message' }>; id: string } | undefined
   refreshAgentTargets?(): Promise<{ name: string; path: string }[]>
   listAgentTargets?(): Promise<AgentTarget[]>
   permissionModeFor?(sessionId: string): PermissionMode | undefined
@@ -197,7 +199,8 @@ const searchSessionsFields = {
 
 const sendSessionFields = {
   session_id: z.string().describe('The target session id. Cannot be your own session.'),
-  message: z.string().describe('The message to send into the target session. Empty with release_rate_limit only releases the hold.'),
+  forward_message: FORWARD_MESSAGE_FIELD,
+  message: z.string().default('').describe('Your message, or optional assignment when forwarding. Empty with release_rate_limit alone releases the hold.'),
   attachments: ATTACHMENTS_FIELD,
   delivery: z
     .enum(['queue', 'steer', 'auto', 'restart'])
@@ -591,8 +594,8 @@ async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionField
   const sender = senderOf(deps)
   if (!sender) return { ok: false, text: 'solus_session_send is unavailable before the calling session is initialized.' }
   if (sessionId === callerSessionId) return { ok: false, text: 'Cannot message your own session.' }
-  const message = args.message
-  if (!message.trim() && !args.release_rate_limit) return { ok: false, text: 'solus_session_send requires a non-empty message.' }
+  const source = args.forward_message ? await forwardSource(sessionController, callerSessionId, args.forward_message) : undefined
+  if (!source && !args.message.trim() && !args.release_rate_limit) return { ok: false, text: 'solus_session_send requires a non-empty message.' }
   const reportsBack = !!callerSessionId
   const waitMs = args.wait_seconds * 1000
   const order = sendOrderFor(args, reportsBack)
@@ -601,8 +604,8 @@ async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionField
   const model = await checkedSend(args, recipient)
   if ('error' in model) return { ok: false, text: model.error }
   order.model = model.choice
-  if (!message.trim()) return releaseOnly(sessionOrchestration, sender, recipient, deps)
-  const attachError = await attachTo(order, args.attachments, deps)
+  if (!source && !args.message.trim()) return releaseOnly(sessionOrchestration, sender, recipient, deps)
+  const attachError = await attachTo(order, args.attachments, deps, source)
   if (attachError) return { ok: false, text: attachError }
   const sent = await sessionOrchestration.send(sender, recipient.sessionId, order, recipient.host)
   const dispatch = DISPATCH_VERBS[sent.disposition]
@@ -618,9 +621,9 @@ async function checkedSend(args: z.infer<z.ZodObject<typeof sendSessionFields>>,
   return refused ? { error: refused } : modelChoiceFor(args, recipient)
 }
 
-function sendCommands(args: Pick<z.infer<z.ZodObject<typeof sendSessionFields>>, 'message' | 'delivery' | 'release_rate_limit'>): ToolCommand[] {
+function sendCommands(args: Pick<z.infer<z.ZodObject<typeof sendSessionFields>>, 'message' | 'forward_message' | 'delivery' | 'release_rate_limit'>): ToolCommand[] {
   const commands: ToolCommand[] = []
-  if (args.message.trim()) commands.push('promptHeadlessSession')
+  if (args.forward_message || args.message.trim()) commands.push('promptHeadlessSession')
   if (args.delivery === 'restart') commands.push('stopSession')
   if (args.release_rate_limit) commands.push('rateLimitDecision')
   return commands
@@ -730,11 +733,18 @@ function recipientLink(recipient: SendRecipient, provider: AgentId): string {
   return `${sessionLink({ provider, sessionId: recipient.sessionId, slug: null, cwd: '', serverId: host.hostId })} on ${host.label}`
 }
 
-export async function attachTo(order: { attachments?: string[] }, paths: string[] | undefined, deps: SessionToolDeps): Promise<string | null> {
-  if (!paths?.length) return null
-  const checked = await checkAttachments(paths, deps.ctx?.cwd ?? resolveHomePath('~'))
+export async function attachTo(order: SpawnOrder | SendOrder, paths: string[] | undefined, deps: SessionToolDeps, source?: ForwardSource): Promise<string | null> {
+  if (source) {
+    order.forwarded = { ...source.origin, assignment: order.prompt.trim() || undefined }
+    order.prompt = source.text
+  }
+  const files = [...(source?.paths ?? []), ...(paths ?? [])]
+  const images = source?.images ?? []
+  if (!files.length && !images.length) return null
+  if (files.length + images.length > MAX_SESSION_TOOL_ATTACHMENTS) return 'Too many attachments to forward in one message.'
+  const checked = await checkAttachments(files, deps.ctx?.cwd ?? resolveHomePath('~'))
   if ('error' in checked) return checked.error
-  order.attachments = checked
+  order.attachments = [...checked.map((path) => ({ path })), ...images]
   return null
 }
 

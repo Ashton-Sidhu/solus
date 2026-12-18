@@ -26,6 +26,7 @@ import { activityLeases } from '../../execution/activity-leases'
 import { queuedComposerSchema } from '@solus/contracts/session-queue'
 import { AGENT_IDS, PERMISSION_MODES, reasoningEffortSchema, type AgentId, type AgentMetadata, type HeadlessPromptRequest, type HeadlessPromptResult, type IpcContext, type PromptDispatchResult, type PromptOptions } from '@solus/contracts/types'
 import type { ExchangeUpdate } from '@solus/contracts/session-exchange'
+import { forwardedMessageSchema } from '@solus/contracts/user'
 import { senderSessionOf } from '../../execution/orchestration/exchange'
 import type { SessionExchanges } from '../../execution/orchestration/session-exchanges'
 import { planIsolatedWorkspace } from '../../execution/sessions/isolated-workspace'
@@ -76,15 +77,16 @@ const claudeAutoModeTargetSchema = z.object({
 
 const headlessPromptSchema = z.object({
   sessionId: z.string().min(1).max(200),
-  prompt: z.string().min(1),
+  prompt: z.string(),
   delivery: z.enum(['queue', 'steer', 'auto']),
   promptId: z.string().min(1).max(200),
+  forwarded: forwardedMessageSchema.optional(),
   imageAttachmentRefs: imageRefsSchema,
   sender: z.string().min(1).max(300).optional(),
   permissionMode: z.enum(PERMISSION_MODES).optional(),
   model: z.object({ provider: z.enum(AGENT_IDS), modelId: z.string().min(1).max(200), reasoningEffort: reasoningEffortSchema }).strict().optional(),
   releaseRateLimit: z.boolean().optional(),
-}).strict()
+}).strict().refine((request) => request.prompt.length > 0 || !!(request.sender && request.forwarded && request.imageAttachmentRefs?.length), 'A message or forwarded image is required.')
 
 const sessionRequestAnswerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('permission'), optionId: z.string().min(1), updatedPlan: z.string().optional(), feedback: permissionFeedbackSchema }).strict(),
@@ -461,16 +463,19 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
       : null
     if (isolated && 'error' in isolated) throw new Error(isolated.error)
     request.imageAttachmentRefs = imageRefsSchema.parse(request.imageAttachmentRefs)
+    request.forwarded = forwardedMessageSchema.optional().parse(request.forwarded)
     request.sessionId ??= randomUUID()
     request.organizationId = z.string().min(1).max(256).optional().parse(request.organizationId)
     request.title = z.string().trim().min(1).max(ORCHESTRATION_LIMITS.title).optional().catch(undefined).parse(request.title)
     await claimSession(request.sessionId, handlerCtx, request.cwd)
-    const { project, exchange: sent, isolation: _planned, ...order } = { ...request, ...isolated }
+    const { project, exchange: sent, isolation: _planned, forwarded, ...order } = { ...request, ...isolated }
     const projectId = await receiveSessionProject(project, handlerCtx)
     const executionPreferences = actingPreferences(request.organizationId)
     const message = headlessExchangeSchema.parse(sent)
     const create = (exchangeIds?: string[]) => sessionRuntime.dispatch.createSession({
-      ...order, projectId, executionPreferences, sourceSessionId: undefined, delegation: undefined, exchangeIds, place: placeUnderSender(message),
+      ...order, projectId, executionPreferences,
+      sender: forwarded && request.startedBy ? { kind: 'agent', sessionId: request.startedBy.sessionId, hostId: handlerCtx.actingHostId, forwarded } : undefined,
+      sourceSessionId: undefined, delegation: undefined, exchangeIds, place: placeUnderSender(message),
     }, handlerCtx.actor)
     if (!message) return create()
     const { received } = deps.exchanges
@@ -549,6 +554,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const origin: NonNullable<Parameters<SessionRuntime['dispatch']['promptSession']>[3]> = { actor: handlerCtx.actor, clientPromptId: request.promptId }
     const hostId = handlerCtx.actingHostId ?? handlerCtx.deviceId
     const sessionId = request.sender && senderSessionOf(request.sender)
+    if (sessionId && request.forwarded) origin.sender = { kind: 'agent', sessionId, hostId: handlerCtx.actingHostId, forwarded: request.forwarded }
     if (hostId && sessionId) origin.linkedSender = { hostId, sessionId }
     if (request.imageAttachmentRefs?.length) origin.imageAttachmentRefs = request.imageAttachmentRefs
     if (request.permissionMode) origin.permissionMode = request.permissionMode

@@ -40,6 +40,7 @@ export class RemoteSessionHost implements SessionHost {
     const request: HeadlessSessionRequest = {
       sessionId: start.sessionId,
       prompt: order.prompt,
+      forwarded: order.forwarded,
       provider: order.provider,
       modelId: order.modelId,
       reasoningEffort: order.reasoningEffort,
@@ -76,6 +77,7 @@ export class RemoteSessionHost implements SessionHost {
         delivery: message.delivery,
         promptId: exchangeId,
         sender: exchange.senderSessionId,
+        forwarded: message.forwarded,
         ...await attachToPrompt(message.prompt, message.attachments, uploadTo(host), exchangeId),
       }
       if (message.permissionMode) request.permissionMode = message.permissionMode
