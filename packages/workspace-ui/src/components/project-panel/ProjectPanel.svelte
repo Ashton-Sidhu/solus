@@ -521,9 +521,10 @@
       {/key}
     {/if}
     {#if visibleServerRows?.length && serverRows}
-      {#key isShowingOtherServers}
+      {#key JSON.stringify([serverHostId, panelSession?.id, isShowingOtherServers])}
         <RunningServers
           hostId={serverHostId}
+          currentSessionId={panelSession?.id}
           rows={visibleServerRows}
           otherCheckoutCount={serverRows.otherRows.length}
           isShowingOther={isShowingOtherServers}
