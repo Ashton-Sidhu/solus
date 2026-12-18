@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { RESIZE_IMAGE_ATTACHMENTS_KEY } from "@solus/client-core/image-attachments";
+  import { resizeImagesEnabled } from "../input/lib/prepare-image";
   import { settingVisible } from "@solus/client-core/settings-search";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { chatSettings as settingItems } from "./lib/settings-search-data";
@@ -9,6 +11,7 @@
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   let { searchQuery = "" }: { searchQuery?: string } = $props();
+  let resizeImages = $state(resizeImagesEnabled());
   const theme = getSettingsContext();
   const responseStreamingModes = [
     { value: "buffered", label: "Buffered" },
@@ -22,7 +25,37 @@
   const isVisible = (id: string) => settingVisible(searchQuery, settingItems, id);
 </script>
 
+<svelte:window onstorage={(event) => {
+  if (event.key === RESIZE_IMAGE_ATTACHMENTS_KEY || event.key === null) resizeImages = resizeImagesEnabled();
+}} />
+
 <SettingsSection {...settingsDefinitions["chat.section-conversation"]} visible={settingItems.some((item) => isVisible(item.id))}>
+  <SettingsRow {...settingsDefinitions["chat.resize-images"]} visible={isVisible("resize-images")}>
+    {#snippet control()}
+      <Switch
+        checked={resizeImages}
+        onCheckedChange={(next) => {
+          localStorage.setItem(RESIZE_IMAGE_ATTACHMENTS_KEY, String(next));
+          resizeImages = next;
+        }}
+        size="default"
+        aria-label={settingsDefinitions["chat.resize-images"].label}
+      />
+    {/snippet}
+  </SettingsRow>
+  <SettingsRow
+    {...settingsDefinitions["chat.open-at-last-message"]}
+    visible={isVisible("open-at-last-message")}
+  >
+    {#snippet control()}
+      <Switch
+        checked={theme.openAtLastMessage}
+        onCheckedChange={(next) => theme.setPersonal("openAtLastMessage", next)}
+        size="default"
+        aria-label={settingsDefinitions["chat.open-at-last-message"].label}
+      />
+    {/snippet}
+  </SettingsRow>
   <SettingsRow
     {...settingsDefinitions["chat.response-streaming"]}
     visible={isVisible("response-streaming")}

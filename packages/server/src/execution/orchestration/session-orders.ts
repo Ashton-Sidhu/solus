@@ -1,4 +1,6 @@
 
+import type { ForwardedMessage } from '@solus/contracts/user'
+import type { PromptAttachment } from './prompt-attachments'
 import type { Activity, ActivityKind, ActivitySubject } from '@solus/contracts/activity'
 import type { ExchangeOutcome, OrchestrationItem, PlanDecision } from '@solus/contracts/session-exchange'
 import type { Project } from '@solus/contracts/projects'
@@ -29,6 +31,7 @@ export interface SettledRun extends RunExchanges {
 }
 
 export interface CreateSessionOrder {
+  forwarded?: ForwardedMessage
   sessionId?: string
   sourceSessionId?: string
   permissionMode?: PermissionMode
@@ -48,14 +51,15 @@ export interface CreateSessionOrder {
   imageAttachmentRefs?: PromptImageRef[]
 }
 
-export type SpawnOrder = Omit<CreateSessionOrder, 'exchangeIds' | 'delegation' | 'place' | 'imageAttachmentRefs'> & { attachments?: string[]; independent?: boolean; isolation?: 'worktree' }
+export type SpawnOrder = Omit<CreateSessionOrder, 'exchangeIds' | 'delegation' | 'place' | 'imageAttachmentRefs'> & { attachments?: PromptAttachment[]; independent?: boolean; isolation?: 'worktree' }
 
 export interface SendOrder {
+  forwarded?: ForwardedMessage
   prompt: string
-  delivery: PromptDelivery
+  delivery: PromptDelivery | 'auto'
   notify: boolean
   permissionMode?: PermissionMode
-  attachments?: string[]
+  attachments?: PromptAttachment[]
   waitMs?: number
   requestId?: string
   releaseRateLimit?: boolean
@@ -81,6 +85,7 @@ export interface PromptDisposition {
 }
 
 export interface PromptOrder {
+  forwarded?: ForwardedMessage
   senderSessionId?: string
   reportExchangeIds?: string[]
   exchangeIds?: string[]
@@ -96,7 +101,7 @@ export interface OrchestratedRuntime {
   sessionMeta(sessionId: string): SessionMeta | null
   recordedSessionMeta?(sessionId: string): Promise<SessionMeta | null>
   createSession(order: CreateSessionOrder): Promise<{ sessionId: string }>
-  promptSession(sessionId: string, prompt: string, delivery: PromptDelivery, order: PromptOrder): Promise<PromptDisposition>
+  promptSession(sessionId: string, prompt: string, delivery: PromptDelivery | 'auto', order: PromptOrder): Promise<PromptDisposition>
   releaseRateLimit(sessionId: string, senderSessionId: string | undefined): boolean
   stopSession(id: string, senderSessionId?: string): boolean
   respondToPermission(askingSessionId: string, questionId: string, optionId: string, updatedPlan?: string): boolean

@@ -7,3 +7,16 @@ export function isModelPickerAgentVisible(provider: AgentId, isDevelopment: bool
 export function automationAgents(agents: AgentMetadata[]): AgentMetadata[] {
   return agents.filter((agent) => SESSION_AGENT_IDS.some((id) => id === agent.id))
 }
+
+function runnableAutomationAgents(agents: AgentMetadata[]): AgentMetadata[] {
+  return automationAgents(agents).filter((agent) => agent.available !== false)
+}
+
+export function runnableAutomationAgent(
+  agents: AgentMetadata[],
+  preferred: AgentId | undefined,
+): AgentId {
+  const runnable = runnableAutomationAgents(agents)
+  if (preferred && runnable.some((agent) => agent.id === preferred)) return preferred
+  return runnable[0]?.id ?? preferred ?? 'claude-code'
+}

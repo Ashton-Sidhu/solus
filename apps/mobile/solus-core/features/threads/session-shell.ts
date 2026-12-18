@@ -7,10 +7,12 @@ import type {
   SessionShellChange,
   SessionShellChanges,
   SessionShellCursor,
+  SessionShellOpenRequest,
   SessionShellOpenResult,
   SessionShellRow,
   SessionShellSnapshot,
 } from '@solus/contracts/session-shell'
+import { settleFor } from '@solus/contracts/session-state'
 import type { PinnedSession, FolderEntry, SessionRecord } from '@solus/contracts/types'
 import { Listeners } from '../../lib/listeners'
 import { folderRows, threadKey, type HostThreads, type SolusThreadShell } from './thread-directory'
@@ -42,9 +44,22 @@ interface SavedSessionShell {
   scope: string
   hostLabel: string
   snapshot: SessionShellSnapshot
+  completedDays?: number
 }
 
 const SAVE_DELAY_MS = 500
+const DAY_MS = 86_400_000
+
+function isBeforeCompletedWindow({ record, pinnedAt }: SessionShellRow, settledAfter: number): boolean {
+  const { settledAt } = settleFor(record.state, record.view)
+  return settledAt !== null && settledAt < settledAfter &&
+    record.view?.snoozedUntil == null && pinnedAt === null && record.grantedAt == null
+}
+
+export function withinCompletedWindow(snapshot: SessionShellSnapshot, settledAfter: number): SessionShellSnapshot {
+  if (!snapshot.rows.some(row => isBeforeCompletedWindow(row, settledAfter))) return snapshot
+  return { ...snapshot, rows: snapshot.rows.filter(row => !isBeforeCompletedWindow(row, settledAfter)) }
+}
 
 export function readsSessionShell(facts: Pick<HostFacts, 'value' | 'when'>): boolean | Promise<boolean> {
   const capabilities = facts.value('capabilities')
@@ -195,6 +210,8 @@ function sameOptionalView(a: SessionRecord['view'], b: SessionRecord['view']): b
   if (!a || !b) return false
   return a.archivedAt === b.archivedAt && a.settledAt === b.settledAt && a.snoozedUntil === b.snoozedUntil &&
     a.snoozeNote === b.snoozeNote && a.viewedAt === b.viewedAt &&
+    a.readState?.revision === b.readState?.revision && a.readState?.unread === b.readState?.unread &&
+    a.readState?.turnId === b.readState?.turnId &&
     a.pinOrderKey === b.pinOrderKey && a.activeOrderKey === b.activeOrderKey
 }
 
@@ -247,6 +264,7 @@ const savedEnvelopeSchema = z.object({
   version: z.literal(2),
   scope: z.string(),
   hostLabel: z.string(),
+  completedDays: z.number().optional(),
   snapshot: z.object({
     cursor: z.object({ epoch: z.string(), scopeKey: z.string(), sequence: z.number() }),
     rows: z.custom<SessionShellRow[]>((value) => Array.isArray(value) && (value.length === 0 || (savedRowSchema.safeParse(value[0]).success && savedRowSchema.safeParse(value[value.length - 1]).success))),
@@ -342,6 +360,7 @@ interface HostShell {
   hasDurableChange: boolean
   saveTimer: ReturnType<typeof setTimeout> | undefined
   restore: Promise<SavedSessionShell | null> | null
+  completedDays: number | null
 }
 
 let lastGeneration = 0
@@ -351,6 +370,7 @@ export interface SessionShellsDeps {
   readonly waitForWrite?: () => Promise<void> | undefined
   readonly scope: () => string
   readonly connectionFor: (hostId: string) => SessionShellConnection | null
+  readonly completedDays?: () => number
   readonly setTimeoutFn?: typeof setTimeout
   readonly clearTimeoutFn?: typeof clearTimeout
 }
@@ -434,7 +454,42 @@ export class SessionShells {
     host.hostLabel ||= saved.hostLabel
     host.savedSequence = saved.snapshot.cursor.sequence
     host.savedEpoch = saved.snapshot.cursor.epoch
+    host.completedDays = saved.completedDays ?? null
+    this.keepCompletedWindow(host)
     if (host.status === 'empty') host.status = 'cached'
+  }
+
+  followCompletedDays(): void {
+    const days = this.deps.completedDays?.()
+    if (days === undefined) return
+    for (const hostId of this.hosts.keys()) {
+      const host = this.current(hostId)
+      if (!host || host.completedDays === days) continue
+      if (host.snapshot && host.completedDays !== null && days > host.completedDays) {
+        if (this.followed.has(hostId) && host.connection?.state.readiness === 'ready') void this.open(hostId, host, true)
+        continue
+      }
+      host.completedDays = days
+      if (!this.keepCompletedWindow(host)) continue
+      this.notify(hostId)
+      this.scheduleSave(hostId, host)
+    }
+  }
+
+  private settledAfter(): number | null {
+    const days = this.deps.completedDays?.()
+    return days === undefined ? null : Date.now() - days * DAY_MS
+  }
+
+  private keepCompletedWindow(host: HostShell): boolean {
+    const settledAfter = this.settledAfter()
+    if (settledAfter === null || !host.snapshot) return false
+    const kept = withinCompletedWindow(host.snapshot, settledAfter)
+    if (kept === host.snapshot) return false
+    host.snapshot = kept
+    host.savedSequence = null
+    host.hasDurableChange = true
+    return true
   }
 
   follow(hostId: string, hostLabel = ''): void {
@@ -517,7 +572,7 @@ export class SessionShells {
     const host: HostShell = {
       scope, hostLabel, snapshot: null, status: 'empty', generation: 0, error: null, request: 0,
       connection: null, stopEvents: null, openedGeneration: null, pending: [],
-      savedSequence: null, savedEpoch: null, hasDurableChange: false, saveTimer: undefined, restore: null,
+      savedSequence: null, savedEpoch: null, hasDurableChange: false, saveTimer: undefined, restore: null, completedDays: null,
     }
     this.hosts.set(hostId, host)
     return host
@@ -548,10 +603,10 @@ export class SessionShells {
       host.connection === connection && connection.state.sessionGeneration === generation && this.deps.scope() === host.scope
     if (host.restore) await host.restore
     if (!isCurrent()) return
-    const after = fresh ? undefined : host.snapshot?.cursor
+    const days = this.deps.completedDays?.() ?? null
     let answer: SessionShellOpenResult
     try {
-      answer = await connection.api.sessionShellOpen(after ? { after } : {})
+      answer = await connection.api.sessionShellOpen(this.openRequest(host, fresh, days))
     } catch (error) {
       if (!isCurrent()) return
       host.error = error instanceof Error ? error.message : String(error)
@@ -565,6 +620,7 @@ export class SessionShells {
       void this.open(hostId, host, true)
       return
     }
+    this.takeCompletedDays(host, days)
     host.error = null
     host.status = 'live'
     const pending = host.pending.sort((a, b) => a.fromSequence - b.fromSequence)
@@ -573,6 +629,20 @@ export class SessionShells {
     this.notify(hostId)
     this.scheduleSave(hostId, host)
     if (gap) void this.open(hostId, host)
+  }
+
+  private openRequest(host: HostShell, fresh: boolean, days: number | null): SessionShellOpenRequest {
+    const isWiderWindow = days !== null && host.completedDays !== null && days > host.completedDays
+    const after = fresh || isWiderWindow ? undefined : host.snapshot?.cursor
+    return {
+      ...(after && { after }),
+      ...(days !== null && { settledAfter: Date.now() - days * DAY_MS }),
+    }
+  }
+
+  private takeCompletedDays(host: HostShell, days: number | null): void {
+    if (days !== null) host.completedDays = Math.min(days, this.deps.completedDays?.() ?? days)
+    this.keepCompletedWindow(host)
   }
 
   private takeAnswer(host: HostShell, answer: SessionShellOpenResult): boolean {
@@ -614,6 +684,10 @@ export class SessionShells {
     if (changes.cursor.sequence <= held.cursor.sequence) return 'applied'
     host.snapshot = applySessionShellChanges(held, changes)
     if (changes.changes.some(change => change.kind !== 'row.activity')) host.hasDurableChange = true
+    const settledAfter = this.settledAfter()
+    if (settledAfter !== null && changes.changes.some(change => change.kind === 'row.updated' && isBeforeCompletedWindow(change.row, settledAfter))) {
+      this.keepCompletedWindow(host)
+    }
     return 'applied'
   }
 
@@ -622,8 +696,10 @@ export class SessionShells {
     const store = this.deps.store
     const save = () => {
       host.saveTimer = undefined
+      if (this.hosts.get(hostId) !== host || this.deps.scope() !== host.scope) return
+      if (this.keepCompletedWindow(host)) this.notify(hostId)
       const snapshot = host.snapshot
-      if (!snapshot || this.hosts.get(hostId) !== host || this.deps.scope() !== host.scope) return
+      if (!snapshot) return
       if (snapshot.indexing && !snapshot.rows.length) return
       if (!host.hasDurableChange) return
       if (host.savedEpoch === snapshot.cursor.epoch && host.savedSequence !== null && snapshot.cursor.sequence <= host.savedSequence) {
@@ -633,7 +709,10 @@ export class SessionShells {
       host.savedEpoch = snapshot.cursor.epoch
       host.savedSequence = snapshot.cursor.sequence
       host.hasDurableChange = false
-      const saved: SavedSessionShell = { version: 2, scope: host.scope, hostLabel: host.hostLabel, snapshot }
+      const saved: SavedSessionShell = {
+        version: 2, scope: host.scope, hostLabel: host.hostLabel, snapshot,
+        ...(host.completedDays !== null && { completedDays: host.completedDays }),
+      }
       void store.save(hostId, host.scope, JSON.stringify(saved)).catch(() => {})
     }
     host.saveTimer = this.setTimeoutFn(() => {

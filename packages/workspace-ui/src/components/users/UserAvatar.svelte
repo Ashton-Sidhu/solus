@@ -4,7 +4,7 @@
 
   interface Props {
     user: User;
-    size?: 14 | 16 | 18 | 20 | 24 | 32;
+    size?: 14 | 16 | 18 | 20 | 24 | 32 | 36;
     ringed?: boolean;
     composing?: boolean;
     class?: string;

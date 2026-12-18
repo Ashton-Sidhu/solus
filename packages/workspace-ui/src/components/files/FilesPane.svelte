@@ -1,6 +1,6 @@
 <script lang="ts">
   import { FILE_TREE_ICONS } from "@solus/client-core/file-icons";
-  import { joinHostPath, relativeHostPath } from "@solus/contracts/host-path";
+  import { isAbsoluteHostPath, joinHostPath, relativeHostPath } from "@solus/contracts/host-path";
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import {
     FileTree,
@@ -38,7 +38,7 @@
   import type { FileSaveState } from "../artifact/FilePreviewStream.svelte";
   import FileViewSelect from "./FileViewSelect.svelte";
   import type MarkdownFileSurface from "./MarkdownFileSurface.svelte";
-  import { readPositionedFile } from "./lib/reading-position";
+  import { previewFilePaths, readPositionedFile } from "./lib/reading-position";
   import { markdownFindShortcuts } from "../artifact/lib/file-find";
   import FilesPreview from "./FilesPreview.svelte";
   import {
@@ -78,6 +78,7 @@
   import { getWorkspaceContext, hosts, runtime } from "../../contexts";
   import { isStackedPane } from "../../lib/pane-width";
   import { underStrip } from "../ui/lib/pane-strip";
+  import { publishCopyTarget } from "../ui/lib/pane-copy-target.svelte";
   import * as Resizable from "../ui/resizable";
   import {
     paneBoundsPercent,
@@ -97,10 +98,11 @@
     isDark: boolean;
     requestedFile?: { path?: string; line?: number };
     bordered?: boolean;
+    onOpenInNewTab?: (path: string) => void;
     onClose: () => void;
   }
 
-  let { serverId, api, ctx, cwd, positionScope, isDark, requestedFile, bordered = true, onClose }: Props = $props();
+  let { serverId, api, ctx, cwd, positionScope, isDark, requestedFile, bordered = true, onOpenInNewTab, onClose }: Props = $props();
   const canWriteFiles = $derived(hosts.get(serverId)?.me.may("host.files.write") ?? true);
 
   const session = getWorkspaceContext();
@@ -131,10 +133,8 @@
   const TREE_WIDTH_KEY = "solus-files-tree-width";
   let panelWidth = $state(0);
   const stacked = $derived(isStackedPane(panelWidth));
-  let treeWidth = $state(
-    clampTreeWidth(Number(localStorage.getItem(TREE_WIDTH_KEY)) || 256),
-  );
-  let isResizing = $state(false);
+  let preferredTreeWidth = $state(Number(localStorage.getItem(TREE_WIDTH_KEY)) || 256);
+  let isResizing = false;
   let treePane: ReturnType<typeof Resizable.Pane> | undefined = $state();
   const treeMaxWidth = $derived(
     panelWidth > 0
@@ -144,6 +144,7 @@
         )
       : TREE_MAX_WIDTH,
   );
+  const treeWidth = $derived(Math.min(treeMaxWidth, Math.max(TREE_MIN_WIDTH, preferredTreeWidth)));
   const treeBounds = $derived(
     paneBoundsPercent(panelWidth, TREE_MIN_WIDTH, treeMaxWidth),
   );
@@ -186,9 +187,19 @@
   let treeInstance: FileTree | null = $state(null);
   let renderedTreePaths: string[] | null = null;
   let pickedPath = $state<string | null>(null);
+  let folderPickedLast = $state(false);
   const newEntryDirectory = $derived(
     pickedPath ? creationDirectoryFor(pickedPath, isFolderPath(pickedPath)) : "",
   );
+  publishCopyTarget(() => {
+    const path = folderPickedLast && pickedPath ? pickedPath : selectedPath;
+    if (!path) return { label: "Folder path", value: root || null };
+    if (isAbsoluteHostPath(path)) return { label: "File path", value: path };
+    if (!root) return { label: "File path", value: null };
+    return isFolderPath(path)
+      ? { label: "Folder path", value: joinHostPath(root, path.slice(0, -1)) }
+      : { label: "File path", value: joinHostPath(root, path) };
+  });
   let contextMenu = $state<{ x: number; y: number; path: string; isFolder: boolean } | null>(null);
   let closeTreeContextMenu: ((options?: { restoreFocus?: boolean }) => void) | null = null;
   const isSelectedMarkdown = $derived(
@@ -284,17 +295,6 @@
     void selectMarkdownView(markdownViewMode === "rendered" ? "source" : "rendered");
   }
 
-  function clampTreeWidth(width: number) {
-    const ceiling =
-      panelWidth > 0
-        ? Math.max(
-            TREE_MIN_WIDTH,
-            Math.min(TREE_MAX_WIDTH, panelWidth - EDITOR_MIN_WIDTH),
-          )
-        : TREE_MAX_WIDTH;
-    return Math.min(ceiling, Math.max(TREE_MIN_WIDTH, width));
-  }
-
   function persistTreeWidth() {
     localStorage.setItem(TREE_WIDTH_KEY, String(treeWidth));
   }
@@ -303,7 +303,8 @@
     if (stacked || layout.length !== 2 || panelWidth <= 0) return;
     const width = percentToPixels(layout[1], panelWidth);
     if (width < TREE_MIN_WIDTH) return;
-    treeWidth = clampTreeWidth(width);
+    if (width === treeWidth) return;
+    preferredTreeWidth = Math.min(width, treeMaxWidth);
     if (!isResizing) persistTreeWidth();
   }
 
@@ -327,7 +328,8 @@
       linkedDirectories = result.linkedDirectories ?? [];
       treePaths = [...result.files, ...(result.emptyDirectories ?? [])];
       if (!requestedFile?.path && (!selectedPath || !result.files.includes(selectedPath))) {
-        selectedPath = result.files[0] ?? null;
+        const previewPath = previewFilePaths.get(positionScope);
+        selectedPath = (previewPath && result.files.includes(previewPath) ? previewPath : result.files[0]) ?? null;
         if (selectedPath) void openFile(selectedPath);
       }
     } else {
@@ -346,8 +348,10 @@
     const generation = ++fileLoadGeneration;
     revealEpoch += 1;
     selectedPath = path;
+    folderPickedLast = false;
     selectedLine = line;
     const scope = positionScope;
+    if (!requestedFile?.path) previewFilePaths.set(scope, path);
     const positionKey = JSON.stringify([scope, relativeHostPath(cwd, path) ?? path]);
     selectedPositionKey = positionKey;
     markdownViewMode = initialMarkdownFileViewMode(path, line);
@@ -418,7 +422,7 @@
     try {
       for (let parent = parentDirectoryOf(path); parent; parent = parentDirectoryOf(parent.slice(0, -1))) {
         const directory = treeInstance.getItem(parent);
-        if (directory?.isDirectory()) directory.expand();
+        if (directory && "expand" in directory) directory.expand();
       }
       const current = treeInstance.getSelectedPaths();
       if (current.length === 1 && current[0] === path) {
@@ -557,7 +561,10 @@
         const next = selectedPaths[0] ?? null;
         const item = next ? tree.getItem(next) : null;
         const isDirectory = item?.isDirectory() === true;
-        if (next && !isSyncingTreeSelection) pickedPath = canonicalTreePath(next, isDirectory);
+        if (next && !isSyncingTreeSelection) {
+          pickedPath = canonicalTreePath(next, isDirectory);
+          folderPickedLast = isDirectory;
+        }
         if (isDirectory) {
           item?.deselect();
           if (selectedPath) syncTreeSelection(selectedPath);
@@ -622,12 +629,6 @@
     if (!host) return;
     host.addEventListener("click", unpickOnBackgroundClick);
     return () => host.removeEventListener("click", unpickOnBackgroundClick);
-  });
-
-  $effect(() => {
-    if (panelWidth <= 0) return;
-    const clamped = clampTreeWidth(treeWidth);
-    if (clamped !== treeWidth) treeWidth = clamped;
   });
 
   $effect(() => {
@@ -792,11 +793,13 @@
       </div>
     {/if}
     <div role="group" aria-label="File actions" class={PAGE_PILL_GROUP}>
-      {#if canWriteFiles && !isLinkedPath(newEntryDirectory)}
-        {@render treeAction("New file", () => void startCreate(newEntryDirectory, "file"), newFileIcon)}
-        {@render treeAction("New folder", () => void startCreate(newEntryDirectory, "folder"), newFolderIcon)}
+      {#if !treeCollapsed}
+        {#if canWriteFiles && !isLinkedPath(newEntryDirectory)}
+          {@render treeAction("New file", () => void startCreate(newEntryDirectory, "file"), newFileIcon)}
+          {@render treeAction("New folder", () => void startCreate(newEntryDirectory, "folder"), newFolderIcon)}
+        {/if}
+        {@render treeAction("Refresh files", () => void loadFiles(), refreshIcon)}
       {/if}
-      {@render treeAction("Refresh files", () => void loadFiles(), refreshIcon)}
       {@render treeAction(treeCollapsed ? "Show file tree" : "Hide file tree", toggleTree, fileTreeIcon, treeHint, !treeCollapsed)}
     </div>
   </div>
@@ -876,7 +879,8 @@
   {@const isLinked = isLinkedPath(target.path)}
   {@const absolutePath = !isLinked && openRoute ? fileOpenPath(openRoute, root || cwd, target.path, target.isFolder) : null}
   {@const copyPath = root ? joinHostPath(root, target.isFolder ? target.path.slice(0, -1) : target.path) : null}
-  {#if canWriteFiles || absolutePath || copyPath}
+  {@const openInNewTab = onOpenInNewTab && !target.isFolder ? () => onOpenInNewTab(target.path) : undefined}
+  {#if canWriteFiles || absolutePath || copyPath || openInNewTab}
     <FilesTreeContextMenu
       x={target.x}
       y={target.y}
@@ -891,6 +895,7 @@
         serverId, api, ctx, cwd: root || cwd, path: target.path, isFolder: target.isFolder,
         fallbackTerminalId: session.settings.fallbackTerminal ?? undefined,
       })}
+      onOpenInNewTab={openInNewTab}
       onCreate={(kind) => void startCreate(creationDirectoryFor(target.path, target.isFolder), kind)}
       onRename={() => treeInstance?.startRenaming(target.path)}
       onDelete={() => void deleteEntry(target.path)}

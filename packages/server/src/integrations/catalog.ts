@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { catalogEntryInCategory, type CatalogEntry, type CatalogPage, type IntegrationCatalogListRequest } from '@solus/contracts/integration-types'
+import { catalogEntryInCategory, integrationUrlSchema, type CatalogEntry, type CatalogPage, type IntegrationCatalogListRequest } from '@solus/contracts/integration-types'
 import { BUNDLED_SOLUS_CATALOG, solusCatalogEntry, solusCatalogSchema } from '@solus/contracts/integration-catalog'
 import { createLogger } from '../logger'
 import { GOOGLE_WORKSPACE_CATALOG } from './google-workspace'
@@ -77,9 +77,8 @@ function entriesOf(envelope: z.infer<typeof envelopeSchema>): CatalogEntry[] {
     const parsed = feedEntrySchema.safeParse(item)
     if (!parsed.success) continue
     const { connectUrl, feeds, ...entry } = parsed.data
-    if (entry.kind !== 'mcp' || !connectUrl || !URL.canParse(connectUrl)) continue
+    if (entry.kind !== 'mcp' || !connectUrl || !integrationUrlSchema.safeParse(connectUrl).success) continue
     const url = new URL(connectUrl)
-    if (url.protocol !== 'https:' || url.username || url.password) continue
 
     const firstLabel = url.hostname.split('.', 1)[0]
     if (firstLabel.split('-').includes('staging') || EXCLUDED_FEED_URLS.has(url.href)) continue

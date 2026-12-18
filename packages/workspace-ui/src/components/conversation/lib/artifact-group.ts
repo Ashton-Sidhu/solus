@@ -1,10 +1,6 @@
 import type { Message } from '@solus/contracts/types'
 import type { ArtifactRevision } from './artifact-revisions'
 
-export function isSavedHtmlArtifact(message: Message): boolean {
-  return message.artifact?.kind === 'html' && !!message.workRef?.workId
-}
-
 export interface ArtifactGroupTab {
   workId: string
   message: Message

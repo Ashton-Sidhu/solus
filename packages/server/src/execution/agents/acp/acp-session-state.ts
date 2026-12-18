@@ -1,3 +1,4 @@
+import type { AcpTerminalState } from './acp-terminal-state'
 import type { ChildProcess } from 'node:child_process'
 import type { PermissionMode } from '@solus/contracts/types'
 import type { RunHandle } from '../agent-backend'
@@ -54,6 +55,7 @@ export interface ActiveTurn {
 }
 
 export interface LiveSession {
+  owner?: { sessionId: string; personKey?: string }
   key: string
   workspaceKey?: string
   place?: string
@@ -76,6 +78,7 @@ export interface LiveSession {
   isOpen: boolean
   agentWork: AcpAgentWork
   daemons: Set<string>
+  terminals?: AcpTerminalState
   commands: AcpBackgroundCommands
 }
 

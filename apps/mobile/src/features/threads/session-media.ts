@@ -39,10 +39,9 @@ export function conversationImagePreview(
   source: Source,
   uri: string,
   name: string,
-  allowAttach: boolean,
 ): FilePreviewItem {
   const image = { kind: "image" as const, name };
-  if (!allowAttach || "uri" in source) return { ...image, uri };
+  if ("uri" in source) return { ...image, uri };
   const { hostId, run } = store.controller;
   const connection = solus.connections.connection(hostId);
   const request = hostRequest(store, source);

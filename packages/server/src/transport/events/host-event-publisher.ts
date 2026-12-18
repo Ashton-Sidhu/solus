@@ -85,7 +85,8 @@ export class HostEventPublisher {
     const outcomes = await Promise.all([...uniqueRecipientClientIds].map((clientId) => this.clients.deliver(clientId, event, admission)))
     const publishedClientCount = outcomes.filter(Boolean).length
 
-    if (isDebugEnabled()) {
+    const isLoggedAsSessionEvent = type === 'session.eventReceived' && publishedClientCount === uniqueRecipientClientIds.size
+    if (isDebugEnabled() && !isLoggedAsSessionEvent) {
       log.debug('host_event_published', {
         eventType: type,
         delivery,

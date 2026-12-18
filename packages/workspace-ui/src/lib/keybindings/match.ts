@@ -7,13 +7,22 @@ export const isMac = CURRENT_KEYS.id === 'mac'
 export const IS_WEB = globalThis.document?.documentElement.classList.contains('solus-web') ?? false
 
 export function defaultCombo(def: BindingDef, keys: KeyPlatform = CURRENT_KEYS): KeyCombo | null {
-  if (IS_WEB && def.web) return def.web
-  if (keys.primaryModifier === 'ctrl' && def.nonMac) return def.nonMac
+  if (IS_WEB && def.web !== undefined) return def.web
+  if (keys.primaryModifier === 'ctrl' && def.nonMac !== undefined) return def.nonMac
   return def.combo
 }
 
+function shortcutCode(e: KeyboardEvent): string {
+  if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) {
+    if (e.code === 'Comma' || e.code === 'Period') return e.code
+    if (e.key === '<' || e.key === ',') return 'Comma'
+    if (e.key === '>' || e.key === '.') return 'Period'
+  }
+  return e.code
+}
+
 export function eventMatches(e: KeyboardEvent, combo: KeyCombo, keys: KeyPlatform = CURRENT_KEYS): boolean {
-  if (e.code !== combo.code) return false
+  if (shortcutCode(e) !== combo.code) return false
   if (!!combo.alt !== e.altKey) return false
   if (!!combo.shift !== e.shiftKey) return false
   const wanted = effectiveMods(combo, keys)
@@ -85,7 +94,7 @@ const MODIFIER_CODES = new Set([
 
 export function comboFromEvent(e: KeyboardEvent, keys: KeyPlatform = CURRENT_KEYS): KeyCombo | null {
   if (MODIFIER_CODES.has(e.code)) return null
-  const combo: KeyCombo = { code: e.code }
+  const combo: KeyCombo = { code: shortcutCode(e) }
   if (e.altKey) combo.alt = true
   if (e.shiftKey) combo.shift = true
   if (keys.primaryModifier === 'meta') {

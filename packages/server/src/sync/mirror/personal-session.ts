@@ -1,32 +1,36 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { SESSION_LIST_IDLE_MS } from '@solus/contracts/session-state'
-import { ANY_ORGANIZATION } from '../../admission/principal'
-import { getSessionRecord, isOrganizationWork, readSessionMetadataPage } from '../../data/sessions/session-records'
+import { getDatabase } from '../../db/database'
+import { isOrganizationWork, readSessionMetadataPage } from '../../data/sessions/session-records'
 import { getDb } from '../../db'
 import type { DeliveryDestination } from '../delivery-queue'
 import { sessionRecordUpsertSchema, type PersonalSessionPayload } from '../runner-protocol'
-import { mirrorDestination } from './transcript-mirror'
+import { mirrorDestinationOf } from './transcript-mirror'
 
-const copyRowSchema = z.object({ reported_head: z.string().nullable() })
 const sessionIdRowSchema = z.object({ session_id: z.string() })
 
-function hasCloudCopy(sessionId: string): boolean {
-  return !!copyRowSchema.nullish().parse(getDb().prepare('SELECT reported_head FROM session_storage WHERE session_id = ?').get(sessionId))?.reported_head
-}
-
-export async function readPersonalSession(sessionId: string): Promise<{ destination: DeliveryDestination; payload: PersonalSessionPayload } | null> {
-  if (!hasCloudCopy(sessionId)) return null
-  const known = await getSessionRecord(ANY_ORGANIZATION, sessionId)
-  if (!known || known.runnerHostId !== null) return null
-  const { ownerKey } = known
-  if (isOrganizationWork(known)) return null
-  const destination = await mirrorDestination(sessionId)
-  if (!destination) return null
-  const [record] = await readSessionMetadataPage(sql`session_records.session_id = ${sessionId}`, 1, 'created_at', { personKey: ownerKey, now: Date.now() })
-  if (!record) return null
-  const { state = null, view = null, ...facts } = record
-  return { destination, payload: { record: sessionRecordUpsertSchema.parse(facts), state, view } }
+export async function readPersonalSessions(sessionIds: string[]) {
+  const owners = await getDatabase().all<{ session_id: string; created_by: string }>(sql`
+    SELECT r.session_id, r.created_by FROM session_records AS r
+    JOIN session_storage AS storage ON storage.session_id = r.session_id
+    WHERE r.session_id IN (${sql.join(sessionIds.map(id => sql`${id}`), sql`, `)})
+      AND storage.reported_head <> '' AND r.runner_host_id IS NULL
+  `)
+  const reports: { destination: DeliveryDestination; payload: PersonalSessionPayload }[] = []
+  for (const [personKey, rows] of Map.groupBy(owners, row => row.created_by)) {
+    const records = await readSessionMetadataPage(sql`
+      session_records.created_by = ${personKey} AND session_records.session_id IN (${sql.join(rows.map(row => sql`${row.session_id}`), sql`, `)})
+    `, rows.length, 'created_at', { personKey, now: Date.now() })
+    for (const record of records) {
+      const { state = null, view = null, ...facts } = record
+      if (record.runnerHostId !== null || isOrganizationWork(record)) continue
+      const destination = mirrorDestinationOf(record)
+      if (!destination) continue
+      reports.push({ destination, payload: { record: sessionRecordUpsertSchema.parse(facts), state, view } })
+    }
+  }
+  return reports
 }
 
 export function listedCloudCopies(): string[] {

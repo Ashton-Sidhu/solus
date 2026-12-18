@@ -25,6 +25,7 @@
     problems?: readonly CodeProblem[];
     lineMarks?: readonly CodeLineMark[];
     focusLine?: number | null;
+    onCursor?: (line: number, column: number) => void;
     onSave?: () => void;
     onRun?: () => void;
     class?: string;
@@ -46,6 +47,7 @@
     problems = [],
     lineMarks = [],
     focusLine = null,
+    onCursor,
     onSave,
     onRun,
     class: className = "",
@@ -104,6 +106,11 @@
         EditorView.contentAttributes.of({ "aria-label": untrack(() => ariaLabel), spellcheck: "false", "aria-readonly": untrack(() => readOnly) ? "true" : "false" }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) onChange?.(update.state.doc.toString());
+          if (onCursor && (update.selectionSet || update.docChanged)) {
+            const position = update.state.selection.main.head;
+            const line = update.state.doc.lineAt(position);
+            onCursor(line.number, position - line.from + 1);
+          }
         }),
       ],
     });

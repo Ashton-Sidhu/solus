@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, ChevronRight, CircleAlert, CircleCheck, CirclePause, CircleX, Ellipsis, LoaderCircle, Pencil, Search, SquareTerminal, ToggleLeft, ToggleRight, Trash2 } from "@lucide/svelte";
+  import { ChevronDown, ChevronRight, Ellipsis, LoaderCircle, Pencil, Search, SquareTerminal, ToggleLeft, ToggleRight, Trash2 } from "@lucide/svelte";
   import { availabilityLabel, type McpPlaceChoice, type McpScope } from "@solus/client-core/mcp-scope";
   import { tick, untrack, type Snippet } from "svelte";
   import type { FoundPlace, FoundServer, Integration, IntegrationFoundChange } from "@solus/contracts/integration-types";
@@ -12,6 +12,7 @@
   import * as Tooltip from "../ui/tooltip";
   import IntegrationConnectForm from "./IntegrationConnectForm.svelte";
   import McpServerIcon from "./McpServerIcon.svelte";
+  import McpServerLabel from "./McpServerLabel.svelte";
   import McpConfirmPopover from "./McpConfirmPopover.svelte";
   import McpFoundFileItems from "./McpFoundFileItems.svelte";
   import McpCliSkipNote from "./McpCliSkipNote.svelte";
@@ -101,6 +102,7 @@
   const cliStatus = $derived(isCli && !toolsListable ? cliSetupStatusText(mcpStore.cliSetups.states.get(serverId)?.setup ?? null) : null);
   const takesValues = $derived(labels.valueNames.length > 0);
   const mayRunCommands = $derived(hosts.get(serverId)?.me.may("host.admin") ?? true);
+  const processError = $derived(isCommand && !isOpen ? hostState?.processes.errorOf(integration.id) : null);
   const processStatus = $derived(hostState?.processes.statusOf(integration, connection, mayRunCommands) ?? null);
   const rowStatus = $derived<{ text: string; tone: "ready" | "muted" | "attention" | "error"; isIconOnly?: boolean }>(isOff
     ? { text: "Off", tone: "muted" }
@@ -291,32 +293,25 @@
 
 <li class="min-w-0 {isOpen ? 'col-span-full my-2 rounded-xl border border-border bg-white px-4 pt-1 pb-2 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_12px_-6px_rgb(0_0_0/0.08)] dark:bg-card dark:shadow-none' : '-mx-2 rounded-md px-2 py-1.5 transition-colors duration-100 hover:bg-muted/50'}"
   data-testid="integration-row" data-integration-id={integration.id}>
-  <div class="flex min-w-0 items-center gap-3 {isOpen ? 'py-2' : ''}">
+  <div class="flex min-w-0 items-center gap-3 {isOpen ? 'py-2' : ''} {isCommand && !isOpen ? '@max-[30rem]/mcp:flex-wrap @max-[30rem]/mcp:gap-y-2' : ''}">
     <button
       type="button"
-      class="group/server flex min-w-0 flex-1 items-center gap-3.5 overflow-hidden rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+      class="group/server flex min-w-0 flex-1 items-center gap-3.5 {isCommand && !isOpen ? '@max-[30rem]/mcp:flex-[0_0_100%]' : ''} overflow-hidden rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
       aria-expanded={isOpen}
       aria-label="{integration.name}, {scopeLabel}, {rowStatus.text}, {addressLine}"
       onclick={toggleOpen}
     >
       <McpServerIcon name={integration.name} url={isCli ? ATLASSIAN_LOGO_ADDRESS : integration.url} serverIcon={integration.icon} />
       <span class="flex min-w-0 flex-1 flex-col @min-[44rem]/mcp:grid @min-[44rem]/mcp:grid-cols-2 @min-[44rem]/mcp:items-center @min-[44rem]/mcp:gap-4">
-        <span class="flex min-w-0 items-center gap-2">
-          <span class="truncate text-workspace-chrome leading-5 font-medium text-foreground" title={integration.name}>{integration.name}</span>
-          <span title={rowStatus.isIconOnly ? rowStatus.text : undefined} class="flex max-w-[50%] shrink-0 items-center gap-1.5 overflow-hidden text-chrome-dense leading-5 {rowStatus.tone === 'error' ? 'text-(--solus-status-error)' : rowStatus.tone === 'attention' ? 'text-(--solus-status-permission)' : 'text-muted-foreground'}">
-            {#if rowStatus.tone === "ready"}<CircleCheck size={14} class="shrink-0 text-(--solus-status-complete)" aria-hidden="true" />
-            {:else if rowStatus.tone === "error"}<CircleX size={14} class="shrink-0" aria-hidden="true" />
-            {:else if rowStatus.tone === "attention"}<CircleAlert size={14} class="shrink-0" aria-hidden="true" />
-            {:else}<CirclePause size={14} class="shrink-0" aria-hidden="true" />{/if}
-            <span class={rowStatus.isIconOnly ? "sr-only" : "truncate"}>{rowStatus.text}</span>
-          </span>
-        </span>
+        <McpServerLabel name={integration.name} status={rowStatus} />
         {#if !(isCommand && isOpen)}
           <span title={addressLine} class="truncate group-focus-visible/server:whitespace-normal group-focus-visible/server:break-all text-chrome-dense leading-5 text-muted-foreground {isCommand ? 'font-mono' : ''}">{!scope && (integration.folderKey || integration.projectId) ? scopeLabel + " · " : ""}{addressLine}</span>
         {/if}
       </span>
     </button>
-    {#if !isOpen}
+    {#if processStatus && !showConnect && !isOpen}
+      <McpCommandActions {serverId} {integration} status={processStatus} isOpen={false} />
+    {:else if !isOpen}
       <div class="{showConnect ? 'flex' : 'hidden @min-[44rem]/mcp:flex'} shrink-0 justify-end @min-[44rem]/mcp:w-28">
         {#if showConnect && takesValues}
           <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={isOffline}
@@ -326,9 +321,6 @@
             onclick={onConnect} aria-label="{connection ? 'Reconnect' : 'Connect'} {integration.name}">{connection ? "Reconnect" : "Connect"}</Button>
         {/if}
       </div>
-    {/if}
-    {#if isCommand && isOpen}
-      <McpCommandActions {serverId} {integration} {mayRunCommands} />
     {/if}
     {#if scope}
       <McpServerScope {serverId} {integration} {scope} {isReplacedHere} isDisabled={!canEdit || isBusy || isOffline} />
@@ -393,6 +385,9 @@
     </Button>
   </div>
 
+  {#if processError}
+    <p role="alert" class="break-words text-chrome-dense text-(--solus-status-error)">{processError}</p>
+  {/if}
   {#if isOpen}
     <div class="flex flex-col border-t border-border/70 @min-[30rem]/pane:ml-11.5 [&>*+*]:relative [&>*+*]:before:absolute [&>*+*]:before:inset-x-0 [&>*+*]:before:top-0 [&>*+*]:before:h-px [&>*+*]:before:bg-border/70">
       {#if isRenaming}
@@ -410,8 +405,13 @@
       {#if isCommand}
         <div class="flex min-w-0 flex-col gap-3 py-3.5">
           {@render command()}
-          <McpCommandProcess {serverId} {integration} {mayRunCommands} inCard />
-          <McpIdleStopField {serverId} {integration} isDisabled={!mayRunCommands || !canEdit || isBusy || isOffline} />
+          <div class="@container flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+            {#if processStatus}
+              <McpCommandActions {serverId} {integration} status={processStatus} isOpen />
+            {/if}
+            <McpCommandProcess {serverId} {integration} {mayRunCommands} inCard />
+            <McpIdleStopField {serverId} {integration} isDisabled={!mayRunCommands || !canEdit || isBusy || isOffline} />
+          </div>
         </div>
       {/if}
       {#if showsSetupSteps}

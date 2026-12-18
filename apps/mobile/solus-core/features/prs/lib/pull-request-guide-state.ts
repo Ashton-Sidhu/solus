@@ -26,13 +26,16 @@ export function hasSavedGuide(event: ReviewGuideStatusEvent | null): boolean {
   return !!event && (event.status === 'ready' || event.status === 'outdated' || !!event.generatedAt)
 }
 
-export function reviewGuideState(value: PullRequestGuide | null, pr: Pick<PullRequest, 'headSha'>) {
+export function reviewGuideState(value: PullRequestGuide | null, pr: Pick<PullRequest, 'headSha' | 'baseSha'>) {
   const guide = value?.guide ?? null
   const status = value?.status ?? null
   return {
     guide,
     running: status?.status === 'queued' || status?.status === 'generating',
-    stale: guide !== null && guide.headSha !== pr.headSha,
+    stale: guide !== null && (
+      status?.status === 'outdated' || guide.headSha !== pr.headSha ||
+      !!(guide.baseSha && pr.baseSha && guide.baseSha !== pr.baseSha)
+    ),
     failure: status?.status === 'failed' && status.headSha === pr.headSha ? status.error ?? 'The guide could not be written.' : null,
   }
 }

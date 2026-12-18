@@ -48,6 +48,7 @@ export interface ProviderRow {
   label: string
   detail: string
   state: 'busy' | 'done' | 'available'
+  signInText?: string
   actionLabel?: string
   disabled?: boolean
   run?: () => void
@@ -124,15 +125,18 @@ export function codingProviderRows(input: CodingProviderRowsInput): ProviderRow[
       }
     const state = readiness.agents?.[id] ?? { installed: false, signedIn: false }
     const actions = providerSetupActions(state)
-    if (actions.length === 0 && seatLoginEndsSoon({ state: 'connected', loginEndsAt: state.loginEndsAt }, now))
+    if (actions.length === 0 && seatLoginEndsSoon({ state: 'connected', loginEndsAt: state.loginEndsAt }, now)) {
+      const signInText = `Sign-in ends ${formatSignInEnd(state.loginEndsAt ?? now)}`
       return {
         id,
         label,
-        detail: `Sign-in ends ${formatSignInEnd(state.loginEndsAt ?? now)}`,
+        detail: signInText,
         state: 'available',
+        signInText,
         actionLabel: 'Sign in again',
         run: () => add(id, { force: true }),
       }
+    }
     if (actions.length === 0)
       return {
         id,
@@ -146,6 +150,7 @@ export function codingProviderRows(input: CodingProviderRowsInput): ProviderRow[
       label,
       detail: state.installed ? 'Installed · not signed in' : 'Not installed',
       state: 'available',
+      signInText: 'Not signed in',
       actionLabel: actions.includes('install') ? 'Add' : id === 'codex' ? 'Sign in with ChatGPT' : 'Sign in',
       run: () => add(id),
     }

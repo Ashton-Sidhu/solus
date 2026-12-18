@@ -1,3 +1,4 @@
+import { sortLinkedPullRequests, type LinkedPrSort } from '@solus/client-core/linked-pr-sort'
 import { prStatusBadge, REQUIRED_CHECKS_FAILING_BADGE, type PrStatusBadge } from '../../prs/lib/pr-utils'
 import { prMenuTitle } from './pr-menu'
 import type { PrChoice } from './sidebar-rows'
@@ -12,7 +13,14 @@ export interface PullRequestMenuRow {
   isSettled: boolean
 }
 
-export function pullRequestMenuRows(choices: readonly PrChoice[]): PullRequestMenuRow[] {
+export const linkedPrSortLabels = {
+  ready: 'Merge readiness',
+  blocked: 'Blocked on me',
+  updated: 'Recently updated',
+  number: 'PR number',
+} satisfies Record<LinkedPrSort, string>
+
+export function pullRequestMenuRows(choices: readonly PrChoice[], sort: LinkedPrSort) {
   const repositories = new Set(choices.map((choice) => choice.targetScope.toLowerCase()))
   const rows = choices.map((choice): PullRequestMenuRow => {
     const pullRequest = choice.pullRequest
@@ -29,5 +37,8 @@ export function pullRequestMenuRows(choices: readonly PrChoice[]): PullRequestMe
       isSettled: pullRequest?.state === 'merged' || pullRequest?.state === 'closed',
     }
   })
-  return [...rows.filter((row) => !row.isSettled), ...rows.filter((row) => row.isSettled)]
+  return sortLinkedPullRequests(rows, sort, ({ choice }) => ({
+    repository: choice.targetScope, number: choice.number,
+    pullRequest: choice.pullRequest, requiredChecksFail: choice.requiredChecksFail,
+  }))
 }

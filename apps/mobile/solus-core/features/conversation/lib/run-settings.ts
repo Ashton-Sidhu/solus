@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { providerDefaultModel } from '@solus/contracts/provider-model-settings'
 import { modelProfileForAgent } from '@solus/contracts/provider-instance-models'
 import {
   agentIdSchema,
@@ -15,6 +16,7 @@ import {
   type ReasoningEffort,
 } from '@solus/contracts/types'
 import type { PersonalSettings } from '@solus/contracts/settings'
+import { managedPermissionMode } from '@solus/contracts/managed-permission-modes'
 
 
 export const PERMISSION_MODE_TEXT = {
@@ -63,7 +65,8 @@ export function permissionModesFor(capabilities: AgentCapabilities): PermissionM
 
 
 export function supportedPermissionMode(mode: PermissionMode, capabilities: AgentCapabilities, defaultMode: PermissionMode): PermissionMode {
-  return permissionModesFor(capabilities).includes(mode) ? mode : defaultMode === 'plan' ? 'full-access' : defaultMode
+  const supported = permissionModesFor(capabilities).includes(mode) ? mode : defaultMode === 'plan' ? 'full-access' : defaultMode
+  return managedPermissionMode(supported, capabilities?.managedPermissionModes)
 }
 
 export function rememberedFastMode(provider: AgentId, modelId: string | null, defaults: RunDefaults | null, metadata?: Pick<AgentMetadata, 'modelProfiles'>): boolean {
@@ -113,12 +116,9 @@ export function selectModel(provider: AgentId, modelId: string, defaults: RunDef
   return { preferredModel: modelId, reasoningEffort: effort, contextWindow: window, fastMode: rememberedFastMode(provider, modelId, defaults, metadata) }
 }
 
-export function newSessionModel(provider: AgentId, defaults: RunDefaults | null, metadata?: Pick<AgentMetadata, 'modelProfiles'>): ModelSelection {
-  const chosen = defaults?.defaultModels[provider]
-  const profiles = metadata?.modelProfiles ?? MODEL_PROFILES[provider] ?? {}
-  if (chosen && profiles[chosen]) return selectModel(provider, chosen, defaults, metadata)
-  const fallback = Object.keys(profiles).find((id) => profiles[id]?.isDefault)
-  return fallback ? selectModel(provider, fallback, defaults, metadata) : { preferredModel: null, reasoningEffort: 'high', contextWindow: null, fastMode: false }
+export function newSessionModel(provider: AgentId, defaults: RunDefaults | null, metadata?: Pick<AgentMetadata, 'modelProfiles' | 'defaultModel'>): ModelSelection {
+  const modelId = providerDefaultModel(provider, defaults?.defaultModels[provider], metadata?.defaultModel)
+  return modelId ? selectModel(provider, modelId, defaults, metadata) : { preferredModel: null, reasoningEffort: 'high', contextWindow: null, fastMode: false }
 }
 
 export function savedSessionModel(provider: AgentId, model: string | null, effort: ReasoningEffort | null): ModelSelection {

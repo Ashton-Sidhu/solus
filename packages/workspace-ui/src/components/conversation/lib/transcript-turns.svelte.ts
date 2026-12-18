@@ -14,8 +14,27 @@ import {
   type Grouping,
   type Turn,
 } from './turns'
+import { childRequests } from '../agent-conversation/lib/agent-conversation'
 import { messageTurnIds } from './transcript-navigation'
 import { artifactRevisions, reuseArtifactRevisions, type ArtifactRevision } from './artifact-revisions'
+
+const NO_KEPT_TURN_IDS: ReadonlyMap<string, string> = new Map()
+
+function turnIdsKeptFrom(continued: TranscriptSegment | undefined, turns: Turn[]): ReadonlyMap<string, string> {
+  if (!continued) return NO_KEPT_TURN_IDS
+  const before = continued.turns
+  const known = continued.keptTurnIds ?? NO_KEPT_TURN_IDS
+  const offset = turns.length - before.length
+  if (offset < 0) return NO_KEPT_TURN_IDS
+  const kept = new Map<string, string>()
+  for (let index = 0; index < before.length; index++) {
+    const built = turns[offset + index].id
+    const id = before[index].id
+    if (index > 0 && (known.get(built) ?? built) !== id) return NO_KEPT_TURN_IDS
+    if (built !== id) kept.set(built, id)
+  }
+  return kept
+}
 
 class TranscriptSegment {
   private readonly head: Grouping = $derived.by(() => {
@@ -34,7 +53,15 @@ class TranscriptSegment {
 
   private readonly live: boolean = $derived.by(() => this.isLive(this))
 
-  readonly turns: Turn[] = $derived.by(() => buildTurns(this.grouped, { running: this.live }))
+  readonly turns: Turn[] = $derived.by(() => {
+    const turns = buildTurns(this.grouped, { running: this.live })
+    if (!this.keptTurnIds) {
+      this.keptTurnIds = untrack(() => turnIdsKeptFrom(this.continued, turns))
+      this.continued = undefined
+    }
+    if (this.keptTurnIds.size) for (const turn of turns) turn.id = this.keptTurnIds.get(turn.id) ?? turn.id
+    return turns
+  })
 
   private previousArtifacts: ArtifactRevision[] = []
   readonly artifacts: ArtifactRevision[] = $derived.by(() => {
@@ -42,12 +69,16 @@ class TranscriptSegment {
     return this.previousArtifacts
   })
 
+  readonly requests = $derived.by(() => childRequests(this.messages))
+
   readonly turnIdByMessage: Map<string, string> = $derived(messageTurnIds(this.turns))
 
   constructor(
     readonly messages: Message[],
     private readonly isLive: (segment: TranscriptSegment) => boolean,
     public previousGrouped: GroupedItem[] = [],
+    public keptTurnIds?: ReadonlyMap<string, string>,
+    private continued?: TranscriptSegment,
   ) {}
 }
 
@@ -121,13 +152,18 @@ export class TranscriptTurns {
     const previousByFirst = new Map<Message, TranscriptSegment>()
     for (let i = kept; i < previous.length; i++) previousByFirst.set(previous[i].messages[0], previous[i])
     const segments: TranscriptSegment[] = previous.slice(0, kept)
+    const first = this.appendedFrom < 0 ? previous[0] : undefined
+    const firstStart = first ? messages.indexOf(first.messages[0]) : -1
     let start = 0
     const close = (end: number) => {
       if (end <= start) return
       const prior = previousByFirst.get(messages[start])
-      segments.push(prior && sameMessages(prior.messages, messages, start, end)
-        ? prior
-        : new TranscriptSegment(messages.slice(start, end), this.isLive, prior?.previousGrouped))
+      if (prior && sameMessages(prior.messages, messages, start, end)) segments.push(prior)
+      else {
+        const continued = first && firstStart > start && firstStart < end && sameMessages(first.messages, messages, firstStart, end)
+          ? first : undefined
+        segments.push(new TranscriptSegment(messages.slice(start, end), this.isLive, prior?.previousGrouped, prior?.keptTurnIds, continued))
+      }
       start = end
     }
     for (let i = 1; i < messages.length; i++) if (startsSegment(messages[i])) close(i)
@@ -154,6 +190,8 @@ export class TranscriptTurns {
   })
 
   readonly turns: Turn[] = $derived(this.segments.flatMap((segment) => segment.turns))
+
+  readonly requests = $derived(this.segments.flatMap((segment) => segment.requests))
 
   private segmentByMessage = new Map<string, TranscriptSegment>()
   private indexedSegments = new Set<TranscriptSegment>()

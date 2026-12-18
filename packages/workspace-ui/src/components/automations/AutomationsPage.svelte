@@ -1,8 +1,11 @@
 <script lang="ts">
-  import { NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
   import { tick, untrack } from "svelte";
-  import { Star as StarIcon } from "@lucide/svelte";
-  import type { Automation } from "@solus/contracts/types";
+  import { Star, Trash2, ChevronLeft, ChevronRight, Pause, Play, ArrowDown, ArrowUp } from "@lucide/svelte";
+  import {
+    automationList, automationSorts, automationTriggers, updateAutomationSelection,
+    type AutomationSort, type AutomationView,
+  } from "@solus/client-core/automation-list";
+  import type { Automation, AutomationTriggerType } from "@solus/contracts/types";
   import type { ResourceVerb } from "@solus/contracts/permissions";
   import {
     getWorkspaceContext,
@@ -26,11 +29,12 @@
     ListFilterGroup,
     ListProjectFilter,
     ListSortMenu,
-    ListGroup,
+    ListBulkBar,
+    ListBulkAction,
+    ListSelection,
     ListPage,
     ListSkeleton,
     syncStamp,
-    type ListFilterSpec,
     type ListProjectOption,
   } from "../ui/list-page";
   import { folderLabel } from "./lib/automation-format";
@@ -38,20 +42,15 @@
   import AutomationBuilder from "./AutomationBuilder.svelte";
   import AutomationContextMenu from "./AutomationContextMenu.svelte";
   import AutomationLaunchpad from "./AutomationLaunchpad.svelte";
+  import AutomationViews from "./AutomationViews.svelte";
   import AutomationRow from "./AutomationRow.svelte";
   import {
     automationProjectKey,
     automationProjectOptions,
     automationsInScope,
   } from "./lib/automation-projects";
-  import { paneActions } from "../ui/lib/pane-actions.svelte";
-  import type { InlinePageProps } from "../ui/lib/pane-surface";
-  import { comboHint } from "../../lib/keybindings/manifest";
-
-  let { paneId }: InlinePageProps = $props();
 
   const session = getWorkspaceContext();
-  const pane = paneActions(() => paneId);
   const shell = getClientShellContext();
   const store = session.automationsStore;
   const scopeKey = $derived(
@@ -59,18 +58,16 @@
       ? session.projectPageScope.key
       : null,
   );
-  const machineIds = $derived(
-    automationListMachineIds(serversStore.executionServers),
-  );
+  const machineIds = $derived(automationListMachineIds(serversStore.executionServers));
   const machineKey = $derived(machineIds.join("\n"));
   const hostItems = $derived(store.itemsForHosts(machineIds));
 
   const open = $derived(session.router.at("automations"));
   const canShowBuilderPane = $derived(shell.hasCompanionPanes);
+  const focusedAutomationId = $derived(session.router.params("automations")?.automationId);
+  const paneOpen = $derived(session.router.at("automation"));
 
-  type View =
-    | { kind: "list" }
-    | { kind: "edit"; automation: Automation | null };
+  type View = { kind: "list" } | { kind: "edit"; automation: Automation | null };
   let view = $state<View>({ kind: "list" });
 
   const projectKeyByAutomationId = $derived(
@@ -106,46 +103,18 @@
   const projectLabelByKey = $derived(
     new Map(projectOptions.map((option) => [option.key, option.label])),
   );
-  const launchpadProjectPath = $derived(
-    scopeKey === NEW_CHAT_DIRECTORY
-      ? NEW_CHAT_DIRECTORY
-      : (session.projectPageScope.kind === "project"
-          ? session.projectPageScope.checkout?.projectRoot
-          : null) ?? session.galleryProjectPath,
-  );
-
-  type StatusFilter = "all" | "active" | "paused" | "archived";
-  type SortMode = "recent" | "name";
-  type StatusSectionId =
-    | "running"
-    | "failed"
-    | "active"
-    | "paused"
-    | "archived";
-  type StatusSection = {
-    id: StatusSectionId;
-    label: string;
-    items: Automation[];
-  };
-  const SORT_OPTIONS: { value: SortMode; label: string }[] = [
-    { value: "recent", label: "Recent" },
-    { value: "name", label: "Name" },
-  ];
-  const STATUS_SECTION_ORDER: { id: StatusSectionId; label: string }[] = [
-    { id: "running", label: "Running" },
-    { id: "failed", label: "Needs attention" },
-    { id: "active", label: "Active" },
-    { id: "paused", label: "Paused" },
-    { id: "archived", label: "Archived" },
-  ];
-
   let query = $state("");
-  let statusFilter = $state<StatusFilter>("all");
-  let showStarred = $state(false);
-  let sortMode = $state<SortMode>("recent");
+  let statusFilter = $state<AutomationView>("all");
+  let sortMode = $state<AutomationSort>("last");
+  let host = $state("");
+  let trigger = $state<AutomationTriggerType | "">("");
   let searchEl = $state<HTMLInputElement | null>(null);
+  let listEl = $state<HTMLDivElement>();
   let selectedId = $state<string | null>(null);
-  let collapsedGroups = $state<Record<string, boolean>>({});
+  const selection = new ListSelection();
+  let busy = $state(false);
+  const pageSize = 50;
+  let page = $state(0);
   let automationContextMenu = $state<{
     automation: Automation;
     x: number;
@@ -153,7 +122,7 @@
   } | null>(null);
 
   $effect(() => {
-    if (open) store.showRunGraphs();
+    if (open) untrack(() => store.showRunGraphs());
   });
 
   let now = $state(Date.now());
@@ -163,126 +132,74 @@
     return () => clearInterval(interval);
   });
 
-  const scoped = $derived(
-    automationsInScope(hostItems, session.projectPageScope, projectKeyOf),
-  );
-
-  const counts = $derived.by(() => {
-    let active = 0;
-    let paused = 0;
-    let archived = 0;
-    for (const automation of scoped) {
-      if (automation.archivedAt) archived++;
-      else if (automation.enabled) active++;
-      else paused++;
-    }
-    return { all: scoped.length - archived, active, paused, archived };
-  });
-
-  const statusSegments = $derived([
-    { value: "all", label: "All", count: counts.all },
-    { value: "archived", label: "Archived", count: counts.archived },
-    {
-      value: "active",
-      label: "Active",
-      short: "On",
-      count: counts.active,
-    },
-    {
-      value: "paused",
-      label: "Paused",
-      short: "Off",
-      count: counts.paused,
-    },
-  ] satisfies Array<{
-    value: StatusFilter;
-    label: string;
-    short?: string;
-    count: number;
-  }>);
+  const scoped = $derived(automationsInScope(hostItems, session.projectPageScope, projectKeyOf));
 
   const isInitialLoading = $derived(store.isInitialLoadingHosts(machineIds));
-  const showEmpty = $derived(!isInitialLoading && hostItems.length === 0);
+  const error = $derived(machineIds.map(id => store.loadErrors.get(id)).find(Boolean));
+  const showEmpty = $derived(!isInitialLoading && !error && hostItems.length === 0);
   const synced = syncStamp(() => store.loading);
+  const machines = $derived(serversStore.executionServers
+    .filter(server => machineIds.includes(server.id))
+    .map(server => ({ value: server.id, label: server.label })));
+  const items = $derived(scoped.map(automation => ({
+    automation,
+    project: projectLabelByKey.get(projectKeyOf(automation)) ?? folderLabel(automation.action.cwd),
+    hostId: store.hostFor(automation.id) ?? "",
+  })));
+  const results = $derived(automationList(items, query, statusFilter, sortMode, trigger || undefined, host));
+  const lastPage = $derived(Math.max(0, Math.ceil(results.rows.length / pageSize) - 1));
+  const start = $derived(Math.min(page, lastPage) * pageSize);
+  const visible = $derived(results.rows.slice(start, start + pageSize));
+  const editable = $derived(visible.filter(row => may(row.automation, "edit")));
+  const checked = $derived(editable.filter(row => selection.has(row.automation.id)));
+  const allStarred = $derived(checked.every(row => row.automation.favorite));
+  const pause = $derived(checked.some(row => row.automation.enabled));
 
-  const automations = $derived.by(() => {
-    const q = query.trim().toLowerCase();
-    return scoped
-      .filter((a) => {
-        if ((statusFilter === "archived") !== !!a.archivedAt) return false;
-        if (statusFilter === "active" && !a.enabled) return false;
-        if (statusFilter === "paused" && a.enabled) return false;
-        if (showStarred && !a.favorite) return false;
-        if (!q) return true;
-        const projectLabel = projectLabelByKey.get(projectKeyOf(a));
-        return (
-          a.name.toLowerCase().includes(q) ||
-          folderLabel(a.action.cwd).toLowerCase().includes(q) ||
-          projectLabel?.toLowerCase().includes(q) === true
-        );
-      })
-      .sort((a, b) => {
-        if (!!a.favorite !== !!b.favorite) return a.favorite ? -1 : 1;
-        if (sortMode === "name") return a.name.localeCompare(b.name);
-        return b.createdAt.localeCompare(a.createdAt);
-      });
+  $effect.pre(() => {
+    if (!open) return;
+    void [query, scopeKey, host, trigger, statusFilter, sortMode];
+    untrack(() => changePage(0));
   });
 
-  const automationSections: StatusSection[] = $derived.by(() => {
-    const groups = new Map<StatusSectionId, Automation[]>();
-    for (const a of automations) {
-      const sectionId: StatusSectionId = a.archivedAt
-        ? "archived"
-        : a.lastRunStatus === "running"
-          ? "running"
-          : a.lastRunStatus === "failed"
-            ? "failed"
-            : a.enabled
-              ? "active"
-              : "paused";
-      let group = groups.get(sectionId);
-      if (!group) {
-        group = [];
-        groups.set(sectionId, group);
-      }
-      group.push(a);
-    }
-    return STATUS_SECTION_ORDER.filter((section) => groups.has(section.id)).map(
-      (section) => ({
-        ...section,
-        items: groups.get(section.id)!,
-      }),
+  $effect(() => {
+    selection.setOrder(editable.map(row => row.automation.id));
+    untrack(() => selection.retainVisible());
+  });
+
+  function changePage(next: number) {
+    page = next;
+    selectedId = null;
+    selection.clear();
+    listEl?.scrollTo(0, 0);
+  }
+
+  async function applySelection(action: "favorite" | "enabled", value: boolean) {
+    if (busy) return;
+    busy = true;
+    const targets = checked;
+    const failed = await updateAutomationSelection(targets, action, value, ({ automation }) =>
+      action === "favorite" ? store.setFavorite(automation.id, value) : store.setEnabled(automation.id, value),
     );
-  });
-
-  const listFilters = $derived<ListFilterSpec[]>([
-    {
-      key: "starred",
-      label: "Starred",
-      icon: StarIcon,
-      count: scoped.filter((a) => a.favorite).length,
-      active: showStarred,
-      toggle: () => (showStarred = !showStarred),
-    },
-  ]);
+    for (const row of targets) if (!failed.has(row)) selection.ids.delete(row.automation.id);
+    if (failed.size) toasts.error(`Could not update ${failed.size} of ${targets.length} automations`);
+    busy = false;
+  }
 
   $effect(() => {
     if (open) {
       query = "";
       statusFilter = "all";
-      showStarred = false;
-      sortMode = "recent";
-      selectedId = null;
-      const focusId = session.router.params("automations")?.automationId;
+      host = "";
+      trigger = "";
+      sortMode = "last";
+      const focusId = focusedAutomationId;
       if (focusId) {
         const scopeServerIds = untrack(() => machineIds);
         void store.loadHosts(scopeServerIds).then(() => {
           const target = store
             .itemsForHosts(scopeServerIds)
             .find((automation) => automation.id === focusId);
-          view = target
-            ? { kind: "edit", automation: target }
-            : { kind: "list" };
+          if (target && open && focusedAutomationId === focusId) startEdit(target);
         });
       } else {
         view = { kind: "list" };
@@ -305,13 +222,15 @@
   useKeybinding(
     "automations.close",
     () => {
-      if (view.kind === "edit") backToList();
+      if (selection.active) selection.clear();
+      else if (view.kind === "edit") backToList();
+      else if (paneOpen) session.router.close("automation");
       else close();
     },
     { enabled: () => open },
   );
   useKeybinding("automations.clone", () => {
-    const selected = automations.find((a) => a.id === selectedId);
+    const selected = visible.find(row => row.automation.id === selectedId)?.automation;
     if (selected) void cloneAutomation(selected);
   }, { enabled: () => open && view.kind === "list" });
   useKeybinding("automations.new", () => startCreate(), {
@@ -325,12 +244,13 @@
 
   function startCreate() {
     if (canShowBuilderPane) {
-      session.openAutomationBuilder(null);
+      session.openAutomationBuilder(null, { serverId: host || undefined });
       return;
     }
     view = { kind: "edit", automation: null };
   }
   function startEdit(a: Automation) {
+    selectedId = a.id;
     if (canShowBuilderPane) {
       session.openAutomationBuilder(a.id);
       return;
@@ -345,7 +265,8 @@
     session.setProjectPageScope({ kind: "all" });
     query = "";
     statusFilter = "all";
-    showStarred = false;
+    host = "";
+    trigger = "";
     startEdit(a);
   }
 
@@ -380,13 +301,14 @@
     session.setProjectPageScope({ kind: "all" });
     query = "";
     statusFilter = "all";
-    showStarred = false;
+    host = "";
+    trigger = "";
     searchEl?.focus();
   }
 
   function clearMenuFilters() {
-    statusFilter = "all";
-    showStarred = false;
+    host = "";
+    trigger = "";
     if (scopeKey) selectProject(null);
   }
 
@@ -398,31 +320,27 @@
     return hosts.get(store.hostFor(a.id))?.me.may("host.use") ?? true;
   }
 
-  async function toggleEnabled(a: Automation, e?: Event) {
-    e?.stopPropagation();
+  async function toggleEnabled(a: Automation) {
     if (!may(a, "edit")) return;
     await store.setEnabled(a.id, !a.enabled);
   }
 
-  async function runNow(a: Automation, e?: Event) {
-    e?.stopPropagation();
+  async function runNow(a: Automation) {
     if (!may(a, "drive")) return;
     await store.runNow(a.id);
   }
 
-  async function cancelRun(a: Automation, e?: Event) {
-    e?.stopPropagation();
+  async function cancelRun(a: Automation) {
+    if (!may(a, "drive")) return;
     await store.cancel(a.id);
   }
 
-  async function toggleFavorite(a: Automation, e?: Event) {
-    e?.stopPropagation();
+  async function toggleFavorite(a: Automation) {
     if (!may(a, "edit")) return;
     await store.setFavorite(a.id, !a.favorite);
   }
 
-  async function cloneAutomation(a: Automation, e?: Event) {
-    e?.stopPropagation();
+  async function cloneAutomation(a: Automation) {
     if (!mayClone(a)) return;
     try {
       openSeeded(await store.clone(a.id));
@@ -433,48 +351,65 @@
     }
   }
 
-  function deleteAutomation(a: Automation, e?: Event) {
-    e?.stopPropagation();
-    if (!may(a, "edit")) return;
-    if (!store.softRemove(a.id)) return;
-    toasts.undo("Automation deleted", () => store.restorePending(), {
-      onDismiss: () => void store.commitPending(),
+  function deleteAutomations(automations: Automation[]) {
+    const pending = store.softRemove(automations.filter(a => may(a, "edit")).map(a => a.id));
+    if (!pending.length) return;
+    const ids = new Set(pending.map(entry => entry.id));
+    for (const id of ids) selection.ids.delete(id);
+    if (selectedId && ids.has(selectedId)) selectedId = null;
+    session.router.closeSurfacesWhere(ref =>
+      ref.name === "automation" && ref.params.automationId !== null && ids.has(ref.params.automationId),
+    );
+    const label = pending.length === 1 ? "Automation deleted" : `${pending.length} automations deleted`;
+    toasts.undo(label, () => store.restorePending(pending), {
+      onDismiss: async () => {
+        const failed = await store.commitPending(pending);
+        if (failed) toasts.error(failed === 1 ? "Could not delete 1 automation" : `Could not delete ${failed} automations`);
+      },
     });
   }
 
-  function openAutomationContextMenu(
-    event: MouseEvent,
-    automation: Automation,
-  ) {
+  function openAutomationContextMenu(event: MouseEvent, automation: Automation) {
     event.preventDefault();
     event.stopPropagation();
     selectedId = automation.id;
+    const anchor = event.currentTarget instanceof HTMLElement ? event.currentTarget.getBoundingClientRect() : null;
     automationContextMenu = {
       automation,
-      x: event.clientX,
-      y: event.clientY,
+      x: event.clientX || anchor?.left || 0,
+      y: event.clientY || anchor?.bottom || 0,
     };
   }
 
+  function moveFocus(target: HTMLElement, step: number) {
+    if (!visible.length) return;
+    const id = target.dataset.automation ?? selectedId;
+    const index = visible.findIndex(row => row.automation.id === id);
+    const next = Math.max(0, Math.min(visible.length - 1, index + step));
+    selectedId = visible[next].automation.id;
+    listEl?.querySelectorAll<HTMLButtonElement>("[data-automation]")[next]?.focus();
+  }
+
   function onListKeydown(e: KeyboardEvent) {
-    const inField =
-      e.target instanceof HTMLElement && e.target.closest("input, textarea");
-    const selected = automations.find((a) => a.id === selectedId) ?? null;
+    if (e.defaultPrevented || automationContextMenu || e.altKey || e.ctrlKey || e.metaKey) return;
+    const target = e.target;
+    if (!(target instanceof HTMLElement)) return;
+    const button = target.closest<HTMLElement>("[data-automation]");
+    if (target !== searchEl && !button) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      if (automations.length === 0) return;
       e.preventDefault();
-      const index = selected ? automations.indexOf(selected) : -1;
-      const next =
-        e.key === "ArrowDown"
-          ? Math.min(index + 1, automations.length - 1)
-          : Math.max(index - 1, 0);
-      selectedId = automations[next].id;
-    } else if (e.key === "Enter" && selected && !inField) {
+      moveFocus(button ?? target, e.key === "ArrowDown" ? 1 : -1);
+      return;
+    }
+    if (!button) return;
+    const a = editable.find(row => row.automation.id === button.dataset.automation)?.automation;
+    if (!a || e.repeat) return;
+    if (e.key.toLowerCase() === "x") {
       e.preventDefault();
-      startEdit(selected);
-    } else if (e.key === " " && selected && !inField) {
+      selection.toggle(a.id, e);
+    } else if (e.key === " " && !a.archivedAt) {
       e.preventDefault();
-      void toggleEnabled(selected);
+      void toggleEnabled(a);
     }
   }
 </script>
@@ -484,9 +419,9 @@
     bind:query
     bind:searchEl
     compactText
-    placeholder="Search automations…"
-    filters={listFilters}
-    activeCount={Number(statusFilter !== "all") + Number(!!scopeKey)}
+    placeholder="Search by name, project, or folder"
+    neutral
+    activeCount={Number(!!host) + Number(!!trigger) + Number(!!scopeKey)}
     onClearFilters={clearMenuFilters}
   >
     {#snippet filterContent()}
@@ -500,19 +435,23 @@
         onRemoveProject={removeProject}
         footerNote="Switching keeps filters, clears search"
       />
+      {#if machines.length > 1 || host}
+        <ListFilterGroup
+          label="Host"
+          options={[{value: "", label: "All hosts"}, ...machines]}
+          selected={[host]}
+          onChange={(next) => (host = next[0])}
+        />
+      {/if}
       <ListFilterGroup
-        label="Status"
-        options={statusSegments}
-        selected={[statusFilter]}
-        onChange={(next) => (statusFilter = next[0])}
+        label="Schedule"
+        options={[{value: "", label: "All schedules"}, ...automationTriggers]}
+        selected={[trigger]}
+        onChange={(next) => (trigger = next[0])}
       />
     {/snippet}
     {#snippet trailing()}
-      <ListSortMenu
-        bind:value={sortMode}
-        options={SORT_OPTIONS}
-        ariaLabel="Sort automations"
-      />
+      <ListSortMenu bind:value={sortMode} options={automationSorts} ariaLabel="Sort automations" />
     {/snippet}
   </ListFilterBar>
 {/snippet}
@@ -521,100 +460,117 @@
   <div
     class="@container relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-chrome-dense focus:outline-none"
     role="dialog"
+    onkeydown={onListKeydown}
     aria-label="Automations"
     tabindex="-1"
   >
     {#if view.kind === "edit"}
-      <AutomationBuilder automation={view.automation} onDone={backToList} />
+      {#if view.automation}
+        <AutomationBuilder automation={view.automation} onDone={backToList} />
+      {:else}
+        <AutomationLaunchpad originServerId={host || undefined} onOpen={startEdit} onClose={backToList} />
+      {/if}
     {:else}
       <ListPage
         page="automations"
         onRefresh={() => void store.loadHosts(machineIds)}
         refreshing={store.loading}
         syncedAt={synced.at}
-        primaryAction={showEmpty
-          ? undefined
-          : { label: "New automation", shortcut: comboHint("automations.new"), run: startCreate }}
+        primaryAction={{ label: "New automation", compact: true, run: startCreate }}
         onClose={close}
         toolbarFilters
-        filters={showEmpty && projectOptions.length === 0 ? undefined : filterBar}
+        contentOwnsScroll
+        filters={showEmpty ? undefined : filterBar}
       >
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div onkeydown={onListKeydown} role="presentation">
+        <div class="@container flex h-full flex-col">
+          {#if error}
+            <div role="alert" class="flex items-center gap-3 py-2 text-workspace-chrome">
+              {error}
+              <button type="button" class={PAGE_SECONDARY_BTN} onclick={() => void store.loadHosts(machineIds)}>Retry</button>
+            </div>
+          {/if}
           {#if isInitialLoading}
             <ListSkeleton plan={[[52, 38, 44, 30]]} identWidth={110} />
-          {:else if !showEmpty && automations.length === 0}
-            <ListEmpty title="No automations match.">
-              Try a different search or filter.
-              {#snippet actions()}
-                <button
-                  type="button"
-                  class={PAGE_SECONDARY_BTN}
-                  onclick={clearFilters}
-                >
-                  Clear filters
-                </button>
-              {/snippet}
+          {:else if showEmpty}
+            <ListEmpty title="No automations yet">
+              Choose New automation to describe a task, use a template, or set it up manually.
             </ListEmpty>
-          {:else}
-            {#each automationSections as section (section.id)}
-              <ListGroup
-                label={section.label}
-                count={section.items.length}
-                open={!collapsedGroups[section.id]}
-                onToggle={() =>
-                  (collapsedGroups = {
-                    ...collapsedGroups,
-                    [section.id]: !collapsedGroups[section.id],
-                  })}
-              >
-                <ul
-                  class="flex flex-col"
-                  role="list"
-                  aria-label={section.label}
-                >
-                  {#each section.items as a (a.id)}
-                    <li>
+          {:else if hostItems.length}
+            <AutomationViews bind:value={statusFilter} counts={results.counts} />
+            {#if results.rows.length === 0}
+              <ListEmpty title="No automations match.">
+                Try a different search or filter.
+                {#snippet actions()}
+                  <button type="button" class={PAGE_SECONDARY_BTN} onclick={clearFilters}>Clear filters</button>
+                {/snippet}
+              </ListEmpty>
+            {:else}
+              <div class="flex min-h-0 flex-1 flex-col [--automation-columns:minmax(0,1fr)_68px] @min-[28rem]:[--automation-columns:minmax(0,1fr)_104px_68px] @min-[44rem]:[--automation-columns:minmax(0,1fr)_21%_112px_78px] @min-[50rem]:[--automation-columns:minmax(0,1fr)_17%_140px_112px_78px] @min-[59rem]:[--automation-columns:minmax(0,1fr)_16%_16%_14%_120px_88px]">
+                <div class="grid h-10 shrink-0 grid-cols-(--automation-columns) items-center pr-[30px] pl-8 text-[13px] text-muted-foreground">
+                  <span class="flex items-center gap-1 truncate">
+                    {statusFilter === "failed" ? "Automation and error" : "Automation"}
+                    {#if sortMode === "name"}<ArrowUp size={13} />{/if}
+                  </span>
+                  <span class="@max-[44rem]:hidden">Project</span>
+                  <span class="@max-[59rem]:hidden">Schedule</span>
+                  <span class="flex items-center gap-1 @max-[50rem]:hidden">Next run {#if sortMode === "next"}<ArrowUp size={13} />{/if}</span>
+                  <span class="@max-[28rem]:hidden">Last 12 runs</span>
+                  <span class="flex items-center gap-1">Last run {#if sortMode === "last"}<ArrowDown size={13} />{/if}</span>
+                </div>
+                <div bind:this={listEl} class="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] {selection.active ? 'pb-28' : ''}">
+                  <ul aria-label="Automations">
+                    {#each visible as row (row.automation.id)}
+                      {@const a = row.automation}
                       <AutomationRow
-                        automation={a}
-                        projectLabel={projectLabelByKey.get(projectKeyOf(a)) ??
-                          folderLabel(a.action.cwd)}
+                        {...row}
                         projectPath={normalizeProjectRoot(a.action.cwd)}
-                        serverId={store.hostFor(a.id)}
                         canEdit={may(a, "edit")}
-                        canRun={may(a, "drive")}
-                        canClone={mayClone(a)}
                         recentRuns={store.recentRuns.get(a.id) ?? []}
                         {now}
+                        {selection}
+                        showFailure={statusFilter === "failed"}
                         selected={selectedId === a.id}
                         onOpen={startEdit}
-                        onToggleEnabled={toggleEnabled}
-                        onRunNow={runNow}
-                        onCancelRun={cancelRun}
-                        onToggleFavorite={toggleFavorite}
-                        onClone={cloneAutomation}
-                        onDelete={deleteAutomation}
                         onContextMenu={openAutomationContextMenu}
                       />
-                    </li>
+                    {/each}
+                  </ul>
+                </div>
+              </div>
+              <footer class="flex h-12 shrink-0 items-center justify-end gap-2 text-chrome-dense">
+                <div class="mr-auto flex items-center gap-2 @max-[32rem]:hidden pointer-coarse:hidden">
+                  {#each [["↑ ↓", "Move"], ["↵", "Open"], ["X", "Select"], paneOpen ? ["Esc", "Close pane"] : ["⇧ Click", "Select range"]] as hint}
+                    <span class="flex items-center gap-1.5 @max-[36rem]:last:hidden"><kbd class="rounded bg-[var(--wash-1)] px-1.5 font-sans">{hint[0]}</kbd>{hint[1]}</span>
                   {/each}
-                </ul>
-              </ListGroup>
-            {/each}
-          {/if}
-
-          {#if !isInitialLoading}
-            <div
-              class={showEmpty
-                ? "pt-[22px]"
-                : "pt-[30px]"}
-            >
-              <AutomationLaunchpad
-                projectPath={launchpadProjectPath}
-                onOpen={openSeeded}
-                onCreateBlank={startCreate}
-              />
-            </div>
+                </div>
+                {#if lastPage}
+                  <span class="tabular-nums">{start + 1}–{start + visible.length} of {results.rows.length}</span>
+                  <button type="button" class="grid size-7 cursor-pointer place-items-center rounded-md hover:bg-[var(--wash-2)] disabled:opacity-35" disabled={!start} aria-label="Previous page" onclick={() => changePage(start / pageSize - 1)}><ChevronLeft size={15} /></button>
+                  <button type="button" class="grid size-7 cursor-pointer place-items-center rounded-md hover:bg-[var(--wash-2)] disabled:opacity-35" disabled={start / pageSize === lastPage} aria-label="Next page" onclick={() => changePage(start / pageSize + 1)}><ChevronRight size={15} /></button>
+                {:else}
+                  {results.rows.length} {results.rows.length === 1 ? "result" : "results"}
+                {/if}
+              </footer>
+            {/if}
+            {#if selection.active}
+              <ListBulkBar {selection}>
+                {#if busy}
+                  <span role="status">Updating…</span>
+                {:else}
+                  <ListBulkAction onclick={() => void applySelection("favorite", !allStarred)}>
+                    <Star size={14} /> {allStarred ? "Unstar" : "Star"}
+                  </ListBulkAction>
+                  {#if statusFilter !== "archived"}
+                    <ListBulkAction onclick={() => void applySelection("enabled", !pause)}>
+                      {#if pause}<Pause size={14} /> Pause{:else}<Play size={14} /> Resume{/if}
+                    </ListBulkAction>
+                  {/if}
+                  <ListBulkAction onclick={() => deleteAutomations(checked.map(row => row.automation))}>
+                    <span class="inline-flex items-center gap-1 text-destructive"><Trash2 size={14} /> Delete</span>
+                  </ListBulkAction>
+                {/if}
+              </ListBulkBar>
+            {/if}
           {/if}
         </div>
       </ListPage>
@@ -634,7 +590,7 @@
           onToggleEnabled={() => void toggleEnabled(menuAutomation)}
           onToggleFavorite={() => void toggleFavorite(menuAutomation)}
           onClone={() => void cloneAutomation(menuAutomation)}
-          onDelete={() => deleteAutomation(menuAutomation)}
+          onDelete={() => deleteAutomations([menuAutomation])}
           onClose={() => (automationContextMenu = null)}
         />
       {/if}

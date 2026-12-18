@@ -120,7 +120,7 @@
       : fileRef ? fileReferenceText(fileRef.line ? `${fileRef.path}:${fileRef.line}` : fileRef.path) : undefined,
   );
   const fileLinkWorkingDirectory = $derived(
-    checkoutPlace(session?.sessionFor(session.focusedChatTabId ?? session.activeTabId)?.run)?.path,
+    assetContext?.cwd() ?? checkoutPlace(session?.sessionFor(session.focusedChatTabId ?? session.activeTabId)?.run)?.path,
   );
   const linkRoute = $derived(
     routeForHref(href, { title, serverId: sessionLinkContext?.serverId() }),
@@ -158,7 +158,7 @@
       requestFilePreview({
         path: fileRef?.path ?? href,
         mediaKind,
-        tabId: session.focusedChatTabId ?? session.activeTabId,
+        tabId: assetContext?.tabId?.() ?? session.focusedChatTabId ?? session.activeTabId,
         source: { serverId: assetContext?.serverId(), cwd: assetContext?.cwd(), ctx: assetContext?.ctx() },
       });
     } else if (assetId) {
@@ -193,7 +193,7 @@
       if (!session) return;
       requestFilePreview({
         ...fileRef,
-        tabId: session.focusedChatTabId ?? session.activeTabId,
+        tabId: assetContext?.tabId?.() ?? session.focusedChatTabId ?? session.activeTabId,
       });
     } else if (href) {
       e.preventDefault();
@@ -312,14 +312,26 @@
           height="12"
           loading="lazy"
           referrerpolicy="no-referrer"
-          onerror={(event) => failedFaviconUrls.add(event.currentTarget.src)}
+          onerror={({ currentTarget }) => {
+            if (currentTarget instanceof HTMLImageElement) failedFaviconUrls.add(currentTarget.src);
+          }}
         />
       {:else}
         <GlobeIcon size="100%" />
       {/if}
-    </span>{/if}{@render children?.()}
+    </span><span class="text-wrap">{@render children?.()}</span>
+    {:else}
+      {@render children?.()}
+    {/if}
   {/snippet}
-  <a href={assetId ? assetHref || undefined : href} {title} class="solus-link mx-[0.15em]" onclick={handleClick} {@attach warmPrLink}>
+  <a
+    href={assetId ? assetHref || undefined : href}
+    {title}
+    class="solus-link mx-[0.15em]"
+    class:text-nowrap={webIcon !== null}
+    onclick={handleClick}
+    {@attach warmPrLink}
+  >
     {@render linkContents()}
   </a>
 {/if}

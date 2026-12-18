@@ -14,7 +14,6 @@
     page: NavPage;
     pageLabel?: string;
     scope?: Snippet;
-    trailingCrumb?: string;
     trail?: Snippet;
     actions?: Snippet;
     onRefresh?: () => void;
@@ -27,7 +26,6 @@
     page,
     pageLabel,
     scope,
-    trailingCrumb,
     trail,
     actions,
     onRefresh,
@@ -78,16 +76,6 @@
       {pageTitle}
     </h1>
     {#if scope}{@render scope()}{/if}
-    {#if trailingCrumb}
-      <span
-        class="shrink-0 px-px text-[15px] text-muted-foreground opacity-30"
-        aria-hidden="true">/</span
-      >
-      <span
-        class="min-w-0 truncate px-2.5 text-[length:calc(var(--text-workspace-chrome)+2px)] text-muted-foreground"
-        title={trailingCrumb}>{trailingCrumb}</span
-      >
-    {/if}
     {#if trail}
       <span
         class="shrink-0 px-px text-[15px] text-muted-foreground opacity-30"

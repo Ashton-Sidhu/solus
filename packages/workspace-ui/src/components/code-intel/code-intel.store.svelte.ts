@@ -68,7 +68,7 @@ class CodeIntelStore {
     this.ensureWatching()
     const key = `${serverId}|${request.cwd ?? ''}|${request.path}|${request.line}|${request.character}`
     const cached = this.answers.get(key)
-    if (canReuseSymbolAnswer(cached)) {
+    if (cached && canReuseSymbolAnswer(cached)) {
       return Promise.resolve(cached)
     }
     const pending = this.inFlight.get(key)

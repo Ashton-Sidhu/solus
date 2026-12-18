@@ -6,7 +6,7 @@
   import { liveActivityClock } from "../../lib/shared-clock";
   import SessionNameInput from "./SessionNameInput.svelte";
   import TaskStatusGlyph from "./TaskStatusGlyph.svelte";
-  import DotMatrix from "../ui/DotMatrix.svelte";
+  import { groupActivityLabel } from "./lib/session-tree";
   import SessionRowHost from "./SessionRowHost.svelte";
   import SessionSidebarTooltip from "./SessionSidebarTooltip.svelte";
   import * as TooltipUI from "../ui/tooltip";
@@ -22,7 +22,10 @@
   interface Props {
     session: SidebarSessionChild;
     isCurrent: boolean;
-    inRaisedCard: boolean;
+    parentServerId: string | null | undefined;
+    parentTitle: string;
+    level: number;
+    depth: number;
     groupKey: string;
     projectLabel: string;
     isGuest: boolean;
@@ -40,7 +43,10 @@
   let {
     session,
     isCurrent,
-    inRaisedCard,
+    parentServerId,
+    parentTitle,
+    level,
+    depth,
     groupKey,
     projectLabel,
     isGuest,
@@ -107,46 +113,30 @@
 </script>
 
 {#snippet trailing()}
-  <span
-    class="relative ml-auto flex h-4 shrink-0 items-center justify-end {mark
-      ? 'min-w-4'
-      : ''}"
-  >
-    <span
-      class="flex items-center pointer-fine:group-hover/session:pointer-events-none pointer-fine:group-hover/session:absolute pointer-fine:group-hover/session:right-0 pointer-fine:group-hover/session:opacity-0 pointer-fine:group-has-[:focus-visible]/session:pointer-events-none pointer-fine:group-has-[:focus-visible]/session:absolute pointer-fine:group-has-[:focus-visible]/session:right-0 pointer-fine:group-has-[:focus-visible]/session:opacity-0"
-    >
+  <span class="ml-auto flex shrink-0 items-center gap-1">
+    <span class="flex items-center">
       {#if mark?.kind === "glyph"}
         <TaskStatusGlyph
           status={mark.status}
-          label={label || "unread"}
+          label={label || "Finished"}
           limitResetsAt={session.limitResetsAt}
         />
       {:else if mark?.kind === "dot"}
-        <span
-          class="flex shrink-0 items-center gap-2 {mark.mark === 'offline'
-            ? 'text-muted-foreground'
-            : isCurrent
-              ? 'text-(--solus-status-working)'
-              : 'text-[color-mix(in_oklch,var(--solus-status-working)_70%,transparent)]'}"
-        >
-          {#if mark.elapsed}
-            <span class="shrink-0 text-sidebar-time font-medium tabular-nums">{mark.elapsed}</span>
-          {/if}
-          <span class="flex shrink-0 items-center">
-            <DotMatrix mark={mark.mark} {label} />
-          </span>
+        <span class="text-chrome-dense whitespace-nowrap text-muted-foreground tabular-nums" title={label}>
+          {mark.elapsed ?? groupActivityLabel(mark.mark)}
         </span>
       {/if}
     </span>
 
     {#if session.tabId && showsArchive}
-      <span
-        class="pointer-events-none absolute inset-y-0 right-0 -mr-1 flex items-center gap-px opacity-0 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:opacity-100 pointer-fine:group-hover/session:pointer-events-auto pointer-fine:group-hover/session:static pointer-fine:group-hover/session:opacity-100 pointer-fine:group-has-[:focus-visible]/session:pointer-events-auto pointer-fine:group-has-[:focus-visible]/session:static pointer-fine:group-has-[:focus-visible]/session:opacity-100"
-      >
+      <span class="invisible -mr-1 flex group-hover/session:visible group-focus-within/session:visible pointer-coarse:visible">
         <button
+          type="button"
+          onpointerdown={(event) => event.stopPropagation()}
+          ondblclick={(event) => event.stopPropagation()}
           class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-[color,background] duration-[120ms] hover:bg-[color-mix(in_oklch,var(--foreground)_7%,transparent)] hover:text-foreground"
           title="Archive"
-          aria-label="Archive session"
+          aria-label={`Archive ${session.label}`}
           onclick={(event) => {
             event.stopPropagation();
             onClose();
@@ -190,6 +180,7 @@
         return;
       }
       if (!shouldActivateRenameableRow(event.detail)) return;
+      isTooltipOpen = false;
       onSelect();
     },
     onpointerdown: startLongPress,
@@ -201,53 +192,56 @@
     isQuiet: () => isTooltipQuiet,
     close: () => (isTooltipOpen = false),
   })}
-  class="group/session relative flex h-9 cursor-pointer items-center gap-[0.5625rem] rounded-md pr-2 pl-2.5 transition-[background,color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring {inRaisedCard ? 'hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)]' : 'hover:bg-card hover:shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_10%,transparent),0_2px_6px_color-mix(in_oklch,var(--foreground)_8%,transparent)] dark:hover:bg-[color-mix(in_oklch,var(--card)_94%,white)]'} {recedes
+  class="group/session relative flex h-9 cursor-pointer items-center rounded-md pr-2 pl-2.5 motion-safe:transition-colors motion-safe:duration-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring {isCurrent
+    ? 'bg-(--solus-surface-active) font-medium text-foreground'
+    : 'hover:bg-foreground/[0.04]'} {recedes
     ? 'text-[color-mix(in_oklch,var(--solus-text-secondary)_75%,transparent)] hover:text-foreground'
-    : 'text-foreground'} {isCurrent
-    ? inRaisedCard
-      ? 'bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)]'
-      : 'bg-card shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_10%,transparent),0_2px_6px_color-mix(in_oklch,var(--foreground)_8%,transparent)] dark:bg-[color-mix(in_oklch,var(--card)_94%,white)]'
-    : ''}"
+    : 'text-foreground'}"
+  style:margin-inline-start={`${Math.min(depth - 1, 4) * 0.875}rem`}
   role="treeitem"
+  aria-level={level}
   tabindex="-1"
   data-tab-id={session.tabId}
   data-nested-session=""
   data-slot="session-row"
 
   aria-selected={isCurrent}
-  aria-label={session.label}
+  aria-label={`${session.label}, started by ${parentTitle}${label ? `, ${label}` : ""}${session.unread ? ", unread" : ""}`}
   ondblclick={onStartRename}
   oncontextmenu={onMore}
   draggable={!!onDragStart && !renaming}
   ondragstart={onDragStart}
   onpointercancel={cancelLongPress}
   onkeydown={(event) => {
-    if (event.key === "Enter" || event.key === " ") {
+    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
+      isTooltipOpen = false;
       onSelect();
     }
   }}
 >
   <span class="flex min-w-0 flex-1 items-center gap-[0.5625rem]">
     {@render title()}
-    {#if !isGuest}<SessionRowHost serverId={session.serverId} />{/if}
+    {#if !isGuest && session.serverId !== parentServerId}<SessionRowHost serverId={session.serverId} />{/if}
     {@render trailing()}
   </span>
 </div>
     {/snippet}
   </TooltipUI.Trigger>
-  <SessionSidebarTooltip
-    title={session.label}
-    projectKey={session.projectKey}
-    {groupKey}
-    {projectLabel}
-    branchName={session.branchName}
-    serverId={session.serverId}
-    {isGuest}
-    provider={session.provider}
-    modelId={session.modelId}
-    attention={session.attention}
-    limitResetsAt={session.limitResetsAt}
-    {live}
-  />
+  {#if isTooltipOpen}
+    <SessionSidebarTooltip
+      title={session.label}
+      projectKey={session.projectKey}
+      {groupKey}
+      {projectLabel}
+      branchName={session.branchName}
+      serverId={session.serverId}
+      {isGuest}
+      provider={session.provider}
+      modelId={session.modelId}
+      attention={session.attention}
+      limitResetsAt={session.limitResetsAt}
+      {live}
+    />
+  {/if}
 </TooltipUI.Root>

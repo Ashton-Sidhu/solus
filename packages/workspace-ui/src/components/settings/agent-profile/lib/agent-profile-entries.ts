@@ -105,7 +105,7 @@ export function fileRowText(path: string, executable: boolean): FileRowText {
 
 export interface ProfileServerStatus {
   text: string
-  tone: 'ready' | 'attention' | 'error' | 'unknown'
+  tone: 'ready' | 'attention' | 'error' | 'unknown' | 'muted'
   integrationId: string | null
   canConnect: boolean
 }

@@ -4,6 +4,7 @@ import { ANY_ORGANIZATION } from '../admission/principal'
 import type { SessionAttentionChange, SessionAttentionEvent } from '../attention/session-attention'
 import { notify, openSessionAsks, resolve, type OpenSessionAsk } from '../data/notifications/store'
 import { activeThreadOf } from '../data/sessions/session-lineage'
+import { SessionViewer, type SessionReadStateChange } from '../data/sessions/session-states'
 import { getSessionRecord, organizationOfSession } from '../data/sessions/session-records'
 import { agentAttribution } from '../data/stored-attribution'
 import { getDatabase } from '../db/database'
@@ -51,6 +52,21 @@ export class SessionNotifications {
     this.enqueue(sessionId, () => this.resolveWhere(sessionId, isOver))
   }
 
+  readStateChanged(change: SessionReadStateChange, runtime: Pick<SessionRuntime, 'attention' | 'agentSessionIdFor'>): void {
+    const { sessionId, viewedAt, personKey } = change
+    if (viewedAt === null) return
+    const agentSessionId = runtime.agentSessionIdFor(sessionId) ?? activeThreadOf(sessionId) ?? sessionId
+    const { attention } = runtime
+    const result = attention.viewedResult(agentSessionId, sessionId, viewedAt)
+    if (!result) return
+    this.enqueue(sessionId, async () => {
+      const { recipient } = await this.deps.homeOf(sessionId)
+      if (recipient === personKey && attention.viewedResult(agentSessionId, sessionId, viewedAt) === result) {
+        attention.resolve(agentSessionId, sessionId, 'viewed')
+      }
+    })
+  }
+
   errorSeen(sessionId: string, message: string): void {
     if (!this.errorLines.has(sessionId)) this.errorLines.set(sessionId, message)
   }
@@ -78,6 +94,10 @@ export class SessionNotifications {
 
   private async write(event: SessionAttentionEvent): Promise<void> {
     const { organizationId, recipient, title, provider } = await this.deps.homeOf(event.sessionId)
+    if (event.finishedAt !== undefined) {
+      const view = await new SessionViewer(event.sessionId, recipient).view()
+      if ((view.viewedAt ?? 0) >= event.finishedAt || (view.snoozedUntil ?? 0) > event.finishedAt) return
+    }
     await notify(getDatabase(), {
       organizationId, eventId: event.eventId, recipients: [recipient],
       facts: event.facts, subject: { kind: 'session', sessionId: event.sessionId, requestId: event.requestId },

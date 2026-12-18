@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "declaration": false,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": [
+    "apps/client/src/**/*",
+    "apps/desktop/src/renderer/**/*",
+    "packages/workspace-ui/src/**/*"
+  ]
+}

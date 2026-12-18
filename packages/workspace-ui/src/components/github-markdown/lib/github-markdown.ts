@@ -93,8 +93,50 @@ export function parseGithubMarkdown(source: string, policy: MarkdownPolicy = 're
     else if (policy === 'remote') node.properties.src = URL.parse(src, baseUrl?.replace('/blob/HEAD/', '/raw/HEAD/') ?? 'https://github.com/')?.href
   })
   markVideos(tree, policy)
-  if (policy === 'remote') markMentions(tree)
+  if (policy === 'remote') {
+    markMentions(tree)
+    if (lineBreaks) groupImages(tree)
+  }
   return tree
+}
+
+function imageGap(node: RootContent): boolean {
+  return node.type === 'text' ? !node.value.trim() : node.type === 'element' && node.tagName === 'br'
+}
+
+function imageBlock(node: RootContent): Element[] | null {
+  if (node.type !== 'element') return null
+  if (node.tagName === 'img' && node.properties.src) return [node]
+  if (node.tagName !== 'p') return null
+  const images: Element[] = []
+  for (const child of node.children) {
+    if (imageGap(child)) continue
+    if (child.type !== 'element' || child.tagName !== 'img' || !child.properties.src) return null
+    images.push(child)
+  }
+  return images.length ? images : null
+}
+
+function groupImages(parent: Root | Element): void {
+  const nodes = parent.children
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index]
+    const images = imageBlock(node)
+    if (!images) {
+      if (node.type === 'element' && ['p', 'div', 'details', 'blockquote', 'li'].includes(node.tagName)) groupImages(node)
+      continue
+    }
+    let end = index + 1
+    for (let next = end; next < nodes.length; next++) {
+      if (imageGap(nodes[next])) continue
+      const more = imageBlock(nodes[next])
+      if (!more) break
+      images.push(...more)
+      end = next + 1
+    }
+    if (images.length === 1 && parent.type === 'element' && parent.tagName === 'p') continue
+    nodes.splice(index, end - index, { type: 'element', tagName: 'image-set', properties: {}, children: images })
+  }
 }
 
 const VIDEO_OPAQUE = new Set(['code', 'pre', 'a'])

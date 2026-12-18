@@ -12,11 +12,12 @@ import { shareSortAt, type SessionShare } from '../../../contexts/workspace/shar
 import type { SidebarSection } from './sidebar-list-items'
 import type { SessionEnvironment } from '../../../contexts/git/session-environment.store.svelte'
 
-export type SidebarStatus = 'question' | 'approval' | 'error' | 'plan' | 'limit' | 'starting' | 'running' | 'background' | 'idle' | 'done'
+export type SidebarStatus = 'action' | 'question' | 'approval' | 'error' | 'plan' | 'limit' | 'starting' | 'running' | 'background' | 'idle' | 'done'
 
 export const STATUS_RANK = {
   approval: 0,
   question: 0,
+  action: 0,
   error: 1,
   plan: 2,
   limit: 3,
@@ -29,6 +30,7 @@ export const STATUS_RANK = {
 
 export const ATTENTION_RANK = {
   awaiting: 6,
+  action: 6,
   approval: 6,
   awaiting_plan: 6,
   limited: 5,
@@ -43,7 +45,7 @@ export function hasStatusMark(status: SidebarStatus): boolean {
   return status !== 'starting' && status !== 'running' && status !== 'idle' && status !== 'done'
 }
 
-export type GlyphStatus = Extract<SidebarStatus, 'question' | 'approval' | 'error' | 'plan' | 'limit'> | 'finished'
+export type GlyphStatus = Extract<SidebarStatus, 'action' | 'question' | 'approval' | 'error' | 'plan' | 'limit'> | 'finished'
 
 export function isGlyphStatus(status: SidebarStatus | 'finished'): status is GlyphStatus {
   return status === 'finished' || (hasStatusMark(status) && status !== 'background')
@@ -51,6 +53,7 @@ export function isGlyphStatus(status: SidebarStatus | 'finished'): status is Gly
 
 export function glyphWord(status: GlyphStatus): string | null {
   if (status === 'question') return 'Input'
+  if (status === 'action') return 'Needs you'
   if (status === 'approval') return 'Approval'
   if (status === 'limit') return 'Limited'
   return null
@@ -95,6 +98,8 @@ export function tabRowBranchName(
 
 export function sidebarStatusFor(attention: AttentionState, markedDone = false): SidebarStatus {
   switch (attention) {
+    case 'action':
+      return 'action'
     case 'awaiting':
       return 'question'
     case 'approval':
@@ -160,13 +165,13 @@ export function resolveSidebarRowMark(input: SidebarRowMarkInput): SidebarRowMar
     return { kind: 'dot', mark: liveDotMark('background', live) ?? 'background', elapsed: null }
   }
   if (isGlyphStatus(input.status)) return { kind: 'glyph', status: input.status }
-  if (input.woke) return { kind: 'woke' }
-  if (showsUnreadIndicator(input.status, input.unread)) return { kind: 'glyph', status: 'finished' }
   if (input.status === 'starting' || input.status === 'running') {
     const mark = liveDotMark(input.status, live) ?? 'working'
     const isDatable = input.status === 'running' && mark !== 'offline' && !!input.runStartedAt && !input.manyRunning
     return { kind: 'dot', mark, elapsed: isDatable ? formatElapsed(input.now - input.runStartedAt) : null }
   }
+  if (input.woke) return { kind: 'woke' }
+  if (showsUnreadIndicator(input.status, input.unread)) return { kind: 'glyph', status: 'finished' }
   if (input.lifecycle === 'snoozed') {
     return { kind: 'wake', label: formatWakeIn(input.snoozedUntil, input.now) }
   }
@@ -256,16 +261,17 @@ export function combinedIssueCategory(categories: readonly IssueStatusCategory[]
 export function filterSidebarSessions(
   tasks: SidebarSession[],
   query: string,
+  matchesChild?: (row: SidebarSession) => boolean,
 ): SidebarSession[] {
   const needle = query.trim().toLocaleLowerCase()
   if (!needle) return tasks
   return tasks.filter((task) =>
-    `${task.title} ${task.automationName ?? ''} ${task.serviceName ?? ''} ${task.projectLabel}`.toLocaleLowerCase().includes(needle),
+    `${task.title} ${task.automationName ?? ''} ${task.serviceName ?? ''} ${task.projectLabel}`.toLocaleLowerCase().includes(needle) || matchesChild?.(task),
   )
 }
 
 function outranksSnooze(attention: AttentionState): boolean {
-  return attention === 'awaiting' || attention === 'approval' || attention === 'awaiting_plan' || attention === 'error'
+  return attention === 'action' || attention === 'awaiting' || attention === 'approval' || attention === 'awaiting_plan' || attention === 'error'
 }
 
 export function resolveSidebarSessionLifecycle(input: {
@@ -296,11 +302,13 @@ export function sessionRowLifecycle(
   state: { settledAt: number | null; snoozedUntil: number | null } | null,
   attention: AttentionState,
   now: number,
+  lastReadAt: number,
 ): Pick<SidebarSession, 'lifecycle' | 'completedAt' | 'snoozedUntil' | 'lastReadAt' | 'woke'> {
   return resolveSidebarSessionLifecycle({
     isCompleted: !!state?.settledAt,
     completedAt: state?.settledAt ?? undefined,
     snoozedUntil: state?.snoozedUntil ?? undefined,
+    lastReadAt,
     attention,
     now,
   })
@@ -414,39 +422,6 @@ export function sortSidebarSessions(tasks: SidebarSession[], activityAt: RowActi
     STATUS_RANK[a.status] - STATUS_RANK[b.status]
     || (activity.get(b) ?? 0) - (activity.get(a) ?? 0),
   )
-}
-
-export interface ProjectSummary {
-  project: ListProjectOption
-  count: number
-  waiting: number
-  failed: number
-  leadTaskKey: string
-}
-
-export function buildProjectSummaries(
-  allRows: SidebarSession[],
-  activityAt: RowActivity,
-  optionsFor: (projectKeys: string[]) => ListProjectOption[],
-): ProjectSummary[] {
-  const byProject = new Map<string, SidebarSession[]>()
-  for (const task of allRows) {
-    const tasks = byProject.get(task.groupKey)
-    if (tasks) tasks.push(task)
-    else byProject.set(task.groupKey, [task])
-  }
-
-  return optionsFor([...byProject.keys()]).map((project) => {
-    const tasks = byProject.get(project.key)!
-    const ranked = sortSidebarSessions(tasks, activityAt)
-    return {
-      project,
-      count: tasks.length,
-      waiting: tasks.filter((task) => task.status === 'question' || task.status === 'approval' || task.status === 'plan').length,
-      failed: tasks.filter((task) => task.status === 'error').length,
-      leadTaskKey: ranked[0].key,
-    }
-  })
 }
 
 export function resolveProjectFilter(

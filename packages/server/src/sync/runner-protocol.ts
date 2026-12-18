@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { sessionExecutionSchema } from '@solus/contracts/session-execution'
 import { z } from 'zod'
 import { shareResourceSchema, shareRoleSchema } from '@solus/contracts/sharing'
@@ -22,7 +23,7 @@ const upsertFields = z.object({
   status: z.enum(['idle', 'running', 'interrupted']).optional(),
   execution: sessionExecutionSchema.optional(),
   model: z.string().nullable().optional(),
-  reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']).nullable().optional(),
+  reasoningEffort: reasoningEffortSchema.nullable().optional(),
   parentSessionId: z.string().nullable().optional(),
   rootSessionId: z.string().nullable().optional(),
   createdAt: z.number().optional(),

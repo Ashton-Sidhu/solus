@@ -34,7 +34,6 @@ class NotificationHubStore {
   place = $state<HubPlace>('inbox')
   kinds = $state<NotificationKind[]>([])
   sourceIds = $state<string[]>([])
-  conflicts = $state<string[]>([])
   spoken = $state.raw({ text: '', count: 0 })
   private clickedAlert = $state.raw<SystemAlertTarget | null>(null)
   private client: NotificationHubClient | null = null
@@ -47,14 +46,16 @@ class NotificationHubStore {
     return account.kind === 'signed-in' ? `account:${account.identity.sub}` : 'device'
   }
 
-  private get sourceList(): NotificationSourceList {
-    return notificationSources(
+  private readonly sourceList: NotificationSourceList = $derived(
+    notificationSources(
       serversStore.servers.map((server) => ({
         serverId: server.id, label: server.label, hostId: server.hostId, isLocal: server.local, url: server.url,
       })),
       serversStore.workspaces,
-    )
-  }
+    ),
+  )
+
+  readonly conflicts = $derived(accountStore.hasAnswered ? this.sourceList.conflicts : [])
 
   start(host: NotificationAlertHost): () => void {
     if (this.stopTracking) return this.stopTracking
@@ -67,7 +68,6 @@ class NotificationHubStore {
         if (!accountStore.hasAnswered) return
         const identity = this.identity
         const list = this.sourceList
-        this.conflicts = list.conflicts
         untrack(() => {
           if (this.client?.identity !== identity) {
             this.client?.signOut()
@@ -124,7 +124,7 @@ class NotificationHubStore {
     return new NotificationAnnouncer({
       settings: () => host.settings(),
       isForeground: isSolusInFront,
-      isLookingAt: (added) => host.isLookingAt(added),
+      isLookingAt: (added) => host.isLookingAt(added) || host.isSnoozed(added),
       read: (sourceId, eventId) => this.read(sourceId, eventId),
       claim: claimAlert,
       channels: {
@@ -148,7 +148,6 @@ class NotificationHubStore {
         },
       },
       speak: (added) => {
-        if (host.isSnoozed(added)) return
         const { title, body } = textOf(added)
         this.spoken = { text: `${title}: ${body}`, count: this.spoken.count + 1 }
       },

@@ -50,25 +50,26 @@ import { connectIntegrationAgentTool } from '../../../integrations/connect-integ
 import { readMcpServersAgentTool, updateMcpServerAgentTool } from '../../../integrations/mcp-server-tools'
 import { queryInsightsAgentTool } from './insights-tools'
 import {
+  browserActAgentTool,
   browserAppearanceAgentTool,
-  browserClickAgentTool,
   browserDialogAgentTool,
-  browserDragAgentTool,
   browserCloseAgentTool,
   browserEvaluateAgentTool,
-  browserHoverAgentTool,
   browserNavigateAgentTool,
   browserOpenAgentTool,
-  browserPressAgentTool,
   browserRecordStartAgentTool,
   browserRecordStopAgentTool,
   browserResizeAgentTool,
-  browserScrollAgentTool,
-  browserSelectAgentTool,
   browserSnapshotAgentTool,
   browserStatusAgentTool,
-  browserTypeAgentTool,
-  browserUploadAgentTool,
+  browserBookmarksAgentTool,
+  browserFindAgentTool,
+  browserCapabilitiesAgentTool,
+  browserHistoryAgentTool,
+  browserTabsAgentTool,
+  browserDownloadsAgentTool,
+  browserProfilesAgentTool,
+  browserPermissionsAgentTool,
   browserWaitForAgentTool,
 } from '../../../browser/browser-tools'
 import { readConfigAgentTool, readThemeAgentTool, updateConfigAgentTool, updateThemeAgentTool } from './config-tools'
@@ -81,6 +82,7 @@ import { pullRequestGuideTools } from './pull-request-guide-tools'
 import { watchPullRequestAgentTool } from './pull-request-watch-tool'
 import { organizeSessionAgentTool } from './session-organize-tool'
 import { backgroundWaitAgentTool } from './background-wait-tool'
+import { agenticVaultTool } from './agentic-vault-tool'
 import { requestSecretAgentTool } from './secret-request-tool'
 import { pendingRequestAgentTool } from './pending-request-tool'
 import {
@@ -160,6 +162,14 @@ export const solusToolbox = {
   },
   browser: {
     status: browserStatusAgentTool,
+    bookmarks: browserBookmarksAgentTool,
+    find: browserFindAgentTool,
+    capabilities: browserCapabilitiesAgentTool,
+    history: browserHistoryAgentTool,
+    tabs: browserTabsAgentTool,
+    downloads: browserDownloadsAgentTool,
+    profiles: browserProfilesAgentTool,
+    permissions: browserPermissionsAgentTool,
     open: browserOpenAgentTool,
     close: browserCloseAgentTool,
     navigate: browserNavigateAgentTool,
@@ -168,14 +178,7 @@ export const solusToolbox = {
     snapshot: browserSnapshotAgentTool,
     recordStart: browserRecordStartAgentTool,
     recordStop: browserRecordStopAgentTool,
-    click: browserClickAgentTool,
-    hover: browserHoverAgentTool,
-    type: browserTypeAgentTool,
-    select: browserSelectAgentTool,
-    press: browserPressAgentTool,
-    scroll: browserScrollAgentTool,
-    drag: browserDragAgentTool,
-    upload: browserUploadAgentTool,
+    act: browserActAgentTool,
     dialog: browserDialogAgentTool,
     evaluate: browserEvaluateAgentTool,
     waitFor: browserWaitForAgentTool,
@@ -190,6 +193,7 @@ export const solusToolbox = {
   sessions: {
     pendingRequest: pendingRequestAgentTool,
     requestSecret: requestSecretAgentTool,
+    vaultAgent: agenticVaultTool,
     targets: listAgentTargetsAgentTool,
     search: searchSessionsAgentTool,
     read: readSessionAgentTool,

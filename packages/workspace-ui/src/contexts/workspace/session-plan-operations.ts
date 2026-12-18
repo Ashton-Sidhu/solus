@@ -155,10 +155,7 @@ export async function approvePlanWithModel(
   }
 
   if (opts.provider && opts.modelId) {
-    if (!providerChanged) {
-      session.run.provider = opts.provider
-      ctx.config.followActiveSessionAgent(opts.provider)
-    }
+    if (!providerChanged) session.run.provider = opts.provider
     const profile = MODEL_PROFILES[opts.provider]?.[opts.modelId]
     session.run.modelConfig = { modelId: opts.modelId, reasoningEffort: opts.reasoningEffort ?? profile?.defaultReasoningEffort ?? 'high', contextWindow: profile?.defaultContextWindow ?? null, fastMode: false }
     session.sessionModel = null

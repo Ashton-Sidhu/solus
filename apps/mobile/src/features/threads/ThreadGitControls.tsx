@@ -82,7 +82,9 @@ export type ThreadGitMenuProps = {
   readonly work: CheckoutWork | null;
   readonly onOpenGitInspector?: () => void;
   readonly onPull: () => Promise<void>;
+  readonly onPublish: () => void;
   readonly onRunAction: (input: GitActionInput) => Promise<boolean>;
+  readonly onCancelAction?: () => Promise<void>;
 };
 
 function useThreadGitControlModel(props: ThreadGitMenuProps) {
@@ -119,7 +121,7 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
       messages,
     );
     if (work?.phase) return { ...action, hint: work.phase };
-    return !props.canWriteGit && (action.kind === "run_pull" || action.kind === "run_action")
+    return !props.canWriteGit && action.kind !== "open_pr" && action.kind !== "show_hint"
       ? {
           ...action,
           disabled: true,
@@ -134,6 +136,7 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
 
   const quickActionIcon: QuickActionIcon = (() => {
     if (quickAction.kind === "run_pull") return "arrow.down.circle";
+    if (quickAction.kind === "publish") return "arrow.up.circle";
     if (quickAction.kind === "open_pr") return "arrow.up.right.circle";
     if (quickAction.kind === "run_action") {
       if (quickAction.action === "commit") return "checkmark.circle";
@@ -196,6 +199,7 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
 
   const runQuickAction = async () => {
     if (quickAction.disabled) return;
+    if (quickAction.kind === "publish") return props.onPublish();
     if (quickAction.kind === "open_pr") {
       await openExistingPr();
       return;
@@ -274,6 +278,18 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
                     void model.runQuickAction();
                   },
                 }]),
+            ...(props.work?.cancel && props.onCancelAction
+              ? [{
+                  id: "git-cancel-action",
+                  title: props.work.cancel === "requested" ? gt("Canceling push…") : gt("Cancel push"),
+                  icon: "xmark",
+                  disabled: props.work.cancel === "requested",
+                  subtitle: gt("Commits stay on this branch."),
+                  onPress: () => {
+                    void props.onCancelAction?.();
+                  },
+                }]
+              : []),
           ]),
       {
         id: "git-review",

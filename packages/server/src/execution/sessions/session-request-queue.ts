@@ -1,6 +1,6 @@
 import type { PromptOptions, QueuedPromptReason, SessionRunInput } from '@solus/contracts/types'
 import type { User } from '@solus/contracts/user'
-import { canEditQueuedPrompt, type QueuedModelSelection, type SessionQueueMutation } from '@solus/contracts/session-queue'
+import { type QueuedModelSelection, type SessionQueueMutation } from '@solus/contracts/session-queue'
 import type { RunLedger, SavedQueueEntry } from '../../data/sessions/run-ledger'
 import type { SessionRunRequest } from '../session-runtime'
 import { instructionsFor } from '../agents/run-input'
@@ -26,7 +26,18 @@ export interface QueuedRequest {
   author?: User
   requestedInput?: SessionRunInput
   started?: boolean
+  cancelTurn?: () => void
+  attempt?: number
   hasEditedModel?: boolean
+}
+
+function assertEditable(options: PromptOptions, edit: Extract<SessionQueueMutation, { kind: 'edit' }>): void {
+  if (options.suggestedBy) throw new Error('A suggestion cannot be edited in the queue. Remove it instead.')
+  if (options.sender?.kind === 'service') throw new Error('The prompt of a service cannot be edited in the queue. Remove it instead.')
+  if (options.sender?.kind !== 'agent' || !options.sender.forwarded) return
+  if (edit.text !== options.displayPrompt || edit.attachmentContext !== undefined || edit.attachments || edit.images || edit.imageRefs) {
+    throw new Error('A forwarded message cannot be rewritten. Remove it and send a new message instead.')
+  }
 }
 
 function editedPromptOptions(
@@ -61,6 +72,7 @@ export class SessionRequestQueue {
         ...entry, held: true,
         error: entry.started ? 'The host stopped after this entry started. Check its history before resuming.' : entry.error,
         run: {
+          automationId: entry.automationId,
           input: entry.input, options: entry.options, tools: [], sessionId: entry.sessionId,
           target: { kind: 'session', sessionId: entry.sessionId }, runId: entry.runId, exchangeIds: entry.exchangeIds, reportExchangeIds: entry.reportExchangeIds,
         },
@@ -99,7 +111,7 @@ export class SessionRequestQueue {
 
   edit(entry: QueuedRequest, mutation: Extract<SessionQueueMutation, { kind: 'edit' }>, reports?: { reportExchangeIds?: string[]; exchangeIds?: string[] }, defaultModel?: string): void {
     const options = entry.run.options
-    if (!canEditQueuedPrompt(options)) throw new Error(options.suggestedBy ? 'A suggestion cannot be edited in the queue. Remove it instead.' : 'The prompt of a service cannot be edited in the queue. Remove it instead.')
+    assertEditable(options, mutation)
     const text = turnTextOf(options)
     const isSameText = mutation.text === (options.displayPrompt ?? options.prompt) && mutation.attachmentContext === undefined
     if (!isSameText && !text) throw new Error('This queued prompt cannot be edited here. Remove it and send it again.')
@@ -166,6 +178,23 @@ export class SessionRequestQueue {
       this.queues.get(sessionId)!.unshift(entry)
       if (!claimed.length) this.claimed.delete(sessionId)
       throw error
+    }
+    return entry
+  }
+
+  parkAutomation(sessionId: string, queueId: string, releaseAt?: number, rateLimitType?: string): QueuedRequest | undefined {
+    const claimed = this.claimed.get(sessionId)
+    const entry = claimed?.find(item => item.queueId === queueId && item.run.automationId)
+    if (!claimed || !entry) return
+    claimed.splice(claimed.indexOf(entry), 1)
+    entry.attempt = (entry.attempt ?? 0) + 1
+    entry.cancelTurn = undefined
+    entry.reason = 'rate_limit'
+    entry.rateLimitSessionId = sessionId
+    entry.releaseAt = releaseAt
+    entry.rateLimitType = rateLimitType
+    try { this.enqueue(entry, 'first') } catch (error) {
+      this.holdUncertain(entry, 'Could not save the rate limit retry. Check the session history before resuming. ' + String(error))
     }
     return entry
   }
@@ -249,6 +278,7 @@ export class SessionRequestQueue {
       requestedInput: entry.requestedInput, hasEditedModel: entry.hasEditedModel,
       author: entry.run.actor?.user ?? entry.author, sourceSessionId: entry.sourceSessionId,
       rateLimitSessionId: entry.rateLimitSessionId, releaseAt: entry.releaseAt, rateLimitType: entry.rateLimitType,
+      automationId: entry.run.automationId,
       runId: entry.run.runId, exchangeIds: entry.run.exchangeIds, reportExchangeIds: entry.run.reportExchangeIds, started: entry.started || active.includes(entry),
     }))
     this.ledger?.saveQueue(sessionId, entries)

@@ -69,7 +69,7 @@
       {active}
       {hiddenItems}
       {folder}
-      onOpenChanges={hasRepositoryRows ? () => session.showRepositoryDiff(sourceId, folder?.path ?? null) : undefined}
+      onOpenChanges={chosen ? () => session.showRepositoryDiff(sourceId, folder?.path ?? null) : undefined}
     />
     {#if gitSetupShown}
       <GitSetupSection {sourceId} {active} {folder} />

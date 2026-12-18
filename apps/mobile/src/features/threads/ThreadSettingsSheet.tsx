@@ -499,14 +499,16 @@ function ThreadSettingsOptionsItem(props: {
             />
           </Animated.View>
         ) : null}
-        <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
-          <DisclosureRow
-            isLast
-            label={gt("Permissions", { $context: "agent permission mode setting" })}
-            value={PERMISSION_MODE_TEXT[session.permissionMode].label}
-            onPress={() => props.onOpenSubmenu({ kind: "permission" })}
-          />
-        </Animated.View>
+        {session.permissionChoices.length > 0 ? (
+          <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
+            <DisclosureRow
+              isLast
+              label={gt("Permissions", { $context: "agent permission mode setting" })}
+              value={PERMISSION_MODE_TEXT[session.permissionMode].label}
+              onPress={() => props.onOpenSubmenu({ kind: "permission" })}
+            />
+          </Animated.View>
+        ) : null}
       </Animated.View>
 
       <Text className="px-5 pb-2 pt-7 text-sm font-t3-medium text-foreground-muted">
@@ -782,7 +784,7 @@ function ThreadSettingsModelsScreen() {
   return (
     <>
       <AppBar
-        title={gt("Session settings")}
+        title={session.permissionChoices.length ? gt("Session settings") : gt("Default model")}
         onClose={close}
         closeAccessibilityLabel={gt("Cancel session settings")}
         search={search}

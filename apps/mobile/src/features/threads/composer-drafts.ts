@@ -1,11 +1,10 @@
+import { ComposerEditHistory } from "./composer-edit-history";
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import type { PermissionMode } from "@solus/contracts/types";
 import { PERMISSION_MODES } from "@solus/contracts/types";
 import { caretInText, ComposerDrafts, textEdit } from "@solus-mobile/features/composer/composer-drafts";
 import { expoPlatform } from "@solus-mobile/platform/expo";
-import type { DevicePreferenceField } from "@solus-mobile/features/preferences/device-preferences";
-import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@solus-mobile/lib/client/contracts/composerContext";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@solus-mobile/lib/client/contracts/chatAttachment";
 import { imageMimeType } from "@solus-mobile/lib/shared/image";
@@ -233,6 +232,7 @@ export function abortComposerDraftOperationsWhere(matches: (draftKey: string) =>
 
 export function followComposerDraftScope(): void {
   abortComposerDraftOperationsWhere(() => true);
+  for (const key of histories.keys()) forgetEdits(key);
   composerDrafts.followScope();
 }
 
@@ -242,6 +242,17 @@ export function setComposerContextImporting(draftKey: string, importing: boolean
 
 export function isComposerContextImporting(draftKey: string): boolean {
   return composerDrafts.isImporting(draftKey);
+}
+
+export function waitForComposerContext(draftKey: string): Promise<void> | undefined {
+  if (!composerDrafts.isImporting(draftKey)) return;
+  return new Promise((resolve) => {
+    const unsubscribe = composerDrafts.subscribeImporting(draftKey, () => {
+      if (composerDrafts.isImporting(draftKey)) return;
+      unsubscribe();
+      resolve();
+    });
+  });
 }
 
 export function rememberComposerDraftSelection(
@@ -333,6 +344,36 @@ function withReferencedContextFiles(
     { ...draft, text, attachments: attachments.length === draft.attachments.length ? draft.attachments : attachments },
     context,
   );
+}
+
+const histories = new Map<string, {
+  host?: string;
+  unsubscribe: () => void;
+  edits: ComposerEditHistory;
+  context: ReturnType<typeof createComposerDraftContextHistory>;
+}>();
+
+function forgetEdits(key: string) {
+  histories.get(key)?.unsubscribe();
+  histories.get(key)?.context.dispose();
+  histories.delete(key);
+}
+
+export function composerEditHistory(key: string, host: string | undefined) {
+  const text = getComposerDraftSnapshot(key).text;
+  let saved = histories.get(key);
+  if (!saved || saved.host !== host || saved.edits.text !== text) {
+    forgetEdits(key);
+    const edits = new ComposerEditHistory(text);
+    const unsubscribe = composerDrafts.subscribe(key, "text", () => {
+      if (edits.text !== composerDrafts.field(key, "text")) forgetEdits(key);
+    });
+    saved = { host, edits, unsubscribe, context: createComposerDraftContextHistory() };
+  }
+  histories.delete(key);
+  histories.set(key, saved);
+  if (histories.size > 20) forgetEdits(histories.keys().next().value!);
+  return saved;
 }
 
 export function createComposerDraftContextHistory() {
@@ -668,6 +709,7 @@ export function clearComposerDraftContent(
   },
 ): void {
   const existing = getComposerDraftSnapshot(draftKey);
+  forgetEdits(draftKey);
   composerDrafts.markReset(draftKey);
   if (composerDrafts.has(draftKey)) {
     const {
@@ -691,6 +733,7 @@ export function clearComposerDraftContent(
 
 export function clearComposerDraft(draftKey: string, options?: { readonly deferAttachmentCleanup?: boolean }): void {
   abortComposerDraftOperations(draftKey);
+  forgetEdits(draftKey);
   composerDrafts.markReset(draftKey);
   const previous = getComposerDraftSnapshot(draftKey).attachments;
   composerDrafts.remove(draftKey);
@@ -859,6 +902,7 @@ export function retargetSavedNewTaskDraft(draftKey: string, project: DraftProjec
 export function clearComposerDraftsEnvironment(environmentId: string): void {
   const prefix = `${environmentId}:`;
   const removed: ComposerDraft[] = [];
+  for (const [key, saved] of histories) if (saved.host === environmentId || key.startsWith(prefix)) forgetEdits(key);
   for (const draftKey of [...composerDrafts.keys()]) {
     const draft = composerDrafts.draft(draftKey);
     if (!draftKey.startsWith(prefix) && draft.project?.environmentId !== environmentId) continue;
@@ -1104,17 +1148,4 @@ export function useComposerDraftsMatching(
     return held.current.byKey;
   };
   return useSyncExternalStore(subscribe, read, read);
-}
-
-const stickyModelSelectionPreference: DevicePreferenceField<DraftModelSelection> = {
-  key: "composer.stickyModelSelection",
-  schema: draftModelSelectionSchema,
-};
-
-export function setStickyComposerModelSelection(modelSelection: DraftModelSelection): void {
-  solus.devicePreferences.set(stickyModelSelectionPreference, modelSelection);
-}
-
-export function useStickyComposerModelSelection(): DraftModelSelection | null {
-  return useDevicePreference(solus.devicePreferences, stickyModelSelectionPreference) ?? null;
 }

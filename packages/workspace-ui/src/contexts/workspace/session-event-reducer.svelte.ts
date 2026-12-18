@@ -16,7 +16,7 @@ import type { TabRegistry } from './tab-registry.svelte'
 import type { SessionRecords } from './session-records.svelte'
 import type { WorkStreamTracker } from './work-stream-tracker.svelte'
 import { AgentConversationCards } from './agent-conversation-cards'
-import { AGENT_INTERRUPT_NOTICE, followThreadProvider, findLastUserIndex, isAgentNotice, normalizeTodoStatus, nextMsgId, imageRefAttachments, attachedFile, splitSentAttachments, progressFromTodos, removeAssistantPlanDuplicate, toPermissionRequest, toQuestionRequest, expireRequest, dropExpiredRequests, dropBlockingQuestions } from './session.utils'
+import { AGENT_INTERRUPT_NOTICE, followThreadProvider, findLastUserIndex, isAgentNotice, normalizeTodoStatus, nextMsgId, imageRefAttachments, inlineImageAttachments, attachedFile, splitSentAttachments, progressFromTodos, removeAssistantPlanDuplicate, toPermissionRequest, toQuestionRequest, expireRequest, dropExpiredRequests, dropBlockingQuestions } from './session.utils'
 import { mergeRemoteDispatchProgress } from '../../lib/remote-dispatch-card'
 import { hostReportedSetup, isWorktreeSetupCard, settleSetupCard } from '@solus/contracts/setup-card'
 import { serverConnections } from '@solus/client-core/server-connections'
@@ -32,6 +32,15 @@ import { mcpAppLiveToolName } from '@solus/contracts/mcp-apps'
 
 type ThinkingSpan = { startedAt?: number; pendingMs: number; thoughts: string[] }
 
+function assistantById(messages: Message[], messageId: string): Message | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (message.role === 'user' && message.delivery !== 'steer') break
+    if (message.role === 'assistant' && message.id === messageId) return message
+  }
+  return undefined
+}
+
 export interface SessionEventReducerDeps {
   registry: TabRegistry
   sessions: SessionRecords
@@ -41,8 +50,6 @@ export interface SessionEventReducerDeps {
   issuesStore: IssuesStore
   automationsStore: AutomationsStore
   workStreamTracker: WorkStreamTracker
-  isSessionVisible(sessionId: string): boolean
-  publishSessionViewed(sessionId: string): void
   addChangedFilesFromMessage(sessionId: string, message: Message): void
   refreshTurnSnapshots(sessionId: string): void
   setGitStatus(serverId: string, cwd: string, status: GitState | null): void
@@ -232,15 +239,6 @@ export class SessionEventReducer {
     return (this.thinkingSpans.get(session)?.thoughts.length ?? 0) > 0
   }
 
-  private markUnread(sessionId: string): void {
-    const isVisible = this.deps.isSessionVisible(sessionId)
-    for (const tabId of this.deps.registry.tabIdsBySession.get(sessionId) ?? []) {
-      const tab = this.deps.registry.tabs[tabId]
-      if (tab) tab.hasUnread = !isVisible
-    }
-    if (isVisible) this.deps.publishSessionViewed(sessionId)
-  }
-
   private noteWorktreeSetup(sessionId: string, card: StatusCardState): void {
     if (card.status === 'done' && isWorktreeSetupCard(card)) this.deps.onWorktreeSetupDone?.(sessionId)
   }
@@ -255,7 +253,7 @@ export class SessionEventReducer {
     const session = this.deps.sessions.byId[sessionId]
     if (!session) return
 
-    if (session.status === 'interrupted' && !['task_complete', 'turn_started', 'turn_settled', 'checkpoint', 'session_init', 'user_message', 'status_change', 'git_context', 'git_status', 'session_folders', 'session_project', 'goal_updated', 'goal_cleared', 'activity', 'background_work'].includes(event.type)) {
+    if (session.status === 'interrupted' && !['task_complete', 'turn_started', 'turn_settled', 'checkpoint', 'session_init', 'user_message', 'status_change', 'git_context', 'git_status', 'session_folders', 'session_project', 'goal_updated', 'goal_cleared', 'activity', 'background_work', 'background_task_started', 'background_task_action', 'background_task_settled'].includes(event.type)) {
       return
     }
 
@@ -310,11 +308,12 @@ export class SessionEventReducer {
       if (event.thoughtId && (event.delta ? !!event.text : !!event.text?.trim())) {
         let indexes = this.thoughtIndexes.get(session)
         if (!indexes) {
-          indexes = new Map()
-          this.thoughtIndexes.set(session, indexes)
+          const initialIndexes = new Map<string, number>()
           session.messages.forEach((row, index) => {
-            if (row.id.startsWith('thought:')) indexes.set(row.id, index)
+            if (row.id.startsWith('thought:')) initialIndexes.set(row.id, index)
           })
+          this.thoughtIndexes.set(session, initialIndexes)
+          indexes = initialIndexes
         }
         const liveId = 'thought:' + event.thoughtId
         const savedId = event.savedThoughtId && 'thought:' + event.savedThoughtId
@@ -349,7 +348,7 @@ export class SessionEventReducer {
     }
 
     if (event.type === 'text_chunk') {
-      this.appendAssistantText(sessionId, session, event.text)
+      this.appendAssistantText(sessionId, session, event)
       session.isStreamingText = event.streaming === true
       return
     }
@@ -495,6 +494,10 @@ export class SessionEventReducer {
       }
 
       case 'assistant_message': {
+        if (event.messageId) {
+          this.appendAssistantText(sessionId, session, event)
+          break
+        }
         const lastUserIdx = findLastUserIndex(session.messages)
         let hasStreamedText = false
         const isTurnsFirstProse = !!event.text && this.turnStarts.delete(sessionId)
@@ -547,10 +550,18 @@ export class SessionEventReducer {
           const msg = this.findToolMsg(session.messages, event.toolUseId)
           if (msg) msg.backgroundTaskId = event.taskId
         }
-        if (event.kind && !session.backgroundTasks?.some((task) => task.taskId === event.taskId)) {
+        const existing = session.backgroundTasks?.find((task) => task.taskId === event.taskId)
+        if (existing && event.description) existing.description = event.description
+        if (event.kind && !existing) {
           session.backgroundTasks ??= []
           session.backgroundTasks.push({ taskId: event.taskId, kind: event.kind, ...(event.description && { description: event.description }) })
         }
+        break
+      }
+
+      case 'background_task_action': {
+        const task = session.backgroundTasks?.find((task) => task.taskId === event.taskId)
+        if (task) task.needsUserAction = event.needsUserAction
         break
       }
 
@@ -638,14 +649,10 @@ export class SessionEventReducer {
         this.deps.onTurnSettled(sessionId, checkoutPlace(session.run)?.path ?? null)
         this.deps.refreshTurnSnapshots(sessionId)
         this.deps.workStreamTracker.sweep(session)
-        if (event.outcome === 'completed' || event.outcome === 'failed') {
-          this.markUnread(sessionId)
-        }
         break
 
       case 'error':
         if (session.status === 'interrupted') break
-        this.markUnread(sessionId)
         this.resetSessionRunState(session)
         this.deps.workStreamTracker.sweep(session)
         session.terminalFailure = {
@@ -661,7 +668,6 @@ export class SessionEventReducer {
         break
 
       case 'session_dead':
-        this.markUnread(sessionId)
         this.resetSessionRunState(session)
         this.deps.workStreamTracker.sweep(session)
         session.terminalFailure = {
@@ -857,12 +863,7 @@ export class SessionEventReducer {
             ...namedFiles,
             ...(attached?.attachments ?? []),
             ...(imageRefAttachments(event.imageAttachmentRefs) ?? []),
-            ...(event.imageAttachments ?? []).map((image) => ({
-              name: '',
-              dataUrl: image.dataUrl,
-              mimeType: image.mimeType,
-              type: 'image' as const,
-            })),
+            ...inlineImageAttachments(event.imageAttachments ?? []),
           ]
         }
         if (outbound?.planRefs?.length) message.planRefs = outbound.planRefs
@@ -1078,7 +1079,6 @@ export class SessionEventReducer {
 
       case 'agent_conversation_update': {
         this.agentConversations.apply(session, event.update)
-        if (event.update.phase === 'settled' && event.update.updateLine) this.markUnread(sessionId)
         const waited = this.agentConversations.waitedRelayRow(session, event.update, Date.now())
         if (waited) session.messages.push(waited)
         break
@@ -1124,7 +1124,6 @@ export class SessionEventReducer {
       this.deps.log('rate_limit_error_suppressed', session)
       return
     }
-    this.markUnread(sessionId)
     if (!alreadyHasError) {
       session.terminalFailure = {
         content: `Error: ${error.message}${error.stderrTail.length > 0 ? '\n\n' + error.stderrTail.slice(-5).join('\n') : ''}`,
@@ -1265,12 +1264,12 @@ export class SessionEventReducer {
 
       case 'text_chunk': {
         if (!event.text) break
-        const lastSub = subs[subs.length - 1]
-        if (lastSub?.role === 'assistant' && !lastSub.toolName && lastSub.isStreaming) {
-          lastSub.content += event.text
+        const target = event.messageId ? assistantById(subs, event.messageId) : subs.at(-1)
+        if (target?.role === 'assistant' && !target.toolName && (event.messageId || target.isStreaming)) {
+          target.content += event.text
         } else {
           subs.push({
-            id: nextMsgId(),
+            id: event.messageId ?? nextMsgId(),
             role: 'assistant',
             content: event.text,
             isStreaming: true,
@@ -1338,12 +1337,12 @@ export class SessionEventReducer {
       case 'assistant_message': {
         if (!event.text) break
         const text = event.text
-        const lastSub = subs[subs.length - 1]
-        if (lastSub?.role === 'assistant' && !lastSub.toolName && lastSub.isStreaming) {
-          lastSub.content = text
-          delete lastSub.isStreaming
-        } else if (!(lastSub?.role === 'assistant' && !lastSub.toolName && lastSub.content === text)) {
-          subs.push({ id: nextMsgId(), role: 'assistant', content: text, timestamp: Date.now() })
+        const target = event.messageId ? assistantById(subs, event.messageId) : subs.at(-1)
+        if (target?.role === 'assistant' && !target.toolName && (event.messageId || target.isStreaming)) {
+          target.content = text
+          delete target.isStreaming
+        } else if (!(target?.role === 'assistant' && !target.toolName && target.content === text)) {
+          subs.push({ id: event.messageId ?? nextMsgId(), role: 'assistant', content: text, timestamp: Date.now() })
         }
         if (event.isFinal) {
           parent.toolStatus = 'completed'
@@ -1354,35 +1353,26 @@ export class SessionEventReducer {
     }
   }
 
-  private appendAssistantText(sessionId: string, session: Session, text: string): void {
+  private appendAssistantText(sessionId: string, session: Session, event: Extract<WireNormalizedEvent, { type: 'text_chunk' | 'assistant_message' }>): void {
+    const { text, messageId } = event
     if (!text) return
     const startsTurn = this.turnStarts.delete(sessionId)
-    const startsNewAssistantMessage = this.assistantMessageBoundaries.delete(sessionId)
-    const lastMessage = session.messages[session.messages.length - 1]
-    const separator = startsNewAssistantMessage &&
-      lastMessage?.role === 'assistant' &&
-      !lastMessage.toolName &&
-      !lastMessage.artifact &&
-      !lastMessage.workRef &&
-      !lastMessage.automationRef &&
-      !lastMessage.agentConversationRef
-      ? '\n\n'
-      : ''
-    const nextText = separator + text
+    const boundary = this.assistantMessageBoundaries.delete(sessionId)
+    const target = messageId ? assistantById(session.messages, messageId) : session.messages.at(-1)
     if (
-      !startsTurn &&
-      !this.hasPendingThoughts(session) &&
-      lastMessage?.role === 'assistant' &&
-      !lastMessage.toolName &&
-      !lastMessage.artifact &&
-      !lastMessage.workRef &&
-      !lastMessage.automationRef &&
-      !lastMessage.agentConversationRef
+      (messageId || (!startsTurn && !this.hasPendingThoughts(session))) &&
+      target?.role === 'assistant' &&
+      !target.toolName &&
+      !target.artifact &&
+      !target.workRef &&
+      !target.automationRef &&
+      !target.agentConversationRef
     ) {
-      lastMessage.content += nextText
+      if (event.type === 'assistant_message') target.content = text
+      else target.content += (boundary && !messageId ? '\n\n' : '') + text
     } else {
       session.messages.push({
-        id: nextMsgId(),
+        id: messageId ?? nextMsgId(),
         role: 'assistant' as const,
         content: text,
         thoughts: this.takeThoughts(session),

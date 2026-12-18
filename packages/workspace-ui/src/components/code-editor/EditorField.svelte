@@ -236,6 +236,10 @@
         event.preventDefault();
         dialogEditor?.focus();
       }}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        inlineEditor?.focus();
+      }}
     >
       <div class="flex shrink-0 items-center justify-between gap-3 border-b border-(--solus-tool-border) px-4 py-2.5">
         <Dialog.Title class="min-w-0 truncate font-medium text-(--solus-text-primary)">{label}</Dialog.Title>

@@ -1,6 +1,7 @@
+import { hasMergeConflicts } from '@solus/client-core/pr-list-status'
 import type { PrChecksSummary } from '@solus/contracts/checks-types'
 import type { PrLifecycleAction, PrPendingWorkflowRuns, PullRequest } from '@solus/contracts/providers'
-import { belongsToStack, hostCanMerge, viewerMayMerge } from '@solus/contracts/pull-request-merge'
+import { belongsToStack, hostCanMerge, queueAction, viewerMayMerge } from '@solus/contracts/pull-request-merge'
 import type { MergeMethod } from '@solus/contracts/types'
 import { isFailing } from '../../prs/lib/checks'
 import { MERGE_METHOD_OPTIONS, defaultMergeMethod } from './merge-method'
@@ -17,6 +18,7 @@ export type MergeReadinessKey =
   | 'open'
 
 export type MergeAction =
+  | { kind: 'enqueue'; label: string }
   | { kind: 'merge'; label: string; method: MergeMethod }
   | { kind: 'enable-auto-merge'; label: string; method: MergeMethod }
   | { kind: 'mark-ready'; label: string }
@@ -52,18 +54,7 @@ interface Blocker {
   awaitsRequirements?: boolean
 }
 
-
-
-export function hasMergeConflicts(detail: {
-  state: PullRequest['state']
-  mergeable?: boolean | null
-  mergeStateStatus?: string | null
-}): boolean {
-  return (
-    detail.state === 'open' &&
-    (detail.mergeStateStatus === 'dirty' || detail.mergeable === false)
-  )
-}
+export { hasMergeConflicts }
 
 function mergeStatusPending(detail: PullRequest): boolean {
   return detail.mergeStateStatus === null || detail.mergeStateStatus === 'unknown'
@@ -74,6 +65,7 @@ function viewerMayUpdateHead(detail: PullRequest): boolean {
 }
 
 function mergeAction(detail: PullRequest): MergeAction | null {
+  if (queueAction(detail) === 'enqueue') return { kind: 'enqueue', label: 'Add to merge queue' }
   if (!viewerMayMerge(detail)) return null
   const method = defaultMergeMethod(detail.capabilities)
   const label =
@@ -83,7 +75,7 @@ function mergeAction(detail: PullRequest): MergeAction | null {
 
 function viewerMayAutoMerge(detail: PullRequest): boolean {
   return (
-    !belongsToStack(detail) && (detail.mergeStateStatus === 'blocked' || detail.mergeStateStatus === 'behind') &&
+    !detail.mergeQueue?.entry && !belongsToStack(detail) && (detail.mergeStateStatus === 'blocked' || detail.mergeStateStatus === 'behind') &&
     detail.capabilities.actions.includes('enable-auto-merge') &&
     detail.viewerPermissions.actions.includes('enable-auto-merge') &&
     detail.capabilities.mergeMethods.length > 0
@@ -96,7 +88,7 @@ export function autoMergeLabel(method: MergeMethod): string {
 }
 
 export function armedAutoMergeLabel(detail: PullRequest): string | null {
-  if (detail.state !== 'open' || detail.autoMergeEnabled !== true) return null
+  if (detail.mergeQueue?.entry || detail.state !== 'open' || detail.autoMergeEnabled !== true) return null
   if (!detail.autoMergeMethod) return 'Auto-merge on'
   return autoMergeLabel(detail.autoMergeMethod).replace('Auto-merge', 'Auto-merge on')
 }
@@ -256,6 +248,14 @@ function blockersOf(input: MergeReadinessInput): Blocker[] {
   return blockers
 }
 
+function queueReadiness(detail: PullRequest): MergeReadiness | null {
+  const entry = detail.mergeQueue?.entry
+  if (!entry) return null
+  const headline = entry.position === null ? 'In merge queue' : `Queued (#${entry.position})`
+  const note = entry.state?.toLowerCase().replaceAll('_', ' ') ?? ''
+  return { key: 'open', headline, note, blocked: false, action: null }
+}
+
 export function mergeReadiness(input: MergeReadinessInput): MergeReadiness {
   const { detail, checks, openedTime = null } = input
   const base = detail.baseRef ?? 'main'
@@ -268,6 +268,8 @@ export function mergeReadiness(input: MergeReadinessInput): MergeReadiness {
     return { key: 'closed', headline: 'Closed', note: opened, blocked: false, action: null }
   }
 
+  const queued = queueReadiness(detail)
+  if (queued) return queued
   const blockers = blockersOf(input)
   if (detail.draft) {
     return {

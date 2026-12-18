@@ -1,6 +1,8 @@
 import type { HostReadiness } from '@solus/client-core/host-readiness'
 import { keepEqual, sameItems } from '@solus/client-core/keep-equal'
 import { hostPathBaseName } from '@solus/contracts/host-path'
+import type { SharedProjectDirectory } from '@solus/contracts/shared-projects'
+import type { ProjectBadge } from '@solus/contracts/project-badge'
 import type { Permission } from '@solus/contracts/permissions'
 import { isContainerScan } from '@solus/contracts/projects'
 import type { HostReadiness as HostSetupFacts, SetupAdoptProjectResult } from '@solus/contracts/types'
@@ -51,6 +53,7 @@ export function folderAt(folders: readonly SolusFolderShell[], hostId: string, p
 
 export class ProjectSetup {
   readonly changes = new Listeners()
+  readonly sharedDirectory: HostQuery<string, SharedProjectDirectory>
   readonly hostFacts: HostQuery<null, HostSetupFacts>
   readonly folderListings: HostQuery<{ readonly path: string }, readonly HostFolder[]>
   private shown: readonly SetupHost[] = []
@@ -60,6 +63,16 @@ export class ProjectSetup {
 
   constructor(private readonly deps: ProjectSetupDeps) {
     const { connectionFor, connectionChanges, scope } = deps
+    this.sharedDirectory = new HostQuery<string, SharedProjectDirectory>({
+      connectionFor,
+      connectionChanges,
+      scope,
+      follow: (connection, changed) => connection.events.subscribe('sharedProjects.changed', () => changed()),
+      read: (connection, organizationId) => {
+        if (organizationId !== deps.organizationId() || !deps.may(connection.hostId, 'host.use')) throw new Error('The project host is unavailable.')
+        return connection.api.sharedProjectDirectory(organizationId)
+      },
+    })
     this.hostFacts = new HostQuery({
       connectionFor,
       connectionChanges,
@@ -133,31 +146,49 @@ export class ProjectSetup {
     return project
   }
 
-  async create(hostId: string, name: string, publish: boolean): Promise<{ project: SetupAdoptProjectResult; publishError: Error | null }> {
+  async create(hostId: string, name: string, options: { publish: boolean; parent: string; badge?: ProjectBadge }): Promise<{ project: SetupAdoptProjectResult; warnings: string[] }> {
     const api = this.apiOf(hostId)
+    const scope = this.deps.scope()
     const organizationId = this.deps.organizationId()
-    const project = await api.setupCreateProject({ name })
-    let publishError: Error | null = null
-    if (publish) {
+    const project = await api.setupCreateProject({ name, parent: options.parent })
+    const warnings: string[] = []
+    const ensureCurrent = () => {
+      if (scope !== this.deps.scope() || organizationId !== this.deps.organizationId() || this.apiOf(hostId) !== api) {
+        throw new Error('The connection changed after the folder was created.')
+      }
+    }
+    ensureCurrent()
+    if (options.publish) {
       try {
         const result = await api.githubPublishRepository(projectContext(project.path, organizationId), { name, private: true, protocol: 'https' })
         for (const step of [result.repository, result.remote, result.push]) {
           if (step.status === 'failed') throw new Error(step.error)
         }
       } catch (cause) {
-        publishError = cause instanceof Error ? cause : new Error(String(cause))
+        warnings.push(cause instanceof Error ? cause.message : String(cause))
       }
     }
+    ensureCurrent()
+    try {
+      await this.deps.projects.load(hostId)
+      ensureCurrent()
+      await this.deps.projects.create(name, [{ hostId, path: project.path }], options.badge)
+    } catch (cause) {
+      warnings.push(`Could not save the project. ${cause instanceof Error ? cause.message : String(cause)}`)
+    }
+    ensureCurrent()
     await this.deps.threads.load(hostId)
-    return { project, publishError }
+    return { project, warnings }
   }
 
   forgetHost(hostId: string): void {
+    this.sharedDirectory.forgetHost(hostId)
     this.hostFacts.forgetHost(hostId)
     this.folderListings.forgetHost(hostId)
   }
 
   forgetScope(): void {
+    this.sharedDirectory.forgetScope()
     this.hostFacts.forgetScope()
     this.folderListings.forgetScope()
   }

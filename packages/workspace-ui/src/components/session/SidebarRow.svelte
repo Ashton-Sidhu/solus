@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getAbortSignal, tick, untrack } from "svelte";
+  import { sessionGroupPreview, SESSION_GROUP_PAGE_SIZE } from "@solus/client-core/session-groups";
   import {
     AlarmClock as AlarmIcon,
     ChevronRight as ChevronRightIcon,
@@ -31,6 +33,8 @@
   import { closesRowTooltip } from "./lib/row-tooltip";
   import { getSessionSidebarStore, type SidebarSessionChild } from "../../contexts/workspace/session-sidebar.store.svelte";
   import {
+    isGlyphStatus,
+    sidebarStatusFor,
     resolveSidebarRowMark,
     sessionRowBranchName,
     shouldEmphasizeTitle,
@@ -39,7 +43,8 @@
     type PrChoice,
     type SidebarSession,
   } from "./lib/sidebar-rows";
-  import { nestedRequestMark, nestedStateMarks, visibleNestedSessions } from "./lib/session-tree";
+  import GroupStatusGlyph from "./GroupStatusGlyph.svelte";
+  import { childGroupStatus, GROUP_STATUS_LABEL, groupActivityLabel, revealSessionGroup } from "./lib/session-tree";
   import {
     isSidebarRowItemShown,
     resolveSidebarRowLines,
@@ -82,6 +87,8 @@
     nestedSessions: SidebarSessionChild[];
     inFolder?: boolean;
     isNestedOpen: boolean;
+    childQuery?: string;
+    motionMs?: number;
     onToggleNested: () => void;
     onScreenTabId: string | null;
     renamingTabId: string | null;
@@ -102,7 +109,7 @@
     onOpenPr: (choice: PrChoice) => void;
     onWarmPr?: (choice: PrChoice) => void;
     onUnlinkPr?: (choice: PrChoice) => (() => void) | null;
-    onLinkPr?: (url: string) => Promise<void>;
+    onLinkPr?: () => void;
     onOpenIssue?: (taskId: string) => void;
     issuesOf?: () => readonly Issue[];
     onUnlinkIssue?: (task: Issue) => void;
@@ -131,6 +138,8 @@
     nestedSessions,
     inFolder = false,
     isNestedOpen,
+    childQuery = "",
+    motionMs = 150,
     onToggleNested,
     onScreenTabId,
     renamingTabId,
@@ -183,22 +192,71 @@
   const isShelved = $derived(task.lifecycle !== "active" && !task.share);
   const isSlim = $derived(inFolder || isShelved || isPinned);
   const hasStartedSessions = $derived(nestedSessions.length > 0 && !isShelved);
-  const shownSessions = $derived(
-    hasStartedSessions ? visibleNestedSessions(nestedSessions, !isNestedOpen, onScreenTabId) : [],
+  const currentChild = $derived(
+    onPath && hasStartedSessions
+      ? nestedSessions.find((child) => !!child.tabId && child.tabId === onScreenTabId)
+      : undefined,
   );
-  const isCardRaised = $derived(
-    hasStartedSessions && nestedSessions.some((listed) => !!listed.tabId && listed.tabId === onScreenTabId),
+  const groupId = $props.id();
+  let childLimit = $state(SESSION_GROUP_PAGE_SIZE);
+  let keepChildren = $state(false);
+  let revealOnOpen = false;
+  const unreadCount = $derived(nestedSessions.filter(child => child.unread).length);
+  const collapsedChild = $derived(!isNestedOpen ? currentChild : undefined);
+  const parentLevel = $derived(inFolder ? 2 : 1);
+  const duration = $derived(childQuery ? 0 : motionMs);
+
+  function trackGroup(grid: HTMLElement) {
+    const open = isNestedOpen;
+    if (open) {
+      keepChildren = true;
+      if (!revealOnOpen) return;
+      revealOnOpen = false;
+    } else if (!untrack(() => keepChildren)) return;
+
+    const signal = getAbortSignal();
+    const transition = grid.getAnimations()[0];
+    const finish = () => {
+      if (signal.aborted) return;
+      if (open) revealSessionGroup(grid, !!transition);
+      else {
+        keepChildren = false;
+        childLimit = SESSION_GROUP_PAGE_SIZE;
+      }
+    };
+    if (transition) void transition.finished.then(finish, finish);
+    else finish();
+  }
+
+  function showMore(button: HTMLElement) {
+    const group = button.parentElement;
+    const previous = new Set(group?.querySelectorAll("[data-nested-session]"));
+    childLimit = previous.size + SESSION_GROUP_PAGE_SIZE;
+    void tick().then(() => {
+      const next = [...(group?.querySelectorAll<HTMLElement>("[data-nested-session]") ?? [])].find(row => !previous.has(row));
+      next?.focus();
+    });
+  }
+  function toggleGroup() {
+    revealOnOpen = !isNestedOpen;
+    onToggleNested();
+  }
+  const isCardRaised = $derived(!!currentChild);
+  const preview = $derived(
+    hasStartedSessions && (isNestedOpen || keepChildren)
+      ? sessionGroupPreview(
+          nestedSessions,
+          child => child.sessionId,
+          child => child.parentSessionId,
+          child => child === currentChild || isGlyphStatus(sidebarStatusFor(child.attention)) ||
+            (!!childQuery && child.label.toLocaleLowerCase().includes(childQuery)),
+          childLimit,
+        )
+      : null,
   );
-  const nestedMarks = $derived(hasStartedSessions ? nestedStateMarks(nestedSessions) : []);
-  const nestedMarksLabel = $derived(
-    nestedMarks
-      .map((nested) =>
-        nested.kind === "dot" ? `a session it started is ${nested.mark}` : `a session it started: ${nested.status}`,
-      )
-      .join("; "),
-  );
+  const nestedStatus = $derived(hasStartedSessions && !isNestedOpen ? childGroupStatus(nestedSessions) : null);
   const nestedToggleLabel = $derived(
-    `${isNestedOpen ? "Hide" : "Show"} ${nestedSessions.length} ${nestedSessions.length === 1 ? "session" : "sessions"} it started`,
+    `${isNestedOpen ? "Hide" : "Show"} ${nestedSessions.length} ${nestedSessions.length === 1 ? "child session" : "child sessions"}${unreadCount ? `, ${unreadCount} unread` : ""}${nestedStatus ? ", " + GROUP_STATUS_LABEL[nestedStatus] : ""}`,
   );
   const branchName = $derived(sessionRowBranchName(task.branchName, sessions));
   const tooltipSession = $derived(sessions.length === 1 ? sessions[0] : null);
@@ -215,10 +273,7 @@
   const isCloudCopyOnly = $derived(!!task.isCloudCopy && !hosts.hasExecution(task.serverId));
   const showsHost = $derived(!isCloudCopyOnly && !isGuest && !task.share && !isShelved && !isPinned && sessions.length <= 1 && !!(task.sessionId || tooltipSession));
   const lastRunServerId = $derived(task.sessionId ? sessionListStore.newestHostFor(task.sessionId, task.serverId) : null);
-  const isCurrentSession = $derived(
-    onPath &&
-      !nestedSessions.some((session) => session.tabId === onScreenTabId),
-  );
+  const isCurrentSession = $derived(onPath && !currentChild);
   const titleIsEmphasized = $derived(
     shouldEmphasizeTitle(task.status, task.unread, isCurrentSession),
   );
@@ -227,7 +282,6 @@
   );
 
   const showsPr = $derived(!!prChip && isSidebarRowItemShown(layout, "pullRequest"));
-  const showsStartedSessions = $derived(hasStartedSessions && !showsPr);
   const showsIssues = $derived(!!task.linkedTask && isSidebarRowItemShown(layout, "issues"));
   function hasContent(id: SidebarRowItemId): boolean {
     switch (id) {
@@ -237,7 +291,7 @@
       case "branch": return !!branchName;
       case "pullRequest": return showsPr;
       case "issues": return showsIssues;
-      case "startedSessions": return showsStartedSessions;
+      case "startedSessions": return hasStartedSessions;
       default: return true;
     }
   }
@@ -282,21 +336,18 @@
       live,
     }),
   );
-  const nestedRequest = $derived(nestedRequestMark(mark, nestedMarks));
+
 
   const renamingRow = $derived(
     !!task.tabIds[0] && renamingTabId === task.tabIds[0],
   );
 
-  function activate(event?: MouseEvent) {
-    onSelect(event);
-  }
-
   let isTooltipOpen = $state(false);
 
   let longPressTimer: ReturnType<typeof setTimeout> | null = null;
   let suppressNextClick = false;
-  function startLongPress(event: PointerEvent) {
+  function startPress(event: PointerEvent) {
+    if (event.button === 0) onPressStart?.();
     if (event.pointerType !== "touch") return;
     longPressTimer = setTimeout(() => {
       suppressNextClick = true;
@@ -310,24 +361,25 @@
 </script>
 
 {#snippet stateMark()}
-  {#if nestedRequest}
-    <span class="flex shrink-0 items-center" title="A session it started needs you">
-      <TaskStatusGlyph status={nestedRequest.status} label="A session it started needs you" showsWord={false} />
-    </span>
-  {:else if mark?.kind === "glyph"}
+  {#if mark?.kind === "glyph"}
     <TaskStatusGlyph
       status={mark.status}
-      label={stateLabel || "unread"}
+      label={stateLabel || "Finished"}
       limitResetsAt={task.limitResetsAt}
     />
   {:else if mark?.kind === "woke"}
     <span
-      class="flex shrink-0 items-center text-[color-mix(in_oklch,var(--primary)_72%,var(--foreground))]"
+      class="flex shrink-0 items-center gap-1 text-(--solus-status-unread)"
       role="img"
-      aria-label="Snooze reminder"
+      aria-label="Woke"
       title="Snooze reminder"
     >
       <AlarmIcon size={14} />
+      <span class="text-xs font-semibold @max-[18rem]:hidden">Woke</span>
+    </span>
+  {:else if mark?.kind === "dot" && hasStartedSessions}
+    <span class="text-chrome-dense whitespace-nowrap text-muted-foreground tabular-nums" title={stateLabel}>
+      {showsTime && mark.elapsed ? mark.elapsed : groupActivityLabel(mark.mark)}
     </span>
   {:else if mark?.kind === "dot"}
     <span
@@ -356,31 +408,11 @@
       title={`Completed ${new Date(task.completedAt).toLocaleString()}`}
       >{mark.label}</span
     >
-  {:else if nestedMarks.length > 0}
-
-    <span
-      class="flex shrink-0 items-center gap-[0.1875rem]"
-      role="img"
-      aria-label={nestedMarksLabel}
-      title={nestedMarksLabel}
-    >
-      {#each nestedMarks as nested, index (index)}
-        <span class="flex shrink-0 items-center">
-          {#if nested.kind === "glyph"}
-            <TaskStatusGlyph status={nested.status} label="" showsWord={false} />
-          {:else}
-            <span class="flex shrink-0 items-center text-(--solus-status-working)">
-              <DotMatrix mark={nested.mark} />
-            </span>
-          {/if}
-        </span>
-      {/each}
-    </span>
   {/if}
 {/snippet}
 
 {#snippet trailingSlot(pushesToEnd: boolean)}
-  {@const hasMark = !!mark || nestedMarks.length > 0}
+  {@const hasMark = !!mark}
   {@const hasActions = (isSample || !!(task.tabIds[0] || task.sessionId)) && offeredActions.length > 0}
   {@const isEmptySlimSlot = isSlim && !hasMark}
   <span
@@ -402,6 +434,7 @@
       >
         <SidebarRowActions
           actions={offeredActions}
+          woke={mark?.kind === "woke"}
           onPin={() => onTogglePin?.()}
           {onSnooze}
           {onWake}
@@ -417,23 +450,32 @@
 {/snippet}
 
 {#snippet startedSessionsChip()}
-  {#if showsStartedSessions}
+  {#if hasStartedSessions}
     <button
       type="button"
-      class="relative flex shrink-0 cursor-pointer items-center gap-1.5 text-chrome-shelf font-normal text-muted-foreground transition-[color,scale] duration-150 before:absolute before:-inset-x-2 before:-inset-y-1 before:content-[''] hover:text-foreground active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      class="relative -mx-1 flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1 text-chrome-shelf font-normal text-muted-foreground transition-colors duration-100 before:absolute before:-inset-x-1 before:-inset-y-0.5 hover:bg-foreground/[0.06] hover:text-foreground active:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
       aria-expanded={isNestedOpen}
+      aria-controls={isNestedOpen ? groupId : undefined}
       aria-label={nestedToggleLabel}
       title={nestedToggleLabel}
-      onkeydown={(event) => event.stopPropagation()}
+      onkeydown={(event) => {
+        if (!event.key.startsWith("Arrow")) event.stopPropagation();
+      }}
       onpointerdown={(event) => event.stopPropagation()}
+      ondblclick={(event) => event.stopPropagation()}
       onclick={(event) => {
         event.stopPropagation();
-        onToggleNested();
+        isTooltipOpen = false;
+        toggleGroup();
       }}
     >
-      <span class="tabular-nums opacity-60">{nestedSessions.length}</span>
+      {#if nestedStatus}
+        <GroupStatusGlyph status={nestedStatus} />
+      {:else}
+        <span class="tabular-nums opacity-80">{nestedSessions.length}</span>
+      {/if}
       <span class="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
-        <ChevronRightIcon size={14} class={isNestedOpen ? 'rotate-90' : ''} />
+        <ChevronRightIcon size={14} class="transition-transform duration-(--group-duration) ease-out motion-reduce:transition-none {isNestedOpen ? 'rotate-90' : ''}" />
       </span>
     </button>
   {/if}
@@ -445,7 +487,7 @@
       ? 'opacity-75 group-hover/row:opacity-100'
       : ''}"
   >
-    <PrChip chip={prChip!} choices={prChoices} onOpen={onOpenPr} onWarm={onWarmPr} onUnlink={onUnlinkPr} onLink={onLinkPr} startedSessions={hasStartedSessions ? nestedSessions : []} onOpenSession={onSelectSession} />
+    <PrChip serverId={task.serverId} chip={prChip!} choices={prChoices} onOpen={onOpenPr} onWarm={onWarmPr} onUnlink={onUnlinkPr} onLink={onLinkPr} />
   </span>
 {/snippet}
 
@@ -553,9 +595,11 @@
   class="group/task relative isolate -mx-2 rounded-lg px-2 before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-lg before:bg-card before:shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_10%,transparent),0_2px_6px_color-mix(in_oklch,var(--foreground)_8%,transparent)] before:transition-opacity before:duration-150 before:content-[''] motion-reduce:before:transition-none dark:before:bg-[color-mix(in_oklch,var(--card)_94%,white)] {isCardRaised
     ? 'before:opacity-100'
     : 'before:opacity-0'}"
+  style:--group-duration={hasStartedSessions ? `${duration}ms` : undefined}
+  style:--primary={hasStartedSessions ? "var(--foreground)" : undefined}
+  style:--ring={hasStartedSessions ? "var(--muted-foreground)" : undefined}
   data-slot="session-row"
-  data-active={isCurrentSession || undefined}
-  onpointerdown={(event) => { if (event.button === 0) onPressStart?.(); }}
+  data-active={isCurrentSession || !!collapsedChild || undefined}
   onpointerenter={() => onRest?.(true)}
   onpointerleave={() => onRest?.(false)}
   onfocusin={() => onRest?.(true)}
@@ -572,9 +616,9 @@
           return;
         }
         if (!shouldActivateRenameableRow(event.detail)) return;
-        activate(event);
+        onSelect(event);
       },
-      onpointerdown: startLongPress,
+      onpointerdown: startPress,
       onpointerup: cancelLongPress,
       onpointermove: cancelLongPress,
     })}
@@ -593,9 +637,11 @@
     role="treeitem"
     tabindex="0"
     data-row-key={task.key}
-    aria-selected={isCurrentSession}
+    aria-level={parentLevel}
+    aria-owns={hasStartedSessions && isNestedOpen ? groupId : undefined}
+    aria-selected={isCurrentSession || !!collapsedChild}
     aria-expanded={hasStartedSessions ? isNestedOpen : undefined}
-    aria-label={`${task.automationName ?? task.title}${task.automationId ? ", automation" : ""}${nestedRequest ? " — a session it started needs you" : mark?.kind === "glyph" || mark?.kind === "dot" ? ` — ${stateLabel || "unread"}` : ""}${showsProvider ? `. ${sidebarProviderLabel(rowProvider, earlierProviders)}` : ""}`}
+    aria-label={`${task.automationName ?? task.title}${collapsedChild ? `, reading ${collapsedChild.label}` : ""}${hasStartedSessions ? `, ${nestedToggleLabel}` : ""}${task.automationId ? ", automation" : ""}${mark?.kind === "woke" ? ", Woke" : mark?.kind === "glyph" || mark?.kind === "dot" ? ` — ${stateLabel || "unread"}` : ""}${showsProvider ? `. ${sidebarProviderLabel(rowProvider, earlierProviders)}` : ""}`}
     title={task.snoozeNote && task.snoozedUntil > 0 && task.snoozedUntil <= Date.now()
       ? `Snooze reminder: ${task.snoozeNote}`
       : task.lifecycle === "snoozed" && task.snoozeNote
@@ -607,9 +653,9 @@
     ondragstart={onDragRow}
     onpointercancel={cancelLongPress}
     onkeydown={(event) => {
-      if (event.key === "Enter" || event.key === " ") {
+      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
         event.preventDefault();
-        activate();
+        onSelect();
       }
     }}
   >
@@ -639,9 +685,6 @@
       {#if showsHost && isSidebarRowItemShown(layout, "host")}
         <SessionRowHost serverId={hostServerId} sample={sampleHost} lastRun={!!lastRunServerId} form={sidebarRowTokenOf(layout, "host")?.form} />
       {/if}
-      {#if isSidebarRowItemShown(layout, "startedSessions")}
-        {@render startedSessionsChip()}
-      {/if}
       {#if showsIssues}
         {@render issueChipCell()}
       {/if}
@@ -649,6 +692,9 @@
         {@render prChipCell()}
       {/if}
       {@render trailingSlot(true)}
+      {#if isSidebarRowItemShown(layout, "startedSessions")}
+        {@render startedSessionsChip()}
+      {/if}
     {:else}
       <span class="flex min-w-0 flex-1 flex-col">
         {#each rowLines as row, index (row.line)}
@@ -698,32 +744,67 @@
     />
   </TooltipUI.Root>
 
-  {#if shownSessions.length > 0}
+  {#if currentChild}
     <div
-      class="relative mt-1.5 space-y-0.5 pb-2 pl-[calc(0.25rem+1px)] before:absolute before:top-0 before:bottom-2 before:left-0 before:w-px before:bg-[color-mix(in_oklch,var(--foreground)_12%,transparent)] before:content-[''] {inFolder
-        ? 'ml-[1.6875rem]'
-        : 'ml-[calc(0.625rem-0.5px)]'}"
+      class="grid transition-[grid-template-rows,opacity] duration-(--group-duration) ease-out motion-reduce:transition-none {isNestedOpen ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'}"
+      aria-hidden={isNestedOpen}
     >
-      {#each shownSessions as listed (listed.tabId ?? listed.sessionId)}
-        <NestedSessionRow
-          session={listed}
-          isCurrent={!!listed.tabId && listed.tabId === onScreenTabId}
-          inRaisedCard={isCardRaised}
-          groupKey={task.groupKey}
-          projectLabel={task.projectLabel}
-          {isGuest}
-          {isTooltipQuiet}
-          renaming={!!listed.tabId && renamingTabId === listed.tabId}
-          onRename={(next) => onRename(listed, next)}
-          {onRenameCancel}
-          onStartRename={() => onStartRename(listed)}
-          onSelect={() => onSelectSession(listed)}
-          onMore={(event) => onMoreSession(event, listed)}
-          onClose={() => onCloseSession(listed)}
-          showsArchive={showsArchiveAction}
-          onDragStart={onDragSession ? (event) => onDragSession(event, listed) : undefined}
-        />
-      {/each}
+      <div class="min-h-0 min-w-0 overflow-y-clip">
+        <div class="truncate pb-1.5 pl-5 text-chrome-dense font-medium text-foreground" title={currentChild.label}>
+          <span class="text-muted-foreground">Reading</span> {currentChild.label}
+        </div>
+      </div>
+    </div>
+  {/if}
+  {#if hasStartedSessions}
+    <div
+      {@attach trackGroup}
+      id={groupId}
+      role="group"
+      aria-label={`Sessions started by ${task.title}`}
+      inert={!isNestedOpen}
+      class="grid transition-[grid-template-rows] duration-(--group-duration) ease-out motion-reduce:transition-none {isNestedOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}"
+    >
+      <div class="min-h-0 min-w-0 overflow-y-clip">
+        {#if preview}
+          <div class="relative space-y-0.5 pt-1 pb-1.5 before:pointer-events-none before:absolute before:top-1 before:bottom-1.5 before:-left-1.5 before:w-px before:bg-foreground/12 {inFolder ? 'ml-8' : 'ml-4'}">
+            {#each preview.rows as { child: listed, depth, parent } (listed.tabId ?? listed.sessionId)}
+              <NestedSessionRow
+                session={listed}
+                parentServerId={hostServerId}
+                parentTitle={parent?.label ?? task.title}
+                level={parentLevel + depth}
+                {depth}
+                isCurrent={listed === currentChild}
+                groupKey={task.groupKey}
+                projectLabel={task.projectLabel}
+                {isGuest}
+                {isTooltipQuiet}
+                renaming={!!listed.tabId && renamingTabId === listed.tabId}
+                onRename={(next) => onRename(listed, next)}
+                {onRenameCancel}
+                onStartRename={() => onStartRename(listed)}
+                onSelect={() => onSelectSession(listed)}
+                onMore={(event) => onMoreSession(event, listed)}
+                onClose={() => onCloseSession(listed)}
+                showsArchive={showsArchiveAction}
+                onDragStart={onDragSession ? (event) => onDragSession(event, listed) : undefined}
+              />
+            {/each}
+            {#if preview.hiddenCount}
+              <button
+                type="button"
+                role="treeitem"
+                data-nested-session-more=""
+                aria-selected="false"
+                aria-level={parentLevel + 1}
+                class="flex h-9 w-full cursor-pointer items-center rounded-md pl-2.5 text-workspace-chrome text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                onclick={(event) => showMore(event.currentTarget)}
+              >Show more ({preview.hiddenCount} hidden)</button>
+            {/if}
+          </div>
+        {/if}
+      </div>
     </div>
   {/if}
 </div>

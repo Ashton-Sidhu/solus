@@ -1,8 +1,10 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { FORWARD_MESSAGE_FIELD, forwardSource, type ForwardSource } from './forward-message'
 import type { AgentTool } from './agent-tool'
 import {
-  ATTACHMENTS_FIELD, HOST_FIELD, REASONING_VALUES, REQUEST_ID_FIELD, WAIT_FIELD,
+  ATTACHMENTS_FIELD, HOST_FIELD, REQUEST_ID_FIELD, WAIT_FIELD,
   attachTo, clientReadNote, getSessionController, getSessionOrchestration, listAgentTargets, outcomeNote, reachCallerOf, refusalOf, remoteAgentTargets, connectRemoteHost, sessionLink, waitedBlock,
   type SessionToolDeps, type SessionToolResult,
 } from './session-tools'
@@ -37,7 +39,8 @@ const log = createLogger('sessions', 'start-sessions-tool.ts')
 const MAX_SESSIONS = 20
 
 const sessionFields = {
-  prompt: z.string().describe('The full brief. The session gets no history from you.'),
+  forward_message: FORWARD_MESSAGE_FIELD,
+  prompt: z.string().default('').describe('The full brief, or just the optional assignment when forwarding a user message.'),
   title: z
     .string()
     .trim()
@@ -58,8 +61,7 @@ const sessionFields = {
     .min(1)
     .optional()
     .describe('Model id. With no provider or model: the worker model if set, else yours; the fallback model while that provider is out of usage.'),
-  reasoning_effort: z
-    .enum(REASONING_VALUES)
+  reasoning_effort: reasoningEffortSchema
     .optional()
     .describe("Reasoning effort. Defaults to the model's default level."),
   permission_mode: z.enum(PERMISSION_MODES).optional(),
@@ -95,7 +97,7 @@ const startSessionsFields = {
 
 const startSessionsSchema = z.object(startSessionsFields).strict()
 type StartSessionsInput = z.output<typeof startSessionsSchema>
-type SessionInput = StartSessionsInput['sessions'][number]
+type SessionInput = StartSessionsInput['sessions'][number] & { source?: ForwardSource }
 
 interface Choice {
   runner: Runner
@@ -110,11 +112,17 @@ interface Launch extends Choice {
 export async function startSessions(input: StartSessionsInput, deps: SessionToolDeps): Promise<SessionToolResult> {
   const orchestration = getSessionOrchestration()
   if (!orchestration) return { ok: false, text: 'Session launch is unavailable — it requires an active control plane.' }
-  const empty = input.sessions.findIndex((session) => !session.prompt.trim())
-  if (empty >= 0) return { ok: false, text: `sessions[${empty}] needs a non-empty prompt. No session was started.` }
+  const empty = input.sessions.findIndex((session) => !session.forward_message && !session.prompt.trim())
+  if (empty >= 0) return { ok: false, text: `sessions[${empty}] needs a prompt or forward_message. No session was started.` }
+  const sources = new Map<string, Promise<ForwardSource>>()
+  const sessions = await Promise.all(input.sessions.map(async (session) => {
+    const id = session.forward_message
+    if (id && !sources.has(id)) sources.set(id, forwardSource(getSessionController(), deps.ctx?.sessionId, id))
+    return { ...session, source: id ? await sources.get(id) : undefined }
+  }))
   const refused = input.sessions.some((session) => !session.host) ? await refusalOf(['createHeadlessSession'], '') : null
   if (refused) return { ok: false, text: `${refused}. No session was started.` }
-  const launches = await checkedLaunches(input.sessions, deps)
+  const launches = await checkedLaunches(sessions, deps)
   if ('error' in launches) return { ok: false, text: launches.error }
 
   const callerSessionId = deps.ctx?.sessionId
@@ -248,7 +256,7 @@ async function launchFor(session: SessionInput, caller: Caller, place: Place, de
     reasoningEffort: runner.reasoningEffort,
     contextWindow: runner.contextWindow,
   }
-  const attachError = await attachTo(order, session.attachments, deps)
+  const attachError = await attachTo(order, session.attachments, deps, session.source)
   if (attachError) return { error: attachError }
   return { ...choice, order, host: place.host }
 }
@@ -343,8 +351,8 @@ function formatReceipt(launches: readonly Launch[], outcomes: readonly Checked<S
 
 export const startSessionsAgentTool: AgentTool = {
   name: 'solus_session_start',
-  description: `Start 1 to ${MAX_SESSIONS} Solus sessions at once, on this or another provider or host. Each session is a full conversation with its own card. It gets only its prompt, not your history. Each session has its own settings: provider, model, host, workspace, and permission mode. Each is your child, and you show as working until it settles. The sessions of one call wake you together, when the last one finishes; one that fails, needs the user, or hits a rate limit wakes you at once. Use isolation=worktree for separate checkouts. Use independent=true only for a child that continues without you: it stays under your session, but does not report or stop with you. Keep the session and exchange IDs and end your turn; do not poll. Follow up with solus_session_send, read with read_session_exchange, stop with solus_session_stop. User questions and permissions stay on each session’s card.`,
-  outsideAppDescription: `Start 1 to ${MAX_SESSIONS} Solus sessions at once, on this or another provider or host. Each session is a new top-level conversation in the person's Solus session list. It is not your child: it does not report to you, nothing wakes you when it finishes, and \`independent\` changes nothing for you. It gets only its prompt, not your history. Give each session a \`cwd\`: with no cwd, a session on this host works in the home folder, not in a project. Keep each exchange ID. Read the result with read_session_exchange, or set wait_seconds to wait up to ${MAX_WAIT_MS / 1000} seconds for it. Follow up with solus_session_send, and stop with solus_session_stop. User questions and permissions show on each session's card in Solus.`,
+  description: `Start 1 to ${MAX_SESSIONS} Solus sessions at once, on this or another provider or host. Each session is a full conversation with its own card. It gets your brief and any forwarded user message. Each session has its own settings: provider, model, host, workspace, and permission mode. Each is your child, and you show as working until it settles. The sessions of one call wake you together, when the last one finishes; one that fails, needs the user, or hits a rate limit wakes you at once. Use isolation=worktree for separate checkouts. Use independent=true only for a child that continues without you: it stays under your session, but does not report or stop with you. Keep the session and exchange IDs and end your turn; do not poll. Follow up with solus_session_send, read with read_session_exchange, stop with solus_session_stop. User questions and permissions stay on each session’s card.`,
+  outsideAppDescription: `Start 1 to ${MAX_SESSIONS} Solus sessions at once, on this or another provider or host. Each session is a new top-level conversation in the person's Solus session list. It is not your child: it does not report to you, nothing wakes you when it finishes, and \`independent\` changes nothing for you. It gets your brief and any forwarded user message. Give each session a \`cwd\`: with no cwd, a session on this host works in the home folder, not in a project. Keep each exchange ID. Read the result with read_session_exchange, or set wait_seconds to wait up to ${MAX_WAIT_MS / 1000} seconds for it. Follow up with solus_session_send, and stop with solus_session_stop. User questions and permissions show on each session's card in Solus.`,
   inputFields: startSessionsFields,
   strictInput: true,
   requiresApproval: false,

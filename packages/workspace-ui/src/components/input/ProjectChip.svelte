@@ -60,6 +60,7 @@
     anchorSide?: "top" | "bottom";
     onAllProjects?: () => void;
     onSelectProject?: (choice: { projectId: string | null; root?: Place }) => void;
+    onSelectCurrent?: () => void;
   }
   let {
     run,
@@ -74,6 +75,7 @@
     anchorSide = "bottom",
     onAllProjects,
     onSelectProject,
+    onSelectCurrent,
   }: Props = $props();
 
   const hostId = $derived(projectRoot(run) ? homeHost(run) : runHost(run));
@@ -166,6 +168,7 @@
     open = false;
     if (checkout.serverId === hostId && checkout.projectRoot === projectDir) {
       if (projectId) onSelectProject?.({ projectId: null });
+      else onSelectCurrent?.();
       return;
     }
     onSelect(checkout);
@@ -197,7 +200,8 @@
     if (step.kind === "none") return;
     open = false;
     if (step.kind === "keep") {
-      if (!option.isCurrent) onSelectProject?.({ projectId: option.id });
+      if (option.isCurrent) onSelectCurrent?.();
+      else onSelectProject?.({ projectId: option.id });
       return;
     }
     onSelectProject?.({ projectId: option.id, root: step.root });

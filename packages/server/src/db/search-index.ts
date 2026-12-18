@@ -6,7 +6,7 @@ import { sanitizeFtsQuery } from './fts'
 import { works } from '../data/works/schema'
 import { searchMirroredSessions } from './mirrored-session-search'
 import type { SearchQuery } from '@solus/contracts/search-query'
-import type { SessionSearchReason, SessionSearchTarget } from '@solus/contracts/session-search'
+import type { SessionLinkReason, SessionSearchReason, SessionSearchTarget } from '@solus/contracts/session-search'
 
 
 export interface WorkSearchQuery {
@@ -30,6 +30,7 @@ export type WorkSearchRow = z.infer<typeof workSearchRowSchema>
 
 export interface SessionMatchQuery {
   query: SearchQuery
+  exactLinks?: ReadonlyMap<string, SessionLinkReason>
   metadata?: ReadonlyMap<string, string>
   namesOnly: boolean
   records: SQL

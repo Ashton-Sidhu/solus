@@ -1,4 +1,3 @@
-import { fitsWorktreeDefault } from "@solus/client-core/projects";
 import type { Project, ProjectMemberFolder } from "@solus/contracts/projects";
 import {
   hostPathFrom,
@@ -45,7 +44,6 @@ export interface WorktreeRepositoryOption {
 }
 
 export interface WorktreeRepositoryOptions {
-  readonly workingIsRepository: boolean;
   readonly options: readonly WorktreeRepositoryOption[];
 }
 
@@ -58,7 +56,6 @@ export function worktreeRepositoryOptions(
   );
   if (!working) return null;
   return {
-    workingIsRepository: working.state === "git",
     options: members.flatMap((member): WorktreeRepositoryOption[] => {
       if (member.state !== "git" || sameHostPath(member.path, working.path)) return [];
       const relativePath = hostPathFrom(working.path, member.path);
@@ -76,7 +73,6 @@ export function worktreeRepositoryOptions(
 export interface WorktreeRepositoryRunSelection {
   readonly selected: readonly string[];
   readonly label: string;
-  readonly needsChoice: boolean;
   readonly strategyRepositories: readonly { readonly path: string }[] | undefined;
   readonly runRepositories: readonly string[] | null;
 }
@@ -93,28 +89,21 @@ export function resolveWorktreeRepositories(
     return {
       selected: chosen ?? [],
       label: resolve(msg("Repositories")),
-      needsChoice: false,
       strategyRepositories: chosen?.map((path) => ({ path })),
       runRepositories: chosen,
     };
   }
   const available = repositories.options.filter((option) => option.unavailable === undefined);
-  const takesAllByDefault = fitsWorktreeDefault(
-    available.length,
-    repositories.workingIsRepository,
-  );
   const wanted = chosen === null ? null : new Set(chosen.map(hostPathKey));
   const selected = available.flatMap((option) =>
-    (wanted === null ? takesAllByDefault : wanted.has(hostPathKey(option.repositoryPath)))
+    (wanted === null || wanted.has(hostPathKey(option.repositoryPath)))
       ? [option.repositoryPath]
       : [],
   );
-  const needsChoice = chosen === null && !takesAllByDefault && available.length > 0;
   return {
     selected,
-    label: needsChoice
-      ? resolve(msg("Choose repositories"))
-      : selected.length === 0
+    label:
+      selected.length === 0
         ? resolve(msg("No repositories"))
         : selected.length !== 1 && selected.length === available.length
           ? resolve(msg("All repositories"))
@@ -123,7 +112,6 @@ export function resolveWorktreeRepositories(
                 count: selected.length,
               }),
             ),
-    needsChoice,
     strategyRepositories: chosen === null ? undefined : selected.map((path) => ({ path })),
     runRepositories: chosen === null ? null : selected,
   };

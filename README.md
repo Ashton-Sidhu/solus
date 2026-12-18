@@ -108,7 +108,7 @@ boot. If permission is needed, it prints the command to enable lingering. On
 macOS it uses a LaunchAgent: keep the Mac logged in and awake for remote access.
 
 To set up a cloud machine for your organization, use the enrollment code from
-Organization settings. See [Cloud machines](docs/cloud-machines.md). Add
+Organization settings. See [Cloud machines](docs/user/cloud-machines.md). Add
 `$HOME/.local/bin` to your `PATH` to run `solus` after installation.
 
 | Command | Purpose |
@@ -145,7 +145,13 @@ For startup failures, use `solus logs`. Linux also records process output in
 `logs/solus.log`. Run `solus setup` to restore a missing service definition.
 Keep older version directories until the running supervisor has stopped.
 
-The desktop app can also host Solus and uses its own desktop updater.
+When you open the desktop app, it connects to the personal Solus server already
+running under your account in the same data folder. No pairing code is needed.
+The server must accept loopback connections. If you use a custom data folder,
+set `SOLUS_DATA_DIR` for the app too. Quitting the app leaves that server running.
+
+If no server is running, the desktop app starts its own. Turn off **Local host**
+in Settings to skip both steps. The app uses its own desktop updater.
 
 To build a server release from this checkout:
 

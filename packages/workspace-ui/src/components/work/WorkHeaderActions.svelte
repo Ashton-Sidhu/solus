@@ -4,6 +4,7 @@
     Download as DownloadSimpleIcon,
     FileOutput as FileOutputIcon,
     Folder as FolderIcon,
+    GitPullRequest as GitPullRequestIcon,
     Pen as PencilSimpleIcon,
     Trash2 as TrashIcon,
     Ellipsis as DotsThreeIcon,
@@ -14,7 +15,7 @@
   import WorkPresence from "./WorkPresence.svelte";
   import { getWorkPaneContext } from "./lib/work-pane-context";
   import * as DropdownMenu from "../ui/dropdown-menu";
-  import { getClientShellContext, getSurfaceContext, accountStore, sharesStore } from "../../contexts";
+  import { getClientShellContext, getSurfaceContext, accountStore, hosts, sharesStore } from "../../contexts";
   import { exportFileName } from "../pickers/lib/export-file-name";
   import {
     downloadPayload,
@@ -107,6 +108,11 @@
   );
   let shareButtonWidth = $state(0);
   const shareInHeader = $derived(shareButtonWidth > 0);
+
+  let publishOpen = $state(false);
+  const canPublishToPullRequest = $derived(
+    workType !== "slides" && !!shareServerId && (hosts.get(shareServerId)?.me.may("host.git.write") ?? false),
+  );
 
   function openShare() {
     if (!shareServerId || !shareResource) return;
@@ -206,6 +212,12 @@
         </DropdownMenu.Item>
       {/if}
 
+      {#if canPublishToPullRequest}
+        <DropdownMenu.Item data-testid="publish-work-to-pull-request" onSelect={() => (publishOpen = true)}>
+          <GitPullRequestIcon size={14} /><span class="flex-1 text-left">Publish to pull request…</span>
+        </DropdownMenu.Item>
+      {/if}
+
       {#if hasOutput}
         <DropdownMenu.Separator />
         <DropdownMenu.Label>Save &amp; export</DropdownMenu.Label>
@@ -250,6 +262,13 @@
   </DropdownMenu.Root>
 </div>
 </div>
+
+{#if workId && publishOpen}
+  {#await import("./PublishToPullRequestDialog.svelte") then module}
+    {@const PublishToPullRequestDialog = module.default}
+    <PublishToPullRequestDialog bind:open={publishOpen} {workId} {title} />
+  {/await}
+{/if}
 
 {#if workId && historyOpen}
   {#await import("./WorkHistoryDialog.svelte") then module}

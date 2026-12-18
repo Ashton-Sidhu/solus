@@ -9,20 +9,20 @@
   import { deviceUpdatesLock } from "./policy/managed-setting.svelte";
 
   let pending = $state(false);
-  const state = $derived(updatesStore.state);
-  const managedMessage = $derived(state.kind === "managed" ? state.message : deviceUpdatesLock()?.lines[0] ?? null);
-  const command = $derived(updateCommandFor(state));
+  const updateState = $derived(updatesStore.state);
+  const managedMessage = $derived(updateState.kind === "managed" ? updateState.message : deviceUpdatesLock()?.lines[0] ?? null);
+  const command = $derived(updateCommandFor(updateState));
   const hostCount = $derived(eligibleHostUpdates().length);
-  const updateCount = $derived(hostCount + Number(updatesStore.isAvailable && state.kind === "available" && !managedMessage));
+  const updateCount = $derived(hostCount + Number(updatesStore.isAvailable && updateState.kind === "available" && !managedMessage));
   const releaseDate = $derived(Date.parse(updatesStore.release?.releaseDate ?? ""));
-  const appStatus = $derived(updateStatusLine(state) + (Number.isFinite(releaseDate) ? ` Released ${formatCheckedAt(releaseDate)}.` : ""));
+  const appStatus = $derived(updateStatusLine(updateState) + (Number.isFinite(releaseDate) ? ` Released ${formatCheckedAt(releaseDate)}.` : ""));
 
   async function runCommand() {
     pending = true;
     try {
       if (updateCount) await installAllUpdates();
       else if (!managedMessage && updatesStore.isAvailable && command?.command === "restart") updatesStore.restart();
-      else if (!managedMessage && updatesStore.isAvailable && state.kind === "manual") await updatesStore.download();
+      else if (!managedMessage && updatesStore.isAvailable && command?.command === "download") await updatesStore.download();
       else await checkAllUpdates();
     } finally {
       pending = false;
@@ -45,16 +45,16 @@
     Updating…
   {:else if updateCount}
     {updateCount === 1 ? "Install 1 update" : `Install ${updateCount} updates`}
-  {:else if updatesStore.isAvailable && state.kind === "downloading"}
-    Downloading Solus… {Math.round(state.percent)}%
-  {:else if pending || (updatesStore.isAvailable && state.kind === "checking")}
+  {:else if updatesStore.isAvailable && updateState.kind === "downloading"}
+    Downloading Solus… {Math.round(updateState.percent)}%
+  {:else if pending || (updatesStore.isAvailable && updateState.kind === "checking")}
     Checking…
   {:else if managedMessage}
     Updates managed
   {:else if updatesStore.isReady}
     Restart to update
-  {:else if updatesStore.isAvailable && state.kind === "manual"}
-    Download Linux update
+  {:else if updatesStore.isAvailable && command?.command === "download"}
+    {command.label}
   {:else}
     Check for updates
   {/if}

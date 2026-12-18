@@ -7,6 +7,8 @@ import { isWindowsHostPath, joinHostPath } from "@solus/contracts/host-path";
 const MARKDOWN_IMAGE_CONTEXT = Symbol("markdown-image-context");
 
 export interface MarkdownImageContext {
+  tabId?: () => string;
+  diffFor?: (path: string) => (() => void) | undefined;
   cwd: () => string | undefined;
   serverId: () => string | undefined;
   ctx: () => IpcContext | undefined;
@@ -76,14 +78,6 @@ export function markdownImageFileName(href: string, path: string | null, assetId
   if (assetId) return null;
   const source = path ?? href.trim().split(/[?#]/, 1)[0];
   return source.split(/[\\/]/).filter(Boolean).pop() ?? null;
-}
-
-export function zoomScrollOffset(
-  fraction: number,
-  zoomedSize: number,
-  pointerOffset: number,
-): number {
-  return Math.max(0, fraction * zoomedSize - pointerOffset);
 }
 
 export function knownImageWidth(size: { width: number; height: number }, maxHeightRem?: number): string {

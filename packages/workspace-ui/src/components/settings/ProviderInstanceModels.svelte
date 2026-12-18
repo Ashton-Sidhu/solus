@@ -4,8 +4,8 @@
   import { instanceModelCatalog, changeModelPreference, modelNeighbor } from "@solus/contracts/provider-instance-models";
   import { providerDefaultModel } from "@solus/contracts/provider-model-settings";
   import type { ProviderInstance } from "@solus/contracts/provider-instances";
-  import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Eye, EyeOff, Star } from "@lucide/svelte";
-  import { getSettingsContext, getWorkspaceContext } from "../../contexts";
+  import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Eye, EyeOff } from "@lucide/svelte";
+  import { getSettingsContext } from "../../contexts";
   import { Button } from "../ui/button";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { Input } from "../ui/input";
@@ -14,7 +14,6 @@
   import SettingsSection from "./SettingsSection.svelte";
   let { instance = $bindable(), offered }: { instance: ProviderInstance; offered?: Record<string, ModelProfile> } = $props();
   const settings = getSettingsContext();
-  const workspace = getWorkspaceContext();
   let query = $state("");
   let adding = $state(false);
   let modelId = $state("");
@@ -27,12 +26,8 @@
   const isLegacy = (id: string) => catalog.modelProfiles[id]?.isLegacy === true;
   const current = $derived(shown.filter((model) => !isLegacy(model.id)));
   const legacy = $derived(shown.filter((model) => isLegacy(model.id)));
-  const defaultModelId = $derived(providerDefaultModel(instance.provider, settings.defaultModels[instance.provider], catalog.modelProfiles));
+  const defaultModelId = $derived(providerDefaultModel(instance.provider, settings.defaultModels[instance.provider], catalog.defaultModel));
   let legacyOpen = $state(false);
-  function makeDefault(id: string) {
-    if (instance.hiddenModels.includes(id)) instance = changeModelPreference(instance, id, "visibility", offered);
-    workspace.config.setDefaultModel(instance.provider, id);
-  }
   function moveGroup(id: string) {
     if (!isLegacy(id)) legacyOpen = true;
     instance = changeModelPreference(instance, id, "group", offered);
@@ -50,26 +45,6 @@
   }
 </script>
 
-{#snippet defaultButton(id: string, label: string)}
-  {@const isDefault = id === defaultModelId}
-  {@const action = isDefault ? settings.defaultModels[instance.provider] ? "Use built-in default" : `${label} is the built-in default` : `Make ${label} default`}
-  <Button
-    variant="ghost"
-    size="icon-sm"
-    class="shrink-0 pointer-coarse:tap-area {isDefault ? 'text-foreground' : 'text-muted-foreground'}"
-    title={action}
-    aria-label={action}
-    aria-pressed={isDefault}
-    disabled={isDefault && !settings.defaultModels[instance.provider]}
-    onclick={() => {
-      if (!isDefault) makeDefault(id);
-      else workspace.config.setDefaultModel(instance.provider, "");
-    }}
-  >
-    <Star size={16} class="size-4" fill={isDefault ? "currentColor" : "none"} />
-  </Button>
-{/snippet}
-
 {#snippet modelRow(model: { id: string; label: string })}
   {@const custom = instance.customModels.find((item) => item.id === model.id)}
   {@const hidden = !custom && instance.hiddenModels.includes(model.id)}
@@ -84,11 +59,6 @@
         </span>
         <span class="block truncate text-sm text-muted-foreground">{model.id}</span>
       </div>
-      {#if !isLegacy(model.id)}
-        {@render defaultButton(model.id, model.label)}
-      {:else}
-        <span class="size-7 shrink-0 pointer-coarse:size-11" aria-hidden="true"></span>
-      {/if}
       <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground pointer-coarse:tap-area" title="Move up" aria-label="Move {model.label} up" disabled={modelNeighbor(catalog.modelProfiles, order, model.id, "up") < 0} onclick={() => (instance = changeModelPreference(instance, model.id, "up", offered))}><ArrowUp size={16} /></Button>
       <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground pointer-coarse:tap-area" title="Move down" aria-label="Move {model.label} down" disabled={modelNeighbor(catalog.modelProfiles, order, model.id, "down") < 0} onclick={() => (instance = changeModelPreference(instance, model.id, "down", offered))}><ArrowDown size={16} /></Button>
       {#if !custom}

@@ -9,6 +9,9 @@ type UpdatesApi = Pick<
 
 export type UpdatePrompt = 'download' | 'restart'
 
+const DISMISSED_VERSION = 'solus.dismissedAppImageVersion'
+type ManualOutcome = 'up-to-date' | 'error' | 'manual-available'
+
 const IDLE: DesktopUpdateState = { kind: 'idle' }
 
 export class UpdatesStore {
@@ -19,7 +22,8 @@ export class UpdatesStore {
   private promptedDownloadVersion = $state<string | null>(null)
   private promptedRestartVersion = $state<string | null>(null)
   private manualCheckPending = false
-  private manualOutcome = $state<'up-to-date' | 'error' | null>(null)
+  private manualOutcome = $state<ManualOutcome | null>(null)
+  private dismissedVersion = $state<string | null>(null)
 
   constructor(api: Partial<UpdatesApi> = localApi) {
     this.api = api
@@ -29,16 +33,22 @@ export class UpdatesStore {
   start(): void {
     if (this.hasStarted || !this.isAvailable) return
     this.hasStarted = true
+    try {
+      this.dismissedVersion = globalThis.localStorage?.getItem(DISMISSED_VERSION) ?? null
+    } catch {}
+    globalThis.addEventListener?.('storage', (event) => {
+      if (event.key === DISMISSED_VERSION) this.dismissedVersion = event.newValue
+    })
     this.api.onUpdateStatusChange?.((status) => {
       this.status = status
       if (!this.manualCheckPending) return
       const kind = status.state.kind
       if (kind === 'idle' || kind === 'checking') return
       this.manualCheckPending = false
-      this.manualOutcome = kind === 'up-to-date' || kind === 'error' ? kind : null
+      this.manualOutcome = kind === 'up-to-date' || kind === 'error' || kind === 'manual-available' ? kind : null
     })
     void this.api.updateStatus?.().then((status) => {
-      this.status = status
+      this.status ??= status
     })
   }
 
@@ -48,6 +58,10 @@ export class UpdatesStore {
 
   get currentVersion(): string | null {
     return this.status?.currentVersion ?? null
+  }
+
+  get supportsAutomaticUpdates(): boolean {
+    return this.isAvailable && !!this.status && !this.status.extractedAppImage && this.state.kind !== 'manual'
   }
 
   get autoDownload(): boolean {
@@ -61,6 +75,20 @@ export class UpdatesStore {
 
   get isReady(): boolean {
     return this.state.kind === 'ready'
+  }
+
+  get manualNoticeVersion(): string | null {
+    const state = this.state
+    return state.kind === 'manual-available' && state.release.version !== this.dismissedVersion ? state.release.version : null
+  }
+
+  dismissManualNotice(): void {
+    const version = this.manualNoticeVersion
+    if (!version) return
+    this.dismissedVersion = version
+    try {
+      globalThis.localStorage?.setItem(DISMISSED_VERSION, version)
+    } catch {}
   }
 
   get pendingPrompt(): UpdatePrompt | null {
@@ -78,7 +106,7 @@ export class UpdatesStore {
     else this.promptedRestartVersion = version
   }
 
-  get manualCheckOutcome(): 'up-to-date' | 'error' | null {
+  get manualCheckOutcome(): ManualOutcome | null {
     return this.manualOutcome
   }
 
@@ -90,7 +118,11 @@ export class UpdatesStore {
     if (this.state.kind === 'ready' || this.state.kind === 'downloading' || this.state.kind === 'managed') return
     this.manualOutcome = null
     this.manualCheckPending = this.state.kind !== 'available' && this.state.kind !== 'manual'
-    await this.api.checkForUpdate?.()
+    try {
+      await this.api.checkForUpdate?.()
+    } finally {
+      if (this.state.kind === 'manual-available') this.manualCheckPending = false
+    }
   }
 
   async download(): Promise<void> {

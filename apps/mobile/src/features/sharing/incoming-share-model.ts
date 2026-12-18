@@ -7,7 +7,8 @@ import { z } from "zod";
 
 import { m } from "../../i18n/messages";
 
-import { fitComposerImage } from "../../lib/composerImageFit";
+import { MAX_IMAGE_SOURCE_BYTES } from "@solus/client-core/image-attachments";
+import { fitComposerImage, fitComposerImageFile } from "../../lib/composerImageFit";
 import type { DraftComposerAttachment } from "../../lib/composerImages";
 import { estimateBase64ByteSize } from "../../lib/base64";
 
@@ -295,7 +296,7 @@ export async function buildIncomingShareDraft(input: {
         ? payload.originalName
         : undefined;
     const name = resolved?.originalName ?? sharedName ?? fallbackName(uri, index, mimeType);
-    if (payload.shareType !== "image") {
+    if (payload.shareType !== "image" && !SHARED_IMAGE_MIME_TYPES.has(mimeType)) {
       if (!uri) {
         warnings.push(m(msg("One shared file could not be read.")));
         continue;
@@ -385,33 +386,25 @@ export async function buildIncomingShareDraft(input: {
       await releaseOwnedFiles(input.fileReader, [uri, payload.value]);
       continue;
     }
-    if (
-      resolved?.contentSize !== null &&
-      resolved?.contentSize !== undefined &&
-      resolved.contentSize > MAX_SHARED_IMAGE_BYTES
-    ) {
-      warnings.push(m(msg("''{name}'' exceeds the 10 MB attachment limit.", { name })));
-      await releaseOwnedFiles(input.fileReader, [uri, payload.value]);
-      continue;
-    }
-
     let persistedImageUri: string | undefined;
     let retainedImageUri: string | undefined;
     try {
-      const sharedBase64 = await input.fileReader.readBase64(uri);
-      const fitted = await fitComposerImage({
-        uri: `data:${mimeType};base64,${sharedBase64}`,
-        mimeType,
-        base64: sharedBase64,
-      });
-      const base64 = fitted?.base64 ?? sharedBase64;
-      const decodedSize = estimateBase64ByteSize(base64);
-      if (decodedSize <= 0 || decodedSize > MAX_SHARED_IMAGE_BYTES) {
-        warnings.push(m(msg("''{name}'' exceeds the 10 MB attachment limit.", { name })));
+      const sourceSize = (await input.fileReader.readSize?.(uri)) ?? resolved?.contentSize;
+      if (sourceSize != null && sourceSize > MAX_IMAGE_SOURCE_BYTES) {
+        warnings.push(tooLargeWarning(name, MAX_IMAGE_SOURCE_BYTES));
         continue;
       }
       if (input.fileReader.persistFile) {
-        persistedImageUri = await input.fileReader.persistFile(fitted?.uri ?? uri, name);
+        const fitted = await fitComposerImageFile({ uri, mimeType, sizeBytes: sourceSize ?? undefined });
+        try {
+          persistedImageUri = await input.fileReader.persistFile(fitted?.uri ?? uri, name);
+        } finally {
+          if (fitted) {
+            const { File } = await import("expo-file-system");
+            const temporary = new File(fitted.uri);
+            if (temporary.exists) temporary.delete();
+          }
+        }
         const sizeBytes = (await input.fileReader.readSize?.(persistedImageUri)) ?? null;
         if (sizeBytes === null || sizeBytes <= 0) {
           warnings.push(m(msg("''{name}'' is empty or could not be read.", { name })));
@@ -431,6 +424,18 @@ export async function buildIncomingShareDraft(input: {
           previewUri: persistedImageUri,
         });
         retainedImageUri = persistedImageUri;
+        continue;
+      }
+      const sharedBase64 = await input.fileReader.readBase64(uri);
+      const fitted = await fitComposerImage({
+        uri: `data:${mimeType};base64,${sharedBase64}`,
+        mimeType,
+        base64: sharedBase64,
+      });
+      const base64 = fitted?.base64 ?? sharedBase64;
+      const decodedSize = estimateBase64ByteSize(base64);
+      if (decodedSize <= 0 || decodedSize > MAX_SHARED_IMAGE_BYTES) {
+        warnings.push(m(msg("''{name}'' exceeds the 10 MB attachment limit.", { name })));
         continue;
       }
       const dataUrl = `data:${mimeType};base64,${base64}`;

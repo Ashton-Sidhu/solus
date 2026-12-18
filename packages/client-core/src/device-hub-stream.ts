@@ -80,6 +80,7 @@ export class DeviceHubStream {
   private videoRead: AbortController | null = null
   private restartVideo = false
   private readonly aborts = new Set<AbortController>()
+  private openingUrl: Promise<string> | null = null
   private url: { value: string; at: number } | null = null
   private readonly upstream: DeviceUpstream
   private readonly now: () => number
@@ -129,9 +130,11 @@ export class DeviceHubStream {
 
   private async base(): Promise<string> {
     if (this.url && this.now() - this.url.at < URL_REUSE_MS) return this.url.value
-    const value = await this.options.openUrl()
-    this.url = { value, at: this.now() }
-    return value
+    this.openingUrl ??= this.options.openUrl().then((value) => {
+      this.url = { value, at: this.now() }
+      return value
+    }).finally(() => { this.openingUrl = null })
+    return this.openingUrl
   }
 
   private async read(route: string, onChunk: (chunk: Uint8Array, stop: () => void) => void, timeoutMs?: number, onStart?: (abort: AbortController) => void, idleTimeoutMs?: number): Promise<void> {

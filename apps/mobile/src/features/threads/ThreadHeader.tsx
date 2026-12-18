@@ -10,46 +10,29 @@ import type { ThreadInspectorMode } from "./thread-inspector-navigation";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { useThreadGitMenuDefinition, type ThreadGitMenuProps } from "./ThreadGitControls";
 
-export function ThreadHeader(props: {
-  readonly title: string;
-  readonly subtitle: string;
-  readonly gitControls: ThreadGitMenuProps & { readonly canOpenFiles: boolean };
+export interface ThreadHeaderActions {
   readonly onReturnToThread?: () => void;
   readonly onOpenRunningServers?: () => void;
-  readonly draft?: boolean;
-  readonly hasThreadCwd: boolean;
+  readonly onOpenBrowser?: () => void;
   readonly inspectorMode: ThreadInspectorMode | null;
-  readonly onOpenFilesInspector: () => void;
+  readonly onOpenFilesInspector?: () => void;
+  readonly continueAction?: AppBarAction | null;
+}
+
+interface ThreadNavigationProps extends ThreadHeaderActions {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly draft?: boolean;
+}
+
+export function ThreadHeader(props: ThreadNavigationProps & {
+  readonly gitControls: ThreadGitMenuProps;
   readonly workspaceMenu?: AppBarMenu | null;
   readonly mcpMenu?: AppBarMenu | null;
-  readonly continueAction?: AppBarAction | null;
 }) {
-  const gt = useGT();
-  const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
-  const { panes } = useWorkspacePaneState();
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
-  const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const fileActions: AppBarAction[] = props.hasThreadCwd && props.gitControls.canOpenFiles
-    ? [
-        {
-          accessibilityLabel: filesVisible ? gt("Close files") : gt("Open files"),
-          icon: "folder",
-          selected: filesVisible,
-          separateBackground: false,
-          onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
-        },
-      ]
-    : [];
-  const actions = props.continueAction ? [...fileActions, props.continueAction] : fileActions;
   const menus = [gitMenu, props.mcpMenu ?? null, props.workspaceMenu ?? null].filter((menu): menu is AppBarMenu => menu !== null);
-
-  return (
-    <ThreadNavigationHeader
-      {...props}
-      actions={actions}
-      menus={menus.length > 0 ? [overflowMenu(gt("More actions"), menus)] : []}
-    />
-  );
+  return <ThreadNavigationHeader {...props} menus={menus} />;
 }
 
 export function overflowMenu(
@@ -75,50 +58,36 @@ export function overflowMenu(
   };
 }
 
-export function ThreadNavigationHeader(props: {
-  readonly title: string;
-  readonly subtitle: string;
-  readonly draft?: boolean;
-  readonly onReturnToThread?: () => void;
-  readonly onOpenRunningServers?: () => void;
-  readonly actions?: AppBarAction[];
-  readonly menus?: AppBarMenu[];
-}) {
+export function ThreadNavigationHeader(props: ThreadNavigationProps & { readonly menus?: AppBarMenu[] }) {
   const gt = useGT();
   const goBack = useWorkspaceBackNavigation();
-  const { startNewTask } = useAdaptiveWorkspaceLayout();
-  const runningServersItem: AppBarMenuItem | null = props.onOpenRunningServers
-    ? {
-        id: "running-servers",
-        title: gt("Running servers"),
-        icon: "server.rack",
-        onPress: props.onOpenRunningServers,
-      }
-    : null;
-  const existingMenus = props.menus ?? [];
-  const existingOverflow =
-    existingMenus.length === 1 && existingMenus[0]?.icon === "ellipsis" ? existingMenus[0] : null;
-  const menus =
-    existingOverflow !== null
-      ? [
-          runningServersItem
-            ? { ...existingOverflow, items: [...existingOverflow.items, runningServersItem] }
-            : existingOverflow,
-        ]
-      : existingMenus.length > 0
-        ? [overflowMenu(gt("More actions"), existingMenus, runningServersItem ? [runningServersItem] : [])]
-        : props.menus;
-  const actions =
-    runningServersItem && existingMenus.length === 0
-      ? [
-          ...(props.actions ?? []),
-          {
-            accessibilityLabel: gt("Running servers"),
-            icon: "server.rack" as const,
-            onPress: runningServersItem.onPress,
-          },
-        ]
-      : props.actions;
+  const { startNewTask, toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
+  const { panes } = useWorkspacePaneState();
+  const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
+  const fileActions: AppBarAction[] = props.onOpenFilesInspector
+    ? [
+        {
+          accessibilityLabel: filesVisible ? gt("Close files") : gt("Open files"),
+          icon: "folder",
+          selected: filesVisible,
+          separateBackground: false,
+          onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
+        },
+      ]
+    : [];
+  const actions = props.continueAction ? [...fileActions, props.continueAction] : fileActions;
+  const items: AppBarMenuItem[] = [];
+  if (props.onOpenBrowser) {
+    items.push({ id: "browser", title: gt("Browser"), icon: "globe", onPress: props.onOpenBrowser });
+  }
+  if (props.onOpenRunningServers) {
+    if (props.menus?.length || items.length) {
+      items.push({ id: "running-servers", title: gt("Running servers"), icon: "server.rack", onPress: props.onOpenRunningServers });
+    } else {
+      actions.push({ accessibilityLabel: gt("Running servers"), icon: "server.rack", onPress: props.onOpenRunningServers });
+    }
+  }
+  const menus = props.menus?.length || items.length ? [overflowMenu(gt("More actions"), props.menus ?? [], items)] : [];
   return (
     <AppBar
       title={props.title}

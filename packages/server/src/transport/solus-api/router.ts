@@ -173,6 +173,9 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
   })
   route({ ...NO_INPUT, ...solusApiOperations.searchSessions }, async ({ authority, query }) => ({ body: await operations.searchSessions(authority, query) }))
   route({ ...NO_INPUT, ...solusApiOperations.getSession }, async ({ c, authority, query }) => ({ body: await operations.getSession(authority, id(c, 'sessionId'), query) }))
+  route({ ...NO_INPUT, ...solusApiOperations.changeSessionList }, async ({ authority, body }) => ({
+    body: await operations.changeSessionList(authority, body()),
+  }), 256 * 1024)
   route({ ...NO_INPUT, ...solusApiOperations.updateSession }, async ({ c, authority, body }) => ({ body: await operations.updateSession(authority, id(c, 'sessionId'), body()) }))
   route({ ...NO_INPUT, ...solusApiOperations.listSessionMessages }, async ({ c, authority, query }) => ({ body: await operations.listSessionMessages(authority, id(c, 'sessionId'), query) }))
   route({ ...NO_INPUT, ...solusApiOperations.getSessionTurnDiff }, async ({ c, authority }) => ({

@@ -5,7 +5,6 @@
     BAND_ACTION,
     BAND_SHARE,
     CRUMB_BUTTON,
-    MENU_HEADING,
     MENU_LABEL,
     MENU_ROW,
     MENU_ROW_CLOSABLE,
@@ -16,13 +15,13 @@
   import {
     Undo2 as ArrowUUpLeftIcon,
     ChevronDown as CaretDownIcon,
-    FolderOpen as FolderOpenIcon,
     Plus as PlusIcon,
     PanelLeft as SidebarSimpleIcon,
     X as XIcon,
   } from "@lucide/svelte";
-  import { projectsStore, getWorkspaceContext, getSessionSidebarStore, groupKeyFor, hosts } from "../../contexts";
+  import { projectsStore, getWorkspaceContext, getSessionSidebarStore, groupKeyFor, hosts, type ProjectRef } from "../../contexts";
   import { frameChrome } from "../layout/frame-chrome.store.svelte";
+  import { visibleQuestions } from "../../contexts/workspace/question-submissions";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { comboHint } from "../../lib/keybindings/manifest";
   import {
@@ -38,11 +37,17 @@
     type SessionDraft,
   } from "../../contexts/workspace/session-draft.svelte";
   import type { SidebarSessionChild } from "../../contexts/workspace/session-sidebar.store.svelte";
-  import { foldersStore } from "../../contexts/projects/folders.store.svelte";
   import * as Breadcrumb from "../ui/breadcrumb";
   import * as Command from "../ui/command";
   import { MenuSearch } from "../ui/menu";
   import ProjectFavicon from "../ui/ProjectFavicon.svelte";
+  import ProjectChip from "../input/ProjectChip.svelte";
+  import {
+    aimRunAtCheckout,
+    aimRunAtProject,
+    type ProjectSelection,
+  } from "../input/lib/project-selection";
+  import { requestOpenProject } from "../servers/lib/open-project-flow";
   import ShareButton from "../sharing/ShareButton.svelte";
   import SessionPresence from "../presence/SessionPresence.svelte";
   import { failedWriteText } from "../../contexts/outbox/issue-writes";
@@ -58,13 +63,12 @@
     breadcrumbTaskGroups,
     breadcrumbTaskMatches,
     completedSectionExpanded,
-    projectNote,
     statusColor,
     statusNote,
     type BreadcrumbDraftMode,
     type CompletedSectionOverride,
   } from "./lib/session-breadcrumb";
-  import { checkoutGit, checkoutPlace, projectIdOf, openFolder, projectHome, runHost, runDirectoryName, checkoutHost } from "../../contexts/workspace/run-location";
+  import { checkoutGit, projectIdOf, projectHome, projectRoot, homeHost, runHost, runDirectoryName } from "../../contexts/workspace/run-location";
 
   interface Props {
     tabId: string;
@@ -118,11 +122,9 @@
     draft ? groupKeyFor(runHost(draft.run), projectKey) : (task?.groupKey ?? "~"),
   );
   const projectId = $derived(draft ? projectIdOf(draft.run) : (task?.projectId ?? null));
-  const projectOption = $derived(
-    sidebarStore.projectSummaries.find((summary) => summary.project.key === projectGroupKey)?.project ?? null,
-  );
   const projectLabel = $derived(
-    projectOption?.label ?? (draft ? projectDirLabel(projectKey) : (task?.projectLabel ?? "~")),
+    session.logicalProjects.find((project) => project.key === projectGroupKey)?.label ??
+      (draft ? projectDirLabel(projectKey) : (task?.projectLabel ?? "~")),
   );
   const crumbLabel = $derived((projectId ? projectsStore.projectOf(projectId)?.name : undefined) ?? projectLabel);
   const tasksInProject = $derived(sidebarStore.rowsForProject(projectGroupKey));
@@ -172,16 +174,70 @@
   const currentNeeds = $derived(
     needsLabel(
       bandSession?.permissionQueue[0]?.turnAuthor ??
-        bandSession?.questionQueue[0]?.turnAuthor,
+        (bandSession ? visibleQuestions(bandSession)[0]?.turnAuthor : undefined),
       presenceStore.currentUserId(session.serverIdFor(tabId)),
     ),
   );
 
-  let menu = $state<"project" | "task" | "session" | null>(null);
+  let menu = $state<"task" | "session" | null>(null);
   let bandEl = $state<HTMLElement | null>(null);
 
-  function toggleMenu(kind: "project" | "session") {
+  function toggleMenu(kind: "session") {
     menu = menu === kind ? null : kind;
+  }
+
+  let projectPickerOpen = $state(false);
+  let projectButtonEl = $state<HTMLButtonElement | null>(null);
+  const pickerSourceId = $derived(draft?.id ?? tabId);
+  const pickerRun = $derived(session.runFor(pickerSourceId) ?? session.defaultRunConfig);
+  const pickerPath = $derived(projectHome(pickerRun)?.path ?? runDirectoryName(pickerRun));
+  const pickerStarted = $derived(!draft && hasSessionStarted(displayedSession));
+
+  function toggleProjectPicker() {
+    menu = null;
+    projectPickerOpen = !projectPickerOpen;
+  }
+
+  function choiceTargetId(): string {
+    if (!pickerStarted) return pickerSourceId;
+    return session.drafts.openSessionDraft({ freshTask: true, via: "click", sourceId: tabId }).id;
+  }
+
+  function focusAfterChoice(targetId: string) {
+    requestInputFocus(session.tabs[targetId] ? { tabId: targetId } : undefined);
+  }
+
+  function pickFolder(checkout: ProjectRef) {
+    const targetId = choiceTargetId();
+    void aimRunAtCheckout(session, session.environment, targetId, checkout).then(
+      () => focusAfterChoice(targetId),
+      () => {},
+    );
+  }
+
+  function pickProject(selection: ProjectSelection) {
+    const targetId = choiceTargetId();
+    void aimRunAtProject(session, session.environment, targetId, selection).then(
+      () => focusAfterChoice(targetId),
+      () => {},
+    );
+  }
+
+  function browseProjects() {
+    requestOpenProject({
+      tabId: pickerSourceId,
+      serverId: projectRoot(pickerRun) ? homeHost(pickerRun) : runHost(pickerRun),
+      movesSource: !pickerStarted,
+    });
+  }
+
+  function newProject() {
+    requestOpenProject({
+      tabId: pickerSourceId,
+      serverId: runHost(pickerRun),
+      source: "new",
+      movesSource: !pickerStarted,
+    });
   }
 
   $effect(() => {
@@ -205,7 +261,6 @@
     };
   });
   let renamingTabId = $state<string | null>(null);
-  let sessionMenuAnchor = $state<HTMLElement | null>(null);
   let contextMenu = $state<
     | { kind: "session"; child: SidebarSessionChild; x: number; y: number }
     | null
@@ -279,22 +334,6 @@
   function closeSession(childTabId: string) {
     if (childTabId === tabId) menu = null;
     sidebarStore.closeTabs([childTabId]);
-    requestInputFocus();
-  }
-
-  function pickProject(leadTaskKey: string, nextGroupKey: string) {
-    menu = null;
-    const host = draft ? checkoutHost(draft.run) : null;
-    const nextPath = draft && host ? foldersStore.checkoutPathOn(host, nextGroupKey) : null;
-    if (draft && host && nextPath) {
-      draft.moveTo(openFolder(draft.run.location, { serverId: host, path: nextPath }));
-      void session.environment.refresh(host, nextPath);
-    } else {
-      const mostUrgent = sidebarStore.allRows.find(
-        (item) => item.key === leadTaskKey,
-      );
-      if (mostUrgent) void sidebarStore.selectTask(mostUrgent);
-    }
     requestInputFocus();
   }
 
@@ -397,12 +436,14 @@
           >
             {#snippet child({ props })}
               <button
-                {...props}
+                class={props.class}
+                data-slot="breadcrumb-link"
                 type="button"
                 title="Switch project"
                 aria-haspopup="menu"
-                aria-expanded={menu === "project"}
-                onclick={() => toggleMenu("project")}
+                aria-expanded={projectPickerOpen}
+                bind:this={projectButtonEl}
+                onclick={toggleProjectPicker}
               >
                 <ProjectFavicon projectKey={projectGroupKey} {projectId} class="size-4" />
                 <span class="whitespace-nowrap text-muted-foreground"
@@ -411,66 +452,21 @@
               </button>
             {/snippet}
           </Breadcrumb.Link>
-          {#if menu === "project"}
-            <div class="absolute top-[1.875rem] left-0 z-[8] pt-1.5">
-              <div
-                class="menu-surface w-[min(18.25rem,calc(100vw-2rem))] p-[0.3125rem] text-chrome-dense"
-              >
-                <div class={MENU_HEADING}>Projects</div>
-                {#each sidebarStore.projectSummaries as summary (summary.project.key)}
-                  {@const note = projectNote(summary.waiting, summary.failed)}
-                  <button
-                    type="button"
-                    class={MENU_ROW}
-                    onclick={() =>
-                      pickProject(summary.leadTaskKey, summary.project.key)}
-                  >
-                    <ProjectFavicon
-                      projectKey={summary.project.key}
-                      class="size-[1.125rem]"
-                    />
-                    <span
-                      class="{MENU_LABEL} {summary.project.key === projectGroupKey
-                        ? 'font-medium'
-                        : ''}">{summary.project.label}</span
-                    >
-                    {#if note}
-                      <span
-                        class="shrink-0 text-xs font-medium"
-                        style:color={note.tone === "primary"
-                          ? "var(--solus-status-permission)"
-                          : "var(--solus-status-error)"}>{note.text}</span
-                      >
-                    {/if}
-                    <span
-                      class="shrink-0 text-xs text-muted-foreground opacity-50 tabular-nums"
-                      >{summary.count}</span
-                    >
-                  </button>
-                {/each}
-                <div
-                  class="mx-[0.5625rem] my-[0.3125rem] h-px bg-[color-mix(in_oklch,var(--foreground)_10%,transparent)]"
-                ></div>
-                <button
-                  type="button"
-                  class="{MENU_ROW} h-8 text-muted-foreground hover:text-foreground"
-                  onclick={() => {
-                    menu = null;
-                    window.dispatchEvent(
-                      // No tab to name on a draft: the flow then opens the
-                      // project as a draft, which re-aims this pane's own.
-                      new CustomEvent("solus:open-project", {
-                        detail: { tabId: draft ? undefined : tabId },
-                      }),
-                    );
-                  }}
-                >
-                  <FolderOpenIcon size={14} class="shrink-0" />
-                  <span class="flex-1">Open project…</span>
-                </button>
-              </div>
-            </div>
-          {/if}
+          <div class="hidden">
+            <ProjectChip
+              run={pickerRun}
+              projectDir={pickerPath}
+              label={projectDirLabel(pickerPath)}
+              onSelect={pickFolder}
+              onSelectProject={pickProject}
+              onSelectCurrent={pickerStarted ? newFreshSession : undefined}
+              onBrowse={browseProjects}
+              onNewProject={newProject}
+              onDismiss={() => requestInputFocus()}
+              anchor={projectButtonEl}
+              bind:open={projectPickerOpen}
+            />
+          </div>
         </Breadcrumb.Item>
 
         <Breadcrumb.Separator
@@ -485,7 +481,8 @@
             <Breadcrumb.Link class="{CRUMB_BUTTON} max-w-full">
               {#snippet child({ props })}
                 <button
-                  {...props}
+                  class={props.class}
+                  data-slot="breadcrumb-link"
                   type="button"
                   aria-haspopup="menu"
                   aria-expanded={menu === "task"}
@@ -635,7 +632,8 @@
             <Breadcrumb.Link class="{CRUMB_BUTTON} max-w-full gap-[0.4375rem]">
               {#snippet child({ props })}
                 <button
-                  {...props}
+                  class={props.class}
+                  data-slot="breadcrumb-link"
                   type="button"
                   aria-haspopup="menu"
                   aria-expanded={menu === "session"}

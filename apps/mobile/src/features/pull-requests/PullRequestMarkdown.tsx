@@ -17,6 +17,7 @@ import {
   usePullRequestMediaUrl,
 } from "./PullRequestMedia";
 import { createContext, useContext, useMemo, useState } from "react";
+import { pullRequestImageSets } from "./pullRequestImageSets";
 import { nativePullRequestMarkdown } from "./pullRequestAutolinks";
 
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
@@ -238,19 +239,43 @@ function PullRequestMarkdownContent(props: {
     <MarkdownImage href={resolveMediaUrl(image.href)} alt={image.alt} onPreview={setPreview} />
   );
   const styles = useMarkdownPreviewStyles();
+  const blocks = useMemo(() => pullRequestImageSets(props.markdown), [props.markdown]);
   return (
     <FilePreviewGallery value={props.gallery}>
-      <SelectableMarkdownText
-        markdown={props.markdown}
-        preserveSoftBreaks={props.lineBreaks ?? repository.github}
-        textStyle={styles.nativeTextStyle}
-        onLinkPress={openLink}
-        renderImage={renderImage}
-        onImagePress={(href) =>
-          setPreview(pullRequestImageSource(resolveMediaUrl(href), mediaContext))
-        }
-        onTaskListItemPress={props.onTaskListItemPress}
-      />
+      {blocks.map((block) =>
+        block.kind === "markdown" ? (
+          <SelectableMarkdownText
+            key={block.offset}
+            markdown={block.markdown}
+            preserveSoftBreaks={props.lineBreaks ?? repository.github}
+            textStyle={styles.nativeTextStyle}
+            onLinkPress={openLink}
+            renderImage={renderImage}
+            onImagePress={(href) =>
+              setPreview(pullRequestImageSource(resolveMediaUrl(href), mediaContext))
+            }
+            onTaskListItemPress={props.onTaskListItemPress}
+          />
+        ) : (
+          <View
+            key={block.offset}
+            style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 12, marginHorizontal: -5 }}
+          >
+            {block.images.map((image) => (
+              <View
+                key={image.position?.start.offset}
+                style={{ width: "50%", paddingHorizontal: 5 }}
+              >
+                <MarkdownImage
+                  href={resolveMediaUrl(image.url)}
+                  alt={image.alt || image.title || null}
+                  onPreview={setPreview}
+                />
+              </View>
+            ))}
+          </View>
+        ),
+      )}
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
     </FilePreviewGallery>
   );

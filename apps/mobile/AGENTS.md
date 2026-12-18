@@ -2,8 +2,6 @@
 
 The mobile app is Solus code. It started from the T3 Code mobile app (MIT, see `LICENSE`), but it does not follow upstream. Do not keep code, types, or behavior because T3 has it.
 
-Read `docs/plans/mobile-native.md` from the repository root before you change this app. It has the target structure, the vocabulary, the store pattern, and the order of the conversion.
-
 ## Structure
 
 - `solus-core/` is the data layer: plain class stores with listeners, typed with `@solus/contracts` and `@solus/client-core`. It has no React Native screen code.

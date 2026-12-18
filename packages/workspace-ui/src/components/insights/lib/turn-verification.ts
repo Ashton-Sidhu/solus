@@ -1,17 +1,9 @@
 import type { MetricsSpan } from '@solus/contracts/observability-types'
-import { projectRelativePath, unwrapShellCommand } from '../../../lib/changedFiles'
+import { unwrapShellCommand } from '../../../lib/changedFiles'
 import { agentActivityKind } from '@solus/contracts/agent-activity'
 import { parseToolInput, toolPathsFromParsed } from '../../conversation/lib/activity-summary'
 import { asStringOrNull } from './result-columns'
 import { withoutLeadingCd } from './waterfall'
-
-
-
-
-
-
-
-
 
 export type CheckKind = 'test' | 'typecheck' | 'lint'
 
@@ -180,55 +172,5 @@ export function turnVerification(spans: MetricsSpan[]): TurnVerification {
     verdict: verdictOf(checkTargets, files),
     targets: checkTargets,
     failures: [...failures.values()],
-  }
-}
-
-export type VerdictTone = 'good' | 'warning' | 'failure' | 'neutral'
-
-export interface VerdictSummary {
-  tone: VerdictTone
-  title: string
-  detail: string
-}
-
-export const CHECK_KIND_LABELS = {
-  test: 'Test',
-  typecheck: 'Type check',
-  lint: 'Lint',
-} satisfies Record<CheckKind, string>
-
-function namedList(names: string[], limit = 3): string {
-  const shown = names.slice(0, limit).join(', ')
-  return names.length > limit ? `${shown} and ${names.length - limit} more` : shown
-}
-
-export function verdictSummary(verdict: VerificationVerdict, projectRoot: string | null): VerdictSummary | null {
-  switch (verdict.kind) {
-    case 'verified':
-      return { tone: 'good', title: 'Checked after the final edit', detail: 'A check passed after the last code change.' }
-    case 'stale': {
-      const names = verdict.files.map((file) => projectRelativePath(file.path, projectRoot))
-      return {
-        tone: 'warning',
-        title: `${names.length} ${names.length === 1 ? 'file' : 'files'} changed after the last passing check`,
-        detail: namedList(names),
-      }
-    }
-    case 'failing':
-      return {
-        tone: 'failure',
-        title: verdict.targets.length === 1 ? 'The last check failed' : `${verdict.targets.length} checks failed on their last run`,
-        detail: namedList(verdict.targets.map((target) => target.command), 2),
-      }
-    case 'hidden':
-      return {
-        tone: 'neutral',
-        title: 'Checks ran, but their results are not known',
-        detail: 'Each run was piped or chained, so its exit status is another command’s.',
-      }
-    case 'unchecked':
-      return { tone: 'warning', title: 'Not checked', detail: 'Files changed, and no test, type check, or lint ran.' }
-    case 'none':
-      return null
   }
 }

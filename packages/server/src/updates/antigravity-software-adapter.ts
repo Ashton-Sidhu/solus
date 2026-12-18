@@ -1,6 +1,5 @@
 /**
- * The Antigravity CLI (`agy`) for the agent software installer
- * (docs/plans/antigravity-provider.md §6).
+ * The Antigravity CLI (`agy`) for the agent software installer.
  *
  * The manifest address, the target names, and the package address rule port
  * T3 Code (`pingdotgg/t3code` commit b8ef0600,

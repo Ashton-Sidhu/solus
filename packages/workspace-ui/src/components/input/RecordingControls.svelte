@@ -3,6 +3,7 @@
   import { getOwnerWindow } from "../../lib/owner-window";
   import {
     Check as CheckIcon,
+    AudioLines,
     Mic as MicrophoneIcon,
     LoaderCircle as SpinnerGapIcon,
     X as XIcon,
@@ -22,6 +23,7 @@
     onConfirm: () => void
     onToggle: () => void
     disabled?: boolean
+    rawAudio?: boolean
     waiting?: boolean
     idleTooltip?: string
     showMic?: boolean
@@ -38,6 +40,7 @@
     onConfirm,
     onToggle,
     disabled = false,
+    rawAudio = false,
     waiting = false,
     idleTooltip = `Voice input (${comboHint('voice.toggle-recorder')})`,
     showMic = true,
@@ -47,7 +50,7 @@
   }: Props = $props()
 
   function handleWindowKeydown(event: KeyboardEvent): void {
-    if (state !== 'recording' || event.key !== 'Escape') return
+    if (state === 'idle' || event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
     event.preventDefault()
     event.stopImmediatePropagation()
     onCancel()
@@ -81,18 +84,21 @@
         type="button"
         onmousedown={(e) => e.preventDefault()}
         onclick={onConfirm}
-        aria-label="Finish listening and transcribe"
+        aria-label={rawAudio ? "Attach recording" : "Finish listening and transcribe"}
         class="rc-bar-mic rounded-full! pointer-coarse:tap-area bg-(--solus-text-primary) text-(--solus-input-pill-bg) transition-[opacity,transform] duration-150 ease-out hover:opacity-85 active:scale-[0.96]"
       ><CheckIcon size={14} strokeWidth={3} /></button>
         {/snippet}
       </TooltipUI.Trigger>
-      <TooltipUI.Content value={{ label: 'Finish', shortcut: comboHint('voice.toggle-recorder') }} />
+      <TooltipUI.Content value={{ label: rawAudio ? 'Attach recording' : 'Finish', shortcut: comboHint('voice.toggle-recorder') }} />
     </TooltipUI.Root>
   {:else if state === 'transcribing'}
+    {#if rawAudio}
+      <button type="button" onclick={onCancel} aria-label="Cancel audio attachment" class="rc-bar-mic pointer-coarse:tap-area text-(--solus-text-secondary)"><XIcon size={14} /></button>
+    {/if}
     <button
       type="button"
       disabled
-      aria-label="Finishing transcription"
+      aria-label={rawAudio ? "Attaching audio" : "Finishing transcription"}
       class="rc-bar-mic text-(--solus-mic-color)"
     ><SpinnerGapIcon size={14} class="animate-spin" /></button>
   {:else if showMic}
@@ -104,7 +110,7 @@
       onmousedown={(e) => e.preventDefault()}
       onclick={onToggle}
       {disabled}
-      aria-label="Voice input"
+      aria-label={rawAudio ? "Record audio to attach" : "Voice input"}
       class="rc-bar-mic pointer-coarse:tap-area transition-[background-color,color,opacity,transform] duration-150 ease-out enabled:hover:bg-(--solus-surface-hover) enabled:active:scale-[0.96]"
       style="{waiting
         ? 'background:var(--solus-accent);'
@@ -115,7 +121,7 @@
         : waiting
           ? 'var(--solus-text-on-accent)'
           : 'var(--solus-mic-color)'};opacity:{disabled ? 0.4 : 1}"
-    >{#if progressPct !== null}<span class="flex size-[1.625rem] items-center justify-center rounded-md bg-(--solus-input-pill-bg)"><MicrophoneIcon size={14} /></span>{:else}<MicrophoneIcon size={14} />{/if}</button>
+    >{#if rawAudio}<AudioLines size={16} />{:else if progressPct !== null}<span class="flex size-[1.625rem] items-center justify-center rounded-md bg-(--solus-input-pill-bg)"><MicrophoneIcon size={14} /></span>{:else}<MicrophoneIcon size={14} />{/if}</button>
         {/snippet}
       </TooltipUI.Trigger>
       <TooltipUI.Content value={idleTooltip} />

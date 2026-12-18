@@ -12,18 +12,6 @@ for all projects, the folder's server is used in the project.
 
 ## Settings → Data connections
 
-The top of the page says "Applying settings for [All projects ▾] on [host ▾]".
-
-- **All projects** lists every server. A server of one folder shows
-  "Only in <folder>". A server that is off in some folders shows
-  "Off in <folders>". Click that label to turn it on there again.
-- **A folder or a project** (the chip lists projects on this page) lists
-  the servers that can join its runs. Each row has a switch for that place only. "Replaced here" shows
-  when the place has its own server with the same name. A server that you
-  add or connect here is available in that place only.
-
-Under **Installed**, servers with OAuth or CLI sign-in appear under **Signed in** or **Needs sign-in** according to your connection on the selected host. **Other servers** includes servers with stored values, servers that need no sign-in, and servers whose connection state is unknown. If all rows belong to Other servers, the list omits the heading. Open **On your hosts** to see servers found in configuration files.
-
 To move a server, open its menu (⋯):
 
 - **Make available in all projects** — on a server of one folder.
@@ -33,12 +21,31 @@ To move a server, open its menu (⋯):
 A move keeps the sign-in and the tool switches of the server. To make a
 command available in all projects, you must be an administrator of the host.
 
+## Connect a second account
+
+Add the same server again and give it a name that identifies the account. Sign in separately for each connection. Each has its own tool choices. Renaming a connection leaves its tool prefix unchanged.
+
+For a server on a LAN or VPN, choose a host that can reach it. If you import a configuration with environment variables, those variables must be available on that host. Only a host administrator can import these references.
+
 ## The project panel
 
 Environment → **MCP servers** shows how many servers are on in the project of
 the session, or in its folder. Click it to turn each server on or off there, or to
 open Settings → Data connections for that place. The row shows only when the place has
 at least one server, so a chat or a place with no server has no row. You can hide the row in the panel's item list.
+
+## Use an MCP skill
+
+On desktop, web, or mobile, type `/` at the start of a message. Select a skill
+from a server that is on for this project. For example, the menu can show
+`/team:skill:review`. Solus adds the skill URI to the draft. Add your request
+and send the message. To cancel, delete the command and URI.
+
+You can also enter a command with a known URI if the server does not list the
+skill. For example, enter `/team:skill:review <skill://review/SKILL.md> Check the diff`.
+Without a URI, the name must match exactly one skill on that server.
+
+If Solus cannot verify a skill’s files, select the skill again to load the latest version.
 
 ## The command palette
 
@@ -53,8 +60,4 @@ In the header of a project thread that has MCP servers, the **MCP servers**
 menu shows how many are on in the thread's project, or in its folder. Tap a server to turn it on or off
 there only.
 
-## Agents
-
-An agent uses `solus_mcp_servers_read` and `solus_mcp_server_update`. Each change names its
-scope, `folder`, `project`, or `all_projects`, and you approve each change. Solus does not
-start a command that an agent added: you start it in Settings → Data connections.
+You can also ask an agent to change a server’s scope. You approve each change. If the agent adds a command, start it yourself in **Settings → Data connections**.

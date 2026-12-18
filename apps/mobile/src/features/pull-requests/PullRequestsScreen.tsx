@@ -6,6 +6,7 @@ import {
   pullRequestSelectionKey,
   type PullRequestRow,
 } from "@solus-mobile/features/prs/lib/pull-request-list";
+import { isGithubAuthError } from "@solus-mobile/features/prs/lib/pr-presentation";
 import type { PullRequestListFilter } from "@solus-mobile/features/prs/pull-request-directory";
 import { resolvePullRequestListScope } from "@solus-mobile/features/workspace/list-preferences";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
@@ -82,6 +83,42 @@ function PullRequestListError(props: { readonly message: string }) {
         tintColorClassName="accent-icon-muted"
       />
     </Pressable>
+  );
+}
+
+function PullRequestLoadFailure(props: {
+  readonly hostId: string;
+  readonly message: string;
+  readonly error: Error;
+  readonly onRetry: () => void;
+}) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  return (
+    <View className="px-8 py-12">
+      <EmptyState
+        variant="plain"
+        title={gt("Couldn't load pull requests")}
+        detail={props.message}
+        action={
+          <View className="gap-2">
+            <Button fullWidth tone="primary" label={gt("Try again")} onPress={props.onRetry} />
+            {isGithubAuthError(props.error.message) ? (
+              <Button
+                fullWidth
+                label={gt("GitHub settings")}
+                onPress={() =>
+                  navigation.navigate("SettingsSourceControlProvider", {
+                    environmentId: props.hostId,
+                    kind: "github",
+                  })
+                }
+              />
+            ) : null}
+          </View>
+        }
+      />
+    </View>
   );
 }
 
@@ -177,6 +214,7 @@ export function PullRequestsScreen(
   const connectedTargets = hostIds.filter((hostId) => connectedHostIds.has(hostId));
   const { actions, select, busyKey } = usePullRequestListActions(writableHostIds);
   const paneRole = usePaneRole();
+  const [showRowDetails, setShowRowDetails] = useState(false);
   const sidebar = props.sidebar === true || (primaryColumn !== null && paneRole === "sidebar");
   const selectedKey = props.selectedPullRequestKey ?? primaryColumn?.selectedPullRequestKey;
   const entries = result.shownRows;
@@ -241,22 +279,16 @@ export function PullRequestsScreen(
         labelColors,
       }),
   });
+  const { listFailure } = result;
+  const failureMessage = (failure: (typeof result.failures)[number]) =>
+    `${hostLabel(failure.hostId)}: ${errorDisplayMessage(failure.error, messages) ?? failure.error.message}`;
   const notices = [
     ...result.notices.map(
       (notice) => `${notice.folderName} (${hostLabel(notice.hostId)}): ${notice.message}`,
     ),
-    ...result.failures
-      .filter((failure) => failure.shown && failure.error !== result.loadMoreError)
-      .map(
-        (failure) =>
-          `${hostLabel(failure.hostId)}: ${errorDisplayMessage(failure.error, messages) ?? failure.error.message}`,
-      ),
+    ...result.failures.map(failureMessage),
     ...project.errors.map(({ hostId, message }) => `${hostLabel(hostId)}: ${message}`),
   ];
-  const listFailure = result.failures.find((failure) => !failure.shown);
-  const listError = listFailure
-    ? (errorDisplayMessage(listFailure.error, messages) ?? listFailure.error.message)
-    : null;
   const maintainVisiblePosition = {
     data: tab.searchMode === "resting",
     shouldRestorePosition: () => workspace.getScrollOffset("pullRequests") > 0,
@@ -270,16 +302,20 @@ export function PullRequestsScreen(
       busy={busyKey === rowKey(item)}
       selected={selectedKey === rowKey(item)}
       sidebar={sidebar}
+      showDetails={showRowDetails}
     />
   );
   const list = (
-    <View className={sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
+    <View
+      className={sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}
+      onLayout={({ nativeEvent }) => setShowRowDetails(nativeEvent.layout.width >= 540)}
+    >
       <LegendList
         ref={listRef}
         data={entries}
-        extraData={`${selectedKey}:${busyKey}`}
+        extraData={`${selectedKey}:${busyKey}:${showRowDetails}`}
         keyExtractor={rowKey}
-        estimatedItemSize={88}
+        estimatedItemSize={65}
         drawDistance={1_000}
         maintainVisibleContentPosition={maintainVisiblePosition}
         onEndReached={() => void result.loadMore()}
@@ -391,11 +427,18 @@ export function PullRequestsScreen(
             <View className="items-center py-12">
               <AppActivityIndicator colorClassName="accent-icon" />
             </View>
+          ) : listFailure ? (
+            <PullRequestLoadFailure
+              hostId={listFailure.hostId}
+              message={failureMessage(listFailure)}
+              error={listFailure.error}
+              onRetry={refresh}
+            />
           ) : (
             <View className="px-8 py-12">
               <EmptyState
                 title={
-                  listError || project.errors.length
+                  !result.hasPage && project.errors.length
                     ? gt("Couldn't load pull requests")
                     : project.solusProjectId
                       ? !project.exists
@@ -414,14 +457,13 @@ export function PullRequestsScreen(
                           : gt("Connect an environment")
                 }
                 detail={
-                  listError ??
-                  (project.solusProjectId
+                  project.solusProjectId
                     ? gt("Pull requests from the selected project's repositories appear here.")
                     : hostIds.length && connectedTargets.length === 0
                       ? gt("Reconnect to load pull requests that aren't saved on this device.")
                       : hostIds.length
                         ? gt("Pull requests from the selected environments' projects appear here.")
-                        : gt("Add an environment in Settings to browse its pull requests."))
+                        : gt("Add an environment in Settings to browse its pull requests.")
                 }
                 variant="plain"
               />

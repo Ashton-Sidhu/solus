@@ -1,3 +1,4 @@
+import { reasoningEffortSchema, type ReasoningEffort } from './reasoning-effort'
 import type { ProviderStartup } from './provider-startup'
 import type { QueueEntryDetails, QueueAttachment, QueuedComposer } from './session-queue'
 import type { SessionSearchReason, SessionSearchTarget } from './session-search'
@@ -12,7 +13,7 @@ import type { IssueSnapshot, SessionIssueLink } from './task-types'
 import type { PrReviewTarget, PullRequest } from './providers'
 import type { BrowserRecordingRef, BrowserSnapshotRef } from './browser-types'
 import type { DeviceRunProfile } from './device-types'
-import type { Attribution, User } from './user'
+import type { Attribution, ForwardedMessage, User } from './user'
 import type { Activity } from './activity'
 import type { ResourceRole, ShareSummary } from './sharing'
 import type { SessionState, SessionView } from './session-state'
@@ -65,12 +66,15 @@ export interface HostCapabilities {
   name?: string
   sessionDirectoryOpen?: boolean
   sessionShell?: boolean
+  sessionListSettledAfter?: boolean
   stopSessionTurn?: boolean
   gitBranchPage?: boolean
+  gitCancelAction?: boolean
   linkedSessions?: boolean
   sessionWorkspace?: boolean
   sessionComposer?: { sideChatCommands: boolean }
   attachUpload?: boolean
+  pastedSecretFiles?: boolean
   assetUrls?: boolean
   githubMediaUrls?: boolean
   skillsInstall?: boolean
@@ -82,6 +86,7 @@ export interface HostCapabilities {
   hostLoad?: boolean
   voiceStreaming?: boolean
   automations?: boolean
+  automationTargets?: boolean
   codeIntel?: boolean
   githubProvider?: boolean
   browser?: boolean
@@ -253,6 +258,7 @@ export interface HostReadiness {
     solusScopes?: string[]
     ghCli: boolean
     ghAuthenticated: boolean
+    ghLogins: string[]
   }
   ssh: {
     publicKeys: string[]
@@ -332,7 +338,7 @@ export interface PermissionOption {
 }
 
 
-export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'ultracode'
+export { reasoningEffortSchema, type ReasoningEffort }
 
 export const REASONING_EFFORT_LABELS = {
   none: 'None',
@@ -342,6 +348,7 @@ export const REASONING_EFFORT_LABELS = {
   xhigh: 'Extra High',
   max: 'Max',
   ultra: 'Ultra',
+  persistent: 'Persistent',
   ultracode: 'Ultra Code'
 } satisfies Record<ReasoningEffort, string>
 
@@ -353,6 +360,7 @@ export interface ModelConfig {
 }
 
 export interface HeadlessSessionRequest {
+  forwarded?: ForwardedMessage
   sessionId?: string
   permissionMode?: PermissionMode
   prompt: string
@@ -378,9 +386,10 @@ export interface HeadlessExchange {
 }
 
 export interface HeadlessPromptRequest {
+  forwarded?: ForwardedMessage
   sessionId: string
   prompt: string
-  delivery: PromptDelivery
+  delivery: PromptDelivery | 'auto'
   promptId: string
   imageAttachmentRefs?: PromptImageRef[]
   sender?: string
@@ -421,7 +430,6 @@ export interface SessionForkPoint {
 
 export interface ModelProfile {
   label: string
-  isDefault?: boolean
   isLegacy?: boolean
   reasoningLevels: ReasoningEffort[]
   defaultReasoningEffort: ReasoningEffort
@@ -430,10 +438,8 @@ export interface ModelProfile {
   defaultContextWindow: number
 }
 
-export const reasoningEffortSchema = z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'])
 const modelProfileSchema = z.object({
   label: z.string(),
-  isDefault: z.boolean().optional(),
   isLegacy: z.boolean().optional(),
   reasoningLevels: z.array(reasoningEffortSchema),
   defaultReasoningEffort: reasoningEffortSchema,
@@ -456,16 +462,36 @@ export const BUNDLED_MODEL_PROFILES: ModelProfiles = modelProfilesSchema.parse(r
 
 export const MODEL_PROFILES: ModelProfiles = structuredClone(BUNDLED_MODEL_PROFILES)
 
+const BUILT_IN_MODEL_IDS = {
+  'claude-code': 'claude-opus-5-5',
+  codex: 'gpt-6.3-astra',
+  antigravity: 'gemini-4-neon',
+  opencode: null,
+  replay: null,
+} satisfies Record<AgentId, string | null>
+
+export function builtInModelFor(provider: AgentId, profiles = MODEL_PROFILES[provider] ?? {}, candidates = Object.keys(profiles)): string {
+  const preferred = BUILT_IN_MODEL_IDS[provider]
+  if (preferred && candidates.includes(preferred)) return preferred
+  return candidates.find((id) => !profiles[id]?.isLegacy) ?? candidates[0] ?? ''
+}
+
 export function replaceModelProfiles(next: ModelProfiles): void {
   for (const provider of ['claude-code', 'codex', 'opencode', 'antigravity'] as const) {
-    const incoming = next[provider] ?? BUNDLED_MODEL_PROFILES[provider] ?? {}
+    const incoming = structuredClone(next[provider] ?? BUNDLED_MODEL_PROFILES[provider] ?? {})
+    const model = BUILT_IN_MODEL_IDS[provider]
+    if (model) {
+      const profile = incoming[model]
+      const effort = BUNDLED_MODEL_PROFILES[provider]?.[model]?.defaultReasoningEffort
+      if (effort && profile?.reasoningLevels.includes(effort)) profile.defaultReasoningEffort = effort
+    }
     const current = MODEL_PROFILES[provider]
     if (!current) {
-      MODEL_PROFILES[provider] = structuredClone(incoming)
+      MODEL_PROFILES[provider] = incoming
       continue
     }
     for (const modelId of Object.keys(current)) delete current[modelId]
-    Object.assign(current, structuredClone(incoming))
+    Object.assign(current, incoming)
   }
 }
 
@@ -478,11 +504,12 @@ export function providerModelsFor(provider: AgentId): ProviderModels {
   const profiles = Object.entries(MODEL_PROFILES[provider] ?? {})
   return {
     models: profiles.map(([id, profile]) => ({ id, label: profile.label })),
-    defaultModel: profiles.find(([, profile]) => profile.isDefault)?.[0] ?? '',
+    defaultModel: builtInModelFor(provider),
   }
 }
 
 export interface ModelProfilesStatus {
+  agentCatalogRefreshed?: boolean
   source: 'bundled' | 'remote'
   fetchedAt: number | null
   checkedAt: number | null
@@ -627,11 +654,12 @@ export interface QuestionItem {
   header?: string
   options: QuestionOption[]
   multiSelect: boolean
+  secretOptional?: true
   secretDelivery?: 'file' | 'app'
   secretUrl?: string
   /** A `request_secret` card only: the vault item the agent expects, such as "Stripe". The card selects it if it exists. */
   secretItem?: string
-  /** A `request_secret` card only: the card may offer the vault, because the session is the machine owner's (docs/plans/password-vault.md §6). */
+  /** A `request_secret` card only: the card may offer the vault, because the session is the machine owner's. */
   secretVault?: true
   /** A `request_secret` card only, with `secretDelivery: 'app'`: the app and the secret it declares. */
   secretApp?: { appId: string; appName: string; secret: string }
@@ -830,7 +858,6 @@ export interface SessionSpec {
 export interface Tab {
   id: string
   sessionId: string
-  hasUnread: boolean
 }
 
 export interface SessionHandoffLineage {
@@ -1424,7 +1451,7 @@ export type NormalizedEvent =
   | { type: 'provider_startup'; startup: ProviderStartup }
   | { type: 'session_init'; sessionId: string; model: string; skills: string[]; handoffFrom?: SessionHandoffLineage; claudeAutoFallback?: { restriction: import('./claude-auto-mode').ClaudeAutoRestriction | null } }
   | { type: 'text_pending' }
-  | { type: 'text_chunk'; text: string; parentToolUseId?: string; streaming?: boolean }
+  | { type: 'text_chunk'; text: string; messageId?: string; parentToolUseId?: string; streaming?: boolean }
   | { type: 'thinking'; state: 'start' | 'update' | 'stop'; thoughtId?: string; savedThoughtId?: string; parentToolUseId?: string; text?: string; delta?: boolean }
   | { type: 'tool_call'; toolName: string; toolId: string; index: number; toolInput?: string; content?: string; parentToolUseId?: string; isSubagent?: boolean; subagentType?: string; startedAtMs?: number }
   | { type: 'tool_call_update'; toolId: string; index?: number; toolInput?: string; content?: string; parentToolUseId?: string; toolImages?: ToolResultImage[]; toolAudio?: ToolResultAudio[]; toolLeftOut?: string[]; inputPartial?: true }
@@ -1433,13 +1460,14 @@ export type NormalizedEvent =
   | { type: 'subagent_report'; toolUseId: string; text: string; isError?: boolean }
   | { type: 'subagent_running'; toolUseId: string }
   | { type: 'tool_progress'; toolUseId: string; progress: number; total?: number; message?: string }
-  | { type: 'assistant_message'; text: string; parentToolUseId?: string; isFinal?: boolean }
+  | { type: 'assistant_message'; text: string; messageId?: string; parentToolUseId?: string; isFinal?: boolean }
   | { type: 'task_complete'; result: string; costUsd: number; durationMs: number; numTurns: number; usage: UsageData; sessionId: string; forkPointId?: string; permissionDenials?: Array<{ toolName: string; toolUseId: string }> }
   | { type: 'turn_started'; turnId: string; startedAt: number }
   | { type: 'turn_settled'; turnId: string; outcome: 'completed' | 'failed' | 'interrupted' | 'dead'; settledAt: number }
   | { type: 'background_task_started'; taskId: string; toolUseId?: string; awaitable?: boolean; kind?: BackgroundTaskKind; description?: string; lineageTask?: { kind: 'subagent' | 'workflow'; title: string } }
   | { type: 'background_task_progress'; taskId: string; toolUseId?: string; description?: string; toolUses?: number; totalTokens?: number; durationMs?: number; lastToolName?: string; workflow?: import('./session-digest').DigestWorkflow }
   | { type: 'background_task_settled'; taskId: string; status: 'completed' | 'failed' | 'stopped' | 'killed'; toolUseId?: string }
+  | { type: 'background_task_action'; taskId: string; needsUserAction: boolean }
   | { type: 'background_work'; running: boolean }
   | { type: 'error'; message: string; isError: boolean; sessionId?: string; kind?: 'auth' | 'structured_output' }
   | { type: 'session_dead'; exitCode: number | null; signal: string | null; stderrTail: string[] }
@@ -1511,6 +1539,7 @@ export interface PromptDispatchResult {
 }
 
 export interface PromptOptions {
+  linkedSender?: { hostId: string; sessionId: string }
   queueAttachments?: QueueAttachment[]
   queueAttachmentContext?: string
   queueComposer?: QueuedComposer
@@ -1656,6 +1685,7 @@ export type BackgroundTaskKind = 'command' | 'monitor' | 'subagent' | 'workflow'
 
 export interface BackgroundTask {
   taskId: string
+  needsUserAction?: boolean
   kind: BackgroundTaskKind
   description?: string
 }
@@ -1667,6 +1697,7 @@ export interface WatchSessionInput {
 }
 
 export interface WatchSessionResult {
+  view?: SessionView
   resumed?: boolean
   execution?: SessionExecution
   runtime?: RuntimeSessionInfo | null
@@ -1774,6 +1805,9 @@ export interface AgentUsageLimits {
   instanceId?: string
   instanceLabel?: string
   accountEmail?: string | null
+  workspaceKey?: string
+  blockedBy?: 'workspace_credits' | 'workspace_limit' | 'spend_limit' | 'rate_limit'
+  spendLimit?: UsageWindow | null
   fiveHour: UsageWindow | null
   weekly: UsageWindow | null
   modelGroups?: AgentUsageModelGroup[]
@@ -1791,7 +1825,7 @@ export type AgentUsageUnavailableReason = 'update_cli' | 'separate_user' | 'sign
 
 export type RateLimitDecisionAction = 'send_now' | 'stop' | 'wait'
 
-export type PermissionDecision = 'approved' | 'approved_for_session' | 'denied'
+export type PermissionDecision = 'approved' | 'approved_for_session' | 'approved_for_project' | 'denied'
 
 export type ThreadGoalStatus = 'active' | 'paused' | 'complete' | 'blocked' | 'budgetLimited' | 'usageLimited'
 
@@ -1942,6 +1976,8 @@ export interface SessionRecordListFilter {
   chats?: boolean
   scope?: 'list' | 'all'
   parentSessionId?: string
+  sessionIds?: string[]
+  settledAfter?: number
   limit?: number
 }
 
@@ -2035,11 +2071,14 @@ export interface AgentMetadata {
     planMode?: boolean
     permissions?: boolean
     terminalResume?: boolean
+    audioInput?: true | string[]
     transport?: string
+    managedPermissionModes?: PermissionMode[]
   }
 }
 
 export interface AgentTarget {
+  modelsRefreshError?: string
   provider: AgentId
   label: string
   available: boolean
@@ -2538,7 +2577,7 @@ export interface GitCheckoutBranchResult {
 
 
 
-export type AutomationRunStatus = 'running' | 'succeeded' | 'failed' | 'cancelled'
+export type AutomationRunStatus = 'skipped' | 'running' | 'succeeded' | 'failed' | 'cancelled'
 
 export type AutomationTrigger =
   | { type: 'manual' }
@@ -2549,6 +2588,10 @@ export type AutomationTrigger =
 export type AutomationTriggerType = AutomationTrigger['type']
 
 export interface AutomationAction {
+  targetSessionId?: string | null
+  delivery?: PromptDelivery
+  gateScript?: string | null
+  gateTimeoutSeconds?: number
   prompt: string
   agentProvider: AgentId
   modelId: string | null
@@ -2584,6 +2627,8 @@ export interface Automation {
   executionPreferences?: ExecutionPreferenceSnapshot
   lastRunId?: string
   lastRunStatus?: AutomationRunStatus
+  lastRunQueued?: boolean
+  lastRunError?: string
   lastRunAt?: string
   role?: ResourceRole
 }
@@ -2594,6 +2639,10 @@ export interface AutomationRun {
   startedAt: string
   finishedAt?: string
   status: AutomationRunStatus
+  queued?: boolean
+  targetSessionId?: string
+  targetProvider?: AgentId
+  targetCwd?: string
   output?: string
   sessionId?: string | null
   branch?: string
@@ -2601,7 +2650,7 @@ export interface AutomationRun {
   error?: string
 }
 
-export type AutomationRunPoint = Pick<AutomationRun, 'id' | 'automationId' | 'startedAt' | 'finishedAt' | 'status'>
+export type AutomationRunPoint = Pick<AutomationRun, 'id' | 'automationId' | 'startedAt' | 'finishedAt' | 'status' | 'queued'>
 
 export interface AutomationsManifest {
   version: 1

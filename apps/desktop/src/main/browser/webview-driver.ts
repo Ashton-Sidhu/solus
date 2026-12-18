@@ -1,6 +1,9 @@
-import { session as electronSession, webContents } from 'electron'
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { app, session as electronSession, webContents } from 'electron'
 import { createLogger } from '@solus/server/logger'
-import { BROWSER_PARTITION_PREFIX } from '@solus/contracts/browser-types'
+import { BROWSER_PARTITION_PREFIX, BROWSER_UNSAVED_PARTITION_PREFIX } from '@solus/contracts/browser-types'
 import {
   setBrowserProfileHost,
   setBrowserWebviewHost,
@@ -8,14 +11,27 @@ import {
 } from '@solus/server/browser/surface-driver'
 import { withTimeout } from './cdp-timeout'
 import { ChromiumBrowserDriver } from './chromium-driver'
-import { revokeBrowserMediaPermissions } from './browser-permissions'
+import { browserSitePermissions, revokeBrowserMediaPermissions } from './browser-permissions'
 
 const log = createLogger('browser', 'webview-driver.ts')
 
 const RELEASE_TIMEOUT_MS = 2_000
 
 export function registerBrowserWebviewHost(): void {
+  let platformPasskeys = false
+  if (process.platform === 'darwin' && app.isPackaged && existsSync(join(process.resourcesPath, '..', 'embedded.provisionprofile'))) {
+    execFile('/usr/bin/codesign', ['-d', '--entitlements', '-', process.execPath], { timeout: 3000 }, (error, xml) => {
+      if (error || !/<key>com\.apple\.developer\.web-browser\.public-key-credential<\/key>\s*<true\s*\/>/.test(xml)) return
+      try {
+        app.configureWebAuthn({ platformPasskeys: true })
+        platformPasskeys = true
+      } catch {
+        log.warn('browser_platform_passkeys_unavailable')
+      }
+    })
+  }
   setBrowserWebviewHost({
+    get platformPasskeys() { return platformPasskeys },
     attach: async (webContentsId) => {
       const contents = webContents.fromId(webContentsId)
       if (!contents || contents.isDestroyed() || contents.getType() !== 'webview' || !contents.hostWebContents) {
@@ -36,6 +52,14 @@ export function registerBrowserWebviewHost(): void {
   })
 
   setBrowserProfileHost({
+    sitePermissions: (partition, origin, change) => browserSitePermissions(electronSession.fromPartition(partition), origin, change),
+    discardTemporary: async partition => {
+      if (!partition.startsWith(BROWSER_UNSAVED_PARTITION_PREFIX)) return
+      const temporary = electronSession.fromPartition(partition)
+      revokeBrowserMediaPermissions(temporary)
+      await temporary.clearStorageData()
+      await temporary.clearCache()
+    },
     clearProfile: async (partition) => {
       log.info('browser_profile_cleared', { partition })
       const profileSession = electronSession.fromPartition(requireBrowserPartition(partition))

@@ -60,7 +60,7 @@
   label="Alerts"
   description={hasNoChannel
     ? "All channels are off. No notification alerts you."
-    : "Loud: toast, sound, and system alert. Quiet: toast only. Off: the Inbox only."}
+    : "Loud: toast, sound, and system alert. Quiet: toast only. Off: no alert."}
   visible={groups.length > 0}
 >
   {#each groups as group (group)}

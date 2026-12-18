@@ -1,3 +1,4 @@
+import type { Page } from 'playwright-core'
 import type {
   BrowserAppearance,
   BrowserBasicAuthAnswer,
@@ -17,9 +18,11 @@ export interface BrowserSurfaceDriver {
   readonly kind: Exclude<BrowserHostKind, 'none'>
   applyEmulation(emulation: BrowserEmulation): Promise<void>
   navigate(op: BrowserNavigateOp): Promise<void>
+  automationPage(): Promise<Page>
   captureScreenshot(): Promise<string>
   startScreencast(options: BrowserScreencastOptions, onFrame: BrowserFrameListener): Promise<void>
   stopScreencast(): Promise<void>
+  fillLogin?(origin: string, account: string, password: string, signup: boolean): Promise<string>
   evaluate(expression: string): Promise<string>
   clickAt(x: number, y: number): Promise<void>
   dispatchMouse(type: 'move' | 'down' | 'up', x: number, y: number): Promise<void>
@@ -73,6 +76,7 @@ export function browserDialogType(raw: string): BrowserDialog['type'] {
 }
 
 export interface BrowserDialogState {
+  cancelPending?: () => void
   open: BrowserDialog | null
   last: (BrowserDialog & { answer: 'accepted' | 'dismissed' | null }) | null
 }
@@ -124,7 +128,9 @@ export class BrowserDialogTracker {
   }
 
   state(): BrowserDialogState {
-    return { open: this.current?.dialog ?? null, last: this.last }
+    const state: BrowserDialogState = { open: this.current?.dialog ?? null, last: this.last }
+    if (this.waiting) state.cancelPending = () => { this.waiting = null }
+    return state
   }
 
   private async settle(
@@ -222,10 +228,13 @@ export function emulationChanges(applied: AppliedEmulation | null, next: Applied
 }
 
 export interface BrowserWebviewHost {
+  readonly platformPasskeys?: boolean
   attach(webContentsId: number): Promise<BrowserSurfaceDriver>
 }
 
 export interface BrowserProfileHost {
+  sitePermissions?(partition: string, origin: string, change?: import('@solus/contracts/browser-types').SiteChange): import('@solus/contracts/browser-types').SitePermissions | null
+  discardTemporary?(partition: string): Promise<void>
   clearProfile(partition: string): Promise<void>
   importCookies(partition: string, cookies: BrowserProfileCookie[]): Promise<{ imported: number; failed: number }>
 }
@@ -308,6 +317,8 @@ export function browserUrlForLog(url: string): string {
   if (url.startsWith('data:')) return `${url.slice(0, url.indexOf(',') + 1)}…`
   try {
     const parsed = new URL(url)
+    parsed.username = ''
+    parsed.password = ''
     parsed.search = ''
     parsed.hash = ''
     return parsed.href

@@ -4,7 +4,6 @@
   import { serverConnections } from "@solus/client-core/server-connections";
   import { knownRunnerFor } from "@solus/client-core/session-runner";
   import { uuid } from "@solus/contracts/uuid";
-  import { isInScope } from "@solus/client-core/session-overview";
   import type { TurnSpan } from "@solus/client-core/session-artifact-chips";
   import { getWorkspaceContext, serversStore } from "../../contexts";
   import { SvelteSet } from "svelte/reactivity";
@@ -60,9 +59,8 @@
   const rows = $derived(treeAgentRows(view?.tree ?? null, sessionId, serverId,
     (runnerId, id, toolId) => session.sessions.executionFor(runnerServerId(runnerId), id, toolId),
     (runnerId, id) => session.sessions.activityFor(runnerServerId(runnerId), id),
-  ).filter((row) =>
-    row.title.toLowerCase().includes(search) && isInScope(turnWindow, row.startedAt),
-  ));
+    turnWindow,
+  ).filter((row) => row.title.toLowerCase().includes(search)));
   const relations = $derived((view?.tree?.relations ?? [])
     .map((relation) => ({ ...relation, title: relatedSessionTitle(relation, serverId, session) }))
     .filter((row) => row.title.toLowerCase().includes(search)));
@@ -72,10 +70,6 @@
   const ownsConversation = $derived(!view?.tree?.nodes[0]?.record.runnerHostId);
   const running = $derived(isPanelItemShown(hiddenItems, "agents.running") ? rows.filter((row) => row.standing === "live") : []);
   const previous = $derived(isPanelItemShown(hiddenItems, "agents.previous") ? rows.filter((row) => row.standing !== "live") : []);
-  const failedCount = $derived(previous.filter((row) => row.standing === "failed").length);
-  const header = $derived(running.length > 0
-    ? `${running.length} running`
-    : previous.length > 0 ? `${previous.length} previous` : "");
 
   let now = $state(Date.now());
   const hasLive = $derived(running.length > 0);
@@ -186,11 +180,11 @@
 
 {#if rows.length > 0 || relations.length > 0 || view?.stale}
   {#if surface === "threads"}
-    <ArtifactCard icon={BotIcon} title="Agents" count={rows.length + relations.length}>
+    <ArtifactCard icon={BotIcon} title="Agents">
       {@render content()}
     </ArtifactCard>
   {:else if onToggle}
-    <PanelSection title="Agents" headerDetail={header} {collapsed} {onToggle} {onResizePointerDown}>
+    <PanelSection title="Agents" {collapsed} {onToggle} {onResizePointerDown}>
       {@render content()}
     </PanelSection>
   {/if}
@@ -249,10 +243,7 @@
           <span class="inline-flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
             <ChevronRightIcon size={14} class={previousOpen ? 'rotate-90' : ''} />
           </span>
-          <span class="min-w-0 flex-1 truncate">Previous agents{previousOpen ? "" : ` (${previous.length})`}</span>
-          {#if failedCount > 0}
-            <span class="shrink-0 text-(--solus-status-error)">{failedCount} failed</span>
-          {/if}
+          <span class="min-w-0 flex-1 truncate">Previous agents</span>
         </button>
       {/if}
       {#if !hasLive || previousOpen}
@@ -285,7 +276,7 @@
       onclick={showMore}
     >
       <PlusIcon size={16} aria-hidden="true" class="shrink-0" />
-      Show {Math.min(rows.length - visibleCount, RAIL_AGENTS_PAGE_COUNT)} more
+      Show more
     </button>
   {/if}
 {/snippet}

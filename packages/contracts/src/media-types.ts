@@ -11,6 +11,7 @@ export interface MediaType {
 
 const MEDIA_TYPE_BY_EXTENSION = new Map<string, MediaType>([
   ['png', { kind: 'image', mime: 'image/png' }],
+  ['apng', { kind: 'image', mime: 'image/apng' }],
   ['jpg', { kind: 'image', mime: 'image/jpeg' }],
   ['jpeg', { kind: 'image', mime: 'image/jpeg' }],
   ['jfif', { kind: 'image', mime: 'image/jpeg' }],
@@ -22,6 +23,8 @@ const MEDIA_TYPE_BY_EXTENSION = new Map<string, MediaType>([
   ['svg', { kind: 'image', mime: 'image/svg+xml' }],
   ['pdf', { kind: 'pdf', mime: 'application/pdf' }],
   ['mp4', { kind: 'video', mime: 'video/mp4' }],
+  ['m2t', { kind: 'video', mime: 'video/mp2t' }],
+  ['m2ts', { kind: 'video', mime: 'video/mp2t' }],
   ['m4v', { kind: 'video', mime: 'video/mp4' }],
   ['mov', { kind: 'video', mime: 'video/quicktime' }],
   ['webm', { kind: 'video', mime: 'video/webm' }],
@@ -64,11 +67,15 @@ export function isRasterImage(path: string): boolean {
 }
 
 const GENERIC_MIME_TYPES = new Set(['', 'application/octet-stream', 'binary/octet-stream'])
-
+const GENERIC_IMAGE_MIME_TYPES = new Set([...GENERIC_MIME_TYPES, 'application/unknown'])
 const EXTENSION_GUESSED_VIDEO_TYPES = new Set(['video/mp2t', 'video/vnd.dlna.mpeg-tts'])
 
+function normalizedMimeType(mimeType?: string | null): string {
+  return mimeType?.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+}
+
 export function videoMimeType(file: { name: string; mimeType?: string | null }): string | null {
-  const mimeType = (file.mimeType ?? '').split(';', 1)[0].trim().toLowerCase()
+  const mimeType = normalizedMimeType(file.mimeType)
   if (mimeType.startsWith('video/') && !EXTENSION_GUESSED_VIDEO_TYPES.has(mimeType)) return mimeType
   if (!GENERIC_MIME_TYPES.has(mimeType) && !EXTENSION_GUESSED_VIDEO_TYPES.has(mimeType)) return null
   const type = mediaTypeFor(file.name)
@@ -81,14 +88,14 @@ const DNG_MIME_TYPES = new Set(['image/dng', 'image/x-dng', DNG_MIME_TYPE])
 
 export function isDngFile(file: { name: string; mimeType?: string | null }): boolean {
   if (file.name.toLowerCase().endsWith('.dng')) return true
-  return DNG_MIME_TYPES.has((file.mimeType ?? '').split(';', 1)[0].trim().toLowerCase())
+  return DNG_MIME_TYPES.has(normalizedMimeType(file.mimeType))
 }
 
 const HEIC_MIME_TYPES = new Set(['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'])
 
 export function isHeicFile(file: { name: string; mimeType?: string | null }): boolean {
   if (/\.(heic|heif)$/i.test(file.name)) return true
-  return HEIC_MIME_TYPES.has((file.mimeType ?? '').split(';', 1)[0].trim().toLowerCase())
+  return HEIC_MIME_TYPES.has(normalizedMimeType(file.mimeType))
 }
 
 export function heicJpegName(name: string): string {
@@ -109,6 +116,10 @@ export function attachmentKind(file: { name: string; mimeType?: string | null })
     const mimeType = file.mimeType && HEIC_MIME_TYPES.has(file.mimeType) ? file.mimeType : 'image/heic'
     return { type: 'file', mimeType, isVideo: false }
   }
+  const declared = normalizedMimeType(file.mimeType)
+  if (declared === 'image/apng' || (GENERIC_IMAGE_MIME_TYPES.has(declared) && mediaTypeFor(file.name)?.mime === 'image/apng')) {
+    return { type: 'image', mimeType: 'image/apng', isVideo: false }
+  }
   const mimeType = file.mimeType || 'application/octet-stream'
   return { type: mimeType.startsWith('image/') ? 'image' : 'file', mimeType, isVideo: false }
 }
@@ -123,9 +134,9 @@ export function storedAttachmentImageMime(hostPath: string, file?: { name: strin
   if (!isAbsoluteHostPath(hostPath)) return null
   const stored = mediaTypeFor(hostPath)
   if (stored?.kind !== 'image' || stored.mime === 'image/svg+xml') return null
-  const declared = (file?.mimeType ?? '').split(';', 1)[0].trim().toLowerCase()
-  if (declared === stored.mime) return stored.mime
-  if (GENERIC_MIME_TYPES.has(declared)) return UPLOAD_NAME_PREFIX.test(hostPathBaseName(hostPath)) ? stored.mime : null
+  const declared = normalizedMimeType(file?.mimeType)
+  if (declared === stored.mime || (stored.mime === 'image/apng' && declared === 'image/png')) return stored.mime
+  if (GENERIC_IMAGE_MIME_TYPES.has(declared)) return UPLOAD_NAME_PREFIX.test(hostPathBaseName(hostPath)) ? stored.mime : null
   return stored.mime === 'image/jpeg' && file && isHeicFile(file) ? stored.mime : null
 }
 

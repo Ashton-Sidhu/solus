@@ -2,37 +2,72 @@ import type { HistoryFindHit } from "@solus/contracts/session-history";
 import type { Message } from "@solus/contracts/types";
 import { SvelteMap } from "svelte/reactivity";
 import {
-  findConversationMatches,
+  foldConversationFindText,
+  messageMatchCount,
   indexOfConversationMatch,
   stepConversationMatch,
   type ConversationFindMatch,
+  type MessageMatches,
   type VisibleMatchCount,
 } from "./find";
-import { ConversationFindHighlighter } from "./find-highlight";
+import { changesMessageContent, ConversationFindHighlighter } from "./find-highlight";
 
 export class ConversationFind {
   isOpen = $state(false);
   query = $state("");
-  active = $state<ConversationFindMatch | null>(null);
+  private active: ConversationFindMatch | null = null;
   private includeDetached = $state(false);
   private selected = $state<ConversationFindMatch | null>(null);
   private earlier = $state.raw<HistoryFindHit[]>([]);
   private earlierVisibleCounts = new SvelteMap<string, number>();
-  readonly highlighter = new ConversationFindHighlighter();
+  private readonly highlighter = new ConversationFindHighlighter();
+  private paintFrame = 0;
   private readonly visibleCounts = new SvelteMap<string, VisibleMatchCount>();
   private readonly messages: () => Message[];
   private readonly visibleMessages: () => Message[];
   private readonly reveal: (match: ConversationFindMatch, wanted: () => boolean) => Promise<string | null>;
   private navigation = 0;
 
-  readonly matches = $derived.by(() => {
-    const earlier = this.earlier.flatMap(({ target, occurrences }, index) => {
-      const messageId = `history-find:${index}`;
-      return Array.from({ length: this.earlierVisibleCounts.get(messageId) ?? occurrences },
-        (_, occurrence) => ({ messageId, occurrence, target }));
-    });
-    return [...earlier, ...findConversationMatches(this.includeDetached ? this.visibleMessages() : this.messages(), this.query, this.visibleCounts)];
+  private readonly messagesById = $derived.by(() => {
+    const byId = new Map<string, Message>();
+    for (const message of this.visibleMessages()) byId.set(message.id, message);
+    return byId;
   });
+
+  private readonly earlierMatches = $derived.by(() => {
+    const groups: MessageMatches[] = [];
+    for (const [index, hit] of this.earlier.entries()) {
+      const messageId = `history-find:${index}`;
+      const count = this.earlierVisibleCounts.get(messageId) ?? hit.occurrences;
+      if (count) groups.push({ messageId, count, target: hit.target });
+    }
+    return groups;
+  });
+
+  private readonly needle = $derived(foldConversationFindText(this.query.trim()));
+  private readonly searchable = $derived.by(() => this.includeDetached ? this.visibleMessages() : this.messages());
+  private readonly lastMessage = $derived(this.searchable.at(-1));
+  private readonly lastCount = $derived.by(() => {
+    const message = this.lastMessage;
+    return message ? messageMatchCount(message, this.needle, this.visibleCounts.get(message.id)) : 0;
+  });
+
+  private readonly previousMatches = $derived.by(() => {
+    if (!this.needle) return this.earlierMatches;
+    const matches = this.earlierMatches.slice();
+    const messages = this.searchable;
+    for (let i = 0; i < messages.length - 1; i++) {
+      const message = messages[i];
+      const count = messageMatchCount(message, this.needle, this.visibleCounts.get(message.id));
+      if (count) matches.push({ messageId: message.id, count });
+    }
+    return matches;
+  });
+  readonly matches = $derived(this.lastCount && this.lastMessage
+    ? this.previousMatches.concat({ messageId: this.lastMessage.id, count: this.lastCount })
+    : this.previousMatches);
+  private readonly previousTotal = $derived(this.previousMatches.reduce((sum, group) => sum + group.count, 0));
+  readonly total = $derived(this.previousTotal + this.lastCount);
   readonly position = $derived.by(
     () => indexOfConversationMatch(this.matches, this.selected) + 1,
   );
@@ -67,25 +102,20 @@ export class ConversationFind {
     this.earlier = hits;
   }
 
-  show(match: ConversationFindMatch, messageId: string) {
-    this.active = { messageId, occurrence: match.occurrence };
-  }
-
   async step(direction: 1 | -1) {
     const navigation = ++this.navigation;
     const wanted = () => this.isCurrent(navigation);
     let target = stepConversationMatch(this.matches, this.messages(), this.selected, direction);
-    for (let attempts = this.matches.length; target && attempts > 0; attempts--) {
+    for (let attempts = this.matches.length + 1; target && attempts > 0; attempts--) {
       const candidates = this.matches;
       this.selected = target;
       const messageId = await this.reveal(target, wanted);
       if (!wanted()) return;
-      this.recordVisibleCounts();
       const visible = messageId ? this.highlighter.visibleCounts.get(messageId) : 0;
       if (target.target && visible !== undefined) this.earlierVisibleCounts.set(target.messageId, visible);
       if (messageId && indexOfConversationMatch(this.matches, target) !== -1) return;
-      const position = indexOfConversationMatch(candidates, target);
-      const next = candidates.at((position + direction) % candidates.length);
+      const skipMessage = !messageId || visible === 0;
+      const next = stepConversationMatch(skipMessage ? candidates : this.matches, this.messages(), target, direction, skipMessage);
       target = next && indexOfConversationMatch(this.matches, next) !== -1 ? next
         : stepConversationMatch(this.matches, this.messages(), target, direction);
     }
@@ -101,9 +131,30 @@ export class ConversationFind {
     await this.reveal(this.selected, () => this.isCurrent(navigation));
   }
 
-  paint(root: HTMLElement | null) {
-    this.highlighter.update(root, this.query, this.active);
+  observe(root: HTMLElement): () => void {
+    const schedule = () => {
+      if (!this.paintFrame) this.paintFrame = requestAnimationFrame(() => this.paint(root));
+    };
+    const observer = new MutationObserver((changes) => {
+      if (!this.paintFrame && changes.some(changesMessageContent)) schedule();
+    });
+    observer.observe(root, { subtree: true, childList: true, characterData: true });
+    schedule();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(this.paintFrame);
+      this.paintFrame = 0;
+      this.highlighter.clear();
+    };
+  }
+
+  paint(root: HTMLElement | null, active = this.active): Range | null {
+    this.active = active;
+    cancelAnimationFrame(this.paintFrame);
+    this.paintFrame = 0;
+    const range = this.highlighter.update(root, this.query, this.active);
     this.recordVisibleCounts();
+    return range;
   }
 
   close() {
@@ -118,13 +169,17 @@ export class ConversationFind {
 
   private recordVisibleCounts() {
     if (this.highlighter.visibleCounts.size === 0) return;
-    const contentById = new Map(this.visibleMessages().map((message) => [message.id, message.content]));
     for (const [messageId, count] of this.highlighter.visibleCounts) {
-      const content = contentById.get(messageId);
+      const content = this.messagesById.get(messageId)?.content;
       if (content === undefined) continue;
       const known = this.visibleCounts.get(messageId);
-      if (known?.content === content && known.count === count) continue;
-      this.visibleCounts.set(messageId, { content, count });
+      if (known) {
+        known.content = content;
+        known.count = count;
+      } else {
+        const visible = $state({ content, count });
+        this.visibleCounts.set(messageId, visible);
+      }
     }
   }
 }

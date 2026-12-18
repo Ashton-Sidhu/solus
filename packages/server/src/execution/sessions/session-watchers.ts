@@ -47,7 +47,7 @@ export class SessionWatchers {
     const runtime = setupRuntime ?? (agentSessionId || this.rt.activeSessions.get(sessionId)?.status === 'connecting'
       ? this.attachRuntime(sessionId, agentSessionId ?? null, clientId, undefined, after)
       : null) ?? (after === undefined ? this.backgroundWorkRuntime(sessionId) : null)
-    if (after !== undefined && !runtime) this.dropWatch(sessionId, clientId)
+    if (after !== undefined && !runtime) this.unwatchSession(sessionId, clientId)
     const runningTurnStartedAt = runtime && after === undefined ? this.rt.promptTimeIn(this.rt.turnLog.get(sessionId) ?? []) : undefined
     return {
       runtime, ...pending,
@@ -85,13 +85,6 @@ export class SessionWatchers {
     }
   }
 
-  unwatchSession(sessionId: string, clientId: string): void {
-    this.dropWatch(sessionId, clientId)
-    if (this.watches.has(sessionId)) return
-    const agentSessionId = this.rt.agentSessionIdFor(sessionId)
-    if (agentSessionId) this.rt.attention.resolve(agentSessionId, sessionId, 'viewed')
-  }
-
   clientsWatching(sessionId: string): readonly string[] {
     const clients = this.watches.get(sessionId)
     return clients ? [...clients] : []
@@ -122,7 +115,7 @@ export class SessionWatchers {
     }
   }
 
-  private dropWatch(sessionId: string, clientId: string): void {
+  unwatchSession(sessionId: string, clientId: string): void {
     const clients = this.watches.get(sessionId)
     if (!clients?.delete(clientId)) return
     this.rt.emit('watchers-changed', sessionId)
@@ -244,7 +237,7 @@ export class SessionWatchers {
 
   handleClientExpired(clientId: string): void {
     for (const sessionId of Array.from(this.watches.keys())) {
-      this.dropWatch(sessionId, clientId)
+      this.unwatchSession(sessionId, clientId)
     }
   }
 }

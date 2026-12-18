@@ -1,3 +1,4 @@
+import { prepareImage } from '../../components/input/lib/prepare-image'
 import type { HostApi } from '@solus/client-core/host-api'
 import type { OutboundPrompt, Attachment, Session } from '@solus/contracts/types'
 import type { QueueAttachment, QueuedModelSelection, SessionQueueMutation } from '@solus/contracts/session-queue'
@@ -51,10 +52,10 @@ export class SessionQueueController {
     const result: QueueAttachment[] = []
     for (const file of files) {
       const kind = attachmentKind({ name: file.name, mimeType: file.type })
-      const typed = file.type === kind.mimeType ? file : new Blob([file], { type: kind.mimeType })
+      const typed = await prepareImage(file.type === kind.mimeType ? file : new Blob([file], { type: kind.mimeType }))
       const dataUrl = await readFileDataUrl(typed)
       const hostPath = await api.attachUpload(ctx, { name: file.name, mime: kind.mimeType, dataUrl })
-      result.push({ id: uuid(), name: file.name, hostPath, type: kind.type, mimeType: kind.mimeType, size: file.size })
+      result.push({ id: uuid(), name: file.name, hostPath, type: kind.type, mimeType: kind.mimeType, size: typed.size })
     }
     return result
   }

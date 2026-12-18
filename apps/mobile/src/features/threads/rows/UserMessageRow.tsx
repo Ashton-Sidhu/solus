@@ -229,7 +229,7 @@ export const UserMessageRow = memo(function UserMessageRow(props: {
             : messageTimeLabel(env, item.timestamp)
       }
       isGroupedWithNext={row.isGroupedWithNext}
-      isEntering={isFreshMessage(item.timestamp)}
+      isEntering={isFreshMessage(item.timestamp, scope)}
       onEdit={null}
     />
   );

@@ -2,6 +2,12 @@
 const GLOBAL = '__solusRecordingOverlay'
 const HIGHLIGHT = 'rgb(217, 119, 87)'
 
+export const RECORDING_POINTER_GLIDE_MS = 300
+
+export function recordingGlideExpression(point: { x: number; y: number }): string {
+  return `window[${JSON.stringify(GLOBAL)}]?.glide(${point.x}, ${point.y})`
+}
+
 export function recordingOverlayExpression(enabled: boolean): string {
   return `(() => {
   const existing = window[${JSON.stringify(GLOBAL)}];
@@ -21,6 +27,18 @@ export function recordingOverlayExpression(enabled: boolean): string {
   keys.style.cssText = 'position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;gap:6px;';
   root.appendChild(keys);
 
+  const pointer = document.createElement('div');
+  pointer.style.cssText = 'position:absolute;left:0;top:0;width:16px;height:20px;display:none;'
+    + 'filter:drop-shadow(0 1px 2px #333);';
+  const arrow = document.createElement('div');
+  arrow.style.cssText = 'width:100%;height:100%;background:white;clip-path:polygon(0 0,100% 62%,49% 65%,22% 100%);';
+  pointer.appendChild(arrow);
+  root.appendChild(pointer);
+  const position = (x, y) => 'translate(' + x + 'px,' + y + 'px)';
+  const onMove = (event) => {
+    if (pointer.style.display === 'none') return;
+    pointer.style.transform = position(event.clientX, event.clientY);
+  };
   const onPointer = (event) => {
     const ripple = document.createElement('div');
     ripple.style.cssText = 'position:absolute;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;'
@@ -76,6 +94,7 @@ export function recordingOverlayExpression(enabled: boolean): string {
     fade(chip);
   };
 
+  window.addEventListener('pointermove', onMove, true);
   window.addEventListener('pointerdown', onPointer, true);
   window.addEventListener('keydown', onKey, true);
   (document.body || document.documentElement).appendChild(root);
@@ -93,7 +112,21 @@ export function recordingOverlayExpression(enabled: boolean): string {
   document.addEventListener('toggle', onToggle, true);
   document.addEventListener('fullscreenchange', raise);
   window[${JSON.stringify(GLOBAL)}] = {
+    async glide(x, y) {
+      const from = pointer.style.transform;
+      pointer.style.display = 'block';
+      pointer.style.transform = position(x, y);
+      const to = pointer.style.transform;
+      if (from && from !== to) {
+        const glide = pointer.animate([{ transform: from }, { transform: to }], {
+          duration: ${RECORDING_POINTER_GLIDE_MS}, easing: 'ease-out',
+        });
+        await glide.finished.catch(() => {});
+      }
+      return 'null';
+    },
     remove() {
+      window.removeEventListener('pointermove', onMove, true);
       window.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('keydown', onKey, true);
       topLayerObserver.disconnect();

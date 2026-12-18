@@ -1,3 +1,4 @@
+import type { CodexToolApproval } from '@solus/contracts/provider-instances'
 import type EventEmitter from 'events'
 import type {
   AgentId,
@@ -22,8 +23,14 @@ import type { ProviderRuntime } from '../seats/provider-runtime'
 import type { ThreadFile } from '../../sync/sessions/session-archive-writer'
 import type { ThreadImportRequest, ThreadImportResult } from './thread-import'
 
+export interface PendingToolApproval {
+  tool: string
+  allowSession: boolean
+  project?: { personKey: string; approval: CodexToolApproval }
+}
+
 export interface PermissionResponder {
-  getPendingInfo(questionId: string): { toolName: string; sessionId: string | null } | undefined
+  getPendingInfo(questionId: string): { toolName: string; sessionId: string | null; toolApproval?: PendingToolApproval } | undefined
   respondToPermission(questionId: string, decision: string, updatedPayload?: string, feedback?: string): boolean
   respondToQuestion(questionId: string, answers: Record<string, string>): boolean
   clearPendingForSession(sessionId: string): void
@@ -31,6 +38,7 @@ export interface PermissionResponder {
 }
 
 export interface RunHandle {
+  personKey?: string
   agentSessionId: string | null
   sessionId?: string
   persistence: 'session' | 'ephemeral'
@@ -79,12 +87,13 @@ export interface AgentBackend extends EventEmitter {
   startRun(request: AgentRunRequest, sessionState?: AgentRunSessionState): RunHandle
   steerSession(
     sessionId: string,
-    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'> & Pick<AgentRunRequest, 'fileAttachments'>,
+    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'> & Pick<AgentRunRequest, 'fileAttachments'> & { requireReady?: boolean },
   ): Promise<RunHandle | null>
   cancelSession(sessionId: string): boolean
   keepHostEvent?(sessionId: string, event: NormalizedEvent): void
   setBackgroundCommandWaiting?(sessionId: string, taskId: string, waiting: boolean): string | null
   backgroundCommandsForWait?(sessionId: string): Array<{ id: string; command: string }> | undefined
+  releaseIdleCommands?(sessionId: string, personKey: string | null): void
   stopBackgroundTask?(sessionId: string, taskId: string): Promise<boolean | 'missing'>
   stopNativeSubagent?(sessionId: string, toolId: string): Promise<boolean>
   hasBackgroundTasks?(sessionId: string): boolean

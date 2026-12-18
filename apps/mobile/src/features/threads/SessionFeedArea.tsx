@@ -167,13 +167,14 @@ export function SessionFeedArea(
                 contentPresentation={props.contentPresentation}
                 listRef={listRef}
                 freeze={scrollCoordinator.freeze}
+                submissionMotion={scrollCoordinator.submissionMotion}
                 anchorMessageId={anchorMessageId}
                 jumpToMessageId={jumpMessageId}
                 onJumpedToMessage={onJumpedToMessageStable}
                 contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
                 composerInsetReady={composerMeasured}
                 pauseEndFollow={scrollCoordinator.pauseEndFollow}
-                onOpeningLanded={scrollCoordinator.markOpeningLanded}
+                onUserDrag={scrollCoordinator.interrupt}
                 keyboardOffset={composerKeyboardOffset}
                 fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
                 contentBottomInset={

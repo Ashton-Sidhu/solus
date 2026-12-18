@@ -11,6 +11,7 @@ import type {
   RepoRef,
 } from '@solus/contracts/providers'
 import { GitHubReauthRequiredError, type GitHubClient } from './octokit'
+import { MERGE_QUEUE_FIELDS, mergeQueueOf, type GithubQueueFields } from './merge-queue'
 
 interface RepositoryAccess {
   viewer: string
@@ -342,13 +343,13 @@ export async function listGithubReviewerCandidates(
   return [...users, ...teams]
 }
 
-export type PrAutoMergeUpdate = Pick<PullRequest, 'state' | 'draft' | 'updatedAt' | 'autoMergeEnabled' | 'autoMergeMethod'>
+export type PrAutoMergeUpdate = Pick<PullRequest, 'state' | 'draft' | 'updatedAt' | 'autoMergeEnabled' | 'autoMergeMethod' | 'mergeQueue'>
 
-interface GithubAutoMergeResult extends GithubLifecycleResult {
+interface GithubAutoMergeResult extends GithubLifecycleResult, GithubQueueFields {
   autoMergeRequest: { mergeMethod: 'MERGE' | 'SQUASH' | 'REBASE' } | null
 }
 
-const AUTO_MERGE_RESULT_FIELDS = 'isDraft state updatedAt autoMergeRequest { mergeMethod }'
+const AUTO_MERGE_RESULT_FIELDS = `isDraft state updatedAt autoMergeRequest { mergeMethod } ${MERGE_QUEUE_FIELDS}`
 
 const enableAutoMergeMutation = (includeStack: boolean) => `
   mutation($pullRequestId: ID!, $mergeMethod: PullRequestMergeMethod!, $expectedHeadOid: GitObjectID) {
@@ -413,9 +414,31 @@ function autoMergeUpdate(updated: GithubAutoMergeResult | undefined): PrAutoMerg
     state: updated.state === 'MERGED' ? 'merged' : updated.state === 'CLOSED' ? 'closed' : 'open',
     draft: updated.isDraft,
     updatedAt: updated.updatedAt,
+    mergeQueue: mergeQueueOf(updated),
     autoMergeEnabled: updated.autoMergeRequest !== null,
     autoMergeMethod,
   }
+}
+
+export async function setGithubMergeQueue(
+  client: GitHubClient,
+  pullRequestId: string,
+  action: 'enqueue' | 'dequeue',
+  expectedHeadSha: string,
+): Promise<PrAutoMergeUpdate> {
+  const fields = `mergeQueueEntry { pullRequest { ${AUTO_MERGE_RESULT_FIELDS} } }`
+  const enqueue = action === 'enqueue'
+  const result = await client.graphql<{ change: { mergeQueueEntry: { pullRequest: GithubAutoMergeResult } | null } }>(
+    enqueue
+      ? `mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
+          change: enqueuePullRequest(input: { pullRequestId: $pullRequestId, expectedHeadOid: $expectedHeadOid }) { ${fields} }
+        }`
+      : `mutation($pullRequestId: ID!) {
+          change: dequeuePullRequest(input: { id: $pullRequestId }) { ${fields} }
+        }`,
+    enqueue ? { pullRequestId, expectedHeadOid: expectedHeadSha } : { pullRequestId },
+  )
+  return autoMergeUpdate(result.change.mergeQueueEntry?.pullRequest)
 }
 
 export async function enableGithubAutoMerge(
@@ -452,6 +475,9 @@ export async function mergeAgentPullRequest(
   const plan = repository?.pullRequest
   if (!plan) throw new Error(`Pull request #${pr.number} is unavailable.`)
   if (plan.headRefOid !== pr.headSha) throw new Error(`The head is now ${plan.headRefOid}, not ${pr.headSha}. Review the new commits first.`)
+  if (plan.isMergeQueueEnabled && IMMEDIATELY_MERGEABLE.has(plan.mergeStateStatus ?? '')) {
+    return (await setGithubMergeQueue(client, plan.id, 'enqueue', pr.headSha)).state
+  }
   if (plan.isMergeQueueEnabled || (auto && !IMMEDIATELY_MERGEABLE.has(plan.mergeStateStatus ?? ''))) {
     return (await enableGithubAutoMerge(client, plan.id, method, pr.headSha)).state
   }

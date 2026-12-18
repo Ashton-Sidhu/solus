@@ -6,18 +6,12 @@ import {
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import type { PendingQuestion } from "@solus-mobile/features/conversation/lib/pending-requests";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
-import { previewMarkdown, questionTakesAttachments } from "@solus/contracts/question-answer";
+import { QuestionFields, useQuestionDrafts } from "./QuestionFields";
+import { questionTakesAttachments } from "@solus/contracts/question-answer";
 import { requestExpiryText } from "@solus/contracts/types";
 import { Button } from "../../components/ui/Button";
-import { QuestionAttachments } from "./QuestionAttachments";
-import {
-  markdownProseDirection,
-  textDirection,
-  type TextDirection,
-} from "@solus-mobile/lib/shared/textDirection";
-import { useNavigation } from "@react-navigation/native";
 import { Plural, T, useGT, Var } from "gt-react-native";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
 import Animated, {
   useAnimatedStyle,
@@ -30,29 +24,15 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { m } from "../../i18n/messages";
-import { cn } from "../../lib/cn";
-import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
-import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
-import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { solus } from "../../runtime";
 import { clearComposerDraft, getComposerDraftSnapshot, useComposerDraftsMatching } from "./composer-drafts";
 import { questionAttachmentPreparations } from "./question-attachments";
-import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
-import {
-  fileRoutePathSegments,
-  resolveFileLinkPath,
-  resolveWorkspaceRelativeFilePath,
-} from "../files/filePath";
 import { useIsHostOnline } from "./PendingApprovalCard";
 import { useHostConnection } from "@solus-mobile/features/hosts/use-host-api";
 import {
   isQuestionAnswerReady,
   questionAnswers,
-  questionDraft,
   questionItemId,
-  questionOptionValue,
-  toggleQuestionChoice,
-  typeQuestionRemark,
   type QuestionAttachmentState,
   type QuestionDraft,
 } from "./session-requests";
@@ -71,58 +51,9 @@ export interface PendingUserInputCardProps {
   readonly onInputFocusChange?: (focused: boolean) => void;
 }
 
+const submittedDrafts = new WeakMap<PendingQuestion, Readonly<Record<string, QuestionDraft>>>();
 const NO_ATTACHMENTS: QuestionAttachmentState = { count: 0, isBlocked: false };
-const NO_DRAFTS: Readonly<Record<string, QuestionDraft>> = {};
 const noSubscription = () => () => {};
-
-function proseDirectionStyle(text: string, setDirection: TextDirection | undefined) {
-  const direction = textDirection(text);
-  return {
-    ...(direction ? { direction, writingDirection: direction } : null),
-    textAlign: (direction === "rtl") === (setDirection === "rtl") ? "left" : "right",
-  } as const;
-}
-
-function QuestionText(props: {
-  readonly markdown: string;
-  readonly hostId: string;
-  readonly sessionId: string;
-  readonly workspaceRoot: string | null;
-  readonly setDirection: TextDirection | undefined;
-}) {
-  const styles = useMarkdownPreviewStyles();
-  const navigation = useNavigation();
-  const openPullRequest = useOpenPullRequest();
-  const openLink = (href: string) => {
-    const link = resolveMarkdownLinkPresentation(href);
-    if (link.kind !== "file") {
-      void openPullRequest(href);
-      return;
-    }
-    const path = resolveFileLinkPath(props.workspaceRoot, link.path);
-    if (path === null) return;
-    navigation.navigate("ThreadFile", {
-      environmentId: props.hostId,
-      threadId: props.sessionId,
-      path: fileRoutePathSegments(
-        resolveWorkspaceRelativeFilePath(props.workspaceRoot, path) ?? path,
-      ),
-      ...(link.line ? { line: String(link.line) } : {}),
-    });
-  };
-  return (
-    <SelectableMarkdownText
-      markdown={props.markdown}
-      textStyle={styles.nativeTextStyle}
-      writingDirection={markdownProseDirection(props.markdown)}
-      textAlign={
-        Platform.OS === "android" ? undefined : props.setDirection === "rtl" ? "right" : "left"
-      }
-      onLinkPress={openLink}
-      preserveSoftBreaks
-    />
-  );
-}
 
 function useQuestionAttachments(store: ConversationStore, question: PendingQuestion) {
   const { controller } = store;
@@ -154,7 +85,6 @@ function useQuestionAttachments(store: ConversationStore, question: PendingQuest
   );
   const preparingIds = preparing === "" ? [] : preparing.split("\n");
   return {
-    itemIds,
     access: takesAttachments ? { accountScope, canUpload } : undefined,
     stateOf: (itemId: string): QuestionAttachmentState => {
       if (!takesAttachments) return NO_ATTACHMENTS;
@@ -206,19 +136,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const mayApprove = useListened(store.meta, () => controller.mayApprove);
   const isHostOnline = useIsHostOnline(hostId);
   const attachments = useQuestionAttachments(store, question);
-  const [held, setHeld] = useState<{
-    readonly questionId: string;
-    readonly drafts: Readonly<Record<string, QuestionDraft>>;
-  }>({ questionId: question.questionId, drafts: NO_DRAFTS });
-  const drafts = held.questionId === question.questionId ? held.drafts : NO_DRAFTS;
-  const changeDraft = (itemId: string, change: (draft: QuestionDraft) => QuestionDraft) =>
-    setHeld((current) => {
-      const currentDrafts = current.questionId === question.questionId ? current.drafts : NO_DRAFTS;
-      return {
-        questionId: question.questionId,
-        drafts: { ...currentDrafts, [itemId]: change(questionDraft(currentDrafts, itemId)) },
-      };
-    });
+  const { drafts, changeDraft } = useQuestionDrafts(question.questionId, submittedDrafts.get(question));
   const questionCount = question.questions.length;
   const isAnswering = answer?.phase === "answering";
   const isDismissible = question.responseMode === "message";
@@ -228,6 +146,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const respond = (dismiss: boolean) => {
     if (responseDisabled || (dismiss ? !isDismissible : !isReady)) return;
     if (!dismiss && attachments.isPreparing()) return;
+    submittedDrafts.set(question, drafts);
     void controller
       .respondToQuestion(question.questionId, async () =>
         dismiss ? {} : questionAnswers(question, drafts, await attachments.upload()),
@@ -236,16 +155,6 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
         if (sent) attachments.clear();
       });
   };
-  const setDirection = markdownProseDirection(
-    question.questions
-      .flatMap((item) => [
-        item.header ?? item.question,
-        item.question,
-        ...item.options.flatMap((option) => [option.label, option.description ?? ""]),
-      ])
-      .join(" "),
-  );
-
   const { cardCoverage, cardProgress, maxHeight } = props;
   const barHeightRef = useRef(0);
   const cardHeightRef = useRef(0);
@@ -385,106 +294,17 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
             {requestExpiryText(question.expired)}
           </Text>
         ) : null}
-        {question.questions.map((item) => {
-          const itemId = questionItemId(item);
-          const draft = questionDraft(drafts, itemId);
-          const header = item.header ?? item.question;
-          return (
-            <View key={itemId} className="gap-2 pt-1">
-              <Text
-                className="font-t3-bold text-xs uppercase tracking-[1px] text-foreground-muted"
-                style={proseDirectionStyle(header, setDirection)}
-              >
-                {header}
-              </Text>
-              <QuestionText
-                markdown={item.question}
-                hostId={hostId}
-                sessionId={sessionId}
-                workspaceRoot={props.workspaceRoot}
-                setDirection={setDirection}
-              />
-              <View className="gap-2">
-                {item.options.map((option) => {
-                  const optionValue = questionOptionValue(option);
-                  const selected = draft.chosen.includes(optionValue);
-                  const description =
-                    option.description !== option.label ? option.description : undefined;
-                  return (
-                    <View key={optionValue} className="gap-1.5">
-                      <Pressable
-                        accessibilityRole={item.multiSelect ? "checkbox" : "radio"}
-                        accessibilityState={{ checked: selected, disabled: responseDisabled }}
-                        disabled={responseDisabled}
-                        className={cn(
-                          "min-h-12 w-full rounded-2xl border px-3.5 py-3",
-                          selected ? "border-primary bg-primary/10" : "border-border bg-input",
-                        )}
-                        onPress={() =>
-                          changeDraft(itemId, (current) =>
-                            toggleQuestionChoice(item, current, optionValue),
-                          )
-                        }
-                      >
-                        <View className="min-w-0 flex-1 gap-0.5">
-                          <Text
-                            className={cn(
-                              "font-t3-bold text-sm",
-                              selected ? "text-foreground" : "text-foreground-secondary",
-                            )}
-                            style={proseDirectionStyle(option.label, setDirection)}
-                          >
-                            {option.label}
-                          </Text>
-                          {description ? (
-                            <Text
-                              className="font-sans text-sm leading-5 text-foreground-muted"
-                              style={proseDirectionStyle(description, setDirection)}
-                            >
-                              {description}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </Pressable>
-                      {option.preview ? (
-                        <View className="px-3.5">
-                          <QuestionText
-                            markdown={previewMarkdown(option.preview)}
-                            hostId={hostId}
-                            sessionId={sessionId}
-                            workspaceRoot={props.workspaceRoot}
-                            setDirection={setDirection}
-                          />
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </View>
-              <QuestionAttachments
-                key={JSON.stringify([
-                  attachments.access?.accountScope,
-                  hostId,
-                  sessionId,
-                  question.questionId,
-                  itemId,
-                ])}
-                hostId={hostId}
-                sessionId={sessionId}
-                attachmentAccess={attachments.access}
-                questionId={question.questionId}
-                itemId={itemId}
-                itemIds={attachments.itemIds}
-                disabled={responseDisabled}
-                value={draft.remark}
-                onChangeText={(value) =>
-                  changeDraft(itemId, (current) => typeQuestionRemark(current, value))
-                }
-                onInputFocusChange={props.onInputFocusChange}
-              />
-            </View>
-          );
-        })}
+        <QuestionFields
+          question={question}
+          hostId={hostId}
+          sessionId={sessionId}
+          workspaceRoot={props.workspaceRoot}
+          drafts={drafts}
+          changeDraft={changeDraft}
+          responseDisabled={responseDisabled}
+          attachmentAccess={attachments.access}
+          onInputFocusChange={props.onInputFocusChange}
+        />
       </ScrollView>
       <Button
         label={gt("Submit answers")}

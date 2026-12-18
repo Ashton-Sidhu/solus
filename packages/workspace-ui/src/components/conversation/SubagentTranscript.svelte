@@ -56,7 +56,6 @@
     messages: () => messages,
     visibleMessages: () => messages,
     isVisible: () => true,
-    isLive: () => running,
     isWaitingForHistory: () => waitingForHistory,
     hasOlder: () => hasOlder,
     loadOlder: () => loadOlder(),
@@ -73,7 +72,7 @@
     api: () => (serverId ? serverConnections.apiFor(serverId) : undefined),
   });
   setSessionLinkContext(() => serverId);
-  setHtmlBlockOrigin(() => ({ tabId, linkContext, sideRoom: view.size.wideRoom }));
+  setHtmlBlockOrigin(() => ({ tabId, linkContext, sideRoom: view.size.wideRoom, onFocusedFrameResized: () => view.follower?.release() }));
 
   export function openFind(): void {
     void view.openFind();

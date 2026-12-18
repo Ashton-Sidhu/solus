@@ -66,8 +66,8 @@ export function dayLabel(at: number, now: number): string {
   const day = new Date(at).toDateString()
   if (day === new Date(now).toDateString()) return 'Today'
   if (day === new Date(now - 86_400_000).toDateString()) return 'Yesterday'
-  const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear()
-  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) })
+  const year = new Date(at).getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric'
+  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year })
 }
 
 export function sessionTurnLines(rows: SessionTurnRow[], search: string, onlyFailed: boolean, now: number): SessionTurnLine[] {

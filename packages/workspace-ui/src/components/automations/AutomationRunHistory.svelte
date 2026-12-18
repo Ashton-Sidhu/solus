@@ -22,6 +22,7 @@
     running: Clock,
     succeeded: CircleCheck,
     failed: CircleX,
+    skipped: CircleStop,
     cancelled: CircleStop,
   };
   const COLLAPSED_RUN_COUNT = 5;
@@ -47,7 +48,7 @@
   {:else}
     <ul class="m-0 flex list-none flex-col p-0" role="list">
       {#each visibleRuns as run (run.id)}
-        {@const status = RUN_STATUS_META[run.status]}
+        {@const status = run.queued ? { label: "Queued", tone: "running" } : RUN_STATUS_META[run.status]}
         {@const StatusIcon = STATUS_ICONS[run.status]}
         {@const error = run.status === "failed" ? run.error?.split("\n", 1)[0] : undefined}
         <li class="min-w-0">
@@ -66,7 +67,7 @@
               <StatusIcon size={16} aria-hidden="true" />
               <span class="sr-only">{status.label}</span>
             </span>
-            <span class="{VALUE} flex-1 {error ? 'text-(--failure)' : ''}">{error || runDuration(run)}</span>
+            <span class="{VALUE} flex-1 {error ? 'text-(--failure)' : ''}">{run.queued || run.status === "skipped" ? status.label : error || runDuration(run)}</span>
             <span class="shrink-0 text-xs tabular-nums text-(--solus-text-tertiary)">
               {runDate(run.startedAt) || relativeTime(run.startedAt)}
             </span>

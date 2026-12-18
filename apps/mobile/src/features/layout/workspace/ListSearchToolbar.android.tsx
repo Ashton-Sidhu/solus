@@ -1,3 +1,4 @@
+import { usePullRequestSearch } from "../../pull-requests/usePullRequestSearch";
 import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { useEffect } from "react";
@@ -21,6 +22,7 @@ export function ListSearchToolbar(props: {
   const navigation = useNavigation();
   const { filters, tab: section } = props;
   const workspace = useWorkspaceTabs()!;
+  const submitPullRequest = usePullRequestSearch();
   const { dispatch, getScrollOffset, recordScrollOffset, isTabActive } = workspace;
   const { onRequestVisibility } = props;
   const tab = workspace.state.tabs[section];
@@ -65,8 +67,9 @@ export function ListSearchToolbar(props: {
       }
       search={{
         value: tab.query,
+        onSubmit: section === "pullRequests" ? () => submitPullRequest(tab.query) : undefined,
         onChangeText: (query) => dispatch({ type: "query", tab: section, query }),
-        placeholder: section === "issues" ? gt("Search issues") : gt("Search pull requests"),
+        placeholder: section === "issues" ? gt("Search issues") : gt("Search PRs or paste a PR URL"),
         active: searching,
         onOpen: openSearch,
         onClose: closeSearch,

@@ -1,5 +1,5 @@
 /**
- * The native ACP blocks of the files attached to an Antigravity prompt (docs/plans/antigravity-provider.md §5.7).
+ * The native ACP blocks of the files attached to an Antigravity prompt.
  *
  * The audio, text, and PDF rules follow T3 Code (`pingdotgg/t3code` commit 72d473b6,
  * `apps/server/src/provider/acp/AntigravityAcpSupport.ts` `buildAntigravityPrompt`, with #39097, #39456, and #42594):
@@ -20,6 +20,7 @@ import { extname } from 'path'
 import { pathToFileURL } from 'url'
 import type { z } from 'zod'
 import { MAX_VIDEO_UPLOAD_BYTES, mimeTypeFor, videoMimeType } from '@solus/contracts/media-types'
+import { inspectAudio } from '../../../data/assets/audio'
 import type { PromptFileAttachment } from '../prompt-file-refs'
 import type { AcpPromptCapabilities } from './acp-protocol'
 
@@ -122,6 +123,7 @@ export async function acpAttachmentBlocks(files: AcpPromptFiles): Promise<JsonVa
       blocks.push({ type: 'resource_link', uri, name: file.name, mimeType, size: file.size })
       continue
     }
+    if (kind === 'audio' && /\.(wav|m4a)$/i.test(file.path) && !await inspectAudio(file.path).catch(() => null)) continue
     const bytes = await readUpTo(file.path, limit)
     if (!bytes || total + bytes.length > MAX_TOTAL_BYTES) continue
     if (kind === 'audio') {

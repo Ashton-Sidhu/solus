@@ -43,7 +43,7 @@
     return { name: fileName, contents, lang: "markdown" };
   }
 
-  function buildOptions(): FileOptions<never> {
+  function buildOptions(): FileOptions<never, undefined> {
     return {
       theme: getDiffThemeName(settings.isDark),
       themeType: settings.isDark ? "dark" : "light",

@@ -172,12 +172,9 @@ export function composerContextEditorTokens(
       !references.some((ref) => token.start < ref.end && token.end > ref.start) &&
       !citations.some((ref) => token.start < ref.end && token.end > ref.start),
   );
-  const taken = [
-    ...inlineTokens,
-    ...references,
-    ...citations,
-    ...composerMathRanges(text, markdownMathRanges),
-  ];
+  const taken = modelTokens.length
+    ? [...inlineTokens, ...references, ...citations, ...composerMathRanges(text, markdownMathRanges)]
+    : [];
   const models = modelTokens.filter(
     (mention) => !taken.some((range) => mention.start < range.end && mention.end > range.start),
   );

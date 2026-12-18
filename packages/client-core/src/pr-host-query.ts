@@ -1,3 +1,9 @@
+import { parseGitHubPullRequestUrl, type GitHubPullRequestUrl } from '@solus/contracts/providers'
+
+export function prSearchUrl(query: string): GitHubPullRequestUrl | null {
+  const value = query.trim()
+  return /^https:\/\/github\.com\/\S+$/i.test(value) ? parseGitHubPullRequestUrl(value) : null
+}
 
 export type PrSearchReview = 'approved' | 'changes-requested' | 'review-required' | 'none'
 export type PrSearchChecks = 'passing' | 'failing'

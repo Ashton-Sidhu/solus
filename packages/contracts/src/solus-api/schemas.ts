@@ -1,8 +1,9 @@
+import { reasoningEffortSchema } from '../reasoning-effort'
 import { z } from 'zod'
 import {
   NOTIFICATION_COUNT_CAP, NOTIFICATION_EVENTS_KEPT, NOTIFICATION_PAGE_MAX, solusNotificationSchema, subjectEventSchema,
 } from '../notifications'
-import { sessionExecutionPhaseSchema, sessionTurnOutcomeSchema } from '../session-execution'
+import { delegatedRequestSchema, sessionExecutionPhaseSchema, sessionTurnOutcomeSchema } from '../session-execution'
 import { resourceRoleSchema, shareRoleSchema } from '../sharing'
 import { sessionPlaceSchema, sessionStarterSchema } from '../session-starter'
 import { sessionAttachedFolderSchema } from '../projects'
@@ -165,6 +166,11 @@ export const workspaceSessionViewSchema = z.object({
   snoozedUntil: datetime.nullable(),
   snoozeNote: z.string().max(1000).nullable(),
   viewedAt: datetime.optional(),
+  readState: z.object({
+    unread: z.enum(['finished', 'failed', 'marked']).nullable(),
+    turnId: z.string().nullable(),
+    revision: z.int().nonnegative(),
+  }).optional(),
 }).meta({ description: 'The place of the session in the caller’s list. Other people do not see it.' })
 export type WorkspaceSessionView = z.infer<typeof workspaceSessionViewSchema>
 
@@ -229,9 +235,11 @@ export const workspaceSessionExecutionSchema = z.object({
   hasPendingQuestion: z.literal(true).optional(),
   needsUserAction: z.literal(true).optional(),
   awaitingApproval: z.literal(true).optional(),
-  delegatedRequest: z.enum(['question', 'permission', 'plan']).optional(),
+  delegatedRequest: delegatedRequestSchema.optional(),
 }).meta({ description: 'The turn that runs now and the last turn that ended.' })
 export type WorkspaceSessionExecution = z.infer<typeof workspaceSessionExecutionSchema>
+
+const publicationSchema = z.enum(['local', 'published'])
 
 export const workspaceSessionSchema = z.object({
   ...record,
@@ -256,8 +264,8 @@ export const workspaceSessionSchema = z.object({
   status: z.enum(['idle', 'running', 'interrupted']),
   execution: workspaceSessionExecutionSchema.optional(),
   model: nullableText(256),
-  reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']).nullable(),
-  publication: z.enum(['local', 'published']),
+  reasoningEffort: reasoningEffortSchema.nullable(),
+  publication: publicationSchema,
   size: count,
   runnerHostId: workspaceIdSchema.nullable().meta({ description: 'The host that runs the session.' }),
   head: z.string().nullable().optional().meta({ description: 'The commit of the copy of the session in Solus Cloud.' }),
@@ -275,6 +283,44 @@ export const workspaceSessionSchema = z.object({
   issues: z.array(workspaceSessionIssueSchema).max(500).optional(),
 }).meta({ description: 'The record of a conversation with an agent. `updatedAt` is the time of the last activity.', examples: [{ id: 'session_example', home: { kind: 'organization', serviceId: 'api_example', organizationId: 'org_example' }, organizationId: 'org_example', ownerKey: 'user_example', role: 'owner', version: 'v1-example', createdAt: '2026-09-28T16:00:00Z', updatedAt: '2026-09-28T16:00:00Z', provider: 'codex', title: 'Review the API', customTitle: null, projectId: null, projectPath: 'project-example', projectRemote: null, projectRoot: '/home/example/project', cwd: '/home/example/project', branch: 'main', isWorktree: false, attachedFolders: [], slug: null, place: 'project', startedBy: { kind: 'person', personKey: 'user_example' }, parentSessionId: null, rootSessionId: null, delegation: null, status: 'idle', model: null, reasoningEffort: null, publication: 'published', size: 0, runnerHostId: 'host_example', state: null, view: null, listed: true, pullRequests: [] }] })
 export type WorkspaceSession = z.infer<typeof workspaceSessionSchema>
+
+export const SESSION_TREE_MAX = 1000
+
+export const workspaceSessionCompletionSchema = z.object({
+  completed: z.array(z.object({ sessionId: workspaceIdSchema, view: workspaceSessionViewSchema })),
+  remote: z.array(z.object({
+    sessionId: workspaceIdSchema, runnerHostId: workspaceIdSchema, organizationId: workspaceIdSchema, publication: publicationSchema,
+  })),
+}).meta({ description: 'The completed sessions, or the children to complete on other hosts before trying again.' })
+export type WorkspaceSessionCompletion = z.infer<typeof workspaceSessionCompletionSchema>
+
+export const SESSION_LIST_ACTION_MAX = 100
+export const workspaceSessionListActionSchema = z.strictObject({
+  sessionIds: z.array(workspaceIdSchema).min(1).max(SESSION_LIST_ACTION_MAX),
+  action: z.enum(['complete', 'reopen', 'archive', 'restore', 'snooze', 'orderActive', 'orderPinned']),
+  completedRemoteIds: z.array(workspaceIdSchema).max(SESSION_TREE_MAX).optional().meta({ description: 'For complete, the child sessions already completed on other hosts.' }),
+  orderKeys: z.array(z.string().min(1).max(256)).max(SESSION_LIST_ACTION_MAX).optional().meta({ description: 'For ordering, one key per session in the same order as sessionIds.' }),
+  snoozedUntil: datetime.nullable().optional(),
+  snoozeNote: z.string().max(1000).optional(),
+}).refine(input => {
+  if (new Set(input.sessionIds).size !== input.sessionIds.length) return false
+  if (input.action !== 'complete' && input.completedRemoteIds !== undefined) return false
+  const ordered = input.action === 'orderActive' || input.action === 'orderPinned'
+  if (ordered ? input.orderKeys?.length !== input.sessionIds.length : input.orderKeys !== undefined) return false
+  return input.action === 'snooze' ? input.snoozedUntil !== undefined : input.snoozedUntil === undefined && input.snoozeNote === undefined
+})
+  .meta({ description: 'Apply one action to selected sessions. For snooze, send a time or null to wake the sessions.' })
+export type WorkspaceSessionListAction = z.infer<typeof workspaceSessionListActionSchema>
+
+export const workspaceSessionListResultSchema = z.object({
+  items: z.array(z.object({
+    sessionId: workspaceIdSchema,
+    completion: workspaceSessionCompletionSchema.optional(),
+    view: workspaceSessionViewSchema.optional(),
+    state: workspaceSessionStateSchema.optional(),
+  })),
+}).meta({ description: 'The result for each accessible session. Completion includes the children of each selected session.' })
+export type WorkspaceSessionListResult = z.infer<typeof workspaceSessionListResultSchema>
 
 export const workspaceUpdateSessionSchema = z.strictObject({
   organizationId: workspaceIdSchema.optional().meta({ description: 'Move the caller’s personal session to this organization. It must be the organization of the request.' }),
@@ -308,7 +354,7 @@ export const workspaceSessionSearchHitSchema = z.object({
   session: workspaceSessionSchema,
   rank: z.number(),
   timestamp: datetime,
-  reason: z.object({ field: z.enum(['id', 'title', 'branch', 'pullRequest', 'messages']), text: z.string() }).optional()
+  reason: z.object({ field: z.enum(['id', 'title', 'branch', 'pullRequest', 'issue', 'linkedPullRequest', 'messages']), text: z.string() }).optional()
     .meta({ description: 'The field of the session that has the words.' }),
   matches: z.array(workspaceSessionSearchMatchSchema).max(3).meta({ description: 'The best matches in the messages, the best one first. It is empty when only a name has the words.' }),
 }).meta({ description: 'A session that has the words.' })

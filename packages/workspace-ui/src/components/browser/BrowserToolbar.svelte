@@ -6,6 +6,7 @@
     ExternalLink,
     Highlighter,
     Lock,
+    LockOpen,
     RotateCw,
     Moon,
     Sun,
@@ -19,6 +20,7 @@
     BrowserViewport,
     BrowserViewportRequest,
   } from "@solus/contracts/browser-types";
+  import { loginOrigin } from "@solus/contracts/browser-passwords";
   import { addressProblem, navigableAddress } from "@solus/client-core/browser-address";
   import { addressParts } from "./lib/address";
   import * as TooltipUI from "../ui/tooltip";
@@ -26,7 +28,15 @@
   import BrowserViewportChip from "./BrowserViewportChip.svelte";
 
 
+  import type BrowserLibrary from "./BrowserLibrary.svelte";
+  import BrowserSuggestions from "./BrowserSuggestions.svelte";
+  import { browserStore } from "../../contexts/browser/browser.store.svelte";
+  import { findInBrowser } from "@solus/contracts/browser-library";
+  import type { LibraryLocation } from "../../contexts/browser/library.store.svelte";
+
   interface Props {
+    location: LibraryLocation;
+    copyPage: (temporary: boolean) => void;
     pageKey: string;
     page: BrowserPage;
     statedViewport: BrowserViewport;
@@ -43,9 +53,12 @@
     onToggleAnnotating: () => void;
     capture?: Snippet;
     profile?: Snippet;
+    control: Snippet;
   }
 
   let {
+    location,
+    copyPage,
     pageKey,
     page,
     statedViewport,
@@ -62,6 +75,7 @@
     onToggleAnnotating,
     capture,
     profile,
+    control,
   }: Props = $props();
 
   let editing = $state(false);
@@ -69,19 +83,49 @@
   const parts = $derived(addressParts(page.url));
   const loading = $derived(page.loadState === "loading");
 
-  function beginEditing() {
+  let addressForm = $state<HTMLFormElement>();
+  let suggestions = $state<BrowserSuggestions>();
+  let library = $state<BrowserLibrary>();
+  let finding = $state(false);
+  let text = $state("");
+  let notice = $state("");
+  let search = $state<HTMLInputElement>();
+
+  export function bookmark() { library?.bookmark(); }
+  export function history() { library?.history(); }
+  function focusFind(input: HTMLInputElement) { input.select(); }
+  export function find() {
+    editing = false;
+    finding = true;
+    search?.select();
+  }
+
+  async function match(backwards = false) {
+    if (!text) return;
+    try {
+      const result = await browserStore.interact(pageKey, findInBrowser(text, backwards));
+      notice = !result.ok ? result.message ?? "Find failed" : result.value === "true" ? "" : "No match";
+    } catch {
+      notice = "Find failed";
+    }
+    search?.focus();
+  }
+
+  export function beginEditing() {
+    finding = false;
     draft = page.url;
     editing = true;
   }
 
   function commit(event: SubmitEvent) {
     event.preventDefault();
-    const problem = addressProblem(draft);
+    const value = suggestions?.choice() ?? draft;
+    const problem = addressProblem(value);
     if (problem) {
       onRefused(problem);
       return;
     }
-    const url = navigableAddress(draft);
+    const url = navigableAddress(value);
     editing = false;
     if (url && url !== page.url) onGoto(url);
   }
@@ -95,8 +139,9 @@
 </script>
 
 <div
-  class="@container/toolbar relative flex h-[2.625rem] shrink-0 items-center gap-1.5 border-b border-[var(--hairline)] pr-2 pl-1.5"
+  class="@container/toolbar relative flex shrink-0 flex-wrap items-center gap-x-1.5 border-b border-[var(--hairline)] pr-2 pl-1.5"
 >
+  <div class="flex h-[2.625rem] min-w-0 flex-1 items-center gap-1.5 @max-[46rem]/toolbar:basis-full">
   <TooltipUI.Root>
     <TooltipUI.Trigger>
       {#snippet child({ props })}
@@ -146,7 +191,7 @@
           aria-label="Reload"
           onclick={() => onNavigate("reload")}
         >
-          <RotateCw class="size-3.5 {loading ? 'animate-spin' : ''}" />
+          <RotateCw class="size-3.5" />
         </button>
       {/snippet}
     </TooltipUI.Trigger>
@@ -155,6 +200,7 @@
 
   {#if editing}
     <form
+      bind:this={addressForm}
       class="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[0.625rem] px-2.5 shadow-[0_0_0_.5px_color-mix(in_oklch,var(--primary)_45%,transparent)]"
       onsubmit={commit}
     >
@@ -167,8 +213,13 @@
         aria-label="Browser address"
         bind:value={draft}
         onfocus={(event) => event.currentTarget.select()}
-        onblur={() => (editing = false)}
+        onblur={(event) => { if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest("[data-browser-suggestions]"))) editing = false; }}
         onkeydown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            suggestions?.move(event.key === "ArrowDown" ? 1 : -1);
+            return;
+          }
           if (event.key !== "Escape") return;
           // Spent here: the same press would otherwise close the pane too.
           event.stopPropagation();
@@ -187,12 +238,11 @@
             aria-label="Browser address: {page.url}. Click to edit."
             onclick={beginEditing}
           >
-            <Lock
-              class="size-3 shrink-0 text-(--solus-text-tertiary) {parts.secure
-                ? ''
-                : 'opacity-50'}"
-              aria-hidden="true"
-            />
+            {#if parts.secure}
+              <Lock class="size-3 shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
+            {:else}
+              <LockOpen class="size-3 shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
+            {/if}
             <span class="text-workspace-chrome min-w-0 truncate">
               <span class="text-(--solus-text-tertiary)">{parts.scheme}</span><span
                 class="text-(--solus-text-primary)">{parts.host}</span
@@ -208,13 +258,16 @@
     </TooltipUI.Root>
   {/if}
 
+  {@render control()}
+  </div>
+  <div class="flex min-w-0 items-center gap-1.5 @max-[46rem]/toolbar:h-9 @max-[46rem]/toolbar:basis-full @max-[46rem]/toolbar:pb-1.5">
   <BrowserViewportChip
     viewport={statedViewport}
     {scale}
     {onViewport}
   />
 
-  <span class="inline-flex min-w-0 shrink">
+  <span class="inline-flex min-w-0 shrink @max-[46rem]/toolbar:mr-auto">
     {@render profile?.()}
   </span>
 
@@ -302,6 +355,7 @@
     />
   </TooltipUI.Root>
 
+  {#if !page.temporaryId}
   <TooltipUI.Root>
     <TooltipUI.Trigger>
       {#snippet child({ props })}
@@ -322,6 +376,7 @@
     />
   </TooltipUI.Root>
 
+  {/if}
   {#if onOpenExternal}
     <TooltipUI.Root>
       <TooltipUI.Trigger>
@@ -344,42 +399,82 @@
     </TooltipUI.Root>
   {/if}
 
-  <BrowserPageMenu {pageKey} {page} />
+  {#key pageKey + loginOrigin(page.url)}
+    <BrowserPageMenu
+      {location}
+      bind:library
+      onOpen={onGoto}
+      active={{ pageKey, page, copyPage, find, secure: parts.secure }}
+    />
+  {/key}
+  </div>
 
-  {#if loading}
+  {#key pageKey}
     <div
-      class="browser-loadbar pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden bg-[var(--wash-2)]"
+      class="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden"
+      class:browser-loadbar--loading={loading}
       role="progressbar"
       aria-label="Loading the browser page"
+      aria-hidden={!loading}
     >
-      <span class="browser-loadbar__run absolute top-0 h-0.5 bg-[var(--primary)]"
+      <span class="browser-loadbar__fill absolute inset-0 origin-left bg-[var(--primary)]"
       ></span>
     </div>
-  {/if}
+  {/key}
 </div>
 
 <style>
-  .browser-loadbar__run {
-    animation: browser-loadbar-run 1.4s ease-in-out infinite;
+  .browser-loadbar__fill {
+    opacity: 0;
+    transition:
+      transform 180ms ease-out,
+      opacity 240ms ease-out 180ms;
   }
 
-  @keyframes browser-loadbar-run {
+  .browser-loadbar--loading .browser-loadbar__fill {
+    opacity: 1;
+    transition: none;
+    animation: browser-loadbar-trickle 10s cubic-bezier(0.1, 0.6, 0.2, 1) forwards;
+  }
+
+  @keyframes browser-loadbar-trickle {
     from {
-      left: -38%;
-      width: 38%;
+      transform: scaleX(0);
     }
     to {
-      left: 100%;
-      width: 38%;
+      transform: scaleX(0.9);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .browser-loadbar__run {
-      left: 0;
-      width: 100%;
+    .browser-loadbar__fill {
+      transition: none;
+    }
+
+    .browser-loadbar--loading .browser-loadbar__fill {
       animation: none;
       opacity: 0.5;
     }
   }
 </style>
+{#if !page.temporaryId && editing && addressForm && draft && draft !== page.url}
+  <BrowserSuggestions
+    bind:this={suggestions}
+    {location}
+    anchor={addressForm}
+    query={draft}
+    onDismiss={() => editing = false}
+    onOpen={(url) => { editing = false; onGoto(url); }}
+  />
+{:else if finding}
+  <form class="text-workspace-chrome flex shrink-0 items-center gap-3 border-b border-[var(--hairline)] px-3 py-1.5" onsubmit={(event) => { event.preventDefault(); void match(); }}>
+    <input bind:this={search} class="min-w-0 flex-1 rounded-md bg-[var(--wash-1)] px-2 py-1" placeholder="Find in page" aria-label="Find in page" maxlength="512" bind:value={text} use:focusFind onkeydown={(event) => {
+      if (event.key === "Escape") { event.stopPropagation(); finding = false; }
+      if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); void match(true); }
+    }} />
+    <span aria-live="polite">{notice}</span>
+    <button type="button" onclick={() => match(true)}>Previous</button>
+    <button>Next</button>
+    <button type="button" onclick={() => finding = false}>Done</button>
+  </form>
+{/if}

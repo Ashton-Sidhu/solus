@@ -72,11 +72,21 @@ export const voicePreview = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+export function voiceInsertionVisible(view: EditorView): boolean {
+  const { scrollDOM } = view;
+  if (scrollDOM.scrollHeight <= scrollDOM.clientHeight) return true;
+  const caret = view.coordsAtPos(view.state.selection.main.to);
+  if (!caret) return false;
+  const bounds = scrollDOM.getBoundingClientRect();
+  return caret.top >= bounds.top - 1 && caret.bottom <= bounds.bottom + 1;
+}
+
 export function showVoicePreview(view: EditorView, partial: VoicePartial | null): void {
   if (!partial && view.state.field(voicePreview).size === 0) return;
+  const preview = setVoicePreview.of(partial);
   view.dispatch({
-    effects: partial
-      ? [setVoicePreview.of(partial), EditorView.scrollIntoView(view.state.selection.main.to, { y: "nearest" })]
-      : setVoicePreview.of(null),
+    effects: partial && voiceInsertionVisible(view)
+      ? [preview, EditorView.scrollIntoView(view.state.selection.main.to, { y: "nearest" })]
+      : preview,
   });
 }

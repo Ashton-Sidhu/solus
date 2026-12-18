@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
-import { MODEL_PROFILES, reasoningEffortSchema, type AgentId, type AgentSlashCommand, type ModelProfile, type ReasoningEffort } from '@solus/contracts/types'
+import { MODEL_PROFILES, builtInModelFor, reasoningEffortSchema, type AgentId, type AgentSlashCommand, type ModelProfile, type ReasoningEffort } from '@solus/contracts/types'
 import { createLogger } from '../../../logger'
 import { userKey } from '@solus/contracts/user'
 import type { TurnSeat } from '../../seats/seat-manager'
@@ -17,6 +17,7 @@ export interface ReportedModel {
 }
 
 const reportSchema = z.object({
+  audioInput: z.boolean().optional(),
   commands: z.array(z.object({ name: z.string(), description: z.string(), argumentHint: z.string().optional() })).catch([]),
   models: z.array(z.object({ id: z.string(), label: z.string(), reasoningLevels: z.array(reasoningEffortSchema).optional() })).catch([]),
 })
@@ -93,10 +94,15 @@ export class AcpAgentReport {
     return splitEffortSuffix(executedModelId, this.report.models.map((model) => model.id))?.modelId ?? executedModelId
   }
 
-  keepModels(models: ReportedModel[]): boolean {
+  get audioInput(): boolean {
+    return this.report.audioInput === true
+  }
+
+  keepModels(models: ReportedModel[], audioInput = this.audioInput): boolean {
     if (models.length > 0) this.failure = null
-    if (models.length === 0 || JSON.stringify(models) === JSON.stringify(this.report.models)) return false
-    this.report.models = models
+    if (audioInput === this.audioInput && (!models.length || JSON.stringify(models) === JSON.stringify(this.report.models))) return false
+    this.report.audioInput = audioInput
+    if (models.length) this.report.models = models
     this.write()
     return true
   }
@@ -109,7 +115,7 @@ export class AcpAgentReport {
 
   offeredModels(): Array<{ id: string; profile: ModelProfile }> {
     const listed = MODEL_PROFILES[this.agentId] ?? {}
-    const fallback = Object.values(listed).find((profile) => profile.isDefault)
+    const fallback = listed[builtInModelFor(this.agentId)]
     return this.report.models.map((model) => {
       const published = listed[model.id]
       const profile: ModelProfile = published ? { ...published } : {

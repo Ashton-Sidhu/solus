@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    ArrowUpRight as ArrowUpRightIcon,
     ChevronDown as CaretDownIcon,
     Eye as EyeIcon,
     EyeOff as EyeOffIcon,
@@ -19,19 +18,24 @@
   import { onDestroy, untrack } from "svelte";
   import type { HostApi } from "@solus/client-core/host-api";
   import { localApi } from "@solus/client-core/local-api";
+  import { queueAction } from "@solus/contracts/pull-request-merge";
   import type { SessionPullRequestLink } from "@solus/contracts/session-pull-requests";
-  import { projectScopeOf, type IpcContext } from "@solus/contracts/types";
+  import { projectScopeOf, type IpcContext, type MergeMethod } from "@solus/contracts/types";
   import { getPullRequestsContext, getWorkspaceContext } from "../../contexts";
   import type { PullRequest } from "../../contexts/prs/pull-request.svelte";
   import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
-  import { canDriveSession } from "../../contexts/sharing/resource-roles";
+  import { canDriveSession, VIEW_ONLY_REASON } from "../../contexts/sharing/resource-roles";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { copyText, toasts } from "../../lib/toasts";
-  import { isFailing, orderedChecks, type ChecksPresentation } from "../prs/lib/checks";
+  import type { ChecksPresentation } from "../prs/lib/checks";
   import { armedAutoMergeLabel, mergeReadiness } from "../pr-review/lib/merge-readiness";
   import { prStatusGlyph, prStatusOf } from "../prs/lib/prs-list-view";
-  import { buildPrChecksFixPrompt } from "../pr-review/lib/pr-input-drafts";
-  import { nextMoveLabel, nextMoveOpensDraft } from "./lib/linked-pull-request-row";
+  import {
+    agentTaskTooltip,
+    isPullRequestAgentTask,
+    nextMoveLabel,
+    type PullRequestAgentTaskKind,
+  } from "./lib/linked-pull-request-row";
   import { prReferenceParts } from "./lib/card-pull-requests";
   import { watchRefusal } from "../conversation/lib/pull-request-card";
   import * as DropdownMenu from "../ui/dropdown-menu";
@@ -51,7 +55,7 @@
     watchedLink?: SessionPullRequestLink | null;
     onMerged: () => void;
     onUnlink?: () => void;
-    onAgentDraft: (prompt: string) => void;
+    onAgentTask: ((kind: PullRequestAgentTaskKind) => void) | null;
   }
   let {
     pr,
@@ -64,7 +68,7 @@
     watchedLink = null,
     onMerged,
     onUnlink,
-    onAgentDraft,
+    onAgentTask,
   }: Props = $props();
 
   const session = getWorkspaceContext();
@@ -122,15 +126,13 @@
     });
   }
   const readiness = $derived(detail ? readinessOf(detail) : null);
-  const handoffNeedsCheckout = $derived(
-    !!otherRepository &&
-      (readiness?.action?.kind === "fix-checks" ||
-        readiness?.action?.kind === "resolve-conflicts"),
+  const agentTaskBlocked = $derived(
+    !onAgentTask && !!readiness?.action && isPullRequestAgentTask(readiness.action.kind),
   );
-  const primary = $derived(handoffNeedsCheckout ? null : (readiness?.action ?? null));
+  const primary = $derived(agentTaskBlocked || (readiness?.action?.kind === "enqueue" && !detail?.canWriteGit) ? null : (readiness?.action ?? null));
   const blockerNote = $derived(
-    handoffNeedsCheckout
-      ? `Open a checkout of ${otherRepository} to hand this to an agent.`
+    agentTaskBlocked
+      ? VIEW_ONLY_REASON
       : readiness?.note || undefined,
   );
   const armedLabel = $derived(detail ? armedAutoMergeLabel(detail) : null);
@@ -273,7 +275,22 @@
     }
   }
 
-  async function enableAutoMerge(method: Parameters<HostApi["prMerge"]>[2]) {
+  async function changeMergeQueue(action: "enqueue" | "dequeue") {
+    if (!detail || merging || !detail.canWriteGit || queueAction(detail) !== action) return;
+    merging = true;
+    try {
+      await detail.setMergeQueue(action);
+    } catch (error) {
+      toasts.error("Couldn't change the merge queue", {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      merging = false;
+      requestInputFocus();
+    }
+  }
+
+  async function enableAutoMerge(method: MergeMethod) {
     if (!detail || merging) return;
     merging = true;
     try {
@@ -306,14 +323,6 @@
     }
   }
 
-  function resolveConflicts() {
-    void session.prReview.startConflictResolverSession(
-      { number: pr.number, title: pr.title },
-      { ctx },
-    );
-    requestInputFocus();
-  }
-
 
   const status = $derived(prStatusGlyph(prStatusOf(pr)));
   const reference = $derived(prReferenceParts(pr.number, otherRepository));
@@ -333,7 +342,9 @@
   const moveTooltip = $derived(
     refreshingBeforeMerge
       ? "Checking the latest code-host state before merging."
-      : [primary?.label, blockerNote].filter(Boolean).join(". ") || undefined,
+      : primary && isPullRequestAgentTask(primary.kind)
+        ? agentTaskTooltip(primary.kind)
+        : [primary?.label, blockerNote].filter(Boolean).join(". ") || undefined,
   );
 
   const isMoveRunning = $derived(!merged && (merging || refreshingBeforeMerge));
@@ -346,11 +357,10 @@
   function runNextMove() {
     if (!primary || merging || merged) return;
     if (primary.kind === "merge") void merge(primary.method);
+    else if (primary.kind === "enqueue") void changeMergeQueue("enqueue");
     else if (primary.kind === "enable-auto-merge") void enableAutoMerge(primary.method);
     else if (primary.kind === "mark-ready") void markReady();
-    else if (primary.kind === "resolve-conflicts") resolveConflicts();
-    else if (primary.kind === "fix-checks")
-      onAgentDraft(buildPrChecksFixPrompt(pr, orderedChecks(pr.checks).filter(isFailing)));
+    else if (isPullRequestAgentTask(primary.kind)) onAgentTask?.(primary.kind);
     else if (primary.kind === "update-branch") void updateBranch();
   }
 
@@ -475,7 +485,7 @@
             type="button"
             class="inline-flex h-[1.375rem] shrink-0 cursor-pointer items-center gap-1 rounded-md border-none bg-transparent px-1.5 font-medium transition-colors hover:bg-(--solus-surface-hover) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default {merged
               ? 'text-(--review)'
-              : primary && nextMoveOpensDraft(primary.kind)
+              : primary && isPullRequestAgentTask(primary.kind)
                 ? 'text-(--solus-status-error)'
                 : 'text-(--solus-status-complete)'}"
             disabled={!primary || merging || merged}
@@ -490,7 +500,6 @@
               <GitMergeIcon size={14} />
             {:else}
               {moveLabel}
-              {#if primary && nextMoveOpensDraft(primary.kind)}<ArrowUpRightIcon size={12} />{/if}
             {/if}
           </button>
         {/snippet}
@@ -533,6 +542,11 @@
       requestInputFocus();
     }}
   >
+    {#if detail?.canWriteGit && queueAction(detail) === "dequeue"}
+      <DropdownMenu.Item disabled={merging} onSelect={() => void changeMergeQueue("dequeue")}>
+        Remove from queue
+      </DropdownMenu.Item>
+    {/if}
     <DropdownMenu.Item onSelect={openInSolus}>
       <PanelRightIcon />
       <span class="min-w-0 flex-1 truncate">Open in Solus</span>

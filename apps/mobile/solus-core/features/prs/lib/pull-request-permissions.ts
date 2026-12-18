@@ -1,3 +1,4 @@
+import { hasMergeConflicts } from '@solus/client-core/pr-list-status'
 import type { PrLifecycleAction, PrMergeMethod, PrReviewVerdict, PrStateAction, PullRequest } from '@solus/contracts/providers'
 import { canGiveVerdict } from './pr-presentation'
 
@@ -37,9 +38,7 @@ const NONE: PullRequestPermissions = {
   canMergeStack: false, canEnableStackAutoMerge: false, canDisableStackAutoMerge: false,
 }
 
-export function hasMergeConflicts(pr: Pick<PullRequest, 'state' | 'mergeable' | 'mergeStateStatus'>): boolean {
-  return pr.state === 'open' && (pr.mergeStateStatus === 'dirty' || pr.mergeable === false)
-}
+export { hasMergeConflicts }
 
 function may(pr: PullRequest, action: PrLifecycleAction): boolean {
   return pr.capabilities.actions.includes(action) && pr.viewerPermissions.actions.includes(action)

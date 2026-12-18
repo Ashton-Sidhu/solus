@@ -54,39 +54,6 @@ export class SessionMetadata {
 
   readonly regeneratingTitleSessionIds = new SvelteSet<string>()
 
-  readonly heldUnreadSessionIds = new SvelteSet<string>()
-
-  applySessionReadState(sessionId: string, viewedAt: number | null): void {
-    const unread = viewedAt === null
-    if (unread) this.heldUnreadSessionIds.add(sessionId)
-    else this.heldUnreadSessionIds.delete(sessionId)
-    for (const tabId of this.workspace.tabIdsForSession(sessionId)) {
-      const tab = this.workspace.tabs[tabId]
-      if (tab && tab.hasUnread !== unread) tab.hasUnread = unread
-    }
-  }
-
-  publishSessionViewed(sessionId: string): void {
-    this.heldUnreadSessionIds.delete(sessionId)
-    const serverId = runHost(this.workspace.sessions.byId[sessionId]?.run)
-    if (!serverId) return
-    void serverConnections.apiFor(serverId)
-      .setSessionReadState(sessionId, Date.now())
-      .catch(() => {})
-  }
-
-  async markSessionUnread(serverId: string, sessionId: string): Promise<void> {
-    const matchesHost = runHost(this.workspace.sessions.byId[sessionId]?.run) === serverId
-    const wasUnread = this.heldUnreadSessionIds.has(sessionId)
-    if (matchesHost) this.applySessionReadState(sessionId, null)
-    try {
-      await serverConnections.apiFor(serverId).setSessionReadState(sessionId, null)
-    } catch (error) {
-      if (matchesHost && !wasUnread) this.applySessionReadState(sessionId, Date.now())
-      throw error
-    }
-  }
-
   applySessionTitleChanged(
     serverId: string,
     event: SessionTitleChangedEvent,

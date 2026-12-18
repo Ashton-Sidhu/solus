@@ -111,6 +111,14 @@ function Confirmation({
           tone="primary"
           onPress={() => void run(true)}
         />
+        {git.work?.cancel ? (
+          <SheetActionButton
+            icon="xmark"
+            label={git.work.cancel === "requested" ? gt("Canceling push…") : gt("Cancel push")}
+            disabled={git.work.cancel === "requested"}
+            onPress={() => void git.cancel()}
+          />
+        ) : null}
       </View>
     </FitSheet>
   );

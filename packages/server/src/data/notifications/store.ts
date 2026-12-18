@@ -39,6 +39,8 @@ import { afterDatabaseCommit, getDatabase, type Db } from '../../db/database'
 import { isAnyOrganization, recordScopeOf } from '../../admission/principal'
 import { ownerKeyOf, type Actor } from '../../admission/actor'
 import { visibleTo } from '../../admission/access'
+import { personalResourceState } from '../personal-state/schema'
+import { session } from '../sessions/schema'
 import { attributionJson, hostAttribution, parseStoredAttribution } from '../stored-attribution'
 import { notifications } from './schema'
 
@@ -77,6 +79,13 @@ function announce(changes: readonly NotificationsChangedEvent[]): void {
 
 export function announceNotifications(organizationId: string, recipientKeys: Iterable<string>): void {
   announce([...new Set(recipientKeys)].map((recipientKey) => ({ organizationId, recipientKey, added: [] })))
+}
+
+export async function announceSubject(organizationIds: readonly string[], key: string, db: Db = getDatabase()): Promise<void> {
+  const rows = z.array(z.object({ organization_id: z.string(), user_id: z.string() })).parse(await db.all(sql`
+    SELECT DISTINCT organization_id, user_id FROM ${notifications} WHERE organization_id IN ${inList(organizationIds)} AND subject_key = ${key}
+  `))
+  announce(rows.map((row) => ({ organizationId: row.organization_id, recipientKey: row.user_id, added: [] })))
 }
 
 function personKeyOf(by: Attribution): string | null {
@@ -227,6 +236,21 @@ const IS_HEAD = sql`NOT EXISTS (
 const OPEN_ASK = sql.raw('other.asks AND other.resolved_at IS NULL')
 const NEEDS_YOU = sql`EXISTS (SELECT 1 FROM ${notifications} AS other WHERE ${SAME_SUBJECT} AND ${OPEN_ASK})`
 
+const SESSION_KEY_PREFIX = subjectKey({ kind: 'session', sessionId: '' })
+const SESSION_ID = sql`substr(n.subject_key, ${sql.raw(String(SESSION_KEY_PREFIX.length + 1))})`
+const IN_INBOX = sql`n.done_at IS NULL AND NOT (n.subject_key LIKE ${sql.raw(`'${SESSION_KEY_PREFIX}%'`)} AND (
+  n.kind NOT IN ('session.shared', 'session.unshared') OR
+  EXISTS (
+    SELECT 1 FROM ${session} AS completed
+    WHERE completed.session_id = ${SESSION_ID} AND completed.settled_at IS NOT NULL
+      AND n.created_at <= completed.settled_at
+  ) OR EXISTS (
+    SELECT 1 FROM ${personalResourceState} AS put_away
+    WHERE put_away.resource_kind = 'session' AND put_away.resource_id = ${SESSION_ID} AND put_away.created_by = n.user_id
+      AND (n.created_at <= put_away.settled_at OR n.created_at <= put_away.archived_at)
+  )
+))`
+
 function headsWhere(reader: NotificationReader, where: SQL, limit: number): SQL {
   return sql`
     SELECT ${EVENT_COLUMNS}, n.organization_id, n.subject_key, n.title, n.read_at, n.done_at,
@@ -281,7 +305,7 @@ function inList(values: readonly string[]): SQL {
 function viewClause(view: NotificationView, kinds: readonly NotificationKind[] | undefined): SQL {
   const inView = view === 'done'
     ? sql`n.done_at IS NOT NULL`
-    : view === 'needs_you' ? sql`n.done_at IS NULL AND ${NEEDS_YOU}` : sql`n.done_at IS NULL AND NOT ${NEEDS_YOU}`
+    : view === 'needs_you' ? sql`${IN_INBOX} AND ${NEEDS_YOU}` : sql`${IN_INBOX} AND NOT ${NEEDS_YOU}`
   if (!kinds) return inView
   return sql`${inView} AND EXISTS (SELECT 1 FROM ${notifications} AS other WHERE ${SAME_SUBJECT} AND other.kind IN ${inList(kinds)})`
 }
@@ -373,7 +397,7 @@ export async function countNotifications(reader: NotificationReader, db: Db = ge
   const count = async (where: SQL) => (await newestVisible(reader, where, NOTIFICATION_COUNT_CAP, null, db)).length
   return {
     needsYou: await count(viewClause('needs_you', undefined)),
-    unread: await count(sql`n.done_at IS NULL AND n.read_at IS NULL`),
+    unread: await count(sql`${IN_INBOX} AND n.read_at IS NULL`),
   }
 }
 

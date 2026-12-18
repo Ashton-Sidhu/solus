@@ -149,9 +149,9 @@ export async function bootLabHost(options: LabHostOptions): Promise<LabHost> {
     SOLUS_DEV_LOG: join(dataDir, 'dev.log'),
     HOME: join(dataDir, 'home'),
     CODEX_HOME: join(dataDir, 'home', '.codex'),
-    ...(options.unregistered ? {} : { [HOST_ID_ENV]: hostId }),
-    ...options.environment,
   }
+  if (!options.unregistered) env[HOST_ID_ENV] = hostId
+  Object.assign(env, options.environment)
   if (restarting) {
     rmSync(join(dataDir, 'server.lock'), { force: true })
   } else if (options.unregistered) {

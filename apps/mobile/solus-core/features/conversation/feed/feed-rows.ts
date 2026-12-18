@@ -1,3 +1,6 @@
+import type { SessionArtifact } from '@solus/contracts/session-artifacts'
+import type { ReplySegment } from '@solus/client-core/reply-pull-requests'
+
 export const LIVE_ACTIVITY_ROW_KEY = 'live-activity-row'
 
 export type ToolCallVisibility = 'showAll' | 'hideSuccessful' | 'hideAll'
@@ -13,24 +16,26 @@ export interface UserRow {
 
 export interface AssistantRow {
   readonly kind: 'assistant'
+  readonly start?: number
+  readonly end?: number
   readonly key: string
   readonly itemId: string
   readonly turnKey: string | null
   readonly isTerminal: boolean
+  readonly segments?: readonly ReplySegment[]
 }
 
 export interface ItemRow {
-  readonly kind: 'notice' | 'compaction' | 'artifact' | 'card' | 'live-app' | 'failed-send'
+  readonly kind: 'notice' | 'compaction' | 'artifact' | 'card' | 'live-app' | 'failed-send' | 'thought'
   readonly key: string
   readonly itemId: string
 }
 
-export interface NotificationRow {
+export type NotificationRow = {
   readonly kind: 'notification'
   readonly key: string
   readonly itemId: string
-  readonly source: 'browser' | 'monitor'
-}
+} & ({ readonly source: 'browser'; readonly title: string; readonly timestamp: number } | { readonly source: 'monitor' })
 
 export interface ToolRow {
   readonly kind: 'tool'
@@ -47,7 +52,8 @@ export interface ToolGroupRow {
   readonly groupId: string
   readonly itemIds: readonly string[]
   readonly isExpanded: boolean
-  readonly isLive: boolean
+  readonly liveItemId: string | null
+  readonly hasFailure: boolean
   readonly isShimmering: boolean
   readonly continuesWorkLog: boolean
 }
@@ -80,9 +86,8 @@ export interface TurnFoldRow {
   readonly isLive: boolean
   readonly isExpanded: boolean
   readonly hasRunningWork: boolean
-  readonly startItemId: string
-  readonly terminalItemId: string | null
-  readonly lastItemId: string
+  readonly startedAt: number
+  readonly durationMs: number | null
 }
 
 export interface ThinkingRow {
@@ -107,7 +112,31 @@ export interface SendingFoldRow {
   readonly promptId: string
 }
 
+export interface TurnEndRow {
+  readonly kind: 'end'
+  readonly key: string
+  readonly label: string
+  readonly detail: string
+  readonly failed: boolean
+  readonly retryPromptId: string | null
+}
+
+export interface ChangesRow {
+  readonly kind: 'changes'
+  readonly key: string
+  readonly index: number
+  readonly cloud: boolean
+  readonly files: number
+  readonly additions: number
+  readonly deletions: number
+}
+
 export type FeedRow =
+  | ChangesRow
+  | { readonly kind: 'links'; readonly key: string; readonly artifacts: readonly SessionArtifact[] }
+  | TurnEndRow
+  | { readonly kind: 'works'; readonly key: string; readonly itemIds: readonly string[]; readonly workIds: readonly string[] }
+  | { readonly kind: 'gallery' | 'outputs'; readonly key: string; readonly itemIds: readonly string[] }
   | UserRow
   | AssistantRow
   | ItemRow
@@ -131,8 +160,14 @@ export function rowItemIds(row: FeedRow): readonly string[] {
     case 'tool-group':
     case 'tool-group-details':
     case 'viewed-images':
+    case 'works':
+    case 'outputs':
+    case 'gallery':
     case 'agent-group':
       return row.itemIds
+    case 'links':
+    case 'changes':
+    case 'end':
     case 'turn-fold':
     case 'thinking':
     case 'queued-prompt':
@@ -145,19 +180,25 @@ export function rowItemIds(row: FeedRow): readonly string[] {
 
 const NO_IDS: readonly string[] = []
 
-type RowField = string | boolean | null | readonly string[]
+type RowField = string | number | boolean | null | undefined | readonly string[] | readonly SessionArtifact[] | readonly ReplySegment[]
 
 function fieldsOf(row: FeedRow): readonly RowField[] {
   switch (row.kind) {
     case 'user': return [row.itemId, row.isCompactCommand, row.isGroupedWithPrevious, row.isGroupedWithNext]
-    case 'assistant': return [row.itemId, row.turnKey, row.isTerminal]
-    case 'notification': return [row.itemId, row.source]
+    case 'assistant': return [row.itemId, row.turnKey, row.isTerminal, row.segments, row.start, row.end]
+    case 'links': return [row.artifacts]
+    case 'changes': return [row.index, row.cloud, row.files, row.additions, row.deletions]
+    case 'notification': return row.source === 'browser' ? [row.itemId, row.source, row.title, row.timestamp] : [row.itemId, row.source]
     case 'tool': return [row.groupId, row.itemId, row.isLive, row.continuesWorkLog]
-    case 'tool-group': return [row.groupId, row.itemIds, row.isExpanded, row.isLive, row.isShimmering, row.continuesWorkLog]
+    case 'tool-group': return [row.groupId, row.itemIds, row.isExpanded, row.liveItemId, row.hasFailure, row.isShimmering, row.continuesWorkLog]
     case 'tool-group-details': return [row.groupId, row.itemIds, row.liveItemId, row.continuesWorkLog]
+    case 'works': return [row.itemIds, row.workIds]
     case 'viewed-images':
+    case 'outputs':
+    case 'gallery':
     case 'agent-group': return [row.itemIds]
-    case 'turn-fold': return [row.turnKey, row.isLive, row.isExpanded, row.hasRunningWork, row.startItemId, row.terminalItemId, row.lastItemId]
+    case 'end': return [row.label, row.detail, row.failed, row.retryPromptId]
+    case 'turn-fold': return [row.turnKey, row.isLive, row.isExpanded, row.hasRunningWork, row.startedAt, row.durationMs]
     case 'thinking': return [row.promptId, row.isSending, row.continuesWorkLog]
     case 'queued-prompt': return [row.source, row.isGroupedWithPrevious, row.isGroupedWithNext]
     case 'sending-fold': return [row.promptId]
@@ -174,7 +215,7 @@ export function sameRow(a: FeedRow, b: FeedRow): boolean {
     const x = left[index]
     const y = right[index]
     if (x === y) continue
-    if (typeof x !== 'object' || typeof y !== 'object' || x === null || y === null || x.length !== y.length) return false
+    if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length) return false
     for (let at = 0; at < x.length; at += 1) if (x[at] !== y[at]) return false
   }
   return true

@@ -25,6 +25,7 @@ export function createWorkspaceOperations(shares: ShareManager, runAppAction?: A
     listSessions: withWorkspaceBudget((context, query) => sessions.list(context, query)),
     searchSessions: withWorkspaceBudget((context, query) => sessions.search(context, query)),
     getSession: withWorkspaceBudget((context, sessionId, query) => sessions.get(context, sessionId, query)),
+    changeSessionList: withWorkspaceBudget((context, input) => sessions.changeList(context, input)),
     updateSession: withWorkspaceBudget((context, sessionId, input) => sessions.update(context, sessionId, input)),
     listSessionMessages: withWorkspaceBudget((context, sessionId, query) => sessions.messages(context, sessionId, query)),
     getSessionTurnDiff: withWorkspaceBudget((context, sessionId, turnIndex) => sessions.turnDiff(context, sessionId, turnIndex)),

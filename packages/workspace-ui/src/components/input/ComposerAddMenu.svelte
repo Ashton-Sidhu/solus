@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     Camera as CameraIcon,
+    Scan as ScanIcon,
     FolderPlus as FolderPlusIcon,
     HardDrive as HostIcon,
     Paperclip as PaperclipIcon,
@@ -13,31 +14,34 @@
 
   interface Props {
     onAttachFile: () => void;
+    onTakePhoto: (() => void) | null;
     onAttachFolder?: (() => void) | null;
     onScreenshot?: (() => void) | null;
     onAddProject?: ((anchor: HTMLElement) => void) | null;
     onRunOn?: ((anchor: HTMLElement) => void) | null;
     runOnLabel?: string | null;
-    isPrimary?: boolean;
+    triggerEl?: HTMLButtonElement | null;
+    tabId?: string;
     disabled?: boolean;
     attachDisabled?: boolean;
     attachNote?: string | null;
   }
   let {
     onAttachFile,
+    onTakePhoto,
     onAttachFolder,
     onScreenshot,
     onAddProject,
     onRunOn,
     runOnLabel = null,
-    isPrimary = false,
+    triggerEl = $bindable(null),
+    tabId,
     disabled = false,
     attachDisabled = false,
     attachNote = null,
   }: Props = $props();
 
   let open = $state(false);
-  let triggerEl = $state<HTMLButtonElement | null>(null);
   let handedOff = false;
   let pendingList: ((anchor: HTMLElement) => void) | null = null;
 
@@ -56,7 +60,7 @@
     event.preventDefault();
     const tookFocus = handedOff;
     handedOff = false;
-    if (!tookFocus && isPrimary) requestInputFocus();
+    if (!tookFocus) requestInputFocus({ tabId });
   }
 
   function handleOpenChangeComplete(isOpen: boolean) {
@@ -78,6 +82,7 @@
               {...props}
               type="button"
               aria-label="Add"
+              data-composer-add-project={onAddProject ? "" : undefined}
               class="flex size-[1.875rem] shrink-0 items-center justify-center rounded-lg text-(--solus-text-tertiary) transition-[background-color,color,scale] duration-[var(--duration-quick)] ease-(--ease-premium) hover:bg-(--solus-surface-hover) hover:text-(--solus-text-secondary) active:scale-[0.96] focus-visible:bg-(--solus-accent-light) focus-visible:text-(--solus-text-primary) focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:tap-area {open
                 ? 'bg-(--solus-surface-hover) text-(--solus-text-secondary)'
                 : ''}"
@@ -112,6 +117,12 @@
       </span>
       <DropdownMenu.Shortcut>{comboHint("global.attach-file")}</DropdownMenu.Shortcut>
     </DropdownMenu.Item>
+    {#if onTakePhoto}
+      <DropdownMenu.Item disabled={attachDisabled} onSelect={() => choose(onTakePhoto)}>
+        <CameraIcon class="size-4 text-(--solus-text-tertiary)" />
+        <span class="flex-1">Take photo</span>
+      </DropdownMenu.Item>
+    {/if}
     {#if onAttachFolder}
       <DropdownMenu.Item onSelect={() => choose(onAttachFolder)}>
         <FolderPlusIcon class="size-4 text-(--solus-text-tertiary)" />
@@ -120,7 +131,7 @@
     {/if}
     {#if onScreenshot}
       <DropdownMenu.Item onSelect={() => choose(onScreenshot)}>
-        <CameraIcon class="size-4 text-(--solus-text-tertiary)" />
+        <ScanIcon class="size-4 text-(--solus-text-tertiary)" />
         <span class="flex-1">Take screenshot</span>
         <DropdownMenu.Shortcut>{comboHint("global.screenshot")}</DropdownMenu.Shortcut>
       </DropdownMenu.Item>

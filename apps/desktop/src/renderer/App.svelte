@@ -14,7 +14,7 @@
   import { Download as DownloadSimpleIcon } from "@lucide/svelte";
   import FatalErrorScene from "@solus/workspace-ui/components/servers/FatalErrorScene.svelte";
   import LazyDialog from "@solus/workspace-ui/components/pickers/LazyDialog.svelte";
-  import LoadingCover from "@solus/workspace-ui/components/onboarding/LoadingCover.svelte";
+  import Onboarding from "@solus/workspace-ui/components/onboarding/Onboarding.svelte";
   import { openProjectStore } from "@solus/workspace-ui/components/servers/open-project.store.svelte";
   import { createProjectPicker } from "@solus/workspace-ui/components/servers/project-picker.svelte";
   import { hostOnboardingStore } from "@solus/workspace-ui/components/servers/host-onboarding.store.svelte";
@@ -22,6 +22,7 @@
 
   import RenameSessionDialog from "@solus/workspace-ui/components/session/RenameSessionDialog.svelte";
   import SessionLinkPrompts from "@solus/workspace-ui/components/session/SessionLinkPrompts.svelte";
+  import RecentSessionSwitcher from "@solus/workspace-ui/components/session/RecentSessionSwitcher.svelte";
   import OutsideAppsCopyFallbackHost from "@solus/workspace-ui/components/connections/outside-apps/OutsideAppsCopyFallbackHost.svelte";
   import BackgroundSessionAnnouncer from "@solus/workspace-ui/components/notifications/BackgroundSessionAnnouncer.svelte";
   import { Toaster } from "@solus/workspace-ui/components/ui/sonner/index.js";
@@ -367,15 +368,7 @@
       {/snippet}
     </LazyDialog>
 
-    {#if !skipOnboarding && !settings.onboardingCompleted}
-      {#await import("@solus/workspace-ui/components/onboarding/OnboardingSurface.svelte")}
-        <LoadingCover />
-      {:then onboardingModule}
-        {@const OnboardingSurface = onboardingModule.default}
-        <OnboardingSurface />
-      {/await}
-
-    {/if}
+    <Onboarding setup={!skipOnboarding && !settings.onboardingCompleted} />
 
     <LazyDialog
       open={openProjectStore.isOpen && openProjectStore.step !== "browse"}
@@ -406,6 +399,7 @@
 
 
     <SessionLinkPrompts />
+    <RecentSessionSwitcher />
     <OutsideAppsCopyFallbackHost />
     <BackgroundSessionAnnouncer />
 

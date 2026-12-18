@@ -1,10 +1,10 @@
 import { execFile as execFileCb } from 'child_process'
 import { resolve as resolvePath } from 'path'
 import { promisify } from 'util'
-import { launchOptions, launchedProcess } from '../cli-env'
+import { launchedProcess } from '../cli-env'
 import { currentIdentity } from '../connection-credentials/acting-scope'
 import { GitUnavailableError, isGitUsable } from './git-availability'
-import { runGit, runGitSync, type GitRun, type SyncGitPolicy } from './git-process'
+import { runGit, type GitPolicy, type GitRun } from './git-process'
 
 const execFileAsync = promisify(execFileCb)
 
@@ -22,7 +22,7 @@ export interface GitExecOptions {
   raw?: boolean
 }
 
-const projectGit: SyncGitPolicy = {
+const projectGit: GitPolicy = {
   name: 'project',
   args: GIT_DEFAULT_ARGS,
   keepsOutput: true,
@@ -30,19 +30,11 @@ const projectGit: SyncGitPolicy = {
     if (!isGitUsable()) throw new GitUnavailableError()
     return currentIdentity(`git ${args[0] ?? ''}`.trim()).launchOptions({ ...GIT_DEFAULT_ENV, ...env })
   },
-  launchOptionsSync(_args, env) {
-    if (!isGitUsable()) throw new GitUnavailableError()
-    return launchOptions({ ...GIT_DEFAULT_ENV, ...env })
-  },
   failureMessage: (failure, _args, commandLine) => `Command failed: ${commandLine}\n${failure.stderr}`,
 }
 
 function projectRun(cwd: string, opts: GitExecOptions): GitRun {
   return { cwd, env: opts.env, input: opts.input, signal: opts.signal, timeout: opts.timeout ?? DEFAULT_TIMEOUT, outputLimit: opts.maxBuffer ?? DEFAULT_MAX_BUFFER }
-}
-
-export function git(args: string[], cwd: string, opts: GitExecOptions = {}): string {
-  return runGitSync(projectGit, args, projectRun(cwd, opts)).trim()
 }
 
 export async function runAsync(bin: string, args: string[], cwd: string, opts: GitExecOptions = {}): Promise<string> {

@@ -12,6 +12,7 @@ import type { AgentProfileEntriesWrite } from '@solus/contracts/agent-profile'
 import type { AccountDocumentRequest } from '@solus/contracts/account-documents'
 import type { VaultSaveKeyRequest, VaultConnectRequest } from '@solus/contracts/vault'
 import type { ManagedHostSpecChangeRequest, ManagedHostSpecRequest } from '@solus/contracts/uplink'
+import './passkey-anchor'
 import { isAppFullscreenElement } from '../main/html-fullscreen'
 
 const LOCAL_CONNECTION_CHANNEL = 'solus:local-connection'
@@ -63,6 +64,7 @@ const nativeApi: NativeSolusAPI = {
   serverForwardList: () => ipcRenderer.invoke('solus:server-forward-list'),
   getPlatform: () => process.platform,
   getLocalConnection: () => localConnectionPromise,
+  databaseUpgradeProgress: () => ipcRenderer.invoke('solus:database-upgrade'),
   refreshLocalSessionToken: () =>
     ipcRenderer.invoke(LOCAL_CONNECTION_CHANNEL).then((info: LocalConnectionInfo | null) => info?.token ?? ''),
   setLocalHostEnabled: (enabled: boolean) => ipcRenderer.invoke('solus:set-local-host-enabled', enabled),
@@ -86,6 +88,7 @@ const nativeApi: NativeSolusAPI = {
     ipcRenderer.send('solus:set-zoom-factor', factor),
   allowSessionWindow: (name: string) => ipcRenderer.invoke('solus:allow-session-window', name),
   revealSessionWindow: (name: string | null) => ipcRenderer.invoke('solus:reveal-session-window', name),
+  writeClipboardText: (text: string) => ipcRenderer.invoke('solus:write-clipboard-text', text),
   setQuoteContext: (tabId: string | null) =>
     ipcRenderer.send('solus:set-quote-context', tabId),
   onQuoteSelection: subscribeQuoteSelection,

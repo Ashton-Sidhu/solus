@@ -1,6 +1,6 @@
 <script lang="ts">
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
-  import { instanceModelCatalog, offeredModelProfiles } from "@solus/contracts/provider-instance-models";
+  import { offeredModelProfiles } from "@solus/contracts/provider-instance-models";
   import { hosts } from "../../contexts/hosts/hosts.svelte";
   import ProviderInstanceModels from "./ProviderInstanceModels.svelte";
   import { untrack } from "svelte";
@@ -13,7 +13,6 @@
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsSelect from "./SettingsSelect.svelte";
   import SettingsRow from "./SettingsRow.svelte";
-  import ProviderModelSettings from "./ProviderModelSettings.svelte";
   import { launchLock } from "@solus/client-core/policy";
   import { launchLockNotes } from "./policy/lib/launch-lock-notes";
   import { workPolicy } from "../../contexts/policy/work-policy.svelte";
@@ -42,6 +41,7 @@
   const isDirty = $derived(JSON.stringify(draft) !== JSON.stringify(instance));
   function discard() { draft = structuredClone(instance); expectedRevision = revision; }
   function setAutoMemory(value: "default" | "off") { if (value === "off") draft.autoMemory = value; else delete draft.autoMemory; }
+  function setBackgroundCompaction(isOn: boolean) { if (isOn) delete draft.backgroundCompaction; else draft.backgroundCompaction = false; }
   function addVariable() { draft.environment.push({ name: "", value: "", sensitive: true }); }
 </script>
 
@@ -54,7 +54,6 @@
   </SettingsRow>
 </SettingsSection>
 <ProviderInstanceModels bind:instance={draft} {offered} />
-<ProviderModelSettings modelProfiles={instanceModelCatalog(instance, false, offered).modelProfiles} provider={draft.provider} label="Default model options" description="For your default model in new sessions, on every host. Changes save at once." />
 <SettingsSection {...settingsDefinitions["providers.section-runtime"]}>
   <SettingsRow {...settingsDefinitions["providers.binary-path"]} managed={launch.binaryPath}>
     {#snippet control()}<Input aria-label="Provider binary path" bind:value={draft.binaryPath} placeholder={defaultBinary} title={draft.binaryPath || defaultBinary} />{/snippet}
@@ -78,6 +77,9 @@
       {#snippet control()}<SettingsSelect value={draft.autoMemory ?? "default"} options={[{ value: "default", label: "Use Claude's setting" }, { value: "off", label: "Off" }]} onSelect={setAutoMemory} ariaLabel="Claude auto memory" />{/snippet}
     </SettingsRow>
   {/if}
+  <SettingsRow {...settingsDefinitions["providers.background-compaction"]}>
+    {#snippet control()}<Switch checked={draft.backgroundCompaction !== false} onCheckedChange={setBackgroundCompaction} aria-label="Background compaction" />{/snippet}
+  </SettingsRow>
   <SettingsRow {...settingsDefinitions["providers.launch-arguments"]} managed={launch.launchArgs}>
     {#snippet control()}<Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => draft.launchArgs.push("")}>Add argument</Button>{/snippet}
     {#snippet body()}

@@ -1,4 +1,4 @@
-import { continueHostOutcome, type ContinueHostAsk, type SessionContinuation, type SessionContinuationTarget } from '@solus/contracts/session-continuation'
+import { type ContinueHostAsk, type SessionContinuation, type SessionContinuationTarget } from '@solus/contracts/session-continuation'
 import { SESSION_SYNC_SETUP_STEP } from '@solus/contracts/setup-card'
 import type { StatusCardState } from '@solus/contracts/types'
 import { sessionSyncFailureText, sessionSyncStepLabel, type SessionSyncCardNames } from '@solus/client-core/session-sync-card'
@@ -73,10 +73,6 @@ export function continueHostChoice(ask: ContinueHostAsk, pickedHostId: string | 
   const hostId = pickedHostId ?? ask.chosenHostId
   const target = ask.targets.find((candidate) => candidate.hostId === hostId)
   return target && target.reason === null ? target : null
-}
-
-export function answeredContinueHost(ask: ContinueHostAsk | undefined, answers: Readonly<Record<string, string>>): { kind: 'chosen'; label: string } | { kind: 'declined' } {
-  return continueHostOutcome(answers, ask?.targets) ?? { kind: 'declined' }
 }
 
 export function continuedKey(sessionId: string, continuation: SessionContinuation | null): string | null {

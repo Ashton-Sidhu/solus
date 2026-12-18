@@ -4,7 +4,9 @@ One dialog adds code in each place: **Open project** (⌘⇧O), **Add a folder**
 project, and the folders of a session. Type in its one field:
 
 - a folder name or a path, to use a folder that is on the host;
-- a Git URL from any Git host, or `owner/name` for GitHub, to clone a repository;
+- a Git URL from any Git host, or `owner/name` for GitHub, to clone a repository.
+  You can also paste the link of a GitHub pull request, issue, or commit: Solus
+  clones the repository of that page;
 - part of a repository name, to find one of your GitHub repositories.
 
 With an empty field, the list shows your recent folders, your newest GitHub
@@ -24,6 +26,18 @@ name of the selected folder in the same way.
 
 In a project that exists, or in a session, a repository clones at once, and the
 folder is added when the clone finishes. You can close the dialog during a clone.
+
+## Choose a project on a phone or tablet
+
+Open **Choose project** from a draft. **Your projects** shows pinned projects
+first, then the projects and folders you used most recently. The picker omits
+folders that belong to a project. If two hosts have the same Git
+repository, you see one entry. Solus uses the selected host when possible
+and shows the host name when it must use another host.
+
+Select **No project** to keep the current folder and clear the project.
+Select **Switch to chat** to leave the folder. Use **Open project** to browse
+folders or clone a repository.
 
 ## Make a new project
 
@@ -64,6 +78,4 @@ credential stays on HTTPS.
 
 To change where new projects and clones go, open **Settings → General → Projects
 folder**. You can also ask a Solus agent to change the folder on the host where
-it runs. The agent can read `host.projectsBaseDirectory` with
-`solus_config_read` and set it with `solus_config_update`. An empty string
-restores the host default. Existing projects stay in their current folders.
+it runs. Existing projects stay in their current folders.

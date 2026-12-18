@@ -1,5 +1,6 @@
+import type { ComposerSkill } from "@solus/client-core/composer-skills";
 import { hostPathBaseName } from "@solus/contracts/host-path";
-import type { FolderEntry } from "@solus/contracts/types";
+import type { GitRepositoryRow } from "@solus/client-core/git-repositories";
 import type { User } from "@solus/contracts/user";
 import type { IntegrationResource, IntegrationResourceTemplate } from "@solus/contracts/integration-types";
 import type { SlashCommand } from "../../input/slash-commands";
@@ -24,6 +25,8 @@ export interface MenuItem {
   directoryPath?: string;
   command?: SlashCommand;
   mcpPrompt?: McpPromptChoice;
+  skillCommand?: string;
+  localSkill?: ComposerSkill;
   kindNoun?: string;
   refKind?: RefKind;
   resource?: { entry: IntegrationResource | IntegrationResourceTemplate; serverSlug: string };
@@ -68,6 +71,7 @@ export function isSelectable(row: MenuRow): row is SelectableRow {
 }
 
 export function inlineTitlePrefix(row: SelectableRow): string {
+  if (row.type === "item" && row.item.localSkill) return ":";
   return row.type === "item" && row.item.token.kind === "slash" ? "/" : "";
 }
 
@@ -131,6 +135,21 @@ function uniqueItemsById(items: MenuItem[]): MenuItem[] {
   });
 }
 
+export function skillRows(skills: ComposerSkill[], query: string): MenuRow[] {
+  const items = skills.map((skill): MenuItem => ({
+    id: skill.name,
+    title: skill.name,
+    meta: skill.description,
+    when: "insert text",
+    icon: GLYPH.file,
+    mono: true,
+    monoMeta: false,
+    token: { kind: "slash", command: `:${skill.name}` },
+    localSkill: skill,
+  }));
+  return rank(items, query).map(match => itemRow(match, false, "skill"));
+}
+
 export function buildRows(input: RowInput): MenuRow[] {
   const { trigger } = input;
   if (trigger.char === "/") return commandRows(input);
@@ -179,16 +198,16 @@ export function fileMenuItem(path: string, isDir: boolean, directoryPath?: strin
   };
 }
 
-export function projectMenuItem({ folderName, path }: Pick<FolderEntry, "folderName" | "path">): MenuItem {
+export function projectMenuItem({ name, path }: Pick<GitRepositoryRow, "name" | "path">): MenuItem {
   return {
     id: `project:${path}`,
-    title: folderName,
+    title: name,
     meta: path,
     when: "",
     icon: GLYPH.folder,
     mono: false,
     monoMeta: true,
-    token: { kind: "file", path, name: hostPathBaseName(path) || folderName, projectFolder: true },
+    token: { kind: "file", path, name: hostPathBaseName(path) || name, projectFolder: true },
   };
 }
 

@@ -25,7 +25,7 @@ import { SessionShelf } from '../../data/sessions/session-states'
 import { getSessionRecord, organizationOfSession, sessionIsOrganizationWork } from '../../data/sessions/session-records'
 import { workspaceToolContext } from '../../data/workspace/tool-context'
 import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
-import { ANY_ORGANIZATION, INTERNAL_PRINCIPAL, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
+import { ANY_ORGANIZATION, INTERNAL_PRINCIPAL, isHostAdmin, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
 import { clearForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
 import { workspaceThreadWasMoved, resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { recordPromptSender, type PromptTurnRecord, type RecordedPromptSender } from '../../data/activity/prompt-senders'
@@ -39,6 +39,7 @@ import { annotateDispatch, dispatchStep, dispatchStepSync } from '../observabili
 import { shareTurnTranscripts } from '../seats/member-transcripts'
 import { SeatRequiredError } from '../seats/seat-manager'
 import { HOST_ACTOR, ownerKeyOf, type Actor } from '../../admission/actor'
+import { skillRequest, withSkillInstructions } from '../../integrations/integration-skills'
 import { integrationToolbox } from '../../integrations/integration-tools'
 import { appOperationAgentTools } from '../agents/tools/app-tools'
 import { withActorScope } from '../seats/acting-identity'
@@ -183,8 +184,10 @@ export class RunLauncher {
     session: BackendSession,
     goalTurn?: Turn,
   ): Promise<SessionRunLifecycle | null> {
+    if (skillRequest(request.options)) return null
     if (!this.mayJoinTurn(request, session)) return null
     const backend = this.rt.backendFor(session.backendId)
+    const targetTurn = request.automationId ? this.rt.turns.stoppable(request.sessionId) : undefined
     if (goalTurn && !await this.hasActiveNativeGoal(backend, agentSessionId, request)) return null
     const activeMode = session.runInput?.permissionMode
     if (activeMode) enforce(hostPolicies().forWork(await organizationOfSession(session.sessionId)).runDenial({ mode: activeMode, provider: session.backendId }))
@@ -196,7 +199,13 @@ export class RunLauncher {
     if (goalTurn && (this.rt.turns.stoppable(request.sessionId) !== goalTurn || goalTurn.wasStopped || goalTurn.isSettled
       || this.rt.activeSessions.get(request.sessionId) !== session || session.status !== 'running' || session.agentSessionId !== agentSessionId
       || !this.mayJoinTurn(request, session))) return null
-    const handle = await backend.steerSession(agentSessionId, input)
+    if (request.automationId) {
+      if (!targetTurn || targetTurn.phase.phase !== 'running' || targetTurn.wasStopped || targetTurn.isParked
+        || targetTurn !== this.rt.turns.stoppable(request.sessionId)
+        || this.rt.activeSessions.get(request.sessionId) !== session || session.agentSessionId !== agentSessionId
+        || !this.rt.scheduler.canSteerAutomation(request, session)) return null
+    }
+    const handle = await backend.steerSession(agentSessionId, request.automationId ? { ...input, requireReady: true } : input)
     if (!handle) return null
     if (request.reportExchangeIds?.length) this.rt.orchestration?.reportsAccepted(request.reportExchangeIds)
     const steeredIds = request.exchangeIds?.splice(0) ?? []
@@ -1122,12 +1131,16 @@ export class RunLauncher {
         modelInstructions: effectiveInput.modelInstructions,
       })
       const pathNote = synced?.pathNote
+      const keptFolderNote = effectiveCwd && effectiveCwd !== '~' && this.rt.keptFolders
+        ? await this.rt.keptFolders.turnStarted(effectiveCwd, request.actor ?? HOST_ACTOR).catch(() => null)
+        : null
       const systemPrompt = [
         userInstructions,
         options.systemPrompt,
         environmentNames.length > 0 ? runEnvironmentText(environmentNames) : null,
         handoffPayload?.seedSystemAppend,
         pathNote ? portableSessionPathNote(pathNote.from, pathNote.to) : null,
+        keptFolderNote,
         this.rt.appModelContexts.systemSection(sessionId),
       ].filter(Boolean).join('\n\n')
       this.rt.sessionEmitter.recordSystemPrompt(request.sessionId, systemPrompt)
@@ -1149,7 +1162,7 @@ export class RunLauncher {
         this.rt.sessionFolders.projectIdOf(sessionId).then(async (runProjectId) => {
           const [runProject, toolbox] = await Promise.all([
             runProjectId ? projectsFor(actor).get(runProjectId).catch(() => null) : Promise.resolve(null),
-            integrationToolbox(actor, effectiveCwd, runProjectId, sessionId, isServiceTurn ? 'project' : 'all'),
+            integrationToolbox(actor, effectiveCwd, runProjectId, sessionId, skillRequest(options), turn.signal, isServiceTurn ? 'project' : 'all'),
           ])
           return { runProject, toolbox }
         }),
@@ -1187,9 +1200,12 @@ export class RunLauncher {
       }, () => this.rt.runAgent({
         organizationId,
         provider,
-        prompt: providerPrompt,
+        prompt: withSkillInstructions(providerPrompt, projectAndIntegrations.toolbox.skill),
         cwd: effectiveCwd,
         projectRoot: resolvedProjectPath,
+        approvalProject: provider === 'codex' && runProject && !runProject.deletedAt && isHostAdmin(actor.principal)
+          ? { id: runProject.id, name: runProject.name, tools: new Set(request.tools.map((tool) => tool.name)) }
+          : undefined,
         tools: credentialScopedAgentTools([
           ...solusTools,
           ...integrationTools,
@@ -1220,6 +1236,7 @@ export class RunLauncher {
         outputSchema: resources?.outputSchema,
       }, {
         sessionId,
+        personKey: ownerKeyOf(actor) ?? undefined,
         turnTraceId: turnTraceId || undefined,
         reportStartupPhase: (phase) => {
           if (turn.signal.aborted || !launchedSession || this.rt.activeSessions.get(sessionId) !== launchedSession

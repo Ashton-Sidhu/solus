@@ -124,7 +124,7 @@ export class SettingsContext {
     return this.personal.set(key, value)
   }
 
-  setDevice<K extends 'voiceModeEnabled' | 'autoSendVoiceTranscripts' | 'vadSilenceMs' | 'defaultEditor' | 'fallbackTerminal' | 'fontSmoothing'>(key: K, value: DeviceSettings[K]): void {
+  setDevice<K extends 'voiceModeEnabled' | 'rawAudio' | 'autoSendVoiceTranscripts' | 'vadSilenceMs' | 'defaultEditor' | 'fallbackTerminal' | 'fontSmoothing'>(key: K, value: DeviceSettings[K]): void {
     this.device.set(key, value)
     if (key === 'fontSmoothing') applyFontSmoothing(this.device.values.fontSmoothing)
   }

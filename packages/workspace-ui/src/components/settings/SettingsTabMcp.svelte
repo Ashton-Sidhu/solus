@@ -1,4 +1,5 @@
 <script lang="ts">
+  import McpStartupServers from "./McpStartupServers.svelte";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { onDestroy, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
@@ -626,10 +627,10 @@
           >
         </div>
       {/if}
-      <ul class="divide-y divide-border/60" aria-label="Installed">
+      <ul aria-label="Installed">
         {#each installedRows as { integration, heading } (integration.id)}
           {#if heading}
-            <li class="pt-3 pb-1">
+            <li class="pt-4 pb-1 first:pt-1">
               <h3 class="text-chrome-dense font-medium text-muted-foreground">
                 {heading}
               </h3>
@@ -677,8 +678,11 @@
 {/snippet}
 
 {#snippet foundSection()}
-  <SettingsSection label="On your hosts" description={FOUND_FOOTER_TEXT} plain>
-    {#snippet action()}
+  <section class="flex min-w-0 flex-col gap-1" aria-labelledby="mcp-found-label-{serverId}">
+    <div class="flex min-h-7 items-center justify-between gap-4">
+      <h2 id="mcp-found-label-{serverId}" class="text-chrome-dense font-medium text-muted-foreground">
+        On your hosts
+      </h2>
       <Button
         variant="ghost"
         size="icon-sm"
@@ -695,8 +699,8 @@
             : ""}
         />
       </Button>
-    {/snippet}
-    <div class="flex flex-col gap-4">
+    </div>
+    <div class="flex min-w-0 flex-col gap-4">
       {#each discovery.hosts as group (group.key)}
         <McpFoundHostSection
           found={group}
@@ -716,7 +720,8 @@
         />
       {/each}
     </div>
-  </SettingsSection>
+    <p class="pt-3 text-chrome-dense text-muted-foreground">{FOUND_FOOTER_TEXT}</p>
+  </section>
 {/snippet}
 
 {#snippet catalogSection()}
@@ -756,7 +761,7 @@
         class="rounded-xl border border-dashed border-border p-6 text-center text-workspace-chrome text-muted-foreground"
       >
         {catalog.query.trim()
-          ? `Nothing in the catalog matches “${catalog.query.trim()}”. Paste the server’s https:// address to connect it.`
+          ? `Nothing in the catalog matches “${catalog.query.trim()}”. Paste the server URL to connect it.`
           : "No server in the catalog is in this category yet."}
       </p>
     {:else}
@@ -805,13 +810,13 @@
   <div bind:this={rootEl} class="@container/mcp flex flex-col gap-6">
     <div class="flex flex-col gap-2">
       <div
-        class="flex items-center gap-2 rounded-lg border border-border bg-card px-3 focus-within:ring-2 focus-within:ring-ring"
+        class="flex items-center gap-2 rounded-lg border border-border bg-card px-3 transition-[border-color] duration-100 ease-in-out focus-within:border-[color-mix(in_srgb,var(--solus-accent)_45%,transparent)]"
       >
         <Search size={16} class="shrink-0 text-(--solus-text-tertiary)" />
         <Input
           bind:ref={searchEl}
           bind:value={() => catalog.query, (value) => catalog.setQuery(value)}
-          placeholder="Search MCP servers, or paste an https:// address"
+          placeholder="Search MCP servers, or paste a server URL"
           aria-label="Search MCP servers"
           disabled={isOffline}
           onkeydown={onSearchKeydown}
@@ -873,6 +878,7 @@
       </nav>
 
       <div class="flex min-w-0 flex-col gap-8">
+        <McpStartupServers kind="issues" />
         {#if typedUrl}
           <SettingsSection
             {...settingsDefinitions["mcp.section-connect-by-address"]}
@@ -914,6 +920,7 @@
 
         {#if view === "all" || view === "installed"}
           {@render installedSection()}
+          <McpStartupServers kind="disabled" />
         {/if}
         {#if view === "found"}
           {@render foundSection()}

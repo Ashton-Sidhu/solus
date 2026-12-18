@@ -2,7 +2,9 @@ import type { SidebarSessionChild } from '../../../contexts/workspace/session-si
 import type { ListProjectOption } from '../../ui/list-page/list-page'
 import type { DraftRow } from './draft-list'
 import { draftItem, pinnedItems, sectionItems, sessionItem, type PinnedEntry, type SidebarListItem } from './sidebar-list-items'
-import { sidebarStatusFor, type SidebarSession } from './sidebar-rows'
+import type { SidebarSession } from './sidebar-rows'
+import type { SessionGroupStatus } from '@solus/client-core/session-groups'
+import { hiddenGroupStatus } from './session-tree'
 
 const PROJECT_FOLDER_PREVIEW_COUNT = 6
 
@@ -10,13 +12,10 @@ export interface SidebarFolder {
   key: string
   project: ListProjectOption | null
   label: string
+  members: readonly SidebarSession[]
   count: number
   isOpen: boolean
-  hasHiddenAttention: boolean
-}
-
-export function needsAttention(row: Pick<SidebarSession, 'unread' | 'status'>): boolean {
-  return row.unread || row.status === 'question' || row.status === 'approval' || row.status === 'plan' || row.status === 'error'
+  hiddenStatus: SessionGroupStatus | null
 }
 
 export function sortBySent(rows: readonly SidebarSession[], sentAt: (row: SidebarSession) => number): SidebarSession[] {
@@ -69,16 +68,9 @@ export function buildProjectFolders(input: ProjectFolderInput): ProjectFolderRow
     const showsAllSessions = view === 'all'
     const previewCount = view === 'search' ? rows.length : isOpen ? PROJECT_FOLDER_PREVIEW_COUNT : 0
     const shown = rows.slice(0, previewCount)
-    let hasHiddenAttention = false
-    for (let index = previewCount; index < rows.length; index++) {
-      const row = rows[index]
-      if (row.id === input.shelfRevealRowId) {
-        shown.push(row)
-      } else if (!showsAllSessions && !hasHiddenAttention) {
-        hasHiddenAttention = needsAttention(row) || input.nestedSessionsFor(row).some((child) =>
-          needsAttention({ unread: child.unread, status: sidebarStatusFor(child.attention) }),
-        )
-      }
+    if (input.shelfRevealRowId && !showsAllSessions) {
+      const revealed = rows.find((row, index) => index >= previewCount && row.id === input.shelfRevealRowId)
+      if (revealed) shown.push(revealed)
     }
     const project = projectByKey.get(key) ?? null
     return {
@@ -86,9 +78,10 @@ export function buildProjectFolders(input: ProjectFolderInput): ProjectFolderRow
         key,
         project,
         label: project?.label ?? rows[0]?.projectLabel ?? drafts[0].projectLabel,
+        members: rows,
         count: rows.length + drafts.length,
         isOpen,
-        hasHiddenAttention,
+        hiddenStatus: showsAllSessions ? null : hiddenGroupStatus(rows, input.nestedSessionsFor, input.shelfRevealRowId, previewCount),
       },
       drafts: isOpen ? drafts : [],
       rows: showsAllSessions ? rows : shown,

@@ -1,6 +1,7 @@
 import { agentForProject, needsOnlyConnection } from '@solus/contracts/provider-instance-models'
+import { availableSessionProvider } from '@solus/contracts/provider-model-settings'
 import type { HistoryFindRequest, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
-import { isSessionBusyStatus, type AgentId, type AgentMetadata, type IpcContext, type Message, type QueuedPromptSnapshot, type RunConfig, type Session, type StartInfo, type TurnSnapshot } from '@solus/contracts/types'
+import { isSessionBusyStatus, type AgentId, type IpcContext, type Message, type QueuedPromptSnapshot, type RunConfig, type Session, type StartInfo, type TurnSnapshot } from '@solus/contracts/types'
 import type { GitRefreshResult } from '../git/session-environment.store.svelte'
 import { loadCachedStart, saveCachedStart } from './tab-persistence'
 import { hasSessionStarted } from '../../lib/sessionUtils'
@@ -15,7 +16,7 @@ import type { SessionRecords } from './session-records.svelte'
 import { TransportDisconnectedError } from '@solus/client-core/ws-transport'
 import type { HostApi } from '@solus/client-core/host-api'
 import { hosts } from '../hosts/hosts.svelte'
-import { checkoutGit, checkoutPlace, projectIdOf, runDirectoryName, projectHome, checkoutRoot } from './run-location'
+import { checkoutGit, checkoutPlace, projectIdOf, runDirectoryName, checkoutHost, checkoutRoot } from './run-location'
 
 
 type ChangedFilesScan = typeof import('../../lib/changedFiles')
@@ -53,7 +54,7 @@ export interface WorkspaceLifecycleStoreDeps {
     history?: Promise<SessionHistoryPage>
     serverId?: string
   }): Promise<{ messages: Session['messages']; progress: Session['progress']; planIds: string[]; truncated?: boolean; before?: string | null; pendingMessages?: WireSessionLoadMessage[] }>
-  cloudHistory?(session: Session): { serverId: string; read(before: string): Promise<SessionHistoryPage>; find?(before: string, find: HistoryFindRequest): Promise<SessionHistoryPage> } | null
+  cloudHistory?(session: Session): { serverId: string; read(before: string, turnLimit: number): Promise<SessionHistoryPage>; find?(before: string, find: HistoryFindRequest): Promise<SessionHistoryPage> } | null
   rebuildAgentConversations(session: Session): void
 }
 
@@ -98,31 +99,28 @@ export class WorkspaceLifecycleStore {
 
   private applyAgents(result: StartInfo, opts: { fresh: boolean }): void {
     this.deps.agent?.hydrate(result.agents ?? [])
-    this.deps.config.refreshDefaultModel(this.deps.settings.activeAgent)
-    if (opts.fresh) this.followAvailableAgent((result.agents ?? []).map((agent) => agentForProject(agent, projectHome(this.deps.defaultRunConfig())?.path)))
+    if (opts.fresh) {
+      for (const run of this.deps.unstartedRuns()) this.useAvailableProvider(run, { fresh: false })
+    }
   }
 
-  private followAvailableAgent(agents: AgentMetadata[]): void {
-    const isAvailable = (agentId: AgentId): boolean =>
-      agents.some((agent) => agent.id === agentId && agent.available)
-    const previous = this.deps.settings.activeAgent
-    if (!isAvailable(previous)) {
-      const fallback = agents.find((agent) => agent.available)
-      if (fallback) this.deps.config.followActiveSessionAgent(fallback.id)
+  useAvailableProvider(run: RunConfig, options: { fresh: boolean }): void {
+    if (!run.provider) return
+    const agents = hosts.get(checkoutHost(run)).machineInfo?.agents
+    if (!agents?.length) return
+    const preferred = this.deps.settings.activeAgent
+    const scoped = agents.map((agent) => agentForProject(agent, checkoutRoot(run) ?? undefined))
+    const current = scoped.find((agent) => agent.id === run.provider)
+    if (current?.available) {
+      if (options.fresh) run.modelConfig = this.deps.config.defaultModelConfigFor(current.id, run)
+      return
     }
-    const defaultMoved = this.deps.settings.activeAgent !== previous
-    for (const run of this.deps.unstartedRuns()) {
-      if (!run.provider) continue
-      const scoped = agents.map((agent) => agentForProject(agent, checkoutRoot(run) ?? undefined))
-      const current = scoped.find((agent) => agent.id === run.provider)
-      if (current?.available) continue
-      if (current && needsOnlyConnection(current) && !(defaultMoved && run.provider === previous)) continue
-      const next = scoped.find((agent) => agent.id === this.deps.settings.activeAgent && agent.available)
-        ?? scoped.find((agent) => agent.available)
-      if (!next) continue
-      run.provider = next.id
-      run.modelConfig = this.deps.config.defaultModelConfigFor(next.id, run)
-    }
+    if (current && needsOnlyConnection(current) && run.provider !== preferred) return
+    const next = availableSessionProvider(preferred, scoped)
+    if (!next) return
+    run.provider = next
+    run.modelConfig = this.deps.config.defaultModelConfigFor(next, run)
+    run.sessionSkills = []
   }
 
   private unstartedTabIds(): string[] {
@@ -296,7 +294,7 @@ export class WorkspaceLifecycleStore {
     })
   }
 
-  async expandHistory(tabId: string, opts?: { full?: boolean }): Promise<void> {
+  async expandHistory(tabId: string, opts?: { full?: boolean; turnLimit?: number }): Promise<void> {
     const existing = this.historyExpansions.get(tabId)
     if (existing) {
       await existing
@@ -305,7 +303,7 @@ export class WorkspaceLifecycleStore {
     const target = this.deps.registry.sessionFor(tabId)
     const expansion = (async () => {
       do {
-        await this.expandHistoryOnce(tabId)
+        await this.expandHistoryOnce(tabId, opts?.turnLimit ?? OLDER_HISTORY_TURNS)
       } while (opts?.full && target === this.deps.registry.sessionFor(tabId)
         && target?.historyTruncated && target.historyCursor != null)
     })()
@@ -353,16 +351,16 @@ export class WorkspaceLifecycleStore {
     return { page, transcript, before, rows }
   }
 
-  private async prependHistoryPage(tabId: string, session: Session, agentSessionId: string, before: string): Promise<void> {
+  private async prependHistoryPage(tabId: string, session: Session, agentSessionId: string, before: string, turnLimit: number): Promise<void> {
     const cloud = this.deps.cloudHistory?.(session) ?? null
     const transcript = await this.deps.loadTranscript({
       sessionId: session.id,
       loadPath: checkoutGit(session.run)?.worktreePath || runDirectoryName(session.run),
       displayCwd: runDirectoryName(session.run),
       provider: session.run.provider ?? this.deps.settings.activeAgent,
-      ctx: this.deps.ctxFor(tabId), turnLimit: OLDER_HISTORY_TURNS, before,
+      ctx: this.deps.ctxFor(tabId), turnLimit, before,
       pendingMessages: session.historyPendingMessages,
-      history: cloud?.read(before), serverId: cloud?.serverId,
+      history: cloud?.read(before, turnLimit), serverId: cloud?.serverId,
     })
     if (this.deps.registry.sessionFor(tabId) !== session
       || session.agentSessionId !== agentSessionId || session.historyCursor !== before) return
@@ -385,10 +383,10 @@ export class WorkspaceLifecycleStore {
     for (const planId of transcript.planIds) void this.deps.planStore.hydrateAnnotations(planId)
   }
 
-  private async expandHistoryOnce(tabId: string): Promise<void> {
+  private async expandHistoryOnce(tabId: string, turnLimit: number): Promise<void> {
     const session = this.deps.registry.sessionFor(tabId)
     if (!session?.agentSessionId || !session.historyTruncated || session.historyCursor == null) return
-    return this.prependHistoryPage(tabId, session, session.agentSessionId, session.historyCursor)
+    return this.prependHistoryPage(tabId, session, session.agentSessionId, session.historyCursor, turnLimit)
   }
 
   async hydrateChangedFilesFromDiff(tabId: string): Promise<void> {

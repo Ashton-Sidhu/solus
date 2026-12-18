@@ -5,7 +5,7 @@ type RateLimitEvent = Extract<NormalizedEvent, { type: 'rate_limit' }>
 export function normalizeResetNumber(value: number, nowSeconds = Date.now() / 1000): number | null {
   if (!Number.isFinite(value) || value <= 0) return null
   if (value > 10_000_000_000) return Math.ceil(value / 1000)
-  if (value > nowSeconds - 60) return Math.ceil(value)
+  if (value >= 1_000_000_000 || value > nowSeconds - 60) return Math.ceil(value)
   return Math.ceil(nowSeconds + value)
 }
 

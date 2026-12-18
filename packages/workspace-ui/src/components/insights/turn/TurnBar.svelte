@@ -38,12 +38,13 @@
 >
   <button
     type="button"
-    class="no-drag -ml-1.5 flex h-7 min-w-0 cursor-pointer items-center gap-1.5 overflow-hidden rounded-md pr-2 pl-1 transition-colors hover:bg-[var(--wash-2)] pointer-coarse:h-10"
-    title="Back to the list (Esc)"
+    class="no-drag -ml-1.5 flex h-7 min-w-0 cursor-pointer items-center gap-1.5 overflow-hidden rounded-md px-1 transition-colors hover:bg-[var(--wash-2)] pointer-coarse:h-10"
+    title={fullScreen ? "Back to the list (Esc)" : "Close the turn (Esc)"}
+    aria-label={fullScreen ? undefined : "Close the turn"}
     onclick={onBack}
   >
     <BackIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-    <span class="truncate">{listLabel}</span>
+    {#if fullScreen}<span class="truncate">{listLabel}</span>{/if}
   </button>
   {#if canStep}
     <span class="no-drag flex shrink-0 items-center" role="group" aria-label="Step through the list">

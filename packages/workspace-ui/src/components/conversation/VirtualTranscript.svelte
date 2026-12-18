@@ -2,52 +2,48 @@
   import { transcriptPaintProfiler } from "../../lib/mount-timing";
   import { startupTranscript } from "../../contexts/workspace/startup-transcript";
   import { untrack, type Snippet } from "svelte";
+  import type { EndFollow } from "./lib/response-scroll";
   import type { Turn } from "./lib/turns";
   import { userBurstAt, type UserBurst } from "./lib/user-burst";
-  import { estimateTurnHeight } from "./lib/transcript-geometry";
   import { TranscriptVirtualizer } from "./lib/transcript-virtualizer.svelte";
 
-  let { tabId, turns, reservedTurn, scrollElement, active, paintReady = true, followingEnd = () => false, element = $bindable(null), virtualizer, children }: {
+  let { tabId, turns, reservedTurn, scrollElement, active, paintReady = true, endFollow = () => undefined, element = $bindable(null), virtualizer, children }: {
     tabId: string;
     turns: Turn[];
     reservedTurn?: { key: string; minHeight: string };
     scrollElement: HTMLElement | null;
     active: boolean;
     paintReady?: boolean;
-    followingEnd?: () => boolean;
+    endFollow?: () => EndFollow | undefined;
     element?: HTMLDivElement | null;
     virtualizer: TranscriptVirtualizer;
     children: Snippet<[Turn, number, UserBurst]>;
   } = $props();
 
   const observeProfilePaint = transcriptPaintProfiler();
-  const hasVisibleRows = $derived(active && paintReady && slots.length > 0);
-  $effect(() => {
-    if (hasVisibleRows) return observeProfilePaint(tabId);
-  });
 
   $effect.pre(() => {
-    const keys = turns.map((turn) => turn.id);
-    const estimates = turns.map(estimateTurnHeight);
-    untrack(() => virtualizer.setKeys(keys, estimates));
+    const current = turns;
+    const layout = virtualizer;
+    untrack(() => layout.setTurns(current));
   });
   $effect(() => {
     const scroll = scrollElement;
     const content = element;
-    if (scroll && content && active) return untrack(() => virtualizer.connect(scroll, content, followingEnd));
+    if (scroll && content && active) return untrack(() => virtualizer.connect(scroll, content, endFollow));
   });
   const slots = $derived.by(() => {
     void virtualizer.revision;
     return virtualizer.geometry.slots(virtualizer.range, virtualizer.pinnedKeys);
   });
+  const hasVisibleRows = $derived(active && paintReady && slots.length > 0);
+  $effect(() => {
+    if (hasVisibleRows) return observeProfilePaint(tabId);
+  });
   const trailingSpace = $derived.by(() => {
     void virtualizer.revision;
     const last = slots.at(-1);
     return virtualizer.geometry.total - (last ? virtualizer.geometry.offsets[last.index + 1] : 0);
-  });
-  const totalHeight = $derived.by(() => {
-    void virtualizer.revision;
-    return virtualizer.geometry.total;
   });
   $effect(() => {
     if (hasVisibleRows) return startupTranscript.observePaint(tabId);
@@ -59,7 +55,7 @@
   });
 </script>
 
-<div bind:this={element} class="relative messages-list cv-list" style="overflow-anchor:none" style:min-height="{totalHeight}px">
+<div bind:this={element} class="relative messages-list cv-list" style="overflow-anchor:none">
   {#each slots as slot (slot.key)}
     <div aria-hidden="true" style:height="{slot.space}px"></div>
     {@const burst = userBurstAt(turns, slot.index)}

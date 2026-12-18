@@ -1,4 +1,4 @@
-import { MODEL_PROFILES, type AgentId, type AgentMetadata, type ModelProfile } from './types'
+import { BUNDLED_MODEL_PROFILES, MODEL_PROFILES, builtInModelFor, type AgentId, type AgentMetadata, type ModelProfile } from './types'
 import { sameHostPath } from './host-path'
 import { worktreeProjectRoot } from './types'
 import { isInstanceProvider, type ClaudeAutoMemory, type InstanceProvider, type ProviderProjectOverride, type ProviderInstance, type ProviderInstancesSnapshot } from './provider-instances'
@@ -16,17 +16,25 @@ export function instanceModelCatalog(
   }
   const order = new Map(instance.modelOrder.map((id, index) => [id, index]))
   const hidden = new Set(instance.hiddenModels)
+  const available = Object.keys(base).filter((id) => !hidden.has(id) && !custom.has(id))
+  const defaultModel = builtInModelFor(instance.provider, modelProfiles, available)
   const models = Object.entries(modelProfiles)
     .filter(([id]) => includeHidden || custom.has(id) || !hidden.has(id))
     .map(([id, profile], index) => ({ id, label: profile.label, index }))
     .sort((a, b) => (order.get(a.id) ?? 10000 + a.index) - (order.get(b.id) ?? 10000 + b.index))
     .map(({ id, label }) => ({ id, label }))
-  return { models, modelProfiles }
+  return { models, modelProfiles, defaultModel }
+}
+
+export function acceptsAudio(agent: Pick<AgentMetadata, 'capabilities' | 'defaultModel' | 'available' | 'needsConnection'> | undefined, modelId: string | null | undefined): boolean {
+  if (!agent || agent.available === false || agent.needsConnection) return false
+  const audio = agent.capabilities?.audioInput
+  return audio === true || (Array.isArray(audio) && audio.includes(modelId || agent.defaultModel))
 }
 
 export function modelProfileForAgent(provider: AgentId, modelId: string | null, metadata?: Pick<AgentMetadata, 'modelProfiles'> | null): ModelProfile | undefined {
   if (!modelId) return undefined
-  return metadata?.modelProfiles?.[modelId] ?? MODEL_PROFILES[provider]?.[modelId]
+  return metadata?.modelProfiles?.[modelId] ?? MODEL_PROFILES[provider]?.[modelId] ?? BUNDLED_MODEL_PROFILES[provider]?.[modelId]
 }
 
 export function offeredModelProfiles(metadata: Pick<AgentMetadata, 'modelsOffered' | 'modelProfiles'> | null | undefined): Record<string, ModelProfile> | undefined {
@@ -105,9 +113,8 @@ export function agentForProject(metadata: AgentMetadata, cwd?: string): AgentMet
       && !instance.hiddenModels.includes(id) && !catalog.models.some((model) => model.id === id)))
   }
   const enabled = project?.enabled[instance.id] ?? instance.enabled
-  const builtin = Object.entries(catalog.modelProfiles).find(([, profile]) => profile.isDefault)?.[0] ?? metadata.defaultModel
   const connected = metadata.needsConnection !== true
-  return { ...metadata, ...catalog, defaultModel: builtin, available: enabled && instance.binaryAvailable && connected && !metadata.runtimeRefusal,
+  return { ...metadata, ...catalog, available: enabled && instance.binaryAvailable && connected && !metadata.runtimeRefusal,
     unavailableReason: !enabled ? `${instance.displayName} is disabled for this project` : !instance.binaryAvailable ? 'Provider binary not found' : metadata.runtimeRefusal ?? (!connected ? NOT_CONNECTED_REASON : undefined) }
 }
 

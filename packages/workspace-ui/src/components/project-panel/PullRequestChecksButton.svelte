@@ -72,11 +72,14 @@
         {/if}
       </div>
       {#if shown.length}
-        <ul class="grid max-h-64 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1 overflow-y-auto">
+        <ul class="grid max-h-64 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 overflow-y-auto">
           {#each shown as check (check.id)}
             {@const CheckIcon = checkItemIcon(check)}
             <li class="col-span-full grid grid-cols-subgrid items-center">
               <span
+                role="img"
+                aria-label={checkResultLabel(check)}
+                title={checkResultLabel(check)}
                 class="inline-flex {isFailing(check)
                   ? 'text-(--solus-status-error)'
                   : check.inFlight
@@ -88,7 +91,6 @@
               <span class="min-w-0 truncate text-(--solus-text-primary)" title={check.description ?? check.name}
                 >{check.name}</span
               >
-              <span class="justify-self-end whitespace-nowrap text-(--solus-text-tertiary)">{checkResultLabel(check)}</span>
               {#if check.detailsUrl}
                 {@const detailsUrl = check.detailsUrl}
                 <button

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, open, realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, relative } from 'node:path'
+import { z } from 'zod'
 import { launchedProcess, type ProcessUser } from '../../cli-env'
 
 export interface MemberReadRequest {
@@ -24,15 +25,28 @@ export interface MemberFolderRequest {
   write: boolean
 }
 
-export type MemberFolder = { kind: 'folder'; path: string } | { kind: 'missing' } | { kind: 'denied' }
+const memberFolderSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('folder'), path: z.string() }),
+  z.object({ kind: z.literal('missing') }),
+  z.object({ kind: z.literal('denied') }),
+])
 
-type ReadAnswer = Exclude<MemberRead, { kind: 'file' }> | { kind: 'file'; path: string; size: number; bytes?: string }
+export type MemberFolder = z.infer<typeof memberFolderSchema>
+
+const readAnswerSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('file'), path: z.string(), size: z.number(), bytes: z.string().optional() }),
+  z.object({ kind: z.literal('missing') }),
+  z.object({ kind: z.literal('not-file') }),
+  z.object({ kind: z.literal('too-large'), size: z.number() }),
+  z.object({ kind: z.literal('outside') }),
+  z.object({ kind: z.literal('denied') }),
+])
 
 const READ_TIMEOUT_MS = 30_000
 
 export async function readMemberFile(user: ProcessUser | null, request: MemberReadRequest): Promise<MemberRead> {
   if (!user) return readHere(request)
-  const answer = await runAsMember<ReadAnswer>(user, READ_SCRIPT, request, request.maxBytes)
+  const answer = await runAsMember(user, READ_SCRIPT, request, request.maxBytes, readAnswerSchema)
   if (answer.kind !== 'file') return answer
   const { bytes, ...file } = answer
   return bytes === undefined ? file : { ...file, bytes: Buffer.from(bytes, 'base64') }
@@ -40,7 +54,7 @@ export async function readMemberFile(user: ProcessUser | null, request: MemberRe
 
 export async function checkMemberFolder(user: ProcessUser | null, request: MemberFolderRequest): Promise<MemberFolder> {
   if (!user) return folderHere(request)
-  return runAsMember<MemberFolder>(user, FOLDER_SCRIPT, request, 0)
+  return runAsMember(user, FOLDER_SCRIPT, request, 0, memberFolderSchema)
 }
 
 function isWithin(root: string, path: string): boolean {
@@ -94,7 +108,7 @@ async function folderHere(request: MemberFolderRequest): Promise<MemberFolder> {
   return { kind: 'folder', path: created ? request.path : existing }
 }
 
-function runAsMember<T>(user: ProcessUser, script: string, input: object, maxBytes: number): Promise<T> {
+function runAsMember<T>(user: ProcessUser, script: string, input: MemberReadRequest | MemberFolderRequest, maxBytes: number, answerSchema: z.ZodType<T>): Promise<T> {
   const run = launchedProcess({ env: { ELECTRON_RUN_AS_NODE: '1' }, user }, process.execPath, ['-e', script])
   return new Promise((resolve, reject) => {
     const child = spawn(run.file, run.args, { env: run.env, stdio: ['pipe', 'pipe', 'pipe'], timeout: READ_TIMEOUT_MS })
@@ -115,7 +129,7 @@ function runAsMember<T>(user: ProcessUser, script: string, input: object, maxByt
         return
       }
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as T)
+        resolve(answerSchema.parse(JSON.parse(Buffer.concat(chunks).toString('utf8'))))
       } catch (error) {
         reject(error instanceof Error ? error : new Error(String(error)))
       }

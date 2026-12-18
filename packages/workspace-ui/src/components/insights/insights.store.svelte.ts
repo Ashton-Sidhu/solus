@@ -39,8 +39,8 @@ import {
   type TimeRange,
 } from './lib/time-range'
 import type { QuestionStep } from './lib/answer-status'
+import { pointsFromQuery, turnPointsSpec } from './lib/turn-points'
 import { toTurnRows, type TurnRow } from './lib/turn-rows'
-import { repoFileLoader } from '../diff/lib/repo-file-loader'
 import { loadDiffFiles } from '../../lib/diff-file-loader'
 import type { FileDiffContentsLoader } from '@pierre/diffs'
 
@@ -151,6 +151,7 @@ export class InsightsStore {
   error = $state<string | null>(null)
   result = $state.raw<MetricsQueryResult | null>(null)
   turnListingSummary = $state.raw<MetricsTurnListingSummary | null>(null)
+  turnRangeSummary = $state.raw<MetricsTurnListingSummary | null>(null)
   turnPage = $state.raw<MetricsTurnPageResult | null>(null)
   turnRowsLoading = $state(false)
   turnPageIndex = $state(0)
@@ -164,6 +165,7 @@ export class InsightsStore {
   insightPull = $state.raw<InsightPullState | null>(null)
   turnSearch = $state('')
   turnSelection = $state.raw<{ from: number; to: number } | null>(null)
+  listedTurnSelection = $state.raw<{ from: number; to: number } | null>(null)
   lastRunMs = $state(0)
   compiledSql = $state('')
   compileAttempts = $state(0)
@@ -306,10 +308,10 @@ export class InsightsStore {
     this.turnSearchTimer = null
   }
 
-  private generatedTurnScope(): { sessionId?: string; taskId?: string } | null {
+  private generatedTurnScope(): Pick<MetricsTurnFilter, 'sessionId' | 'issueId'> | null {
     if (this.generated?.kind === 'explore') return {}
     if (this.generated?.kind === 'session') return { sessionId: this.generated.sessionId }
-    if (this.generated?.kind === 'task') return { taskId: this.generated.taskId }
+    if (this.generated?.kind === 'task') return { issueId: this.generated.taskId }
     return null
   }
 
@@ -353,6 +355,7 @@ export class InsightsStore {
       this.runningTurnAnswer = 0
     }
     this.turnListingSummary = null
+    this.turnRangeSummary = null
     this.turnPage = null
     this.turnRowsLoading = false
     this.turnFilter = null
@@ -500,14 +503,23 @@ export class InsightsStore {
     this.error = cause instanceof Error ? cause.message : String(cause)
   }
 
+  private async readGraphSummary(filter: MetricsTurnFilter): Promise<MetricsTurnListingSummary> {
+    const { api } = this
+    const summary = await api.metricsTurnListingSummary(filter)
+    if (summary.points) return summary
+    return { ...summary, points: pointsFromQuery(await api.metricsQuery(turnPointsSpec(filter)), filter) }
+  }
+
   private async runTurnListing({ quiet = false }: { quiet?: boolean } = {}): Promise<void> {
     const scope = this.generatedTurnScope()
     if (!scope) return
     const answerToken = ++this.turnAnswerToken
     const rowsToken = ++this.turnRowsToken
     const pullRevision = this.insightPullRevision
+    const range = resolveRange(this.range, Date.now())
+    const selection = this.turnSelection
     const filter: MetricsTurnFilter = {
-      timeRange: this.turnSelection ?? resolveRange(this.range, Date.now()),
+      timeRange: selection ?? range,
       status: this.turnStatus ?? undefined,
       search: this.turnSearch || undefined,
       ...scope,
@@ -522,12 +534,18 @@ export class InsightsStore {
     }
     const startedAt = performance.now()
     try {
-      const [summary, page] = await Promise.all([
-        this.api.metricsTurnListingSummary(filter),
+      const graphRead = this.readGraphSummary({ ...filter, timeRange: range })
+      const [summary, page, rangeSummary] = await Promise.all([
+        selection ? this.readGraphSummary(filter) : graphRead,
         this.api.metricsTurnPage(this.turnPageRequest(filter)),
+        graphRead,
       ])
       if (answerToken !== this.turnAnswerToken) return
       this.turnListingSummary = summary
+      this.turnRangeSummary = rangeSummary
+      this.listedTurnSelection = selection
+      this.windowFrom = range.from
+      this.windowTo = range.to
       if (summary.pull !== undefined && pullRevision === this.insightPullRevision) {
         this.insightPull = summary.pull
       }
@@ -823,10 +841,6 @@ export class InsightsStore {
 
   turnChange(traceId: string): TurnChange | null {
     return this.turnChanges.get(traceId) ?? null
-  }
-
-  repoFileLoader(ctx: IpcContext): (repoRoot: string) => Promise<readonly string[] | null> {
-    return repoFileLoader(() => this.api, () => ctx)
   }
 
   turnFileContents(ctx: IpcContext, traceId: string): FileDiffContentsLoader | undefined {

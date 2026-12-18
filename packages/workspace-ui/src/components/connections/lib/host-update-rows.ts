@@ -82,7 +82,7 @@ function versionDetail(row: ProviderRow, status: ProviderUpdateStatus, isCloud: 
   const check = isCloud || action === 'update' || (management && status.check.kind === 'up-to-date')
     || (row.state === 'available' && !management) || !status.installedVersion
     ? null : providerCheckLine(status.check)
-  const signIn = status.installedVersion && row.state === 'available' ? 'Not signed in' : null
+  const signIn = status.installedVersion ? row.signInText : null
   const line = [status.installedVersion ?? row.detail, management, signIn, check].filter(Boolean).join(' · ')
   const below = isCloud ? '' : status.check.kind === 'error' ? status.check.message
     : action && status.update?.phase !== 'failed' ? '' : providerUpdateDetail(status)

@@ -251,9 +251,10 @@ async function rollBack(record: TaskFolderRecord, repositories: readonly string[
   await removeCommand?.().catch((error) => log.warn('task_folder_layout_remove_failed', { root: record.root, error: messageOf(error) }))
   let realRoot: string
   try { realRoot = realpathSync(record.root) } catch { realRoot = record.root }
-  const worktrees = repositories.flatMap((repositoryPath) => listProjectWorktrees(repositoryPath)
+  const listed = await Promise.all(repositories.map(async (repositoryPath) => (await listProjectWorktrees(repositoryPath))
     .filter((entry) => isInsideRoot(realRoot, realpathSync(entry.path)))
-    .map((entry) => ({ repositoryPath, worktreePath: entry.path })))
+    .map((entry) => ({ repositoryPath, worktreePath: entry.path }))))
+  const worktrees = listed.flat()
   for (const worktree of worktrees.sort((a, b) => b.worktreePath.length - a.worktreePath.length)) {
     await runAsync('git', ['worktree', 'remove', '--force', worktree.worktreePath], worktree.repositoryPath)
       .catch((error) => log.warn('task_folder_rollback_worktree_failed', { root: record.root, worktreePath: worktree.worktreePath, error: messageOf(error) }))

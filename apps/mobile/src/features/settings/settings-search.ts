@@ -6,7 +6,7 @@ import { m, type MessageResolver } from "../../i18n/messages";
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 
 const SETTINGS_SEARCH_TERMS = {
-  SettingsAgentProfile: ["skills", "MCP servers", "data connectors", "Atlassian", "model instructions"],
+  SettingsAgentProfile: ["skills", "MCP servers", "data connectors", "Atlassian", "model instructions", "Codex tool approvals", "always allow", "revoke"],
   SettingsSolusAccount: [
     msg("services", { $context: "settings search keyword" }),
     msg("sign in", { $context: "settings search keyword" }),
@@ -35,6 +35,8 @@ const SETTINGS_SEARCH_TERMS = {
   SettingsNotifications: [
     msg("push", { $context: "settings search keyword" }),
     msg("alerts", { $context: "settings search keyword" }),
+    "session completions",
+    "session failures",
     msg("live activity", { $context: "settings search keyword" }),
     msg("agent activity", { $context: "settings search keyword" }),
   ],
@@ -80,6 +82,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg("hardware keyboard", { $context: "settings search keyword" }),
   ],
   SettingsVoice: [
+    msg("Raw audio"),
     msg("microphone", { $context: "settings search keyword" }),
     msg("dictation", { $context: "settings search keyword" }),
     msg("transcription", { $context: "settings search keyword" }),
@@ -120,6 +123,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg("last project", { $context: "settings search keyword" }),
   ],
   SettingsThreads: [
+    msg("default provider", { $context: "settings search keyword" }),
+    msg("default model", { $context: "settings search keyword" }),
+    msg("reasoning effort", { $context: "settings search keyword" }),
+    "claude",
+    "codex",
+    "antigravity",
     msg("new threads", { $context: "settings search keyword" }),
     msg("default workspace", { $context: "settings search keyword" }),
     msg("default permissions", { $context: "settings search keyword" }),
@@ -135,6 +144,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg("thread behavior", { $context: "settings search keyword" }),
   ],
   SettingsFollowUp: [
+    "open at the last user message", "reopen", "scroll", "long replies", "latest prompt",
+    "resize image attachments", "photos", "screenshots", "resolution",
     msg("follow-ups", { $context: "settings search keyword" }),
     msg("queue", { $context: "settings search keyword" }),
     msg("steer", { $context: "settings search keyword" }),
@@ -145,16 +156,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg("archived", { $context: "settings search keyword" }),
     msg("restore", { $context: "settings search keyword" }),
     msg("unarchive", { $context: "settings search keyword" }),
-  ],
-  SettingsProviderAccounts: [
-    msg("provider accounts", { $context: "settings search keyword" }),
-    "codex",
-    "claude",
-    "cursor",
-    "opencode",
-    msg("sign in", { $context: "settings search keyword" }),
-    msg("login", { $context: "settings search keyword" }),
-    msg("auth", { $context: "settings search keyword" }),
   ],
   SettingsUsage: [
     msg("usage", { $context: "settings search keyword" }),

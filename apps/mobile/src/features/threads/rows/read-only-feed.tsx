@@ -109,7 +109,7 @@ export function ReadOnlyFeedRows(props: { readonly scope: FeedRowScope }) {
           threadId: sessionId,
           path: fileRoutePathSegments(file.hostPath),
         }),
-      onOpenSession: (targetSessionId) => openLinkedThread({ environmentId: hostId, threadId: targetSessionId }),
+      onOpenSession: (targetSessionId, targetHost = hostId) => openLinkedThread({ environmentId: targetHost, threadId: targetSessionId }),
       onOpenAutomation: null,
       onForkReply: null,
       onEditQueuedPrompt: null,

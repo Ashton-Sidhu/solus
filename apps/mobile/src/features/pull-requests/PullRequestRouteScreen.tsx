@@ -9,6 +9,7 @@ import { T, useGT, useMessages, Var } from "gt-react-native";
 import { Chip } from "../../components/ui/Chip";
 import { pullRequestTabOffset, scrollToPullRequestFiles } from "./pullRequestTabScroll";
 import { PullRequestGuideContent } from "./guide/PullRequestGuideScreen";
+import { PullRequestArtifactsContent } from "./PullRequestArtifacts";
 import { useReviewGuidesEnabled } from "./guide/useReviewGuide";
 import { filterPullRequestActivity, type ActivityFilter } from "./pullRequestActivityFilter";
 import { PullRequestActivityFilters } from "./PullRequestActivityFilters";
@@ -51,6 +52,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { AppBar, type AppBarMenu } from "../../components/ui/AppBar";
 import { useContentTopInset } from "../../components/ui/useBarInset";
+import { useCopyReferenceTarget } from "../keyboard/copyReferenceTarget";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
@@ -83,13 +85,14 @@ import {
   PullRequestBranchRow,
   PullRequestReviewersRow,
 } from "./PullRequestStatusRows";
+import { PullRequestApproveAction } from "./PullRequestApproveAction";
 import { PullRequestMergeControls } from "./PullRequestMergeControls";
 import { PullRequestStackCard } from "./PullRequestStackCard";
 import { PullRequestOverviewLoading } from "./PullRequestOverviewLoading";
 import { solus } from "../../runtime";
 
 type TabRow = { readonly key: string; readonly content: ReactNode };
-type Tab = "overview" | "activity" | "guide";
+type Tab = "overview" | "activity" | "guide" | "artifacts";
 
 const ACTIVITY_PARTS = ["overview", "comments", "threads"] as const;
 
@@ -152,6 +155,7 @@ function PullRequestIdentity(props: { readonly screen: PullRequestScreen }) {
     <View className="gap-3">
       <View className="flex-row flex-wrap items-center gap-2">
         <PullRequestStatusMenu screen={props.screen} />
+        <PullRequestApproveAction screen={props.screen} />
         <PullRequestDiffStats additions={pr.additions} deletions={pr.deletions} compact />
         {pr.changedFiles !== null ? (
           <Text className="text-2xs text-foreground-muted">
@@ -295,6 +299,7 @@ function PullRequestOverview(props: {
 
 const NO_TAB_ROWS: readonly TabRow[] = [];
 const GUIDE_ROWS: readonly TabRow[] = [{ key: "guide:body", content: null }];
+const ARTIFACTS_ROWS: readonly TabRow[] = [{ key: "artifacts:body", content: null }];
 
 function usePullRequestMenu(
   screen: PullRequestScreen | null,
@@ -413,6 +418,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
   const detailQuery = usePullRequestDetail(target);
   const detail = detailQuery.data;
   const pr = detail?.overview.pullRequest ?? null;
+  useCopyReferenceTarget("pull-request", pr?.url);
   const connected = usePullRequestConnected(params.environmentId);
   const permissions = usePullRequestPermissions(params, detail);
   const action = usePullRequestAction(target, detail, permissions);
@@ -458,6 +464,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
       overview: listRef("overview"),
       guide: listRef("guide"),
       activity: listRef("activity"),
+      artifacts: listRef("artifacts"),
     };
   });
   const selectSection = (next: Tab) => {
@@ -542,6 +549,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
       reads.push(
         solus.pullRequestGuides.guides.refresh(solus.pullRequestGuides.guideKey(target, pr)),
       );
+    reads.push(solus.pullRequestArtifacts.refresh(target));
     filesContent.refresh();
     void Promise.all(reads).finally(() => setRefreshing(false));
   };
@@ -608,6 +616,15 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
         <PullRequestReadStatus pending={activityContent.pending} error={activityContent.error} />
       </View>
     ),
+    artifacts: (
+      <View>
+        <PullRequestArtifactsContent
+          params={params}
+          headSha={pr?.headSha ?? null}
+          visible={section === "artifacts"}
+        />
+      </View>
+    ),
   };
   const hasDetail = detail !== null;
   const overviewRows = useMemo(
@@ -625,6 +642,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
     overview: overviewRows,
     guide: GUIDE_ROWS,
     activity: activityRows,
+    artifacts: ARTIFACTS_ROWS,
   };
   return (
     <PullRequestMarkdownRepository params={params} changeRequest={pr}>
@@ -640,7 +658,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
           menus={verticalControls ? undefined : [pullRequestMenu]}
         />
         <ScreenContent onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}>
-          {(["overview", "guide", "activity"] as const)
+          {(["overview", "guide", "activity", "artifacts"] as const)
             .filter((tab) => tab !== "guide" || guidesEnabled)
             .map((tab) => (
               <View
@@ -763,6 +781,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
                                     ]
                                   : []),
                                 { value: "activity", label: gt("Activity") },
+                                { value: "artifacts", label: gt("Artifacts") },
                               ]}
                               selected={section}
                               onSelect={selectSection}

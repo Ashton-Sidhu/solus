@@ -35,18 +35,22 @@
 {#if list}
   <ul class="-mb-1 flex min-w-0 flex-col [[data-sonner-toast]:has(>[data-button])_&]:mb-1">
     {#each list.rows as row, index (index)}
-      <li class="flex h-7 min-w-0 items-center gap-2">
-        {#if row.tone === "done"}
-          <CheckIcon class="size-3.5 shrink-0 text-(--solus-status-complete)" aria-hidden="true" />
-        {:else if row.tone === "failed"}
-          <XIcon class="size-3.5 shrink-0 text-(--solus-status-error)" aria-hidden="true" />
-        {:else if row.tone === "running"}
-          <span class="flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
-            <span class="size-1.5 rounded-full bg-(--solus-status-running)"></span>
-          </span>
-        {/if}
-        <span class="min-w-0 max-w-[60%] shrink-0 truncate text-popover-foreground" title={row.label}>{row.label}</span>
-        <span class="ml-auto min-w-0 truncate text-muted-foreground tabular-nums" title={row.status}>{row.status}</span>
+      <li class="flex h-7 min-w-0 items-center gap-3">
+        <span class={["min-w-0 max-w-[60%] shrink-0 truncate", row.tone === "done" ? "text-muted-foreground" : "text-popover-foreground"]} title={row.label}>{row.label}</span>
+        <span
+          class={[
+            "ml-auto flex min-w-0 items-center gap-1.5 tabular-nums",
+            row.tone === "done" ? "text-(--solus-status-complete)" : row.tone === "failed" ? "text-(--solus-status-error)" : "text-muted-foreground",
+          ]}
+          title={row.status}
+        >
+          {#if row.tone === "done"}
+            <CheckIcon class="size-3.5 shrink-0" aria-hidden="true" />
+          {:else if row.tone === "failed"}
+            <XIcon class="size-3.5 shrink-0" aria-hidden="true" />
+          {/if}
+          <span class="min-w-0 truncate">{row.status}</span>
+        </span>
         {#if row.action}
           <Button variant="ghost" size="xs" class="-mr-2 shrink-0 text-[length:inherit]" onclick={row.action.onAction}>{row.action.label}</Button>
         {/if}

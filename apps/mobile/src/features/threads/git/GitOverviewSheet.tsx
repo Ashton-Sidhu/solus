@@ -2,8 +2,13 @@ import { Linking } from "react-native";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { FilePreviewLoading } from "../../files/FilePreviewFeedback";
 import type { ConversationController } from "@solus-mobile/features/conversation/conversation-controller";
-import { useSessionController } from "../use-session-controller";
-import { useCheckoutGit, useCheckoutGitTarget } from "./CheckoutGit";
+import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
+import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
+import { selectSessionFolders, selectWorkingDirectory } from "@solus-mobile/features/conversation/meta-answers";
+import { useSessionStore } from "../use-session-controller";
+import { SessionLocationRows } from "./SessionLocationRows";
+import { checkoutGitTarget } from "./checkout-git";
+import { useCheckoutGit } from "./CheckoutGit";
 import { solus } from "../../../runtime";
 import { sessionFolderActions, sessionFolderMark } from "./session-repositories";
 import { ThreadRepositoryRows } from "./ThreadRepositoryRows";
@@ -57,14 +62,14 @@ export function GitOverviewSheet(props: GitOverviewSheetProps) {
   const navigation = useNavigation();
   const { environmentId, threadId } = props.route.params;
   const gt = useGT();
-  const controller = useSessionController(props.route.params);
+  const store = useSessionStore(props.route.params);
   const isBlankLink = environmentId.trim().length === 0 || threadId.trim().length === 0;
   useEffect(() => {
     if (isBlankLink) navigation.goBack();
   }, [isBlankLink, navigation]);
   if (isBlankLink) return null;
-  return controller ? (
-    <GitOverviewSheetContent {...props} controller={controller} />
+  return store ? (
+    <GitOverviewSheetContent {...props} store={store} />
   ) : (
     <EmptyState
       title={gt("Session unavailable")}
@@ -150,8 +155,16 @@ function sheetHeading(
   };
 }
 
-function isolatedWorktreePath(folder: SessionFolder | undefined): string | null {
-  return folder && sessionFolderMark(folder) === "worktree" ? folder.path : null;
+function RepositoryWorktree({ folder }: { folder?: SessionFolder }) {
+  const gt = useGT();
+  if (!folder || sessionFolderMark(folder) !== "worktree") return null;
+  return (
+    <ListSection title={gt("Worktree")}>
+      <Text selectable textRole="footnote" className="p-4 text-foreground-muted">
+        {folder.path}
+      </Text>
+    </ListSection>
+  );
 }
 
 function LinkedFolderNotice(props: { readonly hostId: string; readonly cwd: string }) {
@@ -173,7 +186,7 @@ function LinkedFolderNotice(props: { readonly hostId: string; readonly cwd: stri
 }
 
 function GitOverviewSheetContent(
-  props: GitOverviewSheetProps & { controller: ConversationController },
+  props: GitOverviewSheetProps & { store: ConversationStore },
 ) {
   const gt = useGT();
   const m = useMessages();
@@ -186,7 +199,7 @@ function GitOverviewSheetContent(
     closeInspectorSheet ? closeInspectorSheet(present) : present();
   const environmentId = props.route.params.environmentId;
   const threadId = props.route.params.threadId;
-  const { controller } = props;
+  const { controller } = props.store;
   const openRepository = useCallback(
     (repository: GitRepositoryTarget) => {
       const present = () =>
@@ -202,7 +215,9 @@ function GitOverviewSheetContent(
     },
     [closeInspectorSheet, navigation, environmentId, threadId],
   );
-  const target = useCheckoutGitTarget(controller, props.route.params);
+  const cwd = useConversationMeta(props.store, selectWorkingDirectory);
+  const folders = useConversationMeta(props.store, selectSessionFolders);
+  const target = checkoutGitTarget(cwd, folders, props.route.params);
   const { repository, folder } = target;
   const repositoryParams = gitRepositoryRouteParams(repository);
   const git = useCheckoutGit(controller, target.cwd, target);
@@ -215,9 +230,6 @@ function GitOverviewSheetContent(
         : gt("Loading branches…"));
   const { isDismissed, setLinked } = git.pullRequest;
   const currentStatusSummary = statusSummary(git.status, m, isDismissed);
-  const currentWorktreePath = repository
-    ? isolatedWorktreePath(folder)
-    : controller.checkoutWorktree;
 
   const busy = git.busy,
     canWriteSourceControl = git.canWrite,
@@ -269,6 +281,10 @@ function GitOverviewSheetContent(
       return;
     }
     if (!canWriteSourceControl) return;
+    if (item.kind === "publish") {
+      git.promptPublish(presentRoute);
+      return;
+    }
     if (item.dialogAction === "commit") {
       presentRoute(() =>
         navigation.navigate("GitCommit", {
@@ -338,6 +354,15 @@ function GitOverviewSheetContent(
         <RefreshControl refreshing={isRefreshing} onRefresh={() => void handleRefresh()} />
       }
     >
+      {!repository ? (
+        <SessionLocationRows
+          hostId={controller.hostId}
+          sessionId={threadId}
+          cwd={cwd}
+          worktreePath={controller.checkoutWorktree}
+          isRepository={git.status?.isRepo}
+        />
+      ) : null}
       {git.error ? (
         <EmptyState
           title={gt("Git unavailable")}
@@ -360,6 +385,15 @@ function GitOverviewSheetContent(
               onPress={() => void onPressMenuItem(item)}
             />
           ))}
+          {git.work?.cancel ? (
+            <ListRow
+              icon="xmark"
+              label={git.work.cancel === "requested" ? gt("Canceling push…") : gt("Cancel push")}
+              description={gt("Commits stay on this branch.")}
+              disabled={git.work.cancel === "requested"}
+              onPress={() => void git.cancel()}
+            />
+          ) : null}
           {setLinked && git.status?.pr?.state === "open" ? (
             <ListRow
               icon={isDismissed ? "link" : "xmark"}
@@ -463,13 +497,7 @@ function GitOverviewSheetContent(
           <LinkedFolderNotice hostId={controller.hostId} cwd={controller.run.workingDirectory} />
         </>
       )}
-      {currentWorktreePath ? (
-        <ListSection title={gt("Worktree")}>
-          <Text selectable textRole="footnote" className="p-4 text-foreground-muted">
-            {currentWorktreePath}
-          </Text>
-        </ListSection>
-      ) : null}
+      <RepositoryWorktree folder={folder} />
     </NativeScrollView>
   );
 

@@ -65,15 +65,54 @@ export function formatShellCommand(command: string): string {
   if (source.includes('\n') || /(^|\s)case\s/.test(source)) return source
   const breaks = statementBreaks(source)
   if (!breaks) return source
-  const lines: string[] = []
+  const statements: string[][] = [[]]
   let start = 0
   for (const { at, operator } of breaks) {
     const text = source.slice(start, at).trim()
-    lines.push(operator === ';' ? text : `${text} ${operator}`)
+    statements[statements.length - 1].push(operator === ';' ? text : `${text} ${operator}`)
+    if (operator === ';') statements.push([])
     start = at + operator.length
   }
-  lines.push(source.slice(start).trim())
-  return lines.filter(Boolean).join('\n')
+  statements[statements.length - 1].push(source.slice(start).trim())
+  return indentedStatements(statements)
+}
+
+const CHAIN_LINE_LIMIT = 60
+const BLOCK_HEADS = /^(?:for|while|until|select|if|elif)\b/
+const BLOCK_OPENER = /^(do|then)(?:\s+|$)/
+const BLOCK_MIDDLE = /^(?:elif|else)(?:\s|$)/
+const BLOCK_END = /^(?:done|fi)(?![\w-])/
+
+function indentedStatements(statements: string[][]): string {
+  const lines: string[] = []
+  let depth = 0
+  const write = (text: string) => lines.push('  '.repeat(depth) + text)
+  for (const parts of statements) {
+    let [head, ...chained] = parts
+    const opener = BLOCK_OPENER.exec(head)
+    if (opener && lines.length) {
+      lines[lines.length - 1] += `; ${opener[1]}`
+      depth++
+      head = head.slice(opener[0].length)
+    } else if (BLOCK_END.test(head) || BLOCK_MIDDLE.test(head)) {
+      depth = Math.max(0, depth - 1)
+      if (/^else\s/.test(head)) {
+        write('else')
+        head = head.slice('else'.length).trim()
+        depth++
+      } else if (head === 'else') {
+        write(head)
+        depth++
+        continue
+      }
+    }
+    const chain = [head, ...chained].filter(Boolean)
+    if (!chain.length) continue
+    const joined = chain.join(' ')
+    if (BLOCK_HEADS.test(head) || joined.length <= CHAIN_LINE_LIMIT) write(joined)
+    else chain.forEach(write)
+  }
+  return lines.join('\n')
 }
 
 const DEPTH_STEPS = new Map([['[[', 1], [']]', -1], ['(', 1], [')', -1], ['{', 1], ['}', -1]])

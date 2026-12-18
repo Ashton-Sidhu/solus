@@ -1,3 +1,4 @@
+import { startupServers } from './startup.svelte'
 import { connectionNeedsAttention } from '@solus/contracts/integration-types'
 import { showsFactsOnRow } from '@solus/contracts/integrations/command-server'
 import { CommandProcesses } from '@solus/client-core/command-processes'
@@ -41,7 +42,7 @@ export class IntegrationsStore extends IntegrationSignIns {
   }
 
   get attentionCount(): number {
-    let count = 0
+    let count = startupServers.count
     for (const state of this.states.values()) {
       for (const connection of state.connections.values()) if (connectionNeedsAttention(connection)) count++
     }
@@ -61,13 +62,14 @@ export class IntegrationsStore extends IntegrationSignIns {
         if (hostId !== serverId) return
         if (status === 'ready') void this.load(serverId)
         else {
+          startupServers.forget(serverId)
           const state = this.states.get(serverId)
           if (state) this.states.set(serverId, { ...state, isDisconnected: true, loading: false, revision: state.revision + 1 })
           this.connectionRevisions.set(serverId, (this.connectionRevisions.get(serverId) ?? 0) + 1)
           this.dropHostFlows(serverId)
         }
       })
-      watch = { count: 0, stop: () => { stopChanged(); stopConnection(); stopAuth(); stopStatus() } }
+      watch = { count: 0, stop: () => { startupServers.forget(serverId); stopChanged(); stopConnection(); stopAuth(); stopStatus() } }
       this.watches.set(serverId, watch)
       void this.load(serverId)
     }
@@ -87,6 +89,7 @@ export class IntegrationsStore extends IntegrationSignIns {
   }
 
   async load(serverId: string): Promise<void> {
+    void startupServers.load(serverId)
     const state = this.states.get(serverId) ?? this.emptyState(serverId)
     const revision = state.revision + 1
     this.states.set(serverId, { ...state, loading: true, revision })

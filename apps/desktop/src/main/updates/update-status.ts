@@ -3,7 +3,7 @@ import type { DesktopUpdateRelease, DesktopUpdateState } from '@solus/contracts/
 export type UpdateEvent =
   | { type: 'checking' }
   | { type: 'not-available'; at: number }
-  | { type: 'available'; release: DesktopUpdateRelease }
+  | { type: 'available' | 'manual-available'; release: DesktopUpdateRelease }
   | { type: 'download-started' }
   | { type: 'progress'; percent: number }
   | { type: 'downloaded'; release: DesktopUpdateRelease }
@@ -17,13 +17,17 @@ function releaseOf(state: DesktopUpdateState): DesktopUpdateRelease | null {
 export function reduceUpdateState(state: DesktopUpdateState, event: UpdateEvent): DesktopUpdateState {
   if (state.kind === 'ready' || state.kind === 'manual' || state.kind === 'managed') return state
 
+  const offered = state.kind === 'available' || state.kind === 'manual-available'
+  if (state.kind === 'manual-available' && ['download-started', 'progress', 'downloaded'].includes(event.type)) return state
+
   switch (event.type) {
     case 'checking':
-      return state.kind === 'available' ? state : { kind: 'checking' }
+      return offered ? state : { kind: 'checking' }
     case 'not-available':
       return { kind: 'up-to-date', checkedAt: event.at }
     case 'available':
-      return { kind: 'available', release: event.release }
+    case 'manual-available':
+      return { kind: event.type, release: event.release }
     case 'download-started': {
       const release = releaseOf(state)
       return release ? { kind: 'downloading', release, percent: 0 } : state
@@ -35,7 +39,7 @@ export function reduceUpdateState(state: DesktopUpdateState, event: UpdateEvent)
     case 'downloaded':
       return { kind: 'ready', release: event.release }
     case 'check-error':
-      if (state.kind === 'available') return state
+      if (offered) return state
       return { kind: 'error', message: event.message, release: releaseOf(state) }
     case 'error':
       return { kind: 'error', message: event.message, release: releaseOf(state) }

@@ -25,7 +25,7 @@ import {
   type ProjectMemberFolder,
   type ProjectRoot,
 } from '@solus/contracts/projects'
-import { withProjectBadge, type ProjectColor, type ProjectBadgeIcon } from '@solus/contracts/project-badge'
+import { withProjectBadge, type ProjectBadge, type ProjectColor, type ProjectBadgeIcon } from '@solus/contracts/project-badge'
 import type { HostEventMap, HostEventName } from '@solus/contracts/host-events'
 import { hostPathKey } from '@solus/contracts/host-path'
 import { Listeners } from '../../lib/listeners'
@@ -256,7 +256,7 @@ export class Projects {
     }
   }
 
-  async create(name: string, roots: readonly ProjectRootChoice[]): Promise<Project> {
+  async create(name: string, roots: readonly ProjectRootChoice[], badge?: ProjectBadge): Promise<Project> {
     const projectName = requiredName(name)
     const scannedRoots: ProjectRoot[] = []
     for (const choice of roots) {
@@ -266,7 +266,9 @@ export class Projects {
       scannedRoots.push(root)
     }
     if (!hasEnoughFolders({ roots: scannedRoots })) throw new Error(NEW_PROJECT_NEEDS_FOLDERS)
-    return this.commit({ id: this.deps.uuid(), name: projectName, roots: scannedRoots, updatedAt: this.now(), deletedAt: null })
+    const project: Project = { id: this.deps.uuid(), name: projectName, roots: scannedRoots, updatedAt: this.now(), deletedAt: null }
+    if (badge) project.badge = badge
+    return this.commit(project)
   }
 
   async rename(projectId: string, name: string): Promise<Project> {

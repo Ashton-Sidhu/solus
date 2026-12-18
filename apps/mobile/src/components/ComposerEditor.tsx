@@ -1,8 +1,9 @@
+import { listEdit, startsOnListItem } from "@solus/client-core/composer-list-edit";
 import { HTML_ANCHOR, isComposerCode, restoreComposerLinks } from "@solus/client-core/composer-rich-text";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import * as Dialog from "./ui/Dialog";
 import { T, useGT } from "gt-react-native";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { encodeComposerContextFragment } from "@solus-mobile/lib/shared/composerContextClipboard";
 import { hasThreadLinks } from "@solus-mobile/lib/shared/threadLinks";
 import { collectComposerContextReferences } from "@solus-mobile/features/composer/context-references";
@@ -16,7 +17,8 @@ import { ComposerEditor as NativeComposerEditor } from "../native/T3ComposerEdit
 import type { ComposerEditorProps as NativeComposerEditorProps } from "../native/T3ComposerEditor";
 import {
   appendComposerDraftAttachments,
-  createComposerDraftContextHistory,
+  composerEditHistory,
+  readComposerDraftCaret,
   getComposerDraftAfterSelection,
   getComposerDraftSnapshot,
   insertComposerDraftContext,
@@ -36,6 +38,8 @@ import { enrichedModelDetails, enrichedModelReference } from "../lib/enrichedLin
 import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
 import { composerEnterBehaviorPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { solus } from "../runtime";
+import { takePastedKeys } from "@solus-mobile/features/composer/pasted-keys";
+import type { PastedSecretLine } from "@solus/contracts/pasted-secrets";
 import { useOpenThreadLink } from "../features/threads/useOpenThreadLink";
 import { ComposerContextSheet } from "./ComposerContextSheet";
 import { AppText as Text } from "./ui/AppText";
@@ -53,6 +57,7 @@ export type ComposerEditorProps = NativeComposerEditorProps & {
   readonly environmentId?: string;
   readonly onOpenMention?: (path: string) => void;
   readonly onOpenAttachment?: (attachment: ComposerDocumentAttachment) => void;
+  readonly onPastedKeys?: (secrets: PastedSecretLine[]) => void;
   readonly chipsInert?: boolean;
   readonly onInertChipPress?: () => void;
 };
@@ -73,6 +78,7 @@ export function ComposerEditor({
   onOpenAttachment,
   chipsInert,
   onInertChipPress,
+  onPastedKeys,
   ...props
 }: ComposerEditorProps) {
   const gt = useGT();
@@ -83,17 +89,32 @@ export function ComposerEditor({
   const preferredEnterBehavior = useDevicePreference(solus.devicePreferences, composerEnterBehaviorPreference);
   const account = useSyncExternalStore(solus.account.changes.subscribe, solus.sessionCache.scope);
   const resetGeneration = readResetGeneration();
-  const contextHistory = useMemo(createComposerDraftContextHistory, [
-    account, draftKey, environmentId, resetGeneration,
-  ]);
-  useEffect(() => () => contextHistory.dispose(), [contextHistory]);
-  const changeText = (text: string) => {
+  const changeText = (text: string, command?: "undo" | "redo" | "indent" | "outdent") => {
     if (!draftKey) {
       props.onChangeText(text);
       return;
     }
+    if (readResetGeneration() !== resetGeneration || solus.sessionCache.scope() !== account) return;
     const snapshot = getComposerDraftSnapshot(draftKey);
-    const restored = contextHistory.restore(text, snapshot);
+    const { edits, context } = composerEditHistory(draftKey, environmentId);
+    const before = { text: snapshot.text, ...readComposerDraftCaret(draftKey) };
+    if (command) {
+      const next = command === "undo" || command === "redo"
+        ? edits.move(before, command)
+        : listEdit(before.text, before.start, before.end, command === "outdent");
+      if (!next) return;
+      text = next.text;
+      if (command === "indent" || command === "outdent") edits.record(before, text, true);
+      rememberComposerDraftSelection(draftKey, text, { start: next.start, end: next.end });
+    } else {
+      const taken = onPastedKeys ? takePastedKeys(snapshot.text, text) : null;
+      if (taken) {
+        text = taken.text;
+        onPastedKeys?.(taken.secrets);
+      }
+      edits.record(before, text);
+    }
+    const restored = context.restore(text, snapshot);
     props.onChangeText(text);
     if (restored.context !== snapshot.context) {
       setComposerDraftContext(draftKey, restored.context);
@@ -146,7 +167,7 @@ export function ComposerEditor({
         (source, id) =>
           source === environmentId && solus.sessionCache.scope() === account &&
           readResetGeneration() === resetGeneration
-            ? contextHistory.findAttachment(source, id)
+            ? composerEditHistory(draftKey, environmentId).context.findAttachment(source, id)
             : undefined,
       );
       if (signal.aborted) return;
@@ -273,7 +294,11 @@ export function ComposerEditor({
   return (
     <>
       <NativeComposerEditor
-        key={hidden ? "hidden" : "visible"}
+        key={JSON.stringify([account, environmentId, draftKey, resetGeneration, hidden])}
+        editMode={draftKey && !props.readOnly && !importing && props.editable !== false
+          ? props.selection && startsOnListItem(props.value, props.selection.start) ? "list" : "history"
+          : ""}
+        onEditCommand={(command) => changeText(props.value, command)}
         {...props}
         enterBehavior={props.enterBehavior ?? preferredEnterBehavior}
         onChangeText={changeText}

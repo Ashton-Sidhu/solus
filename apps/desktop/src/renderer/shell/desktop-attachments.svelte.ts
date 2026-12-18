@@ -1,3 +1,4 @@
+import { mimeTypeFor } from "@solus/contracts/media-types";
 import { hosts } from "@solus/workspace-ui/contexts";
 
 import { toasts } from "@solus/workspace-ui/lib/toasts";
@@ -93,27 +94,7 @@ export function createDesktopAttachments(
         await insertPaths();
         return;
       }
-      if (dropped) {
-        await attachDropped(dropped);
-        return;
-      }
-      if (hostPolicy.isClientMachine(serverId) || !serverConnections.localHostApi()) {
-        const files = await targetApi.attachFiles(ctx);
-        if (files?.length) prompt.attachments.push(...files);
-        return;
-      }
-      const localFiles = await serverConnections.localHostApi()?.attachFiles(ctx);
-      for (const file of localFiles ?? []) {
-        try {
-          const uploaded = await uploadLocalAttachments(
-            targetApi, ctx, serverId, [file],
-            (path, mime) => localApi.readAttachmentBytes(path, mime), readLocalVideo,
-          );
-          prompt.attachments.push(...uploaded);
-        } catch (error) {
-          toasts.error(error instanceof Error ? error.message : "Couldn't attach file");
-        }
-      }
+      await attachSelected(dropped ?? await pickFiles());
     } catch (error) {
       toasts.error(
         error instanceof Error ? error.message : "Couldn't attach files",
@@ -135,11 +116,12 @@ export function createDesktopAttachments(
       if (references.length !== files.length) toasts.info(message);
     }
 
-    async function attachDropped(files: File[]) {
+    async function attachSelected(files: File[]) {
       for (const file of files) {
         try {
-          const path = hostPolicy.isClientMachine(serverId) ? localApi.getPathForFile(file) : "";
-          const attachments = path
+          const path = desktopHandlersAvailable && hostPolicy.isClientMachine(serverId) ? localApi.getPathForFile(file) : "";
+          const mime = file.type || mimeTypeFor(file.name);
+          const attachments = path && mime !== "image/png" && mime !== "image/jpeg"
             ? await targetApi.attachFilePaths([path], ctx)
             : await uploadFileObjects(targetApi, ctx, serverId, [file]);
           if (attachments) prompt.attachments.push(...attachments);

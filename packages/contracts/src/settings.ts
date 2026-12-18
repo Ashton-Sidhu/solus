@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from './reasoning-effort'
 import { prSavedViewsSchema } from './pr-views'
 
 
@@ -105,8 +106,7 @@ export function isFontPreset(key: FontPreferenceKey, value: string): boolean {
   return FONT_PRESETS[key].some((preset) => preset === value)
 }
 
-const REASONING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'] as const satisfies readonly ReasoningEffort[]
-export const reasoningEffortSchema = z.enum(REASONING_EFFORTS)
+export { reasoningEffortSchema }
 export const permissionModeSchema = z.enum(PERMISSION_MODES)
 export const MAX_INSTRUCTIONS = 20_000
 const MAX_MODEL_ID = 200
@@ -188,6 +188,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
   artifactChipSize: z.enum(ARTIFACT_CHIP_SIZES).describe('The size of the chips under a reply that list the items the turn linked.'),
   showDiffSummaryAfterTurn: z.boolean(),
   keepDiffSummaryOnEarlierTurns: z.boolean(),
+  openAtLastMessage: z.boolean().describe('Open a long reply at the latest user message when there is no saved reading position.'),
   hideServerBackgroundWork: z.boolean().describe('Leave out the background row under a finished turn when the only work still running is servers that the agent started. The Running servers list shows them and can stop them.'),
   collapseComposerWhenIdle: z.boolean(),
   fontFamily: fontPresetSchema('fontFamily'),
@@ -206,7 +207,8 @@ export const PERSONAL_SETTING_SCHEMAS = {
   sidebarCompletedRetentionDays: z.number().int().min(1).max(365),
   sidebarMotionMs: z.number().int().min(0).max(MAX_SIDEBAR_MOTION_MS),
   sidebarView: z.enum(SIDEBAR_VIEWS).describe('How the session sidebar on desktop and web groups sessions. status: by status, with a Working section. project: one folder per project.'),
-  projectPanelHiddenItems: z.array(z.string().min(1).max(MAX_PROJECT_PANEL_ITEM_ID)).max(MAX_PROJECT_PANEL_HIDDEN_ITEMS).describe('The rows and sections that the project panel on desktop and web does not show, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage is hidden by default.'),
+  projectPanelCheckoutFirst: z.boolean().describe('Show the checkout before the host in session details on desktop, web, and mobile.'),
+  projectPanelHiddenItems: z.array(z.string().min(1).max(MAX_PROJECT_PANEL_ITEM_ID)).max(MAX_PROJECT_PANEL_HIDDEN_ITEMS).describe('Hidden project panel items, including the session details on mobile, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage and the Git action rows (git.commit, git.pullRequestAction, git.discard) are hidden by default.'),
   sidebarPlaces: z.object({
     order: z.array(z.string().min(1).max(MAX_SIDEBAR_PLACE_ID)).max(MAX_SIDEBAR_PLACES),
     hidden: z.array(z.string().min(1).max(MAX_SIDEBAR_PLACE_ID)).max(MAX_SIDEBAR_PLACES),
@@ -223,7 +225,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
     host: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
     appId: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
   }).strict()).max(MAX_SIDEBAR_APPS).describe('The apps pinned in the places column of the sidebar on desktop and web, below the Solus places, in order. host: the installation id of the host that runs the app.'),
-  pinnedProjectIds: z.array(z.string().min(1).max(200)).max(PINNED_PROJECTS_MAX).describe('The projects in the project picker of the person, in order: shared project ids and the ids of the other projects (docs/plans/projects.md decision 8).'),
+  pinnedProjectIds: z.array(z.string().min(1).max(200)).max(PINNED_PROJECTS_MAX).describe('The projects in the project picker of the person, in order: shared project ids and the ids of the other projects.'),
   issueSources: z.array(issueSourceSchema).max(MAX_ISSUE_SOURCES).describe('Where the person reads issues from: GitHub repositories, GitHub Projects, Jira projects, Jira boards and Linear teams. Tasks belong to no Solus project (docs/tasks.md).'),
   prSavedViews: prSavedViewsSchema.describe('Named personal PR filters, synced across clients.'),
   issueSavedViews: issueSavedViewsSchema.describe('Named personal issue filters, synced across clients.'),
@@ -321,6 +323,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   artifactChipSize: 'medium',
   showDiffSummaryAfterTurn: false,
   keepDiffSummaryOnEarlierTurns: true,
+  openAtLastMessage: false,
   hideServerBackgroundWork: false,
   collapseComposerWhenIdle: true,
   fontFamily: 'system',
@@ -339,7 +342,8 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   sidebarCompletedRetentionDays: DEFAULT_SIDEBAR_COMPLETED_RETENTION_DAYS,
   sidebarMotionMs: DEFAULT_SIDEBAR_MOTION_MS,
   sidebarView: 'status',
-  projectPanelHiddenItems: ['environment.usage'],
+  projectPanelCheckoutFirst: false,
+  projectPanelHiddenItems: ['environment.usage', 'git.commit', 'git.pullRequestAction', 'git.discard'],
   sidebarPlaces: { order: [], hidden: [] },
   sidebarRowLayout: {},
   sidebarRowActions: {},
@@ -513,6 +517,7 @@ export const CLIENT_DEVICE_LAYOUT_KEYS = [
 
 export interface DeviceSettings {
   voiceModeEnabled: boolean
+  rawAudio: boolean
   autoSendVoiceTranscripts: boolean
   vadSilenceMs: number
   defaultEditor: EditorId | null
@@ -536,6 +541,7 @@ const fontOverrideSchema = z.string().trim().min(1).max(FONT_FAMILY_PREFERENCE_M
 
 export const deviceSettingsSchema = z.object({
   voiceModeEnabled: z.boolean().catch(false),
+  rawAudio: z.boolean().catch(false),
   autoSendVoiceTranscripts: z.boolean().catch(false),
   vadSilenceMs: z.number().transform((value) => Math.max(1000, Math.min(8000, value))).catch(1500),
   defaultEditor: z.enum(EDITOR_IDS).nullable().catch(null),
@@ -550,6 +556,7 @@ export const deviceSettingsSchema = z.object({
 
 export const DEFAULT_DEVICE_SETTINGS: DeviceSettings = {
   voiceModeEnabled: false,
+  rawAudio: false,
   autoSendVoiceTranscripts: false,
   vadSilenceMs: 1500,
   defaultEditor: 'vim',

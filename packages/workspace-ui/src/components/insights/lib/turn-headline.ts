@@ -65,17 +65,17 @@ function mostRun(targets: CheckTarget[]): CheckTarget | null {
   return targets.reduce<CheckTarget | null>((best, target) => (best && best.runs.length >= target.runs.length ? best : target), null)
 }
 
+function runReading(target: CheckTarget | null, labelWithRun: string, label: string): Omit<CheckReading, 'state'> {
+  const runs = target?.runs.length ?? 0
+  return { label: runs > 1 ? labelWithRun : label, run: runs > 1 ? runs : null, spanId: target?.last.spanId ?? null, note: target?.command }
+}
+
 function checkReading(verification: TurnVerification): CheckReading | null {
   const { verdict } = verification
-  if (verdict.kind === 'failing') {
-    const target = mostRun(verdict.targets)
-    const runs = target?.runs.length ?? 0
-    return { state: 'failed', label: runs > 1 ? 'Failed on run' : 'A check failed', run: runs > 1 ? runs : null, spanId: target?.last.spanId ?? null, note: target?.command }
-  }
+  if (verdict.kind === 'failing') return { state: 'failed', ...runReading(mostRun(verdict.targets), 'Failed on run', 'A check failed') }
   if (verdict.kind === 'verified') {
-    const target = mostRun(verification.targets.filter((candidate) => candidate.last.result === 'passed'))
-    const runs = target?.runs.length ?? 0
-    return { state: 'passed', label: runs > 1 ? 'Passed on run' : 'Checks passed', run: runs > 1 ? runs : null, spanId: target?.last.spanId ?? null, note: target?.command }
+    const passed = verification.targets.filter((candidate) => candidate.last.result === 'passed')
+    return { state: 'passed', ...runReading(mostRun(passed), 'Passed on run', 'Checks passed') }
   }
   if (verdict.kind === 'stale') {
     const target = mostRun(verification.targets)

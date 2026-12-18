@@ -3,10 +3,10 @@
   import type { VoicePartial } from "@solus/contracts/voice-stream";
   import {
     Compartment,
-    EditorState,
     Prec,
     type Extension,
   } from "@codemirror/state";
+  import { draftState, saveDraftHistory } from "./lib/draft-history";
   import { history } from "@codemirror/commands";
   import {
     HighlightStyle,
@@ -42,7 +42,7 @@
     markdownComposerKeymap,
   } from "./lib/markdown-keymap";
   import { ghostCompletion, showGhost } from "./lib/ghost-completion";
-  import { voicePreview, showVoicePreview } from "./lib/voice-preview";
+  import { setVoicePreview, showVoicePreview, voiceInsertionVisible, voicePreview } from "./lib/voice-preview";
   import { needsInputSettle } from "./lib/input-settle";
   import { runtime } from "../../../contexts/app/runtime.svelte";
   import {
@@ -56,6 +56,7 @@
 
   interface Props extends ReferenceDecorationCallbacks {
     value: string;
+    historyKey?: string;
     onValueChange: (value: string) => void;
     onInput?: () => void;
     onEmptyChange?: (empty: boolean) => void;
@@ -84,6 +85,7 @@
 
   let {
     value,
+    historyKey,
     onValueChange,
     onInput,
     onEmptyChange,
@@ -125,6 +127,7 @@
   let wrapper: HTMLDivElement | null = $state(null);
   let editorHost: HTMLDivElement | null = $state(null);
   let view: EditorView | null = $state.raw(null);
+  let loadedKey: string | undefined;
   let lastLocalValue: string | null = null;
   let isApplyingValue = false;
   let isFocused = $state(false);
@@ -188,7 +191,7 @@
       padding: "var(--plain-editor-padding, 0.9375rem 0 0.9375rem 0.25rem)",
       paddingRight: untrack(() => (mic && micPlacement === "inside"))
         ? "4.25rem"
-        : undefined,
+        : null,
       wordBreak: "break-word",
       whiteSpace: "pre-wrap",
     },
@@ -223,12 +226,14 @@
     };
   }
 
-  function insertSessionsAt(
-    position: number,
-    sessions: readonly SessionReference[],
-  ): boolean {
-    if (!view) return false;
-    const insertion = sessionDropInsertion(view.state.doc.toString(), position, sessions);
+  function dropSessions(event: DragEvent): boolean {
+    isSessionDropTarget = false;
+    if (event.defaultPrevented || !view || !acceptsSessionDrops) return false;
+    const insertion = sessionDropInsertion(
+      view.state.doc.toString(),
+      view.state.selection.main.head,
+      readSessionDrag(event.dataTransfer),
+    );
     if (!insertion) return false;
     view.dispatch({
       changes: { from: insertion.from, insert: insertion.insert },
@@ -236,13 +241,6 @@
       scrollIntoView: true,
     });
     view.focus();
-    return true;
-  }
-
-  function dropSessions(event: DragEvent): boolean {
-    isSessionDropTarget = false;
-    if (event.defaultPrevented) return false;
-    if (!insertSessionReferences(readSessionDrag(event.dataTransfer))) return false;
     event.preventDefault();
     return true;
   }
@@ -352,17 +350,15 @@
     if (!host) return;
     return untrack(() => {
       const initialValue = value;
+      loadedKey = historyKey;
       const editorView = new EditorView({
         parent: host,
-        state: EditorState.create({
-          doc: initialValue,
-          selection: { anchor: initialValue.length },
-          extensions: editorExtensions(),
-        }),
+        state: draftState(loadedKey, initialValue, editorExtensions()),
       });
       view = editorView;
       onEmptyChange?.(initialValue.length === 0);
       return () => {
+        saveDraftHistory(loadedKey, editorView.state);
         editorView.destroy();
         if (view === editorView) view = null;
       };
@@ -372,12 +368,23 @@
   $effect(() => {
     const externalValue = value;
     if (!view) return;
+    if (loadedKey !== historyKey) {
+      saveDraftHistory(loadedKey, view.state);
+      loadedKey = historyKey;
+      lastLocalValue = null;
+      view.setState(draftState(loadedKey, externalValue, untrack(editorExtensions)));
+      untrack(() => onEmptyChange?.(externalValue.length === 0));
+      return;
+    }
     if (externalValue === lastLocalValue) {
       lastLocalValue = null;
       return;
     }
     const currentValue = view.state.doc.toString();
-    if (currentValue !== externalValue) {
+    if (currentValue !== externalValue && loadedKey) {
+      view.setState(draftState(undefined, externalValue, untrack(editorExtensions)));
+      untrack(() => onEmptyChange?.(externalValue.length === 0));
+    } else if (currentValue !== externalValue) {
       isApplyingValue = true;
       try {
         view.dispatch({
@@ -495,7 +502,9 @@
     lastLocalValue = null;
     isApplyingValue = true;
     try {
-      if (current === text) {
+      if (loadedKey && (current !== text || !text)) {
+        view.setState(draftState(undefined, text, editorExtensions()));
+      } else if (current === text) {
         view.dispatch({
           selection: { anchor: text.length },
           scrollIntoView: autoFocus,
@@ -531,22 +540,21 @@
     view.focus();
   }
 
-  export function insertTranscript(transcript: string): void {
-    if (!view) return;
+  export function insertTranscript(transcript: string, expectedText?: string): boolean {
+    if (!view) return false;
     const documentText = view.state.doc.toString();
-    const selection = view.state.selection.main;
-    const insertion = dictationInsertion(
-      transcript,
-      documentText.slice(0, selection.from),
-      documentText.slice(selection.to),
-    );
-    if (!insertion) return;
+    if (expectedText !== undefined && documentText !== expectedText) return false;
+    const { from, to } = view.state.selection.main;
+    const insertion = dictationInsertion(transcript, documentText.slice(0, from), documentText.slice(to));
+    if (!insertion) return false;
     view.dispatch({
-      changes: { from: selection.from, to: selection.to, insert: insertion },
-      selection: { anchor: selection.from + insertion.length },
-      scrollIntoView: true,
+      changes: { from, to, insert: insertion },
+      selection: { anchor: from + insertion.length },
+      effects: setVoicePreview.of(null),
+      scrollIntoView: voiceInsertionVisible(view),
     });
-    view.focus();
+    if (expectedText === undefined) view.focus();
+    return true;
   }
 
   export function removeFirstText(text: string) {
@@ -562,6 +570,10 @@
 
   export function setGhostCompletion(text: string) {
     if (view) showGhost(view, text);
+  }
+
+  export function isCaretOnFirstLine(): boolean {
+    return !!view && view.state.selection.main.head <= view.state.doc.line(1).to;
   }
 
   export function isCaretAtLineEnd(): boolean {
@@ -590,6 +602,15 @@
     );
   }
 
+  export function captureInsertion() {
+    if (!view || !view.state.selection.main.empty) return null;
+    const { doc, selection } = view.state;
+    return {
+      length: doc.length,
+      isCurrent: () => !!view?.hasFocus && view.state.doc === doc && view.state.selection.eq(selection),
+    };
+  }
+
   export function replaceTrigger(
     pattern: RegExp,
     replacement: string,
@@ -606,13 +627,6 @@
     pattern: RegExp,
   ): boolean {
     return view ? insertReferenceAtCursor(view, token, pattern) : false;
-  }
-
-  export function insertSessionReferences(
-    sessions: readonly SessionReference[],
-  ): boolean {
-    if (!view || !acceptsSessionDrops) return false;
-    return insertSessionsAt(view.state.selection.main.head, sessions);
   }
 
   export function unwrapFileReferenceBeforeCursor(): boolean {

@@ -66,6 +66,7 @@ export interface KnownHost {
   identityKey?: string
   uplink?: KnownHostUplink
   local?: boolean
+  isAttachedLocalServer?: boolean
   guest?: GuestCredential
   fallbackRoutes?: HostRoute[]
 }

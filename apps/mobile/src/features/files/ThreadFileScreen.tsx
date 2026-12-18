@@ -1,3 +1,6 @@
+import { appendSourceQuote } from "@solus/client-core/source-excerpt";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import { getComposerDraftSnapshot, rememberComposerDraftSelection, setComposerDraftText } from "../threads/composer-drafts";
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
 import { fileSizeLabel } from "@solus-mobile/features/files/lib/file-tree";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
@@ -32,6 +35,7 @@ import { useSearchFolders } from "../threads/use-session-controller";
 import { useMediaActions } from "../media/useMediaActions";
 import { Inspector, useWorkspacePaneState } from "../layout/AdaptiveWorkspaceLayout";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { useCopyReferenceTarget } from "../keyboard/copyReferenceTarget";
 import { FileContent, type FileViewMode } from "./FileContent";
 import { FileHeader } from "./FileHeader";
 import { FilesBrowserHeader, FilesToolbarBottomFade } from "./FilesBrowserHeader";
@@ -99,6 +103,13 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   );
   const metadataPending = fileQuery.isPending && !fileQuery.data && !fileQuery.error;
   const directoryPath = fileQuery.data?.kind === "directory" ? targetPath : null;
+  useCopyReferenceTarget(
+    directoryPath === null ? "file" : "folder",
+    directoryPath ??
+      (relativePath === null
+        ? null
+        : formatFilePathForClipboard(relativePath, resolvePathLinkTarget(relativePath, cwd ?? ""))),
+  );
   const fileData = fileQuery.data?.kind === "text" ? fileQuery.data : null;
   const [previewRevision, setPreviewRevision] = useState(0);
   const fullText = useFullFileText({
@@ -139,7 +150,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     readonly mode: FileViewMode;
   } | null>(null);
   const [textSelectionPath, setTextSelectionPath] = useState<string | null>(null);
-  const previewKey = JSON.stringify([environmentId, cwd, relativePath, previewRevision]);
+  const previewKey = JSON.stringify([environmentId, threadId, cwd, relativePath, previewRevision]);
   const [fullScreenPreview, setFullScreenPreview] = useState<FilePreviewSource | null>(null);
   const isVideoFile = relativePath !== null && isVideoPreviewFile(relativePath);
   const isAudioFile = relativePath !== null && !isVideoFile && isAudioPreviewFile(relativePath);
@@ -214,7 +225,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     Platform.OS === "ios" && resolvedActiveMode === "source" && fileContents !== null;
   const selectingText = canSelectText && textSelectionPath === relativePath;
 
-  const handleSelectFile = (path: string) => {
+  const handleSelectFile = (path: string, inNewScreen = false) => {
     const targetPath =
       directoryPath === null ? path : resolveWorkspaceFilePath(directoryPath, path);
     const segments = fileRoutePathSegments(
@@ -238,7 +249,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       projectName,
       path: segments,
     };
-    if (directoryPath !== null) navigation.dispatch(StackActions.push("ThreadFile", destination));
+    if (directoryPath !== null || inNewScreen) navigation.dispatch(StackActions.push("ThreadFile", destination));
     else navigation.navigate("ThreadFile", destination);
   };
   const renderInspector = () =>
@@ -253,6 +264,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           if (directoryPath !== null) directoryTree.tree?.select(path);
           handleSelectFile(path);
         }}
+        onOpenFileInNewScreen={(path) => handleSelectFile(path, true)}
       />
     ) : undefined;
   const inspector = fileInspector.supported ? (
@@ -553,6 +565,17 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             truncated={fullText === null && (fileData?.truncated ?? false)}
             paged={!!page}
             selectable={selectingText}
+            onQuote={threadId && fileData && fileContents !== null && !page && (fullText !== null || !fileData.truncated)
+              ? (range) => {
+                  const key = scopedThreadKey(environmentId, threadId);
+                  const draft = getComposerDraftSnapshot(key);
+                  const text = appendSourceQuote(draft.text, fileData.path, fileContents, range);
+                  if (text === draft.text) return;
+                  setComposerDraftText(key, text);
+                  rememberComposerDraftSelection(key, text, { start: text.length, end: text.length });
+                  handleReturnToThread();
+                }
+              : undefined}
             onRefresh={refreshFile}
           />
         )}

@@ -29,6 +29,14 @@ export function minimumPeriod(domain: TimeSelection): number {
   return (domain.to - domain.from) * MIN_PERIOD_SHARE
 }
 
+export function widenedPeriod(period: TimeSelection, shortestMs: number, domain: TimeSelection): TimeSelection {
+  const length = Math.min(shortestMs, domain.to - domain.from)
+  if (period.to - period.from >= length) return period
+  const middle = (period.from + period.to) / 2
+  const from = Math.min(Math.max(middle - length / 2, domain.from), domain.to - length)
+  return { from, to: from + length }
+}
+
 export function moveEdge(period: TimeSelection, edge: PeriodEdge, at: number, domain: TimeSelection): TimeSelection {
   const minimum = minimumPeriod(domain)
   return edge === 'from'

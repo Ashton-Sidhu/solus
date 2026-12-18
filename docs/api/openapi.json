@@ -778,6 +778,15 @@
             }
           },
           {
+            "name": "includeChildren",
+            "in": "query",
+            "required": false,
+            "description": "Include child sessions in the list. A parentSessionId filter still selects only its direct children.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "parentSessionId",
             "in": "query",
             "required": false,
@@ -801,6 +810,16 @@
             },
             "style": "form",
             "explode": false
+          },
+          {
+            "name": "settledAfter",
+            "in": "query",
+            "required": false,
+            "description": "With `scope=list`: leave out the sessions that the caller completed before this time. Snoozed, pinned, and shared sessions stay.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
           },
           {
             "$ref": "#/components/parameters/IfNoneMatch"
@@ -1145,6 +1164,78 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/sessions/list-actions": {
+      "post": {
+        "operationId": "changeSessionList",
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Apply a list action to selected sessions",
+        "description": "Requires sessions:read and sessions:write. Select 1 to 100 sessions. Complete includes descendants, up to 1,000 sessions per request. If a result lists remote children, complete them on their hosts and retry that session with completedRemoteIds. Other actions affect only selected sessions.",
+        "x-required-scope": "sessions:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SolusOrganization"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionListAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionListResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
@@ -5706,6 +5797,7 @@
                   "xhigh",
                   "max",
                   "ultra",
+                  "persistent",
                   "ultracode"
                 ]
               },
@@ -5948,6 +6040,64 @@
           }
         ]
       },
+      "SessionCompletion": {
+        "type": "object",
+        "properties": {
+          "completed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "view": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              },
+              "required": [
+                "sessionId",
+                "view"
+              ]
+            }
+          },
+          "remote": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "runnerHostId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "organizationId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "publication": {
+                  "type": "string",
+                  "enum": [
+                    "local",
+                    "published"
+                  ]
+                }
+              },
+              "required": [
+                "sessionId",
+                "runnerHostId",
+                "organizationId",
+                "publication"
+              ]
+            }
+          }
+        },
+        "required": [
+          "completed",
+          "remote"
+        ],
+        "description": "The completed sessions, or the children to complete on other hosts before trying again."
+      },
       "SessionExecution": {
         "type": "object",
         "properties": {
@@ -6053,7 +6203,8 @@
             "enum": [
               "question",
               "permission",
-              "plan"
+              "plan",
+              "action"
             ]
           }
         },
@@ -6256,6 +6407,102 @@
           "items",
           "nextCursor"
         ]
+      },
+      "SessionListAction": {
+        "type": "object",
+        "properties": {
+          "sessionIds": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "reopen",
+              "archive",
+              "restore",
+              "snooze",
+              "orderActive",
+              "orderPinned"
+            ]
+          },
+          "completedRemoteIds": {
+            "description": "For complete, the child sessions already completed on other hosts.",
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "orderKeys": {
+            "description": "For ordering, one key per session in the same order as sessionIds.",
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "snoozedUntil": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snoozeNote": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "sessionIds",
+          "action"
+        ],
+        "additionalProperties": false,
+        "description": "Apply one action to selected sessions. For snooze, send a time or null to wake the sessions."
+      },
+      "SessionListResult": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "completion": {
+                  "$ref": "#/components/schemas/SessionCompletion"
+                },
+                "view": {
+                  "$ref": "#/components/schemas/SessionView"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/SessionState"
+                }
+              },
+              "required": [
+                "sessionId"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "description": "The result for each accessible session. Completion includes the children of each selected session."
       },
       "SessionPage": {
         "type": "object",
@@ -6466,6 +6713,8 @@
                   "title",
                   "branch",
                   "pullRequest",
+                  "issue",
+                  "linkedPullRequest",
                   "messages"
                 ]
               },
@@ -6753,6 +7002,41 @@
           "viewedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "readState": {
+            "type": "object",
+            "properties": {
+              "unread": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "finished",
+                      "failed",
+                      "marked"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "turnId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "unread",
+              "turnId",
+              "revision"
+            ]
           }
         },
         "required": [

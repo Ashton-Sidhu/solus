@@ -7,6 +7,7 @@ import { formatExchangeTag, formatSessionReport } from '@solus/contracts/session
 import { attributionSchema } from '@solus/contracts/user'
 import type { AgentConversationUpdate, ContextCompaction, NormalizedEvent } from '@solus/contracts/types'
 import { createLogger } from '../../logger'
+import { OPENING_TURN_LIMIT, OpeningHistory } from './opening-history'
 import { historyFileRevision, ProviderHistoryPages } from './history-page-cache'
 import {
   buildJsonlAnchor,
@@ -22,6 +23,7 @@ const MAX_CURSOR_UPDATE_BYTES = 8 * 1024
 
 const toolStatusSchema = z.enum(['running', 'completed', 'error'])
 const rowSchema = z.object({
+  messageId: z.string().optional(),
   role: z.string(),
   content: z.string(),
   timestamp: z.number(),
@@ -188,16 +190,15 @@ export class KeptHistory {
     const revision = await historyFileRevision(filePath)
     if (!revision) return { messages: [], before: null }
     const key = JSON.stringify([filePath, turnLimit, before])
-    const companionLimits = before === undefined && turnLimit > 5 ? [5, turnLimit] : null
+    const limits = turnLimit > 5 ? [5, turnLimit] : [turnLimit]
     const { page } = await this.historyPages.readOrLoad(
       key,
       revision,
       () => historyFileRevision(filePath),
       async () => {
-        if (!companionLimits) return this.readPageFromDisk(filePath, turnLimit, before)
-        const pages = await this.readPagesFromDisk(filePath, companionLimits)
-        const latestRevision = await historyFileRevision(filePath)
-        if (latestRevision === revision) {
+        if (before !== undefined || turnLimit === 1) return this.readPageFromDisk(filePath, turnLimit, before)
+        const pages = await this.readPagesFromDisk(filePath, limits)
+        if (limits.length > 1 && await historyFileRevision(filePath) === revision) {
           for (const [limit, loadedPage] of pages) {
             if (limit !== turnLimit) this.historyPages.save(JSON.stringify([filePath, limit, undefined]), revision, loadedPage)
           }
@@ -228,6 +229,7 @@ export class KeptHistory {
       const pendingUpdates = new Map<string, ToolUpdateEntry>()
       const reversed: SessionLoadMessage[] = []
       const budget = new LazyPageByteBudget(estimateRowBytes)
+      const window = new OpeningHistory()
       const snapshots = new Map<number, { count: number; before: string | null }>()
       let nextLimitIndex = 0
       let turns = 0
@@ -238,15 +240,17 @@ export class KeptHistory {
         const message = applyBackwardsRow(parsed, pendingUpdates)
         if (!message) return false
         reversed.push(message)
+        window.add(message)
         const bytes = budget.add(message)
         const startsTurn = startsHistoryTurn(message)
         if (startsTurn) turns += 1
         const fullOnTurn = startsTurn && historyPageIsFull(reversed.length, bytes)
         const mustStop = historyPageMustCut(reversed.length, bytes)
+        const openingEnds = pendingUpdates.size === 0 && window.full(reversed.length, stat.size - entry.offset, startsTurn)
         let computedCursor: string | null | undefined
         while (nextLimitIndex < sortedLimits.length) {
           const limit = sortedLimits[nextLimitIndex]!
-          const pageEnds = (startsTurn && turns >= limit) || fullOnTurn
+          const pageEnds = (startsTurn && turns >= limit) || fullOnTurn || (openingEnds && limit <= OPENING_TURN_LIMIT)
           if (!pageEnds && !mustStop) break
           if (computedCursor === undefined) {
             computedCursor = entry.offset > 0 ? encodeCursor(entry.offset, inode, entry.bytes, pendingUpdates) : null
@@ -332,7 +336,7 @@ export class TurnHistory {
   record(event: NormalizedEvent): void {
     if (event.type === 'text_chunk') this.recordText(event)
     else if (event.type === 'assistant_message' && event.parentToolUseId) {
-      this.push({ role: 'assistant', content: event.text, parentToolUseId: event.parentToolUseId, timestamp: Date.now() })
+      this.push({ role: 'assistant', messageId: event.messageId, content: event.text, parentToolUseId: event.parentToolUseId, timestamp: Date.now() })
     } else if (event.type === 'user_message') {
       this.push({ role: 'user', content: event.text, sender: event.sender, timestamp: Date.now() })
     } else if (event.type === 'agent_conversation_update') this.recordExchange(event.update)
@@ -407,8 +411,13 @@ export class TurnHistory {
   private recordText(event: Extract<NormalizedEvent, { type: 'text_chunk' }>): void {
     if (event.parentToolUseId) return
     this.resultText += event.text
+    if (event.messageId !== this.text?.messageId) {
+      this.text = event.messageId
+        ? this.messages.findLast(row => row.role === 'assistant' && row.messageId === event.messageId) ?? null
+        : null
+    }
     if (!this.text) {
-      this.text = { role: 'assistant', content: '', timestamp: Date.now() }
+      this.text = { role: 'assistant', messageId: event.messageId, content: '', timestamp: Date.now() }
       this.messages.push(this.text)
     }
     this.text.content += event.text

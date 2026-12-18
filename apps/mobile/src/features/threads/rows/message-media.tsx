@@ -228,7 +228,7 @@ export function MessageAttachmentImage(
           props.onPressPreview(
             withGallery({
               ...(hostPath !== null && store && host.uri !== null
-                ? conversationImagePreview(store, { path: hostPath }, host.uri, attachment.name, true)
+                ? conversationImagePreview(store, { path: hostPath }, host.uri, attachment.name)
                 : { ...image, uri }),
               sourceIdentifier,
             }),

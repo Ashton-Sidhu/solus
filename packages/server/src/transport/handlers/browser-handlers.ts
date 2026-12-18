@@ -1,4 +1,10 @@
 import { z } from 'zod'
+import { BookmarkMirrors } from '../../browser/bookmark-sources'
+import { isHostOwner } from '../../admission/principal'
+import { browserPasswordSchema } from '@solus/contracts/browser-passwords'
+import { browserPasswords, deleteProfilePasswords } from '../../browser/browser-passwords'
+import { assertMachineOwner } from './vault-handlers'
+import { browserLibrary, recordVisit } from '../../browser/browser-library'
 import { assertRpcAccess, type ResourceAccess } from '../../admission/access-policy'
 import { attributionOf } from '../../admission/actor'
 import type { CheckoutService } from '../../git/checkout-service'
@@ -25,7 +31,7 @@ import {
   setBrowserDefaultProfile,
 } from '../../browser/browser-profiles'
 import { discoverCookieSources, requestCookieAccess } from '../../browser/cookie-sources'
-import { browserProfilePartition, type BrowserProfileSet } from '@solus/contracts/browser-types'
+import { BROWSER_DEFAULT_PROFILE_ID, browserProfilePartition, type BrowserProfileSet } from '@solus/contracts/browser-types'
 import { setBrowserSpanRecorder } from '../../browser/browser-emitter'
 import { endSolusSpan, startSolusSpan } from '../../execution/observability/tracer'
 import { currentPersonKey } from '../../connection-credentials/acting-scope'
@@ -42,17 +48,22 @@ export function registerBrowserHandlers(
   server: SolusServer,
   deps: { events: HostEventPublisher; clients: BrowserClients; frames: BrowserFrameChannel; checkouts?: CheckoutService; resources?: ResourceAccess },
 ): BrowserRegistry {
-  const publisher = new BrowserPagePublisher(deps.events, deps.clients)
   const runtimeInstaller = new BrowserRuntimeInstaller()
   server.register('browserRuntimeStatus', () => runtimeInstaller.status())
   server.register('browserRuntimeInstall', async () => runtimeInstaller.install())
   const registry = initBrowserRegistry({
+    visit(page, collection) {
+      const ownerKey = recordVisit(page, collection)
+      if (ownerKey) deps.events.broadcast('browser.libraryChanged', { ownerKey, historyOnly: true })
+    },
+    libraryChanged: ownerKey => deps.events.broadcast('browser.libraryChanged', { ownerKey }),
     pageChanged: (page) => publisher.changed(page),
     audienceChanged: (pages, hideFrom) => publisher.audienceChanged(pages, hideFrom),
     pageClosed: (browserPageId) => deps.events.broadcast('browser.pageClosed', { browserPageId }),
     surfaceRequested: ({ browserPageId, ownerKey }, sessionId) =>
       deps.events.broadcast('browser.surfaceRequested', sessionId ? { browserPageId, ownerKey, sessionId } : { browserPageId, ownerKey }),
   }, deps.frames, deps.checkouts)
+  const publisher = new BrowserPagePublisher(deps.events, deps.clients, (pageId, clientId) => registry.controls(pageId, clientId))
   const recorder = initBrowserRecorder(registry)
   startRecordingSweep()
 
@@ -73,8 +84,9 @@ export function registerBrowserHandlers(
     return ctx.clientId
   }
 
-  function drives(browserPageId: string, ctx: HandlerCtx): Promise<void> {
-    return registry.assertDrivableBy(browserPageId, currentPersonKey(), ctx.principal)
+  async function drives(browserPageId: string, ctx: HandlerCtx): Promise<void> {
+    await registry.assertDrivableBy(browserPageId, currentPersonKey(), ctx.principal)
+    registry.assertViewerControl(browserPageId, requireClientId(ctx))
   }
 
   function profileOwner(): string {
@@ -83,11 +95,49 @@ export function registerBrowserHandlers(
     return ownerKey
   }
 
+  server.register('browserSitePermissions', async ([pageId, change], ctx) => {
+    await drives(pageId, ctx)
+    return registry.sitePermissions(pageId, z.object({
+      origin: z.string().max(2048), device: z.enum(['camera','microphone','clipboard','all']), decision: z.enum(['ask','block']),
+    }).optional().parse(change))
+  })
+
+  server.register('browserPasswords', async ([input], ctx) => {
+    assertMachineOwner(ctx)
+    const request = browserPasswordSchema.parse(input)
+    await drives(request.browserPageId, ctx)
+    return browserPasswords(registry, profileOwner(), request)
+  })
+
+  const mirrors = new BookmarkMirrors(owner => registry.libraryChanged(owner))
+  server.register('browserBookmarkSources', ([request], ctx) => {
+    assertMachineOwner(ctx)
+    const owner = profileOwner()
+    mirrors.resume(owner)
+    return mirrors.request(owner, request)
+  })
+
+  server.register('browserLibrary', ([request], ctx) => {
+    if (isHostOwner(ctx.principal)) mirrors.resume(profileOwner())
+    const ownerKey = profileOwner()
+    const result = browserLibrary(ownerKey, request)
+    if (request.action.kind !== 'list') registry.libraryChanged(ownerKey)
+    return result
+  })
+
   server.register('browserListTargets', async () => {
     return discoverBrowserTargets()
   })
 
-  server.register('browserListPages', async (_args, ctx) => registry.listFor(ctx.principal))
+  server.register('browserListPages', async (_args, ctx) => registry.listFor(ctx.principal, ctx.clientId))
+
+  server.register('browserSetControl', async (args, ctx) => {
+    const [pageId, action, generation] = z.tuple([z.string(), z.enum(['take', 'release']), z.number().int().nonnegative()]).parse(args)
+    await registry.assertDrivableBy(pageId, currentPersonKey(), ctx.principal)
+    const clientId = requireClientId(ctx)
+    if (!deps.clients.connected(clientId)) throw new Error('Reconnect to control this page.')
+    await registry.setControl(pageId, clientId, action, generation)
+  })
 
   server.register('browserOpen', async (args) => {
     const [request] = args
@@ -109,7 +159,8 @@ export function registerBrowserHandlers(
   })
 
   server.register('browserClose', async (args, ctx) => {
-    await drives(args[0], ctx)
+    await registry.assertDrivableBy(args[0], currentPersonKey(), ctx.principal)
+    if (registry.get(args[0])) registry.assertViewerControl(args[0], requireClientId(ctx), true)
     return registry.close(args[0], { force: args[1] === true })
   })
   server.register('browserNavigate', async (args, ctx) => { await drives(args[0], ctx); return registry.navigate(args[0], args[1]) })
@@ -131,12 +182,12 @@ export function registerBrowserHandlers(
     return createUploadToken(browserUploadBucket(args[0]), args[1], { keepName: true })
   })
   server.register('browserAnswerFileChooser', async (args, ctx) => { await drives(args[0], ctx); return registry.answerFileChooser(args[0], args[1]) })
-  server.register('browserSnapshot', async (args, ctx) => { await drives(args[0], ctx); return registry.snapshot(args[0], args[1]) })
+  server.register('browserSnapshot', async (args, ctx) => { await registry.assertDrivableBy(args[0], currentPersonKey(), ctx.principal); return registry.snapshot(args[0], args[1]) })
   server.register('browserInteract', async (args, ctx) => { await drives(args[0], ctx); return registry.interact(args[0], args[1], ctx.clientId) })
-  server.register('browserAttachSurface', async (args, ctx) => { await drives(args[0], ctx); return registry.attachSurface(args[0], args[1]) })
-  server.register('browserDetachSurface', async (args, ctx) => { await drives(args[0], ctx); return registry.detachSurface(args[0], args[1]) })
+  server.register('browserAttachSurface', async (args, ctx) => { await registry.assertDrivableBy(args[0], currentPersonKey(), ctx.principal); return registry.attachSurface(args[0], args[1]) })
+  server.register('browserDetachSurface', async (args, ctx) => { await registry.assertDrivableBy(args[0], currentPersonKey(), ctx.principal); return registry.detachSurface(args[0], args[1]) })
   server.register('browserReportSurface', async (args, ctx) => {
-    await drives(args[0], ctx)
+    await registry.assertDrivableBy(args[0], currentPersonKey(), ctx.principal)
     registry.reportSurface(args[0], args[1])
   })
   server.register('browserClearProfile', async (args) => {
@@ -206,6 +257,9 @@ export function registerBrowserHandlers(
   server.register('browserDeleteProfile', async (args) => {
     const [projectRoot, profileId] = args
     const ownerKey = profileOwner()
+    if (profileId === BROWSER_DEFAULT_PROFILE_ID || !browserProfileExists(ownerKey, projectRoot, profileId)) {
+      throw new Error('Select a custom browser profile to delete.')
+    }
     const partition = browserProfilePartition(projectRoot, profileId, ownerKey)
     const open = registry.pagesOnPartition(partition)
     if (open.length > 0) {
@@ -215,6 +269,9 @@ export function registerBrowserHandlers(
       )
     }
     await registry.clearProfile(partition)
+    deleteProfilePasswords(ownerKey, partition)
+    browserLibrary(ownerKey, { projectRoot, profileId, action: { kind: 'clearHistory' } })
+    registry.libraryChanged(ownerKey)
     return publishProfiles(ownerKey, deleteBrowserProfileRow(ownerKey, projectRoot, profileId))
   })
 

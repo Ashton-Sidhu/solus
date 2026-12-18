@@ -8,7 +8,7 @@ import {
 import { useTranscriptItems } from "@solus-mobile/features/threads/use-transcript-items";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import { View } from "react-native";
 
 import { ShimmeringWorkContent, ThreadDisclosureChevron } from "../thread-work-log";
@@ -24,14 +24,16 @@ export const ToolGroupRow = memo(function ToolGroupRow(props: {
   const { row, env } = props;
   const gt = useGT();
   const scope = useFeedRowScope();
-  const items = useTranscriptItems(scope.items, row.itemIds);
+  const headerIds = useMemo(
+    () => row.liveItemId === null ? row.itemIds : [row.liveItemId],
+    [row.liveItemId, row.itemIds],
+  );
+  const items = useTranscriptItems(scope.items, headerIds);
   const tools = items.filter((item): item is ToolItem => item.kind === "tool");
-  const lastTool = tools.at(-1);
-  if (!lastTool) return null;
-  const liveTool = tools.findLast((tool) => tool.status === "running") ?? lastTool;
-  const summary = row.isLive ? toolActivitySummary(liveTool) : summarizeToolGroup(tools);
-  const iconKind = toolIconKind(row.isLive ? [liveTool] : tools);
-  const hasFailure = lastTool.status === "error";
+  const first = tools[0];
+  if (!first) return null;
+  const summary = row.liveItemId === null ? summarizeToolGroup(tools) : toolActivitySummary(first);
+  const iconKind = toolIconKind(tools);
   const count = row.itemIds.length;
 
   return (
@@ -42,7 +44,7 @@ export const ToolGroupRow = memo(function ToolGroupRow(props: {
             accessibilityRole="button"
             accessibilityState={{ expanded: row.isExpanded }}
             accessibilityLabel={
-              hasFailure ? gt("{preview}, tool call failed", { preview: summary }) : summary
+              row.hasFailure ? gt("{preview}, tool call failed", { preview: summary }) : summary
             }
             accessibilityHint={
               row.isExpanded

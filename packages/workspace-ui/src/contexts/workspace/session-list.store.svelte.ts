@@ -1,7 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { z } from 'zod'
-import { EMPTY_SESSION_VIEW, settleFor, type SessionChange, type SessionState, type SessionView } from '@solus/contracts/session-state'
-import type { SessionMeta, SessionRecord, SessionRecordList, SessionRecordStatus } from '@solus/contracts/types'
+import { EMPTY_SESSION_VIEW, settleFor, withLatestSessionRead, type SessionChange, type SessionReadAction, type SessionState, type SessionView } from '@solus/contracts/session-state'
+import type { SessionMeta, SessionRecord, SessionRecordList, SessionRecordListFilter, SessionRecordStatus } from '@solus/contracts/types'
 import type { ResourceRole } from '@solus/contracts/sharing'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { connectedRunnerFor, knownRunnerFor } from '@solus/client-core/session-runner'
@@ -10,6 +10,7 @@ import { onSessionMetaRead, readSessionMeta } from '@solus/client-core/session-m
 import { SessionHostTurns, SessionHostTurnsBook } from '@solus/client-core/session-heads'
 import { sessionCloudState, type SessionCloudState } from '@solus/client-core/session-cloud-state'
 import { isSolusApiId, organizationIdOfSolusApiId } from '@solus/contracts/uplink'
+import { WORKSPACE_SESSION_IDS_MAX } from '@solus/contracts/solus-api/queries'
 import { keepEqual } from '@solus/client-core/keep-equal'
 import { savesSessionsToCloud } from '../../lib/organization-filter'
 import { sessionPullRequestsStore } from '../prs/session-pull-requests.store.svelte'
@@ -101,6 +102,23 @@ const registryHosts: SessionListHosts = {
 
 const NO_RECORDS: SessionRecordList = { records: [], indexing: false }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+const HOUR_MS = 60 * 60 * 1000
+
+function listFilter(knownRevision: string | undefined, settledAfter: number | undefined): SessionRecordListFilter | undefined {
+  if (!knownRevision && settledAfter === undefined) return undefined
+  return { ...(knownRevision && { knownRevision }), ...(settledAfter !== undefined && { settledAfter }) }
+}
+
+export function completedWindowStart(days: number, now: number): number {
+  return Math.floor((now - days * DAY_MS) / HOUR_MS) * HOUR_MS
+}
+
+interface CompletedWindowSource {
+  values: { sidebarCompletedRetentionDays: number }
+  onChange(listener: () => void): () => void
+}
+
 const NO_STATE: SessionListState = { settledAt: null, settledBy: null, archivedAt: null, snoozedUntil: null, snoozeNote: null }
 
 export class SessionListStore {
@@ -118,7 +136,7 @@ export class SessionListStore {
   private listedRecords = new Map<string, Map<string, SessionRecord>>()
   private hostRecords = new Map<string, SessionRecord[]>()
   private hostRevisions = new Map<string, string>()
-  private hostLoads = new Map<string, { api: ReturnType<typeof serverConnections.apiFor>; promise: Promise<void> }>()
+  private hostLoads = new Map<string, { api: ReturnType<typeof serverConnections.apiFor>; generation: number | undefined; promise: Promise<void> }>()
   private cacheSaveTimer: ReturnType<typeof setTimeout> | null = null
   private coldHydrateTimer: ReturnType<typeof setTimeout> | null = null
   private hasCompletedInitialLoad = $state(false)
@@ -127,6 +145,8 @@ export class SessionListStore {
   private hostTurnsBySession = new SvelteMap<string, SessionHostTurns>()
   private readonly hostTurnsBook = new SessionHostTurnsBook(this.hostTurnsBySession)
   private askedHostTurns = new Set<string>()
+  private completedWindowDays: number | null = null
+  private openSessionIds: (serverId: string) => readonly string[] = () => []
   readonly cloud: CloudSessions
 
   constructor(
@@ -180,6 +200,56 @@ export class SessionListStore {
     return hosts
   }
 
+  useCompletedWindow(source: CompletedWindowSource): () => void {
+    const follow = () => {
+      const days = source.values.sidebarCompletedRetentionDays
+      const previous = this.completedWindowDays
+      this.completedWindowDays = days
+      if (previous === null || days <= previous) return
+      this.hostRevisions.clear()
+      if (this.hasCompletedInitialLoad) void this.load()
+    }
+    follow()
+    const stop = source.onChange(follow)
+    return () => {
+      stop()
+      this.completedWindowDays = null
+    }
+  }
+
+  followOpenSessions(openSessionIds: (serverId: string) => readonly string[]): () => void {
+    this.openSessionIds = openSessionIds
+    return () => { this.openSessionIds = () => [] }
+  }
+
+  private async settledAfterFor(serverId: string): Promise<number | undefined> {
+    const days = this.completedWindowDays
+    if (days === null || isSolusApiId(serverId)) return undefined
+    const capabilities = await serverConnections.capabilitiesFor(serverId).catch(() => null)
+    return capabilities?.sessionListSettledAfter ? completedWindowStart(days, Date.now()) : undefined
+  }
+
+  private async readOpenOutOfList(api: ReturnType<typeof serverConnections.apiFor>, serverId: string, records: readonly SessionRecord[], settledAfter: number | undefined): Promise<SessionRecord[]> {
+    if (settledAfter === undefined) return []
+    const answered = new Set(records.map((record) => record.sessionId))
+    const missing = [...new Set(this.openSessionIds(serverId))].filter((sessionId) => !answered.has(sessionId))
+    const found: SessionRecord[] = []
+    for (let at = 0; at < missing.length; at += WORKSPACE_SESSION_IDS_MAX) {
+      const sessionIds = missing.slice(at, at + WORKSPACE_SESSION_IDS_MAX)
+      const answer = await api.sessionRecordList({ scope: 'all', sessionIds, limit: sessionIds.length }).catch(() => null)
+      if (answer) found.push(...answer.records)
+    }
+    return found
+  }
+
+  private adoptOutOfList(serverId: string, records: readonly SessionRecord[]): void {
+    for (const record of records) {
+      if (this.listedBySession.has(record.sessionId)) continue
+      this.writeState(record.sessionId, record.state)
+      this.writeView(record.sessionId, record.view, serverId)
+    }
+  }
+
   clearCache(): void {
     if (this.cacheSaveTimer) {
       clearTimeout(this.cacheSaveTimer)
@@ -187,6 +257,7 @@ export class SessionListStore {
     }
     this.hostRevisions.clear()
     this.hostRecords.clear()
+    this.viewsBySession.clear()
     clearCachedSessionList()
   }
 
@@ -267,17 +338,20 @@ export class SessionListStore {
   private loadHost(serverId: string): Promise<void> {
     this.watchHost(serverId)
     const api = serverConnections.apiFor(serverId)
+    const generation = serverConnections.connectionFor(serverId)?.link.sessionGeneration
     const existing = this.hostLoads.get(serverId)
-    if (existing?.api === api) return existing.promise
-    const promise = this.readHost(serverId, api).finally(() => {
+    if (existing?.api === api && existing.generation === generation) return existing.promise
+    const promise = this.readHost(serverId, api, generation).finally(() => {
       if (this.hostLoads.get(serverId)?.promise === promise) this.hostLoads.delete(serverId)
     })
-    this.hostLoads.set(serverId, { api, promise })
+    this.hostLoads.set(serverId, { api, generation, promise })
     return promise
   }
 
-  private async readHost(serverId: string, api: ReturnType<typeof serverConnections.apiFor>): Promise<void> {
+  private async readHost(serverId: string, api: ReturnType<typeof serverConnections.apiFor>, generation: number | undefined): Promise<void> {
     const isSource = this.isSessionSource(serverId)
+    const isCurrent = () => serverConnections.apiFor(serverId) === api && this.isSessionSource(serverId) === isSource
+      && serverConnections.connectionFor(serverId)?.link.sessionGeneration === generation
     if (isSolusApiId(serverId)) {
       this.sessionSources.set(serverId, isSource)
       if (isSource) {
@@ -290,7 +364,7 @@ export class SessionListStore {
     const hasExistingForHost = this.hostRecords.has(serverId)
     const onFirstPage = isSource && !hasExistingForHost && !knownRevision
       ? (firstPage: { records: SessionRecord[]; indexing: boolean }) => {
-          if (serverConnections.apiFor(serverId) !== api || this.isSessionSource(serverId) !== isSource) return
+          if (!isCurrent()) return
           if (!firstPage.records.length) return
           const records = isSolusApiId(serverId)
             ? firstPage.records.filter((record) => !this.runsOnConnectedPersonalHost(record))
@@ -299,11 +373,12 @@ export class SessionListStore {
           sessionPullRequestsStore.adopt(serverId, records)
         }
       : undefined
+    const settledAfter = isSource ? await this.settledAfterFor(serverId) : undefined
+    if (!isCurrent()) return
     const answer = isSource
-      ? await api.sessionRecordList(knownRevision ? { knownRevision } : undefined, onFirstPage).catch(() => null)
+      ? await api.sessionRecordList(listFilter(knownRevision, settledAfter), onFirstPage).catch(() => null)
       : NO_RECORDS
-    if (!answer || serverConnections.apiFor(serverId) !== api) return
-    if (this.isSessionSource(serverId) !== isSource) return
+    if (!answer || !isCurrent()) return
     if (answer.unchanged) {
       const existingRecords = this.hostRecords.get(serverId)
       if (existingRecords) {
@@ -314,14 +389,19 @@ export class SessionListStore {
       }
       return
     }
+    const outOfList = await this.readOpenOutOfList(api, serverId, answer.records, settledAfter)
+    if (!isCurrent()) return
     this.hostRecords.set(serverId, answer.records)
     if (answer.revision) this.hostRevisions.set(serverId, answer.revision)
     else this.hostRevisions.delete(serverId)
     this.applyHostRecords(serverId, answer.records, true)
+    this.adoptOutOfList(serverId, outOfList)
+    if (outOfList.length) this.announceRecords(serverId, outOfList)
     this.scheduleCacheSave()
   }
 
-  async loadConnected(serverId: string): Promise<void> {
+  async loadConnected(serverId: string, reset = false): Promise<void> {
+    if (reset) this.hostRevisions.delete(serverId)
     if (isSolusApiId(serverId)) return this.load()
     const homes = this.hosts.serverIds().filter((id) => id === serverId || isSolusApiId(id))
     await Promise.all(homes.map((id) => this.loadHost(id)))
@@ -558,7 +638,8 @@ export class SessionListStore {
     events.subscribe('session.forkCreated', ({ sessionId }) => void this.loadSession(serverId, sessionId))
     events.subscribe('session.providerChanged', ({ sessionId }) => void this.loadSession(serverId, sessionId))
     events.subscribe('session.stateChanged', ({ sessionId, state }) => this.applyState(serverId, sessionId, state))
-    events.subscribe('session.viewChanged', ({ sessionId, view }) => this.applyView(serverId, sessionId, view))
+    events.subscribe('session.readStateChanged', ({ sessionId, view }) => this.adoptReadState(serverId, sessionId, view))
+    events.subscribe('session.viewChanged', ({ sessionId, view, isChild }) => this.applyView(serverId, sessionId, view, isChild))
     events.subscribe('session.titleChanged', ({ sessionId, title }) => {
       const listed = this.listedBySession.get(sessionId)
       if (listed && listed.title !== title) this.listedBySession.set(sessionId, { ...listed, title })
@@ -574,13 +655,31 @@ export class SessionListStore {
     return !home || home === serverId
   }
 
+  reportReadAction(serverId: string, sessionId: string, action: SessionReadAction): Promise<void> {
+    const home = this.homeFor({ serverId, sessionId })
+    return serverConnections.apiFor(home).reportSessionReadAction(sessionId, action)
+  }
+
+  adoptReadState(serverId: string, sessionId: string, view: SessionView): void {
+    if (!view?.readState || !this.isHomeOf(serverId, sessionId)) return
+    const current = this.viewsBySession.get(sessionId)
+    if (current?.readState && current.readState.revision >= view.readState.revision) return
+    this.hostRevisions.delete(serverId)
+    const record = this.listedRecords.get(sessionId)?.get(serverId)
+    if (record) {
+      record.view = withLatestSessionRead(record.view ?? view, view)
+      this.scheduleCacheSave()
+    }
+    this.writeView(sessionId, { ...(current ?? view), viewedAt: view.viewedAt, readState: view.readState }, serverId)
+  }
+
   private applyState(serverId: string, sessionId: string, state: SessionState | null): void {
     if (!this.isHomeOf(serverId, sessionId)) return
     this.hostRevisions.delete(serverId)
     this.writeState(sessionId, state)
   }
 
-  private applyView(serverId: string, sessionId: string, view: SessionView | null): void {
+  private applyView(serverId: string, sessionId: string, view: SessionView | null, isChild = false): void {
     if (!this.isHomeOf(serverId, sessionId)) return
     this.hostRevisions.delete(serverId)
     this.writeView(sessionId, view, serverId)
@@ -589,7 +688,7 @@ export class SessionListStore {
       if (listed) this.rememberFormerShare(listed)
       this.listedRecords.delete(sessionId)
       this.listedBySession.delete(sessionId)
-    } else if (!this.listedBySession.has(sessionId)) void this.loadSession(serverId, sessionId)
+    } else if (!isChild && !this.listedBySession.has(sessionId)) void this.loadSession(serverId, sessionId)
   }
 
   private writeState(sessionId: string, state: SessionState | null | undefined): void {
@@ -615,10 +714,11 @@ export class SessionListStore {
   }
 
   private writeView(sessionId: string, homeView: SessionView | null | undefined, serverId?: string): void {
-    const view = serverId ? this.withQueued(serverId, sessionId, homeView) : homeView
+    let view = serverId ? this.withQueued(serverId, sessionId, homeView) : homeView
+    if (view) view = withLatestSessionRead(view, this.viewsBySession.get(sessionId))
     if (view?.archivedAt == null) this.archivedHomes.delete(sessionId)
     else if (serverId) this.archivedHomes.set(sessionId, serverId)
-    if (view && (view.settledAt != null || view.archivedAt !== null || view.snoozedUntil !== null || view.pinOrderKey || view.activeOrderKey)) this.viewsBySession.set(sessionId, keepEqual(view, this.viewsBySession.get(sessionId) ?? view))
+    if (view && (view.readState || view.settledAt != null || view.archivedAt !== null || view.snoozedUntil !== null || view.pinOrderKey || view.activeOrderKey)) this.viewsBySession.set(sessionId, keepEqual(view, this.viewsBySession.get(sessionId) ?? view))
     else this.viewsBySession.delete(sessionId)
   }
 
@@ -688,8 +788,12 @@ export class SessionListStore {
     return this.sessions.filter((session) => visibleInWindow(session.organizationId, organizationId, usesWindowFilter(session.homeServerId, cloudHostIds)))
   }
 
-  get views(): SessionView[] {
-    return [...this.viewsBySession.values()]
+  nextSnoozeWake(now: number): number {
+    let earliest = 0
+    for (const { snoozedUntil } of this.viewsBySession.values()) {
+      if (snoozedUntil && snoozedUntil > now && (!earliest || snoozedUntil < earliest)) earliest = snoozedUntil
+    }
+    return earliest
   }
 
   isCompletedShare(sessionId: string): boolean {
@@ -808,11 +912,14 @@ export class SessionListStore {
         checkScope,
         apiFor: (id) => serverConnections.apiFor(id),
         childHome: (parentServerId, child) => {
-          if (isSolusApiId(parentServerId) || !child.runnerHostId) return parentServerId
+          if (isSolusApiId(parentServerId)) return parentServerId
           const runner = knownRunnerFor(child.runnerHostId) ?? serverConnections.resolveId(child.runnerHostId)
           return this.homeFor({ ...child, serverId: runner })
         },
-        settle: async (session) => { await this.setSettled(session, true) },
+        apply: (home, completed) => {
+          this.watchHost(home)
+          for (const { sessionId, view } of completed) this.applyView(home, sessionId, view, sessionId !== target.sessionId)
+        },
       })
       return { targets, delivery: this.outbox.pending(serverId, target.sessionId)?.settled ? 'queued' : 'sent' }
     } catch (error) {

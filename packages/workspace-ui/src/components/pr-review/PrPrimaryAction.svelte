@@ -45,7 +45,7 @@
 
   let menuOpen = $state(false);
   let triggerEl = $state<HTMLElement | null>(null);
-  let running = $state<MergeAction["kind"] | "merge-now" | "disable-auto-merge" | null>(null);
+  let running = $state<MergeAction["kind"] | "dequeue" | "merge-now" | "disable-auto-merge" | null>(null);
   let picked = $state<MergeMethod | null>(null);
   let confirmOpen = $state(false);
 
@@ -53,7 +53,7 @@
     pullRequest && readiness ? prPrimaryAction(pullRequest, readiness, picked) : null,
   );
   const menu = $derived(pullRequest && action ? prPrimaryMenu(pullRequest, action) : null);
-  const hasMenu = $derived(!!menu && hasPrimaryMenuItems(menu));
+  const hasMenu = $derived(!!menu && hasPrimaryMenuItems(menu) && (!menu.dequeue || pullRequest?.canWriteGit));
   const filled = $derived(!!action?.move);
   const methodLabel = $derived(
     (MERGE_METHOD_OPTIONS.find((option) => option.value === menu?.method)?.label ?? "Merge commit").toLowerCase(),
@@ -88,6 +88,8 @@
     const pr = pullRequest;
     if (!pr) return;
     if (move.kind === "merge") void write("merge", () => pr.merge(move.method), "Couldn't merge the pull request");
+    else if (move.kind === "enqueue")
+      void write("enqueue", () => pr.setMergeQueue("enqueue"), "Couldn't add the pull request to the merge queue");
     else if (move.kind === "enable-auto-merge")
       void write("enable-auto-merge", () => pr.enableAutoMerge(move.method), "Couldn't turn on auto-merge");
     else if (move.kind === "mark-ready")
@@ -166,7 +168,7 @@
           type="button"
           variant="ghost"
           class="inline-flex h-full min-w-0 flex-1 items-center justify-center gap-1.5 overflow-hidden rounded-none border-0 bg-transparent text-inherit shadow-none hover:text-inherit disabled:pointer-events-auto disabled:opacity-100 font-medium px-3.5 hover:bg-[color-mix(in_oklch,currentColor_10%,transparent)] aria-expanded:bg-[color-mix(in_oklch,currentColor_10%,transparent)] {action?.move || hasMenu ? 'cursor-pointer' : 'cursor-default'}"
-          disabled={!!running || !action || (!action.move && !hasMenu)}
+          disabled={!!running || !action || (!action.move && !hasMenu) || (action.move?.kind === "enqueue" && !pullRequest?.canWriteGit)}
           aria-haspopup={!action?.move && hasMenu ? "menu" : undefined}
           aria-expanded={!action?.move && hasMenu ? menuOpen : undefined}
           aria-label={action ? `#${number}: ${action.title}` : `#${number}`}
@@ -273,6 +275,14 @@
       {/if}
       {#if menu.methods.length > 0 && (menu.mergeNow || menu.enableAutoMerge || menu.disableAutoMerge)}
         <DropdownMenu.Separator />
+      {/if}
+      {#if menu.dequeue && pullRequest}
+        {@const pr = pullRequest}
+        <DropdownMenu.Item
+          onSelect={() => void write("dequeue", () => pr.setMergeQueue("dequeue"), "Couldn't remove the pull request from the merge queue")}
+        >
+          Remove from queue
+        </DropdownMenu.Item>
       {/if}
       {#if menu.mergeNow && pullRequest}
         {@const pr = pullRequest}

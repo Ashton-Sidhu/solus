@@ -10,7 +10,7 @@ import { isSolusApiId } from '@solus/contracts/uplink'
 import { hosts } from '../hosts/hosts.svelte'
 import { findOpenTabForSession } from '../../lib/sessionUtils'
 import { canReusePaintedPage, reconcilePaintedMessages, seedCachedSessionTranscript, type SeededHistoryBox } from './session-open-cache'
-import { loadSessionTranscript, readTranscriptDependencies } from './session-transcript'
+import { loadSessionTranscript, loadTranscriptAutomations } from './session-transcript'
 import { startupTranscript } from './startup-transcript'
 import type { ListedSession } from './session-list.store.svelte'
 import type { WorkspaceContext } from './workspace.context.svelte'
@@ -20,6 +20,7 @@ const DEFAULT_HYDRATE_LIMIT = 36
 const WARM_MAX_SESSIONS = 64
 const WARM_CONCURRENCY = 4
 const WARM_MAX_CHARACTERS = 24 * 1024 * 1024
+const FULL_PAGE_DELAY_MS = 1500
 
 export interface SessionPrefetchLife {
   readonly maxAgeMs: number
@@ -188,7 +189,7 @@ export class SessionLoader {
     if (!serverId) return false
     const api = serverConnections.apiFor(serverId)
     return sessionHistoryReader.hasPrefetched(api, fullRequest)
-      || !!sessionHistoryCache.cacheSource(serverId, fullRequest)
+      || sessionHistoryCache.savedAt(serverId, fullRequest) !== undefined
   }
 
   requestFor(target: SessionLoadTarget, options?: SessionLoadRequestOptions): SessionHistoryPageRequest {
@@ -225,15 +226,20 @@ export class SessionLoader {
     })
     if (target.source === 'host') {
       void prefetched
-        .then((page) => {
-          const dependencies = readTranscriptDependencies(this.workspace, page.messages, serverId)
-          void dependencies.automations.catch(() => null)
-          void dependencies.artifactFileBodies.catch(() => null)
-        })
+        .then((page) => loadTranscriptAutomations(this.workspace, page.messages, serverId))
         .catch(() => null)
     } else {
       void prefetched.catch(() => null)
     }
+  }
+
+  keepFullPage(target: SessionLoadTarget, isWanted: () => boolean): void {
+    if (target.source !== 'host' || (target.size ?? 0) >= LARGE_SESSION_BYTES) return
+    setTimeout(() => {
+      if (!isWanted() || !this.isWarmable(target.serverId)) return
+      if (this.hasFullPage(target.serverId, this.requestFor(target, { turnLimit: INITIAL_HISTORY_TURNS }))) return
+      void this.fetchPage(target, { turnLimit: INITIAL_HISTORY_TURNS }).page.catch(() => null)
+    }, FULL_PAGE_DELAY_MS)
   }
 
   fetchPage(target: SessionLoadTarget, options?: SessionPageFetchOptions): SessionPageFetch {
@@ -261,6 +267,9 @@ export class SessionLoader {
       request: { ...options.request, projectPath: options.request.projectPath ?? options.displayCwd },
       displayCwd: options.displayCwd,
       targetSession: options.targetSession,
+      prefetch: options.target.source === 'host'
+        ? sessionHistoryReader.pendingPrefetch(serverConnections.apiFor(options.target.serverId), options.request)
+        : undefined,
       requireLoadingHistory: options.requireLoadingHistory,
       applyMessages: options.applyMessages ?? ((session, messages) => { session.messages.splice(0, session.messages.length, ...messages) }),
       onApplied: options.onApplied,

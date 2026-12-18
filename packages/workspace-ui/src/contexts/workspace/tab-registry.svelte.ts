@@ -15,7 +15,7 @@ export class TabRegistry {
 
   constructor(private readonly sessions: SessionRecords) {}
 
-  get tabIdsBySession(): Map<string, string[]> {
+  readonly tabIdsBySession: Map<string, string[]> = $derived.by(() => {
     const index = new Map<string, string[]>()
     for (const tabId of this.tabOrder) {
       const sessionId = this.tabs[tabId]?.sessionId
@@ -25,9 +25,9 @@ export class TabRegistry {
       else index.set(sessionId, [tabId])
     }
     return index
-  }
+  })
 
-  get tabIdsByHostSession(): Map<string, string[]> {
+  readonly tabIdsByHostSession: Map<string, string[]> = $derived.by(() => {
     const index = new Map<string, string[]>()
     for (const tabId of this.tabOrder) {
       const session = this.sessionFor(tabId)
@@ -38,7 +38,7 @@ export class TabRegistry {
       else index.set(key, [tabId])
     }
     return index
-  }
+  })
 
   get activeTab(): Tab | undefined {
     return this.tabs[this.activeTabId]
@@ -65,8 +65,6 @@ export class TabRegistry {
 
   setActiveTab(tabId: string): void {
     this.activeTabId = tabId
-    const tab = this.tabs[tabId]
-    if (tab) tab.hasUnread = false
     const key = branchKeyFor(this.sessionFor(tabId))
     if (key && this.lastActiveTabByBranch.get(key) !== tabId) {
       this.lastActiveTabByBranch.set(key, tabId)

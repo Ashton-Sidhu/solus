@@ -6,7 +6,7 @@ import { createLogger } from '../../logger'
 import { isSeatProvider, seatKey, type SeatStore, type TurnSeat } from '../../execution/seats/seat-manager'
 import type { ProviderInstances } from '../../execution/seats/provider-instances'
 import { instanceRuntime, type ProviderRuntime } from '../../execution/seats/provider-runtime'
-import { captureActingScope } from '../../connection-credentials/acting-scope'
+import { captureActingScope, withActingScope, type ActingScope } from '../../connection-credentials/acting-scope'
 import { seatFor } from '../../admission/actor'
 import type { SolusServer } from '../server'
 import type { HostEventPublisher } from '../events/host-event-publisher'
@@ -31,6 +31,7 @@ export interface UsageWatches {
 
 interface SeatRead {
   seat: Seat
+  scope: ActingScope | null
   at: number
   lastRequestAt: number
   snapshots: AgentUsageLimits[]
@@ -88,9 +89,12 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
   const watchers = new Map<string, string>()
   let timer: ReturnType<typeof setTimeout> | null = null
 
-  const publish = (seat: Seat, snapshots: AgentUsageLimits[]): void => {
-    if (deps.clientsForSeat) deps.events.publish(deps.clientsForSeat(seat), 'usage.limitsChanged', { snapshots })
-    else deps.events.broadcast('usage.limitsChanged', { snapshots })
+  const readKeyFor = (seat: Seat): string => JSON.stringify([seatKey(seat), captureActingScope()?.personKey])
+
+  const publish = (seat: Seat, key: string, snapshots: AgentUsageLimits[]): void => {
+    const clients = deps.clientsForSeat?.(seat) ?? [...watchers.keys()]
+    const recipients = clients.filter((client) => watchers.get(client) === key)
+    if (recipients.length) void deps.events.publish(recipients, 'usage.limitsChanged', { snapshots })
   }
 
   const turnSeatFor = async (seat: Seat, agentId: Parameters<SessionRuntime['history']['readUsageLimits']>[0]): Promise<TurnSeat | null | undefined> => {
@@ -121,7 +125,7 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
 
   const readSeat = (seat: Seat): Promise<AgentUsageLimits[]> => {
     const isHostLogin = seat.kind === 'host-login'
-    const key = seatKey(seat)
+    const key = readKeyFor(seat)
     const cached = reads.get(key)
     if (cached?.pending) return cached.pending
     const capableAgents = deps.sessionRuntime.history.usageCapableAgents()
@@ -143,13 +147,11 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
     for (const instance of extraInstances) reading.set(instance.id, readingPlaceholder(instance.provider, instance))
 
     const values = new Map((cached?.snapshots ?? []).map((snapshot) => [usageKey(snapshot), snapshot]))
-    const progress = (): AgentUsageLimits[] => {
-      if (!isHostLogin) return markReading([...values.values()], reading)
-      const extras = [...values.values()].filter((snapshot) => usageKey(snapshot) !== snapshot.provider)
-      return markReading([...store.snapshot(), ...extras], reading)
+    const progress = (): AgentUsageLimits[] => markReading([...values.values()], reading)
+    const entry: SeatRead = {
+      seat, scope: captureActingScope(), at: cached?.at ?? 0, lastRequestAt: cached?.lastRequestAt ?? Date.now(),
+      snapshots: cached?.snapshots ?? [], pending: null, progress,
     }
-
-    const entry: SeatRead = { seat, at: cached?.at ?? 0, lastRequestAt: cached?.lastRequestAt ?? Date.now(), snapshots: cached?.snapshots ?? [], pending: null, progress }
     reads.set(key, entry)
 
     const settle = (readKey: string, result: AgentUsageLimits | null): void => {
@@ -157,7 +159,7 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
       reading.delete(readKey)
       if (result) values.set(readKey, result)
       else values.delete(readKey)
-      if (reading.size > 0) publish(seat, progress())
+      if (reading.size > 0) publish(seat, key, progress())
     }
 
     const recordPrimaryResult = (agentId: Parameters<SessionRuntime['history']['readUsageLimits']>[0], labeled: AgentUsageLimits | null): void => {
@@ -167,26 +169,16 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
         else store.markStale(agentId, 'no_report')
       }
       if (labeled) {
-        log.info('usage_refreshed', { agentId, seat: key, fiveHourPercent: labeled.fiveHour?.usedPercent ?? null, weeklyPercent: labeled.weekly?.usedPercent ?? null })
+        log.info('usage_refreshed', { agentId, seat: seatKey(seat), fiveHourPercent: labeled.fiveHour?.usedPercent ?? null, weeklyPercent: labeled.weekly?.usedPercent ?? null })
       }
     }
 
-    const recordPrimaryFailure = (agentId: Parameters<SessionRuntime['history']['readUsageLimits']>[0], builtIn: ProviderInstance | undefined, reason: string): AgentUsageLimits => {
-      if (isHostLogin) store.markStale(agentId, reason)
-      else log.warn('seat_usage_refresh_failed', { agentId, seat: key, error: reason })
-      const failed: AgentUsageLimits = {
-        provider: agentId,
-        fiveHour: null,
-        weekly: null,
-        planType: null,
-        fetchedAt: 0,
-        stale: true,
+    const failedReading = (provider: AgentId, instance?: ProviderInstance): AgentUsageLimits => {
+      const previous = values.get(instance?.id ?? provider)
+      if (previous && previous.provider === provider && previous.fetchedAt > 0 && previous.usageMode !== 'api' && previous.usageMode !== 'signed_out') {
+        return { ...previous, stale: true }
       }
-      if (builtIn) {
-        failed.instanceId = builtIn.id
-        failed.instanceLabel = builtIn.displayName
-      }
-      return failed
+      return { ...readingPlaceholder(provider, instance), reading: false, stale: true }
     }
 
     const readPrimaryAgent = async (agentId: Parameters<SessionRuntime['history']['readUsageLimits']>[0]): Promise<AgentUsageLimits | null> => {
@@ -207,10 +199,12 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
           ? { ...limits, instanceId: builtIn.id, instanceLabel: builtIn.displayName }
           : limits
         recordPrimaryResult(agentId, labeled)
-        return labeled
-      } catch (err) {
+        return labeled ?? (agentId === 'antigravity' ? null : failedReading(agentId, builtIn))
+      } catch {
         if (reads.get(key) !== entry) return null
-        return recordPrimaryFailure(agentId, builtIn, err instanceof Error ? err.message : String(err))
+        if (isHostLogin) store.markStale(agentId, 'read_failed')
+        else log.warn('seat_usage_refresh_failed', { agentId, seat: seatKey(seat) })
+        return failedReading(agentId, builtIn)
       }
     }
 
@@ -226,37 +220,16 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
         const runtime = runtimeForInstance(seat, instance, turnSeat ?? undefined)
         const limits = await deps.sessionRuntime.history.readUsageLimits(instance.provider, turnSeat ?? undefined, runtime)
         if (reads.get(key) !== entry) return null
-        if (!limits) {
-          return {
-            provider: instance.provider,
-            instanceId: instance.id,
-            instanceLabel: instance.displayName,
-            fiveHour: null,
-            weekly: null,
-            planType: null,
-            fetchedAt: 0,
-            stale: true,
-          }
-        }
+        if (!limits) return failedReading(instance.provider, instance)
         return {
           ...limits,
           instanceId: instance.id,
           instanceLabel: instance.displayName,
         }
-      } catch (err) {
+      } catch {
         if (reads.get(key) !== entry) return null
-        const reason = err instanceof Error ? err.message : String(err)
-        log.warn('instance_usage_refresh_failed', { agentId: instance.provider, instanceId: instance.id, seat: key, error: reason })
-        return {
-          provider: instance.provider,
-          instanceId: instance.id,
-          instanceLabel: instance.displayName,
-          fiveHour: null,
-          weekly: null,
-          planType: null,
-          fetchedAt: 0,
-          stale: true,
-        }
+        log.warn('instance_usage_refresh_failed', { agentId: instance.provider, instanceId: instance.id, seat: seatKey(seat) })
+        return failedReading(instance.provider, instance)
       }
     }
 
@@ -267,21 +240,17 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
 
     const pending = Promise.all([primaryTask, extraTask]).then(([primaryResults, extraResults]) => {
       const latest = reads.get(key)
-      if (latest !== entry) return latest?.pending ?? (isHostLogin ? store.snapshot() : latest?.snapshots ?? [])
-      const primarySnapshots = isHostLogin
-        ? store.snapshot()
-        : primaryResults.filter((limits): limits is AgentUsageLimits => limits !== null)
-      const extraSnapshots = extraResults.filter((limits): limits is AgentUsageLimits => limits !== null)
-      const snapshots = [...primarySnapshots, ...extraSnapshots]
+      if (latest !== entry) return latest?.pending ?? latest?.snapshots ?? []
+      const snapshots = [...primaryResults, ...extraResults].filter((limits): limits is AgentUsageLimits => limits !== null)
       entry.at = Date.now()
       entry.snapshots = snapshots
       entry.pending = null
-      publish(seat, snapshots)
+      publish(seat, key, snapshots)
       return snapshots
     })
     entry.pending = pending
     void pending.catch((err) => {
-      log.warn('usage_refresh_failed', { seat: key, error: err instanceof Error ? err.message : String(err) })
+      log.warn('usage_refresh_failed', { seat: seatKey(seat), error: err instanceof Error ? err.message : String(err) })
       if (reads.get(key) === entry) reads.delete(key)
     })
     return pending
@@ -293,12 +262,18 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
     timer.unref()
   }
 
+  const refreshRead = (read: SeatRead): Promise<AgentUsageLimits[]> => {
+    const refresh = () => readSeat(read.seat).catch(() => [])
+    return read.scope ? withActingScope(read.scope, refresh) : refresh()
+  }
+
   deps.seats?.onChanged((event) => {
     if (event.state === 'connecting') return
-    const key = seatKey(event.seat)
-    if (!reads.has(key)) return
-    reads.delete(key)
-    void readSeat(event.seat).catch(() => [])
+    const affected = [...reads].filter(([, read]) => seatKey(read.seat) === seatKey(event.seat))
+    for (const [key, read] of affected) {
+      reads.delete(key)
+      void refreshRead(read)
+    }
   })
 
   const tick = async (): Promise<void> => {
@@ -312,23 +287,21 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
       log.info('usage_poll_suspended')
       return
     }
-    await Promise.all(watched.map((read) => readSeat(read.seat).catch(() => [])))
+    await Promise.all(watched.map(refreshRead))
     schedule()
   }
 
   const answer = async (seat: Seat, force = false): Promise<AgentUsageLimits[]> => {
-    const cached = reads.get(seatKey(seat))
+    const cached = reads.get(readKeyFor(seat))
     if (cached) cached.lastRequestAt = Date.now()
-    const current = cached?.snapshots.length
-      ? cached.snapshots
-      : seat.kind === 'host-login' ? store.snapshot() : []
+    const current = cached?.snapshots ?? []
     if (force) {
       schedule()
-      return readSeat(seat).catch(() => current)
+      return readSeat(seat).catch(() => current.map((snapshot) => ({ ...snapshot, stale: true })))
     }
     if (!cached || Date.now() - cached.at >= REFRESH_MS) void readSeat(seat).catch(() => current)
     schedule()
-    const read = reads.get(seatKey(seat))
+    const read = reads.get(readKeyFor(seat))
     return read?.pending ? read.progress() : current
   }
 
@@ -336,7 +309,7 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
   server.register('usageWatch', async (_args, ctx) => {
     if (!ctx.clientId) throw new Error('A usage watch requires a connected client')
     const seat = seatFor(ctx.actor)
-    watchers.set(ctx.clientId, seatKey(seat))
+    watchers.set(ctx.clientId, readKeyFor(seat))
     return answer(seat)
   })
   server.register('usageUnwatch', async (_args, ctx) => {
@@ -349,7 +322,7 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
       const activeReads = [...reads.entries()]
       reads.clear()
       for (const [key, read] of activeReads) {
-        if (watchedSeats.has(key)) void readSeat(read.seat).catch(() => [])
+        if (watchedSeats.has(key)) void refreshRead(read)
       }
     },
   }

@@ -243,8 +243,8 @@
 
 {#snippet row(entry: SelectableRow, index: number)}
   {@const selected = index === selectedIndex}
-  {@const isFileEntry =
-    entry.type === "item" && entry.item.token.kind === "file"}
+  {@const fileToken =
+    entry.type === "item" && entry.item.token.kind === "file" ? entry.item.token : null}
   {@const titlePrefix = inlineTitlePrefix(entry)}
   <button
     type="button"
@@ -259,8 +259,8 @@
     {#if !titlePrefix}
       <span
         class="flex w-4 shrink-0 items-center justify-center text-(--solus-text-tertiary)"
-        >{#if isFileEntry}
-          <FileIcon path={entry.item.token.projectFolder ? `${entry.item.token.path}/` : entry.item.token.path} size={14} />
+        >{#if fileToken}
+          <FileIcon path={fileToken.projectFolder ? `${fileToken.path}/` : fileToken.path} size={14} />
         {:else if entry.type === "item" && entry.item.user}
           <UserAvatar user={entry.item.user} size={16} />
         {:else if entry.type === "item" && entry.item.account}
@@ -293,7 +293,7 @@
       {@const parts = entry.parts}
       {@const mono = entry.type === "item" && entry.item.mono}
       <span
-        class="block max-w-[20rem] shrink-0 truncate text-(--solus-text-primary) {isFileEntry
+        class="block max-w-[20rem] shrink-0 truncate text-(--solus-text-primary) {fileToken
           ? 'font-[450]'
           : titleWeight} {mono ? 'font-mono' : ''}"
       >

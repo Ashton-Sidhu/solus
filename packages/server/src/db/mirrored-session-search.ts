@@ -72,7 +72,7 @@ export async function searchMirroredSessions(db: Db, request: SessionMatchQuery)
   const together = readWords && required.length > 1 ? await readCounts(all) : null
   const phrased = readWords && words.length > 1 ? await readCounts(sql`${all} AND ${phrase}`) : null
   const matches = rankSessions(query, candidates.map(row => ({
-    sessionId: row.session_id, title: row.custom_title, branch: row.branch, pullRequest: request.metadata?.get(row.session_id), lastActivity: row.last_activity_at,
+    sessionId: row.session_id, title: row.custom_title, branch: row.branch, exactLink: request.exactLinks?.get(row.session_id), pullRequest: request.metadata?.get(row.session_id), lastActivity: row.last_activity_at,
   })), request.namesOnly ? null : {
     counts: ({ sessionId }) => exact ? [exact.get(sessionId)?.count ?? 0] : perWord.map(counts => counts.get(sessionId)?.count ?? 0),
     together: ({ sessionId }) => exact?.has(sessionId) === true || together?.has(sessionId) === true,

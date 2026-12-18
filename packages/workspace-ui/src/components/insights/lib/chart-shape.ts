@@ -1,4 +1,4 @@
-import type { MetricsQueryResult } from '@solus/contracts/observability-types'
+import type { MetricsQueryResult, MetricsValue } from '@solus/contracts/observability-types'
 import {
   asFiniteNumber,
   columnIndex,
@@ -33,12 +33,17 @@ export interface TrendLine {
   segments: TrendPoint[][]
 }
 
+export interface TrendTime {
+  index: number
+  mark: 'points' | 'line'
+}
+
 export interface Trend {
+  time: TrendTime
   timeColumn: string
   valueColumn: string
   valueFormat: 'duration' | 'number'
   measures: string[]
-  mark: 'points' | 'line'
   seriesColumn: string | null
   lines: TrendLine[]
   hiddenSeries: number
@@ -72,16 +77,25 @@ function chooseMeasure(
   return candidates.find((index) => result.columns[index].name.endsWith('_ms')) ?? candidates[0]
 }
 
+function trendTime(result: MetricsQueryResult): TrendTime | null {
+  const epochIndex = columnIndex(result, 'started_at')
+  if (epochIndex !== -1) return { index: epochIndex, mark: 'points' }
+  const bucketIndex = result.columns.findIndex((column) => TIME_BUCKET_COLUMNS.has(column.name))
+  return bucketIndex === -1 ? null : { index: bucketIndex, mark: 'line' }
+}
+
+export function rowInstant(row: MetricsValue[], time: TrendTime): number | null {
+  return time.mark === 'points' ? asFiniteNumber(row[time.index]) : parseBucketLabel(row[time.index])
+}
+
 export function trendChart(
   result: MetricsQueryResult | null,
   measure?: string,
 ): Trend | null {
   if (!result || result.rows.length === 0) return null
-  const epochIndex = columnIndex(result, 'started_at')
-  const bucketIndex = result.columns.findIndex((column) => TIME_BUCKET_COLUMNS.has(column.name))
-  const timeIndex = epochIndex !== -1 ? epochIndex : bucketIndex
-  if (timeIndex === -1) return null
-  const timeKind: 'epoch' | 'bucket' = epochIndex !== -1 ? 'epoch' : 'bucket'
+  const time = trendTime(result)
+  if (!time) return null
+  const { index: timeIndex, mark } = time
 
   const numeric = numericColumns(result)
   const candidates = measureColumns(result, numeric, new Set([timeIndex]))
@@ -93,7 +107,7 @@ export function trendChart(
   const statusIndex = columnIndex(result, 'status')
   const byLabel = new Map<string, TrendPoint[]>()
   for (const row of result.rows) {
-    const at = timeKind === 'epoch' ? asFiniteNumber(row[timeIndex]) : parseBucketLabel(row[timeIndex])
+    const at = rowInstant(row, time)
     const measured = asFiniteNumber(row[valueIndex])
     if (at == null || measured == null) continue
     const status = statusIndex === -1 ? undefined : row[statusIndex]
@@ -109,7 +123,6 @@ export function trendChart(
   }
   if (byLabel.size === 0) return null
 
-  const mark: 'points' | 'line' = timeKind === 'epoch' ? 'points' : 'line'
   const split = byLabel.size > 1 && (mark === 'line' || byLabel.size <= SERIES_COLOR_COUNT)
   const byTime = (a: TrendPoint, b: TrendPoint): number => a.at - b.at
   const ranked = split
@@ -131,11 +144,11 @@ export function trendChart(
 
   const grain = mark === 'line' ? bucketGrain(result.columns[timeIndex].name, drawn) : null
   return {
+    time,
     timeColumn: result.columns[timeIndex].name,
     valueColumn,
     valueFormat: measureFormat(valueColumn),
     measures: candidates.map((index) => result.columns[index].name),
-    mark,
     seriesColumn: split ? breakdown.map((index) => result.columns[index].name).join(' · ') : null,
     lines: drawn.map(({ label, points }) => ({
       label,
@@ -196,7 +209,7 @@ function rankedMeasure(result: MetricsQueryResult, candidates: number[]): string
 export function isReadableTrend(trend: Trend): boolean {
   const total = trend.lines.reduce((sum, line) => sum + line.points.length, 0)
   if (total < 2) return false
-  return trend.mark === 'points' || trend.lines.some((line) => line.points.length >= 2)
+  return trend.time.mark === 'points' || trend.lines.some((line) => line.points.length >= 2)
 }
 
 

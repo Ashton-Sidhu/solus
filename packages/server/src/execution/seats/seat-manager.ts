@@ -1,6 +1,6 @@
 import { privateProviderInstances } from './provider-instances'
 import { captureActingScope } from '../../connection-credentials/acting-scope'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
@@ -19,6 +19,7 @@ import { ANTIGRAVITY_ADC_FILE, ANTIGRAVITY_APP_DATA_DIR, ANTIGRAVITY_OAUTH_TOKEN
 import { managedPath } from '../agents/acp/antigravity-turn-outcome'
 import { ANTIGRAVITY_BROWSER_MARKER } from './antigravity-enterprise-sign-in'
 import { identityFor } from './acting-identity'
+import { linkDirectory, linksTo } from './home-links'
 import { applyMemberFiles, type MemberFileChange } from './member-files'
 import { memberUsers } from '../../host/member-users'
 import type { LaunchOptions, ProcessUser } from '../../cli-env'
@@ -475,7 +476,10 @@ export class SeatManager implements SeatStore {
       const hadRow = !!this.row(seat, each)
       if (!isolated) {
         const home = join(this.seatsRoot, SEAT_FOLDERS[each], this.folderOf(seat))
-        if (existsSync(home)) rmSync(home, { recursive: true, force: true })
+        if (existsSync(home)) {
+          unlinkHomeLinks(home)
+          rmSync(home, { recursive: true, force: true })
+        }
       } else if (user) {
         const home = join(this.seatsRoot, SEAT_FOLDERS[each], user.username)
         applyMemberFiles({ uid: user.uid }, credentialFiles(each).map((file) => ({ kind: 'remove', path: join(home, file) })))
@@ -712,10 +716,17 @@ function ensureLink(linkPath: string, target: string): void {
   try { current = lstatSync(linkPath) } catch { current = null }
   if (current) {
     if (!current.isSymbolicLink()) return
-    if (readlinkSync(linkPath) === target) return
+    if (linksTo(linkPath, target)) return
     unlinkSync(linkPath)
   }
-  symlinkSync(target, linkPath, 'dir')
+  linkDirectory(target, linkPath)
+}
+
+function unlinkHomeLinks(home: string): void {
+  for (const name of readdirSync(home)) {
+    const path = join(home, name)
+    if (lstatSync(path).isSymbolicLink()) unlinkSync(path)
+  }
 }
 
 function readFileOrNull(path: string): string | null {

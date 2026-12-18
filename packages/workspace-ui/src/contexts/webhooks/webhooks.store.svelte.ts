@@ -89,7 +89,7 @@ class WebhooksStore {
     return serverConnections.serverIds().filter((serverId) => !isSolusApiId(serverId))
   }
 
-  get hosts(): WebhookHost[] {
+  readonly hosts: WebhookHost[] = $derived.by(() => {
     void serversStore.servers
     return this.machineIds().map((serverId) => ({
       serverId,
@@ -97,11 +97,9 @@ class WebhooksStore {
       connected: serversStore.readinessFor(serverId).readiness === 'ready',
       status: this.hostStatus.get(serverId) ?? null,
     }))
-  }
+  })
 
-  get rows(): WebhookRow[] {
-    return [...this.entries.values()].sort((a, b) => a.webhook.name.localeCompare(b.webhook.name) || a.serverId.localeCompare(b.serverId))
-  }
+  readonly rows: WebhookRow[] = $derived([...this.entries.values()].sort((a, b) => a.webhook.name.localeCompare(b.webhook.name) || a.serverId.localeCompare(b.serverId)))
 
   rowsForProject(serverId: string, projectPath: string): WebhookRow[] {
     return this.rows.filter((row) => row.serverId === serverId && row.webhook.project !== null && sameHostPath(row.webhook.project, projectPath))

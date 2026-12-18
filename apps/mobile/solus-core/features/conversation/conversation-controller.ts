@@ -1,11 +1,16 @@
+import type { SessionView } from '@solus/contracts/session-state'
 import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
 import { clearHistoryLoading } from './lib/history-meta'
 import type { MobileSessionCache } from "../threads/session-cache"
 import type { IssueSnapshot } from '@solus/contracts/task-types'
+import { directReviewRequest, type DirectReviewRequest } from '@solus/client-core/direct-review-command'
+import { parseReviewCommand } from '@solus/contracts/review'
+import { DirectReview, type ReviewSettings } from './lib/direct-review'
 import { startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPage } from '@solus/contracts/session-history'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { SecretAnswerValue } from '@solus/contracts/secret-request'
 import { agentForProject } from '@solus/contracts/provider-instance-models'
+import { availableSessionProvider } from '@solus/contracts/provider-model-settings'
 import type { SendOutbox } from '@solus/client-core/send-outbox'
 import { searchTargetMatches } from '@solus/contracts/session-search'
 import { historySearchMessageId, historySearchTarget } from './lib/history-search-target'
@@ -15,7 +20,6 @@ import type { AgentId, AgentMetadata, PermissionMode, ReasoningEffort, SessionDe
 import { sessionOriginOf } from '@solus/contracts/session-starter'
 import type { BranchRef } from '@solus/contracts/git-types'
 import { isChat } from '@solus/contracts/chat'
-import type { ModelOptions } from '@solus/contracts/settings'
 import { isSessionBusyStatus, replaceModelProfiles, REQUEST_NOT_ANSWERABLE_CODE, requestExpiryText } from '@solus/contracts/types'
 import { isTaskFolderPath, type ProjectMemberFolder, type SessionFolder } from '@solus/contracts/projects'
 import { rpcErrorCode, TransportDisconnectedError } from '@solus/client-core/rpc-error'
@@ -84,6 +88,7 @@ export interface ConversationTarget {
 }
 
 export interface ConversationDeps {
+  onSessionView?(sessionId: string, view: SessionView): void
   isIOS?: boolean
   hasReplacement?(): boolean
   accountScope?: string
@@ -92,7 +97,7 @@ export interface ConversationDeps {
   taskApi?(hostId: string): SolusAPI
   outbox: SendOutbox
   runSettings(): Promise<RunSettings>
-  saveModelOptions?(provider: AgentId, model: string, options: ModelOptions): void
+  reviewSettings(): ReviewSettings
   organizationId(): string | null
   uuid(): string
   attachmentIo?: AttachmentIo
@@ -117,17 +122,18 @@ const PREFETCH_WAIT_MS = 45
 const COLD_HISTORY_TURNS = 5
 const OPENING_PAGE_TURNS = 2
 
-function fitsOpeningPage(page: SessionHistoryPage): boolean {
+function openingTurnCount(page: SessionHistoryPage): number {
   let turns = 0
   for (const message of page.messages) {
-    if (startsHistoryTurn(message) && ++turns > OPENING_PAGE_TURNS) return false
+    if (startsHistoryTurn(message) && ++turns === INITIAL_HISTORY_TURNS) break
   }
-  return true
+  return turns
 }
 
 interface HistoryPreview {
   resumedWatch?: WatchSessionResult | Promise<WatchSessionResult>
   acceptsCachedPage?(page: SessionHistoryPage): boolean
+  loaded?: SessionHistoryPage
   shown: SessionHistoryPage | null
   saved: SessionHistoryPage | null
   timing: OpenTiming | null
@@ -208,8 +214,9 @@ export class ConversationController {
   private readonly policyRefusals = new Map<string, PolicyRefusalCode>()
   runOptionsLoaded: Promise<void> = Promise.resolve()
   get hasStarted(): boolean { return this.started }
+  private review: DirectReview | null = null
   get canStopTurn(): boolean {
-    return isSessionBusyStatus(this.hostStatus) && isSessionBusyStatus(this.model.status)
+    return this.review !== null || (isSessionBusyStatus(this.hostStatus) && isSessionBusyStatus(this.model.status))
   }
   private started: boolean
   private hostStatus: SessionStatus = 'idle'
@@ -298,8 +305,8 @@ export class ConversationController {
       const info = connection.facts.value('machine')
       if (!info) return
       this.agents = info.agents.map((agent) => agentForProject(agent, this.agentProject))
-      if (!this.run.agentSessionId) {
-        if (!this.modelPicked) Object.assign(this.run, newSessionModel(this.run.provider, this.settings, this.agents.find((agent) => agent.id === this.run.provider)))
+      if (this.isDraftSession) {
+        this.applyDraftModel()
         this.settleRun()
       }
       this.flush(true)
@@ -358,6 +365,10 @@ export class ConversationController {
 
   get mayDrive(): boolean {
     return resourceAllows({ role: this.target.record?.role }, 'drive.prompt')
+  }
+
+  get mayAttachAudio(): boolean {
+    return resourceAllows({ role: this.target.record?.role }, 'drive.attach')
   }
 
   get mayApprove(): boolean {
@@ -517,19 +528,12 @@ export class ConversationController {
     if (afterEvent) {
       this.held = []
       this.setPhase({ kind: 'loading' })
-      const watched = await this.deps.connection.api.watchSession({
-        sessionId: this.run.sessionId, attachRuntime: true, afterEvent,
-      }).catch(() => null)
+      const watched = await this.watch(afterEvent).catch(() => null)
       if (this.closed || generation !== this.loadGeneration) return
       if (watched?.resumed) {
-        this.watching = true
         this.applyWatch(watched)
-        const held = this.held
-        this.held = null
-        for (const event of held) this.receive(event)
-        this.appliedCursor = this.bufferedCursor ?? afterEvent
-        this.bufferedCursor = undefined
-        this.setPhase({ kind: 'ready' })
+        this.releaseEvents(afterEvent)
+        this.phase = { kind: 'ready' }
         this.flush(true)
         void this.suggestions.refresh()
         void this.mcpTasks.refresh()
@@ -539,13 +543,15 @@ export class ConversationController {
       }
     }
     this.bufferedCursor = undefined
-    let receivedHistory = false
+    let receivedHistory: TranscriptModel | null = null
     const preview: HistoryPreview = {
       shown: null,
       saved: null,
       timing: generation === 1 && this.target.record ? OpenTiming.start(this.hostId, this.run.sessionId) : null,
       paint: (page: SessionHistoryPage | null, source: OpenPaintSource) => {
         if (!page || this.closed || generation !== this.loadGeneration || receivedHistory || (this.phase.kind === 'error' && this.phase.noAccess) || this.model.order.length) return
+        if (this.phase.kind === 'loading' && this.deps.connection.state.readiness === 'ready' &&
+            (isSessionBusyStatus(this.hostStatus) || page.runningTurnStartedAt !== undefined || this.held?.length)) return
         this.model = preview.timing ? preview.timing.build(() => TranscriptModel.fromHistory(this.run.sessionId, page)) : TranscriptModel.fromHistory(this.run.sessionId, page)
         preview.shown = page
         preview.timing?.shown(source)
@@ -598,34 +604,26 @@ export class ConversationController {
       })
       void this.runOptionsLoaded.catch(() => {})
       const model = await history
-      if (!model) return
-      receivedHistory = true
-      const alreadyPainted = model === this.model
-      if (!alreadyPainted) {
+      if (!model || generation !== this.loadGeneration) return
+      receivedHistory = model
+      const [watched] = await Promise.all([preview.resumedWatch ?? this.watch(), settings])
+      if (generation !== this.loadGeneration) return
+      if (model !== this.model) {
         this.keepUnsentPrompts(model)
         model.sessionFolders = this.model.sessionFolders
+        if (this.executionRevision) model.setStatus(this.hostStatus)
         this.model = model
       }
+      this.lastLoadedPage = preview.loaded ?? null
       if (!this.awaitsHostCopy && model !== this.carried) {
         this.hasHostHistory = true
         this.cloudRead = { kind: 'idle' }
       }
-      const held = this.held ?? []
-      this.held = null
-      for (const event of held) this.receive(event)
-      this.appliedCursor = this.bufferedCursor
-      this.bufferedCursor = undefined
-      preview.timing?.shown('host')
-
-      if (!alreadyPainted || held.length > 0 || this.openingTurnsLeft > 0) {
-        this.flush(this.openingTurnsLeft > 0)
-      }
+      this.releaseEvents()
       if (generation !== this.loadGeneration || this.closed) return
-      const [watched] = await Promise.all([preview.resumedWatch ?? this.watch(), settings])
-      if (generation !== this.loadGeneration) return
+      preview.timing?.shown('host')
       this.applyWatch(watched)
       this.phase = { kind: 'ready' }
-      void this.deps.connection.api.setSessionReadState(this.run.sessionId, Date.now()).catch(() => undefined)
       if (this.started) {
         void this.suggestions.refresh()
         void this.mcpTasks.refresh()
@@ -648,14 +646,29 @@ export class ConversationController {
         return
       }
       this.setPhase({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
+      if (receivedHistory && !this.model.order.length) {
+        this.model = receivedHistory
+        this.flush(true)
+      } else {
+        preview.paint(preview.saved, 'saved')
+      }
     }
+  }
+
+  private applyDraftModel(): void {
+    if (!this.isDraftSession || this.modelPicked) return
+    const preferred = this.target.newSession?.provider ?? this.run.provider
+    const provider = availableSessionProvider(preferred, this.agents ?? []) ?? preferred
+    this.run.provider = provider
+    Object.assign(this.run, newSessionModel(provider, this.settings, this.agents?.find((agent) => agent.id === provider)))
   }
 
   private async applyRunSettingsOnce(): Promise<void> {
     if (this.settings) return
     this.settings = await this.deps.runSettings()
     this.run.permissionMode = this.started ? this.settings.defaultPermissionMode : this.policy.defaultMode(this.settings.defaultPermissionMode)
-    if (!this.target.record || !this.run.preferredModel) Object.assign(this.run, newSessionModel(this.run.provider, this.settings, this.agents?.find((agent) => agent.id === this.run.provider)))
+    if (this.isDraftSession) this.applyDraftModel()
+    else if (!this.run.preferredModel) Object.assign(this.run, newSessionModel(this.run.provider, this.settings, this.agents?.find((agent) => agent.id === this.run.provider)))
     else this.run.fastMode = rememberedFastMode(this.run.provider, this.run.preferredModel, this.settings)
     this.settleRun()
   }
@@ -680,7 +693,7 @@ export class ConversationController {
     const prevFast = this.run.fastMode
     if (agents) {
       this.agents = agents.map((agent) => agentForProject(agent, this.agentProject))
-      if (!this.target.record && !this.modelPicked && !this.run.agentSessionId) Object.assign(this.run, newSessionModel(this.run.provider, this.settings, this.agents.find((agent) => agent.id === this.run.provider)))
+      this.applyDraftModel()
     }
     this.settleRun()
     const changed = this.agents !== prevAgents ||
@@ -721,22 +734,10 @@ export class ConversationController {
     if (largeOpening && turnLimit === OPENING_PAGE_TURNS) {
       const deadline = performance.now() + SAVED_OPENING_CACHE_WAIT_MS
       preview.acceptsCachedPage = page => (hasSavedPage && performance.now() <= deadline) ||
-        fitsOpeningPage(page)
+        openingTurnCount(page) <= OPENING_PAGE_TURNS
     }
     const connectionGeneration = this.deps.connection.state.sessionGeneration
     const firstSource = this.historySource
-    const acceptWatch = (watched: WatchSessionResult) => {
-      if (this.closed) {
-        if (!this.deps.hasReplacement?.() && connectionGeneration === this.deps.connection.state.sessionGeneration) {
-          void api.unwatchSession(this.run.sessionId).catch(() => undefined)
-        }
-        return
-      }
-      if (generation === this.loadGeneration) {
-        this.watching = true
-        preview.resumedWatch = watched
-      }
-    }
     const opens = !this.target.movedFrom && !this.target.fromCloud
     let openingDescription: SessionDescription | undefined
     const adoptedPrefetch = opens && !largeOpening
@@ -749,10 +750,7 @@ export class ConversationController {
     let descriptionPromise: Promise<SessionDescription | null> | null = null
     if (adoptedPrefetch) {
       descriptionPromise = api.describeSession(this.run.sessionId).catch(() => null)
-      const pendingWatch = this.watch().then(watched => {
-        acceptWatch(watched)
-        return watched
-      })
+      const pendingWatch = this.watch()
       void pendingWatch.catch(() => {})
       preview.resumedWatch = pendingWatch
     }
@@ -772,7 +770,7 @@ export class ConversationController {
             syncCached ?? (hasSavedPage && cached ? () => cached : undefined), cacheWaitMs,
             {
               cachedTurnLimit: largeOpening ? page => {
-                if (!fitsOpeningPage(page)) turnLimit = INITIAL_HISTORY_TURNS
+                if (openingTurnCount(page) > OPENING_PAGE_TURNS) turnLimit = INITIAL_HISTORY_TURNS
                 if (turnLimit === OPENING_PAGE_TURNS && page.before && page.historyRevision && !this.closed && generation === this.loadGeneration) {
                   const before = page.before
                   const result = Promise.resolve().then(() => api.loadSessionPage({
@@ -784,7 +782,10 @@ export class ConversationController {
               } : undefined,
               onOpened: opens ? opened => {
                 openingDescription = opened.openingDescription
-                if (opened.resumedWatch) acceptWatch(opened.resumedWatch)
+                if (opened.resumedWatch) {
+                  this.acceptWatch(generation, connectionGeneration)
+                  preview.resumedWatch = opened.resumedWatch
+                }
               } : undefined,
             })
     let waitingForDescription = true
@@ -813,18 +814,12 @@ export class ConversationController {
     if (generation !== this.loadGeneration) return null
     if (this.openingPage && (source.provider !== firstSource.provider || source.projectPath !== firstSource.projectPath ||
         !sameHistoryPage(this.openingPage.saved, page))) this.openingPage = null
-    if (page.before) this.openingTurnsLeft = INITIAL_HISTORY_TURNS - turnLimit
+    if (page.before) this.openingTurnsLeft = INITIAL_HISTORY_TURNS - openingTurnCount(page)
     if (page.messages.at(-1)?.loginRefused) this.offerSignInAgain()
     if (!preview.saved || preview.saved.historyRevision !== page.historyRevision || !sameHistoryPage(preview.saved, page)) void this.deps.sessionCache?.saveHistory(this.run.sessionId, page)
-    if (preview.shown && sameHistoryPage(preview.shown, page)) {
-      this.lastLoadedPage = page
-      return this.model
-    }
-    if (this.model.order.length > 0 && this.lastLoadedPage && sameHistoryPage(this.lastLoadedPage, page)) {
-      this.lastLoadedPage = page
-      return this.model
-    }
-    this.lastLoadedPage = page
+    preview.loaded = page
+    if (preview.shown && sameHistoryPage(preview.shown, page)) return this.model
+    if (this.model.order.length > 0 && this.lastLoadedPage && sameHistoryPage(this.lastLoadedPage, page)) return this.model
     return timing ? timing.build(() => TranscriptModel.fromHistory(this.run.sessionId, page)) : TranscriptModel.fromHistory(this.run.sessionId, page)
   }
 
@@ -1034,6 +1029,10 @@ export class ConversationController {
   submit(text: string, options: SendPromptOptions = {}): PromptSubmission {
     const prompt = text.trim()
     if ((this.run.provider === 'codex' || this.run.provider === 'antigravity') && /^\/compact(?:\s|$)/.test(prompt)) return { messageId: null, delivered: this.compact(prompt) }
+    const review = directReviewRequest(prompt)
+    if (review || parseReviewCommand(prompt)?.mode === 'pr') {
+      return this.startReview(prompt, review, options)
+    }
     const authCommand = parseAgentAuthCommand(prompt, this.run.provider)
     if (authCommand) return { messageId: null, delivered: this.auth.run(authCommand, this.run.workingDirectory) }
     for (const id of this.failedUploads.keys()) void this.retryAttachment(id)
@@ -1201,6 +1200,41 @@ export class ConversationController {
       },
     })
     if (!saved) throw new Error('Could not save the prompt to the local outbox.')
+  }
+
+  private startReview(prompt: string, request: DirectReviewRequest | null, options: SendPromptOptions): PromptSubmission {
+    const model = this.model
+    const blocked = !request ? 'Use /review:pr with a GitHub pull request URL.'
+      : !this.mayDrive || this.closed ? 'You cannot start a review in this session.'
+      : this.review || isSessionBusyStatus(model.status) || this.queue.held || this.queue.entries.length || this.hasUnsentPrompts
+        ? 'Wait for the current turn to finish before starting a review.'
+      : this.attachments.length || this.uploads.length ? 'Send the attachments separately before starting a review.'
+      : this.deps.connection.state.readiness !== 'ready' ? 'Connect to the host to start a review.' : null
+    if (blocked || !request) {
+      model.addNotice(blocked || 'Invalid review request.', 'info')
+      this.flush()
+      return { messageId: null, delivered: Promise.resolve() }
+    }
+    const messageId = options.clientPromptId ?? this.deps.uuid()
+    const timestamp = Date.now()
+    const card = { kind: 'review' as const, id: `review:${messageId}`, target: request.target, timestamp: timestamp + 1 }
+    const review = new DirectReview(this.deps.connection, this.context(), request, state => {
+      if (this.closed || this.review !== review) return
+      const settled = state.status !== 'queued' && state.status !== 'generating'
+      if (settled) this.review = null
+      if (model !== this.model) return
+      model.setReview({ ...card, state })
+      if (settled && model.latestPromptId === messageId) model.setStatus('completed')
+      this.flush(true)
+    })
+    this.review = review
+    model.addOptimisticUser(messageId, prompt, 'sent', [], false, timestamp)
+    model.setReview({ ...card, state: { status: 'queued' } })
+    model.setStatus('running')
+    this.flush(true)
+    options.onSubmitted?.(messageId)
+    const delivered = review.start(this.deps.reviewSettings())
+    return { messageId, saved: Promise.resolve(true), delivered }
   }
 
   private async compact(prompt: string): Promise<void> {
@@ -1372,6 +1406,13 @@ export class ConversationController {
     return true
   }
 
+  async securePastedKey(value: string): Promise<string> {
+    if (!hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'pastedSecretFiles')) {
+      throw new Error('This host cannot secure pasted keys. Update the host, or paste the keys as text.')
+    }
+    return (await this.deps.connection.api.secretStorePasted(this.uploadContext(), value)).file
+  }
+
   askToConnect(request: IntegrationConnectNeeded): void {
     const asked = this.connectNeeded.some((open) => open.integrationId === request.integrationId)
     this.connectNeeded = asked
@@ -1412,6 +1453,13 @@ export class ConversationController {
     void this.attachments.find(file => file.id === id)?.pending?.discard().catch(() => {})
     this.attachments = this.attachments.filter((attachment) => attachment.id !== id)
     this.flush(true)
+  }
+
+  async retryTurn(promptId: string): Promise<void> {
+    const prompt = this.model.items.get(promptId)
+    if (!this.mayDrive || this.closed || !this.showsHostConversation || isSessionBusyStatus(this.model.status)
+      || prompt?.kind !== 'user' || promptId !== this.model.latestPromptId) return
+    await this.callWithContext(ctx => this.deps.connection.api.retry(ctx, { prompt: prompt.text }))
   }
 
   async retry(clientPromptId: string): Promise<void> {
@@ -1478,25 +1526,14 @@ export class ConversationController {
   updateRun(change: { model?: string; reasoningEffort?: ReasoningEffort; permissionMode?: PermissionMode; fastMode?: boolean }): boolean {
     if (change.permissionMode !== undefined && isPermissionModeAbove(change.permissionMode, this.policy.ceiling()?.value)) return false
     if (change.model !== undefined && this.policy.modelDenial(this.run.provider, change.model)) return false
-    if (change.model !== undefined) this.modelPicked = true
+    if (change.model !== undefined || change.reasoningEffort !== undefined || change.fastMode !== undefined) this.modelPicked = true
     if (change.model !== undefined) Object.assign(this.run, selectModel(this.run.provider, change.model, this.settings, this.agents?.find((agent) => agent.id === this.run.provider)))
     if (change.reasoningEffort !== undefined) this.run.reasoningEffort = change.reasoningEffort
     if (change.permissionMode !== undefined) this.run.permissionMode = change.permissionMode
     if (change.fastMode !== undefined) this.run.fastMode = change.fastMode
     this.settleRun()
-    if (change.model !== undefined || change.reasoningEffort !== undefined || change.fastMode !== undefined) this.rememberModelOptions()
     this.flush(true)
     return true
-  }
-
-  private rememberModelOptions(): void {
-    const provider = this.run.provider
-    const model = this.run.preferredModel
-    if (!this.settings || !model || model === 'auto') return
-    const options = { reasoningEffort: this.run.reasoningEffort, contextWindow: this.run.contextWindow, fastMode: this.run.fastMode }
-    this.settings.modelOptionsByProvider ??= {}
-    this.settings.modelOptionsByProvider[provider] = { ...this.settings.modelOptionsByProvider[provider], [model]: options }
-    this.deps.saveModelOptions?.(provider, model, options)
   }
 
   async changeQueue(mutation: SessionQueueMutation): Promise<void> {
@@ -1518,6 +1555,7 @@ export class ConversationController {
 
   pickProvider(provider: Exclude<AgentId, 'opencode'>): void {
     if (provider === this.run.provider || this.policy.providerDenial(provider)) return
+    this.modelPicked = true
     this.run.provider = provider
     Object.assign(this.run, newSessionModel(provider, this.settings, this.agents?.find((agent) => agent.id === provider)))
     this.settleRun()
@@ -1556,6 +1594,14 @@ export class ConversationController {
   }
 
   async stop(expectedTurnId?: string): Promise<void> {
+    if (this.review && expectedTurnId === undefined) {
+      try { await this.review.cancel() }
+      catch {
+        this.model.addNotice('Could not cancel the review.', 'error')
+        this.flush()
+      }
+      return
+    }
     if (expectedTurnId === undefined) {
       this.model.setStatus('interrupted')
       this.flush()
@@ -1595,9 +1641,16 @@ export class ConversationController {
     if (!this.mayApprove || !question || question.expired || this.requestWaitsOn(question)) return Promise.resolve(false)
     const isOpen = () => this.model.questions.some((request) => request.questionId === questionId && !request.expired)
     return this.requestAnswers.run(questionId, async () => {
+      this.flush(true)
       const answered = await answers()
       return isOpen() && this.answerQuestion(questionId, answered)
-    }, isOpen)
+    }, isOpen).then((sent) => {
+      if (isOpen()) {
+        if (sent) this.model.removeQuestion(questionId)
+        this.flush(true)
+      }
+      return sent
+    })
   }
 
   async answerPermission(questionId: string, optionId: string, feedback?: string): Promise<boolean> {
@@ -1695,6 +1748,8 @@ export class ConversationController {
   close(): void {
     if (this.closed) return
     this.closed = true
+    this.review?.close()
+    this.review = null
     this.openingPage = null
     for (const upload of this.uploads) upload.abort?.abort()
     for (const file of this.attachments) void file.pending?.discard().catch(() => {})
@@ -1711,6 +1766,18 @@ export class ConversationController {
       this.held.push(event)
       return
     }
+    this.applyEvent(event, true)
+  }
+
+  private releaseEvents(afterEvent?: string): void {
+    const held = this.held ?? []
+    this.held = null
+    this.appliedCursor = this.bufferedCursor ?? afterEvent
+    this.bufferedCursor = undefined
+    for (const event of held) this.applyEvent(event, false)
+  }
+
+  private applyEvent(event: WireNormalizedEvent, live: boolean): void {
     this.lastLoadedPage = null
     if (event.type === 'session_init') this.run.agentSessionId = event.sessionId
     if (event.type === 'error' && event.kind === 'auth') this.offerSignInAgain()
@@ -1733,7 +1800,7 @@ export class ConversationController {
     this.model.apply(event)
     this.run.status = this.model.status
     this.threadGoal.apply(event)
-    this.flush(changedLegacyStatus || RUN_CHANGING_EVENTS.has(event.type))
+    if (live) this.flush(changedLegacyStatus || RUN_CHANGING_EVENTS.has(event.type))
     if (event.type === 'status_card') this.followStatusCard(event.card)
   }
 
@@ -1774,12 +1841,25 @@ export class ConversationController {
     if (result?.state === 'current') this.adoptHostHistory()
   }
 
-  private async watch(): Promise<WatchSessionResult> {
+  private acceptWatch(generation: number, connectionGeneration: number): void {
+    const { connection } = this.deps
+    if (connectionGeneration !== connection.state.sessionGeneration) return
+    if (this.closed) {
+      if (!this.deps.hasReplacement?.()) void connection.api.unwatchSession(this.run.sessionId).catch(() => undefined)
+    } else if (generation === this.loadGeneration) {
+      this.watching = true
+    }
+  }
+
+  private async watch(afterEvent?: string): Promise<WatchSessionResult> {
+    const generation = this.loadGeneration
+    const connectionGeneration = this.deps.connection.state.sessionGeneration
     const watched = await this.deps.connection.api.watchSession({
       sessionId: this.run.sessionId,
       attachRuntime: true,
+      afterEvent,
     })
-    this.watching = true
+    if (!afterEvent || watched.resumed) this.acceptWatch(generation, connectionGeneration)
     return watched
   }
 
@@ -1817,6 +1897,7 @@ export class ConversationController {
 
   private applyWatch(watched: WatchSessionResult): void {
     this.loadThreadGoal()
+    if (watched.view) this.deps.onSessionView?.(this.run.sessionId, watched.view)
     if (watched.execution) this.applyExecution(watched.execution)
     if (watched.workspace) this.followWorkspaceMove(watched.workspace)
     if (watched.sessionFolders) this.model.apply({ type: 'session_folders', folders: watched.sessionFolders })

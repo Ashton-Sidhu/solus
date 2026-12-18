@@ -130,7 +130,7 @@
     id: SettingsTab;
     label: string;
     description: string;
-    icon: Component<{ size?: number; class?: string }>;
+    icon: Component<{ size?: number; class?: string; strokeWidth?: number }>;
     group: SettingsNavGroup;
   }
 
@@ -174,7 +174,7 @@
     {
       id: "voice",
       label: "Voice",
-      description: "Dictation, custom dictionary, and the voice model.",
+      description: "Raw audio, dictation, custom dictionary, and the voice model.",
       icon: MicrophoneIcon,
       group: "Preferences",
     },
@@ -329,6 +329,9 @@
     organization: organizationSearch,
     policy: policySearch,
     voice: [
+      "raw audio",
+      "microphone",
+      "recording",
       "dictation",
       "dictionary",
       "custom words",
@@ -856,7 +859,8 @@
                 <Breadcrumb.Link class="truncate">
                   {#snippet child({ props })}
                     <button
-                      {...props}
+                      class={props.class}
+                      data-slot="breadcrumb-link"
                       type="button"
                       onclick={() => connectionsNav.back()}
                       >{activeTabMeta.label}</button

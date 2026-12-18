@@ -41,13 +41,16 @@ function shellRow(record: SessionRecord, facts: RowFactsIndex): SessionShellRow 
 
 export function sessionShellReads(server: SolusServer): SessionShellReads {
   return {
-    async snapshot(caller) {
+    async snapshot(caller, settledAfter) {
       const api = sessionApiClient(server, caller)
       const listing = (async () => {
         const records: SessionRecord[] = []
         const seen = new Set<string>()
         let indexing = false
-        for await (const page of pages(cursor => api.listSessions({ query: { includeWorktrees: true, order: 'activity', limit: 200, cursor, include: ['earlierProviders'] } }))) {
+        for await (const page of pages(cursor => api.listSessions({ query: {
+          includeChildren: true, includeWorktrees: true, order: 'activity', limit: 200, cursor, include: ['earlierProviders'],
+          ...(settledAfter !== undefined && { settledAfter: new Date(settledAfter).toISOString() }),
+        } }))) {
           indexing = page.indexing
           for (const item of page.items) {
             if (seen.has(item.id)) continue
@@ -79,14 +82,14 @@ export function sessionShellReads(server: SolusServer): SessionShellReads {
       const records: SessionRecord[] = []
       for (let start = 0; start < sessionIds.length; start += WORKSPACE_SESSION_IDS_MAX) {
         const ids = sessionIds.slice(start, start + WORKSPACE_SESSION_IDS_MAX)
-        const page = await api.listSessions({ query: { scope: 'all', sessionIds: [...ids], limit: ids.length, include: ['earlierProviders'] } })
+        const page = await api.listSessions({ query: { scope: 'all', includeChildren: true, sessionIds: [...ids], limit: ids.length, include: ['earlierProviders'] } })
         for (const item of page.items) records.push(sessionRecord(item))
       }
       const startedByAutomation = records.some(record => record.startedBy?.kind === 'automation')
       const facts = indexRowFacts(await marksRead, startedByAutomation ? await readAutomationNames(server, caller) : [])
       const rows = new Map<string, SessionShellRow>()
       for (const record of records) {
-        if (record.parentSessionId === null && (record.listed !== false || facts.pins.has(record.sessionId))) {
+        if (record.listed !== false || facts.pins.has(record.sessionId)) {
           rows.set(record.sessionId, shellRow(record, facts))
         }
       }
@@ -100,6 +103,7 @@ export function sessionShellReads(server: SolusServer): SessionShellReads {
 }
 
 const cursorSchema = z.object({ epoch: z.string(), scopeKey: z.string(), sequence: z.number().int().min(0) })
+const settledAfterSchema = z.number().int().min(0)
 
 export function registerSessionShellHandler(
   server: SolusServer,
@@ -108,15 +112,16 @@ export function registerSessionShellHandler(
 ): void {
   server.register('sessionShellOpen', async ([request], caller) => {
     const after = cursorSchema.safeParse(request?.after)
-    const result = await shell.open(caller, after.success ? after.data : undefined)
+    const settledAfter = settledAfterSchema.safeParse(request?.settledAfter)
+    const result = await shell.open(caller, after.success ? after.data : undefined, settledAfter.success ? settledAfter.data : undefined)
     if (prewarm) {
       if (result.kind === 'snapshot') {
-        void prewarm.warm(selectPrewarmSessionIds(result.snapshot.rows.map(row => ({
+        void prewarm.warm(selectPrewarmSessionIds(result.snapshot.rows.filter(row => !row.record.parentSessionId).map(row => ({
           sessionId: row.record.sessionId,
           settled: settleFor(row.record.state, row.record.view).settledAt != null,
         }))))
       } else {
-        const updatedIds = result.changes.flatMap(change => change.kind === 'row.updated' ? [change.row.record.sessionId] : [])
+        const updatedIds = result.changes.flatMap(change => change.kind === 'row.updated' && !change.row.record.parentSessionId ? [change.row.record.sessionId] : [])
         if (updatedIds.length) void prewarm.warm(updatedIds)
       }
     }

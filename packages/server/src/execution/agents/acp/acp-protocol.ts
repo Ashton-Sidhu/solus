@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 
-export const ACP_PROTOCOL_VERSION = 1
+export const ACP_PROTOCOL_VERSION = 2
 
 const contentBlockSchema = z.looseObject({
   type: z.string(),
@@ -10,14 +10,21 @@ const contentBlockSchema = z.looseObject({
 export type AcpContentBlock = z.infer<typeof contentBlockSchema>
 
 export const initializeResultSchema = z.looseObject({
-  protocolVersion: z.number(),
+  protocolVersion: z.union([z.literal(1), z.literal(2)]),
+  info: z.looseObject({ name: z.string(), version: z.string() }).optional(),
+  capabilities: z.looseObject({
+    session: z.looseObject({ mcp: z.looseObject({ http: z.looseObject({}).nullish() }).nullish() }).nullish(),
+  }).nullish(),
   agentCapabilities: z.looseObject({
     loadSession: z.boolean().optional(),
     promptCapabilities: z.looseObject({ image: z.boolean().optional(), audio: z.boolean().optional(), embeddedContext: z.boolean().optional() }).optional(),
     mcpCapabilities: z.looseObject({ http: z.boolean().optional() }).optional(),
     sessionCapabilities: z.looseObject({ resume: z.looseObject({}).optional() }).optional(),
   }).optional(),
-  authMethods: z.array(z.looseObject({ id: z.string(), name: z.string().optional() })).optional(),
+  authMethods: z.array(z.union([
+    z.looseObject({ id: z.string(), name: z.string().optional() }),
+    z.object({ methodId: z.string(), name: z.string() }).transform(method => ({ id: method.methodId, name: method.name })),
+  ])).optional(),
   agentInfo: z.looseObject({ name: z.string().optional(), version: z.string().optional() }).optional(),
 })
 export type AcpInitializeResult = z.infer<typeof initializeResultSchema>

@@ -11,7 +11,8 @@
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import ArtifactRail from "../artifact/ArtifactRail.svelte";
   import SandboxFrame from "../artifact/SandboxFrame.svelte";
-  import { frameHeightReporter, lastReportedHeight } from "../artifact/lib/artifact-view";
+  import HtmlBlockBuilding from "./HtmlBlockBuilding.svelte";
+  import { frameHeightReporter } from "../artifact/lib/artifact-view";
   import { getReplyFrameMessage, replyFrameLayoutOf } from "./lib/reply-frame-layout";
   import { downloadPayload } from "../work/lib/work-export";
   import { htmlBlockFileName } from "./lib/html-block";
@@ -21,10 +22,11 @@
 
   interface Props {
     html: string;
+    continuesBuild?: boolean;
     onShowSource?: () => void;
   }
 
-  let { html, onShowSource }: Props = $props();
+  let { html, continuesBuild = false, onShowSource }: Props = $props();
 
   const session = getSurfaceContext().workspace;
   const origin = getHtmlBlockOrigin();
@@ -126,31 +128,29 @@
       />
     {/if}
   {/snippet}
-  {#if page.html === null}
-    {@render rail()}
-    <div role="status" aria-busy="true" aria-label="Loading artifact" style="height:{lastReportedHeight(html) ?? 120}px"></div>
-  {:else}
-    <SandboxFrame html={page.html} heightKey={html} {storedSizes} expandable={false} header={saved ? rail : undefined}>
-      {#snippet actions()}
-        {#if onShowSource}
-          {@render action("Show source", "html-block-source", onShowSource, CodeIcon)}
-        {/if}
-        {@render action("Save as HTML", "html-block-download", saveAsHtml, DownloadIcon)}
-        {#if !saved && session}
-          {@render action(
-            saving ? "Saving…" : "Save as artifact",
-            "html-block-save",
-            saveAsArtifact,
-            SaveArtifactIcon,
-            saving,
-          )}
-        {/if}
-        {#if session && !saved}
-          {@render action("Open in split", "html-block-open-split", openInSplit, PanelRightIcon, saving)}
-        {/if}
-      {/snippet}
-    </SandboxFrame>
-  {/if}
+  {#snippet building()}
+    <HtmlBlockBuilding source={html} />
+  {/snippet}
+  <SandboxFrame html={page.html ?? undefined} heightKey={html} {storedSizes} expandable={false} header={saved ? rail : undefined} loading={continuesBuild ? building : undefined}>
+    {#snippet actions()}
+      {#if onShowSource}
+        {@render action("Show source", "html-block-source", onShowSource, CodeIcon)}
+      {/if}
+      {@render action("Save as HTML", "html-block-download", saveAsHtml, DownloadIcon)}
+      {#if !saved && session}
+        {@render action(
+          saving ? "Saving…" : "Save as artifact",
+          "html-block-save",
+          saveAsArtifact,
+          SaveArtifactIcon,
+          saving,
+        )}
+      {/if}
+      {#if session && !saved}
+        {@render action("Open in split", "html-block-open-split", openInSplit, PanelRightIcon, saving)}
+      {/if}
+    {/snippet}
+  </SandboxFrame>
 </div>
 
 <style>

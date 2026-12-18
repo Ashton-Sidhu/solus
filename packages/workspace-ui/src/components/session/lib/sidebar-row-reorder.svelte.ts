@@ -132,6 +132,7 @@ export function landRow(root: HTMLElement, rowKey: string): void {
 }
 
 export class SidebarRowReorder {
+  folderKey = $state<string | null>(null)
   sourceKey = $state<string | null>(null)
   pending = $state<SidebarRowMove | null>(null)
   isPlacing = $state(false)
@@ -139,6 +140,7 @@ export class SidebarRowReorder {
   layout: SidebarRowDragLayout | null = null
 
   begin(rowKey: string | null, grabClientY: number): void {
+    this.folderKey = null
     this.sourceKey = rowKey
     this.pending = null
     this.isPlacing = false
@@ -147,6 +149,7 @@ export class SidebarRowReorder {
   }
 
   end(): void {
+    this.folderKey = null
     this.sourceKey = null
     this.pending = null
     this.isPlacing = false

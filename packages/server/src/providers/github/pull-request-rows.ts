@@ -2,9 +2,7 @@ import type { PrChecksState } from '@solus/contracts/checks-types'
 import type { PrRequestedReviewer, PullRequest, RepoRef } from '@solus/contracts/providers'
 import { githubAutoMergeMethod, type PullRequestAccess } from './pull-request-actions'
 import { STACK_MEMBERSHIP_FIELDS, stackMembershipOf, type GqlStackMembership } from './stacks'
-
-
-
+import { MERGE_QUEUE_FIELDS, mergeQueueOf, type GithubQueueFields } from './merge-queue'
 
 export const NEEDS_REVIEW_FIELDS = `
   fragment NeedsReviewFields on PullRequest {
@@ -34,17 +32,19 @@ export const NEEDS_REVIEW_FIELDS = `
     headRefName
     changedFiles
     mergeable
+    mergeStateStatus
     reviewDecision
     latestReviews(first: 20) { totalCount nodes { isMinimized } }
     baseRepository { nameWithOwner defaultBranchRef { name } }
     headRepository { nameWithOwner name owner { login } }
+    ${MERGE_QUEUE_FIELDS}
     autoMergeRequest { mergeMethod }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     ${STACK_MEMBERSHIP_FIELDS}
   }
 `
 
-export interface GqlNeedsReviewPullRequest extends GqlStackMembership {
+export interface GqlNeedsReviewPullRequest extends GqlStackMembership, GithubQueueFields {
   number: number
   url: string
   title: string
@@ -66,6 +66,7 @@ export interface GqlNeedsReviewPullRequest extends GqlStackMembership {
   baseRefOid: string
   headRefName: string
   changedFiles: number
+  mergeStateStatus: string | null
   mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN'
   reviewDecision: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null
   latestReviews: GqlLatestReviews
@@ -133,9 +134,10 @@ export function toNeedsReviewPullRequest(
     headRef: pr.headRefName,
     changedFiles: pr.changedFiles,
     mergeable: pr.mergeable === 'UNKNOWN' ? null : pr.mergeable === 'MERGEABLE',
-    mergeStateStatus: null,
+    mergeStateStatus: pr.mergeStateStatus?.toLowerCase() ?? null,
     reviewStatus: reviewStatusOf(pr.reviewDecision, shownReviewCount(pr.latestReviews)),
     stack: stackMembershipOf(pr),
+    mergeQueue: mergeQueueOf(pr),
     ...autoMergeOfRow(pr),
     ...checksOfRow(pr),
     ...access,

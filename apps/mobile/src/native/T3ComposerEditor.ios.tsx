@@ -3,8 +3,7 @@ import {
   PASTED_TEXT_ATTACHMENT_THRESHOLD_LINE_BREAKS,
 } from "@solus-mobile/lib/client/textPaste";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@solus-mobile/lib/client/contracts/chatAttachment";
-import { collectComposerInlineTokens } from "@solus-mobile/lib/shared/composerInlineTokens";
-import { markdownMathRanges } from "@solus-mobile/lib/shared/markdownMath";
+import { useComposerInlineTokens } from "./useComposerInlineTokens";
 import { composerContextEditorTokens, composerSkillLabels } from "../lib/composerContext";
 import { useComposerModelTokens } from "./useComposerModelTokens";
 import { requireNativeView } from "expo";
@@ -127,6 +126,9 @@ interface NativeComposerEditorProps extends ViewProps {
   readonly onComposerPasteText?: (event: NativePasteTextEvent) => void;
   readonly onComposerFocus?: () => void;
   readonly onComposerBlur?: () => void;
+  readonly effortShortcuts: boolean;
+  readonly editMode: string;
+  readonly onComposerEdit?: (event: NativeSyntheticEvent<{ command: "undo" | "redo" | "indent" | "outdent" | "lowerEffort" | "raiseEffort" }>) => void;
   readonly onComposerSubmit?: (event: NativeSyntheticEvent<{ alternate: boolean }>) => void;
   readonly onComposerContentSizeChange?: (
     event: NativeSyntheticEvent<{ readonly width: number; readonly height: number }>,
@@ -170,21 +172,9 @@ export function ComposerEditor({
   const nativeRef = useRef<NativeComposerEditorRef>(null);
   const mostRecentEventCountRef = useRef(0);
   const [mostRecentEventCount, setMostRecentEventCount] = useState(0);
-  const [, forceNativeEventRender] = useState(0);
   const nativeResetGenerationRef = useRef(0);
   const nativeEventSnapshotsRef = useRef<ComposerNativeEventSnapshot[]>([]);
-  const [confirmedTokens, setConfirmedTokens] = useState(() => ({
-    value: props.value,
-    tokens: collectComposerInlineTokens(props.value, { findMath: markdownMathRanges }),
-  }));
-  let tokens = confirmedTokens.tokens;
-  if (confirmedTokens.value !== props.value) {
-    tokens = collectComposerInlineTokens(props.value, {
-      findMath: markdownMathRanges,
-      preserveTrailingFrom: confirmedTokens.tokens,
-    });
-    setConfirmedTokens({ value: props.value, tokens });
-  }
+  const tokens = useComposerInlineTokens(props.value);
   const bodyText = useComposerTextRole();
   const theme = useUniwindTheme();
   const fontFamily = useAppearancePreferences().fontFamilies.regular;
@@ -193,6 +183,7 @@ export function ComposerEditor({
   const { modelsBySource, modelTokens } = useComposerModelTokens(props.value, models);
   const chipTextColor = createNativeComposerTheme(theme).text;
   const tokensJson = useMemo(() => {
+    if (!tokens.length && !modelTokens.length && !props.value.includes("](")) return "[]";
     return JSON.stringify(
       composerContextEditorTokens(props.value, tokens, skillLabels, modelTokens).map((token) => {
         const model = token.type === "model" ? modelsBySource.get(token.source) : undefined;
@@ -324,7 +315,6 @@ export function ComposerEditor({
     onChangeText(event.value);
     onSelectionChange?.(event.selection);
     setMostRecentEventCount(acknowledgedEventCount);
-    forceNativeEventRender((sequence) => sequence + 1);
   };
   useImperativeHandle(ref, () => ({
     focus: () => settleViewCommand(nativeRef.current?.focus()),
@@ -386,7 +376,6 @@ export function ComposerEditor({
         }
         onSelectionChange?.(event.nativeEvent.selection);
         setMostRecentEventCount(acknowledgedEventCount);
-        forceNativeEventRender((sequence) => sequence + 1);
       }}
       onComposerPasteImages={(event) => onPasteImages?.(event.nativeEvent.uris, event.nativeEvent.reservedCount)}
       onComposerPasteImagesPending={(event) => onPasteImagesPending?.(event.nativeEvent.delta)}
@@ -399,7 +388,6 @@ export function ComposerEditor({
         onSelectionChange?.(paste.selection);
         props.onPasteContext?.(paste);
         setMostRecentEventCount(acknowledgedEventCount);
-        forceNativeEventRender((sequence) => sequence + 1);
       }}
       onComposerPasteText={(event) => {
         const paste = event.nativeEvent;
@@ -409,7 +397,6 @@ export function ComposerEditor({
         onSelectionChange?.(paste.selection);
         onPasteText?.(paste);
         setMostRecentEventCount(acknowledgedEventCount);
-        forceNativeEventRender((sequence) => sequence + 1);
       }}
       onComposerFocus={onFocus}
       onComposerBlur={onBlur}
@@ -418,6 +405,12 @@ export function ComposerEditor({
           ? undefined
           : (event) => onContentSizeChange(event.nativeEvent)
       }
+      editMode={props.editMode ?? ""}
+      effortShortcuts={!!props.onEffortStep}
+      onComposerEdit={({ nativeEvent: { command } }) => {
+        if (command === "lowerEffort" || command === "raiseEffort") props.onEffortStep?.(command === "lowerEffort" ? -1 : 1);
+        else props.onEditCommand?.(command);
+      }}
       onComposerSubmit={
         onSubmit === undefined
           ? undefined

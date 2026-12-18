@@ -56,8 +56,10 @@ export const workspaceSessionQuerySchema = workspaceSessionGetQuerySchema.extend
   cwd: z.string().max(4096).optional().meta({ description: 'Only the sessions of this folder.' }),
   includeWorktrees: apiBooleanSchema.default(false).meta({ description: 'With `cwd`: also give the sessions in the worktrees of the folder.' }),
   repositoryKey, provider, place,
+  includeChildren: apiBooleanSchema.optional().meta({ description: 'Include child sessions in the list. A parentSessionId filter still selects only its direct children.' }),
   parentSessionId: workspaceIdSchema.optional().meta({ description: 'Only the sessions that this session started.' }),
   sessionIds: apiListSchema(workspaceIdSchema, WORKSPACE_SESSION_IDS_MAX).optional().meta({ description: 'Only these sessions.' }),
+  settledAfter: datetime.optional().meta({ description: 'With `scope=list`: leave out the sessions that the caller completed before this time. Snoozed, pinned, and shared sessions stay.' }),
 })
 export const workspaceSessionSearchQuerySchema = workspaceSessionGetQuerySchema.extend({
   ...page,

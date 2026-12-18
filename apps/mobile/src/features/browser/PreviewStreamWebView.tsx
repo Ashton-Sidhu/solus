@@ -1,4 +1,5 @@
 import {
+  browserControlAction,
   browserGuestViewport,
   type BrowserPage,
   type BrowserSelectMenu,
@@ -14,6 +15,7 @@ import {
   useState,
   type Ref,
 } from "react";
+import { useGT } from "gt-react-native";
 import { ActivityIndicator, Alert, Platform, View } from "react-native";
 import { WebView } from "react-native-webview";
 
@@ -63,8 +65,39 @@ function pageTakesInput(page: BrowserPage): boolean {
   return !page.basicAuthChallenge && !page.devToolsOpen && page.hostKind !== "none";
 }
 
-function statusLine(page: BrowserPage, watchNotice: string | null, inputError: string | null) {
-  return watchNotice ?? inputError ?? browserPageStatusLabel(page);
+function BrowserPageStatus({ hostId, page, interactive, connected, inputError }: {
+  hostId: string;
+  page: BrowserPage;
+  interactive: boolean;
+  connected: boolean;
+  inputError: string | null;
+}) {
+  const gt = useGT();
+  const accessNotice = useListened(app.connections.changes, () => app.browser.accessNotice(hostId, page));
+  const canUse = useListened(app.connections.changes, () => app.connections.may(hostId, "host.use"));
+  const controlAction = interactive && canUse && !accessNotice ? browserControlAction(page) : null;
+  return (
+    <View className="flex-row items-center gap-2 border-b border-secondary-border px-3 py-2">
+      <AppText numberOfLines={2} className="flex-1 text-xs text-foreground-muted">
+        {accessNotice ?? (page.control?.controller === "you"
+          ? inputError ?? gt("You have control")
+          : page.control?.controller === "agent" ? gt("Agent has control")
+          : page.control?.controller === "changing" ? gt("Updating…")
+          : page.control?.controller === "another-viewer" ? gt("Another viewer has control")
+          : inputError ?? browserPageStatusLabel(page))}
+      </AppText>
+      {controlAction ? (
+        <ControlPill
+          variant="pill"
+          disabled={!connected}
+          label={controlAction === "release" ? gt("Release control") : gt("Take control")}
+          onPress={() => void app.browser.changeControl(hostId, page).catch((cause: Error) =>
+            Alert.alert(gt("Could not change this browser tab"), cause.message),
+          )}
+        />
+      ) : null}
+    </View>
+  );
 }
 
 type StreamStatus = "connecting" | "streaming" | "error";
@@ -266,11 +299,13 @@ function PreviewStreamDocumentView({
   return (
     <View className="flex-1" style={{ backgroundColor: background }}>
       {!compact ? (
-        <View className="flex-row items-center gap-2 border-b border-secondary-border px-3 py-2">
-          <AppText numberOfLines={2} className="flex-1 text-xs text-foreground-muted">
-            {statusLine(page, watchNotice, inputError)}
-          </AppText>
-        </View>
+        <BrowserPageStatus
+          hostId={hostId}
+          page={page}
+          interactive={interactive}
+          connected={connected}
+          inputError={inputError}
+        />
       ) : null}
       <View className="relative flex-1">
         <WebView<object>
@@ -317,6 +352,7 @@ function PreviewStreamDocumentView({
                 forwardInput(message.input);
                 return;
               case "probe": {
+                if (!takesInput) return;
                 const { x, y } = message;
                 void app.browser
                   .interact(hostId, browserPageId, {

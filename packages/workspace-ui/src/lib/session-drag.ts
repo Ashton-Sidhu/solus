@@ -52,17 +52,3 @@ export function sessionDropInsertion(
   const leading = before && !/\s/.test(before) ? " " : "";
   return { from, insert: `${leading}${references.map(sessionReferenceMarkdown).join(" ")} ` };
 }
-
-const promptTargets = new Set<(references: readonly SessionReference[]) => boolean>();
-
-export function referenceSessionsInPrompt(references: readonly SessionReference[]): boolean {
-  for (const insert of promptTargets) if (insert(references)) return true;
-  return false;
-}
-
-export function onReferenceSessionsRequest(
-  insert: (references: readonly SessionReference[]) => boolean,
-): () => void {
-  promptTargets.add(insert);
-  return () => promptTargets.delete(insert);
-}

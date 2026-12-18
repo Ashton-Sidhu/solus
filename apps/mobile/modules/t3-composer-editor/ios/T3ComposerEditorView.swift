@@ -90,6 +90,9 @@ private final class ComposerTextView: UITextView {
   var onPasteRichTextProvider: ((NSItemProvider, NSRange) -> Void)?
   var onPasteText: ((String, NSRange) -> Void)?
   var clipboardFragment = ""
+  var effortShortcuts = false
+  var editMode = ""
+  var onEdit: ((String) -> Void)?
   var onSubmit: ((Bool) -> Void)?
   var isReadOnly = false
   var textPasteThresholdBytes = 0
@@ -101,9 +104,32 @@ private final class ComposerTextView: UITextView {
   var alternateSubmitTitle = "Send Message"
   private var bypassTextPasteInterception = false
 
+  override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    guard effortShortcuts, isEditable, !isReadOnly, markedTextRange == nil,
+          let key = presses.first?.key, presses.count == 1,
+          key.modifierFlags.intersection([.control, .shift, .alternate, .command]) == [.control, .shift]
+    else { return super.pressesBegan(presses, with: event) }
+    if key.keyCode == .keyboardComma || key.keyCode == .keyboardPeriod {
+      onEdit?(key.keyCode == .keyboardComma ? "lowerEffort" : "raiseEffort")
+    } else if [",", ".", "<", ">"].contains(key.charactersIgnoringModifiers) {
+      onEdit?([",", "<"].contains(key.charactersIgnoringModifiers) ? "lowerEffort" : "raiseEffort")
+    } else {
+      super.pressesBegan(presses, with: event)
+    }
+  }
+
   override var keyCommands: [UIKeyCommand]? {
     var commands = super.keyCommands ?? []
     guard !isReadOnly, markedTextRange == nil else { return commands }
+    if !editMode.isEmpty {
+      var keys: [(String, UIKeyModifierFlags)] = [("z", .command), ("z", [.command, .shift])]
+      if editMode == "list" { keys += [("\t", []), ("\t", .shift)] }
+      for (input, flags) in keys {
+        let command = UIKeyCommand(input: input, modifierFlags: flags, action: #selector(editDraft(_:)))
+        command.wantsPriorityOverSystemBehavior = true
+        commands.append(command)
+      }
+    }
     if enterBehavior == .send {
       let submitOnReturn = UIKeyCommand(
         input: "\r",
@@ -161,6 +187,12 @@ private final class ComposerTextView: UITextView {
       commands.append(pasteAsText)
     }
     return commands
+  }
+
+  @objc private func editDraft(_ sender: UIKeyCommand) {
+    guard !isReadOnly, markedTextRange == nil, !editMode.isEmpty else { return }
+    let shift = sender.modifierFlags.contains(.shift)
+    onEdit?(sender.input == "z" ? (shift ? "redo" : "undo") : (shift ? "outdent" : "indent"))
   }
 
   @objc private func submitMessage(_ sender: UIKeyCommand) {
@@ -432,7 +464,9 @@ private final class ComposerTextView: UITextView {
   }
 
   func serializedText() -> String {
-    serializedText(in: NSRange(location: 0, length: attributedText.length))
+    let range = NSRange(location: 0, length: textStorage.length)
+    guard textStorage.containsAttachments(in: range) else { return textStorage.string }
+    return serializedText(in: range)
   }
 
   func serializedText(in range: NSRange) -> String {
@@ -441,10 +475,10 @@ private final class ComposerTextView: UITextView {
     }
 
     let source = NSMutableString()
-    let nsString = attributedText.string as NSString
+    let nsString = textStorage.string as NSString
     var cursor = range.location
     let end = NSMaxRange(range)
-    attributedText.enumerateAttribute(.attachment, in: range) { value, attachmentRange, _ in
+    textStorage.enumerateAttribute(.attachment, in: range) { value, attachmentRange, _ in
       if attachmentRange.location > cursor {
         source.append(
           nsString.substring(
@@ -466,14 +500,14 @@ private final class ComposerTextView: UITextView {
   }
 
   func sourceOffset(forDisplayOffset displayOffset: Int) -> Int {
-    let boundedOffset = max(0, min(attributedText.length, displayOffset))
+    let boundedOffset = max(0, min(textStorage.length, displayOffset))
     if boundedOffset == 0 {
       return 0
     }
 
     var sourceOffset = 0
     let range = NSRange(location: 0, length: boundedOffset)
-    attributedText.enumerateAttribute(.attachment, in: range) { value, attributeRange, _ in
+    textStorage.enumerateAttribute(.attachment, in: range) { value, attributeRange, _ in
       if let attachment = value as? ComposerTextAttachment {
         sourceOffset += (attachment.source as NSString).length
       } else {
@@ -625,6 +659,7 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   let onComposerSelectionChange = EventDispatcher()
   let onComposerFocus = EventDispatcher()
   let onComposerBlur = EventDispatcher()
+  let onComposerEdit = EventDispatcher()
   let onComposerSubmit = EventDispatcher()
   let onComposerPasteImages = EventDispatcher()
   let onComposerPasteImagesPending = EventDispatcher()
@@ -644,6 +679,7 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     textView.textContainerInset = .zero
     textView.textContainer.lineFragmentPadding = 0
     textView.keyboardDismissMode = .interactive
+    textView.contentInsetAdjustmentBehavior = .never
     textView.alwaysBounceVertical = false
     textView.showsVerticalScrollIndicator = true
     textView.adjustsFontForContentSizeCategory = true
@@ -678,6 +714,7 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
         "selection": ["start": selection.start, "end": selection.end],
       ])
     }
+    textView.onEdit = { [weak self] command in self?.onComposerEdit(["command": command]) }
     textView.onSubmit = { [weak self] alternate in
       self?.onComposerSubmit(["alternate": alternate])
     }
@@ -772,7 +809,11 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
       chipsNeedMeasuredWidth = false
       applyControlledDocument(force: true)
     }
-    if textView.isScrollEnabled, bounds.width > 0, bounds.height > 0 {
+    if !textView.isScrollEnabled {
+      if textView.contentOffset != .zero {
+        textView.setContentOffset(.zero, animated: false)
+      }
+    } else if bounds.width > 0, bounds.height > 0 {
       textView.layoutIfNeeded()
       if let offset = pendingContentOffset {
         let minY = -textView.adjustedContentInset.top
@@ -800,7 +841,9 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
       width: placeholderWidth,
       height: max(lineHeight, placeholderLabel.font.lineHeight)
     )
-    emitContentSizeIfNeeded()
+    if previousSize.width != bounds.width {
+      emitContentSizeIfNeeded()
+    }
   }
 
   func setClipboardFragment(_ fragment: String) {
@@ -842,13 +885,15 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
       tokensNeedRebuild = tokensNeedRebuild || !nextTokens.elementsEqual(renderedChipTokens(), by: { $0.rendersLike($1) })
       tokens = nextTokens
     }
-    let previousSelection = sourceSelection()
+    let previousSelection = selectionBeforeFocusingTap == nil ? nil : sourceSelection()
     value = document.value
     requestedSelection = document.selection
     applyControlledDocument(force: tokensNeedRebuild)
     applyRequestedSelection()
-    cancelFocusingTapRestoreIfSelectionMoved(from: previousSelection)
-    if tokensMatchCurrentValue() {
+    if let previousSelection {
+      cancelFocusingTapRestoreIfSelectionMoved(from: previousSelection)
+    }
+    if tokensNeedRebuild && tokensMatchCurrentValue() {
       tokensNeedRebuild = false
     }
   }
@@ -901,6 +946,14 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     textView.isEditable = editable
   }
 
+  func setEffortShortcuts(_ enabled: Bool) {
+    textView.effortShortcuts = enabled
+  }
+
+  func setEditMode(_ mode: String) {
+    textView.editMode = mode
+  }
+
   func setReadOnly(_ readOnly: Bool) {
     isReadOnly = readOnly
     textView.isReadOnly = readOnly
@@ -908,12 +961,13 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
 
   func setScrollEnabled(_ scrollEnabled: Bool) {
     guard textView.isScrollEnabled != scrollEnabled else { return }
-    if !scrollEnabled {
-      pendingContentOffset = pendingContentOffset ?? textView.contentOffset
-    }
     textView.isScrollEnabled = scrollEnabled
     if scrollEnabled {
       revealSelectionAfterLayout()
+    } else {
+      pendingContentOffset = nil
+      textView.setContentOffset(.zero, animated: false)
+      setNeedsLayout()
     }
   }
 
@@ -992,10 +1046,9 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
       return
     }
     restoreBaseTypingAttributes()
-    guard self.textView.serializedText() == value else {
-      return
-    }
-    emitSelection()
+    let currentValue = self.textView.serializedText()
+    guard currentValue == value else { return }
+    emitSelection(currentValue)
   }
 
   public func textView(
@@ -1303,6 +1356,7 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     paragraph.maximumLineHeight = lineHeight
     return [
       .font: font,
+      .baselineOffset: (lineHeight - font.lineHeight) / 2,
       .foregroundColor: UIColor(composerHex: theme.text) ?? .label,
       .paragraphStyle: paragraph,
     ]
@@ -1348,8 +1402,7 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     emitContentSizeIfNeeded()
   }
 
-  private func emitSelection() {
-    let currentValue = textView.serializedText()
+  private func emitSelection(_ currentValue: String) {
     let selection = sourceSelection()
     nativeEventCount += 1
     onComposerSelectionChange([
@@ -1361,10 +1414,10 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   }
 
   private func sourceSelection() -> ComposerSelectionPayload {
-    ComposerSelectionPayload(
-      start: textView.sourceOffset(forDisplayOffset: textView.selectedRange.location),
-      end: textView.sourceOffset(forDisplayOffset: NSMaxRange(textView.selectedRange))
-    )
+    let range = textView.selectedRange
+    let start = textView.sourceOffset(forDisplayOffset: range.location)
+    let end = range.length == 0 ? start : textView.sourceOffset(forDisplayOffset: NSMaxRange(range))
+    return ComposerSelectionPayload(start: start, end: end)
   }
 
   private func displayRange(for selection: ComposerSelectionPayload) -> NSRange {
@@ -1488,6 +1541,9 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   }
 
   private func documentMatchesExpectedTokens() -> Bool {
+    if tokens.isEmpty {
+      return !textView.textStorage.containsAttachments(in: NSRange(location: 0, length: textView.textStorage.length))
+    }
     let source = value as NSString
     let expectedChips = tokens.compactMap { token -> (Int, String)? in
       guard token.start >= 0,

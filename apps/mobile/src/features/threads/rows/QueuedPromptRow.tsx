@@ -56,7 +56,7 @@ function QueueEntryPrompt(props: {
       attribution={attribution}
       statusLabel={m(msg("Queued"))}
       isGroupedWithNext={row.isGroupedWithNext}
-      isEntering={isFreshMessage(entry.enqueuedAt)}
+      isEntering={isFreshMessage(entry.enqueuedAt, scope)}
       onEdit={
         onEditQueuedPrompt && canEditQueuedPrompt(entry) ? () => onEditQueuedPrompt(entry.queueId) : null
       }
@@ -95,7 +95,7 @@ function OptimisticPrompt(props: {
       attribution={attribution}
       statusLabel={m(msg("Queued"))}
       isGroupedWithNext={row.isGroupedWithNext}
-      isEntering={isFreshMessage(item.timestamp)}
+      isEntering={isFreshMessage(item.timestamp, scope)}
       onEdit={null}
     />
   );
@@ -129,7 +129,7 @@ function SendingPrompt(props: {
       attribution={OWN_PROMPT}
       statusLabel={env.formatMessageTime(pending.createdAt)}
       isGroupedWithNext={row.isGroupedWithNext}
-      isEntering={isFreshMessage(Date.parse(pending.createdAt))}
+      isEntering={isFreshMessage(Date.parse(pending.createdAt), scope)}
       onEdit={null}
     />
   );

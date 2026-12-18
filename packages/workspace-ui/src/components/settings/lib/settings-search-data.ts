@@ -9,6 +9,11 @@ export interface SettingItem extends SettingCopy {
 
 export const chatSettings = [
   {
+    id: "resize-images",
+    ...settingsDefinitions["chat.resize-images"],
+    keywords: ["resolution", "compression", "upload", "original"],
+  },
+  {
     id: "auto-open-artifacts",
     ...settingsDefinitions["chat.auto-open-artifacts"],
     keywords: ["pane", "output"],
@@ -17,6 +22,11 @@ export const chatSettings = [
     id: "artifact-chip-size",
     ...settingsDefinitions["chat.artifact-chip-size"],
     keywords: ["artifacts", "chips", "links", "works", "pull request", "larger", "smaller"],
+  },
+  {
+    id: "open-at-last-message",
+    ...settingsDefinitions["chat.open-at-last-message"],
+    keywords: ["reopen", "scroll", "history", "latest prompt", "position"],
   },
   {
     id: "response-streaming",
@@ -52,9 +62,9 @@ export const chatSettings = [
 
 export const sessionSettings = [
   {
-    id: "agent-model",
-    ...settingsDefinitions["sessions.agent-model"],
-    keywords: ["agent", "claude", "codex", "opus", "sonnet", "haiku", "gpt", "ai", "auto"],
+    id: "default-model",
+    ...settingsDefinitions["sessions.default-model"],
+    keywords: ["agent", "provider", "claude", "codex", "opus", "sonnet", "haiku", "gpt", "gemini", "reasoning", "effort", "context window", "fast mode", "model instructions"],
   },
   {
     id: "default-permission",
@@ -70,6 +80,11 @@ export const sessionSettings = [
     id: "completed-retention",
     ...settingsDefinitions["sessions.completed-retention"],
     keywords: ["done", "retention", "history", "shelf", "sidebar", "settled"],
+  },
+  {
+    id: "archive",
+    ...settingsDefinitions["sessions.archive"],
+    keywords: ["restore", "unarchive", "environment"],
   },
   {
     id: "worker-model",
@@ -180,7 +195,7 @@ export const appearanceSettings: SettingItem[] = [
   {
     id: "project-panel-items",
     ...settingsDefinitions["appearance.project-panel-items"],
-    keywords: ["rail", "hide", "environment", "git", "repositories", "goal", "agents", "webhooks", "terminal", "usage", "browser"],
+    keywords: ["rail", "hide", "host", "checkout", "worktree", "reorder", "environment", "git", "repositories", "goal", "agents", "webhooks", "terminal", "usage", "browser"],
   },
   {
     id: "reply-opacity",
@@ -243,6 +258,7 @@ export const reviewSettings: SettingItem[] = [
 
 
 export const toolSettings: SettingItem[] = [
+  { id: "codex-approvals", ...settingsDefinitions["tools.codex-approvals"], keywords: ["always allow", "revoke", "reset", "permissions"] },
   { id: "code-intel", ...settingsDefinitions["tools.section-code-intelligence"], keywords: ["scip", "index", "definition", "references", "symbol", "navigation", "typescript", "python", "go", "rust"] },
 ];
 

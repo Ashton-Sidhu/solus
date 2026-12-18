@@ -55,6 +55,7 @@ export function breadcrumbLeafLabels(
 
 export function statusColor(status: SidebarStatus): string | null {
   switch (status) {
+    case 'action':
     case 'question':
     case 'approval':
       return 'var(--solus-status-permission)'
@@ -79,7 +80,8 @@ export interface StatusNote {
 }
 
 const STATUS_TEXT = new Map<SidebarStatus, string>([
-  ['question', 'Needs you'],
+  ['question', 'Input'],
+  ['action', 'Needs you'],
   ['approval', 'Needs approval'],
   ['plan', 'Plan ready'],
   ['error', 'Failed'],
@@ -94,15 +96,4 @@ export function statusNote(status: SidebarStatus, needs?: string): StatusNote | 
   const color = statusColor(status)
   if (!text || !color) return null
   return { text, color }
-}
-
-export interface ProjectNote {
-  text: string
-  tone: 'primary' | 'destructive'
-}
-
-export function projectNote(waiting: number, failed: number): ProjectNote | null {
-  if (waiting > 0) return { text: `${waiting} need${waiting === 1 ? 's' : ''} you`, tone: 'primary' }
-  if (failed > 0) return { text: `${failed} failed`, tone: 'destructive' }
-  return null
 }

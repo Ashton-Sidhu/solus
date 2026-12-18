@@ -52,6 +52,7 @@ export interface DigestTurn {
 
 export interface DigestSubagent {
   id: string
+  providerTaskId?: string
   title: string
   status: 'running' | 'completed' | 'failed' | 'stopped'
   startedAt: number
@@ -143,6 +144,7 @@ export const sessionDigestSchema = z.object({
   }).nullable(),
   subagents: z.array(z.object({
     id: z.string(),
+    providerTaskId: z.string().optional(),
     title: z.string(),
     status: z.enum(['running', 'completed', 'failed', 'stopped']),
     startedAt: z.number(),

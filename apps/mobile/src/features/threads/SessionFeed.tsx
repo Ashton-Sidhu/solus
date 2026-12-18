@@ -4,8 +4,7 @@ import { StackActions, useIsFocused, useNavigation } from "@react-navigation/nat
 import { useApp, useListened } from "@solus-mobile/app/app-context";
 import type { FeedRow, TurnFoldRow } from "@solus-mobile/features/conversation/feed/feed-rows";
 import type { ConversationMeta } from "@solus-mobile/features/conversation/conversation-store";
-import { isSessionBusyStatus, type SessionOrigin, type SessionStatus } from "@solus/contracts/types";
-import { turnKeyOfPrompt } from "@solus-mobile/features/conversation/feed/conversation-feed";
+import type { SessionOrigin } from "@solus/contracts/types";
 import { useFeedRows, useFeedSummary } from "@solus-mobile/features/conversation/feed/use-feed";
 import { artifactHtmlRender } from "@solus-mobile/features/conversation/lib/artifacts";
 import type { AgentItem } from "@solus-mobile/features/conversation/lib/agent-cards";
@@ -36,16 +35,8 @@ import {
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
 } from "react-native";
-import Animated, {
-  Easing,
-  ReduceMotion,
-  useAnimatedStyle,
-  withTiming,
-  type SharedValue,
-} from "react-native-reanimated";
+import Animated, { type SharedValue } from "react-native-reanimated";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { FilePreviewModal } from "../../components/ui/FilePreviewModal";
@@ -68,7 +59,10 @@ import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspace
 import type { SelectableMarkdownSkill } from "../../native/SelectableMarkdownText";
 import { FrameReportScopeContext } from "./frame-height-report";
 import { canForkSessionResponse, forkSessionResponse } from "./response-fork";
-import { useOpeningHistoryFill } from "./use-opening-history-fill";
+import type { SubmissionMotion } from "./use-thread-scroll-coordinator";
+import { BackgroundCards } from "./rows/BackgroundCards";
+import { useTurnResources } from "./rows/use-turn-resources";
+import { useFeedScroll } from "./use-feed-scroll";
 import { fileRoutePathSegments } from "../files/filePath";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -126,13 +120,14 @@ export interface SessionFeedProps {
   readonly contentPresentation: ThreadContentPresentation;
   readonly listRef: RefObject<LegendListRef | null>;
   readonly freeze: SharedValue<boolean>;
+  readonly submissionMotion: SharedValue<SubmissionMotion | null>;
   readonly anchorMessageId: string | null;
   readonly jumpToMessageId?: string | null;
   readonly onJumpedToMessage?: () => void;
   readonly contentInsetEndAdjustment: SharedValue<number>;
   readonly composerInsetReady?: boolean;
   readonly pauseEndFollow?: boolean;
-  readonly onOpeningLanded?: () => void;
+  readonly onUserDrag: () => void;
   readonly keyboardOffset: number;
   readonly fitShortFeedToViewport?: boolean;
   readonly contentBottomInset?: number;
@@ -168,7 +163,6 @@ const RowSlotsContext = createContext<RowSlots>({ setupRowKey: null, setup: null
 const FEED_PADDING_TOP = 12;
 const ASSISTANT_ROW_HORIZONTAL_PADDING = 3.5;
 const MEDIA_VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 0 };
-const selectSessionStatus = (meta: ConversationMeta): SessionStatus | null => meta.status;
 const selectShownOrigin = (meta: ConversationMeta): SessionOrigin | null =>
   meta.history.hasMoreHistory || meta.historyGapOrdinal !== null ? null : meta.startedBy;
 
@@ -237,29 +231,12 @@ function gapRowKeyOf(
 }
 
 export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
-  const { scope, listRef, onIsAtEndChange, onHeaderMaterialVisibilityChange } = props;
+  const { scope, listRef } = props;
   const { feed } = scope;
+  useTurnResources(scope);
   const rows = useFeedRows(feed);
   const summary = useFeedSummary(feed);
-  const sessionStatus = useOptionalConversationMeta(scope.store, selectSessionStatus, null);
   const origin = useOptionalConversationMeta(scope.store, selectShownOrigin, null);
-  const latestTurnKey = summary.latestPromptId === null ? null : turnKeyOfPrompt(summary.latestPromptId);
-  const latestTurnRef = useRef({ feed, latestTurnKey, sessionStatus });
-  useLayoutEffect(() => {
-    const previous = latestTurnRef.current;
-    latestTurnRef.current = { feed, latestTurnKey, sessionStatus };
-    if (previous.feed !== feed) return;
-    if (previous.latestTurnKey !== latestTurnKey) {
-      if (previous.latestTurnKey !== null) feed.expansion.setOpen(previous.latestTurnKey, false);
-    } else if (
-      sessionStatus === "interrupted" &&
-      previous.sessionStatus !== null &&
-      isSessionBusyStatus(previous.sessionStatus) &&
-      latestTurnKey !== null
-    ) {
-      feed.expansion.setOpen(latestTurnKey, true);
-    }
-  }, [feed, latestTurnKey, sessionStatus]);
   const app = useApp();
   const [startedAsDraft] = useState(() => props.suppressEmptyPlaceholder === true);
   const gt = useGT();
@@ -282,7 +259,6 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
   const focused = useIsFocused();
   if (!focused && retainedMediaRowKey !== null) setRetainedMediaRowKey(null);
   const { themeAppearance, appearance } = useAppearancePreferences();
-  const headerMaterialVisibleRef = useRef(false);
   const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
   const workRowSizing = useMemo(
     () => deriveThreadWorkLogSizing({ baseFontSize: appearance.baseFontSize, fontScale }),
@@ -483,12 +459,14 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     [navigation, hostId, sessionId],
   );
   const onOpenSession = useCallback(
-    (targetSessionId: string) => openLinkedThread({ environmentId: hostId, threadId: targetSessionId }),
+    (targetSessionId: string, targetHost = hostId) => openLinkedThread({ environmentId: targetHost, threadId: targetSessionId }),
     [openLinkedThread, hostId],
   );
   const onOpenAutomation = useCallback(
-    () => openSettings(navigation, "SettingsScheduledTasks"),
-    [navigation],
+    (automationId: string) => automationId
+      ? navigation.navigate("SettingsScheduledTaskEdit", { environmentId: hostId, automationId })
+      : openSettings(navigation, "SettingsScheduledTasks"),
+    [navigation, hostId],
   );
 
   const setupChipShown =
@@ -597,97 +575,18 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     [messageEnv, workEnv],
   );
 
-  const reportHeaderMaterialVisibility = (visible: boolean) => {
-    if (headerMaterialVisibleRef.current === visible) return;
-    headerMaterialVisibleRef.current = visible;
-    onHeaderMaterialVisibilityChange?.(visible);
-  };
   const feedSessionKey = JSON.stringify([hostId, sessionId]);
-  const [loadedListKey, setLoadedListKey] = useState<string | null>(null);
-  const [landedListKey, setLandedListKey] = useState<string | null>(null);
-  const composerInsetReady = props.composerInsetReady !== false;
-  const settling =
-    !startedAsDraft &&
-    props.anchorMessageId === null &&
-    rows.length > 0 &&
-    landedListKey !== feedSessionKey;
-  const canScrollBack = useCallback(() => {
-    const state = listRef.current?.getState();
-    return !!state && state.scrollLength > 0 && state.contentLength > state.scrollLength + 2;
-  }, [listRef]);
-  const openingGestures = useOpeningHistoryFill(
-    landedListKey === feedSessionKey && !props.jumpToMessageId ? props.historyControls?.fillOpeningHistory : undefined,
-    props.historyControls?.historyCursor,
-    props.historyControls?.hasOpeningPage === true,
+  const openAtLastMessage = useListened(app.personal.changes, () => app.personal.current().openAtLastMessage);
+  const { listProps, previewsReady, feedRevealStyle, loadedListKey } = useFeedScroll(props, {
     feedSessionKey,
-    canScrollBack,
-  );
-  const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const finishOpening = useEffectEvent(() => {
-    if (landingFallback.current !== null) {
-      clearTimeout(landingFallback.current);
-      landingFallback.current = null;
-    }
-    setLandedListKey(feedSessionKey);
-    props.onOpeningLanded?.();
+    startedAsDraft,
+    hasRows: rows.length > 0,
+    reduceMotion,
+    viewportHeight,
+    openAtLastMessage,
+    anchorTopInset,
+    topInset: usesNativeAutomaticInsets ? barInset : 0,
   });
-  const reportMetrics = (ready: boolean) => {
-    const state = listRef.current?.getState();
-    if (!state) return;
-    if (
-      ready &&
-      landedListKey !== feedSessionKey &&
-      composerInsetReady &&
-      (!settling || state.distanceFromEnd <= 2 || !state.isFollowingEnd || props.jumpToMessageId)
-    ) {
-      finishOpening();
-    }
-    onIsAtEndChange?.(settling || state.isAtEnd || state.isFollowingEnd);
-  };
-  useLayoutEffect(() => {
-    if (settling && loadedListKey === feedSessionKey && composerInsetReady) {
-      const list = listRef.current;
-      const state = list?.getState();
-      if (state && state.distanceFromEnd > 2 && !props.jumpToMessageId) {
-        void list?.scrollToEnd({ animated: false });
-      }
-      reportMetrics(true);
-    }
-  }, [settling, loadedListKey, feedSessionKey, composerInsetReady, listRef, props.jumpToMessageId]);
-  const feedRevealStyle = useAnimatedStyle(
-    () => ({
-      opacity: settling
-        ? 0
-        : withTiming(1, {
-            duration: reduceMotion ? 0 : 45,
-            easing: Easing.out(Easing.quad),
-            reduceMotion: ReduceMotion.System,
-          }),
-    }),
-    [settling, reduceMotion],
-  );
-  const handleMetricsChange = () => reportMetrics(loadedListKey === feedSessionKey);
-  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    reportHeaderMaterialVisibility(
-      event.nativeEvent.contentOffset.y + (usesNativeAutomaticInsets ? barInset : 0) > 6,
-    );
-    handleMetricsChange();
-  };
-  useLayoutEffect(() => {
-    const state = listRef.current?.getState();
-    if (!state) return;
-    handleMetricsChange();
-    const stops = [
-      state.listen("isAtEnd", handleMetricsChange),
-      state.listen("isFollowingEnd", handleMetricsChange),
-      state.listen("totalSize", handleMetricsChange),
-      state.listen("footerSize", handleMetricsChange),
-      state.listen("headerSize", handleMetricsChange),
-    ];
-    return () => {
-      for (const stop of stops) stop();
-    };
-  }, [listRef, handleMetricsChange]);
 
   const requestedJumpId = props.jumpToMessageId ?? null;
   const jumpTurnKey = requestedJumpId === null ? null : feed.turnKeyOf(requestedJumpId);
@@ -734,7 +633,6 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
 
   useEffect(
     () => () => {
-      if (landingFallback.current !== null) clearTimeout(landingFallback.current);
       if (disclosureMotionTimer.current !== null) clearTimeout(disclosureMotionTimer.current);
       if (disclosureSettleFrameRef.current !== null) cancelAnimationFrame(disclosureSettleFrameRef.current);
       if (disclosureSettleSecondFrameRef.current !== null) {
@@ -830,13 +728,6 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     [setupRowKey, setupNode, gapRowKey, gapNode],
   );
 
-  const { contentInsetEndAdjustment } = props;
-  const attachList = (list: LegendListRef | null) => {
-    listRef.current = list;
-    const bottom = contentInsetEndAdjustment.get();
-    if (list && bottom > 0) list.reportContentInset({ bottom });
-  };
-
   const items = scope.items;
   const getFixedItemSize = useCallback(
     (row: FeedRow) => {
@@ -851,7 +742,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     [gapRowKey, items, contentWidth, workRowSizing, feed, detailRevision],
   );
   const { textSizeKey } = workRowSizing;
-  const hasArtifacts = rows.some((row) => row.kind === "artifact");
+  const hasArtifacts = rows.some((row) => row.kind === "artifact" || row.kind === "works");
   const previousRowGeometry = useRef({ textSizeKey, contentWidth, gapRowKey });
   useLayoutEffect(() => {
     const previous = previousRowGeometry.current;
@@ -903,7 +794,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
           style={[feedRevealStyle, splitLayout && viewportWidth > 0 ? { width: viewportWidth } : undefined]}
         >
           <KeyboardAwareLegendList
-            ref={attachList}
+            {...listProps}
             dataKey={startedAsDraft || rows.length ? feedSessionKey : `empty/${feedSessionKey}`}
             style={{ flex: 1 }}
             applyWorkaroundForContentInsetHitTestBug
@@ -938,21 +829,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
             scrollToOverflowEnabled
             estimatedItemSize={180}
             initialScrollAtEnd={!startedAsDraft}
-            onReady={() => {
-              if (!rows.length) return;
-              setLoadedListKey(feedSessionKey);
-              if (!settling) {
-                finishOpening();
-                reportMetrics(true);
-                return;
-              }
-              reportMetrics(true);
-              landingFallback.current = setTimeout(() => finishOpening(), 180);
-            }}
-            onLayout={handleMetricsChange}
             onItemSizeChanged={handleItemSizeChanged}
-            {...openingGestures}
-            onScroll={handleScroll}
             scrollEventThrottle={16}
             ListHeaderComponent={
               <>
@@ -963,9 +840,10 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
               </>
             }
             ListFooterComponent={
-              props.statusLines?.length || gapRowKey === null ? (
+              scope.store || props.statusLines?.length || gapRowKey === null ? (
                 <>
                   {gapRowKey === null ? gapNode : null}
+                  {scope.store && <BackgroundCards store={scope.store} since={summary.lastTurnAt} />}
                   {props.statusLines?.map((line) => (
                     <ThreadStatusLine key={line.key} line={line} iconColor={iconSubtleColor} />
                   ))}
@@ -1016,7 +894,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
   );
   return (
     <FrameReportScopeContext value={frameReportScope}>
-      <ThreadHtmlPreviewsReady value={!settling}>
+      <ThreadHtmlPreviewsReady value={previewsReady}>
         <FeedRowScopeProvider value={scope}>
           <RowShellContext value={rowShell}>
             <DisclosureContext value={disclosureLayout}>

@@ -1,10 +1,12 @@
 <script lang="ts">
   import type { TurnFlag } from "@solus/contracts/observability-types";
-  import ProviderMark from "../ui/ProviderMark.svelte";
   import DataTableContextMenu from "./data-table/DataTableContextMenu.svelte";
   import type { RailItem } from "./lib/rail";
   import { flagChoice, flagColor, flagTitle } from "./lib/turn-flags";
-  import { turnStatusBadge } from "./lib/turn-status";
+  import { formatDuration } from "./lib/format";
+  import { isRunningTurn } from "./lib/turn-rows";
+  import { turnStatusMark } from "./lib/turn-status";
+  import TurnStatusMark from "./TurnStatusMark.svelte";
 
   interface Props {
     items: RailItem[];
@@ -75,10 +77,6 @@
   }
 </script>
 
-{#snippet dot()}
-  <span class="shrink-0 text-muted-foreground/50" aria-hidden="true">·</span>
-{/snippet}
-
 <section
   class="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
   aria-label={heading}
@@ -99,79 +97,36 @@
     {:else}
       {#each items as item, index (item.key)}
         {@const selected = index === selectedIndex}
-        {@const badge = turnStatusBadge(item.status)}
+        {@const mark = turnStatusMark(item)}
         {@const flag = item.spanId ? undefined : flags?.get(item.traceId)}
         <button
           type="button"
-          class="@container/turn-row grid h-[76px] w-full cursor-pointer items-center gap-3 overflow-hidden rounded-lg border-0 px-3 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary) {selected
-            ? 'bg-[var(--wash-2)]'
-            : 'bg-transparent hover:bg-[var(--wash-1)]'} {item.mark ? 'grid-cols-[auto_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)]'}"
+          class="grid h-14 w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-x-3 gap-y-0.5 overflow-hidden rounded-lg border-0 px-2.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary) {selected
+            ? 'bg-[var(--wash-3)]'
+            : 'bg-transparent hover:bg-[var(--wash-1)]'}"
           data-rail-row
           data-selected={selected}
           data-status={item.status}
           aria-current={selected ? "true" : undefined}
-          aria-label={badge ? `${item.title}, ${badge.label}` : item.title}
+          aria-label={mark ? `${item.title}, ${mark.label}` : item.title}
           onclick={() => onOpenItem(item)}
           oncontextmenu={(event) => openRowMenu(event, item)}
         >
-          {#if item.mark}
-            <span class="flex size-4 items-center justify-center" title={item.modelLabel ?? undefined}>
-              <ProviderMark mark={item.mark} size={14} />
-            </span>
-          {/if}
-
-          <span class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5">
-            <span class="flex min-w-0 items-center gap-2">
-              <span class="truncate text-sm font-medium text-foreground" title={item.title}
-                >{item.title}</span
-              >
-              {#if flag}
-                {@const choice = flagChoice(flag.kind)}
-                <span
-                  class="flex shrink-0 items-center"
-                  style="color:{flagColor(flag.kind)}"
-                  role="img"
-                  aria-label={choice.label}
-                  title={flagTitle(flag.kind, flag.note)}
-                >
-                  <choice.icon size={13} aria-hidden="true" />
-                </span>
-              {/if}
-            </span>
-
-            <span class="flex shrink-0 items-center justify-end gap-2 text-xs tabular-nums">
-              {#if badge}
-                <span
-                  class="flex items-center"
-                  style="color:{badge.color}"
-                  role="img"
-                  aria-label={badge.label}
-                  title={badge.label}
-                >
-                  <badge.icon size={14} aria-hidden="true" />
-                </span>
-              {/if}
-              {#if item.costLabel}
-                <span class="whitespace-nowrap text-foreground">{item.costLabel}</span>
-              {/if}
-            </span>
-
-            <span
-              class="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-muted-foreground"
-            >
-              {#if item.modelLabel}
-                <span class="shrink-0">{item.modelLabel}</span>
-                {@render dot()}
-              {/if}
-              <span class="shrink-0 tabular-nums">{item.durationLabel}</span>
-            </span>
-
-            <span
-              class="hidden justify-self-end text-[11px] whitespace-nowrap text-muted-foreground tabular-nums @min-[16rem]/turn-row:inline"
-            >
-              {item.timeLabel}
-            </span>
+          <span class="flex min-w-0 items-center gap-2">
+            <span class="truncate text-insights-table text-foreground" title={item.title}>{item.title}</span>
+            {#if flag}
+              {@const choice = flagChoice(flag.kind)}
+              <span class="flex shrink-0 items-center" style="color:{flagColor(flag.kind)}" role="img" aria-label={choice.label} title={flagTitle(flag.kind, flag.note)}>
+                <choice.icon size={13} aria-hidden="true" />
+              </span>
+            {/if}
           </span>
+          <span class="flex shrink-0 items-center justify-end gap-1.5 text-insights-table tabular-nums">
+            {#if mark}<TurnStatusMark {mark} />{/if}
+            {isRunningTurn(item) ? "Running" : formatDuration(item.durationMs)}
+          </span>
+          <span class="truncate text-insights-chrome tabular-nums text-muted-foreground">{item.modelLabel ? `${item.timeLabel}, ${item.modelLabel}` : item.timeLabel}</span>
+          <span class="text-right text-insights-chrome tabular-nums text-muted-foreground">{item.costLabel ?? ""}</span>
         </button>
       {/each}
       <div class="h-3"></div>

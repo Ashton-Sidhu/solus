@@ -1,4 +1,3 @@
-import { isArtifactRenderTool } from '@solus/contracts/agent-tools'
 import { z } from 'zod'
 import type { Message, Work, WorkMeta } from '@solus/contracts/types'
 import type { WorksStore } from '../works/works.store.svelte'
@@ -14,7 +13,6 @@ export function workUpdateFromHistory(
   tool: WireSessionLoadMessage,
   result: WireSessionLoadMessage,
   getWork: (workId: string) => Pick<WorkMeta, 'type' | 'title'> | undefined,
-  fileBody?: string,
   deferredHtml?: Omit<DeferredToolInput, 'key'>,
 ): Message | undefined {
   if (result.status === 'error' || tool.toolStatus === 'error' || tool.toolStatus === 'running') return
@@ -28,7 +26,7 @@ export function workUpdateFromHistory(
         timestamp: result.timestamp ?? tool.timestamp ?? Date.now(),
       }
     }
-    return artifactUpdateMessage(input, tool, result, work, fileBody, deferredHtml)
+    return artifactUpdateMessage(input, tool, result, work, deferredHtml)
   } catch { return undefined }
 }
 
@@ -37,56 +35,29 @@ function artifactUpdateMessage(
   tool: WireSessionLoadMessage,
   result: WireSessionLoadMessage,
   work: Pick<WorkMeta, 'type' | 'title'> | undefined,
-  fileBody?: string,
   deferredHtml?: Omit<DeferredToolInput, 'key'>,
 ): Message | undefined {
-  const html = input.html_path ? fileBody : input.content
+  const html = input.html_path ? undefined : input.content
   const ref: WireSessionLoadMessage['artifactWorkRef'] = result.artifactWorkRef ?? (work?.type === 'artifact'
     ? { workId: input.work_id, title: input.title ?? resolveArtifactTitle(undefined, html ?? ''), contentVersion: result.workContentVersion }
     : undefined)
   if (!ref || ref.workId !== input.work_id) return
-  const historyHtml = html === undefined && input.html_path && ref.contentVersion ? deferredHtml : undefined
+  const historyHtml = html === undefined && (input.html_path || tool.toolInputKey) && ref.contentVersion && deferredHtml
+    ? { ...deferredHtml, key: tool.toolInputKey }
+    : undefined
   if (html === undefined && !historyHtml) return
   return {
     id: nextMsgId(), role: 'assistant', content: '',
-    artifact: historyHtml ? { kind: 'html', historyHtml: { ...historyHtml }, toolId: tool.toolId } : { kind: 'html', html, toolId: tool.toolId },
+    artifact: historyHtml ? { kind: 'html', historyHtml, toolId: tool.toolId } : { kind: 'html', html, toolId: tool.toolId },
     workRef: { workId: ref.workId, title: ref.title, workType: 'artifact', contentVersion: ref.contentVersion, layout: ref.layout },
     timestamp: result.timestamp ?? tool.timestamp ?? Date.now(),
   }
 }
 
-const htmlPathInput = z.object({ html_path: z.string() })
-
-export async function loadArtifactFileBodies(
-  sources: ArtifactHtmlSources,
-  history: WireSessionLoadMessage[],
-  likelyServerId?: string,
-): Promise<Map<string, string>> {
-  const results = new Map(history.flatMap((message) =>
-    message.role === 'tool_result' && message.toolResultForId ? [[message.toolResultForId, message] as const] : [],
-  ))
-  const wanted: { toolId: string; workId: string; contentVersion: number }[] = []
-  for (const message of history) {
-    if (message.role !== 'tool' || !message.toolId || !message.toolInput?.includes('"html_path"')) continue
-    if (!isArtifactRenderTool(message.toolName) && !message.toolName?.endsWith('update_work')) continue
-    if (!namesHtmlPath(message.toolInput)) continue
-    const ref = (results.get(message.toolId) ?? message).artifactWorkRef
-    if (!ref?.contentVersion) continue
-    wanted.push({ toolId: message.toolId, workId: ref.workId, contentVersion: ref.contentVersion })
-  }
-  const bodies = new Map<string, string>()
-  await Promise.all(wanted.map(async ({ toolId, workId, contentVersion }) => {
-    const body = await savedBody(sources, workId, contentVersion, likelyServerId).catch(() => null)
-    if (body !== null) bodies.set(toolId, body)
-  }))
-  return bodies
-}
-
-function namesHtmlPath(toolInput: string): boolean {
-  try { return htmlPathInput.safeParse(JSON.parse(toolInput)).success } catch { return false }
-}
-
-const inputHtml = z.object({ html: z.string() })
+const inputHtml = z.union([
+  z.object({ html: z.string() }).transform(input => input.html),
+  z.object({ work_id: z.string(), content: z.string() }).transform(input => input.content),
+])
 const htmlReads = new WeakMap<Message, Promise<void>>()
 
 interface ArtifactHtmlSources {
@@ -149,7 +120,7 @@ async function inputHtmlOf(ref: DeferredToolInput, sources: ArtifactHtmlSources)
   if (!input) return null
   try {
     const parsed = inputHtml.safeParse(JSON.parse(input.toolInput))
-    return parsed.success ? parsed.data.html : null
+    return parsed.success ? parsed.data : null
   } catch {
     return null
   }

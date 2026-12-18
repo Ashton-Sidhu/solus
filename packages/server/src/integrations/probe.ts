@@ -1,6 +1,5 @@
-import { lookup } from 'node:dns/promises'
-import { isIP } from 'node:net'
 import { z } from 'zod'
+import { isLoopbackHostname } from '@solus/contracts/integration-types'
 import type {
   IntegrationAuth,
   IntegrationProbeResult,
@@ -114,35 +113,6 @@ function challengeOf(header: string | undefined): Challenge | undefined {
 
 const successful = (exchange: Exchange): boolean => exchange.status >= 200 && exchange.status < 300
 
-function isLoopbackHost(hostname: string): boolean {
-  return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '::1' || hostname.startsWith('127.')
-}
-
-function isPrivateAddress(address: string): boolean {
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1]
-  const ip = mapped ?? address
-  if (isIP(ip) === 4) {
-    const [a, b] = ip.split('.').map(Number)
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224
-  }
-  const lower = ip.toLowerCase()
-  return lower === '::' || lower === '::1' || /^f[cd]/.test(lower) || /^fe[89ab]/.test(lower)
-}
-
-async function assertPublic(url: URL, allowLoopback: boolean): Promise<void> {
-  const hostname = url.hostname.replace(/^\[|\]$/g, '')
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new ProbeRequestFailed('refused')
-  if (isLoopbackHost(hostname)) {
-    if (allowLoopback) return
-    throw new ProbeRequestFailed('refused')
-  }
-  const addresses = isIP(hostname) ? [hostname] : await lookup(hostname, { all: true }).then((found) => found.map((each) => each.address), () => {
-    throw new ProbeRequestFailed('unreachable')
-  })
-  if (addresses.some(isPrivateAddress)) throw new ProbeRequestFailed('refused')
-}
-
 async function readText(response: Response): Promise<string> {
   const reader = response.body?.getReader()
   if (!reader) return ''
@@ -243,13 +213,13 @@ type OAuthFinding =
 export async function probeMcpServer(url: string, options: ProbeOptions = {}): Promise<IntegrationProbeResult> {
   const signals: Signal[] = []
   const undetermined = (reason: UndeterminedReason): IntegrationProbeResult => ({ outcome: 'undetermined', reason, signals })
-  const allowLoopback = options.allowLoopback ?? false
   const signal = AbortSignal.timeout(options.timeoutMs ?? 15_000)
   if (!URL.canParse(url)) return undetermined('refused')
   const endpoint = new URL(url)
 
   const send = async (target: URL, init: RequestInit): Promise<Response> => {
-    await assertPublic(target, allowLoopback)
+    if (target.protocol !== 'https:' && target.protocol !== 'http:') throw new ProbeRequestFailed('refused')
+    if (!options.allowLoopback && isLoopbackHostname(target.hostname)) throw new ProbeRequestFailed('refused')
     try {
       return await fetch(target, { ...init, redirect: 'manual', signal })
     } catch {

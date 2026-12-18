@@ -1,15 +1,15 @@
 import { msg } from "gt-react-native";
 import type { DotMarkName } from "@solus/client-core/dot-marks";
 import type { SessionPullRequestLink } from "@solus/contracts/session-pull-requests";
+import { canToggleSessionRead } from "@solus/contracts/session-state";
 import {
-  hasUnseenCompletion,
+  isUnread,
   listedTimeOf,
   shownStatusOf,
 } from "@solus-mobile/features/sessions/session-list-rules";
 import type { SessionPlacement, SessionRow } from "@solus-mobile/features/sessions/session-row";
 import {
   pickSnoozePreset,
-  resolveSnoozePresets,
   snoozeWakeLabel,
   type SnoozePreset,
 } from "@solus-mobile/lib/client/state/threadSettled";
@@ -27,6 +27,7 @@ import { m, type MessageResolver } from "../../i18n/messages";
 export type ThreadListV2Status =
   | "approval"
   | "input"
+  | "action"
   | "request"
   | "working"
   | "waiting"
@@ -34,16 +35,6 @@ export type ThreadListV2Status =
   | "limited"
   | "ready";
 export type ThreadListV2SwipeAction = "archive" | "settle" | "unsettle" | "snooze" | "unsnooze";
-
-export function resolveThreadListV2SnoozePresets(
-  input: {
-    readonly secondary: "snooze" | null;
-    readonly now: string;
-  },
-  resolve: MessageResolver = m,
-): ReadonlyArray<SnoozePreset> {
-  return input.secondary === "snooze" ? resolveSnoozePresets(new Date(input.now), resolve) : [];
-}
 
 export function resolveThreadListV2SnoozeMenuSelection(input: {
   readonly event: string;
@@ -205,7 +196,7 @@ export function sessionTimeLabel(
   if (place.isPinned && place.variant === "slim" && !place.isSnoozed) return "";
   if (
     place.variant === "card" &&
-    (shownStatusOf(row) !== "ready" || isWoke || hasUnseenCompletion(row))
+    (shownStatusOf(row) !== "ready" || isWoke || isUnread(row))
   )
     return "";
   return relativeTime(
@@ -215,8 +206,10 @@ export function sessionTimeLabel(
   );
 }
 
-export function canMarkSessionUnread(row: SessionRow): boolean {
-  return row.placement.completedAt !== null && row.turn !== "active";
+export function sessionReadAction(row: SessionRow, connected: boolean): "read" | "unread" | null {
+  if (!connected || row.isHostAway || row.isCloudOnly || row.placement.archivedAt !== null) return null;
+  if (!row.view?.readState?.turnId || !canToggleSessionRead(row.liveStatus)) return null;
+  return row.view.readState.unread ? "read" : "unread";
 }
 
 export function sessionIssueKeys(row: SessionRow): ReadonlyArray<{ readonly displayKey: string }> {

@@ -1,9 +1,14 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { sortLinkedPullRequests } from "@solus/client-core/linked-pr-sort";
+  import { repositoryKeyOf } from "@solus/contracts/repository-key";
+  import LinkedPrSortOptions from "../session/LinkedPrSortOptions.svelte";
+  import { linkedPrSortLabels } from "../session/lib/pull-requests-menu";
   import { pullRequestIdentityOf } from "@solus/contracts/session-pull-requests";
-  import { canDriveSession } from "../../contexts/sharing/resource-roles";
+  import { canDriveSession, sessionComposerMode } from "../../contexts/sharing/resource-roles";
   import { localApi } from "@solus/client-core/local-api";
   import {
+    ArrowDownUp,
     ArrowDownToLine as GitPullIcon,
     ChevronDown as CaretDownIcon,
     CloudUpload as CloudArrowUpIcon,
@@ -41,7 +46,7 @@
     type ActionRowIcon,
     type ActionRowItem,
   } from "./MenuRow.svelte";
-  import { checksPresentation } from "../prs/lib/checks";
+  import { checksPresentation, isFailing, orderedChecks } from "../prs/lib/checks";
   import {
     parseGitHubPullRequestUrl,
     type PullRequest,
@@ -68,6 +73,11 @@
     sessionPullRequestsStore,
   } from "../../contexts/prs/session-pull-requests.store.svelte";
   import CommitComposer from "./commit-composer/CommitComposer.svelte";
+  import {
+    conversationPullRequestTask,
+    withComposerTask,
+    type PullRequestAgentTaskKind,
+  } from "./lib/linked-pull-request-row";
   import LinkedPullRequestRows from "./LinkedPullRequestRows.svelte";
   import LinkedIssueRows from "./LinkedIssueRows.svelte";
   import type { SessionFolderPlace } from "../../contexts/git/session-environment.store.svelte";
@@ -153,10 +163,6 @@
     gitPublishModel(status, {
       branchPullRequestDismissed,
       repository: repositorySetupStore.statusFor(detailServerId, env.cwd),
-      githubConnected: repositorySetupStore.githubConnectedFor(
-        detailServerId,
-        env.cwd,
-      ),
     }),
   );
   const primaryAction = $derived(model.pullRequest.primary);
@@ -168,6 +174,7 @@
   const isCommitActionRunning = $derived(
     actions.running &&
       (actions.activeAction === "commit" ||
+        actions.activeAction === "push" ||
         actions.activeAction === "commit_push" ||
         actions.activeAction === "commit_push_pull_request"),
   );
@@ -192,8 +199,7 @@
   }
 
   const commitPhase = $derived<ActionDef["phase"]>(
-    isCommitActionRunning &&
-      (actions.activePhase === "branch" || actions.activePhase === "commit")
+    isCommitActionRunning && !isPullRequestActionRunning
       ? "loading"
       : actions.lastResult?.commit.status === "created"
         ? "success"
@@ -217,7 +223,8 @@
       openPrUrl(primaryAction.url);
       return;
     }
-    if (primaryAction.kind === "publish" || primaryAction.kind === "connect") {
+    if (primaryAction.kind === "publish") {
+      repositorySetupStore.clearPublishResult(detailServerId, env.cwd);
       publishDialogOpen = true;
       return;
     }
@@ -230,6 +237,34 @@
       createFeatureBranch: primaryAction.createFeatureBranch,
     });
   }
+
+  const remoteAction = $derived.by<ActionDef | null>(() => {
+    if (primaryAction.kind === "publish") {
+      return {
+        key: "pull-requests",
+        label: primaryAction.label,
+        icon: CloudArrowUpIcon,
+        phase: "idle",
+        disabled: !canGit || actions.running,
+        run: runPrimaryAction,
+      };
+    }
+    if (activePr && prPhase === "idle" && primaryAction.kind !== "sync") return null;
+    const syncing = primaryAction.kind === "sync" && actions.syncing;
+    return {
+      key: "pull-requests",
+      label: isPullRequestActionRunning && actions.activeLabel
+        ? actions.activeLabel
+        : syncing ? "Syncing…" : primaryAction.label,
+      icon: primaryAction.kind === "sync" ? GitPullIcon : GitPullRequestIcon,
+      phase: syncing ? "loading" : prPhase,
+      disabled: primaryAction.kind === "disabled" || actions.running || syncing ||
+        (primaryAction.kind === "sync" && !canGit),
+      tooltip: primaryAction.kind === "disabled" ? primaryAction.reason : undefined,
+      run: runPrimaryAction,
+      caretAction: { ariaLabel: "More pull request actions", menu: "pull-requests" },
+    };
+  });
 
   const actionDefs = $derived.by<ActionDef[]>(() => {
     const commitPrimary = model.commit.primary;
@@ -257,7 +292,14 @@
           if (commitPrimary.kind !== "run") return;
           void actions.run(commitPrimary.action);
         },
-        caretAction: { ariaLabel: "More commit actions", menu: "commit" },
+        caretAction: isCommitActionRunning && actions.canCancel
+          ? {
+              ariaLabel: actions.cancelling ? "Canceling push" : "Cancel push",
+              icon: XIcon,
+              disabled: actions.cancelling,
+              run: () => void actions.cancel(),
+            }
+          : { ariaLabel: "More commit actions", menu: "commit" },
       });
     defs.push({
       key: "changes",
@@ -270,34 +312,7 @@
       disabled: !env.repoRoot,
       run: () => (onOpenChanges ? onOpenChanges() : openReviewView("diff")),
     });
-    if (!(activePr && prPhase === "idle" && primaryAction.kind !== "sync"))
-      defs.push({
-        key: "pull-requests",
-        label:
-          isPullRequestActionRunning && actions.activeLabel
-            ? actions.activeLabel
-            : primaryAction.kind === "sync" && actions.syncing
-              ? "Syncing…"
-              : primaryAction.label,
-        icon: primaryAction.kind === "sync" ? GitPullIcon : GitPullRequestIcon,
-        phase:
-          primaryAction.kind === "sync" && actions.syncing
-            ? "loading"
-            : prPhase,
-        disabled:
-          primaryAction.kind === "disabled" ||
-          actions.running ||
-          (primaryAction.kind === "sync" && (!canGit || actions.syncing)),
-        tooltip:
-          primaryAction.kind === "disabled"
-            ? primaryAction.reason
-            : undefined,
-        run: runPrimaryAction,
-        caretAction: {
-          ariaLabel: "More pull request actions",
-          menu: "pull-requests",
-        },
-      });
+    if (remoteAction) defs.push(remoteAction);
     defs.push({
       key: "discard",
       danger: true,
@@ -385,15 +400,43 @@
         pullRequests.projects.at(prServerId, projectScopeOf(ctx.session))?.prFor(number) ?? null,
     }),
   );
-  const shownPr = $derived(cardPrs[0] ?? null);
-  const otherPrs = $derived(cardPrs.slice(1));
   let otherPrsExpanded = $state(false);
+  const showFirstPr = $derived(isPanelItemShown(hiddenItems, "git.pullRequest"));
+  const hasOtherPrs = $derived(cardPrs.length > 1 && isPanelItemShown(hiddenItems, "git.otherPullRequests"));
+  const visiblePrs = $derived(
+    hasOtherPrs && otherPrsExpanded
+      ? sortLinkedPullRequests(showFirstPr ? cardPrs : cardPrs.slice(1), sessionPullRequestsStore.sort, ({ pr }) => ({
+          repository: repositoryKeyOf(pr.baseRepo), number: pr.number, pullRequest: pr,
+        }))
+      : { items: showFirstPr ? cardPrs.slice(0, 1) : [], canSort: false },
+  );
   function watchFor(card: CardPullRequest) {
     return (
       sessionLinks.find(
         (link) => link.watch && `${link.repository}#${link.number}` === card.key,
       ) ?? null
     );
+  }
+
+  const conversationPrompt = $derived(
+    session.sessionFor(sourceId)?.prompt ?? session.drafts.sessionDrafts.get(sourceId)?.prompt ?? null,
+  );
+  const canAddAgentTask = $derived(
+    !!conversationPrompt && sessionComposerMode(sessionServerId, sessionId) !== "view",
+  );
+
+  function addPullRequestTask(card: CardPullRequest, kind: PullRequestAgentTaskKind) {
+    if (!conversationPrompt || !canAddAgentTask) return;
+    conversationPrompt.text = withComposerTask(
+      conversationPrompt.text,
+      conversationPullRequestTask({
+        kind,
+        pr: card.pr,
+        checkout: { inRepository: card.otherRepository === null, branch: currentBranch, path: env.cwd },
+        failingChecks: orderedChecks(card.pr.checks).filter(isFailing),
+      }),
+    );
+    requestInputFocus({ tabId: sourceId });
   }
 
   function checksFor({ pr }: CardPullRequest) {
@@ -449,8 +492,6 @@
     get serverId() { return detailServerId; },
     get cwd() { return detailCwd; },
     get api() { return prApi; },
-    get readiness() { return model.readiness; },
-    context: () => session.ctxForEnvironment(env.cwd, env.checkout, sourceId),
     environment: environmentStore,
     repository: repositorySetupStore,
   });
@@ -637,7 +678,7 @@
   {#if conflictRow && isGitActionRowShown(hiddenItems, conflictRow.key)}
     <MenuRow item={conflictRow} onActivate={resolveWithAgent} />
   {/if}
-  {#snippet prRows(card: CardPullRequest)}
+  {#each visiblePrs.items as card (card.key)}
     <LinkedPullRequestRows
       pr={card.pr}
       ctx={card.ctx}
@@ -649,18 +690,10 @@
       {active}
       onUnlink={mayEditSession ? () => void changePullRequestLink(card.pr.url, false) : undefined}
       onMerged={() => void loadOpenPrs()}
-      onAgentDraft={openAgentDraft}
+      onAgentTask={canAddAgentTask ? (kind) => addPullRequestTask(card, kind) : null}
     />
-  {/snippet}
-  {#if shownPr && isPanelItemShown(hiddenItems, "git.pullRequest")}
-    {@render prRows(shownPr)}
-  {/if}
-  {#if otherPrs.length && isPanelItemShown(hiddenItems, "git.otherPullRequests")}
-    {#if otherPrsExpanded}
-      {#each otherPrs as card (card.key)}
-        {@render prRows(card)}
-      {/each}
-    {/if}
+  {/each}
+  {#if hasOtherPrs}
     <div class="flex items-center px-0.5 text-chrome-dense text-(--solus-text-tertiary)">
       <button
         type="button"
@@ -672,8 +705,22 @@
         }}
         ><PlusIcon size={14} class={otherPrsExpanded ? "rotate-45" : ""} />{otherPrsExpanded
           ? "Show less"
-          : `Show ${otherPrs.length} more`}</button
+          : `Show ${cardPrs.length - 1} more`}</button
       >
+      {#if visiblePrs.canSort}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger
+            class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11"
+            title={`Sort pull requests by ${linkedPrSortLabels[sessionPullRequestsStore.sort]}`}
+            aria-label="Sort pull requests"
+          >
+            <ArrowDownUp size={16} aria-hidden="true" />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" class="min-w-48 text-workspace-chrome">
+            <LinkedPrSortOptions />
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      {/if}
     </div>
   {/if}
   {#if !folder && sessionId && isPanelItemShown(hiddenItems, "git.issues")}

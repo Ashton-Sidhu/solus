@@ -1,4 +1,4 @@
-import { PROJECT_ROOTS_MAX, PROJECT_WORKTREE_DEFAULT_MAX, hasEnoughFolders, isContainerScan, type Project, type ProjectFolderScan, type ProjectFolderSuggestion, type ProjectMemberFolder, type ProjectRoot, type ProjectRootSuggestion } from '@solus/contracts/projects'
+import { PROJECT_ROOTS_MAX, hasEnoughFolders, isContainerScan, type Project, type ProjectFolderScan, type ProjectFolderSuggestion, type ProjectMemberFolder, type ProjectRoot, type ProjectRootSuggestion } from '@solus/contracts/projects'
 import { hostPathBaseName, hostPathKey, isInsideHostPath } from '@solus/contracts/host-path'
 import { hostKey } from './host-key'
 
@@ -194,10 +194,6 @@ export function projectsHolding(projects: readonly Project[], folder: RootPlace)
   return projects.filter((project) =>
     isLiveProject(project)
     && project.roots.some((root) => root.hostId === folder.hostId && isInsideHostPath(root.path, folder.path)))
-}
-
-export function fitsWorktreeDefault(otherRepositories: number, workingIsRepository: boolean): boolean {
-  return otherRepositories + (workingIsRepository ? 1 : 0) <= PROJECT_WORKTREE_DEFAULT_MAX
 }
 
 export function repositoriesFoundIn(scan: Pick<ProjectFolderScan, 'members'>): ProjectMemberFolder[] {

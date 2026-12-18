@@ -10,10 +10,8 @@ import { WorkLogBlock, WorkLogIconSlot, WorkLogLabel, WorkLogPressable } from ".
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { browserSnapshotLabel } from "@solus/client-core/browser-snapshot-label";
 import { handoffDividerText } from "@solus-mobile/features/conversation/lib/provider-handoff";
-import { useTranscriptItem } from "@solus-mobile/features/threads/use-transcript-items";
 import { ThreadMcpApp } from "@solus-mobile/features/threads/ThreadMcpApp";
 import { WorktreeOfferCard } from "@solus-mobile/features/threads/WorktreeOfferCard";
-import { ThreadToolAudio } from "@solus-mobile/features/threads/ThreadToolAudio";
 import { AppText } from "../../components/ui/AppText";
 import { ConversationMedia, conversationImageSource } from "./ConversationMedia";
 import { TranscriptQuestion } from "./RequestCards";
@@ -55,45 +53,8 @@ function Details({
   );
 }
 
-function InlineToolResult({
-  store,
-  item,
-}: {
-  store: ConversationStore;
-  item: Extract<TranscriptItem, { kind: "tool" }>;
-}) {
-  return (
-    <>
-      {item.progress?.message ? <AppText className="text-xs text-foreground-muted">{item.progress.message}</AppText> : null}
-      {item.children?.order.map((id) => {
-        const child = item.children?.items.get(id);
-        return child?.kind === "tool" ? <InlineToolResult key={id} store={store} item={child} /> : null;
-      })}
-      {item.images?.map((image, i) => (
-        <ConversationMedia
-          key={image.assetId}
-          store={store}
-          source={{ assetId: image.assetId }}
-          label={`Tool image ${i + 1}`}
-        />
-      ))}
-      {item.audio?.map((audio, i) => (
-        <ThreadToolAudio
-          key={audio.assetId}
-          audio={audio}
-          label={`Tool audio ${i + 1}`}
-          store={store}
-        />
-      ))}
-    </>
-  );
-}
-
-export function ConversationCard({ store, id }: { store: ConversationStore; id: string }) {
-  const item = useTranscriptItem(store, id);
-  if (!item) return null;
+export function ConversationCard({ store, item }: { store: ConversationStore; item: Exclude<TranscriptItem, { kind: "inline_html" | "answer" | "tool" | "review" | "automation" | "task" | "update" }> }) {
   switch (item.kind) {
-    case "fork": return null;
     case "user":
       return (
         <View>
@@ -110,16 +71,8 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
           )}
         </View>
       );
-    case "assistant":
-      return null;
-    case "artifact":
-      return null;
     case "mcp_app":
-      return <ThreadMcpApp store={store} id={id} />;
-    case "tool":
-      return <InlineToolResult item={item} store={store} />;
-    case "agent":
-      return null;
+      return <ThreadMcpApp store={store} id={item.id} />;
     case "image":
       return (
         <ConversationMedia
@@ -130,20 +83,19 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
       );
     case "browser_snapshot":
       return (
-        <View className="gap-2">
-          <ConversationMedia
-            store={store}
-            label={browserSnapshotLabel(item.snapshot)}
-            allowAttach={false}
-            source={{ assetId: item.snapshot.assetId }}
+        <View className="gap-1">
+        <ConversationMedia
+          store={store}
+          label={browserSnapshotLabel(item.snapshot)}
+          source={{ assetId: item.snapshot.assetId }}
+        />
+        {store.controller.mayDrive && (
+          <BrowserCaptureAttachButton
+            hostId={store.controller.hostId}
+            sessionId={store.controller.run.sessionId}
+            capture={item.snapshot}
           />
-          {store.controller.mayDrive && (
-            <BrowserCaptureAttachButton
-              hostId={store.controller.hostId}
-              sessionId={store.controller.run.sessionId}
-              capture={item.snapshot}
-            />
-          )}
+        )}
         </View>
       );
     case "browser_recording":
@@ -165,11 +117,8 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
           )}
         </View>
       );
-    case "notice":
-    case "compaction":
-      return null;
     case "host_question":
-      return <TranscriptQuestion store={store} question={item.question} answers={item.answers} />;
+      return <TranscriptQuestion store={store} question={item.question} />;
     case "plan":
       return <PlanCard store={store} plan={item} history />;
     case "worktree_offer":
@@ -208,7 +157,7 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
             item.card.status === "error" && (
               <RequestActionButton
                 label="Retry setup"
-                onPress={() => void store.controller.recoverWorktreeSetup(id, false)}
+                onPress={() => void store.controller.recoverWorktreeSetup(item.id, false)}
               />
             )}
           {store.controller.mayDrive &&
@@ -217,13 +166,13 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
               <RequestActionButton
                 label="Work locally"
                 tone="secondary"
-                onPress={() => void store.controller.recoverWorktreeSetup(id, true)}
+                onPress={() => void store.controller.recoverWorktreeSetup(item.id, true)}
               />
             )}
           {store.controller.mayDrive && card.recovery === "sync" && card.status === "error" && (
             <RequestActionButton
               label="Retry"
-              onPress={() => void store.controller.retrySessionSync(id)}
+              onPress={() => void store.controller.retrySessionSync(item.id)}
             />
           )}
           {store.controller.mayDrive && item.card.status === "active" && (
@@ -243,6 +192,6 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
         </AppText>
       );
     default:
-      return item satisfies never;
+      return null;
   }
 }

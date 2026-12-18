@@ -1,7 +1,22 @@
+import { skillCommandLine, type IntegrationSkill } from "@solus/contracts/integrations/skills";
 import { argumentHint, promptsBesideCommands } from "@solus/client-core/integration-prompts";
 import type { IntegrationPrompt, IntegrationPromptSignIn } from "@solus/contracts/integrations/prompts";
 import { GLYPH } from "./kinds";
 import type { MenuItem } from "./rows";
+
+export function mcpSkillItems(skills: readonly IntegrationSkill[]): MenuItem[] {
+  return skills.map((skill) => ({
+    id: `skill:${skill.integrationId}:${skill.uri}`,
+    title: skill.command.slice(1),
+    meta: skill.description,
+    when: "skill",
+    icon: GLYPH.cmd,
+    mono: true,
+    monoMeta: false,
+    token: { kind: "slash", command: skill.command },
+    skillCommand: skillCommandLine(skill),
+  }));
+}
 
 export function mcpPromptItems(
   list: { prompts: readonly IntegrationPrompt[]; signIn: readonly IntegrationPromptSignIn[] },

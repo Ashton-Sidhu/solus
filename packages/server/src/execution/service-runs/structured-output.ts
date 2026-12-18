@@ -1,7 +1,8 @@
 import { createRequire } from 'node:module'
 import { Worker } from 'node:worker_threads'
 import { fromJsonSchema } from '@modelcontextprotocol/client'
-import { AjvJsonSchemaValidator, addFormats, type Ajv } from '@modelcontextprotocol/client/validators/ajv'
+import { Ajv, AjvJsonSchemaValidator, addFormats } from '@modelcontextprotocol/client/validators/ajv'
+import { z } from 'zod'
 import type { RunOutputJsonSchema } from '@solus/contracts/run-output-schema'
 import { RUN_STRUCTURED_MAX, type RunResult } from '@solus/contracts/service-runs'
 
@@ -16,15 +17,12 @@ export const OUTPUT_CHECK_TIMEOUT_MS = 5_000
 const MAX_RUNNING_CHECKS = 2
 const require = createRequire(import.meta.url)
 
+const replyObjectSchema = z.object({}).loose()
+
 const refused = (detail: string): StructuredOutput => ({ ok: false, code: 'output_not_valid', detail })
 
-type AjvEngine = InstanceType<typeof Ajv>
-type EngineClass = new (options: { strict: boolean; validateFormats: boolean; validateSchema: boolean; allErrors: boolean }) => AjvEngine
-
-const defaultEngine: { constructor: EngineClass } = Reflect.get(new AjvJsonSchemaValidator(), 'ajv')
-
 function firstErrorValidator(): AjvJsonSchemaValidator {
-  const engine = new defaultEngine.constructor({ strict: false, validateFormats: true, validateSchema: false, allErrors: false })
+  const engine = new Ajv({ strict: false, validateFormats: true, validateSchema: false, allErrors: false })
   addFormats(engine)
   return new AjvJsonSchemaValidator(engine)
 }
@@ -95,18 +93,18 @@ export async function structuredOutput(schema: RunOutputJsonSchema, reply: strin
   const text = reply.trim()
   if (!text) return refused('The agent gave no object.')
   if (text.length > RUN_STRUCTURED_MAX) return refused(`The object of the agent has more than ${RUN_STRUCTURED_MAX} characters.`)
-  let value: RunResult['structured']
+  let parsed
   try {
-    value = JSON.parse(text)
+    parsed = replyObjectSchema.safeParse(JSON.parse(text))
   } catch {
     return refused('The last reply of the agent is not a JSON object.')
   }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return refused('The last reply of the agent is not a JSON object.')
+  if (!parsed.success) return refused('The last reply of the agent is not a JSON object.')
   const checked = await checkInWorker(schema, text)
   if (checked.kind === 'timed_out') {
     return { ok: false, code: 'output_check_timed_out', detail: `Solus could not check the object with \`output.schema\` in ${OUTPUT_CHECK_TIMEOUT_MS / 1_000} seconds. Make the schema simpler.` }
   }
   if (checked.kind === 'failed') return { ok: false, code: 'output_check_failed', detail: 'Solus could not start the check of the object with `output.schema` on this host.' }
   if (checked.issues.length > 0) return refused(`The object does not fit \`output.schema\`: ${checked.issues.join('; ')}`)
-  return { ok: true, value }
+  return { ok: true, value: parsed.data }
 }

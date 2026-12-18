@@ -1,0 +1,114 @@
+--- a/src/ctap2/commands/get_assertion.rs
++++ b/src/ctap2/commands/get_assertion.rs
+@@ -19,5 +19,5 @@
+     pub client_data_hash: Vec<u8>,
+     pub allow_list: Vec<AllowCredentials>,
+-    // TODO: extensions
++    pub extensions: Option<Value>,
+     pub options: Option<BTreeMap<String, bool>>,
+     pub pin_uv_auth_param: Option<Vec<u8>>,
+@@ -44,5 +44,5 @@
+     pub user_selected: Option<bool>,
+     pub large_blob_key: Option<Vec<u8>>,
+-    // TODO: extensions
++    pub unsigned_extensions: Option<Value>,
+ }
+
+@@ -53,4 +53,5 @@
+             client_data_hash,
+             allow_list,
++            extensions,
+             options,
+             pin_uv_auth_param,
+@@ -97,5 +98,7 @@
+             );
+         }
+-        // TODO: extensions
++        if let Some(v) = extensions {
++            keys.insert(0x04, v);
++        }
+         if let Some(v) = options {
+             keys.insert(
+@@ -161,5 +164,5 @@
+                 })
+                 .unwrap_or_default(),
+-            // TODO
++            extensions: raw.remove(&0x04),
+             options: None,
+             pin_uv_auth_param: None,
+@@ -179,4 +182,5 @@
+             user_selected,
+             large_blob_key,
++            unsigned_extensions,
+         } = r;
+
+@@ -220,4 +224,7 @@
+         if let Some(large_blob_key) = large_blob_key {
+             keys.insert(0x07, Value::Bytes(large_blob_key));
++        }
++        if let Some(v) = unsigned_extensions {
++            keys.insert(0x08, v);
+         }
+
+@@ -273,4 +280,5 @@
+             user_selected: raw.remove(&0x06).and_then(|v| value_to_bool(&v, "0x06")),
+             large_blob_key: raw.remove(&0x07).and_then(|v| value_to_vec_u8(v, "0x07")),
++            unsigned_extensions: raw.remove(&0x08),
+         })
+     }
+--- a/src/ctap2/ctap20.rs
++++ b/src/ctap2/ctap20.rs
+@@ -638,5 +638,16 @@
+         _timeout_ms: u32,
+     ) -> Result<webauthn_rs_proto::PublicKeyCredential, crate::prelude::WebauthnCError> {
+-        trace!("trying to authenticate...");
++        self.perform_auth_with_extensions(client_data_hash, options, None)
++            .map(|(credential, _)| credential)
++    }
++}
++
++impl<T: Token, U: UiCallback> Ctap20Authenticator<'_, T, U> {
++    pub fn perform_auth_with_extensions(
++        &mut self,
++        client_data_hash: Vec<u8>,
++        options: webauthn_rs_proto::PublicKeyCredentialRequestOptions,
++        extensions: Option<serde_cbor_2::Value>,
++    ) -> Result<(PublicKeyCredential, Option<serde_cbor_2::Value>), WebauthnCError> {
+         let auth_token = block_on(self.get_pin_uv_auth_token(
+             client_data_hash.as_slice(),
+@@ -658,4 +669,5 @@
+             client_data_hash,
+             allow_list: options.allow_credentials,
++            extensions,
+             options: req_options,
+             pin_uv_auth_param,
+@@ -663,7 +675,5 @@
+         };
+
+-        trace!(?ga);
+         let ret = block_on(self.token.transmit(ga, self.ui_callback))?;
+-        trace!(?ret);
+
+         let raw_id = ret
+@@ -679,5 +689,5 @@
+         let authenticator_data = ret.auth_data.ok_or(WebauthnCError::Cbor)?;
+
+-        Ok(PublicKeyCredential {
++        let assertion = PublicKeyCredential {
+             id: BASE64_ENGINE.encode(&raw_id),
+             raw_id,
+@@ -691,5 +701,6 @@
+             extensions: AuthenticationExtensionsClientOutputs::default(),
+             type_,
+-        })
++        };
++        Ok((assertion, ret.unsigned_extensions))
+     }
+ }
+--- a/src/authenticator_hashed.rs
++++ b/src/authenticator_hashed.rs
+@@ -205,3 +205,4 @@
+         user_selected: None,
+         large_blob_key: None,
++        unsigned_extensions: None,
+     };

@@ -29,6 +29,13 @@ export function parseQuestionInput(input: string | undefined): {
   }
 }
 
+export function matchesQuestionTool(answer: QuestionAnswer, toolId: string | undefined, input: string | undefined): boolean {
+  if (toolId === answer.questionId) return true
+  const questions = parseQuestionInput(input)?.questions
+  return questions?.length === answer.questions.length && questions.every((question, index) =>
+    question.question === answer.questions[index]?.question && question.id === answer.questions[index]?.id)
+}
+
 export function questionReply(answer: QuestionAnswer): string {
   return answer.questions.map((question) => {
     const value = answer.answers[question.id ?? question.question]?.trim()

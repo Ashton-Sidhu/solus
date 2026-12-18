@@ -18,25 +18,27 @@ const LISTS_OF_VALUES = ['enum', 'required', 'dependentRequired'] as const
 const ONE_SCHEMA = ['additionalItems', 'additionalProperties', 'contains', 'contentSchema', 'else', 'if', 'items', 'not', 'propertyNames', 'then', 'unevaluatedItems', 'unevaluatedProperties'] as const
 const SCHEMA_LIST = ['allOf', 'anyOf', 'items', 'oneOf', 'prefixItems'] as const
 const SCHEMA_MAP = ['$defs', 'definitions', 'dependencies', 'dependentSchemas', 'properties'] as const
-const DIALECT = /^https?:\/\/json-schema\.org\/draft\/2020-12\/schema#?$/
+const dialectSchema = z.string().regex(/^https?:\/\/json-schema\.org\/draft\/2020-12\/schema#?$/)
+const referenceSchema = z.string().regex(/^#(?:\/|$)/)
 
-const isObject = (value: Json | undefined): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isObject = (value: Json | undefined): value is JsonObject => value instanceof Object && !Array.isArray(value)
 
 class SchemaRefused extends Error {}
 
 function isTooDeep(value: RunOutputJsonSchema): boolean {
   let level: unknown[] = [value]
   for (let depth = 0; depth <= RUN_OUTPUT_SCHEMA_DEPTH_MAX; depth += 1) {
-    level = level.flatMap((item) => typeof item === 'object' && item !== null ? Object.values(item) : [])
+    level = level.flatMap((item) => item instanceof Object ? Object.values(item) : [])
     if (level.length === 0) return false
   }
   return true
 }
 
 function targetOf(root: JsonObject, reference: Json): Json {
-  if (typeof reference !== 'string' || !/^#(?:\/|$)/.test(reference)) throw new SchemaRefused('has a `$ref` that does not start with `#/`. A schema refers only to its own parts.')
+  const pointer = referenceSchema.safeParse(reference)
+  if (!pointer.success) throw new SchemaRefused('has a `$ref` that does not start with `#/`. A schema refers only to its own parts.')
   let target: Json | undefined = root
-  for (const part of reference.split('/').slice(1)) {
+  for (const part of pointer.data.split('/').slice(1)) {
     const key = decodedPointer(part)
     if (Array.isArray(target)) target = Object.hasOwn(target, key) ? target[Number(key)] : undefined
     else target = isObject(target) && Object.hasOwn(target, key) ? target[key] : undefined
@@ -87,7 +89,7 @@ function checkForm(root: JsonObject): void {
   let keywords = 0
   let branches = 0
   const visit = (part: Json): void => {
-    if (typeof part === 'boolean') {
+    if (part === true || part === false) {
       keywords += 1
       if (keywords > RUN_OUTPUT_SCHEMA_KEYWORDS_MAX) throw new SchemaRefused(`has more than ${RUN_OUTPUT_SCHEMA_KEYWORDS_MAX} keywords, property names, and listed values, with its references.`)
       return
@@ -116,7 +118,7 @@ export function outputSchemaProblem(schema: RunOutputJsonSchema): string | null 
   if (new TextEncoder().encode(text).length > RUN_OUTPUT_SCHEMA_BYTES_MAX) return `\`output.schema\` has more than ${RUN_OUTPUT_SCHEMA_BYTES_MAX} bytes.`
   const root: JsonObject = JSON.parse(text)
   const { $schema: dialect } = root
-  if (dialect !== undefined && (typeof dialect !== 'string' || !DIALECT.test(dialect))) return '`output.schema` names a `$schema` that Solus does not know. Use JSON Schema 2020-12.'
+  if (dialect !== undefined && !dialectSchema.safeParse(dialect).success) return '`output.schema` names a `$schema` that Solus does not know. Use JSON Schema 2020-12.'
   try {
     checkForm(root)
     return null

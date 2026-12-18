@@ -7,8 +7,10 @@
     LibraryBig as LibraryIcon,
     FileDiff as DiffIcon,
     FileText as DocumentIcon,
+    FolderGit2 as ProjectsIcon,
     FolderTree as FilesIcon,
     Globe as BrowserIcon,
+    Link as LinkIcon,
     ListChecks as PlanIcon,
     Maximize as MaximizeIcon,
     MessageSquare as ChatIcon,
@@ -34,6 +36,7 @@
   import * as ContextMenu from "../ui/context-menu";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { surfaceLabel, surfaceTooltip, type SurfaceTitleSources } from "./lib/surface-labels";
+  import { COPY_PANE_TARGET_LABEL, copyPaneTarget } from "./lib/copy-pane-target";
   import { browserTab, closeBrowserPage } from "../browser/lib/page-tabs";
   import { checkoutPlace } from "../../contexts/workspace/run-location";
 
@@ -56,6 +59,7 @@
     automation: AutomationIcon,
     review: DiffIcon,
     files: FilesIcon,
+    projects: ProjectsIcon,
     subagent: SubagentIcon,
     browser: BrowserIcon,
     devices: DevicesIcon,
@@ -205,6 +209,12 @@
   const maximized = $derived(session.maximizedPaneId === pane.id);
   const maximizeHint = $derived(comboHint("pane.maximize"));
   const hideHint = $derived(comboHint("pane.close"));
+  const copyHint = $derived(comboHint("global.copy-pane-target"));
+
+  function copyTarget() {
+    void copyPaneTarget(session, pane.id);
+    requestInputFocus();
+  }
 
   function toggleMaximize() {
     session.maximizedPaneId = maximized ? null : pane.id;
@@ -213,11 +223,6 @@
   function hidePane() {
     router.hideCompanion();
     requestInputFocus();
-  }
-
-  function runMenuAction(action: () => void) {
-    menu = null;
-    action();
   }
 </script>
 
@@ -332,6 +337,22 @@
         <button
           {...props}
           type="button"
+          aria-label={COPY_PANE_TARGET_LABEL}
+          class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)] pointer-coarse:tap-area"
+          onclick={copyTarget}
+        >
+          <LinkIcon size={14} strokeWidth={1.5} />
+        </button>
+      {/snippet}
+    </TooltipUI.Trigger>
+    <TooltipUI.Content value={`${COPY_PANE_TARGET_LABEL}${copyHint ? ` (${copyHint})` : ""}`} />
+  </TooltipUI.Root>
+  <TooltipUI.Root>
+    <TooltipUI.Trigger>
+      {#snippet child({ props })}
+        <button
+          {...props}
+          type="button"
           aria-label={maximized ? "Restore panel size" : "Maximize panel"}
           class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)] pointer-coarse:tap-area"
           onclick={toggleMaximize}
@@ -372,22 +393,22 @@
   <ContextMenu.Root onOpenChange={(open) => { if (!open) menu = null; }}>
     <ContextMenu.PointTrigger x={target.x} y={target.y} />
     <ContextMenu.Content class="min-w-44">
-      <ContextMenu.Item onSelect={() => runMenuAction(() => close(target.index))}>Close</ContextMenu.Item>
+      <ContextMenu.Item onSelect={() => close(target.index)}>Close</ContextMenu.Item>
       <ContextMenu.Item
         disabled={pane.surfaces.length < 2}
-        onSelect={() => runMenuAction(() => closeOthers(target.index))}
+        onSelect={() => closeOthers(target.index)}
       >
         Close Others
       </ContextMenu.Item>
       <ContextMenu.Item
         disabled={target.index >= pane.surfaces.length - 1}
-        onSelect={() => runMenuAction(() => closeToTheRight(target.index))}
+        onSelect={() => closeToTheRight(target.index)}
       >
         Close to the Right
       </ContextMenu.Item>
       {#if targetRef && canMoveToMain(targetRef)}
         <ContextMenu.Separator />
-        <ContextMenu.Item onSelect={() => runMenuAction(() => moveToMain(target.index))}>
+        <ContextMenu.Item onSelect={() => moveToMain(target.index)}>
           Move to Main
         </ContextMenu.Item>
       {/if}

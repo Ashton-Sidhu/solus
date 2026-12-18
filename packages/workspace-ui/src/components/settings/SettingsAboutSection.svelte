@@ -106,7 +106,7 @@
   {/if}
   <SettingsRow
     {...settingsDefinitions["general.download-updates-automatically"]}
-    visible={updatesStore.isAvailable && state.kind !== "manual"}
+    visible={updatesStore.supportsAutomaticUpdates}
     managed={updatesManaged ? { lockedEverywhere: true, lines: [] } : undefined}
   >
     {#snippet control()}

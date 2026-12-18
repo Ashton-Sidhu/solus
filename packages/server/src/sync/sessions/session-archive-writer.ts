@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdtemp, rm, stat } from 'node:fs/promises'
@@ -13,15 +14,16 @@ import { readSessionStorage } from '../../data/sessions/session-storage'
 import { getDb, withTx } from '../../db'
 import { runAsync } from '../../git/exec'
 import { resolveRepoRoot, resolveRepositoryKey } from '../../git/git-helpers'
+import { CHAT_FOLDER_REF, writeChatFolderBundle } from '../../git/chat-folder-bundle'
 import { checkpointCommit, writeCheckpointCodeBundle, writeTurnCodeBundle, type TurnCodeBundle } from '../../git/session-code-bundle'
 import { getSessionBaseSha, getSessionPaths, listTurnSnapshots, snapshotIndexTree, snapshotLiveTree } from '../../git/session-snapshots'
 import { createLogger } from '../../logger'
 import { resolveHomePath } from '../../platform/paths'
 import { captureActingScope, withActingScope, withUserScope } from '../../connection-credentials/acting-scope'
-import { emptySessionManifest, checkpointIsNewer, lastHeadOf, THREAD_PIECE_BYTES, type SessionManifest, type SessionManifestCheckpointCode, type SessionManifestCodeBundle, type SessionManifestRepositoryCode, type SessionManifestThreadFile, type SessionManifestUnchangedMember, type SessionManifestTurn } from './session-manifest'
+import { emptySessionManifest, checkpointIsNewer, lastHeadOf, THREAD_PIECE_BYTES, type SessionManifest, type SessionManifestCheckpointCode, type SessionManifestCheckpointFolder, type SessionManifestCodeBundle, type SessionManifestRepositoryCode, type SessionManifestThreadFile, type SessionManifestUnchangedMember, type SessionManifestTurn } from './session-manifest'
 import { fileDigest } from './session-repository'
 import type { GitFileEntry } from '../git-storage/git-repository'
-import { SessionHeadMovedError, sessionRepositoryName, type SessionRepositories, type SessionRepository, type TurnCommit } from './session-repository'
+import { SessionHeadMovedError, UnsupportedSessionManifestError, sessionRepositoryName, type SessionRepositories, type SessionRepository, type TurnCommit } from './session-repository'
 import type { EndedTurn } from '../mirror/turn-diff-mirror'
 
 const log = createLogger('SessionArchive', 'session-archive-writer.ts')
@@ -42,6 +44,7 @@ export interface ArchiveFolder {
 export interface SessionPlace {
   organizationId: string
   workTree: string | null
+  chatFolder: string | null
   folders: ArchiveFolder[]
 }
 
@@ -82,7 +85,7 @@ const pendingTurnSchema = z.object({
   partial: z.boolean(),
   endedAt: z.number(),
   model: z.string().optional(),
-  reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']).optional(),
+  reasoningEffort: reasoningEffortSchema.optional(),
   permissionMode: z.enum(['supervised', 'accept-edits', 'auto', 'full-access', 'plan']).optional(),
   title: z.string().nullable().optional(),
   startedBy: sessionStarterSchema.nullable().optional(),
@@ -99,6 +102,7 @@ type RepositoryFacts = z.infer<typeof repositoryFactsSchema>
 
 const pendingRowSchema = z.object({ operation_id: z.string(), facts: z.string() })
 const sessionIdRowSchema = z.object({ session_id: z.string() })
+const storageErrorRowSchema = z.object({ error: z.string().nullable() }).nullish()
 
 export interface SessionArchiveDeps {
   repositories: SessionRepositories
@@ -177,7 +181,7 @@ export class SessionArchiveWriter {
         const commit = this.sessionCommits.get(sessionId)
         if (commit) await commit
         if (capture !== this.sessionJobs.get(sessionId) || commit !== this.sessionCommits.get(sessionId)) continue
-        const row = this.database().prepare('SELECT error FROM session_storage WHERE session_id = ?').get(sessionId) as { error: string | null } | undefined
+        const row = storageErrorRowSchema.parse(this.database().prepare('SELECT error FROM session_storage WHERE session_id = ?').get(sessionId))
         return !row?.error && !this.captureErrors.has(sessionId)
       }
     }
@@ -220,13 +224,15 @@ export class SessionArchiveWriter {
       }
       const unchanged = keptUnchanged(manifest, await unchangedMembersOf(sessionId, place.folders, repositories))
       const membersMoved = JSON.stringify(unchanged) !== JSON.stringify(manifest.unchangedMembers)
-      if (!code.length && !membersMoved) return
+      const keptFolder = checkpointIsNewer(manifest) ? manifest.checkpoint!.folder : undefined
+      const folder = await chatFolderOf(repositories.length ? null : place.chatFolder, keptFolder, join(scratch, 'folder'), (file) => repository.storeCodeBundle(file))
+      if (!code.length && !membersMoved && folder?.tree === keptFolder?.tree) return
       manifest.unchangedMembers = unchanged
       const kept = checkpointIsNewer(manifest) ? manifest.checkpoint!.code.filter((entry) => !code.some((changed) => changed.repository === entry.repository)) : []
-      manifest.checkpoint = { at, code: [...kept, ...code] }
+      manifest.checkpoint = { at, code: [...kept, ...code], folder }
       const commit = await repository.commit({ expectedHead: head, message: `Solus session checkpoint ${at}`, entries: [{ path: 'manifest.json', content: JSON.stringify(manifest) }] })
       db.prepare('UPDATE session_storage SET head = ?, error = NULL WHERE session_id = ?').run(commit, sessionId)
-      log.info('session_checkpoint_written', { sessionId, repositories: code.length })
+      log.info('session_checkpoint_written', { sessionId, repositories: code.length, folder: folder?.bundle.kind ?? null })
       this.deps.onCommit?.(sessionId)
     } finally {
       await rm(scratch, { recursive: true, force: true })
@@ -278,17 +284,22 @@ export class SessionArchiveWriter {
     const job = () => scope ? withActingScope(scope, () => this.writePending(sessionId)) : withUserScope(null, () => this.writePending(sessionId))
     this.queue = this.queue.then(job).then(
       () => { this.clearRetry(sessionId) },
-      (error) => { this.failed(sessionId, error instanceof Error ? error.message : String(error)) },
+      (error) => { this.failed(sessionId, error instanceof Error ? error : new Error(String(error))) },
     )
     const scheduled = this.queue
     this.sessionCommits.set(sessionId, scheduled)
     void scheduled.then(() => { if (this.sessionCommits.get(sessionId) === scheduled) this.sessionCommits.delete(sessionId) })
   }
 
-  private failed(sessionId: string, reason: string): void {
-    log.warn('session_turn_commit_failed', { sessionId, error: reason })
+  private failed(sessionId: string, error: Error): void {
+    const unsupported = error instanceof UnsupportedSessionManifestError
+    log.warn('session_turn_commit_failed', { sessionId, error: error.message })
     this.database().prepare('UPDATE session_storage SET error = ? WHERE session_id = ?')
-      .run('The turn could not be written to the session repository; Solus will try again.', sessionId)
+      .run(unsupported ? error.message : 'The turn could not be written to the session repository; Solus will try again.', sessionId)
+    if (unsupported) {
+      this.clearRetry(sessionId)
+      return
+    }
     if (this.stopped) return
     const waitMs = Math.min(MAX_RETRY_MS, (this.retries.get(sessionId)?.waitMs ?? (this.deps.retryMs ?? 30_000) / 2) * 2)
     this.clearRetry(sessionId)
@@ -590,6 +601,16 @@ async function checkpointCode(manifest: SessionManifest, facts: RepositoryFacts,
   const indexCommit = indexTreeSha ? await checkpointCommit(facts.repoRoot, sessionId, indexTreeSha, commit, at) : undefined
   const bundle = await writeCheckpointCodeBundle(facts.repoRoot, { sessionId, commit, indexCommit, headSha: facts.headSha, carried: carriedOf(earlier) }, bundleFile)
   return { repository: facts.name, head: { sha: facts.headSha, branch: facts.branch }, treeSha, indexTreeSha, commit, bundle: await storedBundle(bundle, bundleFile, store) }
+}
+
+async function chatFolderOf(chatFolder: string | null, kept: SessionManifestCheckpointFolder | undefined, scratch: string, store: StoreCodeBundle): Promise<SessionManifestCheckpointFolder | undefined> {
+  if (!chatFolder) return undefined
+  const file = join(scratch, 'folder.bundle')
+  const bundle = await writeChatFolderBundle(chatFolder, join(scratch, 'git'), file)
+  if (bundle.kind === 'empty') return undefined
+  if (bundle.tree === kept?.tree) return kept
+  if (bundle.kind === 'too-large') return { tree: bundle.tree, bundle: { kind: 'too-large', bytes: bundle.bytes } }
+  return { tree: bundle.tree, bundle: { kind: 'stored', ...await store(file), refs: { [CHAT_FOLDER_REF]: bundle.commit } } }
 }
 
 function turnCommits(message: string, entries: GitFileEntry[], manifest: SessionManifest, manifestBefore: string | null): Omit<TurnCommit, 'expectedHead'> {

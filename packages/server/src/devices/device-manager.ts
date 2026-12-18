@@ -59,6 +59,7 @@ export interface DeviceManagerDeps {
 
 interface HostEntry {
   host: DeviceHost
+  listing?: Promise<void>
   config?: DeviceHostConfig
 }
 
@@ -268,7 +269,16 @@ export class DeviceManager {
     return this.devices
   }
 
-  private async refreshHost(ready: DeviceReadiness): Promise<DeviceSummary[]> {
+  private async confirmDevice(deviceHostId: string, deviceId: string, listing: ReturnType<DeviceHubClient['listDevices']>, unavailable: DevicePlatform[]): Promise<boolean> {
+    const known = this.findDevice(deviceHostId, deviceId)
+    if (!known || known.physical || unavailable.includes(known.platform)) return false
+    const { devices } = await listing
+    const current = devices.find((device) => device.deviceId === deviceId && device.platform === known.platform)
+    return !!current && !current.physical && current.booted === known.booted && current.name === known.name && current.version === known.version
+      && this.findDevice(deviceHostId, deviceId) === known
+  }
+
+  private async refreshHost(ready: DeviceReadiness, openingDeviceId?: string): Promise<DeviceSummary[]> {
     const entry = this.hosts.get(ready.deviceHostId)
     if (ready.devices) return this.refreshCloudHost(ready, entry)
     if (!entry) return this.devices
@@ -278,24 +288,16 @@ export class DeviceManager {
     const unavailable: DevicePlatform[] = []
     if (!iosAvailable) unavailable.push('ios')
     if (!androidEmulatorsAvailable) unavailable.push('android')
-    const { devices: hubDevices, detail } = await this.hub.listDevices(ready.hubOrigin, ready.deviceHostId, unavailable)
-    const devices = androidEmulatorsAvailable ? hubDevices : hubDevices.filter((device) => device.platform !== 'android')
-    if (iosAvailable) {
-      const listed = await ready.run('xcrun', ['simctl', 'list', 'devices', 'available', '--json'], { timeoutMs: 15_000 })
-      if (listed.code === 0) {
-        for (const simulator of parseSimctlDevices(listed.stdout, ready.deviceHostId)) {
-          if (!devices.some((device) => device.platform === 'ios' && device.deviceId === simulator.deviceId)) devices.push(simulator)
-        }
-      }
-    }
-    if (androidEmulatorsAvailable) await this.addUnbootedAndroidDevices(ready, devices)
-    const { devices: physical, androidDiscoveryFailed } = await discoverPhysicalDevices(
-      ready.run, ready.deviceHostId, { ios: iosAvailable, android: androidAvailable },
-    )
-    for (let index = devices.length - 1; index >= 0; index--) {
-      if (devices[index]!.physical || physical.some((device) => device.deviceId === devices[index]!.deviceId)) devices.splice(index, 1)
-    }
-    devices.push(...physical)
+    const listing = this.hub.listDevices(ready.hubOrigin, ready.deviceHostId, unavailable)
+    if (openingDeviceId && await this.confirmDevice(ready.deviceHostId, openingDeviceId, listing, unavailable)) return this.devices
+    const [{ devices: hubDevices, detail }, simulators, avds, { devices: physical, androidDiscoveryFailed }] = await Promise.all([
+      listing,
+      iosAvailable ? ready.run('xcrun', ['simctl', 'list', 'devices', 'available', '--json'], { timeoutMs: 15_000 }) : null,
+      androidEmulatorsAvailable ? ready.run('emulator', ['-list-avds'], { timeoutMs: 15_000 }) : null,
+      discoverPhysicalDevices(ready.run, ready.deviceHostId, { ios: iosAvailable, android: androidAvailable }),
+    ])
+    const devices = this.mergeDevices(ready.deviceHostId, androidEmulatorsAvailable, hubDevices, physical,
+      simulators?.code === 0 ? simulators.stdout : undefined, avds?.code === 0 ? avds.stdout : undefined)
     if (!this.settings().enabled || this.hosts.get(ready.deviceHostId) !== entry) return this.devices
     this.devices = [...this.devices.filter((device) => device.deviceHostId !== ready.deviceHostId), ...devices]
     const discoveryDetail = [detail, androidDiscoveryFailed ? 'Could not list connected Android devices with adb.' : undefined].filter(Boolean).join('\n')
@@ -304,33 +306,53 @@ export class DeviceManager {
     return this.devices
   }
 
-  private async addUnbootedAndroidDevices(ready: DeviceReadiness, devices: DeviceSummary[]): Promise<void> {
-    const avds = await ready.run('emulator', ['-list-avds'], { timeoutMs: 15_000 })
-    if (avds.code !== 0) return
-    for (const name of avds.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 100)) {
+  private mergeDevices(deviceHostId: string, androidEmulatorsAvailable: boolean, hubDevices: DeviceSummary[], physical: DeviceSummary[],
+    simulators: string | undefined, avds: string | undefined): DeviceSummary[] {
+    const devices = androidEmulatorsAvailable ? hubDevices : hubDevices.filter((device) => device.platform !== 'android')
+    if (simulators !== undefined) {
+      for (const simulator of parseSimctlDevices(simulators, deviceHostId)) {
+        if (!devices.some((device) => device.platform === 'ios' && device.deviceId === simulator.deviceId)) devices.push(simulator)
+      }
+    }
+    if (avds !== undefined) this.addUnbootedAndroidDevices(deviceHostId, devices, avds)
+    for (let index = devices.length - 1; index >= 0; index--) {
+      if (devices[index]!.physical || physical.some((device) => device.deviceId === devices[index]!.deviceId)) devices.splice(index, 1)
+    }
+    devices.push(...physical)
+    return devices
+  }
+
+  private addUnbootedAndroidDevices(deviceHostId: string, devices: DeviceSummary[], stdout: string): void {
+    for (const name of stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 100)) {
       if (!devices.some((device) => device.platform === 'android' && device.name === name)) {
-        devices.push({ deviceHostId: ready.deviceHostId, deviceId: name, name, platform: 'android', version: 'Android', booted: false, physical: false })
+        devices.push({ deviceHostId, deviceId: name, name, platform: 'android', version: 'Android', booted: false, physical: false })
       }
     }
   }
 
-  async list(): Promise<DeviceState> {
+  async list(refreshHostId?: string): Promise<DeviceState> {
     if (!this.settings().enabled) return this.state()
-    await Promise.all([...this.hosts.keys()].map(async (deviceHostId) => {
-      try {
-        const entry = this.entry(deviceHostId)
-        const summary = await entry.host.summary()
-        if (this.hosts.get(deviceHostId) === entry) this.hostSummaries.set(deviceHostId, summary)
-        if (summary.kind === 'local' && !summary.platforms.some((platform) => platform.available)) {
-          this.setHostStatus(deviceHostId, 'idle', 'No device platform is available on this host.')
-          return
-        }
-        await this.refreshHost(await this.readiness(deviceHostId))
-      } catch (error) {
-        this.setHostStatus(deviceHostId, 'failed', deviceErrorDetail(error))
-      }
+    await Promise.all([...this.hosts].map(([deviceHostId, entry]) => {
+      if (refreshHostId && deviceHostId !== refreshHostId) return
+      entry.listing ??= this.listHost(deviceHostId, entry).finally(() => { delete entry.listing })
+      return entry.listing
     }))
     return this.state()
+  }
+
+  private async listHost(deviceHostId: string, entry: HostEntry): Promise<void> {
+    try {
+      const summary = await entry.host.summary()
+      if (this.hosts.get(deviceHostId) !== entry || !this.settings().enabled) return
+      this.hostSummaries.set(deviceHostId, summary)
+      if (summary.kind === 'local' && !summary.platforms.some((platform) => platform.available)) {
+        this.setHostStatus(deviceHostId, 'idle', 'No device platform is available on this host.')
+        return
+      }
+      await this.refreshHost(await this.readiness(deviceHostId))
+    } catch (error) {
+      if (this.hosts.get(deviceHostId) === entry && this.settings().enabled) this.setHostStatus(deviceHostId, 'failed', deviceErrorDetail(error))
+    }
   }
 
   async inspect(): Promise<DeviceState> {
@@ -382,7 +404,11 @@ export class DeviceManager {
       agentTurnedOn = next.enabled && next.agentAccessEnabled
         && (request.agentAccessEnabled === true || (next.enabled && !before.enabled))
       if (!next.enabled && (before.enabled || request.enabled === false)) {
-        for (const { host } of this.hosts.values()) await host.stop().catch(() => { if (host.kind === 'simlock') cleanupFailures.push(host.deviceHostId) })
+        for (const [id, entry] of this.hosts) {
+          const { host, config } = entry
+          this.hosts.set(id, config ? { host, config } : { host })
+          await host.stop().catch(() => { if (host.kind === 'simlock') cleanupFailures.push(host.deviceHostId) })
+        }
         this.agentEndpoints.clear()
         this.deps.revokeAgentBindings?.(() => true)
         this.control.forget(() => true)
@@ -537,7 +563,7 @@ export class DeviceManager {
       throw new DeviceDomainError('platform_unavailable', availability.reason ?? `${request.platform} devices are unavailable on this host.`)
     }
     const ready = await this.readiness(request.deviceHostId)
-    await this.refreshHost(ready)
+    await this.refreshHost(ready, request.deviceId)
     this.requireEnabled()
     let device = this.findDevice(request.deviceHostId, request.deviceId)
     if (!device) throw new DeviceDomainError('device_not_found', `Device ${request.deviceId} was not found on host ${request.deviceHostId}.`)

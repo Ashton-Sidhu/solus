@@ -61,6 +61,7 @@ function placeCopy(clone: HTMLElement, top: number, left: number, position: RowP
     margin: '0',
     boxSizing: 'border-box',
     contentVisibility: 'visible',
+    overflow: 'clip',
     transform: 'none',
     transition: 'none',
     pointerEvents: 'none',
@@ -121,6 +122,16 @@ export function createSidebarListMotion(
   }
   const isRow = (node: Element): node is HTMLElement =>
     !!view && node instanceof view.HTMLElement && !exiting.has(node)
+  const resized = new Map<Element, number>()
+  const rowSizes = view?.ResizeObserver && new view.ResizeObserver((entries) => {
+    for (const { target, borderBoxSize } of entries) {
+      const position = isRow(target) && positions?.get(target)
+      if (!position || !borderBoxSize[0]) continue
+      const height = Math.round(borderBoxSize[0].blockSize)
+      if (height === position.height) resized.delete(target)
+      else resized.set(target, height)
+    }
+  })
   const running = new Map<HTMLElement, { animation: Animation; offset: number }>()
   const entering = new Map<HTMLElement, { animation: Animation; travel: number }>()
   const exiting = new Map<HTMLElement, Animation>()
@@ -173,6 +184,8 @@ export function createSidebarListMotion(
   const suspend = () => {
     for (const node of running.keys()) cancel(node)
     clearFades()
+    rowSizes?.disconnect()
+    resized.clear()
     positions = null
   }
   const move = (node: HTMLElement, offset: number) => {
@@ -269,6 +282,30 @@ export function createSidebarListMotion(
           },
         ]),
     )
+
+  const previousPositions = (next: Map<HTMLElement, RowPosition>) => {
+    const previous = positions
+    if (resized.size && previous) {
+      let offset = 0
+      for (const [node, position] of previous) {
+        position.top += offset
+        const height = resized.get(node)
+        if (height === undefined) continue
+        offset += height - position.height
+        position.height = height
+      }
+      resized.clear()
+    }
+    if (rowSizes) {
+      if (previous) {
+        for (const node of previous.keys()) if (!next.has(node)) rowSizes.unobserve(node)
+      }
+      for (const node of next.keys()) {
+        if (!previous?.has(node) && node.hasAttribute(ROW_KEY_ATTRIBUTE)) rowSizes.observe(node, { box: 'border-box' })
+      }
+    }
+    return previous
+  }
 
   const readScroll = (element: HTMLElement | undefined) => {
     if (!element) return { shift: 0, scrolledSinceRead: 0 }
@@ -371,7 +408,7 @@ export function createSidebarListMotion(
     const box = parent.getBoundingClientRect()
     const origin = { top: box.top, left: box.left }
     const { shift, scrolledSinceRead } = readScroll(element)
-    const previous = positions
+    const previous = previousPositions(next)
     const previousOrigin = { top: readOrigin.top - scrolledSinceRead, left: readOrigin.left }
     const band = visibleBand(element, origin)
     const shouldAnimate =

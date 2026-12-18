@@ -1,4 +1,4 @@
-import type { AgentId, Message, ContextUsage, ModelConfig, RunLocation, SessionHandoffLineage, SessionSpec, SessionStatus, StartInfo } from '@solus/contracts/types'
+import { agentIdSchema, type AgentId, type AgentMetadata, type Message, type ContextUsage, type ModelConfig, type RunLocation, type SessionHandoffLineage, type SessionSpec, type SessionStatus, type StartInfo } from '@solus/contracts/types'
 import { z } from 'zod'
 import type { PersistedStrip } from './routing/router.store.svelte'
 
@@ -25,7 +25,6 @@ export interface PersistedTab {
   location: RunLocation
   modelConfig: ModelConfig
   permissionMode: string
-  hasUnread: boolean
   pendingTaskId?: string | null
   terminalFailure?: { content: string; timestamp: number } | null
   contextUsage?: ContextUsage | null
@@ -47,18 +46,19 @@ export interface PersistedTabs {
 }
 
 const placeSchema = z.object({ serverId: z.string(), path: z.string() })
+const savedRunLocationFields = z.object({
+  checkout: z.union([
+    placeSchema.extend({ kind: z.literal('folder') }),
+    z.object({ kind: z.literal('clone'), serverId: z.string(), repoKey: z.string() }),
+    z.object({ kind: z.literal('new-chat'), serverId: z.string() }),
+  ]),
+  project: placeSchema.nullable(),
+})
 const persistedTabFields = z.object({
   tabId: z.string(),
   sessionId: z.string(),
   titleCustom: z.boolean(),
-  location: z.object({
-    checkout: z.union([
-      placeSchema.extend({ kind: z.literal('folder') }),
-      z.object({ kind: z.literal('clone'), serverId: z.string(), repoKey: z.string() }),
-      z.object({ kind: z.literal('new-chat'), serverId: z.string() }),
-    ]),
-    project: placeSchema.nullable(),
-  }),
+  location: savedRunLocationFields,
 })
 const persistedTabSchema = z.custom<PersistedTab>((value) => persistedTabFields.safeParse(value).success)
 
@@ -82,20 +82,11 @@ export function loadPersistedTabs(): PersistedTabs | null {
     if (!raw) return null
     const result = persistedTabsSchema.safeParse(JSON.parse(raw))
     if (!result.success) return null
-    return result.data as PersistedTabs
+    return result.data
   } catch {
     return null
   }
 }
-
-export function savePersistedTabs(snapshot: PersistedTabs): void {
-  try {
-    localStorage.setItem(TABS_KEY, JSON.stringify(snapshot))
-  } catch {}
-}
-
-
-
 
 export interface PersistedSessionDrafts {
   version: 2
@@ -103,10 +94,18 @@ export interface PersistedSessionDrafts {
   drafts: Record<string, SessionSpec>
 }
 
+const persistedDraftFields = z.object({
+  prompt: z.object({ text: z.string(), attachments: z.array(z.json()) }),
+  run: z.object({ location: savedRunLocationFields }),
+  task: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('none') }),
+    z.object({ kind: z.literal('existing'), issueId: z.string() }),
+  ]),
+})
 const persistedSessionDraftsSchema = z.object({
   version: z.literal(2),
   order: z.array(z.string()),
-  drafts: z.record(z.string(), z.object({}).passthrough()),
+  drafts: z.record(z.string(), z.custom<SessionSpec>((value) => persistedDraftFields.safeParse(value).success)),
 })
 
 export function loadPersistedSessionDrafts(): PersistedSessionDrafts | null {
@@ -115,7 +114,7 @@ export function loadPersistedSessionDrafts(): PersistedSessionDrafts | null {
     if (!raw) return null
     const parsed = persistedSessionDraftsSchema.safeParse(JSON.parse(raw))
     if (!parsed.success) return null
-    return parsed.data as PersistedSessionDrafts
+    return parsed.data
   } catch {
     return null
   }
@@ -153,13 +152,28 @@ function startCacheKey(serverId: string): string {
   return `${START_CACHE_KEY}:${encodeURIComponent(serverId)}`
 }
 
+const cachedAgentFields = z.object({
+  id: agentIdSchema,
+  label: z.string(),
+  models: z.array(z.object({ id: z.string(), label: z.string() })),
+  defaultModel: z.string(),
+})
+const cachedStartSchema = z.object({
+  version: z.string(),
+  projectPath: z.string(),
+  homePath: z.string(),
+  agents: z.array(z.custom<AgentMetadata>((value) => cachedAgentFields.safeParse(value).success)),
+  auth: z.object({ email: z.string().optional(), subscriptionType: z.string().optional(), authMethod: z.string().optional() }).optional(),
+  mcpServers: z.array(z.string()).optional(),
+})
+
 export function loadCachedStart(serverId: string): StartInfo | null {
   try {
     const raw = localStorage.getItem(startCacheKey(serverId))
     if (!raw) return null
-    const parsed = z.object({ version: z.string(), agents: z.array(z.object({}).passthrough()) }).passthrough().safeParse(JSON.parse(raw))
+    const parsed = cachedStartSchema.safeParse(JSON.parse(raw))
     if (!parsed.success) return null
-    return parsed.data as StartInfo
+    return parsed.data
   } catch {
     return null
   }
@@ -213,12 +227,8 @@ export function removePersistedTab(tabId: string, activeTabId: string): void {
   }
 
   try {
-    const raw = localStorage.getItem(key)
-    if (!raw) return
-    const parsed = persistedTabsSchema.safeParse(JSON.parse(raw))
-    if (!parsed.success) return
-    const snapshot = parsed.data as PersistedTabs
-    localStorage.setItem(key, JSON.stringify(remove(snapshot)))
+    const snapshot = loadPersistedTabs()
+    if (snapshot) localStorage.setItem(key, JSON.stringify(remove(snapshot)))
   } catch {}
 }
 
@@ -248,41 +258,34 @@ export function loadDrafts(): TabDrafts | null {
 let liveDraftTabs = new Map<string, string>()
 let liveActiveInputText = ''
 let draftsDirty = false
-let liveDraftsKey: string | null = null
 
 export function initDraftState(initial: TabDrafts | null): void {
-  liveDraftsKey = DRAFTS_KEY
   liveDraftTabs = new Map(Object.entries(initial?.tabs ?? {}))
   liveActiveInputText = initial?.activeInputText ?? ''
 }
 
-export function patchActiveDraft(activeTabId: string, tabText: string, activeInputText: string): void {
-  liveDraftTabs.set(activeTabId, tabText)
-  liveActiveInputText = activeInputText
-  draftsDirty = true
+export function patchTabDraft(tabId: string, text: string): void {
+  if (liveDraftTabs.get(tabId) === text) return
+  liveDraftTabs.set(tabId, text)
+  scheduleDraftFlush()
+}
+
+export function patchActiveInput(text: string): void {
+  if (liveActiveInputText === text) return
+  liveActiveInputText = text
   scheduleDraftFlush()
 }
 
 export function removeDraft(tabId: string): void {
-  if (!liveDraftTabs.delete(tabId)) return
-  draftsDirty = true
-  scheduleDraftFlush()
+  if (liveDraftTabs.delete(tabId)) scheduleDraftFlush()
 }
 
 let draftTimer: ReturnType<typeof setTimeout> | null = null
 
 function scheduleDraftFlush() {
+  draftsDirty = true
   if (draftTimer) return
   draftTimer = setTimeout(flushDrafts, 400)
-}
-
-
-export function saveDraftsDebounced(drafts: TabDrafts): void {
-  liveDraftsKey = DRAFTS_KEY
-  liveDraftTabs = new Map(Object.entries(drafts.tabs))
-  liveActiveInputText = drafts.activeInputText
-  draftsDirty = true
-  scheduleDraftFlush()
 }
 
 export function flushDrafts(): void {
@@ -292,7 +295,7 @@ export function flushDrafts(): void {
   }
   if (!draftsDirty) return
   try {
-    localStorage.setItem(liveDraftsKey ?? DRAFTS_KEY, JSON.stringify({
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify({
       activeInputText: liveActiveInputText,
       tabs: Object.fromEntries(liveDraftTabs),
     }))

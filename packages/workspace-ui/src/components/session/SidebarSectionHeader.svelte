@@ -1,15 +1,20 @@
 <script lang="ts">
   import { ChevronRight as CaretRightIcon } from "@lucide/svelte";
+  import type { SessionGroupStatus } from "@solus/client-core/session-groups";
+  import GroupStatusGlyph from "./GroupStatusGlyph.svelte";
+  import PrChip from "./PrChip.svelte";
   import type { SidebarShelf } from "./lib/sidebar-list-items";
 
   interface Props {
     section: SidebarShelf;
     count: number;
+    prCount: number;
+    hiddenStatus?: SessionGroupStatus | null;
     isOpen: boolean;
     canToggle: boolean;
     onToggle: () => void;
   }
-  let { section, count, isOpen, canToggle, onToggle }: Props = $props();
+  let { section, count, prCount, hiddenStatus, isOpen, canToggle, onToggle }: Props = $props();
 </script>
 
 {#snippet label(text: string, color: string, hover: string)}
@@ -22,8 +27,14 @@
     >
       {text}
       <span class="h-px min-w-4 flex-1 bg-sidebar-border/50" aria-hidden="true"></span>
+      <PrChip sessionCount={prCount} />
       <span class="flex shrink-0 items-center gap-1.5">
-        <span class="tabular-nums opacity-60">{count}</span>
+        {#if !isOpen && hiddenStatus}
+          <GroupStatusGlyph status={hiddenStatus} />
+          <span class="sr-only">{count} sessions</span>
+        {:else}
+          <span class="tabular-nums opacity-60">{count}</span>
+        {/if}
         <span class="flex size-4 shrink-0 items-center justify-center">
           <CaretRightIcon size={14} class="transition-transform duration-150 {isOpen ? 'rotate-90' : ''}" />
         </span>
@@ -35,6 +46,7 @@
     >
       {text}
       <span class="h-px min-w-4 flex-1 bg-sidebar-border/50" aria-hidden="true"></span>
+      <PrChip sessionCount={prCount} />
       <span class="tabular-nums opacity-60">{count}</span>
     </div>
   {/if}

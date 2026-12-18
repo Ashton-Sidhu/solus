@@ -5,7 +5,7 @@
   interface Props {
     icon: Component<{ size?: number; strokeWidth?: number; class?: string }>;
     title: string;
-    count: number;
+    count?: number;
     summary?: Snippet;
     children: Snippet;
   }
@@ -28,7 +28,9 @@
     >
       <Icon size={14} strokeWidth={1.75} class="shrink-0" />
       <span class="min-w-0 truncate text-xs font-medium tracking-[0.04em] uppercase">{title}</span>
-      <span class="shrink-0 text-xs tabular-nums opacity-60">{count}</span>
+      {#if count !== undefined}
+        <span class="shrink-0 text-xs tabular-nums opacity-60">{count}</span>
+      {/if}
       <CaretIcon
         size={14}
         class="shrink-0 transition-[transform,opacity] duration-300 ease-(--ease-premium) group-hover/head:opacity-100 group-focus-visible/head:opacity-100 motion-reduce:transition-none pointer-coarse:opacity-100 {open

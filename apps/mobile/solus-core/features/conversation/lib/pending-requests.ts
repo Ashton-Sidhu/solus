@@ -3,6 +3,7 @@ import type { CloudMachineAsk } from '@solus/contracts/cloud-machine-card'
 import type { ContinueHostAsk } from '@solus/contracts/session-continuation'
 import type { PermissionOption, QuestionItem, QuestionRequest, RequestExpiry } from '@solus/contracts/types'
 import type { User } from '@solus/contracts/user'
+import type { ToolCallCode } from '@solus/client-core/tool-call-code'
 import { Listeners } from '../../../lib/listeners'
 import { settle } from '../../../lib/settle'
 
@@ -11,6 +12,7 @@ export interface PendingPermission {
   questionId: string
   toolName: string
   description: string | null
+  code: ToolCallCode | null
   options: PermissionOption[]
   turnAuthor?: User
   supportsFeedback?: true
@@ -46,6 +48,11 @@ export class RequestAnswers {
 
   state(questionId: string): RequestAnswerState | undefined {
     return this.states.get(questionId)
+  }
+
+  visibleQuestions(questions: readonly PendingQuestion[]): readonly PendingQuestion[] {
+    if (!this.states.size || !questions.length) return questions
+    return questions.filter((question) => this.states.get(question.questionId) !== ANSWERING)
   }
 
   async run(questionId: string, answer: () => Promise<boolean>, isOpen: () => boolean): Promise<boolean> {

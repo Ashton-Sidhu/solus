@@ -266,7 +266,7 @@ export interface RunHealth {
   rateTone: SuccessRateTone
 }
 
-const CLEAN_STATUSES: AutomationRunStatus[] = ['succeeded']
+const CLEAN_STATUSES: AutomationRunStatus[] = ['succeeded', 'skipped']
 
 export function successRateTone(rate: number): SuccessRateTone {
   if (rate >= 90) return 'good'
@@ -286,8 +286,8 @@ export function runHealth(runs: readonly AutomationRunPoint[], nowMs = Date.now(
       tone: RUN_STATUS_META[r.status].tone,
       latest: i === recent.length - 1,
       startedLabel: absoluteTime(r.startedAt, nowMs),
-      durationLabel: r.status === 'running' ? 'In progress' : runDuration(r) || '—',
-      statusLabel: RUN_STATUS_META[r.status].label,
+      durationLabel: r.queued ? 'Waiting for delivery' : r.status === 'running' ? 'In progress' : runDuration(r) || '—',
+      statusLabel: r.queued ? 'Queued' : RUN_STATUS_META[r.status].label,
     })),
     clean,
     total: recent.length,
@@ -305,6 +305,7 @@ export const RUN_STATUS_META = {
   running: { label: 'Running', tone: 'running' },
   succeeded: { label: 'Succeeded', tone: 'success' },
   failed: { label: 'Failed', tone: 'error' },
+  skipped: { label: 'Skipped', tone: 'cancelled' },
   cancelled: { label: 'Cancelled', tone: 'cancelled' },
 } satisfies Record<AutomationRunStatus, RunStatusMeta>
 

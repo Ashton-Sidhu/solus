@@ -10,6 +10,12 @@ export const agentAuthMcpTargetSchema = z.object({
 }).strict()
 export type AgentAuthMcpTarget = z.infer<typeof agentAuthMcpTargetSchema>
 
+export const mcpStartupIssueSchema = z.object({
+  target: agentAuthMcpTargetSchema,
+  status: z.enum(['failed', 'needs-auth', 'disabled']),
+})
+export type McpStartupIssue = z.infer<typeof mcpStartupIssueSchema>
+
 export const agentAuthTargetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('claude-design') }).strict(),
   agentAuthMcpTargetSchema,

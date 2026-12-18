@@ -68,6 +68,7 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
   private val onComposerSelectionChange by EventDispatcher()
   private val onComposerFocus by EventDispatcher()
   private val onComposerBlur by EventDispatcher()
+  private val onComposerEdit by EventDispatcher()
   private val onComposerSubmit by EventDispatcher()
   private val onComposerPasteImages by EventDispatcher()
   private val onComposerPasteImagesPending by EventDispatcher()
@@ -99,6 +100,7 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
   private var autoCorrect = true
   private var spellCheck = true
   private var nativeEventCount = 0
+  private var lastPasteEventCount = 0
 
   init {
     editor.setBackgroundColor(Color.TRANSPARENT)
@@ -148,6 +150,7 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
     }
     editor.pasteContextListener = { payload ->
       nativeEventCount += 1
+      lastPasteEventCount = nativeEventCount
       onComposerPasteContext(
         payload + mapOf(
           "value" to editor.text.toString(),
@@ -192,6 +195,7 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
     }
     editor.pasteTextListener = { text, start, end ->
       nativeEventCount += 1
+      lastPasteEventCount = nativeEventCount
       onComposerPasteText(
         mapOf(
           "value" to editor.text.toString(),
@@ -201,6 +205,7 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
         ),
       )
     }
+    editor.editListener = { command -> onComposerEdit(mapOf("command" to command)) }
     editor.submitListener = { alternate ->
       onComposerSubmit(mapOf("alternate" to alternate))
     }
@@ -358,6 +363,14 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
     editor.isCursorVisible = editable && !editor.readOnly
   }
 
+  fun setEffortShortcuts(enabled: Boolean) {
+    editor.effortShortcuts = enabled
+  }
+
+  fun setEditMode(mode: String) {
+    editor.editMode = mode
+  }
+
   fun setReadOnly(readOnly: Boolean) {
     editor.readOnly = readOnly
     editor.isCursorVisible = editor.isEnabled && !readOnly
@@ -466,6 +479,13 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
     applySelectionTheme(defaultSelectionColor)
     editor.highlightColor = defaultHighlightColor
   }
+
+  fun readState() = mapOf(
+    "value" to editor.text.toString(),
+    "selection" to currentSelectionPayload(),
+    "eventCount" to nativeEventCount,
+    "pasteEventCount" to lastPasteEventCount,
+  )
 
   private fun currentSelectionPayload(
     start: Int = editor.selectionStart,
@@ -662,6 +682,9 @@ internal class SelectionAwareEditText(
   var pasteImagesPendingListener: ((Int) -> Unit)? = null
   var pasteContextListener: ((Map<String, String>) -> Unit)? = null
   var pasteTextListener: ((String, Int, Int) -> Unit)? = null
+  var effortShortcuts = false
+  var editMode = ""
+  var editListener: ((String) -> Unit)? = null
   var submitListener: ((Boolean) -> Unit)? = null
   var submitEnabled = false
   var returnSends = true
@@ -752,6 +775,28 @@ internal class SelectionAwareEditText(
   }
 
   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+    if (effortShortcuts && !readOnly && isEnabled && isFromPhysicalKeyboard(event) &&
+        event.hasModifiers(KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON) &&
+        BaseInputConnection.getComposingSpanStart(editableText) < 0) {
+      val command = when (keyCode) {
+        KeyEvent.KEYCODE_COMMA -> "lowerEffort"
+        KeyEvent.KEYCODE_PERIOD -> "raiseEffort"
+        else -> when (event.getUnicodeChar(KeyEvent.META_SHIFT_ON).toChar()) {
+          '<', ',' -> "lowerEffort"
+          '>', '.' -> "raiseEffort"
+          else -> null
+        }
+      }
+      if (command != null) {
+        if (event.repeatCount == 0) editListener?.invoke(command)
+        return true
+      }
+    }
+    if (keyCode == KeyEvent.KEYCODE_TAB && editMode == "list" && !readOnly && isEnabled &&
+        !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) {
+      editListener?.invoke(if (event.isShiftPressed) "outdent" else "indent")
+      return true
+    }
     val alternate = returnSubmission(keyCode, event)
     if (alternate != null) {
       if (event.repeatCount == 0) submitListener?.invoke(alternate)
@@ -1076,6 +1121,11 @@ internal class SelectionAwareEditText(
   }
 
   override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+    if (editMode.isNotEmpty() && !readOnly && isEnabled && event.isCtrlPressed && !event.isAltPressed &&
+        (keyCode == KeyEvent.KEYCODE_Z || keyCode == KeyEvent.KEYCODE_Y)) {
+      editListener?.invoke(if (event.isShiftPressed || keyCode == KeyEvent.KEYCODE_Y) "redo" else "undo")
+      return true
+    }
     if (keyCode == KeyEvent.KEYCODE_V && event.isCtrlPressed && event.isShiftPressed) {
       return onTextContextMenuItem(android.R.id.pasteAsPlainText)
     }

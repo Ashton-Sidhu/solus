@@ -1,5 +1,5 @@
 import { firstPartyClientById } from '@solus/contracts/first-party-clients'
-import { integrationSlug, integrationUrlSchema, solusServerIdOf, type IntegrationConnection, type IntegrationProbeResult } from '@solus/contracts/integration-types'
+import { INTEGRATION_URL_ERROR, integrationSlug, integrationUrlSchema, solusServerIdOf, type IntegrationConnection, type IntegrationProbeResult } from '@solus/contracts/integration-types'
 import { IntegrationSignIn } from '@solus/contracts/integrations/integration-sign-in'
 import { commandValuesText } from '@solus/contracts/integrations/command-values'
 import { googleWorkspaceIcon } from '@solus/contracts/integrations/google-workspace'
@@ -75,7 +75,7 @@ export function firstLine(text: string): string {
 
 export function customUrlProblem(url: string): string | null {
   if (!url.trim()) return 'Type the address of an MCP server.'
-  return integrationUrlSchema.safeParse(url).success ? null : 'Use an HTTPS address, or HTTP on localhost, with no credentials or fragment.'
+  return integrationUrlSchema.safeParse(url).success ? null : INTEGRATION_URL_ERROR
 }
 
 export type OAuthClientText =

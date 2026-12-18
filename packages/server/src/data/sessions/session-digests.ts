@@ -14,6 +14,7 @@ import { ancestorsOf, getSessionRecord, organizationOfSession, upsertSessionReco
 import { sessionExecutionSchema } from '@solus/contracts/session-execution'
 import { readSessionExecutions, writeSessionExecution } from './session-executions'
 import { readArtifactsBySession } from './session-artifacts'
+import { sessionViewFor } from './session-states'
 import { readVisibleSessionTree } from './visible-session-tree'
 
 
@@ -101,7 +102,7 @@ export async function readSessionTree(actor: Actor, sessionId: string): Promise<
       const saved = executions.get(record.sessionId)
       const toolIds = new Set(digest?.subagents.map((agent) => agent.id))
       return {
-        record: { ...record, execution: saved?.execution },
+        record: { ...record, execution: saved?.execution, view: sessionViewFor(record.view, saved?.execution) },
         subagentExecutions: saved?.subagents.filter(({ toolId }) => toolIds.has(toolId)),
         digest,
         artifacts: artifacts.get(record.sessionId) ?? copies.get(record.sessionId) ?? [],

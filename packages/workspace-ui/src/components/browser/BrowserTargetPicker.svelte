@@ -23,12 +23,19 @@
   } from "./lib/page-tabs";
 
 
+  import BrowserPageMenu from "./BrowserPageMenu.svelte";
+  import BrowserStart from "./BrowserStart.svelte";
+  import BrowserSuggestions from "./BrowserSuggestions.svelte";
+  import type { LibraryLocation } from "../../contexts/browser/library.store.svelte";
+
   interface Props {
+    location: LibraryLocation;
+    visible: boolean;
     targets: BrowserDiscoveredTarget[];
     loading: boolean;
     onRefresh: () => void;
-    onOpen: (target: BrowserDiscoveredTarget) => void;
-    onOpenUrl: (url: string) => void;
+    onOpen: (target: BrowserDiscoveredTarget, temporary: boolean) => void;
+    onOpenUrl: (url: string, temporary?: boolean) => void;
     onRefused: (problem: string) => void;
     openingUrl?: string | null;
     pageGroups: BrowserPageGroup[];
@@ -37,6 +44,8 @@
   }
 
   let {
+    location,
+    visible,
     targets,
     loading,
     onRefresh,
@@ -51,20 +60,47 @@
 
   let addressDraft = $state("");
   let searchDraft = $state("");
+  let temporary = $state(false);
+  let addressAnchor = $state<HTMLDivElement>();
+  let searchAnchor = $state<HTMLFormElement>();
+  let anchor = $state<HTMLElement>();
+  let suggestions = $state<BrowserSuggestions>();
+  const query = $derived(anchor === addressAnchor ? addressDraft : searchDraft);
+
+  function dismissSuggestions() {
+    anchor = undefined;
+  }
+
+  function handleKey(event: KeyboardEvent) {
+    if (!suggestions || event.isComposing) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      suggestions.move(event.key === "ArrowDown" ? 1 : -1);
+    } else if (event.key === "Escape") {
+      event.stopPropagation();
+      dismissSuggestions();
+    }
+  }
 
   function submit(event: SubmitEvent, input: string) {
     event.preventDefault();
     if (openingUrl) return;
-    const problem = addressProblem(input);
+    const value = suggestions?.choice() ?? input;
+    const problem = addressProblem(value);
     if (problem) {
       onRefused(problem);
       return;
     }
-    const url = navigableAddress(input);
+    const url = navigableAddress(value);
     if (!url) return;
+    openAddress(url);
+  }
+
+  function openAddress(url: string) {
+    dismissSuggestions();
     addressDraft = "";
     searchDraft = "";
-    onOpenUrl(url);
+    onOpenUrl(url, temporary);
   }
 </script>
 
@@ -98,6 +134,7 @@
       <RotateCw class="size-3.5" />
     </button>
     <div
+      bind:this={addressAnchor}
       class="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[0.625rem] px-2.5 shadow-[0_0_0_.5px_color-mix(in_oklch,var(--foreground)_13%,transparent)] focus-within:shadow-[0_0_0_.5px_color-mix(in_oklch,var(--primary)_45%,transparent)]"
     >
       <Search class="size-3 shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
@@ -106,14 +143,23 @@
         placeholder="Search Google or enter a URL"
         disabled={openingUrl !== null}
         bind:value={addressDraft}
+        onfocus={() => anchor = addressAnchor}
+        oninput={() => anchor = addressAnchor}
+        onblur={dismissSuggestions}
+        onkeydown={handleKey}
         spellcheck="false"
         autocomplete="off"
         aria-label="Toolbar address"
       />
     </div>
     <span class="inline-flex min-w-0 shrink">
-      {@render profile?.()}
+      {#if temporary}
+        <span class="text-chrome-dense rounded-full bg-[var(--wash-2)] px-2 py-1">Private</span>
+      {:else}
+        {@render profile?.()}
+      {/if}
     </span>
+    <BrowserPageMenu {location} bind:temporary onOpen={(url) => onOpenUrl(url, temporary)} />
   </form>
 
   <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-6">
@@ -127,6 +173,7 @@
           <Globe class="size-5" strokeWidth={1.5} />
         </span>
         <form
+          bind:this={searchAnchor}
           class="flex h-12 w-full items-center gap-3 rounded-full bg-[var(--card)] px-5 shadow-[shadow:0_0_0_0.5px_var(--hairline-strong),0_2px_8px_-2px_rgba(0,0,0,0.08)] transition-shadow focus-within:shadow-[shadow:0_0_0_1px_color-mix(in_oklch,var(--primary)_45%,transparent),0_4px_14px_-4px_rgba(0,0,0,0.12)]"
           onsubmit={(event) => submit(event, searchDraft)}
         >
@@ -144,6 +191,10 @@
             placeholder={openingUrl ? `Opening ${openingUrl}…` : "Search Google or enter a URL"}
             disabled={openingUrl !== null}
             bind:value={searchDraft}
+            onfocus={() => anchor = searchAnchor}
+            oninput={() => anchor = searchAnchor}
+            onblur={dismissSuggestions}
+            onkeydown={handleKey}
             spellcheck="false"
             autocomplete="off"
             autofocus
@@ -151,6 +202,19 @@
           />
         </form>
       </div>
+
+      {#if temporary}
+        <p class="text-chrome-dense text-center text-(--solus-text-secondary)">Open an address without saved logins or history. Close all related tabs to discard site data.</p>
+      {:else if visible && !openingUrl}
+        {#key location}
+          <BrowserStart {location} onOpen={onOpenUrl} />
+        {/key}
+        {#if anchor && query}
+          {#key anchor}
+            <BrowserSuggestions bind:this={suggestions} {location} {anchor} {query} onOpen={openAddress} onDismiss={dismissSuggestions} />
+          {/key}
+        {/if}
+      {/if}
 
       {#if pageGroups.length}
         <section class="flex flex-col gap-1.5">
@@ -229,7 +293,7 @@
                   type="button"
                   class="flex h-9 w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-lg px-2.5 text-left transition-colors hover:bg-[var(--wash-2)] focus-visible:bg-[var(--wash-2)] focus-visible:outline-none disabled:hover:bg-transparent"
                   disabled={openingUrl !== null}
-                  onclick={() => onOpen(target)}
+                  onclick={() => onOpen(target, temporary)}
                 >
                   <span class="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
                     <span class="size-1.5 rounded-full bg-[var(--success)]"></span>

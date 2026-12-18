@@ -125,6 +125,10 @@ class ServersStore {
 
   constructor() {
     hostCatalog.onChange(() => this.followCatalog())
+    const followReadiness = () => { this.readinessVersion += 1 }
+    serverConnections.onReadinessChange(followReadiness)
+    serverConnections.onConnectionCreated(followReadiness)
+    serverConnections.onDialOutcome(followReadiness)
   }
 
   get cloudHostIds(): ReadonlySet<string> {
@@ -132,8 +136,8 @@ class ServersStore {
     return hostCatalog.cloudHostIds()
   }
 
-  get cloudConnections(): ServerItem[] {
-    return this.workspaces.map((workspace) => {
+  readonly cloudConnections: ServerItem[] = $derived(
+    this.workspaces.map((workspace) => {
       const target = workspaceTarget(workspace)
       return {
         id: target.id,
@@ -143,8 +147,8 @@ class ServersStore {
         readiness: this.readinessFor(target.id).readiness,
         routes: target.routes ?? [],
       }
-    })
-  }
+    }),
+  )
 
   get unreadHosts(): UnreadHosts[] {
     const unread: UnreadHosts[] = []
@@ -170,7 +174,7 @@ class ServersStore {
     return hostCatalog.rename(serverId, label)
   }
 
-  get servers(): ServerItem[] {
+  readonly servers: ServerItem[] = $derived.by(() => {
     const rows: ServerItem[] = []
     for (const server of this.knownHosts) {
       const row: ServerItem = server.local
@@ -198,15 +202,11 @@ class ServersStore {
       rows.push(row)
     }
     return rows.filter((server) => !this.pendingRemovals.has(server.id))
-  }
+  })
 
-  get executionServers(): ServerItem[] {
-    return this.servers.filter((server) => hosts.hasExecution(server.id))
-  }
+  readonly executionServers: ServerItem[] = $derived(this.servers.filter((server) => hosts.hasExecution(server.id)))
 
-  get connectedRemotes(): ServerItem[] {
-    return this.executionServers.filter((server) => !server.local && isHostAvailable(this.readinessFor(server.id)))
-  }
+  readonly connectedRemotes: ServerItem[] = $derived(this.executionServers.filter((server) => !server.local && isHostAvailable(this.readinessFor(server.id))))
 
   get activeOrganizationId(): string | null {
     return organizationSelection.activeOrganizationId
@@ -219,14 +219,14 @@ class ServersStore {
       : null
   }
 
-  get organizations(): OrganizationChoice[] {
-    return this.workspaces.map((workspace) => ({
+  readonly organizations: OrganizationChoice[] = $derived(
+    this.workspaces.map((workspace) => ({
       organizationId: workspace.organizationId,
       name: workspace.label,
       hostRules: workspace.hostRules,
       isActive: workspace.organizationId === this.activeOrganizationId,
-    }))
-  }
+    })),
+  )
 
   savesSessionsToCloud(organizationId: string): boolean {
     void this.workspaces
@@ -272,14 +272,14 @@ class ServersStore {
     return serverId ? serverConnections.connectionFor(serverId)?.target ?? null : null
   }
 
-  get nearbyHosts(): NearbyHost[] {
+  readonly nearbyHosts: NearbyHost[] = $derived.by(() => {
     const registeredHostIds = new Set(
       this.servers.flatMap((server) => server.hostId ? [server.hostId] : []),
     )
     return [...this.nearby.values()]
       .filter((host) => !registeredHostIds.has(host.server.hostId))
       .sort(compareNearbyHosts)
-  }
+  })
 
   trackConnections(onActiveChange?: () => void): void {
     if (this.connectionsTracked) return
@@ -289,11 +289,8 @@ class ServersStore {
     onActiveChange?.()
 
     serverConnections.onReadinessChange((serverId) => {
-      this.readinessVersion += 1
       if (serverId === serverConnections.defaultServerId()) onActiveChange?.()
     })
-    serverConnections.onConnectionCreated(() => { this.readinessVersion += 1 })
-    serverConnections.onDialOutcome(() => { this.readinessVersion += 1 })
   }
 
 
@@ -414,10 +411,13 @@ class ServersStore {
     }
   }
 
-  private waitForReadyOrDelay(serverId: string, delayMs: number): Promise<boolean> {
+  private waitForReadyOrDelay(serverId: string, delayMs: number, refreshDirectory = false): Promise<boolean> {
     if (this.readinessFor(serverId).readiness === 'ready') return Promise.resolve(true)
     return new Promise<boolean>((resolve) => {
+      let settled = false
       const done = (ready: boolean) => {
+        if (settled) return
+        settled = true
         clearTimeout(timer)
         unsubscribe()
         resolve(ready)
@@ -427,7 +427,9 @@ class ServersStore {
           done(true)
         }
       })
-      const timer = setTimeout(() => done(this.readinessFor(serverId).readiness === 'ready'), Math.max(0, delayMs))
+      const check = () => done(this.readinessFor(serverId).readiness === 'ready')
+      const timer = setTimeout(check, Math.max(0, delayMs))
+      if (refreshDirectory) void this.refreshDirectory().then(check, check)
     })
   }
 
@@ -435,51 +437,11 @@ class ServersStore {
     return this.knownHosts.find((server) => server.id === serverId)?.uplink?.managedState
   }
 
-  private async ensureManagedHostStarted(serverId: string, hostId: string, source: NonNullable<ReturnType<typeof uplinkAccountSource>>): Promise<'ok' | 'started' | 'failed'> {
-    const isFreshRead = Date.now() - this.lastDirectoryReadAt < 500
-    if (!isFreshRead || !this.managedStateOf(serverId)) await this.refreshDirectory()
-    if (!managedHostNeedsStart(this.managedStateOf(serverId))) return 'ok'
-    const lifecycle = await source.startManagedHost(hostId)
-    return !lifecycle || lifecycle === 'failed' || lifecycle === 'deleting' ? 'failed' : 'started'
-  }
-
-  private canDialManagedHost(serverId: string): boolean {
-    const known = this.knownHosts.find((server) => server.id === serverId)
-    const state = known?.uplink?.managedState
-    if (state === 'ready') return true
-    return (state === 'provisioning' || state === 'starting') && (known?.routes.length ?? 0) > 0
-  }
-
-  private tryDialManagedHost(serverId: string, alreadyDialed: boolean): boolean {
-    if (alreadyDialed || !this.canDialManagedHost(serverId)) return alreadyDialed
+  private tryDialManagedHost(serverId: string, state = this.managedStateOf(serverId)): boolean {
+    if (state !== 'ready' && state !== 'provisioning' && state !== 'starting') return false
+    if (!this.knownHosts.find((server) => server.id === serverId)?.routes.length) return false
     serverConnections.dialNow(serverId)
     return true
-  }
-
-  private async pollUntilManagedHostReady(
-    serverId: string,
-    needsInitialRefresh: boolean,
-    opts: { timeoutMs?: number; pollMs?: number }
-  ): Promise<boolean> {
-    const deadline = Date.now() + (opts.timeoutMs ?? 180_000)
-    const pollSchedule = [150, 250, 400, 500, 1_000, 1_000, 2_000]
-    let needsRefresh = needsInitialRefresh
-    let dialed = this.tryDialManagedHost(serverId, false)
-    for (let attempt = 0; Date.now() < deadline; attempt += 1) {
-      if (this.readinessFor(serverId).readiness === 'ready') break
-      if (attempt > 0 || needsRefresh) await this.refreshDirectory()
-      needsRefresh = false
-      if (this.readinessFor(serverId).readiness === 'ready') break
-      const state = this.managedStateOf(serverId)
-      if (state === 'failed' || state === 'deleting') return false
-      dialed = this.tryDialManagedHost(serverId, dialed)
-      const stepMs = opts.pollMs ?? pollSchedule[Math.min(attempt, pollSchedule.length - 1)]
-      const remaining = deadline - Date.now()
-      if (remaining <= 0 || await this.waitForReadyOrDelay(serverId, Math.min(stepMs, remaining))) break
-    }
-    const ready = this.readinessFor(serverId).readiness === 'ready'
-    if (ready && this.managedStateOf(serverId) !== 'ready') void this.refreshDirectory()
-    return ready
   }
 
   async startManagedHost(serverId: string, opts: { timeoutMs?: number; pollMs?: number } = {}): Promise<boolean> {
@@ -487,9 +449,45 @@ class ServersStore {
     const hostId = this.knownHosts.find((server) => server.id === serverId)?.uplink?.hostId
     const source = uplinkAccountSource()
     if (!hostId || !source) return false
-    const startOutcome = await this.ensureManagedHostStarted(serverId, hostId, source)
-    if (startOutcome === 'failed') return false
-    return this.pollUntilManagedHostReady(serverId, startOutcome === 'started', opts)
+
+    const timeoutMs = opts.timeoutMs ?? 180_000
+    let dialed = this.tryDialManagedHost(serverId)
+    const state = this.managedStateOf(serverId)
+    if (!state || (!managedHostNeedsStart(state) && Date.now() - this.lastDirectoryReadAt >= 500)) {
+      if (await this.waitForReadyOrDelay(serverId, timeoutMs, true)) return true
+    }
+    if (managedHostNeedsStart(this.managedStateOf(serverId))) {
+      void source.accessToken({ kind: 'host', hostId }).catch(() => null)
+      const lifecycle = await source.startManagedHost(hostId)
+      if (this.readinessFor(serverId).readiness === 'ready') return true
+      if (!lifecycle || lifecycle === 'failed' || lifecycle === 'deleting') return false
+      dialed = this.tryDialManagedHost(serverId, lifecycle)
+      if (await this.waitForReadyOrDelay(serverId, timeoutMs, true)) return true
+    }
+    return this.pollUntilManagedHostReady(serverId, dialed, timeoutMs, opts.pollMs)
+  }
+
+  private async pollUntilManagedHostReady(
+    serverId: string,
+    dialed: boolean,
+    timeoutMs: number,
+    pollMs?: number,
+  ): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs
+    const pollSchedule = [150, 250, 400, 500, 1_000, 1_000, 2_000]
+    for (let attempt = 0; Date.now() < deadline; attempt += 1) {
+      if (this.readinessFor(serverId).readiness === 'ready') break
+      if (attempt > 0 && await this.waitForReadyOrDelay(serverId, deadline - Date.now(), true)) break
+      const state = this.managedStateOf(serverId)
+      if (state === 'failed' || state === 'deleting') return false
+      dialed ||= this.tryDialManagedHost(serverId, state)
+      const stepMs = pollMs ?? pollSchedule[Math.min(attempt, pollSchedule.length - 1)]
+      const remaining = deadline - Date.now()
+      if (remaining <= 0 || await this.waitForReadyOrDelay(serverId, Math.min(stepMs, remaining))) break
+    }
+    const ready = this.readinessFor(serverId).readiness === 'ready'
+    if (ready && this.managedStateOf(serverId) !== 'ready') void this.refreshDirectory()
+    return ready
   }
 
   async connectNow(serverId: string, opts: { timeoutMs?: number; pollMs?: number } = {}): Promise<boolean> {

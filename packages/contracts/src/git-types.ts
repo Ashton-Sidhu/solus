@@ -200,6 +200,8 @@ export type GitActionPhase =
   | 'author_pull_request'
   | 'create_pull_request'
 
+export const gitActionIdSchema = z.string().min(1).max(200)
+
 export interface GitActionRequest {
   actionId: string
   action: GitAction
@@ -219,6 +221,7 @@ export type GitCommitStep =
 
 export type GitPushStep =
   | { status: 'pushed'; branch: string }
+  | { status: 'unknown'; branch: string }
   | { status: 'skipped' }
 
 export type GitPullRequestStep =
@@ -237,6 +240,7 @@ export interface GitActionResult {
   commit: GitCommitStep
   push: GitPushStep
   pullRequest: GitPullRequestStep
+  cancelled?: boolean
 }
 
 export type GitActionProgressEvent =
@@ -351,7 +355,7 @@ export interface GithubPublishRepositoryRequest {
 export type GithubPublishRepositoryStep =
   | { status: 'created'; url: string; fullName: string }
   | { status: 'found'; url: string; fullName: string }
-  | { status: 'failed'; error: string }
+  | { status: 'failed'; error: string; reason?: 'auth-required' }
 
 export type GithubPublishRemoteStep =
   | { status: 'added'; name: string; url: string }

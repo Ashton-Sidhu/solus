@@ -40,6 +40,8 @@ export interface SessionListItemsInput {
   readonly isSnoozedShelfExpanded: boolean;
   readonly isSettledShelfExpanded: boolean;
   readonly selectedKey: string | null;
+  readonly selectedChildKey: string | null;
+  readonly selectedPendingKey: string | null;
 }
 
 export interface SessionListItems {
@@ -77,11 +79,13 @@ export function useSessionListItems(input: SessionListItemsInput): SessionListIt
     () => (input.searchMatches.size === 0 ? null : new Set(input.searchMatches.keys())),
     [input.searchMatches],
   );
+  const linkedKeys = useMemo(() => new Set([...input.searchMatches.values()].filter((match) => match.messageId === null).map((match) => match.key)), [input.searchMatches]);
   const answer = useSessionListLayout(layout, {
     hostId,
     folders,
     searchQuery: searchQuery.trim(),
     matchedKeys,
+    linkedKeys,
     settledLimit: input.settledLimit,
     pendingOrder,
     isWorkingShelfEnabled: input.isWorkingShelfEnabled,
@@ -89,6 +93,8 @@ export function useSessionListItems(input: SessionListItemsInput): SessionListIt
     isSnoozedShelfExpanded: input.isSnoozedShelfExpanded,
     isSettledShelfExpanded: input.isSettledShelfExpanded,
     selectedKey: input.selectedKey,
+    selectedChildKey: input.selectedChildKey,
+    selectedPendingKey: input.selectedPendingKey,
     queuedKeys,
     pendingKeys,
   });

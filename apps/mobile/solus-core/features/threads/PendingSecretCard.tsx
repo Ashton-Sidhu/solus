@@ -3,6 +3,7 @@ import { ALWAYS_ALLOW_AGENTS_HINT, chosenFieldName, defaultSaveAs, saveNameProbl
 import {
   SECRET_PLACEHOLDER,
   secretAnswer,
+  secretFieldLabel,
   secretPrivacyNote,
   secretRequestLink,
   secretRequestPrompts,
@@ -80,7 +81,7 @@ function SecretCard(
   const { prompts, items } = props;
   const isGroup = prompts.length > 1;
   const [fields, setFields] = useState<SecretField[]>(() =>
-    prompts.map(() => ({ value: "", isDeclined: false })),
+    prompts.map(({ optional }) => ({ value: "", isDeclined: false, optional })),
   );
   const [picker, setPicker] = useState<OpenPicker>(null);
   const inputs = useRef<Array<SecretTextInputHandle | null>>([]);
@@ -143,11 +144,11 @@ function SecretCard(
           const appLine = appSecretLine(prompt);
           const chosen = field.item ? items.find((item) => item.id === field.item?.id) : undefined;
           const offersVault = prompt.vault && items.length > 0;
-          const saveProblem = field.saveAs ? saveNameProblem(items, field.saveAs.name) : null;
+          const saveProblem = saveNameProblem(items, field);
           return (
             <View key={index} className="gap-2">
               <View className="gap-1">
-                <Text className="font-t3-bold text-base text-foreground">{prompt.name}</Text>
+                <Text className="font-t3-bold text-base text-foreground">{secretFieldLabel(prompt)}</Text>
                 <Text selectable className="font-sans text-sm leading-5 text-foreground-muted">{prompt.reason}</Text>
                 {appLine ? (
                   <View className="flex-row items-center gap-1.5">
@@ -211,7 +212,7 @@ function SecretCard(
                       <SecretTextInput
                         key={inputGeneration}
                         onMount={handle => { inputs.current[index] = handle; }}
-                        accessibilityLabel={`Value of ${prompt.name}`}
+                        accessibilityLabel={`Value of ${secretFieldLabel(prompt)}`}
                         editable={!disabled}
                         placeholder={SECRET_PLACEHOLDER}
                         value={field.value}

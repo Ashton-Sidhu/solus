@@ -9,6 +9,8 @@
     "check": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@cloudflare/artifacts": "0.1.0",
+    "@lydell/node-pty": "1.2.0-beta.18",
     "@1password/sdk": "0.6.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/core": "2.4.0",

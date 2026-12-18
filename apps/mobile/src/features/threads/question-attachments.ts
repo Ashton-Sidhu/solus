@@ -1,3 +1,4 @@
+import type { ComposerMediaSource } from "../../lib/composerMediaLibrary";
 import { QuestionAttachmentPreparations } from "@solus-mobile/features/composer/question-attachments";
 import {
   convertPastedImagesToAttachments,
@@ -46,7 +47,7 @@ export function pasteQuestionAttachments(
 
 export function pickQuestionAttachments(
   scope: QuestionAttachmentScope,
-  kind: "media" | "files",
+  kind: ComposerMediaSource | "files",
   maxUploadBytes: number,
 ): Promise<QuestionAttachmentResult> {
   return prepareQuestionAttachments(scope, async () => {
@@ -55,6 +56,6 @@ export function pickQuestionAttachments(
       const result = await pickComposerFiles({ existingCount, maxBytes: maxUploadBytes, acceptSelection: scope.isActive });
       return { attachments: result.files, error: result.error };
     }
-    return pickComposerMedia({ existingCount, maxVideoBytes: maxUploadBytes, acceptSelection: scope.isActive });
+    return pickComposerMedia({ source: kind, existingCount, maxVideoBytes: maxUploadBytes, acceptSelection: scope.isActive });
   });
 }

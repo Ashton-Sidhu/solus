@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { startupServers } from "../../contexts/mcp/startup.svelte";
   import { localApi } from "@solus/client-core/local-api";
   import {
     Bell as BellIcon,
@@ -79,10 +80,10 @@
 {/snippet}
 
 {@render utilityButton(
-  "Settings",
+  startupServers.count ? `Settings, ${startupServers.count} MCP startup issues` : "Settings",
   comboHint("global.settings"),
   settingsOpen,
-  () => session.showSettings(),
+  () => startupServers.count ? session.showSettings("mcp") : session.showSettings(),
   GearIcon,
 )}
 {@render utilityButton(

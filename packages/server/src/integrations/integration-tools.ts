@@ -11,6 +11,7 @@ import type { IntegrationGateway, UpstreamTool } from './gateway'
 import { retiredGoogleConnectorMessage } from './google-workspace'
 import { mayRunCommands, type CommandStarter } from './command-admission'
 import { cliSkipLog, cliSkipOf, type CliSkip, type RunCliSkip } from './cli-skips'
+import { loadSkill, type SkillRequest } from './integration-skills'
 import { resourceAgentTools } from './resource-tools'
 import { askForProjectServers, syncProjectServers } from './project-servers'
 
@@ -109,9 +110,15 @@ export async function integrationsForRun(source: Pick<IntegrationGateway, 'store
 
 const isProjectServer = ({ projectId, folderKey }: Integration): boolean => projectId !== undefined || folderKey !== undefined
 
-export async function integrationToolbox(actor: Actor, projectPath?: string | null, projectId?: string | null, sessionId?: string, servers: 'all' | 'project' = 'all'): Promise<{ tools: AgentTool[]; instructions: IntegrationInstruction[]; cliSkip: RunCliSkip }> {
+export async function integrationToolbox(actor: Actor, projectPath?: string | null, projectId?: string | null, sessionId?: string, skill?: SkillRequest | null, signal?: AbortSignal, servers: 'all' | 'project' = 'all'): Promise<{
+  tools: AgentTool[]
+  instructions: IntegrationInstruction[]
+  cliSkip: RunCliSkip
+  skill?: { prefix: string; instructions: string }
+}> {
   const current = gateway
   const skipsAll = servers === 'project'
+  if (!current && skill) throw new Error('MCP skills are unavailable on this host.')
   if (!current) return { tools: [], instructions: [], cliSkip: runCliSkip(null, [], [], skipsAll) }
   const personKey = ownerKeyOf(actor)
   const place = await runPlaceOf(actor.principal, projectPath, projectId)
@@ -122,7 +129,10 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
   }
   const joined = await integrationsForRun(current, actor, place)
   const integrations = servers === 'project' ? joined.filter(isProjectServer) : joined
-  const listed = await Promise.all(integrations.map((integration) => toolsForRun(current, integration, personKey)))
+  const [listed, loaded] = await Promise.all([
+    Promise.all(integrations.map((integration) => toolsForRun(current, integration, personKey))),
+    skill ? loadSkill(current, personKey, integrations, skill, signal, actor.principal) : null,
+  ])
   const tools: AgentTool[] = []
   const included = new Set<string>()
   const names = new Set<string>()
@@ -142,6 +152,7 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
         }
         continue
       }
+      if (appMetadata.success && (appMetadata.data.ui?.resourceUri ?? appMetadata.data['ui/resourceUri'])) agentTool.hasMcpApp = true
       names.add(agentTool.name)
       tools.push(agentTool)
       included.add(integration.id)
@@ -156,13 +167,18 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
   })
   const resourceServers = listedIntegrations.filter((_integration, index) => facts[index].capabilities.resources)
   const watchServers = listedIntegrations.filter((_integration, index) => facts[index].capabilities.resources && facts[index].capabilities.resourceSubscribe)
-  for (const resourceTool of resourceAgentTools(resourceServers, watchServers, current, actor.principal)) {
+  const resourceTools = loaded ? [loaded.tool] : resourceAgentTools(resourceServers, watchServers, current, actor.principal)
+  for (const resourceTool of resourceTools) {
     if (names.has(resourceTool.name)) continue
     names.add(resourceTool.name)
     tools.push(resourceTool)
   }
   const skips = integrations.filter((integration) => included.has(integration.id)).map(cliSkipOf).filter((skip): skip is CliSkip => skip !== null)
-  return { tools, instructions, cliSkip: runCliSkip(personKey, integrations.map((integration) => integration.id), skips, skipsAll) }
+  return {
+    tools, instructions,
+    ...(loaded && { skill: { prefix: loaded.prefix, instructions: loaded.instructions } }),
+    cliSkip: runCliSkip(personKey, integrations.map((integration) => integration.id), skips, skipsAll),
+  }
 }
 
 function runCliSkip(personKey: string | null, joined: string[], servers: CliSkip[], all: boolean): RunCliSkip {

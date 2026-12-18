@@ -1,10 +1,12 @@
 <script lang="ts">
   import { followAccountTheme } from "./lib/account-theme.svelte";
   import LazyDialog from "@solus/workspace-ui/components/pickers/LazyDialog.svelte";
+  import Onboarding from "@solus/workspace-ui/components/onboarding/Onboarding.svelte";
   import LoadingCover from "@solus/workspace-ui/components/onboarding/LoadingCover.svelte";
   import { hostUpdatesStore } from "@solus/workspace-ui/contexts/updates/host-updates.store.svelte";
   import { onMount, untrack } from "svelte";
   import SessionLinkPrompts from "@solus/workspace-ui/components/session/SessionLinkPrompts.svelte";
+  import RecentSessionSwitcher from "@solus/workspace-ui/components/session/RecentSessionSwitcher.svelte";
   import OutsideAppsCopyFallbackHost from "@solus/workspace-ui/components/connections/outside-apps/OutsideAppsCopyFallbackHost.svelte";
   import { outsideApps } from "@solus/workspace-ui/components/connections/outside-apps/outside-apps.svelte";
   import { appSignInFromSearch, searchWithoutAppSignIn } from "@solus/workspace-ui/components/connections/lib/app-sign-in";
@@ -12,15 +14,8 @@
   import BackgroundSessionAnnouncer from "@solus/workspace-ui/components/notifications/BackgroundSessionAnnouncer.svelte";
   import { Download as DownloadSimpleIcon } from "@lucide/svelte";
   import { setPopoverLayer } from "@solus/workspace-ui/components/popoverLayer.svelte";
-  import {
-    savePersistedTabs,
-    saveDraftsDebounced,
-    flushDrafts,
-    savePersistedSessionDraftsDebounced,
-    flushPersistedSessionDrafts,
-    type PersistedTabs,
-  } from "@solus/workspace-ui/contexts/workspace/tab-persistence";
-  import { snapshotPersistedTabs } from "@solus/workspace-ui/contexts/workspace/tab-snapshot";
+  import { flushDrafts, flushPersistedTabs, flushPersistedSessionDrafts } from "@solus/workspace-ui/contexts/workspace/tab-persistence";
+  import { setupWorkspacePersistence } from "@solus/workspace-ui/contexts/workspace/workspace-persistence.svelte";
   import { nextPermissionMode } from "@solus/workspace-ui/contexts/workspace/run-config";
   import { setupAgentEvents } from "@solus/workspace-ui/hooks/agentEvents.svelte";
   import {
@@ -69,6 +64,7 @@
     import("@solus/workspace-ui/components/command-palette/CommandPalette.svelte"),
     import("./lib/palette-commands"),
   ]));
+  import { copyPaneTarget } from "@solus/workspace-ui/components/layout/lib/copy-pane-target";
   import { activeSessionShareTarget, connectRequestStore, listenForProjectDirectory, logShareDialog, presenceStore, foldersStore, seatsStore, sharesStore, uplinkStore } from "@solus/workspace-ui/contexts";
   import { openChatDraft } from "@solus/workspace-ui/contexts/workspace/new-chat";
   import { createWebAttachments } from "./components/input/lib/attachments";
@@ -145,38 +141,12 @@
   session.router.bindAddressBar(isAccountOrigin);
   session.bootstrap.reconcileReloadLocation();
 
-  $effect(() => {
-    if (session.lifecycle.hydrating) return;
-    const tabs = snapshotPersistedTabs(session);
-    const snapshot: PersistedTabs = {
-      version: 3,
-      activeTabId: session.activeTabId,
-      tabOrder: [...session.tabOrder],
-      tabs,
-      location: session.router.serialized,
-      strips: session.router.persistedStrips,
-    };
-    savePersistedTabs(snapshot);
-  });
-
-  $effect(() => {
-    if (session.lifecycle.hydrating) return;
-    const tabs: Record<string, string> = {};
-    for (const tabId of session.tabOrder) {
-      const sess = session.sessionFor(tabId);
-      if (sess) tabs[tabId] = sess.prompt.text;
-    }
-    saveDraftsDebounced({ activeInputText: session.activeInput.text, tabs });
-  });
-
-  $effect(() => {
-    if (session.lifecycle.hydrating) return;
-    savePersistedSessionDraftsDebounced(session.drafts.sessionDraftsSnapshot);
-  });
+  setupWorkspacePersistence(session);
 
   onMount(() => {
     const flush = () => {
       flushDrafts();
+      flushPersistedTabs();
       flushPersistedSessionDrafts();
       foldersStore.flush();
     };
@@ -434,6 +404,7 @@
 
   useKeybinding("global.check-for-updates", () => void hostUpdatesStore.checkAll());
   const shareTarget = $derived(activeSessionShareTarget(session));
+  useKeybinding("global.copy-pane-target", () => void copyPaneTarget(session));
   useKeybinding("global.share", () => { if (shareTarget) sharesStore.open(shareTarget); });
   let paletteInitialPage = $state<{ id: string; title: string } | null>(null);
   useKeybinding("global.switch-organization", () => {
@@ -581,13 +552,8 @@
 
 {#if !personalSettingsOpen && !skipOnboarding && !webState.openedFromLink && cloudOnboardingStore.isAwaitingAccount}
   <LoadingCover />
-{:else if showsOnboarding}
-  {#await import("@solus/workspace-ui/components/onboarding/OnboardingSurface.svelte")}
-    <LoadingCover />
-  {:then onboardingModule}
-    {@const OnboardingSurface = onboardingModule.default}
-    <OnboardingSurface />
-  {/await}
+{:else}
+  <Onboarding setup={showsOnboarding} />
 {/if}
 
 <LazyDialog
@@ -617,6 +583,7 @@
 </LazyDialog>
 
 <SessionLinkPrompts />
+<RecentSessionSwitcher />
 <OutsideAppsCopyFallbackHost />
 <BackgroundSessionAnnouncer />
 

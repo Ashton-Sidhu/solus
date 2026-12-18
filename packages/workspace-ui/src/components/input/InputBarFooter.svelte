@@ -375,7 +375,10 @@
 {#if inChat}
   <div class="hidden">{@render projectChip()}</div>
 {/if}
-<div class="@container/composer flex min-h-[calc(var(--text-workspace-chrome--line-height)+1rem)] items-center gap-1.5 px-3.5 pt-2">
+<div
+  data-composer-project-row={inChat ? undefined : ""}
+  class="@container/composer flex min-h-[calc(var(--text-workspace-chrome--line-height)+1rem)] items-center gap-1.5 px-3.5 pt-2"
+>
 {#if !inChat}
   {@render projectChip()}
 

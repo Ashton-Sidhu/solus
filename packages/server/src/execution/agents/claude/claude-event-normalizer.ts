@@ -156,8 +156,8 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
   private earlierSegmentsUsage: UsageData = {}
   private reportedCostUsd = 0
 
-  constructor(now?: () => number) {
-    this.partialInputs = new ClaudePartialToolInputs(now)
+  constructor(mcpAppTools?: ReadonlySet<string>, now?: () => number) {
+    this.partialInputs = new ClaudePartialToolInputs(mcpAppTools, now)
   }
 
   get summary(): TurnSummary {

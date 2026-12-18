@@ -1,4 +1,5 @@
 import { HOST_LOAD_KINDS, HOST_LOAD_SEVERE, type HostLoad, type HostLoadKind } from '@solus/contracts/host-resources'
+import { AGENT_LABELS } from '@solus/contracts/types'
 import { z } from 'zod'
 
 
@@ -87,6 +88,7 @@ export function nextHostLoadDismissalExpiry(dismissals: readonly HostLoadDismiss
 }
 
 export interface HostLoadNotice {
+  agents: Array<{ provider: string; value: string; session?: { id: string; title: string } }>
   title: string
   description: string
   headline: string | null
@@ -102,15 +104,15 @@ export interface HostLoadMetric {
   detail: string | null
 }
 
-function formatBytes(bytes: number): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+function formatBytes(bytes: number, binary = false): string {
+  const units = binary ? ['B', 'KiB', 'MiB', 'GiB', 'TiB'] : ['B', 'KB', 'MB', 'GB', 'TB']
   let value = bytes
   let unit = 0
   while (value >= 1024 && unit < units.length - 1) {
     value /= 1024
     unit += 1
   }
-  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
+  return `${(!binary && value >= 10) || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
 }
 
 function causeTitle(kind: HostLoadKind, hostLabel: string): string {
@@ -127,6 +129,11 @@ function causeTitle(kind: HostLoadKind, hostLabel: string): string {
 function causeExplanation(kind: HostLoadKind, load: HostLoad): string {
   switch (kind) {
     case 'memory':
+      if (load.readings.memory?.solus) {
+        return load.readings.memory.solus.agents.some((agent) => agent.session)
+          ? 'Open a session to stop work you no longer need.'
+          : 'Stop work you no longer need to free memory on this Mac.'
+      }
       return 'Agents keep waiting while the system frees memory, so they may stop responding. Stopping an agent helps the rest.'
     case 'disk':
       return load.diskAvailableBytes === null || load.readings.disk
@@ -152,7 +159,7 @@ function causeMetrics(kind: HostLoadKind, load: HostLoad): HostLoadMetric[] {
         const used = clamp((memory.totalBytes - memory.availableBytes) / memory.totalBytes)
         add({
           label: 'Memory in use',
-          value: `${formatBytes(memory.totalBytes - memory.availableBytes)} of ${formatBytes(memory.totalBytes)} · ${percent(used)}`,
+          value: `${formatBytes(memory.totalBytes - memory.availableBytes, !!memory.solus)} of ${formatBytes(memory.totalBytes, !!memory.solus)} · ${percent(used)}`,
           fill: used,
           limit: null,
           detail: null,
@@ -173,7 +180,17 @@ function causeMetrics(kind: HostLoadKind, load: HostLoad): HostLoadMetric[] {
           value: MEMORY_PRESSURE.get(memory.pressureLevel) ?? `Level ${memory.pressureLevel}`,
           fill: null,
           limit: null,
-          detail: `macOS pressure level ${memory.pressureLevel} of ${HOST_LOAD_SEVERE.darwinMemoryLevel}`,
+          detail: null,
+        })
+      }
+      if (memory.solus) {
+        const { agentBytes, totalBytes } = memory.solus
+        add({
+          label: 'Solus and tools',
+          value: formatBytes(totalBytes, true),
+          fill: null,
+          limit: null,
+          detail: agentBytes > 0 ? `Local agents and their tools use about ${formatBytes(agentBytes, true)} of this total.` : null,
         })
       }
       break
@@ -253,10 +270,16 @@ function causeHeadline(kind: HostLoadKind, load: HostLoad): string | null {
 export function hostLoadNotice(load: HostLoad, kinds: readonly HostLoadKind[], hostLabel: string): HostLoadNotice | null {
   const [first] = kinds
   if (first === undefined) return null
+  const usage = first === 'memory' ? load.readings.memory?.solus : undefined
   return {
-    title: causeTitle(first, hostLabel),
+    agents: usage?.agents.map(({ provider, bytes, session }) => ({
+      provider: provider === 'codex' && !session ? 'Codex (shared)' : AGENT_LABELS[provider] ?? provider,
+      value: formatBytes(bytes, true),
+      session,
+    })) ?? [],
+    title: usage ? `Low memory on ${hostLabel}` : causeTitle(first, hostLabel),
     description: kinds.map((kind) => causeExplanation(kind, load)).join(' '),
-    headline: causeHeadline(first, load),
+    headline: usage?.agentBytes ? `Agents ${formatBytes(usage.agentBytes, true)}` : causeHeadline(first, load),
     metrics: kinds.flatMap((kind) => causeMetrics(kind, load)),
   }
 }

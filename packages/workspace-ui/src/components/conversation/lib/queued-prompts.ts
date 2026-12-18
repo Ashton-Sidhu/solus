@@ -28,10 +28,10 @@ export function formatWaited(ms: number): string {
   return m > 0 ? `${h}h ${m}m` : `${h}h`
 }
 
-const NUMBER_WORDS = {
-  one: '1', two: '2', three: '3', four: '4', five: '5', six: '6',
-  seven: '7', eight: '8', nine: '9', ten: '10', twelve: '12',
-} satisfies Record<string, string>
+const NUMBER_WORDS = new Map([
+  ['one', 1], ['two', 2], ['three', 3], ['four', 4], ['five', 5], ['six', 6],
+  ['seven', 7], ['eight', 8], ['nine', 9], ['ten', 10], ['twelve', 12],
+])
 
 export function formatLimitWindow(rateLimitType?: string): string {
   const raw = rateLimitType?.toLowerCase().replace(/[_-]+/g, ' ').trim()
@@ -41,8 +41,10 @@ export function formatLimitWindow(rateLimitType?: string): string {
   if (digits) return windowLabel(Number(digits[1]), digits[2][0])
 
   const words = raw.match(/\b([a-z]+)\s+(week|weeks|hour|hours|day|days|minute|minutes)\b/)
-  const spelled = words && NUMBER_WORDS[words[1]]
-  if (spelled) return windowLabel(Number(spelled), words[2][0])
+  if (words) {
+    const spelled = NUMBER_WORDS.get(words[1])
+    if (spelled !== undefined) return windowLabel(spelled, words[2][0])
+  }
 
   return raw.includes('week') ? 'weekly' : ''
 }

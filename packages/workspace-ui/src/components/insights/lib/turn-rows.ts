@@ -79,8 +79,16 @@ export function toTurnRows(result: MetricsQueryResult | null): TurnRow[] {
   return rows
 }
 
+export function tokenTotal(row: Pick<TurnRow, 'inputTokens' | 'outputTokens'>): number | null {
+  return row.inputTokens == null && row.outputTokens == null ? null : (row.inputTokens ?? 0) + (row.outputTokens ?? 0)
+}
+
 export function isRunningTurn(row: Pick<TurnRow, 'status' | 'durationMs'>): boolean {
   return row.status === 'unknown' && row.durationMs == null
+}
+
+export function isFailedStatus(status: string | null): boolean {
+  return status === 'error' || status === 'interrupted'
 }
 
 export interface SessionCellLabel {

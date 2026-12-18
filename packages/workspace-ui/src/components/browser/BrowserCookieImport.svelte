@@ -1,27 +1,33 @@
 <script lang="ts">
   import {
     ChevronLeft,
+    CircleCheck,
+    Info,
     KeyRound,
     Loader2,
-    Lock,
     RefreshCw,
     ShieldAlert,
+    ShieldCheck,
+    X,
   } from "@lucide/svelte";
   import type {
     BrowserCookieSource,
     BrowserCookieSourceScan,
   } from "@solus/contracts/browser-types";
+  import { onMount } from "svelte";
+  import BrowserBrandMark from "./BrowserBrandMark.svelte";
   import { browserStore } from "../../contexts/browser/browser.store.svelte";
   import { Button } from "../ui/button";
   import {
     blockedSourceDetail,
-    browserName,
+    cookieCount,
     importSummary,
+    offersCookieImport,
     partitionSources,
     sourceDetail,
     type AccessStep,
     type ImportSummary,
-  } from "./lib/profiles";
+  } from "@solus/client-core/browser-cookies";
 
 
   interface Props {
@@ -29,7 +35,7 @@
     projectRoot: string | undefined;
     profileId: string;
     profileName: string;
-    backLabel?: string;
+    modal?: boolean;
     onBack: () => void;
   }
 
@@ -38,14 +44,18 @@
     projectRoot,
     profileId,
     profileName,
-    backLabel = "Back to browser profiles",
+    modal = false,
     onBack,
   }: Props = $props();
 
   let scan = $state<BrowserCookieSourceScan | null>(null);
   const sources = $derived(partitionSources(scan?.sources ?? []));
   let scanError = $state<string | null>(null);
-  let chosen = $state<BrowserCookieSource | null>(null);
+  const groupName = $props.id();
+  let backButton = $state<HTMLButtonElement | null>(null);
+  let selectedId = $state<string>();
+  const chosen = $derived(sources.available.find((source) => source.id === selectedId));
+  const hasCookies = $derived(scan && offersCookieImport(scan));
   let importing = $state(false);
   let outcome = $state<ImportSummary | null>(null);
   let failure = $state<string | null>(null);
@@ -54,8 +64,12 @@
 
   let scanToken = 0;
 
+  onMount(() => backButton?.focus({ preventScroll: true }));
+
   function rescan() {
     const token = ++scanToken;
+    selectedId = undefined;
+    failure = null;
     scan = null;
     scanError = null;
     void browserStore
@@ -69,6 +83,9 @@
   }
 
   $effect(() => {
+    importing = false;
+    outcome = null;
+    accessSourceId = null;
     rescan();
     return () => {
       scanToken += 1;
@@ -80,15 +97,17 @@
   }
 
   function requestAccess(source: BrowserCookieSource) {
+    const token = scanToken;
     failure = null;
     void browserStore
       .requestCookieAccess(serverId, source.id)
       .then(() => {
+        if (token !== scanToken) return;
         accessSourceId = source.id;
         accessStep = "requested";
       })
       .catch((error: Error) => {
-        failure = error.message;
+        if (token === scanToken) failure = error.message;
       });
   }
 
@@ -99,7 +118,8 @@
 
   function runImport() {
     const source = chosen;
-    if (!source || importing) return;
+    if (!source?.importable || importing) return;
+    const token = scanToken;
     importing = true;
     failure = null;
     void browserStore
@@ -110,181 +130,152 @@
         consent: true,
       })
       .then((result) => {
-        outcome = importSummary(result);
+        if (token === scanToken) outcome = importSummary(result);
       })
       .catch((error: Error) => {
-        failure = error.message;
+        if (token === scanToken) failure = error.message;
       })
       .finally(() => {
-        importing = false;
+        if (token === scanToken) importing = false;
       });
   }
 </script>
 
-<div class="text-workspace-chrome flex flex-col gap-0.5">
-  <div class="flex items-center gap-1 px-1 pt-0.5 pb-1">
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      class="rounded-full text-(--solus-text-tertiary)"
-      aria-label={backLabel}
-      onclick={onBack}
-    >
-      <ChevronLeft />
-    </Button>
-    <span class="min-w-0 truncate font-medium text-(--solus-text-primary)">
-      Import cookies
-    </span>
-  </div>
-
-  {#if outcome}
-    <p class="px-2 font-medium text-(--solus-text-primary)">{outcome.headline}</p>
-    {#if outcome.detail}
-      <p class="px-2 text-(--solus-text-tertiary)">{outcome.detail}</p>
-    {/if}
-    <p class="px-2 pb-1.5 text-(--solus-text-tertiary)">
-      Reload open pages to use them.
-    </p>
-    <Button variant="outline" size="sm" class="mx-1 mb-1" onclick={onBack}
-      >Done</Button
-    >
-  {:else if scanError}
-    <p class="px-2 text-(--solus-text-secondary)">{scanError}</p>
-    <Button variant="outline" size="sm" class="mx-1 my-1" onclick={rescan}>
-      <RefreshCw />
-      Try again
-    </Button>
-  {:else if !scan}
-    <div
-      class="flex items-center gap-2 px-2 pb-1.5 text-(--solus-text-tertiary)"
-      aria-live="polite"
-    >
-      <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
-      <span>Looking for browsers…</span>
+<div class="text-workspace-chrome @container text-(--solus-text-primary)">
+  <div class="flex flex-col gap-3 p-2 @sm:gap-4 @sm:p-6">
+    <div class="flex items-center gap-1.5">
+      <Button
+        bind:ref={backButton}
+        variant="ghost"
+        size="icon-sm"
+        class="rounded-full text-(--solus-text-tertiary) {modal ? 'order-last -mr-1' : '-ml-1'}"
+        disabled={importing}
+        aria-label={modal ? "Close" : "Back to browser profiles"}
+        onclick={onBack}
+      >
+        {#if modal}<X class="size-4" />{:else}<ChevronLeft class="size-4" />{/if}
+      </Button>
+      <h2 class="min-w-0 flex-1 font-semibold wrap-anywhere @sm:text-xl">Import cookies into {profileName}</h2>
     </div>
-  {:else if !scan.supported}
-    <p class="px-2 pb-1.5 text-(--solus-text-secondary)">
-      {scan.unavailable ?? "Cookie import is not available on this host."}
-    </p>
-  {:else}
-    {#each sources.available as source (source.id)}
-      {@const isChosen = chosen?.id === source.id}
-      <button
-        type="button"
-        class="flex h-auto min-h-9 w-full items-center gap-2.5 overflow-hidden rounded-md px-2 py-1 text-left transition-colors hover:bg-[var(--wash-2)] disabled:opacity-60 disabled:hover:bg-transparent {isChosen
-          ? 'bg-[var(--wash-2)]'
-          : ''}"
-        aria-pressed={isChosen}
-        disabled={source.importable === 0}
-        onclick={() => {
-          chosen = isChosen ? null : source;
-          failure = null;
-        }}
-      >
-        <span class="flex min-w-0 flex-1 flex-col gap-[0.0625rem]">
-          <span class="truncate font-medium text-(--solus-text-primary)"
-            >{source.label}</span
-          >
-          <span class="truncate text-(--solus-text-tertiary)"
-            >{sourceDetail(source)}</span
-          >
-        </span>
-        {#if source.unlockPrompt}
-          <KeyRound
-            class="size-3 shrink-0 text-(--solus-text-tertiary)"
-            aria-label="Asks for your keychain"
-          />
-        {/if}
-      </button>
-    {/each}
 
-    {#each sources.blocked as source (source.id)}
-      {@const step = stepFor(source)}
-      <div
-        class="flex h-auto min-h-9 w-full items-center gap-2.5 rounded-md px-2 py-1"
-      >
-        <span class="flex min-w-0 flex-1 flex-col gap-[0.0625rem]">
-          <span class="flex items-center gap-1.5 truncate text-(--solus-text-secondary)">
-            <Lock class="size-3 shrink-0" aria-hidden="true" />
-            <span class="truncate font-medium">{source.label}</span>
-          </span>
-          <span class="text-(--solus-text-tertiary)"
-            >{blockedSourceDetail(source, step)}</span
-          >
-        </span>
-        {#if source.canRequestAccess}
-          {#if step === "idle"}
-            <Button
-              variant="outline"
-              size="xs"
-              class="shrink-0"
-              onclick={() => requestAccess(source)}>Allow…</Button
-            >
-          {:else}
-            <Button
-              variant="outline"
-              size="xs"
-              class="shrink-0"
-              onclick={checkAgain}
-            >
-              <RefreshCw />
-              Check again
-            </Button>
+    {#if outcome}
+      <div class="flex items-start gap-3" role="status">
+        {#if outcome.imported}
+          <CircleCheck class="size-5 shrink-0 text-(--success)" aria-hidden="true" />
+        {:else}
+          <Info class="size-5 shrink-0" aria-hidden="true" />
+        {/if}
+        <div class="space-y-1 wrap-anywhere">
+          <p class="font-medium">{outcome.headline}</p>
+          {#if outcome.detail}
+            <p class="text-(--solus-text-secondary)">{outcome.detail}</p>
           {/if}
-        {/if}
-      </div>
-    {/each}
-
-    {#if failure && !chosen}
-      <p
-        class="flex items-start gap-2 px-2 py-1 text-[var(--failure)]"
-        aria-live="polite"
-      >
-        <ShieldAlert class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-        <span class="min-w-0">{failure}</span>
-      </p>
-    {/if}
-
-    {#if chosen}
-      <div class="mx-1 mt-1 mb-0.5 flex flex-col gap-2 rounded-md bg-[var(--wash-1)] p-2">
-        <p class="text-(--solus-text-secondary)">
-          Agents using <span class="font-medium text-(--solus-text-primary)"
-            >{profileName}</span
-          > will be signed in as you wherever {browserName(chosen.browser)} is.
-        </p>
-        {#if chosen.unlockPrompt}
-          <p class="flex items-start gap-1.5 text-(--solus-text-tertiary)">
-            <KeyRound class="mt-0.5 size-3 shrink-0" aria-hidden="true" />
-            <span class="min-w-0">{chosen.unlockPrompt}</span>
-          </p>
-        {/if}
-        {#if failure}
-          <p
-            class="flex items-start gap-1.5 text-[var(--failure)]"
-            aria-live="polite"
-          >
-            <ShieldAlert class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span class="min-w-0">{failure}</span>
-          </p>
-        {/if}
-        <div class="flex items-center gap-1.5">
-          <Button size="sm" disabled={importing} onclick={runImport}>
-            {#if importing}
-              <Loader2 class="animate-spin" aria-hidden="true" />
-            {/if}
-            Import {chosen.importable.toLocaleString()} cookies
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={importing}
-            onclick={() => (chosen = null)}>Cancel</Button
-          >
+          {#if outcome.imported}
+            <p class="text-(--solus-text-secondary)">Reload open pages.</p>
+          {/if}
         </div>
-        <p class="text-(--solus-text-tertiary)">
-          Cookies only. Clearing browser data undoes it.
+      </div>
+      <Button class="self-end" onclick={onBack}>Done</Button>
+    {:else if scanError || (scan && (!scan.supported || !scan.sources.length))}
+      <p class="wrap-anywhere text-(--solus-text-secondary)" role="status">
+        {scanError ?? scan?.unavailable ?? "No browser profiles found."}
+      </p>
+      <Button variant="outline" class="self-end" onclick={rescan}>
+        <RefreshCw />
+        Try again
+      </Button>
+    {:else if !scan}
+      <div class="flex items-center justify-center gap-2 py-8 text-(--solus-text-secondary)" role="status">
+        <Loader2 class="size-4 motion-safe:animate-spin" aria-hidden="true" />
+        Looking for browsers…
+      </div>
+    {:else}
+      <fieldset class="min-w-0 space-y-2" disabled={importing}>
+        <legend class="sr-only">Browser profile</legend>
+        {#each sources.available as source (source.id)}
+          {@const selected = selectedId === source.id}
+          <label
+            class="flex items-center gap-2.5 rounded-xl border px-3 py-2.5 transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring @sm:gap-3 @sm:px-4 @sm:py-3 {selected
+              ? 'border-(--solus-accent) bg-(--solus-accent-light)'
+              : 'border-(--hairline-strongest) hover:bg-(--wash-2)'} {source.importable && !importing
+              ? 'cursor-pointer'
+              : 'cursor-default'}"
+          >
+            <BrowserBrandMark browser={source.browser} class="size-7 shrink-0 @sm:size-8" />
+            <span class="min-w-0 flex-1">
+              <span class="block font-medium wrap-anywhere">{source.label}</span>
+              <span class="text-chrome-dense block text-(--solus-text-secondary)">{sourceDetail(source)}</span>
+              {#if source.unlockPrompt && source.importable}
+                <span class="text-chrome-dense mt-0.5 flex items-start gap-1.5 text-(--solus-text-secondary)">
+                  <KeyRound class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  {source.unlockPrompt}
+                </span>
+              {/if}
+            </span>
+            <input
+              class="size-4 shrink-0 cursor-inherit appearance-none rounded-full border border-(--solus-text-tertiary) checked:border-[5px] checked:border-(--solus-accent) checked:bg-popover disabled:opacity-30 forced-colors:appearance-auto"
+              type="radio"
+              name={groupName}
+              value={source.id}
+              bind:group={selectedId}
+              disabled={!source.importable}
+              onchange={() => (failure = null)}
+            />
+          </label>
+        {/each}
+        {#each sources.blocked as source (source.id)}
+          {@const step = stepFor(source)}
+          <div class="flex items-start gap-2.5 rounded-xl bg-(--wash-2) px-3 py-2.5 @sm:gap-3 @sm:px-4 @sm:py-3">
+            <BrowserBrandMark browser={source.browser} class="size-7 shrink-0 grayscale @sm:size-8" />
+            <div class="min-w-0 flex-1 wrap-anywhere">
+              <p class="font-medium">{source.label}</p>
+              <p class="text-chrome-dense text-(--solus-text-secondary)">{blockedSourceDetail(source, step)}</p>
+              {#if source.canRequestAccess}
+                <Button
+                  variant="outline"
+                  class="mt-2"
+                  size="sm"
+                  onclick={() => step === "idle" ? requestAccess(source) : checkAgain()}
+                >
+                  {#if step === "idle"}Open Settings…{:else}<RefreshCw /> Check again{/if}
+                </Button>
+              {/if}
+            </div>
+          </div>
+        {/each}
+      </fieldset>
+
+      {#if hasCookies}
+        <div class="text-chrome-dense flex items-start gap-2 text-(--solus-text-secondary)">
+          <ShieldCheck class="mt-0.5 size-4 shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
+          <p>Agents can use your signed-in accounts.</p>
+        </div>
+      {/if}
+      {#if failure}
+        <p class="flex items-start gap-2 wrap-anywhere text-(--failure)" role="alert">
+          <ShieldAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {failure}
         </p>
+      {/if}
+      <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+        <Button variant="ghost" disabled={importing} onclick={onBack}>Cancel</Button>
+        {#if hasCookies}
+          <Button
+            class="h-8.5 bg-[color:var(--solus-text-primary)] px-3.5 text-[color:var(--solus-container-bg)] hover:opacity-85"
+            disabled={!chosen || importing}
+            onclick={runImport}
+          >
+            {#if importing}
+              <Loader2 class="motion-safe:animate-spin" aria-hidden="true" />
+              Importing…
+            {:else}
+              {chosen ? "Import " + cookieCount(chosen.importable) : "Import"}
+            {/if}
+          </Button>
+        {:else}
+          <Button variant="outline" onclick={rescan}><RefreshCw /> Scan again</Button>
+        {/if}
       </div>
     {/if}
-  {/if}
+  </div>
 </div>

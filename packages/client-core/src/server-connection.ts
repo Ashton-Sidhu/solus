@@ -13,11 +13,7 @@ import type { ConnectionTokenResource } from '@solus/contracts/auth/clients'
 import { uplinkAccountSource } from './uplink-account'
 import { organizationIdFor, type UplinkAccountSource } from './uplink-session'
 
-export interface LocalConnectionInfoLike {
-  port: number
-  token: string
-  hostId: string
-}
+export type LocalConnectionInfoLike = import('@solus/contracts/host-api').LocalConnectionInfo
 
 export interface SolusServerTarget {
   id: string
@@ -25,6 +21,7 @@ export interface SolusServerTarget {
   url: string
   hostId?: string
   local: boolean
+  isAttachedLocalServer?: boolean
   routes?: HostRoute[]
   routeOrder?: string[]
   tokenPairedOverHttps?: boolean
@@ -60,8 +57,10 @@ export function localHost(local: LocalConnectionInfoLike): KnownHost {
     sessionToken: local.token,
     hostId: local.hostId,
     lastConnected: 0,
-    routes: [routeForUrl(`http://127.0.0.1:${local.port}`)],
+    routes: [routeForUrl(`http://${local.attached?.address ?? '127.0.0.1'}:${local.port}`)],
+    identityKey: local.attached?.identityKey,
     local: true,
+    isAttachedLocalServer: !!local.attached,
   }
 }
 
@@ -73,6 +72,7 @@ export function catalogHostTarget(catalog: Pick<HostCatalog, 'find'>, host: Know
     get label() { return current().label },
     get hostId() { return current().hostId },
     get local() { return !!current().local },
+    isAttachedLocalServer: host.isAttachedLocalServer,
     get routes() {
       const known = current()
       return known.local ? [] : routesForMachine(known.routes, known.uplink?.kind)
@@ -138,13 +138,13 @@ export function createSolusConnection(
     organizationId: activeOrganizationId,
   })
   const api = asHostApi(withBrowserCapabilities(transport.buildSolusApi(), transport, {
-    useHostFileDialog: target.local && !!(globalThis as { window?: { solusNative?: object } }).window?.solusNative,
+    useHostFileDialog: target.local && !target.isAttachedLocalServer && !!globalThis.window && 'solusNative' in window,
   }))
   return { transport, api, events: transport.events }
 }
 
 function routeProof(target: SolusServerTarget, url: string): Promise<boolean> | null {
-  if (target.local || target.guest) return null
+  if ((target.local && !target.isAttachedLocalServer) || target.guest) return null
   const route = target.routes?.find((candidate) => candidate.url === url) ?? { url }
   if (!routeNeedsProof(route)) return null
   const identity: SavedHostIdentity = { hostId: target.hostId ?? '', identityKey: target.identityKey }

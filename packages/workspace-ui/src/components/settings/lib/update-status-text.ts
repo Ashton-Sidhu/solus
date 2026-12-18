@@ -4,6 +4,8 @@ export function updateStatusLine(state: DesktopUpdateState): string {
   switch (state.kind) {
     case 'manual':
       return 'Download and install the latest Linux package to update Solus.'
+    case 'manual-available':
+      return `Solus ${state.release.version} is available. This extracted AppImage needs a manual update. Install the .deb or point your shortcut to the new AppImage file.`
     case 'idle':
       return 'Not checked yet.'
     case 'checking':
@@ -28,6 +30,8 @@ export function updateCommandFor(state: DesktopUpdateState): { command: UpdateCo
   switch (state.kind) {
     case 'manual':
       return { command: 'download', label: 'Download Linux update' }
+    case 'manual-available':
+      return { command: 'download', label: 'View downloads' }
     case 'idle':
     case 'up-to-date':
       return { command: 'check', label: 'Check for updates' }

@@ -37,9 +37,11 @@
 <SettingsSection label="This computer">
   <SettingsRow
     label="Local host"
-    description={isHostOn
-      ? "Agents run on this computer, and other devices can connect to it."
-      : "Off. Solus connects only to your saved hosts. Your local data is kept."}
+    description={localHostStore.isAttached
+      ? "The Solus server on this computer keeps running when you quit the app."
+      : isHostOn
+        ? "Agents run on this computer, and other devices can connect to it."
+        : "Off. Solus connects only to your saved hosts. Your local data is kept."}
     bodyVisible={isConfirmingOff}
   >
     {#snippet control()}
@@ -53,10 +55,14 @@
     {#snippet body()}
       <div class="flex flex-col gap-2">
         <p class="text-pretty text-chrome-dense text-(--solus-text-secondary)">
-          Solus restarts with no local host. Agents and automations on this computer stop, and other devices
-          cannot connect to it. Your local data is kept, and you can turn it on again here.
-          {#if busySessionCount > 0}
-            {busySessionCount === 1 ? "1 session is running here now." : `${busySessionCount} sessions are running here now.`}
+          {#if localHostStore.isAttached}
+            The app will restart without connecting to the local server. The server, agents and automations will keep running.
+          {:else}
+            Solus restarts with no local host. Agents and automations on this computer stop, and other devices
+            cannot connect to it. Your local data is kept, and you can turn it on again here.
+            {#if busySessionCount > 0}
+              {busySessionCount === 1 ? "1 session is running here now." : `${busySessionCount} sessions are running here now.`}
+            {/if}
           {/if}
         </p>
         <div class="flex flex-wrap gap-2">

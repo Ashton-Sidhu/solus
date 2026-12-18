@@ -13,6 +13,7 @@ interface CachedManifestBlock {
 }
 
 interface CachedManifestEntry {
+  layoutRevision?: number
   before: SessionHistoryPage['before']
   historyRevision: SessionHistoryPage['historyRevision']
   turnDiffs: SessionHistoryPage['turnDiffs']
@@ -70,15 +71,23 @@ export function copyCachedRowsDigest(from: readonly SessionLoadMessage[], to: re
   cachedRowsDigests.set(to, { rowsHash, hasInlineImages: cached.hasInlineImages })
 }
 
-export function resumeHistoryPage(page: SessionHistoryPage, known: readonly string[]): SessionHistoryPage {
+interface PreparedBlocks {
+  result: SessionHistoryPage
+  bytes: number
+}
+
+export function resumeHistoryPage(page: SessionHistoryPage, known: readonly string[]): PreparedBlocks {
   const held = new Set(known)
   const messages: SessionHistoryPage['messages'] = []
   const historyBlocks: HistoryBlock[] = []
+  let bytes = 64 + page.messages.length * 192
   for (let start = 0; start < page.messages.length;) {
     let end = start + 1
     while (end < page.messages.length && end - start < 48 && !startsHistoryTurn(page.messages[end]!)) end++
     const block = page.messages.slice(start, end)
-    const hash = createHash('sha256').update(JSON.stringify(block)).digest('hex')
+    const serialized = JSON.stringify(block)
+    bytes += Buffer.byteLength(serialized)
+    const hash = createHash('sha256').update(serialized).digest('hex')
     if (held.has(hash)) historyBlocks.push({ hash, count: block.length, reused: true })
     else {
       messages.push(...block)
@@ -89,7 +98,7 @@ export function resumeHistoryPage(page: SessionHistoryPage, known: readonly stri
   const historyRevision = createHash('sha256').update(JSON.stringify([
     page.before, page.turnDiffs, historyBlocks.map(({ hash, count }) => [hash, count]),
   ])).digest('hex')
-  return { ...page, messages, historyBlocks, historyRevision }
+  return { result: { ...page, messages, historyBlocks, historyRevision }, bytes }
 }
 
 export class HistoryPageManifests {
@@ -105,9 +114,9 @@ export class HistoryPageManifests {
       .digest('hex')
   }
 
-  resume(key: string, known: readonly string[]): SessionHistoryPage | null {
+  resume(key: string, known: readonly string[], layoutRevision: number): SessionHistoryPage | null {
     const entry = this.pages.get(key)
-    if (!entry) return null
+    if (!entry || (entry.layoutRevision !== undefined && entry.layoutRevision !== layoutRevision)) return null
     this.pages.delete(key)
     this.pages.set(key, entry)
     const hashes = new Set(known)
@@ -130,29 +139,26 @@ export class HistoryPageManifests {
     }
   }
 
-  remember(key: string, page: SessionHistoryPage, rows: SessionHistoryPage['messages']): void {
-    if (!page.historyBlocks || page.historyBlocks.length > 128 || rows.some(row => row.artifactWorkRef?.contentVersion || row.agentConversationResults?.some(result => result.messageId))) return
+  remember(key: string, { result: page, bytes }: PreparedBlocks, rows: SessionHistoryPage['messages'], layoutRevision: number): void {
+    if (bytes > MAX_MANIFEST_ENTRY_BYTES) return
+    if (!page.historyBlocks || page.historyBlocks.length > 128 || rows.some(row => row.agentConversationResults?.some(result => result.messageId))) return
     const blocks: CachedManifestBlock[] = []
+    const hasLayout = rows.some(row => row.replyHtmlLayout?.length || row.artifactWorkRef?.contentVersion)
     let offset = 0
-    let bytes = 64
     for (const block of page.historyBlocks) {
       const slice = rows.slice(offset, offset + block.count)
       if (slice.length !== block.count) return
       offset += block.count
-      const cloned: WireSessionLoadMessage[] = []
-      for (const row of slice) {
-        bytes += Buffer.byteLength(row.content) + (row.toolInput ? Buffer.byteLength(row.toolInput) : 0) + 192
-        cloned.push({ ...row })
-      }
-      blocks.push({ hash: block.hash, count: block.count, rows: cloned })
+      blocks.push({ hash: block.hash, count: block.count, rows: slice.map(row => ({ ...row })) })
     }
-    if (offset !== rows.length || bytes > MAX_MANIFEST_ENTRY_BYTES) return
+    if (offset !== rows.length) return
     const previous = this.pages.get(key)
     if (previous) {
       this.totalBytes -= previous.bytes
       this.pages.delete(key)
     }
     this.pages.set(key, {
+      layoutRevision: hasLayout ? layoutRevision : undefined,
       before: page.before,
       historyRevision: page.historyRevision,
       turnDiffs: page.turnDiffs,

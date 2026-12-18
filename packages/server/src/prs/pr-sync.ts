@@ -791,10 +791,17 @@ function withHeldBranchRules({ repo }: CodeHost, row: PullRequest): PullRequest 
 function seedIndex({ repo, provider }: CodeHost, pullRequest: PullRequest): void {
   const entity = prIndex.pullRequest(repo, provider, pullRequest.number)
   const known = entity.lastRead()
-  if (!known || Date.parse(pullRequest.updatedAt) > Date.parse(known.updatedAt)) entity.seed(pullRequest)
+  if (!known || Date.parse(pullRequest.updatedAt) > Date.parse(known.updatedAt) ||
+    (known.updatedAt === pullRequest.updatedAt && queueChanged(known, pullRequest))) entity.seed(pullRequest)
+}
+
+function queueChanged(previous: PullRequest, next: PullRequest): boolean {
+  return previous.mergeQueue?.required !== next.mergeQueue?.required ||
+    previous.mergeQueue?.entry?.position !== next.mergeQueue?.entry?.position ||
+    previous.mergeQueue?.entry?.state !== next.mergeQueue?.entry?.state
 }
 
 function recordChanged(previous: PrRecord, next: PullRequest | null): boolean {
   if (previous.result === 'missing' || !next) return previous.result !== (next ? 'found' : 'missing')
-  return previous.pullRequest.updatedAt !== next.updatedAt || previous.pullRequest.state !== next.state
+  return previous.pullRequest.updatedAt !== next.updatedAt || previous.pullRequest.state !== next.state || queueChanged(previous.pullRequest, next)
 }

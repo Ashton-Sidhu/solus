@@ -1,4 +1,4 @@
-import { INITIAL_HISTORY_TURNS, sessionHistoryReader } from '@solus/client-core/session-history-page'
+import { sessionHistoryReader } from '@solus/client-core/session-history-page'
 import { sessionHistoryCache } from '@solus/client-core/session-history-cache'
 import { materializeSessionTranscript } from './session-transcript'
 import { startupTranscript } from './startup-transcript'
@@ -13,14 +13,13 @@ export function materializeStartupTranscript(ctx: WorkspaceContext, snapshot: Pe
   if (!saved?.agentSessionId || !saved.provider || saved.pendingFork || !session) return
   const displayCwd = runDirectoryName(session.run)
   const loadPath = checkoutGit(saved)?.worktreePath || displayCwd
-  const request = {
+  const request = ctx.sessionLoader.requestFor({
+    serverId: runHost(session.run),
+    source: 'host',
     sessionId: saved.sessionId || saved.agentSessionId,
     projectPath: loadPath,
     provider: saved.provider,
-    turnLimit: INITIAL_HISTORY_TURNS,
-    deferArtifactHtml: true,
-    replyLayout: true,
-  }
+  }, { allowCold: true })
   const page = sessionHistoryReader.peekPrefetched(ctx.apiFor(tabId), request)
     ?? (saved.status !== 'running' && saved.status !== 'connecting'
       ? sessionHistoryCache.getSync(runHost(session.run), request) ?? undefined
@@ -32,7 +31,7 @@ export function materializeStartupTranscript(ctx: WorkspaceContext, snapshot: Pe
     displayCwd,
     provider: saved.provider,
     ctx: ctx.ctxFor(tabId),
-    turnLimit: INITIAL_HISTORY_TURNS,
+    turnLimit: request.turnLimit,
   }, page)
   session.messages.splice(0, session.messages.length, ...transcript.messages)
   session.historyTruncated = transcript.truncated

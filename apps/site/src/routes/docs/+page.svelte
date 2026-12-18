@@ -892,7 +892,7 @@
 					{/each}
 				</ul>
 
-				<h3 class="text-[13px] font-semibold tracking-[0.05em] uppercase text-[#A09488] mb-1 mt-8">Network &amp; security</h3>
+				<h3 id="network-security" class="text-[13px] font-semibold tracking-[0.05em] uppercase text-[#A09488] mb-1 mt-8">Network &amp; security</h3>
 				<ul class="mt-3 flex flex-col gap-3 list-none p-0">
 					{#each [
 						['Local by default', 'Paired devices connect directly to your host on your network.'],

@@ -1,51 +1,32 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { dirname } from 'path'
 import { createLogger } from '@solus/server/logger'
 import type { AccountCipher } from './account/account-store'
 
 const log = createLogger('main', 'local-owner-token')
 
-const REFRESH_AFTER_MS = 7 * 24 * 60 * 60 * 1000
-
-export interface LocalOwnerTokenDeps {
-  file: string
-  legacyFile: string
-  cipher: AccountCipher
-  issue: () => string
-  issuedAt: (token: string) => number | null
-  refresh: (token: string) => string | null
-  now: () => number
-}
-
 export class LocalOwnerToken {
   private token: string | null = null
+  private pending: Promise<string> | null = null
 
-  constructor(private readonly deps: LocalOwnerTokenDeps) {
-    if (existsSync(deps.legacyFile)) rmSync(deps.legacyFile, { force: true })
+  constructor(private readonly deps: {
+    file: string
+    cipher: AccountCipher
+    accept: (token: string) => string | null | Promise<string | null>
+    issue: () => string | Promise<string>
+  }) {}
+
+  current(): Promise<string> {
+    this.pending ??= this.resolve().finally(() => { this.pending = null })
+    return this.pending
   }
 
-  current(): string {
-    const held = this.token ? this.accepted(this.token) : null
-    if (held) return held
-    const stored = this.load()
-    const accepted = stored ? this.accepted(stored) : null
-    if (accepted) return accepted
-    return this.keep(this.deps.issue())
-  }
-
-  private accepted(token: string): string | null {
-    const issuedAt = this.deps.issuedAt(token)
-    if (issuedAt === null) return null
-    if (this.deps.now() - issuedAt <= REFRESH_AFTER_MS) {
-      this.token = token
-      return token
-    }
-    return this.keep(this.deps.refresh(token) ?? token)
-  }
-
-  private keep(token: string): string {
+  private async resolve(): Promise<string> {
+    const previous = this.token ?? this.load()
+    const accepted = previous ? await this.deps.accept(previous) : null
+    const token = accepted ?? await this.deps.issue()
     this.token = token
-    if (!this.deps.cipher.isEncryptionAvailable()) return token
+    if (token === previous || !this.deps.cipher.isEncryptionAvailable()) return token
     try {
       mkdirSync(dirname(this.deps.file), { recursive: true })
       writeFileSync(this.deps.file, this.deps.cipher.encryptString(token), { mode: 0o600 })

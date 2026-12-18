@@ -5,8 +5,12 @@ import type { IpcContext } from '@solus/contracts/types'
 
 export const ASSET_URL_REFRESH_WINDOW_MS = 60_000
 
-interface CachedAssetUrl {
+export interface SignedAsset {
   url: string
+  imageDimensions?: { width: number; height: number }
+}
+
+interface CachedAssetUrl extends SignedAsset {
   expiresAt: number
 }
 
@@ -35,6 +39,10 @@ export class AssetUrlCache {
   private readonly pendingMints = new Map<string, Promise<AssetCreateUrlResult>>()
 
   async resolve(request: SignedAssetUrlRequest, now = Date.now()): Promise<string> {
+    return (await this.resolveAsset(request, now)).url
+  }
+
+  async resolveAsset(request: SignedAssetUrlRequest, now = Date.now()): Promise<SignedAsset> {
     const sourceKey = request.assetId
       ? `asset:${request.assetId}:${request.name ?? ''}`
       : request.name
@@ -42,7 +50,7 @@ export class AssetUrlCache {
         : `path:${request.download ? 'download:' : ''}${request.path ?? ''}`
     const key = hostKey(request.serverId, sourceKey)
     const cached = this.entries.get(key)
-    if (!request.refresh && cached && cached.expiresAt - now > ASSET_URL_REFRESH_WINDOW_MS) return cached.url
+    if (!request.refresh && cached && cached.expiresAt - now > ASSET_URL_REFRESH_WINDOW_MS) return cached
 
     let pending = this.pendingMints.get(key)
     if (!pending) {
@@ -70,13 +78,17 @@ export class AssetUrlCache {
     const found = await request.api.assetFindUrl(request.ctx, { paths: request.paths })
     if (!found) return null
     const key = hostKey(request.serverId, `path:${found.path}`)
-    return { path: found.path, url: this.remember(key, request.origin, found) }
+    return { path: found.path, url: this.remember(key, request.origin, found).url }
   }
 
-  private remember(key: string, origin: string, minted: AssetCreateUrlResult): string {
-    const url = new URL(minted.relativeUrl, `${origin.replace(/\/+$/, '')}/`).toString()
-    this.entries.set(key, { url, expiresAt: minted.expiresAt })
-    return url
+  private remember(key: string, origin: string, minted: AssetCreateUrlResult): CachedAssetUrl {
+    const entry = {
+      url: new URL(minted.relativeUrl, `${origin.replace(/\/+$/, '')}/`).toString(),
+      expiresAt: minted.expiresAt,
+      ...(minted.imageDimensions && { imageDimensions: minted.imageDimensions }),
+    }
+    this.entries.set(key, entry)
+    return entry
   }
 
   clear(): void {

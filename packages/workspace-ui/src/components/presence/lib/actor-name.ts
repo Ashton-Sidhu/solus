@@ -68,6 +68,7 @@ export function answersTurn(turnAuthor: User | null | undefined, self: UserId | 
 
 export function permissionDecisionNotice(decision: PermissionDecision, subject: string): string {
   if (decision === 'denied') return `denied ${subject}`
+  if (decision === 'approved_for_project') return `approved ${subject} for this project`
   if (decision === 'approved_for_session') return `approved ${subject} for this session`
   return `approved ${subject}`
 }

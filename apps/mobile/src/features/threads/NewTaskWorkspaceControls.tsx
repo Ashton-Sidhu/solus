@@ -105,7 +105,6 @@ export function NewTaskWorkspaceControls(props: {
             label={repositories.label}
             maxWidth="100%"
             onPress={props.onChooseRepositories}
-            {...(repositories.needsChoice ? { tone: "warning" as const } : {})}
           />
         </View>
       ) : null}

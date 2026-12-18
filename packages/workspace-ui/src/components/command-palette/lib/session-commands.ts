@@ -1,11 +1,11 @@
-import { AppWindow, Archive, ArchiveRestore, Check, FolderInput, Moon, Pin, PinOff, Plus, Search, Sun, Undo2 } from '@lucide/svelte'
+import { AppWindow, Archive, ArchiveRestore, Check, FolderInput, Mail, MailOpen, Moon, Pin, PinOff, Plus, Search, Sun, Undo2 } from '@lucide/svelte'
 import type { SessionSidebarStore } from '../../../contexts/workspace/session-sidebar.store.svelte'
 import { hosts } from '../../../contexts/hosts/hosts.svelte'
 import { canDriveSession } from '../../../contexts/sharing/resource-roles'
 import type { WorkspaceContext } from '../../../contexts/workspace/workspace.context.svelte'
 import { requestInputFocus } from '../../../lib/inputFocus'
 import { comboHint } from '../../../lib/keybindings/manifest'
-import { applySessionSnooze, sessionPinAction, tabSessionLifecycleActions } from '../../session/lib/session-actions'
+import { applySessionSnooze, sessionPinAction, sessionReadToggle, tabSessionLifecycleActions } from '../../session/lib/session-actions'
 import type { SidebarSession } from '../../session/lib/sidebar-rows'
 import { SNOOZE_CHOICES, snoozeUntilFor } from '../../session/lib/snooze'
 import type { Command } from './commands'
@@ -61,6 +61,8 @@ export function currentSessionCommands(
   const move = moveSessionCommand(workspace, tabId, session)
   if (move) commands.push(move)
 
+  commands.push(...readStatusCommands(workspace, tabId))
+
   const pinAction = sessionPinAction(sidebar, {
     sessionId: session.id,
     serverId: workspace.serverIdFor(tabId),
@@ -100,6 +102,19 @@ export function currentSessionCommands(
     })
   }
   return commands
+}
+
+function readStatusCommands(workspace: WorkspaceContext, tabId: string): Command[] {
+  const toggle = sessionReadToggle(workspace, tabId)
+  if (!toggle) return []
+  return [{
+    id: 'toggle-session-read', label: toggle.isUnread ? 'Mark session read' : 'Mark session unread',
+    group, icon: toggle.isUnread ? MailOpen : Mail, keywords: ['toggle read unread'],
+    run: () => {
+      toggle.run()
+      requestInputFocus({ tabId })
+    },
+  }]
 }
 
 function sessionWindowCommand(workspace: WorkspaceContext, tabId: string, sessionId: string): Command | null {
@@ -143,7 +158,7 @@ function snoozeCommand(
     applySessionSnooze(workspace, sidebar, [
       ...sidebar.pinnedRows, ...sidebar.sessionRows, ...sidebar.sharedRows, ...sidebar.workingRows, ...sidebar.cloudRows,
     ], [key], until, note, (next) => {
-      if (next) void sidebar.selectTask(next)
+      if (next) void sidebar.openRow(next)
       else workspace.drafts.openSessionDraft({ freshTask: true, via: 'palette' })
     })
   }

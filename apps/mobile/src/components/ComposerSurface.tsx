@@ -1,12 +1,12 @@
 import { useRef, useState, type ReactNode } from "react";
 import { I18nManager, Platform, type ViewStyle } from "react-native";
 import Animated, {
+  Easing,
   FadeIn,
   type LayoutAnimationFunction,
   ReduceMotion,
   useAnimatedStyle,
   useDerivedValue,
-  useSharedValue,
   withTiming,
 } from "react-native-reanimated";
 
@@ -15,85 +15,76 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAdaptiveWorkspaceLayout } from "../features/layout/AdaptiveWorkspaceLayout";
 import { useSidebarWorkspaceTabs } from "../features/layout/workspace/useSystemWorkspaceTabBar";
 import { useAndroidFloatingTabs } from "../features/settings/appearance/AppearancePreferencesProvider";
-import { compactEditorInsets } from "../features/threads/compactEditorInsets";
+import { COMPACT_EDITOR_SLOT_INSET, compactEditorInsets } from "../features/threads/compactEditorInsets";
 import {
   useDeviceType,
   useDuoBottomBarInset,
   useNativeLayoutMetrics,
 } from "../native/native-layout-metrics";
 import type { ScaledTextRole } from "../features/settings/appearance/useScaledTextRole";
-import { MOBILE_TYPOGRAPHY } from "../lib/typography";
 import { useUniwindTheme } from "../lib/useUniwindTheme";
 import { GlassSurface } from "./ui/GlassSurface";
 
 const COLLAPSED_EDITOR_DEFAULT_INSET = 6;
 
-const LOWERCASE_MIDLINE_EM = 0.562;
-
-function lowercaseMidline(text: ScaledTextRole): number {
-  return text.lineHeight - LOWERCASE_MIDLINE_EM * text.fontSize;
-}
-
-function collapsedEditorInset(text: ScaledTextRole): number {
-  const shift = lowercaseMidline(text) - lowercaseMidline(MOBILE_TYPOGRAPHY.body);
-  return Math.max(0, Math.round(COLLAPSED_EDITOR_DEFAULT_INSET - shift));
-}
-
-const EXPANDED_EDITOR_INSET = 14;
+export const COMPOSER_CONTENT_INSET = 14;
 const EXPANDED_EDITOR_BOTTOM = 52;
 
-export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean, animate: boolean) {
+export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean, animate: boolean, dictating: boolean) {
   const [contentHeight, setContentHeight] = useState(0);
   const [overflowsWidth, setOverflowsWidth] = useState(false);
   const contentWidth = useRef(0);
-  const compactWidth = useRef(0);
-  const rowWidth = useSharedValue(0);
-  const editorX = useSharedValue(0);
-  const editorWidth = useSharedValue(0);
-  const inset =
-    Platform.OS === "android" ? COLLAPSED_EDITOR_DEFAULT_INSET : collapsedEditorInset(text);
-  const minimum = Math.max(INLINE_EDITOR_HEIGHT, Math.ceil(text.lineHeight) + 2 * inset);
+  const [rowWidth, setRowWidth] = useState(0);
+  const [slot, setSlot] = useState({ x: 0, width: 0 });
+  const minimum = Math.max(INLINE_EDITOR_HEIGHT, Math.ceil(text.lineHeight) + 2 * COLLAPSED_EDITOR_DEFAULT_INSET);
+  const inset = Platform.OS === "ios" ? (minimum - text.lineHeight) / 2 : COLLAPSED_EDITOR_DEFAULT_INSET;
   const height = Math.max(
     minimum,
     Math.min(text.lineHeight * 4 + 2 * inset, contentHeight + 2 * inset),
   );
   const isExpanded = hasText && (contentHeight > text.lineHeight * 1.5 || overflowsWidth);
+  const hideDraftRow = dictating && !isExpanded;
+  const hideDraftControls = dictating && isExpanded;
+  const controlsStyle: ViewStyle | undefined = hideDraftControls
+    ? { display: "none" }
+    : isExpanded ? { flex: 1, justifyContent: "flex-end" } : undefined;
   const compactRowHeight = Math.max(44, minimum);
-  const compactBottom = (compactRowHeight - minimum) / 2;
-  const isRTL = I18nManager.isRTL;
-  const expandedRowHeight = height + EXPANDED_EDITOR_BOTTOM;
+  const compactPadding = compactRowHeight - minimum;
+  const compactInsets = compactEditorInsets({
+    slotX: slot.x,
+    slotWidth: slot.width,
+    rowWidth,
+    isRTL: I18nManager.isRTL,
+  });
+  const compactWidth = Math.max(0, slot.width - 2 * COMPACT_EDITOR_SLOT_INSET);
+  const targetHeight = isExpanded ? height : minimum;
+  const editorHeight = useDerivedValue(() =>
+    animate ? withTiming(targetHeight, LINE_TIMING) : targetHeight,
+  );
   const expansion = useDerivedValue(() => {
     const target = isExpanded ? 1 : 0;
-    return animate
-      ? withTiming(target, {
-          duration: COMPOSER_TRANSITION_DURATION_MS,
-          reduceMotion: ReduceMotion.System,
-        })
-      : target;
+    return animate ? withTiming(target, EXPANSION_TIMING) : target;
   });
   const editorStyle = useAnimatedStyle(() => {
-    const compactInsets = compactEditorInsets({
-      slotX: editorX.value,
-      slotWidth: editorWidth.value,
-      rowWidth: rowWidth.value,
-      isRTL,
-    });
     const progress = expansion.value;
     return {
       position: "absolute",
       overflow: "hidden",
-      opacity: isExpanded || editorWidth.value > 0 ? 1 : 0,
-      height: minimum + (height - minimum) * progress,
-      top: compactBottom * (1 - progress),
-      left: compactInsets.left + (EXPANDED_EDITOR_INSET - compactInsets.left) * progress,
-      right: compactInsets.right + (EXPANDED_EDITOR_INSET - compactInsets.right) * progress,
+      opacity: isExpanded || compactWidth > 0 ? 1 : 0,
+      height: editorHeight.value,
+      top: (compactPadding / 2) * (1 - progress),
+      left: compactInsets.left + (COMPOSER_CONTENT_INSET - compactInsets.left) * progress,
+      right: compactInsets.right + (COMPOSER_CONTENT_INSET - compactInsets.right) * progress,
     };
   });
   const containerStyle = useAnimatedStyle(() => ({
-    height: compactRowHeight + (expandedRowHeight - compactRowHeight) * expansion.value,
+    height: editorHeight.value + compactPadding + (EXPANDED_EDITOR_BOTTOM - compactPadding) * expansion.value,
   }));
   return {
     isExpanded,
+    hideDraftRow,
+    hideDraftControls,
+    controlsStyle,
     containerStyle,
     toolbarControlsEntering:
       animate && isExpanded
@@ -101,17 +92,18 @@ export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean,
             .duration(COMPOSER_TRANSITION_DURATION_MS / 2)
             .reduceMotion(ReduceMotion.System)
         : undefined,
-    editorStyle,
+    editorStyle: [editorStyle, Platform.OS === "android" && hideDraftRow ? { display: "none" as const } : undefined],
     onRowLayout: (event: { nativeEvent: { layout: { width: number } } }) => {
-      rowWidth.set(event.nativeEvent.layout.width);
+      const { width } = event.nativeEvent.layout;
+      if (rowWidth !== width) setRowWidth(width);
     },
     onEditorLayout: (event: { nativeEvent: { layout: { x: number; width: number } } }) => {
-      if (!isExpanded) {
-        editorX.set(event.nativeEvent.layout.x);
-        editorWidth.set(event.nativeEvent.layout.width);
-        compactWidth.current = Math.max(0, event.nativeEvent.layout.width - 8);
-        setOverflowsWidth(compactWidth.current > 0 && contentWidth.current > compactWidth.current);
-      }
+      if (isExpanded) return;
+      const { x, width } = event.nativeEvent.layout;
+      if (slot.x === x && slot.width === width) return;
+      setSlot({ x, width });
+      const available = Math.max(0, width - 2 * COMPACT_EDITOR_SLOT_INSET);
+      setOverflowsWidth(available > 0 && contentWidth.current > available);
     },
     editorProps: {
       singleLineCentered: !isExpanded,
@@ -119,8 +111,10 @@ export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean,
       contentInsetVertical: inset,
       onContentSizeChange: (size: { width: number; height: number }) => {
         contentWidth.current = size.width;
-        setContentHeight(size.height);
-        setOverflowsWidth(compactWidth.current > 0 && size.width > compactWidth.current);
+        const measuredHeight = Math.min(size.height, text.lineHeight * 4);
+        setContentHeight(measuredHeight);
+        const overflow = compactWidth > 0 && size.width > compactWidth;
+        setOverflowsWidth(overflow);
       },
       style: { flex: 1 },
     },
@@ -128,12 +122,11 @@ export function useCompactComposerEditor(text: ScaledTextRole, hasText: boolean,
 }
 
 export const COMPOSER_TRANSITION_DURATION_MS = 220;
+const COMPOSER_TIMING = { duration: COMPOSER_TRANSITION_DURATION_MS, reduceMotion: ReduceMotion.System };
+const EXPANSION_TIMING = { ...COMPOSER_TIMING, easing: Easing.out(Easing.cubic) };
+const LINE_TIMING = { ...EXPANSION_TIMING, duration: 130 };
 const composerHeightTransition: LayoutAnimationFunction = (values) => {
   "worklet";
-  const timing = {
-    duration: COMPOSER_TRANSITION_DURATION_MS,
-    reduceMotion: ReduceMotion.System,
-  };
   return {
     initialValues: {
       originX: values.targetOriginX,
@@ -143,9 +136,9 @@ const composerHeightTransition: LayoutAnimationFunction = (values) => {
     },
     animations: {
       originX: values.targetOriginX,
-      originY: withTiming(values.targetOriginY, timing),
+      originY: withTiming(values.targetOriginY, COMPOSER_TIMING),
       width: values.targetWidth,
-      height: withTiming(values.targetHeight, timing),
+      height: withTiming(values.targetHeight, COMPOSER_TIMING),
     },
   };
 };
@@ -166,10 +159,7 @@ export function ComposerSurface(props: {
   const shouldAnimate = props.animateLayout !== false && Platform.OS !== "android";
   const animatedBorderRadius = useDerivedValue(() =>
     shouldAnimate
-      ? withTiming(targetBorderRadius, {
-          duration: COMPOSER_TRANSITION_DURATION_MS,
-          reduceMotion: ReduceMotion.System,
-        })
+      ? withTiming(targetBorderRadius, COMPOSER_TIMING)
       : targetBorderRadius,
   );
   const borderCurve = props.style.borderCurve;

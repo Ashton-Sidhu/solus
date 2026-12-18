@@ -10,10 +10,11 @@ import {
 import { useHostConnectionView } from "./session-screen-answers";
 import { useRequestTurnStop } from "./use-request-turn-stop";
 import { useSessionComposer } from "./use-session-composer";
+import { PromptTourAnchor } from "../onboarding/WorkspaceTour";
 import { SessionComposer } from "./SessionComposer";
 import { clearThreadComposerError, useThreadComposerError } from "./composer-errors";
 import { useGT } from "gt-react-native";
-import { Platform, View, type ViewStyle } from "react-native";
+import { Platform, View, type ViewInstance, type ViewStyle } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated, { FadeInDown, FadeOut, useAnimatedStyle } from "react-native-reanimated";
 import type { ComposerEditorHandle } from "../../components/ComposerEditor";
@@ -42,6 +43,7 @@ export function SessionComposerOverlay(
     "store" | "draftMode" | "composerCards" | "workspaceMissing"
   > &
     Pick<SessionComposerInsets, "keyboardStickyEnabled" | "composerPopoverHeight" | "questionStatusSpace" | "handleComposerOverlayLayout" | "floatingControlLift" | "composerPanelsHeightStyle" | "pendingUserInputMaxHeight" | "usageLimitsOpen" | "handleUsageLimitsLayout" | "usageLimitsMaxHeight" | "userInputPanelsTop" | "approvalHeightStyle" | "userInputCollapsed" | "userInputCardProgress" | "userInputCardCoverage" | "userInputCardTop"> & {
+    readonly promptAnchor: React.RefObject<ViewInstance | null>;
     readonly questionInFlow: boolean;
     readonly controlInsets: ReturnType<typeof deriveBottomControlInsets>;
     readonly composerKeyboardOffset: number;
@@ -57,6 +59,7 @@ export function SessionComposerOverlay(
     readonly shownPermission: ReturnType<typeof useShownPermission>;
     readonly shownQuestion: ReturnType<typeof useShownQuestion>;
     readonly isDarkMode: boolean;
+    readonly canReadResult: boolean;
     readonly showScrollToEndButton: boolean;
     readonly handleScrollToEnd: () => void;
     readonly browserTabs: ReturnType<typeof solus.browser.pagesOf>;
@@ -174,6 +177,7 @@ export function SessionComposerOverlay(
                 requestShown={hasRequestPanels || shownPermission !== null || shownQuestion !== null}
                 colorScheme={isDarkMode ? "dark" : "light"}
                 lift={floatingControlLift}
+                canReadResult={props.canReadResult}
                 showScrollToEnd={showScrollToEndButton}
                 onScrollToEnd={handleScrollToEnd}
                 browserTabCount={browserTabs.length}
@@ -306,7 +310,7 @@ export function SessionComposerOverlay(
             </View>
 
             <View style={composerSlotHidden ? { display: "none" } : undefined}>
-              <>
+              <PromptTourAnchor value={props.promptAnchor}>
                   <SessionComposer
                     store={store}
                     hostId={hostId}
@@ -337,7 +341,7 @@ export function SessionComposerOverlay(
                     onHeightChange={handleComposerHeightChange}
                     onEditorFocusChange={handleOwnedInputFocusChange}
                   />
-              </>
+              </PromptTourAnchor>
             </View>
           </View>
         </Animated.View>

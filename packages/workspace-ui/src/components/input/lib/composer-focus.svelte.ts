@@ -7,7 +7,6 @@ import { FOCUS_INPUT_EVENT, requestInputFocus } from "../../../lib/inputFocus";
 import { afterPaint } from "../../../lib/after-paint";
 import { quotedReplyDraft } from "@solus/client-core/quoted-reply";
 import { checkoutPlace } from "../../../contexts/workspace/run-location";
-import { onReferenceSessionsRequest } from "../../../lib/session-drag";
 import { citationSelection } from "../../conversation/lib/citation-selection";
 import { isEditableTarget } from "../../../lib/keybindings/dispatcher.svelte";
 import { IS_WEB } from "../../../lib/keybindings/match";
@@ -49,9 +48,10 @@ export function useComposerFocus(options: ComposerFocusOptions) {
       return;
 
     requestAnimationFrame(() => {
-      if (options.active() && options.ownsVoice() && options.voiceState() === "idle" && !options.isListening()) {
-        options.refocusComposer();
-      }
+      if (!options.active() || !options.ownsVoice() || options.voiceState() !== "idle" || options.isListening()) return;
+      if (!options.isFocusedPaneComposer()) return options.refocusComposer();
+      if (session.ui.unifiedPickerOpen || options.isReadOnly() || options.session()?.loadingHistory || runtime.shouldSuppressFocus) return;
+      options.editor()?.focus("selection");
     });
   });
 
@@ -149,14 +149,6 @@ export function useComposerFocus(options: ComposerFocusOptions) {
     return localApi.onQuoteSelection((text, sourceTabId) => {
       if (sourceTabId !== options.tabId() || options.isReadOnly()) return;
       insertQuote(text);
-    });
-  });
-
-  $effect(() => {
-    if (!options.active()) return;
-    return onReferenceSessionsRequest((references) => {
-      if (!options.receivesFocusedInput() || options.isReadOnly()) return false;
-      return options.editor()?.insertSessionReferences(references) ?? false;
     });
   });
 

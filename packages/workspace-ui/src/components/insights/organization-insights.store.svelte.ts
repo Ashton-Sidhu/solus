@@ -72,7 +72,8 @@ export class OrganizationInsightsStore {
 
   range = $state<TimeRange>(ORGANIZATION_DEFAULT_RANGE)
   window = $state<ResolvedRange>({ from: 0, to: 0 })
-  selection = $state<TimeSelection | null>(null)
+  selection = $state.raw<TimeSelection | null>(null)
+  listedSelection = $state.raw<TimeSelection | null>(null)
   statusFilter = $state<TurnStatusFilter | null>(null)
   search = $state('')
   hostId = $state<string | null>(null)
@@ -84,7 +85,9 @@ export class OrganizationInsightsStore {
   status = $state<OrganizationInsightsStatus>('idle')
   errorMessage = $state<string | null>(null)
   summary = $state.raw<OrganizationInsightsSummary | null>(null)
+  private rangeRead = $state.raw<OrganizationInsightsSummary | null>(null)
   readonly listingSummary = $derived(this.summary && organizationListingSummary(this.summary))
+  readonly rangeSummary = $derived(this.rangeRead && organizationListingSummary(this.rangeRead))
   rows = $state.raw<TurnRow[]>([])
   pageLoading = $state(false)
   readonly traces = new SvelteMap<string, TurnTraceRead>()
@@ -209,8 +212,7 @@ export class OrganizationInsightsStore {
     )
   }
 
-  filter(): OrganizationInsightsFilter {
-    const listed = this.selection ?? this.window
+  filter(listed: TimeSelection = this.selection ?? this.window): OrganizationInsightsFilter {
     const filter: OrganizationInsightsFilter = { since: new Date(listed.from).toISOString(), until: new Date(listed.to).toISOString() }
     if (this.statusFilter) filter.status = this.statusFilter
     if (this.appliedSearch) filter.search = this.appliedSearch
@@ -253,17 +255,22 @@ export class OrganizationInsightsStore {
     if (!requests) return this.fail({ kind: 'signed-out' })
     const read = ++this.generation
     const pageRead = ++this.pageGeneration
+    const { selection } = this
     if (this.status !== 'ready') this.status = 'loading'
     this.pageLoading = true
-    const [summary, page] = await Promise.all([
+    const [summary, page, range] = await Promise.all([
       requests.organizationInsightsSummary(organizationId, this.filter()),
       requests.organizationInsightsTurns(organizationId, this.pageRequest()),
+      selection ? requests.organizationInsightsSummary(organizationId, this.filter(this.window)) : null,
     ])
     if (read !== this.generation || organizationId !== this.organizationId) return
     if (pageRead === this.pageGeneration) this.pageLoading = false
     if (summary.kind !== 'ok') return this.fail(summary)
     if (page.kind !== 'ok') return this.fail(page)
+    if (range && range.kind !== 'ok') return this.fail(range)
     this.summary = summary.value
+    this.rangeRead = range?.value ?? summary.value
+    this.listedSelection = selection
     if (pageRead === this.pageGeneration) this.showPage(page.value)
     this.status = 'ready'
     this.errorMessage = null

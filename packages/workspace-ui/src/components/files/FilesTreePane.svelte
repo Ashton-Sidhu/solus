@@ -13,11 +13,15 @@
   const pane = paneActions(() => paneId);
   const isUnderStrip = underStrip();
   const api = $derived(serverConnections.apiFor(params.serverId));
+  const ownerTabId = $derived.by(() => {
+    const tabId = params.sessionId && session.tabIdForSession(params.sessionId);
+    return tabId && session.serverIdFor(tabId) === params.serverId ? tabId : undefined;
+  });
   const positionScope = $derived(JSON.stringify([
     params.serverId, params.cwd,
-    session.sessionFor(session.activeTabId)?.id ?? session.activeTabId,
+    params.sessionId,
   ]));
-  const ctx = $derived(session.ctxForEnvironment(params.cwd, null));
+  const ctx = $derived(session.ctxForEnvironment(params.cwd, null, ownerTabId));
 </script>
 
 {#await import("./FilesPane.svelte")}
@@ -33,6 +37,10 @@
     requestedFile={params}
     isDark={session.settings.isDark}
     bordered={!pane.isLeading && !isUnderStrip()}
+    onOpenInNewTab={(path) => session.router.navigate({
+      name: "files",
+      params: { serverId: params.serverId, sessionId: params.sessionId, cwd: params.cwd, path },
+    })}
     onClose={pane.close}
   />
 {/await}

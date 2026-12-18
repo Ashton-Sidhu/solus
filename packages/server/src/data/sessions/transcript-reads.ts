@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPage, type WireSessionLoadMessage, type SessionMessageWindow, type SessionMessageWindowRequest } from '@solus/contracts/session-history'
+import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type HistoryFindHit, type HistoryFindRequest, type SessionHistoryPage, type WireSessionLoadMessage, type SessionMessageWindow, type SessionMessageWindowRequest } from '@solus/contracts/session-history'
 import { activitySchema } from '@solus/contracts/activity'
 import { userSchema } from '@solus/contracts/user'
 import { getDatabase } from '../../db/database'
@@ -8,7 +8,7 @@ import type { RecordScope } from '../../admission/principal'
 import { scopeClause } from '../scope'
 import { sessionTranscripts } from './transcript-schema'
 import { agentIdSchema } from '@solus/contracts/types'
-import { HISTORY_FIND_WINDOW_ROWS, historyFindCursor, historyFindHits, historyFindWindow, type HistoryFindResult } from './history-find'
+import { HISTORY_FIND_WINDOW_ROWS, MAX_HISTORY_FIND_HITS, historyFindCursor, historyFindHits, historyFindWindow, type HistoryFindResult } from './history-find'
 
 
 
@@ -62,6 +62,13 @@ export const messageSchema: z.ZodType<WireSessionLoadMessage> = z.object({
   artifactWorkRef: z.object({ workId: z.string(), title: z.string(), contentVersion: z.number().int().optional() }).optional(),
   workUpdateSucceeded: z.boolean().optional(),
 })
+
+const PAGE_SCAN_ROWS = 500
+const searchRows = z.array(z.object({
+  position: z.number(), organizationId: z.string(),
+  messageId: z.string().nullish(), sourceSessionId: z.string().nullish(),
+  role: z.string(), content: z.string(), timestamp: z.coerce.number(),
+}))
 
 const rowSchema = z.object({ position: z.number(), message: z.string() })
 
@@ -146,14 +153,23 @@ export async function findTranscriptHistory(
   const prose = sql`${scoped} AND position < ${end} AND ${field('role')} IN ('user', 'assistant')
     AND ${field('toolName')} IS NULL AND ${field('parentToolUseId')} IS NULL`
   if (request.kind === 'search') {
-    const rows = await db.all(sql`SELECT ${field('messageId')} AS "messageId", ${field('sourceSessionId')} AS "sourceSessionId",
-      ${field('role')} AS role, ${field('content')} AS content, ${field('timestamp')} AS timestamp
-      FROM ${sessionTranscripts} WHERE ${prose} ORDER BY position`)
-    const messages = z.array(z.object({
-      messageId: z.string().nullish(), sourceSessionId: z.string().nullish(),
-      role: z.string(), content: z.string(), timestamp: z.coerce.number(),
-    })).parse(rows).map(row => ({ ...row, messageId: row.messageId ?? undefined, sourceSessionId: row.sourceSessionId ?? undefined }))
-    return { kind: 'hits', hits: historyFindHits(sessionId, messages, request.text) }
+    const hits: HistoryFindHit[] = []
+    let after = sql``
+    while (hits.length < MAX_HISTORY_FIND_HITS) {
+      const rows = searchRows.parse(await db.all(sql`
+        SELECT position, organization_id AS "organizationId", ${field('messageId')} AS "messageId",
+          ${field('sourceSessionId')} AS "sourceSessionId", ${field('role')} AS role,
+          ${field('content')} AS content, ${field('timestamp')} AS timestamp
+        FROM ${sessionTranscripts} WHERE ${prose} ${after}
+        ORDER BY position, organization_id LIMIT ${PAGE_SCAN_ROWS}
+      `))
+      const messages = rows.map(row => ({ ...row, messageId: row.messageId ?? undefined, sourceSessionId: row.sourceSessionId ?? undefined }))
+      hits.push(...historyFindHits(sessionId, messages, request.text, MAX_HISTORY_FIND_HITS - hits.length))
+      if (rows.length < PAGE_SCAN_ROWS) break
+      const last = rows[rows.length - 1]!
+      after = sql`AND (position, organization_id) > (${last.position}, ${last.organizationId})`
+    }
+    return { kind: 'hits', hits }
   }
   let hit = cursor?.index
   if (request.kind === 'jump') {
@@ -187,7 +203,6 @@ export async function transcriptRowTimestamp(scope: RecordScope, sessionId: stri
   return row ? messageSchema.parse(JSON.parse(row.message)).timestamp : undefined
 }
 
-const PAGE_SCAN_ROWS = 500
 const INITIAL_SCAN_MIN_ROWS = 80
 const INITIAL_SCAN_ROWS_PER_TURN = 24
 

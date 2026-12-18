@@ -17,9 +17,17 @@ export interface User {
   avatarUrl?: string
 }
 
+export const forwardedMessageSchema = z.object({
+  sessionId: z.string().min(1),
+  messageId: z.string().min(1),
+  author: z.string().optional(),
+  assignment: z.string().optional(),
+})
+export type ForwardedMessage = z.infer<typeof forwardedMessageSchema>
+
 export type Attribution =
   | { kind: 'user'; user: User }
-  | { kind: 'agent'; sessionId: string; provider?: AgentId; title?: string; for?: User }
+  | { kind: 'agent'; sessionId: string; hostId?: string; provider?: AgentId; title?: string; forwarded?: ForwardedMessage; for?: User }
   | { kind: 'automation'; automationId: string; name?: string; for?: User }
   | { kind: 'service'; installationId: string; name: string; for?: User }
   | { kind: 'upstream'; provider: IssueProviderId }
@@ -43,8 +51,10 @@ export const attributionSchema: z.ZodType<Attribution> = z.discriminatedUnion('k
   z.object({
     kind: z.literal('agent'),
     sessionId: z.string(),
+    hostId: z.string().optional(),
     provider: agentIdSchema.optional(),
     title: z.string().optional(),
+    forwarded: forwardedMessageSchema.optional(),
     for: userSchema.optional(),
   }),
   z.object({ kind: z.literal('automation'), automationId: z.string(), name: z.string().optional(), for: userSchema.optional() }),

@@ -11,6 +11,7 @@ import { sameRepository, withoutFolder, withoutRepository, withRepositoryKeys, w
 import {
   EMPTY_PROJECT_SETUP,
   SHARED_PROJECT_CONFLICT_TEXT,
+  sharedDraftOf,
   type ProjectDetails,
   type ProjectRepository,
   type ProjectSetUpResult,
@@ -30,11 +31,9 @@ import { taskHostId } from '../tasks/task-sources.store.svelte'
 import { withTaskSources } from '../../components/tasks/sources/lib/task-source-setup'
 import { toasts } from '../../lib/toasts'
 import { boardsWithout, folderItems, pinChange, projectItems, setUpProblems, type BoardsQuestion, type ProjectItem } from './project-items'
-import {
-  sharedDraftOf,
-  visibilityOf,
-  type ShareChoice,
-} from './project-drafts'
+import { visibilityOf, type ShareChoice } from './project-drafts'
+import { foldersToChoose, publishRequestOf, type FolderChoice } from './folder-choices'
+import type { ProjectPublishFolderRequest } from '@solus/contracts/kept-folders'
 
 export interface ProjectPinSettings {
   readonly pinnedProjectIds: PersonalSettings['pinnedProjectIds']
@@ -44,6 +43,11 @@ export interface ProjectPinSettings {
 }
 
 export type ProjectSaveResult = { kind: 'saved' } | { kind: 'conflict'; text: string }
+
+export interface SharedResult {
+  projectId: string
+  problems: string[]
+}
 
 export interface NewProjectDraft {
   name: string
@@ -326,7 +330,7 @@ class ProjectsStore extends ProjectCopies {
     return { kind: 'saved' }
   }
 
-  async share(item: ProjectItem, choice: ShareChoice): Promise<string> {
+  async share(item: ProjectItem, choice: ShareChoice, folderChoices: ReadonlyMap<string, FolderChoice> = new Map()): Promise<SharedResult> {
     const saved = item.saved ?? (item.folder && !item.isShared ? await this.#projectOfFolder(item) : null)
     if (!saved || item.isShared) throw new Error('Only a project of only you can be shared.')
     const roots = this.keyedRoots(saved.roots)
@@ -337,7 +341,66 @@ class ProjectsStore extends ProjectCopies {
     const project = await api.sharedProjectCreate(organizationId, shared)
     this.#keep(project)
     await this.saveCopy(saved.id, { roots, details: { sharedProjectId: project.id } })
-    return project.id
+    const problems: string[] = []
+    for (const folder of foldersToChoose(item.folders)) {
+      const folderChoice = folderChoices.get(folder.key) ?? 'keep-in-solus'
+      try {
+        if (folderChoice === 'keep-in-solus') await this.#keepFolder(project.id, folder)
+        if (folderChoice === 'publish') await this.#publishFolder(project.id, folder, publishRequestOf(folder))
+      } catch (error) {
+        problems.push(`${folder.name}: ${error instanceof Error ? error.message : 'Solus could not change this folder.'}`)
+      }
+    }
+    return { projectId: project.id, problems }
+  }
+
+  async keepFolder(item: ProjectItem, folder: ProjectFolder): Promise<void> {
+    if (!item.sharedProject) throw new Error('Share the project first. Solus keeps the folders of shared projects.')
+    await this.#keepFolder(item.sharedProject.id, folder)
+  }
+
+  async publishFolder(item: ProjectItem, folder: ProjectFolder): Promise<void> {
+    if (item.sharedProject) return this.#publishFolder(item.sharedProject.id, folder, publishRequestOf(folder))
+    const { serverId, path } = this.#placeOf(folder)
+    const repository = await serverConnections.apiFor(serverId).projectPublishFolder(path, publishRequestOf(folder))
+    if (item.saved) await this.saveCopy(item.saved.id, { details: localDetailsWith(item.saved.details, { repositories: withRepository(item.repositories, repository) }) })
+    await this.loadHost(serverId)
+  }
+
+  async moveIntoSharedRoot(serverId: string, path: string): Promise<ProjectFolderScan> {
+    const moved = await serverConnections.apiFor(serverId).projectFolderMove(path)
+    return this.scanFolder({ serverId, path: moved })
+  }
+
+  #placeOf(folder: ProjectFolder): Place {
+    for (const root of folder.roots) {
+      const serverId = this.hostOf(root.hostId)?.serverId
+      if (serverId) return { serverId, path: root.path }
+    }
+    throw new Error('The computer with this folder is not connected.')
+  }
+
+  async #keepFolder(sharedProjectId: string, folder: ProjectFolder): Promise<void> {
+    const { organizationId } = this.#organizationApi()
+    const { serverId, path } = this.#placeOf(folder)
+    const kept = await serverConnections.apiFor(serverId).projectKeepFolder(organizationId, sharedProjectId, path)
+    this.#keep(kept.project)
+    await this.loadHost(serverId)
+  }
+
+  async #publishFolder(sharedProjectId: string, folder: ProjectFolder, request: ProjectPublishFolderRequest): Promise<void> {
+    const { serverId, path } = this.#placeOf(folder)
+    const repository = await serverConnections.apiFor(serverId).projectPublishFolder(path, request)
+    const { api, organizationId } = this.#organizationApi()
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const current = this.directory?.projects.find((project) => project.id === sharedProjectId)
+      if (!current) throw new Error('Solus cannot read this project now. Open the project list and try again.')
+      const others = folder.repositoryKey ? withoutRepository(current.repositories, folder.repositoryKey) : current.repositories
+      const answer = await api.sharedProjectUpdate(organizationId, sharedProjectId, current.version, draftWith(current, { repositories: withRepository(others, repository) }))
+      this.#keep(answer.kind === 'saved' ? answer.project : answer.current)
+      if (answer.kind === 'saved') return this.loadHost(serverId)
+    }
+    throw new Error(SHARED_PROJECT_CONFLICT_TEXT)
   }
 
   deleteWithUndo(settings: ProjectPinSettings, item: ProjectItem): void {

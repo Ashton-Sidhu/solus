@@ -1,4 +1,4 @@
-import type { ToolProgress, ToolResultAudio, ToolResultImage } from '@solus/contracts/types'
+import type { QuestionAnswer, ToolProgress, ToolResultAudio, ToolResultImage } from '@solus/contracts/types'
 import type { SecretOutcomeRecord } from '@solus/contracts/secret-request'
 import type { TranscriptModel } from './transcript-model'
 
@@ -15,6 +15,7 @@ export interface ToolItem {
   errorHead: string | null
   childCount: number
   subagent: string | null
+  providerTaskId?: string
   report: string | null
   completedAt?: number
   images?: readonly ToolResultImage[]
@@ -22,6 +23,8 @@ export interface ToolItem {
   progress?: ToolProgress
   audio?: readonly ToolResultAudio[]
   leftOut?: readonly string[]
+  questionAnswer?: QuestionAnswer
+  questionResult?: string
   secretOutcomes?: SecretOutcomeRecord[]
   children?: TranscriptModel
 }

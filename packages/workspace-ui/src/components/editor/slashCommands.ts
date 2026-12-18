@@ -192,6 +192,12 @@ interface SlashCommandStorage {
   onEscape: (() => boolean) | null
 }
 
+declare module '@tiptap/core' {
+  interface Storage {
+    slashCommand: SlashCommandStorage
+  }
+}
+
 export const SlashCommandExtension = Extension.create({
   name: 'slashCommand',
 

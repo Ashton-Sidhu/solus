@@ -18,7 +18,7 @@
   } from "../ui/list-page/filter-styles";
 
   interface Props {
-    inputEl: HTMLInputElement | HTMLTextAreaElement | null;
+    inputEl: HTMLInputElement | null;
     value: string;
     placeholder: string;
     willCreate: boolean;

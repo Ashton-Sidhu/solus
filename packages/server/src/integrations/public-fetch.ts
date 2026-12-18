@@ -44,6 +44,7 @@ export function publicFetch(bearer: string | null): FetchLike {
       answer.destroy()
       throw new Error(`${url.host} sent a redirect. The MCP server of a service cannot redirect.`)
     }
+    // SAFETY: an IncomingMessage has no encoding set, so each chunk of its web stream is a Uint8Array.
     return new Response(NO_BODY.has(status) ? null : Readable.toWeb(answer) as ReadableStream<Uint8Array>, { status, statusText: answer.statusMessage, headers: headersOf(answer) })
   }
 }

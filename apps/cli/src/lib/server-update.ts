@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { isServerUpdateActive, serverUpdateOperationSchema, type ServerUpdateOperation } from '@solus/contracts/server-update'
 import { renameRetrying } from './rename-retry'
 import { isProcessAlive, readLockFile } from './runtime'
-import { readReleaseManifest, type stageServerRelease } from './server-release'
+import { assertCompatibleRelease, readReleaseManifest, type stageServerRelease } from './server-release'
 import { beginUpdateData, discardUpdateData, restoreUpdateData, syncDirectory, syncFile, type UpdateDataCopy } from './update-data'
 import { activateVersion, currentVersionDir, currentVersionName, finalizeStagedVersion, pruneStaleDownloads, removeVersion, versionDir } from './version-store'
 
@@ -49,6 +49,7 @@ export class ServerUpdate {
       }
     }
     discardUpdateData(location.runtimeDir)
+    pruneStaleDownloads(location.runtimeDir)
     return update
   }
 
@@ -75,8 +76,8 @@ export class ServerUpdate {
     return this.#isTrial
   }
 
-  get hasStagedRelease(): boolean {
-    return this.#staged !== null
+  get canInstall(): boolean {
+    return this.#operation.phase === 'restarting' && this.#staged !== null
   }
 
   async download(stage: typeof stageServerRelease, installDir: string, onProgress: () => void): Promise<void> {
@@ -104,6 +105,9 @@ export class ServerUpdate {
 
   prepareRestart(): void {
     try {
+      const current = currentVersionDir(this.location.runtimeDir)
+      if (!current || !this.#staged) throw new Error('The server installation is missing.')
+      assertCompatibleRelease(current, this.#staged, this.#operation.version)
       this.#dataCopy = beginUpdateData(this.location.runtimeDir, this.location.dataDir)
     } catch (error) {
       this.abandon(error instanceof Error ? error.message : String(error))
@@ -113,6 +117,7 @@ export class ServerUpdate {
   }
 
   install(): string | null {
+    if (!this.canInstall) return null
     const staged = this.#staged
     const dataCopy = this.#dataCopy
     this.#staged = null
@@ -188,7 +193,6 @@ export class ServerUpdate {
       activateVersion(runtimeDir, this.fromVersion)
     }
     removeVersion(runtimeDir, this.#operation.version)
-    pruneStaleDownloads(runtimeDir)
     readReleaseManifest(currentVersionDir(runtimeDir)!)
   }
 }

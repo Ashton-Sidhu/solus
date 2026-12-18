@@ -1,13 +1,13 @@
 <script lang="ts">
+  import { SvelteMap } from "svelte/reactivity";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { SvelteSet } from "svelte/reactivity";
   import { comboHint } from "../../lib/keybindings/manifest";
   import {
     Plus as PlusIcon,
     Search as MagnifyingGlassIcon,
     X as XIcon,
   } from "@lucide/svelte";
-  import type { PinnedSession, SessionReference } from "@solus/contracts/types";
+  import type { PinnedSession } from "@solus/contracts/types";
   import {
     CHATS_GROUP_KEY,
     getSettingsContext,
@@ -47,6 +47,7 @@
   import SidebarBrand from "./SidebarBrand.svelte";
   import SidebarPlaces from "./SidebarPlaces.svelte";
   import SidebarSky from "./SidebarSky.svelte";
+  import AppImageUpdateNotice from "./AppImageUpdateNotice.svelte";
   import HostLoadNotices from "./HostLoadNotices.svelte";
   import { SKY_HEADER_DROP_REM } from "./lib/sidebar-sky";
   import SnoozeTaskMenu from "./SnoozeTaskMenu.svelte";
@@ -55,20 +56,13 @@
   import type { DraftRow as DraftRowModel } from "./lib/draft-list";
   import { prOpenTarget } from "./lib/pr-open-target";
   import type { SidebarSessionChild } from "../../contexts/workspace/session-sidebar.store.svelte";
-  import { nextTaskAfterLeaving } from "../../contexts/workspace/session-sidebar-selection";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { issuesOfTab, unlinkTabFromIssue } from "../../contexts/workspace/session-task-link";
   import type { Issue } from "@solus/contracts/task-types";
-  import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
   import { sharesStore } from "../../contexts/sharing/shares.store.svelte";
   import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
-  import { writeSessionDrag } from "../../lib/session-drag";
-  import { SidebarRowReorder } from "./lib/sidebar-row-reorder.svelte";
+  import { createSidebarSelection } from "./lib/sidebar-selection.svelte";
   import { moveSidebarRow } from "./lib/sidebar-row-move";
-  import {
-    referencesForRows,
-    type SessionReferenceSources,
-  } from "./lib/session-reference";
   import { shareToast } from "../../contexts/workspace/shared-sessions";
   import { noticeUnopenableSession } from "../../contexts/sharing/unopenable-session";
   import { memberByKey } from "../users/lib/organization-people";
@@ -164,18 +158,6 @@
       }
     | null
   >(null);
-  let renamingTabId = $state<string | null>(null);
-
-  function startRename(tabId: string | null | undefined): void {
-    const tabSession = tabId ? session.sessionFor(tabId) : null;
-    if (tabSession && !canDriveSession(session.serverIdFor(tabId!), tabSession.id)) return;
-    renamingTabId = tabId ?? null;
-  }
-
-  function cancelRename(): void {
-    renamingTabId = null;
-    requestInputFocus();
-  }
   let sharedSectionOpen = $state(true);
   let workingSectionOpen = $state(false);
   let cloudSectionChoice = $state<boolean | null>(null);
@@ -218,22 +200,29 @@
   let snoozeCustomTime = $state(false);
   let snoozeAnchor = $state<SnoozeAnchor | null>(null);
   let taskQuery = $state("");
+  const search = $derived({ needle: taskQuery.trim().toLocaleLowerCase(), overrides: new SvelteMap<string, boolean>() });
+  function matchesChild(task: SidebarSession) {
+    return !!search.needle && sidebarStore.nestedSessionsFor(task).some(child => child.label.toLocaleLowerCase().includes(search.needle));
+  }
+  function groupOpen(task: SidebarSession) {
+    return search.overrides.get(task.id) ?? (matchesChild(task) || sidebarStore.isNestedOpen(task));
+  }
   let sidebarNow = $state(Date.now());
   let taskSearchEl = $state<HTMLInputElement | null>(null);
   const searchedSessionRows = $derived(
-    filterSidebarSessions(sidebarStore.sessionRows, taskQuery),
+    filterSidebarSessions(sidebarStore.sessionRows, taskQuery, matchesChild),
   );
   const searchedSharedRows = $derived(
-    filterSidebarSessions(sidebarStore.sharedRows, taskQuery),
+    filterSidebarSessions(sidebarStore.sharedRows, taskQuery, matchesChild),
   );
   const searchedWorkingRows = $derived(
-    filterSidebarSessions(sidebarStore.workingRows, taskQuery),
+    filterSidebarSessions(sidebarStore.workingRows, taskQuery, matchesChild),
   );
   const searchedCloudRows = $derived(
-    filterSidebarSessions(sidebarStore.cloudRows, taskQuery),
+    filterSidebarSessions(sidebarStore.cloudRows, taskQuery, matchesChild),
   );
   const searchedPinnedEntries = $derived(
-    filterPinnedEntries(sidebarStore.pinnedEntries, taskQuery),
+    filterPinnedEntries(sidebarStore.pinnedEntries, taskQuery, matchesChild),
   );
   const openRows = $derived([
     ...searchedPinnedEntries.flatMap((entry) => (entry.row ? [entry.row] : [])),
@@ -244,7 +233,7 @@
   ]);
   const isSearching = $derived(taskQuery.trim().length > 0);
   const searchedSnoozedTasks = $derived(
-    filterSidebarSessions(sidebarStore.snoozedRows, taskQuery),
+    filterSidebarSessions(sidebarStore.snoozedRows, taskQuery, matchesChild),
   );
   const searchedCompletedTasks = $derived(
     filterSidebarSessions(
@@ -290,7 +279,8 @@
     isCompletedOpen: isCompletedShelfExpanded,
     shelfRevealRowId: sidebarStore.shelfRevealRowId,
   });
-  const rowReorder = new SidebarRowReorder();
+  const selection = createSidebarSelection(() => openRows, () => onSessionSelect?.());
+  const { selectedTaskIds, selectedTasks, rowReorder } = selection;
   const rowLayout = $derived(sidebarRowLayoutOf(theme.sidebarRowLayout));
   const hoverActions = $derived(sidebarRowActionsOf(theme.sidebarRowActions));
   const listShared: SidebarListShared = $derived({
@@ -302,22 +292,13 @@
     pinnedRow,
     onOpenDraft: openDraft,
     onDiscardDraft: discardDraft,
-    onDragDraft: runtime.isTouchDevice ? undefined : dragDraft,
+    onDragDraft: runtime.isTouchDevice ? undefined : selection.dragDraft,
     onToggleSection: toggleSection,
     onCloseRow: closeRowByKey,
     onNestedOpenChange: setNestedOpenByKey,
     rowReorder,
     onMoveRow: (move) => void moveSidebarRow(sidebarStore, move.section, move.rowKey, move.destination),
   });
-  const selectedTaskIds = new SvelteSet<string>();
-  let selectionAnchorId = $state<string | null>(null);
-  $effect(() => {
-    const visibleIds = new Set(openRows.map((task) => task.id));
-    for (const taskId of selectedTaskIds) {
-      if (!visibleIds.has(taskId)) selectedTaskIds.delete(taskId);
-    }
-  });
-
   useKeybinding(
     "global.focus-sidebar-task-search",
     () => taskSearchEl?.focus(),
@@ -416,13 +397,13 @@
       );
   }
 
-  function linkRowPr(row: SidebarSession): ((url: string) => Promise<void>) | undefined {
+  function linkRowPr(row: SidebarSession): (() => void) | undefined {
     const sessionId = sidebarStore.sessionIdOfRow(row);
     const serverId = row.serverId;
     const tabSession = row.tabIds[0] ? session.sessionFor(row.tabIds[0]) : null;
     if (!sessionId || !serverId || (tabSession && !tabSession.agentSessionId)) return undefined;
     if (!canDriveSession(serverId, sessionId)) return undefined;
-    return (url) => sessionPullRequestsStore.link(serverId, sessionId, url);
+    return () => (session.ui.linkPrompt = { kind: "session-pr", serverId, sessionId });
   }
 
   function rowIssues(row: SidebarSession): readonly Issue[] {
@@ -499,122 +480,19 @@
     });
   });
 
-  let tooltipQuietAt = $state<{ x: number; y: number } | null>(null);
-  $effect(() => {
-    const from = tooltipQuietAt;
-    if (!from) return;
-    const move = (event: PointerEvent) => {
-      if (Math.abs(event.clientX - from.x) + Math.abs(event.clientY - from.y) > 4) tooltipQuietAt = null;
-    };
-    window.addEventListener("pointermove", move, { passive: true });
-    return () => window.removeEventListener("pointermove", move);
-  });
-  const isRowTooltipQuiet = $derived(tooltipQuietAt !== null || session.router.at("settings"));
-
-  function activateTask(task: SidebarSession, event?: MouseEvent) {
-    sidebarStore.acknowledgeRow(task);
-    sidebarStore.prepareOpen(task);
-    if (event && event.detail > 0) tooltipQuietAt = { x: event.clientX, y: event.clientY };
-    requestInputFocus();
-    const finish = () => {
-      if (renamingTabId) return;
-      void sidebarStore.selectTask(task);
-      requestInputFocus();
-      onSessionSelect?.();
-    };
-    if (!task.tabIds.length || (event?.detail ?? 0) === 0) {
-      finish();
-      return;
-    }
-    requestAnimationFrame(() => {
-      requestAnimationFrame(finish);
-    });
-  }
-
-  function selectOrActivateTask(task: SidebarSession, event?: MouseEvent) {
-    if (event?.metaKey || event?.ctrlKey) {
-      if (!selectedTaskIds.delete(task.id)) selectedTaskIds.add(task.id);
-      selectionAnchorId = task.id;
-      return;
-    }
-    if (event?.shiftKey && selectionAnchorId) {
-      const rows = openRows;
-      const from = rows.findIndex((row) => row.id === selectionAnchorId);
-      const to = rows.findIndex((row) => row.id === task.id);
-      if (from >= 0 && to >= 0) {
-        selectedTaskIds.clear();
-        for (const row of rows.slice(
-          Math.min(from, to),
-          Math.max(from, to) + 1,
-        )) {
-          selectedTaskIds.add(row.id);
-        }
-        return;
-      }
-    }
-    selectedTaskIds.clear();
-    selectionAnchorId = null;
-    activateTask(task, event);
-    sidebarStore.setNestedOpen(task, true);
-  }
-
-  function selectedTasks(): SidebarSession[] {
-    return openRows.filter((task) => selectedTaskIds.has(task.id));
-  }
-
-  const referenceSources: SessionReferenceSources = {
-    sessionFor: (tabId) => session.sessionFor(tabId),
-    serverIdFor: (tabId) => session.serverIdFor(tabId),
-    listed: (sessionId) => sessionListStore.listed(sessionId),
-  };
-
-  function dragSessions(event: DragEvent, references: readonly SessionReference[]) {
-    event.stopPropagation();
-    if (!event.dataTransfer || references.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    writeSessionDrag(event.dataTransfer, references);
-  }
-
-  function dragRow(event: DragEvent, task: SidebarSession) {
-    const rows = selectedTaskIds.has(task.id) ? selectedTasks() : [task];
-    dragSessions(event, referencesForRows(referenceSources, rows));
-    const reorderData = event.defaultPrevented || rows.length !== 1 ? null : event.dataTransfer;
-    if (reorderData) reorderData.effectAllowed = "all";
-    rowReorder.begin(reorderData ? task.key : null, event.clientY);
-  }
-
-  function dragDraft(event: DragEvent, draft: DraftRowModel) {
-    const reference = sidebarStore.draftReferenceForRow(draft);
-    dragSessions(event, reference ? [reference] : []);
-  }
-
-  function dragChild(event: DragEvent, child: SidebarSessionChild) {
-    dragSessions(event, referencesForRows(referenceSources, [{ tabIds: child.tabId ? [child.tabId] : [], sessionId: child.sessionId }]));
-  }
-
   async function bulkComplete() {
     const rows = selectedTasks();
     const onScreenRow = session.showsConversation
       ? rows.find((task) => task.tabIds.includes(session.activeTabId))
       : undefined;
-    const next = onScreenRow
-      ? nextTaskAfterLeaving(openRows, onScreenRow.id, selectedTaskIds)
-      : null;
     const blocked = rows.find((task) => completionBlocked(task.attention));
     if (blocked) {
       toasts.error(`“${blocked.title}” cannot be completed right now.`);
       return;
     }
-    const completions = rows.map((row) => sidebarStore.completeTask(row));
+    const completions = rows.map((row) => sidebarStore.completeTask(row, selectedTaskIds));
     selectedTaskIds.clear();
-    if (
-      onScreenRow &&
-      (session.showsConversation || session.router.destination.name === "draft")
-    ) {
-      navigateAfterLifecycleMove(next);
-    }
+    if (onScreenRow) onSessionSelect?.();
     requestInputFocus();
     const results = await Promise.allSettled(completions);
     const failedIndex = results.findIndex((result) => result.status === "rejected");
@@ -631,22 +509,6 @@
     selectedTaskIds.clear();
     for (const row of rows) sidebarStore.removeRow(row);
     requestInputFocus();
-  }
-
-  function renameSidebarItem(
-    task: SidebarSession,
-    child: SidebarSessionChild | null,
-    next: string,
-  ) {
-    cancelRename();
-    const tabId = child ? child.tabId : task.tabIds[0];
-    if (tabId) void sidebarStore.renameSession(tabId, next);
-  }
-
-  function selectSession(child: SidebarSessionChild) {
-    void sidebarStore.selectChild(child);
-    requestInputFocus();
-    onSessionSelect?.();
   }
 
   function closeSession(tabId: string) {
@@ -671,6 +533,7 @@
     return (
       attention === "running" ||
       attention === "awaiting" ||
+      attention === "action" ||
       attention === "awaiting_plan" ||
       attention === "limited"
     );
@@ -683,13 +546,23 @@
   }
 
   function navigateAfterLifecycleMove(next: SidebarSession | null) {
-    if (next) void sidebarStore.selectTask(next);
+    if (next) void sidebarStore.openRow(next);
     else newSession();
     onSessionSelect?.();
   }
 
   function wakeRow(rowKey: string) {
     sidebarStore.snoozeRow(rowKey, null);
+    requestInputFocus();
+  }
+
+  function dismissReminder(row: SidebarSession) {
+    const current = sidebarStore.allRows.find((item) => item.key === row.key);
+    if (current?.woke && current.snoozedUntil === row.snoozedUntil && sidebarStore.canShelve(current)) {
+      sidebarStore.snoozeRow(current.key, null);
+    }
+    snoozeTargets = [];
+    snoozeAnchor = null;
     requestInputFocus();
   }
 
@@ -706,7 +579,13 @@
 
   function setNestedOpenByKey(rowKey: string, isOpen: boolean) {
     const task = openRows.find((item) => item.key === rowKey);
-    if (task) sidebarStore.setNestedOpen(task, isOpen);
+    if (task) setGroupOpen(task, isOpen);
+  }
+
+  function setGroupOpen(task: SidebarSession, isOpen: boolean) {
+    if (isOpen && !groupOpen(task)) sidebarStore.acknowledgeRow(task, "expand");
+    if (search.needle) search.overrides.set(task.id, isOpen);
+    else sidebarStore.setNestedOpen(task, isOpen);
   }
 
   function closeRowByKey(target: { rowKey?: string; tabId?: string }) {
@@ -739,6 +618,7 @@
     const snoozeRow = actions?.snoozeRow;
     return {
       ...actions,
+      onDismissReminder: snoozeRow?.woke ? () => dismissReminder(snoozeRow) : undefined,
       onStop:
         menuTabId && sidebarStore.childForTab(menuTabId).attention === "running"
           ? () => session.controls.interruptTabSession(menuTabId)
@@ -753,6 +633,7 @@
 
   function listedRowActions(row: SidebarSession) {
     return {
+      onDismissReminder: row.woke && sidebarStore.canShelve(row) ? () => dismissReminder(row) : undefined,
       onArchive: sidebarStore.canArchive(row) ? () => removeTask(row) : undefined,
       onPin: row.serverId && sidebarStore.canPinSession(row.sessionId)
         ? () => sidebarStore.toggleRowPin(row)
@@ -830,7 +711,7 @@
   {@const projectId = openTabId ? sidebarStore.rowForTab(openTabId)?.projectId : sessionListStore.listed(pin.sessionId)?.projectId}
   <PinnedSessionRow
     {isGuest}
-    isTooltipQuiet={isRowTooltipQuiet}
+    isTooltipQuiet={selection.isTooltipQuiet}
     {pin}
     {projectId}
     isAutomation={!!automationId}
@@ -866,24 +747,26 @@
     {prChoices}
     layout={rowLayout}
     actions={hoverActions}
-    onCommand={(id) => void runSidebarRowCommand(session, task, id)}
+    onCommand={(id) => void runSidebarRowCommand(session, sidebarStore, task, id)}
     onPath={sidebarStore.onScreenRowId === task.id}
     bulkSelected={selectedTaskIds.has(task.id)}
     sessions={sidebarStore.sessionsFor(task)}
     {isGuest}
     nestedSessions={sidebarStore.nestedSessionsFor(task)}
     {inFolder}
-    isNestedOpen={sidebarStore.isNestedOpen(task)}
-    onToggleNested={() => sidebarStore.toggleNestedSessions(task)}
+    isNestedOpen={groupOpen(task)}
+    childQuery={matchesChild(task) ? search.needle : ""}
+    motionMs={listShared.motionMs}
+    onToggleNested={() => setGroupOpen(task, !groupOpen(task))}
     onScreenTabId={session.onScreenTabId}
-    {renamingTabId}
-    onSelect={(event) => selectOrActivateTask(task, event)}
-    isTooltipQuiet={isRowTooltipQuiet}
+    renamingTabId={selection.renamingTabId}
+    onSelect={(event) => selection.selectRow(task, event)}
+    isTooltipQuiet={selection.isTooltipQuiet}
     onPressStart={() => sidebarStore.prepareOpen(task)}
     onRest={(isResting) => sidebarStore.restOn(task, isResting)}
-    onStartRename={(child) => startRename(child ? child.tabId : task.tabIds[0])}
-    onRename={(child, next) => renameSidebarItem(task, child, next)}
-    onRenameCancel={cancelRename}
+    onStartRename={(child) => selection.startRename(child ? child.tabId : task.tabIds[0])}
+    onRename={(child, next) => selection.renameRow(task, child, next)}
+    onRenameCancel={selection.cancelRename}
     onMore={(event) => openRowContextMenu(event, task)}
     canSnooze={sidebarStore.canShelve(task)}
     onSnooze={(anchor) =>
@@ -899,10 +782,10 @@
     issuesOf={() => rowIssues(task)}
     onUnlinkIssue={issueTabId ? (issue) => void unlinkRowIssue(issueTabId, issue) : undefined}
     onLinkIssue={issueTabId ? () => (session.ui.linkPrompt = { kind: "session-task", tabId: issueTabId }) : undefined}
-    onSelectSession={selectSession}
+    onSelectSession={selection.selectChild}
     onMoreSession={openChildContextMenu}
-    onDragRow={runtime.isTouchDevice ? undefined : (event) => dragRow(event, task)}
-    onDragSession={runtime.isTouchDevice ? undefined : dragChild}
+    onDragRow={runtime.isTouchDevice ? undefined : (event) => selection.dragRow(event, task)}
+    onDragSession={runtime.isTouchDevice ? undefined : selection.dragChild}
     onCloseSession={removeChild}
   />
 {/snippet}
@@ -1063,6 +946,7 @@
     {/if}
   </div>
   <HostLoadNotices />
+  <AppImageUpdateNotice />
 
   </div>
   </div>
@@ -1076,7 +960,7 @@
       y={sessionContextMenu.y}
       tabId={menuTabId}
       showSplit
-      onStartRename={startRename}
+      onStartRename={selection.startRename}
       rowActions={tabRowActions(menuTabId, { x: sessionContextMenu.x, y: sessionContextMenu.y })}
       onCloseTab={closeSession}
       closeTabLabel="Close Tab"
@@ -1110,15 +994,15 @@
 {/if}
 
 {#if snoozeTargets.length > 0 && snoozeAnchor}
+  {@const targetRow = snoozeTargets.length === 1 ? sidebarStore.allRows.find((row) => row.key === snoozeTargets[0].rowKey) : undefined}
   <SnoozeTaskMenu
     customTime={snoozeCustomTime}
     anchor={snoozeAnchor}
     taskTitle={snoozeTargets.length === 1
       ? snoozeTargets[0].title
       : `${snoozeTargets.length} selected sessions`}
-    limitResetsAt={snoozeTargets.length === 1
-      ? sidebarStore.allRows.find((row) => row.key === snoozeTargets[0].rowKey)?.limitResetsAt
-      : undefined}
+    limitResetsAt={targetRow?.limitResetsAt}
+    onDismissReminder={targetRow?.woke && sidebarStore.canShelve(targetRow) ? () => dismissReminder(targetRow) : undefined}
     onConfirm={(until, note) => void confirmSnooze(until, note)}
     onClose={() => {
       snoozeTargets = [];

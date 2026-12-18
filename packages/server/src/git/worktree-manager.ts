@@ -1,12 +1,12 @@
 import { randomBytes } from 'crypto'
-import { existsSync, realpathSync, statSync } from 'fs'
+import { existsSync, realpathSync } from 'fs'
 import { copyFile, mkdir, stat as fsStat } from 'fs/promises'
 import path from 'path'
 import { isTaskFolderPath } from '@solus/contracts/projects'
 import { isSolusWorktreePath, worktreeProjectRoot, type BranchRef, type GitCheckout, type GitDiscardResult, type GitSyncResult, type WorktreeEntry } from '@solus/contracts/types'
 import { createLogger } from '../logger'
 import { dispatchStep } from '../execution/observability/session-emitter'
-import { git, gitCommitExists, gitOutputPath, runAsync, runStreamed } from './exec'
+import { gitCommitExists, gitOutputPath, runAsync, runStreamed } from './exec'
 import { GitProcessError } from './git-process'
 import { progressPercent } from '../execution/sessions/dispatch-repository'
 import type { StatusCardStep, StatusCardStepStatus } from '@solus/contracts/types'
@@ -139,9 +139,9 @@ export interface CreateWorktreeOptions {
   worktreePath?: string
 }
 
-export function otherWorktreeHoldingBranch(projectPath: string, branch: string): WorktreeEntry | undefined {
+async function otherWorktreeHoldingBranch(projectPath: string, branch: string): Promise<WorktreeEntry | undefined> {
   const projectRealPath = realpathSync(projectPath)
-  return listProjectWorktrees(projectPath).find((worktree) => {
+  return (await listProjectWorktrees(projectPath)).find((worktree) => {
     if (worktree.branch !== branch) return false
     try {
       return realpathSync(worktree.path) !== projectRealPath
@@ -156,7 +156,7 @@ export async function createRestoredSessionWorktree(
 ): Promise<GitCheckout> {
   const mainBranch = await getWorkingBranch(projectPath)
   if (mainBranch === branch) branch = `solus/session-${sessionId}`
-  const holder = otherWorktreeHoldingBranch(projectPath, branch)
+  const holder = await otherWorktreeHoldingBranch(projectPath, branch)
   if (holder && (!occupiedPath || realpathSync(holder.path) !== realpathSync(occupiedPath))) throw new Error(`Branch ${branch} is in another worktree: ${holder.path}`)
   if (holder) {
     const parkedBranch = `solus/saved-${randomBytes(8).toString('hex')}`
@@ -198,7 +198,7 @@ export async function ensureBranchWorktree(
   branch: string,
 ): Promise<GitCheckout> {
   await runAsync('git', ['check-ref-format', '--branch', branch], projectPath)
-  const existing = otherWorktreeHoldingBranch(projectPath, branch)
+  const existing = await otherWorktreeHoldingBranch(projectPath, branch)
   if (existing) {
     return {
       repoRoot: projectPath,
@@ -464,11 +464,11 @@ export async function createWorktree(
     return { branch, targetBranch, worktreePath, repoRoot: projectPath }
   } catch (error) {
     try {
-      const owned = listProjectWorktrees(projectPath).find((entry) =>
+      const owned = (await listProjectWorktrees(projectPath)).find((entry) =>
         entry.branch === branch && existsSync(worktreePath) && realpathSync(entry.path) === realpathSync(worktreePath),
       )
       if (owned) await runAsync('git', ['worktree', 'remove', '--force', worktreePath], projectPath)
-      if (!named?.exists && !listProjectWorktrees(projectPath).some((entry) => entry.branch === branch)) {
+      if (!named?.exists && !(await listProjectWorktrees(projectPath)).some((entry) => entry.branch === branch)) {
         await runAsync('git', ['update-ref', '-d', `refs/heads/${branch}`, branchCommit], projectPath)
       }
     } catch (cleanupError) {
@@ -743,9 +743,9 @@ export async function checkOutMissingWorktree(repoRoot: string, branch: string, 
   log.info('worktree_recreated', { worktreePath, branch, baseRef })
 }
 
-export function listBranches(projectPath: string, options: { remoteOnly?: boolean } = {}): string[] {
+export async function listBranches(projectPath: string, options: { remoteOnly?: boolean } = {}): Promise<string[]> {
   try {
-    const output = git(['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'], projectPath)
+    const output = await runAsync('git', ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'], projectPath)
     const branches = new Set<string>()
     for (const ref of output.split('\n').filter(Boolean)) {
       if (ref.startsWith('refs/heads/')) {
@@ -827,7 +827,7 @@ export async function fetchAndCheckoutPr(
   const { branch, headSha } = await fetchPrHead(projectPath, prNumber, source)
   const worktreePath = worktreePathFor(projectPath, `pr-${prNumber}`)
 
-  const worktrees = listProjectWorktrees(projectPath)
+  const worktrees = await listProjectWorktrees(projectPath)
   const existing = worktrees.find((worktree) => worktree.branch === branch)
     ?? worktrees.find((worktree) => worktree.path === worktreePath)
   const existingWorktreePath = existing?.path ?? (existsSync(worktreePath) ? worktreePath : null)
@@ -948,22 +948,7 @@ export function parseWorktreeList(projectPath: string, output: string): ListedWo
   return entries
 }
 
-export function listProjectWorktrees(projectPath: string): WorktreeEntry[] {
-  try {
-    return parseWorktreeList(projectPath, git(['worktree', 'list', '--porcelain'], projectPath))
-      .filter((e): e is ListedWorktree & { branch: string } => !e.isBare && !!e.branch && existsSync(e.path))
-      .map(e => {
-        let lastModified: number | undefined
-        try { lastModified = statSync(e.path).mtimeMs } catch {  }
-        return { path: e.path, branch: e.branch, lastModified }
-      })
-      .sort((a, b) => (b.lastModified ?? 0) - (a.lastModified ?? 0))
-  } catch {
-    return []
-  }
-}
-
-export async function listProjectWorktreesAsync(projectPath: string): Promise<WorktreeEntry[]> {
+export async function listProjectWorktrees(projectPath: string): Promise<WorktreeEntry[]> {
   try {
     const output = await runAsync('git', ['worktree', 'list', '--porcelain'], projectPath)
     const candidates = parseWorktreeList(projectPath, output)

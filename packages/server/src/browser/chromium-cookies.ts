@@ -43,7 +43,7 @@ function linuxChromeRoot(): string {
   return join(configHome ?? join(homedir(), '.config'), 'google-chrome')
 }
 
-function profileRoots(): string[] {
+export function chromeRoots(): string[] {
   const roots = homeCandidates({
     darwin: [join('Library', 'Application Support', 'Google', 'Chrome')],
     win32: [join('Google', 'Chrome', 'User Data')],
@@ -59,7 +59,7 @@ const infoCacheSchema = z.object({
   }).optional(),
 })
 
-function profileNames(root: string): Map<string, string> {
+export function chromeProfileNames(root: string): Map<string, string> {
   const names = new Map<string, string>()
   try {
     const parsed = infoCacheSchema.safeParse(JSON.parse(readFileSync(join(root, 'Local State'), 'utf8')))
@@ -80,9 +80,9 @@ function platformBlock(): string | null {
 export function chromiumProfiles(): CookieSourceDirectory[] {
   const found: CookieSourceDirectory[] = []
   const blocked = platformBlock()
-  for (const root of profileRoots()) {
+  for (const root of chromeRoots()) {
     if (!existsSync(root)) continue
-    const names = profileNames(root)
+    const names = chromeProfileNames(root)
     let entries: string[]
     try {
       entries = readdirSync(root)
@@ -105,7 +105,7 @@ export function chromiumProfiles(): CookieSourceDirectory[] {
       }
       if (blocked) directory.unavailable = blocked
       else if (process.platform === 'darwin') {
-        directory.unlockPrompt = 'macOS will ask for your keychain password once.'
+        directory.unlockPrompt = 'Keychain password required'
       }
       try {
         directory.lastUsedAt = statSync(path).mtimeMs

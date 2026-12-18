@@ -9,7 +9,7 @@ import { solusAgentToolName } from '@solus/contracts/agent-tools'
 import { pullRequestBatchOf } from '@solus/contracts/session-pull-requests'
 import type { GroupedItem } from './turns'
 import { parseSubagentInput } from '@solus/contracts/subagent-input'
-import { agentsAwaitingReply, waitingOnLabel } from '../agent-conversation/lib/agent-conversation'
+import { agentsAwaitingReply, awaitedAgents, waitingOnLabel } from '../agent-conversation/lib/agent-conversation'
 import { intentAsPurpose, intentInProgress } from './activity-phrase'
 import { hostPathBaseName } from '@solus/contracts/host-path'
 import { agentActivityKind, type AgentActivityKind } from '@solus/contracts/agent-activity'
@@ -242,6 +242,17 @@ function subagentWait(message: Message): string {
   return purpose ? `Waiting on a subagent ${purpose}` : `Waiting on the subagent “${description}”`
 }
 
+export function backgroundRows(items: GroupedItem[], tasks: readonly BackgroundTask[] | undefined, showOrdinary: boolean) {
+  const actions = tasks?.filter(task => task.needsUserAction) ?? []
+  const ordinary = actions.length ? tasks?.filter(task => !task.needsUserAction) : tasks
+  const showWait = showOrdinary && (!actions.length || ordinary?.length || agentsAwaitingReply(items))
+  return {
+    actions,
+    wait: showWait ? settledBackgroundWait(items, ordinary) : null,
+    entries: showWait && (!actions.length || ordinary?.length) ? backgroundWorkEntries(items, ordinary) : [],
+  }
+}
+
 export function settledBackgroundWait(items: GroupedItem[], tasks?: readonly BackgroundTask[]): BackgroundWait {
   const wait = (tasks?.length && !agentsAwaitingReply(items) && backgroundTasksWait(tasks)) || describeBackgroundWait(items)
   return {
@@ -275,6 +286,9 @@ export interface BackgroundWorkEntry {
   kindName: string
   text: string
   isCommand: boolean
+  subagentCall?: Pick<Message, 'id' | 'toolId'>
+  cardKey?: string
+  needsYou?: boolean
 }
 
 const TASK_KIND_NAMES = {
@@ -301,17 +315,35 @@ function entryOf(key: string, kind: BackgroundTaskKind, text: string | undefined
 }
 
 export function backgroundWorkEntries(items: GroupedItem[], tasks?: readonly BackgroundTask[]): BackgroundWorkEntry[] {
-  if (tasks?.length) {
-    return tasks.map((task) =>
-      entryOf(task.taskId, task.kind, task.description, task.kind === 'command' && looksLikeShellCommand(task.description ?? '')),
-    )
+  const agents = awaitedAgents(items).map((agent): BackgroundWorkEntry => ({
+    ...entryOf(`agent:${agent.sessionId}`, 'subagent', agent.title, false),
+    kindName: 'Agent',
+    cardKey: agent.cardKey,
+    ...(agent.needsYou && { needsYou: true }),
+  }))
+  return [...agents, ...(tasks?.length ? taskEntries(items, tasks) : transcriptEntries(items))]
+}
+
+function taskEntries(items: GroupedItem[], tasks: readonly BackgroundTask[]): BackgroundWorkEntry[] {
+  const subagentCalls = new Map<string, Message>()
+  for (const item of items) {
+    if (item.kind !== 'subagent-group') continue
+    for (const message of item.messages) if (message.backgroundTaskId) subagentCalls.set(message.backgroundTaskId, message)
   }
+  return tasks.map((task) => {
+    const entry = entryOf(task.taskId, task.kind, task.description, task.kind === 'command' && looksLikeShellCommand(task.description ?? ''))
+    const call = task.kind === 'subagent' ? subagentCalls.get(task.taskId) : undefined
+    return call ? { ...entry, subagentCall: call } : entry
+  })
+}
+
+function transcriptEntries(items: GroupedItem[]): BackgroundWorkEntry[] {
   const entries: BackgroundWorkEntry[] = []
   for (const item of items) {
     if (item.kind === 'subagent-group') {
       for (const message of item.messages) {
         if (message.toolStatus !== 'running') continue
-        entries.push(entryOf(message.id, 'subagent', parseSubagentInput(message.toolInput).description, false))
+        entries.push({ ...entryOf(message.id, 'subagent', parseSubagentInput(message.toolInput).description, false), subagentCall: message })
       }
       continue
     }

@@ -1,7 +1,7 @@
 
 export interface ClientWebSocket {
   readonly readyState: number
-  send(data: string): void
+  send(data: string | Uint8Array): void
   close(code?: number, reason?: string): void
   addEventListener(type: 'open', listener: () => void): void
   addEventListener(type: 'message', listener: (event: { data: ArrayBuffer | string }) => void): void

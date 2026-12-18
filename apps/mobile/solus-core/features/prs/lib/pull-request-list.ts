@@ -1,6 +1,6 @@
 import type { PrSort } from '@solus/contracts/pr-views'
 import { comparePrs } from '@solus/client-core/pr-sort'
-import { hostSearchQuery, withMenuQualifiers } from '@solus/client-core/pr-host-query'
+import { hostSearchQuery, prSearchUrl, withMenuQualifiers } from '@solus/client-core/pr-host-query'
 import type { PrChecksState } from '@solus/contracts/checks-types'
 import type { PullRequest } from '@solus/contracts/providers'
 import type { HostPullRequests } from '../pull-request-directory'
@@ -74,7 +74,8 @@ const normalize = (value: string) => value.toLowerCase()
 
 export function pullRequestHostQuery(text: string, filters: PullRequestListFilters): string {
   const { labels, excludedLabels, author, draft } = filters
-  return hostSearchQuery(withMenuQualifiers({ text, qualifiers: {} }, { labels, excludedLabels, author, draft }))
+  const query = { text: prSearchUrl(text) ? '' : text, qualifiers: {} }
+  return hostSearchQuery(withMenuQualifiers(query, { labels, excludedLabels, author, draft }))
 }
 
 export function filterPullRequestRows(

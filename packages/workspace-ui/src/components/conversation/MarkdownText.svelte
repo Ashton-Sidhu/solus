@@ -26,7 +26,7 @@
     if (!session) return;
     requestFilePreview({
       ...fileMentionTarget(mention),
-      tabId: session.focusedChatTabId ?? session.activeTabId,
+      tabId: host?.tabId?.() ?? session.focusedChatTabId ?? session.activeTabId,
     });
   }
 </script>

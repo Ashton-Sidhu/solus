@@ -23,7 +23,7 @@ const ROW_ACTIONS = {
   ready: { label: 'Ready', menuLabel: 'Mark ready for review', key: 'R' },
 } satisfies Record<PrRowActionKind, Omit<PrRowAction, 'kind'>>
 
-type RowFacts = Pick<PullRequestFacts, 'state' | 'draft' | 'viewerPermissions' | 'capabilities' | 'stack'>
+type RowFacts = Pick<PullRequestFacts, 'state' | 'draft' | 'viewerPermissions' | 'capabilities' | 'stack' | 'mergeQueue'>
 
 const STACKED_MERGE_REASON = 'Open this pull request to merge its stack'
 
@@ -34,7 +34,7 @@ export function prRowActions(pr: RowFacts): PrRowAction[] {
         : []
   return kinds
     .filter((kind) => pr.viewerPermissions.actions.includes(kind))
-    .filter((kind) => kind !== 'merge' || pr.capabilities.mergeMethods.length > 0)
+    .filter((kind) => kind !== 'merge' || (!pr.mergeQueue?.required && !pr.mergeQueue?.entry && pr.capabilities.mergeMethods.length > 0))
     .map((kind) => {
       const action: PrRowAction = { kind, ...ROW_ACTIONS[kind] }
       if (kind === 'merge' && pr.stack) action.disabledReason = STACKED_MERGE_REASON

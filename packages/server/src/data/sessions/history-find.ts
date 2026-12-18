@@ -5,7 +5,7 @@ import { searchTargetMatches } from '@solus/contracts/session-search'
 
 export const HISTORY_FIND_WINDOW_ROWS = 150
 const WINDOW_BYTES = 512 * 1024
-const MAX_HITS = 2000
+export const MAX_HISTORY_FIND_HITS = 2000
 const MAX_OCCURRENCES_PER_HIT = 1000
 
 const cursorSchema = z.object({
@@ -58,7 +58,7 @@ export function validateHistoryFindCursor(cursor: HistoryFindCursor | null, anch
   }
 }
 
-export function historyFindHits(sessionId: string, rows: Iterable<SessionLoadMessage>, text: string): HistoryFindHit[] {
+export function historyFindHits(sessionId: string, rows: Iterable<SessionLoadMessage>, text: string, limit = MAX_HISTORY_FIND_HITS): HistoryFindHit[] {
   const needle = foldHistoryFindText(text)
   const hits: HistoryFindHit[] = []
   for (const row of rows) {
@@ -74,7 +74,7 @@ export function historyFindHits(sessionId: string, rows: Iterable<SessionLoadMes
       },
       occurrences,
     })
-    if (hits.length >= MAX_HITS) break
+    if (hits.length >= limit) break
   }
   return hits
 }

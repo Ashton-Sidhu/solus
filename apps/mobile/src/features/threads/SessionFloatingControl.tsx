@@ -23,7 +23,8 @@ import {
 } from "./floating-working-status";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
-import { useSessionAgentsSegment } from "./ThreadAgentsSheet";
+import { useHasSessionAgents } from "./ThreadAgentsSheet";
+import { useSessionResult } from "./use-session-result";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useChildSessionRequests, type ChildSessionRequest } from "./session-requests";
 import { useHostConnectionView, useSessionSettled } from "./session-screen-answers";
@@ -55,6 +56,7 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
   readonly requestShown: boolean;
   readonly colorScheme: "light" | "dark";
   readonly lift: SharedValue<number>;
+  readonly canReadResult: boolean;
   readonly showScrollToEnd: boolean;
   readonly onScrollToEnd: () => void;
   readonly browserTabCount: number;
@@ -73,13 +75,16 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
   const goal = useConversationMeta(store, selectGoal);
   const queuedCount = useConversationMeta(store, selectQueueLength);
   const childRequests = useChildSessionRequests(hostId, sessionId);
-  const agents = useSessionAgentsSegment(props.isDraft ? null : store);
+  const hasAgents = useHasSessionAgents(props.isDraft ? null : store);
   const deviceCount = useListened(solus.devices.changes, () =>
     threadDevicePreviews(solus.devices.stateOf(hostId), sessionId).length,
   );
   const [pending, setPending] = useState(false);
   const canOperate = store.controller.mayDrive;
   const ready = props.contentPresentationKind === "ready";
+  const canRead = ready && !props.isDraft && !props.requestShown && connection.phase === "connected" && props.canReadResult;
+  const atEnd = props.showScrollToEnd ? false : canRead || null;
+  const result = useSessionResult(hostId, sessionId, atEnd);
 
   const run = async (title: string, action: () => Promise<unknown>) => {
     if (pending || !canOperate) return;
@@ -126,6 +131,18 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
         },
       };
     }
+    if (canRead && result?.unread === "failed" && result.turnId) {
+      const turnId = result.turnId;
+      return {
+        kind: "result",
+        label: gt("Dismiss error"),
+        onPress: () => {
+          void solus.threadList.reportReadAction(hostId, sessionId, { kind: "dismiss", turnId }).catch(() =>
+            Dialog.alert(gt("Could not dismiss error"), gt("Try again.")),
+          );
+        },
+      };
+    }
     const objective = goal?.objective.trim();
     if (goal && objective && ready) {
       const title = goalFloatingTitle(goal, messages);
@@ -150,7 +167,7 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
   })();
 
   const shown =
-    status !== null || queuedCount > 0 || agents !== null || deviceCount > 0 || props.browserTabCount > 0;
+    status !== null || queuedCount > 0 || hasAgents || deviceCount > 0 || props.browserTabCount > 0;
   const { onShownChange } = props;
   useLayoutEffect(() => onShownChange(shown), [shown, onShownChange]);
 
@@ -177,7 +194,7 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
       }
       showScrollToEnd={props.showScrollToEnd}
       onScrollToEnd={props.onScrollToEnd}
-      agents={agents}
+      hasAgents={hasAgents}
       onOpenAgents={() => {
         Keyboard.dismiss();
         navigation.navigate("ThreadAgents", { environmentId: hostId, threadId: sessionId });

@@ -14,7 +14,6 @@ import {
   BROWSER_FRAME_QUALITY,
   largestFrameCaps,
   BROWSER_DEFAULT_PROFILE_ID,
-  BROWSER_RING_LIMIT,
   BROWSER_DOWNLOADS_KEPT,
   isBrowserProfileId,
   isBrowserZoomLevel,
@@ -23,6 +22,7 @@ import {
   browserWatchNotice,
   resolveViewport,
   viewportFor,
+  type BrowserActionEvent,
   type BrowserAgentUse,
   type BrowserAnnotateOp,
   type BrowserAnnotationState,
@@ -51,20 +51,13 @@ import { writeAssetFile } from '../data/assets/assets'
 import { attachmentsRoot, uploadFolderName } from '../data/assets/attachment-store'
 import { annotationOpExpression, annotationSyncExpression } from './annotation-script'
 import { recordingOverlayExpression } from './recording-overlay-script'
+import { runBrowserAction, type BrowserAction } from './browser-locator-actions'
 import {
-  clearFieldExpression,
-  elementRectExpression,
-  elementSnapshotExpression,
-  fileInputExpression,
   guardedExpression,
-  htmlDragExpression,
-  isHtmlDragSourceExpression,
-  selectOptionsExpression,
   settleExpression,
-  snapshotChangesExpression,
-  visiblePointExpression,
-  webVitalsExpression,
 } from './page-script'
+import { readSnapshot } from './read-snapshot'
+import type { SnapshotDestination } from './snapshot-budget'
 import { emitBrowserCapture, emitBrowserLoad, type BrowserCaptureSpanInput } from './browser-emitter'
 import {
   browserHeadlessHost,
@@ -82,24 +75,25 @@ import {
   type BrowserSurfaceDriver,
   browserUrlForLog,
 } from './surface-driver'
+import { assertCurrentAction, availableControl, runAgentAction } from './page-control'
+import { invalidateRefs } from './snapshot-refs'
 import type { BrowserFrameChannel } from './browser-frame-channel'
 import { answerSelectMenuExpression, probeSelectMenuExpression, selectMenuProbeSchema } from './select-menu'
 
 const log = createLogger('browser', 'browser-registry.ts')
 
 const LIVENESS_INTERVAL_MS = 3000
-const DEFAULT_MAX_ELEMENTS = 120
 
 const NO_SURFACE: BrowserProblem = {
   kind: 'no-surface',
   message: 'Waiting for a browser pane to render this page.',
 }
 
-const WAIT_POLL_MS = 200
+const FIRST_POLL_MS = 16
+const MAX_POLL_MS = 200
 const DEFAULT_WAIT_TIMEOUT_MS = 5000
 
-const ACTION_WAIT_MS = 2000
-
+const ACTION_TIMELINE_LIMIT = 50
 const SETTLE_QUIET_MS = 500
 const SETTLE_TIMEOUT_MS = 3000
 
@@ -110,10 +104,19 @@ export const BROWSER_PAGES_PER_HOST = 32
 
 interface PageRecord {
   page: BrowserPage
+  actionTimeline: BrowserActionEvent[]
   driver: BrowserSurfaceDriver | null
   selectMenu?: { id: string; clientId: string }
   streamDeferredForAuth?: boolean
+  controllerId?: string
+  revokeRefs?: boolean
   driverQueue: Promise<void>
+  onActionDialog?: () => void
+  pendingScroll?: {
+    clientId: string
+    op: Extract<BrowserInteractOp, { kind: 'scrollAt' }>
+    result: Promise<BrowserInteractResult>
+  }
   closing: boolean
   livenessTimer: NodeJS.Timeout | null
   loadStartedAt: number | null
@@ -127,6 +130,8 @@ export interface BrowserRecordingSink {
 }
 
 export interface BrowserEventSink {
+  visit?(page: BrowserPage, collection: 'history' | 'closed'): void
+  libraryChanged?(ownerKey: string): void
   pageChanged(page: BrowserPage): void
   pageClosed(browserPageId: string): void
   audienceChanged(pages: readonly BrowserPage[], hideFrom: (browserPageId: string, clientId: string) => Promise<void>): Promise<void>
@@ -153,8 +158,8 @@ export class BrowserRegistry {
     return [...this.records.values()].map((record) => this.projectPage(record.page))
   }
 
-  async listFor(principal: Principal): Promise<BrowserPage[]> {
-    return (await visibleBrowserPages(principal, this.list())).map((page) => pageForViewer(principal, page))
+  async listFor(principal: Principal, clientId?: string): Promise<BrowserPage[]> {
+    return (await visibleBrowserPages(principal, this.list())).map((page) => pageForViewer(principal, page, this.controls(page.browserPageId, clientId)))
   }
 
   get(browserPageId: string): BrowserPage | null {
@@ -197,7 +202,8 @@ export class BrowserRegistry {
       automaticLabel: request.label == null,
       createdAt: Date.now(),
     }
-    if (requestingSessionId) page.openedBySessionId = requestingSessionId
+    this.applyPrivacy(page, request, link?.source, requestingSessionId)
+    if (!page.temporaryId) page.control = availableControl(page)
     if (link) {
       page.viewport = { ...link.source.viewport }
       if (link.source.zoomFactor) page.zoomFactor = link.source.zoomFactor
@@ -206,6 +212,7 @@ export class BrowserRegistry {
     if (!browserHeadlessHost()) page.problem = { ...NO_SURFACE }
     this.records.set(page.browserPageId, {
       page,
+      actionTimeline: [],
       driver: null,
       driverQueue: Promise.resolve(),
       closing: false,
@@ -225,6 +232,12 @@ export class BrowserRegistry {
       profileId: page.profileId,
     })
     return page
+  }
+
+  private applyPrivacy(page: BrowserPage, request: BrowserOpenRequest, source?: BrowserPage, requestingSessionId?: string): void {
+    if (source?.temporaryId) page.temporaryId = source.temporaryId
+    else if (request.temporary) page.temporaryId = randomUUID()
+    if (requestingSessionId && !page.temporaryId) page.openedBySessionId = requestingSessionId
   }
 
   private assertPageRoom(sessionId: string | undefined): void {
@@ -247,6 +260,7 @@ export class BrowserRegistry {
       return { closed: false, reason: 'agent-use', agentUse: { ...use } }
     }
     record.closing = true
+    this.events.visit?.(record.page, 'closed')
     this.stopLiveness(record)
     this.stopAgentUseExpiry(browserPageId)
     this.recorders.get(browserPageId)?.pageClosing()
@@ -262,6 +276,12 @@ export class BrowserRegistry {
     if (this.records.get(browserPageId) !== record) return { closed: true }
     this.records.delete(browserPageId)
     this.events.pageClosed(browserPageId)
+    if (record.page.temporaryId) {
+      const partition = this.partitionOf(record.page)
+      if (!this.pagesOnPartition(partition).length) {
+        await browserProfileHost()?.discardTemporary?.(partition).catch(() => log.warn('browser_temporary_cleanup_failed'))
+      }
+    }
     log.info('browser_page_closed', { browserPageId, forced: options.force === true })
     for (const popup of this.records.values()) {
       if (popup.page.openerPageId === browserPageId) void this.close(popup.page.browserPageId, { force: true })
@@ -269,9 +289,90 @@ export class BrowserRegistry {
     return { closed: true }
   }
 
+  beginAgentAction(browserPageId: string, action: string, signal: AbortSignal) {
+    const { actionTimeline } = this.require(browserPageId)
+    const event: BrowserActionEvent = { action, status: 'running', startedAt: Date.now() }
+    actionTimeline.push(event)
+    if (actionTimeline.length > ACTION_TIMELINE_LIMIT) actionTimeline.shift()
+
+    const interrupt = () => finish('interrupted')
+    function finish(status: Exclude<BrowserActionEvent['status'], 'running'>) {
+      if (event.status !== 'running') return
+      signal.removeEventListener('abort', interrupt)
+      event.status = status
+      event.completedAt = Date.now()
+      if (status === 'failed') event.error = 'Browser action failed.'
+    }
+    if (signal.aborted) interrupt()
+    else signal.addEventListener('abort', interrupt, { once: true })
+    return finish
+  }
+
+  controls(browserPageId: string, clientId?: string): boolean {
+    return !!clientId && this.records.get(browserPageId)?.controllerId === clientId
+  }
+
+  assertViewerControl(browserPageId: string, clientId: string, closing = false): void {
+    const record = this.require(browserPageId)
+    if (record.page.control?.controller === 'changing') throw new Error('Browser control is changing.')
+    if (record.controllerId && record.controllerId !== clientId) throw new Error('Another viewer controls this page.')
+    if (!closing && record.page.control?.controller === 'agent') throw new Error('Take control of this page first.')
+  }
+
+  agentAction<T>(browserPageId: string, sessionId: string | undefined, run: () => T): T {
+    return runAgentAction(this.require(browserPageId).page, sessionId, run)
+  }
+
+  async setControl(browserPageId: string, clientId: string, action: 'take' | 'release', generation: number): Promise<void> {
+    const record = this.require(browserPageId)
+    const { control } = record.page
+    if (!control || control.generation !== generation || control.controller === 'changing') {
+      throw new Error('Browser control changed. Check the page and try again.')
+    }
+    if (action === 'take') {
+      if (record.controllerId) throw new Error('Another viewer controls this page.')
+      await this.changeControl(record, clientId)
+    } else {
+      if (record.controllerId !== clientId) throw new Error('Only the controlling viewer can release this page.')
+      await this.changeControl(record, undefined)
+    }
+  }
+
+  private async changeControl(record: PageRecord, clientId: string | undefined): Promise<void> {
+    const { page } = record
+    if (!page.control) throw new Error('This is a private tab.')
+    const pending = { generation: page.control.generation + 1, controller: 'changing' } as const
+    record.controllerId = clientId
+    record.driver?.dialogs().cancelPending?.()
+    page.control = pending
+    this.publish(record)
+    await this.queueDriver(record, async () => {
+      this.invalidateSelectMenu(record)
+      if (page.annotationTool) {
+        page.annotationTool = null
+        await record.driver?.evaluate(annotationSyncExpression(null)).catch(() => {})
+      }
+      record.revokeRefs = !!record.driver
+      if (!page.devToolsOpen) await this.revokeRefs(record).catch(() => {
+        log.warn('browser_ref_revocation_deferred', { browserPageId: page.browserPageId })
+      })
+      if (record.closing || page.control !== pending) return
+      page.control = clientId
+        ? { generation: pending.generation + 1, controller: 'another-viewer' }
+        : availableControl(page)
+      this.publish(record)
+    })
+  }
+
+  private async revokeRefs(record: PageRecord): Promise<void> {
+    if (record.driver && record.revokeRefs) invalidateRefs(await record.driver.automationPage())
+    record.revokeRefs = false
+  }
+
   beginAgentUse(browserPageId: string, verb: string, sessionId?: string): () => void {
     const record = this.records.get(browserPageId)
     if (!record || record.closing) return () => {}
+    if (record.page.openedBySessionId && record.page.openedBySessionId !== sessionId) return () => {}
     const use = this.touchAgentUse(record, verb, sessionId)
     use.running += 1
     this.stopAgentUseExpiry(browserPageId)
@@ -400,13 +501,13 @@ export class BrowserRegistry {
     if (!record) return
     const { page } = record
     if (report.url === BROWSER_BLANK_URL) return
-    if (report.url && report.url !== page.url) this.invalidateSelectMenu(record)
-    if (page.recording && report.loadState === 'ready' && page.loadState !== 'ready') {
-      this.showRecordingOverlay(record, true)
-    }
+    const changed = !!report.url && report.url !== page.url
+    if (changed) this.invalidateSelectMenu(record)
+    const ready = report.loadState === 'ready' && page.loadState !== 'ready'
+    if (page.recording && ready) this.showRecordingOverlay(record, true)
     page.url = report.url || page.url
     page.title = report.title
-    if (report.loadState === 'ready' && page.loadState !== 'ready' && record.loadStartedAt) {
+    if (ready && record.loadStartedAt) {
       log.info('browser_page_load', {
         browserPageId: page.browserPageId,
         stage: 'ready',
@@ -416,8 +517,20 @@ export class BrowserRegistry {
       record.loadStartedAt = null
     }
     page.loadState = report.loadState
+    if (ready || changed) this.events.visit?.(page, 'history')
     page.canGoBack = report.canGoBack
     page.canGoForward = report.canGoForward
+    this.updateLoadProblem(record, report)
+    this.publish(record)
+    if (report.loadState === 'ready' && record.streamDeferredForAuth && !page.basicAuthChallenge) {
+      void this.queueDriver(record, async () => {
+        if (record.streamDeferredForAuth) await this.startStreamingOnCurrentDriver(record)
+      }).catch(() => {})
+    }
+  }
+
+  private updateLoadProblem(record: PageRecord, report: BrowserSurfaceReport): void {
+    const { page } = record
     if (report.loadState === 'failed') {
       page.problem = {
         kind: 'target-unreachable',
@@ -437,12 +550,6 @@ export class BrowserRegistry {
       delete page.problem
       this.stopLiveness(record)
     }
-    this.publish(record)
-    if (report.loadState === 'ready' && record.streamDeferredForAuth && !page.basicAuthChallenge) {
-      void this.queueDriver(record, async () => {
-        if (record.streamDeferredForAuth) await this.startStreamingOnCurrentDriver(record)
-      }).catch(() => {})
-    }
   }
 
   async navigate(browserPageId: string, op: BrowserNavigateOp): Promise<void> {
@@ -459,33 +566,41 @@ export class BrowserRegistry {
   async setViewport(browserPageId: string, request: BrowserViewportRequest): Promise<void> {
     const record = this.require(browserPageId)
     const next = resolveViewport(request)
-    if (sameViewport(record.page.viewport, next)) return
-    record.page.viewport = next
-    this.publish(record)
-    if (record.driver) {
-      await this.queueDriver(record, async () => this.applyEmulation(record))
-      await this.startStreaming(record)
-    }
+    await this.queueAction(record, async () => {
+      if (sameViewport(record.page.viewport, next)) return
+      record.page.viewport = next
+      this.publish(record)
+      if (record.driver) {
+        await this.applyEmulation(record)
+        await this.startStreamingOnCurrentDriver(record)
+      }
+    })
   }
 
   async setZoom(browserPageId: string, zoomFactor: number): Promise<void> {
     if (!isBrowserZoomLevel(zoomFactor)) throw new Error(`${zoomFactor} is not a browser zoom level.`)
     const record = this.require(browserPageId)
-    if ((record.page.zoomFactor ?? 1) === zoomFactor) return
-    if (zoomFactor === 1) delete record.page.zoomFactor
-    else record.page.zoomFactor = zoomFactor
-    this.publish(record)
-    if (record.driver) await this.queueDriver(record, async () => this.applyEmulation(record))
+    await this.queueAction(record, async () => {
+      if ((record.page.zoomFactor ?? 1) === zoomFactor) return
+      if (zoomFactor === 1) delete record.page.zoomFactor
+      else record.page.zoomFactor = zoomFactor
+      this.publish(record)
+      if (record.driver) await this.applyEmulation(record)
+    })
   }
 
   async setAppearance(browserPageId: string, appearance: BrowserAppearance): Promise<void> {
     const record = this.require(browserPageId)
-    record.page.appearance = appearance
-    this.publish(record)
-    if (record.driver) await this.queueDriver(record, async () => this.applyEmulation(record))
+    await this.queueAction(record, async () => {
+      record.page.appearance = appearance
+      this.publish(record)
+      if (record.driver) await this.applyEmulation(record)
+    })
   }
 
-  async snapshot(browserPageId: string, options: BrowserSnapshotOptions = {}): Promise<BrowserSnapshot> {
+  async snapshot(
+    browserPageId: string, options: BrowserSnapshotOptions = {}, destination: SnapshotDestination = 'rpc',
+  ): Promise<BrowserSnapshot> {
     const record = this.require(browserPageId)
     const stage = stageTimer(browserPageId)
     const startedAt = Date.now()
@@ -493,8 +608,8 @@ export class BrowserRegistry {
     return this.withDriver(record, async (driver) => {
       stage('hosted', record.page.hostKind)
       if (record.page.basicAuthChallenge) throw new Error('The page is waiting for Browser sign-in.')
-      let snapshot = await this.readSnapshot(record, driver, options, stage)
-      if (snapshot.changedDuringCapture === 'navigation') snapshot = await this.readSnapshot(record, driver, options, stage)
+      const snapshot = await readSnapshot(record.page, driver, options, stage, destination)
+      snapshot.actionTimeline = record.actionTimeline.map(event => ({ ...event }))
       const capture: BrowserCaptureSpanInput = {
         page: record.page,
         startedAt,
@@ -506,50 +621,6 @@ export class BrowserRegistry {
       emitBrowserCapture(capture)
       return snapshot
     })
-  }
-
-  private async readSnapshot(
-    record: PageRecord,
-    driver: BrowserSurfaceDriver,
-    options: BrowserSnapshotOptions,
-    stage: (name: string, detail: string) => void,
-  ): Promise<BrowserSnapshot> {
-    const structure = parseJson(
-      structureSchema,
-      await driver.evaluate(elementSnapshotExpression(options.maxElements ?? DEFAULT_MAX_ELEMENTS)),
-    ) ?? { title: '', url: '', elements: [] }
-    stage('structure', `${structure.elements.length} elements`)
-    const snapshot: BrowserSnapshot = {
-      browserPageId: record.page.browserPageId,
-      url: structure.url || record.page.url,
-      title: structure.title || record.page.title,
-      viewport: record.page.viewport,
-      appearance: record.page.appearance,
-      elements: structure.elements,
-      console: driver.consoleEntries().slice(-BROWSER_RING_LIMIT),
-      network: driver.networkEntries().slice(-BROWSER_RING_LIMIT),
-      capturedAt: Date.now(),
-    }
-    if (structure.loading) snapshot.loading = true
-    if (structure.visibleText) snapshot.visibleText = structure.visibleText
-    if (options.vitals !== false) {
-      const vitals = parseJson(vitalsSchema, await driver.evaluate(webVitalsExpression()))
-      if (vitals && Object.keys(vitals).length > 0) snapshot.vitals = vitals
-      stage('vitals', vitals ? Object.keys(vitals).join(',') : 'none')
-    }
-    if (options.screenshot !== false) {
-      snapshot.screenshot = await driver.captureScreenshot()
-      stage('screenshot', `${Math.round(snapshot.screenshot.length / 1024)}kb`)
-    }
-    if (structure.watching) {
-      const changes = await driver.evaluate(snapshotChangesExpression())
-        .then((raw) => parseJson(changesSchema, raw))
-        .catch(() => null)
-      if (!changes) snapshot.changedDuringCapture = 'navigation'
-      else if (changes.changes > 0 || changes.url !== structure.url) snapshot.changedDuringCapture = 'content'
-      stage('changes', snapshot.changedDuringCapture ?? 'none')
-    }
-    return snapshot
   }
 
   async settle(browserPageId: string): Promise<BrowserSettleResult> {
@@ -628,13 +699,48 @@ export class BrowserRegistry {
     return { browserPageId, annotations: parsed?.annotations ?? [] }
   }
 
+  async fillLogin(browserPageId: string, origin: string, account: string, password: string, signup: boolean): Promise<string> {
+    const record = this.require(browserPageId)
+    return this.withDriver(record, async driver => {
+      if (record.page.temporaryId || !driver.fillLogin) throw new Error('Password fill is unavailable on this tab.')
+      if (record.page.devToolsOpen || record.page.recording) throw new Error('Close DevTools and stop recording before filling a password.')
+      return driver.fillLogin(origin, account, password, signup)
+    })
+  }
+
   async interact(browserPageId: string, op: BrowserInteractOp, clientId?: string): Promise<BrowserInteractResult> {
     const record = this.require(browserPageId)
-    return this.withDriver(record, async (driver) => {
+    if (op.kind === 'waitFor') {
+      const { control } = record.page
+      const { expression } = op
+      const deadline = Date.now() + (op.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS)
+      for (let pollMs = FIRST_POLL_MS; ; pollMs = Math.min(pollMs * 2, MAX_POLL_MS)) {
+        assertCurrentAction(record.page, control)
+        const result = await this.withDriver(record, driver => runGuarded(driver, expression))
+        if (result.ok && result.value && result.value !== 'null' && result.value !== 'false') return result
+        if (Date.now() >= deadline) {
+          return { ok: false, message: `Timed out waiting for: ${op.expression}` }
+        }
+        await delay(Math.min(pollMs, deadline - Date.now()))
+      }
+    }
+
+    if (clientId && op.kind === 'scrollAt') {
+      const pending = record.pendingScroll
+      if (pending?.clientId === clientId && pending.op.x === op.x && pending.op.y === op.y
+        && Math.sign(pending.op.deltaY) === Math.sign(op.deltaY)) {
+        pending.op.deltaY += op.deltaY
+        return pending.result
+      }
+      op = { ...op }
+    }
+    const interaction = this.queueAction(record, async () => {
+      if (record.pendingScroll?.op === op) delete record.pendingScroll
+      const driver = await this.ensureDriver(record)
       const dialogBefore = driver.dialogs().last?.sequence
       const pagesBefore = new Set(this.records.keys())
       try {
-        if (op.kind !== 'answerSelectMenu' && op.kind !== 'evaluate' && op.kind !== 'waitFor') {
+        if (op.kind !== 'answerSelectMenu' && op.kind !== 'evaluate') {
           this.invalidateSelectMenu(record)
         }
         const result = op.kind === 'answerSelectMenu'
@@ -645,6 +751,8 @@ export class BrowserRegistry {
         throw withOpenDialog(error, driver.dialogs())
       }
     })
+    if (clientId && op.kind === 'scrollAt') record.pendingScroll = { clientId, op, result: interaction }
+    return interaction
   }
 
   private withLinkNote(result: BrowserInteractResult, browserPageId: string, pagesBefore: ReadonlySet<string>): BrowserInteractResult {
@@ -709,9 +817,22 @@ export class BrowserRegistry {
     }
   }
 
-  async setInputFiles(browserPageId: string, ref: string, paths: string[]): Promise<void> {
+  async setInputFiles(browserPageId: string, ref: string | undefined, paths: string[], timeoutMs?: number): Promise<void> {
     const record = this.require(browserPageId)
-    await this.withDriver(record, (driver) => driver.setFileInputFiles(fileInputExpression(ref), paths))
+    if (ref === undefined) {
+      const chooser = record.page.fileChooser
+      if (!chooser) throw new Error('This page is not asking for files now.')
+      if (!chooser.multiple && paths.length > 1) throw new Error('This file picker accepts only one file.')
+      return this.queueAction(record, async () => {
+        if (record.page.fileChooser !== chooser || !await record.driver?.answerFileChooser(paths.length ? paths : null)) {
+          throw new Error('The file picker changed. Check browser_status before trying again.')
+        }
+      })
+    }
+    await this.withDriver(record, async (driver) => {
+      const result = await this.performAction(record, driver, { kind: 'upload', ref, paths, timeoutMs })
+      if (!result.ok) throw new Error(result.message)
+    })
   }
 
   async answerBasicAuth(browserPageId: string, answer: BrowserBasicAuthAnswer): Promise<boolean> {
@@ -722,8 +843,8 @@ export class BrowserRegistry {
 
   async answerDialog(browserPageId: string, answer: BrowserDialogAnswer): Promise<BrowserDialog | null> {
     const record = this.require(browserPageId)
-    const driver = record.driver ?? await this.withDriver(record, async (opened) => opened)
-    return driver.answerDialog(answer)
+    if (record.driver) return record.driver.answerDialog(answer)
+    return this.withDriver(record, driver => driver.answerDialog(answer))
   }
 
   openDialog(browserPageId: string): BrowserDialog | null {
@@ -771,6 +892,7 @@ export class BrowserRegistry {
       appearance: openerPage.appearance,
       profileId: openerPage.profileId,
       ownerKey: openerPage.ownerKey,
+      temporaryId: openerPage.temporaryId,
       hostKind: popup.driver.kind,
       loadState: 'loading',
       canGoBack: false,
@@ -784,8 +906,10 @@ export class BrowserRegistry {
     }
     if (openerPage.zoomFactor) page.zoomFactor = openerPage.zoomFactor
     if (openerPage.openedBySessionId) page.openedBySessionId = openerPage.openedBySessionId
+    if (!page.temporaryId) page.control = availableControl(page)
     const record: PageRecord = {
       page,
+      actionTimeline: [],
       driver: popup.driver,
       driverQueue: Promise.resolve(),
       closing: false,
@@ -809,7 +933,10 @@ export class BrowserRegistry {
       dialog: (open) => {
         if (!current()) return
         record.page.dialog = open
-        if (open) this.invalidateSelectMenu(record)
+        if (open) {
+          record.onActionDialog?.()
+          this.invalidateSelectMenu(record)
+        }
         this.publish(record)
       },
       basicAuthChallenge: (open) => {
@@ -855,7 +982,7 @@ export class BrowserRegistry {
   private async interactWith(
     driver: BrowserSurfaceDriver,
     record: PageRecord,
-    op: Exclude<BrowserInteractOp, { kind: 'answerSelectMenu' }>,
+    op: Exclude<BrowserInteractOp, { kind: 'answerSelectMenu' | 'waitFor' }>,
     clientId: string | undefined,
   ): Promise<BrowserInteractResult> {
     if (op.kind === 'evaluate') return runGuarded(driver, op.expression)
@@ -870,96 +997,34 @@ export class BrowserRegistry {
       return { ok: true }
     }
 
-    if (op.kind === 'press') {
+    if (op.kind === 'press' && clientId) {
       await driver.pressKey(op.key)
       return { ok: true }
     }
 
-    if (op.kind === 'waitFor') {
-      const deadline = Date.now() + (op.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS)
-      for (;;) {
-        const result = await runGuarded(driver, op.expression)
-        if (result.ok && result.value && result.value !== 'null' && result.value !== 'false') return result
-        if (Date.now() >= deadline) {
-          return { ok: false, message: `Timed out waiting for: ${op.expression}` }
-        }
-        await delay(WAIT_POLL_MS)
-      }
-    }
-
-    if (op.kind === 'scroll') {
-      const point = op.ref
-        ? await this.pointOf(driver, op.ref)
-        : { x: record.page.viewport.width / 2, y: record.page.viewport.height / 2 }
-      if (!point) return { ok: false, message: notFound(op.ref ?? '') }
-      await driver.scrollAt(point.x, point.y, op.deltaY)
-      return { ok: true }
-    }
-
-    if (op.kind === 'hover') {
-      const point = parseJson(pointSchema, await driver.evaluate(visiblePointExpression(op.ref, true)))
-      if (!point) return { ok: false, message: notFound(op.ref) }
-      await driver.dispatchMouse('move', point.x, point.y)
-      return { ok: true }
-    }
-
-    if (op.kind === 'select') {
-      const outcome = parseJson(selectOutcomeSchema, await driver.evaluate(selectOptionsExpression(op.ref, op.values)))
-      if (!outcome) return { ok: false, message: 'The page returned nothing.' }
-      return 'error' in outcome ? { ok: false, message: outcome.error } : { ok: true, value: JSON.stringify(outcome.selected) }
-    }
-
-    if (op.kind === 'drag') return this.drag(driver, op.ref, op.toRef)
-    return this.clickOrType(driver, op)
+    return this.performAction(record, driver, op)
   }
 
-  private async clickOrType(
+  private async performAction(
+    record: PageRecord,
     driver: BrowserSurfaceDriver,
-    op: Extract<BrowserInteractOp, { kind: 'click' | 'type' }>,
+    op: BrowserAction,
   ): Promise<BrowserInteractResult> {
-    const point = await this.actionablePoint(driver, op.ref)
-    if (!point) return { ok: false, message: notFound(op.ref) }
-    const result: BrowserInteractResult = point.coveredBy
-      ? { ok: true, message: `${op.ref} was covered by ${point.coveredBy}, so the click landed on ${point.coveredBy}.` }
-      : { ok: true }
-
-    if (op.kind === 'type' && op.clear) await driver.evaluate(clearFieldExpression(op.ref))
-    await driver.clickAt(point.x, point.y)
-    if (op.kind === 'type') await driver.insertText(op.text)
-    return result
-  }
-
-  private async actionablePoint(driver: BrowserSurfaceDriver, ref: string): Promise<z.output<typeof pointSchema>> {
-    const deadline = Date.now() + ACTION_WAIT_MS
-    for (;;) {
-      const point = await this.pointOf(driver, ref)
-      if ((point && !point.coveredBy) || Date.now() >= deadline) return point
-      await delay(WAIT_POLL_MS)
+    if (driver.dialogs().open) return { ok: false, message: 'Answer the open dialog with browser_dialog before acting.' }
+    const controller = new AbortController()
+    const dialog = new Promise<BrowserInteractResult>((resolve) => {
+      record.onActionDialog = () => {
+        resolve(op.kind === 'click' || op.kind === 'press'
+          ? { ok: true }
+          : { ok: false, message: 'A dialog interrupted the action. Answer it with browser_dialog and check the page.' })
+        controller.abort()
+      }
+    })
+    try {
+      return await Promise.race([runBrowserAction(driver, op, Boolean(record.page.recording), controller.signal), dialog])
+    } finally {
+      delete record.onActionDialog
     }
-  }
-
-  private async drag(driver: BrowserSurfaceDriver, ref: string, toRef: string): Promise<BrowserInteractResult> {
-    const from = parseJson(pointSchema, await driver.evaluate(visiblePointExpression(ref, true)))
-    if (!from) return { ok: false, message: notFound(ref) }
-    const to = parseJson(pointSchema, await driver.evaluate(visiblePointExpression(toRef, false)))
-    if (!to) {
-      return { ok: false, message: `${toRef} is not on screen while ${ref} is. Scroll or resize so both show, then drag again.` }
-    }
-    if (parseJson(z.boolean(), await driver.evaluate(isHtmlDragSourceExpression(ref)))) {
-      const dropped = parseJson(z.boolean(), await driver.evaluate(htmlDragExpression(ref, to)))
-      return dropped ? { ok: true } : { ok: false, message: `${toRef} did not accept the drop.` }
-    }
-    await driver.dispatchMouse('move', from.x, from.y)
-    await driver.dispatchMouse('down', from.x, from.y)
-    for (let step = 1; step <= DRAG_STEPS; step++) {
-      await driver.dispatchMouse(
-        'move',
-        from.x + ((to.x - from.x) * step) / DRAG_STEPS,
-        from.y + ((to.y - from.y) * step) / DRAG_STEPS,
-      )
-    }
-    await driver.dispatchMouse('up', to.x, to.y)
-    return { ok: true }
   }
 
   private startInitialLoad(record: PageRecord): void {
@@ -970,7 +1035,7 @@ export class BrowserRegistry {
     page.loadState = 'loading'
     record.loadStartedAt = Date.now()
     this.publish(record)
-    log.info('browser_page_load', { browserPageId: page.browserPageId, stage: 'navigating', url: browserUrlForLog(page.url) })
+    log.info('browser_page_load', { browserPageId: page.browserPageId, stage: 'navigating', url: page.temporaryId ? undefined : browserUrlForLog(page.url) })
     void driver.navigate({ kind: 'goto', url: page.url }).catch((error) => {
       log.warn('browser_initial_load_failed', {
         browserPageId: page.browserPageId,
@@ -1061,7 +1126,13 @@ export class BrowserRegistry {
     await this.startStreaming(record)
   }
 
+  async releaseClientControl(clientId: string): Promise<void> {
+    await Promise.all([...this.records.values()].filter(record => !record.closing && record.controllerId === clientId)
+      .map(record => this.changeControl(record, undefined)))
+  }
+
   async dropClient(clientId: string): Promise<void> {
+    await this.releaseClientControl(clientId)
     await Promise.all([...this.frameWatchers.keys()].map((browserPageId) =>
       this.dropWatcher(browserPageId, clientId, true)))
   }
@@ -1087,7 +1158,6 @@ export class BrowserRegistry {
     }
     this.frameWatchers.delete(browserPageId)
     this.frameCaps.delete(browserPageId)
-    this.frameSeq.delete(browserPageId)
     this.latestFrames.delete(browserPageId)
     if (record) {
       await this.queueDriver(record, async () => {
@@ -1097,8 +1167,8 @@ export class BrowserRegistry {
   }
 
   private async startStreaming(record: PageRecord): Promise<void> {
-    await this.withDriver(record, async (driver) => {
-      await this.startStreamingOnCurrentDriver(record, driver)
+    await this.queueDriver(record, async () => {
+      await this.startStreamingOnCurrentDriver(record, await this.ensureDriver(record))
     })
   }
 
@@ -1194,7 +1264,22 @@ export class BrowserRegistry {
       page.target.kind === 'url' ? page.target.projectRoot : undefined,
       page.profileId,
       page.ownerKey,
+      page.temporaryId,
     )
+  }
+
+  sitePermissions(browserPageId: string, change?: import('@solus/contracts/browser-types').SiteChange) {
+    const { page } = this.require(browserPageId)
+    if (!/^https?:\/\//i.test(page.url)) return null
+    const origin = new URL(page.url).origin
+    if (change && change.origin !== origin) throw new Error('The site changed. Check its address first.')
+    return browserProfileHost()?.sitePermissions?.(this.partitionOf(page), origin, change) ?? null
+  }
+
+  assertAgentAccess(browserPageId: string): void {
+    const page = this.records.get(browserPageId)?.page
+    if (page?.temporaryId) throw new Error('This is a private tab.')
+    if (page?.devToolsOpen) throw new Error('Close DevTools before using this page.')
   }
 
   async assertDrivableBy(browserPageId: string, personKey: string | null, principal: Principal | undefined): Promise<void> {
@@ -1213,6 +1298,10 @@ export class BrowserRegistry {
 
   pagesOnPartition(partition: string): BrowserPage[] {
     return this.list().filter((page) => this.partitionOf(page) === partition)
+  }
+
+  libraryChanged(ownerKey: string): void {
+    this.events.libraryChanged?.(ownerKey)
   }
 
   async clearProfile(partition: string): Promise<void> {
@@ -1246,14 +1335,6 @@ export class BrowserRegistry {
     this.latestFrames.clear()
   }
 
-  private async pointOf(
-    driver: BrowserSurfaceDriver,
-    ref: string,
-  ): Promise<z.output<typeof pointSchema>> {
-    const parsed = parseJson(pointSchema, await driver.evaluate(elementRectExpression(ref)))
-    return parsed ?? null
-  }
-
   private emulationFor(page: BrowserPage): BrowserEmulation {
     const presetId = page.viewport.presetId
     const preset = presetId ? presetById(presetId) : undefined
@@ -1273,10 +1354,25 @@ export class BrowserRegistry {
   private require(browserPageId: string): PageRecord {
     const record = this.records.get(browserPageId)
     if (!record || record.closing) throw new Error(`No browser page ${browserPageId}`)
+    assertCurrentAction(record.page)
     return record
   }
 
+  private queueAction<T>(record: PageRecord, operation: () => Promise<T>): Promise<T> {
+    const { control } = record.page
+    return this.queueDriver(record, async () => {
+      if (record.closing) throw new Error('This page has closed.')
+      assertCurrentAction(record.page, control)
+      if (record.revokeRefs && !record.controllerId && !record.page.devToolsOpen) {
+        await this.revokeRefs(record)
+        assertCurrentAction(record.page, control)
+      }
+      return operation()
+    })
+  }
+
   private queueDriver<T>(record: PageRecord, operation: () => Promise<T>): Promise<T> {
+    delete record.pendingScroll
     const result = record.driverQueue.catch(() => {}).then(operation)
     record.driverQueue = result.then(() => {}, () => {})
     return result
@@ -1286,7 +1382,7 @@ export class BrowserRegistry {
     record: PageRecord,
     operation: (driver: BrowserSurfaceDriver) => Promise<T>,
   ): Promise<T> {
-    return this.queueDriver(record, async () => operation(await this.ensureDriver(record)))
+    return this.queueAction(record, async () => operation(await this.ensureDriver(record)))
   }
 
   private async ensureDriver(record: PageRecord): Promise<BrowserSurfaceDriver> {
@@ -1312,7 +1408,7 @@ export class BrowserRegistry {
     page.loadState = 'loading'
     this.publish(record)
 
-    let driver: BrowserSurfaceDriver
+    let driver: BrowserSurfaceDriver | undefined
     try {
       driver = await host.open({
         url: page.url,
@@ -1320,7 +1416,11 @@ export class BrowserRegistry {
         emulation: this.emulationFor(page),
         report: (report) => { this.reportSurface(page.browserPageId, report) },
       })
+      record.driver = driver
+      await this.applyEmulation(record)
     } catch (error) {
+      record.driver = null
+      await driver?.dispose().catch(() => {})
       page.hostKind = 'none'
       page.problem = {
         kind: 'load-failed',
@@ -1331,7 +1431,6 @@ export class BrowserRegistry {
       throw error
     }
 
-    record.driver = driver
     page.hostKind = driver.kind
     this.watchGuest(record, driver)
     if (page.problem?.kind === 'no-surface' || page.problem?.kind === 'surface-crashed') {
@@ -1440,16 +1539,6 @@ function labelFor(request: BrowserOpenRequest): string {
   }
 }
 
-const pointSchema = z.object({ x: z.number(), y: z.number(), coveredBy: z.string().optional() }).nullable()
-
-function notFound(ref: string): string {
-  return `No visible element matches ${ref}. The page may have re-rendered: take a new browser_snapshot and use its refs.`
-}
-
-const selectOutcomeSchema = z.union([z.object({ error: z.string() }), z.object({ selected: z.array(z.string()) })])
-
-const DRAG_STEPS = 10
-
 const guardedSchema = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(true), value: z.json().nullable() }),
   z.object({ ok: z.literal(false), message: z.string() }),
@@ -1467,8 +1556,6 @@ const elementSchema = z.object({
   coveredBy: z.string().optional(),
 })
 
-const changesSchema = z.object({ changes: z.number(), url: z.string() })
-
 const settleSchema = z.object({
   settled: z.boolean(),
   waitedMs: z.number(),
@@ -1479,15 +1566,6 @@ const settleSchema = z.object({
 })
 
 export type BrowserSettleResult = z.output<typeof settleSchema>
-
-const vitalsSchema = z.object({
-  ttfbMs: z.number().nonnegative().optional(),
-  fcpMs: z.number().nonnegative().optional(),
-  lcpMs: z.number().nonnegative().optional(),
-  cls: z.number().nonnegative().optional(),
-  domContentLoadedMs: z.number().nonnegative().optional(),
-  loadMs: z.number().nonnegative().optional(),
-})
 
 const pointsSchema = z.array(z.object({ x: z.number(), y: z.number() }))
 
@@ -1506,15 +1584,6 @@ const annotationSchema = z.object({
 
 const annotationStateSchema = z.object({
   annotations: z.array(annotationSchema).catch([]).default([]),
-})
-
-const structureSchema = z.object({
-  title: z.string().default(''),
-  url: z.string().default(''),
-  loading: z.boolean().optional(),
-  visibleText: z.string().optional(),
-  watching: z.boolean().optional(),
-  elements: z.array(elementSchema).catch([]).default([]),
 })
 
 function parseJson<Schema extends z.ZodType>(schema: Schema, raw: string): z.output<Schema> | null {

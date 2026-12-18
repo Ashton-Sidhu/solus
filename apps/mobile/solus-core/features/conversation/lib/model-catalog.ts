@@ -38,7 +38,7 @@ export function modelChoiceGroup(
   defaults: RunDefaults | null = null,
   instance?: ProviderInstanceChoice,
 ): ModelChoiceGroup {
-  const defaultModel = providerDefaultModel(agent.id, defaults?.defaultModels[agent.id], agent.modelProfiles) ?? agent.defaultModel
+  const defaultModel = providerDefaultModel(agent.id, defaults?.defaultModels[agent.id], agent.defaultModel)
   const custom = new Set(instance?.customModels.map(({ id }) => id))
   const hidden = new Set(instance?.hiddenModels)
   const models = [
@@ -61,7 +61,7 @@ export function modelChoiceGroup(
         providerLabel: agent.label,
         model: model.id,
         label: model.label,
-        isDefault: agent.defaultModel === model.id,
+        isDefault: defaultModel === model.id,
         isLegacy: isLegacyModel(agent.id, model.id, agent.modelProfiles),
         isHidden: !custom.has(model.id) && hidden.has(model.id),
         canHide: !!instance && !!model.id && !custom.has(model.id) && (hidden.has(model.id) || model.id !== defaultModel),

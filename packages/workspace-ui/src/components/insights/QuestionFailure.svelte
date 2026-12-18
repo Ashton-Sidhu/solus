@@ -16,7 +16,7 @@
 </script>
 
 <section
-  class="flex shrink-0 flex-col gap-3 rounded-xl bg-card px-4 py-3.5 shadow-[shadow:var(--insights-card-shadow)]"
+  class="flex shrink-0 flex-col gap-3 py-2"
   aria-label="Your question has no answer"
 >
   <div class="flex flex-col gap-1" role="alert">

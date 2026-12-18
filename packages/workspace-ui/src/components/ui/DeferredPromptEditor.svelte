@@ -14,7 +14,6 @@
   import { afterPaint } from "../../lib/after-paint";
   import { dictationInsertion } from "../input/lib/dictation-text";
   import { isPasteAsTextChord, readComposerPaste } from "../input/lib/composer-clipboard";
-  import type { SessionReference } from "@solus/contracts/types";
 
   let { defer = false, holdMount = false, ...props }: ComponentProps<typeof PromptEditorComponent> & { defer?: boolean; holdMount?: boolean } = $props();
 
@@ -94,8 +93,8 @@
   export function clearCompletions() {
     editor?.clearCompletions();
   }
-  export function focus() {
-    if (editor) editor.focus();
+  export function focus(at: "end" | "selection" = "end") {
+    if (editor) editor.focus(at);
     else if (standIn) standIn.focus();
     else isFocusRequested = true;
   }
@@ -106,16 +105,23 @@
   export function clearEditor() {
     editor?.clearEditor();
   }
-  export function insertTranscript(transcript: string) {
-    if (editor) editor.insertTranscript(transcript);
-    else props.onValueChange(props.value ? `${props.value} ${transcript}` : transcript);
+  export function insertText(text: string) {
+    if (editor) editor.insertText(text);
+    else props.onValueChange(`${props.value}${text}`);
+  }
+  export function insertTranscript(transcript: string, expectedText?: string) {
+    if (editor) return editor.insertTranscript(transcript, expectedText);
+    const field = standIn;
+    if (!field || (expectedText !== undefined && field.value !== expectedText)) return false;
+    const { selectionStart, selectionEnd } = field;
+    const insertion = dictationInsertion(transcript, field.value.slice(0, selectionStart), field.value.slice(selectionEnd));
+    field.setRangeText(insertion, selectionStart, selectionEnd, "end");
+    publishStandIn(field);
+    return true;
   }
   export function isCaretAtStart(): boolean {
     if (editor) return editor.isCaretAtStart();
     return !standIn || (standIn.selectionStart === 0 && standIn.selectionEnd === 0);
-  }
-  export function insertSessionReferences(sessions: readonly SessionReference[]): boolean {
-    return editor?.insertSessionReferences(sessions) ?? false;
   }
 </script>
 

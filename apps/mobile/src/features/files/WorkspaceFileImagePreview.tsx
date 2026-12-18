@@ -1,6 +1,7 @@
 import { useGT } from "gt-react-native";
 import { useId, useState } from "react";
-import { Image, Pressable, View } from "react-native";
+import { Image, View } from "react-native";
+import { PinchZoomImagePressable } from "../threads/ZoomableImagePressable";
 
 import { useBarOverlap } from "../../components/ui/useBarInset";
 import { FilePreviewLoading } from "./FilePreviewFeedback";
@@ -27,7 +28,8 @@ function ResolvedWorkspaceFileImagePreview(props: {
   return (
     <View className="relative flex-1 bg-subtle" style={{ marginTop: barOverlap }}>
       <MediaActionsMenu media={mediaActions} style={{ flex: 1 }}>
-        <Pressable
+        <PinchZoomImagePressable
+          key={props.uri}
           accessibilityRole="button"
           accessibilityLabel={gt("Open full-screen preview of {name}", {
             name: props.accessibilityLabel,
@@ -36,7 +38,7 @@ function ResolvedWorkspaceFileImagePreview(props: {
             mediaActions.actions.length > 0 ? gt("Touch and hold for media actions") : undefined
           }
           disabled={loadError !== null}
-          className="flex-1 p-4 active:bg-subtle-strong"
+          className="flex-1 overflow-hidden active:bg-subtle-strong"
           onPress={() =>
             setPreview({
               kind: "image",
@@ -47,7 +49,7 @@ function ResolvedWorkspaceFileImagePreview(props: {
             })
           }
         >
-          <PresentationSource identifier={sourceIdentifier} style={{ flex: 1 }}>
+          <PresentationSource identifier={sourceIdentifier} style={{ flex: 1, margin: 16 }}>
             <Image
               accessible={false}
               source={imageSource}
@@ -59,7 +61,7 @@ function ResolvedWorkspaceFileImagePreview(props: {
               }}
             />
           </PresentationSource>
-        </Pressable>
+        </PinchZoomImagePressable>
       </MediaActionsMenu>
       {loadError !== null ? (
         <View

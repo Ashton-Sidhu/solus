@@ -1,6 +1,5 @@
+import { reasoningEffortSchema } from './reasoning-effort'
 import { z } from 'zod'
-
-const effortSchema = z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'])
 
 export const instanceProviderSchema = z.enum(['claude-code', 'codex', 'antigravity'])
 export type InstanceProvider = z.infer<typeof instanceProviderSchema>
@@ -20,8 +19,8 @@ export const instanceEnvironmentSchema = z.object({
 export const customProviderModelSchema = z.object({
   id: z.string().trim().min(1).max(200),
   label: z.string().trim().min(1).max(200),
-  reasoningLevels: z.array(effortSchema).min(1).max(16),
-  defaultReasoningEffort: effortSchema,
+  reasoningLevels: z.array(reasoningEffortSchema).min(1).max(16),
+  defaultReasoningEffort: reasoningEffortSchema,
   contextWindows: z.array(z.number().int().positive().max(100_000_000)).min(1).max(16),
   defaultContextWindow: z.number().int().positive().max(100_000_000),
   supportsFastMode: z.boolean(),
@@ -45,6 +44,7 @@ export const providerInstanceSchema = z.object({
   environment: z.array(instanceEnvironmentSchema).max(100),
   autoCompactWindow: z.number().int().min(100_000).max(1_000_000).nullable(),
   idleCompaction: z.enum(['default', 'onReturn', 'off']),
+  backgroundCompaction: z.boolean().optional(),
   autoMemory: claudeAutoMemorySchema.optional(),
   customModels: z.array(customProviderModelSchema).max(100),
   hiddenModels: z.array(z.string().max(200)).max(500),
@@ -90,7 +90,21 @@ export interface ProviderInstancePreferences {
   projects: ProviderProjectOverride[]
 }
 
+export const codexToolApprovalSchema = z.object({
+  projectId: z.string().min(1).max(200),
+  projectName: z.string().max(200),
+  instanceId: providerInstanceIdSchema,
+  server: z.enum(['solus', 'solus-direct']),
+  tool: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+}).strict()
+export type CodexToolApproval = z.infer<typeof codexToolApprovalSchema>
+
+export function codexToolApprovalKey(approval: CodexToolApproval): string {
+  return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool])
+}
+
 export const providerInstancesSnapshotSchema = z.object({
+  codexToolApprovals: z.array(codexToolApprovalSchema).max(1000).optional(),
   configurationVersion: z.literal(2).optional(),
   projects: z.array(providerProjectOverrideSchema).max(1000).default([]),
   revision: z.number().int().nonnegative(),
@@ -105,6 +119,7 @@ export const providerInstancesWriteSchema = z.object({
   change: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('save'), instance: providerInstanceSchema }).strict(),
     z.object({ kind: z.literal('project'), override: providerProjectOverrideSchema }).strict(),
+    z.object({ kind: z.literal('revokeCodexTools'), approvals: z.array(codexToolApprovalSchema).min(1).max(1000) }).strict(),
     z.object({ kind: z.literal('remove'), instanceId: providerInstanceIdSchema }).strict(),
     z.object({ kind: z.literal('select'), instanceId: providerInstanceIdSchema }).strict(),
     z.object({ kind: z.literal('advanced'), healthCheckSeconds: z.number().int().min(0).max(86400), idleCompaction: z.enum(['onReturn', 'off']) }).strict(),

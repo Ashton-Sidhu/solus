@@ -110,13 +110,13 @@ export const actingIdentityRule = defineRule({
     },
     messages: {
       ambientEnv:
-        'Start this process through the launch point (`launchProcess(file, args)`). process.env carries the host’s keys and tokens into a member’s process (plans/019-acting-identity.md).',
+        'Start this process through the launch point (`launchProcess(file, args)`). process.env carries the host’s keys and tokens into a member’s process.',
       spreadLaunch:
-        'Launch options are data, not spawn options: Node ignores `user`, and the process would run as the server. Run `launchedProcess(launch, file, args)` (or `launchProcess(file, args)`) and pass its `file`, `args`, and `env` (docs/plans/member-isolation.md §3).',
+        'Launch options are data, not spawn options: Node ignores `user`, and the process would run as the server. Run `launchedProcess(launch, file, args)` (or `launchProcess(file, args)`) and pass its `file`, `args`, and `env`.',
       envWithoutUser:
-        'Start this process through the launch point (`launchProcess(file, args)` or `launchedProcess(await currentIdentity().launchOptions(), file, args)`) instead of an identity’s environment alone: where each member is their own user, the process must run as them (docs/plans/member-isolation.md §3).',
+        'Start this process through the launch point (`launchProcess(file, args)` or `launchedProcess(await currentIdentity().launchOptions(), file, args)`) instead of an identity’s environment alone: where each member is their own user, the process must run as them.',
       hostName:
-        '{{name}} acts as the host. Use the acting scope for work done for a person, or add this file to the reviewed list in tools/oxlint/solus/rules/acting-identity.ts with its reason (plans/019-acting-identity.md).',
+        '{{name}} acts as the host. Use the acting scope for work done for a person, or add this file to the reviewed list in tools/oxlint/solus/rules/acting-identity.ts with its reason.',
     },
   },
   create(context) {

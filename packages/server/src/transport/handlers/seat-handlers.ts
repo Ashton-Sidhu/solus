@@ -1,6 +1,8 @@
 import { providerInstanceSignInSchema, providerInstanceTargetSchema, providerInstanceCodeSchema } from '@solus/contracts/provider-instances'
 import { ProviderInstanceAuth } from '../../execution/seats/provider-instance-auth'
-import { agentAuthFlowRequestSchema, agentAuthMcpTargetSchema, agentAuthSubmitRequestSchema, agentAuthTargetSchema } from '@solus/contracts/agent-auth'
+import { mcpStartup } from '../../integrations/mcp-startup'
+import { seatKey } from '../../execution/seats/seat-manager'
+import { mcpStartupIssueSchema, agentAuthFlowRequestSchema, agentAuthMcpTargetSchema, agentAuthSubmitRequestSchema, agentAuthTargetSchema } from '@solus/contracts/agent-auth'
 import { agentProfileCopySchema } from '@solus/contracts/agent-profile'
 import { SEAT_PROVIDERS, seatConnectCodeRequestSchema, seatConnectStartRequestSchema, seatConnectTokenRequestSchema, seatProviderRequestSchema, seatRemoveRequestSchema } from '@solus/contracts/seats'
 import { parseUserKey } from '@solus/contracts/user'
@@ -67,6 +69,11 @@ export function registerSeatHandlers(server: SolusServer, deps: { seats: SeatSto
     return { removed: await deps.seats.remove(userId, provider) }
   })
 
+  server.register('mcpStartupList', (_args, ctx) => mcpStartup.list(seatKey(seatFor(ctx.actor))))
+  server.register('mcpStartupToggle', ([input], ctx) => {
+    const issue = mcpStartupIssueSchema.parse(input)
+    mcpStartup.change(seatKey(seatFor(ctx.actor)), issue, issue.status !== 'disabled')
+  })
   server.register('agentAuthStart', (args, ctx) => deps.agentAuth.start(seatFor(ctx.actor), agentAuthTargetSchema.parse(args[0])))
 
   server.register('agentAuthSubmit', async (args, ctx) => {

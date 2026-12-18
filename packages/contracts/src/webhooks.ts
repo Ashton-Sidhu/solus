@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from './reasoning-effort'
 import { z } from 'zod'
 import type { Attribution } from './user'
 import { HOST_ADDRESS_SOURCES, hostAddressSourceSchema, type HostAddressReach, type HostAddressSource } from './host-addresses'
@@ -111,7 +112,7 @@ export const webhookActionSchema = z.discriminatedUnion('type', [
     type: z.literal('start_session'),
     agentProvider: z.enum(['claude-code', 'codex', 'antigravity']),
     modelId: z.string().nullable(),
-    reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']),
+    reasoningEffort: reasoningEffortSchema,
     cwd: z.string().min(1),
     useWorktree: z.boolean().optional(),
   }),

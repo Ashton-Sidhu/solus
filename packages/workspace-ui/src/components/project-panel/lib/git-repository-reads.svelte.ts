@@ -1,24 +1,17 @@
 import { untrack } from 'svelte'
 import { taskFolderRootOf, type TaskFolder } from '@solus/contracts/projects'
-import { sameHostPath } from '@solus/contracts/host-path'
+import { sessionGitRepositories } from '@solus/client-core/git-repositories'
+import type { RunConfig, Session } from '@solus/contracts/types'
+import { getSessionEnvironmentStore, getWorkspaceContext, projectsStore } from '../../../contexts'
+import { isDispatch, projectIdOf, projectRoot } from '../../../contexts/workspace/run-location'
+import { hasSessionStarted } from '../../../lib/sessionUtils'
+import { memberFoldersOn } from './git-repositories'
 
 interface GitRepositoryReads {
   readonly active: boolean
   readonly serverId: string
   readonly pathsKey: string
   environment: { watchDetails(serverId: string, cwd: string): () => void }
-}
-
-interface DraftRepositoryReads {
-  readonly active: boolean
-  readonly projectId: string | null
-  projects: { watch(): () => void }
-}
-
-export function useDraftRepositoryReads(reads: DraftRepositoryReads): void {
-  $effect(() => {
-    if (reads.active && reads.projectId) return untrack(() => reads.projects.watch())
-  })
 }
 
 export function useGitRepositoryReads(reads: GitRepositoryReads): void {
@@ -33,29 +26,51 @@ export function useGitRepositoryReads(reads: GitRepositoryReads): void {
   })
 }
 
-interface TaskFolderRead {
+export function useGitRepositories(input: {
   readonly active: boolean
-  readonly path: string | null
-  readonly foldersKey: string
-  read(root: string): Promise<TaskFolder | null>
-}
+  readonly run: RunConfig | undefined
+  readonly session: Session | undefined
+}) {
+  const workspace = getWorkspaceContext()
+  const environments = getSessionEnvironmentStore()
+  const active = $derived(!!input.run && input.active)
+  const environment = $derived(input.run ? environments.environmentFor(input.run) : null)
+  const serverId = $derived(input.run ? workspace.serverIdForRun(input.run) : null)
+  const folders = $derived(hasSessionStarted(input.session) ? input.session?.sessionFolders ?? [] : null)
+  const draftProjectId = $derived(folders === null ? projectIdOf(input.run) : null)
+  const root = $derived(folders !== null ? taskFolderRootOf(environment?.cwd) : null)
+  const foldersKey = $derived(folders?.map((folder) => folder.path).join('\n'))
+  let answer = $state.raw<{ serverId: string; root: string; taskFolder: TaskFolder | null } | null>(null)
 
-export function useTaskFolderRead(reads: TaskFolderRead): { readonly current: TaskFolder | null } {
-  let answer = $state<{ root: string; taskFolder: TaskFolder | null } | null>(null)
   $effect(() => {
-    const current = taskFolderRootOf(reads.path)
-    void reads.foldersKey
-    if (!reads.active || !current) return
+    if (active && draftProjectId) return untrack(() => projectsStore.watch())
+  })
+
+  $effect(() => {
+    if (!active || !root || !serverId) return
+    void foldersKey
+    const host = serverId
+    const path = root
     let isLive = true
-    untrack(() => reads.read(current))
-      .then((taskFolder) => { if (isLive) answer = { root: current, taskFolder } })
-      .catch(() => { if (isLive) answer = { root: current, taskFolder: null } })
+    untrack(() => workspace.apiForRun(input.run).taskFolderOf(path))
+      .then((taskFolder) => { if (isLive) answer = { serverId: host, root: path, taskFolder } })
+      .catch(() => { if (isLive) answer = null })
     return () => { isLive = false }
   })
-  return {
-    get current() {
-      const root = taskFolderRootOf(reads.path)
-      return answer && root && sameHostPath(answer.root, root) ? answer.taskFolder : null
-    },
-  }
+
+  const rows = $derived.by(() => {
+    if (!environment?.cwd || !serverId) return []
+    const { cwd, repoRoot } = environment
+    return sessionGitRepositories({
+      working: {
+        path: cwd,
+        repositoryPath: repoRoot,
+        projectPath: isDispatch(input.run) ? repoRoot ?? cwd : projectRoot(input.run),
+      },
+      sessionFolders: folders,
+      members: draftProjectId ? memberFoldersOn(projectsStore.membersOf(draftProjectId), serverId) : [],
+      taskFolder: answer?.serverId === serverId && answer.root === root ? answer.taskFolder : null,
+    })
+  })
+  return { get rows() { return rows } }
 }

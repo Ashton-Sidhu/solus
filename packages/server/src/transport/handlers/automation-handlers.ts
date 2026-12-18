@@ -48,7 +48,10 @@ export function registerAutomationHandlers(server: SolusServer): void {
   server.register('automationCreate', async (args, ctx) => {
     const [name, action, enabled, trigger, executionPreferences] = args
     const preferences = executionPreferences && knownExecutionPreferences(executionPreferences).preferences
-    enforce(hostPolicies().forWork(organizationForNew(ctx.principal)).selectionDenial(action.agentProvider, action.modelId))
+    if (action.targetSessionId && (ctx.principal.kind === 'guest' || ctx.principal.kind === 'runner')) {
+      throw new RpcAccessError('automationCreate', ctx.principal.kind, 'Only the session owner can set a target.')
+    }
+    if (!action.targetSessionId) enforce(hostPolicies().forWork(organizationForNew(ctx.principal)).selectionDenial(action.agentProvider, action.modelId))
     const automation = await createAutomation(name, action, attributionOf(ctx.actor), enabled ?? true, trigger ?? { type: 'manual' }, preferences, organizationForNew(ctx.principal))
     await linkAutomationToSessionTask(recordScopeOf(ctx.principal), automation)
     return withAutomationRole(ctx.actor, automation)
@@ -70,9 +73,9 @@ export function registerAutomationHandlers(server: SolusServer): void {
     if (rest.action) {
       const current = await loadAutomation(id)
       const next = { ...current?.action, ...rest.action }
-      if (current && next.agentProvider) enforce(hostPolicies().forWork(current.organizationId ?? LOCAL_ORGANIZATION_ID).selectionDenial(next.agentProvider, next.modelId))
+      if (current && !next.targetSessionId && next.agentProvider) enforce(hostPolicies().forWork(current.organizationId ?? LOCAL_ORGANIZATION_ID).selectionDenial(next.agentProvider, next.modelId))
     }
-    const automation = await updateAutomation(id, executionPreferences === undefined ? rest : { ...rest, executionPreferences: knownExecutionPreferences(executionPreferences).preferences })
+    const automation = await updateAutomation(id, executionPreferences === undefined ? rest : { ...rest, executionPreferences: knownExecutionPreferences(executionPreferences).preferences }, ctx.actor)
     await linkAutomationToSessionTask(recordScopeOf(ctx.principal), automation)
     return withAutomationRole(ctx.actor, automation)
   })
@@ -84,7 +87,7 @@ export function registerAutomationHandlers(server: SolusServer): void {
 
   server.register('automationSetEnabled', async (args, ctx) => {
     const [id, enabled] = args
-    const automation = await updateAutomation(id, { enabled })
+    const automation = await updateAutomation(id, { enabled }, ctx.actor)
     await linkAutomationToSessionTask(recordScopeOf(ctx.principal), automation)
     return withAutomationRole(ctx.actor, automation)
   })

@@ -301,7 +301,7 @@
       <p id="mcp-source-hint" role="alert" class="break-words text-chrome-dense text-(--solus-status-error)">{commandForm.lineProblem}</p>
     {:else}
       <p id="mcp-source-hint" class="text-pretty text-chrome-dense text-(--solus-text-secondary)">
-        {isCommand ? commandHostNote(hostLabel) : connect.sourceKind === "url" ? "Solus checks how it signs in when you continue." : "Paste an https:// address, a command such as npx -y @acme/mcp, or the JSON from a server’s setup page."}
+        {isCommand ? commandHostNote(hostLabel) : connect.sourceKind === "url" ? "Solus checks how it signs in when you continue." : "Paste a server URL, a command such as npx -y @acme/mcp, or the JSON from a server’s setup page."}
       </p>
     {/if}
     {#if connect.isFilledFromConfig}

@@ -10,16 +10,15 @@ import {
   kindSupported,
   markKindUnsupported,
   onDeliveryQueued,
-  queuePersonalSession,
-  queueSessionFacts,
+  queueSessionReports,
   type DeliveryDestination,
 } from './delivery-queue'
-import { readSessionExecution } from '../data/sessions/session-executions'
-import { getSessionRecord, isOrganizationWork, onSessionRecordChanged } from '../data/sessions/session-records'
+import { readSessionExecutions } from '../data/sessions/session-executions'
+import { readOwnPublishedSessions, isOrganizationWork, onSessionRecordChanged } from '../data/sessions/session-records'
 import { onSessionStateChanged, onSessionViewChanged } from '../data/sessions/session-states'
-import { listedCloudCopies, readPersonalSession } from './mirror/personal-session'
+import { listedCloudCopies, readPersonalSessions } from './mirror/personal-session'
 import { isChat } from '@solus/contracts/chat'
-import { ANY_ORGANIZATION, LOCAL_ORGANIZATION_ID } from '../admission/principal'
+import { LOCAL_ORGANIZATION_ID } from '../admission/principal'
 import type { FetchLike } from '../admission/access-tokens'
 import { DelegationError } from './delegations'
 import { personOfMirrorScope } from '../data/sessions/mirror-scope'
@@ -57,6 +56,7 @@ const RETRY_BASE_MS = 1_000
 const RETRY_MAX_MS = 60_000
 const WAITING_POLL_MS = 5 * 60_000
 const REQUEST_TIMEOUT_MS = 15_000
+const REPORT_BATCH_SIZE = 100
 
 const keyOf = (destination: DeliveryDestination): string => `${destination.organizationId}\u0000${destination.actorUserId}`
 
@@ -132,23 +132,32 @@ export class RunnerDelivery {
   }
 
   async reportStoredSessions(sessionIds: readonly string[]): Promise<void> {
-    for (const sessionId of sessionIds) {
-      const record = await getSessionRecord(ANY_ORGANIZATION, sessionId)
-      if (record && record.runnerHostId === null) {
-        const execution = await readSessionExecution(record.organizationId, sessionId, '')
-        this.reportSession(execution ? { ...record, execution } : record)
+    for (let start = 0; start < sessionIds.length; start += REPORT_BATCH_SIZE) {
+      if (!this.deps.registration()) return
+      const records = await readOwnPublishedSessions(sessionIds.slice(start, start + REPORT_BATCH_SIZE))
+      for (const [organizationId, group] of Map.groupBy(records.values(), record => record.organizationId)) {
+        const executions = await readSessionExecutions(organizationId, group.map(record => record.sessionId))
+        for (const record of group) record.execution = executions.get(record.sessionId)?.execution
       }
+      this.reportPublished([...records.values()])
     }
   }
 
   private reportSession(record: SessionRecord): void {
+    const { sessionId } = record
+    if (isOrganizationWork(record)) this.reportPublished([record])
+    else this.reportPersonalSession(sessionId)
+  }
+
+  private reportPublished(records: SessionRecord[]): void {
     const registration = this.deps.registration()
     if (!registration) return
-    const { sessionId } = record
-    if (!isOrganizationWork(record)) return this.reportPersonalSession(sessionId)
-    const facts: SessionRecordUpsert = { ...record, runnerHostId: registration.hostId }
-    if (isChat(record.cwd)) facts.privateToOwner = true
-    queueSessionFacts({ organizationId: record.organizationId, actorUserId: deliveryActorOf(record.ownerKey) }, facts)
+    const items = records.map(record => {
+      const facts: SessionRecordUpsert = { ...record, runnerHostId: registration.hostId }
+      if (isChat(record.cwd)) facts.privateToOwner = true
+      return { destination: { organizationId: record.organizationId, actorUserId: deliveryActorOf(record.ownerKey) }, record: facts }
+    })
+    queueSessionReports({ kind: 'session', items })
   }
 
   reportCloudCopies(): void {
@@ -158,13 +167,30 @@ export class RunnerDelivery {
   reportPersonalSession(sessionId: string): void {
     if (!this.deps.registration() || this.changedPersonal.has(sessionId)) return
     this.changedPersonal.add(sessionId)
+    if (this.changedPersonal.size > 1) return
     this.personalReports = this.personalReports.then(async () => {
-      this.changedPersonal.delete(sessionId)
-      const personal = await readPersonalSession(sessionId)
-      if (personal && kindSupported(personal.destination.organizationId, 'personal-session')) queuePersonalSession(personal.destination, personal.payload)
-    }).catch((error) => {
-      log.warn('personal_session_report_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
+      const ids = [...this.changedPersonal]
+      this.changedPersonal.clear()
+      for (let start = 0; start < ids.length; start += REPORT_BATCH_SIZE) {
+        await this.reportPersonalBatch(ids.slice(start, start + REPORT_BATCH_SIZE))
+      }
     })
+  }
+
+  private async reportPersonalBatch(ids: string[]): Promise<void> {
+    try {
+      const reports = await readPersonalSessions(ids)
+      const items = reports.filter(item => kindSupported(item.destination.organizationId, 'personal-session'))
+      queueSessionReports({ kind: 'personal-session', items })
+    } catch (error) {
+      if (ids.length > 1) {
+        const middle = Math.floor(ids.length / 2)
+        await this.reportPersonalBatch(ids.slice(0, middle))
+        await this.reportPersonalBatch(ids.slice(middle))
+        return
+      }
+      log.warn('personal_session_report_failed', { sessionId: ids[0], error: error instanceof Error ? error.message : String(error) })
+    }
   }
 
   private schedule(delayMs: number, options: { isWaitingPoll?: boolean } = {}): void {

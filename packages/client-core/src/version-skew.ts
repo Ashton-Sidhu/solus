@@ -17,6 +17,7 @@ export interface VersionSkewNotice {
 const FEATURE_WORDING = {
   attachUpload: 'file attachments',
   attachStreamUpload: 'video attachments',
+  pastedSecretFiles: 'secured pasted keys',
   sessionWorkspace: 'moving sessions between projects',
   browserRecording: 'browser recordings',
   assetUrls: 'artifact previews',
@@ -30,11 +31,13 @@ const FEATURE_WORDING = {
   hostLoad: 'machine load warnings',
   voiceStreaming: null,
   automations: 'automations',
+  automationTargets: 'automation target sessions',
   codeIntel: 'code intelligence',
   githubProvider: 'GitHub',
   atlassianProvider: 'Atlassian',
   hostUpdates: 'update checks',
   modelProfiles: 'new models',
+  gitCancelAction: 'push cancel',
 } satisfies Record<HostBooleanCapability, string | null>
 
 export function versionSkewNotice(

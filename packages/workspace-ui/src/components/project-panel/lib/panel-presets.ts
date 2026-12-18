@@ -1,3 +1,4 @@
+import { sessionLocationRows } from "@solus/client-core/project-panel"
 import { DEFAULT_PERSONAL_SETTINGS } from "@solus/contracts/settings"
 import type { AgentId } from "@solus/contracts/types"
 import { isPanelRowVisible, usageProviderItemId, type PanelSection, type ProjectPanelItemId } from "./panel-items"
@@ -16,9 +17,12 @@ export const PANEL_PRESETS: readonly PanelPreset[] = [
     label: "Minimal",
     description: "The project, the branch, and its changes",
     hiddenItems: [
+      "environment.host",
+      "environment.checkout",
       "environment.view",
       "environment.mcp",
       "environment.usage",
+      "git.commit",
       "git.pullRequestAction",
       "git.discard",
       "git.pullRequest",
@@ -39,7 +43,7 @@ export const PANEL_PRESETS: readonly PanelPreset[] = [
   {
     id: "standard",
     label: "Standard",
-    description: "All rows except usage",
+    description: "All rows except usage and Git actions",
     hiddenItems: DEFAULT_PERSONAL_SETTINGS.projectPanelHiddenItems,
     preview: [
       { tone: "row", width: 62 },
@@ -74,12 +78,15 @@ export interface PanelChoiceRow {
   provider?: AgentId
 }
 
-export function panelChoiceRows(section: PanelSection, usageProviders: readonly { id: AgentId; label: string }[]): PanelChoiceRow[] {
-  return section.rows.flatMap((row): PanelChoiceRow[] =>
-    row.id === "environment.usage" && usageProviders.length > 0
-      ? usageProviders.map((provider) => ({ id: usageProviderItemId(provider.id), label: provider.label, provider: provider.id }))
-      : [row],
-  )
+export function panelChoiceRows(section: PanelSection, usageProviders: readonly { id: AgentId; label: string }[], checkoutFirst = false): PanelChoiceRow[] {
+  return section.rows.flatMap((row): PanelChoiceRow[] => {
+    if (row.id === "environment.host") return [...sessionLocationRows(checkoutFirst)]
+    if (row.id === "environment.checkout") return []
+    if (row.id === "environment.usage" && usageProviders.length > 0) {
+      return usageProviders.map((provider) => ({ id: usageProviderItemId(provider.id), label: provider.label, provider: provider.id }))
+    }
+    return [row]
+  })
 }
 
 export function matchingPanelPreset(hidden: readonly string[], rowIds: readonly ProjectPanelItemId[]): PanelPreset | undefined {

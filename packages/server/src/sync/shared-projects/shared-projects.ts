@@ -1,10 +1,13 @@
-import type {
-  ProjectTeam,
-  SharedProject,
-  SharedProjectDirectory,
-  SharedProjectDraft,
-  SharedProjectSaveResult,
+import {
+  sharedDraftOf,
+  type ProjectRepository,
+  type ProjectTeam,
+  type SharedProject,
+  type SharedProjectDirectory,
+  type SharedProjectDraft,
+  type SharedProjectSaveResult,
 } from '@solus/contracts/shared-projects'
+import type { KeptFolder, KeptFolderAccess } from '@solus/contracts/kept-folders'
 import type { ApiResult, SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
 import { forgetSharedProjectCopies, keepSharedProjectCopies } from '../../data/shared-projects/copies'
 import type { AccountReads } from '../../connection-credentials/account-reads'
@@ -56,6 +59,10 @@ function refusalText(code: string, detail: string | null): string {
       return 'You cannot change this project. Its creator, its team, and the organization owners and admins can change it.'
     case 'project_not_found':
       return 'This project does not exist, or you cannot see it.'
+    case 'not_found':
+      return detail ?? 'Solus Cloud could not find it, or you cannot see it.'
+    case 'unavailable':
+      return 'Solus Cloud is not available now. Try again later.'
     case 'invalid_request':
       return `Solus Cloud refused the project${detail ? `: ${detail.replace(/\.$/, '')}` : ''}.`
     case 'unauthenticated':
@@ -66,6 +73,7 @@ function refusalText(code: string, detail: string | null): string {
 }
 
 export class SharedProjectRefused extends Error {}
+
 
 export class SharedProjects {
   private readonly held = new Map<string, HeldDirectory>()
@@ -84,6 +92,11 @@ export class SharedProjects {
     if (!owner) return null
     if (!owner.organizationIds.includes(organizationId)) throw new SharedProjectRefused('This host does not act for you in this organization.')
     return { userId: owner.userId, organizationId }
+  }
+
+  hostReader(organizationId: string): SharedProjectReader | null {
+    const owner = this.deps.owner()
+    return owner && owner.organizationIds.includes(organizationId) ? { userId: owner.userId, organizationId } : null
   }
 
   async directory(reader: SharedProjectReader | null, options: { refresh?: boolean } = {}): Promise<SharedProjectDirectory> {
@@ -132,6 +145,36 @@ export class SharedProjects {
     if (!answer.ok && answer.status !== 404) throw new SharedProjectRefused(answer.text)
     for (const directory of this.held.values()) directory.projects = directory.projects.filter((project) => project.id !== projectId)
     forgetSharedProjectCopies([projectId])
+  }
+
+  async createKeptFolder(reader: SharedProjectReader | null, projectId: string, name: string, idempotencyKey: string): Promise<KeptFolder> {
+    const signedIn = this.requireReader(reader)
+    const answer = await this.request(signedIn, (cloud) => cloud.createKeptFolder({ path: { organizationId: signedIn.organizationId, projectId }, body: { name }, idempotencyKey }))
+    if (!answer.ok) throw new SharedProjectRefused(answer.text)
+    this.hold(signedIn, answer.value.project)
+    return answer.value
+  }
+
+  async keptFolderAccess(reader: SharedProjectReader | null, keptFolderId: string, access: 'read' | 'write'): Promise<KeptFolderAccess> {
+    const signedIn = this.requireReader(reader)
+    const answer = await this.request(signedIn, (cloud) => cloud.getKeptFolderAccess({ path: { organizationId: signedIn.organizationId, keptFolderId }, body: { access } }))
+    if (!answer.ok) throw new SharedProjectRefused(answer.text)
+    return answer.value
+  }
+
+  async addRepository(reader: SharedProjectReader | null, projectId: string, repository: ProjectRepository): Promise<SharedProject | null> {
+    const signedIn = this.requireReader(reader)
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const path = { organizationId: signedIn.organizationId, projectId }
+      const current = await this.request(signedIn, (cloud) => cloud.getProject({ path }))
+      if (!current.ok) throw new SharedProjectRefused(current.text)
+      const project = current.value
+      if (project.repositories.some((held) => held.repositoryKey.toLowerCase() === repository.repositoryKey.toLowerCase())) return null
+      if (!project.canEdit) throw new SharedProjectRefused(refusalText('not_project_editor', null))
+      const saved = await this.update(signedIn, projectId, project.version, { ...sharedDraftOf(project), repositories: [...project.repositories, repository] })
+      if (saved.kind === 'saved') return saved.project
+    }
+    throw new SharedProjectRefused('A different person changed this project at the same time. Try again.')
   }
 
   startPeriodic(intervalMs = SHARED_PROJECTS_MAX_AGE_MS): () => void {

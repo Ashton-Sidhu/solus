@@ -1,19 +1,22 @@
 import { tick } from 'svelte'
+import { afterPaint } from '../../../lib/after-paint'
+import { COLD_HISTORY_TURNS, OLDER_HISTORY_TURNS } from '@solus/client-core/session-history-page'
 import { shouldReadOlderHistory } from './history-prefetch'
-import type { createEndFollow } from './response-scroll'
+import type { EndFollow } from './response-scroll'
 
 interface OlderHistoryLoaderOptions {
   scroll: () => HTMLElement | null
-  follower: () => ReturnType<typeof createEndFollow> | undefined
+  follower: () => EndFollow | undefined
   hasOlder: () => boolean
   canLoad: () => boolean
   isPaused: () => boolean
-  loadPage: () => Promise<void>
+  loadPage: (turnLimit: number) => Promise<void>
 }
 
 export class OlderHistoryLoader {
   error = $state('')
   loading = $state(false)
+  fillsFromEnd = $state(false)
   private pending = false
 
   constructor(private readonly options: OlderHistoryLoaderOptions) {}
@@ -23,27 +26,28 @@ export class OlderHistoryLoader {
       scrollTop: element.scrollTop,
       clientHeight: element.clientHeight,
       scrollHeight: element.scrollHeight,
-      atEnd: this.options.follower()?.atEnd ?? false,
+      atEnd: this.options.follower()?.isFollowing ?? false,
     })
   }
 
-  backfill(): void {
+  backfill(): Promise<void> | undefined {
     const element = this.options.scroll()
-    if (!element || element.clientHeight === 0 || element.scrollHeight > element.clientHeight) return
-    void this.load()
+    if (!element || !this.options.hasOlder() || element.clientHeight === 0 || element.scrollHeight > element.clientHeight) return
+    return this.load()
   }
 
   async load(force = false): Promise<void> {
-    const { scroll, follower, hasOlder, canLoad, isPaused, loadPage } = this.options
+    const { scroll, hasOlder, canLoad, isPaused, loadPage } = this.options
     const element = scroll()
     if (!element || this.pending || !canLoad() || !hasOlder()) return
     if (!force && (element.clientHeight === 0 || isPaused() || this.error || !this.nearTop(element))) return
     this.pending = true
     this.error = ''
-    follower()?.hold()
+    const filling = element.clientHeight > 0 && element.scrollHeight <= element.clientHeight
+    if (filling) this.fillsFromEnd = true
     try {
       this.loading = true
-      await loadPage()
+      await loadPage(filling ? COLD_HISTORY_TURNS : OLDER_HISTORY_TURNS)
       await tick()
     } catch (error) {
       this.error = error instanceof Error ? error.message : 'Could not load earlier messages.'
@@ -51,7 +55,9 @@ export class OlderHistoryLoader {
       this.loading = false
       this.pending = false
     }
-    if (!this.error) void this.load()
+    if (this.error) return
+    if (!filling) await afterPaint()
+    return this.load()
   }
 
   async loadAll(loadRest: () => Promise<void>): Promise<void> {

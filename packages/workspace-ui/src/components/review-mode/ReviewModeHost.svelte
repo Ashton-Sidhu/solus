@@ -19,6 +19,7 @@
   import PrChecksChip from "../prs/PrChecksChip.svelte";
   import PrReviewPane from "../pr-review/PrReviewPane.svelte";
   import QueueRail from "./QueueRail.svelte";
+  import { publishCopyTarget } from "../ui/lib/pane-copy-target.svelte";
   import { reviewSessionStore } from "./review-session.store.svelte";
   import { createReviewDispositionPoster } from "./lib/review-disposition-poster";
   import {
@@ -60,7 +61,7 @@
     reviewServerId ? serverConnections.apiFor(reviewServerId) : null,
   );
 
-  const state = $derived(store.state);
+  const reviewState = $derived(store.state);
   const currentEntry = $derived(store.currentEntry);
   const currentItem = $derived(
     currentEntry
@@ -71,19 +72,19 @@
     currentEntry ? (prepared.get(currentEntry.prNumber) ?? null) : null,
   );
   const rows = $derived(
-    state
+    reviewState
       ? deriveQueueRows(
           items,
-          state.entries,
-          state.pending,
-          state.cursor,
+          reviewState.entries,
+          reviewState.pending,
+          reviewState.cursor,
           unresolvedByPr,
           now,
         )
       : [],
   );
   const settledCount = $derived(
-    state?.entries.filter((entry) => entry.outcome !== null).length ?? 0,
+    reviewState?.entries.filter((entry) => entry.outcome !== null).length ?? 0,
   );
 
   $effect(() => {
@@ -99,6 +100,10 @@
       ? pullRequests.projects.at(reviewServerId, projectScopeOf((postingContext ?? session.ctx).session))?.prs.get(currentItem.number)
       : undefined,
   );
+
+  publishCopyTarget(() => currentEntry
+    ? { label: "Pull request link", value: currentPullRequest?.url || null }
+    : null);
 
   function findSummary(number: number): PullRequest | null {
     const ctx = postingContext ?? session.ctx;
@@ -142,7 +147,7 @@
     if (!started) return;
     cancelComposer();
     if (direction === 1) {
-      if (!state || state.cursor >= state.entries.length - 1) return;
+      if (!reviewState || reviewState.cursor >= reviewState.entries.length - 1) return;
       store.next();
     }
     else store.prev();
@@ -200,8 +205,8 @@
   }
 
   function undoLatest(): void {
-    if (!state) return;
-    const latest = [...state.pending]
+    if (!reviewState) return;
+    const latest = [...reviewState.pending]
       .reverse()
       .find((disposition) => disposition.heldAt + HOLD_MS > Date.now());
     if (!latest || !store.undo(latest.prNumber)) return;
@@ -358,7 +363,7 @@
       Review mode
     </span>
     <span class="text-xs font-secondary text-(--solus-text-secondary) tabular-nums">
-      {settledCount + (state?.pending.length ?? 0)} of {state?.entries.length ?? items.length} reviewed
+      {settledCount + (reviewState?.pending.length ?? 0)} of {reviewState?.entries.length ?? items.length} reviewed
       {#if currentEntry} · viewing <strong class="font-medium text-(--solus-text-primary)">{store.position}</strong>{/if}
     </span>
     <span class="ml-auto hidden text-xs text-(--solus-text-tertiary) xl:inline">Single-key controls are active outside text fields</span>
@@ -377,7 +382,7 @@
     <div class="grid min-h-0 flex-1 place-items-center text-xs text-(--solus-text-tertiary)" role="status">
       Preparing review queue…
     </div>
-  {:else if state && reviewApi && reviewServerId}
+  {:else if reviewState && reviewApi && reviewServerId}
     <div class="flex min-h-0 flex-1">
       <QueueRail {rows} onSelect={visit} />
 
@@ -426,7 +431,7 @@
         {/if}
 
         <div class="relative min-h-0 flex-1">
-          {#each state.entries as entry (entry.prNumber)}
+          {#each reviewState.entries as entry (entry.prNumber)}
             {#if visited.has(entry.prNumber)}
               <div class="absolute inset-0" class:hidden={currentEntry?.prNumber !== entry.prNumber}>
                 {#if prepared.has(entry.prNumber)}
@@ -439,7 +444,7 @@
                     targetCtx={postingContext ?? session.ctx}
                     activeTab={views.get(entry.prNumber) ?? "guide"}
                     onActiveTabChange={(view) => {
-                      if (view !== "lens") views.set(entry.prNumber, view);
+                      if (view !== "lens" && view !== "artifacts") views.set(entry.prNumber, view);
                     }}
                     onUnresolvedCountChange={(count) => unresolvedByPr.set(entry.prNumber, count)}
                     headless

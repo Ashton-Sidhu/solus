@@ -18,7 +18,7 @@ export const TURN_SORT_CHOICES: TurnSortChoice[] = [
 export const TURN_STATUS_CHOICES: { value: TurnStatusFilter; label: string }[] = [
   { value: 'ok', label: 'Succeeded' },
   { value: 'error', label: 'Failed' },
-  { value: 'interrupted', label: 'Interrupted' },
+  { value: 'interrupted', label: 'Stopped' },
 ]
 
 export function sortChoiceFor(sort: TurnSort): TurnSortChoice | null {

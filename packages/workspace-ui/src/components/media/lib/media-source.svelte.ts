@@ -7,6 +7,17 @@ import { mediaRequest } from './media-request'
 
 export type MediaKind = 'image' | 'video'
 
+export interface MediaSize { width: number; height: number }
+
+const NATURAL_SIZE_LIMIT = 512
+const naturalSizes = new Map<string, MediaSize>()
+
+function rememberNaturalSize(key: string, size: MediaSize): void {
+  naturalSizes.delete(key)
+  naturalSizes.set(key, size)
+  if (naturalSizes.size > NATURAL_SIZE_LIMIT) naturalSizes.delete(naturalSizes.keys().next().value!)
+}
+
 export interface MediaReference {
   href: string
   hostPath?: string
@@ -20,6 +31,7 @@ export class MediaSource {
   #otherKindHref = $state<string | null>(null)
   #triedOtherKindHref: string | null = null
   #brokenUrl = $state<string | null>(null)
+  #loadedSize = $state.raw<{ key: string; size: MediaSize } | null>(null)
 
   constructor(reference: () => MediaReference) {
     this.#reference = reference
@@ -46,6 +58,25 @@ export class MediaSource {
   })
 
   readonly hostRefused = $derived.by(() => this.#hosted.hasFailed)
+
+  readonly #sizeKey = $derived.by(() => {
+    const { href, hostPath, location } = this.#reference()
+    return `${location?.serverId ?? ''}\0${this.request?.path ?? this.request?.assetId ?? hostPath ?? href}`
+  })
+
+  readonly size = $derived.by((): MediaSize | null => {
+    const key = this.#sizeKey
+    return this.#hosted.imageDimensions ?? (this.#loadedSize?.key === key ? this.#loadedSize.size : naturalSizes.get(key) ?? null)
+  })
+
+  loaded(image: Element): void {
+    const view = image.ownerDocument.defaultView
+    if (this.#hosted.imageDimensions || !view || !(image instanceof view.HTMLImageElement)) return
+    if (image.naturalWidth <= 0 || image.naturalHeight <= 0) return
+    const size = { width: image.naturalWidth, height: image.naturalHeight }
+    rememberNaturalSize(this.#sizeKey, size)
+    this.#loadedSize = { key: this.#sizeKey, size }
+  }
 
   readonly isMissing = $derived.by(() =>
     (!!this.#reference().hostPath && this.kind === 'image' && this.#hosted.hasFailed)

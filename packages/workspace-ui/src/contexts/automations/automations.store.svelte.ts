@@ -1,6 +1,8 @@
+import { untrack } from 'svelte'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import type { Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationsChangedEvent, AutomationTrigger } from '@solus/contracts/types'
 import { serverConnections } from '@solus/client-core/server-connections'
+import { deleteAutomationSelection } from '@solus/client-core/automation-list'
 import { upsertById } from '@solus/client-core/keep-equal'
 import type { HostApi } from '@solus/client-core/host-api'
 import type { ExecutionPreferences } from '@solus/contracts/settings'
@@ -11,9 +13,14 @@ import { RUN_GRAPH_WINDOW } from './run-graph-window'
 
 
 
+interface PendingDelete {
+  id: string
+  hostId: string
+}
+
 export class AutomationsStore {
   executionPreferences: () => ExecutionPreferences = () => ({})
-  items = $state<Automation[]>([])
+  private allItems = $state<Automation[]>([])
   runs = new SvelteMap<string, AutomationRun[]>()
   recentRuns = new SvelteMap<string, AutomationRunPoint[]>()
   private showsRunGraphs = false
@@ -28,7 +35,11 @@ export class AutomationsStore {
   private revisions = new Map<string, number>()
   private hostLoads = new Map<string, Promise<void>>()
 
-  private pendingDelete: { automation: Automation; index: number } | null = null
+  private pendingDeletes = new SvelteMap<string, PendingDelete>()
+
+  items = $derived(this.pendingDeletes.size
+    ? this.allItems.filter(item => !this.pendingDeletes.has(item.id))
+    : this.allItems)
 
   watchHost(serverId: string): () => void {
     const hostId = serverConnections.resolveId(serverId)
@@ -132,7 +143,6 @@ export class AutomationsStore {
       return
     }
     this.loadErrors.delete(serverId)
-    const pendingId = this.pendingDelete?.automation.id
     const runsByAutomation = recentRuns ? runsByAutomationOf(recentRuns) : null
     const liveIds = new Set<string>()
     for (const automation of list) {
@@ -140,14 +150,15 @@ export class AutomationsStore {
       if ((this.revisions.get(automation.id) ?? 0) > startedRevision) continue
       this.hostByAutomationId.set(automation.id, serverId)
       if (runsByAutomation) this.recentRuns.set(automation.id, runsByAutomation.get(automation.id) ?? [])
-      if (automation.id !== pendingId) this.upsert(automation)
+      this.upsert(automation)
     }
-    for (let index = this.items.length - 1; index >= 0; index--) {
-      const automation = this.items[index]
+    for (let index = this.allItems.length - 1; index >= 0; index--) {
+      const automation = this.allItems[index]
       if (this.hostByAutomationId.get(automation.id) !== serverId) continue
       if ((this.revisions.get(automation.id) ?? 0) > startedRevision) continue
-      if (liveIds.has(automation.id) || automation.id === pendingId) continue
-      this.items.splice(index, 1)
+      if (liveIds.has(automation.id)) continue
+      this.pendingDeletes.delete(automation.id)
+      this.allItems.splice(index, 1)
       this.runs.delete(automation.id)
       this.recentRuns.delete(automation.id)
       this.hostByAutomationId.delete(automation.id)
@@ -165,7 +176,8 @@ export class AutomationsStore {
   }
 
   get(id: string): Automation | undefined {
-    return this.items.find((a) => a.id === id)
+    if (this.pendingDeletes.has(id)) return undefined
+    return this.allItems.find((a) => a.id === id)
   }
 
   hostFor(id: string | null | undefined): string | null {
@@ -180,35 +192,34 @@ export class AutomationsStore {
 
   private upsert(a: Automation): void {
     this.revisions.set(a.id, ++this.revision)
-    const i = this.items.findIndex((x) => x.id === a.id)
-    if (i === -1) this.items.unshift(a)
-    else this.items[i] = a
+    const i = this.allItems.findIndex((x) => x.id === a.id)
+    if (i === -1) this.allItems.unshift(a)
+    else this.allItems[i] = a
   }
 
   applyChange(serverId: string, event: AutomationsChangedEvent): void {
     if (event.kind === 'deleted') {
       this.revisions.set(event.automationId, ++this.revision)
       if (this.hostByAutomationId.get(event.automationId) !== serverId) return
-      const i = this.items.findIndex((a) => a.id === event.automationId)
-      if (i !== -1) this.items.splice(i, 1)
+      const i = this.allItems.findIndex((a) => a.id === event.automationId)
+      if (i !== -1) this.allItems.splice(i, 1)
+      this.pendingDeletes.delete(event.automationId)
       this.runs.delete(event.automationId)
       this.recentRuns.delete(event.automationId)
       this.hostByAutomationId.delete(event.automationId)
       return
     }
-    if (this.pendingDelete?.automation.id === event.automation.id) return
     this.hostByAutomationId.set(event.automation.id, serverId)
     this.upsert(event.automation)
     if (event.kind === 'run-started' || event.kind === 'run-updated' || event.kind === 'run-finished') {
       this.applyRecentRun(event.run)
       const existing = this.runs.get(event.automation.id)
-      if (!existing) return
-      this.runs.set(event.automation.id, upsertById(existing, event.run, 'start'))
+      if (existing) this.runs.set(event.automation.id, upsertById(existing, event.run, 'start'))
     }
   }
 
-  private applyRecentRun({ id, automationId, startedAt, finishedAt, status }: AutomationRun): void {
-    const point: AutomationRunPoint = { id, automationId, startedAt, finishedAt, status }
+  private applyRecentRun({ id, automationId, startedAt, finishedAt, status, queued }: AutomationRun): void {
+    const point: AutomationRunPoint = { id, automationId, startedAt, finishedAt, status, queued }
     const existing = this.recentRuns.get(automationId) ?? []
     const i = existing.findIndex((r) => r.id === id)
     const next = i === -1 ? [point, ...existing].slice(0, RUN_GRAPH_WINDOW) : existing.with(i, point)
@@ -223,7 +234,9 @@ export class AutomationsStore {
     enabled = true,
     executionPreferences: ExecutionPreferences = this.executionPreferences(),
   ): Promise<Automation> {
-    if ((await serverConnections.capabilitiesFor(serverId)).automations !== true) {
+    const capabilities = await serverConnections.capabilitiesFor(serverId)
+    if (action.targetSessionId && !capabilities.automationTargets) throw new Error('Update this host to target a session.')
+    if (capabilities.automations !== true) {
       throw new Error('Automations are not supported on this host')
     }
     const created = await serverConnections.apiFor(serverId).automationCreate(name, action, enabled, trigger, executionPreferences)
@@ -244,6 +257,11 @@ export class AutomationsStore {
     id: string,
     patch: { archived?: boolean; name?: string; enabled?: boolean; favorite?: boolean; action?: Partial<AutomationAction>; trigger?: AutomationTrigger },
   ): Promise<void> {
+    if (patch.action?.targetSessionId || this.get(id)?.action.targetSessionId) {
+      const serverId = this.hostFor(id)
+      if (!serverId || !(await serverConnections.capabilitiesFor(serverId)).automationTargets) throw new Error('Update this host to target a session.')
+      if (serverId !== this.hostFor(id)) throw new Error('The automation host changed. Reload the automation.')
+    }
     const edits = patch.action !== undefined || patch.trigger !== undefined
     const updated = await this.apiForAutomation(id).automationUpdate(id, edits ? { ...patch, executionPreferences: this.executionPreferences() } : patch)
     if (updated) this.upsert(updated)
@@ -259,29 +277,37 @@ export class AutomationsStore {
     if (updated) this.upsert(updated)
   }
 
-  softRemove(id: string): boolean {
-    const index = this.items.findIndex((a) => a.id === id)
-    if (index === -1) return false
-    const [automation] = this.items.splice(index, 1)
-    this.pendingDelete = { automation, index }
-    return true
+  softRemove(ids: string[]): PendingDelete[] {
+    const pending: PendingDelete[] = []
+    for (const id of ids) {
+      const hostId = this.hostFor(id)
+      if (!hostId || this.pendingDeletes.has(id)) continue
+      const entry = { id, hostId }
+      this.pendingDeletes.set(id, entry)
+      pending.push(entry)
+    }
+    return pending
   }
 
-  restorePending(): void {
-    const p = this.pendingDelete
-    if (!p) return
-    this.pendingDelete = null
-    this.items.splice(Math.min(p.index, this.items.length), 0, p.automation)
+  restorePending(pending: PendingDelete[]): void {
+    for (const entry of pending) {
+      if (this.pendingDeletes.get(entry.id) === entry) this.pendingDeletes.delete(entry.id)
+    }
   }
 
-  async commitPending(): Promise<void> {
-    const p = this.pendingDelete
-    if (!p) return
-    this.pendingDelete = null
-    await this.apiForAutomation(p.automation.id).automationDelete(p.automation.id)
-    this.runs.delete(p.automation.id)
-    this.recentRuns.delete(p.automation.id)
-    this.hostByAutomationId.delete(p.automation.id)
+  async commitPending(pending: PendingDelete[]): Promise<number> {
+    const failed = await deleteAutomationSelection(pending, async entry => {
+      const { id, hostId } = entry
+      if (this.pendingDeletes.get(id) !== entry) return true
+      if (this.hostFor(id) !== hostId) return false
+      const deleted = await serverConnections.apiFor(hostId).automationDelete(id)
+      if (deleted && this.pendingDeletes.get(id) === entry) {
+        this.applyChange(hostId, { kind: 'deleted', automationId: id })
+      }
+      return deleted
+    })
+    this.restorePending(pending)
+    return failed.size
   }
 
   async runNow(id: string): Promise<void> {
@@ -295,12 +321,24 @@ export class AutomationsStore {
   }
 
   async refreshOne(id: string): Promise<void> {
+    const revision = this.revisions.get(id)
     const fresh = await this.apiForAutomation(id).automationRead(id)
-    if (fresh) this.upsert(fresh)
+    if (fresh && revision === this.revisions.get(id)) this.upsert(fresh)
   }
 
   async loadRuns(id: string): Promise<void> {
-    this.runs.set(id, await this.apiForAutomation(id).automationListRuns(id))
+    const host = this.hostFor(id)
+    const previous = untrack(() => this.runs.get(id))
+    if (!previous) this.runs.set(id, [])
+    const runs = await this.apiForAutomation(id).automationListRuns(id)
+    if (this.hostFor(id) !== host) return
+    const current = this.runs.get(id)
+    if (current?.length && current !== previous) {
+      const loaded = new Set(previous)
+      const updated = current.filter(run => !loaded.has(run))
+      const changedIds = new Set(updated.map(run => run.id))
+      this.runs.set(id, [...updated, ...runs.filter(run => !changedIds.has(run.id))])
+    } else this.runs.set(id, runs)
   }
 }
 

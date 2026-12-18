@@ -484,7 +484,7 @@ jobs:
         run: |
           for setting in WINDOWS_SIGNING_CLIENT_ID WINDOWS_SIGNING_TENANT_ID WINDOWS_SIGNING_ENDPOINT WINDOWS_SIGNING_ACCOUNT WINDOWS_SIGNING_PROFILE WINDOWS_SIGNING_PUBLISHER; do
             if [[ -z "${!setting}" ]]; then
-              echo "::error::Set the $setting variable in the CD environment. See docs/windows-signing.md."
+              echo "::error::Set the $setting variable in the CD environment. See docs/operations/windows-signing.md."
               exit 1
             fi
           done

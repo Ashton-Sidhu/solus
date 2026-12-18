@@ -14,6 +14,7 @@
     WorkReference,
   } from "@solus/contracts/types";
   import UnifiedAutocompleteMenu from "../input/UnifiedAutocompleteMenu.svelte";
+  import type { ComposerSkills } from "../input/lib/composer-skills.svelte";
   import type { SlashCommand } from "../input/slash-commands";
   import type { McpPromptChoice } from "../input/lib/mcp-prompt-composer.svelte";
   import type { IntegrationResource, IntegrationResourceTemplate } from "@solus/contracts/integration-types";
@@ -21,9 +22,9 @@
   import { UnifiedAutocompleteController } from "../editor/autocomplete.svelte";
   import { fleetStore } from "../fleet/fleet.store.svelte";
   import type { AutocompleteEditor } from "../editor/autocomplete-editor";
-  import { otherProjects, projectReferenceScope, resolveAutocompleteScope } from "../editor/autocomplete-scope";
+  import { resolveAutocompleteScope } from "../editor/autocomplete-scope";
   import { projectMenuItem } from "../editor/unified-autocomplete/rows";
-  import { foldersStore } from "../../contexts/projects/folders.store.svelte";
+  import { useGitRepositories } from "../project-panel/lib/git-repository-reads.svelte";
   import { createReferenceNavigation } from "../editor/reference-navigation";
 
   import type { ComposerPaste } from "../input/lib/composer-clipboard";
@@ -31,8 +32,10 @@
 
   interface Props {
     value: string;
+    historyKey?: string;
     onValueChange: (md: string) => void;
     pluginCommands: PluginCommandsResult;
+    skillPicker?: ComposerSkills;
     onCommandsOpen?: () => void;
     provider: AgentId;
     workingDirectory: string | undefined;
@@ -76,8 +79,10 @@
 
   let {
     value,
+    historyKey,
     onValueChange,
     pluginCommands,
+    skillPicker,
     provider,
     workingDirectory,
     otherFolders = [],
@@ -121,11 +126,6 @@
   const autocompleteScope = $derived(
     resolveAutocompleteScope(session, workingDirectory, tabId, serverId),
   );
-  const projectItems = $derived.by(() => {
-    if (!projectReferenceRun) return [];
-    const { serverId, excludedPaths } = projectReferenceScope(projectReferenceRun);
-    return otherProjects(foldersStore.projectsFor(serverId), excludedPaths).map(projectMenuItem);
-  });
   const referenceNavigation = createReferenceNavigation(session, {
     workingDirectory: () => workingDirectory,
     tabId: () => tabId,
@@ -169,6 +169,23 @@
     pluginCommands: () => pluginCommands,
     onSolusCommand: () => onSolusCommand,
     onMcpPrompt: () => onMcpPrompt,
+    localSkills: () => skillPicker?.inserting ? undefined : skillPicker?.available,
+    onSkill: (skill, pattern, length) => {
+      const editor = plainTextEditorEl;
+      const insertion = editor?.captureInsertion();
+      if (!editor || !insertion) return;
+      editor.focusAtSelection();
+      void skillPicker?.select?.(skill, {
+        length: insertion.length - length,
+        isCurrent: () => editor === plainTextEditorEl && insertion.isCurrent(),
+        insert(text) {
+          if (editor.replaceTrigger(pattern, text)) {
+            ac.clearCompletions();
+            editor.focusAtSelection();
+          }
+        },
+      });
+    },
     onCommandsOpen: () => onCommandsOpen,
     onResource: () => onResource,
     onRefsChange: () => onRefsChange,
@@ -177,6 +194,18 @@
     planStore,
     getEditor: () => autocompleteEditor,
   });
+
+  const choosingSkill = $derived(!disabled && !readOnly && ac.trigger?.char === ":");
+  $effect(() => {
+    if (choosingSkill) return skillPicker?.open();
+  });
+
+  const repositories = useGitRepositories({
+    get active() { return ac.open && ac.trigger?.char === "@"; },
+    get run() { return projectReferenceRun; },
+    get session() { return tabId ? session.sessionFor(tabId) : undefined; },
+  });
+  const projectItems = $derived(repositories.rows.map(projectMenuItem));
 
   $effect(() => {
     plainTextEditorEl?.setGhostCompletion(ac.open ? ac.ghost : "");
@@ -190,7 +219,7 @@
 
   function handleEditorInput() {
     if (readOnly) return;
-    ac.handleEditorChange(autocompleteEditor.textBeforeCursor(), true);
+    ac.handleEditorChange(autocompleteEditor.textBeforeCursor(), true, plainTextEditorEl?.isCaretOnFirstLine());
   }
 
   function handleEditorChange(md: string) {
@@ -207,8 +236,9 @@
   export function clearCompletions() {
     ac.clearCompletions();
   }
-  export function focus() {
-    plainTextEditorEl?.focus();
+  export function focus(at: "end" | "selection" = "end") {
+    if (at === "selection") plainTextEditorEl?.focusAtSelection();
+    else plainTextEditorEl?.focus();
   }
   export function setValueAndCursor(
     text: string,
@@ -222,22 +252,22 @@
     );
     ac.handleEditorChange(
       untrack(() => autocompleteEditor.textBeforeCursor() || text),
+      false,
+      plainTextEditorEl?.isCaretOnFirstLine(),
     );
   }
   export function clearEditor() {
     plainTextEditorEl?.clearEditor();
     ac.clearCompletions();
   }
-  export function insertTranscript(transcript: string) {
-    plainTextEditorEl?.insertTranscript(transcript);
+  export function insertText(text: string) {
+    plainTextEditorEl?.insertTextAtSelection(text);
+  }
+  export function insertTranscript(transcript: string, expectedText?: string) {
+    return plainTextEditorEl?.insertTranscript(transcript, expectedText) ?? false;
   }
   export function isCaretAtStart(): boolean {
     return autocompleteEditor.isCaretAtStart();
-  }
-  export function insertSessionReferences(
-    sessions: readonly SessionReference[],
-  ): boolean {
-    return plainTextEditorEl?.insertSessionReferences(sessions) ?? false;
   }
 </script>
 
@@ -263,6 +293,7 @@
 <PlainTextEditor
   bind:this={plainTextEditorEl}
   {value}
+  {historyKey}
   onValueChange={handleEditorChange}
   onInput={handleEditorInput}
   {onEmptyChange}

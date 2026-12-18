@@ -2,7 +2,7 @@ import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DispatchHistoryRoot } from '@solus/contracts/types'
 import { repositoryKeyFromRemoteUrl } from '@solus/contracts/repository-key'
-import { git, runAsync } from '../git/exec'
+import { runAsync } from '../git/exec'
 import { listProjectWorktrees } from '../git/worktree-manager'
 import { machineKind } from '../host/machine-kind'
 import type { Principal } from '../admission/principal'
@@ -28,9 +28,9 @@ export function dispatchCheckoutOwnerKey(principal: Principal, deviceId: string)
   return machineKind() === 'cloud' && principal.kind === 'org-member' ? principal.userId : deviceId
 }
 
-function originRepoKeyOf(path: string): string | null {
+async function originRepoKeyOf(path: string): Promise<string | null> {
   try {
-    const url = git(['-C', path, 'config', '--get', 'remote.origin.url'], path)
+    const url = await runAsync('git', ['-C', path, 'config', '--get', 'remote.origin.url'], path)
     return url ? repositoryKeyFromRemoteUrl(url)?.toLowerCase() ?? null : null
   } catch {
     return null
@@ -52,20 +52,20 @@ function entriesByLowerName(projectsRoot: string): Map<string, string> {
   }
 }
 
-export function existingDispatchCheckout(projectsRoot: string, repoKey: string): string | null {
+export async function existingDispatchCheckout(projectsRoot: string, repoKey: string): Promise<string | null> {
   const key = normalizeDispatchRepoKey(repoKey)
   const entries = entriesByLowerName(projectsRoot)
   for (const name of candidateNames(key)) {
     const entry = entries.get(name)
     if (!entry) return null
     const path = join(projectsRoot, entry)
-    if (originRepoKeyOf(path) === key) return path
+    if (await originRepoKeyOf(path) === key) return path
   }
   return null
 }
 
-export function dispatchCheckoutPath(projectsRoot: string, repoKey: string): string {
-  const existing = existingDispatchCheckout(projectsRoot, repoKey)
+export async function dispatchCheckoutPath(projectsRoot: string, repoKey: string): Promise<string> {
+  const existing = await existingDispatchCheckout(projectsRoot, repoKey)
   if (existing) return existing
   const entries = entriesByLowerName(projectsRoot)
   const freeName = candidateNames(normalizeDispatchRepoKey(repoKey)).find((name) => !entries.has(name))
@@ -77,16 +77,8 @@ export function dispatchCheckoutPath(projectsRoot: string, repoKey: string): str
 export const DISPATCH_CLONE_CONFIG_KEY = 'solus.dispatchClone'
 export const DELEGATION_OWNER_CONFIG_KEY = 'solus.delegationOwner'
 
-function localConfig(cwd: string, key: string): string | null {
-  try {
-    return git(['-C', cwd, 'config', '--get', key], cwd) || null
-  } catch {
-    return null
-  }
-}
-
-export function isDispatchClone(cwd: string): boolean {
-  return localConfig(cwd, DISPATCH_CLONE_CONFIG_KEY) === 'true'
+export async function isDispatchClone(cwd: string): Promise<boolean> {
+  return await runAsync('git', ['-C', cwd, 'config', '--get', DISPATCH_CLONE_CONFIG_KEY], cwd).catch(() => '') === 'true'
 }
 
 export async function dispatchCheckoutOwnerKeyOf(cwd: string): Promise<string | null> {
@@ -95,10 +87,10 @@ export async function dispatchCheckoutOwnerKeyOf(cwd: string): Promise<string | 
   return ownerKey && SAFE_PATH_SEGMENT.test(ownerKey) ? ownerKey : null
 }
 
-export function resolveDispatchWorktree(
+export async function resolveDispatchWorktree(
   checkoutPath: string,
   worktreePath?: string,
-): string {
+): Promise<string> {
   if (!worktreePath) return checkoutPath
   let selectedPath: string
   try {
@@ -107,7 +99,7 @@ export function resolveDispatchWorktree(
     throw new Error('The selected worktree is not part of this dispatch checkout.')
   }
   const basePath = realpathSync(checkoutPath)
-  const worktree = listProjectWorktrees(checkoutPath).find((entry) => {
+  const worktree = (await listProjectWorktrees(checkoutPath)).find((entry) => {
     try {
       const entryPath = realpathSync(entry.path)
       return entryPath !== basePath && entryPath === selectedPath
@@ -119,9 +111,11 @@ export function resolveDispatchWorktree(
   return worktree.path
 }
 
-export function resolveDispatchHistoryRoots(projectsRoot: string, repoKeys: string[]): DispatchHistoryRoot[] {
-  return [...new Set(repoKeys.map(normalizeDispatchRepoKey))].flatMap((repoKey) => {
-    const path = existingDispatchCheckout(projectsRoot, repoKey)
-    return path ? [{ repoKey, path }] : []
-  })
+export async function resolveDispatchHistoryRoots(projectsRoot: string, repoKeys: string[]): Promise<DispatchHistoryRoot[]> {
+  const roots: DispatchHistoryRoot[] = []
+  for (const repoKey of new Set(repoKeys.map(normalizeDispatchRepoKey))) {
+    const path = await existingDispatchCheckout(projectsRoot, repoKey)
+    if (path) roots.push({ repoKey, path })
+  }
+  return roots
 }

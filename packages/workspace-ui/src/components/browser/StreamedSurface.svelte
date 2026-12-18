@@ -8,12 +8,12 @@
   import { splitHostKey } from "@solus/client-core/host-key";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { untrack } from "svelte";
+  import { LoaderCircle } from "@lucide/svelte";
   import {
     browserStore,
     type BrowserFrameWatch,
   } from "../../contexts/browser/browser.store.svelte";
   import BrowserPageRequests from "./BrowserPageRequests.svelte";
-  import BrowserSkeleton from "./BrowserSkeleton.svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { FramePainter, paneFrameCaps } from "./lib/frame-painter";
   import {
@@ -425,6 +425,15 @@
       </p>
     </div>
   {:else if !hasFrame}
-    <BrowserSkeleton label={page.label} />
+    <div
+      class="absolute inset-0 flex items-center justify-center rounded-md bg-[var(--card)]"
+      role="status"
+      aria-label="Loading {page.label}"
+    >
+      <LoaderCircle
+        class="size-4 animate-spin text-(--solus-text-tertiary) motion-reduce:animate-none"
+        aria-hidden="true"
+      />
+    </div>
   {/if}
 </div>

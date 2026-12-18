@@ -25,7 +25,6 @@ export const selectHistoryGapOrdinal = (meta: ConversationMeta) => meta.historyG
 export const selectHasOpeningPage = (meta: ConversationMeta) => meta.hasOpeningPage
 export const selectCanFillOpeningHistory = (meta: ConversationMeta) => meta.canFillOpeningHistory
 export const selectSessionFolders = (meta: ConversationMeta) => meta.sessionFolders
-export const selectLatestSettledTurnId = (meta: ConversationMeta) => meta.latestSettledTurnId
 export const selectHasPendingText = (meta: ConversationMeta) => meta.pendingText !== null
 export const selectAttachments = (meta: ConversationMeta) => meta.attachments
 export const selectPendingImages = (meta: ConversationMeta) => meta.pendingImages

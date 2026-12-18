@@ -11,12 +11,11 @@
   import { canInsertAttachmentPath } from "./lib/attachment-path";
   import ComposerAddMenu from "./ComposerAddMenu.svelte";
   import RunOnPicker from "../servers/RunOnPicker.svelte";
-  import { shouldShowRunOnPicker } from "../servers/run-on";
+  import { isRunOnHostLocked, shouldShowRunOnPicker } from "../servers/run-on";
   import SessionChip from "../pickers/SessionChip.svelte";
   import StatusBarControls from "../layout/StatusBarControls.svelte";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
   import { unsupportedOnHost } from "@solus/client-core/host-capabilities";
-  import { serverConnections } from "@solus/client-core/server-connections";
   import { hostPolicy } from "@solus/client-core/host-policy";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { toasts } from "../../lib/toasts";
@@ -28,12 +27,14 @@
     spacious?: boolean;
     showDestination?: boolean;
     tabId?: string;
+    paneId?: string;
     isPrimary?: boolean;
     draftId?: string;
     run?: RunConfig;
     onRun?: (next: RunConfig) => void;
     selection?: PickerSelection;
     onAttachFile: () => void;
+    onTakePhoto: () => void;
     onScreenshot?: (() => void) | null;
     trailingActions?: Snippet;
     chatSourceId?: string | null;
@@ -45,12 +46,14 @@
     spacious = false,
     showDestination = true,
     tabId,
+    paneId,
     draftId,
     isPrimary = false,
     run,
     onRun,
     selection = $bindable(),
     onAttachFile,
+    onTakePhoto,
     onScreenshot,
     trailingActions,
     chatSourceId = null,
@@ -87,28 +90,27 @@
           : unsupportedOnHost("File attachments", hostLabel),
   );
   const runLocked = $derived(readOnly || suggestsOnly);
-  const chatRun = $derived(chatSourceId ? (run ?? sess?.run ?? null) : null);
-
-  const chatHostId = $derived(chatRun ? runHost(chatRun) : null);
-  const chatOffersHosts = $derived(
-    !tabId &&
-      !!chatHostId &&
-      shouldShowRunOnPicker({
-        connectedRemoteIds: serversStore.connectedRemotes.map((host) => host.id),
-        localHostId: hosts.device?.id ?? null,
-        selectedHostId: chatHostId,
-      }),
-  );
-  const chatHostLabel = $derived(
-    chatOffersHosts && chatHostId ? (hosts.get(chatHostId).name ?? "This host") : null,
+  const hostPicker = $derived.by(() => {
+    if (runLocked) return null;
+    if (tabId && sess?.forked && !isRunOnHostLocked(sess)) {
+      const sourceId = tabId;
+      return {
+        sourceId,
+        run: sess.run,
+        onRun: (next: RunConfig) => session.runHosts.change(sourceId, next.location),
+      };
+    }
+    return !tabId && chatSourceId && run && onRun ? { sourceId: chatSourceId, run, onRun } : null;
+  });
+  const offersHosts = $derived(
+    !!hostPicker && shouldShowRunOnPicker({
+      connectedRemoteIds: serversStore.connectedRemotes.map((host) => host.id),
+      localHostId: hosts.device?.id ?? null,
+      selectedHostId: serverId,
+    }),
   );
   let runOnOpen = $state(false);
-  let runOnAnchor = $state<HTMLElement | null>(null);
-
-  function openRunOn(anchor: HTMLElement) {
-    runOnAnchor = anchor;
-    runOnOpen = true;
-  }
+  let addButton = $state<HTMLButtonElement | null>(null);
 
   function addProject(anchor: HTMLElement) {
     window.dispatchEvent(new CustomEvent("solus:add-project", { detail: { sourceId: chatSourceId, anchor } }));
@@ -117,11 +119,10 @@
   async function attachFolder() {
     const sourceId = folderSourceId;
     const folderHostId = serverId;
-    const api = serverConnections.localHostApi();
-    if (!sourceId || !canPickFolder || !api || readOnly || !active || isRunning) return;
+    if (!sourceId || !canPickFolder || readOnly || !active || isRunning) return;
     const ctx = session.ctxFor(sourceId);
     try {
-      const folder = await api.pickAttachmentFolder(ctx.session.workingDirectory);
+      const folder = await session.apiFor(sourceId).pickAttachmentFolder(ctx.session.workingDirectory);
       const currentRun = session.runFor(sourceId);
       if (!folder || !currentRun || !hostPolicy.isClientMachine(runHost(currentRun))) return;
       session.addAttachments([{ ...folder, hostPath: folder.path, hostServerId: folderHostId }], sourceId);
@@ -143,12 +144,14 @@
 >
   <ComposerAddMenu
     {onAttachFile}
+    onTakePhoto={typeof navigator.mediaDevices?.getUserMedia === "function" ? onTakePhoto : null}
     onAttachFolder={canPickFolder && !suggestsOnly ? attachFolder : null}
     onScreenshot={suggestsOnly ? null : onScreenshot}
-    onAddProject={chatSourceId && !suggestsOnly && (hosts.get(chatHostId)?.me.may("host.projects.read") ?? true) ? addProject : null}
-    onRunOn={chatOffersHosts && !suggestsOnly ? openRunOn : null}
-    runOnLabel={chatHostLabel}
-    {isPrimary}
+    onAddProject={chatSourceId && !suggestsOnly && hosts.get(serverId).me.may("host.projects.read") ? addProject : null}
+    bind:triggerEl={addButton}
+    onRunOn={offersHosts ? () => (runOnOpen = true) : null}
+    runOnLabel={offersHosts ? hostLabel : null}
+    {tabId}
     disabled={suggestsOnly ? !canAttachFiles : isRunning}
     attachDisabled={!canAttachFiles}
     {attachNote}
@@ -157,13 +160,15 @@
   <div class="flex min-w-0 items-center {runLocked && !readOnly ? 'opacity-50' : ''}" inert={runLocked}>
     <SessionChip {tabId} {draftId} {isPrimary} {run} {onRun} allowPermissionMode bind:selection returnFocusOnClose class="border-0" />
   </div>
-  {#if chatSourceId && chatRun && chatOffersHosts && onRun}
+  {#if hostPicker && offersHosts}
     <RunOnPicker
-      run={chatRun}
-      requesterId={chatSourceId}
-      {onRun}
+      run={hostPicker.run}
+      requesterId={hostPicker.sourceId}
+      onRun={hostPicker.onRun}
+      onDismiss={() => requestInputFocus({ tabId })}
       variant="menu"
-      anchor={runOnAnchor}
+      {paneId}
+      anchor={addButton}
       bind:open={runOnOpen}
     />
   {/if}

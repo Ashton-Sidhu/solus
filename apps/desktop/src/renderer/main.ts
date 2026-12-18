@@ -9,8 +9,9 @@ import { hostCatalog } from '@solus/client-core/host-catalog'
 import { installWindowSolusApi, mergeNativeOnlySolusApi } from '@solus/client-core/native-api-overlay'
 import { createNoHostSolusApi } from '@solus/client-core/no-host-api'
 import { renderFatal } from './boot-scene'
+import { getLocalConnection } from './database-upgrade'
 import { startScrollReveal } from '@solus/workspace-ui/lib/scroll-reveal'
-import type { LocalConnectionInfo, NativeSolusAPI } from '@solus/contracts/host-api'
+import type { NativeSolusAPI } from '@solus/contracts/host-api'
 import { appWindowRequestOf, type AppWindowRequest } from '@solus/contracts/app-shortcuts'
 import { keepLoadingMarkInPhase } from '@solus/workspace-ui/lib/loading-mark'
 
@@ -33,10 +34,6 @@ function renderBootError(err: Parameters<typeof String>[0]): void {
   requestAnimationFrame(() => {
     window.solusNative?.rendererReady()
   })
-}
-
-async function getLocalConnection(nativeApi: NativeSolusAPI): Promise<LocalConnectionInfo | null> {
-  return nativeApi.getLocalConnection()
 }
 
 function bootWithoutLocalHost(nativeApi: NativeSolusAPI): void {

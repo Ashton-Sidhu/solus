@@ -32,6 +32,7 @@ import type {
 } from '@solus/contracts/providers'
 import type { NumberedPrChecksSummary } from '@solus/contracts/checks-rpc-types'
 import type { PullRequestHead } from '@solus/contracts/repository-key'
+import type { PrArtifactFormat } from '@solus/contracts/pr-artifacts'
 
 export interface PullRequestOverviewPage extends PullRequestOverview {
   completeCommits?: () => Promise<PrCommit[]>
@@ -150,6 +151,39 @@ export interface AgentPullRequestConversationPage {
   next: AgentPullRequestConversationInput
 }
 
+export const NO_PULL_REQUEST_ARTIFACTS = 'This code host has no pull request artifacts.'
+
+export interface PullRequestArtifact {
+  number: number
+  name: string
+  format: PrArtifactFormat
+  body: string
+  author: string | null
+  commitOid: string | null
+  updatedAt: string | null
+}
+
+export interface PullRequestArtifactVersion {
+  version: number
+  body: string
+  author: string | null
+  commitOid: string | null
+  createdAt: string | null
+}
+
+export interface PullRequestArtifactDetail {
+  artifact: PullRequestArtifact
+  versions: PullRequestArtifactVersion[]
+  hasMoreVersions: boolean
+}
+
+export interface PullRequestArtifactDraft {
+  name: string
+  format: PrArtifactFormat
+  body: string
+  commitOid: string
+}
+
 export interface ReviewProvider {
   agentPullRequestSummary?(repo: RepoRef, number: number, input: { body: boolean; fresh?: boolean; checksOnly?: boolean }): Promise<AgentPullRequestSummary>
   agentPullRequestConversation?(repo: RepoRef, number: number, input: AgentPullRequestConversationInput): Promise<AgentPullRequestConversationPage>
@@ -203,6 +237,10 @@ export interface ReviewProvider {
   createReview(repo: RepoRef, number: number, review: DraftReview): Promise<void>
   addIssueComment(repo: RepoRef, number: number, body: string): Promise<{ id: string; url: string }>
   publishAsset(repo: RepoRef, assetId: string): Promise<string>
+  listPullRequestArtifacts?(repo: RepoRef, number: number): Promise<PullRequestArtifact[]>
+  readPullRequestArtifact?(repo: RepoRef, number: number, artifactNumber: number): Promise<PullRequestArtifactDetail>
+  publishPullRequestArtifact?(repo: RepoRef, number: number, draft: PullRequestArtifactDraft): Promise<{ artifact: PullRequestArtifact; created: boolean }>
+  deletePullRequestArtifact?(repo: RepoRef, number: number, name: string): Promise<void>
   deleteIssueComment(repo: RepoRef, commentId: string): Promise<void>
   replyToThread(repo: RepoRef, threadId: string, body: string): Promise<ReviewComment>
   resolveThread(repo: RepoRef, threadId: string): Promise<void>
@@ -217,6 +255,7 @@ export interface ReviewProvider {
   removeRequestedReviewer(repo: RepoRef, number: number, reviewerId: string, kind?: 'user' | 'team'): Promise<PrReviewer[]>
 
   mergePullRequest(repo: RepoRef, number: number, method: MergeMethod, expectedHeadSha?: string): Promise<{ merged: boolean; message?: string }>
+  setMergeQueue?(repo: RepoRef, number: number, action: 'enqueue' | 'dequeue', expectedHeadSha: string): Promise<PullRequest>
   enablePullRequestAutoMerge(repo: RepoRef, number: number, method: MergeMethod, expectedHeadSha: string): Promise<PullRequest>
   disablePullRequestAutoMerge(repo: RepoRef, number: number, stackNumber?: number): Promise<PullRequest>
   updatePullRequestBranch(repo: RepoRef, number: number, method: 'merge' | 'rebase', expectedHeadSha: string): Promise<void>
@@ -228,6 +267,7 @@ export interface ReviewProvider {
   setFilesViewed(repo: RepoRef, number: number, changes: PrViewedFileChange[]): Promise<void>
   listPullRequestFileStats(repo: RepoRef, number: number): Promise<ChangedFileStat[]>
   getViewer(repo?: RepoRef): Promise<string>
+  accountKey(repo: RepoRef): string
   getViewerProfile(): Promise<ProviderViewer>
   listRepositories(): Promise<ProviderRepository[]>
 }

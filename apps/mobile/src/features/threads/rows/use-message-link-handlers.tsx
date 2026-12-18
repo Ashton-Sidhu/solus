@@ -1,3 +1,5 @@
+import { changedFileIndex, linkedChange } from "@solus/client-core/linked-change";
+import { useHostQuery } from "@solus-mobile/app/use-host-query";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { parseSessionHref } from "@solus/contracts/session-link";
 import { workspaceRelativeImagePath } from "@solus/client-core/viewed-workspace-image";
@@ -94,6 +96,16 @@ export function useMessageMedia(input: {
   const environmentId = input.hostId;
   const threadId = input.sessionId;
   const { workspaceRoot, skills } = input;
+  const summary = useHostQuery(
+    solus.review.summaries,
+    workspaceRoot ? solus.review.summaries.key(environmentId, { sessionId: threadId }) : null,
+  );
+  const changes = useMemo(
+    () => changedFileIndex(workspaceRoot ?? "", summary.data?.files.map((file) => file.path) ?? []),
+    [workspaceRoot, summary.data],
+  );
+  const changedPath = (path: string | undefined) =>
+    path && workspaceRoot ? linkedChange(workspaceRoot, path, changes) : undefined;
   const openThreadLink = useOpenThreadLink(environmentId);
   const openLocalPreview = useOpenLocalPreview();
   const openPullRequest = useOpenPullRequest();
@@ -350,7 +362,7 @@ export function useMessageMedia(input: {
       };
     }
     const target = resolveFileChipTarget(href, workspaceRoot);
-    return target ? fileChipMenu(target) : undefined;
+    return target ? fileChipMenu({ ...target, changedPath: changedPath(target.fullPath ?? target.relativePath) }) : undefined;
   };
   const onFileContextMenuAction: MessageLinkHandlers["onFileContextMenuAction"] = (
     href,
@@ -411,6 +423,14 @@ export function useMessageMedia(input: {
           );
           if (clipboardPath !== undefined) copyTextWithHaptic(clipboardPath);
         });
+        return;
+      }
+      case "open-diff": {
+        const filePath = changedPath(target.fullPath ?? target.relativePath);
+        if (!filePath) return;
+        linkRequest.current?.abort();
+        solus.review.selectSection(environmentId, threadId, "session");
+        navigation.navigate("ThreadReview", { environmentId, threadId, filePath });
         return;
       }
       case "open-file":
@@ -586,7 +606,7 @@ export function useMessageMedia(input: {
       onPressPreview: (source: FilePreviewSource) => latest.current.onPressPreview(source),
       onPlaybackStart: () => latest.current.onPlaybackStart(),
     };
-  }, [scope, workspaceRoot, skills]);
+  }, [scope, workspaceRoot, skills, changes]);
   const shown = preview?.scope === scope ? preview : null;
   return {
     ...stable,

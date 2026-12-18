@@ -62,7 +62,7 @@ const recordSchema = z.object({
   address: z.string().min(1),
   version: z.number().int().positive(),
   secretsDigest: z.string(),
-  /** Push again by itself when a bound vault item changes (docs/plans/password-vault.md §8.2). */
+  /** Push again by itself when a bound vault item changes. */
   updateOnSecretChange: z.boolean().default(true),
   secretUpdate: z.union([z.object({ status: z.literal('pending') }), z.object({ status: z.literal('failed'), reason: z.string() })]).nullable().default(null),
   createdAt: z.number(),
@@ -348,7 +348,7 @@ export class AppDeployments implements AppLifecyclePart {
   }
 
   /**
-   * Bound vault items of these apps changed (docs/plans/password-vault.md §8.2).
+   * Bound vault items of these apps changed.
    * A deployment with "Update when secrets change" pushes again; another one
    * shows that a secret changed. The values are resolved before the container
    * is touched, so an item that cannot be read leaves the old container running.
@@ -419,7 +419,7 @@ export class AppDeployments implements AppLifecyclePart {
     await mkdir(folder, { recursive: true })
     await writeFile(join(folder, 'version.json'), JSON.stringify(push))
     await writeFile(join(folder, 'Dockerfile'), [
-      `# ${app.slug}, version ${push.number}: a self-contained image of a Solus app (docs/plans/app-deploy.md).`,
+      `# ${app.slug}, version ${push.number}: a self-contained image of a Solus app.`,
       `FROM ${this.options.runtimeImage()}`,
       'COPY --chown=node:node version.json /app/version.json',
       `ENV ${APP_DEPLOYMENT_ENV.versionFile}=/app/version.json`,

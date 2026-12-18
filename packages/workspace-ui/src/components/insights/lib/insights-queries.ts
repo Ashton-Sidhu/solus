@@ -1,11 +1,5 @@
-import type { MetricsFieldType, MetricsQuerySpec, MetricsResultColumn } from '@solus/contracts/observability-types'
+import type { MetricsQuerySpec } from '@solus/contracts/observability-types'
 import { rangeCondition, type ResolvedRange, type TimeRange } from './time-range'
-
-
-
-
-
-
 
 export const EXPLORE_ROW_LIMIT = 500
 
@@ -27,30 +21,6 @@ export const TURN_SELECT_COLUMNS = [
   'output_tokens',
   'tool_call_count',
 ] as const
-
-const TURN_COLUMN_TYPES = {
-  span_id: 'string',
-  trace_id: 'string',
-  session_id: 'string',
-  started_at: 'number',
-  duration_ms: 'duration',
-  status: 'string',
-  model: 'string',
-  provider: 'string',
-  origin: 'string',
-  prompt: 'string',
-  prompt_source: 'string',
-  issue: 'string',
-  cost_usd: 'number',
-  input_tokens: 'number',
-  output_tokens: 'number',
-  tool_call_count: 'number',
-} satisfies Record<(typeof TURN_SELECT_COLUMNS)[number], MetricsFieldType>
-
-export const TURN_LISTING_COLUMNS: MetricsResultColumn[] = TURN_SELECT_COLUMNS.map((name) => ({
-  name,
-  type: TURN_COLUMN_TYPES[name],
-}))
 
 export function defaultExploreSql(range: TimeRange): string {
   return [

@@ -45,7 +45,7 @@ export function uplinkRequests(cloud: SolusCloudApi, directoryUrl: () => string)
       return directory && { directoryUrl: directoryUrl(), ...directory }
     },
     loadOrganizationDirectory: async (organizationId) => valueOrNull(await cloud.getOrganizationDirectory({ path: { organizationId } })),
-    startManagedHost: async (hostId) => valueOrNull(await cloud.startHost({ path: { hostId }, body: {} }))?.lifecycle ?? null,
+    startManagedHost: async (hostId) => valueOrNull(await cloud.startHost({ path: { hostId }, body: {}, timeoutMs: 60_000 }))?.lifecycle ?? null,
     stopManagedHost: async (hostId) => valueOrNull(await cloud.stopHost({ path: { hostId } }))?.lifecycle ?? null,
     restartManagedHost: async (hostId) => valueOrNull(await cloud.restartHost({ path: { hostId } }))?.lifecycle ?? null,
     updateManagedHostSpec: async (hostId, body) => (await cloud.updateHostSpec({ path: { hostId }, body })).kind === 'ok',

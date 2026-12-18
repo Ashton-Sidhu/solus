@@ -1,3 +1,4 @@
+import { markTargetDelivery } from '../automations/target-delivery'
 import { createLogger } from '../../logger'
 import { RateLimitState } from '../rate-limits'
 import type { AgentId, NormalizedEvent, IpcContext, RateLimitDecisionAction, SessionRunInput } from '@solus/contracts/types'
@@ -147,7 +148,12 @@ export class RateLimitPark {
     if (!run) return false
 
     try {
-      this.rt.scheduler.enqueueRequest({
+      if (run.automationId && run.servedQueueId) {
+        const entry = this.rt.scheduler.requestQueue.parkAutomation(sessionId, run.servedQueueId, event.resetsAt ?? undefined, event.rateLimitType)
+        if (!entry) return false
+        markTargetDelivery(entry.run, true)
+        this.rt.scheduler.publishQueue(sessionId)
+      } else this.rt.scheduler.enqueueRequest({
         ...run,
         target: { kind: 'session', sessionId },
       }, {

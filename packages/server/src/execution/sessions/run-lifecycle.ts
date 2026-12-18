@@ -209,6 +209,7 @@ function observeRun(
           toolCallCount: handle.toolCallCount,
         })
       }
+      if (request.automationId && status !== 'completed') throw new Error(status === 'interrupted' ? 'Interrupted' : 'The session turn failed.')
       return handle.resultText ? { output: handle.resultText } : {}
     },
     (error) => {
@@ -240,11 +241,12 @@ function observeRun(
 
 function archiveTurn(rt: SessionRuntime, request: SessionRunRequest, run: SessionRunRequest, handle: RunHandle, status: 'completed' | 'interrupted' | 'failed'): void {
   const threadId = handle.agentSessionId
+  const sessionId = request.sessionId
+  const workTree = rt.sessionCheckouts.getGitContext(sessionId)?.worktreePath ?? run.input.gitContext?.worktreePath ?? run.input.workingDirectory
+  if (workTree && rt.keptFolders) void rt.keptFolders.turnEnded(workTree, request.actor ?? HOST_ACTOR).catch(() => {})
   const sessionArchive = rt.sessionArchive
   if (!sessionArchive || handle.persistence !== 'session' || !threadId) return
-  const sessionId = request.sessionId
   const endedAt = Date.now()
-  const workTree = rt.sessionCheckouts.getGitContext(sessionId)?.worktreePath ?? run.input.gitContext?.worktreePath ?? run.input.workingDirectory
   void withActorScope(request.actor ?? HOST_ACTOR, async () => sessionArchive.turnEnded({
     sessionId,
     organizationId: await rt.turnOrganization(sessionId).catch(() => undefined) ?? LOCAL_ORGANIZATION_ID,

@@ -30,9 +30,6 @@ export function bindAgentEventSubscriptions(session: WorkspaceContext): () => vo
   const unsubSessionTitle = subscribeAllHosts('session.titleChanged', (serverId, event: SessionTitleChangedEvent) => {
     session.metadata.applySessionTitleChanged(serverId, event)
   })
-  const unsubReadState = subscribeAllHosts('session.readStateChanged', (serverId, { sessionId, viewedAt }) => {
-    if (isOwnHost(serverId, sessionId)) session.metadata.applySessionReadState(sessionId, viewedAt)
-  })
   const unsubTurnSnapshots = subscribeAllHosts('session.turnSnapshotsChanged', (serverId, { sessionId }) => {
     if (isOwnHost(serverId, sessionId)) void session.lifecycle.refreshTurnSnapshots(sessionId)
   })
@@ -41,7 +38,6 @@ export function bindAgentEventSubscriptions(session: WorkspaceContext): () => vo
     unsubEvent()
     unsubError()
     unsubSessionTitle()
-    unsubReadState()
     unsubTurnSnapshots()
   }
 }
@@ -58,6 +54,7 @@ export function setupAgentEvents(session: WorkspaceContext): void {
   const bindReset = (connection: ManagedConnection) => {
     resetUnsubscribes.get(connection.serverId)?.()
     const unsubReset = connection.transport.onReset(() => {
+      void sessionListStore.loadConnected(connection.serverId, true)
       void session.environment.checkouts.refresh(connection.serverId).catch(() => {})
       void session.bootstrap.resyncRuntime(connection.serverId)
     })

@@ -9,7 +9,16 @@ import { loadProjectPageScope, saveProjectPageScope } from '../projects/page-sco
 
 export type LinkPrompt =
   | { kind: 'session-task'; tabId: string }
+  | { kind: 'session-pr'; serverId: string; sessionId: string }
   | { kind: 'task-session'; taskId: string }
+
+export interface SessionWorkspaceTarget {
+  sessionId: string
+  serverId: string
+  recovery?: boolean
+  scratch?: boolean
+  destinationPath?: string
+}
 
 export class WorkspaceUiStore {
   unifiedPickerOpen = $state(false)
@@ -19,7 +28,7 @@ export class WorkspaceUiStore {
   pickerFilters = $state<PickerFilters>(NO_PICKER_FILTERS)
   pickerResultType = $state<PickerResultType>('all')
 
-  sessionWorkspace = $state<{ sessionId: string; serverId: string; recovery?: boolean; scratch?: boolean } | null>(null)
+  sessionWorkspace = $state<SessionWorkspaceTarget | null>(null)
   sessionRename = $state<{ tabId: string } | null>(null)
   linkPrompt = $state<LinkPrompt | null>(null)
   private pageScope = $state<ProjectPageScope>(loadProjectPageScope())

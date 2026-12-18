@@ -36,7 +36,7 @@ export class RunOutbox {
   }
 
   retryNow(): void {
-    for (const resume of [...this.waiting]) resume()
+    for (const resume of this.waiting) resume()
   }
 
   close(): void {

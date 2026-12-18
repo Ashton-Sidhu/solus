@@ -3,6 +3,9 @@
 import type { AgentConversationRef, AgentId, Message, SessionMeta } from '@solus/contracts/types'
 import type { SessionExecution } from '@solus/contracts/session-execution'
 import type { DigestWorkflow, SessionTree, SessionTreeNode, SessionTreeRelation } from '@solus/contracts/session-digest'
+import { parseSubagentInput } from '@solus/contracts/subagent-input'
+import type { TurnSpan } from '@solus/client-core/session-artifact-chips'
+import { isInScope } from '@solus/client-core/session-overview'
 import { nodeTitle } from '@solus/client-core/session-tree'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { knownRunnerFor } from '@solus/client-core/session-runner'
@@ -60,7 +63,6 @@ export interface RailAgentRow {
 export interface RailAgentList {
   active: RailAgentRow[]
   previous: RailAgentRow[]
-  detail: string
 }
 
 export interface RailAgentContext {
@@ -112,7 +114,7 @@ function childAgentRow({ record, digest }: SessionTreeNode, serverId: string, re
     id: record.sessionId,
     title: nodeTitle(record),
     provider: record.provider,
-    serverId: record.runnerHostId ?? serverId,
+    serverId: runner,
     isRemote: record.runnerHostId !== null,
     cwd: record.cwd ?? '',
     detail: digest?.lastReply ?? '',
@@ -124,36 +126,54 @@ function childAgentRow({ record, digest }: SessionTreeNode, serverId: string, re
   }
 }
 
-export function treeAgentRows(tree: SessionTree | null, sessionId: string, serverId: string, readExecution?: ReadExecution, readActivity?: ReadActivity): TreeAgentRow[] {
-  const rows: TreeAgentRow[] = []
+function addProviderAgents(rows: Map<string, TreeAgentRow>, node: SessionTreeNode, serverId: string, scope: TurnSpan | null, readExecution?: ReadExecution): void {
+  const { record, digest, subagentExecutions } = node
+  if (!digest) return
+  const executions = new Map(subagentExecutions?.map(({ toolId, execution }) => [toolId, execution]))
+  const runner = record.runnerHostId ?? serverId
+  for (const subagent of digest.subagents) {
+    if (!isInScope(scope, subagent.startedAt)) continue
+    const key = `subagent:${subagent.providerTaskId ?? subagent.id}`
+    const previous = rows.get(key)
+    if (previous && previous.startedAt > subagent.startedAt) continue
+    const execution = newestExecution(executions.get(subagent.id), readExecution?.(runner, record.sessionId, subagent.id))
+    const { label: status, ...state } = agentExecutionLink(execution, { providerSubagent: true })
+    rows.set(key, {
+      key,
+      kind: 'subagent',
+      id: subagent.id,
+      title: subagent.title,
+      provider: record.provider,
+      detail: subagent.detail,
+      startedAt: subagent.startedAt,
+      runStartedAt: execution?.current?.startedAt ?? execution?.lastTurn?.startedAt ?? subagent.startedAt,
+      endedAt: execution?.lastTurn?.endedAt ?? null,
+      canStop: subagent.canStop === true,
+      workflow: subagent.workflow,
+      status,
+      ...state,
+    })
+  }
+}
+
+export function treeAgentRows(tree: SessionTree | null, sessionId: string, serverId: string, readExecution?: ReadExecution, readActivity?: ReadActivity, scope: TurnSpan | null = null): TreeAgentRow[] {
+  const rows = new Map<string, TreeAgentRow>()
+  const children = new Map<string, SessionTreeNode>()
   for (const node of tree?.nodes ?? []) {
-    const { record, digest, subagentExecutions } = node
+    const { record } = node
     if (record.sessionId === sessionId) {
-      const executions = new Map(subagentExecutions?.map(({ toolId, execution }) => [toolId, execution]))
-      for (const subagent of digest?.subagents ?? []) {
-        const execution = newestExecution(executions.get(subagent.id), readExecution?.(record.runnerHostId ?? serverId, record.sessionId, subagent.id))
-        const { label: status, ...state } = agentExecutionLink(execution, { providerSubagent: true })
-        rows.push({
-          key: `subagent:${subagent.id}`,
-          kind: 'subagent',
-          id: subagent.id,
-          title: subagent.title,
-          provider: record.provider,
-          detail: subagent.detail,
-          startedAt: subagent.startedAt,
-          runStartedAt: execution?.current?.startedAt ?? execution?.lastTurn?.startedAt ?? subagent.startedAt,
-          endedAt: execution?.lastTurn?.endedAt ?? null,
-          canStop: subagent.canStop === true,
-          workflow: subagent.workflow,
-          status,
-          ...state,
-        })
-      }
+      addProviderAgents(rows, node, serverId, scope, readExecution)
     } else if (record.parentSessionId === sessionId) {
-      rows.push(childAgentRow(node, serverId, readExecution, readActivity))
+      if (!isInScope(scope, record.createdAt) && !node.digest?.turns.some((turn) => isInScope(scope, turn.startedAt))) continue
+      const previous = children.get(record.sessionId)
+      if ((previous?.record.execution?.revision ?? -1) <= (record.execution?.revision ?? -1)) {
+        children.set(record.sessionId, node)
+      }
     }
   }
-  return rows.sort((a, b) => b.startedAt - a.startedAt)
+  const agents = [...rows.values()]
+  for (const child of children.values()) agents.push(childAgentRow(child, serverId, readExecution, readActivity))
+  return agents.sort((a, b) => b.startedAt - a.startedAt)
 }
 
 export function workflowPhases(workflow: DigestWorkflow) {
@@ -227,32 +247,25 @@ function sessionAgentRow(ref: AgentConversationRef, startedAt: number, now: numb
 
 export function railAgentList(messages: Message[], now: number, context: RailAgentContext): RailAgentList {
   const sessions = new Map<string, { ref: AgentConversationRef; startedAt: number }>()
-  const rows: RailAgentRow[] = []
+  const subagents = new Map<string, Message>()
   for (const message of messages) {
     const ref = message.agentConversationRef
     if (ref) {
       const startedAt = sessions.get(ref.sessionId)?.startedAt ?? message.timestamp
       sessions.set(ref.sessionId, { ref, startedAt })
     } else {
-      rows.push(subagentAgentRow(message, now, context))
+      const taskId = message.backgroundTaskId ?? parseSubagentInput(message.toolInput).agent_thread_id
+      subagents.set(taskId ?? message.toolId ?? message.id, message)
     }
   }
+  const rows = Array.from(subagents.values(), (message) => subagentAgentRow(message, now, context))
   for (const { ref, startedAt } of sessions.values()) {
     rows.push(sessionAgentRow(ref, startedAt, now, context))
   }
   const ordered = rows.sort((a, b) => b.startedAt - a.startedAt)
   const active = ordered.filter((row) => row.standing === 'live')
   const previous = ordered.filter((row) => row.standing !== 'live')
-  const failed = previous.filter((row) => row.standing === 'failed').length
-  const done = previous.length - failed
-  return {
-    active,
-    previous,
-    detail:
-      active.length > 0
-        ? `${active.length} running`
-        : [done > 0 ? `${done} done` : '', failed > 0 ? `${failed} failed` : ''].filter(Boolean).join(' · '),
-  }
+  return { active, previous }
 }
 
 export function formatCompactElapsed(ms: number): string {

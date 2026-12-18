@@ -20,7 +20,8 @@ import { resolveArtifactTitle, workPreview } from '@solus/contracts/work-preview
 import { type PlanStore } from '../plans/plan.store.svelte'
 import { WorksStore, type WorkListing } from '../works/works.store.svelte'
 import { AutomationsStore } from '../automations/automations.store.svelte'
-import { automationDraftSessionRequest } from '../automations/automation-draft-session'
+import { runnableAutomationAgent } from '@solus/client-core/model-picker-agents'
+import { automationDraftSessionRequest } from '@solus/client-core/automation-draft-session'
 import { IssuesStore } from '../tasks/tasks.store.svelte'
 import { OutboxStore } from '../outbox/outbox.store.svelte'
 import { issueOfWrite } from '../outbox/issue-writes'
@@ -37,7 +38,7 @@ import type { ListProjectOption } from '../../components/ui/list-page/list-page'
 import { toasts } from '../../lib/toasts'
 import { RouterStore } from './routing/router.store.svelte'
 import { activeSurface, type OpenTarget, type PaneId } from './routing/location'
-import { CHAT_ROUTE, chatRoute, type AppManageSection, type ReviewView, type RouteParams, type RouteRef, type SettingsTab } from './routing/route-registry'
+import { CHAT_ROUTE, chatRoute, type AppManageSection, type InsightsView, type ReviewView, type RouteParams, type RouteRef, type SettingsTab } from './routing/route-registry'
 import { WorkStreamTracker } from './work-stream-tracker.svelte'
 import { canReturnToRoute, leadingHomeRoute } from './leading-home'
 import { WorkspaceUiStore } from './workspace-ui.store.svelte'
@@ -114,12 +115,6 @@ export interface PersistedSessionDrafts {
   order: string[]
   drafts: Record<string, SessionSpec>
 }
-
-function configuredAgent(value: string): AgentId {
-  if (value === 'codex' || value === 'opencode' || value === 'replay') return value
-  return 'claude-code'
-}
-
 
 function logDevSessionState(eventType: string, session: Session): void {
   if (!devSessionLogging) return
@@ -333,8 +328,6 @@ export class WorkspaceContext implements SurfaceContext {
       issuesStore: this.issuesStore,
       automationsStore: this.automationsStore,
       workStreamTracker: this.workStreamTracker,
-      isSessionVisible: (sessionId) => this.isSessionVisible(sessionId),
-      publishSessionViewed: (sessionId) => this.metadata.publishSessionViewed(sessionId),
       addChangedFilesFromMessage: (sessionId, message) => this.lifecycle.addChangedFilesFromMessage(sessionId, message),
       refreshTurnSnapshots: (sessionId) => { void this.lifecycle.refreshTurnSnapshots(sessionId) },
       setGitStatus: (serverId, cwd, status) => this.environment.set(serverId, cwd, status),
@@ -598,20 +591,9 @@ export class WorkspaceContext implements SurfaceContext {
     this.router.syncDestination()
   }
 
-  trackVisibleConversations(): void {
-    $effect(() => {
-      const heldUnread = this.metadata.heldUnreadSessionIds
-      for (const sessionId of heldUnread) {
-        if (!this.isSessionVisible(sessionId)) heldUnread.delete(sessionId)
-      }
-      for (const tabId of this.tabOrder) {
-        const tab = this.tabs[tabId]
-        if (tab?.hasUnread && this.isSessionVisible(tab.sessionId) && !heldUnread.has(tab.sessionId)) {
-          tab.hasUnread = false
-          this.metadata.publishSessionViewed(tab.sessionId)
-        }
-      }
-    })
+  canReadConversation(tabId: string): boolean {
+    const tab = this.tabs[tabId]
+    return !!tab && this.focusedChatTabId === tabId && this.isSessionVisible(tab.sessionId)
   }
 
   get hasCompanionPanes(): boolean {
@@ -620,7 +602,7 @@ export class WorkspaceContext implements SurfaceContext {
 
   private isSessionVisible(sessionId: string): boolean {
     if (this.sessionWindows.isOpen(sessionId)) return this.sessionWindows.isVisible(sessionId)
-    if (!this.shell.visible) return false
+    if (!this.shell.visible || this.router.at('settings')) return false
     const hasCompanionPanes = this.shell.hasCompanionPanes
     const companion = this.router.companionPane
     if (hasCompanionPanes && companion && this.router.chatSessionIn(companion.id) === sessionId) {
@@ -632,7 +614,7 @@ export class WorkspaceContext implements SurfaceContext {
 
   isSessionVisibleOnHost(serverId: string, sessionId: string): boolean {
     const isInOwnWindow = this.sessionWindows.isOpen(sessionId)
-    if (!this.shell.visible && !isInOwnWindow) return false
+    if (!isInOwnWindow && (!this.shell.visible || this.router.at('settings'))) return false
     const tabId = findOpenTabForSession(
       sessionId,
       this.tabs,
@@ -641,7 +623,7 @@ export class WorkspaceContext implements SurfaceContext {
       undefined,
       serverId,
     )
-    if (!tabId) return false
+    if (!tabId || this.focusedChatTabId !== tabId) return false
     if (isInOwnWindow) return this.sessionWindows.isVisible(sessionId)
     const hasCompanionPanes = this.shell.hasCompanionPanes
     const companion = this.router.companionPane
@@ -965,8 +947,9 @@ export class WorkspaceContext implements SurfaceContext {
       workingDirectory: cwd,
       gitContext: options.gitContext,
       serverId: options.serverId,
-    }, this.settings.modelOptionsByProvider)
+    })
     if (options.thread) Object.assign(run, this.config.threadRunFor(options.thread, run))
+    else this.lifecycle.useAvailableProvider(run, { fresh: true })
     if (options.projectId !== undefined) run.location = chooseProject(run.location, options.projectId)
     const worktreeRequested = options.worktreeRequested ?? false
     if (worktreeRequested) run.location = chooseStart(run.location, { kind: 'new-worktree' })
@@ -1074,7 +1057,7 @@ export class WorkspaceContext implements SurfaceContext {
       location: folderLocation({ serverId: project.serverId, path: project.directory }, { projectId: project.projectId, noProject: project.noProject }),
       modelConfig: defaults.modelConfig,
       permissionMode: workPolicy(project.serverId).defaultMode(defaults.permissionMode),
-      provider: configuredAgent(this.settings.activeAgent),
+      provider: this.settings.activeAgent,
       sessionSkills: [],
     }
   }
@@ -1097,14 +1080,15 @@ export class WorkspaceContext implements SurfaceContext {
     cwd: string,
     serverId?: string,
   ): Promise<string> {
-    const provider = configuredAgent(this.settings.activeAgent)
+    const agents = serverId ? hosts.get(serverId)?.machineInfo?.agents : undefined
+    const provider = runnableAutomationAgent(agents?.map(agent => agentForProject(agent, cwd)) ?? [], this.settings.activeAgent)
     const modelConfig = this.defaultModelConfigFor(provider)
     const api = serverId
       ? serverConnections.apiFor(serverId)
       : this.defaultHostApi()
     const request = automationDraftSessionRequest(prompt, cwd, provider, modelConfig)
-    const { agentSessionId } = await api.createHeadlessSession(request)
-    return agentSessionId
+    const { sessionId } = await api.createHeadlessSession(request)
+    return sessionId
   }
 
   selectTab(tabId: string, via: Via = 'click'): void {
@@ -1118,25 +1102,16 @@ export class WorkspaceContext implements SurfaceContext {
       track('tab_selected', { via })
       return
     }
-    const tab = this.tabs[tabId]
     const session = this.sessionFor(tabId)
     const previousTabId = this.activeTabId
-    if (tab?.hasUnread) this.metadata.publishSessionViewed(tab.sessionId)
     if (tabId === this.activeTabId) {
       if (!this.showsConversation) this.revealConversation()
-      if (tab) tab.hasUnread = false
     } else {
       this.setActiveTab(tabId)
       this.revealConversation()
-      if (tab) {
-        tab.hasUnread = false
-      }
       if (session) {
         logDevSessionState(`tab-switch:${previousTabId}->${tabId}`, session)
       }
-    }
-    if (session?.run.provider && this.settings.activeAgent !== session.run.provider) {
-      this.config.followActiveSessionAgent(session.run.provider)
     }
     if (session) void this.lifecycle.refreshPluginCommands(checkoutPlace(session.run)?.path ?? null, tabId, { onlyIfStale: true })
     track('tab_selected', { via })
@@ -1158,7 +1133,6 @@ export class WorkspaceContext implements SurfaceContext {
         }))
       }
     }
-    tab.hasUnread = false
     this.openChatSurface(tab.sessionId, opts)
     track('tab_split_opened', {})
     if (!opts.background) requestInputFocus({ tabId })
@@ -1231,10 +1205,6 @@ export class WorkspaceContext implements SurfaceContext {
     this.router.closeSurface(companion.activeSurfaceIndex)
     this.setActiveTab(surfaceTabId)
     this.revealConversation()
-    surfaceTab.hasUnread = false
-    if (surfaceSession.run.provider && this.settings.activeAgent !== surfaceSession.run.provider) {
-      this.config.followActiveSessionAgent(surfaceSession.run.provider)
-    }
     requestInputFocus({ tabId: surfaceTabId })
   }
 
@@ -1733,6 +1703,10 @@ export class WorkspaceContext implements SurfaceContext {
     this.showInsights({}, via, target)
   }
 
+  openInsightsView(view: InsightsView, via: Via = 'click'): void {
+    this.showInsights({ view }, via)
+  }
+
   openInsightsTurn(traceId: string, spanId?: string, via: Via = 'click'): void {
     this.showInsights(spanId ? { traceId, spanId } : { traceId }, via)
   }
@@ -1800,8 +1774,8 @@ export class WorkspaceContext implements SurfaceContext {
     void this.automationsStore.loadAll()
   }
 
-  openAutomationBuilder(automationId: string | null, opts: { sourceId?: string } = {}): void {
-    const serverId = opts.sourceId ? runHost(this.runFor(opts.sourceId)) : undefined
+  openAutomationBuilder(automationId: string | null, opts: { sourceId?: string; serverId?: string } = {}): void {
+    const serverId = opts.sourceId ? runHost(this.runFor(opts.sourceId)) : opts.serverId
     const params: Extract<RouteRef, { name: 'automation' }>['params'] = { automationId }
     if (serverId) params.serverId = serverId
     this.router.navigate({ name: 'automation', params })
@@ -1864,6 +1838,7 @@ export class WorkspaceContext implements SurfaceContext {
     ref: RouteRef,
     opts: { via?: Via; sourceUrl?: string; tab?: PrReviewTab } = {},
   ): void {
+    if (this.sessionWindows.openRoute(ref, this.focusedSessionWindowTabId)) return
     switch (ref.name) {
       case 'plan':
         if (ref.params.planId) void this.openPlanModal(ref.params.planId)
@@ -1918,7 +1893,17 @@ export class WorkspaceContext implements SurfaceContext {
   }
 
 
+  private windowPanesFor(tabId: string) {
+    if (this.focusedSessionWindowTabId === tabId) return this.sessionWindows.panesFor(this.tabs[tabId]?.sessionId)
+  }
+
   toggleDiff(sourceTabId: string, scope: DiffScope = { kind: 'session' }, switchScope = false): void {
+    const panes = this.windowPanesFor(sourceTabId)
+    if (panes) {
+      if (panes.active === 'review' && (!switchScope || panes.review?.scope?.kind === scope.kind)) panes.hidePane()
+      else this.showDiff(sourceTabId, scope)
+      return
+    }
     const current = this.router.companionSurface
     if (current?.name === 'review' && (!switchScope || current.params.scope?.kind === scope.kind)) {
       this.router.close('review')
@@ -1939,35 +1924,35 @@ export class WorkspaceContext implements SurfaceContext {
       scope,
     }
     if (filePath) params.filePath = filePath
+    const panes = this.windowPanesFor(sourceTabId)
+    if (panes) return panes.showDiff(params)
     this.router.navigate({ name: 'review', params })
   }
 
   showRepositoryDiff(sourceTabId: string, repositoryPath: string | null, scope?: DiffScope, filePath?: string): void {
+    const panes = this.windowPanesFor(sourceTabId)
     void import('../../components/diff/lib/repository-diff').then(({ openRepositoryDiff }) =>
-      openRepositoryDiff(this, sourceTabId, repositoryPath, scope, filePath))
+      openRepositoryDiff(this, sourceTabId, repositoryPath, scope, filePath, panes))
   }
 
   openFiles(sourceId: string, folderPath?: string): void {
     const run = this.runFor(sourceId)
     const cwd = folderPath ?? this.environment.environmentFor(run).cwd
     if (!cwd || cwd === '~') return
-    this.router.navigate({
-      name: 'files',
-      params: {
-        serverId: this.serverIdForRun(run),
-        cwd,
-      },
-    })
+    const params = { serverId: this.serverIdForRun(run), sessionId: this.sessionFor(sourceId)?.id, cwd }
+    const panes = this.windowPanesFor(sourceId)
+    if (panes) return panes.showFiles(params)
+    this.router.navigate({ name: 'files', params })
   }
 
   openFileInFiles(file: FilePreviewRequest, sourceId: string, folder?: string): void {
     const run = this.runFor(sourceId)
     const cwd = folder ?? this.environment.environmentFor(run).cwd
     if (!cwd || cwd === '~') return
-    this.router.navigate({
-      name: 'files',
-      params: { serverId: this.serverIdForRun(run), cwd, path: file.path, line: file.line },
-    })
+    const params = { serverId: this.serverIdForRun(run), sessionId: this.sessionFor(sourceId)?.id, cwd, path: file.path, line: file.line }
+    const panes = this.windowPanesFor(sourceId)
+    if (panes) return panes.showFiles(params)
+    this.router.navigate({ name: 'files', params })
   }
 
   openSubagent(owner: { sessionId: string; serverId?: string }, call: Pick<Message, 'id' | 'toolId'>): void {

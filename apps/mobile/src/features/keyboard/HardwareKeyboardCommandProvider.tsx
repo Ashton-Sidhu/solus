@@ -29,6 +29,7 @@ import { solus } from "../../runtime";
 import { GitActionProgressOverlay } from "../threads/GitActionProgressOverlay";
 import { presentSessionPullRequests } from "../threads/session-pull-requests";
 import { CommandPalette } from "./CommandPalette";
+import { CopyReferenceContext, type CopyReferenceTarget } from "./copyReferenceTarget";
 import {
   dispatchHardwareKeyboardCommand,
   getHardwareKeyboardCommandRegistrationVersion,
@@ -49,6 +50,10 @@ const EMPTY_COPY_FEEDBACK: CopyFeedback = {
 const COPY_FEEDBACK_DISMISS_MS = 3_000;
 
 const CommandPaletteContext = createContext<ReactNode>(null);
+
+export function useCommandPaletteOpen(): boolean {
+  return use(CommandPaletteContext) !== null;
+}
 
 export function HardwareKeyboardCommandOverlay() {
   return use(CommandPaletteContext);
@@ -108,6 +113,28 @@ export function HardwareKeyboardCommandProvider({
       setCopyFeedback(EMPTY_COPY_FEEDBACK);
     }, COPY_FEEDBACK_DISMISS_MS);
   }, []);
+  const copyReference = useCallback(
+    (target: CopyReferenceTarget) => {
+      const requestId = ++copyRequestIdRef.current;
+      void copyThreadReference(target).then((didCopy) => {
+        if (requestId !== copyRequestIdRef.current) return;
+        showCopyFeedback(
+          didCopy
+            ? {
+                phase: "success",
+                label: target.successTitle,
+                description: target.description,
+              }
+            : {
+                phase: "error",
+                label: target.failureTitle,
+                description: m(msg("Try again.")),
+              },
+        );
+      });
+    },
+    [showCopyFeedback],
+  );
   useEffect(
     () => () => {
       if (copyFeedbackTimerRef.current !== null) {
@@ -149,24 +176,7 @@ export function HardwareKeyboardCommandProvider({
       if (dispatchHardwareKeyboardCommand(command)) return;
 
       if (command === "copyThreadReference") {
-        if (copyTarget === null) return;
-        const requestId = ++copyRequestIdRef.current;
-        void copyThreadReference(copyTarget).then((didCopy) => {
-          if (requestId !== copyRequestIdRef.current) return;
-          showCopyFeedback(
-            didCopy
-              ? {
-                  phase: "success",
-                  label: copyTarget.successTitle,
-                  description: copyTarget.description,
-                }
-              : {
-                  phase: "error",
-                  label: copyTarget.failureTitle,
-                  description: m(msg("Try again.")),
-                },
-          );
-        });
+        if (copyTarget !== null) copyReference(copyTarget);
         return;
       }
 
@@ -194,7 +204,7 @@ export function HardwareKeyboardCommandProvider({
         navigation.navigate("ThreadReview", thread);
       }
     },
-    [copyTarget, navigation, pathname, showCopyFeedback],
+    [copyReference, copyTarget, navigation, pathname],
   );
 
   const palette = useMemo(
@@ -208,7 +218,7 @@ export function HardwareKeyboardCommandProvider({
   return (
     <CommandPaletteContext value={palette}>
       <T3KeyboardCommands enabledCommands={enabledCommands} onCommand={onCommand}>
-        {children}
+        <CopyReferenceContext value={copyReference}>{children}</CopyReferenceContext>
       </T3KeyboardCommands>
       <GitActionProgressOverlay progress={copyFeedback} onDismiss={dismissCopyFeedback} />
     </CommandPaletteContext>

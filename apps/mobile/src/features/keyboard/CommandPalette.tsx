@@ -2,6 +2,7 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { uuidv4 } from "../../lib/uuid";
 import { useNavigation } from "@react-navigation/native";
 import { useListened } from "@solus-mobile/app/app-context";
+import { useSessionRow } from "@solus-mobile/app/use-session-list";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import { nextShownOrder, type ShownOrder } from "@solus-mobile/lib/client/state/threadSearch";
 import {
@@ -14,7 +15,7 @@ import {
 } from "@solus-mobile/lib/shared/paletteSearch";
 import { searchMatchHintLabel } from "@solus-mobile/lib/shared/paletteSearchCopy";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -39,6 +40,8 @@ import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { T3KeyboardCommands } from "../../native/T3KeyboardCommands";
+import { listActions } from "../threads/list-actions";
+import { sessionReadAction } from "../threads/threadListV2";
 import { solus } from "../../runtime";
 import { useArchiveHosts } from "../archive/archived-sessions";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
@@ -92,6 +95,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   files: "doc.text",
   review: PullRequestGlyph.pullRequest,
   copyThreadReference: "link",
+  toggleSessionRead: "envelope.badge",
 };
 
 function itemIcon(item: CommandPaletteItem): AppSymbolName {
@@ -128,7 +132,7 @@ function MessageMatchExcerpt(props: {
               : "text-adaptive-emerald-600-400",
         )}
       >
-        {isUser
+        {props.match.source === "issue" ? gt("Issue:") : props.match.source === "linkedPullRequest" ? gt("PR:") : isUser
           ? gt("You:", { $context: "label before a search snippet the user wrote" })
           : gt("Agent:", { $context: "label before a search snippet the agent wrote" })}{" "}
       </Text>
@@ -283,22 +287,11 @@ export function CommandPalette(props: {
   const activeThreadRef = parseActiveThreadPath(props.pathname);
   const activeKey = activeThreadRef
     ? threadKey(activeThreadRef.environmentId, activeThreadRef.threadId)
-    : null;
-  const subscribeActivePlacement = useCallback(
-    (listener: () => void) =>
-      activeKey === null ? () => {} : solus.sessionList.rowChanges.subscribe(activeKey, listener),
-    [activeKey],
-  );
-  const readActivePlacement = () =>
-    activeKey === null ? undefined : solus.sessionList.row(activeKey)?.placement;
-  const activePlacement = useSyncExternalStore(
-    subscribeActivePlacement,
-    readActivePlacement,
-    readActivePlacement,
-  );
+    : "";
+  const activeRow = useSessionRow(solus.sessionList, activeKey);
   const activeHostId = activeThreadRef?.environmentId ?? null;
-  const activeFolderPath = activePlacement?.folderPath ?? null;
-  const isActiveArchived = activePlacement != null && activePlacement.archivedAt !== null;
+  const activeFolderPath = activeRow?.placement.folderPath ?? null;
+  const isActiveArchived = activeRow?.placement.archivedAt != null;
   const canMoveSession = useCanMoveSessionWorkspace(activeThreadRef?.environmentId ?? null, activeThreadRef?.threadId);
   const [query, setQuery] = useState("");
   const [now] = useState(() => Date.now());
@@ -444,6 +437,18 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
+      const readAction = activeRow && /^\/threads\/[^/]+\/[^/]+\/?$/.test(props.pathname)
+        ? sessionReadAction(activeRow, searchHostIds.includes(activeRow.hostId))
+        : null;
+      if (activeRow && readAction) {
+        actions.push({
+          key: "toggleSessionRead",
+          kind: "action",
+          title: readAction === "read" ? gt("Mark session read") : gt("Mark session unread"),
+          searchTerms: ["toggle read unread"],
+          run: () => void listActions.toggleRead(activeRow),
+        });
+      }
       if (canShareWithGuest) {
         actions.push({
           key: "shareWithGuest",
@@ -516,6 +521,9 @@ export function CommandPalette(props: {
     activeHostId,
     activeKey,
     activeThreadRef,
+    activeRow,
+    props.pathname,
+    searchHostIds,
     canMoveSession,
     canShareWithGuest,
     canContinueOnHost,
@@ -533,7 +541,7 @@ export function CommandPalette(props: {
       items.flatMap((item) => (item.sessionSearch ? [[item.key, item.sessionSearch] as const] : [])),
     );
     return rankMessageMatches(
-      search.matches,
+      search.matches.filter((match) => match.messageId !== null),
       (match) => subjectByKey.get(match.key),
       foldSearchQuery(query),
       now,
@@ -554,12 +562,13 @@ export function CommandPalette(props: {
     [messageOrder.keys, messageOrder.shown],
   );
   const results = useMemo(() => {
-    const ranked = filterCommandPaletteItems(items, query, messageMatchKeys, now);
+    const linkedKeys = new Set(search.matches.filter((match) => match.messageId === null).map((match) => match.key));
+    const ranked = filterCommandPaletteItems(items, query, messageMatchKeys, now, linkedKeys);
     return query.trim() ? ranked : ranked.filter((item) => item.key !== activeKey);
-  }, [activeKey, items, messageMatchKeys, now, query]);
+  }, [activeKey, items, messageMatchKeys, now, query, search.matches]);
   const runResult = (item: CommandPaletteResult) => {
     const match = item.fromMessages ? contentMatchByKey.get(item.key) : undefined;
-    if (match) {
+    if (match?.messageId) {
       requestThreadMessageJump(
         scopedThreadKey(match.hostId, match.sessionId),
         match.messageId,
@@ -601,10 +610,14 @@ export function CommandPalette(props: {
     [],
   );
 
-  function close(run?: () => void) {
+  function close(item?: CommandPaletteResult) {
     if (closing.current) return;
     closing.current = true;
-    pendingAction.current = run ?? null;
+    if (item?.kind === "session") {
+      const row = solus.sessionList.row(item.key);
+      if (row) listActions.acknowledgeSelection(row);
+    }
+    pendingAction.current = item ? () => runResult(item) : null;
     setVisible(false);
     dismissFallback.current = setTimeout(handleDismissed, 400);
   }
@@ -620,7 +633,7 @@ export function CommandPalette(props: {
       );
     } else {
       const item = results[threadJumpIndex(command)];
-      if (item) close(() => runResult(item));
+      if (item) close(item);
     }
   }
 
@@ -686,7 +699,7 @@ export function CommandPalette(props: {
                     submitBehavior="submit"
                     onSubmitEditing={() => {
                       const item = results[selectedIndex];
-                      if (item) close(() => runResult(item));
+                      if (item) close(item);
                     }}
                   />
                 </View>
@@ -737,10 +750,10 @@ export function CommandPalette(props: {
                       item={item}
                       index={index}
                       selected={item.key === selectedKey}
-                      searchMatch={item.fromMessages ? contentMatchByKey.get(item.key) : undefined}
+                      searchMatch={item.fromMessages || contentMatchByKey.get(item.key)?.messageId === null ? contentMatchByKey.get(item.key) : undefined}
                       searchQuery={search.query}
                       onInteract={() => setInteracted(true)}
-                      onSelect={() => close(() => runResult(item))}
+                      onSelect={() => close(item)}
                     />
                   </>
                 )}

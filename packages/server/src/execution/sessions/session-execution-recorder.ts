@@ -21,10 +21,11 @@ export class SessionExecutionRecorder {
   status(event: Status, runId: string | undefined, details: PhaseDetails = {}): void {
     const phase = sessionExecutionPhaseSchema.safeParse(event.status)
     this.update(event.sessionId, '', (previous) => {
-      if (event.status === 'idle' && runId && previous.current?.runId === runId) {
+      if (event.status === 'idle' && previous.current && (!runId || previous.current.runId === runId)) {
         if (previous.current.phase === 'rate_limited') {
           return { current: null, lastTurn: previous.lastTurn, hasPendingQuestion: event.hasPendingQuestion, needsUserAction: event.needsUserAction, delegatedRequest: event.delegatedRequest }
         }
+        if (!runId) return
         return settle({ ...previous, hasPendingQuestion: event.hasPendingQuestion, needsUserAction: event.needsUserAction, awaitingApproval: undefined, delegatedRequest: event.delegatedRequest }, runId, 'interrupted', event.at)
       }
       const current = phase.success && runId && (previous.lastTurn?.runId !== runId || event.at > previous.lastTurn.endedAt)
@@ -45,7 +46,7 @@ export class SessionExecutionRecorder {
   subagent(sessionId: string, agent: DigestSubagent): void {
     this.update(sessionId, agent.id, (previous) => {
       if (agent.status === 'running') {
-        if (previous.current || previous.lastTurn) return
+        if (previous.current || (previous.lastTurn && previous.lastTurn.endedAt > agent.startedAt)) return
         return { current: { runId: agent.id, phase: 'running', startedAt: agent.startedAt }, lastTurn: null }
       }
       const outcome = agent.status === 'stopped' ? 'interrupted' : agent.status

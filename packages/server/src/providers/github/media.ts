@@ -72,7 +72,7 @@ export function readGithubMediaToken(token: string, secret: Buffer, now = Date.n
 
 export interface GithubMediaFetchDeps {
   fetch: typeof fetch
-  credentials: (scope: string | undefined) => Promise<GithubCredential[]>
+  credentials: (scope: string | undefined, repository: string | undefined) => Promise<GithubCredential[]>
   renderMarkdown: (credential: GithubCredential, text: string, repository: string) => Promise<string>
   now: () => number
   signedUrls: Map<string, { url: string; at: number }>
@@ -80,7 +80,7 @@ export interface GithubMediaFetchDeps {
 
 const DEFAULT_DEPS: GithubMediaFetchDeps = {
   fetch: (input, init) => fetch(input, init),
-  credentials: (scope) => githubCredentials().chain('github.com', scope),
+  credentials: (scope, repository) => githubCredentials().chain('github.com', scope, repository),
   renderMarkdown: async (credential, text, context) => runGithubRequest('renderMarkdown', 'github.com', [await clientFor(credential)], async (client) =>
     (await client.rest.markdown.render({ text, mode: 'gfm', context })).data),
   now: () => Date.now(),
@@ -188,9 +188,9 @@ async function fetchWithCredentials(
   method: 'GET' | 'HEAD',
   forwarded: Headers,
 ): Promise<Response | null> {
-  const credentials = await deps.credentials(payload.scope)
-  const candidates: (GithubCredential | null)[] = credentials.length > 0 ? credentials : [null]
   const repository = githubUploadRepository(payload.githubMediaUrl, payload.repository)
+  const credentials = await deps.credentials(payload.scope, repository ?? payload.repository)
+  const candidates: (GithubCredential | null)[] = credentials.length > 0 ? credentials : [null]
   let response: Response | null = null
   for (const credential of candidates) {
     response = await (credential && repository

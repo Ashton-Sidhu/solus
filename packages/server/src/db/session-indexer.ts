@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { watch, type FSWatcher } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -51,7 +52,6 @@ const MESSAGES_REBUILD_KEY = 'session-messages-rebuild'
 export const SESSION_ROW_SPAN = 2 ** 20
 
 const storedProviderSchema = z.enum(['claude', ...AGENT_IDS])
-const reasoningEffortSchema = z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'])
 export const sessionRowSchema = z.object({
   session_id: z.string(),
   provider: storedProviderSchema,

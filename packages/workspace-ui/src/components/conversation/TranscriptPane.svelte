@@ -66,8 +66,8 @@
       <FindBar
         bind:this={view.findBar}
         query={find.query}
-        current={find.position}
-        total={find.matches.length}
+        current={options.isVisible() ? find.position : 0}
+        total={options.isVisible() ? find.total : 0}
         onQueryChange={(value) => view.setFindQuery(value)}
         onNext={() => view.navigateFind(1)}
         onPrev={() => view.navigateFind(-1)}
@@ -85,15 +85,21 @@
     data-conversation-tab-id={conversationTabId}
     tabindex={takesFocus ? -1 : undefined}
     class:outer-scroll-source={!!outerScrollbar}
-    class="conversation-selectable h-full overflow-y-auto overflow-x-hidden px-4 pt-1 outline-none transition-opacity duration-300 motion-reduce:transition-none"
+    class="conversation-selectable h-full overflow-y-auto overflow-x-hidden px-4 pt-1 outline-none"
     style="overscroll-behavior-y:contain;overflow-anchor:none"
     style:padding-bottom={bottomInset}
     onscroll={() => view.scrolled()}
   >
     <div
       bind:this={view.column}
-      class="w-full"
-      class:opacity-0={isHidden}
+      class={[
+        "w-full",
+        (options.hasOlder() || older.fillsFromEnd) && "flex min-h-full flex-col *:shrink-0 [&>.cv-list]:grow [&>.cv-list]:content-end",
+        options.isWaitingForHistory() || (isHidden && older.loading) ? "opacity-0" : "motion-safe:transition-opacity motion-safe:duration-100 motion-safe:ease-out",
+        older.fillsFromEnd && "motion-safe:[&>.cv-list>.virtual-turn]:transition-opacity motion-safe:[&>.cv-list>.virtual-turn]:duration-100",
+        older.fillsFromEnd && older.loading && !isHidden && !arrival.isAwayFromEnd && "motion-safe:starting:[&>.cv-list>.virtual-turn]:opacity-0",
+      ]}
+      class:invisible={isHidden}
       inert={isHidden}
       style="max-width:var(--solus-reading-max);margin-inline:auto;--transcript-gutter:{size.gutter}px;--wide-render-room:{size.wideRoom}px"
       style:padding-top={topInset ? `${topInset}px` : undefined}
@@ -109,7 +115,7 @@
         {reservedTurn}
         scrollElement={view.scroll}
         paintReady={!view.isSettling}
-        followingEnd={() => view.isFollowingEnd()}
+        endFollow={() => view.follower}
         active={options.isVisible()}
         bind:element={view.rows}
         {children}

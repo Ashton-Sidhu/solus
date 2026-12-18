@@ -1,3 +1,4 @@
+import { visibleQuestions } from '../../../contexts/workspace/question-submissions'
 import { formatAnswer, questionKey } from '@solus/contracts/question-answer'
 import type { Prompt, QuestionRequest, Session } from '@solus/contracts/types'
 
@@ -10,7 +11,7 @@ export function pendingQuestionForPrompt(
 ): QuestionRequest | null {
   if (session?.status !== 'awaiting_input') return null
 
-  const request = session.questionQueue[0]
+  const request = visibleQuestions(session)[0]
   if (!request || request.expired || (request.kind && request.kind !== 'standard')) return null
   return request.questions.length > 0 ? request : null
 }

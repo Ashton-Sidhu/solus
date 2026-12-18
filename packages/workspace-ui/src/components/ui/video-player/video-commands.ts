@@ -30,11 +30,11 @@ export async function toggleVideoPictureInPicture(video: HTMLVideoElement): Prom
   else await video.requestPictureInPicture()
 }
 
-export async function downloadVideo(src: string): Promise<void> {
+export async function downloadVideo(src: string, name = ''): Promise<void> {
   if (localApi.downloadHostAsset && (await localApi.downloadHostAsset(src).catch(() => false))) return
   const link = document.createElement('a')
   link.href = src
-  link.download = ''
+  link.download = name
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
   link.referrerPolicy = 'no-referrer'

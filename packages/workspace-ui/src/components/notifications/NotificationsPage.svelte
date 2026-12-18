@@ -8,7 +8,7 @@
   import { kindsForGroups, matchesNotificationQuery, NOTIFICATION_GROUP_COPY, shownEvent } from "@solus/client-core/notifications/presentation";
   import { notificationActions, notificationTarget } from "@solus/client-core/notifications/subjects/index";
   import type { ActionConfirmation, NotificationAction } from "@solus/client-core/notifications/subjects/subject-module";
-  import { NOTIFICATION_GROUPS } from "@solus/contracts/notifications";
+  import { INBOX_NOTIFICATION_GROUPS } from "@solus/contracts/notifications";
   import { getClientShellContext, getPullRequestsContext, getSettingsContext, getWorkspaceContext, notificationHubStore as store } from "../../contexts";
   import { appsStore } from "../../contexts/apps/apps.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -72,7 +72,7 @@
     { value: "inbox", label: "Inbox" },
     { value: "done", label: "Done" },
   ];
-  const KIND_OPTIONS = NOTIFICATION_GROUPS.map((value) => ({ value, label: NOTIFICATION_GROUP_COPY[value].label }));
+  const KIND_OPTIONS = INBOX_NOTIFICATION_GROUPS.map((value) => ({ value, label: NOTIFICATION_GROUP_COPY[value].label }));
   const sourceStates = $derived([...store.sources.values()]);
   const sourceOptions = $derived(sourceStates.map((state) => ({ value: state.source.sourceId, label: state.source.label })));
   const isFiltered = $derived(query.trim() !== "" || kindGroups.length > 0 || store.sourceIds.length > 0);
@@ -395,7 +395,7 @@
             {:else if store.place === "done"}
               Notifications that you mark as Done appear here.
             {:else}
-              Review requests, assignments, and finished runs addressed to you appear here.
+              Review requests, assignments, mentions, and pull request news appear here.
             {/if}
             {#snippet actions()}
               {#if isFiltered}

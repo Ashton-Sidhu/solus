@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from "svelte";
+  import { prefersReducedMotion } from "svelte/motion";
+  import { fade } from "svelte/transition";
   import {
     Maximize as ArrowsOutIcon,
     Minimize as ArrowsInIcon,
@@ -12,13 +14,14 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import { getOwnerWindow } from "../../lib/owner-window";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
+  import { UNMEASURED_REPLY_HEIGHT } from "@solus/contracts/session-history";
   import { APP_DATA_CHANGED_MESSAGE, answerAppCall, appCallMessageSchema, appResultMessage, type AppFrameDesktop } from "@solus/client-core/app-calls";
   import { browserAppClient } from "./lib/app-client";
   import { buildSandboxThemeCss, wrapSandboxSrcdoc } from "../../lib/artifactSandbox";
   import {
     artifactHeightMessageSchema,
     expandScale,
-    lastReportedHeight,
+    lastReportedHeights,
     rememberReportedHeight,
     holdFrameHeight,
     renderKeyOf,
@@ -26,7 +29,9 @@
     type StoredFrameSizes,
   } from "./lib/artifact-view";
   import { getHtmlBlockOrigin } from "../conversation/lib/html-block-origin";
+  import { getArtifactGroupActions } from "../conversation/lib/artifact-revisions-context";
   import { getTranscriptDisclosure } from "../conversation/lib/transcript-disclosure.svelte";
+  import { portal } from "../portal";
   import { scrollContainerOf } from "../../lib/scroll-container";
   import { isMac } from "../../lib/keybindings/match";
   import {
@@ -39,6 +44,7 @@
 
   interface Props {
     html?: string;
+    loadHtml?: () => Promise<void>;
     heightKey?: string;
     children?: Snippet;
     actions?: Snippet;
@@ -61,6 +67,7 @@
 
   let {
     html,
+    loadHtml,
     heightKey,
     children,
     actions,
@@ -93,6 +100,7 @@
 
   let frameResult = $state<{ srcdoc: string; reloadKey: number; failed: boolean } | null>(null);
   const frameSettled = $derived(frameResult !== null && frameResult.srcdoc === srcdoc && frameResult.reloadKey === reloadKey);
+  let revealing = $state(false);
   let iframeEl = $state<HTMLIFrameElement | null>(null);
   const workspace = hasSurfaceContext() ? getSurfaceContext().workspace : null;
   const shortcutChords = $derived(settings ? renderShortcutChords(settings.keybindings, isMac) : []);
@@ -115,21 +123,26 @@
   });
 
   let frameEl = $state<HTMLDivElement | null>(null);
-  const rememberedHeight = untrack(() => {
+  const origin = getHtmlBlockOrigin();
+  const rememberedHeights = untrack(() => {
     const key = heightKey ?? html;
-    return key === undefined ? undefined : lastReportedHeight(key);
+    return key === undefined ? undefined : lastReportedHeights(key);
   });
-  let contentHeight = $state(rememberedHeight ?? 120);
-  let hasHeight = $state(rememberedHeight !== undefined);
+  let contentHeight = $state(origin ? UNMEASURED_REPLY_HEIGHT : 120);
+  let hasHeight = $state(false);
   let frameWidth = $state(0);
-  const storedHeight = $derived(hasHeight ? undefined : storedHeightAt(storedSizes?.heights, frameWidth));
+  const storedHeight = $derived(hasHeight ? undefined : (
+    storedHeightAt(storedSizes?.heights, frameWidth) ?? storedHeightAt(rememberedHeights, frameWidth)
+      ?? storedSizes?.heights[0]?.[1] ?? rememberedHeights?.[0]?.[1]
+  ));
   const frameHeight = $derived(storedHeight ?? contentHeight);
   $effect(() => {
-    if (!hasHeight && storedHeight === undefined && !isApp && html !== undefined && frameEl) return holdFrameHeight(frameEl);
+    if (!hasHeight && storedHeight === undefined && !isApp && (html !== undefined || loadHtml) && frameEl) return holdFrameHeight(frameEl);
   });
   let expanded = $state(false);
 
-  const origin = getHtmlBlockOrigin();
+  const groupActions = getArtifactGroupActions();
+  const actionTarget = $derived(!expanded ? groupActions?.() : undefined);
   const disclosures = getTranscriptDisclosure();
   const widthKey = $derived(heightKey ?? html);
   const wideChoice = $derived(
@@ -146,6 +159,10 @@
   let isNearViewport = $state(untrack(() => !lazy));
   let nativeWidth = $state(0);
   let avail = $state({ w: 0, h: 0 });
+
+  $effect(() => {
+    if (isNearViewport && loadHtml) void untrack(loadHtml);
+  });
 
   $effect(() => {
     if (isNearViewport) return;
@@ -174,11 +191,17 @@
       if (isApp) return;
       const parsed = artifactHeightMessageSchema.safeParse(e.data);
       if (!parsed.success || parsed.data.h <= 0) return;
-      contentHeight = Math.max(40, Math.ceil(parsed.data.h));
+      const height = Math.max(40, Math.ceil(parsed.data.h));
+      if (hasHeight && origin && !expanded && height !== contentHeight && ownerWindow.document.activeElement === iframeEl) {
+        origin().onFocusedFrameResized();
+      }
+      contentHeight = height;
       hasHeight = true;
       const key = heightKey ?? html;
-      if (key !== undefined) rememberReportedHeight(key, contentHeight);
-      if (!expanded && !isWide && frameWidth > 0) storedSizes?.report?.(frameWidth, contentHeight);
+      if (!expanded && !isWide && frameWidth > 0) {
+        if (key !== undefined) rememberReportedHeight(key, frameWidth, contentHeight);
+        storedSizes?.report?.(frameWidth, contentHeight);
+      }
     }
     ownerWindow.addEventListener("message", onMessage);
     return () => ownerWindow.removeEventListener("message", onMessage);
@@ -393,7 +416,8 @@
         title="Rendered artifact"
         class="artifact-iframe"
         class:is-pending={!frameSettled || frameResult?.failed}
-        class:animates-height={frameSettled && !isApp}
+        class:is-revealing={revealing && frameSettled && !frameResult?.failed}
+        class:animates-height={!isApp && (origin ? !!loading || (hasHeight && frameSettled && !revealing) : frameSettled)}
         class:is-app={isApp}
         class:fill-available={fillAvailable}
         data-testid="artifact-iframe"
@@ -402,9 +426,11 @@
         style="color-scheme:{colorScheme};{frameSize}"
         onload={() => {
           frameResult = { srcdoc: srcdoc ?? "", reloadKey, failed: false };
+          revealing = !isApp && !loading;
           syncTheme();
           syncShortcuts();
         }}
+        onanimationend={() => (revealing = false)}
         onerror={() => {
           frameResult = { srcdoc: srcdoc ?? "", reloadKey, failed: true };
           hasHeight = true;
@@ -413,11 +439,7 @@
         {srcdoc}
       ></iframe>
     {/key}
-    {#if !frameSettled && loading}
-      <div class="absolute inset-0 overflow-hidden bg-(--solus-container-bg)">
-        {@render loading()}
-      </div>
-    {:else if !frameSettled}
+    {#if !frameSettled && !loading}
       <div class="absolute inset-0" role="status" aria-busy="true" aria-label="Loading artifact"></div>
     {:else if frameResult?.failed}
       <div class="absolute inset-0 grid place-items-center text-sm text-destructive" role="alert">
@@ -427,11 +449,25 @@
   {:else}
     <div class="artifact-placeholder" style={isApp ? undefined : `height:${frameHeight}px`}></div>
   {/if}
+  {#if loading && !children && !frameSettled}
+    <div
+      class="absolute inset-0 overflow-hidden bg-(--solus-container-bg)"
+      out:fade={{ duration: prefersReducedMotion.current ? 0 : 220 }}
+    >
+      {@render loading()}
+    </div>
+  {/if}
 
   {#if (!header || expanded) && (children || (frameSettled && !frameResult?.failed)) && (actions || expandable || sideRoom > 0)}
-    <div class="artifact-actions">
-      {@render frameActions()}
-    </div>
+    {#if actionTarget}
+      <div use:portal={actionTarget} class="artifact-actions is-inline is-grouped">
+        {@render frameActions()}
+      </div>
+    {:else}
+      <div class="artifact-actions">
+        {@render frameActions()}
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -471,6 +507,7 @@
 
   .artifact-iframe.is-app {
     height: 100%;
+    transition: opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .artifact-iframe.is-app.fill-available {
@@ -511,7 +548,6 @@
     border: 0;
     background: transparent;
     transform-origin: center center;
-    transition: opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .artifact-iframe.is-pending {
@@ -520,10 +556,16 @@
     transition: none;
   }
 
+  @keyframes artifact-reveal {
+    from { opacity: 0; }
+  }
+
+  .artifact-iframe.is-revealing {
+    animation: artifact-reveal 280ms cubic-bezier(0.33, 0, 0.2, 1);
+  }
+
   .artifact-iframe.animates-height {
-    transition:
-      height 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: height 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .artifact-iframe.fill-available {
@@ -541,7 +583,10 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .artifact-iframe,
+    .artifact-iframe.is-revealing {
+      animation-duration: 0s;
+    }
+    .artifact-iframe.is-app,
     .artifact-iframe.animates-height {
       transition: none;
     }
@@ -595,6 +640,12 @@
 
   .artifact-actions:not(:has(> *)) {
     display: none;
+  }
+
+  .artifact-actions.is-grouped {
+    padding: 0;
+    border: 0;
+    background: transparent;
   }
 
   .artifact-actions :global(.artifact-action) {

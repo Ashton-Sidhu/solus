@@ -7,14 +7,16 @@ import type {
   MetricsTurnStatusCounts,
   MetricsTurnListingSummary,
   MetricsTurnHost,
+  MetricsTurnPoint,
   MetricsTurnVolumeBucket,
 } from '@solus/contracts/observability-types'
-import { TURN_VOLUME_BUCKET_COUNT } from '@solus/contracts/observability-types'
+import { TURN_POINT_LIMIT, TURN_VOLUME_BUCKET_COUNT } from '@solus/contracts/observability-types'
 import { readMetrics, type MetricsRead, type MetricsRow } from './metrics-reader'
 import { runCompiledSql } from './sql-guard'
 import type { InsightFilter } from './visibility'
 
 const MAX_PAGE_SIZE = 100
+const POINT_TITLE_LENGTH = 60
 
 const TURN_COLUMNS = [
   'span_id',
@@ -209,6 +211,39 @@ function toVolume(rows: MetricsRow[], from: number, to: number): MetricsTurnVolu
   }))
 }
 
+function pointsRead(where: WhereClause): MetricsRead {
+  return { sql: `
+    WITH filtered AS (
+      SELECT
+        trace_id, started_at, status, provider, duration_ms, cost_usd,
+        SUBSTR(COALESCE(prompt, ''), 1, ${POINT_TITLE_LENGTH}) AS title,
+        CASE WHEN input_tokens IS NULL AND output_tokens IS NULL THEN NULL
+          ELSE COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) END AS tokens,
+        ROW_NUMBER() OVER (ORDER BY started_at DESC) AS position,
+        COUNT(*) OVER () AS total
+      FROM turns
+      WHERE ${where.sql}
+    )
+    SELECT trace_id, started_at, title, status, provider, duration_ms, cost_usd, tokens
+    FROM filtered
+    WHERE (position - 1) % ((total - 1) / ? + 1) = 0
+    ORDER BY started_at
+  `, params: [...where.params, TURN_POINT_LIMIT] }
+}
+
+function toPoints(rows: MetricsRow[]): MetricsTurnPoint[] {
+  return rows.map((row) => ({
+    traceId: String(row.trace_id),
+    at: Number(row.started_at),
+    title: String(row.title),
+    status: String(row.status),
+    provider: row.provider === null ? null : String(row.provider),
+    durationMs: row.duration_ms === null ? null : Number(row.duration_ms),
+    costUsd: row.cost_usd === null ? null : Number(row.cost_usd),
+    tokens: row.tokens === null ? null : Number(row.tokens),
+  }))
+}
+
 function hostsRead(where: WhereClause): MetricsRead {
   return { sql: `
     SELECT host_id, MAX(hostname) AS hostname, COUNT(*) AS count
@@ -250,12 +285,13 @@ export async function turnListingSummary(input: MetricsTurnFilter, visible: Insi
   const filter = normalizedFilter(input)
   const { from, to } = filter.timeRange
   const filteredWhere = whereClause(filter, visible, true)
-  const [count, statusCounts, stats, volume, hosts] = await readMetrics([
+  const [count, statusCounts, stats, volume, hosts, points] = await readMetrics([
     countRead(filteredWhere),
     statusCountsRead(whereClause(filter, visible, false)),
     statsRead(filteredWhere),
     volumeRead(filteredWhere, from, to),
     hostsRead(whereClause(filter, visible, false, false)),
+    pointsRead(filteredWhere),
   ])
   return {
     totalRows: Number(count.rows[0].total),
@@ -263,5 +299,6 @@ export async function turnListingSummary(input: MetricsTurnFilter, visible: Insi
     stats: toStats(stats.rows[0]),
     volume: toVolume(volume.rows, from, to),
     hosts: toHosts(hosts.rows),
+    points: toPoints(points.rows),
   }
 }

@@ -70,7 +70,7 @@ function namesText(names: readonly string[]): string {
 }
 
 export function draftNote(folders: readonly DraftFolder[], share: ShareChoice): string {
-  if (folders.length === 0) return 'Its folders give it a name and an icon'
+  if (folders.length === 0) return 'Choose a folder or repository'
   const clones = draftRepositories(folders).map((repository) => repository.name)
   const onlyYours = folders.filter((folder) => repositoryKeyOf(folder) === null).map((folder) => folder.name)
   if (share.kind !== 'only-me' && onlyYours.length > 0) return `Only you will see ${namesText(onlyYours)}`

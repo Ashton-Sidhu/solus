@@ -464,7 +464,7 @@ export class PromptDispatch {
     if (!isBusy && !session.agentSessionId && !session.handoffPending) session.threadProvider = session.run.provider
 
     const isFirstMessage = session.messages.length === 0 || (session.forked && !session.forkedFromSessionId)
-    const opensTranscript = !session.messages.some((message) => message.role === 'user')
+    const opensTranscript = !hasSessionStarted(session)
     const agent = session.run.provider ?? this.workspace.settings.activeAgent
     if (isFirstMessage) track('conversation_started', { agent })
     session.lastSentAt = Date.now()

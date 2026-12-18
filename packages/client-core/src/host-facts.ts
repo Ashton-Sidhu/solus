@@ -80,13 +80,19 @@ export class HostFacts {
       source.events.subscribe('provider-instances.changed', () => {
         void this.refresh('machine')
         void this.refresh('capabilities')
-        if (this.requested.has('usage')) void this.refresh('usage', { force: true })
+        this.resetUsage()
       }),
       source.events.subscribe('host.environmentNameChanged', () => void this.refresh('capabilities', { force: true })),
       source.events.subscribe('host.projectsBaseDirectoryChanged', () => void this.refresh('capabilities', { force: true })),
       source.events.subscribe('host.modelProfilesChanged', () => { if (this.requested.has('machine')) void this.refresh('machine'); }),
-      source.events.subscribe('host.seatChanged', () => { if (this.requested.has('machine')) void this.refresh('machine'); }),
-      source.events.subscribe('usage.limitsChanged', ({ snapshots }) => this.set('usage', snapshots)),
+      source.events.subscribe('host.seatChanged', () => {
+        if (this.requested.has('machine')) void this.refresh('machine')
+        this.resetUsage()
+      }),
+      source.events.subscribe('usage.limitsChanged', ({ snapshots }) => {
+        this.inFlight.delete('usage')
+        this.set('usage', snapshots)
+      }),
       source.events.subscribe('voice.modelStatusChanged', (status) => this.set('voiceModel', status)),
       source.events.subscribe('host.policyChanged', (policy) => this.set('policy', new HostPolicies(policy))),
       source.events.subscribe('host.loadChanged', (load) => this.set('load', load)),
@@ -173,12 +179,19 @@ export class HostFacts {
       return
     }
     this.readAt.clear()
+    this.write('usage', LOADING)
     for (const key of this.requested) void this.load(key)
   }
 
   subscribe(listener: (key: HostFactKey) => void): () => void {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
+  }
+
+  private resetUsage(): void {
+    if (!this.requested.has('usage')) return
+    this.write('usage', LOADING)
+    void this.refresh('usage', { force: true })
   }
 
   watchUsage(): () => void {

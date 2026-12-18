@@ -9,7 +9,7 @@ import {
   type SessionDigest,
 } from '@solus/contracts/session-digest'
 import type { NormalizedEvent } from '@solus/contracts/types'
-import { subagentTitle } from '@solus/contracts/subagent-input'
+import { parseSubagentInput, subagentTitle } from '@solus/contracts/subagent-input'
 import { isSubagentTool } from '../../data/sessions/result-projection'
 import type { TurnCheckpointed } from '../../git/turn-checkpoints'
 import type { TurnCostRecorded } from '../observability/session-emitter'
@@ -39,7 +39,7 @@ interface LiveDigest {
 
 const READ_EVENTS = new Set<NormalizedEvent['type']>([
   'user_message', 'tool_call', 'tool_call_update', 'tool_call_complete', 'tool_result',
-  'subagent_report', 'assistant_message', 'turn_settled',
+  'subagent_running', 'subagent_report', 'assistant_message', 'turn_settled',
   'background_task_started', 'background_task_progress', 'background_task_settled',
 ])
 
@@ -61,7 +61,7 @@ export class SessionDigests {
     this.enqueue(sessionId, (live) => {
       const tracksAgents = this.deps.subagentChanged && (
         event.type === 'background_task_started' || event.type === 'background_task_progress' || event.type === 'background_task_settled'
-        || event.type === 'subagent_report' || event.type === 'turn_settled'
+        || event.type === 'subagent_running' || event.type === 'subagent_report' || event.type === 'turn_settled'
         || (event.type === 'tool_result' && subagentOf(live.digest, event.toolUseId) !== undefined)
         || (event.type === 'tool_call' && isSubagentTool(event))
       )
@@ -156,6 +156,15 @@ function apply(live: LiveDigest, event: NormalizedEvent, at: number): When {
     case 'tool_call_update':
     case 'tool_call_complete': return subagentInputStreamed(live, event)
     case 'tool_result': return toolAnswered(live, event, at)
+    case 'subagent_running': {
+      const agent = subagentOf(live.digest, event.toolUseId)
+      if (!agent || agent.status === 'running') return 'none'
+      agent.status = 'running'
+      agent.startedAt = at
+      agent.endedAt = null
+      agent.detail = ''
+      return 'now'
+    }
     case 'subagent_report': return subagentReported(live, event, at)
     case 'background_task_started': return agentTaskStarted(live, event, at)
     case 'background_task_progress': return agentTaskProgress(live, event, at)
@@ -184,7 +193,10 @@ function toolCalled(live: LiveDigest, event: EventOf<'tool_call'>, at: number): 
   const isSubagent = isSubagentTool(event)
   if (isSubagent) {
     const agent = addSubagent(live.digest, event.toolId, digestLine(subagentTitle(event.toolInput)), at)
-    if (event.toolName === 'spawnAgent') agent.canStop = true
+    if (event.toolName === 'spawnAgent') {
+      agent.canStop = true
+      agent.providerTaskId = parseSubagentInput(event.toolInput).agent_thread_id
+    }
   }
   return turn || isSubagent ? 'soon' : 'none'
 }
@@ -203,6 +215,7 @@ function agentTaskStarted(live: LiveDigest, event: EventOf<'background_task_star
   const task = event.lineageTask
   const agent = task ? addSubagent(live.digest, id, digestLine(task.title), at) : subagentOf(live.digest, id)
   if (!agent) return 'none'
+  if (task?.kind === 'subagent' || event.kind === 'subagent') agent.providerTaskId ??= event.taskId
   live.taskTools.set(event.taskId, id)
   agent.canStop = true
   if (task?.kind === 'workflow') {

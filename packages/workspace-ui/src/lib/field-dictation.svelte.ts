@@ -1,23 +1,24 @@
 import { onDestroy } from 'svelte'
+import type { FocusEventHandler, KeyboardEventHandler } from 'svelte/elements'
 import { hosts } from '../contexts/hosts/hosts.svelte'
 import { dictation, isDictationTarget, type DictationTarget } from './dictation.svelte'
 import { comboHint } from './keybindings/manifest'
 
 export type FieldSubmitKey = 'enter' | 'mod-enter'
 
-interface FieldDictationOptions {
-  getRef: () => DictationTarget | null
+interface FieldDictationOptions<Element extends DictationTarget> {
+  getRef: () => Element | null
   getDisabled: () => boolean
   getEnabled: () => boolean
   getOnSubmit: () => (() => void) | undefined
   getSubmitOn: () => FieldSubmitKey | undefined
   getVadMinSpeechMs: () => number
-  getOnkeydown: () => ((event: KeyboardEvent) => void) | undefined
-  getOnfocus: () => ((event: FocusEvent) => void) | undefined
-  getOnblur: () => ((event: FocusEvent) => void) | undefined
+  getOnkeydown: () => KeyboardEventHandler<Element> | null | undefined
+  getOnfocus: () => FocusEventHandler<Element> | null | undefined
+  getOnblur: () => FocusEventHandler<Element> | null | undefined
 }
 
-export function createFieldDictation(options: FieldDictationOptions) {
+export function createFieldDictation<Element extends DictationTarget>(options: FieldDictationOptions<Element>) {
   const voiceHost = $derived(hosts.transcription)
   const enabled = () => voiceHost !== null && options.getEnabled()
 
@@ -34,7 +35,7 @@ export function createFieldDictation(options: FieldDictationOptions) {
     if (ref) dictation.releaseTarget(ref)
   })
 
-  function handleKeydown(event: KeyboardEvent): void {
+  const handleKeydown: KeyboardEventHandler<Element> = (event) => {
     options.getOnkeydown()?.(event)
     const submitOn = options.getSubmitOn()
     const onSubmit = options.getOnSubmit()
@@ -47,13 +48,13 @@ export function createFieldDictation(options: FieldDictationOptions) {
     }
   }
 
-  function handleFocus(event: FocusEvent): void {
+  const handleFocus: FocusEventHandler<Element> = (event) => {
     const ref = options.getRef()
     if (enabled() && ref && isDictationTarget(ref)) dictation.focusGained(ref)
     options.getOnfocus()?.(event)
   }
 
-  function handleBlur(event: FocusEvent): void {
+  const handleBlur: FocusEventHandler<Element> = (event) => {
     const ref = options.getRef()
     if (enabled() && ref) dictation.focusLost(ref)
     options.getOnblur()?.(event)

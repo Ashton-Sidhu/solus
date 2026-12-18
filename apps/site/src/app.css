@@ -39,6 +39,7 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    font-optical-sizing: none;
     font-feature-settings: 'ss01' on, 'cv01' on;
     scroll-behavior: smooth;
   }
@@ -157,4 +158,98 @@ html.js .reveal.visible { opacity: 1; transform: translateY(0); }
   }
   html.js .reveal { opacity: 1; transform: none; transition: none; }
   html { scroll-behavior: auto; }
+}
+
+@layer components {
+  html:has(.homepage) {
+    background-color: #fdf7f2;
+  }
+
+  .homepage {
+    position: relative;
+    isolation: isolate;
+    --color-bg: #f7f7f3;
+    --color-ink: #22221f;
+    --color-ink-2: #605e58;
+    --color-line: #25242122;
+    --color-surface: #e8e8e1;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-optical-sizing: auto;
+    font-feature-settings: normal;
+  }
+
+  .homepage::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: -1;
+    height: clamp(600px, 47.4vw, 780px);
+    background: linear-gradient(transparent 72%, var(--color-bg)), #fdf7f2 url('/home/glass.webp') center bottom / 100% 106% no-repeat;
+    pointer-events: none;
+  }
+
+  @media (640px <= width < 1024px) {
+    .homepage::before {
+      background-size: 100% 100%, 100% 87%;
+    }
+  }
+
+  @media (width < 640px) {
+    .homepage::before {
+      height: 620px;
+      background: linear-gradient(#fdf7f2 28%, transparent 55%, transparent 76%, var(--color-bg)), url('/home/glass.webp') center bottom / 100% 74% no-repeat;
+    }
+  }
+
+  .home-width {
+    width: min(91.111%, 1312px);
+    margin-inline: auto;
+  }
+
+  .homepage .btn:not(.btn-sm) {
+    height: 46px;
+    padding-inline: 20px;
+    gap: 12px;
+    font-size: 16px;
+    letter-spacing: -0.02em;
+  }
+
+  .home-section {
+    padding-block: clamp(52px, 6.25vw, 90px) clamp(56px, 6.94vw, 100px);
+    border-top: 1px solid var(--color-line);
+  }
+
+  .home-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: 20px;
+  }
+
+  .home-copy h2 {
+    font-size: clamp(31px, 3.1vw, 42px);
+    letter-spacing: -0.046em;
+    line-height: 1.1;
+    font-weight: 500;
+    text-wrap: balance;
+  }
+
+  .home-copy p {
+    max-width: 578px;
+    color: var(--color-ink-2);
+    font-size: clamp(16px, 1.4vw, 18px);
+    letter-spacing: -0.016em;
+    line-height: 1.5;
+  }
+
+  .home-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .home-link:hover { text-decoration: underline; text-underline-offset: 4px; }
 }

@@ -100,8 +100,10 @@
     {onDispatchInBackground}
     {onSent}
   >
-    {#snippet leadingActions()}
+    {#snippet leadingActions(onTakePhoto)}
       <InputToolbar
+        {onTakePhoto}
+        {paneId}
         {active}
         {spacious}
         showDestination={false}

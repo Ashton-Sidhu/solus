@@ -18,6 +18,7 @@
   import { liveActivityClock } from "../../../lib/shared-clock";
   import { conversationIsVisible } from "../lib/conversation-visibility";
   import { runHost } from "../../../contexts/workspace/run-location";
+  import { inlineImageAttachments } from "../../../contexts/workspace/session.utils";
 
   interface Props {
     tabId: string;
@@ -104,7 +105,7 @@
 
   function beginEdit(prompt: OutboundPrompt) {
     const context = session.ctxFor(tabId);
-    const provider = prompt.provider ?? context.session.provider ?? context.settings.activeAgent;
+    const provider = prompt.provider ?? context.session.provider ?? session.settings.activeAgent;
     const modelConfig = prompt.modelConfig ?? {
       modelId: context.statusBar.model || null,
       reasoningEffort: context.statusBar.reasoningEffort,
@@ -138,13 +139,7 @@
         <UserMessageBubble
           {tabId}
           content={prompt.text}
-          attachments={prompt.attachments ??
-            prompt.images?.map((img) => ({
-              name: "",
-              dataUrl: img.dataUrl,
-              mimeType: img.mimeType,
-              type: "image" as const,
-            }))}
+          attachments={prompt.attachments ?? (prompt.images && inlineImageAttachments(prompt.images))}
           deliveryState={prompt.state}
           author={prompt.author}
           serviceName={prompt.sender?.kind === 'service' ? prompt.sender.name : undefined}

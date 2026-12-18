@@ -1,3 +1,4 @@
+import { McpStartupServers } from "./McpStartupServers";
 import { useHostDisplay } from "../../../lib/use-host-display";
 import { useState } from "react";
 import { Alert } from "react-native";
@@ -16,6 +17,7 @@ import { SettingsPage, TextSetting } from "../SettingsPages";
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
+import { CodexToolApprovals } from "./CodexToolApprovals";
 import { InstalledMcpServers } from "./InstalledMcpServers";
 import { AtlassianConnection } from "../connections/AtlassianConnection";
 import { useAgentProfile } from "./use-agent-profile";
@@ -91,6 +93,7 @@ export function AgentProfileSettings() {
           />
         </SettingsSection>
       ))}
+      {profile.connectedHosts.map(host => <McpStartupServers key={host.hostId} hostId={host.hostId} />)}
       <SettingsSection title="Environment for skills and servers">
         {profile.connectedHosts.length === 0 && (
           <SettingsRow
@@ -123,11 +126,12 @@ export function AgentProfileSettings() {
           }}
         />
       </SettingsSection>
+      {profile.toolHost && <CodexToolApprovals hostId={profile.toolHost.hostId} hostLabel={profile.toolHost.label} />}
       {profile.toolHost && <InstalledMcpServers key={profile.toolHost.hostId} hostId={profile.toolHost.hostId} hostLabel={profile.toolHost.label} />}
       <SettingsSection title="Add a data connection">
         <AppTextInput
           accessibilityLabel="Server address or config"
-          placeholder="https:// or the JSON from a setup page"
+          placeholder="Server URL or JSON from a setup page"
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"

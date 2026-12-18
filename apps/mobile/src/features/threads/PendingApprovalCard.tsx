@@ -4,16 +4,21 @@ import type { PendingPermission } from "@solus-mobile/features/conversation/lib/
 import { remindLabel, waitingForLabel } from "@solus-mobile/features/conversation/lib/turn-author";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { isHostAvailable } from "@solus/client-core/host-readiness";
-import { requestExpiryText } from "@solus/contracts/types";
+import { hostPathBaseName } from "@solus/contracts/host-path";
+import { AGENT_LABELS, requestExpiryText } from "@solus/contracts/types";
 import type { User } from "@solus/contracts/user";
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 
+import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { m } from "../../i18n/messages";
 import { solus } from "../../runtime";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { t3DriverFor } from "../usage/UsageSettingsViews";
+import { WorkCommandText } from "./rows/work-code-text";
 import { permissionOptionTone } from "./session-requests";
 
 export function useIsHostOnline(hostId: string): boolean {
@@ -31,6 +36,10 @@ export function PendingApprovalCard({
 }) {
   const gt = useGT();
   const { controller } = store;
+  const { themeAppearance } = useAppearancePreferences();
+  const { provider, workingDirectory } = controller.run;
+  const agent = AGENT_LABELS[provider];
+  const folder = hostPathBaseName(workingDirectory);
   const answers = controller.requestAnswers;
   const answer = useListened(answers.changes, () => answers.state(permission.questionId));
   const mayApprove = useListened(store.meta, () => controller.mayApprove);
@@ -40,14 +49,28 @@ export function PendingApprovalCard({
   const disabled = !canRespond || !mayApprove || !isHostOnline || answer?.phase === "answering";
   return (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
-      <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-        <T>Approval needed</T>
+      <View className="flex-row items-center gap-2">
+        <ProviderIcon provider={t3DriverFor(provider)} size={18} />
+        <Text className="flex-1 font-t3-medium text-sm text-foreground-secondary">
+          {gt("{agent} asks for permission", { agent })}
+        </Text>
+      </View>
+      <Text className="font-t3-bold text-lg text-foreground">
+        {permission.code ? gt("Run a shell command in {folder}", { folder }) : permission.toolName}
       </Text>
-      <Text className="font-t3-bold text-lg text-foreground">{permission.toolName}</Text>
       {permission.description ? (
         <Text className="font-sans text-sm leading-normal text-foreground-secondary">
           {permission.description}
         </Text>
+      ) : null}
+      {permission.code ? (
+        <ScrollView
+          nestedScrollEnabled
+          className="max-h-60 rounded-xl border border-border bg-card"
+          contentContainerClassName="px-3 py-2.5"
+        >
+          <WorkCommandText command={permission.code.code} theme={themeAppearance} />
+        </ScrollView>
       ) : null}
       {permission.expired ? (
         <Text className="font-sans text-sm leading-5 text-foreground-muted">
@@ -58,6 +81,11 @@ export function PendingApprovalCard({
         <WaitingForAuthor store={store} questionId={permission.questionId} author={waitsOn} />
       ) : (
         <View className="gap-2">
+          {permission.options.some((option) => option.id === "acceptForProject") ? (
+            <Text className="font-sans text-sm leading-5 text-foreground-muted">
+              <T>Project approval applies to this Codex instance on this host. Revoke it in Settings → Agent profile.</T>
+            </Text>
+          ) : null}
           {permission.options.map((option) => (
             <Button
               key={option.id}

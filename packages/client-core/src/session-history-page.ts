@@ -71,7 +71,9 @@ export async function loadSessionHistoryPage(
   const page = await read({ ...window, knownHistoryBlocks: [...offsets.keys()].slice(0, 128) })
   if (cached && (offsets.size > 0 || cached.messages.length === 0) && !page.messages.length &&
       page.historyBlocks?.every(block => block.reused) && sameHistoryManifest(cached, page)) {
-    return page.historyRevision && page.historyRevision !== cached.historyRevision ? { ...cached, historyRevision: page.historyRevision } : cached
+    const historyRevision = page.historyRevision || cached.historyRevision
+    if (historyRevision === cached.historyRevision && page.runningTurnStartedAt === cached.runningTurnStartedAt) return cached
+    return { ...cached, historyRevision, runningTurnStartedAt: page.runningTurnStartedAt }
   }
   return restoreHistoryBlocks(page, cached, offsets) ?? read(window)
 }
@@ -110,7 +112,7 @@ const MAX_PREFETCHED_PER_HOST = 8
 
 function historyKey(request: SessionHistoryPageRequest, scope: string | undefined): string {
   return JSON.stringify([scope, request.sessionId, request.projectPath, request.provider,
-    request.turnLimit, request.before, request.throughEntryId, request.find, !!request.deferArtifactHtml, !!request.replyLayout, !!request.promptFiles, !!request.turnItems])
+    request.turnLimit, request.before, request.throughEntryId, request.find, !!request.deferArtifactHtml, !!request.deferArtifactUpdates, !!request.replyLayout, !!request.promptFiles, !!request.turnItems])
 }
 
 function servesRequest(entry: PrefetchedHistory | undefined, key: string): entry is PrefetchedHistory {
@@ -184,6 +186,14 @@ export class SessionHistoryReader {
     const prefetched = map?.get(key)
     map?.delete(key)
     return servesRequest(prefetched, key) ? prefetched.result : this.open(api, serverId, request, options)
+  }
+
+  pendingPrefetch(api: HistoryApi, request: SessionHistoryPageRequest): Promise<SessionHistoryPage | undefined> | undefined {
+    const key = historyKey(request, undefined)
+    const map = this.prefetched.get(api)
+    const entry = map?.get(key)
+    if (!servesRequest(entry, key) || entry.page) return
+    return entry.result.then(page => map?.get(key) === entry && servesRequest(entry, key) ? page : undefined, () => undefined)
   }
 
   peekPrefetched(api: HistoryApi, request: SessionHistoryPageRequest, scope?: string): SessionHistoryPage | undefined {

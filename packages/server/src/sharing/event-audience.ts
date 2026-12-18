@@ -38,12 +38,12 @@ function ownedResourceOf(event: HostEvent): { kind: 'automation' | 'webhook'; id
 }
 
 function personalEventVisibleTo(principal: Principal, event: HostEvent): boolean | Promise<boolean> | null {
-  if (event.type === 'browser.profilesChanged') return principal.kind !== 'system' && ownerKeyOf(actorFor(principal)) === event.payload.ownerKey
+  if (event.type === 'browser.profilesChanged' || event.type === 'browser.libraryChanged') return principal.kind !== 'system' && ownerKeyOf(actorFor(principal)) === event.payload.ownerKey
   if (event.type === 'browser.pageChanged') return browserPageVisibleTo(principal, event.payload.page)
   if (event.type === 'browser.surfaceRequested') return ownsBrowserPage(principal, event.payload)
   if (event.type === 'connection.memberWorkspaceReady') return principal.kind === 'org-member' && principal.userId === event.payload.userId
   if (event.type === 'apps.changed' || event.type === 'apps.dataChanged' || event.type === 'apps.activity' || event.type === 'apps.signalOccurred') return principal.kind === 'system' || isHostOwner(principal)
-  // The vault is the machine owner's (docs/plans/password-vault.md decision 1).
+  // The vault is the machine owner's.
   if (event.type === 'vault.changed') return principal.kind === 'system' || isHostOwner(principal)
   if (event.type === 'host.addressSharingChanged') return principal.kind === 'system' || isHostOwner(principal)
   return null

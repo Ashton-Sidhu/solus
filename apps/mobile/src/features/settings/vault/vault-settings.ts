@@ -10,8 +10,8 @@ import {
 } from "@solus/contracts/vault-items";
 
 /**
- * The rules of the vault on the phone and tablet (docs/plans/password-vault.md
- * §9, §10): the Settings → Vault page and the `request_secret` card. The card
+ * The rules of the vault on the phone and tablet:
+ * the Settings → Vault page and the `request_secret` card. The card
  * rules that desktop and web share are in `@solus/client-core/secret-vault`.
  */
 
@@ -150,12 +150,7 @@ export function itemSaveRequest(
 
 /** The card can be sent: each secret is ready, and each name to save is free. */
 export function isSecretCardReady(fields: readonly SecretField[], items: readonly VaultItem[]): boolean {
-  return (
-    canSubmitSecrets([...fields]) &&
-    fields.every(
-      (field) => !field.saveAs || field.item || field.isDeclined || !saveNameProblem(items, field.saveAs.name),
-    )
-  );
+  return canSubmitSecrets(fields) && fields.every((field) => !saveNameProblem(items, field));
 }
 
 /** The fields with the item that the agent named picked, for each field the person has not touched. */
@@ -171,8 +166,8 @@ export function withSuggestedItems(
 
 /** A field after a pick in the picker: an item replaces a typed value, and keeps none of it. */
 export function chooseItem(field: SecretField, itemId: string | null): SecretField {
-  if (itemId === null) return { value: field.value, isDeclined: field.isDeclined, ...(field.saveAs ? { saveAs: field.saveAs } : {}) };
-  return { value: "", isDeclined: field.isDeclined, item: { id: itemId } };
+  if (itemId === null) return { ...field, item: undefined };
+  return { ...field, value: "", saveAs: undefined, item: { id: itemId } };
 }
 
 /** The label of an item in the card's picker. */

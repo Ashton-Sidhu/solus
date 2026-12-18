@@ -21,6 +21,7 @@ import {
   messageTimeLabel,
   type MessageRowEnvironment,
 } from "./message-environment";
+import { PullRequestCards } from "./TurnResources";
 import { ReplyMarkdown } from "./message-markdown";
 
 const WIDE_MARKDOWN_BLOCK_OPTIONS = {
@@ -116,36 +117,53 @@ export const AssistantMessageRow = memo(function AssistantMessageRow(props: {
     [store],
   );
   if (item?.kind !== "assistant") return null;
-  const { text } = item;
+  const text = item.text.slice(row.start, row.end);
   if (text.trim().length === 0) return null;
   const isStreaming = item.streaming === true;
   const showsActions = row.isTerminal && !isStreaming;
   const { forkPointId } = item;
   const { onForkReply } = env;
+  const renderText = (markdown: string, key: number) => (
+    <ReplyMarkdown
+      key={key}
+      markdown={markdown}
+      isStreaming={isStreaming}
+      replyLayout={markdown === text ? item.replyHtmlLayout : undefined}
+      frameWidth={env.markdownContentWidth}
+      textStyle={env.markdownStyles.assistant.nativeTextStyle}
+      iconColor={env.iconSubtleColor}
+      linkHandlers={env.linkHandlers}
+      linkSource={linkSource}
+      renderImage={env.renderImage}
+      skills={env.skills}
+      onQuote={quote}
+      onUseArtifactTemplate={env.onUseArtifactTemplate}
+    />
+  );
   return (
     <Animated.View
       className={cn(
         showsActions ? "mb-5 px-1" : "mb-1 px-1",
         hasWideMarkdownBlock(text, WIDE_MARKDOWN_BLOCK_OPTIONS) && "w-full",
       )}
-      {...(isFreshMessage(item.timestamp) ? { entering: REPLY_ENTERING } : {})}
+      {...(isFreshMessage(item.timestamp, scope) ? { entering: REPLY_ENTERING } : {})}
     >
       <MarkdownImageAvailableWidthContext value={env.markdownContentWidth}>
         <MarkdownReplyImageSizesContext value={item.replyImageSizes}>
-          <ReplyMarkdown
-            markdown={text}
-            isStreaming={isStreaming}
-            replyLayout={item.replyHtmlLayout}
-            frameWidth={env.markdownContentWidth}
-            textStyle={env.markdownStyles.assistant.nativeTextStyle}
-            iconColor={env.iconSubtleColor}
-            linkHandlers={env.linkHandlers}
-            linkSource={linkSource}
-            renderImage={env.renderImage}
-            skills={env.skills}
-            onQuote={quote}
-            onUseArtifactTemplate={env.onUseArtifactTemplate}
-          />
+          {row.segments && !item.replyHtmlLayout?.length
+            ? row.segments.map((part, index) =>
+                part.kind === "text" ? (
+                  renderText(part.text, index)
+                ) : (
+                  <PullRequestCards key={index} links={part.links} />
+                ),
+              )
+            : renderText(text, 0)}
+          {item.replyHtmlLayout?.length
+            ? row.segments?.map((part, index) =>
+                part.kind === "pull-requests" ? <PullRequestCards key={index} links={part.links} /> : null,
+              )
+            : null}
         </MarkdownReplyImageSizesContext>
       </MarkdownImageAvailableWidthContext>
       {showsActions ? (

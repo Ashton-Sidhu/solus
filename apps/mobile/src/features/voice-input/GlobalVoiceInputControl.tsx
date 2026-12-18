@@ -113,11 +113,11 @@ function EdgeDictationPill(props: {
             style={[{ width: COLLAPSED_WIDTH }, collapsedStyle]}
           >
             <Pressable
-              accessibilityLabel={gt("{status}, dictating into {destination}", {
+              accessibilityLabel={gt("{status}, {destination}", {
                 status: presentation.statusLabel,
                 destination: label,
               })}
-              accessibilityHint={gt("Shows dictation controls")}
+              accessibilityHint={gt("Shows voice controls")}
               accessibilityRole="button"
               className="flex-1 flex-row items-center justify-center gap-1.5 active:opacity-70"
               hitSlop={{ top: 6, bottom: 6, left: 6 }}
@@ -153,7 +153,7 @@ function EdgeDictationPill(props: {
           >
             <Pressable
               accessibilityLabel={
-                isError ? gt("Dismiss voice input error") : gt("Cancel dictation")
+                isError ? gt("Dismiss voice input error") : gt("Cancel voice input")
               }
               accessibilityRole="button"
               className="size-[30px] items-center justify-center active:opacity-70"
@@ -168,7 +168,7 @@ function EdgeDictationPill(props: {
             </Pressable>
             <Pressable
               accessibilityLabel={isError ? (presentation.statusLabel ?? label) : label}
-              accessibilityHint={gt("Hides dictation controls")}
+              accessibilityHint={gt("Hides voice controls")}
               accessibilityRole="button"
               className="min-w-0 flex-1 justify-center self-stretch active:opacity-70"
               onPress={() => setExpanded(false)}
@@ -191,7 +191,7 @@ function EdgeDictationPill(props: {
                   seconds={voice.elapsedSeconds}
                 />
                 <Pressable
-                  accessibilityLabel={gt("Finish dictation")}
+                  accessibilityLabel={voice.state.rawAudio ? gt("Attach recording") : gt("Finish dictation")}
                   accessibilityRole="button"
                   className="size-[30px] items-center justify-center active:opacity-70"
                   onPress={voice.stop}
@@ -208,7 +208,7 @@ function EdgeDictationPill(props: {
                 </Pressable>
               </>
             ) : isError ? (
-              voice.isAvailable ? (
+              openSettings || (voice.isAvailable && !voice.state.rawAudio) ? (
                 <Pressable
                   accessibilityLabel={
                     openSettings ? gt("Open microphone settings") : gt("Retry dictation")

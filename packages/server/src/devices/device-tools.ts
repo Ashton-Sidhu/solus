@@ -106,8 +106,8 @@ export const deviceListAgentTool = deviceTool({
   description: 'List iOS Simulators, Android Emulators and connected iPhones, iPads and Android phones on this host and its SSH device hosts, which platforms each host can run, who controls each device, and which devices are open in this session. Call before device_open or device_install when you do not know a device id.',
   inputFields: { deviceHostId: z.string().max(128).optional().describe('Limit to one device host. Defaults to all hosts.') },
   execute: async (input, _context, domain, sessionId) => {
-    const state = await domain.manager.list()
     const hostId = input.deviceHostId
+    const state = await domain.manager.list(hostId)
     const lines: string[] = []
     for (const host of state.hosts.filter((entry) => !hostId || entry.deviceHostId === hostId)) {
       const status = state.hostStatuses.find((entry) => entry.deviceHostId === host.deviceHostId)
@@ -137,8 +137,9 @@ export const deviceOpenAgentTool = deviceTool({
   },
   execute: async (input, context, domain, sessionId) => {
     const { manager, toolchain } = domain
-    const state = await manager.list()
-    const hostKind = state.hosts.find((host) => host.deviceHostId === (input.deviceHostId ?? LOCAL_DEVICE_HOST_ID))?.kind
+    const deviceHostId = input.deviceHostId ?? LOCAL_DEVICE_HOST_ID
+    const state = await manager.list(deviceHostId)
+    const hostKind = state.hosts.find((host) => host.deviceHostId === deviceHostId)?.kind
     const target = pickDevice(state.devices, input, hostKind === 'simlock')
     await manager.agentReadiness(target.deviceHostId)
     const node = await resolveNodeRuntime(process.env, runDeviceCommand)

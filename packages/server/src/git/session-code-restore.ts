@@ -112,7 +112,7 @@ export async function restoreSessionCode(input: RestoreSessionCodeInput): Promis
     input.onProgress?.('worktree')
     const prior = input.previousWorktree
     const desiredBranch = await getWorkingBranch(projectRoot) === input.branch ? `solus/session-${sessionId}` : input.branch
-    const registered = prior && listProjectWorktrees(projectRoot).some(entry => realpathSync(entry.path) === realpathSync(prior.path))
+    const registered = prior && (await listProjectWorktrees(projectRoot)).some(entry => realpathSync(entry.path) === realpathSync(prior.path))
     if (prior && registered && realpathSync(prior.path) !== realpathSync(projectRoot) &&
       await snapshotLiveTree(prior.path, projectRoot) === prior.treeSha &&
       await getWorkingBranch(prior.path) === desiredBranch) {

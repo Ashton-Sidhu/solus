@@ -30,7 +30,7 @@ import Icon from "@iconify/svelte";
     {title}
   >
     {#if source === "github"}
-      <Icon icon="logos:github-icon" size={11} weight="fill" />
+      <Icon icon="logos:github-icon" width={11} height={11} />
     {:else if source === "linear"}
       <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path

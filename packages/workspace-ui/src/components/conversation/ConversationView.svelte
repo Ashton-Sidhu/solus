@@ -24,9 +24,9 @@
   } from "../../contexts";
   import { useKeybinding } from "../../lib/keybindings/use-keybinding.svelte";
   import PermissionCard from "./PermissionCard.svelte";
+  import { visibleQuestions } from "../../contexts/workspace/question-submissions";
   import QuestionCard from "./QuestionCard.svelte";
   import ChildRequestSlot from "./agent-conversation/ChildRequestSlot.svelte";
-  import { childRequests } from "./agent-conversation/lib/agent-conversation";
   import SecretRequestCard from "./SecretRequestCard.svelte";
   import AddMachineCard from "./AddMachineCard.svelte";
   import HostProvidersCard from "./HostProvidersCard.svelte";
@@ -54,6 +54,8 @@
   import HistoryGap from "./HistoryGap.svelte";
   import { CONVERSATION_BREADCRUMB_OFFSET } from "./lib/find";
   import { newTurnMinHeight } from "./lib/response-scroll";
+  import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
+  import { hasOpenDialog, observeSessionReading } from "./lib/session-reading";
   import { TranscriptView } from "./lib/transcript-view.svelte";
   import { TurnAnnouncer, turnPhaseFor } from "@solus/client-core/turn-announcement";
   import { questionAnchorScrollTop } from "./lib/question-scroll";
@@ -63,17 +65,19 @@
     type Turn,
   } from "./lib/turns";
   import { TranscriptTurns } from "./lib/transcript-turns.svelte";
-  import type { UserBurst } from "./lib/user-burst";
+  import { personMessage, type UserBurst } from "./lib/user-burst";
   import type { ReplySegment } from "@solus/client-core/reply-pull-requests";
   import { ConversationViewState } from "./lib/conversation-view-state.svelte";
   import { provideConversationVisibility } from "./lib/conversation-visibility";
   import SessionActionRow from "../layout/SessionActionRow.svelte";
   import ConversationLoading from "./ConversationLoading.svelte";
   import SessionContextMenu from "../session/SessionContextMenu.svelte";
+  import { sessionReadToggle } from "../session/lib/session-actions";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { toasts } from "../../lib/toasts";
   import { serversStore } from "../../contexts/connections/servers.store.svelte";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
+  import { changedFileIndex, linkedChange } from "@solus/client-core/linked-change";
   import { setMarkdownImageContext } from "./lib/markdown-image";
   import { setSessionLinkContext } from "./lib/session-link-context";
   import { setHtmlBlockOrigin } from "./lib/html-block-origin";
@@ -96,7 +100,6 @@
     keepTranscriptVisible = false,
     onReady,
     viewState = new ConversationViewState(),
-    paneId,
   }: {
     tabId: string;
     forceVisible?: boolean;
@@ -106,7 +109,6 @@
     keepTranscriptVisible?: boolean;
     onReady?: () => void;
     viewState?: ConversationViewState;
-    paneId?: string;
   } = $props();
   const { historyWindow, virtualizer } = untrack(() => viewState);
 
@@ -117,6 +119,8 @@
 
   const tab = $derived(session.tabs[tabId]);
   const sess = $derived(session.sessionFor(tabId));
+  const questions = $derived(sess ? visibleQuestions(sess) : []);
+  const question = $derived(questions[0]);
   const execution = $derived(sess ? session.sessions.executionFor(runHost(sess.run), sess.id) : undefined);
   const displayedStatus = $derived(execution ? sessionExecutionStatus(execution) : sess?.status);
   const origin = $derived(sessionOriginOf(sess?.startedBy));
@@ -131,12 +135,12 @@
   const visibleMessages = $derived(detachedHistory ? detachedHistory.messages.concat(sess?.messages ?? []) : sess?.messages ?? []);
   const readFindHistory = (request: HistoryFindRequest, extension?: Parameters<typeof session.lifecycle.readFindHistory>[2]) =>
     session.lifecycle.readFindHistory(tabId, request, extension);
-  const guideSessionId = $derived(sess?.id);
+  const sessionId = $derived(sess?.id);
   const guideApi = $derived(sess ? serverConnections.apiFor(runHost(sess.run)) : undefined);
-  const guideReadiness = $derived(guideSessionId ? serversStore.readinessFor(runHost(sess!.run)).readiness : undefined);
+  const guideReadiness = $derived(sessionId ? serversStore.readinessFor(runHost(sess!.run)).readiness : undefined);
   const guideReader = $derived.by(() => {
     const api = guideApi;
-    const id = guideSessionId;
+    const id = sessionId;
     const organization = serversStore.activeOrganizationId;
     if (!api || !id || guideReadiness !== "ready") return undefined;
     return (index: number) => {
@@ -158,7 +162,22 @@
     if (!provider || !modelId) return null;
     return modelLabelFor(provider, modelId);
   });
+  const changes = $derived(changedFileIndex(checkoutPlace(sess?.run)?.path ?? "", sess?.sessionChangedFiles ?? []));
   setMarkdownImageContext({
+    tabId: () => tabId,
+    diffFor: (path) => {
+      const owner = sess;
+      const sourceTabId = tabId;
+      const cwd = checkoutPlace(owner?.run)?.path;
+      const file = cwd && linkedChange(cwd, path, changes);
+      if (!owner || !file) return;
+      const host = runHost(owner.run);
+      return () => {
+        if (session.sessionFor(sourceTabId) !== owner || runHost(owner.run) !== host ||
+            checkoutPlace(owner.run)?.path !== cwd || linkedChange(cwd, path, changes) !== file) return;
+        session.showDiff(sourceTabId, { kind: "session" }, file);
+      };
+    },
     cwd: () => checkoutPlace(sess?.run)?.path,
     serverId: () => runHost(sess?.run),
     ctx: () => (sess ? session.ctxFor(tabId) : undefined),
@@ -176,7 +195,7 @@
     serverId: runHost(sess?.run),
     conversationTaskId,
   });
-  setHtmlBlockOrigin(() => ({ tabId, linkContext, sideRoom: view.size.wideRoom }));
+  setHtmlBlockOrigin(() => ({ tabId, linkContext, sideRoom: view.size.wideRoom, onFocusedFrameResized: () => view.follower?.release() }));
   const sessionHostId = $derived(runHost(sess?.run));
   const hostState = $derived(sessionHostId ? serversStore.readinessFor(sessionHostId) : null);
   const isHostAway = $derived(!!hostState?.away);
@@ -191,7 +210,6 @@
   const topInset = $derived(reservesBandRoom ? CONVERSATION_BREADCRUMB_OFFSET : 0);
   let stripMenu = $state<{ tabId: string; x: number; y: number } | null>(null);
 
-  let hovered = $state(false);
   async function jumpToHistory(target: SessionSearchTarget, wanted: () => boolean) {
     const current = sess;
     if (!current || !wanted()) return "stale";
@@ -228,13 +246,18 @@
     messages: () => sess?.messages ?? [],
     visibleMessages: () => visibleMessages,
     isVisible: () => isVisible,
-    isLive: () => isTurnLive,
     isWaitingForHistory: () => waitingForHistory,
-    hasOlder: () => !detachedHistory && (sess?.historyTruncated ?? false),
-    loadOlder: () => session.lifecycle.expandHistory(tabId),
+    hasOlder: () => !detachedHistory && !!sess?.agentSessionId && !!sess.historyTruncated && sess.historyCursor != null,
+    loadOlder: (turnLimit) => session.lifecycle.expandHistory(tabId, { turnLimit }),
     loadAllOlder,
+    openingPrompt: () => {
+      if (!settings.openAtLastMessage || detachedHistory) return null;
+      const turn = transcript.turns.at(-1);
+      return turn && personMessage(turn) ? { key: turn.id, offset: -topInset } : null;
+    },
     openingSearch: () => searchNavigation.opening,
-    pendingRowData: () => (sess ? session.lifecycle.pendingTurnSnapshots(sess.id) : undefined),
+    pendingRowData: () => sess && settings.showDiffSummaryAfterTurn && !(sess.id in session.lifecycle.turnSnapshots)
+      ? session.lifecycle.pendingTurnSnapshots(sess.id) : undefined,
     findEarlier,
     openEarlierMatch,
     loadTurn: (turn) => void session.toolHistory.load(turn.tools),
@@ -244,6 +267,35 @@
   const showsCloudPane = $derived(
     !!sess && sess.messages.length === 0 && (isHostAway || !!cloudRead?.view),
   );
+  const readState = $derived(
+    isVisible && sess && !sess.loadingHistory && !arrival.pending && !arrival.jumpingToEnd && !isHostAway && !showsCloudPane
+      ? sessionListStore.stateFor(sess.id)?.readState : null,
+  );
+  const visibleTurn = $derived(readState?.unread === "finished" ? readState.turnId : null);
+  $effect(() => {
+    const turnId = visibleTurn;
+    const target = sessionId;
+    const host = sessionHostId;
+    if (!turnId || !target || !host || !sess?.messages.length || hostState?.readiness !== "ready" || !session.canReadConversation(tabId)) return;
+    const scroll = view.scroll;
+    if (!scroll || arrival.isAwayFromEnd || detachedHistory || view.find.isOpen) return;
+    return observeSessionReading(scroll, visible => {
+      void sessionListStore.reportReadAction(host, target, { kind: visible ? "visible" : "hidden", turnId }).catch(() => {});
+    });
+  });
+
+  const readToggle = $derived(isVisible && !detachedHistory && !showsCloudPane ? sessionReadToggle(session, tabId) : null);
+  useKeybinding("conversation.toggle-read", () => readToggle?.run(), {
+    enabled: () => !!readToggle && !!view.scroll && !hasOpenDialog(view.scroll.ownerDocument),
+  });
+
+  function dismissError() {
+    if (readState?.unread !== "failed" || !readState.turnId || !sessionId || !sessionHostId) return;
+    void sessionListStore.reportReadAction(sessionHostId, sessionId, { kind: "dismiss", turnId: readState.turnId })
+      .catch(() => toasts.error("Couldn't dismiss the error"));
+    requestInputFocus({ tabId });
+  }
+
   let hasSettled = $state(false);
   const hidesTranscript = $derived(
     waitingForHistory || (arrival.pending && !(hasSettled && keepTranscriptVisible)),
@@ -271,56 +323,56 @@
   });
   view.openWhenReady();
 
-  const childAsks = $derived(childRequests(sess?.messages ?? []));
-
-  const scrollTrigger = $derived.by(() => {
-    const msgCount = sess?.messages.length ?? 0;
-    const permLen = sess?.permissionQueue?.length ?? 0;
-    const qLen = sess?.questionQueue?.length ?? 0;
-    const outbound = sess?.outboundPrompts?.length ?? 0;
-    return `${msgCount}:${permLen}:${qLen}:${outbound}:${childAsks.length}`;
-  });
+  const childAsks = $derived(isVisible ? transcript.requests : untrack(() => transcript.requests));
+  const childRequestCount = $derived(childAsks.length);
 
   let previousQuestionCount = 0;
   let hasMountedScrollTrigger = false;
   $effect(() => {
-    void scrollTrigger;
-    const questionCount = sess?.questionQueue?.length ?? 0;
+    if (!isVisible) return;
+    void sess?.messages.length;
+    void sess?.permissionQueue.length;
+    void sess?.outboundPrompts?.length;
+    void childRequestCount;
+    const questionCount = questions.length;
     const questionMounted = previousQuestionCount === 0 && questionCount > 0;
     previousQuestionCount = questionCount;
     if (!hasMountedScrollTrigger) {
       hasMountedScrollTrigger = true;
       if (!questionMounted) return;
     }
-    if (isVisible && view.follower?.atEnd) {
-      if (questionMounted) {
-        view.follower?.hold();
-        requestAnimationFrame(() => {
-          const el = view.scroll;
-          const card = el?.querySelector<HTMLElement>(
-            '[data-testid="question-card"]',
-          );
-          if (!el || !card || !isVisible) return;
-          const scrollRect = el.getBoundingClientRect();
-          const cardRect = card.getBoundingClientRect();
-          el.scrollTop = questionAnchorScrollTop(
-            el.scrollTop,
-            cardRect.top - scrollRect.top,
-            el.clientHeight,
-          );
-          view.follower?.release();
-        });
-      } else {
-        requestAnimationFrame(() => view.followEnd());
-      }
+    const follower = view.follower;
+    if (!follower?.isFollowing) return;
+    if (!questionMounted) {
+      requestAnimationFrame(() => view.holdPlace());
+      return;
     }
+    follower.release();
+    requestAnimationFrame(() => {
+      const el = view.scroll;
+      const card = el?.querySelector<HTMLElement>(
+        '[data-testid="question-card"]',
+      );
+      if (view.follower !== follower) return;
+      if (!el || !card || !isVisible) {
+        follower.jump();
+        return;
+      }
+      const scrollRect = el.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
+      el.scrollTop = questionAnchorScrollTop(
+        el.scrollTop,
+        cardRect.top - scrollRect.top,
+        el.clientHeight,
+      );
+      if (el.scrollHeight - el.clientHeight - el.scrollTop < 1) follower.jump();
+    });
   });
 
 
   function loadHistoryGap(direction: "older" | "newer") {
     const current = sess;
     if (!current) return;
-    view.follower?.hold();
     void historyWindow.loadGap(current, direction, readFindHistory, () => sess === current);
   }
 
@@ -362,13 +414,12 @@
     session.dispatch.retryLastMessage(tabId);
   }
 
-  const sessionChangedFiles = $derived(sess?.sessionChangedFiles ?? []);
   const turnSnapshots = $derived(
     sess ? (session.lifecycle.turnSnapshots[sess.id] ?? []) : [],
   );
   $effect(() => {
     if (!settings.showDiffSummaryAfterTurn || !sess?.agentSessionId) return;
-    if (sess.id in session.lifecycle.turnSnapshots) return;
+    if (sess.id in session.lifecycle.turnSnapshots || session.lifecycle.pendingTurnSnapshots(sess.id)) return;
     const sessionId = sess.id;
     untrack(() => void session.lifecycle.refreshTurnSnapshots(sessionId));
   });
@@ -456,11 +507,7 @@
 {#if tab && showsCloudPane}
   {#if cloudRead?.view}<SessionCloudRead {tabId} view={cloudRead.view} placement="pane" awayHostId={isHostAway && !hasNoMachine ? sessionHostId : null} />{:else if waitingForHistory}<ConversationLoading />{:else}<div class="h-full"></div>{/if}
 {:else if tab && sess}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
-    onmouseenter={() => (hovered = true)}
-    onmouseleave={() => (hovered = false)}
     class="flex h-full min-h-0 flex-col [anchor-name:--solus-conversation] [anchor-scope:--solus-conversation]"
     data-slot="conversation"
     aria-busy={waitingForHistory || arrival.pending}
@@ -536,36 +583,22 @@
           />
         {/if}
 
-        {#if sess.questionQueue.length > 0}
-          <div>
-          {#if sess.questionQueue[0].kind === "secret"}
-            {#key sess.questionQueue[0].questionId}
-              <SecretRequestCard tabId={tab.id} request={sess.questionQueue[0]} />
-            {/key}
-          {:else if sess.questionQueue[0].kind === "host-link"}
-            {#key sess.questionQueue[0].questionId}
-              <AddMachineCard tabId={tab.id} request={sess.questionQueue[0]} />
-            {/key}
-          {:else if sess.questionQueue[0].kind === "host-providers" && sess.questionQueue[0].hostProviders}
-            {#key sess.questionQueue[0].questionId}
-              <HostProvidersCard tabId={tab.id} request={sess.questionQueue[0]} ask={sess.questionQueue[0].hostProviders} />
-            {/key}
-          {:else if sess.questionQueue[0].kind === "continue-host" && sess.questionQueue[0].continueHost}
-            {#key sess.questionQueue[0].questionId}
-              <ContinueHostCard tabId={tab.id} request={sess.questionQueue[0]} ask={sess.questionQueue[0].continueHost} />
-            {/key}
-          {:else if sess.questionQueue[0].kind === "cloud-machine" && sess.questionQueue[0].cloudMachine}
-            {#key sess.questionQueue[0].questionId}
-              <CloudMachineCard tabId={tab.id} request={sess.questionQueue[0]} ask={sess.questionQueue[0].cloudMachine} />
-            {/key}
-          {:else}
-            <QuestionCard
-              tabId={tab.id}
-              request={sess.questionQueue[0]}
-              provider={sess.run.provider}
-            />
-          {/if}
-          </div>
+        {#if question}
+          {#key question.questionId}
+            {#if question.kind === "secret"}
+              <SecretRequestCard tabId={tab.id} request={question} />
+            {:else if question.kind === "host-link"}
+              <AddMachineCard tabId={tab.id} request={question} />
+            {:else if question.kind === "host-providers" && question.hostProviders}
+              <HostProvidersCard tabId={tab.id} request={question} ask={question.hostProviders} />
+            {:else if question.kind === "continue-host" && question.continueHost}
+              <ContinueHostCard tabId={tab.id} request={question} ask={question.continueHost} />
+            {:else if question.kind === "cloud-machine" && question.cloudMachine}
+              <CloudMachineCard tabId={tab.id} request={question} ask={question.cloudMachine} />
+            {:else}
+              <QuestionCard tabId={tab.id} request={question} provider={sess.run.provider} />
+            {/if}
+          {/key}
         {:else if sess.permissionQueue.length === 0}
           <ChildRequestSlot tabId={tab.id} requests={childAsks} />
         {/if}
@@ -577,6 +610,15 @@
         <SuggestionGroup tabId={tab.id} />
         <ComposingLine serverId={runHost(sess.run)} sessionId={sess.id} />
 
+        {#if readState?.unread === "failed" && !detachedHistory}
+          <div class="flex justify-center py-1">
+            <button
+              type="button"
+              class="rounded-full border border-border bg-popover px-3 py-1.5 text-workspace-chrome text-destructive hover:bg-accent"
+              onclick={dismissError}
+            >Dismiss error</button>
+          </div>
+        {/if}
         {#if hasSessionActionSpace}
           <div class="min-h-10"></div>
         {/if}
@@ -587,7 +629,6 @@
           <div class={floatingCardsHeight > 0 ? "hidden" : "contents"}>
             <SessionActionRow
               {tabId}
-              {paneId}
               isAwayFromEnd={arrival.isAwayFromEnd}
               onJumpToEnd={() => view.jumpToEnd()}
               leftReservedWidth={showActivityStrip ? activityReservedWidth : 0}

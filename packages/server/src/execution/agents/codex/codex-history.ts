@@ -1,5 +1,5 @@
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
-import { codexItemToMessage, codexTurnToMessages, completeCodexTurnMessages, toEpochMs, type CodexHistoryItem, type CodexTurnHistory } from './codex-utils'
+import { codexItemToMessage, codexTurnStartedAt, codexTurnToMessages, completeCodexTurnMessages, type CodexHistoryItem, type CodexTurnHistory } from './codex-utils'
 
 
 export interface CodexItemsListParams {
@@ -32,7 +32,7 @@ export async function loadCodexHistory(
     if (turn.itemsView === 'summary' || turn.itemsView === 'notLoaded') {
       if (!turn.id) throw new Error('Codex history summary has no turn id')
       const newestMessages: SessionLoadMessage[] = []
-      const startedAt = toEpochMs(turn.startedAt)
+      const startedAt = codexTurnStartedAt(turn)
       let cursor: string | undefined
       const seenCursors = new Set<string>()
       do {

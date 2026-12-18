@@ -77,7 +77,6 @@ export function makeTab(sessionId: string, overrides?: Partial<Tab>): Tab {
   return {
     id: uuid(),
     sessionId,
-    hasUnread: false,
     ...overrides,
   }
 }

@@ -1,11 +1,13 @@
+import { nextAfterWrapping } from "@solus/client-core/session-selection";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { SessionListItem } from "@solus-mobile/features/sessions/session-list-layout";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
-import { useCallback, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { solus } from "../../runtime";
+import { listActions } from "./list-actions";
 import { useActiveNewTask } from "./active-new-task";
 import type { PendingDraftTask } from "../home/pending-draft-tasks";
 import type { ThreadSwipeable } from "../home/thread-swipe-actions";
@@ -13,20 +15,18 @@ import type { ListFolderScope } from "../home/list-folder-filter";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { useSessionSearch, type SessionSearchMatch } from "../keyboard/session-search";
 import { hostRows } from "../layout/workspace/host-stores";
-import type { SessionListRowScope } from "./session-list-row-scope";
+import { useSnoozeMenuReader, type SessionListRowScope } from "./session-list-row-scope";
 import type { SessionPullRequestMark } from "./session-pull-requests";
+import { SessionListRow } from "./SessionListRow";
 import {
-  SessionListRow,
   ThreadListV2PendingRow,
-  ThreadListV2SettledShelfHeader,
   ThreadListV2ShowMoreRow,
-  ThreadListV2SnoozedShelfHeader,
-  ThreadListV2WorkingShelfHeader,
+  ThreadListV2ShelfHeader,
 } from "./thread-list-v2-items";
 import { requestThreadMessageJump } from "./threadMessageJump";
 import { THREAD_LIST_V2_SETTLED_INITIAL_COUNT, THREAD_LIST_V2_SETTLED_PAGE_COUNT } from "./threadListV2";
 import { useThreadRowLayout } from "./thread-row-layout";
-import { useSelectedRowKey } from "./useSidebarRowThreadKey";
+import { sessionKeyOf, useSelectedRowKey } from "./useSidebarRowThreadKey";
 import { useSessionListItems } from "./useThreadListV2";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 
@@ -55,6 +55,8 @@ export interface SessionListViewInput {
 }
 
 interface Latest {
+  readonly items: readonly SessionListItem[];
+  readonly selectedKey: string | null;
   readonly input: SessionListViewInput;
   readonly pendingTasks: ReadonlyMap<string, PendingDraftTask>;
   readonly searchMatches: ReadonlyMap<string, SessionSearchMatch>;
@@ -89,6 +91,11 @@ export function useSessionListView(input: SessionListViewInput) {
   const activeNewTask = useActiveNewTask();
   const openRowKey = useSelectedRowKey(input.openScopedKey);
   const selectedKey = activeNewTask ? null : openRowKey;
+  const sessionKey = sessionKeyOf(input.openScopedKey);
+  const selectedChildKey = selectedKey && selectedKey !== sessionKey ? sessionKey : null;
+  useEffect(() => {
+    if (selectedKey && selectedChildKey) solus.sessionList.sessionGroups.setOpen(selectedKey, true);
+  }, [selectedKey, selectedChildKey]);
   const selectedPendingKey = activeNewTask?.pendingKey ?? null;
   const shelf = useThreadListV2ShelfPreferences();
   const readyHostIdsText = useListened(
@@ -127,6 +134,8 @@ export function useSessionListView(input: SessionListViewInput) {
     isSnoozedShelfExpanded: shelf.snoozedShelfExpanded,
     isSettledShelfExpanded: shelf.settledShelfExpanded,
     selectedKey,
+    selectedChildKey,
+    selectedPendingKey,
   });
 
   const showMoreCount = shelf.settledShelfExpanded ? answer.hiddenSettledCount : 0;
@@ -140,6 +149,8 @@ export function useSessionListView(input: SessionListViewInput) {
 
   const latest = useRef<Latest | null>(null);
   latest.current = {
+    items: answer.items,
+    selectedKey,
     input,
     pendingTasks,
     searchMatches,
@@ -156,10 +167,26 @@ export function useSessionListView(input: SessionListViewInput) {
   const handlers = useMemo(() => {
     const now = () => latest.current!;
     return {
+      async onSettleSession(row: SessionRow) {
+        const before = now();
+        const settled = await listActions.settle(row);
+        const after = now();
+        if (!settled || before.selectedKey !== row.key || after.selectedKey !== row.key) return settled;
+        const current = before.items.find((item) => item.kind === "session" && item.key === row.key);
+        if (!current) return settled;
+        const eligible = new Set(after.items.flatMap((item) =>
+          item.kind === "session" && item.variant === "card" ? [item.key] : [],
+        ));
+        const next = nextAfterWrapping(before.items, current, (item) => eligible.has(item.key));
+        const session = next && solus.sessionList.row(next.key);
+        if (session) after.input.onSelectSession(session);
+        return settled;
+      },
       onSelectSession: (row: SessionRow) => {
         const current = now();
         const match = current.contentOnlyKeys.has(row.key) ? current.searchMatches.get(row.key) : undefined;
-        if (match)
+        listActions.acknowledgeSelection(row);
+        if (match?.messageId)
           requestThreadMessageJump(
             scopedThreadKey(row.hostId, row.sessionId),
             match.messageId,
@@ -186,13 +213,13 @@ export function useSessionListView(input: SessionListViewInput) {
     };
   }, []);
 
+  const readSnoozeMenu = useSnoozeMenuReader();
   const scope = useMemo<SessionListRowScope>(
     () => ({
       ...handlers,
       pane: input.pane,
       rowLayout,
-      selectedKey,
-      selectedPendingKey,
+      readSnoozeMenu,
       fullSwipeWidth: input.fullSwipeWidth,
       isWorkingShelfEnabled: shelf.workingShelfEnabled,
       searchQuery: search.query,
@@ -204,8 +231,7 @@ export function useSessionListView(input: SessionListViewInput) {
       handlers,
       input.pane,
       rowLayout,
-      selectedKey,
-      selectedPendingKey,
+      readSnoozeMenu,
       input.fullSwipeWidth,
       shelf.workingShelfEnabled,
       search.query,
@@ -227,8 +253,11 @@ export function useSessionListView(input: SessionListViewInput) {
       }
       case "working-shelf":
         return (
-          <ThreadListV2WorkingShelfHeader
+          <ThreadListV2ShelfHeader
+            kind="working"
             count={item.count}
+            prCount={item.prCount}
+            hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
             onToggle={current.toggleWorkingShelf}
@@ -237,8 +266,11 @@ export function useSessionListView(input: SessionListViewInput) {
         );
       case "snoozed-shelf":
         return (
-          <ThreadListV2SnoozedShelfHeader
+          <ThreadListV2ShelfHeader
+            kind="snoozed"
             count={item.count}
+            prCount={item.prCount}
+            hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
             onToggle={current.toggleSnoozedShelf}
@@ -247,8 +279,11 @@ export function useSessionListView(input: SessionListViewInput) {
         );
       case "settled-shelf":
         return (
-          <ThreadListV2SettledShelfHeader
+          <ThreadListV2ShelfHeader
+            kind="settled"
             count={item.count}
+            prCount={item.prCount}
+            hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
             onToggle={current.toggleSettledShelf}

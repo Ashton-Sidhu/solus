@@ -3,6 +3,8 @@ import { WorkReviewsStore } from './work-reviews.store.svelte'
 import { WorkLiveStore } from './work-live.store.svelte'
 import type { AgentId, PlanComment, PlanCommentReply, Work, WorkAnnotations, WorkExportResult, WorkListingMeta, WorkType } from '@solus/contracts/types'
 import type { NewWorkComment, WorkCommentCommand } from '@solus/contracts/comment-commands'
+import type { PrArtifactPublished } from '@solus/contracts/pr-artifacts'
+import type { PrRef } from '@solus/contracts/providers'
 import { uuid } from '@solus/contracts/uuid'
 import { workPreview } from '@solus/contracts/work-preview'
 import { serverConnections } from '@solus/client-core/server-connections'
@@ -522,6 +524,10 @@ export class WorksStore {
 
   exportToPath(workId: string, path: string): Promise<WorkExportResult> {
     return this.apiForWork(workId).worksExport({ workId, path })
+  }
+
+  publishToPullRequest(workId: string, pr: PrRef, name: string): Promise<PrArtifactPublished> {
+    return this.apiForWork(workId).prPublishWorkArtifact(pr, { workId, name })
   }
 
   linkSession(workId: string, sessionId: string): void {

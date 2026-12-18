@@ -61,12 +61,14 @@ export function formatDay(epochMs: number | null | undefined): string {
   return new Date(epochMs).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000
+function isMidnight(epochMs: number): boolean {
+  return new Date(epochMs).setHours(0, 0, 0, 0) === epochMs
+}
 
-export function axisInstantFormat(spanMs: number): (epochMs: number) => string {
-  if (spanMs > 3 * DAY_MS) return formatDay
-  if (spanMs > DAY_MS) return formatDayClock
-  return formatClock
+export function formatPeriod(from: number, to: number): string {
+  if (isMidnight(from) && isMidnight(to)) return `${formatDay(from)} – ${formatDay(to)}`
+  const isOneDay = new Date(from).toDateString() === new Date(to).toDateString()
+  return `${formatDayClock(from)} – ${isOneDay ? formatClock(to) : formatDayClock(to)}`
 }
 
 export function spansMultipleDays(instants: number[]): boolean {
@@ -112,5 +114,5 @@ export function shortId(id: string | null | undefined): string {
 }
 
 export function formatRowCount(count: number): string {
-  return `${count} ${count === 1 ? 'row' : 'rows'}`
+  return `${count.toLocaleString()} ${count === 1 ? 'row' : 'rows'}`
 }

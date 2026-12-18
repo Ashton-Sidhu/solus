@@ -24,6 +24,7 @@
   let { serverId }: Props = $props();
 
   const connections = connectionsStore;
+  const pair = $derived(connections.pairFor(serverId));
   let copiedField = $state<string | null>(null);
 
   $effect(() => {
@@ -38,7 +39,6 @@
   } as const;
 
   function pairLinkFor(endpoint: ConnectionEndpoint): string {
-    const pair = connections.activePair;
     return pair ? pairLink(endpoint, pair.token) : "";
   }
 
@@ -59,21 +59,21 @@
 
   let _now = $state(Date.now());
   $effect(() => {
-    if (!connections.activePair) return;
+    if (!pair) return;
     return liveActivityClock.subscribe((value) => { _now = value; });
   });
 
   let pairMsLeft = $derived(
-    connections.activePair ? connections.activePair.expiresAt - _now : 0,
+    pair ? pair.expiresAt - _now : 0,
   );
-  let pairExpired = $derived(connections.activePair ? pairMsLeft <= 0 : false);
+  let pairExpired = $derived(pair ? pairMsLeft <= 0 : false);
   let pairCountdown = $derived(
-    connections.activePair ? formatTimeRemaining(pairMsLeft) : "",
+    pair ? formatTimeRemaining(pairMsLeft) : "",
   );
   let bestEndpoint = $derived(bestPairEndpoint(connections.endpoints));
   let serveRoute = $derived(hosts.get(serverId).serverInfoRecord?.routes.find((route) => route.kind === 'tailnet' && route.url.startsWith('https://')));
-  let bestPairLink = $derived(connections.activePair && serveRoute
-    ? hostedPairLink(serveRoute.url, connections.activePair.token)
+  let bestPairLink = $derived(pair && serveRoute
+    ? hostedPairLink(serveRoute.url, pair.token)
     : bestEndpoint ? pairLinkFor(bestEndpoint) : "");
   let bestPairQr = $derived.by(() => {
     if (!bestPairLink) return null;
@@ -85,7 +85,7 @@
   });
 </script>
 
-{#if !connections.activePair}
+{#if !pair}
   <SettingsRow
     label="Generate a pair code"
     description="Use a one-time code for web, mobile, or environments without SSH."
@@ -105,13 +105,13 @@
           class="text-[2em] font-medium text-(--solus-text-primary) tabular-nums"
           class:opacity-40={pairExpired}
           style="font-family: 'Geist Mono', ui-monospace, monospace"
-          >{connections.activePair.code}</code
+          >{pair.code}</code
         >
         <Button
           variant="ghost"
           size="icon-sm"
           class="text-muted-foreground pointer-coarse:tap-area"
-          onclick={() => copy(connections.activePair!.code, "code")}
+          onclick={() => copy(pair!.code, "code")}
           aria-label="Copy code"
         >
           {#if copiedField === "code"}
@@ -237,7 +237,7 @@
       size="sm"
       class="self-start text-muted-foreground pointer-coarse:min-h-11"
       onclick={() => {
-        connections.activePair = null;
+        connections.dismissPair(serverId);
       }}
     >
       Dismiss

@@ -40,6 +40,7 @@
   const isReadingProjects = $derived(
     !!hostId && !foldersStore.projectsLoadedFor(hostId) && foldersStore.projectsFor(hostId).length === 0,
   );
+  const showProjects = $derived(isReadingProjects || projectRows.length > 0);
   const otherAdded = $derived(
     sourceStripRows(config, issueSourcesStore.sources).filter(
       (row) => !projectRows.some((project) => project.sourceKey === row.sourceKey),
@@ -67,13 +68,22 @@
   }
 </script>
 
-{#snippet groupLine(label: string, count: number | null)}
-  <div class="flex h-[30px] items-center gap-2.5 pl-2.5">
+{#snippet groupLine(label: string, count: number | null, showAddProjects = false)}
+  <div class="flex min-h-8 items-center gap-2.5 pl-2.5">
     <span class="text-xs font-normal text-muted-foreground uppercase">{label}</span>
     {#if count !== null}
       <span class="text-xs tabular-nums text-muted-foreground opacity-70">{count}</span>
     {/if}
     <span class="h-px flex-1 bg-[var(--hairline)]"></span>
+    {#if showAddProjects}
+      <Button
+        class="gap-[7px] px-[13px] text-workspace-chrome hover:bg-[color-mix(in_oklab,var(--primary)_90%,black)]"
+        onclick={addProjects}
+      >
+        <PlusIcon class="size-4" />
+        Add projects
+      </Button>
+    {/if}
   </div>
 {/snippet}
 
@@ -91,22 +101,9 @@
 {/snippet}
 
 <div class="flex w-full flex-col gap-7 pt-1 pb-12">
-  <div class="flex min-h-8 items-center gap-4 pl-2.5">
-    <p class="m-0 min-w-0 flex-1 text-[13px] leading-[1.45] text-(--solus-text-secondary)">
-      Add as many GitHub, Jira and Linear sources as you like. Their issues show up here, ready to hand to an agent.
-    </p>
-    <Button
-      class="gap-[7px] px-[13px] text-workspace-chrome hover:bg-[color-mix(in_oklab,var(--primary)_90%,black)] {hasSource ? '' : 'invisible'}"
-      onclick={addProjects}
-    >
-      <PlusIcon class="size-4" />
-      Add projects
-    </Button>
-  </div>
-
-  {#if isReadingProjects || projectRows.length > 0}
+  {#if showProjects}
     <section class="flex flex-col gap-1" aria-label="From your projects">
-      {@render groupLine("From your projects", isReadingProjects ? null : projectRows.length)}
+      {@render groupLine("From your projects", isReadingProjects ? null : projectRows.length, hasSource)}
       <div class="grid grid-cols-1 gap-2 @min-[40rem]/pane:grid-cols-3">
         {#if isReadingProjects}
           <div class="flex items-center gap-3 rounded-xl bg-card py-3 pl-2.5 shadow-[inset_0_0_0_0.5px_var(--hairline-strong)]" aria-busy="true" aria-label="Reading your projects">
@@ -150,7 +147,7 @@
 
   {#if otherAdded.length > 0}
     <section class="flex flex-col gap-1" aria-label="Added">
-      {@render groupLine("Added", otherAdded.length)}
+      {@render groupLine("Added", otherAdded.length, !showProjects)}
       <div class="grid grid-cols-1 gap-2 @min-[40rem]/pane:grid-cols-3">
         {#each otherAdded as added (added.sourceKey)}
           {#snippet removeAction()}

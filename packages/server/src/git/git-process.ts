@@ -1,6 +1,5 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { Readable, type Writable } from 'node:stream'
-import { z } from 'zod'
 import { launchedProcess, type LaunchOptions } from '../cli-env'
 import { withBareRepositoryGuard } from './bare-repository-guard'
 import { recordGitCommand } from './git-metrics'
@@ -12,10 +11,6 @@ export interface GitPolicy {
   readonly keepsOutput: boolean
   launchOptions(args: readonly string[], env?: NodeJS.ProcessEnv): LaunchOptions | Promise<LaunchOptions>
   failureMessage(failure: GitFailure, args: readonly string[], commandLine: string): string
-}
-
-export interface SyncGitPolicy extends GitPolicy {
-  launchOptionsSync(args: readonly string[], env?: NodeJS.ProcessEnv): LaunchOptions
 }
 
 export interface GitRun {
@@ -144,33 +139,4 @@ export async function runGit(policy: GitPolicy, args: readonly string[], run: Gi
       resolve(Buffer.concat(stdout))
     })
   })
-}
-
-const syncResultSchema = z.object({
-  status: z.number().nullable().catch(null),
-  signal: z.string().nullable().catch(null),
-  code: z.string().optional().catch(undefined),
-  stdout: z.string().catch(''),
-  stderr: z.string().catch(''),
-})
-
-export function runGitSync(policy: SyncGitPolicy, args: readonly string[], run: Pick<GitRun, 'cwd' | 'env' | 'timeout' | 'outputLimit'>): string {
-  const launched = launchedProcess(policy.launchOptionsSync(args, run.env), 'git', withBareRepositoryGuard('git', [...policy.args, ...args]))
-  const startedAt = performance.now()
-  try {
-    const stdout = execFileSync(launched.file, launched.args, { cwd: run.cwd, encoding: 'utf-8', timeout: run.timeout, maxBuffer: run.outputLimit, env: launched.env })
-    recordGitCommand(policy.name, args, 'ok', startedAt)
-    return stdout
-  } catch (cause) {
-    recordGitCommand(policy.name, args, 'error', startedAt)
-    const result = syncResultSchema.parse(cause)
-    const failure: GitFailure = {
-      reason: result.code === 'ETIMEDOUT' ? 'timeout' : result.code === 'ENOBUFS' ? 'output-limit' : result.status !== null || result.signal ? 'failed' : 'not-started',
-      code: result.code === undefined ? result.status : null,
-      signal: result.signal,
-      stdout: policy.keepsOutput ? result.stdout : '',
-      stderr: !policy.keepsOutput ? '' : result.stderr || (result.status === null && cause instanceof Error ? cause.message : ''),
-    }
-    throw new GitProcessError(policy.failureMessage(failure, args, [launched.file, ...launched.args].join(' ')), failure, cause)
-  }
 }

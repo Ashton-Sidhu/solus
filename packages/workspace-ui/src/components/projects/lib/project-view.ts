@@ -5,6 +5,8 @@ import { abbreviateHome } from '../../../lib/paths'
 import { relativeTime } from '../../../lib/relative-time'
 import type { ProjectItem } from '../../../contexts/projects/project-items'
 import type { ShareChoice } from '../../../contexts/projects/project-drafts'
+import { folderPlaceOf, type FolderChoice } from '../../../contexts/projects/folder-choices'
+import type { ProjectHost } from '../../../contexts/projects/project-copies.svelte'
 
 export type SetupTextPart = 'instructions' | 'setupScript'
 
@@ -38,9 +40,10 @@ export function rootOnHost(folder: ProjectFolder, hostId: string | null): Projec
 
 export function folderNote(folder: ProjectFolder, hostIdHere: string | null, hostNameHere: string, hostNameOf: (hostId: string) => string | null): string {
   const here = rootOnHost(folder, hostIdHere)
-  if (here) return abbreviateHome(here.path)
-  if (folder.roots.length === 0) return `Not on ${hostNameHere}`
-  return `On ${[...new Set(folder.roots.map((root) => hostNameOf(root.hostId) ?? 'an unknown computer'))].join(', ')}`
+  const kept = folderPlaceOf(folder) === 'kept' ? 'Kept in Solus · ' : ''
+  if (here) return kept + abbreviateHome(here.path)
+  if (folder.roots.length === 0) return `${kept}Not on ${hostNameHere}`
+  return `${kept}On ${[...new Set(folder.roots.map((root) => hostNameOf(root.hostId) ?? 'an unknown computer'))].join(', ')}`
 }
 
 export function folderTitle(folder: ProjectFolder, hostNameOf: (hostId: string) => string | null): string {
@@ -70,4 +73,41 @@ export function shareOptions(teams: readonly ProjectTeam[], canShare: boolean, o
     choices.push({ label: `Everyone at ${organizationName}`, choice: { kind: 'everyone' } })
   }
   return choices.map((option) => ({ ...option, key: shareChoiceKey(option.choice) }))
+}
+
+export function folderChoiceLabel(choice: FolderChoice, hostName: string): string {
+  if (choice === 'keep-in-solus') return 'Keep in Solus'
+  if (choice === 'publish') return 'Publish to GitHub'
+  return `Keep on ${hostName} only`
+}
+
+export function folderChoiceNote(choice: FolderChoice, hostName: string): string {
+  if (choice === 'keep-in-solus') return 'Each computer of the project gets it. Solus saves it after each turn.'
+  if (choice === 'publish') return 'Solus makes a private repository in your GitHub account.'
+  return `Only people who work on ${hostName} can use it.`
+}
+
+export function folderHostName(folder: ProjectFolder, hostNameOf: (hostId: string) => string | null): string {
+  const hostId = folder.roots[0]?.hostId
+  return (hostId && hostNameOf(hostId)) || 'this computer'
+}
+
+export interface FolderActions {
+  canKeep: boolean
+  canPublish: boolean
+  canMoveToGithub: boolean
+  startOn: { serverId: string; path: string; hostName: string } | null
+}
+
+export function folderActionsOf(item: ProjectItem, folder: ProjectFolder, hostIdHere: string | null, hostOf: (hostId: string) => ProjectHost | null): FolderActions {
+  const place = folderPlaceOf(folder)
+  const isReachable = folder.roots.some((root) => hostOf(root.hostId)?.isReady)
+  const canChange = isReachable && item.canEdit
+  const other = rootOnHost(folder, hostIdHere) ? null : folder.roots.map((root) => ({ root, host: hostOf(root.hostId) })).find(({ host }) => host?.isReady)
+  return {
+    canKeep: canChange && place === 'host' && item.sharedProject !== null,
+    canPublish: canChange && place === 'host',
+    canMoveToGithub: canChange && place === 'kept' && item.sharedProject !== null,
+    startOn: other?.host ? { serverId: other.host.serverId, path: other.root.path, hostName: other.host.label } : null,
+  }
 }

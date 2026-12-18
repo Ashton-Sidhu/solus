@@ -1,4 +1,5 @@
 import type { OutsideAppId } from './outside-apps'
+import type { KeptFolder, ProjectPublishFolderRequest } from './kept-folders'
 import type { HostAddressSource } from './host-addresses'
 import type { HostPairRequest, HostPairingsSnapshot, HostClientPairing } from './host-pairing'
 import type { PairApprovalDecision, PairApprovalRequest } from './add-machine'
@@ -9,6 +10,7 @@ import type { SecretAnswerValue } from './secret-request'
 import type { OnePasswordItemSummary, VaultImportRequest, VaultImportResult, VaultItem, VaultItemRevealRequest, VaultItemSaveRequest, VaultOnePasswordConnectRequest, VaultState } from './vault-items'
 import type { PrReactionContent, PrReactions } from './pr-social'
 import type { PrRef, RepoRef } from './providers'
+import type { PrArtifact, PrArtifactContent, PrArtifactPublished, PrWorkArtifact } from './pr-artifacts'
 import type { TaskInvolvement, TaskProviderData, TaskReactionContent, TaskTemplate, TaskExternalIssue } from './task-data'
 import type { RunningServer, StopRunningServerResult, RunningServerTunnel, NativeServerForward, NativeServerForwardRequest } from './running-servers'
 import type { VoiceTranscriptionOptions } from './voice-dictionary'
@@ -29,9 +31,9 @@ import type { OutboxApplyResult, OutboxOp } from './outbox-types'
 import type { SessionPullRequestState, SessionPullRequestWatchOutcome } from './session-pull-requests'
 import type { SessionArtifacts } from './session-artifacts'
 import type { SessionMergeBackPrompt, SessionTree } from './session-digest'
-import type { SessionChange, SessionChanged } from './session-state'
+import type { SessionChange, SessionChanged, SessionTreeCompletion } from './session-state'
 import type { SessionTurnDiff } from './session-repositories'
-import type { ProjectSetUpRequest, ProjectSetUpResult, SharedProject, SharedProjectDirectory, SharedProjectDraft, SharedProjectSaveResult } from './shared-projects'
+import type { ProjectRepository, ProjectSetUpRequest, ProjectSetUpResult, SharedProject, SharedProjectDirectory, SharedProjectDraft, SharedProjectSaveResult } from './shared-projects'
 import type { Project, ProjectFolderScan, ProjectListOptions, ProjectMemberFolder, ProjectMemberFoldersRead, SessionFolder, TaskFolder } from './projects'
 import type { SessionSubagentRequest, SessionHistoryPageRequest, SessionHistoryPage, SessionMessageWindow, SessionMessageWindowRequest, SessionPreviewResult, WireSessionLoadMessage, SessionToolInputsRequest, SessionToolInput, ArtifactFrameHeightReport } from './session-history'
 import type { AttentionEntry } from './attention-types'
@@ -116,6 +118,7 @@ import type { AgentAuthFlowRequest, AgentAuthMcpTarget, AgentAuthStartResult, Ag
 import type { McpTask, McpTaskAnswerRequest, McpTaskIdRequest, McpTaskListRequest } from './integrations/mcp-task'
 import type { IntegrationResourceWatchListRequest, IntegrationResourceWatchStopRequest, ResourceWatch } from './integrations/resource-watch'
 import type { CatalogPage, Integration, IntegrationCatalogListRequest, IntegrationConnectCancelRequest, IntegrationConnection, IntegrationConnectStartRequest, IntegrationConnectStartResult, IntegrationConnectSubmitRequest, IntegrationCreateRequest, IntegrationFacts, IntegrationFoundAddRequest, IntegrationFoundAddResult, IntegrationFoundChangeRequest, IntegrationFoundChangeResult, IntegrationDiscoverRequest, IntegrationFoundListRequest, IntegrationDiscovery, IntegrationFoundTestRequest, IntegrationFoundTestResult, FoundServerList, IntegrationIdRequest, IntegrationProcessStartRequest, IntegrationProbeRequest, IntegrationProbeResult, IntegrationResourceAttachRequest, IntegrationResourceListRequest, IntegrationResourceLists, IntegrationToolSummary, IntegrationUpdateRequest, IntegrationPlace, IntegrationPlaceKeys } from './integration-types'
+import type { IntegrationSkill } from './integrations/skills'
 import type { IntegrationPromptGetRequest, IntegrationPromptList, IntegrationPromptListRequest, IntegrationPromptText } from './integrations/prompts'
 import type { SeatConnectCodeRequest, SeatConnectStartRequest, SeatConnectStartResult, SeatConnectTokenRequest, SeatProviderRequest, SeatRemoveRequest, SeatStatus } from './seats'
 import type { AccountAgentProfileResponse, AgentProfileCopy, AgentProfileDocumentPatch, AgentProfileEntriesWrite, AgentProfileStatus, HostAgentProfileDocument } from './agent-profile'
@@ -230,6 +233,7 @@ export interface ConnectionsServerInfo {
 }
 
 export interface LocalConnectionInfo {
+  attached?: { address: '127.0.0.1' | 'localhost' | '[::1]'; identityKey: string }
   port: number
   token: string
   hostId: string
@@ -277,6 +281,7 @@ export interface SolusAPI {
   openInFileManager(path: string): Promise<boolean>
   openDesktopFile(path: string, action: 'open' | 'reveal'): Promise<boolean>
   openWorkspaceTarget(request: OpenWorkspaceTargetRequest): Promise<boolean>
+  terminal(request: import('./terminal').TerminalRequest): Promise<import('./terminal').TerminalOutput | null>
   resolveTerminal(fallbackTerminalId: TerminalAppId | null): Promise<ResolvedTerminal>
   attachFiles(ctx?: IpcContext): Promise<Attachment[] | null>
   pickAttachmentFolder(initialDirectory: string): Promise<Attachment | null>
@@ -343,6 +348,7 @@ export interface SolusAPI {
   sessionCloudList(sessionIds?: readonly string[]): Promise<SessionRecord[]>
   sessionMove(sessionId: string, organizationId: string): Promise<SessionRecord>
   sessionTurnDiff(sessionId: string, turnIndex: number): Promise<SessionTurnDiff>
+  sessionCompleteTree(sessionId: string, completedRemoteIds: string[]): Promise<SessionTreeCompletion>
   sessionUpdate(sessionId: string, change: SessionChange): Promise<SessionChanged>
   sessionPullRequests(sessionId: string): Promise<SessionPullRequestState>
   sessionPullRequestPut(sessionId: string, url: string): Promise<void>
@@ -357,6 +363,9 @@ export interface SolusAPI {
   sharedProjectUpdate(organizationId: string, projectId: string, version: string, draft: SharedProjectDraft): Promise<SharedProjectSaveResult>
   sharedProjectDelete(organizationId: string, projectId: string): Promise<void>
   projectSetUp(request: ProjectSetUpRequest): Promise<ProjectSetUpResult>
+  projectKeepFolder(organizationId: string, sharedProjectId: string, path: string): Promise<KeptFolder>
+  projectPublishFolder(path: string, request: ProjectPublishFolderRequest): Promise<ProjectRepository>
+  projectFolderMove(path: string): Promise<string>
   sessionAttachFolder(sessionId: string, path: string): Promise<SessionFolder[]>
   sessionDetachFolder(sessionId: string, path: string): Promise<SessionFolder[]>
   taskFolderOf(path: string): Promise<TaskFolder | null>
@@ -486,6 +495,8 @@ export interface SolusAPI {
   seatConnectToken(request: SeatConnectTokenRequest): Promise<SeatStatus>
   seatDisconnect(request: SeatProviderRequest): Promise<SeatStatus>
   seatRemove(request: SeatRemoveRequest): Promise<{ removed: number }>
+  mcpStartupList(): Promise<import('./agent-auth').McpStartupIssue[]>
+  mcpStartupToggle(issue: import('./agent-auth').McpStartupIssue): Promise<void>
   agentAuthStart(target: AgentAuthTarget): Promise<AgentAuthStartResult>
   agentAuthSubmit(request: AgentAuthSubmitRequest): Promise<{ submitted: true }>
   agentAuthCancel(request: AgentAuthFlowRequest): Promise<{ cancelled: boolean }>
@@ -573,6 +584,7 @@ export interface SolusAPI {
   integrationFoundAdd(request: IntegrationFoundAddRequest): Promise<IntegrationFoundAddResult>
   integrationFoundTest(request: IntegrationFoundTestRequest): Promise<IntegrationFoundTestResult>
   integrationFoundChange(request: IntegrationFoundChangeRequest): Promise<IntegrationFoundChangeResult>
+  integrationSkillList(place?: IntegrationPlace): Promise<IntegrationSkill[]>
   integrationPromptList(request: IntegrationPromptListRequest): Promise<IntegrationPromptList>
   integrationPromptGet(request: IntegrationPromptGetRequest): Promise<IntegrationPromptText>
   integrationResourceList(request: IntegrationResourceListRequest): Promise<IntegrationResourceLists>
@@ -706,6 +718,10 @@ export interface SolusAPI {
   prSubmitReview(pr: PrRef, review: DraftReview, checkout?: IpcContext): Promise<void>
   prAddIssueComment(pr: PrRef, body: string): Promise<void>
   prDeleteIssueComment(pr: PrRef, commentId: string): Promise<void>
+  prListArtifacts(pr: PrRef): Promise<PrArtifact[]>
+  prReadArtifact(pr: PrRef, artifactNumber: number): Promise<PrArtifactContent>
+  prPublishWorkArtifact(pr: PrRef, work: PrWorkArtifact): Promise<PrArtifactPublished>
+  prDeleteArtifact(pr: PrRef, name: string): Promise<void>
   prInterdiff(ctx: IpcContext, pr: PrReviewContext): Promise<import('@solus/contracts/types').PrInterdiffResult>
   prReplyThread(pr: PrRef, threadId: string, body: string): Promise<ReviewComment>
   prResolveThread(pr: PrRef, threadId: string): Promise<void>
@@ -714,6 +730,7 @@ export interface SolusAPI {
   prRefresh(repo: RepoRef): Promise<void>
   prMerge(pr: PrRef, method: MergeMethod, expectedHeadSha: string): Promise<PrMergeResult>
   prEnableAutoMerge(pr: PrRef, method: MergeMethod, expectedHeadSha: string): Promise<PullRequest>
+  prSetMergeQueue(pr: PrRef, action: 'enqueue' | 'dequeue', expectedHeadSha: string): Promise<PullRequest>
   prDisableAutoMerge(pr: PrRef): Promise<PullRequest>
   prUpdateBranch(pr: PrRef, expectedHeadSha: string): Promise<PullRequest>
   prRevert(pr: PrRef): Promise<PrRevertResult>
@@ -881,6 +898,7 @@ export interface SolusAPI {
   hostWebhookSettingsRead(): Promise<HostWebhookSettings>
   hostWebhookSettingsUpdate(patch: HostWebhookSettingsPatch): Promise<HostWebhookSettings>
   secretRequestAnswer(sessionId: string, questionId: string, values: (SecretAnswerValue | null)[]): Promise<boolean>
+  secretStorePasted(ctx: IpcContext, value: string): Promise<{ file: string }>
   webhookAdminList(organizationId: string): Promise<WebhookAdminOutcome<WebhookAdminList>>
   webhookAdminPause(ref: WebhookAdminRef): Promise<WebhookAdminOutcome<null>>
   webhookAdminResume(ref: WebhookAdminRef): Promise<WebhookAdminOutcome<null>>
@@ -896,7 +914,7 @@ export interface SolusAPI {
 
   pinnedSessionsList(): Promise<PinnedSession[]>
   togglePinnedSession(session: PinnedSession): Promise<PinnedSession[]>
-  setSessionReadState(sessionId: string, viewedAt: number | null): Promise<number | null>
+  reportSessionReadAction(sessionId: string, action: import('./session-state').SessionReadAction): Promise<void>
   personHistoryRecord(entries: PersonHistoryEntry[]): Promise<void>
   personHistoryList(): Promise<PersonHistoryEntry[]>
   activityLease(foreground: boolean): Promise<{ ok: boolean }>
@@ -913,6 +931,7 @@ export interface SolusAPI {
   diffStatsBatch(ctx: IpcContext, requests: DiffRequest[]): Promise<ChangedFileStat[][]>
   listTurnSnapshots(ctx: IpcContext, repositoryPath?: string): Promise<TurnSnapshot[]>
   gitRunAction(ctx: IpcContext, request: GitActionRequest): Promise<GitActionResult>
+  gitCancelAction(actionId: string): Promise<boolean>
   gitDiscard(ctx: IpcContext): Promise<GitDiscardResult>
   gitSync(ctx: IpcContext): Promise<GitSyncResult>
   gitCheckoutBranch(ctx: IpcContext, branch: string, options?: { create?: boolean; remoteOnly?: boolean }): Promise<GitCheckoutBranchResult>
@@ -959,6 +978,7 @@ export interface SolusAPI {
   browserListTargets(ctx?: IpcContext): Promise<BrowserDiscoveredTarget[]>
   browserListPages(): Promise<BrowserPage[]>
   browserOpen(request: BrowserOpenRequest): Promise<BrowserPage>
+  browserSetControl(browserPageId: string, action: 'take' | 'release', generation: number): Promise<void>
   browserClose(browserPageId: string, force?: boolean): Promise<BrowserCloseResult>
   browserNavigate(browserPageId: string, op: BrowserNavigateOp): Promise<void>
   browserSetViewport(browserPageId: string, request: BrowserViewportRequest): Promise<void>
@@ -1015,6 +1035,10 @@ export interface SolusAPI {
   deviceRunCancel(runId: string): Promise<void>
   deviceRunLog(runId: string): Promise<DeviceRunLog>
 
+  browserBookmarkSources(request: import('./browser-library').BookmarkImport): Promise<import('./browser-library').BookmarkSources>
+  browserSitePermissions(pageId: string, change?: import('./browser-types').SiteChange): Promise<import('./browser-types').SitePermissions | null>
+  browserPasswords(request: import('./browser-passwords').BrowserPasswordRequest): Promise<import('./browser-passwords').BrowserAccounts>
+  browserLibrary(request: import('./browser-library').LibraryRequest): Promise<import('./browser-library').LibraryResult>
   browserListProfiles(projectRoot?: string): Promise<BrowserProfileSet>
   browserCreateProfile(projectRoot: string | undefined, name: string): Promise<BrowserProfileSet>
   browserRenameProfile(projectRoot: string | undefined, profileId: string, name: string): Promise<BrowserProfileSet>
@@ -1083,6 +1107,7 @@ export interface NativeSolusAPI {
   serverForwardList(): Promise<NativeServerForward[]>
   getPlatform(): string
   getLocalConnection(): Promise<LocalConnectionInfo | null>
+  databaseUpgradeProgress(): Promise<import('./database-upgrade').DatabaseUpgrade | null>
   refreshLocalSessionToken(): Promise<string>
   setLocalHostEnabled(enabled: boolean): Promise<void>
   openExternal(url: string, options?: { hideAppAfterOpen?: boolean }): Promise<boolean>
@@ -1099,6 +1124,7 @@ export interface NativeSolusAPI {
   setZoomFactor(factor: number): void
   allowSessionWindow?(name: string): Promise<boolean>
   revealSessionWindow?(name: string | null): Promise<void>
+  writeClipboardText?(text: string): Promise<boolean>
   setQuoteContext(tabId: string | null): void
   onQuoteSelection(callback: (text: string, sourceTabId: string) => void): () => void
   onAskSelectionInNewSession(callback: (text: string, sourceTabId: string) => void): () => void

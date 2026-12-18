@@ -1,9 +1,6 @@
-import { continueHostAnswers } from "@solus/contracts/session-continuation";
+import { continueHostAnswers, type continueHostOutcome } from "@solus/contracts/session-continuation";
 import type { PendingQuestion } from "@solus-mobile/features/conversation/lib/pending-requests";
-import {
-  answeredContinueHost,
-  continueHostChoice,
-} from "@solus-mobile/features/conversation/lib/session-continuation";
+import { continueHostChoice } from "@solus-mobile/features/conversation/lib/session-continuation";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -16,34 +13,35 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 
 export function ContinueHostRequestCard(props: {
   readonly question: PendingQuestion;
-  readonly answers: Readonly<Record<string, string>> | undefined;
   readonly responding: boolean;
   readonly mayDrive: boolean;
   readonly hasUnsentPrompts: boolean;
   readonly onAnswer: (answers: Record<string, string>) => void;
 }) {
-  const gt = useGT();
   const ask = props.question.continueHost;
-  if (props.answers) {
-    const answered = answeredContinueHost(ask, props.answers);
-    return (
-      <View className="mb-3 min-h-9 flex-row items-center gap-2 px-1">
-        <SymbolView
-          name={answered.kind === "chosen" ? "checkmark" : "minus"}
-          size={13}
-          tintColorClassName="text-foreground-muted"
-          type="monochrome"
-        />
-        <Text className="flex-1 font-sans text-sm text-foreground-muted" numberOfLines={2}>
-          {answered.kind === "chosen"
-            ? gt("Continued on {host}", { host: answered.label })
-            : gt("Stayed here")}
-        </Text>
-      </View>
-    );
-  }
   if (!ask) return null;
   return <PendingContinueHostCard {...props} ask={ask} />;
+}
+
+export function ContinueHostAnswer({ answered }: {
+  answered: NonNullable<ReturnType<typeof continueHostOutcome>>;
+}) {
+  const gt = useGT();
+  return (
+    <View className="mb-3 min-h-9 flex-row items-center gap-2 px-1">
+      <SymbolView
+        name={answered.kind === "chosen" ? "checkmark" : "minus"}
+        size={13}
+        tintColorClassName="text-foreground-muted"
+        type="monochrome"
+      />
+      <Text className="flex-1 font-sans text-sm text-foreground-muted" numberOfLines={2}>
+        {answered.kind === "chosen"
+          ? gt("Continued on {host}", { host: answered.label })
+          : gt("Stayed here")}
+      </Text>
+    </View>
+  );
 }
 
 function PendingContinueHostCard(props: Parameters<typeof ContinueHostRequestCard>[0] & {

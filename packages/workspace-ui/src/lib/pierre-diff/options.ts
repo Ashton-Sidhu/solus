@@ -1,4 +1,4 @@
-import type { FileDiffContentsLoader } from '@pierre/diffs'
+import type { FileDiffContentsLoader, HunkSeparators } from '@pierre/diffs'
 import { DIFFS_THEME_CSS } from '../diffTheme'
 import { getDiffThemeName } from '../diff-worker-pool'
 
@@ -11,7 +11,7 @@ export interface DiffRenderOptionsInput {
   isDark: boolean
   diffStyle?: 'unified' | 'split'
   lineDiffType?: 'word-alt' | 'none'
-  hunkSeparators?: 'metadata' | 'line-info-basic'
+  hunkSeparators?: Exclude<HunkSeparators, 'custom'>
   loadDiffFiles?: FileDiffContentsLoader
   disableFileHeader?: boolean
   extraCSS?: string

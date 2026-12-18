@@ -1,7 +1,6 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from "svelte";
   import {
-    projectsStore,
     getWorkspaceContext,
     getPullRequestsContext,
     getSettingsContext,
@@ -25,14 +24,17 @@
     SlidersHorizontal as CustomizeIcon,
     CircleAlert as WarningCircleIcon,
   } from "@lucide/svelte";
+  import { frameChrome } from "../layout/frame-chrome.store.svelte";
   import SidePanel from "../layout/SidePanel.svelte";
   import PanelSection from "./PanelSection.svelte";
   import AddRepositoryButton from "./AddRepositoryButton.svelte";
   import GoalSection from "./GoalSection.svelte";
   import AgentsSection from "./AgentsSection.svelte";
   import { getClientShellContext } from "../../contexts/app/client-shell.svelte";
+  import ProjectBookmarks from "./ProjectBookmarks.svelte";
   import RunningServers from "./RunningServers.svelte";
   import ServerUrlsEditor from "./ServerUrlsEditor.svelte";
+  import { panelHiddenItems } from "@solus/client-core/project-panel";
   import { runningServerFolderPaths } from "@solus/client-core/running-servers";
   import { runningServers } from "../../contexts/running-servers/running-servers.store.svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
@@ -50,17 +52,12 @@
   import { webhooksStore } from "../../contexts/webhooks/webhooks.store.svelte";
   import {
     projectIdOf,
-    isDispatch,
     projectHome,
     projectRoot,
   } from "../../contexts/workspace/run-location";
   import { hasSessionStarted } from "../../lib/sessionUtils";
-  import {
-    memberFoldersOn,
-    gitCardRepositories,
-    gitCardView,
-  } from "./lib/git-repositories";
-  import { useDraftRepositoryReads, useTaskFolderRead } from "./lib/git-repository-reads.svelte";
+  import { gitCardView } from "./lib/git-repositories";
+  import { useGitRepositories } from "./lib/git-repository-reads.svelte";
   import { isUnconfiguredCwd } from "./lib/project-cwd";
   import { getOuterScrollbarContext } from "../layout/lib/outer-scrollbar.context";
   import { comboHint } from "../../lib/keybindings/manifest";
@@ -170,7 +167,7 @@
   $effect(() => () => resizeCleanup?.());
 
   const open = $derived(
-    isProjectRailOpen(preferOpen, containerWidth, minimized, revealed, soleViewWorkspaceWidth),
+    (!isSplit && frameChrome.previewProjectPanel) || isProjectRailOpen(preferOpen, containerWidth, minimized, revealed, soleViewWorkspaceWidth),
   );
 
   const panelSession = $derived(session.sessionFor(sourceId));
@@ -190,7 +187,7 @@
     });
   });
 
-  const hiddenItems = $derived(settings.projectPanelHiddenItems);
+  const hiddenItems = $derived(panelHiddenItems(settings.projectPanelHiddenItems));
   const serversShown = $derived(isSectionShown(hiddenItems, "servers"));
   const serverHostId = $derived(
     serverConnections.serverIdForApi(session.apiFor(sourceId)),
@@ -202,6 +199,7 @@
   $effect(() => {
     if (webhooksShown) return untrack(() => webhooksStore.watch());
   });
+  const bookmarkProject = $derived(projectIdOf(panelRun));
   const projectPath = $derived(projectRoot(panelRun));
   const projectServerId = $derived(projectHome(panelRun)?.serverId);
   const projectWebhooks = $derived(
@@ -229,52 +227,12 @@
   $effect(() => {
     if (canShowServers) return serverStore.retainCheckouts(serverCheckoutPaths);
   });
-  const draftProjectId = $derived(
-    !hasStarted ? projectIdOf(panelRun) : null,
-  );
-  useDraftRepositoryReads({
-    get active() {
-      return active && open && gitShown;
-    },
-    get projectId() {
-      return draftProjectId;
-    },
-    projects: projectsStore,
+  const repositories = useGitRepositories({
+    get active() { return active && open && gitShown; },
+    get run() { return panelRun; },
+    get session() { return panelSession; },
   });
-  const taskFolder = useTaskFolderRead({
-    get active() {
-      return active && open && gitShown && hasStarted;
-    },
-    get path() {
-      return gitCwd;
-    },
-    get foldersKey() {
-      return (panelSession?.sessionFolders ?? []).map((folder) => folder.path).join("\n");
-    },
-    read: (root) => session.apiFor(sourceId).taskFolderOf(root),
-  });
-  const gitRepositories = $derived(
-    gitShown && gitCwd
-      ? gitCardRepositories({
-          working: {
-            path: gitCwd,
-            repositoryPath: panelEnvironment.repoRoot,
-            projectPath: isDispatch(panelRun)
-              ? (panelEnvironment.repoRoot ?? gitCwd)
-              : projectRoot(panelRun),
-          },
-          sessionFolders:
-            hasStarted && panelSession ? panelSession.sessionFolders : null,
-          members: draftProjectId
-            ? memberFoldersOn(
-                projectsStore.membersOf(draftProjectId),
-                serverHostId,
-              )
-            : [],
-          taskFolder: taskFolder.current,
-        })
-      : [],
-  );
+  const gitRepositories = $derived(gitShown ? repositories.rows : []);
   const gitCard = $derived(
     gitCardView({
       hiddenItems,
@@ -505,7 +463,7 @@
       <PanelSection
         title="Environment"
         titlebar
-        collapsed={collapsedSections.environment}
+        collapsed={collapsedSections.environment && (isSplit || !frameChrome.previewProjectPanel)}
         onToggle={() => toggleSection("environment")}
         headerExtra={environmentHeaderExtra}
         onResizePointerDown={startResize}
@@ -556,6 +514,11 @@
           card={gitCard}
         />
       </PanelSection>
+    {/if}
+    {#if active && open && bookmarkProject && hosts.get(serverHostId).me.may("host.use")}
+      {#key bookmarkProject}
+        <ProjectBookmarks serverId={serverHostId} projectId={bookmarkProject} projectRoot={projectPath ?? undefined} />
+      {/key}
     {/if}
     {#if visibleServerRows?.length && serverRows}
       {#key isShowingOtherServers}

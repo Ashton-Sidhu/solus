@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { HOST_CPU_PROFILE_MAX_SECONDS } from '@solus/contracts/host-resources'
+import { readVisibleSessionRecords } from '../../data/sessions/session-records'
 import type { HostLoadWatch } from '../../host/host-load'
 import type { HostResourceReader } from '../../host/host-resources'
 import type { ProcessDiagnostics } from '../../host/process-diagnostics'
@@ -27,7 +28,10 @@ export function registerHostResourceHandlers(server: SolusServer, deps: HostReso
     const alwaysOn = deps.uptime.alwaysOn
     return alwaysOn === undefined ? resources : { ...resources, alwaysOn }
   })
-  server.register('hostLoadWatch', async (_args, ctx) => deps.load.watch(requireClientId(ctx)))
+  server.register('hostLoadWatch', async (_args, ctx) => {
+    const { actor } = ctx
+    return deps.load.watch(requireClientId(ctx), (ids) => readVisibleSessionRecords(actor, ids))
+  })
   server.register('hostLoadUnwatch', async (_args, ctx) => { deps.load.unwatch(requireClientId(ctx)) })
   server.register('hostTelemetrySubscribe', async (_args, ctx) => deps.telemetry.subscribe(requireClientId(ctx)))
   server.register('hostTelemetryUnsubscribe', async (_args, ctx) => { deps.telemetry.unsubscribe(requireClientId(ctx)) })

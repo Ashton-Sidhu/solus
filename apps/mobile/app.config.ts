@@ -9,6 +9,7 @@ const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
 process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
+const cameraPermission = "Allow Solus to take photos for attachments and scan pairing QR codes.";
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
 const runtimeVersionPolicy =
@@ -277,7 +278,7 @@ const config: ExpoConfig = {
     [
       "expo-camera",
       {
-        cameraPermission: "Allow Solus to access your camera so you can scan pairing QR codes.",
+        cameraPermission,
         microphonePermission: false,
         barcodeScannerEnabled: true,
         recordAudioAndroid: false,
@@ -286,6 +287,7 @@ const config: ExpoConfig = {
     [
       "expo-image-picker",
       {
+        cameraPermission,
         photosPermission: false,
         microphonePermission: "Allow Solus to use your microphone for voice input.",
       },

@@ -28,6 +28,7 @@
   import { Check as CheckIcon, LoaderCircle as SpinnerGapIcon } from "@lucide/svelte";
   import Kbd from "@solus/workspace-ui/components/ui/Kbd.svelte";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
+  import { formatLineCount } from "./lib/changes-row";
 
   interface Props {
     item: ActionRowItem;
@@ -51,6 +52,7 @@
         {...tooltipProps}
         type="button"
         class="menu-row"
+        data-panel-action={item.key}
         class:split-primary={split}
         class:is-danger={item.danger}
         class:is-success={item.phase === "success"}
@@ -81,10 +83,10 @@
         {#if hasTrailing}
           <span class="menu-right">
             {#if item.diffStat?.insertions}<span class="menu-trail stat-add"
-                >+{item.diffStat.insertions}</span
+                >+{formatLineCount(item.diffStat.insertions)}</span
               >{/if}
             {#if item.diffStat?.deletions}<span class="menu-trail stat-del"
-                >−{item.diffStat.deletions}</span
+                >−{formatLineCount(item.diffStat.deletions)}</span
               >{/if}
             {#if item.badgeIcon}{@const BadgeIcon = item.badgeIcon}<span
                 class="menu-trail inline-flex"

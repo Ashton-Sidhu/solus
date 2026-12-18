@@ -36,6 +36,7 @@ function buildRequest(
     provider: target.provider,
     turnLimit,
     deferArtifactHtml: true,
+    deferArtifactUpdates: true,
     knownHistoryBlocks: [],
   }
   if (target.source === 'host' && target.projectPath) request.projectPath = target.projectPath

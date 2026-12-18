@@ -44,6 +44,7 @@ export function useReplyDestination() {
         isSnoozedShelfExpanded: false,
         isSettledShelfExpanded: false,
         selectedKey: sourceKey,
+        selectedPendingKey: null,
         queuedKeys: queuedRowKeys(new Set()),
         pendingKeys: NO_KEYS,
       });

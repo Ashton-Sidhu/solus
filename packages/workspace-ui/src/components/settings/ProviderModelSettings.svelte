@@ -1,10 +1,9 @@
 <script lang="ts">
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
-  import { MODEL_PROFILES, REASONING_EFFORT_LABELS, type AgentId, type ModelProfile } from "@solus/contracts/types";
+  import { MODEL_PROFILES, type AgentId, type ModelProfile } from "@solus/contracts/types";
   import { MAX_INSTRUCTIONS, type ModelOptions } from "@solus/contracts/settings";
-  import { providerDefaultModel, providerModelOptions } from "@solus/contracts/provider-model-settings";
-  import { getSettingsContext, getWorkspaceContext } from "../../contexts";
-  import { Switch } from "../ui/switch";
+  import { providerModelOptions } from "@solus/contracts/provider-model-settings";
+  import { getSettingsContext } from "../../contexts";
   import { Button } from "../ui/button";
   import SettingsSelect from "./SettingsSelect.svelte";
   import SettingsSection from "./SettingsSection.svelte";
@@ -14,11 +13,9 @@
   import { saveModelInstructions } from "./lib/model-instructions.svelte";
   import { savedOrProblem } from "./lib/unsaved-settings";
 
-  let { provider, label, description, modelProfiles }: { provider: AgentId; label: string; description?: string; modelProfiles?: Record<string, ModelProfile> } = $props();
+  let { provider, modelId, label, description, modelProfiles }: { provider: AgentId; modelId: string | null; label: string; description?: string; modelProfiles?: Record<string, ModelProfile> } = $props();
   const settings = getSettingsContext();
-  const workspace = getWorkspaceContext();
   const savedModel = $derived(settings.defaultModels[provider] ?? "");
-  const modelId = $derived(providerDefaultModel(provider, savedModel, modelProfiles));
   const profiles = $derived(modelProfiles ?? MODEL_PROFILES[provider] ?? {});
   const profile = $derived(modelId ? profiles[modelId] : undefined);
   const options = $derived(providerModelOptions(provider, modelId, modelId ? settings.modelOptionsByProvider[provider]?.[modelId] : undefined, profile));
@@ -30,7 +27,6 @@
       ...$state.snapshot(settings.modelOptionsByProvider),
       [provider]: { ...$state.snapshot(settings.modelOptionsByProvider[provider] ?? {}), [modelId]: { ...options, ...patch } },
     });
-    workspace.config.refreshDefaultModel(provider);
   }
 
   function resetOptions() {
@@ -38,7 +34,6 @@
     const next = { ...$state.snapshot(settings.modelOptionsByProvider[provider] ?? {}) };
     delete next[modelId];
     settings.setPersonal("modelOptionsByProvider", { ...$state.snapshot(settings.modelOptionsByProvider), [provider]: next });
-    workspace.config.refreshDefaultModel(provider);
   }
 
 </script>
@@ -48,23 +43,11 @@
     <SettingsRow {...settingsDefinitions["providers.saved-model-unavailable"]} />
   {/if}
   {#if profile && modelId}
-    <SettingsRow {...settingsDefinitions["providers.reasoning"]}>
-      {#snippet control()}
-        <SettingsSelect options={profile.reasoningLevels.map((value) => ({ value, label: REASONING_EFFORT_LABELS[value] }))} value={options.reasoningEffort} onSelect={(value) => setOptions({ reasoningEffort: value })} ariaLabel="{label} default reasoning" />
-      {/snippet}
-    </SettingsRow>
     <SettingsRow {...settingsDefinitions["providers.context-window"]}>
       {#snippet control()}
         <SettingsSelect options={[{ value: "", label: "Model default" }, ...profile.contextWindows.map((value) => ({ value: String(value), label: `${value.toLocaleString()} tokens` }))]} value={options.contextWindow === null ? "" : String(options.contextWindow)} onSelect={(value) => setOptions({ contextWindow: value ? Number(value) : null })} ariaLabel="{label} default context window" />
       {/snippet}
     </SettingsRow>
-    {#if profile.supportsFastMode}
-      <SettingsRow {...settingsDefinitions["providers.fast-mode"]}>
-        {#snippet control()}
-          <Switch checked={options.fastMode} onCheckedChange={(value) => setOptions({ fastMode: value })} aria-label="{label} default fast mode" />
-        {/snippet}
-      </SettingsRow>
-    {/if}
     <SettingsRow {...settingsDefinitions["providers.model-instructions"]} managed={managedSetting("modelInstructions")} >
       {#snippet body()}
         {#key modelId}

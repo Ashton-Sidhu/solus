@@ -1,6 +1,6 @@
 import { useListened } from "@solus-mobile/app/app-context";
 import { microphonesPreference } from "@solus-mobile/features/preferences/device-preference-fields";
-import { RecordingPresets, type RecordingStatus } from "expo-audio";
+import { AudioModule, RecordingPresets, type RecordingStatus } from "expo-audio";
 import { File } from "expo-file-system";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { Platform } from "react-native";
@@ -20,7 +20,7 @@ import {
 import { createVoiceRecorder } from "../../native/voiceRecorder";
 import { getLocalVoiceTranscriber } from "../../native/voiceTranscription";
 import { solus } from "../../runtime";
-import { createLazyVoiceRecorder } from "./lazyVoiceRecorder";
+import { createLazyVoiceRecorder, type VoiceRecordingInput } from "./lazyVoiceRecorder";
 import { voiceInputBlocksSubmission } from "./voice-controller";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 import { VoiceInputSession } from "./voiceInputSession";
@@ -59,8 +59,7 @@ let audioToken: ReturnType<typeof acquireAudioSession> | null = null;
 const permission = createVoiceRecordingPermission(() => {
   void voiceInput.controller.appMovedToBackground();
 });
-const recorder = createLazyVoiceRecorder({
-  create: () => createVoiceRecorder(VOICE_RECORDING_OPTIONS),
+const recordingHandlers = {
   onStatus: (status: RecordingStatus) => {
     void voiceInput.controller.handleRecorderStatus({
       isFinished: status.isFinished,
@@ -69,16 +68,25 @@ const recorder = createLazyVoiceRecorder({
       url: status.url,
     });
   },
-  selectInput: (inputs) => {
+  selectInput: (inputs: readonly VoiceRecordingInput[]) => {
     const known = savedMicrophoneOrder();
     const order = rememberMicrophones(known, inputs);
     if (order !== known) solus.devicePreferences.set(microphonesPreference, order);
     return preferredMicrophoneInput(inputs, order);
   },
+};
+const recorder = createLazyVoiceRecorder({
+  ...recordingHandlers,
+  create: () => createVoiceRecorder(VOICE_RECORDING_OPTIONS),
+});
+const audioRecorder = createLazyVoiceRecorder({
+  ...recordingHandlers,
+  create: () => new AudioModule.AudioRecorder(VOICE_RECORDING_OPTIONS),
 });
 
 export const voiceInput: VoiceInputSession = new VoiceInputSession({
   recorder,
+  audioRecorder,
   requestPermission: permission.requestPermission,
   configureRecording: async () => {
     const token = acquireAudioSession("recording");
@@ -97,8 +105,8 @@ export const voiceInput: VoiceInputSession = new VoiceInputSession({
     audioToken = null;
   },
   deleteRecording: (uri) => new File(uri).delete(),
-  sampleRecording: () => {
-    const status = recorder.getStatus();
+  sampleRecording: (rawAudio) => {
+    const status = (rawAudio ? audioRecorder : recorder).getStatus();
     return status?.isRecording
       ? { durationMillis: status.durationMillis, metering: status.metering }
       : null;

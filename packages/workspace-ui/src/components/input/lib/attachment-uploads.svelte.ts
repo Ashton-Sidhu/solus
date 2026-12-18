@@ -1,10 +1,12 @@
+import { prepareImage } from './prepare-image'
 import { SvelteMap } from 'svelte/reactivity'
 import type { HostApi } from '@solus/client-core/host-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { AttachmentUploadTokenResult } from '@solus/contracts/rpc'
 import type { Attachment, HostCapabilities, IpcContext } from '@solus/contracts/types'
 import { uuid } from '@solus/contracts/uuid'
-import { attachmentKind, heicJpegName, landedAttachmentKind } from '@solus/contracts/media-types'
+import { attachmentKind, heicJpegName, landedAttachmentKind, mimeTypeFor } from '@solus/contracts/media-types'
+import { attachmentLabel } from '../../../lib/attachment-label'
 import {
   attachmentUploadRoute,
   postAttachmentBytes,
@@ -32,7 +34,7 @@ interface StreamedUpload {
 const TOKEN_REUSE_MARGIN_MS = 60_000
 
 class AttachmentUploads {
-  private readonly preparations = new Map<string, number>()
+  private readonly preparations = new SvelteMap<string, { count: number; failed: boolean }>()
   private readonly states = new SvelteMap<string, AttachmentUploadState>()
   private readonly uploads = new Map<string, StreamedUpload>()
   private readonly reads = new Map<string, () => void>()
@@ -42,24 +44,37 @@ class AttachmentUploads {
     return this.states.get(attachmentId)
   }
 
-  beginPreparation(serverId: string, ctx: IpcContext): () => void {
-    const key = this.preparationKey(serverId, ctx)
-    this.preparations.set(key, (this.preparations.get(key) ?? 0) + 1)
-    return () => {
-      const remaining = (this.preparations.get(key) ?? 1) - 1
-      if (remaining > 0) this.preparations.set(key, remaining)
-      else this.preparations.delete(key)
-    }
+  preparation(serverId: string, ctx: IpcContext) {
+    return this.preparations.get(this.preparationKey(serverId, ctx))
   }
 
   isPreparing(serverId: string, ctx: IpcContext): boolean {
     return this.preparations.has(this.preparationKey(serverId, ctx))
   }
 
-  async prepare(serverId: string, ctx: IpcContext, action: () => Promise<void>): Promise<void> {
+  beginPreparation(serverId: string, ctx: IpcContext) {
+    const key = this.preparationKey(serverId, ctx)
+    const batch = this.preparations.get(key) ?? { count: 0, failed: false }
+    if (batch.count === 0) this.preparations.set(key, batch)
+    batch.count++
+    let finished = false
+    return (success = true) => {
+      if (finished) return
+      finished = true
+      if (!success) batch.failed = true
+      batch.count--
+      if (batch.count === 0) this.preparations.delete(key)
+    }
+  }
+
+  async prepare(serverId: string, ctx: IpcContext, action: () => Promise<void | boolean>): Promise<void> {
     const finish = this.beginPreparation(serverId, ctx)
-    try { await action() }
-    finally { finish() }
+    let success = false
+    try {
+      success = await action() !== false
+    } finally {
+      finish(success)
+    }
   }
 
   private preparationKey(serverId: string, ctx: IpcContext): string {
@@ -175,7 +190,7 @@ class AttachmentUploads {
         : { status: 'failed', message: `${chip.name} has no contents.` })
     } catch (error) {
       if (!this.reads.has(chip.id)) return
-      const message = `Could not read ${chip.name}: ${error instanceof Error ? error.message : 'the host did not answer'}`
+      const message = `Could not attach ${attachmentLabel(chip)}: ${error instanceof Error ? error.message : 'the host did not answer'}`
       this.states.set(chip.id, { status: 'failed', message })
       this.settle(chip.id, { status: 'failed', message })
     }
@@ -260,9 +275,9 @@ async function uploadBlob(
   file: Blob,
   name: string,
 ): Promise<Attachment> {
-  const kind = attachmentKind({ name, mimeType: file.type })
-  const typed = file.type === kind.mimeType ? file : new Blob([file], { type: kind.mimeType })
-  if (attachmentUploadRoute({ name, mimeType: kind.mimeType, size: file.size }, capabilities) === 'stream') {
+  const kind = attachmentKind({ name, mimeType: file.type || mimeTypeFor(name) })
+  const typed = await prepareImage(file.type === kind.mimeType ? file : new Blob([file], { type: kind.mimeType }))
+  if (attachmentUploadRoute({ name, mimeType: kind.mimeType, size: typed.size }, capabilities) === 'stream') {
     return attachmentUploads.start({
       api,
       ctx,
@@ -283,7 +298,7 @@ async function uploadBlob(
     hostPath,
     hostServerId: serverId,
     mimeType: landed.mimeType,
-    size: file.size,
+    size: typed.size,
   }
   if (kind.type === 'image') attachment.dataUrl = dataUrl
   return attachment
@@ -301,6 +316,13 @@ export async function uploadLocalAttachments(
   const uploaded: Attachment[] = []
   for (const attachment of attachments) {
     const kind = attachmentKind({ name: attachment.name, mimeType: attachment.mimeType })
+    if (kind.type === 'image' && (kind.mimeType === 'image/png' || kind.mimeType === 'image/jpeg')) {
+      const dataUrl = attachment.dataUrl ?? (await readBytes(attachment.path, kind.mimeType)).dataUrl
+      if (!/^data:image\/(png|jpeg);base64,/i.test(dataUrl)) throw new Error('The image is invalid.')
+      const blob = await (await fetch(dataUrl)).blob()
+      uploaded.push(await uploadBlob(api, ctx, serverId, capabilities, blob, attachment.name))
+      continue
+    }
     const route = attachmentUploadRoute(
       { name: attachment.name, mimeType: kind.mimeType, size: attachment.size ?? 0 },
       capabilities,

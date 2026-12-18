@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { z } from 'zod'
 import { createLogger } from '../../../logger'
 import type { AgentTool } from './agent-tool'
@@ -7,11 +8,13 @@ import { matchSessionIndex, pageSessionMatches } from '../../../db/session-searc
 import { visibleProjectRoots, visibleSessionIds } from '../../../data/sessions/session-records'
 import { formatPendingInputReport } from '../../sessions/pending-input'
 import { plainSnippet } from '@solus/contracts/search-snippet'
-import { MODEL_PROFILES, isLegacyModel } from '@solus/contracts/types'
+import { MODEL_PROFILES, builtInModelFor, isLegacyModel } from '@solus/contracts/types'
 import { formatExchangeTag, formatOrchestrationItem, ORCHESTRATION_LIMITS, type OrchestrationItem } from '@solus/contracts/session-exchange'
-import type { AgentId, AgentTarget, NormalizedEvent, PlanDescriptor, PermissionMode, QuestionRequest, SessionMeta, SessionStatus } from '@solus/contracts/types'
+import type { AgentId, AgentTarget, ModelProfiles, NormalizedEvent, PlanDescriptor, PermissionMode, QuestionRequest, SessionMeta, SessionStatus } from '@solus/contracts/types'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 import { readIssuesOfSession } from '../../../data/tasks/task-sessions'
+import { exactSessionLinks } from '../../../data/sessions/search-links'
+import { isSessionLinkReason } from '@solus/contracts/session-search'
 import { recordScopeOf, type Principal } from '../../../admission/principal'
 import { actorFor, type Actor } from '../../../admission/actor'
 import { assertToolMay, requireToolPrincipal, toolMayRead, workspaceToolAuthority, type ToolCommand } from '../../../admission/workspace-tool-authority'
@@ -25,6 +28,7 @@ import type { SessionForkHost } from './session-fork-tool'
 import type { ProviderUsageReaders } from '../../sessions/provider-usage'
 import type { ListedRemoteHost, ReachRequest, RemoteHost, RemoteHosts } from '../../orchestration/remote-hosts'
 import { agentTargetFromMetadata } from '../agent-targets'
+import { FORWARD_MESSAGE_FIELD, forwardSource, type ForwardSource } from './forward-message'
 import { checkAttachments } from '../../orchestration/prompt-attachments'
 import { currentIdentity } from '../../../connection-credentials/acting-scope'
 import { findRemoteSession, type OrganizationApi, type RemoteSession } from '../../orchestration/remote-session-read'
@@ -32,9 +36,6 @@ import type { AwaitedTasksResult } from '../../sessions/background-work'
 import { messageItemId, readTimeline, type TimelineRequest } from './session-timeline'
 
 const log = createLogger('sessions', 'session-tools.ts')
-
-
-export const REASONING_VALUES = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'] as const
 
 const AGENT_PROVIDER_VALUES = ['claude-code', 'codex'] as const
 
@@ -75,6 +76,8 @@ export function setRemoteHosts(hosts: RemoteHosts | null): void {
 }
 
 export interface SessionController {
+  currentMessage?(sessionId: string): { message: Extract<NormalizedEvent, { type: 'user_message' }>; id: string } | undefined
+  refreshAgentTargets?(): Promise<{ name: string; path: string }[]>
   listAgentTargets?(): Promise<AgentTarget[]>
   permissionModeFor?(sessionId: string): PermissionMode | undefined
   projectIdFor?(sessionId: string): Promise<string | null>
@@ -163,6 +166,7 @@ export const ATTACHMENTS_FIELD = z
   .describe(`Up to ${MAX_SESSION_TOOL_ATTACHMENTS} files on this host, 10 MB each, as absolute or cwd-relative paths. Copied now to the target host. PNG, JPEG, GIF and WebP arrive as images; other files arrive as readable paths.`)
 
 const listAgentTargetsFields = {
+  refresh: z.boolean().optional().describe('Refresh provider models and read current project folders on the selected host before listing.'),
   host: HOST_FIELD.describe('Optional. List what another of your hosts offers, by its id or name, with its projects to use as solus_session_start cwd. Omit for this host.'),
 }
 
@@ -180,7 +184,7 @@ const readSessionFields = {
 }
 
 const searchSessionsFields = {
-  query: z.string().min(1).describe('Full-text query to search for in session messages. Use double quotes around the query to find an exact phrase.'),
+  query: z.string().min(1).describe('Search for words, a whole issue key, an issue URL, or a pull request reference. Use double quotes to find an exact phrase.'),
   project: z.string().optional().describe("Only sessions that ran in this project (name or path), not ones that mention it. Omit to search everything, the reliable way."),
   role: z.enum(['user', 'assistant', 'any']).default('any').describe("Default 'any'."),
   after: z
@@ -196,16 +200,17 @@ const searchSessionsFields = {
 
 const sendSessionFields = {
   session_id: z.string().describe('The target session id. Cannot be your own session.'),
-  message: z.string().describe('The message to send into the target session. Empty with release_rate_limit only releases the hold.'),
+  forward_message: FORWARD_MESSAGE_FIELD,
+  message: z.string().default('').describe('For your own instructions only. Never copy or paraphrase the user here. Use forward_message="current" for their question or correction. Empty with release_rate_limit alone releases the hold.'),
   attachments: ATTACHMENTS_FIELD,
   delivery: z
-    .enum(['queue', 'steer', 'restart'])
+    .enum(['queue', 'steer', 'auto', 'restart'])
     .default('queue')
-    .describe("When the target is busy: 'queue' (default) runs it after the current turn; 'steer' redirects the turn in progress (falls back to queue); 'restart' stops the turn, then runs this after the queued ones."),
+    .describe("When the target is busy: 'auto' steers unless this sender has queued work or the message starts with a slash. 'queue' (default) runs it after the current turn; 'steer' redirects the turn in progress (falls back to queue); 'restart' stops the turn, then runs this after the queued ones."),
   agent_provider: z.enum(AGENT_PROVIDER_VALUES).optional()
     .describe("Run this message on another provider; the session hands off with its context. Only when the user asks."),
   model_id: z.string().trim().min(1).optional().describe("Run this message on this model. Omit to keep the session's."),
-  reasoning_effort: z.enum(REASONING_VALUES).optional().describe("Reasoning for this message. Omit to keep the session's."),
+  reasoning_effort: reasoningEffortSchema.optional().describe("Reasoning for this message. Omit to keep the session's."),
   release_rate_limit: z
     .boolean()
     .default(false)
@@ -223,9 +228,9 @@ const LIST_AGENT_TARGETS_DESC =
 const SEARCH_SESSIONS_DESC =
   "Full-text search over ALL your past Solus conversations (every project and its worktrees). Reach for it WHENEVER the user refers to a prior discussion — 'the X thread', 'when we talked about Y', 'like we decided before' — instead of answering from memory. Put the topic in `query` and leave `project` unset (topic and working directory routinely differ). Every result carries a clickable session link and a `session id`; call `solus_session_read` with that id and the result's `item id` as `item_id` to read the passage, then page around its position, before you answer. When you cite one of these sessions, copy its link exactly as returned."
 const READ_SESSION_DESC =
-  "Read any Solus session by id: its status, task, pending input, and timeline (view messages or activity). Keep reads small. A session not on this host is looked up on your other hosts, then on your organizations' Solus APIs. Name it by its `link`."
+  "Read any Solus session by id: its status, task, pending input, and timeline (view messages or activity). Keep reads small. If the user wants a child’s reason for a decision and the transcript lacks it, ask that child with solus_session_send and forward_message='current' even if it finished. A session not on this host is looked up on your other hosts, then on your organizations' Solus APIs. Name it by its `link`."
 const SEND_SESSION_DESC =
-  "Send a message to another Solus session. `delivery` 'queue' (default) runs it after the session's current turn; 'steer' changes the turn in progress now, and falls back to queue if that turn cannot take it. Its outcome comes back to you like a solus_session_start report. Cannot target your own session."
+  'Message another Solus session. For a user follow-up, pass forward_message="current" and omit message unless adding context. Queue a question or new investigation after the current turn (default). Use delivery="steer" for a change to ongoing work. It falls back to queue if unavailable. The result comes back to you.'
 const STOP_SESSION_DESC =
   "Stop another running Solus session and clear its queued prompts. Cannot target your own session."
 
@@ -244,7 +249,7 @@ function fallbackAgentTargets(): AgentTarget[] {
       provider: agentProvider,
       label: agentProvider === 'claude-code' ? 'Claude Code' : 'Codex',
       available: true,
-      defaultModel: models.find((model) => profiles[model.id]?.isDefault)?.id ?? models[0]?.id ?? '',
+      defaultModel: builtInModelFor(agentProvider),
       models,
     }
   })
@@ -382,19 +387,29 @@ async function listAgentTargetsTool(args: z.infer<z.ZodObject<typeof listAgentTa
   if (args.host) {
     const remote = await connectRemoteHost(args.host, reachCallerOf(deps.ctx))
     if ('error' in remote) return { ok: false, text: remote.error }
-    const targets = await remoteAgentTargets(remote)
+    let profiles: ModelProfiles | undefined
+    if (args.refresh) {
+      const status = await remote.call('the agent catalog refresh', () => remote.api.modelProfilesRefresh())
+      if (status.error) return { ok: false, text: status.error }
+      if (!status.agentCatalogRefreshed) return { ok: false, text: 'This host cannot confirm a full catalog refresh. Update it or omit refresh to list the available catalog.' }
+      profiles = status.profiles
+    }
+    const targets = await remoteAgentTargets(remote, profiles)
     if ('error' in targets) return { ok: false, text: targets.error }
     const projects = await remoteProjects(remote)
-    return { ok: true, text: JSON.stringify({ host: remote.label, targets: currentModelsOnly(targets), ...(projects && { projects }) }, null, 2) }
+    if (args.refresh && !projects) return { ok: false, text: 'Could not read current project folders on the selected host.' }
+    return { ok: true, text: JSON.stringify({ host: remote.label, targets: currentModelsOnly(targets, profiles), ...(projects && { projects }) }, null, 2) }
   }
-  return { ok: true, text: JSON.stringify({ targets: currentModelsOnly(await listAgentTargets()) }, null, 2) }
+  const projects = args.refresh ? await sessionController?.refreshAgentTargets?.() : undefined
+  if (args.refresh && !projects) return { ok: false, text: 'Agent catalog refresh is unavailable on this host.' }
+  return { ok: true, text: JSON.stringify({ targets: currentModelsOnly(await listAgentTargets()), ...(projects && { projects }) }, null, 2) }
 }
 
 type ListedTarget = AgentTarget & { legacyModelsOmitted?: number }
 
-function currentModelsOnly(targets: readonly AgentTarget[]): ListedTarget[] {
+function currentModelsOnly(targets: readonly AgentTarget[], profiles: ModelProfiles = MODEL_PROFILES): ListedTarget[] {
   return targets.map((target) => {
-    const models = target.models.filter((model) => !isLegacyModel(target.provider, model.id))
+    const models = target.models.filter((model) => !isLegacyModel(target.provider, model.id, profiles[target.provider] ?? {}))
     const omitted = target.models.length - models.length
     return omitted > 0 ? { ...target, models, legacyModelsOmitted: omitted } : target
   })
@@ -426,10 +441,10 @@ function reachRequestOf(caller: ReachCaller): ReachRequest | null {
   return sessionController?.reachRequestFor ? sessionController.reachRequestFor(caller) : { account: null, isOwner: true }
 }
 
-export async function remoteAgentTargets(remote: RemoteHost): Promise<AgentTarget[] | { error: string }> {
+export async function remoteAgentTargets(remote: RemoteHost, profiles?: ModelProfiles): Promise<AgentTarget[] | { error: string }> {
   try {
     const info = await remote.call('the agent list', () => remote.api.start())
-    return info.agents.map(agentTargetFromMetadata)
+    return info.agents.map((metadata) => agentTargetFromMetadata(metadata, profiles))
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) }
   }
@@ -552,6 +567,7 @@ async function searchSessionsTool(args: z.infer<z.ZodObject<typeof searchSession
   }
 
   const match = matchSessionIndex(query, {
+    exactLinks: await exactSessionLinks(query, recordScopeOf(actor.principal)),
     projectRoot,
     role: role === 'any' ? undefined : role,
     sinceTs,
@@ -560,10 +576,13 @@ async function searchSessionsTool(args: z.infer<z.ZodObject<typeof searchSession
   const sessionIds = await visibleSessionIds(actor, match.matched.map(({ candidate }) => candidate.sessionId))
   const { results } = pageSessionMatches(match, { sessionIds, limit })
   if (!results.length) return { ok: true, text: `${scopeNote}${rangeNote}No matching sessions.` }
-  const lines = results.map(({ session, snippet, ts, target }) => {
+  const lines = results.map(({ session, snippet, ts, target, reason }) => {
     const project = session.projectRoot ? basename(session.projectRoot) : '(unknown)'
     const item = target ? `\nitem id: ${messageItemId(target.role, target.messageId, target.timestamp)}` : ''
-    return `${sessionLink(session)}\nproject: ${project} (${session.projectRoot ?? session.cwd})\nprovider: ${session.provider}\nsession id: ${session.sessionId}${item}\ntimestamp: ${new Date(ts).toISOString()}\nsnippet: ${snippet ? truncate(plainSnippet(snippet), 500) : '(matched by its name)'}`
+    const evidence = isSessionLinkReason(reason)
+      ? `Linked ${reason.field === 'issue' ? 'issue' : 'PR'}: ${reason.text}`
+      : snippet ? truncate(plainSnippet(snippet), 500) : '(matched by its name)'
+    return `${sessionLink(session)}\nproject: ${project} (${session.projectRoot ?? session.cwd})\nprovider: ${session.provider}\nsession id: ${session.sessionId}${item}\ntimestamp: ${new Date(ts).toISOString()}\nsnippet: ${evidence}`
   })
   const nextStep = '→ To read a passage, call solus_session_read with its session id and item_id. Its position tells you where to page from: after_position reads what follows it.'
   return { ok: true, text: `${scopeNote}${rangeNote}Search results:\n\n${lines.join('\n\n')}\n\n${nextStep}` }
@@ -576,8 +595,8 @@ async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionField
   const sender = senderOf(deps)
   if (!sender) return { ok: false, text: 'solus_session_send is unavailable before the calling session is initialized.' }
   if (sessionId === callerSessionId) return { ok: false, text: 'Cannot message your own session.' }
-  const message = args.message
-  if (!message.trim() && !args.release_rate_limit) return { ok: false, text: 'solus_session_send requires a non-empty message.' }
+  const source = args.forward_message ? await forwardSource(sessionController, callerSessionId, args.forward_message) : undefined
+  if (!source && !args.message.trim() && !args.release_rate_limit) return { ok: false, text: 'solus_session_send requires a non-empty message.' }
   const reportsBack = !!callerSessionId
   const waitMs = args.wait_seconds * 1000
   const order = sendOrderFor(args, reportsBack)
@@ -586,8 +605,8 @@ async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionField
   const model = await checkedSend(args, recipient)
   if ('error' in model) return { ok: false, text: model.error }
   order.model = model.choice
-  if (!message.trim()) return releaseOnly(sessionOrchestration, sender, recipient, deps)
-  const attachError = await attachTo(order, args.attachments, deps)
+  if (!source && !args.message.trim()) return releaseOnly(sessionOrchestration, sender, recipient, deps)
+  const attachError = await attachTo(order, args.attachments, deps, source)
   if (attachError) return { ok: false, text: attachError }
   const sent = await sessionOrchestration.send(sender, recipient.sessionId, order, recipient.host)
   const dispatch = DISPATCH_VERBS[sent.disposition]
@@ -603,9 +622,9 @@ async function checkedSend(args: z.infer<z.ZodObject<typeof sendSessionFields>>,
   return refused ? { error: refused } : modelChoiceFor(args, recipient)
 }
 
-function sendCommands(args: Pick<z.infer<z.ZodObject<typeof sendSessionFields>>, 'message' | 'delivery' | 'release_rate_limit'>): ToolCommand[] {
+function sendCommands(args: Pick<z.infer<z.ZodObject<typeof sendSessionFields>>, 'message' | 'forward_message' | 'delivery' | 'release_rate_limit'>): ToolCommand[] {
   const commands: ToolCommand[] = []
-  if (args.message.trim()) commands.push('promptHeadlessSession')
+  if (args.forward_message || args.message.trim()) commands.push('promptHeadlessSession')
   if (args.delivery === 'restart') commands.push('stopSession')
   if (args.release_rate_limit) commands.push('rateLimitDecision')
   return commands
@@ -715,11 +734,18 @@ function recipientLink(recipient: SendRecipient, provider: AgentId): string {
   return `${sessionLink({ provider, sessionId: recipient.sessionId, slug: null, cwd: '', serverId: host.hostId })} on ${host.label}`
 }
 
-export async function attachTo(order: { attachments?: string[] }, paths: string[] | undefined, deps: SessionToolDeps): Promise<string | null> {
-  if (!paths?.length) return null
-  const checked = await checkAttachments(paths, deps.ctx?.cwd ?? resolveHomePath('~'), currentIdentity('an attachment check').processUser())
+export async function attachTo(order: SpawnOrder | SendOrder, paths: string[] | undefined, deps: SessionToolDeps, source?: ForwardSource): Promise<string | null> {
+  if (source) {
+    order.forwarded = { ...source.origin, assignment: order.prompt.trim() || undefined }
+    order.prompt = source.text
+  }
+  const files = [...(source?.paths ?? []), ...(paths ?? [])]
+  const images = source?.images ?? []
+  if (!files.length && !images.length) return null
+  if (files.length + images.length > MAX_SESSION_TOOL_ATTACHMENTS) return 'Too many attachments to forward in one message.'
+  const checked = await checkAttachments(files, deps.ctx?.cwd ?? resolveHomePath('~'), currentIdentity('an attachment check').processUser())
   if ('error' in checked) return checked.error
-  order.attachments = checked
+  order.attachments = [...checked.map((path) => ({ path })), ...images]
   return null
 }
 

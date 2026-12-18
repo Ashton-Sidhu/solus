@@ -1,3 +1,4 @@
+import { prepareImage } from './prepare-image'
 import type { Attachment } from '@solus/contracts/types'
 import { readFileDataUrl } from './attachment-upload'
 import { attachmentUploads } from './attachment-uploads.svelte'
@@ -16,7 +17,7 @@ export async function saveDraftImageEdit(options: {
   }
 
   const result = await attachmentUploads.hold(attachment.id, 0, async () => {
-    const blob = await render()
+    const blob = await prepareImage(await render())
     const dataUrl = await readFileDataUrl(blob)
     const name = `${attachment.name.replace(/\.[^.]+$/, '')}.png`
     if (!isCurrent() || !attachmentUploads.stateFor(attachment.id)) {

@@ -41,6 +41,7 @@
   import { prCommentDraftKey, prCommentDrafts } from "./lib/pr-comment-drafts";
   import SubmitReviewForm from "./SubmitReviewForm.svelte";
   import PrReviewDiff from "./PrReviewDiff.svelte";
+  import { publishCopyTarget } from "../ui/lib/pane-copy-target.svelte";
   import { prReviewState } from "./lib/pr-review.store.svelte";
   import { accountStore } from "../../contexts/account/account.store.svelte";
   import PrDetailChrome from "./PrDetailChrome.svelte";
@@ -50,7 +51,10 @@
   import PrPanelHeader from "./PrPanelHeader.svelte";
   import PrOverflowMenu from "./PrOverflowMenu.svelte";
   import PrViewTabs from "./PrViewTabs.svelte";
+  import PrArtifactsTab from "./artifacts/PrArtifactsTab.svelte";
   import PrReviewButton from "./PrReviewButton.svelte";
+  import { viewerMayApprove } from "@solus/contracts/pull-request-merge";
+  import PrApproveAction from "./PrApproveAction.svelte";
   import PrActionCapsule from "./PrActionCapsule.svelte";
   import { mergeReadiness, type MergeAction } from "./lib/merge-readiness";
   import { readsPendingWorkflowRuns } from "./lib/workflow-approval";
@@ -235,12 +239,20 @@
     ? `${reviewDetail.changedFiles} files changed`
     : undefined);
 
-  type ContentTab = "activity" | "map" | "guide" | "lens" | "diff";
+  type ContentTab = "activity" | "map" | "guide" | "lens" | "artifacts" | "diff";
   const sub = $derived(
     pr ? (activeTab ?? pullRequests.view.tab) : "activity",
   );
+  publishCopyTarget(() => {
+    if (headless) return null;
+    return sub === "diff" && review.commitScope
+      ? { label: "Commit SHA", value: review.commitScope.sha }
+      : { label: "Pull request link", value: reviewDetail?.url || null };
+  });
 
 
+  const interdiff = $derived(review.interdiff);
+  const isSinceReviewMode = $derived(review.isSinceReviewMode);
   const mapPatch = $derived(
     isSinceReviewMode ? (interdiff?.patch ?? "") : (review.diffPatch ?? ""),
   );
@@ -296,9 +308,6 @@
     void review.pr?.headSha;
     untrack(() => loadInterdiff());
   });
-
-  const interdiff = $derived(review.interdiff);
-  const isSinceReviewMode = $derived(review.isSinceReviewMode);
 
   const commitScope = $derived(review.commitScope);
   $effect(() => {
@@ -448,12 +457,14 @@
   let mountedActivity = $state(untrack(() => sub === "activity"));
   let mountedMap = $state(untrack(() => sub === "map"));
   let mountedLens = $state(untrack(() => sub === "lens"));
+  let mountedArtifacts = $state(untrack(() => sub === "artifacts"));
   $effect(() => {
     if (sub === "lens") mountedLens = true;
     else if (sub === "guide") mountedGuide = true;
     else if (sub === "diff") { if (inlineDiff) mountedDiff = true; }
     else if (sub === "activity") mountedActivity = true;
     else if (sub === "map") mountedMap = true;
+    else if (sub === "artifacts") mountedArtifacts = true;
   });
 
   const inlineDiff = $derived(headless || embedded);
@@ -759,6 +770,21 @@
 {/snippet}
 
 {#snippet reviewActions()}
+  {#if reviewDetail && pr && pr.number === reviewDetail.number && pr.headSha === reviewDetail.headSha && reviewDrafts.ready && viewerMayApprove(reviewDetail) && reviewDetail.canWriteGit}
+    {@const hasDraft = reviewDrafts.drafts.length > 0 || !!reviewDrafts.summary.trim()}
+    {#key JSON.stringify([serverId, reviewDetail.url, reviewDetail.viewer, reviewDetail.viewerApproval, pr.headSha, hasDraft])}
+      <PrApproveAction
+        detail={reviewDetail}
+        baseSha={pr.baseSha}
+        {hasDraft}
+        finishReview={() => {
+          submitEvent = "COMMENT";
+          showSubmit = true;
+        }}
+        onSubmitted={onReviewSubmitted}
+      />
+    {/key}
+  {/if}
   {@render reviewButton()}
   <PrStackMenu pullRequest={reviewDetail} {serverId} {projectCtx} onOpen={onOpenPullRequest} />
 {/snippet}
@@ -900,6 +926,22 @@
             sourceTabId={reviewTabId ?? undefined}
             pullRequest={lensPullRequest}
           />
+        </div>
+      </div>
+    {/if}
+    {#if mountedArtifacts && pr}
+      <div class="absolute inset-0 flex flex-col" class:hidden={sub !== "artifacts"}>
+        {#if !headless && !embedded}
+          <div
+            class="mx-auto w-full max-w-[92rem] pt-[clamp(20px,1.8cqi,32px)] pr-8 pl-14 2xl:max-w-[104rem]"
+          >
+            {@render detailMasthead()}
+          </div>
+        {/if}
+        <div class="min-h-0 flex-1">
+          {#key indexedPullRequest}
+            <PrArtifactsTab pullRequest={indexedPullRequest} active={sub === "artifacts"} />
+          {/key}
         </div>
       </div>
     {/if}

@@ -8,7 +8,7 @@ import { join, dirname, isAbsolute } from 'path'
 import { existsSync, writeFileSync, statSync } from 'fs'
 import { appendFile, mkdir, stat } from 'fs/promises'
 import { tmpdir } from 'os'
-import type { DetectedEditor } from '@solus/contracts/types'
+import type { DetectedEditor, IpcContext } from '@solus/contracts/types'
 import { agentIdSchema, EDITOR_IDS, TERMINAL_APP_IDS, voiceModelIdSchema } from '@solus/contracts/types'
 import { MAX_VOICE_WAV_BYTES } from '@solus/contracts/voice-audio'
 import { IMAGE_FILE_EXTENSIONS, VIDEO_FILE_EXTENSIONS } from '@solus/contracts/media-types'
@@ -35,6 +35,7 @@ import { warmCliPath } from '@solus/server/cli-env'
 import { createLogger } from '@solus/server/logger'
 import { solusDir, resolveHomePath } from '@solus/server/platform/paths'
 import type { SolusServer } from '@solus/server/transport/server'
+import { uploadBucketId } from '@solus/server/transport/handlers/attachment-handlers'
 import { filePathsToAttachments, folderPathAttachment } from '@solus/server/transport/attachment-utils'
 import { allowClientAttachmentReads } from '@solus/desktop-main/client-attachment-read'
 
@@ -115,6 +116,10 @@ function writeDataUrlToTmp(dataUrl: string, namePrefix: string): { mimeType: str
   return { mimeType, ext, buf, filePath }
 }
 
+function codexAttachmentBucket(ctx?: IpcContext): string | undefined {
+  return (ctx?.session.provider ?? ctx?.statusBar.activeAgent) === 'codex' ? uploadBucketId(ctx) : undefined
+}
+
 export function registerFileHandlers(server: SolusServer, deps: FileDeps): void {
   server.register('saveFileDialog', async (args) => {
     const [defaultName, content] = args
@@ -149,7 +154,7 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
     return true
   })
 
-  server.register('attachFiles', async () => {
+  server.register('attachFiles', async ([ctx]) => {
     const win = deps.getDialogWindow()
     if (!win) return null
     const options: OpenDialogOptions = {
@@ -163,7 +168,7 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
     }
     const result = await dialog.showOpenDialog(win, options)
     if (result.canceled || result.filePaths.length === 0) return null
-    const attachments = await filePathsToAttachments(result.filePaths)
+    const attachments = await filePathsToAttachments(result.filePaths, codexAttachmentBucket(ctx))
     allowClientAttachmentReads(attachments.map((attachment) => attachment.path))
     return attachments
   })
@@ -183,9 +188,9 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
   })
 
   server.register('attachFilePaths', async (args) => {
-    const [filePaths] = args
+    const [filePaths, ctx] = args
     if (!filePaths || filePaths.length === 0) return null
-    return filePathsToAttachments(filePaths)
+    return filePathsToAttachments(filePaths, codexAttachmentBucket(ctx))
   })
 
   let takingScreenshot = false

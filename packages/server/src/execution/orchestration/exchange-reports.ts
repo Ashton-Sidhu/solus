@@ -25,14 +25,14 @@ export function settledUpdate(
   return update
 }
 
-export function promptedUpdate(exchange: Exchange, meta: SessionMeta | null, message: { prompt: string; delivery: PromptDelivery }, serverId?: string): AgentConversationUpdate {
+export function promptedUpdate(exchange: Exchange, meta: SessionMeta | null, message: { prompt: string; delivery: PromptDelivery | 'auto' }, serverId?: string): AgentConversationUpdate {
   const dispatched: AgentConversationUpdate = {
     phase: 'dispatched',
     sessionId: exchange.targetSessionId,
     messageId: exchange.exchangeId,
     origin: 'prompted',
     prompt: message.prompt,
-    delivery: message.delivery,
+    delivery: message.delivery === 'auto' ? undefined : message.delivery,
     provider: exchange.provider,
     title: meta ? sessionTitle(meta) : exchange.targetSessionId.slice(0, 8),
     cwd: meta?.cwd ?? '',

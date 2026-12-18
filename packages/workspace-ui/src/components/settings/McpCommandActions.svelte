@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { Play, RotateCcw, Square, X } from "@lucide/svelte";
-  import type { CommandProcessActionKind } from "@solus/contracts/integrations/command-server";
+  import type { CommandProcessActionKind, CommandProcessStatus } from "@solus/contracts/integrations/command-server";
   import type { Integration } from "@solus/contracts/integration-types";
   import { Button } from "../ui/button";
   import * as Tooltip from "../ui/tooltip";
@@ -10,16 +10,17 @@
   interface Props {
     serverId: string;
     integration: Integration;
-    mayRunCommands: boolean;
+    status: CommandProcessStatus;
+    isOpen: boolean;
   }
 
-  let { serverId, integration, mayRunCommands }: Props = $props();
+  let { serverId, integration, status, isOpen }: Props = $props();
 
   let rootEl = $state<HTMLDivElement | null>(null);
 
   const hostState = $derived(mcpStore.integrations.states.get(serverId));
   const isOffline = $derived(!!hostState?.isDisconnected);
-  const status = $derived(hostState?.processes.statusOf(integration, hostState.connections.get(integration.id), mayRunCommands));
+  const actions = $derived(isOpen ? status.actions : status.actions.slice(0, 1));
   const ICONS = { start: Play, "start-again": Play, "test-again": RotateCcw, stop: Square, cancel: X } satisfies { [kind in CommandProcessActionKind]: typeof Play };
 
   async function run(kind: CommandProcessActionKind) {
@@ -29,17 +30,23 @@
   }
 </script>
 
-{#if status && status.actions.length > 0}
-  <div bind:this={rootEl} class="flex shrink-0 items-center gap-0.5">
-    {#each status.actions as action (action.kind)}
+{#if actions.length > 0}
+  <div bind:this={rootEl} class="flex shrink-0 items-center gap-1 {isOpen ? '' : 'justify-end @max-[30rem]/mcp:mr-auto @min-[44rem]/mcp:w-28'}">
+    {#each actions as action (action.kind)}
       {@const Icon = ICONS[action.kind]}
+      {@const isStart = action.kind === "start" || action.kind === "start-again"}
+      {@const isTest = action.kind === "test-again"}
       <Tooltip.Root>
         <Tooltip.Trigger>
           {#snippet child({ props })}
-            <Button {...props} variant="ghost" size="icon-sm" class="text-(--solus-text-secondary) pointer-coarse:tap-area"
+            <Button {...props} variant={isStart ? "default" : isTest ? "ghost" : "outline"} size="sm"
+              class="text-workspace-chrome pointer-coarse:min-h-11 {isTest ? 'font-normal text-(--solus-text-secondary)' : ''}"
               disabled={!action.isEnabled || isOffline} aria-label="{action.label} {integration.name}"
-              aria-describedby={!action.isEnabled ? `command-blocked-${integration.id}` : undefined}
-              onclick={() => run(action.kind)}><Icon size={16} /></Button>
+              aria-describedby={isOpen && !action.isEnabled ? `command-blocked-${integration.id}` : undefined}
+              onclick={() => run(action.kind)}>
+              <Icon size={16} aria-hidden="true" />
+              {action.kind === "start" ? "Start" : action.label}
+            </Button>
           {/snippet}
         </Tooltip.Trigger>
         <Tooltip.Content value={action.label} />

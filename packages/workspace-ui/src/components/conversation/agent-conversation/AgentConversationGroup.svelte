@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Message } from "@solus/contracts/types";
-  import AgentStateMark from "../AgentStateMark.svelte";
-  import { agentGroupElapsedMs, agentMarkShowsElapsed } from "../lib/agent-link";
+  import GroupStatusGlyph from "../../session/GroupStatusGlyph.svelte";
+  import { agentGroupElapsedMs } from "../lib/agent-link";
   import AgentAvatar from "../AgentAvatar.svelte";
   import TranscriptCard from "../TranscriptCard.svelte";
   import { conversationIsVisible } from "../lib/conversation-visibility";
@@ -53,7 +53,7 @@
     if (caller.serverId && caller.sessionId && onScreen()) return sessionTreeStore.retain(caller.serverId, caller.sessionId);
   });
   $effect(() => {
-    if (!isBatch || !summary.live || !agentMarkShowsElapsed(summary.mark) || !onScreen()) return;
+    if (!isBatch || !summary.live || !summary.showsElapsed || !onScreen()) return;
     return liveActivityClock.subscribe((value) => { now = value; });
   });
   const elapsedMs = $derived(agentGroupElapsedMs(refs.map((ref) =>
@@ -133,8 +133,8 @@
             {/each}
           </span>
         {/if}
-        {#if elapsed && summary.mark && agentMarkShowsElapsed(summary.mark)}<span class="font-mono">{elapsed}</span>{/if}
-        {#if summary.mark}<AgentStateMark mark={summary.mark} label={summary.status} />{/if}
+        {#if elapsed && summary.showsElapsed}<span class="font-mono">{elapsed}</span>{/if}
+        {#if summary.groupStatus}<GroupStatusGlyph status={summary.groupStatus} />{/if}
       {/snippet}
       {#snippet body()}
         {#each cards as message, index (message.id)}

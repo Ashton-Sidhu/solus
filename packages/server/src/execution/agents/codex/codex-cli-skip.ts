@@ -36,7 +36,9 @@ export function codexSkipConfig(read: Pick<ConfigReadResponse, 'config' | 'origi
 }
 
 async function withoutOwnServers(client: Pick<CodexAppServerClient, 'request'>, cwd: string): Promise<Record<string, false>> {
-  const config: Record<string, false> = { 'features.apps': false, 'features.plugins': false }
+  const config: CodexCliSkip['config'] = {}
+  config['features.apps'] = false
+  config['features.plugins'] = false
   const read = await client.request('config/read', { cwd: resolveHomePath(cwd) })
   for (const name of Object.keys(codexMcpServersSchema.parse(read.config.mcp_servers ?? {}))) config[`mcp_servers.${name}.enabled`] = false
   return config

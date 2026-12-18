@@ -6,7 +6,7 @@ import type {
   PrReviewer,
   PullRequest,
 } from "@solus/contracts/providers";
-import { hasMergeConflicts } from "@solus-mobile/features/prs/lib/pull-request-permissions";
+import { hasMergeConflicts, prListStatus } from "@solus/client-core/pr-list-status";
 import { msg } from "gt-react-native";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
@@ -57,21 +57,29 @@ export function pullRequestStatus(
   return { ...status, label: resolve(status.label) };
 }
 
-export function pullRequestConflict(
-  pr: {
-    readonly state: PullRequestState;
-    readonly isDraft: boolean;
-    readonly mergeability?: string | undefined;
-    readonly baseBranch?: string | undefined;
-  },
-  resolve: MessageResolver = m,
-) {
-  if (pr.state !== "open" || pr.isDraft || pr.mergeability !== "conflicting") return null;
-  return {
-    label: pr.baseBranch
-      ? resolve(msg("Conflicts with {branch}", { branch: pr.baseBranch }))
-      : resolve(msg("Has conflicts")),
-  };
+const listStatusLabels = {
+  failing: msg("Checks failing"),
+  "changes-requested": msg("Changes requested"),
+  draft: STATES.draft.label,
+  "your-review": msg("Your review"),
+  pending: msg("Checks running"),
+  "review-required": msg("Review required"),
+  queued: msg("In merge queue"),
+  behind: msg("Branch out of date"),
+  blocked: msg("Merge blocked"),
+  ready: msg("Ready to merge"),
+  approved: msg("Approved", { $context: "review status badge" }),
+  passing: msg("Checks passing"),
+};
+
+export function pullRequestListStatus(pr: PullRequest, resolve: MessageResolver = m) {
+  const status = prListStatus(pr);
+  if (!status) return null;
+  if (status === "conflict") {
+    const branch = pr.baseRef || pr.defaultBranch;
+    return branch ? resolve(msg("Conflicts with {branch}", { branch })) : resolve(msg("Has conflicts"));
+  }
+  return resolve(listStatusLabels[status]);
 }
 
 export type CheckKind =

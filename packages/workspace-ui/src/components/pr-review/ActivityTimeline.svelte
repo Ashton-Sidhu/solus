@@ -43,6 +43,7 @@
     commitRunPreview,
     hasVisibleBody,
     prLabelActivityText,
+    reviewActivityText,
     reviewThreadDiffHunks,
     threadStartsFolded,
     type ActivityEvent,
@@ -322,7 +323,7 @@
           <h3 class="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
             <span class="truncate font-medium text-foreground">{event.comment.author}</span>
             {#if event.comment.kind === "review"}
-              <span class="text-muted-foreground">reviewed</span>
+              <span class="text-muted-foreground">{reviewActivityText(event.comment)}</span>
             {:else}
               <span class="sr-only">commented</span>
             {/if}

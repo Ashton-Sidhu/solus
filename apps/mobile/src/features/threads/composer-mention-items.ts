@@ -1,13 +1,12 @@
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
-import type { SolusFolderShell } from "@solus-mobile/features/threads/thread-directory";
-import { HOME_FOLDER_PATH } from "@solus-mobile/features/workspace/folder-choices";
+import type { GitRepositoryRow } from "@solus/client-core/git-repositories";
 import { foldSearchQuery } from "@solus-mobile/lib/shared/paletteSearch";
 
 import type { ComposerCommandItem } from "./ComposerCommandPopover";
 import { rankSessionSearch } from "./threadListV2";
 
 const SESSION_RESULT_LIMIT = 5;
-const FOLDER_RESULT_LIMIT = 5;
+const REPOSITORY_RESULT_LIMIT = 5;
 
 export function matchSessionItems(input: {
   readonly rows: readonly SessionRow[];
@@ -37,29 +36,25 @@ export function matchSessionItems(input: {
     }));
 }
 
-export function matchFolderItems(input: {
-  readonly folders: readonly SolusFolderShell[];
-  readonly currentPath: string | null;
+export function matchRepositoryItems(input: {
+  readonly repositories: readonly Pick<GitRepositoryRow, "name" | "path">[];
   readonly query: string;
 }): ComposerCommandItem[] {
   const query = foldSearchQuery(input.query);
   if (query.length === 0) return [];
-  return input.folders
+  return input.repositories
     .filter(
-      ({ folder }) =>
-        folder.path !== HOME_FOLDER_PATH &&
-        folder.path !== input.currentPath &&
-        (foldSearchQuery(folder.folderName).includes(query) ||
-          foldSearchQuery(folder.path).includes(query)),
+      ({ name, path }) =>
+        foldSearchQuery(name).includes(query) || foldSearchQuery(path).includes(query),
     )
-    .slice(0, FOLDER_RESULT_LIMIT)
-    .map(({ key, folder }) => ({
-      id: `folder:${key}`,
+    .slice(0, REPOSITORY_RESULT_LIMIT)
+    .map(({ name, path }) => ({
+      id: `folder:${path}`,
       type: "path",
-      path: folder.path,
+      path,
       kind: "directory",
       projectFolder: true,
-      label: folder.folderName,
-      description: folder.path,
+      label: name,
+      description: path,
     }));
 }

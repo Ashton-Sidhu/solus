@@ -64,14 +64,14 @@ export async function resolveAppSecrets(appId: string, names: string[]): Promise
       continue
     }
     const cacheKey = `${binding.item}\u0000${binding.field}`
-    const cached = vaultValues.get(cacheKey)
+    const cached = vault().canCacheValues ? vaultValues.get(cacheKey) : undefined
     if (cached !== undefined) {
       values[name] = cached
       continue
     }
     try {
       values[name] = await vault().value(binding.item, binding.field)
-      vaultValues.set(cacheKey, values[name])
+      if (vault().canCacheValues) vaultValues.set(cacheKey, values[name])
     } catch (error) {
       throw new AppSecretUnreadableError(name, error instanceof Error ? error.message : String(error))
     }

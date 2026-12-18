@@ -111,12 +111,24 @@ export class AttentionService {
     return this.entries.get(sessionId)
   }
 
+  viewedResult(agentSessionId: string, sessionId: string, viewedAt: number): AttentionEntry | SessionAttentionEvent | undefined {
+    const pending = this.pendingFinished.get(agentSessionId)?.input
+    if (pending) {
+      if (pending.event.sessionId === sessionId && pending.since !== undefined && pending.since <= viewedAt) return pending.event
+      return
+    }
+    const entry = this.entries.get(agentSessionId)
+    if (entry?.sessionId !== sessionId || entry.since > viewedAt) return
+    if (entry.kind === 'failed' || entry.kind === 'finished') return entry
+  }
+
   set(input: AttentionInput): void {
     this.cancelPendingFinished(input.sessionId)
     this._tellSession({ type: 'set', sessionId: input.event.sessionId, event: input.event, silent: !!input.silent })
     const existing = this.entries.get(input.sessionId)
     if (
       existing &&
+      existing.sessionId === input.event.sessionId &&
       existing.kind === input.kind &&
       existing.summary === input.summary &&
       existing.projectKey === input.projectKey &&
@@ -125,9 +137,9 @@ export class AttentionService {
       return
     }
     const entry: AttentionEntry = {
-      sessionId: input.sessionId,
+      sessionId: input.event.sessionId,
       kind: input.kind,
-      since: existing && existing.kind === input.kind ? existing.since : input.since ?? Date.now(),
+      since: existing?.sessionId === input.event.sessionId && existing.kind === input.kind ? existing.since : input.since ?? Date.now(),
       summary: input.summary,
     }
     if (input.projectKey) entry.projectKey = input.projectKey
@@ -156,7 +168,8 @@ export class AttentionService {
 
   confirmFinished(input: Omit<AttentionInput, 'kind'>): void {
     if (this.pendingFinished.has(input.sessionId)) return
-    const finished: AttentionInput = { ...input, kind: 'finished', since: Date.now() }
+    const since = Date.now()
+    const finished: AttentionInput = { ...input, kind: 'finished', since, event: { ...input.event, finishedAt: since } }
     const cancel = this.schedule(() => {
       this.pendingFinished.delete(input.sessionId)
       this.set(finished)
@@ -179,8 +192,8 @@ export class AttentionService {
   private _evictOverflow(): void {
     const overflow = this.entries.size - MAX_ENTRIES
     if (overflow <= 0) return
-    const oldest = [...this.entries.values()].sort((a, b) => a.since - b.since).slice(0, overflow)
-    for (const entry of oldest) this.entries.delete(entry.sessionId)
+    const oldest = [...this.entries].sort((a, b) => a[1].since - b[1].since).slice(0, overflow)
+    for (const [agentSessionId] of oldest) this.entries.delete(agentSessionId)
   }
 
   private _tellSession(change: SessionAttentionChange): void {
@@ -203,8 +216,8 @@ export class AttentionService {
     if (!existsSync(this.statePath)) return
     try {
       const parsed = attentionFileSchema.parse(JSON.parse(readFileSync(this.statePath, 'utf8')))
-      for (const entry of Object.values(parsed.entries)) {
-        this.entries.set(entry.sessionId, entry)
+      for (const [agentSessionId, entry] of Object.entries(parsed.entries)) {
+        this.entries.set(agentSessionId, entry)
       }
       this._evictOverflow()
     } catch (err) {

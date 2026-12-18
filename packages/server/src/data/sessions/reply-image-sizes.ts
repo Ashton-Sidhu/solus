@@ -49,19 +49,22 @@ async function pixelSizeOf(path: string): Promise<PixelSize | null> {
 export async function withReplyImageSizes(messages: WireSessionLoadMessage[], projectPath: string | undefined): Promise<WireSessionLoadMessage[]> {
   const root = projectPath && projectPath !== '~' ? resolvePreviewPath(projectPath, undefined) : undefined
   let budget = MAX_IMAGES_PER_PAGE
-  const wanted = messages.map((row) => {
-    if (row.role !== 'assistant' || !row.content.includes('![') || budget <= 0) return []
-    return replyImages(row.content).flatMap(({ href }) => {
+  const wanted = new Map<number, Array<{ src: string; path: string }>>()
+  for (let index = messages.length - 1; index >= 0 && budget > 0; index--) {
+    const row = messages[index]!
+    if (row.role !== 'assistant' || !row.content.includes('![')) continue
+    const images = replyImages(row.content).flatMap(({ href }) => {
       const path = budget > 0 ? localPathOf(href, root) : null
       if (!path) return []
       budget--
       return [{ src: href, path }]
     })
-  })
-  if (!wanted.some((images) => images.length > 0)) return messages
+    if (images.length) wanted.set(index, images)
+  }
+  if (!wanted.size) return messages
   return Promise.all(messages.map(async (row, index) => {
-    const images = wanted[index]!
-    if (images.length === 0) return row
+    const images = wanted.get(index)
+    if (!images) return row
     const sizes = (await Promise.all(images.map(async ({ src, path }) => {
       const size = await pixelSizeOf(path).catch(() => null)
       return size ? [{ src, width: size.width, height: size.height }] : []

@@ -1,3 +1,4 @@
+import { AutomationTarget } from "./AutomationTarget";
 import { useHostDisplay } from "../../../lib/use-host-display";
 import {
   WeeklyScheduleFields,
@@ -5,6 +6,7 @@ import {
 } from "../components/ScheduledTaskTimeFields";
 import { useListened } from "@solus-mobile/app/app-context";
 import { automationModelDrafts } from "./AutomationModelPicker";
+import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { SegmentedControl } from "../../../components/ui/SegmentedControl";
 import { ScheduledTaskPromptField } from "../components/ScheduledTaskPromptField";
@@ -15,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, View } from "react-native";
 import { useNavigation, useFocusEffect, usePreventRemove } from "@react-navigation/native";
 import type { Automation, AutomationTrigger, AgentId } from "@solus/contracts/types";
+import { isChat } from "@solus/contracts/chat";
 import { resourceAllows } from "@solus/contracts/permissions";
 import { modelChoices } from "@solus-mobile/features/conversation/lib/run-settings";
 import { SettingsSection } from "../components/SettingsSection";
@@ -33,8 +36,10 @@ import { automationEditPatch, editedTrigger, weeklySchedule } from "./automation
 export function TaskEditor({
   environmentId,
   task: openedTask,
+  initialCwd,
 }: {
   environmentId: string;
+  initialCwd?: string;
   task?: Automation;
 }) {
   const display = useHostDisplay();
@@ -48,7 +53,14 @@ export function TaskEditor({
     selectedFolders.find((folder) => folder.hostId === id)?.folderPath ??
     folderChoices.choicesOf(id)[0]?.folder.path ??
     "";
-  const [cwd, setCwd] = useState(task?.action.cwd ?? defaultCwd(host));
+  const [targetSessionId, setTargetSessionId] = useState(task?.action.targetSessionId ?? "");
+  const [delivery, setDelivery] = useState<"queue" | "steer">(task?.action.delivery ?? "queue");
+  const supportsTargets = useListened(solus.connections.changes, () =>
+    solus.connections.existing(host)?.facts.value("capabilities")?.automationTargets === true,
+  );
+  const [gateScript, setGateScript] = useState(task?.action.gateScript ?? "");
+  const [gateTimeout, setGateTimeout] = useState(String(task?.action.gateTimeoutSeconds ?? 60));
+  const [cwd, setCwd] = useState(task?.action.cwd ?? initialCwd ?? defaultCwd(host));
   const [title, setTitle] = useState(task?.name ?? ""),
     [prompt, setPrompt] = useState(task?.action.prompt ?? "");
   const [provider, setProvider] = useState<AgentId>(
@@ -116,6 +128,7 @@ export function TaskEditor({
   if (model && !modelItems.some((m) => m.id === model))
     modelItems.push({ id: model, label: model });
   const canSave = hostRow?.readiness === "ready" && (!task || resourceAllows(task, "edit"));
+  const canEditGate = !busy && canSave && (!task?.role || task.role === "owner");
   const route = useRoute();
   const [permissions, setPermissions] = useState(
     task?.executionPreferences?.preferences.defaultPermissionMode ??
@@ -164,7 +177,8 @@ export function TaskEditor({
     run(async () => {
       const api = solus.connections.connection(host)?.api;
       if (!canSave || !api) throw new Error("Reconnect to the environment to save.");
-      if (!title.trim() || !prompt.trim() || !cwd)
+      if (targetSessionId && !supportsTargets) throw new Error("Update this host to target a session.");
+      if (!title.trim() || !prompt.trim() || (!cwd && !targetSessionId))
         throw new Error("Enter a name, prompt and project.");
       const trigger = editedTrigger(
         mode,
@@ -174,12 +188,16 @@ export function TaskEditor({
       );
       const action = {
         prompt: prompt.trim(),
+        gateScript: gateScript.trim() || null,
+        gateTimeoutSeconds: Number(gateTimeout),
         agentProvider: provider,
         modelId: model || null,
         reasoningEffort,
         fastMode,
-        cwd,
-        useWorktree: worktree,
+        cwd: cwd || "~",
+        targetSessionId: targetSessionId || null,
+        ...(targetSessionId && { delivery }),
+        useWorktree: !targetSessionId && worktree,
       };
       if (task) {
         if (
@@ -232,19 +250,34 @@ export function TaskEditor({
             if (chosen) {
               change(setHost)(chosen.hostId);
               setCwd(defaultCwd(id));
+              setTargetSessionId("");
+              setDelivery("queue");
             }
           },
         }}
         name={{ value: title, onChange: change(setTitle), disabled: busy }}
-        project={{
-          value: folders.find((choice) => choice.folder.path === cwd)?.folder.folderName ?? cwd,
+        target={(supportsTargets || targetSessionId) ? (
+          <AutomationTarget
+            hostId={host}
+            organizationId={task?.organizationId}
+            targetSessionId={targetSessionId}
+            delivery={delivery}
+            disabled={!canEditGate || !supportsTargets}
+            onChange={(id, mode) => {
+              change(setTargetSessionId)(id);
+              setDelivery(mode);
+            }}
+          />
+        ) : null}
+        project={targetSessionId ? null : {
+          value: isChat(cwd) ? "Chat" : folders.find((choice) => choice.folder.path === cwd)?.folder.folderName ?? cwd,
           actions: folders.map((choice) => ({
             id: choice.folder.path,
             title: choice.folder.folderName,
           })),
           onSelect: change(setCwd),
         }}
-        model={{
+        model={targetSessionId ? null : {
           value: modelItems.find((m) => m.id === model)?.label ?? model,
           onPress: () => {
             automationModelDrafts.open(route.key, {
@@ -264,6 +297,33 @@ export function TaskEditor({
           },
           disabled: busy || voiceInput.blocksSubmission,
         }}
+        preRunScript={
+          <>
+            <FormField
+              label="Pre-run script (optional)"
+              borderTop
+              multiline
+              monospace
+              value={gateScript}
+              onChange={change(setGateScript)}
+              disabled={!canEditGate}
+            />
+            <Text className="px-4 pb-3 text-sm text-foreground-muted">
+              Used only for scheduled runs. Exit 0 starts the agent. Any other exit skips the run.
+              Keep a value between runs in the SOLUS_GATE_STATE_FILE file.
+            </Text>
+            {gateScript.trim() !== "" && (
+              <FormField
+                label="Stop the script after (seconds)"
+                borderTop
+                value={gateTimeout}
+                keyboardType="number-pad"
+                onChange={change(setGateTimeout)}
+                disabled={!canEditGate}
+              />
+            )}
+          </>
+        }
         prompt={
           <ScheduledTaskPromptField
             value={prompt}
@@ -277,11 +337,13 @@ export function TaskEditor({
       />
       <SettingsSection>
         <SettingsSwitchRow label="Enabled" value={enabled} onValueChange={change(setEnabled)} />
-        <SettingsSwitchRow
-          label="Run in a new worktree"
-          value={worktree}
-          onValueChange={change(setWorktree)}
-        />
+        {!targetSessionId && (
+          <SettingsSwitchRow
+            label="Run in a new worktree"
+            value={worktree}
+            onValueChange={change(setWorktree)}
+          />
+        )}
       </SettingsSection>
       <SettingsSection title="Schedule">
         <View className="px-4 py-3">
@@ -356,7 +418,7 @@ export function TaskEditor({
       <Button
         label={busy ? "Saving…" : task ? "Save changes" : "Create scheduled task"}
         disabled={
-          !canSave || busy || voiceInput.blocksSubmission || !title.trim() || !prompt.trim() || !cwd
+          !canSave || busy || voiceInput.blocksSubmission || !title.trim() || !prompt.trim() || (!cwd && !targetSessionId)
         }
         onPress={() => void save()}
       />

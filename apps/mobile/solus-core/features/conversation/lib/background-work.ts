@@ -12,10 +12,11 @@ export interface SessionBackgroundTask {
   readonly label: string
   readonly kind: SessionBackgroundTaskKind
   readonly awaited?: boolean
+  readonly needsUserAction?: boolean
 }
 
 export interface SessionBackgroundWork {
-  readonly title: string
+  readonly title: string | null
   readonly waiting: boolean
   readonly items: readonly SessionBackgroundTask[]
 }
@@ -80,16 +81,20 @@ export function sessionBackgroundWork(
 ): SessionBackgroundWork | null {
   const tasks = model.backgroundTasks
   if (tasks.length === 0 && !model.backgroundWorkRunning) return null
-  const awaited = model.status === 'background'
+  const awaited = model.status === 'background' && !tasks.some(task => task.needsUserAction)
   const items = (tasks.length ? tasks : [{ taskId: 'session-background', description: 'Background work' }])
     .map((task): SessionBackgroundTask => {
       const kind = taskKind('kind' in task ? task.kind : undefined)
-      return { taskId: task.taskId, kind, label: taskLabel(kind, task.description, resolve), ...(awaited && { awaited }) }
+      const needsUserAction = 'needsUserAction' in task && task.needsUserAction === true
+      const label = needsUserAction ? task.description?.trim() || task.taskId : taskLabel(kind, task.description, resolve)
+      return { taskId: task.taskId, kind, label, needsUserAction, ...((awaited || needsUserAction) && { awaited: true }) }
     })
-    .sort((left, right) => KINDS[left.kind].order - KINDS[right.kind].order)
-  const waiting = items.some((item) => item.awaited === true || item.kind === 'subagent' || item.kind === 'background_task')
-  const [only] = items
-  if (items.length === 1 && only !== undefined) {
+    .sort((left, right) => Number(right.needsUserAction) - Number(left.needsUserAction) || KINDS[left.kind].order - KINDS[right.kind].order)
+  const ordinary = items.filter(item => !item.needsUserAction)
+  if (!ordinary.length) return { title: null, waiting: false, items }
+  const waiting = ordinary.some((item) => item.awaited === true || item.kind === 'subagent' || item.kind === 'background_task')
+  const [only] = ordinary
+  if (ordinary.length === 1 && only !== undefined) {
     const named = only.label !== resolve(KINDS[only.kind].singular)
     const title = !named ? singleTitle(only.kind, waiting, resolve)
       : waiting ? resolve(msg('Waiting · {label}', { label: only.label }))
@@ -97,7 +102,7 @@ export function sessionBackgroundWork(
     return { title, waiting, items }
   }
   const counts = new Map<SessionBackgroundTaskKind, number>()
-  for (const item of items) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1)
+  for (const item of ordinary) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1)
   const groups = joinWithAnd(Array.from(counts, ([kind, count]) => resolve(KINDS[kind].count, { count })), resolve)
   return {
     title: waiting ? resolve(msg('Waiting on {groups}', { groups })) : resolve(msg('Running {groups}', { groups })),
@@ -111,6 +116,6 @@ export function sameBackgroundWork(left: SessionBackgroundWork | null, right: Se
   return left.title === right.title && left.waiting === right.waiting && left.items.length === right.items.length
     && left.items.every((item, index) => {
       const other = right.items[index]!
-      return item.taskId === other.taskId && item.label === other.label && item.kind === other.kind && item.awaited === other.awaited
+      return item.taskId === other.taskId && item.label === other.label && item.kind === other.kind && item.awaited === other.awaited && item.needsUserAction === other.needsUserAction
     })
 }

@@ -160,6 +160,16 @@ export function buildActivityTimeline(
   return events
 }
 
+export function reviewActivityText(comment: PrCommentActivityItem): string {
+  if (comment.reviewState !== 'DISMISSED') return 'reviewed'
+  switch (comment.previousReviewState) {
+    case 'APPROVED': return 'previously approved'
+    case 'CHANGES_REQUESTED': return 'previously requested changes'
+    case 'COMMENTED': return 'previously commented'
+    default: return 'reviewed'
+  }
+}
+
 export function prLabelActivityText(item: PrLabelActivityItem, viewerLogin: string): string {
   const who = item.author === viewerLogin ? 'You' : item.author || 'Someone'
   return labelChangeText(

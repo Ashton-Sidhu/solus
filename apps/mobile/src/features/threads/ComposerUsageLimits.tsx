@@ -6,8 +6,10 @@ import type { AgentId } from "@solus/contracts/types";
 import {
   awaitsUsageData,
   buildUsageOverview,
+  hasUsageSectionContent,
   type UsageAccountEntry,
 } from "@solus/client-core/usage-limits";
+import { sha256Hex } from "@solus-mobile/lib/shared/digests";
 import { useListened } from "@solus-mobile/app/app-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -40,7 +42,8 @@ export function ComposerUsageLimits({
   const gt = useGT();
   const navigation = useNavigation();
   const now = useNowMinuteMs();
-  const connection = useListened(solus.connections.changes, () => solus.connections.existing(hostId));
+  const mayRead = useUsageLimitsOffered(hostId, provider);
+  const connection = useListened(solus.connections.changes, () => mayRead ? solus.connections.existing(hostId) : null);
   const connected = useListened(
     solus.connections.changes,
     () => solus.connections.existing(hostId)?.state.readiness === "ready",
@@ -54,19 +57,20 @@ export function ComposerUsageLimits({
   );
   const fact = useSyncExternalStore(subscribe, () => connection?.facts.get("usage"));
   useEffect(() => connection?.facts.watchUsage(), [connection]);
+  const label = useListened(solus.connections.changes, () => solus.connections.nameOf(hostId) ?? hostId);
   const group = useMemo(() => {
     if (!fact || fact.state !== "ready") return null;
     const overview = buildUsageOverview(
-      [{ serverId: hostId, label: "", connected, state: "ready", snapshots: fact.value }],
+      [{ serverId: hostId, label, connected, state: "ready", snapshots: fact.value }],
       now,
     );
     return overview.providers.find((entry) => entry.provider === provider) ?? null;
-  }, [fact, hostId, connected, now, provider]);
+  }, [fact, hostId, label, connected, now, provider]);
   const openAccount = (account: UsageAccountEntry) => {
     navigation.navigate("SettingsUsageAccount", {
-      accountKey: account.key,
+      accountKey: sha256Hex(account.key),
       windowId: account.provider,
-      windowKind: account.instanceId,
+      windowKind: account.provider,
       environmentIds: account.hosts.map((host) => host.serverId),
       now,
     });
@@ -85,8 +89,8 @@ export function ComposerUsageLimits({
   const message = !connection || !connected
     ? gt("Reconnect to this host to see usage limits.")
     : fact?.state === "error"
-      ? fact.message
-      : fact?.state === "ready" && !group
+      ? gt("Could not read usage limits.")
+      : fact?.state === "ready" && (!group || !hasUsageSectionContent(group))
         ? gt("This provider does not report limits.")
         : null;
   return (
@@ -112,6 +116,7 @@ export function ComposerUsageLimits({
               group={group}
               displayMode="remaining"
               showHosts={false}
+              showReport
               onSelectAccount={openAccount}
             />
           )}

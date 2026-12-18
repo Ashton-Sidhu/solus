@@ -10,6 +10,7 @@ import {
   rememberGithubRepositoryFacts,
   type GithubRepositoryFacts,
 } from './pull-request-actions'
+import { MERGE_QUEUE_FIELDS, mergeQueueOf, type GithubQueueFields } from './merge-queue'
 import { githubDefaultBranchOf, headRepoOf, requestedReviewers, reviewStatusOf, shownReviewCount } from './pull-request-rows'
 import { GITHUB_REACTION_FIELDS, toPrReactions, type GqlReactionFields } from './pr-social'
 
@@ -49,6 +50,8 @@ const PULL_REQUEST_DETAIL_QUERY = `
         mergeable
         mergeStateStatus
         reviewDecision
+        ${MERGE_QUEUE_FIELDS}
+        viewerLatestReview { state }
         autoMergeRequest { mergeMethod }
         baseRepository { nameWithOwner defaultBranchRef { name } }
         headRepository { nameWithOwner name owner { login } }
@@ -56,7 +59,7 @@ const PULL_REQUEST_DETAIL_QUERY = `
         assignees(first: 100) { nodes { login } }
         reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login avatarUrl } } } }
         latestReviews(first: 100) { totalCount nodes { state isMinimized author { login avatarUrl } } }
-        latestOpinionatedReviews(first: 100) { nodes { state isMinimized author { login avatarUrl } } }
+        latestOpinionatedReviews(first: 100) { pageInfo { hasNextPage } nodes { commit { oid } state isMinimized author { login avatarUrl } } }
         commits(first: ${COMMITS_PER_PAGE}) { ${COMMIT_FIELDS} }
         baseRef {
           branchProtectionRule { requiresLinearHistory requiredApprovingReviewCount }
@@ -97,12 +100,14 @@ interface GqlCommitPage {
 }
 
 interface GqlReview {
+  commit?: { oid: string } | null
   state: string
   isMinimized: boolean
   author: { login: string; avatarUrl?: string } | null
 }
 
-interface GqlDetailPullRequest extends GqlReactionFields {
+interface GqlDetailPullRequest extends GqlReactionFields, GithubQueueFields {
+  viewerLatestReview: { state: string } | null
   number: number
   url: string
   title: string
@@ -129,7 +134,7 @@ interface GqlDetailPullRequest extends GqlReactionFields {
   assignees: { nodes: Array<{ login: string } | null> }
   reviewRequests: { nodes: Array<{ requestedReviewer: { login?: string; avatarUrl?: string } | null } | null> }
   latestReviews: { totalCount: number; nodes: Array<GqlReview | null> }
-  latestOpinionatedReviews: { nodes: Array<GqlReview | null> }
+  latestOpinionatedReviews: { pageInfo: { hasNextPage: boolean }; nodes: Array<GqlReview | null> }
   commits: GqlCommitPage
   baseRef?: {
     branchProtectionRule: { requiresLinearHistory: boolean; requiredApprovingReviewCount: number | null } | null
@@ -238,6 +243,8 @@ function toDetailPullRequest(
     mergeStateStatus: pr.mergeStateStatus?.toLowerCase() ?? null,
     requiredApprovingReviewCount: branch.requiredApprovingReviewCount,
     reviewStatus: reviewStatusOf(pr.reviewDecision, shownReviewCount(pr.latestReviews)),
+    viewerApproval: viewerApprovalOf(pr, viewer),
+    mergeQueue: mergeQueueOf(pr),
     autoMergeEnabled: pr.autoMergeRequest !== null,
     reactions: toPrReactions(pr, viewer),
     ...access,
@@ -296,6 +303,16 @@ const REVIEWER_STATES = new Map<string, NonNullable<PrReviewer['state']>>([
   ['COMMENTED', 'COMMENTED'],
   ['DISMISSED', 'DISMISSED'],
 ])
+
+function viewerApprovalOf(pr: GqlDetailPullRequest, viewer: string): PullRequest['viewerApproval'] {
+  const opinions = pr.latestOpinionatedReviews
+  if (pr.viewerLatestReview?.state === 'PENDING' || opinions.pageInfo?.hasNextPage !== false ||
+    pr.latestReviews.totalCount > pr.latestReviews.nodes.length) return null
+  if (pr.viewerLatestReview?.state === 'DISMISSED') return 'available'
+  const review = opinions.nodes.find((row) => row?.author?.login.toLowerCase() === viewer.toLowerCase())
+  return review?.state === 'APPROVED' && !review.isMinimized && review.commit?.oid === pr.headRefOid
+    ? 'approved' : 'available'
+}
 
 function reviewersOf(pr: GqlDetailPullRequest): PrReviewer[] {
   const reviewers = new Map<string, PrReviewer>()

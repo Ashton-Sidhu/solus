@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ComponentProps, Snippet } from "svelte";
-  import { Copy, Download } from "@lucide/svelte";
+  import { Copy, Download, FileDiff } from "@lucide/svelte";
   import * as ContextMenu from "../ui/context-menu";
   import FileOpenMenuItems from "../files/FileOpenMenuItems.svelte";
   import { fileOpenEditors, fileOpenPath, fileOpenRoute, openFileAction, type FileOpenAction } from "../files/lib/file-open-actions";
@@ -18,6 +18,7 @@
 
   const host = getMarkdownImageContext();
 
+  const openDiff = $derived(host?.diffFor?.(path));
   const isFolder = $derived(/[\\/]$/.test(path));
   const serverId = $derived(host?.serverId());
   const cwd = $derived(host?.cwd());
@@ -46,6 +47,7 @@
       editors: route && openPath ? fileOpenEditors(route, openPath) : [],
       isFolder,
       canSave: canSaveFile,
+      openDiff,
       open: openFile,
       save: saveFile,
       copyPath: () => void copyFilePath(),
@@ -61,6 +63,9 @@
 </script>
 
 {#if hasNativeContextMenu()}{@render chip({ oncontextmenu: offerNativeItems })}{:else}<ContextMenu.Root><ContextMenu.Trigger>{#snippet child({ props })}{@render chip(props)}{/snippet}</ContextMenu.Trigger><ContextMenu.Content class="min-w-48">
+    {#if openDiff}
+      <ContextMenu.Item onSelect={openDiff}><FileDiff /> Open diff</ContextMenu.Item>
+    {/if}
     {#if openRoute && openPath}
       <FileOpenMenuItems route={openRoute} path={openPath} {isFolder} onSelect={openFile} />
     {/if}

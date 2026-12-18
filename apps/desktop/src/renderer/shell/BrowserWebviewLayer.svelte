@@ -2,11 +2,11 @@
   import { browserStore } from "@solus/workspace-ui/contexts/browser/browser.store.svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { browserOverlays } from "@solus/workspace-ui/components/browser/lib/browser-overlays.svelte";
-  import BrowserSkeleton from "@solus/workspace-ui/components/browser/BrowserSkeleton.svelte";
   import { nativeSurfaces } from "@solus/workspace-ui/components/browser/lib/native-surface-coordinator.svelte";
   import { stageDrag } from "@solus/workspace-ui/components/browser/lib/stage-drag.svelte";
   import {
     BROWSER_BLANK_URL,
+    browserInputNotice,
     browserProfilePartition,
   } from "@solus/contracts/browser-types";
   import { placeGuest } from "@solus/workspace-ui/components/browser/lib/stage-math";
@@ -72,6 +72,7 @@
       )}
       <div
         class="fixed"
+        inert={browserInputNotice(entry.page) !== null}
         class:pointer-events-auto={placement.onScreen && !stageDrag.active}
         class:pointer-events-none={!placement.onScreen || stageDrag.active}
         style:left="{placement.left}px"
@@ -92,6 +93,7 @@
                 : undefined,
               entry.page.profileId,
               entry.page.ownerKey,
+              entry.page.temporaryId,
             )}
             class="absolute top-0 left-0 flex origin-top-left"
             style:width="{entry.page.viewport.width}px"
@@ -106,6 +108,7 @@
                 if (nativeSurfaces.isReplacing(key)) return;
                 void browserStore.detachSurface(key).catch(settled);
               },
+              committed: () => nativeSurfaces.committed(key),
               report: (report) => {
                 nativeSurfaces.reported(key, report.loadState);
                 void browserStore.reportSurface(key, report).catch(settled);
@@ -115,7 +118,11 @@
           ></webview>
 
           {#if placement.onScreen && !nativeSurfaces.hasPainted(key) && !entry.page.problem}
-            <BrowserSkeleton label={entry.page.label} />
+            <div
+              class="absolute inset-0 bg-[var(--card)]"
+              role="status"
+              aria-label="Loading {entry.page.label}"
+            ></div>
           {/if}
         </div>
 

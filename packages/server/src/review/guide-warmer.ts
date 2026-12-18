@@ -199,17 +199,17 @@ async function prefetchWorktree(repoRoot: string, number: number, headSha: strin
 async function prefetchWorktreeAs(input: GuideWarmerInput, repoRoot: string, number: number, headSha: string): Promise<void> {
   const detail = await prIndex.pullRequest(input.repo, input.provider, number).read()
   if (detail.state !== 'open' || detail.draft || detail.headSha !== headSha) return
-  if (findPrWorktree(repoRoot, detail)) return
+  if (await findPrWorktree(repoRoot, detail)) return
   await input.checkouts.preparePullRequest(repoRoot, number, detail.baseRef, {
     headRef: detail.headRef,
     isFork: detail.headRepo.isFork,
   })
 }
 
-function findPrWorktree(repoRoot: string, detail: PullRequest) {
+async function findPrWorktree(repoRoot: string, detail: PullRequest) {
   const branch = detail.headRepo.isFork ? `solus/pr-${detail.number}` : detail.headRef
   const worktreePath = path.join(repoRoot, SOLUS_WORKTREE_DIR, `pr-${detail.number}`)
-  return listProjectWorktrees(repoRoot).find(
+  return (await listProjectWorktrees(repoRoot)).find(
     (worktree) => worktree.branch === branch || worktree.path === worktreePath,
   )
 }

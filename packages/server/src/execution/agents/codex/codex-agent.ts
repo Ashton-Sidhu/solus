@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { findOnPath, hostCliEnv, warmCliPath, type LaunchOptions, launchedProcess } from '../../../cli-env'
 import { solusPluginsDir } from '../plugins'
 import { createLogger } from '../../../logger'
+import { trackAgentProcess } from '../../../host/agent-memory'
 import type {
   CodexResponseFor,
   CodexClientParams,
@@ -51,6 +52,7 @@ export class CodexAppServerClient extends EventEmitter {
   private stopped = false
   private requests = 0
   private updateBarrier: Promise<void> | null = null
+  private appServerVersion: string | undefined
 
 
   constructor(private readonly options: { codexHome?: string; launch?: LaunchOptions; binaryPath?: string; launchArgs?: string[] } = {}) {
@@ -59,6 +61,10 @@ export class CodexAppServerClient extends EventEmitter {
 
   get codexHome(): string | undefined {
     return this.options.codexHome
+  }
+
+  get version(): string | undefined {
+    return this.appServerVersion
   }
 
   get hasStarted(): boolean {
@@ -187,6 +193,7 @@ export class CodexAppServerClient extends EventEmitter {
       env: run.env,
       stdio: ['pipe', 'pipe', 'pipe'],
     })
+    trackAgentProcess(proc, 'codex')
     this.proc = proc
     this.buffer = ''
 
@@ -256,7 +263,8 @@ export class CodexAppServerClient extends EventEmitter {
         capabilities: { experimentalApi: true, optOutNotificationMethods: null },
       }, 15_000)
       incompatibility = codexVersionProblem(result?.userAgent)
-      if (expectedVersion && codexAppServerVersion(result?.userAgent) !== expectedVersion) {
+      this.appServerVersion = codexAppServerVersion(result?.userAgent)
+      if (expectedVersion && this.appServerVersion !== expectedVersion) {
         incompatibility = `Codex did not start as version ${expectedVersion}.`
       }
     } catch (err) {

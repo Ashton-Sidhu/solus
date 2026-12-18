@@ -9,17 +9,22 @@
     BrowserViewportRequest,
   } from "@solus/contracts/browser-types";
   import {
+    BROWSER_BLANK_URL,
     BROWSER_DEFAULT_PROFILE_ID,
+    browserControlAction,
+    browserInputNotice,
     browserProfileName,
   } from "@solus/contracts/browser-types";
   import { localApi } from "@solus/client-core/local-api";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { getWorkspaceContext } from "../../contexts";
+  import { hosts } from "../../contexts/hosts/hosts.svelte";
   import { browserStore } from "../../contexts/browser/browser.store.svelte";
   import { toasts } from "../../lib/toasts";
   import type { RouteSurfaceProps } from "../ui/lib/pane-surface";
   import { paneActions } from "../ui/lib/pane-actions.svelte";
   import { underStrip } from "../ui/lib/pane-strip";
+  import { publishCopyTarget } from "../ui/lib/pane-copy-target.svelte";
   import PaneChrome from "../ui/PaneChrome.svelte";
   import BrowserAnnotationBar from "./BrowserAnnotationBar.svelte";
   import BrowserCommentPopup from "./BrowserCommentPopup.svelte";
@@ -45,7 +50,9 @@
   import BrowserToolbar from "./BrowserToolbar.svelte";
   import BrowserWatchBar from "./BrowserWatchBar.svelte";
   import BrowserTargetPicker from "./BrowserTargetPicker.svelte";
-  import { checkoutGit } from "../../contexts/workspace/run-location";
+  import { useScope, useKeybinding } from "../../lib/keybindings/use-keybinding.svelte";
+  import { restoreClosed } from "../../contexts/browser/library.store.svelte";
+  import { checkoutGit, projectIdOf, runHost } from "../../contexts/workspace/run-location";
 
 
   let { params, paneId, surfaceVisible = true }: RouteSurfaceProps<"browser"> =
@@ -62,7 +69,12 @@
       : null,
   );
   const entry = $derived(activeKey ? browserStore.pages.get(activeKey) : null);
-  const watchNotice = $derived(entry ? browserStore.watchNotice(entry) : null);
+  publishCopyTarget(() => entry && entry.page.url !== BROWSER_BLANK_URL
+    ? { label: "Page URL", value: entry.page.url }
+    : null);
+  const accessNotice = $derived(entry ? browserStore.watchNotice(entry) : null);
+  const watchNotice = $derived(accessNotice ?? (entry && browserInputNotice(entry.page)));
+  const controlAction = $derived(entry && !accessNotice && hosts.get(entry.serverId).me.may("host.use") ? browserControlAction(entry.page) : null);
   const statedViewport = $derived(
     browserStore.requestedViewport(activeKey) ?? entry?.page.viewport,
   );
@@ -73,7 +85,7 @@
   const targets = $derived(browserStore.targetsFor(serverId));
 
   const projectRoot = $derived(
-    entry ? projectRootOf(entry.page) : checkoutGit(session.activeRun)?.repoRoot,
+    entry ? projectRootOf(entry.page) : serverId === runHost(session.activeRun) ? checkoutGit(session.activeRun)?.repoRoot : undefined,
   );
   const profileHostId = $derived(entry?.serverId ?? serverId);
   const profileSet = $derived(
@@ -83,6 +95,41 @@
   const nextPageProfileId = $derived(
     nextProfileId ?? profileSet?.defaultProfileId ?? BROWSER_DEFAULT_PROFILE_ID,
   );
+
+  const libraryProfileId = $derived(entry?.page.profileId ?? nextPageProfileId);
+  const libraryProjectId = $derived(
+    profileHostId === runHost(session.activeRun) ? projectIdOf(session.activeRun) ?? undefined : undefined,
+  );
+  const libraryLocation = $derived({
+    serverId: profileHostId,
+    projectRoot,
+    profileId: libraryProfileId,
+    projectId: libraryProjectId,
+  });
+  let toolbar = $state<BrowserToolbar>();
+  const focused = () => surfaceVisible && !watchNotice && session.router.focusedPaneId === paneId;
+  useScope("browser-pane", { active: focused });
+  useKeybinding("browser-pane.address", () => {
+    if (toolbar) toolbar.beginEditing();
+    else paneElement?.querySelector<HTMLInputElement>('input[aria-label="Toolbar address"]')?.focus();
+  }, { enabled: focused });
+  useKeybinding("browser-pane.new", () => session.openBrowser(undefined, serverId), { enabled: focused });
+  useKeybinding("browser-pane.restore", () => {
+    const location = libraryLocation;
+    void restoreClosed(location, async (url) => {
+      const key = await browserStore.open(location.serverId, {
+        target: { kind: "url", url, projectRoot: location.projectRoot }, profileId: location.profileId,
+      });
+      const opened = browserStore.pages.get(key);
+      if (opened) showPage(opened);
+    }).then((restored) => { if (!restored) toasts.info("No recently closed pages"); }).catch(failed("Could not reopen the page"));
+  }, { enabled: focused });
+  useKeybinding("browser-pane.find", () => toolbar?.find(), { enabled: () => focused() && !!toolbar });
+  useKeybinding("browser-pane.bookmark", () => toolbar?.bookmark(), { enabled: () => focused() && !!toolbar });
+  useKeybinding("browser-pane.history", () => toolbar?.history(), { enabled: () => focused() && !!toolbar });
+  useKeybinding("browser-pane.hard-reload", () => {
+    if (activeKey) void browserStore.navigate(activeKey, { kind: "reload", ignoreCache: true }).catch(failed("Could not reload"));
+  }, { enabled: () => focused() && !!activeKey });
 
   let paneElement = $state<HTMLDivElement | null>(null);
   const offersCookiePrompt = $derived(
@@ -205,13 +252,13 @@
     void localApi.openExternal(entry.page.url);
   }
 
-  function openBrowser(target: BrowserTarget) {
+  function openBrowser(target: BrowserTarget, temporary = false) {
     if (isOpeningTarget) return;
     isOpeningTarget = true;
     pageGroupsBeforeOpen = pageGroups;
     openingUrl = target.kind === "url" ? target.url : null;
     void browserStore
-      .open(serverId, openRequestFor(target, projectRoot, nextProfileId))
+      .open(serverId, { ...openRequestFor(target, projectRoot, nextProfileId), temporary })
       .then((key) => {
         openingPageKey = key;
       })
@@ -221,26 +268,26 @@
       });
   }
 
-  function openTarget(discovered: BrowserDiscoveredTarget) {
+  function openTarget(discovered: BrowserDiscoveredTarget, temporary: boolean) {
     const target: BrowserTarget = { kind: "url", url: discovered.url };
     if (discovered.worktreePath) target.worktreePath = discovered.worktreePath;
     if (discovered.branch) target.branch = discovered.branch;
     if (discovered.projectRoot) target.projectRoot = discovered.projectRoot;
-    openBrowser(target);
+    openBrowser(target, temporary);
   }
 
   function refuseAddress(problem: string) {
     void toasts.error("Couldn't open that address", { description: problem });
   }
 
-  function openUrl(url: string) {
+  function openUrl(url: string, temporary = false) {
     const target: BrowserTarget = { kind: "url", url };
     if (projectRoot) target.projectRoot = projectRoot;
-    openBrowser(target);
+    openBrowser(target, temporary);
   }
 
   function setViewport(request: BrowserViewportRequest) {
-    if (!activeKey) return;
+    if (!activeKey || watchNotice) return;
     if (request.mode === "fill" && stageSize && stageSize.width > 0 && stageSize.height > 0) {
       request = { mode: "fill", ...fillSize(stageSize.width, stageSize.height) };
     }
@@ -373,7 +420,8 @@
   });
 
   $effect(() => {
-    if (entry?.page.annotationTool && !watchNotice) annotating = true;
+    if (watchNotice) annotating = false;
+    else if (entry?.page.annotationTool) annotating = true;
   });
 
   function leaveAnnotationMode(key: string): Promise<void> {
@@ -491,17 +539,17 @@
   }
 
   function clearProfile() {
-    if (!entry) return;
+    if (!entry || entry.page.temporaryId) return;
     void browserStore
       .clearProfile(entry.serverId, projectRootOf(entry.page), entry.page.profileId)
       .catch(failed("Couldn't clear the browser profile"));
   }
 
-  function openAsProfile(profileId: string) {
+  function openAsProfile(profileId: string, temporary = false) {
     const current = entry;
     if (!current) return;
     void browserStore
-      .open(current.serverId, { target: current.page.target, profileId })
+      .open(current.serverId, { target: current.page.target.kind === "url" ? { ...current.page.target, url: current.page.url } : current.page.target, profileId, temporary })
       .then((key) => {
         const opened = browserStore.pages.get(key);
         if (opened) showPage(opened);
@@ -609,10 +657,25 @@
   {/if}
 
   {#if entry && activeKey && !isOpeningTarget}
+    {#snippet control()}
+      {#if controlAction}
+        <button
+          type="button"
+          class="text-workspace-chrome shrink-0 rounded-md px-2 py-1 text-(--solus-text-primary) hover:bg-[var(--wash-2)] focus-visible:outline"
+          onclick={() => entry && void browserStore.changeControl(entry).catch(failed("Could not change browser control"))}
+        >
+          {controlAction === "release" ? "Release control" : "Take control"}
+        </button>
+      {/if}
+    {/snippet}
     {#if watchNotice}
-    <BrowserWatchBar page={entry.page} notice={watchNotice} />
+    <BrowserWatchBar page={entry.page} notice={watchNotice} {control} />
     {:else}
     <BrowserToolbar
+      bind:this={toolbar}
+      {control}
+      copyPage={(temporary) => entry && openAsProfile(entry.page.profileId, temporary)}
+      location={libraryLocation}
       pageKey={activeKey}
       page={entry.page}
       statedViewport={statedViewport ?? entry.page.viewport}
@@ -635,6 +698,9 @@
       onToggleAnnotating={toggleAnnotating}
     >
       {#snippet profile()}
+        {#if entry.page.temporaryId}
+          <span class="text-chrome-dense rounded-full bg-[var(--wash-2)] px-2 py-1">Private</span>
+        {:else}
         <BrowserProfileChip
           set={profileSet}
           selectedId={entry.page.profileId}
@@ -643,6 +709,7 @@
           serverId={entry.serverId}
           {projectRoot}
         />
+        {/if}
       {/snippet}
       {#snippet capture()}
         <BrowserRecordControl
@@ -681,7 +748,7 @@
         void browserStore
           .navigate(activeKey, { kind: "reload" })
           .catch(failed("Couldn't reload the browser"))}
-      annotation={annotating ? annotationTools : undefined}
+      annotation={annotating && !watchNotice ? annotationTools : undefined}
       annotationBlocksSurface={Boolean(commentingMarkId)}
     />
     {#snippet annotationTools(scale: number)}
@@ -725,6 +792,8 @@
     {/snippet}
   {:else}
     <BrowserTargetPicker
+      visible={surfaceVisible}
+      location={libraryLocation}
       {targets}
       loading={browserStore.loadingTargets}
       onRefresh={() =>

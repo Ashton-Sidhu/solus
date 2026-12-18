@@ -30,6 +30,7 @@
   import { fade } from "svelte/transition";
   import { requestInputFocus } from "../../lib/inputFocus";
   import DraftRow from "./DraftRow.svelte";
+  import { hiddenGroupStatus } from "./lib/session-tree";
   import SidebarSectionHeader from "./SidebarSectionHeader.svelte";
   import SidebarListSkeleton from "./SidebarListSkeleton.svelte";
   import type { SidebarFolder } from "./lib/sidebar-project-folders";
@@ -84,8 +85,9 @@
 
   function parentRowIndex(rows: HTMLElement[], focused: HTMLElement, index: number): number {
     if (focused.dataset.folderKey !== undefined) return -1;
-    if (focused.dataset.nestedSession !== undefined) {
-      return rows.findLastIndex((row, at) => at < index && row.dataset.rowKey !== undefined);
+    if (focused.dataset.nestedSession !== undefined || focused.dataset.nestedSessionMore !== undefined) {
+      const level = Number(focused.getAttribute("aria-level"));
+      return rows.findLastIndex((row, at) => at < index && Number(row.getAttribute("aria-level")) === level - 1);
     }
     const memberOf = focused.closest<HTMLElement>("[data-folder]")?.dataset.folder;
     return memberOf === undefined ? -1 : rows.findIndex((row) => row.dataset.folderKey === memberOf);
@@ -100,7 +102,7 @@
       parentIndex: parentIndex < 0 ? null : parentIndex,
       folderOpen: focused.dataset.folderKey === undefined ? undefined : isOpen,
       nestedOpen: focused.dataset.rowKey === undefined ? undefined : isOpen,
-      isFolderReveal: focused.hasAttribute("data-folder-reveal"),
+      isFolderReveal: focused.matches("[data-folder-reveal], [data-nested-session-more]"),
     };
   }
 
@@ -147,10 +149,11 @@
   }
 
   function handleTreeKeydown(event: KeyboardEvent) {
-    if (moveFocusedRow(event)) return;
+    if (event.defaultPrevented || event.target instanceof HTMLInputElement || moveFocusedRow(event)) return;
+    if (!event.key.startsWith("Arrow") && event.key !== "Backspace") return;
     if (event.metaKey || event.ctrlKey || event.altKey || !treeEl) return;
 
-    const rows = [...treeEl.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+    const rows = [...treeEl.querySelectorAll<HTMLElement>('[role="treeitem"]')].filter(row => !row.closest("[inert]"));
     const focused =
       event.target instanceof Element
         ? event.target.closest<HTMLElement>('[role="treeitem"]')
@@ -158,9 +161,12 @@
     const index = focused ? rows.indexOf(focused) : -1;
     if (index < 0) return;
 
-    const rowKey = focused!.dataset.rowKey;
-    const folderKey = focused!.dataset.folderKey;
-    const intent = treeKeyIntent(event.key, focusedRowState(rows, focused!, index), rows.length);
+    applyTreeKey(event, rows, focused!, index);
+  }
+
+  function applyTreeKey(event: KeyboardEvent, rows: HTMLElement[], focused: HTMLElement, index: number) {
+    const { rowKey, folderKey, tabId } = focused.dataset;
+    const intent = treeKeyIntent(event.key, focusedRowState(rows, focused, index), rows.length);
     if (!intent) return;
     event.preventDefault();
 
@@ -172,7 +178,7 @@
         requestInputFocus();
         break;
       case "close":
-        onCloseRow({ rowKey, tabId: focused!.dataset.tabId });
+        onCloseRow({ rowKey, tabId });
         break;
       case "setFolderOpen":
         if (folderKey !== undefined) onFolderOpenChange?.(folderKey, intent.isOpen);
@@ -261,6 +267,8 @@
             <SidebarSectionHeader
               section={header.section}
               count={header.count}
+              hiddenStatus={header.isOpen || header.section === "working" ? null : hiddenGroupStatus(header.members, (row) => sidebar.nestedSessionsFor(row), shelfRows[0]?.kind === "session" ? shelfRows[0].session.id : null)}
+              prCount={sidebar.prSessionCount(header.members)}
               isOpen={header.isOpen}
               canToggle={header.canToggle}
               onToggle={header.section === "completed" ? toggleCompletedShelf : () => onToggleSection(header.section)}

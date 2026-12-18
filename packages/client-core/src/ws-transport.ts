@@ -328,10 +328,11 @@ export class WsTransport {
         ? this.transcribeAudio(audio, options, ctx)
         : this.invoke('transcribeAudio', [audio, options, ctx]))
 
+    const contextKey = () => JSON.stringify([this.opts.serverUrl, this.opts.serverId, this.opts.organizationId?.() ?? null])
     const records = workspaceRecordMethods(solusApiOverSocket({
-      contextKey: () => JSON.stringify([this.opts.serverUrl, this.opts.serverId, this.opts.organizationId?.() ?? null]),
+      contextKey,
       send: request => this.invoke('solusApiRequest', [request]),
-    }))
+    }), () => JSON.stringify([this.connectedGeneration, contextKey()]))
     return Object.assign(api, records)
   }
 

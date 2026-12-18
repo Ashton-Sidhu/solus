@@ -23,7 +23,7 @@
     | { status: "ready"; entries: Array<{ path: string; entry: ZipArchiveEntry }> }
     | { status: "error"; message: string };
 
-  let state = $state<ZipViewState>({ status: "loading" });
+  let archiveState = $state<ZipViewState>({ status: "loading" });
   let filter = $state("");
   let selectedPath = $state<string | null>(null);
   let abortController: AbortController | null = null;
@@ -35,7 +35,7 @@
       const entries = [...files]
         .map(([path, entry]) => ({ path, entry }))
         .sort((a, b) => a.path.localeCompare(b.path));
-      state = { status: "ready", entries };
+      archiveState = { status: "ready", entries };
       const firstFile = entries.find((item) => !item.entry.directory);
       selectedPath = firstFile?.path ?? null;
     } catch (cause) {
@@ -44,10 +44,10 @@
         isProtectedPreviewError(cause) &&
         (cause.code === "password-required" || cause.code === "password-incorrect")
       ) {
-        state = { status: "locked", bytes, incorrect: cause.code === "password-incorrect" };
+        archiveState = { status: "locked", bytes, incorrect: cause.code === "password-incorrect" };
         return;
       }
-      state = {
+      archiveState = {
         status: "error",
         message: isProtectedPreviewError(cause)
           ? cause.message
@@ -60,7 +60,7 @@
     const url = src;
     const controller = new AbortController();
     abortController = controller;
-    state = { status: "loading" };
+    archiveState = { status: "loading" };
     filter = "";
     selectedPath = null;
     void (async () => {
@@ -72,7 +72,7 @@
         await openArchive(bytes, controller.signal);
       } catch (cause) {
         if (controller.signal.aborted) return;
-        state = {
+        archiveState = {
           status: "error",
           message: isProtectedPreviewError(cause)
             ? cause.message
@@ -89,22 +89,22 @@
   });
 
   function unlock(password: string) {
-    if (state.status !== "locked" || !abortController || abortController.signal.aborted) return;
-    const bytes = state.bytes;
-    state = { status: "loading" };
+    if (archiveState.status !== "locked" || !abortController || abortController.signal.aborted) return;
+    const bytes = archiveState.bytes;
+    archiveState = { status: "loading" };
     void openArchive(bytes, abortController.signal, password);
   }
 
   const filteredEntries = $derived.by(() => {
-    if (state.status !== "ready") return [];
+    if (archiveState.status !== "ready") return [];
     const query = filter.trim().toLowerCase();
-    if (!query) return state.entries;
-    return state.entries.filter((item) => item.path.toLowerCase().includes(query));
+    if (!query) return archiveState.entries;
+    return archiveState.entries.filter((item) => item.path.toLowerCase().includes(query));
   });
 
   const selectedItem = $derived.by(() => {
-    if (state.status !== "ready" || !selectedPath) return null;
-    return state.entries.find((item) => item.path === selectedPath) ?? null;
+    if (archiveState.status !== "ready" || !selectedPath) return null;
+    return archiveState.entries.find((item) => item.path === selectedPath) ?? null;
   });
 
   const selectedText = $derived.by(() => {
@@ -114,13 +114,13 @@
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col" data-testid="zip-file-preview" aria-label={title}>
-  {#if state.status === "loading"}
+  {#if archiveState.status === "loading"}
     <ContentSkeleton label="Loading archive" preview />
-  {:else if state.status === "locked"}
-    <FilePasswordPrompt incorrect={state.incorrect} onSubmit={unlock} />
-  {:else if state.status === "error"}
+  {:else if archiveState.status === "locked"}
+    <FilePasswordPrompt incorrect={archiveState.incorrect} onSubmit={unlock} />
+  {:else if archiveState.status === "error"}
     <p role="alert" class="m-auto p-6 text-center text-workspace-chrome text-(--solus-status-error)">
-      {state.message}
+      {archiveState.message}
     </p>
   {:else}
     <div class="flex min-h-0 flex-1 flex-col @min-[42rem]:flex-row">

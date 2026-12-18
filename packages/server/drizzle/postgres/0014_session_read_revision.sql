@@ -1,0 +1,1 @@
+ALTER TABLE "personal_resource_state" ADD COLUMN "read_revision" integer DEFAULT 0 NOT NULL;

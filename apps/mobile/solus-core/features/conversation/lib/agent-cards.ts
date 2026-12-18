@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import type { ToolItem } from './tool-item'
 import type { AgentConversationResultProjection } from '@solus/contracts/session-history'
-import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, type ExchangeOutcome, type SessionReport } from '@solus/contracts/session-exchange'
+import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, relaySourcesOf, tidyUpdateLine, updateLineOf, type OrchestrationItem, type RelaySource, type UpdateLine, type ExchangeOutcome, type SessionReport } from '@solus/contracts/session-exchange'
 import { agentIdSchema, type AgentConversationUpdate, type AgentExchangeStatus, type AgentId, type ExchangeProgress } from '@solus/contracts/types'
 
 
@@ -24,6 +25,21 @@ export interface AgentItem {
   readonly startedAt: number
   readonly settledAt: number | null
   readonly durationMs: number | null
+}
+
+export function updatedAgentRows(rows: readonly (AgentItem | ToolItem)[], item: AgentItem | ToolItem): readonly (AgentItem | ToolItem)[] {
+  const index = rows.findIndex(agent => agent.id === item.id)
+  if (index === -1) return [...rows, item]
+  const previous = rows[index]
+  if (previous === item || (
+    previous?.kind === 'tool' && item.kind === 'tool'
+    && previous.report === item.report && previous.status === item.status
+    && previous.input === item.input && previous.completedAt === item.completedAt
+    && previous.providerTaskId === item.providerTaskId
+  )) return rows
+  const next = rows.slice()
+  next[index] = item
+  return next
 }
 
 export function isAgentConversationTool(name: string | undefined): boolean {
@@ -68,7 +84,7 @@ interface Opening {
 
 export interface AgentCardStore {
   get(id: string): AgentItem | undefined
-  add(item: AgentItem): void
+  add(item: AgentItem | { kind: 'update'; id: string; timestamp: number; line: UpdateLine } | { kind: 'relay'; id: string; timestamp: number; sources: RelaySource[] }): void
   update(item: AgentItem): void
 }
 
@@ -97,6 +113,7 @@ const sessionToolInput = (input: string | undefined): z.infer<typeof sessionTool
 export class AgentCards {
   private readonly currentBySession = new Map<string, string>()
   private readonly cardByExchange = new Map<string, string>()
+  private readonly updates = new Set<string>()
   private nextCard = 0
   private nextExchange = 0
 
@@ -133,6 +150,7 @@ export class AgentCards {
           messageId: update.messageId, status: update.status, reply: update.replyText,
           durationMs: update.durationMs, settledAt: update.settledAt,
         })
+        this.showUpdate(update.sessionId, update.messageId, update.updateLine, update.settledAt)
         return
       case 'stopped':
         this.stop(update.sessionId)
@@ -141,6 +159,16 @@ export class AgentCards {
   }
 
   applyToolRow(toolName: string, toolInput: string | undefined, results: readonly AgentConversationResultProjection[], timestamp: number): void {
+    this.openTool(toolName, toolInput, results, timestamp)
+    const waited = results.flatMap((result): OrchestrationItem[] => [
+      ...(result.report ? [{ type: 'report' as const, report: result.report }] : []),
+      ...(result.notice ? [{ type: 'notice' as const, notice: result.notice }] : []),
+    ])
+    const sources = relaySourcesOf(waited)
+    if (sources.length) this.store.add({ kind: 'relay', id: `relay:wait:${++this.nextExchange}`, timestamp, sources })
+  }
+
+  private openTool(toolName: string, toolInput: string | undefined, results: readonly AgentConversationResultProjection[], timestamp: number): void {
     const input = sessionToolInput(toolInput)
     if (orchestrationToolOf(toolName) === 'stop_session') {
       if (input.session_id) this.stop(input.session_id)
@@ -176,20 +204,33 @@ export class AgentCards {
     const messageId = card.exchanges.at(-1)!.messageId
     this.setExchange(card, messageId, progressStatus(result?.progress), result?.progress?.updateLine)
     if (result?.report) this.settleReport(result.report, timestamp)
+    this.showUpdate(sessionId, messageId, result?.progress?.updateLine, timestamp)
   }
 
-  applyUserRow(text: string, timestamp: number): boolean {
+  applyUserRow(text: string, timestamp: number): RelaySource[] | null {
     const items = parseOrchestrationItems(text)
-    if (!items) return false
+    if (!items) return null
     for (const item of items) {
       if (item.type === 'report') this.settleReport(item.report, timestamp)
     }
-    return true
+    return relaySourcesOf(items)
+  }
+
+  private showUpdate(sessionId: string, messageId: string | undefined, text: string | null | undefined, timestamp: number): void {
+    const id = `update-line:${messageId ?? sessionId}`
+    if (!text || this.updates.has(id)) return
+    const card = (messageId && this.cardFor(messageId)) || this.latestCard(sessionId)
+    if (!card) return
+    this.updates.add(id)
+    this.store.add({ kind: 'update', id, timestamp, line: {
+      sessionId, provider: card.provider ?? 'claude-code', title: card.title, text: tidyUpdateLine(text, card.title), serverId: card.serverId,
+    } })
   }
 
   private settleReport(report: SessionReport, timestamp: number): void {
     const settled = { status: report.status, reply: report.reply, durationMs: report.durationMs, settledAt: timestamp }
     this.settle(report.sessionId, { messageId: report.messageId, provider: report.provider, ...settled })
+    if (report.updateShown) this.showUpdate(report.sessionId, report.messageId, updateLineOf(report.reply), timestamp)
     for (const messageId of report.alsoMessageIds ?? []) {
       const card = this.cardFor(messageId)
       if (card) this.setExchange(card, messageId, SETTLED_STATUS[report.status])

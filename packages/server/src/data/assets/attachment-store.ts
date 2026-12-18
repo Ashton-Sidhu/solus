@@ -7,6 +7,7 @@ import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 import { VIDEO_FILE_EXTENSIONS, heicJpegName, isHeicFile, videoMimeType } from '@solus/contracts/media-types'
 import { dataDir } from '../../platform/paths'
 import { memberUsers } from '../../host/member-users'
+import { AUDIO_SUFFIX } from './audio'
 import { heicToJpeg } from '../../platform/heic-to-jpeg'
 
 
@@ -56,7 +57,9 @@ export async function removeAttachmentFolder(bucketId: string, attachmentsDir = 
 
 function safeFileName(name: string): string {
   const leaf = basename(name.replaceAll('\\', '/'))
-  return leaf.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 96) || 'attachment'
+  const safe = leaf.replace(/[^a-zA-Z0-9._-]/g, '_') || 'attachment'
+  const suffix = safe.match(AUDIO_SUFFIX)?.[0] ?? ''
+  return safe.length > 96 ? safe.slice(0, 96 - suffix.length) + suffix : safe
 }
 
 const IMAGE_SIGNATURES: ReadonlyArray<{ mime: string; matches: (head: Uint8Array) => boolean }> = [
@@ -74,7 +77,8 @@ export function assertGuestAttachment(mime: string, head: Uint8Array): void {
 export function guestImageSignature(mime: string): (typeof IMAGE_SIGNATURES)[number] | null {
   const type = mime.toLowerCase()
   if (!type.startsWith('image/')) return null
-  const signature = IMAGE_SIGNATURES.find((candidate) => candidate.mime === type)
+  const signatureMime = type === 'image/apng' ? 'image/png' : type
+  const signature = IMAGE_SIGNATURES.find((candidate) => candidate.mime === signatureMime)
   if (!signature) throw new Error('A guest can attach PNG, JPEG, GIF, or WebP images.')
   return signature
 }
@@ -115,6 +119,7 @@ export async function attachmentUploadPath(
     const extension = VIDEO_FILE_EXTENSIONS.find((extension) => videoMimeType({ name: `file.${extension}` }) === video)
     if (extension) leaf += `.${extension}`
   }
+  if (!video && /\.apng$/i.test(name) && !/\.apng$/i.test(leaf)) leaf = leaf.slice(0, 91) + '.apng'
   return join(bucketDir, `${randomBytes(12).toString('hex')}-${leaf}`)
 }
 

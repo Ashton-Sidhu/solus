@@ -27,7 +27,7 @@
     headSha?: string | null;
     loadFailed?: boolean;
     quietWhenPassing?: boolean;
-    variant?: "chip" | "glyph";
+    variant?: "chip" | "row";
     rowChecks?: ListChecksSpec;
     onOpen?: () => void;
   } = $props();
@@ -35,13 +35,7 @@
   let open = $state(false);
   const display = $derived(checksPresentation(summary, headSha, loadFailed));
   const hidden = $derived(quietWhenPassing && display?.state === "passing");
-  const glyph = $derived(variant === "glyph" ? checksChip(rowChecks) : null);
-
-  function toggleFromGlyph(event: Event) {
-    event.stopPropagation();
-    event.preventDefault();
-    open = !open;
-  }
+  const glyph = $derived(variant === "row" ? checksChip(rowChecks) : null);
 
   function openDetails(item: CheckItem) {
     if (!item.detailsUrl) return;
@@ -84,7 +78,7 @@
           <span class="block truncate text-xs text-muted-foreground">{item.appName}</span>
         {/if}
       </span>
-      <span class="shrink-0 text-xs text-muted-foreground">{checkResultLabel(item)}</span>
+      <span class="sr-only">{checkResultLabel(item)}</span>
     </button>
   {:else}
     <div class="flex items-center gap-2 rounded-lg px-2 py-1.5">
@@ -95,7 +89,7 @@
           <span class="block truncate text-xs text-muted-foreground">{item.appName}</span>
         {/if}
       </span>
-      <span class="shrink-0 text-xs text-muted-foreground">{checkResultLabel(item)}</span>
+      <span class="sr-only">{checkResultLabel(item)}</span>
     </div>
   {/if}
 {/snippet}
@@ -110,9 +104,12 @@
           ? "text-(--solus-art-negative)"
           : "text-muted-foreground"}
   <span
-    class="inline-flex shrink-0"
+    class="inline-flex {glyph ? 'min-w-0' : 'shrink-0'}"
     role="none"
     onclick={(event) => event.stopPropagation()}
+    onkeydown={(event) => {
+      if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+    }}
   >
     <Popover.Root
       bind:open
@@ -128,15 +125,12 @@
               {...props}
               role="button"
               tabindex="0"
-              class="flex cursor-pointer items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_45%,transparent)] {PR_CHECKS_TONE[rowChecks.state]}"
-              aria-label={glyph.label}
+              class="flex min-w-0 cursor-pointer items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_45%,transparent)]"
+              aria-label={`${glyph.label}, open checks`}
               title={glyph.label}
-              onclick={toggleFromGlyph}
-              onkeydown={(event) => {
-                if (event.key === "Enter" || event.key === " ") toggleFromGlyph(event);
-              }}
             >
-              <glyph.icon size={14} aria-hidden="true" />
+              <glyph.icon size={13} class={`shrink-0 ${PR_CHECKS_TONE[rowChecks.state]}`} aria-hidden="true" />
+              <span class="truncate">{glyph.label}</span>
             </span>
           {:else}
             <Button
@@ -170,7 +164,7 @@
             {/if}
           </div>
 
-          {#if summary && summary.state !== "none"}
+          {#if summary && display.state !== "none"}
             <div class="max-h-[19rem] overflow-y-auto p-1.5">
               {#if summary.required.length > 0}
                 <p class="px-2 pt-1 pb-0.5 text-xs font-normal text-muted-foreground uppercase">Required</p>
@@ -185,7 +179,7 @@
                 {/each}
               {/if}
             </div>
-          {:else if summary?.state === "none"}
+          {:else if display.state === "none"}
             <p class="px-3 py-3 text-pretty text-xs leading-relaxed text-muted-foreground">No CI checks are configured for this pull request.</p>
           {/if}
         </div>

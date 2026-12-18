@@ -1,6 +1,7 @@
 import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
 import {
     MessageCircleQuestionMark as InputIcon,
+    CircleUserRound as ActionIcon,
     ShieldAlert as ApprovalIcon,
     FileText as FileTextIcon,
     CircleCheck as CheckCircleIcon,
@@ -15,6 +16,7 @@ import {
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { Tab, Session, SessionMeta, SessionStatus, Plan } from '@solus/contracts/types'
 import type { TabGroupMode } from '../contexts'
+import { sessionListStore } from '../contexts/workspace/session-list.store.svelte'
 import { checkoutGit, checkoutPlace, runHost } from '../contexts/workspace/run-location'
 import { isInsideHostPath } from '@solus/contracts/host-path'
 
@@ -26,7 +28,7 @@ export type StatusMarkVisual =
   | { kind: 'glyph'; component: any; color: string }
   | { kind: 'dot'; mark: DotMarkName; color: string }
 
-export type AttentionState = 'awaiting' | 'approval' | 'awaiting_plan' | 'error' | 'unread' | 'starting' | 'running' | 'background' | 'limited' | null
+export type AttentionState = 'action' | 'awaiting' | 'approval' | 'awaiting_plan' | 'error' | 'unread' | 'starting' | 'running' | 'background' | 'limited' | null
 
 function waitingAttention(sess: Session): 'approval' | 'awaiting' | null {
   if (sess.questionQueue.some((request) => !request.expired)) return 'awaiting'
@@ -51,20 +53,21 @@ function hasPendingPlanQuestion(plans: Record<string, Plan>): boolean {
   return false
 }
 
-export function delegatedAttention(execution: SessionExecution | undefined): 'approval' | 'awaiting' | 'awaiting_plan' | null {
+export function delegatedAttention(execution: SessionExecution | undefined): 'approval' | 'awaiting' | 'awaiting_plan' | 'action' | null {
   switch (execution?.delegatedRequest) {
     case 'permission': return 'approval'
     case 'question': return 'awaiting'
     case 'plan': return 'awaiting_plan'
+    case 'action': return 'action'
     default: return null
   }
 }
 
-export function getAttentionState(sess: Session, tab: Tab, plans?: Record<string, Plan>, execution?: SessionExecution): AttentionState {
+export function getAttentionState(sess: Session, plans?: Record<string, Plan>, execution?: SessionExecution, unread = !!sessionListStore.stateFor(sess.id)?.readState?.unread): AttentionState {
   const status = execution ? sessionExecutionStatus(execution) : sess.status
   if (status === 'awaiting_plan') return 'awaiting_plan'
   if (status === 'awaiting_input') return (execution ? execution.awaitingApproval ? 'approval' : 'awaiting' : waitingAttention(sess)) ?? 'awaiting'
-  if (execution?.hasPendingQuestion || execution?.needsUserAction) return 'awaiting'
+  if (execution?.hasPendingQuestion) return 'awaiting'
   const waiting = waitingAttention(sess)
   if (waiting) return waiting
   if (plans && hasPendingPlanQuestion(plans)) {
@@ -77,10 +80,11 @@ export function getAttentionState(sess: Session, tab: Tab, plans?: Record<string
   }
   const delegated = delegatedAttention(execution)
   if (delegated) return delegated
+  if (execution?.needsUserAction || (!execution && sess.backgroundTasks?.some(task => task.needsUserAction))) return 'action'
   if (status === 'rate_limited') return 'limited'
   if (status === 'connecting') return 'starting'
   if (status === 'running') return 'running'
-  return settledAttention(status, tab.hasUnread)
+  return settledAttention(status, unread)
 }
 
 function settledAttention(status: SessionStatus, hasUnread: boolean): AttentionState {
@@ -132,6 +136,7 @@ export function isLiveAttention(state: AttentionState): boolean {
 
 export function attentionLabel(state: AttentionState, limitResetsAt?: number | null, live: LiveMarkFacts = {}): string {
   if (live.isHostOffline && isLiveAttention(state)) return 'the host is offline, so this state can be old'
+  if (state === 'action') return 'Needs you · a background task is waiting for you'
   if (state === 'awaiting') return 'needs input: the agent asks a question'
   if (state === 'approval') return 'needs approval: the agent asks for permission'
   if (state === 'awaiting_plan') return 'waiting for plan'
@@ -168,6 +173,7 @@ export function liveDotMark(state: AttentionState, live: LiveMarkFacts = {}): Do
 export function getAttentionMark(state: AttentionState, live: LiveMarkFacts = {}): StatusMarkVisual | null {
   const dot = liveDotMark(state, live)
   if (dot) return { kind: 'dot', mark: dot, color: dot === 'offline' ? 'var(--muted-foreground)' : 'var(--solus-status-working)' }
+  if (state === 'action') return { kind: 'glyph', component: ActionIcon, color: 'var(--primary)' }
   if (state === 'awaiting') return { kind: 'glyph', component: InputIcon, color: 'var(--primary)' }
   if (state === 'approval') return { kind: 'glyph', component: ApprovalIcon, color: 'var(--primary)' }
   if (state === 'awaiting_plan') return { kind: 'glyph', component: FileTextIcon, color: 'var(--primary)' }
@@ -263,9 +269,9 @@ export const STATUS_GROUP_LABELS = {
   'idle': 'Idle',
 } satisfies Record<StatusGroupKey, string>
 
-export function getStatusGroupKey(sess: Session, tab: Tab, plans?: Record<string, Plan>): StatusGroupKey {
-  const attention = getAttentionState(sess, tab, plans)
-  if (attention === 'awaiting' || attention === 'approval' || attention === 'awaiting_plan') return 'waiting'
+export function getStatusGroupKey(sess: Session, plans?: Record<string, Plan>): StatusGroupKey {
+  const attention = getAttentionState(sess, plans)
+  if (attention === 'action' || attention === 'awaiting' || attention === 'approval' || attention === 'awaiting_plan') return 'waiting'
   if (attention === 'limited') return 'rate-limited'
   if (attention === 'running' || attention === 'starting') return 'running'
   if (attention === 'error') return 'error'
@@ -282,8 +288,8 @@ export const UNREAD_GROUP_LABELS = {
   'read': 'Read',
 } satisfies Record<UnreadGroupKey, string>
 
-export function getUnreadGroupKey(sess: Session, tab: Tab, plans?: Record<string, Plan>): UnreadGroupKey {
-  return getAttentionState(sess, tab, plans) === 'unread' ? 'unread' : 'read'
+export function getUnreadGroupKey(sess: Session, plans?: Record<string, Plan>): UnreadGroupKey {
+  return getAttentionState(sess, plans) === 'unread' ? 'unread' : 'read'
 }
 
 export type TabGroupSection = { key: string; tabIds: string[] }
@@ -291,7 +297,7 @@ export type TabResolver = (tabId: string) => { sess: Session; tab: Tab } | null
 
 interface TabGroupDefinition {
   order: readonly string[]
-  keyOf: (sess: Session, tab: Tab, plans?: Record<string, Plan>) => string
+  keyOf: (sess: Session, plans?: Record<string, Plan>) => string
 }
 
 const GROUP_DEFS = {
@@ -311,7 +317,7 @@ export function buildTabSections(
   for (const tabId of tabIds) {
     const r = resolve(tabId)
     if (!r) continue
-    const key = keyOf(r.sess, r.tab, plans)
+    const key = keyOf(r.sess, plans)
     let arr = groups.get(key)
     if (!arr) {
       arr = []

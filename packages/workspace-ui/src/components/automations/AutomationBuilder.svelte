@@ -1,4 +1,6 @@
 <script lang="ts">
+  import AutomationTarget from "./AutomationTarget.svelte";
+  import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
   import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import {
     Play as PlayIcon,
@@ -48,11 +50,11 @@
     runDuration,
     automationRunCwd,
   } from "./lib/automation-format";
-  import { automationAgents } from "@solus/client-core/model-picker-agents";
-  import { runnableAutomationAgent } from "./lib/automation-agent";
+  import { automationAgents, runnableAutomationAgent } from "@solus/client-core/model-picker-agents";
   import { ScheduleDraft } from "./lib/schedule-draft.svelte";
   import { ROW, ROW_BUTTON, LABEL, EYEBROW, VALUE } from "./lib/rail-styles";
   import AutomationInstructions from "./AutomationInstructions.svelte";
+  import AutomationPreRunScript from "./AutomationPreRunScript.svelte";
   import AutomationRailSelect from "./AutomationRailSelect.svelte";
   import SessionChip from "../pickers/SessionChip.svelte";
   import type { PickerSelection } from "../pickers/lib/picker-selection";
@@ -77,6 +79,7 @@
     inline?: boolean;
     onClose?: () => void;
     originServerId?: string;
+    originCwd?: string;
   }
   let {
     automation,
@@ -84,6 +87,7 @@
     inline = false,
     onClose,
     originServerId,
+    originCwd,
   }: Props = $props();
 
   const SIDEBAR_PANEL_BG =
@@ -129,7 +133,8 @@
   $effect(() => {
     if (current) return;
     if (onlineMachines.some((machine) => hosts.get(machine.id).capabilityRecord === undefined)) return;
-    selectedServerId = selectableAutomationMachine(hostOptions, selectedServerId);
+    const next = selectableAutomationMachine(hostOptions, selectedServerId);
+    if (next !== selectedServerId) changeHost(next);
   });
 
   function paneBackToList() {
@@ -151,6 +156,7 @@
   );
   const automationRef = $derived(current ? { kind: "automation" as const, id: current.id, role: current.role } : null);
   const canEdit = $derived(!automationRef || (hosts.get(selectedServerId)?.me.may("edit", automationRef) ?? true));
+  const canEditGate = $derived(canEdit && (!current?.role || current.role === "owner"));
   const canRun = $derived(!automationRef || (hosts.get(selectedServerId)?.me.may("drive", automationRef) ?? true));
 
 
@@ -171,11 +177,29 @@
     fastMode: initial?.action.fastMode ?? false,
   });
   let cwd = $state(
-    initial?.action.cwd ??
+    initial?.action.cwd ?? untrack(() => originCwd) ??
       worktreeProjectRoot(
         checkoutGit(session.activeRun)?.repoRoot ?? session.galleryProjectPath,
       ),
   );
+  let targetSessionId = $state(initial?.action.targetSessionId ?? "");
+  let delivery = $state<"queue" | "steer">(initial?.action.delivery ?? "queue");
+  const supportsTargets = $derived(hosts.get(selectedServerId).supports("automationTargets"));
+  const targets = $derived(supportsTargets ? sessionListStore.sessions
+    .filter((item) => item.serverId === selectedServerId && !item.cloudOnly && !item.runnerOffline
+      && (!item.role || item.role === "owner") && (!current?.organizationId || current.organizationId === item.organizationId))
+    .sort((a, b) => b.lastActivityAt - a.lastActivityAt) : []);
+  const target = $derived(targets.find((item) => item.sessionId === targetSessionId));
+
+  function changeHost(serverId: string) {
+    selectedServerId = serverId;
+    targetSessionId = "";
+    delivery = "queue";
+    pickerOpen = false;
+  }
+
+  let gateScript = $state(initial?.action.gateScript ?? "");
+  let gateTimeoutSeconds = $state<number | null>(initial?.action.gateTimeoutSeconds ?? 60);
   let useWorktree = $state(initial?.action.useWorktree ?? false);
   let enabled = $state(initial?.enabled ?? true);
 
@@ -221,9 +245,11 @@
   const lastRunLabel = $derived.by(() => {
     if (!current?.lastRunAt) return "Never run";
     const day = dayLabel(current.lastRunAt, nowTick);
-    const status = lastRun?.status ?? current.lastRunStatus;
-    const duration = lastRun ? runDuration(lastRun) : "";
+    const status = current.lastRunStatus ?? lastRun?.status;
+    const duration = lastRun && lastRun.id === current.lastRunId ? runDuration(lastRun) : "";
+    if (current.lastRunQueued) return day + " · Queued";
     if (status === "running") return `${day} · still running`;
+    if (status === "skipped") return `${day} · skipped`;
     if (status === "cancelled") return `${day} · cancelled`;
     if (status === "failed") return duration ? `${day} · failed after ${duration}` : `${day} · failed`;
     return duration ? `${day} · finished in ${duration}` : day;
@@ -232,8 +258,8 @@
   const metaBits = $derived(
     [
       current?.updatedAt ? `Edited ${relativeTime(current.updatedAt, nowTick)}` : "",
-      useWorktree ? "Isolated worktree" : "Runs in place",
-      `${REASONING_EFFORT_LABELS[selection.reasoningEffort] ?? selection.reasoningEffort} reasoning`,
+      targetSessionId ? "Uses the session folder and permissions" : useWorktree ? "Isolated worktree" : "Runs in place",
+      targetSessionId ? "" : `${REASONING_EFFORT_LABELS[selection.reasoningEffort] ?? selection.reasoningEffort} reasoning`,
     ].filter(Boolean),
   );
 
@@ -246,7 +272,11 @@
       reasoningEffort: selection.reasoningEffort,
       ...(selection.fastMode || current?.action.fastMode ? { fastMode: selection.fastMode } : {}),
       cwd: cwd.trim() || "~",
-      useWorktree,
+      useWorktree: !targetSessionId && useWorktree,
+      targetSessionId: targetSessionId || null,
+      ...(targetSessionId && { delivery }),
+      gateScript: gateScript.trim() || null,
+      gateTimeoutSeconds: gateTimeoutSeconds ?? 60,
       planRefs: planRefs.length ? planRefs : undefined,
       workRefs: workRefs.length ? workRefs : undefined,
     };
@@ -337,6 +367,10 @@
       lastSavedAt = Date.now();
       savedStatusNow = lastSavedAt;
     } catch (e: any) {
+      if (patch.action && current) {
+        targetSessionId = current.action.targetSessionId ?? "";
+        delivery = current.action.delivery ?? "queue";
+      }
       toasts.error("Couldn't save automation", { description: String(e?.message ?? e) });
     } finally {
       isSaving = false;
@@ -348,6 +382,14 @@
   }
   function commitAction() {
     void persist({ action: currentAction() });
+  }
+  function commitPreRunScript() {
+    const saved = current?.action;
+    if (
+      gateScript.trim() === (saved?.gateScript ?? "") &&
+      gateTimeoutSeconds === (saved?.gateTimeoutSeconds ?? 60)
+    ) return;
+    commitAction();
   }
   function commitTrigger() {
     const t = schedule.build();
@@ -371,6 +413,7 @@
   function endEdit() {
     if (name.trim() !== (current?.name ?? "")) commitName();
     if (prompt.trim() !== (current?.action.prompt ?? "")) commitAction();
+    else commitPreRunScript();
     isEditing = false;
   }
 
@@ -422,14 +465,14 @@
     if (!run.sessionId) return;
     const automationCwd = current?.action.cwd ?? cwd;
     void session.opening.resumeSession({
-      provider: current?.action.agentProvider ?? selection.provider,
+      provider: run.targetProvider ?? current?.action.agentProvider ?? selection.provider,
       serverId: selectedServerId,
       sessionId: run.sessionId,
       slug: null,
       firstMessage: name || "Automation run",
       lastTimestamp: new Date().toISOString(),
       size: 0,
-      cwd: automationRunCwd(run, automationCwd, hosts.get(selectedServerId)?.machineInfo?.homePath),
+      cwd: run.targetCwd ?? automationRunCwd(run, automationCwd, hosts.get(selectedServerId)?.machineInfo?.homePath),
       projectPath: "",
     });
     if (inline) onClose?.();
@@ -598,8 +641,8 @@
           onBlur={commitAction}
           enterInsertsNewline
           pluginCommands={session.pluginCommands}
-          provider={selection.provider}
-          workingDirectory={cwd}
+          provider={target?.opensWith.provider ?? selection.provider}
+          workingDirectory={target?.opensWith.cwd ?? cwd}
           menuPlacement="down"
           dictation
           placeholder="What should the agent do each run? Use @ for files, / for skills, # for plans, % for docs, ! for PRs."
@@ -656,52 +699,64 @@
             value={selectedServerId}
             options={hostDisplay.rows(hostOptions, (host) => host.value)}
             placeholder={selectedHostLabel}
-            onSelect={(serverId) => {
-              selectedServerId = serverId;
-              pickerOpen = false;
-            }}
+            onSelect={changeHost}
           />
         {/if}
 
-        <button
-          bind:this={pickerTriggerEl}
-          type="button"
-          disabled={!selectedHostApi}
-          class="{ROW_BUTTON} disabled:opacity-50"
-          onclick={() => (pickerOpen = true)}
-          title={cwd}
-        >
-          <span class={LABEL}>Project</span>
-          <span class="ml-auto {VALUE}">{projectName}</span>
-        </button>
-
-        <div class={ROW}>
-          <span class={LABEL}>Model</span>
-          <SessionChip
-            bind:selection
-            agents={automationAgents(agentContext.agents)}
-            serverId={selectedServerId}
-            menuSide="bottom"
-            ariaLabel="Automation agent, model and reasoning"
-            disabled={!canEdit}
-            class="-mr-1.5 h-7 border-0 px-1.5 text-(--solus-text-secondary) pointer-coarse:h-10"
-            onSelectionChange={commitAction}
-          />
-        </div>
-
-        <div class={ROW}>
-          <span class={LABEL}>Worktree</span>
-          <Switch
-            checked={useWorktree}
-            onCheckedChange={(v) => {
-              useWorktree = v;
+        {#if supportsTargets || targetSessionId}
+          <AutomationTarget
+            {targetSessionId}
+            {delivery}
+            disabled={!canEditGate || isSaving || !supportsTargets}
+            sessions={targets}
+            onChange={(id, mode) => {
+              targetSessionId = id;
+              delivery = mode;
               commitAction();
             }}
-            size="default"
-            aria-label="Run each fire on an isolated git branch"
-            title="Run each fire on an isolated git branch"
           />
-        </div>
+        {/if}
+        {#if !targetSessionId}
+          <button
+            bind:this={pickerTriggerEl}
+            type="button"
+            disabled={!selectedHostApi}
+            class="{ROW_BUTTON} disabled:opacity-50"
+            onclick={() => (pickerOpen = true)}
+            title={cwd}
+          >
+            <span class={LABEL}>Project</span>
+            <span class="ml-auto {VALUE}">{projectName}</span>
+          </button>
+
+          <div class={ROW}>
+            <span class={LABEL}>Model</span>
+            <SessionChip
+              bind:selection
+              agents={automationAgents(agentContext.agents)}
+              serverId={selectedServerId}
+              menuSide="bottom"
+              ariaLabel="Automation agent, model and reasoning"
+              disabled={!canEdit}
+              class="-mr-1.5 h-7 border-0 px-1.5 text-(--solus-text-secondary) pointer-coarse:h-10"
+              onSelectionChange={commitAction}
+            />
+          </div>
+
+          <div class={ROW}>
+            <span class={LABEL}>Worktree</span>
+            <Switch
+              checked={useWorktree}
+              onCheckedChange={(v) => {
+                useWorktree = v;
+                commitAction();
+              }}
+              size="default"
+              aria-label="Run each fire on an isolated git branch"
+              title="Run each fire on an isolated git branch"
+            />
+          </div>
+        {/if}
       </div>
     </div>
 
@@ -728,6 +783,14 @@
     <main class="flex w-full min-w-0 max-w-[53.75rem] flex-1 flex-col @max-[65rem]:max-w-none @max-[65rem]:flex-none">
       {@render titleBlock()}
       {@render statStrip()}
+      {#if schedule.kind !== "manual" && (gateScript.trim() || (isEditing && canEditGate))}
+        <AutomationPreRunScript
+          bind:script={gateScript}
+          bind:timeoutSeconds={gateTimeoutSeconds}
+          isEditing={isEditing && canEditGate}
+          onCommit={commitPreRunScript}
+        />
+      {/if}
       {@render instructionsBlock()}
     </main>
     <aside class="w-[21.25rem] shrink-0 @max-[65rem]:w-auto">

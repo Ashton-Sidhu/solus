@@ -1,3 +1,5 @@
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { resizeImageAttachmentsPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { settingsDefinitions } from "@solus/client-core/settings-definitions";
 import { useListened } from "@solus-mobile/app/app-context";
 import { solus as app } from "../../runtime";
@@ -11,6 +13,7 @@ import {
 } from "./settings-labels";
 
 export function SolusChatSections() {
+  const resizeImages = useDevicePreference(app.devicePreferences, resizeImageAttachmentsPreference) ?? true;
   const settings = useListened(app.personal.changes, app.personal.current);
   return (
     <>
@@ -48,8 +51,20 @@ export function SolusChatSections() {
         title={settingsDefinitions["chat.section-conversation"].label}
       >
         <SettingsSwitchRow
+          label={settingsDefinitions["chat.resize-images"].label}
+          subtitle={settingsDefinitions["chat.resize-images"].description}
+          value={resizeImages}
+          onValueChange={(value) => app.devicePreferences.set(resizeImageAttachmentsPreference, value)}
+        />
+        <SettingsSwitchRow
+          label={settingsDefinitions["chat.open-at-last-message"].label}
+          subtitle={settingsDefinitions["chat.open-at-last-message"].description}
+          value={settings.openAtLastMessage}
+          onValueChange={(value) => app.personal.set({ openAtLastMessage: value })}
+        />
+        <SettingsSwitchRow
           label={settingsDefinitions["chat.turn-diff-summary"].label}
-          subtitle="Show the change summary on desktop and web."
+          subtitle={settingsDefinitions["chat.turn-diff-summary"].description}
           value={settings.showDiffSummaryAfterTurn}
           onValueChange={(value) =>
             app.personal.set({ showDiffSummaryAfterTurn: value })

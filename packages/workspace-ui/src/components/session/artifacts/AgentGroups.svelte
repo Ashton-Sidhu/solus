@@ -13,6 +13,8 @@
   import SessionContextMenu from "../SessionContextMenu.svelte";
   import SnoozeTaskMenu from "../SnoozeTaskMenu.svelte";
   import AgentRow from "./AgentRow.svelte";
+  import GroupStatusGlyph from "../GroupStatusGlyph.svelte";
+  import { agentGroupStatus } from "../../conversation/lib/agent-link";
   import { agentGroups, type AgentGroupKey } from "./lib/overview-view";
 
   interface Props {
@@ -76,6 +78,7 @@
 
 {#each groups as group (group.key)}
   {@const open = !folded.has(group.key)}
+  {@const status = open ? null : agentGroupStatus(group.rows)}
   <div class="flex flex-col gap-px pt-1 first:pt-0" data-testid="artifacts-agent-group" data-group={group.key}>
     <button
       type="button"
@@ -83,7 +86,10 @@
       class="flex h-7 w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 overflow-hidden rounded-md border-0 bg-transparent px-2 text-xs text-muted-foreground transition-colors duration-(--duration-base) ease-(--ease-premium) hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--solus-accent-border-medium) pointer-coarse:h-11"
       onclick={() => toggle(group.key)}
     >
-      <span class="truncate">{group.label} · <span class="tabular-nums">{group.rows.length}</span></span>
+      <span class="truncate">{group.label}</span>
+      {#if status}
+        <GroupStatusGlyph {status} />
+      {/if}
       <CaretIcon size={12} class="shrink-0 transition-transform duration-(--duration-base) ease-(--ease-premium) motion-reduce:transition-none {open ? '' : '-rotate-90'}" />
     </button>
     {#if open}

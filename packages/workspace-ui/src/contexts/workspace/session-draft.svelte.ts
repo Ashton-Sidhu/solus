@@ -1,6 +1,4 @@
 import type { PrReviewContext, Prompt, RunConfig, RunLocation, Session, SessionSpec, TaskTarget } from '@solus/contracts/types'
-import type { ModelOptionsByProvider } from '@solus/contracts/settings'
-import { inheritRunConfig } from './run-config'
 import { uuid } from '@solus/contracts/uuid'
 import { makePrompt } from './session.factories'
 
@@ -21,20 +19,9 @@ export class SessionDraft {
   balance = $state<'checking' | 'chosen' | 'unavailable' | null>(null)
   readonly #onMove: (draft: SessionDraft) => void
 
-  /**
-   * @param defaults where a session starts when there is nothing to carry over.
-   * @param inherit  the run config of the session this draft was opened from.
-   *   `null` is the whole meaning of "start fresh" — there is no separate flag,
-   *   because starting fresh *is* having nothing to inherit.
-   */
-  constructor(
-    defaults: RunConfig,
-    inherit?: RunConfig | null,
-    remembered: ModelOptionsByProvider = {},
-    options: SessionDraftOptions = {},
-  ) {
+  constructor(run: RunConfig, options: SessionDraftOptions = {}) {
     this.id = options.id ?? uuid()
-    this.#run = $state(inheritRunConfig(defaults, inherit, remembered))
+    this.#run = $state(run)
     this.#onMove = options.onMove ?? (() => {})
   }
 
@@ -63,6 +50,8 @@ export class SessionDraft {
       prReview: this.prReview,
     }
   }
+
+  readonly snapshot = $derived($state.snapshot(this.spec))
 
   get isEmpty(): boolean {
     return !this.prompt.text.trim() && this.prompt.attachments.length === 0

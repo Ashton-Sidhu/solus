@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { MobileSessionCache } from "../features/threads/session-cache"
 import { z } from 'zod'
 import { SendOutbox } from '@solus/client-core/send-outbox'
@@ -30,6 +31,7 @@ import { HistoryPrefetch } from '../features/threads/history-prefetch'
 import { noteSessionPress } from '../features/conversation/lib/open-timing'
 import { SessionRunHosts } from '../features/threads/session-run-hosts'
 import { CloudSessions } from '../features/threads/cloud-sessions'
+import { ConversationResources } from '../features/conversation/conversation-resources'
 import { CloudHistory } from '../features/threads/cloud-history'
 import { ThreadListState } from '../features/threads/thread-list-state'
 import { SessionList } from '../features/sessions/session-list'
@@ -66,6 +68,7 @@ import { PullRequestGuides } from '../features/prs/pull-request-guides'
 import { PullRequestReviewDrafts } from '../features/prs/pull-request-review-drafts'
 import { PullRequestChoices } from '../features/prs/pull-request-choices'
 import { PullRequestActions } from '../features/prs/pull-request-actions'
+import { PullRequestArtifacts } from '../features/prs/pull-request-artifacts'
 import { IssueDirectory } from '../features/issues/issue-directory'
 import { IssueRecords } from '../features/issues/issue-records'
 import { IssueCommentDrafts } from '../features/issues/comment-drafts'
@@ -134,7 +137,7 @@ const lastRouteSchema = z.object({
     projectPath: z.string(),
     cwd: z.string().nullable(),
     model: z.string().nullable(),
-    reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']).nullable(),
+    reasoningEffort: reasoningEffortSchema.nullable(),
     title: z.string().nullable(),
     customTitle: z.string().nullable(),
     projectRoot: z.string().nullable().optional(),
@@ -199,6 +202,7 @@ export class SolusApp {
   readonly historyPrefetch: HistoryPrefetch
   readonly runHosts: SessionRunHosts
   readonly cloudSessions: CloudSessions
+  readonly conversationResources: ConversationResources
   readonly cloudHistory: CloudHistory
   readonly threadList: ThreadListState
   readonly sessionList: SessionList
@@ -232,6 +236,7 @@ export class SolusApp {
   readonly reviewDrafts: PullRequestReviewDrafts
   readonly pullRequestChoices: PullRequestChoices
   readonly pullRequestActions: PullRequestActions
+  readonly pullRequestArtifacts: PullRequestArtifacts
   readonly issues: IssueDirectory
   readonly issueRecords: IssueRecords
   readonly issueCommentDrafts = new IssueCommentDrafts()
@@ -319,6 +324,7 @@ export class SolusApp {
       waitForWrite: platform.waitForSessionShellWrite,
       scope: () => this.sessionCache.scope(),
       connectionFor: (hostId) => this.connections.connection(hostId),
+      completedDays: () => this.personal.current().sidebarCompletedRetentionDays,
     })
     this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.connection(hostId), (hostId) => this.connections.nameOf(hostId), this.runHosts, this.cloudSessions, this.sessionCache, (hostId, path) => this.projects.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
       restoreSync: (hostId) => {
@@ -357,6 +363,7 @@ export class SolusApp {
     this.diffFilter = new DiffFilterPreference(storage)
     this.hideViewedFiles = new HideViewedFilesPreference(storage)
     this.personal = new PersonalSettingsStore(storage)
+    this.personal.changes.subscribe(() => this.shells.followCompletedDays())
     this.appearance = new AppearancePreference(this.personal, (mode) => platform.applyAppearance?.(mode))
     const followFoundHostAnswers = () => this.registry.setFoundHostAnswers(this.personal.current().foundHostAnswers)
     this.personal.changes.subscribe(followFoundHostAnswers)
@@ -462,6 +469,7 @@ export class SolusApp {
     this.pullRequestGuides = new PullRequestGuides({ ...hostReads, organizationId, cache: this.offlineCache })
     this.reviewDrafts = new PullRequestReviewDrafts(this.offlineCache, platform.uuid)
     this.pullRequestChoices = new PullRequestChoices({ ...hostReads, directory: this.pullRequests })
+    this.pullRequestArtifacts = new PullRequestArtifacts({ ...hostReads, directory: this.pullRequests })
     this.pullRequestActions = new PullRequestActions({
       connectionFor,
       may: hostReads.may,
@@ -517,6 +525,7 @@ export class SolusApp {
       sessionContext: (hostId, sessionId) => this.openConversation(hostId, sessionId)?.controller.context() ?? null,
     })
     this.jira = new JiraConnection(hostReads)
+    this.conversationResources = new ConversationResources(hostReads, (hostId, sessionId) => this.openConversation(hostId, sessionId))
     this.settingsReads = new HostSettingsReads(hostReads)
     this.atlassianCli = new AtlassianCliConnection(hostReads)
     this.history = new MobilePersonHistory({
@@ -782,6 +791,7 @@ export class SolusApp {
     const connection = this.connections.connection(hostId)
     if (!connection) return null
     const store = new ConversationStore({ hostId, ...target }, {
+      onSessionView: (sessionId, view) => this.threadList.adoptReadState(hostId, connection, sessionId, view),
       sessionCache: this.sessionCache.forHost(hostId),
       isIOS: this.platform.isIOS,
       hasReplacement: () => this.conversations.has(key),
@@ -794,7 +804,7 @@ export class SolusApp {
       outbox: this.outbox,
       accountScope: this.sessionCache.scope(),
       runSettings: () => this.settingsFor(hostId),
-      saveModelOptions: (provider, model, options) => { this.personal.saveModelOptions(provider, model, options) },
+      reviewSettings: () => this.personal.current(),
       organizationId: () => this.account.organizationId,
       uuid: this.platform.uuid,
       attachmentIo: this.platform.attachmentIo,
@@ -845,8 +855,6 @@ export class SolusApp {
       wasRecent()
       this.recent.delete(store)
       controller.retained = false
-      void this.connections.connection(controller.hostId)?.api
-        .setSessionReadState(controller.run.sessionId, Date.now()).catch(() => {})
     }
     this.readers.set(store, (this.readers.get(store) ?? 0) + 1)
     return () => {
@@ -921,7 +929,7 @@ export class SolusApp {
 
   private startSession(hostId: string, workingDirectory: string, prompt: string): string {
     const sessionId = this.newSessionId()
-    const store = this.conversation(hostId, { newSession: { sessionId, provider: 'claude-code', workingDirectory } })
+    const store = this.conversation(hostId, { newSession: { sessionId, provider: this.personal.current().activeAgent, workingDirectory } })
     if (!store) throw new Error('This host cannot be reached now.')
     rememberNewThreadTarget(hostId, { sessionId, provider: store.controller.run.provider, workingDirectory: store.controller.run.workingDirectory })
     void store.controller.send(prompt).catch(() => undefined)
@@ -961,6 +969,7 @@ export class SolusApp {
       this.pullRequestChoices.forgetScope()
       this.pullRequestDiffs.forgetScope()
       this.pullRequestGuides.forgetScope()
+      this.pullRequestArtifacts.forgetScope()
       this.files.forgetScope()
       this.issues.forgetScope()
       this.issueRecords.forgetScope()
@@ -968,6 +977,7 @@ export class SolusApp {
       this.review.forgetScope()
       this.repositoryPins.forgetScope()
       this.jira.forgetScope()
+      this.conversationResources.forgetScope()
       this.settingsReads.forgetScope()
       this.atlassianCli.forgetScope()
     }
@@ -1026,6 +1036,7 @@ export class SolusApp {
     this.pullRequests.forgetHost(hostId)
     this.pullRequestDiffs.forgetHost(hostId)
     this.pullRequestGuides.forgetHost(hostId)
+    this.pullRequestArtifacts.forgetHost(hostId)
     this.reviewDrafts.forgetHost(hostId)
     this.pullRequestChoices.forgetHost(hostId)
     this.issues.forgetHost(hostId)
@@ -1037,6 +1048,7 @@ export class SolusApp {
     this.review.forgetHost(hostId)
     this.repositoryPins.forgetHost(hostId)
     this.jira.forgetHost(hostId)
+    this.conversationResources.forgetHost(hostId)
     this.settingsReads.forgetHost(hostId)
     this.atlassianCli.forgetHost(hostId)
     this.modelProfiles.delete(hostId)

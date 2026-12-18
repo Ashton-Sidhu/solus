@@ -1,3 +1,4 @@
+import { ProjectTourAnchor, WorkspaceTour } from "../onboarding/WorkspaceTour";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
@@ -20,12 +21,10 @@ import {
   useShownPermission,
   useShownQuestion,
 } from "./session-requests";
-import { settle } from "@solus-mobile/lib/settle";
 import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
 import { useTranscriptItem } from "@solus-mobile/features/threads/use-transcript-items";
 import {
   selectCanStopTurn,
-  selectLatestSettledTurnId,
   selectProvider,
   selectWorkingDirectory,
 } from "@solus-mobile/features/conversation/meta-answers";
@@ -44,6 +43,7 @@ import {
   Platform,
   useWindowDimensions,
   View,
+  type ViewInstance,
   type ViewStyle,
 } from "react-native";
 import { useAnimatedStyle, useSharedValue, type AnimatedStyle } from "react-native-reanimated";
@@ -95,6 +95,7 @@ export interface ThreadDetailScreenProps {
   readonly workspaceMissing?: boolean;
   readonly composerCards?: React.ReactNode;
   readonly draftMode?: {
+    readonly withoutProject: boolean;
     readonly content: (
       headerInset: number,
       bottomInsetStyle: AnimatedStyle<Pick<ViewStyle, "bottom">>,
@@ -109,16 +110,20 @@ export interface ThreadDetailScreenProps {
   readonly layoutVariant?: LayoutVariant;
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
   readonly showContent?: boolean;
+  readonly sessionTour?: { withoutProject: boolean; canOpenFiles: boolean };
 }
 
 
 
 export function ThreadDetailScreen(props: ThreadDetailScreenProps) {
+  const projectAnchor = useRef<ViewInstance>(null);
   return (
-    <ThreadDetailBody
-      key={scopedThreadKey(props.hostId, props.sessionId)}
-      {...props}
-    />
+    <ProjectTourAnchor value={projectAnchor}>
+      <ThreadDetailBody
+        key={scopedThreadKey(props.hostId, props.sessionId)}
+        {...props}
+      />
+    </ProjectTourAnchor>
   );
 }
 
@@ -240,7 +245,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
   const feedTouchStartRef = useRef<{ pageX: number; pageY: number } | null>(null);
   const threadScope = useRef(new AbortController());
   const [anchorMessageId, setAnchorMessageId] = useState<string | null>(null);
-  const [isAtEnd, setIsAtEnd] = useState(true);
+  const [isAtEnd, setIsAtEnd] = useState<boolean | null>(null);
   const hasSidebarTabBar = useSidebarWorkspaceTabs() === "picker";
   const composerBottomInset = useComposerBottomInset();
   const composerKeyboardOffset = composerBottomInset;
@@ -316,7 +321,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
     const scope = threadScope.current;
     return () => {
       scope.abort();
-      scrollCoordinator.reset("opening");
+      scrollCoordinator.reset();
       finishThreadMessageJump(selectedThreadKey);
     };
   }, [selectedThreadKey]);
@@ -331,14 +336,9 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
       setUserInputToggle({ requestId: activeUserInputRequestId, collapsed: true });
     }
   };
+  const screenAnchor = useRef<ViewInstance>(null);
+  const promptAnchor = useRef<ViewInstance>(null);
   const showContent = props.showContent ?? true;
-  const latestSettledTurnId = useConversationMeta(props.store, selectLatestSettledTurnId);
-  const hostPhase = useHostConnectionView(hostId).phase;
-  const marksRead = showContent && !props.draftMode && hostPhase === "connected";
-  useEffect(() => {
-    if (!marksRead) return;
-    void settle(() => solus.threadList.markRead(hostId, sessionId, true));
-  }, [marksRead, latestSettledTurnId, hostId, sessionId]);
   const layoutVariant = props.layoutVariant ?? "compact";
   const isSplitLayout = layoutVariant !== "compact";
   const contentMaxWidth =
@@ -370,7 +370,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
     redirectsApproval, onSendMessageStable, draftControls, onEditQueuedPromptStable, feedScope,
     collapseComposer, onUseArtifactTemplateStable, onJumpedToMessageStable,
   } = useSessionSendActions(props, {
-    shownQuestion, shownPermission, store, gt, composer, listRef, anchorMessageId,
+    shownQuestion, shownPermission, store, gt, composer, anchorMessageId,
     setAnchorMessageId, connection, composerEditorRef, defaultComposerEditorRef,
     contentPresentationKind, scrollCoordinator, setUsageLimitsPanel, reduceMotion, threadScope,
     draftViewportHeight, pendingMessageEditBlocked, hostId, toolCallVisibility,
@@ -387,13 +387,32 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
     scrollCoordinator.scrollToEnd(!reduceMotion);
   };
 
-  const showScrollToEndButton = !props.draftMode && contentPresentationKind === "ready" && !isAtEnd;
+  const showScrollToEndButton = !props.draftMode && contentPresentationKind === "ready" && isAtEnd === false;
   const { themeAppearance } = useAppearancePreferences();
   const isDarkMode = themeAppearance === "dark";
 
 
+  function sessionTour() {
+    if (!showContent || !canOperate || connection.phase !== "connected" || props.shareFlowKey) return null;
+    if (shownPermission || hasRequestPanels || composerSlotHidden) return null;
+    if (isDraftMode) {
+      if (!composerMeasured) return null;
+      return (
+        <WorkspaceTour
+          section="draft"
+          withoutProject={props.draftMode?.withoutProject}
+          anchor={promptAnchor}
+          onFinish={() => composerEditorRef.current?.focus()}
+        />
+      );
+    }
+    if (!props.sessionTour || contentPresentationKind !== "ready" || canStop) return null;
+    return <WorkspaceTour section="session" anchor={screenAnchor} {...props.sessionTour} />;
+  }
+
   return (
-    <View className="flex-1" onLayout={handleScreenLayout}>
+    <View ref={screenAnchor} className="flex-1" onLayout={handleScreenLayout}>
+      {sessionTour()}
       {!usesNativeWorkspaceColumns ? <NativeLayoutObserver onChange={setScreenMetrics} /> : null}
       {requestedJumpId !== null && jumpMessageId !== null ? (
         <ThreadJumpHistoryLoader
@@ -469,6 +488,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
 
       {showContent ? (
         <SessionComposerOverlay
+          promptAnchor={promptAnchor}
           store={store}
           draftMode={props.draftMode}
           composerCards={props.composerCards}
@@ -504,6 +524,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
           shownPermission={shownPermission}
           shownQuestion={shownQuestion}
           isDarkMode={isDarkMode}
+          canReadResult={isAtEnd === true && !sidebarSearchActive && !usageLimitsOpen && !props.operationLocked && !jumpMessageId}
           showScrollToEndButton={showScrollToEndButton}
           handleScrollToEnd={handleScrollToEnd}
           browserTabs={browserTabs}

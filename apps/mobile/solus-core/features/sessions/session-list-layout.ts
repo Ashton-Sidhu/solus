@@ -1,6 +1,8 @@
+import { urgentGroupStatus, type SessionGroupStatus } from '@solus/client-core/session-groups'
 import { sameItems } from '@solus/client-core/keep-equal'
 import type { Listeners } from '../../lib/listeners'
 import { isSnoozedAt } from './session-list-rules'
+import type { SessionGroups } from './session-groups'
 import type { SessionPlacement } from './session-row'
 import type { WorkingReturns } from './working-returns'
 
@@ -20,6 +22,7 @@ export interface SessionListLayoutOptions {
   readonly hostId: string | null
   readonly folders: readonly SessionFolderRef[] | null
   readonly searchQuery: string
+  readonly linkedKeys?: ReadonlySet<string>
   readonly matchedKeys: ReadonlySet<string> | null
   readonly settledLimit: number
   readonly pendingOrder: SessionPendingOrder | null
@@ -28,6 +31,8 @@ export interface SessionListLayoutOptions {
   readonly isSnoozedShelfExpanded: boolean
   readonly isSettledShelfExpanded: boolean
   readonly selectedKey: string | null
+  readonly selectedChildKey?: string | null
+  readonly selectedPendingKey: string | null
   readonly queuedKeys: ReadonlySet<string>
   readonly pendingKeys: readonly string[]
 }
@@ -46,6 +51,9 @@ export interface SessionListSessionItem {
   readonly isPinned: boolean
   readonly isLast: boolean
   readonly isQueued: boolean
+  readonly childQuery?: string
+  readonly selectedChildKey?: string | null
+  readonly isSelected: boolean
   readonly hasTrailingDivider: boolean
 }
 
@@ -54,6 +62,7 @@ export interface SessionListPendingItem {
   readonly key: string
   readonly pendingKey: string
   readonly hasLeadingDivider: boolean
+  readonly isSelected: boolean
   readonly hasTrailingDivider: boolean
 }
 
@@ -61,6 +70,8 @@ export interface SessionListShelfItem {
   readonly kind: 'working-shelf' | 'snoozed-shelf' | 'settled-shelf'
   readonly key: string
   readonly count: number
+  readonly prCount: number
+  readonly hiddenStatus: SessionGroupStatus | null
   readonly isExpanded: boolean
 }
 
@@ -76,8 +87,8 @@ export interface SessionListLayoutAnswer {
 }
 
 const OPTION_FIELDS = [
-  'hostId', 'folders', 'searchQuery', 'matchedKeys', 'settledLimit', 'pendingOrder', 'isWorkingShelfEnabled',
-  'isWorkingShelfExpanded', 'isSnoozedShelfExpanded', 'isSettledShelfExpanded', 'selectedKey', 'queuedKeys', 'pendingKeys',
+  'hostId', 'folders', 'searchQuery', 'matchedKeys', 'linkedKeys', 'settledLimit', 'pendingOrder', 'isWorkingShelfEnabled',
+  'isWorkingShelfExpanded', 'isSnoozedShelfExpanded', 'isSettledShelfExpanded', 'selectedKey', 'selectedChildKey', 'selectedPendingKey', 'queuedKeys', 'pendingKeys',
 ] as const satisfies readonly (keyof SessionListLayoutOptions)[]
 
 const MAX_TIMER_MS = 0x7fffffff
@@ -147,13 +158,13 @@ export function orderedSessionSection(
 
 function sameItem(left: SessionListItem, right: SessionListItem): boolean {
   if (left.kind === 'session') {
-    return right.kind === 'session' && left.variant === right.variant && left.isSnoozed === right.isSnoozed && left.isPinned === right.isPinned &&
+    return right.kind === 'session' && left.childQuery === right.childQuery && left.selectedChildKey === right.selectedChildKey && left.isSelected === right.isSelected && left.variant === right.variant && left.isSnoozed === right.isSnoozed && left.isPinned === right.isPinned &&
       left.isLast === right.isLast && left.isQueued === right.isQueued && left.hasTrailingDivider === right.hasTrailingDivider
   }
   if (left.kind === 'pending') {
-    return right.kind === 'pending' && left.hasLeadingDivider === right.hasLeadingDivider && left.hasTrailingDivider === right.hasTrailingDivider
+    return right.kind === 'pending' && left.isSelected === right.isSelected && left.hasLeadingDivider === right.hasLeadingDivider && left.hasTrailingDivider === right.hasTrailingDivider
   }
-  return right.kind === left.kind && left.count === right.count && left.isExpanded === right.isExpanded
+  return right.kind === left.kind && left.count === right.count && left.prCount === right.prCount && left.hiddenStatus === right.hiddenStatus && left.isExpanded === right.isExpanded
 }
 
 export class SessionListLayout {
@@ -168,7 +179,9 @@ export class SessionListLayout {
 
   constructor(
     private readonly list: {
+      readonly sessionGroups?: Pick<SessionGroups, 'children'>
       readonly placements: () => readonly SessionPlacement[]
+      readonly foundPlacements: () => readonly SessionPlacement[]
       readonly placementChanges: Pick<Listeners, 'subscribe'>
       readonly workingReturns: Pick<WorkingReturns, 'observe' | 'changes'>
     },
@@ -219,18 +232,30 @@ export class SessionListLayout {
     return ordered
   }
 
+  private search(listed: SessionPlacement[], query: string) {
+    if (!query) return null
+    const ranked = this.deps.rankSearch(listed, query)
+    const groups = this.list.sessionGroups
+    if (!groups || !ranked) return ranked
+    const parents = new Set(ranked)
+    const matches = listed.filter(row => !parents.has(row) && groups.children(row.key).some(child => child.title.toLocaleLowerCase().includes(query)))
+    return matches.length ? [...ranked, ...matches] : ranked
+  }
+
   private compute(options: SessionListLayoutOptions): SessionListLayoutAnswer {
     const { deps } = this
     const placements = this.list.placements()
     const now = Date.now()
     const observation = this.list.workingReturns.observe(options.isWorkingShelfEnabled ? placements : null, now)
     const folderKeys = options.folders && new Set(options.folders.map(folder => `${folder.hostId}\u0000${folder.folderPath}`))
-    const listed = placements.filter(placement =>
+    const found = options.searchQuery === '' ? [] : this.list.foundPlacements()
+    const listed = (found.length ? [...placements, ...found] : placements).filter(placement =>
       placement.archivedAt === null &&
       placement.isListed &&
       (options.hostId === null || placement.hostId === options.hostId) &&
       (folderKeys === null || folderKeys.has(`${placement.hostId}\u0000${placement.folderPath}`)))
-    const ranked = options.searchQuery === '' ? null : deps.rankSearch(listed, options.searchQuery)
+    const query = options.searchQuery.toLocaleLowerCase()
+    const ranked = this.search(listed, query)
     const matching = ranked && new Set(ranked)
     const isSettled = (placement: SessionPlacement) =>
       deps.isKnownHost(placement.hostId) && placement.settledAt !== null && !options.queuedKeys.has(placement.key)
@@ -261,6 +286,7 @@ export class SessionListLayout {
       kind: 'pending',
       key: `pending:${pendingKey}`,
       pendingKey,
+      isSelected: pendingKey === options.selectedPendingKey,
       hasLeadingDivider: index === 0,
       hasTrailingDivider: false,
     }))
@@ -272,6 +298,9 @@ export class SessionListLayout {
           kind: 'session',
           key: placement.key,
           variant: variantOf(placement),
+          isSelected: isSelected(placement),
+          selectedChildKey: isSelected(placement) ? options.selectedChildKey : null,
+          childQuery: this.list.sessionGroups?.children(placement.key).length ? query : undefined,
           isSnoozed: isSnoozedOf(placement),
           isPinned: isPinnedOf(placement),
           isLast: false,
@@ -280,8 +309,19 @@ export class SessionListLayout {
         })
       }
     }
-    const shelf = (kind: SessionListShelfItem['kind'], count: number, isExpanded: boolean) => {
-      if (count > 0) items.push({ kind, key: kind, count, isExpanded })
+    const shelf = (kind: SessionListShelfItem['kind'], members: readonly SessionPlacement[], isExpanded: boolean) => {
+      if (!members.length) return
+      const linked = new Set<string>()
+      let hiddenStatus: SessionGroupStatus | null = null
+      for (const member of members) {
+        if (member.hasPullRequest) linked.add(member.sessionId)
+        if (isExpanded || kind === 'working-shelf' || isSelected(member)) continue
+        hiddenStatus = urgentGroupStatus(hiddenStatus, member.groupStatus)
+        for (const child of this.list.sessionGroups?.children(member.key) ?? []) {
+          hiddenStatus = urgentGroupStatus(hiddenStatus, child.placement.groupStatus)
+        }
+      }
+      items.push({ kind, key: kind, count: members.length, prCount: linked.size, hiddenStatus, isExpanded })
     }
     const isSelected = (placement: SessionPlacement) => placement.key === options.selectedKey
     let counts = { hiddenSettledCount: 0, workingCount: 0, snoozedCount: 0, settledCount: 0 }
@@ -294,7 +334,9 @@ export class SessionListLayout {
         const placement = contentOnlyKeys.has(key) ? byKey.get(key) : undefined
         return placement ? [placement] : []
       })
-      add([...ranked, ...contentOnly], placement => slim.has(placement) ? 'slim' : 'card', placement => snoozedMembers.has(placement), placement => pinnedMembers.has(placement))
+      const hits = [...ranked, ...contentOnly]
+      if (options.linkedKeys?.size) hits.sort((a, b) => Number(options.linkedKeys!.has(b.key)) - Number(options.linkedKeys!.has(a.key)))
+      add(hits, placement => slim.has(placement) ? 'slim' : 'card', placement => snoozedMembers.has(placement), placement => pinnedMembers.has(placement))
     } else {
       const orderedActive = options.isWorkingShelfEnabled
         ? sortNewest(active, placement => Math.max(placement.createdAt, placement.completedAt ?? 0, observation.returnedAt(placement.key) ?? 0))
@@ -307,11 +349,11 @@ export class SessionListLayout {
       const pagedSettled = selectedSettled === undefined ? limitedSettled : [...limitedSettled, selectedSettled]
       add(withPendingOrder(this.sort('pinned', pinned, sortPinned), 'pinned', options.pendingOrder), placement => isSettled(placement) ? 'slim' : 'card', () => false, () => true)
       add(orderedActive, () => 'card', () => false, () => false)
-      shelf('working-shelf', orderedWorking.length, options.isWorkingShelfExpanded)
+      shelf('working-shelf', orderedWorking, options.isWorkingShelfExpanded)
       add(options.isWorkingShelfExpanded ? orderedWorking : orderedWorking.filter(isSelected), () => 'card', () => false, () => false)
-      shelf('snoozed-shelf', orderedSnoozed.length, options.isSnoozedShelfExpanded)
+      shelf('snoozed-shelf', orderedSnoozed, options.isSnoozedShelfExpanded)
       add(options.isSnoozedShelfExpanded ? orderedSnoozed : orderedSnoozed.filter(isSelected), () => 'slim', () => true, () => false)
-      shelf('settled-shelf', orderedSettled.length, options.isSettledShelfExpanded)
+      shelf('settled-shelf', orderedSettled, options.isSettledShelfExpanded)
       add(options.isSettledShelfExpanded ? pagedSettled : pagedSettled.filter(isSelected), () => 'slim', () => false, () => false)
       counts = {
         hiddenSettledCount: Math.max(0, orderedSettled.length - pagedSettled.length),

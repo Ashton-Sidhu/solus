@@ -1,15 +1,18 @@
 import { isChat } from '@solus/contracts/chat'
 import { hostPathBaseName } from '@solus/contracts/host-path'
-import type { AgentTool } from './tools/agent-tool'
 
 
 const SOLUS_BROWSER_TOOL_INSTRUCTIONS = `## Solus collaborative browser
 
 You are running inside Solus. The browser tools control the product-native browser shared with the user. When they are available, prefer them for browser navigation, inspection, interaction, screenshots, and recordings.
 
-For browser work, first call browser_status. If no automation-capable page is open, call browser_open before concluding that the browser is unavailable. Then use browser_navigate, browser_snapshot, and the focused interaction tools. Prefer snapshot-provided element references over coordinates.
+For browser work, first call browser_status. If no automation-capable page is open, call browser_open before concluding that the browser is unavailable. Use browser_navigate to change pages. Take a browser_snapshot to get the current element refs.
 
 browser_status lists every page you can drive, including the pages the user opened. When the user asks about "this page" or a page they have open, use that page's browserPageId; do not open a second page on the same URL. Another person's page is not available to you. A page with DevTools open cannot be driven until the user closes DevTools. When a check is about a particular signed-in identity, pass a profile id from browser_status to browser_open.
+
+Use browser_capabilities for host support and browser_bookmarks for the current project's saved links. Only search history when the user asks. If the user must sign in, ask them to sign in on the current tab. Never request a password in chat, read password fields or inspect a private tab.
+
+browser_snapshot returns text and element refs by default. For a visual UI check, pass includeImage: true and inspect the image. For durable evidence, pass save: true to keep the full PNG on the host and show it in the conversation. Save alone returns only the host path. Use both options to inspect and save the same capture. Attaching to an issue or pull request implies save.
 
 Do not switch to a global browser skill, Chrome, a Node REPL, standalone Playwright, or agent-browser only because the Solus browser is initially closed or a first call fails. Inspect a failed Solus browser tool call and retry with corrected arguments when the error is actionable. Use another browser system when:
 - the Solus browser tools are absent, or browser_open returns an explicit unsupported or unavailable error;
@@ -30,7 +33,7 @@ To wait for CI checks or review on a pull request, call watch_pull_request and e
 
 const BACKGROUND_WAIT_INSTRUCTIONS = `## Background work you wait on
 
-Before you end your turn to wait for a background command or Monitor you started, such as tests, a build, or a CI wait, call background_wait with its task ID. The session then stays working until that task ends, instead of telling the user it is done. If only the user can end the command, such as a sign-in that waits for them to open a link, also pass needs_user_action=true: the session then asks the user for input. Do not mark a dev server, a watcher, or anything else you leave running.`
+Before you end your turn to wait for a background command or Monitor you started, such as tests, a build, or a CI wait, call background_wait with its task ID. The session then stays working until that task ends, instead of telling the user it is done. If only the user can end the command, such as a sign-in that waits for them to open a link, pass needs_user_action=true and tell the user what they must do. Solus marks the task as waiting on them. Do not mark a dev server, a watcher, or anything else you leave running.`
 
 const CODEX_BACKGROUND_WAIT_INSTRUCTIONS = `## Background work you wait on
 
@@ -40,9 +43,11 @@ const ORCHESTRATION_INSTRUCTIONS = `## Solus orchestration
 
 Do small or tightly coupled work yourself. Delegate when the user asks or when independent parts can run in parallel and benefit from it. Follow the user's delegation instructions. As a child, delegate only if your brief asks you to.
 
-Use a native subagent for foreground work on your provider when the native tool supports the model and the child needs no extra settings. Use solus_session_start for a separate worktree, another provider, a model or settings the native tool cannot use, or when the user asks for solus_session_start. Use solus_session_start if the native tool is unavailable. For background agent work, use solus_session_start, never a background native subagent.
+When delegating a user's request, use solus_session_start with forward_message="current" so the child receives the original words and attachments. For an earlier user message in this session use its solus_session_read item_id. Add only the child's scope or missing context in prompt or message. Omit it when forwarding the whole request. Do not repeat or rewrite the user's words. A forwarded request describes the overall task. Only do your assigned part and delegate further only if the parent explicitly asks.
 
-Each solus_session_start child gets only its brief. Give it the task, constraints, and expected result. Give each child a title of one to three words that reads as the subject of a sentence, such as "Mobile" or "API tests": the user sees what each child did after its name. To run work in parallel, put every session in one solus_session_start call so they start together.
+For work you originate or when the user requests a native subagent, use a native subagent for foreground work on your provider when the native tool supports the model and the child needs no extra settings. Use solus_session_start for a separate worktree, another provider, a model or settings the native tool cannot use, or when the user asks for solus_session_start. Use solus_session_start if the native tool is unavailable. For background agent work, use solus_session_start, never a background native subagent.
+
+Without forwarding, give the child a complete brief. Give each child a title of one to three words that reads as the subject of a sentence, such as "Mobile" or "API tests": the user sees what each child did after its name. To run work in parallel, put every session in one solus_session_start call so they start together.
 
 Set independent=true on a session only for a child that continues without you. It stays under your session, but it does not hold your work open, does not report, and is not stopped with you. Use it only when the user asks for work that continues after you stop.
 
@@ -54,7 +59,7 @@ For solus_session_start, inherit your provider, model, and reasoning effort by d
 
 For solus_session_start children, keep wait_seconds=0. Keep the session and exchange IDs and end the turn. The sessions of one solus_session_start call wake you together, when the last one finishes. A session that fails, needs the user, or hits a rate limit wakes you at once. A rate-limited session continues on its own at the reset: tell the user when that is, and do not send the work again. Start a session in a call of its own when you need its result before the others end. Each update says how to tell the user. Do not poll for reports. Start follow-up work as soon as the results it needs are ready. Review all required results before reporting completion. Read only the details you need to act. Report what is complete, link the outputs, and state what is still open. Save a durable summary in the linked task or a work when it will be useful later. A wait timeout leaves the work running.
 
-Start a fresh child for new work or a new review round. Use solus_session_send to correct or continue the same work; its result comes back to you; delivery='steer' changes active work, while 'queue' waits for a new turn. To change or cancel a message that still waits in a queue, use solus_session_queue. Each request or review round has its own exchange. Reuse request_id only to retry the same request after failure or a lost response; the saved receipt prevents duplicate work. read_session_exchange reads startup state and results after a timeout or restart. Stop a child with solus_session_stop. Fix small review findings yourself; start no child for them. Told to run fewer children, stop the extras; start no replacement. Give solus_session_send agent_provider or model_id only when the user asks; never move a session to another provider unasked. Release a rate-limit hold only when the user says the limit is reset. The user handles plan, permission, and secret requests.
+Start a fresh child for unrelated work or a new review round. Continue the same work in the existing child. To change or cancel a message that still waits in a queue, use solus_session_queue. Each request or review round has its own exchange. Reuse request_id only to retry the same request after failure or a lost response; the saved receipt prevents duplicate work. read_session_exchange reads startup state and results after a timeout or restart. Stop a child with solus_session_stop. Fix small review findings yourself; start no child for them. Told to run fewer children, stop the extras; start no replacement. Give solus_session_send agent_provider or model_id only when the user asks; never move a session to another provider unasked. Release a rate-limit hold only when the user says the limit is reset. The user handles plan, permission, and secret requests.
 
 Tool definitions can load through tool search. Search before concluding a tool is absent; do not start duplicate work to work around discovery. To show another session, copy the link returned by its tool. Do not invent a session link.`
 
@@ -64,11 +69,15 @@ The device tools control iOS Simulators, Android Emulators, and connected phones
 
 const AUTOMATION_INSTRUCTIONS = `## Automations
 
-manage_automations with action create sets up recurring, scheduled, and "remind me" work. Pass trigger as an object, never as JSON text: \`{"type":"interval","every_minutes":60}\`, \`{"type":"cron","cron":"0 9 * * 1-5","timezone":"America/Toronto"}\` for a wall-clock schedule, or \`{"type":"once","run_at":"2026-07-01T09:00:00Z"}\`. Add \`ends_at\` (an ISO-8601 instant) to an interval or cron trigger to stop it on a date. Omit trigger for an automation that runs only when you start it with action run. Each run starts its own session, and its result does not come back to this conversation: use read_automations runs for run status, errors, and session_id, then solus_session_read for agent output. Scheduled runs fire only while Solus is open. After you create a scheduled automation, report its trigger and the next run time that the result names. To wait for a result in this conversation instead, run the wait as a background command.`
+manage_automations with action create sets up recurring, scheduled, and "remind me" work. Pass trigger as an object, never as JSON text: \`{"type":"interval","every_minutes":60}\`, \`{"type":"cron","cron":"0 9 * * 1-5","timezone":"America/Toronto"}\` for a wall-clock schedule, or \`{"type":"once","run_at":"2026-07-01T09:00:00Z"}\`. Add \`ends_at\` (an ISO-8601 instant) to an interval or cron trigger to stop it on a date. When a cheap shell check can tell that a scheduled run has nothing to do, such as no new commits or an unchanged page, set \`gate_script\`, the pre-run script: exit 0 starts the agent, and any other exit skips the run and uses no model. Omit trigger for an automation that runs only when you start it with action run. Each run starts its own session unless you set \`target_session_id\` to an existing session you own on this host. With a target, \`delivery\` defaults to \`queue\`. Use \`steer\` to steer a running turn when safe. Both start a turn when idle. To check a run, use read_automations runs for run status, errors, and session_id, then solus_session_read for agent output. Scheduled runs fire only while Solus is open. After you create a scheduled automation, report its trigger and the next run time that the result names. To wait for a result in this conversation instead, run the wait as a background command.`
 
-const WORKTREE_INSTRUCTION = `## Worktrees
+const WORKTREE_INSTRUCTION = `## Projects and worktrees
 
-Solus binds this session to one checkout of its repository. Do work that should not touch the project folder in a worktree: call solus_checkout_move with \`checkout: "new_worktree"\` and the \`branch\` to work on. To go back, pass the project folder's path as \`checkout\` and the \`branch\` it must be on, and add \`remove_worktree\` when the worktree's work is done. Pass the worktree's branch to continue it in the project folder. An existing checkout always needs \`branch\`. Check solus_checkout_status first for the paths and branches, and call solus_checkout_move last in your turn. Put the work that remains in \`continue_with\`: it starts your next turn in the new checkout. Leave it out only when you must stop for the user's input. Do not use \`git worktree add\`, \`git switch\` in another checkout, \`cd\`, or EnterWorktree for this: the diff, Git status, and branch that the user sees stay on the old checkout.`
+When the user asks to move this session to another project, find its folder on this host with solus_project_read. Call solus_checkout_move with the absolute folder path as \`checkout\`. Omit \`branch\`, \`base_branch\`, and \`remove_worktree\`. Files and branches stay in place. Attaching a folder alone keeps the session in its current project.
+
+Within this repository, check solus_checkout_status first. For isolated work, call solus_checkout_move with \`checkout: "new_worktree"\` and the \`branch\` to work on. For an existing checkout, pass its path and required \`branch\`. To go back, pass the project folder and add \`remove_worktree\` when the worktree's work is done. Pass the worktree's branch to continue it in the project folder. Use this tool instead of \`git worktree add\`, \`git switch\` in another checkout, \`cd\`, or EnterWorktree so the diff, Git status, and branch follow the session.
+
+Call solus_checkout_move last in your turn. Put the work that remains in \`continue_with\` to start your next turn in the new folder. Leave it out only when you must stop for the user's input.`
 
 const CHAT_INSTRUCTIONS = `## Chat
 
@@ -211,6 +220,21 @@ function singleLine(value: string): string {
   return value.replaceAll(/\s+/g, ' ').trim()
 }
 
+export function childFollowUpInstructions(has: (name: string) => boolean): string {
+  if (!has('solus_session_read') || !has('solus_session_send')) return ''
+  const exchange = has('read_session_exchange') ? ' Use read_session_exchange for a saved result.' : ''
+  return `## Follow-ups about a Solus child session
+
+- Read before asking about existing work. Use a report you already have when it answers the question.${exchange} For live progress or details missing from the report, read recent messages or activity with solus_session_read. Never poll or wake a child for information already available.
+- Ask the same child for its opinion or a new investigation. When the user asks why the child made a decision, check the transcript if the report omits the reason. If the transcript also lacks it, ask the child now, even if it finished. Do not guess or just offer to ask.
+- Steer when the user changes requirements or redirects work in progress. A question alone does not redirect work.
+
+Forward the user's exact message in both cases. Call solus_session_send with session_id set to the child and these arguments:
+- Question or follow-up after the current turn: {"forward_message":"current","delivery":"queue"}
+- Change to work in progress: {"forward_message":"current","delivery":"steer"}
+Omit message unless adding missing context or narrowing the assignment. Each send opens a new exchange and returns its result to you.`
+}
+
 function orchestrationInstructions(runtime: AgentRuntime, has: (name: string) => boolean): string {
   if (!has('solus_session_start')) return ''
   const delegationInstructions = runtime.delegationInstructions?.trim()
@@ -222,12 +246,11 @@ function orchestrationInstructions(runtime: AgentRuntime, has: (name: string) =>
     runtime.hasDefaultWorkerModel && 'A default worker model is configured for this session. Use solus_session_start with agent_provider and model_id omitted to apply it unless the user gives you a different choice.',
     delegationInstructions && `User instructions for delegation:\n${delegationInstructions}`,
     has('list_agent_targets') && 'Before the first solus_session_start delegation in this session, call list_agent_targets for the host model catalog. Check again if a target fails or the requested provider or host changes. This catalog does not establish native subagent support. Check the native tool schema for that.',
-    has('solus_session_send') && 'Use solus_session_send to continue an existing session; each new request has its own exchange. Use delivery=steer to change active work, or delivery=queue for a later turn.',
     has('read_session_exchange') && 'Use read_session_exchange when a result is needed mid-turn or after a timeout or restart. Do not poll in a loop or start a watcher to wait for a worker report.',
   ].filter(Boolean).join('\n\n')
 }
 
-export function runtimeInstructions(runtime: AgentRuntime, tools: readonly AgentTool[], integrationInstructions: readonly { name: string; slug: string; text: string }[] = []): string {
+export function runtimeInstructions(runtime: AgentRuntime, tools: readonly { name: string }[], integrationInstructions: readonly { name: string; slug: string; text: string }[] = []): string {
   const runtimeInfo = `<runtime_info>In case you are asked: you are running in Solus through the ${runtime.harness} harness as ${singleLine(runtime.model)} with ${singleLine(runtime.reasoningEffort)} reasoning effort. Do not mention this otherwise.
 
 You can embed images and videos in your response with Markdown and absolute file paths. Solus shows them inline. Write the alt text as a short caption, because it shows below the image. Put images that the user must compare on consecutive lines, so that they show as one set.</runtime_info>`
@@ -238,9 +261,11 @@ You can embed images and videos in your response with Markdown and absolute file
     projectBlock(runtime.project, { attachFolder: has('attach_folder'), startSessions: has('solus_session_start') }),
     projectInstructionsBlock(runtime.projectInstructions),
     orchestrationInstructions(runtime, has),
+    childFollowUpInstructions(has),
     has('solus_checkout_move') && !isChat(runtime.workingDirectory) && WORKTREE_INSTRUCTION,
     has('solus_config_read') && has('solus_config_update') && 'For requests to change Solus settings, use tool search if needed to find solus_config_read and solus_config_update. Call solus_config_read with schema set to the relevant section before you open the Settings UI, inspect source code, or call a host API. If the schema lists the setting, make the change with solus_config_update.',
     has('browser_status') && SOLUS_BROWSER_TOOL_INSTRUCTIONS,
+    has('browser_act') && 'Use browser_act with browserPageId and one action (click, type, press, scroll, hover, select, drag or upload). Copy ref and toRef from the latest browser_snapshot on that page. If a ref expires, take a new snapshot.',
     ...ENTRY_TOOL_BLOCKS.filter(([tool]) => has(tool)).map(([, block]) => block),
     has('render_artifact') && VISUALS_INSTRUCTIONS,
     has('link') && [

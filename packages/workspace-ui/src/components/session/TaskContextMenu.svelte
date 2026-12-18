@@ -163,6 +163,8 @@
 </script>
 
 {#snippet prActions(choice: PrChoice)}
+  {@const pullRequest = choice.pullRequest}
+  {@const headRef = pullRequest && "headRef" in pullRequest ? pullRequest.headRef : null}
   <ContextMenu.Item onSelect={() => select(() => onOpenPr?.(choice))}>
     <GitPullRequestIcon />
     Open pull request
@@ -177,7 +179,7 @@
       Open in web
     </ContextMenu.Item>
   {/if}
-  {#if choice.url || choice.pullRequest?.headRef}
+  {#if choice.url || headRef}
     <ContextMenu.Separator />
     {#if choice.url}
       {@const url = choice.url}
@@ -186,8 +188,7 @@
         Copy pull request link
       </ContextMenu.Item>
     {/if}
-    {#if choice.pullRequest?.headRef}
-      {@const headRef = choice.pullRequest.headRef}
+    {#if headRef}
       <ContextMenu.Item onSelect={() => void copyPrValue(headRef, "Branch name")}>
         <CopyIcon />
         Copy branch name

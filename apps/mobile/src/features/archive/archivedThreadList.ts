@@ -39,6 +39,7 @@ export function buildArchivedSessionGroups(input: {
   readonly hosts: ReadonlyArray<ArchivedHostRecords>;
   readonly hostLabels: ReadonlyMap<string, string>;
   readonly folderTitles: ReadonlyMap<string, string>;
+  readonly projectNames: ReadonlyMap<string, string>;
   readonly hostId: string | null;
   readonly searchQuery: string;
   readonly sortOrder: ArchivedSessionSortOrder;
@@ -71,19 +72,24 @@ export function buildArchivedSessionGroups(input: {
         includesQuery(hostLabel, query);
       const matching = isGroupMatch
         ? folderRecords
-        : rankSearchItems(folderRecords, (record, options) =>
-            scoreThreadSearch(
+        : rankSearchItems(folderRecords, (record, options) => {
+            const projectTitle = record.projectId ? input.projectNames.get(record.projectId) : null;
+            if (includesQuery(projectTitle ?? null, query) || includesQuery(record.projectPath, query)) {
+              return { score: 1, quality: 1, strong: true };
+            }
+            return scoreThreadSearch(
               foldedQuery,
               {
                 id: record.sessionId,
                 title: archivedSessionTitle(record),
+                projectTitle,
                 branch: record.branch,
                 activityAt: record.lastActivityAt,
               },
               0,
               { ...options, picks: false },
-            ),
-          ).map(({ item }) => item);
+            );
+          }).map(({ item }) => item);
       if (matching.length === 0) continue;
 
       groups.push({

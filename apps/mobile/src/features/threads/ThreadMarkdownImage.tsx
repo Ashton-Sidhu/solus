@@ -142,7 +142,9 @@ export function ThreadMarkdownImageView(props: {
       props.knownSize ??
       (props.replySrc === undefined ? undefined : replyImageSize(replySizes, props.replySrc)),
   );
-  const sourceSize = props.keepInitialFrame ? initialSize ?? null : decodedSize ?? props.knownSize ?? null;
+  const sourceSize = props.keepInitialFrame
+    ? initialSize ?? props.knownSize ?? null
+    : decodedSize ?? props.knownSize ?? null;
   const displaySize: MarkdownImageDisplaySize | null =
     sourceSize === null || availableWidth <= 0
       ? null
@@ -216,13 +218,14 @@ export function ThreadMarkdownImageView(props: {
                 <ThreadMarkdownImageRequest
                   uri={props.uri}
                   cacheKey={props.cacheKey}
-                  onLoad={(size) =>
+                  onLoad={(size) => {
+                    if (props.keepInitialFrame) return;
                     setDecoded((current) =>
                       current?.sourceKey === props.sourceKey
                         ? current
                         : { sourceKey: props.sourceKey, size },
-                    )
-                  }
+                    );
+                  }}
                   onError={() => setFailure({ uri: props.uri, failed: true })}
                 />
               )}

@@ -1,3 +1,4 @@
+import type { SitePermissions, SiteChange, SiteDecision } from '@solus/contracts/browser-types'
 import type { Session, WebContents } from 'electron'
 import { BROWSER_PARTITION_PREFIX, BROWSER_UNSAVED_PARTITION_PREFIX } from '@solus/contracts/browser-types'
 
@@ -30,6 +31,7 @@ type CheckHandler = Parameters<Session['setPermissionCheckHandler']>[0] & {}
 export interface BrowserPermissionHandlers {
   request: RequestHandler
   check: CheckHandler
+  site(origin: string, change?: SiteChange): SitePermissions
   revokeMedia(): void
 }
 
@@ -42,7 +44,8 @@ export function isBrowserPartition(partition: string | undefined): partition is 
 
 export function browserPermissionHandlers(ask: AskBrowserPermission, systemMedia?: BrowserSystemMediaAccess): BrowserPermissionHandlers {
   const clipboardReadAnswers = new Map<string, boolean>()
-  const mediaAnswers = { camera: new Map<string, boolean>(), microphone: new Map<string, boolean>() }
+  const permissions = { clipboard: clipboardReadAnswers, camera: new Map<string,boolean>(), microphone: new Map<string,boolean>() }
+  const mediaAnswers = permissions
   let pendingMedia: AbortController | undefined
   let isPromptOpen = false
 
@@ -152,7 +155,22 @@ export function browserPermissionHandlers(ask: AskBrowserPermission, systemMedia
   return {
     request,
     check,
+    site(origin, change) {
+      if (change) {
+        if (isPromptOpen || pendingMedia) throw new Error('Finish the permission prompt first.')
+        const devices = ['camera','microphone','clipboard'] as const
+        for (const device of devices) {
+          if (change.device !== device && change.device !== 'all') continue
+          if (change.decision === 'block') permissions[device].set(origin, false)
+          else permissions[device].delete(origin)
+        }
+      }
+      const decision = (device: keyof typeof permissions): SiteDecision =>
+        !permissions[device].has(origin) ? 'ask' : permissions[device].get(origin) ? 'allow' : 'block'
+      return { origin, camera: decision('camera'), microphone: decision('microphone'), clipboard: decision('clipboard') }
+    },
     revokeMedia() {
+      clipboardReadAnswers.clear()
       mediaAnswers.camera.clear()
       mediaAnswers.microphone.clear()
       pendingMedia?.abort()
@@ -168,6 +186,10 @@ export function guardBrowserSession(session: PermissionSession, ask: AskBrowserP
   session.setPermissionRequestHandler(handlers.request)
   session.setPermissionCheckHandler(handlers.check)
   guardedSessions.set(session, handlers)
+}
+
+export function browserSitePermissions(session: PermissionSession, origin: string, change?: SiteChange) {
+  return guardedSessions.get(session)?.site(origin,change) ?? null
 }
 
 export function revokeBrowserMediaPermissions(session: PermissionSession): void {

@@ -4,10 +4,13 @@ import { useNavigation } from "@react-navigation/native";
 import { use, useEffect, useState, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
 import Animated, {
+  Easing,
   interpolate,
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
+  useSharedValue,
+  withDelay,
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -27,7 +30,10 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 type BrowserBarProps = {
   readonly url: string;
   readonly editable: boolean;
+  readonly search?: boolean;
+  readonly suggestions?: (query: string, top: number) => ReactNode;
   readonly canGoBack: boolean;
+  readonly loading?: boolean;
   readonly onClose: () => void;
   readonly onBack: () => void;
   readonly onReload: () => void;
@@ -125,7 +131,11 @@ function BrowserBar(
   }));
   const hairlineStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
 
-  return (
+  const suggestions = props.editable && draft && draft !== props.url
+    ? props.suggestions?.(draft, expandedHeight)
+    : null;
+
+  const bar = (
     <Animated.View style={[{ overflow: "hidden" }, barStyle]}>
       {Platform.OS === "ios" ? (
         <BlurView
@@ -187,12 +197,12 @@ function BrowserBar(
                   setDraft(null);
                   props.onSubmit(value);
                 }}
-                placeholder={gt("Enter a URL")}
+                placeholder={props.search ? gt("Search Google or enter a URL") : gt("Enter a URL")}
                 placeholderTextColor={themeColorWithAlpha(inkColor, 0.45)}
                 selectionColor={themeVariables["--color-primary"]}
                 autoCapitalize="none"
                 autoCorrect={false}
-                keyboardType="url"
+                keyboardType={props.search ? "default" : "url"}
                 returnKeyType="go"
                 selectTextOnFocus
                 lineBreakModeIOS="middle"
@@ -261,7 +271,58 @@ function BrowserBar(
           hairlineStyle,
         ]}
       />
+      <LoadProgress loading={props.loading === true} color={themeVariables["--color-primary"]} />
     </Animated.View>
+  );
+  return (
+    <>
+      {bar}
+      {suggestions}
+    </>
+  );
+}
+
+function LoadProgress(props: { readonly loading: boolean; readonly color: string }) {
+  const gt = useGT();
+  const reduceMotion = useReducedMotion();
+  const { loading } = props;
+  const filled = useSharedValue(1);
+  const opacity = useSharedValue(0);
+  useEffect(() => {
+    if (loading) {
+      filled.set(reduceMotion ? 1 : 0);
+      opacity.set(reduceMotion ? 0.5 : 1);
+      if (!reduceMotion)
+        filled.set(withTiming(0.9, { duration: 10000, easing: Easing.out(Easing.cubic) }));
+      return;
+    }
+    filled.set(withTiming(1, { duration: reduceMotion ? 0 : 180 }));
+    opacity.set(
+      withDelay(reduceMotion ? 0 : 180, withTiming(0, { duration: reduceMotion ? 0 : 240 })),
+    );
+  }, [loading, reduceMotion, filled, opacity]);
+  const style = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ scaleX: filled.value }],
+  }));
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityRole={loading ? "progressbar" : undefined}
+      accessibilityLabel={loading ? gt("Loading the page") : undefined}
+      style={[
+        {
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 2,
+          transformOrigin: "left",
+          backgroundColor: props.color,
+        },
+        style,
+      ]}
+    />
   );
 }
 

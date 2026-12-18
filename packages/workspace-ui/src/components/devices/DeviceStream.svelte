@@ -105,6 +105,7 @@
           screen = next;
           screenConfig = next;
         },
+        hasRenderScheduler: () => !!phoneView,
         needsKeyframe: () => hub.requestKeyframe(),
       },
       currentFormat === "h264" ? browserVideoCodecs() : null,
@@ -162,14 +163,16 @@
   }
 
   function onPointerMove(event: PointerEvent) {
+    if (!pointerDown) return;
     const rect = picture();
-    if (!pointerDown || !rect) return;
+    if (!rect) return;
     send({ kind: "pointer", phase: "move", ...clampedPoint(event.clientX, event.clientY, rect) });
   }
 
   function onPointerEnd(event: PointerEvent, phase: "up" | "cancel") {
+    if (!pointerDown) return;
     const rect = picture();
-    if (!pointerDown || !rect) return;
+    if (!rect) return;
     pointerDown = false;
     send({ kind: "pointer", phase, ...clampedPoint(event.clientX, event.clientY, rect) });
   }

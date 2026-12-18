@@ -12,7 +12,7 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 	if (!isDownloadPlatform(requested)) {
 		return new Response('Unknown platform', { status: 400 });
 	}
-	const { filename } = DOWNLOADS[requested];
+	const filename = requested === 'linux' ? 'Solus-latest-x86_64.AppImage' : DOWNLOADS[requested].filename;
 
 	const object = await bucket.get(filename);
 	if (!object) {

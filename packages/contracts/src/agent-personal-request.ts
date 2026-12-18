@@ -27,6 +27,7 @@ const keyComboSchema = z.object({
 
 export const agentDeviceSettingsSchema = z.object({
   voiceModeEnabled: z.boolean().describe('When on, the composer starts to listen when it is empty, focused, and visible.'),
+  rawAudio: z.boolean().optional(),
   autoSendVoiceTranscripts: z.boolean(),
   vadSilenceMs: z.number().int().min(1000).max(8000).describe('The silence that ends a voice prompt, in milliseconds.'),
   defaultEditor: z.enum(EDITOR_IDS).nullable(),

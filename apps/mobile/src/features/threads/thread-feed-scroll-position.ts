@@ -5,10 +5,10 @@ export interface ThreadWorkGroupScrollPosition {
 }
 
 export function resolveThreadWorkGroupInitialScroll(
-  rows: ReadonlyArray<{ readonly id: string }>,
+  itemIds: readonly string[],
   position: ThreadWorkGroupScrollPosition | undefined,
 ) {
-  const index = position ? rows.findIndex((row) => row.id === position.rowId) : -1;
+  const index = position ? itemIds.indexOf(position.rowId) : -1;
   return index >= 0 && position ? { index, viewOffset: -position.offsetWithinRow } : undefined;
 }
 
@@ -31,8 +31,8 @@ export function resolveThreadFeedSubmissionAnchor<AnchorId>(input: {
   return input.queuedMessageCount > 0 ? null : input.submittedMessageId;
 }
 
-const SUBMITTED_ROW_MAX_FRAMES = 12;
-const SUBMITTED_ROW_FRAME_TIMEOUT_MS = 24;
+const SUBMITTED_ROW_MAX_FRAMES = 3;
+const SUBMITTED_ROW_TIMEOUT_MS = 72;
 
 export function afterSubmittedRowLands(input: {
   readonly isLaidOut: () => boolean;
@@ -42,33 +42,22 @@ export function afterSubmittedRowLands(input: {
 }) {
   if (!input.isCurrent()) return;
   let frames = 0;
-  let landed = input.isLaidOut();
-  let completed = false;
+  let finished = false;
   const finish = () => {
-    if (completed || !input.isCurrent()) return;
-    completed = true;
-    input.run();
+    if (finished) return;
+    finished = true;
+    clearTimeout(timeout);
+    if (input.isCurrent()) input.run();
   };
-  const schedule = (callback: () => void) => {
-    let fired = false;
-    const invoke = () => {
-      if (fired) return;
-      fired = true;
-      clearTimeout(fallback);
-      callback();
-    };
-    const fallback = setTimeout(invoke, SUBMITTED_ROW_FRAME_TIMEOUT_MS);
-    input.nextFrame(invoke);
-  };
+  const timeout = setTimeout(finish, SUBMITTED_ROW_TIMEOUT_MS);
   const tick = () => {
-    if (completed || !input.isCurrent()) return;
-    if (landed || frames >= SUBMITTED_ROW_MAX_FRAMES) {
+    if (finished) return;
+    frames++;
+    if (!input.isCurrent() || frames >= SUBMITTED_ROW_MAX_FRAMES || input.isLaidOut()) {
       finish();
       return;
     }
-    landed = input.isLaidOut();
-    frames++;
-    schedule(tick);
+    input.nextFrame(tick);
   };
-  schedule(tick);
+  input.nextFrame(tick);
 }

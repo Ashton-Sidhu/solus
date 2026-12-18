@@ -1,4 +1,4 @@
-import { providerInstancesSnapshotSchema } from '@solus/contracts/provider-instances'
+import { codexToolApprovalKey, providerInstancesSnapshotSchema } from '@solus/contracts/provider-instances'
 import type { ProviderInstancesSnapshot, ProviderInstancesWrite, ProviderInstanceStatus } from '@solus/contracts/provider-instances'
 import type { SeatConnectStartResult } from '@solus/contracts/seats'
 import type { HostApi } from './host-api'
@@ -160,4 +160,16 @@ export function providerStatusLabel(status?: ProviderInstanceStatus): string {
   if (!status) return 'Checking provider status…'
   if (status.phase === 'connecting') return 'Sign-in is in progress.'
   return status.authenticated ? 'Authenticated' : 'Not authenticated'
+}
+
+export function codexToolApprovalRows(snapshot: ProviderInstancesSnapshot | null) {
+  return (snapshot?.codexToolApprovals ?? []).map((approval) => {
+    const instance = snapshot?.instances.find((entry) => entry.id === approval.instanceId)
+    const project = approval.projectName || approval.projectId
+    return {
+      approval,
+      key: codexToolApprovalKey(approval),
+      description: [project, instance?.displayName ?? approval.instanceId, approval.server].join(' · '),
+    }
+  })
 }

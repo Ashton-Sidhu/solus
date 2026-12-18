@@ -2,6 +2,8 @@
 	import '../app.css';
 	import favicon from '$lib/assets/favicon.svg';
 	import { page } from '$app/state';
+	import HomeNav from '$lib/HomeNav.svelte';
+	import HomeFooter from '$lib/HomeFooter.svelte';
 	import SiteNav from '$lib/SiteNav.svelte';
 	import SiteFooter from '$lib/SiteFooter.svelte';
 
@@ -20,8 +22,14 @@
 	<meta name="twitter:url" content={canonicalUrl} />
 </svelte:head>
 
-<SiteNav />
-
-{@render children()}
-
-<SiteFooter />
+{#if page.url.pathname === '/'}
+	<div class="homepage">
+		<HomeNav />
+		{@render children()}
+		<HomeFooter />
+	</div>
+{:else}
+	<SiteNav />
+	{@render children()}
+	<SiteFooter />
+{/if}

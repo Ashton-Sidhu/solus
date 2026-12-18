@@ -16,7 +16,8 @@ import { join } from 'node:path'
 import type { ModelInfo, Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { ClaudeAgent, claudeConfigDir, type ClaudeSeat } from './claude-agent'
 import { reportedModelEffort, unlistedClaudeModelProfiles } from './claude-models'
-import type { TurnSeat } from '../../seats/seat-manager'
+import { HOST_LOGIN_SEAT } from '@solus/contracts/seats'
+import { seatKey, type TurnSeat } from '../../seats/seat-manager'
 import { TurnInputChannel } from './claude-turn-input'
 import { bindRunTools } from '../tools/agent-tool-endpoint'
 import { enabledAgentTools, type AgentTool } from '../tools/agent-tool'
@@ -152,6 +153,7 @@ export function claudeSeatForRun(seat?: TurnSeat | null, runtime?: ProviderRunti
     binaryPath: runtime.binaryPath,
     autoCompactWindow: runtime.autoCompactWindow,
     autoMemoryOff: runtime.autoMemoryOff,
+    backgroundCompactionOff: runtime.backgroundCompactionOff,
     idleCompaction: runtime.idleCompaction,
     launchArgs: runtime.launchArgs,
     environmentOverrides: runtime.launch.env,
@@ -160,11 +162,22 @@ export function claudeSeatForRun(seat?: TurnSeat | null, runtime?: ProviderRunti
 
 const SOLUS_TOOL_TIMEOUT_MS = 65 * 60 * 1000
 
+function canDefaultToClaudeChrome(request: AgentRunRequest): boolean {
+  if (request.persistence !== 'session' || request.bare || request.operation || request.providerRuntime?.launch.user) return false
+  if (request.conversation && request.conversation.kind !== 'start') return false
+  return enabledAgentTools(request.tools.filter(tool => tool.name === 'browser_status')).length > 0
+}
+
 export function claudeAllowedTools(tools: AgentTool[]): string[] {
   return enabledAgentTools(tools).filter((agentTool) => !agentTool.requiresApproval).map((agentTool) => `mcp__solus__${agentTool.name}`)
 }
 
+export function claudeMcpAppTools(tools: AgentTool[]): ReadonlySet<string> {
+  return new Set(tools.filter((agentTool) => agentTool.hasMcpApp).map((agentTool) => `mcp__solus__${agentTool.name}`))
+}
+
 interface ClaudeRunHandle extends RunHandle {
+  permissionMode: PermissionMode
   input: TurnInputChannel
   stopTask?: (taskId: string) => Promise<boolean>
 }
@@ -263,7 +276,10 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
     const uiMode = request.permissionMode
     const sessionRef = { current: conversation.kind === 'resume' ? sessionId : null }
     const ceiling = hostPolicies().forWork(request.organizationId).ceiling()?.value ?? null
-    const canUseTool = this.permissions.createCanUseTool(sessionRef, request.unattended, ceiling, sessionState?.sessionId)
+    const canUseTool = this.permissions.createCanUseTool(sessionRef, request.unattended, ceiling, sessionState?.sessionId, () => ({
+      mode: handle.permissionMode,
+      folders: [request.cwd, ...request.additionalDirectories ?? []].map(resolveHomePath),
+    }))
     const onElicitation = this.permissions.createOnElicitation(sessionRef, request.unattended)
 
     let _resolveRun!: () => void
@@ -274,6 +290,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
       agentSessionId: conversation.kind === 'resume' ? sessionId : null,
       sessionId: sessionState?.sessionId,
       persistence: request.persistence,
+      permissionMode: uiMode,
       startedAt: Date.now(),
       toolCallCount: 0,
       sawPermissionRequest: false,
@@ -333,6 +350,8 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
         additionalDirectories: request.additionalDirectories,
         mcpServers,
         allowedTools: claudeAllowedTools(request.tools),
+        mcpAppTools: claudeMcpAppTools(request.tools),
+        defaultToClaudeChrome: canDefaultToClaudeChrome(request),
         systemPromptAppend: [
           request.systemPrompt,
           runtimeInstructions(
@@ -362,6 +381,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
         abortController,
         onMcpApp: request.persistence === 'session' ? claudeAppSaver(() => handle.sessionId) : undefined,
         cliSkip: request.cliSkip,
+        startupOwner: seatKey(request.seat?.seat ?? HOST_LOGIN_SEAT),
         reportStartupPhase: sessionState?.reportStartupPhase,
         onTurnComplete: checkpointTarget
           ? (facts) => endTurnCheckpoint(checkpointTarget, { ...facts, traceId: sessionState?.turnTraceId })
@@ -406,7 +426,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
           }
           sessionRef.current = evt.sessionId
         }
-        stopAboveCeiling(evt, ceiling, handle)
+        applyPermissionMode(evt, ceiling, handle)
 
         this.emit('normalized', handle.agentSessionId, evt)
       }
@@ -445,10 +465,10 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
 
   async steerSession(
     sessionId: string,
-    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'>,
+    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'> & { requireReady?: boolean },
   ): Promise<RunHandle | null> {
     const handle = this.activeRuns.get(sessionId)
-    if (!handle) return null
+    if (!handle || (options.requireReady && (handle.abortController.signal.aborted || !handle.input.waitingForInput))) return null
     const accepted = handle.input.push({
       ...buildUserMessage(options.prompt, options.imageAttachments),
       priority: 'next',
@@ -565,9 +585,10 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
         revision,
         () => claudePageRevision(resolvedPath),
         async () => {
-          if (companionTurnLimit !== null) {
-            const pages = await loadClaudeHistoryPages(resolvedPath, [companionTurnLimit, turnLimit])
-            const small = pages.get(companionTurnLimit)
+          if (before === undefined && turnLimit > 1) {
+            const limits = companionTurnLimit === null ? [turnLimit] : [companionTurnLimit, turnLimit]
+            const pages = await loadClaudeHistoryPages(resolvedPath, limits, !runningPage)
+            const small = companionTurnLimit === null ? undefined : pages.get(companionTurnLimit)
             const full = pages.get(turnLimit) ?? { messages: [], before: null }
             if (small) {
               companionPage = {
@@ -841,8 +862,10 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
   }
 }
 
-function stopAboveCeiling(event: NormalizedEvent, ceiling: PermissionMode | null, handle: ClaudeRunHandle): void {
-  if (event.type !== 'permission_mode_changed' || !isPermissionModeAbove(event.permissionMode, ceiling)) return
+function applyPermissionMode(event: NormalizedEvent, ceiling: PermissionMode | null, handle: ClaudeRunHandle): void {
+  if (event.type !== 'permission_mode_changed') return
+  handle.permissionMode = event.permissionMode
+  if (!isPermissionModeAbove(event.permissionMode, ceiling)) return
   log.warn('permission_mode_above_ceiling', { sessionId: handle.agentSessionId, permissionMode: event.permissionMode, ceiling })
   handle.abortController.abort()
 }

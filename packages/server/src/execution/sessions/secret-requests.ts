@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { SECRET_FILE_TTL_MS, SECRET_REF_TTL_MS } from '@solus/contracts/agent-tools'
 import type { QuestionItem } from '@solus/contracts/types'
-import { secretAnswerValueSchema, type SecretAnswerValue } from '@solus/contracts/secret-request'
+import { secretAnswerValueSchema, type ParsedSecretAnswer, type SecretAnswerValue } from '@solus/contracts/secret-request'
 import { primaryFieldName } from '@solus/contracts/vault-items'
+import { pastedSecretValueSchema } from '@solus/contracts/pasted-secrets'
 import type { ProcessUser } from '../../cli-env'
 import { createLogger } from '../../logger'
 import { currentIdentity, currentPersonKey } from '../../connection-credentials/acting-scope'
@@ -17,9 +18,9 @@ const log = createLogger('SessionRuntime', 'secret-requests.ts')
 
 interface WaitingRequest {
   sessionId: string
-  count: number
+  optional: boolean[]
   vaultOpen: boolean
-  resolve: (values: (SecretAnswerValue | null)[] | null) => void
+  resolve: (values: (ParsedSecretAnswer | null)[] | null) => void
 }
 
 interface StoredSecret {
@@ -49,6 +50,7 @@ export interface SecretAppTarget {
 }
 
 export interface SecretAsk {
+  optional?: boolean
   name: string
   reason: string
   delivery?: 'ref' | 'file' | 'app'
@@ -75,20 +77,20 @@ export async function requestSecrets(context: AgentToolContext, asks: SecretAsk[
   const identity = asks.some((ask) => ask.delivery === 'file') ? currentIdentity('a secret file') : null
   const vaultOpen = isMachineOwner(currentPersonKey())
   const mayGive = (ask: SecretAsk) => vaultOpen && !!ask.item && ask.delivery !== 'app'
-  const given: (SecretAnswerValue | null | undefined)[] = asks.some(mayGive) ? await Promise.all(asks.map(async (ask) => {
+  const given: (ParsedSecretAnswer | null | undefined)[] = asks.some(mayGive) ? await Promise.all(asks.map(async (ask) => {
     if (!mayGive(ask)) return undefined
     const item = await vault().itemNamed(ask.item!)
     return item?.alwaysAllowAgents ? { itemId: item.id } : undefined
   })) : asks.map(() => undefined)
   const carded = asks.flatMap((ask, index) => (given[index] === undefined ? [{ ask, index }] : []))
   const questionId = `secret-${randomBytes(12).toString('hex')}`
-  const values = carded.length === 0 ? [] : await new Promise<(SecretAnswerValue | null)[] | null>((resolve) => {
-    const finish = (answer: (SecretAnswerValue | null)[] | null) => {
+  const values = carded.length === 0 ? [] : await new Promise<(ParsedSecretAnswer | null)[] | null>((resolve) => {
+    const finish = (answer: (ParsedSecretAnswer | null)[] | null) => {
       if (!waiting.delete(questionId)) return
       context.emit({ type: 'permission_resolved', questionId })
       resolve(answer)
     }
-    waiting.set(questionId, { sessionId, count: carded.length, vaultOpen, resolve: finish })
+    waiting.set(questionId, { sessionId, optional: carded.map(({ ask }) => ask.optional === true), vaultOpen, resolve: finish })
     if (context.abortSignal.aborted) return finish(null)
     context.abortSignal.addEventListener('abort', () => finish(null), { once: true })
     context.emit({
@@ -97,6 +99,7 @@ export async function requestSecrets(context: AgentToolContext, asks: SecretAsk[
       kind: 'secret',
       questions: carded.map(({ ask }) => {
         const question: QuestionItem = { header: ask.name, question: ask.reason, options: [], multiSelect: false }
+        if (ask.optional) question.secretOptional = true
         if (ask.delivery === 'file' || ask.delivery === 'app') question.secretDelivery = ask.delivery
         if (ask.url) question.secretUrl = ask.url
         if (ask.item) question.secretItem = ask.item
@@ -115,7 +118,11 @@ export async function requestSecrets(context: AgentToolContext, asks: SecretAsk[
   sweep(now)
   removeExpiredSecretFiles(now)
   const secrets: SecretOutcome[] = []
-  for (const [index, ask] of asks.entries()) secrets.push(await deliver(ask, given[index] ?? null, { sessionId, identity, vaultOpen, now }))
+  for (const [index, ask] of asks.entries()) {
+    const answer = given[index] ?? null
+    if (answer !== null && 'skip' in answer) continue
+    secrets.push(await deliver(ask, answer, { sessionId, identity, vaultOpen, now }))
+  }
   const saved = secrets.filter((secret) => secret.status === 'saved' || secret.status === 'bound').length
   log.info('secret_request_answered', { sessionId, questionId, saved, declined: secrets.length - saved, carded: carded.length })
   return { secrets }
@@ -123,14 +130,12 @@ export async function requestSecrets(context: AgentToolContext, asks: SecretAsk[
 
 const SAVED_FIELD = 'credential'
 
-async function deliver(ask: SecretAsk, answer: SecretAnswerValue | null, at: { sessionId: string; identity: ReturnType<typeof currentIdentity> | null; vaultOpen: boolean; now: number }): Promise<SecretOutcome> {
+async function deliver(ask: SecretAsk, answer: Exclude<ParsedSecretAnswer, { skip: true }> | null, at: { sessionId: string; identity: ReturnType<typeof currentIdentity> | null; vaultOpen: boolean; now: number }): Promise<SecretOutcome> {
   if (answer === null) return { name: ask.name, status: 'declined' }
   let value: string
   let item: { id: string; name: string; field: string } | undefined
   try {
-    if (typeof answer === 'string') {
-      value = answer
-    } else if ('itemId' in answer) {
+    if ('itemId' in answer) {
       if (!at.vaultOpen) return { name: ask.name, status: 'failed', reason: 'The vault is not open to this session.' }
       const found = await vault().item(answer.itemId)
       if (!found) return { name: ask.name, status: 'failed', reason: 'The item is not in the vault now.' }
@@ -139,7 +144,7 @@ async function deliver(ask: SecretAsk, answer: SecretAnswerValue | null, at: { s
       value = await vault().value(found.id, field)
     } else {
       value = answer.value
-      if (at.vaultOpen) {
+      if ('saveAs' in answer && at.vaultOpen) {
         try {
           const saved = await vault().save({ name: answer.saveAs.name, fields: [{ name: SAVED_FIELD, value }], alwaysAllowAgents: answer.saveAs.alwaysAllowAgents }, 'request')
           item = { id: saved.id, name: saved.name, field: SAVED_FIELD }
@@ -167,11 +172,26 @@ async function deliver(ask: SecretAsk, answer: SecretAnswerValue | null, at: { s
 export function answerSecretRequest(sessionId: string, questionId: string, values: (SecretAnswerValue | null)[], answeredByMachineOwner = false): boolean {
   const request = waiting.get(questionId)
   if (!request || request.sessionId !== sessionId) return false
-  if (!Array.isArray(values) || values.length !== request.count) return false
-  const parsed = values.map((value) => (value === null ? null : secretAnswerValueSchema.safeParse(value)))
-  if (parsed.some((result) => result !== null && !result.success)) return false
-  const answers = parsed.map((result) => (result === null || !result.success ? null : result.data))
-  if (answers.some((answer) => answer !== null && typeof answer !== 'string') && !(request.vaultOpen && answeredByMachineOwner)) return false
+  if (!Array.isArray(values) || values.length !== request.optional.length) return false
+  const answers: (ParsedSecretAnswer | null)[] = []
+  let hasValue = false
+  for (const [index, value] of values.entries()) {
+    if (value === null) {
+      answers.push(null)
+      continue
+    }
+    const parsed = secretAnswerValueSchema.safeParse(value)
+    if (!parsed.success) return false
+    const answer = parsed.data
+    if ('skip' in answer) {
+      if (!request.optional[index]) return false
+    } else {
+      if (('itemId' in answer || 'saveAs' in answer) && !(request.vaultOpen && answeredByMachineOwner)) return false
+      hasValue = true
+    }
+    answers.push(answer)
+  }
+  if (!hasValue && answers.some((answer) => answer !== null)) return false
   request.resolve(answers)
   return true
 }
@@ -179,9 +199,19 @@ export function answerSecretRequest(sessionId: string, questionId: string, value
 export function declineSecretRequests(sessionId: string): void {
   for (const [questionId, request] of [...waiting]) {
     if (request.sessionId !== sessionId) continue
-    request.resolve(Array.from({ length: request.count }, () => null))
+    request.resolve(Array.from({ length: request.optional.length }, () => null))
     log.info('secret_request_declined_by_prompt', { sessionId, questionId })
   }
+}
+
+export function savePastedSecret(input: unknown, sessionId: string | null): string {
+  const value = pastedSecretValueSchema.parse(input)
+  const identity = currentIdentity('a pasted key file')
+  const now = Date.now()
+  removeExpiredSecretFiles(now)
+  const path = writeSecretFile(identity.secretFilesFolder(), identity.processUser(), value, now)
+  log.info('pasted_secret_saved', { sessionId })
+  return path
 }
 
 function writeSecretFile(folder: string, user: ProcessUser | null, value: string, now: number): string {

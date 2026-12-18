@@ -53,19 +53,17 @@ export async function attachBrowserCapture(
       cached.dispose();
     }
     if (!isCurrent()) return;
-    const fields = {
-      id,
-      name: staged.name,
-      mimeType: staged.mimeType,
-      sizeBytes: staged.size,
-      fileUri: localFile,
-      uploadedAttachmentId,
-      uploadEnvironmentId: environmentId,
-    };
     const rejected = appendComposerDraftAttachments(draftKey, [
-      staged.mimeType === "image/png"
-        ? { ...fields, type: "image", previewUri: localFile, contentDigest: capture.assetId }
-        : { ...fields, type: "file" },
+      {
+        id,
+        type: "file",
+        name: staged.name,
+        mimeType: staged.mimeType,
+        sizeBytes: staged.size,
+        fileUri: localFile,
+        uploadedAttachmentId,
+        uploadEnvironmentId: environmentId,
+      },
     ]);
     if (rejected) throw new Error("This draft has reached its attachment limit.");
     if (getComposerDraftSnapshot(draftKey).attachments.some((item) => item.fileUri === localFile)) {

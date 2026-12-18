@@ -3,6 +3,7 @@ import { hostedAppIdSchema } from '../app-deployments'
 import { runIdSchema } from '../service-runs'
 import { serviceIdSchema, serviceInstallationIdSchema } from '../services'
 import { workspaceInsightIdSchema } from '../solus-api/schemas'
+import { keptFolderIdSchema } from '../kept-folders'
 import { hostIdSchema } from '../uplink'
 import { credentialKeySchema } from '../vault'
 
@@ -13,6 +14,7 @@ export const cloudApiPathParameters = {
   hostId: hostIdSchema,
   policyId: resourceIdSchema,
   projectId: resourceIdSchema,
+  keptFolderId: keptFolderIdSchema,
   turnId: workspaceInsightIdSchema,
   userId: resourceIdSchema,
   credentialKey: credentialKeySchema,

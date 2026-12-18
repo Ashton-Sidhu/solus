@@ -1,4 +1,5 @@
 import { prepareProviderRun } from './seats/provider-runtime'
+import type { KeptFolders } from './projects/kept-folders'
 import { SessionPermissionStore } from '../data/sessions/session-permission-store'
 import { RunLedger } from '../data/sessions/run-ledger'
 import { EventEmitter } from 'events'
@@ -95,6 +96,8 @@ export type DispatchTarget =
   | { kind: 'session'; sessionId: string }
 
 export interface SessionRunRequest {
+  automationId?: string
+  automaticDelivery?: boolean
   target: DispatchTarget
   input: SessionRunInput
   options: PromptOptions
@@ -223,6 +226,7 @@ export class SessionRuntime extends EventEmitter {
   orchestration: OrchestrationHooks | null = null
   mcpTaskHolds: ((sessionId: string) => boolean) | null = null
   sessionArchive: Pick<SessionArchiveWriter, 'turnEnded'> | null = null
+  keptFolders: Pick<KeptFolders, 'turnStarted' | 'turnEnded'> | null = null
   sessionSync: SessionSync | null = null
   continuations: SessionContinuations | null = null
   readonly attention = new AttentionService()
@@ -568,7 +572,7 @@ export class SessionRuntime extends EventEmitter {
           const goalTurn = request.options.promptSource === 'agent' && request.options.via === 'pull-request-watch'
             && request.options.delivery === 'queue' && turn?.phase.phase === 'running' && !turn.wasStopped
             ? turn : undefined
-          if ((request.options.delivery !== 'queue' || goalTurn) && !isOtherProvider) {
+          if ((this.scheduler.shouldSteer(request) || goalTurn) && !isOtherProvider) {
             const steered = session.agentSessionId && isSteerableStatus(session.status)
               ? await this.launcher.steerActiveTurn(request, session.agentSessionId, session, goalTurn)
               : null
@@ -619,44 +623,43 @@ export class SessionRuntime extends EventEmitter {
       this.publish(sessionId, { type: 'background_work', running: false })
       return true
     }
-    const tasksByThread = Map.groupBy(this.backgroundTasks.tasksOf(sessionId), (task) => task.threadId)
-    const stopsListedTasks = this.stopListedTasks(sessionId, tasksByThread)
+    const tasks = this.backgroundTasks.tasksOf(sessionId)
+    const threads = new Set(tasks.map(task => task.threadId))
+    const current = this.activeSessions.get(sessionId)
+    if (current?.agentSessionId && threads.has(current.agentSessionId) && this.backendFor(current.backendId).stopBackgroundTask) {
+      this.restarts.restartRuns?.remove(sessionId)
+    }
+    const stopped = this.stopTrackedTasks(sessionId, tasks)
     const cancelsPreviousThreads = [...this.handoffs.previousWork.get(sessionId) ?? []]
-      .filter(([threadId]) => !tasksByThread.has(threadId))
+      .filter(([threadId]) => !threads.has(threadId))
       .map(([threadId, session]) => {
         const backend = this.backendFor(session.backendId)
         return !!backend.hasBackgroundTasks?.(threadId) && backend.cancelSession(threadId)
       })
-    const stopped = await Promise.all(stopsListedTasks)
-    return [...stopped, ...cancelsPreviousThreads].some(Boolean)
+    return (await stopped) || cancelsPreviousThreads.some(Boolean)
   }
 
-  async stopServiceBackgroundTasks(sessionId: string): Promise<boolean> {
-    const tasks = this.backgroundTasks.tasksOf(sessionId).filter((task) => task.byService)
-    if (tasks.length === 0) return false
-    return (await Promise.all(this.stopListedTasks(sessionId, Map.groupBy(tasks, (task) => task.threadId)))).some(Boolean)
+  stopServiceBackgroundTasks(sessionId: string): Promise<boolean> {
+    return this.stopTrackedTasks(sessionId, this.backgroundTasks.tasksOf(sessionId).filter((task) => task.byService))
   }
 
-  private stopListedTasks(sessionId: string, tasksByThread: Map<string, TrackedTask[]>): Promise<boolean>[] {
-    return [...tasksByThread].map(async ([threadId, tasks]) => {
-      const backend = this.backendFor(tasks[0]!.backendId)
-      const stopBackgroundTask = backend.stopBackgroundTask?.bind(backend)
-      if (!stopBackgroundTask) return false
-      log.info('background_tasks_stop_requested', { sessionId, taskIds: tasks.map((task) => task.taskId) })
-      if (this.activeSessions.get(sessionId)?.agentSessionId === threadId) this.restarts.restartRuns?.remove(sessionId)
-      const results = await Promise.all(tasks.map(async (task) => {
-        try {
-          const result = await stopBackgroundTask(threadId, task.taskId)
-          if (result === 'missing') this.providerEvents.forgetBackgroundTask(sessionId, task, 'killed')
-          return result !== false
-        } catch (error) {
-          log.warn('background_task_stop_failed', { sessionId, taskId: task.taskId, error: error instanceof Error ? error.message : String(error) })
-          this.providerEvents.forgetBackgroundTask(sessionId, task, 'failed')
-          return false
-        }
-      }))
-      return results.some(Boolean)
-    })
+  async stopTrackedTasks(sessionId: string, tasks: TrackedTask[]): Promise<boolean> {
+    if (!tasks.length) return false
+    log.info('background_tasks_stop_requested', { sessionId, taskIds: tasks.map(task => task.taskId) })
+    const results = await Promise.all(tasks.map(async task => {
+      const backend = this.backendFor(task.backendId)
+      if (!backend.stopBackgroundTask) return false
+      try {
+        const result = await backend.stopBackgroundTask(task.threadId, task.taskId)
+        if (result === 'missing') this.providerEvents.forgetBackgroundTask(sessionId, task, 'killed')
+        return result !== false
+      } catch (error) {
+        log.warn('background_task_stop_failed', { sessionId, taskId: task.taskId, error: error instanceof Error ? error.message : String(error) })
+        this.providerEvents.forgetBackgroundTask(sessionId, task, 'failed')
+        return false
+      }
+    }))
+    return results.some(Boolean)
   }
 
   async stopSessionSubagent(sessionId: string, toolId: string): Promise<boolean> {

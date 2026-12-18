@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { basename } from 'node:path'
 import { sql, type SQL } from 'drizzle-orm'
 import { announceWorkspaceThread, provisionWorkspaceThread, resolveSessionLineageById, workspaceThreadWasMoved } from './session-lineage'
@@ -41,7 +42,6 @@ import { sessionTranscripts, sessionTurnDiffs } from './transcript-schema'
 
 const statusSchema = z.enum(['idle', 'running', 'interrupted'])
 const publicationSchema = z.enum(['local', 'published'])
-const reasoningEffortSchema = z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'])
 const recordRowSchema = z.object({
   session_id: z.string(),
   organization_id: z.string(),
@@ -94,7 +94,7 @@ const RECORD_COLUMNS = sql.raw(RECORD_COLUMN_NAMES.map((name) => `session_record
 const RECORD_WITH_STATE_COLUMNS = sql.raw([
   ...RECORD_COLUMN_NAMES.map((name) => `session_records.${name}`),
   'session_records.settled_at', 'session_records.settled_by', 'session_records.auto_settle_disabled_at', 'reader_view.active_order_key', 'reader_view.pin_order_key',
-  'reader_view.settled_at AS view_settled_at', 'reader_view.archived_at', 'reader_view.snoozed_until', 'reader_view.snooze_note', 'reader_view.viewed_at',
+  'reader_view.settled_at AS view_settled_at', 'reader_view.archived_at', 'reader_view.snoozed_until', 'reader_view.snooze_note', 'reader_view.viewed_at', 'reader_view.read_revision',
 ].join(', '))
 
 const STARTED = sql.raw('session_records.started_at IS NOT NULL')
@@ -110,6 +110,7 @@ const recordWithStateRowSchema = recordRowSchema.extend({
   snoozed_until: z.number().nullable(),
   snooze_note: z.string().nullable(),
   viewed_at: z.number().nullable(),
+  read_revision: z.number().nullable(),
   shared_by: z.string().nullable(),
   granted_at: z.coerce.number().nullable(),
   listed: z.coerce.number(),
@@ -327,12 +328,21 @@ function listCandidates(where: SQL, reader: SessionPageReader): SQL {
   return sql.join(parts, sql` UNION `)
 }
 
-export async function readSessionListPage(where: SQL, limit: number, time: 'created_at' | 'last_activity_at', reader: SessionPageReader): Promise<SessionRecord[]> {
+function settledWindowClause(reader: SessionPageReader, settledAfter: number | undefined): SQL {
+  if (settledAfter === undefined) return sql`1 = 1`
+  const settledAt = sql`COALESCE(reader_view.settled_at, session_records.settled_at)`
+  return sql`(${settledAt} IS NULL OR ${settledAt} >= ${settledAfter}
+    OR reader_view.snoozed_until IS NOT NULL OR reader_view.pinned_at IS NOT NULL
+    OR ${directShare(reader, GRANTED_AT)} IS NOT NULL)`
+}
+
+export async function readSessionListPage(where: SQL, limit: number, time: 'created_at' | 'last_activity_at', reader: SessionPageReader, settledAfter?: number): Promise<SessionRecord[]> {
   const order = sql`ORDER BY session_records.${sql.identifier(time)} DESC, session_records.session_id DESC`
   const ids = sql`SELECT session_records.session_id FROM (${listCandidates(where, reader)}) AS list_candidates
     CROSS JOIN ${session}
     ${readerViewJoin(reader)}
     WHERE session_records.session_id = list_candidates.session_id AND ${where} AND ${STARTED} AND ${sessionListedClause(reader)}
+      AND ${settledWindowClause(reader, settledAfter)}
     ${order} LIMIT ${limit}`
   return readPage(sql`FROM (${ids}) AS list_page CROSS JOIN ${session}`, sql`session_records.session_id = list_page.session_id`, sql`1`, limit, time, reader)
 }
@@ -755,6 +765,7 @@ export async function movedSessionCheckouts(): Promise<Array<{ sessionId: string
 }
 
 export const pendingCheckoutMoveSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('workspace'), from: z.string().min(1), folder: z.string().min(1), branch: z.string().min(1).optional() }).strict(),
   z.object({ kind: z.literal('leave'), from: z.string().min(1), projectFolder: z.string().min(1) }).strict(),
   z.object({
     kind: z.literal('move'),
@@ -864,10 +875,16 @@ export async function hasSessionRecords(): Promise<boolean> {
   return (await getDatabase().all(sql`SELECT 1 FROM ${session} LIMIT 1`)).length > 0
 }
 
+const ownPublished = sql`publication = 'published' AND runner_host_id IS NULL AND organization_id <> ${LOCAL_ORGANIZATION_ID}`
+
+export function readOwnPublishedSessions(sessionIds: readonly string[]) {
+  return recordsWhere(ownPublished, sessionIds)
+}
+
 export async function ownPublishedSessionIds(): Promise<string[]> {
   const rows = z.array(z.object({ session_id: z.string() })).parse(await getDatabase().all(sql`
     SELECT session_id FROM ${session}
-    WHERE publication = 'published' AND runner_host_id IS NULL AND organization_id <> ${LOCAL_ORGANIZATION_ID} AND ${STARTED}
+    WHERE ${ownPublished} AND ${STARTED}
   `))
   return rows.map((row) => row.session_id)
 }

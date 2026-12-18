@@ -1,3 +1,5 @@
+import { use } from "react";
+import { ProjectTourAnchor } from "../onboarding/WorkspaceTour";
 import { T, useGT, Var } from "gt-react-native";
 import { Pressable, View } from "react-native";
 import type { HostConnectionPhase } from "./floating-working-status";
@@ -59,7 +61,7 @@ export function DraftContextControls(props: DraftEnvironmentControlProps & {
   const { projectBadge } = props;
   return (
     <View className="flex-row items-center gap-1 px-2">
-      <View className="min-w-0 shrink">
+      <View ref={use(ProjectTourAnchor)} collapsable={false} className="min-w-0 shrink">
         <ComposerInlineControl
           accessibilityHint={gt("Opens the project picker")}
           accessibilityLabel={

@@ -50,6 +50,7 @@ export class SessionRecords {
   private adoptTree(serverId: string, tree: SessionTree): void {
     for (const { record, subagentExecutions } of tree.nodes) {
       const runner = record.runnerHostId ?? serverId
+      if (record.view) sessionListStore.adoptReadState(serverId, record.sessionId, record.view)
       this.adoptExecution(runner, record.sessionId, record.execution)
       for (const { toolId, execution } of subagentExecutions ?? []) this.adoptExecution(runner, record.sessionId, execution, toolId)
     }

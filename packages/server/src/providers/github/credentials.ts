@@ -1,9 +1,10 @@
 import { homedir } from 'node:os'
 import { z } from 'zod'
-import { parseGithubScopes } from '@solus/contracts/github-auth'
+import { githubAccountsFor, parseGithubScopes, type GithubAccountChoice } from '@solus/contracts/github-auth'
 import type { AuthStatus, DeviceCodePrompt, GithubDelegatedCredential } from '@solus/contracts/types'
 import type { ProviderRef } from '@solus/contracts/vault'
 import { runAsync } from '../../git/exec'
+import { getHostConfig } from '../../host/settings'
 import { createLogger } from '../../logger'
 import { currentPersonKey } from '../../connection-credentials/acting-scope'
 import { credentialLocationOf, isMachineOwner, usesAccountIntegration, connectionCredentials, type ConnectionCredentials } from '../../connection-credentials/connection-credentials'
@@ -22,6 +23,7 @@ export interface GithubCredential {
   source: GithubCredentialSource
   token: string
   unixSocket?: string
+  login?: string
 }
 
 export interface GithubStoredToken {
@@ -46,11 +48,12 @@ export interface GithubDelegations {
 
 export interface GitHubCredentialsDeps {
   credentials: () => ConnectionCredentials
-  ghToken: (host: string) => Promise<string>
+  ghToken: (host: string, login?: string) => Promise<string>
   ghUnixSocket: (host: string) => Promise<string>
   delegations: GithubDelegations
   ownerAccountCopy: { load(): string | null; save(accessToken: string): void; clear(): void }
   checkoutOwnerOf: (cwd: string) => Promise<string | null>
+  accountChoice: () => GithubAccountChoice
 }
 
 interface Source {
@@ -75,7 +78,7 @@ function toStatus(token: GithubStoredToken | null): AuthStatus {
 
 export class GitHubCredentials implements ProviderAuth {
   private readonly connecting = new Map<string, AbortController>()
-  private readonly ghCredentialByHost = new Map<string, { credential: Promise<GithubCredential | null>; readAt: number }>()
+  private readonly ghCredentialByLogins = new Map<string, { credential: Promise<GithubCredential | null>; readAt: number }>()
   private ownerCopyToken: string | null = null
 
   constructor(private readonly deps: GitHubCredentialsDeps) {}
@@ -92,11 +95,16 @@ export class GitHubCredentials implements ProviderAuth {
     return []
   }
 
-  async chain(host: string, cwd?: string): Promise<GithubCredential[]> {
+  async chain(host: string, cwd?: string, repository?: string): Promise<GithubCredential[]> {
     const personKey = currentPersonKey()
+    const sources = this.sourcesFor(personKey)
+    const logins = this.loginsFor(sources, host, repository)
+    const ruled = await this.ruledCredential(host, logins, githubAccountsFor({ ...this.deps.accountChoice(), account: undefined }, repository))
     const chain: GithubCredential[] = []
-    for (const { from, optional } of this.sourcesFor(personKey)) {
-      const read = this.read(from, personKey, host, cwd)
+    for (const { from, optional } of sources) {
+      if (ruled && from !== 'delegated' && !chain.includes(ruled)) chain.push(ruled)
+      if (ruled && from === 'gh-cli') continue
+      const read = this.read(from, personKey, host, cwd, logins)
       const credential = optional
         ? await read.catch((error) => {
           if (from === 'account') log.warn('github_account_token_unreadable', { error: error instanceof Error ? error.message : String(error) })
@@ -108,8 +116,17 @@ export class GitHubCredentials implements ProviderAuth {
     return chain
   }
 
-  async clients(host: string, cwd?: string): Promise<GitHubClient[]> {
-    return Promise.all((await this.chain(host, cwd)).map(clientFor))
+  accountKey(host: string, repository: string): string {
+    return this.loginsFor(this.sourcesFor(currentPersonKey()), host, repository).join(',')
+  }
+
+  private loginsFor(sources: Source[], host: string, repository: string | undefined): string[] {
+    if (host !== 'github.com' || !sources.some(({ from }) => from === 'gh-cli')) return []
+    return githubAccountsFor(this.deps.accountChoice(), repository)
+  }
+
+  async clients(host: string, cwd?: string, repository?: string): Promise<GitHubClient[]> {
+    return Promise.all((await this.chain(host, cwd, repository)).map(clientFor))
   }
 
   accountToken(): Promise<GithubStoredToken | null> {
@@ -198,7 +215,7 @@ export class GitHubCredentials implements ProviderAuth {
     log.info('github_disconnected')
   }
 
-  private async read(from: GithubCredentialSource, personKey: string | null, host: string, cwd: string | undefined): Promise<GithubCredential | null> {
+  private async read(from: GithubCredentialSource, personKey: string | null, host: string, cwd: string | undefined, logins: string[]): Promise<GithubCredential | null> {
     const signedWith = (token: string | null | undefined): GithubCredential | null => token ? { source: from, token } : null
     switch (from) {
       case 'delegated': {
@@ -214,37 +231,56 @@ export class GitHubCredentials implements ProviderAuth {
         return signedWith(token)
       }
       case 'gh-cli':
-        return this.ghCredential(host)
+        return this.ghCredential(host, logins)
     }
   }
 
-  private ghCredential(host: string): Promise<GithubCredential | null> {
-    const cached = this.ghCredentialByHost.get(host)
+  private async ruledCredential(host: string, logins: string[], ruleLogins: string[]): Promise<GithubCredential | null> {
+    if (logins.length === 0 || ruleLogins.length === 0) return null
+    const credential = await this.ghCredential(host, logins)
+    return credential?.login && ruleLogins.includes(credential.login) ? credential : null
+  }
+
+  private ghCredential(host: string, logins: string[]): Promise<GithubCredential | null> {
+    const key = [host, ...logins].join('\u0000')
+    const cached = this.ghCredentialByLogins.get(key)
     if (cached && Date.now() - cached.readAt < GH_TOKEN_TTL_MS) return cached.credential
-    log.info('gh_credential_lookup_started', { host })
-    const credential = this.deps.ghToken(host)
-      .then(async (output): Promise<GithubCredential | null> => {
-        if (!output) {
+    log.info('gh_credential_lookup_started', { host, logins })
+    const credential = this.ghToken(host, logins)
+      .then(async (found): Promise<GithubCredential | null> => {
+        if (!found) {
           log.warn('gh_credential_unavailable', { host, error: 'gh auth token returned no token' })
           return null
         }
         const unixSocket = (await this.deps.ghUnixSocket(host).catch(() => '')).trim()
-        if (!unixSocket) return { source: 'gh-cli', token: output }
+        if (!unixSocket) return { source: 'gh-cli', ...found }
         log.info('gh_credential_unix_socket', { host })
-        return { source: 'gh-cli', token: output, unixSocket }
+        return { source: 'gh-cli', ...found, unixSocket }
       })
       .catch((error) => {
         log.warn('gh_credential_unavailable', { host, error: error instanceof Error ? error.message : String(error) })
         return null
       })
-    this.ghCredentialByHost.set(host, { credential, readAt: Date.now() })
+    this.ghCredentialByLogins.set(key, { credential, readAt: Date.now() })
     return credential
+  }
+
+  private async ghToken(host: string, logins: string[]): Promise<{ token: string; login?: string } | null> {
+    for (const login of logins) {
+      const token = await this.deps.ghToken(host, login).catch((error) => {
+        log.warn('gh_account_unavailable', { host, login, error: error instanceof Error ? error.message : String(error) })
+        return ''
+      })
+      if (token) return { token, login }
+    }
+    const token = await this.deps.ghToken(host)
+    return token ? { token } : null
   }
 }
 
 const HOST_DEPS: GitHubCredentialsDeps = {
   credentials: connectionCredentials,
-  ghToken: (host) => runAsync('gh', ['auth', 'token', '--hostname', host], ANY_DIRECTORY, { timeout: GH_TIMEOUT_MS }),
+  ghToken: (host, login) => runAsync('gh', ['auth', 'token', '--hostname', host, ...(login ? ['--user', login] : [])], ANY_DIRECTORY, { timeout: GH_TIMEOUT_MS }),
   ghUnixSocket: (host) => runAsync('gh', ['config', 'get', 'http_unix_socket', '--host', host], ANY_DIRECTORY, { timeout: GH_TIMEOUT_MS }),
   delegations: { load: loadDelegation, save: saveDelegation, clear: clearDelegation },
   ownerAccountCopy: { load: loadOwnerAccountToken, save: saveOwnerAccountToken, clear: clearOwnerAccountToken },
@@ -252,6 +288,7 @@ const HOST_DEPS: GitHubCredentialsDeps = {
     const { dispatchCheckoutOwnerKeyOf } = await import('../../project-config/dispatch-checkouts')
     return dispatchCheckoutOwnerKeyOf(cwd)
   },
+  accountChoice: () => getHostConfig().config.githubAccounts,
 }
 
 let installed: GitHubCredentials | null = null

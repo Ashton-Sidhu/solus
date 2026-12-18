@@ -112,5 +112,6 @@ export function appWindowRequestOf(search: string): AppWindowRequest | null {
 }
 
 export type AppWindowWorkspaceRequest =
+  | { kind: 'browser'; url: string }
   | { kind: 'add-host'; address: string | null }
   | { kind: 'account' }

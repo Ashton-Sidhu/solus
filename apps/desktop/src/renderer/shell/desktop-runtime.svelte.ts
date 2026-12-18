@@ -7,12 +7,11 @@ import {
   seatsStore,
   presenceStore,
   uplinkStore,
-  runtime,
   listenForProjectDirectory,
   hosts,
 } from "@solus/workspace-ui/contexts";
 import { atlassianStore } from "@solus/workspace-ui/contexts/atlassian/atlassian.store.svelte";
-import { snapshotPersistedTabs } from "@solus/workspace-ui/contexts/workspace/tab-snapshot";
+import { setupWorkspacePersistence } from "@solus/workspace-ui/contexts/workspace/workspace-persistence.svelte";
 
 import { toasts } from "@solus/workspace-ui/lib/toasts";
 import { focusedOwnerWindow, onEveryDocument } from "@solus/workspace-ui/lib/owner-window";
@@ -21,7 +20,7 @@ import { focusedOwnerWindow, onEveryDocument } from "@solus/workspace-ui/lib/own
 import { setupAgentEvents } from "@solus/workspace-ui/hooks/agentEvents.svelte";
 
 import { serverConnections } from "@solus/client-core/server-connections";
-import { connectionsNav } from "@solus/workspace-ui/components/connections/connections-nav.svelte";
+import { settingsHost } from "@solus/workspace-ui/components/settings/lib/settings-host.svelte";
 import { forwardedHostsStore } from "@solus/workspace-ui/components/connections/forwarded-hosts.store.svelte";
 
 import { subscribeAllHosts } from "@solus/client-core/host-events";
@@ -40,15 +39,7 @@ import {
   refreshRuntime,
   refreshTheme,
 } from "@solus/workspace-ui/contexts/app/runtime-boot";
-import {
-  savePersistedTabsDebounced,
-  flushPersistedTabs,
-  savePersistedSessionDraftsDebounced,
-  flushPersistedSessionDrafts,
-  patchActiveDraft,
-  flushDrafts,
-  type PersistedTabs,
-} from "@solus/workspace-ui/contexts/workspace/tab-persistence";
+import { flushDrafts, flushPersistedTabs, flushPersistedSessionDrafts } from "@solus/workspace-ui/contexts/workspace/tab-persistence";
 
 import { KEYBINDINGS } from "@solus/workspace-ui/lib/keybindings/manifest";
 import {
@@ -112,32 +103,7 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     registerSuperProps({ app_version: appVersion });
   });
 
-  $effect(() => {
-    if (session.lifecycle.hydrating) return;
-    const tabs = snapshotPersistedTabs(session);
-    const snapshot: PersistedTabs = {
-      version: 3,
-      activeTabId: session.activeTabId,
-      tabOrder: [...session.tabOrder],
-      tabs,
-      location: session.router.serialized,
-      strips: session.router.persistedStrips,
-    };
-    savePersistedTabsDebounced(snapshot);
-  });
-
-  $effect(() => {
-    if (session.lifecycle.hydrating) return;
-    savePersistedSessionDraftsDebounced(session.drafts.sessionDraftsSnapshot);
-  });
-
-  $effect(() => {
-    if (session.lifecycle.hydrating) return;
-    const activeId = session.activeTabId;
-    const tabText = session.sessionFor(activeId)?.prompt.text ?? "";
-    const activeInputText = session.activeInput.text;
-    patchActiveDraft(activeId, tabText, activeInputText);
-  });
+  setupWorkspacePersistence(session);
 
   $effect(() => {
     const flush = () => {
@@ -204,6 +170,15 @@ export function installDesktopRuntime(core: DesktopAppCore) {
 
   onMount(() => {
     return localApi.onWorkspaceRequest?.((request) => {
+      if (request.kind === "browser") {
+        const hostId = hosts.device?.id;
+        if (!hostId) {
+          toasts.error("Connect the local host to open this address.");
+          return;
+        }
+        void session.openUrlInBrowser(request.url, hostId).catch(() => toasts.error("Could not open this address."));
+        return;
+      }
       if (request.kind === "add-host") serversStore.openAddServer(request.address ?? "", "address");
       else session.openRoute({ name: "settings", params: { tab: "account" } });
     });
@@ -283,8 +258,8 @@ export function installDesktopRuntime(core: DesktopAppCore) {
           action: {
             label: "Enter password",
             onAction: () => {
-              session.showSettings("api-access", "click");
-              connectionsNav.open(serverId, "access");
+              settingsHost.pick(serverId);
+              session.showSettings("sharing", "click");
             },
           },
         });
@@ -399,7 +374,7 @@ export function installDesktopRuntime(core: DesktopAppCore) {
       const combo =
         settings.keybindings["voice.toggle-recorder"] ??
         defaultCombo(KEYBINDINGS["voice.toggle-recorder"]);
-      if (e.repeat || !eventMatches(e, combo)) return;
+      if (e.repeat || !combo || !eventMatches(e, combo)) return;
       e.preventDefault();
       if (dictation.toggleFocusedRecorder(focusedOwnerWindow()?.document.activeElement ?? null)) {
         e.stopImmediatePropagation();

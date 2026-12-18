@@ -1,3 +1,4 @@
+import { LINKED_PR_SORTS, type LinkedPrSort } from '@solus/client-core/linked-pr-sort'
 import { SvelteMap } from 'svelte/reactivity'
 import { isSessionPullRequestDismissed, type SessionPullRequestLink, type SessionPullRequestState, type SessionPullRequestWatchOutcome } from '@solus/contracts/session-pull-requests'
 import type { IssueSidebarPrLink } from '@solus/contracts/task-types'
@@ -9,7 +10,27 @@ type SessionPullRequestRecord = Pick<SessionRecord, 'sessionId' | 'pullRequests'
 
 const MAX_SHOWN_SESSIONS = 64
 
+const SORT_KEY = 'solus.sessionPullRequests.sort'
+
+function savedSort(): LinkedPrSort {
+  try {
+    const saved = globalThis.localStorage?.getItem(SORT_KEY)
+    return LINKED_PR_SORTS.find((sort) => sort === saved) ?? 'updated'
+  } catch {
+    return 'updated'
+  }
+}
+
 export class SessionPullRequestsStore {
+  sort = $state<LinkedPrSort>(savedSort())
+
+  setSort(sort: LinkedPrSort): void {
+    this.sort = sort
+    try {
+      globalThis.localStorage?.setItem(SORT_KEY, sort)
+    } catch {}
+  }
+
   private stateBySession = new SvelteMap<string, SessionPullRequestState>()
   private reads = new Map<string, symbol>()
   private homeBySession = new Map<string, string>()
@@ -87,6 +108,10 @@ export class SessionPullRequestsStore {
     const held = this.stateBySession.get(sessionId)
     const next = { items: keepEqual(items, held?.items ?? items), dismissed }
     this.stateBySession.set(sessionId, keepEqual(next, held ?? next))
+  }
+
+  hasLinks(sessionId: string): boolean {
+    return !!this.stateBySession.get(sessionId)?.items.length
   }
 
   linksFor(sessionId: string | null | undefined): SessionPullRequestLink[] {

@@ -15,7 +15,7 @@ import type { Vault } from '../../vault/vault'
 import type { HandlerCtx, SolusServer } from '../server'
 
 /**
- * The vault's methods (docs/plans/password-vault.md §9). The vault is the
+ * The vault's methods. The vault is the
  * machine owner's alone (decision 1): every method refuses anyone else, and a
  * cloud machine or the Solus API has no vault.
  */

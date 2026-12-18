@@ -1,9 +1,3 @@
-
-
-
-
-
-
 import { DAY, HOUR, MINUTE } from '../../../lib/duration'
 import { formatDayClock } from './format'
 
@@ -49,12 +43,6 @@ export function rangeLabel(range: TimeRange): string {
     return choice ? choice.label : `Last ${formatSpan(range.ms)}`
   }
   return `${formatDayClock(range.from)} → ${formatDayClock(range.to)}`
-}
-
-export function rangeHeading(range: TimeRange, counted: string): string {
-  return range.kind === 'relative'
-    ? `${counted} over the ${rangeLabel(range).toLowerCase()}`
-    : `${counted} from ${rangeLabel(range)}`
 }
 
 function formatSpan(ms: number): string {

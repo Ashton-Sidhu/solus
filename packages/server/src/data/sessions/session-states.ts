@@ -1,8 +1,12 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
-import { EMPTY_SESSION_VIEW, UNSETTLED_SESSION_STATE, type SessionSettledBy, type SessionState, type SessionView } from '@solus/contracts/session-state'
+import type { SessionExecution } from '@solus/contracts/session-execution'
+import type { WorkspaceSessionListAction } from '@solus/contracts/solus-api'
+import type { RecordScope } from '../../admission/principal'
+import { readSessionExecution, readSessionExecutions } from './session-executions'
+import { EMPTY_SESSION_VIEW, UNSETTLED_SESSION_STATE, type SessionReadState, type SessionSettledBy, type SessionState, type SessionView } from '@solus/contracts/session-state'
 import { storedExecutionPreferencesSchema, type ExecutionPreferences } from '@solus/contracts/settings'
-import { getDatabase } from '../../db/database'
+import { afterDatabaseCommit, getDatabase } from '../../db/database'
 import { personalResourceState } from '../personal-state/schema'
 import { resourceLinks } from '../links/schema'
 import { OBSERVATION_JOIN } from '../links/pull-request-observations'
@@ -10,7 +14,7 @@ import { session } from './schema'
 import { ensureSessionRow, machineSessionHome } from './session-identity'
 import { organizationOfSession } from './session-records'
 import { isDeliveringPullRequestMergeWake, stopSessionPullRequestWatches } from './pull-request-watches'
-import { stateFromColumns, viewFromColumns } from './session-state-columns'
+import { stateFromColumns, viewFromColumns, type SessionStateColumns, type SessionViewColumns } from './session-state-columns'
 
 
 const rowSchema = z.object({
@@ -30,9 +34,10 @@ const viewRowSchema = z.object({
   snoozed_until: z.number().nullable(),
   snooze_note: z.string().nullable(),
   viewed_at: z.number().nullable(),
+  read_revision: z.number(),
 })
 
-type ChangeListener = (sessionId: string, state: SessionState) => void
+type ChangeListener = (sessionId: string, state: SessionState, justSettled?: boolean) => void
 const listeners = new Set<ChangeListener>()
 
 export function onSessionStateChanged(listener: ChangeListener): () => void {
@@ -41,13 +46,14 @@ export function onSessionStateChanged(listener: ChangeListener): () => void {
 }
 
 export interface SessionViewChange {
+  isChild?: boolean
   sessionId: string
   personKey: string
   organizationId: string
   view: SessionView
 }
 
-type ViewListener = (change: SessionViewChange) => void
+type ViewListener = (change: SessionViewChange, action?: WorkspaceSessionListAction['action']) => void
 const viewListeners = new Set<ViewListener>()
 
 export function onSessionViewChanged(listener: ViewListener): () => void {
@@ -98,7 +104,9 @@ export class SessionShelf {
     const state = row && stateFromColumns(row)
     if (!state) return null
     await stopSessionPullRequestWatches(this.sessionId)
-    for (const listener of listeners) listener(this.sessionId, state)
+    await afterDatabaseCommit(async () => {
+      for (const listener of listeners) listener(this.sessionId, state, true)
+    })
     return state
   }
 
@@ -161,6 +169,7 @@ export async function writeReportedSessionState(home: { sessionId: string; organ
     VALUES (${organizationId}, 'session', ${sessionId}, ${personKey}, ${shown.settledAt}, ${shown.archivedAt}, ${shown.snoozedUntil}, ${shown.snoozeNote}, ${shown.viewedAt ?? null}, ${shown.pinOrderKey ?? null}, ${shown.activeOrderKey ?? null})
     ON CONFLICT (organization_id, resource_kind, resource_id, created_by) DO UPDATE SET
       settled_at = excluded.settled_at, archived_at = excluded.archived_at, snoozed_until = excluded.snoozed_until, snooze_note = excluded.snooze_note,
+      read_revision = ${personalResourceState}.read_revision + CASE WHEN ${personalResourceState}.viewed_at IS DISTINCT FROM excluded.viewed_at THEN 1 ELSE 0 END,
       viewed_at = excluded.viewed_at, pin_order_key = excluded.pin_order_key, active_order_key = excluded.active_order_key
   `)
 }
@@ -169,19 +178,126 @@ function personRow(sessionId: string, personKey: string): SQL {
   return sql`resource_kind = 'session' AND resource_id = ${sessionId} AND created_by = ${personKey}`
 }
 
+export function unreadResult(execution: SessionExecution | null | undefined, viewedAt: number | undefined): SessionReadState['unread'] {
+  const turn = execution?.lastTurn
+  const pending = turn && !execution.current && turn.outcome !== 'interrupted' && turn.endedAt > (viewedAt ?? 0)
+  if (pending && turn.outcome !== 'completed') return 'failed'
+  if (viewedAt === 0) return 'marked'
+  return pending ? 'finished' : null
+}
+
+export function sessionViewFor(view: SessionView | null | undefined, execution: SessionExecution | null | undefined): SessionView {
+  const unread = unreadResult(execution, view?.viewedAt)
+  return {
+    ...(view ?? EMPTY_SESSION_VIEW),
+    readState: { unread, turnId: execution?.lastTurn?.runId ?? null, revision: (execution?.revision ?? 0) + (view?.readState?.revision ?? 0) },
+  }
+}
+
+export interface SessionViewTarget {
+  sessionId: string
+  organizationId: string
+  canEdit: boolean
+}
+
+async function reopenSharedSessions(targets: SessionViewTarget[]): Promise<void> {
+  const ids = targets.filter(target => target.canEdit).map(target => sql`${target.sessionId}`)
+  if (!ids.length) return
+  const rows = rowSchema.array().parse(await getDatabase().all(sql`
+    UPDATE ${session} SET settled_at = NULL, settled_by = NULL, active_since = ${Date.now()}
+    WHERE session_id IN (${sql.join(ids, sql`, `)}) AND settled_at IS NOT NULL RETURNING ${COLUMNS}
+  `))
+  await afterDatabaseCommit(async () => {
+    for (const row of rows) {
+      const state = stateFromColumns(row) ?? UNSETTLED_SESSION_STATE
+      for (const listener of listeners) listener(row.session_id, state)
+    }
+  })
+}
+
+function listWrite(input: WorkspaceSessionListAction) {
+  switch (input.action) {
+    case 'complete':
+      return { columns: sql`settled_at`, values: sql`${Date.now()}`, update: sql`settled_at = excluded.settled_at WHERE personal_resource_state.settled_at IS NULL` }
+    case 'archive':
+      return { columns: sql`archived_at`, values: sql`${Date.now()}`, update: sql`archived_at = excluded.archived_at, pinned_at = NULL WHERE personal_resource_state.archived_at IS NULL` }
+    case 'snooze': {
+      const until = input.snoozedUntil ? Date.parse(input.snoozedUntil) : null
+      const note = until === null ? null : input.snoozeNote?.trim() || null
+      return { columns: sql`snoozed_until, snooze_note`, values: sql`${until}, ${note}`, update: sql`snoozed_until = excluded.snoozed_until, snooze_note = excluded.snooze_note` }
+    }
+    case 'orderActive':
+    case 'orderPinned': {
+      const column = input.action === 'orderActive' ? sql`active_order_key` : sql`pin_order_key`
+      const keys = new Map(input.sessionIds.map((id, index) => [id, input.orderKeys![index]]))
+      return { columns: column, keys, update: sql`${column} = excluded.${column}` }
+    }
+    case 'restore':
+      return { clear: sql`archived_at = NULL, pinned_at = NULL`, when: sql`archived_at IS NOT NULL` }
+    case 'reopen':
+      return { clear: sql`settled_at = NULL`, when: sql`settled_at IS NOT NULL` }
+  }
+}
+
+export async function changeSessionViews(
+  personKey: string,
+  targets: SessionViewTarget[],
+  scope: RecordScope,
+  input: WorkspaceSessionListAction,
+) {
+  if (!targets.length) return []
+  const db = getDatabase()
+  const ids = targets.map(target => target.sessionId)
+  const listed = sql.join(ids.map(id => sql`${id}`), sql`, `)
+  if (input.action === 'reopen') await reopenSharedSessions(targets)
+  const write = listWrite(input)
+  const changed = await db.all<{ resource_id: string }>(write.clear ? sql`
+    UPDATE ${personalResourceState} SET ${write.clear}
+    WHERE resource_kind = 'session' AND created_by = ${personKey} AND ${write.when}
+      AND (organization_id, resource_id) IN (VALUES ${sql.join(targets.map(target => sql`(${target.organizationId}, ${target.sessionId})`), sql`, `)})
+    RETURNING resource_id
+  ` : sql`
+    INSERT INTO ${personalResourceState} (organization_id, resource_kind, resource_id, created_by, ${write.columns})
+    VALUES ${sql.join(targets.map(target => sql`(${target.organizationId}, 'session', ${target.sessionId}, ${personKey}, ${write.keys ? write.keys.get(target.sessionId) : write.values})`), sql`, `)}
+    ON CONFLICT (organization_id, resource_kind, resource_id, created_by) DO UPDATE SET ${write.update}
+    RETURNING resource_id
+  `)
+  const rows = await db.all<SessionViewColumns & SessionStateColumns & { session_id: string; organization_id: string; parent_session_id: string | null }>(sql`
+    SELECT session_records.session_id, session_records.organization_id, parent_session_id, session_records.settled_at,
+      settled_by, auto_settle_disabled_at, v.settled_at AS view_settled_at, v.archived_at, v.snoozed_until, v.snooze_note,
+      v.viewed_at, v.read_revision, v.pin_order_key, v.active_order_key
+    FROM ${session} LEFT JOIN ${personalResourceState} AS v ON v.resource_kind = 'session' AND v.resource_id = session_records.session_id
+      AND v.organization_id = session_records.organization_id AND v.created_by = ${personKey}
+    WHERE session_records.session_id IN (${listed})
+  `)
+  const executions = await readSessionExecutions(scope, ids)
+  const changedIds = new Set(changed.map(row => row.resource_id))
+  const results = rows.map(row => ({
+    sessionId: row.session_id, personKey, organizationId: row.organization_id, isChild: row.parent_session_id !== null,
+    state: stateFromColumns(row), view: sessionViewFor(viewFromColumns(row), executions.get(row.session_id)?.execution),
+  }))
+  await afterDatabaseCommit(async () => {
+    for (const change of results) {
+      if (changedIds.has(change.sessionId)) for (const listener of viewListeners) listener(change, input.action)
+    }
+  })
+  return results
+}
+
 export class SessionViewer {
   constructor(readonly sessionId: string, readonly personKey: string) {}
 
-  async view(): Promise<SessionView> {
+  async view(execution?: SessionExecution | null): Promise<SessionView> {
     const row = viewRowSchema.nullish().parse(await getDatabase().get(sql`
-      SELECT settled_at AS view_settled_at, archived_at, snoozed_until, snooze_note, viewed_at, pin_order_key, active_order_key FROM ${personalResourceState}
+      SELECT settled_at AS view_settled_at, archived_at, snoozed_until, snooze_note, viewed_at, read_revision, pin_order_key, active_order_key FROM ${personalResourceState}
       WHERE ${personRow(this.sessionId, this.personKey)}
     `))
-    return row ? viewFromColumns(row) ?? EMPTY_SESSION_VIEW : EMPTY_SESSION_VIEW
+    const saved = execution === undefined ? await readSessionExecution(await organizationOfSession(this.sessionId), this.sessionId, '') : execution
+    return sessionViewFor(row && viewFromColumns(row), saved)
   }
 
   async settle(at = Date.now()): Promise<boolean> {
-    return this.write(sql`settled_at = ${at}`, sql`settled_at IS NULL`, { settled_at: at })
+    return this.write(sql`settled_at = ${at}`, sql`settled_at IS NULL`, { settled_at: at }, 'complete')
   }
 
   async unsettle(): Promise<boolean> {
@@ -189,7 +305,7 @@ export class SessionViewer {
   }
 
   async archive(at = Date.now()): Promise<boolean> {
-    return this.write(sql`archived_at = ${at}, pinned_at = NULL`, sql`archived_at IS NULL`, { archived_at: at })
+    return this.write(sql`archived_at = ${at}, pinned_at = NULL`, sql`archived_at IS NULL`, { archived_at: at }, 'archive')
   }
 
   async unarchive(): Promise<boolean> {
@@ -198,7 +314,7 @@ export class SessionViewer {
 
   async snooze(until: number | null, note = ''): Promise<void> {
     const snoozeNote = until === null ? null : note.trim() || null
-    await this.write(sql`snoozed_until = ${until}, snooze_note = ${snoozeNote}`, undefined, { snoozed_until: until, snooze_note: snoozeNote })
+    await this.write(sql`snoozed_until = ${until}, snooze_note = ${snoozeNote}`, undefined, { snoozed_until: until, snooze_note: snoozeNote }, 'snooze')
   }
 
   async returnToList(): Promise<void> {
@@ -215,7 +331,11 @@ export class SessionViewer {
     else await this.write(sql`pin_order_key = ${key}`, undefined, { pin_order_key: key })
   }
 
-  private async write(set: SQL, when: SQL | undefined, insert?: { active_order_key?: string; pin_order_key?: string; settled_at?: number | null; archived_at?: number | null; snoozed_until?: number | null; snooze_note?: string | null }): Promise<boolean> {
+  private async write(
+    set: SQL, when: SQL | undefined,
+    insert?: { active_order_key?: string; pin_order_key?: string; settled_at?: number | null; archived_at?: number | null; snoozed_until?: number | null; snooze_note?: string | null },
+    action?: WorkspaceSessionListAction['action'],
+  ): Promise<boolean> {
     const organizationId = await organizationOfSession(this.sessionId)
     const database = getDatabase()
     let changed = false
@@ -234,7 +354,9 @@ export class SessionViewer {
     }
     if (changed) {
       const change: SessionViewChange = { sessionId: this.sessionId, personKey: this.personKey, organizationId, view: await this.view() }
-      for (const listener of viewListeners) listener(change)
+      await afterDatabaseCommit(async () => {
+        for (const listener of viewListeners) listener(change, action)
+      })
     }
     return changed
   }
@@ -264,23 +386,25 @@ async function readViewedAt(sessionId: string, personKey: string): Promise<numbe
   return row?.viewed_at ?? null
 }
 
-async function writeViewedAt(sessionId: string, personKey: string, viewedAt: number | null): Promise<void> {
+async function writeViewedAt(sessionId: string, personKey: string, viewedAt: number | null): Promise<boolean> {
   const organizationId = await organizationOfSession(sessionId)
-  await getDatabase().run(sql`
-    INSERT INTO ${personalResourceState} (organization_id, resource_kind, resource_id, created_by, viewed_at)
-    VALUES (${organizationId}, 'session', ${sessionId}, ${personKey}, ${viewedAt})
-    ON CONFLICT (organization_id, resource_kind, resource_id, created_by) DO UPDATE SET viewed_at = excluded.viewed_at
+  const result = await getDatabase().run(sql`
+    INSERT INTO ${personalResourceState} (organization_id, resource_kind, resource_id, created_by, viewed_at, read_revision)
+    VALUES (${organizationId}, 'session', ${sessionId}, ${personKey}, ${viewedAt ?? 0}, 1)
+    ON CONFLICT (organization_id, resource_kind, resource_id, created_by) DO UPDATE SET viewed_at = excluded.viewed_at, read_revision = ${personalResourceState}.read_revision + 1
+    WHERE excluded.viewed_at = 0 OR ${personalResourceState}.viewed_at IS NULL
+      OR ${personalResourceState}.viewed_at < excluded.viewed_at
   `)
+  if (!result.changes) return false
   const change: SessionReadStateChange = { sessionId, personKey, organizationId, viewedAt }
   for (const listener of readStateListeners) listener(change)
+  return true
 }
 
 export async function markSessionViewed(sessionId: string, personKey: string, at: number): Promise<number> {
   const bounded = Math.min(at, Date.now())
-  const current = await readViewedAt(sessionId, personKey)
-  if (current !== null && current >= bounded) return current
-  await writeViewedAt(sessionId, personKey, bounded)
-  return bounded
+  if (await writeViewedAt(sessionId, personKey, bounded)) return bounded
+  return await readViewedAt(sessionId, personKey) ?? bounded
 }
 
 export async function markSessionUnread(sessionId: string, personKey: string): Promise<void> {

@@ -5,6 +5,7 @@
   import CodeSpan from '../ui/CodeSpan.svelte'
   import MarkdownAlert from '../ui/MarkdownAlert.svelte'
   import MarkdownListItem from '../ui/MarkdownListItem.svelte'
+  import ReplyImage from '../conversation/ReplyImage.svelte'
   import MarkdownLink from '../conversation/MarkdownLink.svelte'
   import MermaidBlock from '../conversation/MermaidBlock.svelte'
   import Media from '../media/Media.svelte'
@@ -45,6 +46,19 @@
     <MermaidBlock text={mermaid} />
   {:else if fence}
     <CodeBlock text={fence.text} lang={fence.lang} />
+  {:else if element.tagName === 'image-set'}
+    <span class="@container block my-[0.65em] first:mt-0 last:mb-0">
+      <span class="grid items-start gap-3 [&_img]:object-contain {element.children.length > 1 ? '@min-[26rem]:grid-cols-2' : ''}">
+        {@render children()}
+      </span>
+    </span>
+  {:else if parentTag === 'image-set'}
+    <ReplyImage
+      href={String(element.properties.src)}
+      text={String(element.properties.alt || element.properties.title || '')}
+      title={element.properties.title ? String(element.properties.title) : undefined}
+      {attributes}
+    />
   {:else if element.tagName === 'img' || element.tagName === 'video'}
     <Media
       variant="document"

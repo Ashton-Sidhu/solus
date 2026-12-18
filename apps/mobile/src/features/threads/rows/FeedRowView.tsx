@@ -1,10 +1,13 @@
+import { ThoughtRow, TurnEndCard } from "./ActivityCards";
+import { WorkCards } from "./WorkCards";
+import { TurnChanges, TurnLinks } from "./TurnResources";
 import type { FeedRow } from "@solus-mobile/features/conversation/feed/feed-rows";
 import { memo } from "react";
 
 import { AgentGroupRow } from "./AgentGroupRow";
 import { ArtifactRow } from "./ArtifactRow";
 import { AssistantMessageRow } from "./AssistantMessageRow";
-import { CardRow } from "./CardRow";
+import { CardRow, GalleryRow, ToolOutputs } from "./CardRow";
 import { CompactionRow } from "./CompactionRow";
 import type { MessageRowEnvironment } from "./message-environment";
 import { NoticeRow } from "./NoticeRow";
@@ -41,10 +44,8 @@ export const FeedRowView = memo(function FeedRowView(props: {
     case "live-app":
     case "failed-send":
       return <CardRow row={row} env={messageEnv} />;
-    case "notification":
-      return <NotificationRow row={row} env={messageEnv} />;
-    case "queued-prompt":
-      return <QueuedPromptRow row={row} env={messageEnv} />;
+    case "thought":
+      return <ThoughtRow id={row.itemId} color={messageEnv.iconSubtleColor} />;
     case "tool":
       return <ToolRow row={row} env={workEnv} />;
     case "tool-group":
@@ -61,5 +62,39 @@ export const FeedRowView = memo(function FeedRowView(props: {
       return <ThinkingRow row={row} env={workEnv} />;
     case "sending-fold":
       return <SendingFoldRow row={row} env={workEnv} />;
+    default:
+      return <TurnCard row={row} messageEnv={messageEnv} workEnv={workEnv} />;
   }
 });
+
+function TurnCard({
+  row,
+  messageEnv,
+  workEnv,
+}: {
+  row: Extract<
+    FeedRow,
+    { kind: "changes" | "links" | "queued-prompt" | "notification" | "end" | "works" | "outputs" | "gallery" }
+  >;
+  messageEnv: MessageRowEnvironment;
+  workEnv: WorkRowEnvironment;
+}) {
+  switch (row.kind) {
+    case "changes":
+      return <TurnChanges row={row} />;
+    case "links":
+      return <TurnLinks artifacts={row.artifacts} env={messageEnv} />;
+    case "notification":
+      return <NotificationRow row={row} env={messageEnv} />;
+    case "queued-prompt":
+      return <QueuedPromptRow row={row} env={messageEnv} />;
+    case "end":
+      return <TurnEndCard row={row} color={workEnv.iconSubtleColor} />;
+    case "works":
+      return <WorkCards ids={row.itemIds} workIds={row.workIds} env={messageEnv} />;
+    case "outputs":
+      return <ToolOutputs ids={row.itemIds} />;
+    case "gallery":
+      return <GalleryRow ids={row.itemIds} />;
+  }
+}

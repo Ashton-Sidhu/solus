@@ -1,3 +1,11 @@
+import type { ForwardedMessage } from './user'
+
+export function forwardingHeader(source: ForwardedMessage): string {
+  const scope = source.assignment
+    ? 'Your assignment from the parent session (do only this part):\n' + source.assignment
+    : 'The parent session assigned you the following request.'
+  return scope + '\n\nOriginal user message (forwarded verbatim):\n\n'
+}
 
 export const REVIEW_GUIDE_CONTEXT = '\n\n[Session review guide instructions]\n'
 

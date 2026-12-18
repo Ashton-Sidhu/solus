@@ -18,7 +18,7 @@
   import { formatElapsed } from "@solus/client-core/elapsed-time";
   import { serverConnections } from "@solus/client-core/server-connections";
   import type { ChangeKind } from "@solus/client-core/change-breakdown";
-  import { changeTotals, isInScope, type OwnedArtifact } from "@solus/client-core/session-overview";
+  import { changeTotals, type OwnedArtifact } from "@solus/client-core/session-overview";
   import { getClientShellContext, getSessionEnvironmentStore, getSettingsContext, getWorkspaceContext } from "../../../contexts";
   import { sessionArtifactsStore } from "../../../contexts/sessions/session-artifacts.store.svelte";
   import { sessionTreeStore } from "../../../contexts/sessions/session-tree.store.svelte";
@@ -151,7 +151,6 @@
   const treeChanges = $derived(changesOfKind(overview.changes, changeKind));
   const changesTree = $derived(changeTree(treeChanges, overview.fileRepositories));
   const changeTreesOpen = $derived(treeChanges.length <= OPEN_TREE_FILE_LIMIT || overview.query.trim().length > 0);
-  const runningAgents = $derived(desktopLineage ? 0 : overview.agents.filter((row) => row.standing === "live").length);
 
   const showsChanges = $derived(overview.changes.length > 0);
   const showsAgents = $derived.by(() => {
@@ -161,8 +160,8 @@
     const query = overview.query.trim().toLowerCase();
     return stale
       || !!tree?.relations?.some((row) => relatedSessionTitle(row, serverId, session).toLowerCase().includes(query))
-      || treeAgentRows(tree, params.sessionId, serverId).some((row) =>
-        row.title.toLowerCase().includes(query) && isInScope(overview.scope, row.startedAt),
+      || treeAgentRows(tree, params.sessionId, serverId, undefined, undefined, overview.scope).some((row) =>
+        row.title.toLowerCase().includes(query),
       );
   });
   const cardCount = $derived([showsChanges, showsAgents].filter(Boolean).length + overview.linkCards.length);
@@ -362,12 +361,7 @@
               />
             {/key}
           {:else if showsAgents}
-            <ArtifactCard icon={AgentsIcon} title="Agents" count={overview.agents.length}>
-              {#snippet summary()}
-                {#if runningAgents > 0}
-                  <span class="shrink-0 text-xs tabular-nums text-(--solus-status-running)">{runningAgents} running</span>
-                {/if}
-              {/snippet}
+            <ArtifactCard icon={AgentsIcon} title="Agents">
               <AgentGroups rows={overview.agents} {serverId} onOpen={openAgent} />
             </ArtifactCard>
           {/if}

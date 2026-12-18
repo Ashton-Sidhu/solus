@@ -4,9 +4,10 @@ import { collectComposerModelTokens } from "../lib/composerContext";
 import type { SelectableMarkdownModel } from "./SelectableMarkdownText.types";
 
 export function useComposerModelTokens(
-  value: string,
+  text: string,
   models: ReadonlyArray<SelectableMarkdownModel>,
 ) {
+  const value = models.length ? text : "";
   const modelsBySource = useMemo(
     () => new Map(models.map((model) => [model.source, model])),
     [models],

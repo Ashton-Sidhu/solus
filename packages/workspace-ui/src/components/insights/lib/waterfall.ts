@@ -5,18 +5,11 @@ import type {
   MetricsValue,
 } from '@solus/contracts/observability-types'
 
-
-
 import { thoughtPreview } from '../../../lib/thought-preview'
 import { formatDuration } from './format'
 import { asStringOrNull } from './result-columns'
 import { PROVIDER_WAIT_KIND, USER_WAIT_KIND, colorForKind, labelForKind } from './span-palette'
 import { hostPathSegments, hostPathSeparator, isAbsoluteHostPath } from '@solus/contracts/host-path'
-
-
-
-
-
 
 export interface Interval {
   from: number
@@ -162,13 +155,6 @@ function summarizeGaps(trace: MetricsTurnTrace, totalMs: number): GapSummary[] {
     .sort((a, b) => b.ms - a.ms)
 }
 
-export function firstObservedActivityMs(trace: TraceView): number | null {
-  const offsets = trace.rows
-    .filter((row) => row.kind === 'thinking' || row.kind === 'response_stream' || row.kind === 'tool_call')
-    .map((row) => row.startOffsetMs)
-  return offsets.length ? Math.min(...offsets) : null
-}
-
 export function spanDetailLabel(span: MetricsSpan): string {
   const input = asStringOrNull(span.attrs.input)
   if (input) {
@@ -238,10 +224,6 @@ export function visibleRows(
     kept.push(row)
   }
   return kept
-}
-
-export function hasInternalRows(trace: TraceView): boolean {
-  return trace.rows.some((row) => row.depth > 0 && SOLUS_INTERNAL_KINDS.has(row.kind))
 }
 
 type RowLabels = Pick<WaterfallRow, 'label' | 'title'>

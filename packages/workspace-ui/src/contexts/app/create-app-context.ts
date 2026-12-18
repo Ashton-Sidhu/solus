@@ -10,12 +10,10 @@ declare global {
 const registry = globalThis.__solusSvelteContexts ??= new Map()
 
 export function createAppContext<T>(name: string): ContextPair<T> {
-  const existing = registry.get(name)
-  if (existing) {
-    return existing as ContextPair<T>
+  let context = registry.get(name)
+  if (!context) {
+    context = createContext<never>()
+    registry.set(name, context)
   }
-
-  const context = createContext<T>()
-  registry.set(name, context as ContextPair<never>)
-  return context
+  return context as ContextPair<T>
 }

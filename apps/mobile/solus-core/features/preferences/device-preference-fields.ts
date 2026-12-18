@@ -1,3 +1,4 @@
+import { LINKED_PR_SORTS, type LinkedPrSort } from '@solus/client-core/linked-pr-sort'
 import { readHostDisplay, type HostDisplay } from '@solus/client-core/host-display'
 import { readHostLoadDismissals, type HostLoadDismissal } from '@solus/client-core/host-load-notice'
 import { z } from 'zod'
@@ -50,6 +51,8 @@ export const hostLoadDismissalsPreference: DevicePreferenceField<readonly HostLo
   schema: z.unknown().transform(readHostLoadDismissals),
 }
 
+export const resizeImageAttachmentsPreference: DevicePreferenceField<boolean> = { key: 'resizeImageAttachments', schema: z.boolean() }
+
 export const composerEnterBehaviorPreference: DevicePreferenceField<'send' | 'newline'> = {
   key: 'composerEnterBehavior',
   schema: z.enum(['send', 'newline']),
@@ -61,6 +64,8 @@ export const followUpBehaviorPreference: DevicePreferenceField<'queue' | 'steer'
 }
 
 export const languagePreference: DevicePreferenceField<string> = { key: 'language', schema: z.string() }
+
+export const rawAudioPreference: DevicePreferenceField<boolean> = { key: 'rawAudio', schema: z.boolean() }
 
 const microphoneKind = z.enum(['wired', 'bluetooth', 'builtIn', 'carPlay'])
 const microphoneEntry = z.union([
@@ -180,6 +185,11 @@ export interface PullRequestSavedViewScope {
   readonly projectId: string | null
 }
 export type PullRequestSavedView = PullRequestSavedViewScope & { readonly id: string; readonly name: string }
+export const linkedPrSortPreference: DevicePreferenceField<LinkedPrSort> = {
+  key: 'linkedPrSort',
+  schema: z.enum(LINKED_PR_SORTS),
+}
+
 export const pullRequestSavedViewsPreference: DevicePreferenceField<readonly PullRequestSavedView[]> = {
   key: 'savedPullRequestViews',
   schema: validItems(z.object({

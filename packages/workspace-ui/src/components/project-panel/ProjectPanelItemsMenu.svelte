@@ -1,6 +1,9 @@
 <script lang="ts">
   import {
+    ArrowDown,
+    ArrowUp,
     Bot as AgentsIcon,
+    FolderGit2 as CheckoutIcon,
     Folder as ProjectIcon,
     Gauge as UsageIcon,
     GitBranch as GitIcon,
@@ -12,7 +15,8 @@
     Target as GoalIcon,
     Webhook as WebhooksIcon,
   } from "@lucide/svelte";
-  import type { Component } from "svelte";
+  import { tick, type Component } from "svelte";
+  import { panelHiddenItems } from "@solus/client-core/project-panel";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { getAgentContext, getSettingsContext } from "../../contexts";
   import { getClientShellContext } from "../../contexts/app/client-shell.svelte";
@@ -44,14 +48,16 @@
   }
   let { open = $bindable(), anchor, side = "left", align = "start", focusOnClose = "input", onConfigureServerUrls, onShowOtherServers }: Props = $props();
 
+  const menuId = $props.id();
   const settings = getSettingsContext();
   const agent = getAgentContext();
   const sections = projectPanelSections(getClientShellContext().supportsNativeSettings);
-  const hidden = $derived(settings.projectPanelHiddenItems);
+  const hidden = $derived(panelHiddenItems(settings.projectPanelHiddenItems));
+  const checkoutFirst = $derived(settings.projectPanelCheckoutFirst);
   const usageProviders = $derived(usageProviderChoices(agent.agents));
   let selectedSectionId = $state<PanelSectionId>("environment");
   const selectedSection = $derived(sections.find((section) => section.id === selectedSectionId) ?? sections[0]);
-  const selectedRows = $derived(panelChoiceRows(selectedSection, usageProviders));
+  const selectedRows = $derived(panelChoiceRows(selectedSection, usageProviders, checkoutFirst));
   const selectedPreset = $derived(matchingPanelPreset(hidden, sections.flatMap(rowIdsOf)));
   let columnsElement = $state<HTMLElement | null>(null);
 
@@ -67,7 +73,9 @@
     webhooks: WebhooksIcon,
   } satisfies Record<PanelSectionId, Component>;
   const ROW_ICONS = new Map<ProjectPanelItemId, Component>([
-    ["environment.project", ProjectIcon],
+    ["environment.folders", ProjectIcon],
+    ["environment.host", EnvironmentIcon],
+    ["environment.checkout", CheckoutIcon],
     ["environment.terminal", OpenInIcon],
     ["environment.view", ViewIcon],
     ["environment.mcp", McpIcon],
@@ -100,6 +108,12 @@
     return columnsElement?.querySelector(`[data-panel-section-choice="${selectedSection.id}"]`) ?? null;
   }
 
+  async function swapRows(button: HTMLButtonElement) {
+    settings.setPersonal("projectPanelCheckoutFirst", !checkoutFirst);
+    await tick();
+    button.focus();
+  }
+
   function moveFocus(event: KeyboardEvent) {
     if (!columnsElement || !(event.target instanceof HTMLElement)) return;
     const isInRows = event.target.closest("[data-panel-rows]") !== null;
@@ -115,7 +129,9 @@
       const targets = [
         ...columnsElement.querySelectorAll<HTMLElement>(isInRows ? "[data-panel-rows] [role=switch]" : "[data-panel-section-choice]"),
       ];
-      const current = isInRows ? targets.indexOf(event.target) : sections.indexOf(selectedSection);
+      const current = isInRows
+        ? targets.indexOf(event.target.closest("[data-panel-row]")?.querySelector<HTMLElement>("[role=switch]") ?? event.target)
+        : sections.indexOf(selectedSection);
       const step = event.key === "ArrowDown" ? 1 : -1;
       event.preventDefault();
       targets[(current + step + targets.length) % targets.length]?.focus();
@@ -159,7 +175,7 @@
         >
           <span
             aria-hidden="true"
-            class="flex h-16 w-full flex-col gap-0.5 rounded-[0.5rem] border bg-(--solus-menu-footer-bg) px-3 py-2.5 transition-colors {isSelected
+            class="flex aspect-square w-full max-w-20 flex-col self-center gap-1 rounded-[0.5rem] border bg-(--solus-menu-footer-bg) p-2.5 transition-colors {isSelected
               ? 'border-(--solus-accent)'
               : 'border-(--solus-menu-hairline) group-hover/preset:border-[color-mix(in_srgb,var(--solus-text-primary)_24%,transparent)]'}"
           >
@@ -237,21 +253,38 @@
           {#if row.provider && !selectedRows[index - 1]?.provider}
             <span class="shrink-0 px-2.5 pt-3 pb-1.5 text-chrome-dense font-medium text-(--solus-text-tertiary)">Usage</span>
           {/if}
-          <label
-            class="flex min-h-[2.125rem] shrink-0 cursor-pointer items-center gap-2.5 overflow-hidden rounded-lg px-2.5 text-(--solus-text-primary) hover:bg-(--solus-menu-hover-ink) pointer-coarse:min-h-11"
-          >
-            {#if row.provider}
-              <span class="flex size-4 shrink-0 items-center justify-center"><UsageProviderIcon provider={row.provider} size={14} /></span>
-            {:else if RowIcon}
-              <RowIcon class="size-4 shrink-0 text-(--solus-text-secondary)" />
+          <div data-panel-row class="flex shrink-0 items-center rounded-lg pr-2.5 hover:bg-(--solus-menu-hover-ink)">
+            <label
+              for="{menuId}-{row.id}"
+              class="flex min-h-[2.125rem] min-w-0 flex-1 cursor-pointer items-center gap-2.5 overflow-hidden rounded-lg px-2.5 text-(--solus-text-primary) pointer-coarse:min-h-11"
+            >
+              {#if row.provider}
+                <span class="flex size-4 shrink-0 items-center justify-center"><UsageProviderIcon provider={row.provider} size={14} /></span>
+              {:else if RowIcon}
+                <RowIcon class="size-4 shrink-0 text-(--solus-text-secondary)" />
+              {/if}
+              <span class="min-w-0 flex-1 truncate">{row.label}</span>
+            </label>
+            {#if row.id === "environment.host" || row.id === "environment.checkout"}
+              {@const first = (row.id === "environment.checkout") === checkoutFirst}
+              {@const moveLabel = `Move ${row.label} ${first ? "down" : "up"}`}
+              <button
+                type="button"
+                aria-label={moveLabel}
+                title={moveLabel}
+                class="mr-3 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--solus-text-secondary) hover:bg-(--solus-surface-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-coarse:size-11"
+                onclick={(event) => swapRows(event.currentTarget)}
+              >
+                {#if first}<ArrowDown size={16} />{:else}<ArrowUp size={16} />{/if}
+              </button>
             {/if}
-            <span class="min-w-0 flex-1 truncate">{row.label}</span>
             <Switch
+              id="{menuId}-{row.id}"
               size="sm"
               aria-label={row.provider ? `Show ${row.label} usage` : `Show ${row.label}`}
               bind:checked={() => isPanelRowVisible(hidden, row.id), (shown) => save(withPanelRowShown(hidden, row.id, shown))}
             />
-          </label>
+          </div>
         {:else}
           <p class="m-0 px-2.5 py-2 text-pretty text-(--solus-text-tertiary)">
             {selectedSection.label} has no separate rows. Use the switch beside its name to show or hide it.

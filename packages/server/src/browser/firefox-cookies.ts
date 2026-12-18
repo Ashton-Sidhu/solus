@@ -20,7 +20,7 @@ const SAME_SITE_BY_CODE = new Map<number, BrowserProfileCookie['sameSite']>([
 
 const SCHEME_FILE_ONLY = 4
 
-function profileRoots(): string[] {
+export function firefoxRoots(): string[] {
   return homeCandidates({
     darwin: [join('Library', 'Application Support', 'Firefox')],
     win32: [join('Mozilla', 'Firefox')],
@@ -67,7 +67,7 @@ function profileNames(root: string): Map<string, string> {
 
 export function firefoxProfiles(): CookieSourceDirectory[] {
   const found: CookieSourceDirectory[] = []
-  for (const root of profileRoots()) {
+  for (const root of firefoxRoots()) {
     if (!existsSync(root)) continue
     const names = profileNames(root)
     for (const container of [join(root, 'Profiles'), root]) {

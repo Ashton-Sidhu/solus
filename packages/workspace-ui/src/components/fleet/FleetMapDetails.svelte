@@ -45,6 +45,7 @@
   const isIntroduced = (line: ReachEdge) => line.forward?.way === "introduced" || line.back?.way === "introduced";
   const canForget = (line: ReachEdge) => isIntroduced(line) && (isOwner(line.a) || isOwner(line.b));
   const pickedTargets = $derived(selected ? picked.filter((machine) => machine.serverId !== selected.serverId && canIntroduce(machine.serverId)) : []);
+  const selectedHost = $derived(serversStore.hostFor(selected?.serverId));
 </script>
 
 <div class="flex flex-col gap-3 border-t border-border/40 px-4 py-3.5" aria-live="polite">
@@ -130,7 +131,7 @@
             serverId={selected.serverId}
             label={selected.label}
             hasManagedCompute={selected.hasManagedCompute}
-            managedState={serversStore.hostFor(selected.serverId)?.uplink?.managedState}
+            managedState={selectedHost && !("unknown" in selectedHost) ? selectedHost.uplink?.managedState : undefined}
             onOpen={() => onOpen(selected.serverId)}
           />
         {:else}

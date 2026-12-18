@@ -68,11 +68,11 @@ export function pinnableRepositories<Member extends Pick<ProjectMemberFolder, "p
   );
 }
 
-export type SessionFolderMark = "worktree" | "attached" | "created" | "observed";
+export type SessionFolderMark = "worktree" | "attached" | "created";
 
 export function sessionFolderMark(folder: SessionFolder): SessionFolderMark | null {
   if (!sameHostPath(folder.path, folder.repositoryPath)) return "worktree";
-  return folder.source === "codebase" ? null : folder.source;
+  return folder.source === "attached" || folder.source === "created" ? folder.source : null;
 }
 
 export function sessionFolderMarkText(
@@ -96,13 +96,6 @@ export function sessionFolderMarkText(
     case "created":
       return resolve(
         msg("Created", { $context: "mark of a repository row: a folder that the session made" }),
-      );
-    case "observed":
-      return resolve(
-        msg("Not attached", {
-          $context:
-            "mark of a repository row: the session changed the folder, but the agent was not given the folder",
-        }),
       );
   }
 }

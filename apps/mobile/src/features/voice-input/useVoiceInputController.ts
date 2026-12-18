@@ -10,17 +10,20 @@ import {
   voiceInput,
 } from "./VoiceInputProvider";
 import { voiceInputBlocksSubmission } from "./voice-controller";
-import type { VoiceInputState } from "./voice-types";
+import type { AttachRecording, VoiceInputState } from "./voice-types";
 import { createVoiceInputTarget } from "./voiceInputSession";
 
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 
 export function useVoiceInputController(input: {
   readonly ownerKey: string | null;
+  readonly attachRecording?: AttachRecording;
   readonly label: string;
   readonly readDraftMessage: () => string | null;
-  readonly selection: ComposerEditorSelection | (() => ComposerEditorSelection);
+  readonly selection: ComposerEditorSelection | { read: () => ComposerEditorSelection };
   readonly disabled?: boolean;
+  readonly readResetGeneration?: () => number;
+  readonly flushDraft?: () => Promise<void> | undefined;
   readonly hidden?: boolean;
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onChangeSelection: (selection: ComposerEditorSelection) => void;
@@ -35,7 +38,7 @@ export function useVoiceInputController(input: {
   const isAvailable = useListened(voiceInput.changes, () => {
     const active = voiceInput.snapshot;
     return (
-      active.isAvailable &&
+      (active.isAvailable || !!input.attachRecording) &&
       (!voiceInputBlocksSubmission(active.state) || active.ownerKey === ownerKey)
     );
   });
@@ -58,22 +61,31 @@ export function useVoiceInputController(input: {
     }, [input.hidden, ownerKey]),
   );
 
+  useEffect(() => {
+    if (state.phase === "preparing" && state.rawAudio && !input.attachRecording) {
+      voiceInput.cancel(ownerKey);
+    }
+  }, [input.attachRecording, ownerKey, state]);
+
   const start = useCallback(() => {
     const captured = latestInput.current;
-    if (!captured.ownerKey || captured.disabled) return;
+    if (!captured.ownerKey || captured.disabled || captured.hidden) return;
+    const generation = captured.readResetGeneration?.();
+    const ownsDraft = () => mounted.current && latestInput.current.ownerKey === captured.ownerKey;
     void voiceInput.start({
       ...createVoiceInputTarget(
         captured.ownerKey,
-        captured.readDraftMessage,
+        () => captured.readResetGeneration?.() === generation ? captured.readDraftMessage() : null,
         (text, selection) => {
           captured.onChangeDraftMessage(text);
-          if (mounted.current && latestInput.current.ownerKey === captured.ownerKey) {
-            latestInput.current.onChangeSelection(selection);
-          }
+          if (ownsDraft()) latestInput.current.onChangeSelection(selection);
+          else if ("read" in captured.selection) captured.onChangeSelection(selection);
         },
-        typeof captured.selection === "function" ? captured.selection() : captured.selection,
+        captured.selection,
       ),
       label: captured.label,
+      flushDraft: () => ownsDraft() ? latestInput.current.flushDraft?.() : undefined,
+      attachRecording: captured.attachRecording,
     });
   }, []);
   const isBusy = voiceInputBlocksSubmission(state);
@@ -85,6 +97,7 @@ export function useVoiceInputController(input: {
     isBusy,
     freezesEditor: isBusy,
     blocksSubmission: isBusy,
+    finishForSend: () => ownerKey ? voiceInput.finishForSend(ownerKey) : Promise.resolve(false),
     start,
     stop: stopVoiceInput,
     cancel: cancelVoiceInput,

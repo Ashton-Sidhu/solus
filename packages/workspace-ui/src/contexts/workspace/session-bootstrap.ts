@@ -2,7 +2,6 @@ import { materializeStartupTranscript } from './startup-session'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import { afterPaint } from '../../lib/after-paint'
 import { startupTranscript } from './startup-transcript'
-import { INITIAL_HISTORY_TURNS } from '@solus/client-core/session-history-page'
 import type { SessionLoadTarget } from '@solus/client-core/session-loader'
 import { defaultContextWindowFor, isSessionBusyStatus, PERMISSION_MODES, type Message, type ModelConfig, type RunConfig, type Session, type SessionDescription, type SessionMeta, type WatchSessionResult } from '@solus/contracts/types'
 import { hostCatalog } from '@solus/client-core/host-catalog'
@@ -176,6 +175,7 @@ export class SessionBootstrap {
         sessionId,
         attachRuntime: true,
       }).catch(() => null)
+      if (watched?.view && ctx.apiFor(tabId) === api) sessionListStore.adoptReadState(runHost(session.run), sessionId, watched.view)
       if (watched?.execution) ctx.sessions.adoptExecution(runHost(session.run), sessionId, watched.execution)
       if (watched) ctx.continuations.applyWatchReply(session, watched.continuation)
 
@@ -295,7 +295,6 @@ function _materializeTabs(
       if (session.titleCustom && (!snapTab.agentSessionId || snapTab.pendingFork)) ctx.metadata.unsavedTitleSessionIds.add(session.id)
       tab = makeTab(session.id, { id: snapTab.tabId })
       session.prompt = makePrompt({ text: draftText })
-      tab.hasUnread = snapTab.hasUnread ?? false
       ctx.sessions.byId[session.id] = session
       ctx.tabs[tab.id] = tab
     } else if (draftText) {
@@ -381,7 +380,7 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
     provider: snapshotProvider,
     projectPath: loadPath,
   }
-  const pageRequest = ctx.sessionLoader.requestFor(loadTarget, { turnLimit: INITIAL_HISTORY_TURNS })
+  const pageRequest = ctx.sessionLoader.requestFor(loadTarget, { allowCold: true })
   const usesCombinedOpen = !!snapTab.agentSessionId
   let combinedDescription: SessionDescription | undefined
   let combinedWatch: WatchSessionResult | undefined
@@ -392,7 +391,7 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
   }
   const history = snapTab.agentSessionId
     ? ctx.sessionLoader.fetchPage(loadTarget, {
-        turnLimit: INITIAL_HISTORY_TURNS,
+        turnLimit: pageRequest.turnLimit,
         openSession: true,
         onOpened: (opened) => {
           combinedDescription = opened.openingDescription
@@ -464,7 +463,7 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
       }
       const loadedPage = history
         ? await history
-        : await ctx.sessionLoader.fetchPage({ ...loadTarget, provider }, { turnLimit: INITIAL_HISTORY_TURNS }).page
+        : await ctx.sessionLoader.fetchPage({ ...loadTarget, provider }, { turnLimit: pageRequest.turnLimit }).page
       if (!shouldApply()) return false
       const pageTurn = loadedPage.runningTurnStartedAt
       const watchedEarly = pageTurn === undefined ? undefined : await watching?.catch(() => null)
@@ -531,12 +530,13 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
       const provider = activeMember?.provider ?? snapshotProvider
       if (history && ctx.sessionFor(snapTab.tabId) === session) {
         await fitTranscriptToWatch(ctx, snapTab.tabId, session, { pageTurn, watchedTurn: watched.runningTurnStartedAt },
-          { sessionId: session.id, projectPath: loadPath, provider, turnLimit: INITIAL_HISTORY_TURNS, deferArtifactHtml: true, replyLayout: true },
-          { sessionId: session.id, loadPath, displayCwd, provider, ctx: ctx.ctxFor(snapTab.tabId), turnLimit: INITIAL_HISTORY_TURNS })
+          { ...pageRequest, provider },
+          { sessionId: session.id, loadPath, displayCwd, provider, ctx: ctx.ctxFor(snapTab.tabId), turnLimit: pageRequest.turnLimit })
       }
     } finally {
       ctx.eventReducer.releaseEvents(session.id)
     }
+    if (watched.view && ctx.sessionFor(snapTab.tabId) === session) sessionListStore.adoptReadState(runHost(session.run), session.id, watched.view)
     if (watched.execution) ctx.sessions.adoptExecution(runHost(session.run), session.id, watched.execution)
     const info = watched.runtime ?? null
     if (info && session) {

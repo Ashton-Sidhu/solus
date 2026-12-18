@@ -1,3 +1,4 @@
+import { isSessionLinkReason } from '@solus/contracts/session-search'
 import type { Issue } from '@solus/contracts/task-types'
 import type { SessionMeta, SessionSearchHit, SessionSearchResult } from '@solus/contracts/types'
 import { snippetWindow } from '@solus/contracts/search-snippet'
@@ -43,6 +44,8 @@ function conversationHit(result: SessionSearchHit): ConversationHit | undefined 
 
 export function compareListings(sort: PickerSort) {
   return (a: SessionListing, b: SessionListing): number => {
+    const byLink = Number(isSessionLinkReason(b.reason)) - Number(isSessionLinkReason(a.reason))
+    if (byLink) return byLink
     if (sort === 'relevance') {
       if (a.relevance.tier !== b.relevance.tier || a.relevance.tier === 'name') {
         const byRelevance = compareRelevance(a.relevance, b.relevance)
@@ -88,7 +91,6 @@ export function matchedSessions(
     const key = sessionIdentity(listing.meta)
     if (!byKey.has(key)) byKey.set(key, { ...listing, relevance: { tier: 'name', score: nameScore(title, search) + activityScore(listing.ts, now) } })
   }
-  const named = [...byKey.values()].sort(compareListings(sort))
   const found = new Map<string, SessionListing>()
   for (const result of conversations) {
     const key = sessionIdentity(result.session)
@@ -99,7 +101,13 @@ export function matchedSessions(
       found.set(key, listing)
     }
     mergeSessionPassages(listing, result, owner?.session.serverId ?? '')
+    if (isSessionLinkReason(result.reason)) {
+      listing.relevance = { tier: 'id', score: -result.rank }
+      byKey.set(key, listing)
+      found.delete(key)
+    }
   }
+  const named = [...byKey.values()].sort(compareListings(sort))
   return { named, inMessages: sort === 'recency' ? [...found.values()].sort(compareListings(sort)) : [...found.values()] }
 }
 

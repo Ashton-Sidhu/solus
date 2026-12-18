@@ -1,11 +1,13 @@
-import { isSessionBusyStatus } from '@solus/contracts/types'
+import { buildTurns, groupMessages, opensSegment, runContinuesBefore, runIsLive, withoutProviderRoundTrips, type GroupedItem } from '@solus/client-core/conversation-turns'
+import { joinsUserBurst } from '@solus/client-core/user-burst'
+import { hostNoticeKind } from '@solus/client-core/host-notice'
 import { Listeners } from '../../../lib/listeners'
 import type { ConversationMeta, ConversationStore, FeedChange } from '../conversation-store'
 import type { TranscriptItem } from '../lib/transcript-model'
-import { COMPACT_COMMAND, feedEntryOf, type FeedEntry } from './feed-entry'
+import { COMPACT_COMMAND, feedEntryOf, type FeedEntry, type FeedEntryContext } from './feed-entry'
 import { FeedExpansion } from './feed-expansion'
 import { LIVE_ACTIVITY_ROW_KEY, rowItemIds, type FeedRow, type QueuedPromptRow, type ToolCallVisibility, type UserRow } from './feed-rows'
-import { buildTurnRows, type Turn, type TurnRows } from './turn-rows'
+import { buildTurnRows, turnKey, turnKeyOfPrompt, type FeedTurn, type TurnResources } from './turn-rows'
 
 export interface QueuedPromptKey {
   readonly key: string
@@ -15,21 +17,21 @@ export interface QueuedPromptKey {
 
 export interface FeedSourceState {
   readonly isBusy: boolean
+  readonly isAwaitingInput?: boolean
   readonly historyGapOrdinal: number | null
   readonly queued: readonly QueuedPromptKey[]
 }
 
-export interface FeedSource {
-  readonly sessionId: string
+export interface FeedSource extends FeedEntryContext {
   order(): readonly string[]
   item(id: string): TranscriptItem | undefined
   subscribeFeed(listener: (change: FeedChange) => void): () => void
   state(): FeedSourceState
   subscribeState(listener: () => void): () => void
-  isLiveAppHeld?(toolId: string): boolean
 }
 
 export interface FeedSummary {
+  readonly lastTurnAt: number
   readonly hasRows: boolean
   readonly hasPrompt: boolean
   readonly hasCompactablePrompt: boolean
@@ -38,27 +40,32 @@ export interface FeedSummary {
 }
 
 interface BuiltTurn {
-  turn: Turn
+  index: number
+  key: string
+  promptId: string | null
+  ids: string[]
+  grouped: GroupedItem<FeedEntry>[]
+  turns: FeedTurn[]
+  isAwaitingInput: boolean
   isLastTurn: boolean
   isWorking: boolean
   workingPromptId: string | null
   visibility: ToolCallVisibility
+  afterGap: boolean
+  nextPromptAt: number
+  nextStartedAt: number | null
+  resources?: TurnResources
   isStale: boolean
   isOwnPrompt: boolean
   isCompactablePrompt: boolean
-  built: TurnRows
+  rows: readonly FeedRow[]
   groupedHead: UserRow | null
   rowStart: number
 }
 
 const IDLE_STATE: FeedSourceState = { isBusy: false, historyGapOrdinal: null, queued: [] }
 const NO_ROWS: readonly FeedRow[] = []
-const NONE_ENTRY: FeedEntry = { type: 'none', signature: 'none' }
-const EMPTY_SUMMARY: FeedSummary = { hasRows: false, hasPrompt: false, hasCompactablePrompt: false, latestPromptId: null, isWorking: false }
-
-export function turnKeyOfPrompt(promptId: string): string {
-  return `runless:${promptId}`
-}
+const EMPTY_SUMMARY: FeedSummary = { lastTurnAt: 0, hasRows: false, hasPrompt: false, hasCompactablePrompt: false, latestPromptId: null, isWorking: false }
 
 export function staticFeedSource(sessionId: string, model: { readonly order: readonly string[]; readonly items: ReadonlyMap<string, TranscriptItem> }): FeedSource {
   return {
@@ -102,6 +109,8 @@ export function storeFeedSource(store: ConversationStore, isLiveAppHeld?: (toolI
   let heldMeta: ConversationMeta | null = null
   let held = IDLE_STATE
   return {
+    hasComposer: true,
+    get currentUserId() { return store.controller.currentUserId },
     get sessionId() { return store.controller.run.sessionId },
     order: store.orderSnapshot,
     item: (id) => store.item(id),
@@ -111,10 +120,11 @@ export function storeFeedSource(store: ConversationStore, isLiveAppHeld?: (toolI
       const meta = store.metaSnapshotOf()
       if (meta === heldMeta) return held
       heldMeta = meta
-      const isBusy = isSessionBusyStatus(meta.status) && !meta.pendingText
+      const isBusy = runIsLive(meta.status) && !meta.pendingText
+      const isAwaitingInput = meta.status === 'awaiting_input'
       const queued = queuedPromptKeys(meta)
-      if (isBusy !== held.isBusy || meta.historyGapOrdinal !== held.historyGapOrdinal || !sameQueued(queued, held.queued))
-        held = { isBusy, historyGapOrdinal: meta.historyGapOrdinal, queued }
+      if (isBusy !== held.isBusy || isAwaitingInput !== held.isAwaitingInput || meta.historyGapOrdinal !== held.historyGapOrdinal || !sameQueued(queued, held.queued))
+        held = { isBusy, isAwaitingInput, historyGapOrdinal: meta.historyGapOrdinal, queued }
       return held
     },
     ...(isLiveAppHeld && { isLiveAppHeld }),
@@ -124,12 +134,14 @@ export function storeFeedSource(store: ConversationStore, isLiveAppHeld?: (toolI
 export class ConversationFeed {
   readonly changes = new Listeners()
   readonly expansion = new FeedExpansion()
-  private readonly entries = new WeakMap<TranscriptItem, FeedEntry>()
-  private readonly signatures = new Map<string, string>()
+  private readonly entries = new WeakMap<TranscriptItem, FeedEntry | null>()
+  private readonly indexedEntries = new Map<string, FeedEntry | null>()
   private readonly turnOfItem = new Map<string, BuiltTurn>()
   private readonly queuedRows = new Map<string, QueuedPromptRow>()
   private turns: BuiltTurn[] = []
+  private resources: TurnResources = { snapshots: [], artifacts: [], latestOnly: false }
   private orderLength = 0
+  private firstLive = 0
   private state: FeedSourceState
   private visibility: ToolCallVisibility
   private rowsValue: readonly FeedRow[] = NO_ROWS
@@ -140,7 +152,7 @@ export class ConversationFeed {
   constructor(private readonly source: FeedSource, visibility: ToolCallVisibility = 'showAll') {
     this.visibility = visibility
     this.state = source.state()
-    this.resegment(0)
+    this.indexTurns('reset')
     this.stops = [
       source.subscribeFeed((change) => this.onFeedChange(change)),
       source.subscribeState(() => this.onStateChange()),
@@ -152,12 +164,35 @@ export class ConversationFeed {
 
   summary = (): FeedSummary => this.summaryValue
 
+  openingPromptKey(): string | null {
+    const latest = this.turns.at(-1)
+    const head = latest?.rows[0]
+    return latest?.isOwnPrompt && head?.kind === 'user' && latest.turns.at(-1)?.lead?.kind === 'user' ? head.key : null
+  }
+
   turnKeyOf(itemId: string): string | null {
-    return this.turnOfItem.get(itemId)?.turn.key ?? null
+    const segment = this.turnOfItem.get(itemId)
+    if (!segment) return null
+    if (segment.turns.length > 1) {
+      for (const turn of segment.turns) {
+        if (turn.id === itemId || [...turn.body, ...turn.tail].some(item => 'message' in item
+          ? item.message.id === itemId : (item.kind === 'tool-group' ? item.steps : item.messages).some(message => message.id === itemId)))
+          return turnKey(turn)
+      }
+    }
+    return segment.turns[0] ? turnKey(segment.turns[0]) : segment.key
   }
 
   rowIndexOf(itemId: string): number {
     return this.rowsValue.findIndex((row) => rowItemIds(row).includes(itemId))
+  }
+
+  setResources(resources: TurnResources): void {
+    const current = this.resources
+    if (current.artifacts === resources.artifacts && current.snapshots === resources.snapshots
+      && current.latestOnly === resources.latestOnly && current.cloudTurn === resources.cloudTurn) return
+    this.resources = resources
+    this.rebuildTurns()
   }
 
   setVisibility(visibility: ToolCallVisibility): void {
@@ -170,44 +205,44 @@ export class ConversationFeed {
     for (const stop of this.stops) stop()
   }
 
-  private entryOf = (id: string): FeedEntry => {
+  private readEntry(id: string): FeedEntry | null {
     const item = this.source.item(id)
-    if (!item) return NONE_ENTRY
+    if (!item) return null
     let entry = this.entries.get(item)
-    if (!entry) {
+    if (entry === undefined) {
       entry = feedEntryOf(item, this.source)
       this.entries.set(item, entry)
     }
     return entry
   }
 
-  private replyText = (id: string): string => {
-    const item = this.source.item(id)
-    return item?.kind === 'assistant' ? item.text : ''
-  }
-
   private onFeedChange(change: FeedChange): void {
+    const previous = this.state
     this.state = this.source.state()
-    if (change.order === 'reset' || change.order === 'prepend') {
-      this.resegment(0)
+    if (change.order === 'reset' || change.order === 'prepend' || previous.historyGapOrdinal !== this.state.historyGapOrdinal) {
+      this.indexTurns('reset')
       return
     }
-    let fromTurn = this.turns.length
-    let startsOrEndsTurn = false
+    let firstChanged = this.turns.length
     for (const id of change.items) {
       const built = this.turnOfItem.get(id)
-      if (!built) continue
-      const entry = this.entryOf(id)
-      const before = this.signatures.get(id)
-      if (entry.signature === before) continue
-      startsOrEndsTurn ||= (entry.type === 'prompt') !== (before?.startsWith('prompt:') ?? false)
-      this.signatures.set(id, entry.signature)
+      if (!built) {
+        if (this.indexedEntries.get(id) === null && this.readEntry(id)) return this.indexTurns('reset')
+        continue
+      }
+      const entry = this.readEntry(id)
+      const before = this.indexedEntries.get(id)
+      this.indexedEntries.set(id, entry)
+      if (entry?.signature === before?.signature) continue
+      if (!entry || !before || opensSegment(entry) !== opensSegment(before)) {
+        this.indexTurns('reset')
+        return
+      }
       built.isStale = true
-      fromTurn = Math.min(fromTurn, this.turns.indexOf(built))
+      firstChanged = Math.min(firstChanged, built.index)
     }
-    if (startsOrEndsTurn) this.resegment(0)
-    else if (change.order === 'append') this.resegment(Math.min(fromTurn, Math.max(0, this.turns.length - 1)))
-    else if (fromTurn < this.turns.length) this.rebuildTurns()
+    if (change.order === 'append') this.indexTurns('append', firstChanged)
+    else if (firstChanged < this.turns.length || previous !== this.state) this.rebuildTurns(firstChanged)
   }
 
   private onStateChange(): void {
@@ -215,151 +250,213 @@ export class ConversationFeed {
     if (next === this.state) return
     const gapChanged = next.historyGapOrdinal !== this.state.historyGapOrdinal
     this.state = next
-    if (gapChanged) this.resegment(0)
-    else this.rebuildTurns()
+    if (gapChanged) this.indexTurns('reset')
+    else this.rebuildTurns(Math.max(0, this.turns.length - 1))
   }
 
   private onExpansionChange(key: string): void {
+    if (!key.startsWith('work-group:') && !key.startsWith('runless:') && !key.startsWith('leading-work:')) return
     const turn = key.startsWith('work-group:')
       ? this.turnOfItem.get(key.slice('work-group:'.length))
-      : this.turns.find((built) => built.turn.key === key)
+      : this.turns.find(built => built.key === key || built.turns.some(turn => turnKey(turn) === key))
     if (!turn) return
     turn.isStale = true
-    this.rebuildTurns()
+    this.rebuildTurns(turn.index)
   }
 
-  private resegment(fromTurn: number): void {
-    const order = this.source.order()
+  private addedEntries(order: readonly string[], current: BuiltTurn | undefined) {
     const gap = this.state.historyGapOrdinal
-    const kept = this.turns.slice(0, fromTurn)
-    let start = 0
-    for (const built of kept) start += built.turn.ids.length
-    const previousByKey = new Map<string, BuiltTurn>()
-    for (let index = fromTurn; index < this.turns.length; index += 1) previousByKey.set(this.turns[index]!.turn.key, this.turns[index]!)
-    const segments: { key: string; promptId: string | null; ids: string[]; isChanged: boolean }[] = []
-    let segment: (typeof segments)[number] | null = null
-    for (let index = start; index < order.length; index += 1) {
-      const id = order[index]!
-      const entry = this.entryOf(id)
-      if (entry.type === 'prompt' || segment === null || index === gap) {
-        segment = entry.type === 'prompt'
-          ? { key: turnKeyOfPrompt(id), promptId: id, ids: [], isChanged: false }
-          : { key: `leading-work:${id}`, promptId: null, ids: [], isChanged: false }
-        segments.push(segment)
-      }
-      segment.ids.push(id)
-      if (this.signatures.get(id) === entry.signature) continue
-      this.signatures.set(id, entry.signature)
-      segment.isChanged = true
+    const added: FeedEntry[] = []
+    let split = -1
+    for (let index = this.orderLength; index < order.length; index++) {
+      if (index === gap) split = added.length
+      const entry = this.readEntry(order[index]!)
+      if (entry) added.push(entry)
+      else this.indexedEntries.set(order[index]!, null)
     }
-    if (fromTurn === 0) {
-      this.turnOfItem.clear()
-      if (order.length < this.orderLength) {
-        const present = new Set(order)
-        for (const id of this.signatures.keys()) if (!present.has(id)) this.signatures.delete(id)
-      }
-    }
-    this.orderLength = order.length
-    this.turns = kept
-    for (const { isChanged, ...turn } of segments) {
-      const held = previousByKey.get(turn.key)
-      const built: BuiltTurn = held && sameIds(held.turn.ids, turn.ids)
-        ? held
-        : {
-            turn, isLastTurn: false, isWorking: false, workingPromptId: null, visibility: this.visibility, isStale: true,
-            isOwnPrompt: false, isCompactablePrompt: false, built: held?.built ?? { rows: NO_ROWS, hasRunningWork: false }, groupedHead: null, rowStart: 0,
-          }
-      built.isStale ||= isChanged
-      this.turns.push(built)
-      for (const id of turn.ids) this.turnOfItem.set(id, built)
-    }
-    this.rebuildTurns(fromTurn)
+    if (added[0]?.sourceKind === 'handoff' && current && this.indexedEntries.get(current.ids.at(-1)!)?.sourceKind === 'handoff')
+      return null
+    const beforeGap = split < 0 ? [] : withoutProviderRoundTrips(added.slice(0, split))
+    const messages = split < 0 ? withoutProviderRoundTrips(added) : beforeGap.concat(withoutProviderRoundTrips(added.slice(split)))
+    return { messages, gapIndex: split < 0 ? -1 : beforeGap.length }
   }
 
-  private rebuildTurns(resegmentedFrom = this.turns.length): void {
+  private indexTurns(mode: 'reset' | 'append', firstChanged = 0): void {
+    const order = this.source.order()
+    const previous = mode === 'reset' ? new Map(this.turns.map(segment => [segment.key, segment])) : null
+    if (previous) {
+      this.turnOfItem.clear()
+      this.turns = []
+      this.orderLength = 0
+    }
+    const lastIndex = Math.max(0, this.turns.length - 1)
+    let current = this.turns.at(-1)
+    const added = this.addedEntries(order, current)
+    if (!added) return this.indexTurns('reset')
+    const { messages, gapIndex } = added
+    for (let index = 0; index < messages.length; index++) {
+      const entry = messages[index]!
+      const id = entry.id
+      if (!current || opensSegment(entry) || (index === gapIndex)) {
+        const promptId = entry.role === 'user' ? id : null
+        const key = promptId === null ? `leading-work:${id}` : turnKeyOfPrompt(id)
+        const held = previous?.get(key)
+        const turnIndex = this.turns.length
+        current = held ? { ...held, ids: [], index: turnIndex } : {
+          index: turnIndex, key, promptId, afterGap: false, nextPromptAt: Infinity, nextStartedAt: null, ids: [], grouped: [], turns: [], isAwaitingInput: false,
+          isLastTurn: false, isWorking: false, workingPromptId: null, visibility: this.visibility, isStale: true,
+          isOwnPrompt: false, isCompactablePrompt: false, groupedHead: null, rowStart: 0, rows: NO_ROWS,
+        }
+        current.afterGap = index === gapIndex
+        this.turns.push(current)
+      }
+      current.isStale ||= this.indexedEntries.get(id) !== entry
+      current.ids.push(id)
+      this.turnOfItem.set(id, current)
+      this.indexedEntries.set(id, entry)
+    }
+    if (previous) this.reconcileSegments(previous, order)
+    this.orderLength = order.length
+    this.rebuildTurns(Math.min(firstChanged, lastIndex))
+  }
+
+  private reconcileSegments(previous: Map<string, BuiltTurn>, order: readonly string[]): void {
+    for (const built of this.turns) built.isStale ||= !sameIds(previous.get(built.key)?.ids, built.ids)
+    const present = new Set(order)
+    for (const id of this.indexedEntries.keys()) if (!present.has(id)) this.indexedEntries.delete(id)
+  }
+
+  private groupSegment(segment: BuiltTurn): GroupedItem<FeedEntry>[] {
+    const claimed = new Set<string>()
+    return groupMessages(segment.ids.map(id => {
+      const entry = this.indexedEntries.get(id)!
+      if (entry.sourceKind !== 'document' || !entry.workRef || entry.workRef.workId) return entry
+      const title = entry.workRef.title
+      const work = this.resources.artifacts.find(item => item.kind === 'work' && item.title === title && !claimed.has(item.workId))
+      const workId = work?.kind === 'work' ? work.workId : id
+      claimed.add(workId)
+      return { ...entry, workRef: { ...entry.workRef, workId } }
+    }))
+  }
+
+  private groupChangedTurns(from: number): number {
     const turns = this.turns
-    let firstBuilt = resegmentedFrom
-    let latestPrompt: BuiltTurn | null = null
-    for (let index = turns.length - 1; index >= 0; index -= 1) {
-      if (turns[index]!.turn.promptId !== null) {
-        latestPrompt = turns[index]!
-        break
+    for (let index = from; index < turns.length; index++) {
+      const segment = turns[index]!
+      if (segment.resources?.artifacts !== this.resources.artifacts && segment.grouped.some(item => item.kind === 'document'))
+        segment.isStale = true
+      if (segment.isStale) segment.grouped = this.groupSegment(segment)
+    }
+    let live = turns.length
+    if (this.state.isBusy) {
+      while (live > 0) {
+        const segment = turns[--live]!
+        if (segment.afterGap || !runContinuesBefore(segment.grouped)) break
       }
     }
-    const latestPromptId = latestPrompt?.turn.promptId ?? null
-    const latestEntry = latestPromptId === null ? null : this.entryOf(latestPromptId)
-    const isWorking = this.state.isBusy && latestEntry?.type === 'prompt' && latestEntry.hasTime
+    return live
+  }
+
+  private rowsAreCurrent(
+    built: BuiltTurn, running: boolean, isLastTurn: boolean, workingPromptId: string | null,
+    nextStartedAt: number | null, until: number,
+  ): boolean {
+    return !built.isStale && built.resources === this.resources && built.nextStartedAt === nextStartedAt
+        && (!built.promptId || built.nextPromptAt === until) && built.isLastTurn === isLastTurn && built.visibility === this.visibility
+        && built.isWorking === running && (!isLastTurn || (built.workingPromptId === workingPromptId && built.isAwaitingInput === !!this.state.isAwaitingInput))
+  }
+
+  private rebuildTurns(from = 0): void {
+    const turns = this.turns
+    const latestPromptId = turns.findLast(built => built.promptId !== null)?.promptId ?? null
+    const isWorking = this.state.isBusy
     const workingPromptId = isWorking ? latestPromptId : null
-    for (let index = 0; index < turns.length; index += 1) {
+    const isAwaitingInput = !!this.state.isAwaitingInput
+    const live = this.groupChangedTurns(from)
+    let firstBuilt = Math.min(from, this.firstLive, live)
+    if (this.summaryValue.latestPromptId !== latestPromptId && this.summaryValue.latestPromptId)
+      firstBuilt = Math.min(firstBuilt, this.turnOfItem.get(this.summaryValue.latestPromptId)?.index ?? 0)
+    this.firstLive = live
+    let nextPromptAt = Infinity
+    for (let index = turns.length - 1; index >= firstBuilt; index--) {
       const built = turns[index]!
       const isLastTurn = index === turns.length - 1
-      const dependsOnWork = isLastTurn || built.isLastTurn || built.built.hasRunningWork
-      if (
-        !built.isStale && built.isLastTurn === isLastTurn && built.visibility === this.visibility
-        && (!dependsOnWork || (built.isWorking === isWorking && built.workingPromptId === workingPromptId))
-      ) continue
-      firstBuilt = Math.min(firstBuilt, index)
-      const promptEntry = built.turn.promptId === null ? null : this.entryOf(built.turn.promptId)
-      const prompt = promptEntry?.type === 'prompt' ? promptEntry : null
-      const next = buildTurnRows(built.turn, {
-        sessionId: this.source.sessionId, visibility: this.visibility, isWorking, isLastTurn, workingPromptId,
-        entry: this.entryOf, replyText: this.replyText, isOpen: this.expansion.isOpen,
-      }, built.built.rows)
-      built.built = next
+      const running = index >= live
+      const nextStartedAt = turns[index + 1]?.turns[0]?.startedAt ?? null
+      const until = nextPromptAt
+      if (built.promptId) nextPromptAt = this.indexedEntries.get(built.promptId)!.timestamp
+      if (this.rowsAreCurrent(built, running, isLastTurn, workingPromptId, nextStartedAt, until)) continue
+      const prompt = built.promptId ? this.indexedEntries.get(built.promptId) : null
+      if (built.isStale || built.isWorking !== running) built.turns = buildTurns(built.grouped, { running })
+      built.nextStartedAt = nextStartedAt
+      built.nextPromptAt = until
+      built.resources = this.resources
+      built.rows = buildTurnRows(built.turns, {
+        sessionId: this.source.sessionId, visibility: this.visibility, isLastTurn, workingPromptId, isAwaitingInput,
+        isOpen: this.expansion.isOpen, resources: this.resources, nextStartedAt, nextPromptAt: until,
+      }, built.rows)
       built.isLastTurn = isLastTurn
-      built.isWorking = isWorking
+      built.isWorking = running
       built.workingPromptId = workingPromptId
+      built.isAwaitingInput = isAwaitingInput
       built.visibility = this.visibility
       built.isStale = false
-      built.isOwnPrompt = !!prompt && prompt.isOwn && !prompt.isCompactCommand
-      built.isCompactablePrompt = !!prompt && !prompt.isCompactCommand
+      built.isOwnPrompt = !!prompt && !prompt.sender && !hostNoticeKind(prompt)
+      built.isCompactablePrompt = !!prompt && !prompt.isCompactCommand && !prompt.monitor
     }
     this.assemble(firstBuilt, latestPromptId, isWorking)
+  }
+
+  private burstHead(built: BuiltTurn, head: UserRow, firstTail: FeedRow | undefined): UserRow {
+    const before = this.turns[built.index - 1]
+    const after = this.turns[built.index + 1]
+    const isGroupedWithPrevious = !built.afterGap && before?.rows.length === 1 && joinsUserBurst(before.turns.at(-1), built.turns[0])
+    const isGroupedWithNext = built.rows.length === 1 && (after
+      ? !after.afterGap && joinsUserBurst(built.turns.at(-1), after.turns[0])
+      : firstTail?.kind === 'queued-prompt')
+    if (!isGroupedWithPrevious && !isGroupedWithNext) return head
+    const grouped = built.groupedHead
+    if (grouped && grouped.itemId === head.itemId && grouped.isCompactCommand === head.isCompactCommand
+      && grouped.isGroupedWithPrevious === isGroupedWithPrevious && grouped.isGroupedWithNext === isGroupedWithNext) return grouped
+    built.groupedHead = { ...head, isGroupedWithPrevious, isGroupedWithNext }
+    return built.groupedHead
   }
 
   private assemble(firstBuilt: number, latestPromptId: string | null, isWorking: boolean): void {
     const turns = this.turns
     const held = this.rowsValue
     const from = Math.max(0, Math.min(firstBuilt, turns.length) - 1)
-    const keptLength = turns[from]?.rowStart ?? 0
-    const rows = from === 0 ? [] : held.slice(0, keptLength)
+    let length = from === 0 ? 0 : turns[from]!.rowStart
+    let rows: FeedRow[] | undefined
+    const append = (row: FeedRow) => {
+      if (!rows && held[length] !== row) rows = held.slice(0, length)
+      rows?.push(row)
+      length++
+    }
     const tail = this.tailRows()
     const firstTail = tail[0]
     for (let index = from; index < turns.length; index += 1) {
       const built = turns[index]!
-      built.rowStart = rows.length
-      const turnRows = built.built.rows
+      built.rowStart = length
+      const turnRows = built.rows
       const head = turnRows[0]
       if (!built.isOwnPrompt || head?.kind !== 'user') {
-        for (const row of turnRows) rows.push(row)
+        for (const row of turnRows) append(row)
         continue
       }
-      const before = turns[index - 1]
-      const after = turns[index + 1]
-      const isGroupedWithPrevious = !!before?.isOwnPrompt && before.built.rows.length === 1
-      const isGroupedWithNext = turnRows.length === 1 && (after ? after.isOwnPrompt : firstTail?.kind === 'queued-prompt')
-      if (!isGroupedWithPrevious && !isGroupedWithNext) rows.push(head)
-      else {
-        const grouped = built.groupedHead
-        if (grouped && grouped.itemId === head.itemId && grouped.isCompactCommand === head.isCompactCommand && grouped.isGroupedWithPrevious === isGroupedWithPrevious && grouped.isGroupedWithNext === isGroupedWithNext)
-          rows.push(grouped)
-        else {
-          built.groupedHead = { ...head, isGroupedWithPrevious, isGroupedWithNext }
-          rows.push(built.groupedHead)
-        }
-      }
-      for (let at = 1; at < turnRows.length; at += 1) rows.push(turnRows[at]!)
+      append(this.burstHead(built, head, firstTail))
+      for (let at = 1; at < turnRows.length; at += 1) append(turnRows[at]!)
     }
-    const hasRows = rows.length > 0
-    for (const row of tail) rows.push(row)
+    const hasRows = length > 0
+    for (const row of tail) append(row)
     const hasCompactablePrompt = turns.some((built) => built.isCompactablePrompt)
     const summary = this.summaryValue
-    const summaryChanged = summary.hasRows !== hasRows || summary.hasPrompt !== (latestPromptId !== null)
+    const lastTurnAt = turns.at(-1)?.turns.at(-1)?.startedAt ?? 0
+    const summaryChanged = summary.lastTurnAt !== lastTurnAt || summary.hasRows !== hasRows || summary.hasPrompt !== (latestPromptId !== null)
       || summary.hasCompactablePrompt !== hasCompactablePrompt || summary.latestPromptId !== latestPromptId || summary.isWorking !== isWorking
-    if (summaryChanged) this.summaryValue = { hasRows, hasPrompt: latestPromptId !== null, hasCompactablePrompt, latestPromptId, isWorking }
-    let rowsChanged = rows.length !== held.length
-    for (let index = keptLength; !rowsChanged && index < rows.length; index += 1) rowsChanged = rows[index] !== held[index]
-    if (rowsChanged) this.rowsValue = rows
+    if (summaryChanged) this.summaryValue = { lastTurnAt, hasRows, hasPrompt: latestPromptId !== null, hasCompactablePrompt, latestPromptId, isWorking }
+    const rowsChanged = rows !== undefined || length !== held.length
+    if (rowsChanged) this.rowsValue = rows ?? held.slice(0, length)
     if (rowsChanged || summaryChanged) this.changes.notify()
   }
 
@@ -373,12 +470,12 @@ export class ConversationFeed {
       return this.tail
     }
     const shown = queued.filter(({ key }) => {
-      const signature = this.turnOfItem.has(key) ? this.signatures.get(key) : undefined
-      return !signature || signature === 'none'
+      const entry = this.indexedEntries.get(key)
+      return !entry
     })
     const lastTurn = this.turns.at(-1)
-    const lastTurnRow = lastTurn?.built.rows.at(-1)
-    const followsOwnPrompt = !!lastTurn?.isOwnPrompt && lastTurn.built.rows.length === 1 && lastTurnRow?.kind === 'user'
+    const lastTurnRow = lastTurn?.rows.at(-1)
+    const followsOwnPrompt = !!lastTurn?.isOwnPrompt && lastTurn.rows.length === 1 && lastTurnRow?.kind === 'user'
     const next: FeedRow[] = shown.map(({ key, source }, index) => {
       const isGroupedWithPrevious = index > 0 || followsOwnPrompt
       const isGroupedWithNext = index < shown.length - 1
@@ -390,7 +487,7 @@ export class ConversationFeed {
     })
     for (const key of Array.from(this.queuedRows.keys())) if (!shown.some((queuedKey) => queuedKey.key === key)) this.queuedRows.delete(key)
     const last = shown.at(-1)
-    if (last?.showsSending && !this.turns.some((built) => built.built.rows.some((row) => row.kind === 'thinking' || (row.kind === 'turn-fold' && row.isLive)))) {
+    if (last?.showsSending && !lastTurn?.rows.some((row) => row.kind === 'thinking' || (row.kind === 'turn-fold' && row.isLive))) {
       const fold = this.tail.find((row) => row.kind === 'sending-fold' && row.promptId === last.key)
       const thinking = this.tail.find((row) => row.kind === 'thinking' && row.promptId === last.key)
       next.push(fold ?? { kind: 'sending-fold', key: `pending-fold:${last.key}`, promptId: last.key })
@@ -401,9 +498,8 @@ export class ConversationFeed {
   }
 }
 
-function sameIds(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false
+function sameIds(a: readonly string[] | undefined, b: readonly string[]): boolean {
+  if (!a || a.length !== b.length) return false
   for (let index = 0; index < a.length; index += 1) if (a[index] !== b[index]) return false
   return true
 }
-

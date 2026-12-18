@@ -1,3 +1,5 @@
+import { hostCatalog } from '@solus/client-core/host-catalog'
+import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
 import { localApi } from '@solus/client-core/local-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { toasts } from '../../lib/toasts'
@@ -7,6 +9,10 @@ class LocalHostStore {
 
   get canSwitch(): boolean {
     return !!localApi.setLocalHostEnabled
+  }
+
+  get isAttached(): boolean {
+    return hostCatalog.find(LOCAL_SERVER_ID)?.isAttachedLocalServer === true
   }
 
   get isOff(): boolean {

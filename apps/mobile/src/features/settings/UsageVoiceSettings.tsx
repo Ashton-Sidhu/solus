@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import {
   useIsFocused,
@@ -6,20 +6,17 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { AgentId, AgentUsageLimits, VoiceModelStatus } from "@solus/contracts/types";
+import type { AgentId, VoiceModelStatus } from "@solus/contracts/types";
 import { DEFAULT_VOICE_MODEL_ID } from "@solus/contracts/types";
 import {
   awaitsUsageData,
   buildUsageOverview,
   filterUsageOverview,
   formatCheckedAt,
-  formatExactResetTime,
   hasUsageSectionContent,
   maskEmail,
-  paceLabel,
   usageReadingHosts,
   usageUnsupportedMessage,
-  type HostUsageInput,
   type UsageAccountEntry,
   type UsageDisplayMode,
   type UsageOverview,
@@ -52,18 +49,9 @@ import {
 import { UsageHarnessSkeleton, UsageReadingHarness } from "../usage/UsageHarnessSkeleton";
 import { useHostRead } from "./use-host-settings-read";
 import { solus } from "../../runtime";
-
-interface HostUsageState {
-  readonly state: "loading" | "ready" | "error";
-  readonly snapshots: readonly AgentUsageLimits[];
-  readonly availableProviders?: readonly AgentId[];
-  readonly error?: string;
-}
-
-function readAvailableProviders(hostId: string): readonly AgentId[] | undefined {
-  const machine = solus.connections.connection(hostId)?.facts.value("machine");
-  return machine?.agents.filter((agent) => agent.available !== false).map((agent) => agent.id);
-}
+import { sha256Hex } from "@solus-mobile/lib/shared/digests";
+import { UsageHosts } from "@solus-mobile/features/settings/usage-hosts";
+import { UsageAccountBalances } from "../usage/UsageAccountBalances";
 
 const DISPLAY_OPTIONS = [
   { value: "remaining" as const, label: "Left" },
@@ -82,111 +70,21 @@ const STATE_FILTER_OPTIONS: ReadonlyArray<{
 ];
 
 function useMultiHostUsage(hostIds: readonly string[], active: boolean) {
-  const [byHost, setByHost] = useState<Readonly<Record<string, HostUsageState>>>({});
   const [refreshing, setRefreshing] = useState(false);
-  const hostIdsKey = hostIds.join("\u0000");
-  const generationRef = useRef(0);
-
-  const loadHost = useCallback(async (hostId: string, force: boolean, generation: number) => {
-    const connection = solus.connections.connection(hostId);
-    if (!connection || connection.state.readiness !== "ready") {
-      setByHost((prev) => ({
-        ...prev,
-        [hostId]: { state: "error", snapshots: prev[hostId]?.snapshots ?? [], error: "Reconnect to this environment." },
-      }));
-      return;
-    }
-    try {
-      const snapshots = force
-        ? await connection.api.usageLimits({ force: true })
-        : await connection.api.usageWatch().catch(() => connection.api.usageLimits());
-      if (generationRef.current !== generation) return;
-      const availableProviders = readAvailableProviders(hostId);
-      setByHost((prev) => ({
-        ...prev,
-        [hostId]: {
-          state: "ready",
-          snapshots,
-          availableProviders: availableProviders ?? prev[hostId]?.availableProviders,
-        },
-      }));
-    } catch (error) {
-      if (generationRef.current !== generation) return;
-      setByHost((prev) => ({
-        ...prev,
-        [hostId]: {
-          state: "error",
-          snapshots: prev[hostId]?.snapshots ?? [],
-          availableProviders: readAvailableProviders(hostId) ?? prev[hostId]?.availableProviders,
-          error: error instanceof Error ? error.message : String(error),
-        },
-      }));
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!active) return;
-    const generation = ++generationRef.current;
-    const ids = hostIdsKey ? hostIdsKey.split("\u0000") : [];
-    const stops: Array<() => void> = [];
-    for (const hostId of ids) {
-      const connection = solus.connections.connection(hostId);
-      if (connection) {
-        connection.facts.ensure("machine");
-        stops.push(
-          connection.facts.subscribe((key) => {
-            if (key !== "machine" || generationRef.current !== generation) return;
-            const availableProviders = readAvailableProviders(hostId);
-            setByHost((prev) => {
-              const current = prev[hostId];
-              if (!current) return prev;
-              return { ...prev, [hostId]: { ...current, availableProviders } };
-            });
-          }),
-        );
-        stops.push(
-          connection.events.subscribe("usage.limitsChanged", ({ snapshots }) => {
-            if (generationRef.current !== generation) return;
-            const availableProviders = readAvailableProviders(hostId);
-            setByHost((prev) => ({
-              ...prev,
-              [hostId]: {
-                state: "ready",
-                snapshots,
-                availableProviders: availableProviders ?? prev[hostId]?.availableProviders,
-              },
-            }));
-          }),
-        );
-        stops.push(
-          connection.events.subscribe("provider-instances.changed", () => {
-            void loadHost(hostId, true, generation);
-          }),
-        );
-      }
-      void loadHost(hostId, false, generation);
-    }
-    return () => {
-      generationRef.current += 1;
-      for (const stop of stops) stop();
-      for (const hostId of ids) {
-        void solus.connections.connection(hostId)?.api.usageUnwatch().catch(() => {});
-      }
-    };
-  }, [active, hostIdsKey, loadHost]);
-
+  const scope = useListened(solus.account.changes, () => solus.sessionCache.scope());
+  const ids = hostIds.join("\u0000");
+  const store = useMemo(() => new UsageHosts(solus.connections, ids ? ids.split("\u0000") : []), [ids, scope]);
+  useEffect(() => active ? store.watch() : undefined, [active, store]);
+  const hostInputs = useListened(store.changes, store.read);
   const refresh = useCallback(async () => {
-    const ids = hostIdsKey ? hostIdsKey.split("\u0000") : [];
-    const generation = generationRef.current;
     setRefreshing(true);
     try {
-      await Promise.allSettled(ids.map((hostId) => loadHost(hostId, true, generation)));
+      await store.refresh();
     } finally {
       setRefreshing(false);
     }
-  }, [hostIdsKey, loadHost]);
-
-  return { byHost, refreshing, refresh };
+  }, [store]);
+  return { hostInputs, refreshing, refresh };
 }
 
 function MaskedEmail({ email }: { readonly email: string }) {
@@ -222,7 +120,7 @@ function UsageEmptyState({
       <View className="pt-4">
         <MobileCallout kind="info">
           <Text className="text-xs text-foreground-muted">
-            Select a connected environment to see remaining usage limits.
+            Select a connected host to see remaining usage limits.
           </Text>
         </MobileCallout>
       </View>
@@ -264,36 +162,7 @@ export function UsageSettings({
   const [stateFilter, setStateFilter] = useState<UsageStateFilter>("all");
 
   const hostIds = useMemo(() => scopedHosts.map((target) => target.hostId), [scopedHosts]);
-  const { byHost, refreshing, refresh } = useMultiHostUsage(hostIds, isFocused);
-
-  const hostInputs: readonly HostUsageInput[] = useMemo(
-    () =>
-      scopedHosts.map((target) => {
-        const entry = byHost[target.hostId];
-        const connected = solus.connections.readiness(target.hostId).readiness === "ready";
-        const availableProviders = entry?.availableProviders ?? readAvailableProviders(target.hostId);
-        if (!entry) {
-          return {
-            serverId: target.hostId,
-            label: target.hostName,
-            connected,
-            state: "loading",
-            snapshots: [],
-            availableProviders,
-          };
-        }
-        return {
-          serverId: target.hostId,
-          label: target.hostName,
-          connected,
-          state: entry.state,
-          error: entry.error,
-          snapshots: entry.snapshots,
-          availableProviders,
-        };
-      }),
-    [scopedHosts, byHost],
-  );
+  const { hostInputs, refreshing, refresh } = useMultiHostUsage(hostIds, isFocused);
 
   const rawOverview = useMemo(() => buildUsageOverview(hostInputs, now), [hostInputs, now]);
   const selectedProviderSet = useMemo(() => new Set<AgentId>(selectedProviders), [selectedProviders]);
@@ -398,10 +267,10 @@ export function UsageSettings({
 
   const openAccount = (account: UsageAccountEntry) => {
     nav.navigate("SettingsUsageAccount", {
-      accountKey: account.key,
+      accountKey: sha256Hex(account.key),
       windowId: account.provider,
-      windowKind: account.instanceId,
-      environmentIds: account.hosts.map((host) => host.serverId),
+      windowKind: account.provider,
+      environmentIds: hostIds,
       now,
     });
   };
@@ -470,6 +339,7 @@ export function UsageSettings({
               group={group}
               displayMode={displayMode}
               showHosts={showHosts}
+              showReport={stateFilter === "all"}
               onSelectAccount={openAccount}
             />
           ))
@@ -512,36 +382,15 @@ export function UsageAccountSettings({
     () => (route.params.environmentIds?.length ? [...route.params.environmentIds] : rows.map((row) => row.hostId)),
     [route.params.environmentIds, rows],
   );
-  const { byHost, refreshing, refresh } = useMultiHostUsage(envIds, isFocused);
-
-  const hostInputs: readonly HostUsageInput[] = useMemo(
-    () =>
-      envIds.map((id) => {
-        const entry = byHost[id];
-        return {
-          serverId: id,
-          label: hostRows.row(id)?.label ?? id,
-          connected: solus.connections.readiness(id).readiness === "ready",
-          state: entry?.state ?? "loading",
-          error: entry?.error,
-          snapshots: entry?.snapshots ?? [],
-          availableProviders: entry?.availableProviders ?? readAvailableProviders(id),
-        };
-      }),
-    [envIds, byHost, rows],
-  );
+  const { hostInputs, refreshing, refresh } = useMultiHostUsage(envIds, isFocused);
 
   const overview = useMemo(() => buildUsageOverview(hostInputs, now), [hostInputs, now]);
   const account = useMemo(
     () =>
       overview.providers
         .flatMap((group) => group.accounts)
-        .find((candidate) => candidate.key === route.params.accountKey) ??
-      overview.providers
-        .flatMap((group) => group.accounts)
-        .find((candidate) => candidate.provider === route.params.windowId) ??
-      null,
-    [overview, route.params.accountKey, route.params.windowId],
+        .find((candidate) => sha256Hex(candidate.key) === route.params.accountKey) ?? null,
+    [overview, route.params.accountKey],
   );
 
   const checkedAt = account ? formatCheckedAt(account.fetchedAt) : null;
@@ -552,7 +401,7 @@ export function UsageAccountSettings({
         <Note>
           {overview.loadingHosts.length > 0
             ? "Loading account limits…"
-            : "This account is no longer reporting limits on the selected environments."}
+            : "This account is no longer reporting limits on the selected hosts."}
         </Note>
       ) : (
         <>
@@ -570,49 +419,15 @@ export function UsageAccountSettings({
               ) : null}
               {checkedAt ? (
                 <Text className="text-xs text-foreground-tertiary">
-                  {account.stale ? `Last known · ${checkedAt}` : `Updated ${checkedAt}`}
+                  {account.stale ? `Last reported · ${checkedAt}` : `Updated ${checkedAt}`}
                 </Text>
               ) : null}
             </View>
           </SettingsSection>
 
-          {account.windows.length > 0 ? (
+          {account.balances.length > 0 ? (
             <SettingsSection title="Limits">
-              {account.windows.map((window, index) => {
-                const exactReset = formatExactResetTime(window.resetsAt);
-                return (
-                  <View
-                    key={window.id}
-                    className={`gap-1 px-4 py-3 ${index > 0 ? "border-t border-border-subtle" : ""}`}
-                  >
-                    <View className="flex-row items-baseline justify-between gap-2">
-                      <Text className="text-sm font-t3-medium text-foreground">
-                        {window.groupLabel ? `${window.groupLabel} · ${window.label}` : window.label}
-                      </Text>
-                      <Text className="text-base font-t3-bold tabular-nums text-foreground">
-                        {Math.round(window.remainingPercent)}% left
-                      </Text>
-                    </View>
-                    {window.suppressedByWeekly ? (
-                      <Text className="text-xs text-red-500">Blocked by weekly limit</Text>
-                    ) : window.pace ? (
-                      <Text className="text-xs text-foreground-muted">
-                        {paceLabel(window.pace)}
-                        {window.paceRemainingPercent !== null
-                          ? ` · Even pace: ${window.paceRemainingPercent}% left by now`
-                          : ""}
-                      </Text>
-                    ) : null}
-                    {exactReset ? (
-                      <Text selectable className="text-xs text-foreground-tertiary">
-                        Resets {exactReset}
-                      </Text>
-                    ) : window.resetCountdown ? (
-                      <Text className="text-xs text-foreground-tertiary">{window.resetCountdown}</Text>
-                    ) : null}
-                  </View>
-                );
-              })}
+              <UsageAccountBalances account={account} displayMode="remaining" />
             </SettingsSection>
           ) : (
             <SettingsSection title="Status">
@@ -631,7 +446,7 @@ export function UsageAccountSettings({
           <SettingsSection title="Signed in on">
             {account.hosts.map((host) => (
               <View key={host.serverId} className="px-4 py-2.5">
-                <Text className="text-sm text-foreground">{host.label}</Text>
+                <Text className="text-sm text-foreground">{host.label}{host.serverId === account.source.serverId ? " · Reporting host" : ""}</Text>
               </View>
             ))}
           </SettingsSection>

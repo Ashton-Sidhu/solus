@@ -403,6 +403,7 @@
 
   function resumeConversation(meta: SessionMeta): void {
     close();
+    if (meta.serverId) sidebarStore.acknowledgeSession(meta.serverId, meta.sessionId);
     session.opening.resumeSession(meta).catch((error) => {
       toasts.error("Couldn't resume session", {
         description: error instanceof Error ? error.message : String(error),

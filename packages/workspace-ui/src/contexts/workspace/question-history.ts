@@ -1,5 +1,5 @@
 import type { Message, QuestionAnswer } from '@solus/contracts/types'
-import { isQuestionTool, parseQuestionInput } from '@solus/contracts/question-history'
+import { isQuestionTool, matchesQuestionTool } from '@solus/contracts/question-history'
 
 export function recordQuestionAnswer(messages: Message[], answer: QuestionAnswer, timestamp: number): void {
   if (messages.some((message) => message.questionAnswer?.questionId === answer.questionId)) return
@@ -7,11 +7,7 @@ export function recordQuestionAnswer(messages: Message[], answer: QuestionAnswer
     const message = messages[index]
     if (message.role === 'user') break
     if (!isQuestionTool(message.toolName) || message.questionAnswer) continue
-    const input = parseQuestionInput(message.toolInput)
-    const matches = input?.questions.length === answer.questions.length && input.questions.every(
-      (question, index) => question.question === answer.questions[index].question && question.id === answer.questions[index].id,
-    )
-    if (message.toolId === answer.questionId || matches) {
+    if (matchesQuestionTool(answer, message.toolId, message.toolInput)) {
       message.questionAnswer = answer
       return
     }

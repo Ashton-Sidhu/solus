@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { z } from 'zod'
 import {
   WEBHOOK_MAX_ACTIONS,
@@ -89,7 +90,7 @@ const toolActionSchema = z.object({
   template: z.string(),
   agentProvider: z.enum(['claude-code', 'codex', 'antigravity']).optional(),
   modelId: z.string().nullable().optional(),
-  reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']).optional(),
+  reasoningEffort: reasoningEffortSchema.optional(),
   cwd: z.string().optional(),
   useWorktree: z.boolean().optional(),
   sessionId: z.string().optional(),

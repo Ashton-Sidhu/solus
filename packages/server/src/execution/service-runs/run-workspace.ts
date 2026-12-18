@@ -30,6 +30,7 @@ export interface RunWorkspacesDeps {
   readProjects(reader: { userId: string; organizationId: string }): Promise<SharedProjectDirectory>
   prepareCheckout: ProjectSetUpDeps['prepareCheckout']
   folderListFor(actor: Actor): ProjectSetUpDeps['folderList']
+  keptFolders: ProjectSetUpDeps['keptFolders']
 }
 
 export interface RunWorkspace {
@@ -184,6 +185,7 @@ export class RunWorkspaces {
     const { rows } = await setUpProject({ sharedProjectId }, { actor, signal }, {
       prepareCheckout: this.deps.prepareCheckout,
       folderList: this.deps.folderListFor(actor),
+      keptFolders: this.deps.keptFolders,
       isWanted: (repositoryKey) => wantedKeys.has(repositoryKey),
     })
     signal.throwIfAborted()

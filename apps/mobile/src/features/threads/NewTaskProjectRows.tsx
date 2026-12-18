@@ -1,88 +1,67 @@
-import type { Project } from "@solus/contracts/projects";
-import { projectIconSourceOf } from "@solus/client-core/project-icon";
 import { useGT } from "gt-react-native";
 import { Platform, View } from "react-native";
 
-import { ProjectBadge } from "../../components/ProjectFavicon";
+import { ProjectBadge, ProjectFavicon } from "../../components/ProjectFavicon";
 import { AppText as Text } from "../../components/ui/AppText";
-import { Menu } from "../../components/ui/Menu";
 import { NavigationRow } from "../../components/ui/NavigationRow";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import type { projectPickerDestinations } from "./project-picker";
-
-type Destination = ReturnType<typeof projectPickerDestinations>[number];
+import type { ProjectPickerRow } from "./project-picker";
 
 export function NewTaskProjectRows(props: {
-  readonly rows: readonly { project: Project; destinations: readonly Destination[] }[];
-  readonly preferredHostId: string | null;
-  readonly currentProjectId: string | null;
+  readonly rows: readonly ProjectPickerRow[];
   readonly disabled: boolean;
-  readonly onChoose: (solusProjectId: string, hostId: string, path?: string) => void;
+  readonly onChoose: (target: NonNullable<ProjectPickerRow["target"]>) => void;
   readonly onClear?: () => void;
 }) {
   const gt = useGT();
   return (
     <View className="gap-2">
-      <Text className="px-4 text-sm font-t3-medium text-foreground-muted">{gt("Projects")}</Text>
+      <Text className="px-4 text-sm font-t3-medium text-foreground-muted">{gt("Your projects")}</Text>
       <View
         className={Platform.OS === "android"
           ? "overflow-hidden rounded-[28px] bg-grouped-card"
           : "overflow-hidden rounded-[24px] bg-grouped-card"}
       >
-        {props.rows.map(({ project, destinations }) => {
-          const preferred = destinations.find((host) => host.hostId === props.preferredHostId);
-          const direct = preferred?.isReady ? preferred : undefined;
-          const canChooseHost = !direct && destinations.some((host) => host.isReady);
-          const isSelected = project.id === props.currentProjectId;
-          const row = (
-            <NavigationRow
-              className="bg-grouped-card"
-              title={project.name}
-              subtitle={direct?.path ?? (canChooseHost ? gt("Choose a folder on another host") : gt("No folder on a connected host"))}
-              subtitleNumberOfLines={1}
-              subtitleEllipsizeMode="middle"
-              accessibilityLabel={project.name}
-              accessibilityState={{ selected: isSelected, disabled: props.disabled || (!direct && !canChooseHost) }}
-              disabled={props.disabled || (!direct && !canChooseHost)}
-              onPress={direct ? () => props.onChoose(project.id, direct.hostId) : undefined}
-              leading={<ProjectBadge source={projectIconSourceOf(project)} size={24} />}
-              trailing={isSelected ? <SymbolView name="checkmark" size={16} tintColorClassName="accent-icon" /> : undefined}
-            />
-          );
-          if (!canChooseHost || props.disabled) return <View key={project.id}>{row}</View>;
-          const folders = destinations.flatMap((host) => host.roots.map((root) => ({
-            id: JSON.stringify([host.hostId, root.path]),
-            hostId: host.hostId,
-            path: root.path,
-            title: host.roots.length > 1
-              ? gt("{folder} on {host}", { folder: root.name, host: host.label })
-              : host.label,
-            attributes: { disabled: !host.isReady },
-          })));
+        {props.rows.map(({ key, name, icon, selected, hostLabel, target }) => {
+          const note = target
+            ? hostLabel && gt("On {host}", { host: hostLabel })
+            : hostLabel
+              ? gt("{host} · offline", { host: hostLabel })
+              : gt("Not set up here");
           return (
-            <Menu
-              key={project.id}
-              title={project.name}
-              accessibilityLabel={project.name}
-              actions={folders.map(({ id, title, path, attributes }) => ({
-                id, title, subtitle: path, attributes,
-              }))}
-              onPressAction={({ nativeEvent }) => {
-                const folder = folders.find(({ id }) => nativeEvent.event === id);
-                if (folder && !folder.attributes.disabled) props.onChoose(project.id, folder.hostId, folder.path);
-              }}
-            >
-              {row}
-            </Menu>
+            <NavigationRow
+              key={key}
+              className="min-h-12 gap-3 bg-grouped-card"
+              title={name}
+              accessibilityLabel={note ? `${name}, ${note}` : name}
+              accessibilityState={{ selected, disabled: props.disabled || !target }}
+              disabled={props.disabled || !target}
+              onPress={target ? () => props.onChoose(target) : undefined}
+              leading={icon ? <ProjectBadge source={icon} size={20} /> : target ? (
+                <ProjectFavicon
+                  environmentId={target.hostId}
+                  size={20}
+                  projectTitle={name}
+                  workspaceRoot={target.path}
+                />
+              ) : null}
+              trailing={
+                <>
+                  {note ? <Text className="max-w-[45%] text-sm text-foreground-muted" numberOfLines={1}>{note}</Text> : null}
+                  {selected ? <SymbolView name="checkmark" size={16} tintColorClassName="accent-icon" /> : null}
+                </>
+              }
+            />
           );
         })}
         {props.onClear ? (
           <NavigationRow
-            className="bg-grouped-card"
-            title={gt("Only this folder")}
+            className="min-h-12 gap-3 bg-grouped-card"
+            title={gt("No project")}
             disabled={props.disabled}
             onPress={props.onClear}
             leading={<SymbolView name="folder" size={20} tintColorClassName="accent-icon-muted" />}
+            trailing={null}
           />
         ) : null}
       </View>

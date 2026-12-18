@@ -45,6 +45,7 @@ export interface AgentRunRequest {
   organizationId: string
   providerRuntime?: ProviderRuntime
   projectRoot?: string
+  approvalProject?: { id: string; name: string; tools: ReadonlySet<string> }
   prompt: string
   cwd: string
   tools: AgentTool[]
@@ -79,6 +80,7 @@ export interface AgentRunRequest {
 }
 
 export interface AgentRunSessionState {
+  personKey?: string
   sessionId: string
   turnTraceId?: string
   reportStartupPhase?: (phase: ProviderStartupPhase) => void
@@ -192,6 +194,7 @@ export class AgentRunner {
 
     try {
       handle = backend.startRun(request, sessionState)
+      if (sessionState?.personKey) handle.personKey = sessionState.personKey
     } catch (error) {
       backend.off('normalized', onNormalized)
       backend.off('exit', onExit)

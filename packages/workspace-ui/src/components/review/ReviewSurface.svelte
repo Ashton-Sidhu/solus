@@ -36,6 +36,7 @@
   import { reviewLensStore, type LensSubject } from "./review-lens.store.svelte";
   import { lensTabState } from "./lib/lens-surface";
   import { checkoutGit, checkoutPlace } from "../../contexts/workspace/run-location";
+  import { publishCopyTarget } from "../ui/lib/pane-copy-target.svelte";
   import { ReviewRepository } from "./lib/review-repository.svelte";
 
   let {
@@ -82,7 +83,7 @@
   const agentContext = getAgentContext();
 
   const sourceSession = $derived(session.sessionFor(sourceTabId));
-  const environment = $derived(environmentStore.environmentFor(sourceSession?.run));
+  const environment = $derived(environmentStore.environmentFor(session.runFor(sourceTabId)));
   const targetPullRequest = $derived(target?.kind === "pr" ? target : null);
   const targetLabel = $derived(
     targetPullRequest
@@ -366,6 +367,10 @@
   };
 
   let diffPanelRef: DiffPanel | null = $state(null);
+  publishCopyTarget(() => {
+    const path = diffPanelRef?.shownFilePath();
+    return path ? { label: "File path", value: path } : null;
+  });
 
   const loadRepoFilesForMap = repoFileLoader(getApi, getCtx);
 

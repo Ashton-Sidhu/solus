@@ -121,7 +121,7 @@ export const connectIntegrationAgentTool: AgentTool = {
   requiresApproval: true,
   execute: async (input, context) => {
     const args = argsSchema.safeParse(input)
-    if (!args.success) return { ok: false, text: '`service` must be a non-empty name, and `url` an HTTPS address, or HTTP on localhost.' }
+    if (!args.success) return { ok: false, text: '`service` must be a non-empty name, and `url` must use HTTP or HTTPS.' }
     if (args.data.custom) return askForCustomServer(args.data.service, args.data.url, context.sessionId())
     if (!args.data.service) return { ok: false, text: '`service` must be a non-empty name.' }
     return connectIntegration(args.data.service, context.sessionId())

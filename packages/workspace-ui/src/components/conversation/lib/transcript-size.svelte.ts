@@ -1,4 +1,3 @@
-import { afterPaint } from '../../../lib/after-paint'
 import { wideRenderRoom } from './html-block-origin'
 
 export class TranscriptSize {
@@ -9,37 +8,20 @@ export class TranscriptSize {
   readonly gutter = $derived(Math.max(0, (this.width - this.columnWidth) / 2))
 
   observe(scroll: HTMLElement | null, column: HTMLElement | null): () => void {
-    let hasPainted = false
-    let pendingWidth: number | undefined
-    let pendingHeight: number | undefined
-    let pendingColumnWidth: number | undefined
-    let cancelled = false
-    const flush = () => {
-      if (pendingWidth !== undefined) this.width = pendingWidth
-      if (pendingHeight !== undefined) this.height = pendingHeight
-      if (pendingColumnWidth !== undefined) this.columnWidth = pendingColumnWidth
-    }
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
+        const { width, height } = entry.contentRect
+        if (width <= 0) continue
         if (entry.target === scroll) {
-          pendingWidth = entry.contentRect.width
-          pendingHeight = entry.contentRect.height
+          this.width = width
+          this.height = height
         } else if (entry.target === column) {
-          pendingColumnWidth = entry.contentRect.width
+          this.columnWidth = width
         }
       }
-      if (hasPainted) flush()
     })
     if (scroll) observer.observe(scroll)
     if (column) observer.observe(column)
-    void afterPaint().then(() => {
-      if (cancelled) return
-      hasPainted = true
-      flush()
-    })
-    return () => {
-      cancelled = true
-      observer.disconnect()
-    }
+    return () => observer.disconnect()
   }
 }

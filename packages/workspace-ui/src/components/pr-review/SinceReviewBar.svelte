@@ -58,7 +58,7 @@
     <details class="mt-1.5 text-muted-foreground">
       <summary
         class="flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-lg px-2 tabular-nums hover:bg-muted hover:text-foreground"
-        onclick={requestInputFocus}
+        onclick={() => requestInputFocus()}
       >
         <CaretDownIcon size={11} weight="bold" class="details-chevron transition-transform" />
         {unmatched.length} comment{unmatched.length === 1 ? "" : "s"} not obviously addressed

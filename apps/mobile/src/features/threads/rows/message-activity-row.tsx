@@ -17,6 +17,7 @@ import {
   WorkLogPressable,
   WorkLogRows,
 } from "../work-log-layout";
+import { useFeedRowScope } from "./feed-row-scope";
 import { isFreshMessage } from "./message-environment";
 
 const COPY_FEEDBACK_DURATION_MS = 1200;
@@ -31,11 +32,13 @@ export function MessageActivityRow(props: {
   readonly icon: AppSymbolName;
   readonly iconColor: ColorValue;
   readonly label: string;
+  readonly bodyText?: boolean;
   readonly detail: string | null;
   readonly isFailed: boolean;
   readonly timestamp: number | undefined;
 }) {
   const gt = useGT();
+  const scope = useFeedRowScope();
   const { expansion, expansionKey, label, detail, isFailed } = props;
   const canExpand = detail !== null;
   const expanded = useFeedOpen(expansion, expansionKey) && canExpand;
@@ -50,7 +53,7 @@ export function MessageActivityRow(props: {
         <Animated.View
           layout={LAYOUT_TRANSITION}
           className="overflow-hidden"
-          {...(isFreshMessage(props.timestamp) ? { entering: ROW_ENTER_TRANSITION } : {})}
+          {...(isFreshMessage(props.timestamp, scope) ? { entering: ROW_ENTER_TRANSITION } : {})}
         >
           <WorkLogPressable
             accessibilityRole={canExpand ? "button" : undefined}
@@ -89,7 +92,7 @@ export function MessageActivityRow(props: {
                 type="monochrome"
               />
             </WorkLogIconSlot>
-            <WorkLogLabel>{label}</WorkLogLabel>
+            <WorkLogLabel textRole={props.bodyText ? "body" : "footnote"}>{label}</WorkLogLabel>
             <View className="relative shrink-0 flex-row items-center gap-px">
               <View className="h-4 w-4 items-center justify-center">
                 {canExpand ? (
@@ -127,7 +130,11 @@ export function MessageActivityRow(props: {
                 className="max-h-60"
                 contentContainerStyle={{ paddingRight: 8 }}
               >
-                <Text selectable className="font-mono text-2xs leading-normal text-foreground-muted">
+                <Text
+                  selectable
+                  textRole={props.bodyText ? "body" : "caption"}
+                  className="font-mono leading-normal text-foreground-muted"
+                >
                   {detail}
                 </Text>
               </ScrollView>

@@ -167,6 +167,11 @@ export interface PullRequest {
   reviewAttention?: 'requested' | 'assigned'
   needsMyReview?: boolean
   reviewStatus?: 'approved' | 'changes-requested' | 'review-required' | 'no-reviews' | 'reviewed'
+  viewerApproval?: 'available' | 'approved' | null
+  mergeQueue?: {
+    required: boolean
+    entry: { position: number | null; state: string | null } | null
+  }
   autoMergeEnabled?: boolean
   autoMergeMethod?: PrMergeMethod
   stack?: PrStackMembership | null
@@ -443,6 +448,7 @@ export interface PrCommentActivityItem extends PrActivityItemBase {
   kind: 'comment' | 'review'
   body: string
   reviewState?: Exclude<PrReviewer['state'], null>
+  previousReviewState?: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED'
   reactions?: PrReactions
 }
 

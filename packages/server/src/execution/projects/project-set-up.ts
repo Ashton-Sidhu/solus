@@ -4,6 +4,7 @@ import { withNamedRepositories } from '@solus/client-core/project-folders'
 import type { Project, ProjectRoot } from '@solus/contracts/projects'
 import { hostPathKey } from '@solus/contracts/host-path'
 import type { ProjectRepository, ProjectSetUpRequest, ProjectSetUpResult, ProjectSetUpRow } from '@solus/contracts/shared-projects'
+import { isKeptFolderKey } from '@solus/contracts/kept-folders'
 import { ulid } from '@solus/contracts/ulid'
 import type { Actor } from '../../admission/actor'
 import { getHostId } from '../../admission/auth'
@@ -15,6 +16,7 @@ import { runOneAtATime } from '../../lib/concurrency'
 import { createLogger } from '../../logger'
 import { resolveHomePath } from '../../platform/paths'
 import type { PrepareDispatchCheckout } from '../sessions/dispatch-repository'
+import type { KeptFolders } from './kept-folders'
 import { CheckoutFinder, keyOf, repositoryKeyAt, withKeysHere } from './project-checkouts'
 import { projectSetupScriptOf, runProjectSetupScript } from './project-setup-script'
 
@@ -33,6 +35,7 @@ export interface ProjectSetUpDeps {
   prepareCheckout: PrepareDispatchCheckout
   folderList: () => Promise<string[]>
   isWanted?: (repositoryKey: string) => boolean
+  keptFolders: Pick<KeptFolders, 'clone'>
 }
 
 interface ProjectToSetUp {
@@ -100,6 +103,7 @@ class ProjectRoots {
 }
 
 interface RepositorySetUp {
+  organizationId: string | null
   request: ProjectSetUpRequest
   caller: ProjectSetUpCaller
   deps: ProjectSetUpDeps
@@ -137,6 +141,7 @@ async function setUpRepository(repository: ProjectRepository, setUp: RepositoryS
   }
   const found = await setUp.finder.find(repositoryKey)
   if (found) return roots.place(repository, found, 'skipped')
+  if (isKeptFolderKey(repositoryKey)) return cloneKept(repository, setUp)
   try {
     const path = resolve(resolveHomePath(await setUp.deps.prepareCheckout(
       { cloneUrl: `https://${repository.repositoryKey}.git` },
@@ -155,6 +160,20 @@ async function setUpRepository(repository: ProjectRepository, setUp: RepositoryS
   }
 }
 
+async function cloneKept(repository: ProjectRepository, setUp: RepositorySetUp): Promise<void> {
+  const { roots, projectId } = setUp
+  if (!setUp.organizationId) return roots.row(repository, 'error', null, 'Solus cannot read the organization of this project. Open the project list and try again.')
+  try {
+    const path = await setUp.deps.keptFolders.clone(setUp.caller.actor.principal, setUp.organizationId, repository)
+    roots.place(repository, path, 'done')
+    log.info('project_kept_folder_cloned', { projectId, repositoryKey: repository.repositoryKey })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    roots.row(repository, 'error', null, message)
+    log.warn('project_kept_folder_clone_failed', { projectId, repositoryKey: repository.repositoryKey, error: message })
+  }
+}
+
 async function setUp(request: ProjectSetUpRequest, caller: ProjectSetUpCaller, deps: ProjectSetUpDeps): Promise<ProjectSetUpResult> {
   const { actor } = caller
   const hostId = getHostId()
@@ -163,9 +182,11 @@ async function setUp(request: ProjectSetUpRequest, caller: ProjectSetUpCaller, d
   const roots = new ProjectRoots(await withKeysHere(base.roots, hostId), hostId, projects, base.id)
   const signal = caller.signal ?? new AbortController().signal
   const finder = new CheckoutFinder((path) => !!roots.heldElsewhere(path), deps.folderList)
+  const sharedProjectId = request.sharedProjectId ?? base.details?.sharedProjectId
+  const organizationId = sharedProjectId ? sharedProjectCopy(sharedProjectId)?.organizationId ?? null : null
   for (const repository of sharedRepositories ?? withNamedRepositories({ ...base, roots: roots.roots }).details?.repositories ?? []) {
     if (deps.isWanted && !deps.isWanted(keyOf(repository.repositoryKey))) continue
-    await setUpRepository(repository, { request, caller, deps, projectId: base.id, roots, finder, signal })
+    await setUpRepository(repository, { organizationId, request, caller, deps, projectId: base.id, roots, finder, signal })
   }
   const project = await savedOverEdits({ ...base, roots: roots.roots }, stored, actor)
   const script = project ? await scriptOf(project, hostId, signal) : null

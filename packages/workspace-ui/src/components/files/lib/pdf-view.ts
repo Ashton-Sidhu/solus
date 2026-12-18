@@ -3,9 +3,8 @@ import * as pdfjsLib from 'pdfjs-dist'
 import { localApi } from '@solus/client-core/local-api'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import 'pdfjs-dist/web/pdf_viewer.css'
+import { bindPdfPinch, MAX_SCALE, MIN_SCALE } from './pdf-pinch'
 
-const MIN_SCALE = 0.25
-const MAX_SCALE = 5
 const SCALE_STEP = 1.25
 
 export interface PdfViewState {
@@ -102,14 +101,18 @@ export async function openPdfView(
     throw error
   }
 
+  const pinch = bindPdfPinch(pdfViewer)
   return {
     zoomIn: () => {
+      pinch.reset()
       pdfViewer.currentScale = Math.min(MAX_SCALE, pdfViewer.currentScale * SCALE_STEP)
     },
     zoomOut: () => {
+      pinch.reset()
       pdfViewer.currentScale = Math.max(MIN_SCALE, pdfViewer.currentScale / SCALE_STEP)
     },
     fitWidth: () => {
+      pinch.reset()
       pdfViewer.currentScaleValue = 'page-width'
     },
     find: (query, options = {}) => {
@@ -130,6 +133,7 @@ export async function openPdfView(
       })
     },
     destroy: () => {
+      pinch.destroy()
       pdfViewer.cleanup()
       void loadingTask.destroy()
     },

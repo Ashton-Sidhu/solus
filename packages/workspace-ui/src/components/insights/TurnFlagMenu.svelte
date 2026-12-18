@@ -18,10 +18,7 @@
   let { flag, onSet, onClear, readOnly = false }: Props = $props();
 
   let open = $state(false);
-  let noteDraft = $state("");
-  $effect(() => {
-    noteDraft = flag?.note ?? "";
-  });
+  let noteDraft = $derived(flag?.note ?? "");
 
   const chosen = $derived(flag ? flagChoice(flag.kind) : null);
 

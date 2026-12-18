@@ -15,6 +15,7 @@ export interface DeviceVideoEvents {
   status(status: DeviceVideoStatus): void
   screen(screen: DeviceScreenConfig | null): void
   needsKeyframe(): void
+  hasRenderScheduler?(): boolean
 }
 
 export type FrameTransform = [number, number, number, number, number, number]
@@ -104,7 +105,10 @@ export class DeviceVideoDecoder {
   private streaming = false
   private timestamp = 0
   private epoch = 0
+  private nextFrame: VideoFrameLike | null = null
+  private paintRequest: number | null = null
   private jpegInFlight = false
+  private pendingJpeg: Uint8Array | null = null
   private imageEpoch = 0
   private videoGeneration: number | null = null
 
@@ -172,13 +176,15 @@ export class DeviceVideoDecoder {
         }
         const decoder = codecs.createDecoder({
           output: (frame) => {
-            try {
-              if (this.decoder === decoder && !this.closed) {
-                this.videoGeneration = this.generation
-                this.presented(frame, frame.displayWidth, frame.displayHeight, 'video')
-              }
-            } finally {
-              frame.close()
+            if (this.decoder !== decoder || this.closed) return frame.close()
+            this.videoGeneration = this.generation
+            this.nextFrame?.close()
+            this.nextFrame = frame
+            if (this.paintRequest !== null) return
+            if (!this.streaming || this.events.hasRenderScheduler?.() || !globalThis.requestAnimationFrame) {
+              this.paintVideo()
+            } else {
+              this.paintRequest = requestAnimationFrame(() => this.paintVideo())
             }
           },
           error: () => {
@@ -256,9 +262,24 @@ export class DeviceVideoDecoder {
     this.events.needsKeyframe()
   }
 
+  private paintVideo(): void {
+    this.paintRequest = null
+    const frame = this.nextFrame
+    this.nextFrame = null
+    if (!frame) return
+    try {
+      this.presented(frame, frame.displayWidth, frame.displayHeight, 'video')
+    } finally {
+      frame.close()
+    }
+  }
+
   private paintJpeg(data: Uint8Array, seed: boolean): void {
     if (seed && this.videoGeneration === this.generation) return
-    if (this.jpegInFlight) return
+    if (this.jpegInFlight) {
+      if (!seed) this.pendingJpeg = data
+      return
+    }
     this.jpegInFlight = true
     const imageEpoch = this.imageEpoch
     void this.decodeImage(new Blob([new Uint8Array(data)], { type: 'image/jpeg' }))
@@ -272,7 +293,13 @@ export class DeviceVideoDecoder {
         }
       })
       .catch(() => {})
-      .finally(() => { if (imageEpoch === this.imageEpoch) this.jpegInFlight = false })
+      .finally(() => {
+        if (imageEpoch !== this.imageEpoch) return
+        this.jpegInFlight = false
+        const pending = this.pendingJpeg
+        this.pendingJpeg = null
+        if (pending) this.paintJpeg(pending, false)
+      })
   }
 
   private presented(source: DrawableFrame, width: number, height: number, kind: 'video' | 'jpeg' | 'seed'): void {
@@ -285,10 +312,15 @@ export class DeviceVideoDecoder {
 
   private resetImages(): void {
     this.imageEpoch++
+    this.pendingJpeg = null
     this.jpegInFlight = false
   }
 
   private resetDecoder(): void {
+    if (this.paintRequest !== null) cancelAnimationFrame(this.paintRequest)
+    this.paintRequest = null
+    this.nextFrame?.close()
+    this.nextFrame = null
     this.epoch++
     this.configuring = null
     this.pending.length = 0

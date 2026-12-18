@@ -1,6 +1,7 @@
 import { onEveryDocument } from "../../../lib/owner-window";
 import { foldConversationFindText, type ConversationFindMatch } from "./find";
 
+const MESSAGE_CONTENT = "[data-conversation-message-content][data-conversation-message-id]";
 const ALL_HIGHLIGHT = "solus-conversation-find";
 const ACTIVE_HIGHLIGHT = "solus-conversation-find-active";
 
@@ -57,6 +58,17 @@ function releaseIfUnused() {
   activeHighlight = null;
 }
 
+export function changesMessageContent(change: MutationRecord): boolean {
+  const target = change.target instanceof Element ? change.target : change.target.parentElement;
+  if (target?.closest(MESSAGE_CONTENT)) return true;
+  for (const nodes of [change.addedNodes, change.removedNodes]) {
+    for (const node of nodes) {
+      if (node instanceof Element && (node.matches(MESSAGE_CONTENT) || node.querySelector(MESSAGE_CONTENT))) return true;
+    }
+  }
+  return false;
+}
+
 function searchableTextNodes(root: HTMLElement): Text[] {
   const nodes: Text[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -66,7 +78,7 @@ function searchableTextNodes(root: HTMLElement): Text[] {
         ".solus-token__copy-only, [data-solus-ui], [aria-hidden='true']",
       );
       if (
-        !node.data ||
+        !(node instanceof Text) || !node.data ||
         (excluded && root.contains(excluded)) ||
         (parent?.closest("button") && !parent.closest(".solus-token"))
       ) {
@@ -90,62 +102,30 @@ function rangesFor(root: HTMLElement, query: string): Range[] {
   const needle = foldConversationFindText(query);
   if (!needle) return [];
 
-  const starts: number[] = [];
-  let start = haystack.indexOf(needle);
-  while (start !== -1) {
-    starts.push(start);
-    start = haystack.indexOf(needle, start + needle.length);
-  }
-
   const ranges: Range[] = [];
-  for (const matchStart of starts) {
-    const matchEnd = matchStart + needle.length;
-    let offset = 0;
-    let startNode: Text | null = null;
-    let startOffset = 0;
-    let endNode: Text | null = null;
-    let endOffset = 0;
-
-    for (const node of nodes) {
-      const nextOffset = offset + node.data.length;
-      if (!startNode && matchStart < nextOffset) {
-        startNode = node;
-        startOffset = matchStart - offset;
-      }
-      if (matchEnd <= nextOffset) {
-        endNode = node;
-        endOffset = matchEnd - offset;
-        break;
-      }
-      offset = nextOffset;
+  let index = 0;
+  let offset = 0;
+  for (let start = haystack.indexOf(needle); start !== -1; start = haystack.indexOf(needle, start + needle.length)) {
+    const end = start + needle.length;
+    while (index < nodes.length && offset + nodes[index].length <= start) {
+      offset += nodes[index++].length;
     }
-
-    if (!startNode || !endNode) continue;
+    if (index === nodes.length) break;
     const range = new Range();
-    range.setStart(startNode, startOffset);
-    range.setEnd(endNode, endOffset);
+    range.setStart(nodes[index], start - offset);
+    while (index < nodes.length && offset + nodes[index].length < end) {
+      offset += nodes[index++].length;
+    }
+    if (index === nodes.length) break;
+    range.setEnd(nodes[index], end - offset);
     ranges.push(range);
   }
   return ranges;
 }
 
-function repaintAll(): Range | null {
-  if (!allHighlight || !activeHighlight) return null;
-  allHighlight.clear();
-  activeHighlight.clear();
-  let activeRange: Range | null = null;
-
-  for (const highlighter of highlighters) {
-    const range = highlighter.paintInto(allHighlight, activeHighlight);
-    if (range) activeRange = range;
-  }
-  return activeRange;
-}
-
 export class ConversationFindHighlighter {
-  private root: HTMLElement | null = null;
-  private query = "";
-  private active: ConversationFindMatch | null = null;
+  private readonly ranges: Range[] = [];
+  private readonly activeRanges: Range[] = [];
   readonly visibleCounts = new Map<string, number>();
 
   constructor() {
@@ -158,49 +138,38 @@ export class ConversationFindHighlighter {
     query: string,
     active: ConversationFindMatch | null,
   ): Range | null {
-    this.root = root;
-    this.query = query.trim();
-    this.active = active;
-    return repaintAll();
-  }
-
-  paintInto(all: Highlight, current: Highlight): Range | null {
-    this.visibleCounts.clear();
-    if (!this.root || !this.query) return null;
-    let activeRange: Range | null = null;
-    const elements = this.root.querySelectorAll<HTMLElement>(
-      "[data-conversation-message-content][data-conversation-message-id]",
-    );
+    this.clear();
+    const text = query.trim();
+    if (!root || !text || !allHighlight || !activeHighlight) return null;
+    const elements = root.querySelectorAll<HTMLElement>(MESSAGE_CONTENT);
     for (const element of elements) {
       const messageId = element.dataset.conversationMessageId;
-      const ranges = rangesFor(element, this.query);
+      const ranges = rangesFor(element, text);
       if (messageId) this.visibleCounts.set(messageId, ranges.length);
-      for (let occurrence = 0; occurrence < ranges.length; occurrence++) {
-        const range = ranges[occurrence];
-        if (
-          this.active?.messageId === messageId &&
-          this.active.occurrence === occurrence
-        ) {
-          current.add(range);
-          activeRange = range;
+      for (const [occurrence, range] of ranges.entries()) {
+        if (active && active.messageId === messageId && active.occurrence === occurrence) {
+          activeHighlight.add(range);
+          this.activeRanges.push(range);
         } else {
-          all.add(range);
+          allHighlight.add(range);
+          this.ranges.push(range);
         }
       }
     }
-    return activeRange;
+    return this.activeRanges.at(-1) ?? null;
   }
 
   clear() {
-    this.root = null;
-    this.query = "";
-    this.active = null;
-    repaintAll();
+    for (const range of this.ranges) allHighlight?.delete(range);
+    this.ranges.length = 0;
+    for (const range of this.activeRanges) activeHighlight?.delete(range);
+    this.activeRanges.length = 0;
+    this.visibleCounts.clear();
   }
 
   destroy() {
+    this.clear();
     highlighters.delete(this);
-    repaintAll();
     releaseIfUnused();
   }
 }

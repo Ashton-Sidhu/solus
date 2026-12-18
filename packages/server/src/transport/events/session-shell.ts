@@ -20,7 +20,7 @@ export const SESSION_SHELL_COALESCE_MS = 80
 export const SESSION_SHELL_RETRY_MS = 1_000
 
 export interface SessionShellReads {
-  snapshot(caller: CallerCtx): Promise<Omit<SessionShellSnapshot, 'cursor'>>
+  snapshot(caller: CallerCtx, settledAfter: number | undefined): Promise<Omit<SessionShellSnapshot, 'cursor'>>
   sessions(caller: CallerCtx, sessionIds: readonly string[]): Promise<Map<string, SessionShellRow>>
   folders(caller: CallerCtx): Promise<FolderEntry[]>
   projects(caller: CallerCtx): Promise<Project[] | null>
@@ -83,7 +83,7 @@ export class SessionShell {
     this.folders = this.readHostFolders()
   }
 
-  async open(caller: CallerCtx, after: SessionShellCursor | undefined): Promise<SessionShellOpenResult> {
+  async open(caller: CallerCtx, after: SessionShellCursor | undefined, settledAfter?: number): Promise<SessionShellOpenResult> {
     this.subscribers.delete(caller.clientId)
     this.trim()
     const scopeKey = sessionShellScopeKey(caller.principal)
@@ -97,7 +97,7 @@ export class SessionShell {
       this.follow(caller.clientId, subscriber)
       return { kind: 'changes', fromSequence: after.sequence, cursor, changes }
     }
-    const read = await this.deps.reads.snapshot(caller)
+    const read = await this.deps.reads.snapshot(caller, settledAfter)
     const sent = this.sentKeys(scopeKey)
     const held = this.rowsHeld(scopeKey)
     for (const row of read.rows) {

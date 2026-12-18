@@ -6,12 +6,10 @@ import {
   PERSONAL_SETTING_SCHEMAS,
   personalSettingsWithDefaults,
   type ExecutionPreferences,
-  type ModelOptions,
   type PersonalSettingKey,
   type PersonalSettings,
   type PersonalSettingsDocument,
 } from '@solus/contracts/settings'
-import type { AgentId } from '@solus/contracts/types'
 import {
   type PersonalSettingsChange,
 } from '@solus/client-core/settings-sync'
@@ -137,12 +135,6 @@ export class PersonalSettingsStore {
     this.refresh()
     for (const listener of this.localChangeListeners) listener({ set, reset: [] })
     return 'saved'
-  }
-
-  saveModelOptions(provider: AgentId, model: string, options: ModelOptions): PersonalSetOutcome {
-    const next = structuredClone(this.values.modelOptionsByProvider)
-    next[provider] = { ...next[provider], [model]: options }
-    return this.set({ modelOptionsByProvider: next })
   }
 
   reset(keys: readonly PersonalSettingKey[]): void {

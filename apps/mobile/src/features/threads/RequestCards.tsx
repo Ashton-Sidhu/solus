@@ -155,10 +155,9 @@ function useRequestResponse(store: ConversationStore) {
   return { responding, submit };
 }
 
-export function TranscriptQuestion({ store, question, answers }: {
+export function TranscriptQuestion({ store, question }: {
   store: ConversationStore;
   question: PendingQuestion;
-  answers?: Readonly<Record<string, string>>;
 }) {
   const { responding, submit } = useRequestResponse(store);
   const mayApprove = useListened(store.meta, () => store.controller.mayApprove);
@@ -223,7 +222,6 @@ export function TranscriptQuestion({ store, question, answers }: {
       {question.kind === "continue-host" && (
         <ContinueHostRequestCard
           question={question}
-          answers={answers}
           responding={responding !== null}
           mayDrive={mayDrive && mayPrompt}
           hasUnsentPrompts={hasUnsentPrompts}

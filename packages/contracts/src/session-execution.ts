@@ -9,6 +9,8 @@ export type SessionExecutionPhase = z.infer<typeof sessionExecutionPhaseSchema>
 export const sessionTurnOutcomeSchema = z.enum(['completed', 'failed', 'interrupted', 'dead'])
 export type SessionTurnOutcome = z.infer<typeof sessionTurnOutcomeSchema>
 
+export const delegatedRequestSchema = z.enum(['question', 'permission', 'plan', 'action'])
+
 export const sessionExecutionSchema = z.strictObject({
   revision: z.number().int().positive(),
   current: z.strictObject({
@@ -27,7 +29,7 @@ export const sessionExecutionSchema = z.strictObject({
   hasPendingQuestion: z.literal(true).optional(),
   needsUserAction: z.literal(true).optional(),
   awaitingApproval: z.literal(true).optional(),
-  delegatedRequest: z.enum(['question', 'permission', 'plan']).optional(),
+  delegatedRequest: delegatedRequestSchema.optional(),
 })
 export type SessionExecution = z.infer<typeof sessionExecutionSchema>
 export type DelegatedRequest = NonNullable<SessionExecution['delegatedRequest']>

@@ -6,14 +6,14 @@
   import type { ReplySegment } from "@solus/client-core/reply-pull-requests";
   import { getClientShellContext, getSettingsContext, getWorkspaceContext, hosts } from "../../contexts";
   import { runningServers } from "../../contexts/running-servers/running-servers.store.svelte";
-  import { backgroundWorkIsServers } from "@solus/client-core/background-work";
+  import { backgroundWorkIsServers, watchedPullRequests } from "@solus/client-core/background-work";
   import { backgroundServersOf, NO_BACKGROUND_SERVERS } from "./lib/background-servers";
   import { isSectionShown } from "../project-panel/lib/panel-items";
   import { sessionArtifactsStore } from "../../contexts/sessions/session-artifacts.store.svelte";
   import { turnReplyCards } from "./lib/turn-reply-cards";
   import { NO_BURST, type UserBurst } from "./lib/user-burst";
   import { type Turn, type GroupedItem, isRelayTurn, itemKey, needsLiveRow, shouldAnimateTurnEntry, visibleTurnBody } from "./lib/turns";
-  import { backgroundWorkEntries, describeBackgroundWait, settledBackgroundWait } from "./lib/activity-summary";
+  import { backgroundRows, describeBackgroundWait } from "./lib/activity-summary";
   import BackgroundWorkRow from "./BackgroundWorkRow.svelte";
   import McpTaskRows from "./McpTaskRows.svelte";
   import ResourceWatchRows from "./ResourceWatchRows.svelte";
@@ -24,7 +24,6 @@
   import { runHost } from "../../contexts/workspace/run-location";
   import TurnActivityRow from "./TurnActivityRow.svelte";
   import StatusCard from "./StatusCard.svelte";
-  import TurnBody from "./TurnBody.svelte";
   import TurnEndDivider from "./TurnEndDivider.svelte";
   import ToolInputStatus from "./ToolInputStatus.svelte";
   import TurnArtifacts from "./TurnArtifacts.svelte";
@@ -58,7 +57,12 @@
     nextStartedAt?: number | null;
   } = $props();
   const settings = getSettingsContext();
-  const body = $derived(visibleTurnBody(turn, settings.showToolCalls));
+  let hasShownActivity = $state(false);
+  const activity = $derived(visibleTurnBody(turn, settings.showToolCalls));
+  const body = $derived(turn.live || expanded || hasShownActivity ? activity : turn.visibleWhenCollapsed);
+  $effect(() => {
+    if (turn.live || expanded) hasShownActivity = true;
+  });
   const items = $derived([...body, ...turn.tail]);
   const session = getWorkspaceContext();
   const shell = getClientShellContext();
@@ -79,7 +83,13 @@
   const resourceWatches = $derived(
     index === total - 1 ? shownBackgroundRecords(RESOURCE_WATCHES, mcpStore.watches.recordsOf(ownSessionId), turn.startedAt) : [],
   );
-  const backgroundWorkIsMcpTasks = $derived(mcpTasks.some(MCP_TASKS.isLive) && describeBackgroundWait(turn.body) === null);
+  const watchedPulls = $derived.by(() => {
+    if (index !== total - 1 || turn.live) return [];
+    const artifacts = sessionArtifactsStore.artifactsFor(ownSessionId)?.own ?? [];
+    return watchedPullRequests(artifacts.flatMap((artifact) => (artifact.kind === "pull-request" ? [artifact.link] : [])));
+  });
+  const hasAction = $derived(index === total - 1 && ownSession?.backgroundTasks?.some((task) => task.needsUserAction));
+  const backgroundWorkIsMcpTasks = $derived(!ownSession?.backgroundTasks?.length && mcpTasks.some(MCP_TASKS.isLive) && describeBackgroundWait(turn.body) === null);
   const backgroundServerStore = $derived(
     hasBackgroundWork && index === total - 1 && ownServerId ? runningServers.forHost(ownServerId) : null,
   );
@@ -89,9 +99,15 @@
   const backgroundServers = $derived(
     backgroundServerStore && ownSessionId ? backgroundServersOf(backgroundServerStore.servers, ownSessionId) : NO_BACKGROUND_SERVERS,
   );
-  const hidesBackgroundRow = $derived(
-    settings.hideServerBackgroundWork && !!ownSession && backgroundWorkIsServers(ownSession.status === "background", ownSession.backgroundTasks, backgroundServers.count),
-  );
+  const hidesBackgroundRow = $derived.by(() => {
+    if (!settings.hideServerBackgroundWork || !ownSession) return false;
+    const tasks = ownSession.backgroundTasks;
+    return backgroundWorkIsServers(
+      ownSession.status === "background" && !hasAction,
+      hasAction ? tasks?.filter((task) => !task.needsUserAction) : tasks,
+      backgroundServers.count,
+    );
+  });
   const disclosure = getTranscriptDisclosure();
   const outputs = $derived(turn.live || expanded ? EMPTY_TOOL_STRIP : toolStrip(turnStripTools(turn)));
 
@@ -118,7 +134,7 @@
 {@const working = live && isLastTurn && !isAwaitingInput}
 {@const hasSummaryRow =
   !live &&
-  (body.length > 0 || turn.end?.kind === "failed")}
+  (activity.length > 0 || turn.end?.kind === "failed")}
 {@const relayTurn = isRelayTurn(turn)}
 {#snippet turnContent()}
 {#if settledSetupCard}
@@ -155,45 +171,43 @@
         class:is-open={itemIdx < body.length && !live && expanded}
       >
         {#if hasSummaryRow && itemIdx === body.length}<div class="turn-rule"></div>{/if}
-        <TurnBody visible={!folds || live || expanded}>
-          {#if item.kind === "tool-group"}
-            <ToolGroupItem
-              history={history}
-              tools={item.messages}
-              steps={item.steps}
-              {skipMotion}
-              working={working && itemIdx === body.length - 1}
-              {activityLabel}
-              turnStart={working && providerStartup === undefined ? turnStart : null}
-              backgroundWait={working
-                ? describeBackgroundWait(turn.body)
-                : null}
-            />
-            {#if live}
-              {#each item.messages as tool (tool.id)}
-                {@const liveToolName = mcpAppLiveToolName(tool.toolName)}
-                {#if liveToolName && ownSession}
-                  <McpAppLiveCard
-                    message={tool}
-                    toolName={liveToolName}
-                    sessionId={ownSession.id}
-                    {tabId}
-                    onSend={(text) => session.dispatch.sendMessage(text, undefined, tabId, "queue")}
-                  />
-                {/if}
-              {/each}
-            {/if}
-          {:else if item.kind === "thought"}
-            <ThoughtRow message={item.message} {skipMotion} live={working && itemIdx === body.length - 1} />
-          {:else}
-            {@render transcriptItem(
-              item,
-              skipMotion,
-              undefined,
-              item.kind === "assistant" && item.message.id === replyCards?.replyId ? replyCards.segments : undefined,
-            )}
+        {#if item.kind === "tool-group"}
+          <ToolGroupItem
+            history={history}
+            tools={item.messages}
+            steps={item.steps}
+            {skipMotion}
+            working={working && itemIdx === body.length - 1}
+            {activityLabel}
+            turnStart={working && providerStartup === undefined ? turnStart : null}
+            backgroundWait={working && !hasAction
+              ? describeBackgroundWait(turn.body)
+              : null}
+          />
+          {#if live}
+            {#each item.messages as tool (tool.id)}
+              {@const liveToolName = mcpAppLiveToolName(tool.toolName)}
+              {#if liveToolName && ownSession}
+                <McpAppLiveCard
+                  message={tool}
+                  toolName={liveToolName}
+                  sessionId={ownSession.id}
+                  {tabId}
+                  onSend={(text) => session.dispatch.sendMessage(text, undefined, tabId, "queue")}
+                />
+              {/if}
+            {/each}
           {/if}
-        </TurnBody>
+        {:else if item.kind === "thought"}
+          <ThoughtRow message={item.message} {skipMotion} live={working && itemIdx === body.length - 1} />
+        {:else}
+          {@render transcriptItem(
+            item,
+            skipMotion,
+            undefined,
+            item.kind === "assistant" && itemKey(item) === replyCards?.replyId ? replyCards.segments : undefined,
+          )}
+        {/if}
       </div>
     {/each}
   </div>
@@ -219,11 +233,14 @@
     {serverId}
   />
 {/if}
-{#if hasBackgroundWork && isLastTurn && !live && !backgroundWorkIsMcpTasks && !hidesBackgroundRow}
+{@const showOrdinary = hasBackgroundWork && isLastTurn && !live && !backgroundWorkIsMcpTasks && !hidesBackgroundRow}
+{#if showOrdinary || hasAction || watchedPulls.length}
   <BackgroundWorkRow
-    wait={settledBackgroundWait(turn.body, ownSession?.backgroundTasks)}
-    entries={backgroundWorkEntries(turn.body, ownSession?.backgroundTasks)}
+    {tabId}
+    {...backgroundRows(turn.body, ownSession?.backgroundTasks, showOrdinary)}
+    pullRequests={watchedPulls}
     serverAddresses={backgroundServers.addresses}
+    onOpenSubagent={ownSessionId ? (call) => session.openSubagent({ sessionId: ownSessionId, serverId: ownServerId }, call) : undefined}
     onShowServers={shell.hasProjectPanel && isSectionShown(settings.projectPanelHiddenItems, "servers") ? () => session.revealRunningServers(tabId) : undefined}
     onStop={onStopBackgroundWork}
   />
@@ -242,7 +259,7 @@
     {setupLabel}
     {providerStartup}
     turnStart={providerStartup === undefined ? turnStart : null}
-    backgroundWait={describeBackgroundWait(turn.body)}
+    backgroundWait={hasAction ? null : describeBackgroundWait(turn.body)}
     expanded={false}
     attempt={attempt}
     onToggle={() => {}}
@@ -255,8 +272,8 @@
   @container pane (width < 30rem) {
     .turn-items { --turn-item-gap: 0.75rem; }
   }
-  .turn-item:is([data-body-kind="assistant"], [data-body-kind="thought"], [data-body-kind="tool-group"], [data-body-kind="question"]):has(+ .turn-item:is([data-body-kind="thought"], [data-body-kind="tool-group"], [data-body-kind="question"]):not([hidden])),
-  .turn-item:is([data-body-kind="thought"], [data-body-kind="tool-group"], [data-body-kind="question"]):has(+ .turn-item[data-body-kind="assistant"]:not([hidden])) {
+  .turn-item:is([data-body-kind="assistant"], [data-body-kind="thought"], [data-body-kind="tool-group"], [data-body-kind="browser-completion"], [data-body-kind="question"]):has(+ .turn-item:is([data-body-kind="thought"], [data-body-kind="tool-group"], [data-body-kind="browser-completion"], [data-body-kind="question"]):not([hidden])),
+  .turn-item:is([data-body-kind="thought"], [data-body-kind="tool-group"], [data-body-kind="browser-completion"], [data-body-kind="question"]):has(+ .turn-item[data-body-kind="assistant"]:not([hidden])) {
     --turn-item-gap: 0.125rem;
   }
 

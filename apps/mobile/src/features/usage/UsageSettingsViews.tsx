@@ -24,6 +24,8 @@ import {
 } from "@solus/client-core/usage-limits";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
+import { usageAccountGroups, usageAccountName } from "@solus/client-core/usage-balances";
+import { UsageAccountBalances } from "./UsageAccountBalances";
 import { useProviderColors } from "./usageProviders";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { SOLUS_CALLOUT_COLORS } from "../../lib/solusThemeColors";
@@ -689,7 +691,7 @@ function MeteredHarnessBlock({
   const blockedGroupCount = hasModelGroups
     ? windowGroups.filter((section) =>
         section.windows.some(
-          (win) => win.tone === "spent" || win.members.some((member) => member.window.suppressedByWeekly),
+          (win) => win.members.every((member) => member.window.remainingPercent === 0),
         ),
       ).length
     : 0;
@@ -755,30 +757,62 @@ export function UsageHarnessBlock({
   group,
   displayMode,
   showHosts,
+  showReport,
   onSelectAccount,
 }: {
   readonly group: UsageProviderGroup;
   readonly displayMode: UsageDisplayMode;
   readonly showHosts: boolean;
+  readonly showReport: boolean;
   readonly onSelectAccount: (account: UsageAccountEntry) => void;
 }) {
-  const unsupportedAccount = group.windows.length === 0 ? unsupportedAccountOf(group) : null;
-  if (unsupportedAccount) {
-    return (
-      <UnsupportedHarnessBlock
-        group={group}
-        account={unsupportedAccount}
-        showHosts={showHosts}
-      />
-    );
-  }
+  const [expanded, setExpanded] = useState(false);
+  const unsupportedAccount = unsupportedAccountOf(group);
+  const accounts = usageAccountGroups(group.accounts);
+  const current = group.accounts.filter((account) => group.windows.some((window) => window.members.some((member) => member.account === account)));
   return (
-    <MeteredHarnessBlock
-      group={group}
-      displayMode={displayMode}
-      showHosts={showHosts}
-      onSelectAccount={onSelectAccount}
-    />
+    <View className="gap-2 py-4">
+      {accounts.length ? (
+        <View className="flex-row items-center gap-2">
+          <ProviderIcon provider={t3DriverFor(group.provider)} size={18} />
+          <Text className="text-base font-t3-semibold text-foreground">{group.label}</Text>
+          {accounts.length > 1 ? <Text className="text-xs text-foreground-muted">{accounts.length} accounts</Text> : null}
+        </View>
+      ) : null}
+      {accounts.map(({ key, scopes }) => (
+        <View key={key}>
+          {scopes.length > 1 ? (
+            <Text className="py-2 text-sm font-t3-semibold text-foreground">{usageAccountName(scopes[0]!, true)}</Text>
+          ) : null}
+          {scopes.map((account) => (
+            <UsageAccountBalances key={account.key} account={account} grouped={scopes.length > 1} displayMode={displayMode} onSelectAccount={onSelectAccount} />
+          ))}
+        </View>
+      ))}
+      {unsupportedAccount ? <UnsupportedHarnessBlock group={group} account={unsupportedAccount} showHosts={showHosts} /> : null}
+      {group.windows.length > 0 && showReport ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded }}
+            onPress={() => setExpanded((value) => !value)}
+            className="min-h-11 justify-center active:opacity-60"
+          >
+            <Text className="text-sm font-t3-medium text-foreground-muted">
+              {expanded ? "Hide" : "Show"} {current.length > 1 ? "pooled quota and pace" : "quota and pace"}
+            </Text>
+          </Pressable>
+          {expanded ? (
+            <MeteredHarnessBlock
+              group={{ ...group, accounts: current }}
+              displayMode={displayMode}
+              showHosts={showHosts}
+              onSelectAccount={onSelectAccount}
+            />
+          ) : null}
+        </>
+      ) : null}
+    </View>
   );
 }
 
@@ -839,7 +873,7 @@ export function UsageNotices({
         {rawOverview.staleHosts.length > 0 ? (
           <NoticeBullet>
             <Text className="font-t3-medium text-foreground">{rawOverview.staleHosts.join(", ")}</Text>{" "}
-            could not refresh limits. Showing last known values.
+            reported old limits. Refresh to check current availability.
           </NoticeBullet>
         ) : null}
 

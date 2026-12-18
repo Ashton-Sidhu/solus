@@ -8,9 +8,6 @@ export const MENU_ROW =
 
 export const MENU_LABEL = 'min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap'
 
-export const MENU_HEADING =
-  'px-[0.5625rem] pt-1.5 pb-2.5 text-chrome-shelf font-medium text-muted-foreground uppercase'
-
 export const MENU_ROW_CLOSABLE = `${MENU_ROW} pr-7 group-hover/row:bg-accent`
 
 export const TASK_MENU_ROW = `${MENU_ROW_CLOSABLE} text-chrome-dense`

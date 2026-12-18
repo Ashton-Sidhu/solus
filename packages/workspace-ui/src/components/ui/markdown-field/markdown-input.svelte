@@ -3,7 +3,7 @@
 	import { Input } from "../input";
 	import { cn } from "@solus/workspace-ui/lib/utils.js";
 
-	type Props = Omit<ComponentProps<typeof Input>, "type"> & { bare?: boolean };
+	type Props = Omit<ComponentProps<typeof Input>, "type" | "files">;
 
 	let {
 		ref = $bindable(null),

@@ -1,3 +1,4 @@
+import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { z } from 'zod'
 import { promptFileRefSchema, promptImageRefSchema } from '../assets/attachment-store'
 import type { PromptOptions, SessionRunInput } from '@solus/contracts/types'
@@ -14,7 +15,7 @@ const inputFields = z.object({
   forked: z.boolean(),
   contextWindow: z.number().nullable(), fastMode: z.boolean(), extraInstructions: z.string(),
   permissionMode: z.enum(['supervised', 'accept-edits', 'auto', 'full-access', 'plan']),
-  reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']),
+  reasoningEffort: reasoningEffortSchema,
   rateLimitBehavior: z.enum(['ask', 'queue', 'continue', 'stop']), worktreeBaseBranch: z.string().nullable(),
 })
 const optionFields = z.object({
@@ -30,6 +31,7 @@ export const savedRunInputSchema = z.custom<SessionRunInput>((value) => inputFie
 const savedOptions = z.custom<PromptOptions>((value) => optionFields.safeParse(value).success)
 
 export const savedQueueEntrySchema = z.object({
+  automationId: z.string().optional(),
   queueId: z.string(), sessionId: z.string(), prompt: z.string(), enqueuedAt: z.number(),
   reason: z.enum(['busy', 'rate_limit']), revision: z.number().int().nonnegative(),
   held: z.boolean(), error: z.string().optional(),

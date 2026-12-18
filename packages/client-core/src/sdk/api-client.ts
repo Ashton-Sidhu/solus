@@ -56,6 +56,7 @@ export interface ApiCall {
   contentType?: object
   styles?: object
   parseAs?: 'blob'
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names
   eventShape?: 'data' | 'event'
 }
 
@@ -143,6 +144,7 @@ function eventReader<Data>(call: ApiCall, { answer }: ServedOperation<Data>): (t
   }
 }
 
+// oxlint-disable-next-line anti-slop/no-unknown-parameters
 const unreachable = (error: unknown): ApiFailure => ({ kind: 'unreachable', error: error instanceof Error ? error : new Error(String(error)) })
 
 export function callsOf({ http, operations }: ClientConfig) {

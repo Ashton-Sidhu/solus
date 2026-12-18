@@ -1,3 +1,4 @@
+import { visibleQuestions } from './question-submissions'
 import type { AgentId, Attachment, Message, NormalizedEvent, PromptImageRef, PermissionRequest, PermissionOption, QuestionRequest, RequestExpiry, RuntimeSessionInfo, TodoItem, SessionProgress, Session, SessionMeta, DiffComment, PlanComment } from '@solus/contracts/types'
 import { solusAgentToolName } from '@solus/contracts/agent-tools'
 import { formatReviewComment } from '@solus/contracts/review-comment'
@@ -15,17 +16,7 @@ export const nextMsgId = () => `msg-${++msgCounter}`
 
 export const AGENT_INTERRUPT_NOTICE = '[Request interrupted by user]'
 
-const AGENT_NOTICE_RE = /^\s*\[(request interrupted|request cancelled|request canceled)[^\]]*\]\s*$/i
-
-const NO_REPLY_RE = /^\s*\[?\s*no response requested\.?\s*\]?\s*$/i
-
-export function isNoReplyNotice(content: string): boolean {
-  return NO_REPLY_RE.test(content)
-}
-
-export function isAgentNotice(content: string): boolean {
-  return AGENT_NOTICE_RE.test(content) || NO_REPLY_RE.test(content)
-}
+export { isAgentNotice, isNoReplyNotice } from '@solus/client-core/conversation-notices'
 
 export function subagentFields(
   row: Pick<WireSessionLoadMessage, 'role' | 'toolName' | 'isSubagent' | 'subagentType'>,
@@ -79,7 +70,8 @@ const RUNNING_TOOL_SCAN_DEPTH = 250
 
 export function computeCurrentActivity(session: Session): string {
   if (session.permissionQueue[0] && !session.permissionQueue[0].expired) return `Waiting for permission: ${session.permissionQueue[0].toolTitle}`
-  if (session.questionQueue[0] && !session.questionQueue[0].expired) return 'Waiting for your input...'
+  const question = visibleQuestions(session)[0]
+  if (question && !question.expired) return 'Waiting for your input...'
   if (session.isStreamingText) return 'Writing...'
   const scanFloor = Math.max(0, session.messages.length - RUNNING_TOOL_SCAN_DEPTH)
   for (let i = session.messages.length - 1; i >= scanFloor; i--) {
@@ -141,7 +133,7 @@ export function expireRequest(session: Session, questionId: string, expiry: Requ
   const permission = session.permissionQueue.find((request) => request.questionId === questionId)
   if (permission) permission.expired = expiry
   const question = session.questionQueue.find((request) => request.questionId === questionId)
-  if (question && question.responseMode !== 'message') question.expired = expiry
+  if (question && (expiry === 'closed' || question.responseMode !== 'message')) question.expired = expiry
 }
 
 export function dropExpiredRequests(session: Session): void {
@@ -174,7 +166,7 @@ export function recoverQuestionRemarks(session: Session, request: QuestionReques
 
 export function hasAnswerableRequest(session: Session): boolean {
   return session.permissionQueue.some((request) => !request.expired)
-    || session.questionQueue.some((request) => !request.expired)
+    || visibleQuestions(session).some((request) => !request.expired)
 }
 
 export function progressFromTodos(todos: TodoItem[]): SessionProgress {
@@ -352,13 +344,26 @@ export function followThreadProvider(session: Pick<Session, 'run' | 'threadProvi
 
 export function imageRefAttachments(refs: PromptImageRef[] | undefined): Message['attachments'] {
   if (!refs?.length) return undefined
-  return refs.map((ref) => ({
+  return refs.map((ref, index) => ({
+    id: `image-ref-${index}-${ref.hostPath}`,
     name: ref.name ?? '',
+    path: ref.hostPath,
     hostPath: ref.hostPath,
     mimeType: ref.mimeType,
     width: ref.width,
     height: ref.height,
     type: 'image' as const,
+  }))
+}
+
+export function inlineImageAttachments(images: ReadonlyArray<{ mimeType: string; dataUrl: string }>): Attachment[] {
+  return images.map((image, index) => ({
+    id: `inline-image-${index}`,
+    name: `Image ${index + 1}`,
+    path: '',
+    dataUrl: image.dataUrl,
+    mimeType: image.mimeType,
+    type: 'image',
   }))
 }
 

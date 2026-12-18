@@ -45,7 +45,7 @@ export function searchTokenMatches(token: string, word: string): boolean {
 }
 
 const FILLER_WORDS = new Set(['a', 'an', 'and', 'for', 'in', 'of', 'on', 'the', 'to', 'with'])
-const PULL_REQUEST_REFERENCE = /^(?:(?:pr|pulls?|pull\s+request)[\s/#]*\d+|https?:\/\/\S+\/pulls?\/\d+\/?)$/i
+const PULL_REQUEST_REFERENCE = /^(?:pr|pulls?|pull\s+request)[\s/#]*(\d+)$/i
 
 function oneEdit(left: string, right: string): boolean {
   if (left.length < 4 || /\d/.test(left) || left[0] !== right[0] || Math.abs(left.length - right.length) > 1) return false
@@ -115,12 +115,9 @@ export class SearchQuery {
       : []
     const optional = !this.exactPhrase && this.words.some(word => FILLER_WORDS.has(word)) && this.words.some(word => !FILLER_WORDS.has(word))
     this.required = optional ? this.words.filter(word => !FILLER_WORDS.has(word)) : this.words
-    const number = this.words.at(-1)
-    const before = this.words.at(-2)
-    const namesPullRequest = !!number && /^\d+$/.test(number) && (before === 'pr' || before === 'pull' || before === 'pulls' || (before === 'request' && this.words.at(-3) === 'pull'))
-    this.pullRequest = namesPullRequest && (!this.exactPhrase || PULL_REQUEST_REFERENCE.test(trimmed.slice(1, -1).trim()))
-      ? new SearchQuery(number)
-      : null
+    const reference = this.exactPhrase ? trimmed.slice(1, -1).trim() : trimmed
+    const number = PULL_REQUEST_REFERENCE.exec(reference)?.[1]
+    this.pullRequest = number ? new SearchQuery(number) : null
   }
 
   get isEmpty(): boolean { return this.words.length === 0 }

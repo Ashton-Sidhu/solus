@@ -1,20 +1,19 @@
 export class FeedExpansion {
-  private readonly open = new Set<string>()
+  private readonly open = new Map<string, boolean>()
   private readonly keyListeners = new Map<string, Set<() => void>>()
   private readonly listeners = new Set<(key: string) => void>()
 
-  isOpen = (key: string): boolean => this.open.has(key)
+  isOpen = (key: string, fallback = false): boolean => this.open.get(key) ?? fallback
 
   setOpen(key: string, open: boolean): void {
-    if (this.open.has(key) === open) return
-    if (open) this.open.add(key)
-    else this.open.delete(key)
+    if (this.open.get(key) === open) return
+    this.open.set(key, open)
     for (const listener of Array.from(this.listeners)) listener(key)
     for (const listener of Array.from(this.keyListeners.get(key) ?? [])) listener()
   }
 
   toggle(key: string): void {
-    this.setOpen(key, !this.open.has(key))
+    this.setOpen(key, !this.isOpen(key))
   }
 
   subscribe(listener: (key: string) => void): () => void {

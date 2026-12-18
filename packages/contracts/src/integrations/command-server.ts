@@ -112,10 +112,16 @@ function idleStopSentence(idleStop: IntegrationIdleStop | undefined): string {
 }
 
 const STOP_REASON_TEXT = {
-  idle: 'It stopped because nothing used it.',
-  stop: 'It stopped when Stop was pressed.',
-  limit: 'It stopped to make room for another command: at most 16 run on this host at one time.',
+  idle: 'Stopped after inactivity.',
+  stop: 'Stopped manually.',
+  limit: 'Stopped to keep this host within its limit of 16 commands.',
 } satisfies { [reason in IntegrationStopReason]: string }
+
+function stoppedDetail({ facts, idleStop }: CommandProcessInput): string | null {
+  const reason = facts?.process?.stopReason
+  if (!reason && !facts?.era) return null
+  return `${reason ? STOP_REASON_TEXT[reason] : idleStopSentence(idleStop)} Restarts on next use.`
+}
 
 const ACTION_LABELS = {
   start: 'Start and test',
@@ -136,21 +142,22 @@ export function commandProcessStatus(input: CommandProcessInput): CommandProcess
   const process = input.facts?.process
   if (!process) return status('checking', 'Checking…', 'muted', null, [])
   const stderrTail = process.stderrTail?.trim() ? process.stderrTail : null
-  const idleLabel = blockedReason === null ? 'Ready' : 'Stopped'
+  const message = process.message ?? null
   const idleTone: CommandProcessStatus['tone'] = blockedReason === null ? 'ready' : 'muted'
   switch (process.state) {
     case 'running':
       return status('running', 'Running', 'ready', idleStopSentence(input.idleStop), actions('stop', 'test-again'))
-    case 'stopped':
-      if (process.message) return status('ended', 'Stopped by itself', 'attention', `${process.message} The next use starts it again.`, actions('start-again', 'test-again'), stderrTail)
-      if (process.stopReason === 'stop') return status('stopped', 'Stopped', 'muted', `${STOP_REASON_TEXT.stop} The next use starts it again.`, actions('start', 'test-again'))
-      if (process.stopReason) return status('stopped', idleLabel, idleTone, `${STOP_REASON_TEXT[process.stopReason]} The next use starts it again.`, actions('start', 'test-again'))
-      if (input.facts?.era) return status('stopped', idleLabel, idleTone, `${idleStopSentence(input.idleStop)} The next use starts it again.`, actions('start', 'test-again'))
-      return status('not-started', blockedReason === null ? 'Ready' : 'Not started', idleTone, 'It starts when an agent first uses it. Start and test it now to see its tools.', actions('start'))
+    case 'stopped': {
+      if (message) return status('ended', 'Stopped by itself', 'attention', `${message} Restarts on next use.`, actions('start-again', 'test-again'), stderrTail)
+      const detail = stoppedDetail(input)
+      if (!detail) return status('not-started', blockedReason === null ? 'Ready' : 'Not started', idleTone, 'Starts on first use. Select Start to check its tools now.', actions('start'))
+      if (process.stopReason === 'stop') return status('stopped', 'Stopped', 'muted', detail, actions('start', 'test-again'))
+      return status('stopped', blockedReason === null ? 'Ready' : 'Stopped', idleTone, detail, actions('start', 'test-again'))
+    }
     case 'failed':
-      if (process.startFailure === 'not-installed') return status('not-installed', 'Not installed', 'error', process.message ?? null, actions('start-again'), stderrTail)
-      if (process.startFailure === 'not-runnable') return status('cannot-run', 'Cannot run', 'error', process.message ?? null, actions('start-again'), stderrTail)
-      return status('failed', 'Failed', 'error', process.message ?? null, actions('start-again'), stderrTail)
+      if (process.startFailure === 'not-installed') return status('not-installed', 'Not installed', 'error', message, actions('start-again'), stderrTail)
+      if (process.startFailure === 'not-runnable') return status('cannot-run', 'Cannot run', 'error', message, actions('start-again'), stderrTail)
+      return status('failed', 'Failed', 'error', message, actions('start-again'), stderrTail)
   }
 }
 

@@ -18,10 +18,14 @@ export function prUrlTarget<Option extends UrlProjectOption>(
   address: string,
   options: readonly Option[],
   isReachable: (serverId: string) => boolean,
+  selectedHost: string | null = null,
 ): PrUrlTarget<Option> {
   const parsed = parseGitHubPullRequestUrl(address)
   if (!parsed) throw new Error('Paste a GitHub pull request URL.')
   const repository = repositoryKeyOf(parsed.baseRepo)
-  const project = options.find((option) => option.key === repository && option.available && isReachable(option.serverId)) ?? null
+  const project = options.find((option) =>
+    option.key === repository && option.available &&
+    (!selectedHost || option.serverId === selectedHost) && isReachable(option.serverId),
+  ) ?? null
   return { number: parsed.number, url: parsed.url, repository, project }
 }

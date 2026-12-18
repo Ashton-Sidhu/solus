@@ -1,18 +1,5 @@
 import { repositoryKeyFromRemoteUrl } from '@solus/contracts/repository-key'
-import type { ProjectRepository, ProjectVisibility, SharedProject, SharedProjectDraft } from '@solus/contracts/shared-projects'
-
-export function sharedDraftOf(project: SharedProject): SharedProjectDraft {
-  const draft: SharedProjectDraft = {
-    name: project.name,
-    description: project.description,
-    visibility: project.visibility,
-    teamId: project.teamId,
-    repositories: project.repositories.map((repository) => ({ ...repository })),
-    setup: structuredClone(project.setup),
-  }
-  if (project.badge) draft.badge = structuredClone(project.badge)
-  return draft
-}
+import type { ProjectRepository, ProjectVisibility } from '@solus/contracts/shared-projects'
 
 export function repositoryFromUrl(url: string): ProjectRepository | null {
   const repositoryKey = repositoryKeyFromRemoteUrl(url)

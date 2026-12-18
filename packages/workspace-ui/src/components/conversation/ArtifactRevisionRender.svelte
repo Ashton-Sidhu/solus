@@ -31,17 +31,21 @@
     return { heights, report };
   });
 
-  $effect(() => {
+  const loadHtml = $derived.by(() => {
     const message = revision.pendingHtml;
-    if (message) void loadArtifactHtml(message, worksArtifactHtmlSources(surface.worksStore));
+    if (!message || !pendingHtml) return undefined;
+    return () => loadArtifactHtml(message, worksArtifactHtmlSources(surface.worksStore));
   });
 </script>
 
 {#key revision.messageId}
   {#if pendingHtml?.error}
-    <div class="py-2 text-sm text-(--muted-foreground)" role="alert">{pendingHtml.error}</div>
+    <div class="py-2 text-sm text-(--muted-foreground)" role="alert">
+      {pendingHtml.error}
+      <button type="button" class="text-workspace-chrome underline" onclick={loadHtml}>Try again</button>
+    </div>
   {:else if revision.workRef}
-    <ArtifactView artifact={{ kind: "html", html: revision.html }} loadingHtml={!!pendingHtml} workRef={revision.workRef} {showRail} {versions} {heightKey} {storedSizes} tabId={origin?.().tabId} linkContext={origin?.().linkContext} skipMotion />
+    <ArtifactView artifact={{ kind: "html", html: revision.html }} {loadHtml} workRef={revision.workRef} {showRail} {versions} {heightKey} {storedSizes} tabId={origin?.().tabId} linkContext={origin?.().linkContext} skipMotion />
   {:else}
     <HtmlBlock html={revision.html} />
   {/if}

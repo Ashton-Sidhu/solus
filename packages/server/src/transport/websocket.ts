@@ -5,6 +5,7 @@ import { WebSocket, WebSocketServer, type RawData } from 'ws'
 import { logClientRequest, type CallerCtx, type RpcInvocationArgs, type RpcInvocationResult, type SolusServer } from './server'
 import type { ClientEventRegistry } from './events/client-event-registry'
 import type { HostEvent } from '@solus/contracts/host-events'
+import type { BrowserFrameHeader } from '@solus/contracts/browser-types'
 import type { BrowserFrameChannel } from '../browser/browser-frame-channel'
 import { RpcAccessError } from '../admission/access-policy'
 import { PlaneDisabledError } from '../host/roles'
@@ -90,6 +91,8 @@ interface UpgradeFacts {
 
 interface Connection {
   ws: WebSocket
+  sendingFrame?: boolean
+  waitingFrames?: Map<string, { header: BrowserFrameHeader; data: Uint8Array }>
   facts: UpgradeFacts
   state: 'awaiting-hello' | 'admitting' | 'admitted' | 'closed'
   lastInboundAt: number
@@ -254,6 +257,7 @@ export function attachWebSocketTransport(
       connection.state = 'closed'
       for (const request of connection.pending.values()) request.reject(new Error('The socket closed'))
       connection.pending.clear()
+      connection.waitingFrames?.clear()
       const why = reason.toString() || String(code)
       for (const closed of connection.onClosed.splice(0)) closed(why, code)
     })
@@ -353,6 +357,27 @@ export function attachWebSocketTransport(
     log.info('ws_session_opened', { id, clientId, deviceLabel, deviceId, principal: principal.kind, recovered })
   }
 
+  function sendBrowserFrame(connection: Connection, header: BrowserFrameHeader, data: Uint8Array, compress = false): void {
+    if (connection.state !== 'admitted' || connection.ws.readyState !== WebSocket.OPEN) return
+    if (connection.sendingFrame) {
+      connection.waitingFrames ??= new Map()
+      connection.waitingFrames.set(header.browserPageId, { header, data })
+      return
+    }
+    connection.sendingFrame = true
+    connection.ws.send(encodeBrowserFrame(header, data), { compress }, (error) => {
+      connection.sendingFrame = false
+      if (error) {
+        connection.waitingFrames?.clear()
+        return
+      }
+      const next = connection.waitingFrames?.values().next().value
+      if (!next) return
+      connection.waitingFrames?.delete(next.header.browserPageId)
+      sendBrowserFrame(connection, next.header, next.data, true)
+    })
+  }
+
   function joinClient(clientId: string, connection: Connection): ClientEventLog {
     const cleanupTimer = cleanupTimers.get(clientId)
     if (cleanupTimer) clearTimeout(cleanupTimer)
@@ -373,8 +398,7 @@ export function attachWebSocketTransport(
       frameUnregisters.set(clientId, opts.browserFrames.register(clientId, (header, data) => {
         const targets = clientSockets.get(clientId)
         if (!targets?.size) return
-        const frame = encodeBrowserFrame(header, data)
-        for (const socket of targets) if (socket.ws.readyState === WebSocket.OPEN) socket.ws.send(frame)
+        for (const socket of targets) sendBrowserFrame(socket, header, data)
       }))
     }
     return eventLog

@@ -599,7 +599,7 @@ export function codexItemToMessage(item: CodexHistoryItem, timestamp: number): S
 }
 
 export function codexTurnToMessages(turn: CodexTurnHistory): SessionLoadMessage[] {
-  const startedAt = toEpochMs(turn.startedAt)
+  const startedAt = codexTurnStartedAt(turn)
   const messages = (turn.items ?? [])
     .map((item) => codexItemToMessage(item, startedAt))
     .filter((message): message is SessionLoadMessage => message !== null)
@@ -607,7 +607,7 @@ export function codexTurnToMessages(turn: CodexTurnHistory): SessionLoadMessage[
 }
 
 export function completeCodexTurnMessages(turn: CodexTurnHistory, messages: SessionLoadMessage[]): SessionLoadMessage[] {
-  const startedAt = toEpochMs(turn.startedAt)
+  const startedAt = codexTurnStartedAt(turn)
   const durationMs = parsedFiniteNumber(turn.durationMs)
   const completedAt = parseEpochMs(turn.completedAt)
     ?? (durationMs && durationMs > 0
@@ -823,6 +823,13 @@ function persistImageDataUrl(dataUrl: string): string | null {
 
 export function toEpochMs(value: number | string | null | undefined): number {
   return parseEpochMs(value) ?? Date.now()
+}
+
+export function codexTurnStartedAt(turn: Pick<CodexTurnHistory, 'id' | 'startedAt' | 'completedAt'>): number {
+  const started = parseEpochMs(turn.startedAt)
+  if (started !== null) return started
+  if (turn.id && /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-/i.test(turn.id)) return Number.parseInt(turn.id.slice(0, 8) + turn.id.slice(9, 13), 16)
+  return parseEpochMs(turn.completedAt) ?? Date.now()
 }
 
 export function parseEpochMs(value: number | string | null | undefined): number | null {

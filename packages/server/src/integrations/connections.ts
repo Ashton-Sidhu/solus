@@ -86,11 +86,11 @@ export class IntegrationConnections implements IntegrationCredentials {
     const credential = await this.deps.credentials.read(personKey, mcpCredentialRef(integration))
     if (!credential) return null
     if (credential.location === 'account') return this.accountAuthorization(integration.id, personKey, credential.read)
+    if (connection?.status === 'needs-sign-in') return null
     if (integration.auth.kind === 'bearer') return keyAuthorization(integration, credential.token.accessToken)
     try {
       if (!(await this.deps.oauth.acceptsToken(integration, credential.token))) {
-        const changed = this.deps.store.upsert(integrationId, personKey, { status: 'needs-sign-in', error: 'The sign-in server changed. Sign in again.' })
-        this.deps.events.connectionChanged(personKey, { integrationId, connection: changed })
+        this.markNeedsSignIn(integrationId, personKey, 'The sign-in server changed. Sign in again.')
         return null
       }
       const token = await this.deps.oauth.refreshIfDue(integrationId, personKey, credential.token)
@@ -137,6 +137,7 @@ export class IntegrationConnections implements IntegrationCredentials {
   markNeedsSignIn(integrationId: string, personKey: string, message: string): void {
     const integration = this.deps.integrations.get(integrationId, ANY_ORGANIZATION)
     if (integration) this.deps.credentials.forget(personKey, mcpCredentialRef(integration))
+    this.deps.oauth.refreshSchedule.cancel(integrationId, personKey)
     this.record(integrationId, personKey, 'needs-sign-in', message)
     log.info('integration_needs_sign_in', { integrationId, personKey })
   }

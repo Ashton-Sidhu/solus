@@ -50,7 +50,7 @@ export function withPlaceMoved(layout: SidebarPlacesLayout, id: SidebarPlaceId, 
 }
 
 export function isPlacesLayoutChanged(layout: SidebarPlacesLayout): boolean {
-  return layout.hidden.length > 0 || orderedPlaces(layout).some((place, index) => place !== SIDEBAR_PLACES[index])
+  return orderedPlaces(layout).some((place, index) => place !== SIDEBAR_PLACES[index] || !isPlaceShown(layout, place.id))
 }
 
 

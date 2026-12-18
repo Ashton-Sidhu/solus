@@ -34,7 +34,22 @@ export function replySegments(markdown: string, layout?: readonly ReplyHtmlLayou
   return segments
 }
 
+function singleHtmlFence(markdown: string) {
+  const opening = /^(?:\p{L}[^\n]*\n)?\n*(?=(?:`{3,}|~{3,})[ \t]*html\b)/iu.exec(markdown)
+  if (!opening || /[\r\0\u2028\u2029]/.test(markdown)) return
+  const start = opening[0].length
+  const fence = parseFence(markdown.slice(start))
+  if (!fence || !isHtmlFence(fence.info) || start + fence.raw.length !== markdown.length) return
+  const end = markdown.endsWith('\n') ? markdown.length - 1 : markdown.length
+  return { start, end, body: fence.body, info: fence.info }
+}
+
 function* renderedFences(markdown: string) {
+  const single = singleHtmlFence(markdown)
+  if (single) {
+    if (fenceRenderMode(single.info, single.body) === 'block') yield { ...single, guide: null, layout: undefined }
+    return
+  }
   for (const node of parser.parse(markdown).children) {
     if (node.type !== 'code' || (node.lang !== INLINE_REVIEW_FENCE && !isHtmlFence(node.lang ?? undefined))) continue
     const start = node.position?.start.offset

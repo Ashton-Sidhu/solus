@@ -96,6 +96,7 @@ export const reasoningEffort = {
   xhigh: 'xhigh',
   max: 'max',
   ultra: 'ultra',
+  persistent: 'persistent',
   ultracode: 'ultracode',
 } as const;
 
@@ -434,13 +435,17 @@ export type PersonalSettings = {
      */
     levels?: {
       /**
-       * @default 'loud'
+       * @default 'quiet'
        */
       questions?: NotificationAlertKey;
       /**
-       * @default 'loud'
+       * @default 'none'
        */
-      runs?: NotificationAlertKey;
+      completions?: NotificationAlertKey;
+      /**
+       * @default 'quiet'
+       */
+      failures?: NotificationAlertKey;
       /**
        * @default 'loud'
        */
@@ -566,6 +571,10 @@ export type PersonalSettings = {
   showDiffSummaryAfterTurn?: boolean;
   keepDiffSummaryOnEarlierTurns?: boolean;
   /**
+   * @description Open a long reply at the latest user message when there is no saved reading position.
+   */
+  openAtLastMessage?: boolean;
+  /**
    * @description Leave out the background row under a finished turn when the only work still running is servers that the agent started. The Running servers list shows them and can stop them.
    */
   hideServerBackgroundWork?: boolean;
@@ -632,7 +641,11 @@ export type PersonalSettings = {
    */
   sidebarView?: PersonalSettingsSidebarViewEnumKey;
   /**
-   * @description The rows and sections that the project panel on desktop and web does not show, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage is hidden by default.
+   * @description Show the checkout before the host in session details on desktop, web, and mobile.
+   */
+  projectPanelCheckoutFirst?: boolean;
+  /**
+   * @description Hidden project panel items, including the session details on mobile, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage and the Git action rows (git.commit, git.pullRequestAction, git.discard) are hidden by default.
    */
   projectPanelHiddenItems?: string[];
   /**
@@ -675,7 +688,7 @@ export type PersonalSettings = {
     appId: string;
   }[];
   /**
-   * @description The projects in the project picker of the person, in order: shared project ids and the ids of the other projects (docs/plans/projects.md decision 8).
+   * @description The projects in the project picker of the person, in order: shared project ids and the ids of the other projects.
    */
   pinnedProjectIds?: string[];
   /**
@@ -1333,7 +1346,7 @@ export type PolicyDocument = {
    */
   revision?: number;
   host?: {
-    solusTools?: Partial<Record<'list_works' | 'read_work' | 'create_work' | 'update_work' | 'render_artifact' | 'read_plan' | 'comment_document' | 'reply_comment' | 'resolve_comment' | 'request_work_review' | 'read_automations' | 'manage_automations' | 'save_app' | 'deploy_app' | 'delete_app' | 'publish_app' | 'unpublish_app' | 'export_app' | 'preview_app' | 'checkout_app' | 'list_apps' | 'inspect_app' | 'retry_app_run' | 'set_app_signal_action' | 'read_webhooks' | 'manage_webhooks' | 'solus_host_list' | 'solus_host_add' | 'solus_host_create' | 'solus_host_start' | 'solus_host_stop' | 'solus_host_restart' | 'solus_host_update' | 'solus_host_check' | 'solus_host_remove' | 'solus_host_delete' | 'connection_status' | 'connect_integration' | 'solus_mcp_server_add' | 'solus_mcp_servers_read' | 'solus_mcp_server_update' | 'list_organization_members' | 'read_organization_policy' | 'update_organization_policy' | 'read_sharing' | 'share' | 'create_share_link' | 'remove_share_link' | 'query_insights' | 'solus_config_read' | 'solus_config_update' | 'solus_theme_read' | 'solus_theme_update' | 'browser_status' | 'browser_open' | 'browser_close' | 'browser_navigate' | 'browser_resize' | 'browser_set_appearance' | 'browser_snapshot' | 'browser_record_start' | 'browser_record_stop' | 'browser_click' | 'browser_hover' | 'browser_type' | 'browser_select' | 'browser_press' | 'browser_scroll' | 'browser_drag' | 'browser_upload' | 'browser_dialog' | 'browser_evaluate' | 'browser_wait_for' | 'device_list' | 'device_open' | 'device_screenshot' | 'device_close' | 'device_install' | 'pending_request' | 'request_secret' | 'list_agent_targets' | 'solus_session_search' | 'solus_session_read' | 'read_session_exchange' | 'solus_session_start' | 'solus_session_send' | 'solus_session_stop' | 'solus_session_fork' | 'continue_on_host' | 'solus_session_organize' | 'solus_session_queue' | 'solus_session_list' | 'watch_pull_request' | 'list_thread_pull_requests' | 'pull_request_read' | 'pull_request_list' | 'pull_request_create' | 'pull_request_update' | 'pull_request_respond' | 'pull_request_review' | 'pull_request_merge' | 'ci_logs' | 'ci_rerun' | 'pull_request_guide_read' | 'pull_request_guide_write' | 'unlink' | 'list_links' | 'link' | 'background_wait' | 'solus_checkout_status' | 'solus_checkout_move' | 'attach_folder' | 'solus_project_list' | 'solus_project_read' | 'solus_project_create' | 'solus_project_update' | 'solus_project_delete' | 'list_issues' | 'read_issue' | 'update_issue_status' | 'create_issue' | 'comment_issue', boolean>>;
+    solusTools?: Partial<Record<'list_works' | 'read_work' | 'create_work' | 'update_work' | 'render_artifact' | 'read_plan' | 'comment_document' | 'reply_comment' | 'resolve_comment' | 'request_work_review' | 'read_automations' | 'manage_automations' | 'save_app' | 'deploy_app' | 'delete_app' | 'publish_app' | 'unpublish_app' | 'export_app' | 'preview_app' | 'checkout_app' | 'list_apps' | 'inspect_app' | 'retry_app_run' | 'set_app_signal_action' | 'read_webhooks' | 'manage_webhooks' | 'solus_host_list' | 'solus_host_add' | 'solus_host_create' | 'solus_host_start' | 'solus_host_stop' | 'solus_host_restart' | 'solus_host_update' | 'solus_host_check' | 'solus_host_remove' | 'solus_host_delete' | 'connection_status' | 'connect_integration' | 'solus_mcp_server_add' | 'solus_mcp_servers_read' | 'solus_mcp_server_update' | 'list_organization_members' | 'read_organization_policy' | 'update_organization_policy' | 'read_sharing' | 'share' | 'create_share_link' | 'remove_share_link' | 'query_insights' | 'solus_config_read' | 'solus_config_update' | 'solus_theme_read' | 'solus_theme_update' | 'browser_status' | 'browser_bookmarks' | 'browser_find' | 'browser_capabilities' | 'browser_history' | 'browser_tabs' | 'browser_downloads' | 'browser_profiles' | 'browser_permissions' | 'browser_open' | 'browser_close' | 'browser_navigate' | 'browser_resize' | 'browser_set_appearance' | 'browser_snapshot' | 'browser_record_start' | 'browser_record_stop' | 'browser_act' | 'browser_dialog' | 'browser_evaluate' | 'browser_wait_for' | 'device_list' | 'device_open' | 'device_screenshot' | 'device_close' | 'device_install' | 'pending_request' | 'request_secret' | 'vault_agent' | 'list_agent_targets' | 'solus_session_search' | 'solus_session_read' | 'read_session_exchange' | 'solus_session_start' | 'solus_session_send' | 'solus_session_stop' | 'solus_session_fork' | 'continue_on_host' | 'solus_session_organize' | 'solus_session_queue' | 'solus_session_list' | 'watch_pull_request' | 'list_thread_pull_requests' | 'pull_request_read' | 'pull_request_list' | 'pull_request_create' | 'pull_request_update' | 'pull_request_respond' | 'pull_request_review' | 'pull_request_merge' | 'ci_logs' | 'ci_rerun' | 'pull_request_guide_read' | 'pull_request_guide_write' | 'pull_request_guide_publish' | 'unlink' | 'list_links' | 'link' | 'background_wait' | 'solus_checkout_status' | 'solus_checkout_move' | 'attach_folder' | 'solus_project_list' | 'solus_project_read' | 'solus_project_create' | 'solus_project_update' | 'solus_project_delete' | 'list_issues' | 'read_issue' | 'update_issue_status' | 'create_issue' | 'comment_issue', boolean>>;
     continueSessionsAfterHostRestart?: boolean;
     /**
      * @minimum 1
@@ -2392,6 +2405,224 @@ export type IntegrationAuth = IntegrationNoAuth | IntegrationOAuth | Integration
   kind: 'cli';
 }
 
+export const projectVisibility = {
+  private: 'private',
+  team: 'team',
+  organization: 'organization',
+} as const;
+
+export type ProjectVisibilityKey = (typeof projectVisibility)[keyof typeof projectVisibility]
+
+export const projectBadgeColorEnum = {
+  gray: 'gray',
+  red: 'red',
+  orange: 'orange',
+  amber: 'amber',
+  yellow: 'yellow',
+  lime: 'lime',
+  green: 'green',
+  emerald: 'emerald',
+  teal: 'teal',
+  cyan: 'cyan',
+  sky: 'sky',
+  blue: 'blue',
+  indigo: 'indigo',
+  violet: 'violet',
+  purple: 'purple',
+  fuchsia: 'fuchsia',
+  pink: 'pink',
+  rose: 'rose',
+} as const;
+
+export type ProjectBadgeColorEnumKey = (typeof projectBadgeColorEnum)[keyof typeof projectBadgeColorEnum]
+
+export type ProjectBadge = {
+  color?: ProjectBadgeColorEnumKey;
+  icon?: {
+    kind: 'letters';
+    /**
+     * @pattern ^[\p{L}\p{N}]{1,2}$
+     */
+    text: string;
+  } | {
+    kind: 'emoji';
+    /**
+     * @maxLength 32
+     * @pattern ^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)$
+     */
+    emoji: string;
+  };
+}
+
+export type ProjectRepository = {
+  /**
+   * @minLength 1
+   * @maxLength 512
+   */
+  repositoryKey: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  defaultBranch: string | null;
+}
+
+export type ProjectMcpServer = {
+  kind: 'url';
+  /**
+   * @minLength 1
+   * @maxLength 100
+   * @pattern ^[A-Za-z0-9][A-Za-z0-9 _.-]*$
+   */
+  name: string;
+  /**
+   * @description
+   * Format: `uri`
+   * @maxLength 2048
+   */
+  url: string;
+  variables: string[];
+} | {
+  kind: 'command';
+  /**
+   * @minLength 1
+   * @maxLength 100
+   * @pattern ^[A-Za-z0-9][A-Za-z0-9 _.-]*$
+   */
+  name: string;
+  /**
+   * @minLength 1
+   * @maxLength 1024
+   */
+  command: string;
+  args: string[];
+  variables: string[];
+}
+
+export type ProjectSetup = {
+  /**
+   * @maxLength 32768
+   */
+  instructions: string;
+  /**
+   * @maxLength 16384
+   */
+  setupScript: string;
+  mcpServers: ProjectMcpServer[];
+  taskSources: IssueSource[];
+}
+
+export type Project = {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  id: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  organizationId: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  /**
+   * @maxLength 2000
+   */
+  description: string;
+  visibility: ProjectVisibilityKey;
+  teamId: string | null;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  createdBy: string;
+  createdByName: string | null;
+  badge?: ProjectBadge;
+  repositories: ProjectRepository[];
+  setup: ProjectSetup;
+  /**
+   * @description The version of the record. Send it in If-Match, in double quotation marks. Do not compare two versions to find the newer one.
+   * @minLength 1
+   * @maxLength 128
+   */
+  version: string;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  updatedAt: string;
+  canEdit: boolean;
+}
+
+export type KeptFolder = {
+  /**
+   * @pattern ^[a-f0-9]{24}$
+   */
+  id: string;
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  projectId: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  /**
+   * @minLength 1
+   * @maxLength 512
+   */
+  repositoryKey: string;
+  project: Project;
+}
+
+export type KeptFolderAccess = {
+  /**
+   * @description
+   * Format: `uri`
+   * @maxLength 2048
+   */
+  remote: string;
+  /**
+   * @maxLength 4096
+   */
+  token: string;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  expiresAt: string;
+}
+
+export const keptFolderAccessRequestAccessEnum = {
+  read: 'read',
+  write: 'write',
+} as const;
+
+export type KeptFolderAccessRequestAccessEnumKey = (typeof keptFolderAccessRequestAccessEnum)[keyof typeof keptFolderAccessRequestAccessEnum]
+
+export type KeptFolderAccessRequest = {
+  access: KeptFolderAccessRequestAccessEnumKey;
+}
+
+export type KeptFolderCreateRequest = {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+}
+
 export type LinearDelivery = {
   /**
    * @minLength 1
@@ -2671,159 +2902,6 @@ export type Problem = {
    * @description The values that are not valid, when the code is `invalid_request`.
    */
   errors?: ProblemFieldError[];
-}
-
-export const projectVisibility = {
-  private: 'private',
-  team: 'team',
-  organization: 'organization',
-} as const;
-
-export type ProjectVisibilityKey = (typeof projectVisibility)[keyof typeof projectVisibility]
-
-export const projectBadgeColorEnum = {
-  gray: 'gray',
-  red: 'red',
-  orange: 'orange',
-  amber: 'amber',
-  yellow: 'yellow',
-  lime: 'lime',
-  green: 'green',
-  emerald: 'emerald',
-  teal: 'teal',
-  cyan: 'cyan',
-  sky: 'sky',
-  blue: 'blue',
-  indigo: 'indigo',
-  violet: 'violet',
-  purple: 'purple',
-  fuchsia: 'fuchsia',
-  pink: 'pink',
-  rose: 'rose',
-} as const;
-
-export type ProjectBadgeColorEnumKey = (typeof projectBadgeColorEnum)[keyof typeof projectBadgeColorEnum]
-
-export type ProjectBadge = {
-  color?: ProjectBadgeColorEnumKey;
-  icon?: {
-    kind: 'letters';
-    /**
-     * @pattern ^[\p{L}\p{N}]{1,2}$
-     */
-    text: string;
-  } | {
-    kind: 'emoji';
-    /**
-     * @maxLength 32
-     * @pattern ^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)$
-     */
-    emoji: string;
-  };
-}
-
-export type ProjectRepository = {
-  /**
-   * @minLength 1
-   * @maxLength 512
-   */
-  repositoryKey: string;
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  name: string;
-  defaultBranch: string | null;
-}
-
-export type ProjectMcpServer = {
-  kind: 'url';
-  /**
-   * @minLength 1
-   * @maxLength 100
-   * @pattern ^[A-Za-z0-9][A-Za-z0-9 _.-]*$
-   */
-  name: string;
-  /**
-   * @description
-   * Format: `uri`
-   * @maxLength 2048
-   */
-  url: string;
-  variables: string[];
-} | {
-  kind: 'command';
-  /**
-   * @minLength 1
-   * @maxLength 100
-   * @pattern ^[A-Za-z0-9][A-Za-z0-9 _.-]*$
-   */
-  name: string;
-  /**
-   * @minLength 1
-   * @maxLength 1024
-   */
-  command: string;
-  args: string[];
-  variables: string[];
-}
-
-export type ProjectSetup = {
-  /**
-   * @maxLength 32768
-   */
-  instructions: string;
-  /**
-   * @maxLength 16384
-   */
-  setupScript: string;
-  mcpServers: ProjectMcpServer[];
-  taskSources: IssueSource[];
-}
-
-export type Project = {
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  id: string;
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  organizationId: string;
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  name: string;
-  /**
-   * @maxLength 2000
-   */
-  description: string;
-  visibility: ProjectVisibilityKey;
-  teamId: string | null;
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  createdBy: string;
-  createdByName: string | null;
-  badge?: ProjectBadge;
-  repositories: ProjectRepository[];
-  setup: ProjectSetup;
-  /**
-   * @description The version of the record. Send it in If-Match, in double quotation marks. Do not compare two versions to find the newer one.
-   * @minLength 1
-   * @maxLength 128
-   */
-  version: string;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  updatedAt: string;
-  canEdit: boolean;
 }
 
 export type ProjectDraft = {
@@ -3671,6 +3749,7 @@ export const updateAccountSettingsResetEnum = {
   artifactChipSize: 'artifactChipSize',
   showDiffSummaryAfterTurn: 'showDiffSummaryAfterTurn',
   keepDiffSummaryOnEarlierTurns: 'keepDiffSummaryOnEarlierTurns',
+  openAtLastMessage: 'openAtLastMessage',
   hideServerBackgroundWork: 'hideServerBackgroundWork',
   collapseComposerWhenIdle: 'collapseComposerWhenIdle',
   fontFamily: 'fontFamily',
@@ -3689,6 +3768,7 @@ export const updateAccountSettingsResetEnum = {
   sidebarCompletedRetentionDays: 'sidebarCompletedRetentionDays',
   sidebarMotionMs: 'sidebarMotionMs',
   sidebarView: 'sidebarView',
+  projectPanelCheckoutFirst: 'projectPanelCheckoutFirst',
   projectPanelHiddenItems: 'projectPanelHiddenItems',
   sidebarPlaces: 'sidebarPlaces',
   sidebarRowLayout: 'sidebarRowLayout',
@@ -10146,6 +10226,250 @@ export type DeleteProjectResponses = {
  * @description Union of all possible responses
  */
 export type DeleteProjectResponse = DeleteProjectStatus204
+
+export type CreateKeptFolderPath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  projectId: string;
+}
+
+export type CreateKeptFolderHeaders = {
+  /**
+   * @description A new random value for each new request, such as a UUID. Send the same value to send the same request again: the server does the work one time and gives the same result. A key is kept for 24 hours.
+   * @minLength 16
+   * @maxLength 128
+   */
+  'Idempotency-Key': string;
+}
+
+export type CreateKeptFolderStatus201 = KeptFolder
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus409 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CreateKeptFolderStatus503 = Problem
+
+export type CreateKeptFolderStatus201Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type CreateKeptFolderStatus400Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus401Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus403Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus404Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus409Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus413Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type CreateKeptFolderStatus500Headers = CreateKeptFolderStatus201Headers
+
+export type CreateKeptFolderStatus503Headers = CreateKeptFolderStatus429Headers
+
+export type CreateKeptFolderBody = KeptFolderCreateRequest
+
+export type CreateKeptFolderOptions = {
+  body: CreateKeptFolderBody;
+  path: CreateKeptFolderPath;
+  query?: never;
+  headers: CreateKeptFolderHeaders;
+}
+
+export type CreateKeptFolderResponses = {
+  '201': CreateKeptFolderStatus201;
+  '400': CreateKeptFolderStatus400;
+  '401': CreateKeptFolderStatus401;
+  '403': CreateKeptFolderStatus403;
+  '404': CreateKeptFolderStatus404;
+  '409': CreateKeptFolderStatus409;
+  '413': CreateKeptFolderStatus413;
+  '429': CreateKeptFolderStatus429;
+  '500': CreateKeptFolderStatus500;
+  '503': CreateKeptFolderStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type CreateKeptFolderResponse = CreateKeptFolderStatus201
+
+export type GetKeptFolderAccessPath = {
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  organizationId: string;
+  /**
+   * @pattern ^[a-f0-9]{24}$
+   */
+  keptFolderId: string;
+}
+
+export type GetKeptFolderAccessStatus200 = KeptFolderAccess
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetKeptFolderAccessStatus503 = Problem
+
+export type GetKeptFolderAccessStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type GetKeptFolderAccessStatus400Headers = GetKeptFolderAccessStatus200Headers
+
+export type GetKeptFolderAccessStatus401Headers = GetKeptFolderAccessStatus200Headers
+
+export type GetKeptFolderAccessStatus403Headers = GetKeptFolderAccessStatus200Headers
+
+export type GetKeptFolderAccessStatus404Headers = GetKeptFolderAccessStatus200Headers
+
+export type GetKeptFolderAccessStatus413Headers = GetKeptFolderAccessStatus200Headers
+
+export type GetKeptFolderAccessStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type GetKeptFolderAccessStatus500Headers = GetKeptFolderAccessStatus200Headers
+
+export type GetKeptFolderAccessStatus503Headers = GetKeptFolderAccessStatus429Headers
+
+export type GetKeptFolderAccessBody = KeptFolderAccessRequest
+
+export type GetKeptFolderAccessOptions = {
+  body: GetKeptFolderAccessBody;
+  path: GetKeptFolderAccessPath;
+  query?: never;
+  headers?: never;
+}
+
+export type GetKeptFolderAccessResponses = {
+  '200': GetKeptFolderAccessStatus200;
+  '400': GetKeptFolderAccessStatus400;
+  '401': GetKeptFolderAccessStatus401;
+  '403': GetKeptFolderAccessStatus403;
+  '404': GetKeptFolderAccessStatus404;
+  '413': GetKeptFolderAccessStatus413;
+  '429': GetKeptFolderAccessStatus429;
+  '500': GetKeptFolderAccessStatus500;
+  '503': GetKeptFolderAccessStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type GetKeptFolderAccessResponse = GetKeptFolderAccessStatus200
 
 export type GetInsightsSummaryPath = {
   /**

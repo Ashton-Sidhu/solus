@@ -3941,6 +3941,174 @@
         ]
       }
     },
+    "/v1/organizations/{organizationId}/projects/{projectId}/kept-folders": {
+      "post": {
+        "operationId": "createKeptFolder",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Keep a folder of a shared project in Solus",
+        "description": "Solus Cloud keeps the folder as a Git repository and adds it to the project. Only a person who can change the project can do this.",
+        "x-required-role": "member",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationId"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeptFolderCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptFolder"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "session": []
+          },
+          {
+            "delegated": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/kept-folders/{keptFolderId}/access": {
+      "post": {
+        "operationId": "getKeptFolderAccess",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Get a short-lived Git remote of a kept folder",
+        "description": "A person who can see the project gets the remote. The token is good for 15 minutes.",
+        "x-required-role": "member",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationId"
+          },
+          {
+            "$ref": "#/components/parameters/KeptFolderId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeptFolderAccessRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptFolderAccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "session": []
+          },
+          {
+            "delegated": []
+          }
+        ]
+      }
+    },
     "/v1/organizations/{organizationId}/insights/summary": {
       "get": {
         "operationId": "getInsightsSummary",
@@ -6148,6 +6316,15 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        }
+      },
+      "KeptFolderId": {
+        "name": "keptFolderId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{24}$"
         }
       },
       "TurnId": {
@@ -9591,6 +9768,101 @@
           }
         ]
       },
+      "KeptFolder": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{24}$"
+          },
+          "organizationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "repositoryKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "project": {
+            "$ref": "#/components/schemas/Project"
+          }
+        },
+        "required": [
+          "id",
+          "organizationId",
+          "projectId",
+          "name",
+          "repositoryKey",
+          "project"
+        ],
+        "additionalProperties": false
+      },
+      "KeptFolderAccess": {
+        "type": "object",
+        "properties": {
+          "remote": {
+            "type": "string",
+            "maxLength": 2048,
+            "format": "uri"
+          },
+          "token": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "remote",
+          "token",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "KeptFolderAccessRequest": {
+        "type": "object",
+        "properties": {
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          }
+        },
+        "required": [
+          "access"
+        ],
+        "additionalProperties": false
+      },
+      "KeptFolderCreateRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
       "KeyMaterial": {
         "type": "object",
         "properties": {
@@ -10379,11 +10651,15 @@
                 "type": "object",
                 "properties": {
                   "questions": {
-                    "default": "loud",
+                    "default": "quiet",
                     "$ref": "#/components/schemas/NotificationAlert"
                   },
-                  "runs": {
-                    "default": "loud",
+                  "completions": {
+                    "default": "none",
+                    "$ref": "#/components/schemas/NotificationAlert"
+                  },
+                  "failures": {
+                    "default": "quiet",
                     "$ref": "#/components/schemas/NotificationAlert"
                   },
                   "reviews": {
@@ -10604,6 +10880,10 @@
           "keepDiffSummaryOnEarlierTurns": {
             "type": "boolean"
           },
+          "openAtLastMessage": {
+            "type": "boolean",
+            "description": "Open a long reply at the latest user message when there is no saved reading position."
+          },
           "hideServerBackgroundWork": {
             "type": "boolean",
             "description": "Leave out the background row under a finished turn when the only work still running is servers that the agent started. The Running servers list shows them and can stop them."
@@ -10700,6 +10980,10 @@
             ],
             "description": "How the session sidebar on desktop and web groups sessions. status: by status, with a Working section. project: one folder per project."
           },
+          "projectPanelCheckoutFirst": {
+            "type": "boolean",
+            "description": "Show the checkout before the host in session details on desktop, web, and mobile."
+          },
           "projectPanelHiddenItems": {
             "maxItems": 64,
             "type": "array",
@@ -10708,7 +10992,7 @@
               "minLength": 1,
               "maxLength": 64
             },
-            "description": "The rows and sections that the project panel on desktop and web does not show, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage is hidden by default."
+            "description": "Hidden project panel items, including the session details on mobile, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage and the Git action rows (git.commit, git.pullRequestAction, git.discard) are hidden by default."
           },
           "sidebarPlaces": {
             "type": "object",
@@ -10816,7 +11100,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "description": "The projects in the project picker of the person, in order: shared project ids and the ids of the other projects (docs/plans/projects.md decision 8)."
+            "description": "The projects in the project picker of the person, in order: shared project ids and the ids of the other projects."
           },
           "issueSources": {
             "maxItems": 32,
@@ -11330,6 +11614,14 @@
                     "solus_theme_read",
                     "solus_theme_update",
                     "browser_status",
+                    "browser_bookmarks",
+                    "browser_find",
+                    "browser_capabilities",
+                    "browser_history",
+                    "browser_tabs",
+                    "browser_downloads",
+                    "browser_profiles",
+                    "browser_permissions",
                     "browser_open",
                     "browser_close",
                     "browser_navigate",
@@ -11338,14 +11630,7 @@
                     "browser_snapshot",
                     "browser_record_start",
                     "browser_record_stop",
-                    "browser_click",
-                    "browser_hover",
-                    "browser_type",
-                    "browser_select",
-                    "browser_press",
-                    "browser_scroll",
-                    "browser_drag",
-                    "browser_upload",
+                    "browser_act",
                     "browser_dialog",
                     "browser_evaluate",
                     "browser_wait_for",
@@ -11356,6 +11641,7 @@
                     "device_install",
                     "pending_request",
                     "request_secret",
+                    "vault_agent",
                     "list_agent_targets",
                     "solus_session_search",
                     "solus_session_read",
@@ -11381,6 +11667,7 @@
                     "ci_rerun",
                     "pull_request_guide_read",
                     "pull_request_guide_write",
+                    "pull_request_guide_publish",
                     "unlink",
                     "list_links",
                     "link",
@@ -12321,6 +12608,7 @@
           "xhigh",
           "max",
           "ultra",
+          "persistent",
           "ultracode"
         ]
       },
@@ -13846,7 +14134,7 @@
           },
           "reset": {
             "default": [],
-            "maxItems": 62,
+            "maxItems": 64,
             "type": "array",
             "items": {
               "type": "string",
@@ -13875,6 +14163,7 @@
                 "artifactChipSize",
                 "showDiffSummaryAfterTurn",
                 "keepDiffSummaryOnEarlierTurns",
+                "openAtLastMessage",
                 "hideServerBackgroundWork",
                 "collapseComposerWhenIdle",
                 "fontFamily",
@@ -13893,6 +14182,7 @@
                 "sidebarCompletedRetentionDays",
                 "sidebarMotionMs",
                 "sidebarView",
+                "projectPanelCheckoutFirst",
                 "projectPanelHiddenItems",
                 "sidebarPlaces",
                 "sidebarRowLayout",

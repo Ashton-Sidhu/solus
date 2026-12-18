@@ -1,7 +1,8 @@
 import type { SolusApp } from "@solus-mobile/app/solus-app";
 import { threadTitle } from "@solus-mobile/features/threads/threadListV2";
 import { deliveryFor } from "@solus/client-core/notifications/announcer";
-import type { AttentionKind } from "@solus/contracts/attention-types";
+import { withLatestSessionRead, type SessionView } from "@solus/contracts/session-state";
+import type { AttentionEntry, AttentionKind } from "@solus/contracts/attention-types";
 import { subjectKey, type NotificationKind } from "@solus/contracts/notifications";
 import * as Notifications from "expo-notifications";
 import { AppState, Platform } from "react-native";
@@ -33,6 +34,19 @@ interface AgentAlertSource {
   readonly personal: Pick<SolusApp["personal"], "current">;
 }
 
+function skipResultAlert(
+  entry: AttentionEntry,
+  key: string,
+  facts: ReturnType<AgentAlertSource["threadList"]["facts"]>,
+  savedView: SessionView | null | undefined,
+): boolean {
+  if (entry.kind !== "finished" && entry.kind !== "failed") return false;
+  const current = facts.views.get(key);
+  const view = current ? withLatestSessionRead(current, savedView) : savedView;
+  if (entry.kind === "finished" && (view?.snoozedUntil ?? 0) > entry.since) return true;
+  return (view?.viewedAt ?? 0) >= entry.since;
+}
+
 export function installSolusAgentAlerts(app: AgentAlertSource): () => void {
   if (Platform.OS !== "ios" && Platform.OS !== "android") return () => {};
   void setupAgentAlertChannels().catch(() => {});
@@ -42,7 +56,8 @@ export function installSolusAgentAlerts(app: AgentAlertSource): () => void {
   const recentAlerts = new Set<string>();
   return app.threadList.changes.subscribe(() => {
     const nextScope = app.sessionCache.scope();
-    const attention = app.threadList.facts().attention;
+    const facts = app.threadList.facts();
+    const attention = facts.attention;
     if (nextScope !== scope) {
       scope = nextScope;
       startedAt = Date.now();
@@ -64,6 +79,8 @@ export function installSolusAgentAlerts(app: AgentAlertSource): () => void {
       }
       const foreground = AppState.currentState === "active";
       const hostId = key.slice(0, key.indexOf("\u0000"));
+      const thread = app.threads.thread(hostId, entry.sessionId);
+      if (skipResultAlert(entry, key, facts, thread?.record.view)) continue;
       const deepLink = agentActivityDeepLink(hostId, entry.sessionId);
       const delivery = deliveryFor(NOTIFICATION_KIND[entry.kind], settings, {
         isForeground: foreground,
@@ -73,7 +90,6 @@ export function installSolusAgentAlerts(app: AgentAlertSource): () => void {
         ),
       });
       if (!delivery.includes(foreground ? "toast" : "system")) continue;
-      const thread = app.threads.thread(hostId, entry.sessionId);
       const sound = !entry.silent && delivery.includes("sound");
       void Notifications.scheduleNotificationAsync({
         identifier,

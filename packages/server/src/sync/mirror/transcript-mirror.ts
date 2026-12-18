@@ -61,7 +61,10 @@ function cloudCopyAccountOf(record: SessionRecord): string | null {
 }
 
 export async function mirrorDestination(sessionId: string): Promise<DeliveryDestination | null> {
-  const record = await getSessionRecord(ANY_ORGANIZATION, sessionId)
+  return mirrorDestinationOf(await getSessionRecord(ANY_ORGANIZATION, sessionId))
+}
+
+export function mirrorDestinationOf(record: SessionRecord | null): DeliveryDestination | null {
   if (!record) return null
   const published = publishedDestinationOf(record)
   if (published) return sessionCloudCopyRefusal(record.organizationId) ? null : published

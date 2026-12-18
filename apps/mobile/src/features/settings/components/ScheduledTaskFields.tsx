@@ -10,6 +10,8 @@ export function FormField(props: {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly keyboardType?: "decimal-pad" | "number-pad";
+  readonly multiline?: boolean;
+  readonly monospace?: boolean;
   readonly disabled?: boolean;
   readonly placeholder?: string;
   readonly borderTop?: boolean;
@@ -27,12 +29,19 @@ export function FormField(props: {
         accessibilityLabel={props.label}
         value={props.value}
         readOnly={props.disabled}
+        multiline={props.multiline}
+        autoCapitalize={props.multiline ? "none" : undefined}
+        autoCorrect={props.multiline ? false : undefined}
         onChangeText={props.onChange}
         textAlignVertical="center"
         keyboardType={props.keyboardType}
         placeholder={props.placeholder}
         placeholderTextColorClassName="accent-foreground-muted"
-        className="min-h-8 font-sans text-base text-foreground"
+        className={
+          props.monospace
+            ? "min-h-8 font-mono text-sm text-foreground"
+            : "min-h-8 font-sans text-base text-foreground"
+        }
       />
     </View>
   );

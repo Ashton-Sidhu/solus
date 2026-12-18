@@ -163,27 +163,28 @@ export interface CapabilityProbeOptions {
 }
 
 export async function probeHostCapabilities(opts: CapabilityProbeOptions): Promise<ProbedHostCapabilities> {
-  const projects = projectsVisibleTo(opts.principal, await listFolders().catch(() => []))
+  const [folders, claude, codex, agy, fileManager, claudeAuth, githubAuth] = await Promise.all([
+    listFolders().catch(() => []),
+    whichAgentBinary('claude-code'),
+    whichAgentBinary('codex'),
+    whichAgentBinary('antigravity'),
+    hostFileManager(),
+    hasClaudeAuth(),
+    hasGithubAuth(),
+  ])
+  const projects = projectsVisibleTo(opts.principal, folders)
   const memberFolders = memberFoldersFor(opts.principal)
   return {
     headless: opts.headless,
     desktopHandlers: opts.desktopHandlers,
-    agents: {
-      claude: !!await whichAgentBinary('claude-code'),
-      codex: !!await whichAgentBinary('codex'),
-      agy: !!await whichAgentBinary('antigravity'),
-    },
+    agents: { claude: !!claude, codex: !!codex, agy: !!agy },
     dictation: hasInstalledVoiceModel(),
     platform: process.platform,
-    fileManager: await hostFileManager(),
+    fileManager,
     version: opts.version,
     projectCount: projects.length,
-    agentAuth: {
-      claude: await hasClaudeAuth(),
-    },
-    gitAuth: {
-      github: await hasGithubAuth(),
-    },
+    agentAuth: { claude: claudeAuth },
+    gitAuth: { github: githubAuth },
     ...ensureProjectsBaseDirectoryFor(opts.principal),
     ...(memberFolders.length > 0 && { memberFolders }),
   }
@@ -247,6 +248,7 @@ export async function probeHostReadiness(
       solusScopes: token ? parseGithubScopes(token.scope) : undefined,
       ghCli,
       ghAuthenticated: ghCli && probeSucceeds('gh', ['auth', 'status']),
+      ghLogins: ghCli ? (runProbe('gh', ['auth', 'status', '--hostname', 'github.com', '--json', 'hosts', '--jq', '.hosts["github.com"][] | select(.state == "success") | .login']) ?? '').split('\n').filter(Boolean) : [],
     },
     ssh: { publicKeys: listSshPublicKeys() },
     agents: {
@@ -504,7 +506,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     return { ok: true } as const
   })
 
-  const dispatchCheckoutPathOf: DispatchCheckoutPathOf = (repository, caller) => {
+  const dispatchCheckoutPathOf: DispatchCheckoutPathOf = async (repository, caller) => {
     requireDispatchDevice(caller.deviceId)
     const repoKey = cloneRepoKey(validateCloneUrl(dispatchRepositorySchema.parse(repository).cloneUrl).cloneUrl)
     if (!repoKey) throw new Error('The clone URL must name both an owner and repository.')
@@ -513,15 +515,15 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
 
   // eslint-disable-next-line complexity
   const prepareDispatchCheckout: PrepareDispatchCheckout = async (repository, caller, progress, mode) => {
-    const checkoutPath = dispatchCheckoutPathOf(repository, caller)
+    const checkoutPath = await dispatchCheckoutPathOf(repository, caller)
     const ownerKey = dispatchCheckoutOwnerKey(caller.principal, requireDispatchDevice(caller.deviceId))
     const { cloneUrl, credential: rawCredential, worktreePath, baseBranch, newWorktree, files = [] } = dispatchRepositorySchema.parse(repository)
     if (mode !== 'repository' && !worktreePath && !newWorktree && !checkouts) throw new Error('The checkout service is not available')
     const credential = coerceDelegatedCredential(rawCredential)
     const parsed = validateCloneUrl(cloneUrl)
 
-    const configure = (path: string) => {
-      if (credential && currentIdentity().isHost && isDispatchClone(path)) configureDelegatedCheckout(path, ownerKey, credential)
+    const configure = async (path: string): Promise<void> => {
+      if (credential && currentIdentity().isHost && await isDispatchClone(path)) configureDelegatedCheckout(path, ownerKey, credential)
     }
     const choose = async (path: string): Promise<string> => {
       await ensureFullHistory(path)
@@ -533,7 +535,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     }
     const prepare = async (path: string): Promise<string> => {
       if (files.length === 0) return choose(path)
-      let written = isDispatchClone(path) ? await writeMissingCopiedFiles(path, files) : 0
+      let written = await isDispatchClone(path) ? await writeMissingCopiedFiles(path, files) : 0
       const runPath = await choose(path)
       if (runPath !== path) written += await writeMissingCopiedFiles(runPath, files)
       progress.onOutput(`Copied ${written} of ${files.length} files from .worktreeinclude`, false)
@@ -542,7 +544,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
 
     if (runProbe('git', ['-C', checkoutPath, 'rev-parse', '--show-toplevel'])) {
       await adoptProject(checkoutPath, parsed.cloneUrl)
-      configure(checkoutPath)
+      await configure(checkoutPath)
       return prepare(checkoutPath)
     }
 
@@ -558,7 +560,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     }
     const result = await cloneProject(cloneRequest, projectsRootFor(caller.principal, projectsRoot()), sink, progress)
     setLocalGitConfig(result.path, DISPATCH_CLONE_CONFIG_KEY, 'true')
-    configure(result.path)
+    await configure(result.path)
     return prepare(result.path)
   }
 

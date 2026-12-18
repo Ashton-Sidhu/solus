@@ -1,11 +1,12 @@
+import { fillForm, loginReply, type LoginCommand } from './login-form'
 import { rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { release } from 'node:os'
 import { join } from 'path'
+import type { Page } from 'playwright-core'
 import { z } from 'zod'
 import {
   BROWSER_PARTITION_PREFIX,
-  BROWSER_RING_LIMIT,
   BROWSER_UNSAVED_PARTITION_PREFIX,
   type BrowserBasicAuthAnswer,
   type BrowserConsoleEntry,
@@ -14,7 +15,7 @@ import {
   type BrowserNetworkEntry,
   type BrowserSurfaceReport,
 } from '@solus/contracts/browser-types'
-import { cutText } from '@solus/contracts/text-cut'
+import { BrowserDiagnostics, type DiagnosticEventParams } from './browser-diagnostics'
 import { BrowserBasicAuth, authFrameTreeSchema, playwrightLogsProtocol, type BasicAuthCdpEvent, type BasicAuthCommandParams, type BasicAuthEventParams } from './basic-auth'
 import { createLogger } from '../logger'
 import { dataDir } from '../platform/paths'
@@ -42,7 +43,6 @@ import {
   type BrowserProfileCookie,
   type BrowserScreencastOptions,
   type BrowserSurfaceDriver,
-  browserUrlForLog,
 } from './surface-driver'
 
 
@@ -50,33 +50,16 @@ const log = createLogger('browser', 'playwright-host.ts')
 
 const CDP_TIMEOUT_MS = 10_000
 const SCREENSHOT_TIMEOUT_MS = 5_000
-const MAX_ENTRY_CHARS = 2000
 
 interface PlaywrightCdpSession {
   send(method: string, params?: CdpCommandParams): Promise<CdpCommandReply>
   on(event: BasicAuthCdpEvent, handler: (params: BasicAuthEventParams) => void): void
+  on(event: string, handler: (params: DiagnosticEventParams) => void): void
   on(event: string, handler: (params: CdpEventParams) => void): void
   off(event: BasicAuthCdpEvent, handler: (params: BasicAuthEventParams) => void): void
+  off(event: string, handler: (params: DiagnosticEventParams) => void): void
   off(event: string, handler: (params: CdpEventParams) => void): void
   detach(): Promise<void>
-}
-
-interface PlaywrightPage {
-  goto(url: string): Promise<void>
-  goBack(): Promise<void>
-  goForward(): Promise<void>
-  reload(): Promise<void>
-  url(): string
-  title(): Promise<string>
-  close(): Promise<void>
-  isClosed(): boolean
-  on(event: 'dialog', handler: (dialog: PlaywrightDialog) => void): void
-  on(event: 'filechooser', handler: (chooser: PlaywrightFileChooser) => void): void
-  on(event: 'download', handler: (download: PlaywrightDownload) => void): void
-  on(event: 'popup', handler: (popup: PlaywrightPage) => void): void
-  on(event: string, handler: () => void): void
-  off(event: 'popup', handler: (popup: PlaywrightPage) => void): void
-  off(event: string, handler: () => void): void
 }
 
 interface PlaywrightDialog {
@@ -99,9 +82,9 @@ interface PlaywrightDownload {
 }
 
 interface PlaywrightContext {
-  newPage(): Promise<PlaywrightPage>
-  pages(): PlaywrightPage[]
-  newCDPSession(page: PlaywrightPage): Promise<PlaywrightCdpSession>
+  newPage(): Promise<Page>
+  pages(): Page[]
+  newCDPSession(page: Page): Promise<PlaywrightCdpSession>
   addCookies(cookies: PlaywrightCookie[]): Promise<void>
   clearCookies(): Promise<void>
   close(): Promise<void>
@@ -126,6 +109,7 @@ interface PlaywrightChromium {
 }
 
 type CdpCommandParams =
+  | LoginCommand
   | BasicAuthCommandParams
   | { width: number; height: number; deviceScaleFactor: number; mobile: boolean; screenWidth: number; screenHeight: number }
   | { enabled: boolean; maxTouchPoints?: number }
@@ -143,20 +127,6 @@ type CdpCommandParams =
   | { text: string }
   | { source: string }
   | { origin: string; storageTypes: string }
-
-const consoleApiSchema = z.object({
-  type: z.string().optional(),
-  args: z.array(z.object({
-    value: z.union([z.string(), z.number(), z.boolean()]).optional(),
-    description: z.string().optional(),
-  })).default([]),
-})
-
-const networkResponseSchema = z.object({
-  response: z.object({ url: z.string().min(1), status: z.number().default(0) }),
-})
-
-const networkFailureSchema = z.object({ requestId: z.string().optional(), errorText: z.string().default('Request failed') })
 
 const screenshotResultSchema = z.object({ data: z.string().min(1) })
 
@@ -182,11 +152,7 @@ type CdpCommandReply =
   | z.input<typeof remoteObjectResultSchema>
   | null
 
-type CdpEventParams =
-  | z.input<typeof consoleApiSchema>
-  | z.input<typeof networkResponseSchema>
-  | z.input<typeof networkFailureSchema>
-  | z.input<typeof screencastFrameSchema>
+type CdpEventParams = z.input<typeof screencastFrameSchema>
 
 export async function registerPlaywrightBrowserHost(
   executable: () => Promise<string | undefined> = chromiumExecutable,
@@ -211,6 +177,13 @@ export async function registerPlaywrightBrowserHost(
     open: (request) => openPlaywrightGuest(chromium, contexts, request),
   })
   setBrowserProfileHost({
+    discardTemporary: async partition => {
+      if (!partition.startsWith(BROWSER_UNSAVED_PARTITION_PREFIX)) return
+      const pending = contexts.get(partition)
+      contexts.delete(partition)
+      const context = await pending?.catch(() => null)
+      await context?.close()
+    },
     clearProfile: async (partition) => {
       const directory = profileDirectory(partition)
       const pending = contexts.get(partition)
@@ -373,11 +346,11 @@ async function openPlaywrightGuest(
   }
   if (!driver.basicAuth.challenge) report()
 
-  log.info('browser_playwright_opened', { url: browserUrlForLog(request.url), partition: request.partition })
+  log.info('browser_playwright_opened', { partition: request.partition })
   return driver
 }
 
-async function preparePlaywrightDriver(context: PlaywrightContext, page: PlaywrightPage): Promise<PlaywrightBrowserDriver> {
+async function preparePlaywrightDriver(context: PlaywrightContext, page: Page): Promise<PlaywrightBrowserDriver> {
   const cdp = await context.newCDPSession(page).catch(async (error) => {
     await page.close().catch(() => {})
     throw error
@@ -396,8 +369,7 @@ async function preparePlaywrightDriver(context: PlaywrightContext, page: Playwri
 
 class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
   readonly kind: Exclude<BrowserHostKind, 'none'> = 'headless'
-  private readonly console: BrowserConsoleEntry[] = []
-  private readonly network: BrowserNetworkEntry[] = []
+  private readonly diagnostics = new BrowserDiagnostics(requestId => this.basicAuth.loadingFailed(requestId))
   private appliedEmulation: AppliedEmulation | null = null
   private chromeIdentity: ChromeIdentity | null = null
   private screencastFrame: BrowserFrameListener | null = null
@@ -410,14 +382,12 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
 
   constructor(
     private readonly context: PlaywrightContext,
-    private readonly page: PlaywrightPage,
+    private readonly page: Page,
     private readonly cdp: PlaywrightCdpSession,
   ) {}
 
   async enableDomains(): Promise<void> {
-    this.cdp.on('Runtime.consoleAPICalled', this.onConsoleApi)
-    this.cdp.on('Network.responseReceived', this.onResponse)
-    this.cdp.on('Network.loadingFailed', this.onFailure)
+    for (const [event, handler] of this.diagnostics.handlers) this.cdp.on(event, handler)
     this.cdp.on('Fetch.requestPaused', this.basicAuth.requestPaused)
     this.cdp.on('Fetch.authRequired', this.basicAuth.authRequired)
     this.cdp.on('Page.frameStartedNavigating', this.basicAuth.navigationStarted)
@@ -432,7 +402,7 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     this.page.on('crash', this.onCrash)
     this.page.on('close', this.onCrash)
     await Promise.all(
-      ['Runtime.enable', 'Network.enable', 'Page.enable'].map((method) => this.send(method)),
+      ['Runtime.enable', 'Log.enable', 'Network.enable', 'Page.enable'].map((method) => this.send(method)),
     )
     if (playwrightLogsProtocol(process.env.DEBUG ?? '')) return
     const tree = await this.ask('Page.getFrameTree', undefined, authFrameTreeSchema)
@@ -514,6 +484,11 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     else await this.page.goForward()
   }
 
+  async automationPage(): Promise<Page> {
+    if (this.disposed || this.page.isClosed()) throw new Error('The browser page is closed.')
+    return this.page
+  }
+
   async captureScreenshot(): Promise<string> {
     const shot = await this.ask(
       'Page.captureScreenshot',
@@ -542,6 +517,10 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     this.screencastFrame = null
     if (this.page.isClosed()) return
     await this.send('Page.stopScreencast').catch(() => {})
+  }
+
+  fillLogin(origin: string, account: string, password: string, signup: boolean): Promise<string> {
+    return fillForm(async (method, params) => loginReply.parse(await withTimeout(this.cdp.send(method, params), method, CDP_TIMEOUT_MS)), origin, account, password, signup)
   }
 
   async evaluate(expression: string): Promise<string> {
@@ -649,11 +628,11 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
   }
 
   consoleEntries(): BrowserConsoleEntry[] {
-    return this.console
+    return this.diagnostics.console
   }
 
   networkEntries(): BrowserNetworkEntry[] {
-    return this.network
+    return this.diagnostics.network
   }
 
   async report(): Promise<BrowserSurfaceReport> {
@@ -684,9 +663,7 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     this.cdp.off('Fetch.requestPaused', this.basicAuth.requestPaused)
     this.cdp.off('Fetch.authRequired', this.basicAuth.authRequired)
     this.cdp.off('Page.frameStartedNavigating', this.basicAuth.navigationStarted)
-    this.cdp.off('Runtime.consoleAPICalled', this.onConsoleApi)
-    this.cdp.off('Network.responseReceived', this.onResponse)
-    this.cdp.off('Network.loadingFailed', this.onFailure)
+    for (const [event, handler] of this.diagnostics.handlers) this.cdp.off(event, handler)
     this.cdp.off('Page.screencastFrame', this.onScreencastFrame)
     await this.cdp.detach().catch(() => {})
     await this.page.close().catch(() => {})
@@ -725,11 +702,11 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     this.fileChooser.forget()
   }
 
-  private onPopup = (popup: PlaywrightPage): void => {
+  private onPopup = (popup: Page): void => {
     void this.adoptPopup(popup)
   }
 
-  private async adoptPopup(popup: PlaywrightPage): Promise<void> {
+  private async adoptPopup(popup: Page): Promise<void> {
     const events = this.guestEvents
     if (!events || this.disposed) {
       await popup.close().catch(() => {})
@@ -775,42 +752,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     })
   }
 
-  private onConsoleApi = (params: CdpEventParams): void => {
-    const parsed = consoleApiSchema.safeParse(params)
-    if (!parsed.success) return
-    const text = cutText(
-      parsed.data.args
-        .map((arg) => (arg.value === undefined ? arg.description ?? '' : String(arg.value)))
-        .join(' '),
-      MAX_ENTRY_CHARS,
-    )
-    if (!text) return
-    this.push(this.console, { at: Date.now(), level: consoleLevel(parsed.data.type), text })
-  }
-
-  private onResponse = (params: CdpEventParams): void => {
-    const parsed = networkResponseSchema.safeParse(params)
-    if (!parsed.success) return
-    this.push(this.network, {
-      at: Date.now(),
-      method: 'GET',
-      url: parsed.data.response.url,
-      status: parsed.data.response.status,
-    })
-  }
-
-  private onFailure = (params: CdpEventParams): void => {
-    const parsed = networkFailureSchema.safeParse(params)
-    if (parsed.success) this.basicAuth.loadingFailed(parsed.data.requestId)
-    this.push(this.network, {
-      at: Date.now(),
-      method: 'GET',
-      url: '',
-      status: 0,
-      failure: parsed.success ? parsed.data.errorText : 'Request failed',
-    })
-  }
-
   private onScreencastFrame = (params: CdpEventParams): void => {
     const listener = this.screencastFrame
     if (!listener) return
@@ -818,11 +759,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     if (!parsed.success) return
     void this.send('Page.screencastFrameAck', { sessionId: parsed.data.sessionId }).catch(() => {})
     listener(Buffer.from(parsed.data.data, 'base64'))
-  }
-
-  private push<Entry>(ring: Entry[], entry: Entry): void {
-    ring.push(entry)
-    if (ring.length > BROWSER_RING_LIMIT) ring.splice(0, ring.length - BROWSER_RING_LIMIT)
   }
 }
 
@@ -840,24 +776,6 @@ async function withTimeout<T>(work: Promise<T>, method: string, timeoutMs: numbe
     ])
   } finally {
     clearTimeout(timer)
-  }
-}
-
-function consoleLevel(raw: string | undefined): BrowserConsoleEntry['level'] {
-  switch (raw) {
-    case 'error':
-    case 'assert':
-      return 'error'
-    case 'warning':
-    case 'warn':
-      return 'warn'
-    case 'debug':
-    case 'verbose':
-      return 'debug'
-    case 'info':
-      return 'info'
-    default:
-      return 'log'
   }
 }
 

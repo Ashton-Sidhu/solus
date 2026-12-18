@@ -18,7 +18,7 @@ export interface VaultSecretChoice {
   item: { id: string; field: string }
 }
 
-/** Every field of every vault item; the item's name alone when it has one field (docs/plans/password-vault.md §7.1). */
+/** Every field of every vault item; the item's name alone when it has one field. */
 export function vaultSecretChoices(items: readonly VaultItem[]): VaultSecretChoice[] {
   return items.flatMap((item) => item.fieldNames.map((field) => ({
     key: `${item.id}\u0000${field}`,

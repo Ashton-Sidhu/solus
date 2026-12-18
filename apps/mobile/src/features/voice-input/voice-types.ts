@@ -49,15 +49,19 @@ export function throwIfVoiceTranscriptionAborted(signal: AbortSignal): void {
   }
 }
 
-export type VoiceInputPhase = "idle" | "preparing" | "recording" | "transcribing" | "error";
+export type AttachRecording = (uri: string, signal: AbortSignal) => Promise<void>;
+
+export type VoiceInputPhase = "idle" | "preparing" | "recording" | "transcribing" | "saving" | "error";
 
 export type VoiceInputState = {
   readonly phase: VoiceInputPhase;
+  readonly rawAudio?: boolean;
   readonly error: string | null;
   readonly errorAction: "retry" | "settings" | null;
 };
 
 export type VoiceDraftSnapshot = {
+  readonly appendTranscript?: boolean;
   readonly ownerKey: string;
   readonly text: string;
   readonly selection: { readonly start: number; readonly end: number };

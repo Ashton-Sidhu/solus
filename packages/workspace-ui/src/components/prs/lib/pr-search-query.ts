@@ -1,3 +1,4 @@
+import { prSearchUrl } from '@solus/client-core/pr-host-query'
 import type { PullRequest } from '@solus/contracts/providers'
 import type { PrSearchChecks, PrSearchQualifiers, PrSearchQuery, PrSearchReview } from '@solus/client-core/pr-host-query'
 
@@ -44,6 +45,7 @@ function boundedNames(names: string[]): string[] {
 }
 
 export function parsePrSearchQuery(raw: string): PrSearchQuery {
+  if (prSearchUrl(raw)) return { text: '', qualifiers: {} }
   const text: string[] = []
   const labels: string[][] = []
   const excludedLabels: string[] = []

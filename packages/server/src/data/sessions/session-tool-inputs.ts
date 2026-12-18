@@ -51,20 +51,31 @@ export function deferSessionToolInputs(messages: WireSessionLoadMessage[]): Wire
   })
 }
 
+const MAX_INLINE_ARTIFACT_CHARS = 64 * 1024
 const savedArtifactInput = z.object({ html: z.string() }).loose()
+const savedArtifactUpdate = z.object({ work_id: z.string(), content: z.string() }).loose()
 
-export function deferSavedArtifactHtml(messages: WireSessionLoadMessage[]): WireSessionLoadMessage[] {
-  const savedToolIds = new Set(messages.flatMap((message) => {
-    if (!message.artifactWorkRef?.contentVersion) return []
-    if (message.role === 'tool_result' && message.toolResultForId) return [message.toolResultForId]
-    if (message.role === 'tool' && message.toolId) return [message.toolId]
-    return []
-  }))
+export function deferSavedArtifactHtml(messages: WireSessionLoadMessage[], deferUpdates = false): WireSessionLoadMessage[] {
+  const savedWorks = new Map<string, string>()
+  for (const message of messages) {
+    if (!message.artifactWorkRef?.contentVersion || message.status === 'error') continue
+    const toolId = message.role === 'tool_result' ? message.toolResultForId : message.role === 'tool' ? message.toolId : undefined
+    if (toolId) savedWorks.set(toolId, message.artifactWorkRef.workId)
+  }
   const newest = messages.findLast((message) => message.role === 'tool' && isArtifactRenderTool(message.toolName))
   return messages.map((message) => {
-    if (message === newest || message.role !== 'tool' || !message.toolInput || !message.toolId || !savedToolIds.has(message.toolId)
-      || !isArtifactRenderTool(message.toolName) || !message.toolInput.includes('"html"')) return message
+    if (message.role !== 'tool' || !message.toolInput || !message.toolId) return message
+    const workId = savedWorks.get(message.toolId)
+    if (!workId) return message
     try {
+      if (deferUpdates && message.toolName?.endsWith('update_work') && message.toolInput.length > MAX_INLINE_ARTIFACT_CHARS) {
+        const input = savedArtifactUpdate.safeParse(JSON.parse(message.toolInput))
+        if (!input.success || input.data.work_id !== workId) return message
+        const { content: _content, ...rest } = input.data
+        return { ...message, toolInput: JSON.stringify(rest), toolInputKey: inputKey(message) }
+      }
+      if ((message === newest && message.toolInput.length <= MAX_INLINE_ARTIFACT_CHARS)
+        || !isArtifactRenderTool(message.toolName) || !message.toolInput.includes('"html"')) return message
       const input = savedArtifactInput.safeParse(JSON.parse(message.toolInput))
       if (!input.success) return message
       const { html: _html, ...rest } = input.data

@@ -123,8 +123,7 @@ export function defaultModelIdFor(
   savedModel?: string,
 ): string | null {
   const metadata = metadataByAgent[provider];
-  const profiles = metadata?.modelProfiles ?? MODEL_PROFILES[provider] ?? {};
-  return providerDefaultModel(provider, savedModel, profiles) ?? metadata?.defaultModel ?? Object.keys(profiles)[0] ?? null;
+  return providerDefaultModel(provider, savedModel, metadata?.defaultModel);
 }
 
 export function reasoningLevelsFor(provider: AgentId, modelId: string | null, metadata?: AgentMetadata | null): ReasoningEffort[] {

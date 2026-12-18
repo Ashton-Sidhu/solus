@@ -1,12 +1,13 @@
-import { apiTime, linkIdOf, sessionPullRequest, sessionRecord, workRecord, workSummary } from '@solus/contracts/solus-api/records'
+import { apiTime, linkIdOf, sessionPullRequest, sessionRecord, sessionState, sessionView, workRecord, workSummary } from '@solus/contracts/solus-api/records'
 import type { Work, WorkListingMeta, SessionRecord, SessionRecordListFilter, SessionSearchHit } from '@solus/contracts/types'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { WorkspaceLinkEnds, WorkspaceSessionSearchMatch, WorkspaceWork } from '@solus/contracts/solus-api'
 import { WORKSPACE_SESSION_IDS_MAX } from '@solus/contracts/solus-api/queries'
 import { pullRequestIdentityOf } from '@solus/contracts/session-pull-requests'
+import { SessionBatches } from './session-batches'
 import { ApiRequestError, pages, type EntityTag, type SolusApi } from './sdk/solus-api'
 
-type RecordMethods = Pick<SolusAPI, 'createWork' | 'saveWork' | 'loadWork' | 'listWorks' | 'deleteWork' | 'sessionRecordList' | 'sessionRecordGet' | 'sessionRecordSearch' | 'sessionCloudList' | 'sessionMove' | 'sessionTurnDiff' | 'sessionUpdate' | 'sessionPullRequests' | 'sessionPullRequestPut' | 'sessionPullRequestDelete'>
+type RecordMethods = Pick<SolusAPI, 'createWork' | 'saveWork' | 'loadWork' | 'listWorks' | 'deleteWork' | 'sessionRecordList' | 'sessionRecordGet' | 'sessionRecordSearch' | 'sessionCloudList' | 'sessionMove' | 'sessionTurnDiff' | 'sessionCompleteTree' | 'sessionUpdate' | 'sessionPullRequests' | 'sessionPullRequestPut' | 'sessionPullRequestDelete'>
 
 async function notFoundAsNull<T>(read: Promise<T>): Promise<T | null> {
   try { return await read }
@@ -17,6 +18,7 @@ function sessionListFilters(filter: SessionRecordListFilter | undefined) {
   return {
     provider: filter?.provider, cwd: filter?.projectPath, repositoryKey: filter?.repositoryKey, includeWorktrees: filter?.includeWorktrees,
     place: filter?.chats ? 'chat' as const : undefined, scope: filter?.scope, parentSessionId: filter?.parentSessionId,
+    sessionIds: filter?.sessionIds, settledAfter: filter?.settledAfter === undefined ? undefined : new Date(filter.settledAfter).toISOString(),
   }
 }
 
@@ -26,7 +28,8 @@ const searchHit = ({ snippet, timestamp, messagePosition, rank, target }: Worksp
 
 const pullRequestLink = (sessionId: string, url: string): WorkspaceLinkEnds => ({ from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url } })
 
-export function workspaceRecordMethods(api: SolusApi): RecordMethods {
+export function workspaceRecordMethods(api: SolusApi, contextKey: () => string = () => ''): RecordMethods {
+  const sessions = new SessionBatches(api, contextKey)
   const readPages = new Map<string, { revision: string; records: SessionRecord[]; nextCursor: string | null; indexing: boolean }>()
   const workVersions = new Map<string, string>()
   const rememberWork = (work: WorkspaceWork): Work => { workVersions.set(work.id, work.version); return workRecord(work) }
@@ -88,7 +91,7 @@ export function workspaceRecordMethods(api: SolusApi): RecordMethods {
     },
     async sessionRecordGet(sessionId) {
       try {
-        return sessionRecord(await api.getSession({ path: { sessionId }, query: { include: ['earlierProviders', 'dismissedPullRequests'] } }))
+        return sessionRecord(await sessions.read(sessionId))
       }
       catch (error) {
         if (error instanceof ApiRequestError && (error.status === 403 || (error.status === 404 && error.code !== 'moved'))) return null
@@ -109,13 +112,17 @@ export function workspaceRecordMethods(api: SolusApi): RecordMethods {
     },
     sessionMove: async (sessionId, organizationId) => sessionRecord(await api.updateSession({ path: { sessionId }, body: { organizationId } })),
     sessionTurnDiff: (sessionId, turnIndex) => api.getSessionTurnDiff({ path: { sessionId, turnIndex } }),
+    async sessionCompleteTree(sessionId, completedRemoteIds) {
+      const { remote, completed } = await sessions.complete(sessionId, completedRemoteIds)
+      return { remote, completed: completed.map(item => ({ sessionId: item.sessionId, view: sessionView(item.view) })) }
+    },
     async sessionUpdate(sessionId, { snoozedUntil, ...change }) {
       const body = { ...change, ...(snoozedUntil !== undefined && { snoozedUntil: snoozedUntil === null ? null : apiTime(snoozedUntil) }) }
-      const { state, view } = sessionRecord(await api.updateSession({ path: { sessionId }, body }))
-      return { state: state ?? undefined, view: view ?? undefined }
+      const { state, view } = await sessions.update(sessionId, body)
+      return { state: state && sessionState(state), view: view && sessionView(view) }
     },
     async sessionPullRequests(sessionId) {
-      const { pullRequests, dismissedPullRequests } = await api.getSession({ path: { sessionId }, query: { include: ['dismissedPullRequests'] } })
+      const { pullRequests, dismissedPullRequests } = await sessions.read(sessionId)
       return { items: pullRequests.map(sessionPullRequest), dismissed: dismissedPullRequests }
     },
     async sessionPullRequestPut(sessionId, url) {

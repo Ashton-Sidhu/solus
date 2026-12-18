@@ -29,22 +29,14 @@
   ];
 
   let inputElement = $state<HTMLInputElement | null>(null);
-  let draft = $state("");
-  let draftSource = $state<string | null>(null);
   const field = $derived(naming.mode === "custom" ? "template" : "prefix");
   const saved = $derived(naming[field]);
+  let draft = $derived(saved);
   const draftNaming = $derived<WorktreeBranchNaming>(
     field === "template" ? { ...naming, template: draft } : { ...naming, prefix: draft },
   );
   const error = $derived(worktreeBranchNamingError(draftNaming));
   const preview = $derived(worktreeBranchPreview(draftNaming));
-
-  $effect(() => {
-    const value = saved;
-    if (value === draftSource) return;
-    draft = value;
-    draftSource = value;
-  });
 
   async function selectMode(mode: WorktreeBranchNamingMode): Promise<void> {
     if (mode === naming.mode) return;

@@ -47,6 +47,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useDeviceType, useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { solus } from "../../runtime";
+import { useCopyReferenceTarget } from "../keyboard/copyReferenceTarget";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { PullRequestDescription } from "../pull-requests/PullRequestDescription";
@@ -501,6 +502,7 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
   const view = query.data;
   const [listed] = useState(() => (taskId === null ? null : solus.issues.listed(hostId, taskId)));
   const task: IssueSummary | null = view?.details.task ?? listed;
+  useCopyReferenceTarget("issue", task?.url);
   const held = useIssueAccess(hostId, view);
   const access = held?.access ?? null;
   const timeline = view ? issueTimeline(view) : null;

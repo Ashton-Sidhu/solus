@@ -7,6 +7,7 @@
   import { versionDetail } from "../lib/overview";
   import { versionState } from "../lib/states";
   import StateIcon from "../StateIcon.svelte";
+  import { loadingRows } from "./OverviewSkeleton.svelte";
 
   interface Props {
     serverId: string;
@@ -16,6 +17,9 @@
     onSelectSection: (section: AppManageSection) => void;
   }
   let { serverId, app, metrics, versions, onSelectSection }: Props = $props();
+
+  const metricsError = $derived(appsStore.metrics.errorFor(serverId, app.id));
+  const versionsError = $derived(appsStore.versions.errorFor(serverId, app.id));
 </script>
 
 {#snippet heading(title: string, caption: string, section: AppManageSection, captionLabel: string)}
@@ -48,17 +52,25 @@
           <span class="w-9 shrink-0 text-right {operation.failed > 0 ? 'font-medium text-foreground' : 'text-(--solus-text-tertiary)/60'}">{operation.failed > 0 ? operation.failed.toLocaleString() : "–"}</span>
         </button>
       {/each}
+    {:else if !metrics && !metricsError}
+      <div role="status" aria-busy="true" aria-label="Loading operations">
+        {@render loadingRows(app.calls24h === 0 ? 1 : 3)}
+      </div>
     {:else}
       <p class="m-0 border-t border-[var(--hairline)] px-2.5 py-3 text-sm text-(--solus-text-tertiary)">
-        {metrics ? `No operation was called in the last 24 hours. The app has ${app.operationCount === 1 ? "1 operation" : `${app.operationCount} operations`}.` : "Reading…"}
+        {metrics ? `No operation was called in the last 24 hours. The app has ${app.operationCount === 1 ? "1 operation" : `${app.operationCount} operations`}.` : metricsError}
       </p>
     {/if}
   </section>
 
   <section class="flex flex-col" aria-label="Recent deploys">
     {@render heading("Recent deploys", "All versions", "versions", "Open Versions")}
-    {#if versions === undefined}
-      <p class="m-0 border-t border-[var(--hairline)] px-2.5 py-3 text-sm text-(--solus-text-tertiary)">{appsStore.versions.errorFor(serverId, app.id) ?? "Reading…"}</p>
+    {#if versions === undefined && versionsError}
+      <p class="m-0 border-t border-[var(--hairline)] px-2.5 py-3 text-sm text-(--solus-text-tertiary)">{versionsError}</p>
+    {:else if versions === undefined}
+      <div role="status" aria-busy="true" aria-label="Loading recent deploys">
+        {@render loadingRows(Math.min(app.latestVersion ?? 3, 3))}
+      </div>
     {:else}
       {#each versions.slice(0, 3) as version (version.number)}
         <div class="flex min-h-10.5 min-w-0 items-center gap-3 border-t border-[var(--hairline)] px-2.5 py-2 text-sm" data-testid="app-overview-deploy">

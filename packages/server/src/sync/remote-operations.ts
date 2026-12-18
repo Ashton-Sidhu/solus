@@ -29,6 +29,7 @@ export function remoteWorkspaceOperations(api: SolusApi): WorkspaceOperations {
     listSessions: (_context, query) => call(() => api.listSessions({ query: workspaceSessionQuerySchema.parse(query) })),
     searchSessions: (_context, query) => call(() => api.searchSessions({ query: workspaceSessionSearchQuerySchema.parse(query) })),
     getSession: (_context, sessionId, query) => call(() => api.getSession({ path: { sessionId }, query: query && workspaceSessionGetQuerySchema.parse(query) })),
+    changeSessionList: (_context, body) => call(() => api.changeSessionList({ body })),
     updateSession: (_context, sessionId, body) => call(() => api.updateSession({ path: { sessionId }, body })),
     listSessionMessages: (_context, sessionId, query) => call(() => api.listSessionMessages({ path: { sessionId }, query: workspacePageQuerySchema.parse(query) })),
     getSessionTurnDiff: (_context, sessionId, turnIndex) => call(() => api.getSessionTurnDiff({ path: { sessionId, turnIndex } })),

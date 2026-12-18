@@ -2,7 +2,7 @@ import type { HostApi } from '@solus/client-core/host-api'
 import type { Attachment, HostCapabilities, IpcContext } from '@solus/contracts/types'
 import { uuid } from '@solus/contracts/uuid'
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
-import { MAX_VIDEO_UPLOAD_BYTES, attachmentKind, isDngFile, videoMimeType } from '@solus/contracts/media-types'
+import { MAX_VIDEO_UPLOAD_BYTES, attachmentKind, isDngFile } from '@solus/contracts/media-types'
 import { z } from 'zod'
 
 export class AttachmentEligibilityError extends Error {}
@@ -65,6 +65,10 @@ export function postAttachmentBytes(request: {
 
 export function readFileDataUrl(file: Blob): Promise<string> {
   assertUploadSize(file.size)
+  if (file instanceof File && !file.type.startsWith('image/')) {
+    const kind = attachmentKind({ name: file.name, mimeType: file.type })
+    if (kind.type === 'image') file = file.slice(0, file.size, kind.mimeType)
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => {
@@ -122,13 +126,13 @@ export interface ComposerClipboard {
 }
 
 export function clipboardMedia(clipboard: ComposerClipboard): File[] {
-  const images = Array.from(clipboard.items ?? [])
-    .filter((item) => isImageMime(item.type) || videoMimeType({ name: '', mimeType: item.type }) !== null)
-    .map((item) => item.getAsFile())
-    .filter((blob): blob is File => !!blob)
+  const images: File[] = []
+  for (const item of clipboard.items ?? []) {
+    const file = item.getAsFile()
+    if (file && isClipboardMedia(file.name, item.type || file.type)) images.push(file)
+  }
   for (const file of clipboard.files ?? []) {
-    const isMedia = isImageMime(file.type) || videoMimeType({ name: file.name, mimeType: file.type }) !== null
-    if (!isMedia && !isDngFile({ name: file.name, mimeType: file.type })) continue
+    if (!isClipboardMedia(file.name, file.type)) continue
     const alreadyTaken = images.some(
       (seen) => seen.name === file.name && seen.size === file.size && seen.type === file.type,
     )
@@ -137,8 +141,9 @@ export function clipboardMedia(clipboard: ComposerClipboard): File[] {
   return images
 }
 
-function isImageMime(mime: string): boolean {
-  return mime.startsWith('image/')
+function isClipboardMedia(name: string, mimeType: string): boolean {
+  const kind = attachmentKind({ name, mimeType })
+  return mimeType.startsWith('image/') || kind.type === 'image' || kind.isVideo || isDngFile({ name, mimeType })
 }
 
 export async function uploadPastedImage(
@@ -161,7 +166,8 @@ export function pastedImageAttachment(dataUrl: string, serverId: string): Attach
   if (!match) throw new Error('The pasted image is invalid.')
   const mime = match[1]
   const extension = match[2] === 'jpeg' ? 'jpg' : match[2]
-  const size = Math.floor((dataUrl.length - dataUrl.indexOf(',') - 1) * 3 / 4)
+  const padding = dataUrl.endsWith('==') ? 2 : dataUrl.endsWith('=') ? 1 : 0
+  const size = Math.floor((dataUrl.length - dataUrl.indexOf(',') - 1) * 3 / 4) - padding
   assertUploadSize(size)
   const name = `pasted image.${extension}`
   return {

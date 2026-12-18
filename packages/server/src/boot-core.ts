@@ -7,7 +7,9 @@ import { createBackends } from './execution/agents/backend-registry'
 import { syncBundledPlugins } from './execution/agents/plugins'
 import { MemberUsers, memberUsersFilePath, useMemberUsers } from './host/member-users'
 import { useMemberSwitch } from './cli-env'
-import { bootServer, type BootOptions, type BootedServer } from './boot-server'
+import { bootServer, WEB_UI_PORT, type BootOptions, type BootedServer } from './boot-server'
+import { openStartupDatabase } from './db'
+import { DatabaseUpgradePage } from './transport/database-upgrade'
 import { configureOtel, recordOtelCount, recordOtelDuration } from './otel'
 import { gitCommandSeries, useGitCommandMeter } from './git/git-metrics'
 import { getHostConfig, getServerSettings } from './host/settings'
@@ -30,7 +32,7 @@ export interface BootCore {
   shutdown(options?: { isRestarting?: boolean }): Promise<void>
 }
 
-export type BootCoreOptions = Omit<BootOptions, 'sessionRuntime' | 'agentIdFromContext'> & {
+export type BootCoreOptions = Omit<BootOptions, 'sessionRuntime' | 'agentIdFromContext' | 'startupPage'> & {
   deferBackgroundWork?: boolean
 }
 
@@ -39,10 +41,11 @@ function agentIdFromContext(ctx?: IpcContext): AgentId {
 }
 
 export function bootCore(opts: BootCoreOptions = {}): Promise<BootCore> {
-  return withHostScope(() => bootCoreAsHost(opts))
+  const startupPage = new DatabaseUpgradePage()
+  return withHostScope(() => bootCoreAsHost(opts, startupPage)).finally(() => startupPage.close())
 }
 
-async function bootCoreAsHost(opts: BootCoreOptions): Promise<BootCore> {
+async function bootCoreAsHost(opts: BootCoreOptions, startupPage: DatabaseUpgradePage): Promise<BootCore> {
   const owner = await otherServerOnDataFolder()
   if (owner) {
     log.error('data_folder_in_use', { pid: owner.pid, port: owner.port })
@@ -61,6 +64,7 @@ async function bootCoreAsHost(opts: BootCoreOptions): Promise<BootCore> {
   const [, mdmPolicy] = await Promise.all([syncBundledPlugins(), loadMachinePolicy()])
   phaseDone('plugins_synced')
   useHostPolicyStore(new HostPolicyStore({ mdm: mdmPolicy, standing: () => null }))
+  await openStartupDatabase(() => startupPage.open(opts.host, opts.port ?? WEB_UI_PORT))
   await configureOtel(getHostConfig().config.otel, hostPolicies().hostSetting('otel') !== null)
   useGitCommandMeter((measurement) => {
     const { duration, count } = gitCommandSeries(measurement)
@@ -72,6 +76,7 @@ async function bootCoreAsHost(opts: BootCoreOptions): Promise<BootCore> {
   phaseDone('control_plane_ready')
   const booted = await bootServer({
     ...opts,
+    startupPage,
     mdmPolicy,
     sessionRuntime,
     agentIdFromContext,

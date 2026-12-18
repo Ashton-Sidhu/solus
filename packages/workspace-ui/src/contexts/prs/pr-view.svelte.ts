@@ -12,7 +12,7 @@ function restoredListView(): PrListView {
   return { ...emptyListView(), ...readPrListPreferences() }
 }
 
-export type PrReviewTab = 'activity' | 'map' | 'guide' | 'lens' | 'diff'
+export type PrReviewTab = 'activity' | 'map' | 'guide' | 'lens' | 'artifacts' | 'diff'
 
 export class PrView {
   hostFilterId = $state<string | null>(null)

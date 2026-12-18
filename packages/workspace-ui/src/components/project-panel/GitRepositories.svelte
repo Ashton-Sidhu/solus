@@ -47,7 +47,6 @@
         icon: row.isIsolated ? WorktreeIcon : RepositoryIcon,
         phase: "idle",
         diffStat: reading.diffStat,
-        badge: reading.badge,
         tooltip: reading.tooltip,
       }}
       ariaLabel={chosenKey === null ? `${row.name}: open its files` : gitRepositoryRowLabel(row, isChosen)}

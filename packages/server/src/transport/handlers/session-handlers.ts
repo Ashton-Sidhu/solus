@@ -5,6 +5,7 @@ import { governedInstance, instanceRuntime } from '../../execution/seats/provide
 import { resolveProjectRoot } from '../../project-config/project-config'
 import { isInsideRoot, realPathOf } from '../../paths'
 import { memberFolderFor } from '../../host/member-folders'
+import { SessionViewer } from '../../data/sessions/session-states'
 import { readSessionExecution } from '../../data/sessions/session-executions'
 import { NOT_CONNECTED_REASON, agentForProject } from '@solus/contracts/provider-instance-models'
 import { privateProviderInstances } from '../../execution/seats/provider-instances'
@@ -25,7 +26,8 @@ import { activityLeases } from '../../execution/activity-leases'
 import { queuedComposerSchema } from '@solus/contracts/session-queue'
 import { AGENT_IDS, PERMISSION_MODES, reasoningEffortSchema, type AgentId, type AgentMetadata, type HeadlessPromptRequest, type HeadlessPromptResult, type IpcContext, type PromptDispatchResult, type PromptOptions } from '@solus/contracts/types'
 import type { ExchangeUpdate } from '@solus/contracts/session-exchange'
-import { remoteSenderKey } from '../../execution/orchestration/exchange'
+import { forwardedMessageSchema } from '@solus/contracts/user'
+import { remoteSenderKey, senderSessionOf } from '../../execution/orchestration/exchange'
 import type { SessionExchanges } from '../../execution/orchestration/session-exchanges'
 import { planIsolatedWorkspace } from '../../execution/sessions/isolated-workspace'
 import type { SessionChildColumns } from '../../data/sessions/session-delegations'
@@ -47,7 +49,7 @@ import type { ShareManager } from '../../sharing/share-manager'
 import type { ClientEventRegistry } from '../events/client-event-registry'
 import { mayAnswerFor } from '../../execution/sessions/turn-organization'
 import { isOrganizationSpace, organizationForNew, recordScopeOf, type Principal } from '../../admission/principal'
-import type { Actor } from '../../admission/actor'
+import { ownerKeyOf, type Actor } from '../../admission/actor'
 import { RequestNotAnswerableError } from '../../execution/sessions/pending-input'
 import { chatFolderFor, chatHomeFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
 import { actingPreferences } from '../../execution/person-settings'
@@ -75,15 +77,16 @@ const claudeAutoModeTargetSchema = z.object({
 
 const headlessPromptSchema = z.object({
   sessionId: z.string().min(1).max(200),
-  prompt: z.string().min(1),
-  delivery: z.enum(['queue', 'steer']),
+  prompt: z.string(),
+  delivery: z.enum(['queue', 'steer', 'auto']),
   promptId: z.string().min(1).max(200),
+  forwarded: forwardedMessageSchema.optional(),
   imageAttachmentRefs: imageRefsSchema,
   sender: z.string().min(1).max(300).optional(),
   permissionMode: z.enum(PERMISSION_MODES).optional(),
   model: z.object({ provider: z.enum(AGENT_IDS), modelId: z.string().min(1).max(200), reasoningEffort: reasoningEffortSchema }).strict().optional(),
   releaseRateLimit: z.boolean().optional(),
-}).strict()
+}).strict().refine((request) => request.prompt.length > 0 || !!(request.sender && request.forwarded && request.imageAttachmentRefs?.length), 'A message or forwarded image is required.')
 
 const sessionRequestAnswerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('permission'), optionId: z.string().min(1), updatedPlan: z.string().optional(), feedback: permissionFeedbackSchema }).strict(),
@@ -132,6 +135,12 @@ function loadPersistedBinaries(): PersistedAgentBinaries {
     _persistedBinaries = {}
   }
   return _persistedBinaries
+}
+
+export function invalidateAgentBinaries(): void {
+  _agentBinaryCache.clear()
+  _persistedBinaries = {}
+  savePersistedBinaries()
 }
 
 function savePersistedBinaries(): void {
@@ -187,7 +196,7 @@ async function resolveAgentBinary(agentId: AgentId): Promise<string | null> {
     _agentBinaryCache.set(agentId, persistedPath)
     log.info('agent_binary_persisted_cache_hit', { agentId, path: persistedPath })
     void probeAgentBinary(agentId).then((fresh) => {
-      if (fresh && fresh !== persistedPath) {
+      if (persisted === _persistedBinaries && fresh && fresh !== persistedPath) {
         _agentBinaryCache.set(agentId, fresh)
         persisted[agentId] = fresh
         savePersistedBinaries()
@@ -198,7 +207,7 @@ async function resolveAgentBinary(agentId: AgentId): Promise<string | null> {
 
   log.info('agent_binary_cache_miss', { agentId, persistedPath: persistedPath ?? null })
   const result = await probeAgentBinary(agentId)
-  if (result) {
+  if (persisted === _persistedBinaries && result) {
     _agentBinaryCache.set(agentId, result)
     persisted[agentId] = result
     savePersistedBinaries()
@@ -357,13 +366,13 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     if (!lineage.active.providerSessionId) session.projectId = null
   }
 
-  function placeDispatchCheckout(ctx: IpcContext, handlerCtx: HandlerCtx): void {
+  async function placeDispatchCheckout(ctx: IpcContext, handlerCtx: HandlerCtx): Promise<void> {
     const repository = ctx.session.repository
     if (!repository) return
     const pathOf = sessionRuntime.launcher.dispatchCheckoutPathOf
     if (!pathOf) throw new Error('This host cannot copy a repository.')
-    const checkoutPath = pathOf(repository, { principal: handlerCtx.actor.principal, deviceId: handlerCtx.deviceId })
-    if (!repository.worktreePath && existsSync(checkoutPath) && !isDispatchClone(checkoutPath)) repository.newWorktree = true
+    const checkoutPath = await pathOf(repository, { principal: handlerCtx.actor.principal, deviceId: handlerCtx.deviceId })
+    if (!repository.worktreePath && existsSync(checkoutPath) && !await isDispatchClone(checkoutPath)) repository.newWorktree = true
     ctx.session.workingDirectory = checkoutPath
     ctx.session.projectPath = checkoutPath
     ctx.session.gitContext = null
@@ -424,7 +433,9 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const workspace = movedWorkspace?.cwd
       ? { cwd: movedWorkspace.cwd, projectRoot: movedWorkspace.projectRoot }
       : undefined
-    return { ...watched, ...sessionState, ...(workspace && { workspace }), ...(execution && { execution }), ...(continuation && { continuation }) }
+    const personKey = ownerKeyOf(handlerCtx.actor)
+    const view = personKey ? await new SessionViewer(sessionId, personKey).view(execution) : undefined
+    return { ...watched, ...sessionState, view, ...(workspace && { workspace }), ...(execution && { execution }), ...(continuation && { continuation }) }
   })
 
   server.register('unwatchSession', (args, handlerCtx) => {
@@ -452,16 +463,19 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
       : null
     if (isolated && 'error' in isolated) throw new Error(isolated.error)
     request.imageAttachmentRefs = imageRefsSchema.parse(request.imageAttachmentRefs)
+    request.forwarded = forwardedMessageSchema.optional().parse(request.forwarded)
     request.sessionId ??= randomUUID()
     request.organizationId = z.string().min(1).max(256).optional().parse(request.organizationId)
     request.title = z.string().trim().min(1).max(ORCHESTRATION_LIMITS.title).optional().catch(undefined).parse(request.title)
     await claimSession(request.sessionId, handlerCtx, request.cwd)
-    const { project, exchange: sent, isolation: _planned, ...order } = { ...request, ...isolated }
+    const { project, exchange: sent, isolation: _planned, forwarded, ...order } = { ...request, ...isolated }
     const projectId = await receiveSessionProject(project, handlerCtx)
     const executionPreferences = actingPreferences(request.organizationId)
     const message = headlessExchangeSchema.parse(sent)
     const create = (exchangeIds?: string[]) => sessionRuntime.dispatch.createSession({
-      ...order, projectId, executionPreferences, sourceSessionId: undefined, delegation: undefined, exchangeIds, place: placeUnderSender(message),
+      ...order, projectId, executionPreferences,
+      sender: forwarded && request.startedBy ? { kind: 'agent', sessionId: request.startedBy.sessionId, hostId: handlerCtx.actingHostId, forwarded } : undefined,
+      sourceSessionId: undefined, delegation: undefined, exchangeIds, place: placeUnderSender(message),
     }, handlerCtx.actor)
     if (!message) return create()
     const { received } = deps.exchanges
@@ -540,6 +554,10 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
 
   function headlessPromptOrigin(request: HeadlessPromptRequest, handlerCtx: HandlerCtx): NonNullable<Parameters<SessionRuntime['dispatch']['promptSession']>[3]> {
     const origin: NonNullable<Parameters<SessionRuntime['dispatch']['promptSession']>[3]> = { actor: handlerCtx.actor, clientPromptId: request.promptId }
+    const hostId = handlerCtx.actingHostId ?? handlerCtx.deviceId
+    const sessionId = request.sender && senderSessionOf(request.sender)
+    if (sessionId && request.forwarded) origin.sender = { kind: 'agent', sessionId, hostId: handlerCtx.actingHostId, forwarded: request.forwarded }
+    if (hostId && sessionId) origin.linkedSender = { hostId, sessionId }
     if (request.imageAttachmentRefs?.length) origin.imageAttachmentRefs = request.imageAttachmentRefs
     if (request.permissionMode) origin.permissionMode = request.permissionMode
     if (request.model) origin.model = request.model
@@ -627,7 +645,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     if (handlerCtx.clientId && !watchers.watches.get(sessionId)?.has(handlerCtx.clientId)) {
       watchers.watchSession({ sessionId }, handlerCtx.clientId)
     }
-    placeDispatchCheckout(ctx, handlerCtx)
+    await placeDispatchCheckout(ctx, handlerCtx)
     applyMovedWorkspace(ctx)
     resolveChat(ctx, handlerCtx.principal)
     if (handlerCtx.principal.kind === 'guest') ctx.session.permissionMode = 'supervised'
@@ -670,7 +688,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     log.info('rpc_retry', { sessionId: ctx.session.sessionId })
     sessionRuntime.continuations?.admitPrompt(ctx.session.sessionId)
     const forkPointId = await prepareResponseFork(ctx, handlerCtx)
-    placeDispatchCheckout(ctx, handlerCtx)
+    await placeDispatchCheckout(ctx, handlerCtx)
     applyMovedWorkspace(ctx)
     resolveChat(ctx, handlerCtx.principal)
     if (handlerCtx.principal.kind === 'guest') ctx.session.permissionMode = 'supervised'

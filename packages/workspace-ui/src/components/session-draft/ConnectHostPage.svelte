@@ -155,7 +155,7 @@
     isSmall ? "justify-start px-[1.125rem] pt-8 pb-6" : "justify-center px-6 py-10",
   )}
 >
-  <div class="flex w-full max-w-[32rem] flex-col">
+  <div data-connect-host class="flex w-full max-w-[32rem] flex-col">
     <h1
       class={cn(
         "text-center text-pretty text-(--solus-text-primary)",

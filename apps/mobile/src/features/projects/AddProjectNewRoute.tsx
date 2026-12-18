@@ -1,5 +1,5 @@
 import type { StaticScreenProps } from "@react-navigation/native";
-import { AddProjectNewScreen } from "./AddProjectScreen";
+import { AddProjectNewScreen } from "./AddProjectNewScreen";
 
 type AddProjectNewRouteParams = {
   readonly environmentId?: string | string[];

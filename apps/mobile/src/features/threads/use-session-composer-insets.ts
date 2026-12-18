@@ -95,10 +95,7 @@ export function useSessionComposerInsets(
     },
     [contentInsetEndAdjustment],
   );
-  const scrollCoordinator = useThreadScrollCoordinator({
-    listRef,
-    initialMode: props.draftMode ? "idle" : "opening",
-  });
+  const scrollCoordinator = useThreadScrollCoordinator(listRef);
   const [screenHeight, setScreenHeight] = useState<number | null>(null);
   const [screenWidth, setScreenWidth] = useState<number | null>(null);
   const handleScreenLayout = (event: LayoutChangeEvent) => {
@@ -219,14 +216,14 @@ export function useSessionComposerInsets(
       questionInFlow
         ? 0
         : contentInsetEndAdjustment.value +
-          Math.max(FEED_END_GAP, floatingCoverageTarget) +
+          Math.max(FEED_END_GAP, floatingControlCoverage.value) +
           (userInputCoverageApplies && userInputMotion !== "collapsed"
             ? userInputCardCoverage.value
             : 0),
     (value) => {
       combinedContentInsetEndAdjustment.set(value);
     },
-    [questionInFlow, floatingCoverageTarget, userInputCoverageApplies, userInputMotion],
+    [questionInFlow, floatingControlCoverage, userInputCoverageApplies, userInputMotion],
   );
   const composerPopoverLift = useDerivedValue(() =>
     withTiming(

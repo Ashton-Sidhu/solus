@@ -40,7 +40,8 @@
   const layer = getPopoverLayer();
 
   let dialogEl: HTMLDivElement | null = $state(null);
-  let inputEl: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
+  let inputEl: HTMLInputElement | null = $state(null);
+  let nameEl: HTMLInputElement | null = $state(null);
   let hostMenuOpen = $state(false);
   let protocolMenuOpen = $state(false);
   let projectMenuOpen = $state(false);
@@ -49,14 +50,17 @@
   const machines = $derived(serversStore.executionServers);
   const canChangeHost = $derived(machines.length > 1 && store.canChangeHost);
   const selectedHost = $derived(machines.find((host) => host.id === store.serverId));
+  const newFolder = $derived(store.step === "new" && !store.newProject?.fromFolders);
   const tailLogLine = $derived(store.logLines.at(-1) ?? "");
 
   $effect(() => {
-    if (!isShown) return;
-    const step = store.step;
+    if (!isShown || store.newProject?.isCreating) return;
+    const target = store.step === "cloning" ? dialogEl : newFolder ? nameEl : inputEl;
+    if (!target) return;
     blurActiveTextInputOnMobile();
     if (runtime.shouldSuppressFocus) return;
-    requestAnimationFrame(() => (step === "cloning" ? dialogEl : (inputEl ?? dialogEl))?.focus());
+    const frame = requestAnimationFrame(() => target.focus());
+    return () => cancelAnimationFrame(frame);
   });
 
   function submit() {
@@ -69,7 +73,7 @@
 
   function selectHost(host: (typeof machines)[number]) {
     store.selectHost(host);
-    inputEl?.focus();
+    (newFolder ? nameEl : inputEl)?.focus();
   }
 
   function leave() {
@@ -104,16 +108,13 @@
     return true;
   }
 
-  function isNameField(element: Element | null): boolean {
-    return element instanceof HTMLInputElement && "newProjectName" in element.dataset;
-  }
-
   function runListKey(e: KeyboardEvent): boolean {
     if (store.step === "cloning") return false;
-    if (e.key === "Enter" && store.step === "new" && (e.metaKey || e.ctrlKey || isNameField(document.activeElement))) {
+    if (e.key === "Enter" && store.step === "new" && (e.metaKey || e.ctrlKey || document.activeElement === nameEl)) {
       create();
       return true;
     }
+    if (newFolder) return false;
     if (e.key === "Enter") {
       if (document.activeElement instanceof HTMLButtonElement && !e.metaKey && !e.ctrlKey) return false;
       submit();
@@ -125,7 +126,7 @@
   }
 
   function handleKeyDown(e: KeyboardEvent) {
-    if (hostMenuOpen || protocolMenuOpen || projectMenuOpen) return;
+    if (hostMenuOpen || protocolMenuOpen || projectMenuOpen || e.isComposing || store.newProject?.isCreating) return;
     if (e.key === "Tab") {
       trapFocus(e);
       return;
@@ -199,13 +200,14 @@
     use:portal={layer.el}
     class="fixed inset-0 z-[200] flex items-start justify-center overflow-hidden overscroll-contain modal-backdrop px-4 pt-[12vh] text-xs"
     role="presentation"
-    onmousedown={(e) => e.target === e.currentTarget && store.dismiss()}
+    onmousedown={(e) => e.target === e.currentTarget && !store.newProject?.isCreating && store.dismiss()}
     transition:fade={{ duration: 120 }}
   >
     <div
       bind:this={dialogEl}
       id="open-project"
-      class="flex {store.step === 'new' ? 'h-[min(80dvh,33rem)]' : 'max-h-[min(80dvh,44rem)]'} w-full max-w-[42rem] origin-top flex-col overflow-hidden overscroll-contain
+      inert={store.newProject?.isCreating}
+      class="flex {store.step === 'new' && store.newProject?.fromFolders ? 'h-[min(80dvh,33rem)]' : 'max-h-[min(80dvh,44rem)]'} w-full {newFolder ? 'max-w-[36rem]' : 'max-w-[42rem]'} origin-top flex-col overflow-hidden overscroll-contain
         rounded-2xl bg-popover text-foreground outline-none
         shadow-[0_1.5rem_4rem_-1rem_rgba(28,22,15,0.34),0_0.0625rem_0.1875rem_rgba(28,22,15,0.10)]
         dark:shadow-[0_1.5rem_4rem_-1rem_rgba(0,0,0,0.55),inset_0_0_0_0.0625rem_var(--border)]"
@@ -223,6 +225,7 @@
           browseKey={formatComboText(browseCombo)}
           {hostChip}
           bind:inputEl
+          bind:nameEl
           bind:menuOpen={projectMenuOpen}
           onChoose={submit}
           onCreate={create}

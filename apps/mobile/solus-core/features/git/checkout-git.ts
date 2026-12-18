@@ -58,8 +58,9 @@ export interface GitActionInput {
 }
 
 export interface CheckoutWork {
-  readonly kind: 'action' | 'sync' | 'branch'
+  readonly kind: 'action' | 'sync' | 'branch' | 'publish'
   readonly phase: string | null
+  readonly cancel?: 'available' | 'requested'
 }
 
 export interface CheckoutGitDeps {
@@ -96,6 +97,7 @@ export class CheckoutGit {
   readonly worktreeCandidates: HostQuery<{ sessionId: string }, ProjectMemberFolder[]>
   readonly workspaces: HostQuery<SessionWorkspaceInput, SessionWorkspaceState>
   private readonly work = new Map<string, CheckoutWork>()
+  private readonly cancellableActions = new Map<string, { actionId: string; api: HostApi }>()
   private readonly queues = new Map<string, Promise<void>>()
   private readonly loadingMore = new Set<string>()
 
@@ -196,8 +198,17 @@ export class CheckoutGit {
       }
       const actionId = this.deps.uuid()
       const key = checkoutKey(target.hostId, target.cwd)
+      const mayCancel = (input.action === 'push' || input.action === 'commit_push')
+        && connection.facts.value('capabilities')?.gitCancelAction === true
       const stop = connection.events.subscribe('git.actionProgressed', (event) => {
-        if (event.actionId === actionId && event.kind === 'phase_started') this.setWork(key, { kind: 'action', phase: event.label })
+        if (event.actionId !== actionId) return
+        const shown = this.work.get(key)
+        if (event.kind === 'started' && mayCancel) {
+          this.cancellableActions.set(key, { actionId, api })
+          this.setWork(key, { kind: 'action', phase: shown?.phase ?? null, cancel: 'available' })
+        } else if (event.kind === 'phase_started' && shown?.cancel !== 'requested') {
+          this.setWork(key, { kind: 'action', phase: event.label, cancel: shown?.cancel })
+        }
       })
       try {
         return await api.gitRunAction(target.context(), {
@@ -209,7 +220,33 @@ export class CheckoutGit {
         })
       } finally {
         stop()
+        this.cancellableActions.delete(key)
       }
+    })
+  }
+
+  async cancelAction(hostId: string, cwd: string): Promise<void> {
+    const key = checkoutKey(hostId, cwd)
+    const action = this.cancellableActions.get(key)
+    const shown = this.work.get(key)
+    if (!action || shown?.cancel !== 'available') return
+    this.setWork(key, { kind: 'action', phase: shown.phase, cancel: 'requested' })
+    try {
+      await action.api.gitCancelAction(action.actionId)
+    } catch (error) {
+      if (this.cancellableActions.get(key) === action) this.setWork(key, { ...shown, cancel: 'available' })
+      throw error
+    }
+  }
+
+  publish(target: CheckoutTarget, name: string): Promise<'published' | 'auth-required'> {
+    return this.write(target, 'publish', async ({ api }) => {
+      const result = await api.githubPublishRepository(target.context(), { name, private: true, protocol: 'https' })
+      if (result.repository.status === 'failed' && result.repository.reason === 'auth-required') return 'auth-required'
+      for (const step of [result.repository, result.remote, result.push]) {
+        if (step.status === 'failed') throw new Error(step.error)
+      }
+      return 'published'
     })
   }
 
@@ -337,7 +374,7 @@ export class CheckoutGit {
 
   private setWork(key: string, work: CheckoutWork | null): void {
     const shown = this.work.get(key) ?? null
-    if (shown?.kind === work?.kind && shown?.phase === work?.phase) return
+    if (shown?.kind === work?.kind && shown?.phase === work?.phase && shown?.cancel === work?.cancel) return
     if (work) this.work.set(key, work)
     else this.work.delete(key)
     this.changes.notify()

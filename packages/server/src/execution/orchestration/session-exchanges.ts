@@ -132,7 +132,7 @@ export class SessionExchanges implements SessionHost {
   async prompt(exchange: Exchange, message: SendOrder): Promise<Prompted> {
     const senderSessionId = senderSessionOf(exchange.senderSessionId)
     const rateLimitReleased = message.releaseRateLimit ? this.releaseRateLimit(exchange.targetSessionId, senderSessionId) : undefined
-    const order: PromptOrder = { exchangeIds: [exchange.exchangeId], senderSessionId }
+    const order: PromptOrder = { exchangeIds: [exchange.exchangeId], senderSessionId, forwarded: message.forwarded }
     if (message.permissionMode) order.permissionMode = message.permissionMode
     if (message.model) order.model = message.model
     let prompt = message.prompt

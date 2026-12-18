@@ -30,6 +30,11 @@ export class AvccDemuxer {
   private length = 0
 
   push(bytes: Uint8Array): AvccChunk[] {
+    if (this.length === 0 && bytes.length >= 5 && bytes.length <= MAX_AVCC_ENVELOPE_BYTES + 4
+      && new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0) === bytes.length - 4) {
+      const type = avccType(bytes[4])
+      return type ? [{ type, payload: bytes.subarray(5) }] : []
+    }
     if (this.length + bytes.length > this.buffer.length) {
       let capacity = this.buffer.length
       while (capacity < this.length + bytes.length) capacity *= 2

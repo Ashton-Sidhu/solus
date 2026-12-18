@@ -1,3 +1,6 @@
+import { settingsDefinitions } from "@solus/client-core/settings-definitions";
+import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
+import { rawAudioPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { useHostDisplay } from "../../lib/use-host-display";
 import {
   useCallback,
@@ -16,17 +19,12 @@ import { AGENT_AUTO_UPDATES_LABEL } from "@solus/client-core/provider-update-tex
 import { organizationInsightsPagePath } from "@solus/contracts/organization-insights";
 import { organizationServicesPagePath } from "@solus/contracts/services";
 import { parseVoiceDictionary } from "@solus/contracts/voice-dictionary";
-import {
-  PROVIDERS,
-  modelChoices,
-} from "@solus-mobile/features/conversation/lib/run-settings";
 import { hostLockMessage, updatesLockMessage } from "@solus-mobile/features/policy/lib/policy-view";
 import { useListened } from "@solus-mobile/app/app-context";
 import { AppText, AppTextInput } from "../../components/ui/AppText";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import * as Dialog from "../../components/ui/Dialog";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
-import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -146,6 +144,7 @@ export function InstructionSettings() {
 }
 
 export function SolusVoice() {
+  const rawAudio = useDevicePreference(solus.devicePreferences, rawAudioPreference) ?? false;
   const rows = useListened(hostRows.changes, hostRows.rows);
   const navigation=useNavigation();
   const { voiceDictionary } = useListened(
@@ -154,6 +153,14 @@ export function SolusVoice() {
   );
   return (
     <SettingsPage title="Voice">
+      <SettingsSection title={settingsDefinitions["voice.section-microphone"].label}>
+        <SettingsSwitchRow
+          label={settingsDefinitions["voice.raw-audio"].label}
+          subtitle={settingsDefinitions["voice.raw-audio"].description}
+          value={rawAudio}
+          onValueChange={(value) => solus.devicePreferences.set(rawAudioPreference, value)}
+        />
+      </SettingsSection>
       <TextSetting
         label="Dictation dictionary"
         hint="Enter one term per line. For alternate spellings, use Term = phrase | another phrase. Desktop and web dictation use this dictionary."
@@ -168,43 +175,6 @@ export function SolusVoice() {
         }
       />
     <SettingsSection title="Transcription models">{rows.filter((row) => row.readiness === "ready").map((row) => <SettingsRow key={row.hostId} label={row.label} icon="mic" onPress={() => navigation.navigate("SettingsVoiceModels", { environmentId: row.hostId })} />)}</SettingsSection>
-    </SettingsPage>
-  );
-}
-
-export function SolusProviders() {
-  const settings = useListened(solus.personal.changes, solus.personal.current);
-  return (
-    <SettingsPage title="Providers">
-      {PROVIDERS.map((provider) => {
-        const current = settings.defaultModels[provider.id] ?? "";
-        const choices = [
-          { id: "", label: "Provider default" },
-          ...modelChoices(provider.id, current),
-        ];
-        if (current && !choices.some((c) => c.id === current))
-          choices.push({ id: current, label: current });
-        return (
-          <SettingsSection key={provider.id} title={provider.label}>
-            {choices.map((choice, index) => (
-              <ListChoiceRow
-                key={choice.id}
-                label={choice.label}
-                separated={index > 0}
-                selected={current === choice.id}
-                onPress={() =>
-                  solus.personal.set({
-                    defaultModels: {
-                      ...solus.personal.current().defaultModels,
-                      [provider.id]: choice.id,
-                    },
-                  })
-                }
-              />
-            ))}
-          </SettingsSection>
-        );
-      })}
     </SettingsPage>
   );
 }

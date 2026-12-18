@@ -874,7 +874,7 @@ export class Apps {
   private async run(app: AppRecord, version: AppVersionRecord, loadedBuild?: LoadedBuild): Promise<AppRun> {
     const build = loadedBuild ?? await this.build(app, version)
     if (build.backend === null) throw new Error('This app has no backend.')
-    // A bound item is read now: a changed item changes the signature, so the app reloads (docs/plans/password-vault.md §7.1).
+    // A bound item is read now: a changed item changes the signature, so the app reloads.
     const declared = await resolveAppSecrets(app.id, version.descriptor.secrets.map((secret) => secret.name))
     const config = await this.configOf(app.id, version.descriptor)
     return {

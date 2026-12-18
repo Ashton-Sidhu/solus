@@ -127,16 +127,16 @@ async function move(row: SessionRow, destination: SessionMoveDestination): Promi
           if (!(await pin(current, lifecycle.pin))) throw new Error("Could not move the session.");
         }
       }
-      for (const assignment of assignments) {
+      await Promise.all(assignments.map(async (assignment) => {
         const target = byKey.get(assignment.id);
-        if (!target) continue;
+        if (!target) return;
         check(target.hostId);
         await solus.threadList.setListControls(
           target.hostId,
           target.sessionId,
           section === "active" ? { activeOrderKey: assignment.orderKey } : { pinOrderKey: assignment.orderKey },
         );
-      }
+      }));
     });
   } finally {
     sessionOrder.setDropBusy(false);
@@ -144,9 +144,15 @@ async function move(row: SessionRow, destination: SessionMoveDestination): Promi
 }
 
 export const listActions = {
-  async setRead(row: RowRef, read: boolean) {
+  acknowledgeSelection(row: RowRef, kind: "select" | "expand" = "select") {
+    void solus.threadList.reportReadAction(row.hostId, row.sessionId, { kind }).catch(() =>
+      Alert.alert("Could not update read status"));
+  },
+  async toggleRead(row: SessionRow) {
+    const turnId = row.view?.readState?.turnId;
+    if (!turnId || solus.sessionList.row(row.key)?.view?.readState?.turnId !== turnId) return;
     try {
-      await solus.threadList.markRead(row.hostId, row.sessionId, read);
+      await solus.threadList.reportReadAction(row.hostId, row.sessionId, { kind: "toggle", turnId });
     } catch (error) {
       Alert.alert(
         "Could not update read status",

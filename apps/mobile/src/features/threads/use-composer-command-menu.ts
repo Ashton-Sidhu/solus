@@ -1,3 +1,6 @@
+import type { AgentId } from "@solus/contracts/types";
+import { mcpListPlace } from "@solus/client-core/mcp-scope";
+import { skillCommandLine, type IntegrationSkill } from "@solus/contracts/integrations/skills";
 import { projectFolderMarkdown } from "@solus/contracts/project-folder-reference";
 import { useListened } from "@solus-mobile/app/app-context";
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
@@ -5,6 +8,9 @@ import {
   formatComposerContextReference,
   threadContextRecord,
 } from "@solus-mobile/features/composer/context-references";
+import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
+import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
+import { selectProjectId, selectProjectRoot, selectWorkingDirectory } from "@solus-mobile/features/conversation/meta-answers";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@solus-mobile/lib/client/contracts/composerContext";
@@ -16,10 +22,10 @@ import {
   type ComposerTrigger,
 } from "@solus-mobile/lib/shared/composerTrigger";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
-import type { ComposerEditorSelection } from "../../components/ComposerEditor";
+import type { ComposerEditorHandle, ComposerEditorSelection } from "../../components/ComposerEditor";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { pullRequestComposerContext } from "../../lib/composerContext";
 import {
@@ -30,7 +36,8 @@ import {
 import { uuidv4 } from "../../lib/uuid";
 import { solus } from "../../runtime";
 import { useDebouncedValue } from "../files/useDebouncedValue";
-import { folderChoices } from "../layout/workspace/host-stores";
+import { useComposerSkillText } from "./use-composer-skill-text";
+import { useComposerRepositories } from "./use-composer-repositories";
 import type { ComposerCommandItem } from "./ComposerCommandPopover";
 import {
   getComposerDraftSnapshot,
@@ -38,7 +45,7 @@ import {
   setComposerDraftContext,
   useComposerDraftCaret,
 } from "./composer-drafts";
-import { matchFolderItems, matchSessionItems } from "./composer-mention-items";
+import { matchRepositoryItems, matchSessionItems } from "./composer-mention-items";
 import { useComposerPathSearch } from "./composer-path-search";
 
 const NO_ROWS: readonly SessionRow[] = [];
@@ -59,6 +66,7 @@ export function buildComposerSlashCommandItems(
   input: {
     readonly query: string;
     readonly atMessageStart: boolean;
+    readonly skills?: readonly IntegrationSkill[];
     readonly offersUsageLimits: boolean;
     readonly offersSideChat: boolean;
   },
@@ -75,7 +83,7 @@ export function buildComposerSlashCommandItems(
   if (input.atMessageStart && input.offersUsageLimits) {
     commands.push([USAGE_LIMITS_COMMAND, resolve(msg("Show this provider's usage limits"))]);
   }
-  return commands
+  const items: ComposerCommandItem[] = commands
     .filter(([command]) => command.includes(query))
     .map(([command, description]) => ({
       id: `cmd:${command}`,
@@ -84,6 +92,19 @@ export function buildComposerSlashCommandItems(
       label: `/${command}`,
       description,
     }));
+  if (input.atMessageStart) {
+    for (const skill of input.skills ?? []) {
+      if (!skill.command.includes(query)) continue;
+      items.push({
+        id: `skill:${skill.integrationId}:${skill.uri}`,
+        type: "slash-command",
+        command: skillCommandLine(skill).slice(1),
+        label: skill.command,
+        description: skill.description,
+      });
+    }
+  }
+  return items;
 }
 
 export function resolveComposerCommandSelection(input: {
@@ -151,13 +172,24 @@ function useComposerPullRequestList(
   };
 }
 
+function useComposerSkills(hostId: string, store: ConversationStore, cwd: string, trigger: ComposerTrigger | null) {
+  const projectId = useConversationMeta(store, selectProjectId);
+  const skills = solus.conversationResources.skills;
+  return useHostQuery(
+    skills,
+    trigger?.kind === "slash-command" && trigger.rangeStart === 0
+      ? skills.key(hostId, mcpListPlace(projectId, cwd) ?? null)
+      : null,
+  );
+}
+
 export function useComposerCommandMenu({
   ownerKey,
   hostId,
   sessionId,
-  projectCwd,
-  projectRoot,
-  hasSession,
+  store,
+  provider,
+  editor,
   offersUsageLimits,
   offersSideChat,
   enabled = true,
@@ -168,9 +200,9 @@ export function useComposerCommandMenu({
   readonly ownerKey: string | null;
   readonly hostId: string;
   readonly sessionId: string | null;
-  readonly projectCwd: string | null;
-  readonly projectRoot: string | null;
-  readonly hasSession: boolean;
+  readonly store: ConversationStore;
+  readonly provider: AgentId;
+  readonly editor: RefObject<ComposerEditorHandle | null>;
   readonly offersUsageLimits: boolean;
   readonly offersSideChat: boolean;
   readonly enabled?: boolean;
@@ -190,9 +222,17 @@ export function useComposerCommandMenu({
   const sessionRows = useListened(solus.sessionList.changes, () =>
     mentions ? solus.sessionList.rows() : NO_ROWS,
   );
-  const folders = useListened(folderChoices.changes, () =>
-    mentions ? folderChoices.choicesOf(hostId) : undefined,
-  );
+  const projectCwd = useConversationMeta(store, selectWorkingDirectory);
+  const projectRoot = useConversationMeta(store, selectProjectRoot);
+  const local = useComposerSkillText(hostId, store, provider, ownerKey, trigger, editor, onChangeDraftMessage);
+  const skillList = useComposerSkills(hostId, store, projectCwd, trigger);
+  const repositories = useComposerRepositories({
+    store,
+    hostId,
+    sessionId,
+    cwd: mentions && trigger.query.trim() ? projectCwd : null,
+    projectRoot,
+  });
   const setSelection = (next: ComposerEditorSelection, text: string) => {
     if (ownerKey !== null) rememberComposerDraftSelection(ownerKey, text, next);
   };
@@ -200,7 +240,7 @@ export function useComposerCommandMenu({
     environmentId: hostId,
     cwd: mentions ? projectCwd : null,
     threadId: sessionId,
-    isDraft: !hasSession,
+    isDraft: sessionId === null,
     query: mentions ? trigger.query : null,
   });
   const pullRequestList = useComposerPullRequestList(
@@ -231,11 +271,25 @@ export function useComposerCommandMenu({
       }));
     }
 
+    if (trigger.kind === "skill-text") {
+      const query = trigger.query.toLowerCase();
+      return local.skills
+        .filter(skill => skill.name.toLowerCase().includes(query))
+        .map(skill => ({
+          id: `local:${skill.name}`,
+          type: "skill-text",
+          skill,
+          label: `:${skill.name}`,
+          description: skill.description,
+        }));
+    }
+
     if (trigger.kind === "slash-command") {
       return buildComposerSlashCommandItems(
         {
           query: trigger.query,
           atMessageStart: trigger.rangeStart === 0,
+          skills: skillList.data ?? [],
           offersUsageLimits,
           offersSideChat,
         },
@@ -253,9 +307,8 @@ export function useComposerCommandMenu({
           now,
           description: gt("Session", { $context: "noun, search result type" }),
         }),
-        ...matchFolderItems({
-          folders: folders ?? [],
-          currentPath: projectRoot,
+        ...matchRepositoryItems({
+          repositories,
           query: trigger.query,
         }),
         ...pathSearch.entries.map((entry) => {
@@ -274,6 +327,15 @@ export function useComposerCommandMenu({
 
     return [];
   })();
+
+  if (trigger?.kind === "skill-text") {
+    return {
+      trigger, items, isLoading: local.isLoading, error: local.error,
+      onSelect(item: ComposerCommandItem) {
+        if (item.type === "skill-text") void local.insert(item.skill);
+      },
+    };
+  }
 
   const tooManyContextItems = () =>
     Dialog.alert(
@@ -368,7 +430,7 @@ export function useComposerCommandMenu({
     trigger,
     items,
     isLoading:
-      trigger?.kind === "pull-request" ? pullRequestList.isPending : pathSearch.isPending,
+      trigger?.kind === "pull-request" ? pullRequestList.isPending : skillList.isPending || pathSearch.isPending,
     error:
       trigger?.kind === "pull-request"
         ? projectRoot === null || pullRequestList.isUnavailable

@@ -1,6 +1,6 @@
 import { createAppContext } from './create-app-context'
 import { agentForProject } from '@solus/contracts/provider-instance-models'
-import { MODEL_PROFILES, providerModelsFor, type AgentMetadata, type ModelProfile } from '@solus/contracts/types'
+import { MODEL_PROFILES, builtInModelFor, providerModelsFor, type AgentMetadata, type ModelProfile } from '@solus/contracts/types'
 import { modelProfilesStore } from '../updates/model-profiles.store.svelte'
 import type { SettingsContext } from './settings.context.svelte'
 
@@ -29,7 +29,7 @@ export function applyLiveModelProfiles(meta: AgentMetadata): AgentMetadata {
       ...meta,
       models: meta.models.map((model) => ({ id: model.id, label: refreshed[model.id]?.label ?? model.label })),
       modelProfiles: refreshed,
-      defaultModel: meta.models.find((model) => refreshed[model.id]?.isDefault)?.id ?? meta.models[0]?.id ?? meta.defaultModel,
+      defaultModel: builtInModelFor(meta.id, refreshed, meta.models.map((model) => model.id)),
     }
     return meta.instancePreferences ? agentForProject(updated) : updated
   }

@@ -2,6 +2,7 @@
   import { fade } from "svelte/transition";
   import {
     MessageCircleQuestionMark as InputIcon,
+    CircleUserRound as ActionIcon,
     ShieldAlert as ApprovalIcon,
     Clock as ClockIcon,
     FileText as FileTextIcon,
@@ -31,21 +32,25 @@
         ? "var(--warning)"
         : status === "finished"
           ? "var(--solus-status-complete)"
-          : "var(--primary)",
+          : status === "question"
+            ? "var(--solus-accent)"
+            : "var(--primary)",
   );
 
   const Glyph = $derived(
-    status === "question"
-      ? InputIcon
-      : status === "approval"
-        ? ApprovalIcon
-        : status === "plan"
-          ? FileTextIcon
-          : status === "error"
-            ? XCircleIcon
-            : status === "finished"
-              ? CheckCircleIcon
-              : ClockIcon,
+    status === "action"
+      ? ActionIcon
+      : status === "question"
+        ? InputIcon
+        : status === "approval"
+          ? ApprovalIcon
+          : status === "plan"
+            ? FileTextIcon
+            : status === "error"
+              ? XCircleIcon
+              : status === "finished"
+                ? CheckCircleIcon
+                : ClockIcon,
   );
   const word = $derived(showsWord && isGlyphStatus(status) ? glyphWord(status) : null);
   const resetClock = $derived(

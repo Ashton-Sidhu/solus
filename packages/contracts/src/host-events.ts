@@ -65,7 +65,7 @@ export interface HostEventMap {
   'session.forkCreated': { sessionId: string }
   'session.titleChanged': SessionTitleChangedEvent
   'session.headChanged': SessionHeadChanged
-  'session.readStateChanged': { sessionId: string; viewedAt: number | null }
+  'session.readStateChanged': { sessionId: string; view: SessionView }
   'session.suggestionsChanged': { sessionId: string }
   'session.pullRequestsChanged': { sessionId: string }
   'session.issuesChanged': { sessionId: string }
@@ -74,7 +74,7 @@ export interface HostEventMap {
   'session.turnSnapshotsChanged': { sessionId: string }
   'session.providerChanged': { sessionId: string }
   'session.stateChanged': { sessionId: string; state: SessionState }
-  'session.viewChanged': { sessionId: string; view: SessionView }
+  'session.viewChanged': { sessionId: string; view: SessionView; isChild?: boolean }
   'sessionShell.changed': import('./session-shell').SessionShellChanges
   'session.transcriptChanged': { sessionId: string }
   'session.cloudCopyChanged': { sessionId: string }
@@ -126,6 +126,7 @@ export interface HostEventMap {
   'connection.connectNeeded': ConnectionConnectNeeded
   'connection.memberWorkspaceReady': { userId: string }
   'browser.pageChanged': { page: BrowserPage }
+  'browser.libraryChanged': { ownerKey: string; historyOnly?: boolean }
   'browser.pageClosed': { browserPageId: string }
   'browser.surfaceRequested': { browserPageId: string; ownerKey: string | null; sessionId?: string }
   'browser.profilesChanged': { ownerKey: string; profiles: BrowserProfileSet }
@@ -203,7 +204,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'exchange.updated': { owner: 'sessions', category: 'targeted', recovery: 'reload', description: 'Where an exchange to a session of this host stands, for the host of its sender; `readSessionExchanges` reads it again.' },
   'session.statusChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A provider session changed live status.' },
   'session.activityChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'What the agent does now inside a running turn changed.' },
-  'session.readStateChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A session was read or returned to unread on some client.' },
+  'session.readStateChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'The host updated the reader’s view of a session result.' },
   'session.suggestionsChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A suggestion on a session was made, sent, dismissed, or withdrawn.' },
   'setup.statusChanged': { owner: 'setup', category: 'targeted', recovery: 'reset', description: 'A host setup step changed status.' },
   'setup.logAppended': { owner: 'setup', category: 'stream', recovery: 'reset', description: 'A host setup step appended output.' },
@@ -249,6 +250,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'connection.connectNeeded': { owner: 'connections', category: 'delta', recovery: 'reset', description: 'An agent tool needs the user to connect an external account.' },
   'connection.memberWorkspaceReady': { owner: 'connections', category: 'delta', recovery: 'reload', description: "A member's workspace on this host is ready: their Linux user and folders exist." },
   'browser.pageChanged': { owner: 'browser', category: 'delta', recovery: 'reload', description: 'A browser page changed target, viewport, host, or load state.' },
+  'browser.libraryChanged': { owner: 'browser', category: 'delta', recovery: 'reload', description: 'Refresh the open browser library.' },
   'browser.pageClosed': { owner: 'browser', category: 'delta', recovery: 'reload', description: 'A browser page was closed.' },
   'browser.surfaceRequested': { owner: 'browser', category: 'targeted', recovery: 'reset', description: 'A browser page was explicitly asked to be given a client surface.' },
   'browser.profilesChanged': { owner: 'browser', category: 'snapshot', recovery: 'reload', description: "One person's named browser profiles in a project changed." },

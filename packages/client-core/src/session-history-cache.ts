@@ -9,7 +9,7 @@ export const SESSION_HISTORY_CACHE_WAIT_MS = 12
 
 export type HistoryCacheKeyRequest = Pick<
   SessionHistoryPageRequest,
-  'sessionId' | 'provider' | 'turnLimit' | 'before' | 'throughEntryId' | 'find' | 'deferArtifactHtml' | 'replyLayout' | 'promptFiles' | 'turnItems'
+  'sessionId' | 'provider' | 'turnLimit' | 'before' | 'throughEntryId' | 'find' | 'deferArtifactHtml' | 'deferArtifactUpdates' | 'replyLayout' | 'promptFiles' | 'turnItems'
 >
 
 export type CachedHistorySource = SessionHistoryPage | (() => Promise<SessionHistoryPage | null>)
@@ -36,7 +36,7 @@ function isCacheableRequest(request: HistoryCacheKeyRequest): boolean {
 
 function storageKey(scope: string, request: HistoryCacheKeyRequest): string {
   return JSON.stringify([
-    'history-page-v1',
+    request.deferArtifactUpdates ? 'history-page-v2' : 'history-page-v1',
     scope,
     request.sessionId,
     request.provider,
@@ -82,6 +82,15 @@ export class SessionHistoryCache implements HostHistoryCache {
     return this.memory.get(memoryKey(this.scope, serverId, request))?.page ?? null
   }
 
+  private savedKey(serverId: string, request: HistoryCacheKeyRequest): string {
+    const key = storageKey(this.scope, request)
+    if (request.deferArtifactUpdates && this.storage?.hasResponseKey(serverId, key) === false) {
+      const legacy = storageKey(this.scope, { ...request, deferArtifactUpdates: false })
+      if (this.storage.hasResponseKey(serverId, legacy)) return legacy
+    }
+    return key
+  }
+
   async read(serverId: string, request: HistoryCacheKeyRequest): Promise<SessionHistoryPage | null> {
     if (!serverId || !isCacheableRequest(request)) return null
     const mem = this.getSync(serverId, request)
@@ -91,10 +100,11 @@ export class SessionHistoryCache implements HostHistoryCache {
     const key = memoryKey(activeScope, serverId, request)
     const inflight = this.diskReads.get(key)
     if (inflight) return inflight
-    const diskKey = storageKey(activeScope, request)
-    const read = this.storage.read<SessionHistoryPage>(serverId, diskKey).then((page) => {
-      if (!page || this.scope !== activeScope) return null
-      this.writeMemory(activeScope, serverId, request, page, this.storage?.responseWrittenAt(serverId, diskKey) ?? this.now())
+    const diskKey = this.savedKey(serverId, request)
+    const read = this.storage.readWithSize<SessionHistoryPage>(serverId, diskKey).then((stored) => {
+      if (!stored || this.scope !== activeScope) return null
+      const { value: page, bytes } = stored
+      this.writeMemory(activeScope, serverId, request, page, bytes, this.storage?.responseWrittenAt(serverId, diskKey) ?? this.now())
       return page
     }, () => null).finally(() => {
       if (this.diskReads.get(key) === read) this.diskReads.delete(key)
@@ -107,9 +117,16 @@ export class SessionHistoryCache implements HostHistoryCache {
     if (!serverId || !isCacheableRequest(request) || page.messages.length === 0) return
     const savedAt = this.now()
     const activeScope = this.scope
-    if (!this.writeMemory(activeScope, serverId, request, page, savedAt)) return
+    const saved = this.memory.peek(memoryKey(activeScope, serverId, request))
+    if (saved?.page === page) {
+      saved.savedAt = savedAt
+      return
+    }
+    const payload = JSON.stringify(page)
+    const bytes = utf8Length(payload)
+    if (!this.writeMemory(activeScope, serverId, request, page, bytes, savedAt)) return
     if (this.storage) {
-      void this.storage.write(serverId, storageKey(activeScope, request), page)
+      void this.storage.writePayload(serverId, storageKey(activeScope, request), payload, bytes)
     }
   }
 
@@ -117,7 +134,7 @@ export class SessionHistoryCache implements HostHistoryCache {
     if (!serverId || !isCacheableRequest(request)) return undefined
     const mem = this.memory.peek(memoryKey(this.scope, serverId, request))
     if (mem) return mem.savedAt
-    return this.storage?.responseWrittenAt(serverId, storageKey(this.scope, request))
+    return this.storage?.responseWrittenAt(serverId, this.savedKey(serverId, request))
   }
 
   async readKeys(serverId: string): Promise<void> {
@@ -142,7 +159,7 @@ export class SessionHistoryCache implements HostHistoryCache {
         loaded++
         continue
       }
-      if (this.storage.hasResponseKey(serverId, storageKey(activeScope, request)) !== true) continue
+      if (this.storage.hasResponseKey(serverId, this.savedKey(serverId, request)) !== true) continue
       await this.read(serverId, request).catch(() => null)
       loaded++
       if (loaded % 2 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -154,7 +171,7 @@ export class SessionHistoryCache implements HostHistoryCache {
     const mem = this.getSync(serverId, request)
     if (mem) return mem
     if (!this.storage) return undefined
-    if (this.storage.hasResponseKey(serverId, storageKey(this.scope, request)) === false) return undefined
+    if (this.storage.hasResponseKey(serverId, this.savedKey(serverId, request)) === false) return undefined
     return () => this.read(serverId, request)
   }
 
@@ -174,9 +191,9 @@ export class SessionHistoryCache implements HostHistoryCache {
     serverId: string,
     request: HistoryCacheKeyRequest,
     page: SessionHistoryPage,
+    bytes: number,
     savedAt: number,
   ): boolean {
-    const bytes = utf8Length(JSON.stringify(page))
     return this.memory.set(
       memoryKey(scope, serverId, request),
       { serverId, sessionId: request.sessionId, page, savedAt },

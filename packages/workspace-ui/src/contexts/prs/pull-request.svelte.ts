@@ -11,6 +11,7 @@ import { changeBreakdown, type ChangeBreakdownPart } from '@solus/client-core/ch
 import type { HostApi } from '@solus/client-core/host-api'
 import { combinedChecksState, type PrChecksState, type PrChecksSummary } from '@solus/contracts/checks-types'
 import type * as Contracts from '@solus/contracts/providers'
+import type { PrArtifact, PrArtifactContent } from '@solus/contracts/pr-artifacts'
 import type {
   DraftReview,
   PrCommit,
@@ -36,6 +37,7 @@ import type {
   PrInterdiffResult,
   PrReviewContext,
 } from '@solus/contracts/types'
+import { hosts } from '../hosts/hosts.svelte'
 import { detached, type ProjectPrs } from './project-prs.svelte'
 import { PrViewedFiles } from './pr-viewed-files.svelte'
 import { prDeviceCache } from './pr-device-cache'
@@ -111,6 +113,10 @@ export class PullRequest implements Contracts.PullRequest {
   assignees = $state<string[]>()
   reviewAttention = $state<Contracts.PullRequest['reviewAttention']>()
   needsMyReview = $state<boolean>()
+  reviewStatus = $state<Contracts.PullRequest['reviewStatus']>()
+  viewer = $state<string>()
+  viewerApproval = $state<Contracts.PullRequest['viewerApproval']>()
+  mergeQueue = $state<Contracts.PullRequest['mergeQueue']>()
   autoMergeEnabled = $state<boolean>()
   autoMergeMethod = $state<Contracts.PrMergeMethod>()
   reactions = $state<Contracts.PullRequest['reactions']>()
@@ -126,6 +132,7 @@ export class PullRequest implements Contracts.PullRequest {
   threads = $state<ReviewThread[]>()
   changedFileStats = $state<ChangedFileStat[]>()
   pendingWorkflowRuns = $state<PrPendingWorkflowRuns>()
+  artifacts = $state<PrArtifact[]>()
 
   #described = $state(false)
 
@@ -150,8 +157,19 @@ export class PullRequest implements Contracts.PullRequest {
     return this.#viewedFiles
   }
 
+  get canWriteGit(): boolean {
+    return hosts.get(this.store.serverId)?.me.may('host.git.write') ?? false
+  }
+
   get isDescribed(): boolean {
     return this.#described
+  }
+
+  private applyReviewActions(source: Contracts.PullRequest, sameHead: boolean): void {
+    if (source.viewerApproval !== undefined || !sameHead || source.viewer !== this.viewer) this.viewerApproval = source.viewerApproval
+    if (source.reviewStatus !== undefined || !sameHead || this.baseRef !== source.baseRef) this.reviewStatus = source.reviewStatus
+    this.viewer = source.viewer
+    if (source.mergeQueue !== undefined || !sameHead || this.baseRef !== source.baseRef) this.mergeQueue = source.mergeQueue
   }
 
   apply(source: Contracts.PullRequest): void {
@@ -165,6 +183,7 @@ export class PullRequest implements Contracts.PullRequest {
       source.requiredApprovingReviewCount === undefined
         ? sameHead ? this.requiredApprovingReviewCount : null
         : source.requiredApprovingReviewCount
+    this.applyReviewActions(source, sameHead)
     this.url = source.url
     this.title = source.title
     this.body = source.body
@@ -503,6 +522,12 @@ export class PullRequest implements Contracts.PullRequest {
     )
   }
 
+  async setMergeQueue(action: 'enqueue' | 'dequeue'): Promise<PullRequest> {
+    const headSha = this.headSha
+    const updated = await this.api.prSetMergeQueue(await this.ref(), action, headSha)
+    return this.store.applyPullRequest(updated)
+  }
+
   async enableAutoMerge(method: MergeMethod): Promise<PullRequest> {
     const expectedHeadSha = this.headSha
     if (!expectedHeadSha) throw new Error('The pull request is not loaded.')
@@ -592,8 +617,30 @@ export class PullRequest implements Contracts.PullRequest {
     this.store.mirrors.comments.delete(this.key)
   }
 
+  async loadArtifacts(opts: ReadOptions = {}): Promise<PrArtifact[]> {
+    const artifacts = await this.store.mirrors.artifacts.read(this.key, !!opts.force, () => this.ref().then((ref) => this.api.prListArtifacts(ref)))
+    if (this.store.mirrors.artifacts.holds(this.key, artifacts)) this.artifacts = artifacts
+    return artifacts
+  }
+
+  readArtifact(artifact: PrArtifact): Promise<PrArtifactContent> {
+    return this.store.mirrors.artifactContents.read(
+      `${this.key}:${artifact.number}:${artifact.updatedAt}`, false,
+      () => this.ref().then((ref) => this.api.prReadArtifact(ref, artifact.number)),
+    )
+  }
+
+  async deleteArtifact(name: string): Promise<void> {
+    await this.api.prDeleteArtifact(await this.ref(), name)
+    this.store.mirrors.artifacts.delete(this.key)
+  }
+
   async submitReview(review: DraftReview): Promise<void> {
     await this.api.prSubmitReview(await this.ref(), review, detached(this.ctx))
+    if (this.headSha === review.commitId && this.viewerApproval && review.event !== 'COMMENT') {
+      this.viewerApproval = review.event === 'APPROVE' ? 'approved' : 'available'
+    }
+    void this.loadDetail({ force: true }).catch(() => {})
     this.store.mirrors.threads.delete(this.key)
     this.store.mirrors.comments.delete(this.key)
   }

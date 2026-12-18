@@ -34,7 +34,7 @@ function emit(input: {
   status: SpanStatus
   attrs: SpanAttributes
 }): void {
-  if (!recorder) return
+  if (!recorder || input.page.temporaryId) return
   recorder({
     kind: input.kind,
     name: input.page.label,

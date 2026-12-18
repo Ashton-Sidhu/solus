@@ -39,6 +39,7 @@ function trackedTask(event: BackgroundTaskStarted, threadId: string, backend: Ag
   return {
     taskId: event.taskId, threadId, backendId: backend.id, awaitable: !!event.awaitable,
     ...(isServiceTurnNow(sessionId) && { byService: true }),
+    personKey: backend.getSessionHandle(threadId)?.personKey,
     ...(event.kind && { kind: event.kind }),
     ...(event.description && { description: event.description }),
     ...(event.lineageTask && { lineageToolUseId: event.toolUseId ?? event.taskId }),

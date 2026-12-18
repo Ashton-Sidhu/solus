@@ -18,18 +18,18 @@ export type GitActionIconName = "commit" | "push" | "pr";
 export type GitDialogAction = Extract<GitAction, "commit" | "push" | "create_pull_request">;
 
 export interface GitActionMenuItem {
-  id: "commit" | "push" | "pr";
+  id: "commit" | "push" | "pr" | "publish";
   label: string;
   disabled: boolean;
   icon: GitActionIconName;
-  kind: "open_dialog" | "open_pr";
+  kind: "open_dialog" | "open_pr" | "publish";
   dialogAction?: GitDialogAction;
 }
 
 export interface GitQuickAction {
   label: string;
   disabled: boolean;
-  kind: "run_action" | "run_pull" | "open_pr" | "show_hint";
+  kind: "run_action" | "run_pull" | "open_pr" | "show_hint" | "publish";
   action?: GitAction;
   hint?: string;
 }
@@ -54,33 +54,32 @@ export function buildMenuItems(
   const hasChanges = gitStatus.hasWorkingTreeChanges;
   const hasOpenPr = gitStatus.pr?.state === "open";
   const isBehind = gitStatus.behindCount > 0;
-  const canPushWithoutUpstream = hasOriginRemote && !gitStatus.hasUpstream;
-  const canCommit = !isBusy && hasChanges;
-  const canPush =
-    !isBusy &&
-    hasBranch &&
-    !hasChanges &&
-    !isBehind &&
-    gitStatus.aheadCount > 0 &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
-  const canCreatePr =
-    !isBusy &&
-    hasBranch &&
-    !hasOpenPr &&
-    (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0 &&
-    !isBehind &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
-  const canOpenPr = !isBusy && hasOpenPr;
+  const canUpdateRemote = !isBusy && hasBranch && !isBehind && (hasOriginRemote || gitStatus.hasUpstream);
+  const canPush = canUpdateRemote && !hasChanges && gitStatus.aheadCount > 0;
+  const canCreatePr = canUpdateRemote && (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0;
 
+  const commit: GitActionMenuItem = {
+    id: "commit",
+    label: resolve(msg("Commit", { $context: "verb, git action" })),
+    disabled: isBusy || !hasChanges,
+    icon: "commit",
+    kind: "open_dialog",
+    dialogAction: "commit",
+  };
+  if (!hasOriginRemote && !hasOpenPr) {
+    return [
+      commit,
+      {
+        id: "publish",
+        label: resolve(msg("Publish to GitHub…")),
+        disabled: isBusy || !hasBranch,
+        icon: "push",
+        kind: "publish",
+      },
+    ];
+  }
   return [
-    {
-      id: "commit",
-      label: resolve(msg("Commit", { $context: "verb, git action" })),
-      disabled: !canCommit,
-      icon: "commit",
-      kind: "open_dialog",
-      dialogAction: "commit",
-    },
+    commit,
     {
       id: "push",
       label: resolve(msg("Push", { $context: "verb, git action" })),
@@ -93,7 +92,7 @@ export function buildMenuItems(
       ? {
           id: "pr",
           label: resolve(msg("View {shortLabel}", { shortLabel: PULL_REQUEST_TERMS.shortLabel })),
-          disabled: !canOpenPr,
+          disabled: isBusy,
           icon: "pr",
           kind: "open_pr",
         }
@@ -193,18 +192,9 @@ export function resolveQuickAction(
         };
       }
       return {
-        label: resolve(msg("Push", { $context: "verb, git action" })),
-        disabled: true,
-        kind: "show_hint",
-        hint: resolve(
-          msg(
-            '{kind, select, pr {Add an "origin" remote before pushing or creating a PR.} mr {Add an "origin" remote before pushing or creating an MR.} generic {Add an "origin" remote before pushing or creating a change request.} other {Add an "origin" remote before pushing or creating {changeRequest}.}}',
-            {
-              kind: PULL_REQUEST_KIND,
-              changeRequest: PULL_REQUEST_TERMS.shortLabelWithArticle,
-            },
-          ),
-        ),
+        label: resolve(msg("Publish to GitHub…")),
+        disabled: false,
+        kind: "publish",
       };
     }
     if (!isAhead) {
@@ -324,6 +314,8 @@ export function getGitActionDisabledReason(
     return resolve(msg("Commit is currently unavailable."));
   }
 
+  if (item.id === "publish") return resolve(msg("Check out a branch before publishing."));
+
   if (item.id === "push") {
     if (!hasBranch) {
       return resolve(msg("Detached HEAD: checkout a branch before pushing."));
@@ -352,14 +344,6 @@ export function getGitActionDisabledReason(
     return resolve(
       msg(
         "{kind, select, pr {Detached HEAD: checkout a branch before creating a PR.} mr {Detached HEAD: checkout a branch before creating an MR.} generic {Detached HEAD: checkout a branch before creating a change request.} other {Detached HEAD: checkout a branch before creating {changeRequest}.}}",
-        { kind: PULL_REQUEST_KIND, changeRequest: PULL_REQUEST_TERMS.shortLabelWithArticle },
-      ),
-    );
-  }
-  if (!gitStatus.hasUpstream && !hasOriginRemote) {
-    return resolve(
-      msg(
-        '{kind, select, pr {Add an "origin" remote before creating a PR.} mr {Add an "origin" remote before creating an MR.} generic {Add an "origin" remote before creating a change request.} other {Add an "origin" remote before creating {changeRequest}.}}',
         { kind: PULL_REQUEST_KIND, changeRequest: PULL_REQUEST_TERMS.shortLabelWithArticle },
       ),
     );
