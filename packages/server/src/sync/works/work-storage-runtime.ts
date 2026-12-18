@@ -9,7 +9,6 @@ import { databaseWorkStorage } from '../../data/works/database-work-storage'
 import { installWorkStorage, workStorageProviderSchema } from '../../data/works/work-storage'
 import { GitWorkStorage } from '../../data/works/git-work-storage'
 import { GitWorkTransport } from './git-work-transport'
-import { ArtifactsRepositoryProvider } from '../git-storage/artifacts-repository-provider'
 import { LocalGitRepositoryProvider } from '../git-storage/local-git-repository-provider'
 import { migrateLocalWorkHistory } from './local-work-migration'
 import { WorkArchiveWriter } from './work-archive-writer'
@@ -79,6 +78,7 @@ export async function startWorkStorage(input: {
   }
   let artifacts: GitWorkStorage | undefined
   if (provider === 'cloudflare-artifacts' || existingArtifacts > 0) {
+    const { ArtifactsRepositoryProvider } = await import('../git-storage/artifacts-repository-provider')
     const repositories = ArtifactsRepositoryProvider.fromEnvironment(env, 'SOLUS_ARTIFACTS_NAMESPACE', 'Artifacts work storage', abort.signal)
     const scopes = z.object({ storage_scope: z.string().nullable() }).array().parse(await input.database().all(sql`SELECT DISTINCT storage_scope FROM ${workStorage} WHERE provider = 'cloudflare-artifacts'`))
     if (scopes.some(row => row.storage_scope !== repositories.storageScope)) throw new Error('The configured Artifacts account/namespace differs from existing work mappings; migrate explicitly.')
