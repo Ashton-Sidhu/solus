@@ -1,5 +1,6 @@
 import { decodeVoiceUpload, MAX_VOICE_OPTIONS_BYTES, VOICE_UPLOAD_CONTENT_TYPE, type VoiceTranscriptionOptions } from '@solus/contracts/voice-dictionary'
 import { createSolusApiRouter, type SolusApiRouter } from './solus-api/router'
+import type { PersonRuns } from '../execution/service-runs/person-runs'
 import { organizationMemberFor, workspaceAdmissionFor } from './solus-api/admission'
 import type { WorkspaceOperations } from '../data/workspace/operations'
 import { solusApiOpenApi } from '@solus/contracts/solus-api/openapi'
@@ -61,7 +62,7 @@ import { authorizationServerMetadata, protectedResourceMetadata, serveMcpOAuth }
 const log = createLogger('main', 'http')
 
 export interface HttpServerOptions {
-  solusApi?: { operations: WorkspaceOperations; serviceId: string; signingKey?: Buffer }
+  solusApi?: { operations: WorkspaceOperations; runs?: PersonRuns; serviceId: string; signingKey?: Buffer }
   isVerifyingUpdate?: () => boolean
   host?: string
   getHost?: () => string
@@ -188,7 +189,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
   if (opts.solusApi) {
     const spec = JSON.stringify(solusApiOpenApi())
     solusApiRouter = createSolusApiRouter({
-      admission: workspaceAdmissionFor(opts, doors), operations: opts.solusApi.operations,
+      admission: workspaceAdmissionFor(opts, doors), operations: opts.solusApi.operations, runs: opts.solusApi.runs,
       openApi: () => spec,
     })
     app.route('/v1', solusApiRouter)

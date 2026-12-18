@@ -15,6 +15,8 @@ service. The exact shape of each operation is in the [OpenAPI document of Solus 
 
 Your service talks only to Solus Cloud. It never talks to a host. The examples use
 `https://app.solus.sh`. An organization can have its own Solus Cloud with its own address.
+A script that can call one host of a person can start runs on that host directly, without a
+service: see [Runs on a host that you can call](#runs-on-a-host-that-you-can-call).
 
 **At this time** only the members of the organization that registered a service can install it.
 
@@ -554,6 +556,33 @@ name of the person.
   this. After a new client secret, Solus writes an audit row and tells each sponsor of a live
   installation, who can revoke it.
 
+## Runs on a host that you can call
+
+The Solus API of a host has the same four operations: `startRun`, `getRun`, `listRuns`, and
+`cancelRun`, in the [OpenAPI document of the Solus API](openapi.json). Use them when your software can
+call the host. Use `/v1/runs` of Solus Cloud for a host that you cannot call, or when you need an
+installation, a callback, a trace, or a new machine.
+
+| | Solus Cloud `/v1/runs` | Host `/v1/runs` |
+| --- | --- | --- |
+| Caller | A service, with the token of an installation | A person, with their own access token for that host |
+| The agent works as | The sponsor | The caller |
+| Placement | `hostId`, `startWithinSeconds` | None: the run is on this host |
+| Result | Callback and `getRun` | `getRun` only |
+| Trace | `getRunTrace` | None |
+
+The body is the body of Solus Cloud without `hostId` and `startWithinSeconds`. The run is the same
+shape without `startBefore`. The rules of `session`, `tools`, `env`, `output.schema`, and the
+`Idempotency-Key` are the same. These are the differences:
+
+- The scopes are `runs:write` and `runs:read`. A token that an agent or another host uses for a person is 403.
+- A person reads, lists, and cancels only their own runs. For each other person a run is 404.
+- `session.id` continues a session that the caller can send prompts to. A session that a service
+  started is 409. `session.externalId` is unique for each caller.
+- `workspace.projectId` is a project of this host, or a shared project that this host has.
+- The prompt shows in the session as a prompt of the caller.
+- The Solus API of an organization (API mode) has no runs: each `/v1/runs` request there is 404.
+
 ## The limits
 
 | Limit | Value |
@@ -568,3 +597,6 @@ name of the person.
 | Input that waits for hosts | 64 MiB for each installation |
 | `result.text`, `result.structured` | 64 KiB, 256 KiB |
 | A run after its end | 30 days |
+
+On a host `/v1/runs`, a caller has at most 10 open runs and 60 starts each minute, and the host has at
+most 20 open runs of both kinds together. A run without `limits.maxDurationSeconds` stops after 60 minutes.

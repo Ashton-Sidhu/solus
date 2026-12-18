@@ -1,6 +1,6 @@
 import type { PromptOptions } from '@solus/contracts/types'
 import { markPersonTurn, readServiceSession } from '../../data/service-runs/service-run-store'
-import { serviceInstructionsOf } from './service-instructions'
+import { personRunInstructionsOf, serviceInstructionsOf } from './service-instructions'
 import { ownerKeyOf, type Actor } from '../../admission/actor'
 
 export interface PromptOrigin {
@@ -25,7 +25,7 @@ export class ServiceTurns {
   }
 
   instructionsOf(origin: PromptOrigin): string | null {
-    return this.isServiceTurn(origin) ? serviceInstructionsOf(origin.sessionId) : null
+    return this.isServiceTurn(origin) ? serviceInstructionsOf(origin.sessionId) : personRunInstructionsOf(origin.sessionId)
   }
 
   launched(origin: PromptOrigin): void {

@@ -2,35 +2,27 @@ import { createHash } from 'node:crypto'
 import { httpClient } from '@solus/client-core/http-request'
 import { cloudApi, failureError, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
 import { runClaimOf, runInputSchema, type ClaimedRun, type RunTokenClaims } from '@solus/contracts/service-runs'
-import type { PromptSender } from '@solus/contracts/types'
 import type { HostRegistration } from '@solus/contracts/uplink'
 import type { FetchLike, TokenVerdict } from '../../admission/access-tokens'
 import {
-  addServiceRunTrace, deleteServiceRun, deleteServiceRunsBefore, listServiceRuns, listServiceRunsWithReports, putServiceRun, putServiceSession,
-  readServiceRun, readServiceSession, saveServiceRunReport, setServiceRunState,
-  type ServiceRunRecord, type ServiceSessionRecord,
+  deleteServiceRun, deleteServiceRunsBefore, listServiceRuns, listServiceRunsWithReports, putServiceRun,
+  readServiceRun, saveServiceRunReport, setServiceRunState,
+  type ServiceRunRecord,
 } from '../../data/service-runs/service-run-store'
 import { withTx } from '../../db'
 import { createLogger } from '../../logger'
-import { unattendedModelInputFor } from '../agents/run-input'
-import { serviceSenderKey } from '../orchestration/exchange'
 import type { SessionExchanges } from '../orchestration/session-exchanges'
-import { actingPreferences } from '../person-settings'
-import { keyOf } from '../projects/project-checkouts'
-import { withActorScope, withHostScope } from '../seats/acting-identity'
+import { withHostScope } from '../seats/acting-identity'
 import type { SessionRuntime } from '../session-runtime'
-import { HostedRun, type EndState, type HostedRunDeps } from './hosted-run'
-import { attachedPrompt } from './run-attachments'
-import type { RunAdmission, RunSelection } from './run-admission'
-import { REPOSITORY_FAILED, RunFailure } from './run-failure'
+import { HostedRun, failedByRestart, type EndState, type HostedRunDeps } from './hosted-run'
+import type { RunAdmission } from './run-admission'
+import { RunFailure } from './run-failure'
+import type { RunHost } from './run-host'
 import { RunOutbox } from './run-outbox'
 import type { RunCredentials } from './run-resources'
-import type { RunWorkspaces, WorkspaceRun } from './run-workspace'
-import { serviceInstructionsText } from './service-instructions'
 
 const log = createLogger('ServiceRuns', 'service-runs.ts')
 
-const RUNS_AT_ONCE = 20
 const KEEP_RUNS_MS = 30 * 24 * 60 * 60_000
 const IDLE_POLL_MS = 60_000
 const FIRST_CLAIM_RETRY_MS = 2_000
@@ -40,7 +32,7 @@ export interface ServiceRunsDeps {
   runtime: SessionRuntime
   exchanges: () => SessionExchanges
   admission: RunAdmission
-  workspaces: RunWorkspaces
+  runs: RunHost
   registration: () => HostRegistration | null
   controlToken: () => Promise<string>
   isConnected: () => boolean
@@ -48,10 +40,7 @@ export interface ServiceRunsDeps {
   fetchImpl?: FetchLike
 }
 
-type StartedTurn = Awaited<ReturnType<Parameters<HostedRun['start']>[1]>>
-
 export class ServiceRuns {
-  private readonly open = new Map<string, HostedRun>()
   private readonly unconfirmed = new Set<string>()
   private readonly outbox: RunOutbox
   private linkKey: string | null = null
@@ -69,7 +58,7 @@ export class ServiceRuns {
         if (!registration) return Promise.resolve({ kind: 'signed-out' })
         return this.cloud(registration).reportRunState({ path: { hostId: registration.hostId, runId }, body })
       },
-      onStop: (runId) => { this.open.get(runId)?.stop('cancelled') },
+      onStop: (runId) => { this.deps.runs.stop(runId) },
     })
   }
 
@@ -103,10 +92,6 @@ export class ServiceRuns {
     })
   }
 
-  hasOpenRuns(): boolean {
-    return this.open.size > 0
-  }
-
   private cloud(registration: HostRegistration): SolusCloudApi {
     return cloudApi(httpClient({
       baseUrl: registration.directoryUrl, token: () => this.deps.controlToken(), timeoutMs: REQUEST_TIMEOUT_MS, redirect: 'error', fetch: this.deps.fetchImpl,
@@ -115,7 +100,8 @@ export class ServiceRuns {
 
   private recover(): void {
     for (const run of listServiceRuns('offered')) this.settleUnconfirmed(run)
-    for (const { runId, sessionId } of listServiceRuns('accepted')) {
+    for (const { runId, sessionId, installationId } of listServiceRuns('accepted')) {
+      if (installationId === null) continue
       log.info('service_run_interrupted_by_restart', { runId, sessionId })
       this.recordEnd(runId, failedByRestart())
     }
@@ -155,18 +141,19 @@ export class ServiceRuns {
     while (this.linkKey) {
       const registration = this.deps.registration()
       if (!registration) return
-      const capacity = this.capacity()
-      if (capacity === 0 && this.open.size === 0) return this.claimLater(this.pollMs)
+      const capacity = this.deps.runs.capacity()
+      const known = this.deps.runs.openRunIds('service')
+      if (capacity === 0 && known.length === 0) return this.claimLater(this.pollMs)
       const answer = await this.cloud(registration).claimRuns({
         path: { hostId: registration.hostId },
-        body: { known: [...this.open.keys(), ...this.unconfirmed], capacity },
+        body: { known: [...known, ...this.unconfirmed], capacity },
       })
       if (!this.isStarted) return
       if (answer.kind !== 'ok') return this.claimFailed(failureError(answer).message)
       if (this.claimFailures > 0) this.outbox.retryNow()
       this.claimFailures = 0
       this.pollMs = answer.value.pollAfterSeconds * 1000
-      for (const runId of answer.value.stop) this.open.get(runId)?.stop('cancelled')
+      for (const runId of answer.value.stop) this.deps.runs.stop(runId)
       const taken = await Promise.all(answer.value.runs.map((run) => this.take(run, registration.hostId)))
       if (!taken.includes(true)) return this.claimLater(this.pollMs)
     }
@@ -181,15 +168,6 @@ export class ServiceRuns {
     clearTimeout(this.claimTimer)
     this.claimTimer = setTimeout(() => this.claim(), delayMs)
     this.claimTimer.unref()
-  }
-
-  private capacity(): number {
-    try {
-      this.deps.runtime.assertNewWorkAllowed()
-    } catch {
-      return 0
-    }
-    return this.deps.runtime.isShuttingDown ? 0 : Math.max(0, RUNS_AT_ONCE - this.open.size)
   }
 
   private async take({ runToken, input: inputText }: ClaimedRun, hostId: string): Promise<boolean> {
@@ -210,18 +188,17 @@ export class ServiceRuns {
       return false
     }
     const known = readServiceRun(runId)
-    if (this.open.has(runId) || (known && known.state !== 'offered')) {
+    if (this.deps.runs.isOpen(runId) || (known && known.state !== 'offered')) {
       log.info('service_run_known', { runId, state: known?.state ?? null })
       return false
     }
     const { env, mcpServers, geminiApiKey, ...hostedInput } = input.data
-    const run = new HostedRun({ runId, claim, claims, input: hostedInput }, this.hostedRunDeps(runId, claims.session_id))
-    this.open.set(runId, run)
-    this.deps.runtime.runFollowers.follow(runId, {
-      observe: (event) => run.observe(event),
-      turnStarted: (traceId) => addServiceRunTrace(runId, traceId),
-    })
-    void this.host(run, { env, mcpServers, geminiApiKey }).catch((error) => {
+    const run = new HostedRun({
+      runId, sessionId: claims.session_id, organizationId: claims.organization_id, input: hostedInput,
+      origin: { kind: 'service', installationId: claims.installation_id, serviceName: claims.service_name, sponsorId: claims.sub },
+    }, this.hostedRunDeps(runId, claims.session_id))
+    this.deps.runs.add(run)
+    void this.host(run, claims, claim, { env, mcpServers, geminiApiKey }).catch((error) => {
       log.error('service_run_failed', { runId, sessionId: run.sessionId, error: error instanceof Error ? error.message : String(error) })
       run.end(run.failureOf(error instanceof Error ? error : new Error(String(error))))
     })
@@ -238,21 +215,13 @@ export class ServiceRuns {
       },
       ended: (state) => {
         const isAccepted = readServiceRun(runId)?.state === 'accepted'
-        this.open.delete(runId)
-        this.deps.runtime.runFollowers.forget(runId)
         log.info('service_run_ended', { runId, status: state.status, code: state.status === 'failed' ? state.error.code : null })
         this.recordEnd(runId, state)
-        this.releaseResources(runId, sessionId)
+        this.deps.runs.release(runId, sessionId)
         void this.outbox.deliver(runId).then((delivery) => { if (!isAccepted && delivery !== 'closed') deleteServiceRun(runId) })
         this.claim()
       },
     }
-  }
-
-  private releaseResources(runId: string, sessionId: string): void {
-    const { runtime } = this.deps
-    runtime.runResources.release(runId)
-    queueMicrotask(() => { void runtime.stopServiceBackgroundTasks(sessionId) })
   }
 
   private recordEnd(runId: string, state: EndState): void {
@@ -262,12 +231,12 @@ export class ServiceRuns {
     })
   }
 
-  private async host(run: HostedRun, credentials: RunCredentials): Promise<void> {
-    const { runId, claim, claims, input } = run.request
+  private async host(run: HostedRun, claims: RunTokenClaims, claim: number, credentials: RunCredentials): Promise<void> {
+    const { runId, input } = run.request
     const admitted = await this.deps.admission.admit(claims, input, credentials).catch((error) => run.failureOf(error instanceof Error ? error : new Error(String(error))))
     if (this.deps.runtime.isShuttingDown) return
     withTx(() => {
-      putServiceRun({ runId, installationId: claims.installation_id, sessionId: run.sessionId, state: 'offered', claim, createdAt: Date.now(), traceIds: [] })
+      putServiceRun({ runId, installationId: claims.installation_id, ownerKey: null, sessionId: run.sessionId, state: 'offered', claim, createdAt: Date.now(), traceIds: [] })
       saveServiceRunReport(runId, { status: 'starting' })
     })
     const delivery = await this.outbox.deliver(runId)
@@ -277,116 +246,6 @@ export class ServiceRuns {
     log.info('service_run_accepted', { runId, sessionId: run.sessionId, installationId: claims.installation_id, refused: admitted instanceof RunFailure ? admitted.code : null })
     if (run.signal.aborted) return run.end(null)
     if (admitted instanceof RunFailure) return run.end(admitted)
-    run.actor = admitted.actor
-    await withActorScope(admitted.actor, async () => {
-      await this.deps.runtime.runResources.open(runId, run.sessionId)
-      if (run.signal.aborted) return run.end(null)
-      return admitted.session ? this.continueSession(run, admitted.session, admitted.agent) : this.startSession(run, admitted.agent)
-    })
+    await this.deps.runs.begin(run, admitted)
   }
-
-  private async startSession(run: HostedRun, agent: RunSelection): Promise<void> {
-    const { runId, claims, input } = run.request
-    const { provider, modelId, reasoningEffort, permissionMode } = agent
-    const { instructions } = input.agent
-    const { sessionId } = run
-    const workspace = await this.deps.workspaces.prepare(this.workspaceRun(run))
-    const prompt = await attachedPrompt(firstPrompt(run, agent), input.attachments, runId)
-    if (run.signal.aborted) return run.end(null)
-    putServiceSession({
-      sessionId, installationId: claims.installation_id, serviceName: claims.service_name,
-      instructions: instructions ?? readServiceSession(sessionId)?.instructions ?? null,
-      checkouts: workspace.checkouts, createdAt: Date.now(),
-      repositories: input.workspace.kind === 'none' ? [] : input.workspace.repositories.map(({ repositoryKey }) => keyOf(repositoryKey)),
-    })
-    const executionPreferences = actingPreferences(claims.organization_id)
-    const model = unattendedModelInputFor(provider, modelId, executionPreferences)
-    const { checkouts: _saved, ...place } = workspace
-    await run.start(this.exchangeOf(run, 'create', agent), async () => {
-      await this.deps.runtime.dispatch.createSession({
-        ...place,
-        ...prompt,
-        sessionId,
-        organizationId: claims.organization_id,
-        title: input.title ?? undefined,
-        provider,
-        modelId: model.preferredModel ?? (model.model || null),
-        contextWindow: model.contextWindow,
-        reasoningEffort,
-        permissionMode,
-        executionPreferences,
-        exchangeIds: [runId],
-        startedBy: { kind: 'service', installationId: claims.installation_id, serviceName: claims.service_name, runId },
-        sender: senderOf(run),
-      }, run.actor)
-      return { isSteered: false }
-    })
-  }
-
-  private async continueSession(run: HostedRun, saved: ServiceSessionRecord, agent: RunSelection): Promise<void> {
-    const { runId, claims, input } = run.request
-    const { runtime } = this.deps
-    const { sessionId } = run
-    const { provider, modelId, reasoningEffort, permissionMode } = agent
-    const { instructions } = input.agent
-    const rejectsBusy = input.onBusy === 'reject'
-    const isBusy = (): boolean => runtime.statuses.isSessionBusy(sessionId) || runtime.scheduler.queuedPromptsForSession(sessionId).length > 0
-    if (rejectsBusy && isBusy()) return run.end(new RunFailure('session_busy', 'The session works on something else.'))
-    const prompt = await attachedPrompt(firstPrompt(run, agent), input.attachments, runId)
-    if (run.signal.aborted) return run.end(null)
-    putServiceSession({ ...saved, serviceName: claims.service_name, instructions: instructions ?? saved.instructions })
-    const model = modelId ?? unattendedModelInputFor(provider, null, actingPreferences(claims.organization_id)).model
-    const movesCheckout = input.workspace.repositories.some((repository) => repository.ref !== null)
-    await run.start(this.exchangeOf(run, 'prompt', agent), async (): Promise<StartedTurn> => {
-      const { input: turn } = await runtime.dispatch.unattendedRunInput(sessionId)
-      await runtime.dispatch.admitTurn({ session: { sessionId, agentSessionId: null, workingDirectory: turn.workingDirectory } }, run.actor)
-      const result = await runtime.dispatch.promptSession(sessionId, prompt.prompt, input.onBusy === 'steer' ? 'steer' : 'queue', {
-        actor: run.actor,
-        sender: senderOf(run),
-        imageAttachmentRefs: prompt.imageAttachmentRefs,
-        exchangeIds: [runId],
-        permissionMode,
-        model: model ? { provider, modelId: model, reasoningEffort } : undefined,
-        beforeStart: movesCheckout ? () => this.moveCheckout(run) : undefined,
-      })
-      if (rejectsBusy && result.disposition === 'queued') run.stop(new RunFailure('session_busy', 'The session works on something else.'))
-      return { queueId: result.queueId, isSteered: result.disposition === 'steered' }
-    })
-  }
-
-  private async moveCheckout(run: HostedRun): Promise<void> {
-    const session = readServiceSession(run.sessionId)
-    if (!session) return
-    try {
-      await this.deps.workspaces.moveTo(this.workspaceRun(run), session)
-    } catch (error) {
-      if (!(error instanceof RunFailure)) log.warn('service_run_checkout_move_failed', { runId: run.request.runId, sessionId: run.sessionId, error: String(error) })
-      run.noteStartFailure(error instanceof RunFailure ? error : new RunFailure('repository_not_available', REPOSITORY_FAILED))
-      throw error
-    }
-  }
-
-  private workspaceRun({ request: { runId, claims, input }, actor, signal }: HostedRun): WorkspaceRun {
-    return { runId, claims, input, actor, signal }
-  }
-
-  private exchangeOf(run: HostedRun, kind: 'create' | 'prompt', { provider }: RunSelection) {
-    const { runId, claims } = run.request
-    return this.deps.exchanges().accept({
-      exchangeId: runId, kind, senderKey: serviceSenderKey(claims.installation_id), sessionId: run.sessionId, provider,
-    }, run.follow)
-  }
-}
-
-function failedByRestart(): EndState {
-  return { status: 'failed', error: { code: 'host_restarted', detail: 'The host restarted while the run was open.' }, result: null }
-}
-
-function senderOf({ request: { claims }, actor }: HostedRun): PromptSender {
-  return { kind: 'service', installationId: claims.installation_id, name: claims.service_name, for: actor.user ?? undefined }
-}
-
-function firstPrompt({ request: { claims, input } }: HostedRun, { provider }: RunSelection): string {
-  const { instructions } = input.agent
-  return provider === 'antigravity' && instructions ? `${serviceInstructionsText(claims.service_name, instructions)}\n\n${input.prompt}` : input.prompt
 }

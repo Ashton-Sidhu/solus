@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs'
-import type { RunInput, RunTokenClaims } from '@solus/contracts/service-runs'
+import type { RunInput } from '@solus/contracts/service-runs'
 import type { Project } from '@solus/contracts/projects'
 import type { SharedProjectDirectory } from '@solus/contracts/shared-projects'
 import type { Actor } from '../../admission/actor'
 import { getHostId } from '../../admission/auth'
 import { projectsFor } from '../../data/projects/projects'
-import { putServiceSession, type ServiceSessionRecord } from '../../data/service-runs/service-run-store'
+import { putRunSession, type RunSessionRecord } from '../../data/service-runs/service-run-store'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { folderStateOf } from '../../files/project-members'
 import { runAsync } from '../../git/exec'
@@ -45,7 +45,8 @@ export interface RunWorkspace {
 
 export interface WorkspaceRun {
   runId: string
-  claims: RunTokenClaims
+  sessionId: string
+  sharedProjectsOf: { userId: string; organizationId: string } | null
   input: HostedInput
   actor: Actor
   signal: AbortSignal
@@ -103,7 +104,7 @@ export class RunWorkspaces {
     const { workspace } = run.input
     const [first, ...others] = workspace.repositories
     if (workspace.kind === 'none' || !first) {
-      return { cwd: chatFolderFor(run.claims.session_id, run.actor.principal), projectId: null, checkouts: new Map() }
+      return { cwd: chatFolderFor(run.sessionId, run.actor.principal), projectId: null, checkouts: new Map() }
     }
     const { projectId, folders } = await this.projectOf(run)
     const pathOf = (repository: RunRepository): string => folders.get(keyOf(repository.repositoryKey))!
@@ -126,7 +127,7 @@ export class RunWorkspaces {
     }
   }
 
-  async moveTo(run: WorkspaceRun, session: ServiceSessionRecord): Promise<void> {
+  async moveTo(run: WorkspaceRun, session: RunSessionRecord): Promise<void> {
     const wanted = run.input.workspace.repositories.flatMap(({ ref, ...repository }) => ref === null ? [] : [{ ...repository, ref }])
     if (wanted.length === 0) return
     if (run.input.workspace.isolation !== 'worktree') throw new RunFailure('admission_refused', 'A session in a shared folder does not move to a ref.')
@@ -144,7 +145,7 @@ export class RunWorkspaces {
     for (const { repository, worktreePath, commit } of moves) {
       await runAsync('git', ['checkout', '--detach', commit], worktreePath, { signal: run.signal, timeout: 0 })
       checkouts.set(keyOf(repository.repositoryKey), commit)
-      putServiceSession({ ...session, checkouts })
+      putRunSession({ ...session, checkouts })
       await this.deps.runtime.checkouts.refresh(worktreePath)
       log.info('service_run_checkout_moved', { runId: run.runId, sessionId: session.sessionId, worktreePath, commit })
     }
@@ -167,16 +168,17 @@ export class RunWorkspaces {
   }
 
   private async projectOf(run: WorkspaceRun): Promise<HostProject> {
-    const { claims, input, actor, signal } = run
+    const { sharedProjectsOf, input, actor, signal } = run
     const { projectId: sharedProjectId, repositories: wanted } = input.workspace
     if (!sharedProjectId) throw new RunFailure('repository_not_available', 'The run names no project.')
     const copyHere = async (): Promise<HostProject | null> => {
-      const project = (await projectsFor(actor).list()).find((each) => each.details?.sharedProjectId === sharedProjectId)
+      const project = (await projectsFor(actor).list()).find((each) => each.id === sharedProjectId || each.details?.sharedProjectId === sharedProjectId)
       return project ? foldersOf(project, wanted) : null
     }
     const found = await copyHere()
     if (found) return found
-    const directory = await this.deps.readProjects({ userId: claims.sub, organizationId: claims.organization_id })
+    if (!sharedProjectsOf) throw new RunFailure('repository_not_available', 'The repositories of the project are not on this host.')
+    const directory = await this.deps.readProjects(sharedProjectsOf)
     if (!directory.projects.some((project) => project.id === sharedProjectId)) {
       if (directory.error) log.warn('service_run_projects_unread', { runId: run.runId, error: directory.error })
       throw new RunFailure('repository_not_available', 'The sponsor cannot see the project on this host.')

@@ -4,11 +4,11 @@ import { outputSchemaProblem } from '@solus/contracts/run-output-schema'
 import { runClaimOf, type RunTokenClaims } from '@solus/contracts/service-runs'
 import { providerDefaultModel, providerModelOptions } from '@solus/contracts/provider-model-settings'
 import { personalSettingsWithDefaults } from '@solus/contracts/settings'
-import { AGENT_LABELS, SESSION_AGENT_IDS, type AgentId, type SessionRunInput } from '@solus/contracts/types'
+import { AGENT_LABELS, SESSION_AGENT_IDS, type AgentId, type PermissionMode, type SessionRunInput } from '@solus/contracts/types'
 import type { User } from '@solus/contracts/user'
 import { ownerKeyOf, unattendedActorFor, type Actor } from '../../admission/actor'
 import { ANY_ORGANIZATION } from '../../admission/principal'
-import { readServiceSession, type ServiceSessionRecord } from '../../data/service-runs/service-run-store'
+import { readRunSession, readServiceSession, type RunSessionRecord } from '../../data/service-runs/service-run-store'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { getSessionRecord } from '../../data/sessions/session-records'
 import { SessionViewer } from '../../data/sessions/session-states'
@@ -46,8 +46,19 @@ export interface RunSelection extends Pick<SessionRunInput, 'provider' | 'permis
 export interface AdmittedRun {
   agent: RunSelection
   actor: Actor
-  session: ServiceSessionRecord | null
+  isNew: boolean
+  saved: RunSessionRecord | null
 }
+
+export interface PersonRunAdmission {
+  runId: string
+  actor: Actor
+  organizationId: string
+  sessionId: string
+  input: HostedInput
+  credentials: Omit<RunCredentials, 'geminiApiKey'>
+}
+
 
 const refused = (detail: string): RunFailure => new RunFailure('admission_refused', detail)
 
@@ -86,7 +97,9 @@ export class RunAdmission {
     const session = await this.sessionOf(claims, actor)
     return withActorScope(actor, async () => {
       const previous = session ? (await this.deps.runtime.dispatch.unattendedRunInput(claims.session_id)).input : null
-      const agent = this.selectAgent(claims, input.agent, previous)
+      const serviceDenial = hostPolicies().forWork(claims.organization_id).serviceDenial({ id: claims.client_id, name: claims.service_name })
+      if (serviceDenial) throw new RunFailure('policy_refused', serviceDenial.message)
+      const agent = this.selectAgent(claims.organization_id, input.agent, previous, claims.max_permission_mode)
       assertSupported(agent.provider, input, Object.keys(credentials.env).length > 0)
       const { runId } = runClaimOf(claims)
       const geminiApiKey = agent.provider === 'antigravity' ? credentials.geminiApiKey : undefined
@@ -94,7 +107,20 @@ export class RunAdmission {
       if (geminiApiKey && !hasManagedCompute()) throw refused('Only a managed service machine can use the organization Gemini API key.')
       this.deps.runtime.runResources.hold(runId, actor, { ...credentials, geminiApiKey }, input.outputSchema)
       await this.assertAgent(actor, agent.provider, runId)
-      return { actor, session, agent }
+      return { actor, isNew: session === null, saved: session, agent }
+    })
+  }
+
+  async admitPerson({ runId, actor, organizationId, sessionId, input, credentials }: PersonRunAdmission): Promise<AdmittedRun> {
+    const isNew = !resolveSessionLineageById(sessionId)?.active.providerSessionId
+    if (actor.principal.kind === 'org-member') await this.workspaceOf(actor.principal.userId)
+    return withActorScope(actor, async () => {
+      const previous = isNew ? null : (await this.deps.runtime.dispatch.unattendedRunInput(sessionId)).input
+      const agent = this.selectAgent(organizationId, input.agent, previous, null)
+      assertSupported(agent.provider, input, Object.keys(credentials.env).length > 0)
+      this.deps.runtime.runResources.hold(runId, actor, credentials, input.outputSchema)
+      await this.assertAgent(actor, agent.provider, runId)
+      return { actor, isNew, saved: readRunSession(sessionId), agent }
     })
   }
 
@@ -122,8 +148,8 @@ export class RunAdmission {
     return user
   }
 
-  private selectAgent(claims: RunTokenClaims, asked: HostedInput['agent'], previous: SessionRunInput | null): RunSelection {
-    const work = hostPolicies().forWork(claims.organization_id)
+  private selectAgent(organizationId: string, asked: HostedInput['agent'], previous: SessionRunInput | null, maxMode: PermissionMode | null): RunSelection {
+    const work = hostPolicies().forWork(organizationId)
     const settings = personalSettingsWithDefaults(actingPersonalSettings().settings)
     if (previous && asked.provider && previous.provider !== asked.provider) throw refused('The session uses a different provider.')
     const provider = previous?.provider ?? asked.provider ?? settings.activeAgent
@@ -132,10 +158,9 @@ export class RunAdmission {
     const reasoningEffort = asked.reasoningEffort ?? (previous && previous.model === modelId
       ? previous.reasoningEffort
       : providerModelOptions(provider, modelId, saved).reasoningEffort)
-    const mode = rootPermissionMode(work, asked.permissionMode ?? previous?.permissionMode, actingPreferences(claims.organization_id))
-    const permissionMode = clampPermissionMode(mode, claims.max_permission_mode)
-    const denial = work.serviceDenial({ id: claims.client_id, name: claims.service_name })
-      ?? work.runDenial({ mode: permissionMode, provider, model: modelId })
+    const mode = rootPermissionMode(work, asked.permissionMode ?? previous?.permissionMode, actingPreferences(organizationId))
+    const permissionMode = maxMode ? clampPermissionMode(mode, maxMode) : mode
+    const denial = work.runDenial({ mode: permissionMode, provider, model: modelId })
     if (denial) throw new RunFailure('policy_refused', denial.message)
     return { provider, modelId, reasoningEffort, permissionMode }
   }
@@ -161,7 +186,7 @@ export class RunAdmission {
     }
   }
 
-  private async sessionOf(claims: RunTokenClaims, actor: Actor): Promise<ServiceSessionRecord | null> {
+  private async sessionOf(claims: RunTokenClaims, actor: Actor): Promise<RunSessionRecord | null> {
     const { session_id: sessionId, installation_id: installationId } = claims
     const { runtime } = this.deps
     const session = readServiceSession(sessionId)

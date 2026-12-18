@@ -1147,6 +1147,13 @@ export const problemCodeEnum = {
   internal_error: 'internal_error',
   not_supported: 'not_supported',
   unavailable: 'unavailable',
+  run_session_not_found: 'run_session_not_found',
+  run_session_conflict: 'run_session_conflict',
+  run_session_busy: 'run_session_busy',
+  run_request_invalid: 'run_request_invalid',
+  run_limit_reached: 'run_limit_reached',
+  project_not_found: 'project_not_found',
+  project_ambiguous: 'project_ambiguous',
 } as const;
 
 export type ProblemCodeEnumKey = (typeof problemCodeEnum)[keyof typeof problemCodeEnum]
@@ -1242,6 +1249,219 @@ export type RequestWorkReview = {
   expectedContentVersion: number;
 }
 
+export const runStatusEnum = {
+  waiting_for_host: 'waiting_for_host',
+  starting: 'starting',
+  queued: 'queued',
+  running: 'running',
+  waiting_for_input: 'waiting_for_input',
+  rate_limited: 'rate_limited',
+  completed: 'completed',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  expired: 'expired',
+} as const;
+
+export type RunStatusEnumKey = (typeof runStatusEnum)[keyof typeof runStatusEnum]
+
+export const runWorkspaceKindEnum = {
+  none: 'none',
+  project: 'project',
+  repository: 'repository',
+} as const;
+
+export type RunWorkspaceKindEnumKey = (typeof runWorkspaceKindEnum)[keyof typeof runWorkspaceKindEnum]
+
+export const runWorkspaceIsolation = {
+  worktree: 'worktree',
+  shared: 'shared',
+} as const;
+
+export type RunWorkspaceIsolationKey = (typeof runWorkspaceIsolation)[keyof typeof runWorkspaceIsolation]
+
+export const runAgentReasoningEffortEnum = {
+  none: 'none',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+  max: 'max',
+  ultra: 'ultra',
+  persistent: 'persistent',
+  ultracode: 'ultracode',
+} as const;
+
+export type RunAgentReasoningEffortEnumKey = (typeof runAgentReasoningEffortEnum)[keyof typeof runAgentReasoningEffortEnum]
+
+export const runAgentPermissionModeEnum = {
+  supervised: 'supervised',
+  'accept-edits': 'accept-edits',
+  auto: 'auto',
+  'full-access': 'full-access',
+  plan: 'plan',
+} as const;
+
+export type RunAgentPermissionModeEnumKey = (typeof runAgentPermissionModeEnum)[keyof typeof runAgentPermissionModeEnum]
+
+export const runInputRequestKindEnum = {
+  permission: 'permission',
+  question: 'question',
+  plan: 'plan',
+} as const;
+
+export type RunInputRequestKindEnumKey = (typeof runInputRequestKindEnum)[keyof typeof runInputRequestKindEnum]
+
+export const runResultOutputsKindEnum = {
+  pull_request: 'pull_request',
+  changed_files: 'changed_files',
+  document: 'document',
+} as const;
+
+export type RunResultOutputsKindEnumKey = (typeof runResultOutputsKindEnum)[keyof typeof runResultOutputsKindEnum]
+
+export const runErrorCodeEnum = {
+  host_lost: 'host_lost',
+  host_restarted: 'host_restarted',
+  machine_failed: 'machine_failed',
+  admission_refused: 'admission_refused',
+  agent_sign_in_required: 'agent_sign_in_required',
+  agent_not_available: 'agent_not_available',
+  tools_not_available: 'tools_not_available',
+  policy_refused: 'policy_refused',
+  repository_not_available: 'repository_not_available',
+  ref_not_found: 'ref_not_found',
+  workspace_dirty: 'workspace_dirty',
+  session_busy: 'session_busy',
+  session_ended: 'session_ended',
+  session_moved: 'session_moved',
+  input_requested: 'input_requested',
+  input_not_answered: 'input_not_answered',
+  time_limit: 'time_limit',
+  output_not_valid: 'output_not_valid',
+  output_check_timed_out: 'output_check_timed_out',
+  output_check_failed: 'output_check_failed',
+  agent_error: 'agent_error',
+  not_started_in_time: 'not_started_in_time',
+} as const;
+
+export type RunErrorCodeEnumKey = (typeof runErrorCodeEnum)[keyof typeof runErrorCodeEnum]
+
+export type Run = {
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  id: string;
+  status: RunStatusEnumKey;
+  session: {
+    /**
+     * @minLength 1
+     */
+    id: string;
+    /**
+     * @description Null when the session has no name. An administrator who is not the sponsor gets null.
+     */
+    externalId: string | null;
+    /**
+     * @description True when this run made the session.
+     */
+    created: boolean;
+  };
+  hostId: string | null;
+  workspace: {
+    kind: RunWorkspaceKindEnumKey;
+    projectId: string | null;
+    /**
+     * @description Null with `kind: "none"`. Also null for an administrator who is not the sponsor and cannot see the project.
+     */
+    repository: string | null;
+    /**
+     * @description Null with `kind: "none"`.
+     */
+    isolation: RunWorkspaceIsolationKey | null;
+  };
+  /**
+   * @description Requested agent settings. The host applies defaults for omitted fields.
+   */
+  agent: {
+    /**
+     * @description Omitted: the agent in the settings of the person that the run acts for, for a new session.
+     */
+    provider?: AgentProviderKey;
+    /**
+     * @description Omitted: the model of the session, or the default model of the person for this agent.
+     * @minLength 1
+     * @maxLength 200
+     */
+    modelId?: string;
+    /**
+     * @description Omitted: the effort of the session, or the effort of the person for this model.
+     */
+    reasoningEffort?: RunAgentReasoningEffortEnumKey;
+    /**
+     * @description Not above the maximum of the installation, for a run of a service. Omitted: the mode of the session, or the default mode of the person, not above that maximum.
+     */
+    permissionMode?: RunAgentPermissionModeEnumKey;
+  };
+  limits: {
+    maxDurationSeconds: number;
+  };
+  /**
+   * @description An administrator who is not the sponsor gets null.
+   */
+  metadata: {
+    [key: string]: string;
+  } | null;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  createdAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  cancelRequested: boolean;
+  /**
+   * @description What the agent asks for while the run waits.
+   */
+  inputRequest: {
+    kind: RunInputRequestKindEnumKey;
+    /**
+     * @description An administrator who is not the sponsor gets null.
+     */
+    title: string | null;
+  } | null;
+  /**
+   * @description Null until the end. It is also null for an administrator who is not the sponsor.
+   */
+  result: {
+    /**
+     * @description The last reply of the agent.
+     * @maxLength 65536
+     */
+    text: string;
+    /**
+     * @description The object that fits `output.schema`.
+     */
+    structured: {
+      [key: string]: unknown;
+    } | null;
+    outputs: {
+      kind: RunResultOutputsKindEnumKey;
+      /**
+       * @maxLength 500
+       */
+      title: string;
+      url: string | null;
+    }[];
+  } | null;
+  error: {
+    code: RunErrorCodeEnumKey;
+    /**
+     * @description An administrator who is not the sponsor gets null.
+     */
+    detail: string | null;
+  } | null;
+}
+
 /**
  * @description The action to run.
  */
@@ -1251,6 +1471,14 @@ export type RunNotificationAction = {
    * @maxLength 256
    */
   actionId: string;
+}
+
+export type RunPage = {
+  items: Run[];
+  /**
+   * @description The `cursor` of the next page. It is null on the last page.
+   */
+  nextCursor: string | null;
 }
 
 export const sessionExecutionCurrentPhaseEnum = {
@@ -2165,6 +2393,254 @@ export type SessionTurnDiff = {
   deletions: number;
 } | {
   status: 'not-available';
+}
+
+export const startRunSessionOnBusyEnum = {
+  queue: 'queue',
+  steer: 'steer',
+  reject: 'reject',
+} as const;
+
+export type StartRunSessionOnBusyEnumKey = (typeof startRunSessionOnBusyEnum)[keyof typeof startRunSessionOnBusyEnum]
+
+export const startRunWorkspaceKindEnum = {
+  none: 'none',
+  project: 'project',
+  repository: 'repository',
+} as const;
+
+export type StartRunWorkspaceKindEnumKey = (typeof startRunWorkspaceKindEnum)[keyof typeof startRunWorkspaceKindEnum]
+
+export const startRunWorkspaceIsolationEnum = {
+  worktree: 'worktree',
+  shared: 'shared',
+} as const;
+
+export type StartRunWorkspaceIsolationEnumKey = (typeof startRunWorkspaceIsolationEnum)[keyof typeof startRunWorkspaceIsolationEnum]
+
+export const startRunAgentReasoningEffortEnum = {
+  none: 'none',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  xhigh: 'xhigh',
+  max: 'max',
+  ultra: 'ultra',
+  persistent: 'persistent',
+  ultracode: 'ultracode',
+} as const;
+
+export type StartRunAgentReasoningEffortEnumKey = (typeof startRunAgentReasoningEffortEnum)[keyof typeof startRunAgentReasoningEffortEnum]
+
+export const startRunAgentPermissionModeEnum = {
+  supervised: 'supervised',
+  'accept-edits': 'accept-edits',
+  auto: 'auto',
+  'full-access': 'full-access',
+  plan: 'plan',
+} as const;
+
+export type StartRunAgentPermissionModeEnumKey = (typeof startRunAgentPermissionModeEnum)[keyof typeof startRunAgentPermissionModeEnum]
+
+export const startRunAgentOnInputRequestEnum = {
+  wait: 'wait',
+  deny: 'deny',
+  fail: 'fail',
+} as const;
+
+export type StartRunAgentOnInputRequestEnumKey = (typeof startRunAgentOnInputRequestEnum)[keyof typeof startRunAgentOnInputRequestEnum]
+
+export type StartRun = {
+  /**
+   * @default {}
+   */
+  session?: {
+    /**
+     * @description The Solus id of a session to continue. Through Solus Cloud: a session that this installation started. On a host: a session that you can send prompts to.
+     * @minLength 1
+     * @maxLength 200
+     */
+    id?: string;
+    /**
+     * @description Your name of the session. Solus starts the session with the first run that has this name, and each later run continues it. Do not send `id` with it.
+     * @minLength 1
+     * @maxLength 256
+     */
+    externalId?: string;
+    /**
+     * @description The title of a new session.
+     * @minLength 1
+     * @maxLength 200
+     */
+    title?: string;
+    /**
+     * @description What to do when the session works. `queue`: after the present work. `steer`: give the prompt to the present work. `reject`: refuse the run.
+     * @default 'queue'
+     */
+    onBusy?: StartRunSessionOnBusyEnumKey;
+  };
+  input: {
+    /**
+     * @minLength 1
+     * @maxLength 200000
+     */
+    prompt: string;
+    /**
+     * @default []
+     */
+    attachments?: {
+      /**
+       * @minLength 1
+       * @maxLength 255
+       */
+      name: string;
+      /**
+       * @maxLength 200
+       * @pattern ^[\w.+-]+\/[\w.+-]+$
+       */
+      mediaType: string;
+      /**
+       * @description The content of the file in base64.
+       * @minLength 1
+       */
+      data: string;
+    }[];
+  };
+  /**
+   * @description Where a new session works. Omitted: in no project.
+   */
+  workspace?: {
+    kind?: StartRunWorkspaceKindEnumKey;
+    /**
+     * @description A branch, a tag, a full ref such as `refs/pull/12/head`, or a commit.
+     * @minLength 1
+     * @maxLength 255
+     * @pattern ^(?!-)[^\s\\~^:?*[\0]+$
+     */
+    ref?: string;
+    /**
+     * @minLength 1
+     * @maxLength 200
+     */
+    projectId?: string;
+    /**
+     * @description A repository, such as `github.com/acme/web`. Solus finds the project that has it.
+     * @minLength 1
+     * @maxLength 512
+     */
+    repository?: string;
+    /**
+     * @description The ref of each repository. Omit it for the default branch. In a session that exists, a new ref moves the worktree.
+     */
+    checkouts?: {
+      /**
+       * @minLength 1
+       * @maxLength 512
+       */
+      repository: string;
+      /**
+       * @description A branch, a tag, a full ref such as `refs/pull/12/head`, or a commit.
+       * @minLength 1
+       * @maxLength 255
+       * @pattern ^(?!-)[^\s\\~^:?*[\0]+$
+       */
+      ref: string;
+    }[];
+    /**
+     * @description `worktree`: the session has its own copy of the files. `shared`: it works in the folder of the host. The default is `worktree`.
+     */
+    isolation?: StartRunWorkspaceIsolationEnumKey;
+  };
+  /**
+   * @default {}
+   */
+  agent?: {
+    /**
+     * @description Omitted: the agent in the settings of the person that the run acts for, for a new session.
+     */
+    provider?: AgentProviderKey;
+    /**
+     * @description Omitted: the model of the session, or the default model of the person for this agent.
+     * @minLength 1
+     * @maxLength 200
+     */
+    modelId?: string;
+    /**
+     * @description Omitted: the effort of the session, or the effort of the person for this model.
+     */
+    reasoningEffort?: StartRunAgentReasoningEffortEnumKey;
+    /**
+     * @description Not above the maximum of the installation, for a run of a service. Omitted: the mode of the session, or the default mode of the person, not above that maximum.
+     */
+    permissionMode?: StartRunAgentPermissionModeEnumKey;
+    /**
+     * @description Your standing instructions for the session. A new value replaces the old one.
+     * @maxLength 32768
+     */
+    instructions?: string;
+    /**
+     * @description What to do when the agent asks for a permission or an answer. `wait`: the person that the run acts for answers in Solus. `deny`: refuse and continue. `fail`: end the run.
+     * @default 'wait'
+     */
+    onInputRequest?: StartRunAgentOnInputRequestEnumKey;
+  };
+  /**
+   * @default {}
+   */
+  tools?: {
+    /**
+     * @default []
+     */
+    mcpServers?: {
+      /**
+       * @pattern ^[A-Za-z][A-Za-z0-9_-]{0,63}$
+       */
+      name: string;
+      /**
+       * @maxLength 2048
+       */
+      url: string;
+      /**
+       * @description Sent only to this MCP server.
+       * @maxLength 32768
+       * @pattern ^[\x21-\x7e]+$
+       */
+      bearerToken?: string;
+    }[];
+  };
+  /**
+   * @description Environment variables for this run only. Commands can print their values.
+   * @default {}
+   */
+  env?: {
+    [key: string]: string;
+  };
+  /**
+   * @description A JSON Schema of an object. `result.structured` then has an object that fits it. At most 64 KiB, with no reference to another document, no recursion, and no `pattern`.
+   */
+  output?: {
+    schema: {
+      type: 'object';
+      [key: string]: unknown;
+    };
+  };
+  /**
+   * @default {}
+   */
+  limits?: {
+    /**
+     * @minimum 60
+     * @maximum 86400
+     */
+    maxDurationSeconds?: number;
+  };
+  /**
+   * @description Solus gives it back with the run and does not use it.
+   * @default {}
+   */
+  metadata?: {
+    [key: string]: string;
+  };
 }
 
 /**
@@ -5042,6 +5518,497 @@ export type AdmitSessionTurnResponses = {
  * @description Union of all possible responses
  */
 export type AdmitSessionTurnResponse = AdmitSessionTurnStatus204
+
+export type StartRunHeaders = {
+  /**
+   * @description A new random value for each new request, such as a UUID. Send the same value to send the same request again: the server does the work one time and gives the same result. A key is kept for 24 hours.
+   * @minLength 16
+   * @maxLength 128
+   */
+  'Idempotency-Key': string;
+  /**
+   * @description The id of the organization that the request works in. Send it when the access token has more than one organization.
+   * @minLength 1
+   * @maxLength 256
+   */
+  'Solus-Organization'?: string;
+}
+
+export type StartRunStatus202 = Run
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus409 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus413 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type StartRunStatus503 = Problem
+
+export type StartRunStatus202Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The path of the new resource.
+   */
+  Location?: string;
+}
+
+export type StartRunStatus400Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type StartRunStatus401Headers = StartRunStatus400Headers
+
+export type StartRunStatus403Headers = StartRunStatus400Headers
+
+export type StartRunStatus404Headers = StartRunStatus400Headers
+
+export type StartRunStatus409Headers = StartRunStatus400Headers
+
+export type StartRunStatus413Headers = StartRunStatus400Headers
+
+export type StartRunStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type StartRunStatus500Headers = StartRunStatus400Headers
+
+export type StartRunStatus503Headers = StartRunStatus429Headers
+
+export type StartRunBody = StartRun
+
+export type StartRunOptions = {
+  body: StartRunBody;
+  path?: never;
+  query?: never;
+  headers: StartRunHeaders;
+}
+
+export type StartRunResponses = {
+  '202': StartRunStatus202;
+  '400': StartRunStatus400;
+  '401': StartRunStatus401;
+  '403': StartRunStatus403;
+  '404': StartRunStatus404;
+  '409': StartRunStatus409;
+  '413': StartRunStatus413;
+  '429': StartRunStatus429;
+  '500': StartRunStatus500;
+  '503': StartRunStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type StartRunResponse = StartRunStatus202
+
+export const listRunsStatusEnum = {
+  waiting_for_host: 'waiting_for_host',
+  starting: 'starting',
+  queued: 'queued',
+  running: 'running',
+  waiting_for_input: 'waiting_for_input',
+  rate_limited: 'rate_limited',
+  completed: 'completed',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  expired: 'expired',
+} as const;
+
+export type ListRunsStatusEnumKey = (typeof listRunsStatusEnum)[keyof typeof listRunsStatusEnum]
+
+export type ListRunsQuery = {
+  /**
+   * @description Only the runs of this session.
+   * @minLength 1
+   * @maxLength 200
+   */
+  sessionId?: string;
+  /**
+   * @description Only the runs of the sessions with this name.
+   * @minLength 1
+   * @maxLength 256
+   */
+  externalId?: string;
+  status?: ListRunsStatusEnumKey;
+  /**
+   * @description The largest number of items in the page. A page can have fewer items, also when there are more pages.
+   * @minimum 1
+   * @maximum 200
+   * @default 50
+   */
+  limit?: number;
+  /**
+   * @description The `nextCursor` of the page before this one. Send the same filters with it.
+   * @minLength 1
+   * @maxLength 2048
+   */
+  cursor?: string;
+}
+
+export type ListRunsHeaders = {
+  /**
+   * @description The id of the organization that the request works in. Send it when the access token has more than one organization.
+   * @minLength 1
+   * @maxLength 256
+   */
+  'Solus-Organization'?: string;
+}
+
+export type ListRunsStatus200 = RunPage
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type ListRunsStatus503 = Problem
+
+export type ListRunsStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type ListRunsStatus400Headers = ListRunsStatus200Headers
+
+export type ListRunsStatus401Headers = ListRunsStatus200Headers
+
+export type ListRunsStatus403Headers = ListRunsStatus200Headers
+
+export type ListRunsStatus404Headers = ListRunsStatus200Headers
+
+export type ListRunsStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type ListRunsStatus500Headers = ListRunsStatus200Headers
+
+export type ListRunsStatus503Headers = ListRunsStatus429Headers
+
+export type ListRunsOptions = {
+  body?: never;
+  path?: never;
+  query?: ListRunsQuery;
+  headers?: ListRunsHeaders;
+}
+
+export type ListRunsResponses = {
+  '200': ListRunsStatus200;
+  '400': ListRunsStatus400;
+  '401': ListRunsStatus401;
+  '403': ListRunsStatus403;
+  '404': ListRunsStatus404;
+  '429': ListRunsStatus429;
+  '500': ListRunsStatus500;
+  '503': ListRunsStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type ListRunsResponse = ListRunsStatus200
+
+export type GetRunPath = {
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  runId: string;
+}
+
+export type GetRunHeaders = {
+  /**
+   * @description The id of the organization that the request works in. Send it when the access token has more than one organization.
+   * @minLength 1
+   * @maxLength 256
+   */
+  'Solus-Organization'?: string;
+}
+
+export type GetRunStatus200 = Run
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type GetRunStatus503 = Problem
+
+export type GetRunStatus200Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type GetRunStatus400Headers = GetRunStatus200Headers
+
+export type GetRunStatus401Headers = GetRunStatus200Headers
+
+export type GetRunStatus403Headers = GetRunStatus200Headers
+
+export type GetRunStatus404Headers = GetRunStatus200Headers
+
+export type GetRunStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type GetRunStatus500Headers = GetRunStatus200Headers
+
+export type GetRunStatus503Headers = GetRunStatus429Headers
+
+export type GetRunOptions = {
+  body?: never;
+  path: GetRunPath;
+  query?: never;
+  headers?: GetRunHeaders;
+}
+
+export type GetRunResponses = {
+  '200': GetRunStatus200;
+  '400': GetRunStatus400;
+  '401': GetRunStatus401;
+  '403': GetRunStatus403;
+  '404': GetRunStatus404;
+  '429': GetRunStatus429;
+  '500': GetRunStatus500;
+  '503': GetRunStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type GetRunResponse = GetRunStatus200
+
+export type CancelRunPath = {
+  /**
+   * @pattern ^run_[0-9a-f]{32}$
+   */
+  runId: string;
+}
+
+export type CancelRunHeaders = {
+  /**
+   * @description The id of the organization that the request works in. Send it when the access token has more than one organization.
+   * @minLength 1
+   * @maxLength 256
+   */
+  'Solus-Organization'?: string;
+}
+
+export type CancelRunStatus202 = Run
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus400 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus401 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus403 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus404 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus429 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus500 = Problem
+
+/**
+ * @description An error, as RFC 9457 problem details.
+ */
+export type CancelRunStatus503 = Problem
+
+export type CancelRunStatus202Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+}
+
+export type CancelRunStatus400Headers = CancelRunStatus202Headers
+
+export type CancelRunStatus401Headers = CancelRunStatus202Headers
+
+export type CancelRunStatus403Headers = CancelRunStatus202Headers
+
+export type CancelRunStatus404Headers = CancelRunStatus202Headers
+
+export type CancelRunStatus429Headers = {
+  /**
+   * @description The id of the request. Give it to support when you report a problem.
+   */
+  'X-Request-Id'?: string;
+  /**
+   * @description The number of seconds to wait before the next request.
+   * @minimum 1
+   */
+  'Retry-After'?: number;
+}
+
+export type CancelRunStatus500Headers = CancelRunStatus202Headers
+
+export type CancelRunStatus503Headers = CancelRunStatus429Headers
+
+export type CancelRunOptions = {
+  body?: never;
+  path: CancelRunPath;
+  query?: never;
+  headers?: CancelRunHeaders;
+}
+
+export type CancelRunResponses = {
+  '202': CancelRunStatus202;
+  '400': CancelRunStatus400;
+  '401': CancelRunStatus401;
+  '403': CancelRunStatus403;
+  '404': CancelRunStatus404;
+  '429': CancelRunStatus429;
+  '500': CancelRunStatus500;
+  '503': CancelRunStatus503;
+}
+
+/**
+ * @description Union of all possible responses
+ */
+export type CancelRunResponse = CancelRunStatus202
 
 export type ListMyNotificationsQuery = {
   /**

@@ -85,7 +85,7 @@ const onBusySchema = z.enum(['queue', 'steer', 'reject'])
 const onInputRequestSchema = z.enum(['wait', 'deny', 'fail'])
 
 const runSessionRequestSchema = z.object({
-  id: z.string().min(1).max(200).optional().meta({ description: 'The Solus id of a session that this installation started. Continue it.' }),
+  id: z.string().min(1).max(200).optional().meta({ description: 'The Solus id of a session to continue. Through Solus Cloud: a session that this installation started. On a host: a session that you can send prompts to.' }),
   externalId: z.string().min(1).max(256).refine(isStorable, storableMessage).optional()
     .meta({ description: 'Your name of the session. Solus starts the session with the first run that has this name, and each later run continues it. Do not send `id` with it.' }),
   title: z.string().trim().min(1).max(200).refine(isStorable, storableMessage).optional().meta({ description: 'The title of a new session.' }),
@@ -97,7 +97,7 @@ const runWorkspaceRequestSchema = z.object({
   kind: runWorkspaceKindSchema.optional(),
   ref: gitRefSchema.optional(),
   projectId: z.string().min(1).max(200).optional(),
-  repository: z.string().min(1).max(512).optional().meta({ description: 'A repository, such as `github.com/acme/web`. Solus finds the project of the installation that has it.' }),
+  repository: z.string().min(1).max(512).optional().meta({ description: 'A repository, such as `github.com/acme/web`. Solus finds the project that has it.' }),
   checkouts: z.array(z.object({ repository: z.string().min(1).max(512), ref: gitRefSchema }).strict()).min(1).max(50).optional()
     .meta({ description: 'The ref of each repository. Omit it for the default branch. In a session that exists, a new ref moves the worktree.' }),
   isolation: runIsolationSchema.optional()
@@ -105,18 +105,18 @@ const runWorkspaceRequestSchema = z.object({
 }).strict()
 
 export const runAgentSchema = z.object({
-  provider: agentIdSchema.optional().meta({ description: 'Omitted: the agent in the settings of the sponsor, for a new session.' }),
-  modelId: z.string().trim().min(1).max(200).refine(isStorable, storableMessage).optional().meta({ description: 'Omitted: the model of the session, or the default model of the sponsor for this agent.' }),
-  reasoningEffort: reasoningEffortSchema.optional().meta({ description: 'Omitted: the effort of the session, or the effort of the sponsor for this model.' }),
+  provider: agentIdSchema.optional().meta({ description: 'Omitted: the agent in the settings of the person that the run acts for, for a new session.' }),
+  modelId: z.string().trim().min(1).max(200).refine(isStorable, storableMessage).optional().meta({ description: 'Omitted: the model of the session, or the default model of the person for this agent.' }),
+  reasoningEffort: reasoningEffortSchema.optional().meta({ description: 'Omitted: the effort of the session, or the effort of the person for this model.' }),
   permissionMode: permissionModeSchema.optional()
-    .meta({ description: 'Not above the maximum of the installation. Omitted: the mode of the session, or the default mode of the sponsor, not above the maximum.' }),
+    .meta({ description: 'Not above the maximum of the installation, for a run of a service. Omitted: the mode of the session, or the default mode of the person, not above that maximum.' }),
 })
 export type RunAgent = z.infer<typeof runAgentSchema>
 
 const runAgentRequestSchema = runAgentSchema.extend({
   instructions: z.string().max(RUN_INSTRUCTIONS_MAX).optional().meta({ description: 'Your standing instructions for the session. A new value replaces the old one.' }),
   onInputRequest: onInputRequestSchema.default('wait')
-    .meta({ description: 'What to do when the agent asks for a permission or an answer. `wait`: the sponsor answers in Solus. `deny`: refuse and continue. `fail`: end the run.' }),
+    .meta({ description: 'What to do when the agent asks for a permission or an answer. `wait`: the person that the run acts for answers in Solus. `deny`: refuse and continue. `fail`: end the run.' }),
 }).strict()
 
 const reservedEnvironmentNames = new Set([
@@ -163,6 +163,9 @@ export const startRunRequestSchema = z.object({
 export type StartRunRequest = z.output<typeof startRunRequestSchema>
 export type StartRunInput = z.input<typeof startRunRequestSchema>
 
+export const hostRunRequestSchema = startRunRequestSchema.omit({ hostId: true, startWithinSeconds: true })
+export type HostRunRequest = z.output<typeof hostRunRequestSchema>
+
 export interface RunRequestProblem {
   code: 'run_request_invalid'
   detail: string
@@ -174,7 +177,7 @@ export function workspaceKind(workspace: StartRunRequest['workspace']): RunWorks
   return workspace?.kind ?? (workspace?.repository ? 'repository' : workspace?.projectId ? 'project' : 'none')
 }
 
-function workspaceProblem({ workspace }: StartRunRequest): RunRequestProblem | null {
+function workspaceProblem({ workspace }: HostRunRequest): RunRequestProblem | null {
   if (!workspace) return null
   const { projectId, repository, checkouts, isolation } = workspace
   const kind = workspaceKind(workspace)
@@ -195,7 +198,7 @@ function checkoutsProblem({ ref, checkouts, isolation }: NonNullable<StartRunReq
   return new Set(keys).size === keys.length ? null : invalidRun('`workspace.checkouts` names a repository two times.')
 }
 
-export function runRequestProblem(request: StartRunRequest): RunRequestProblem | null {
+export function runRequestProblem(request: HostRunRequest): RunRequestProblem | null {
   const { session, input, tools, output } = request
   if (session.id !== undefined && session.externalId !== undefined) return invalidRun('Send `session.id` or `session.externalId`, not both.')
   const attachmentBytes = input.attachments.reduce((total, { data }) => total + base64Bytes(data), 0)
@@ -272,6 +275,12 @@ export type ServiceRun = z.infer<typeof serviceRunSchema>
 export const serviceRunPageSchema = apiPageSchema(serviceRunSchema)
 export type ServiceRunPage = z.infer<typeof serviceRunPageSchema>
 
+export const hostRunSchema = serviceRunSchema.omit({ startBefore: true })
+export type HostRun = z.infer<typeof hostRunSchema>
+
+export const hostRunPageSchema = apiPageSchema(hostRunSchema)
+export type HostRunPage = z.infer<typeof hostRunPageSchema>
+
 export const serviceRunQuerySchema = z.strictObject({
   installationId: serviceInstallationIdSchema.optional().meta({ description: 'Necessary for a person. A service reads only the installation of its token.' }),
   sessionId: z.string().min(1).max(200).optional().meta({ description: 'Only the runs of this session.' }),
@@ -281,6 +290,9 @@ export const serviceRunQuerySchema = z.strictObject({
   cursor: pageCursorSchema,
 })
 export type ServiceRunQuery = z.output<typeof serviceRunQuerySchema>
+
+export const hostRunQuerySchema = serviceRunQuerySchema.omit({ installationId: true })
+export type HostRunQuery = z.output<typeof hostRunQuerySchema>
 
 const runInputRepositorySchema = projectRepositorySchema.extend({
   ref: gitRefSchema.nullable().meta({ description: 'Null: the default branch.' }),

@@ -461,7 +461,8 @@ export const sessionContinuations = defineTable('session_continuations', {
 
 export const serviceRun = defineTable('service_run', {
   run_id: text({ primaryKey: true }),
-  installation_id: text({ notNull: true }),
+  installation_id: text(),
+  owner_key: text(),
   session_id: text({ notNull: true }),
   state: text({ notNull: true }),
   claim: integer({ notNull: true }),
@@ -469,18 +470,29 @@ export const serviceRun = defineTable('service_run', {
   trace_ids: json({ notNull: true, default: '[]' }),
   report: json(),
   report_version: integer({ notNull: true, default: 0 }),
-}, { indexes: [{ name: 'service_run_by_created_at', columns: ['created_at'] }] })
+  run: json(),
+  idempotency_key: text(),
+  request_hash: text(),
+}, {
+  indexes: [
+    { name: 'service_run_by_created_at', columns: ['created_at'] },
+    { name: 'service_run_by_owner', columns: ['owner_key', 'created_at'], where: 'owner_key IS NOT NULL' },
+    { name: 'service_run_by_idempotency_key', columns: ['owner_key', 'idempotency_key'], unique: true, where: 'idempotency_key IS NOT NULL' },
+  ],
+})
 
 export const serviceSession = defineTable('service_session', {
   session_id: text({ primaryKey: true }),
-  installation_id: text({ notNull: true }),
-  service_name: text({ notNull: true }),
+  installation_id: text(),
+  service_name: text(),
+  owner_key: text(),
+  external_id: text(),
   instructions: text(),
   checkouts: json({ notNull: true }),
   repositories: json({ notNull: true, default: '[]' }),
   created_at: bigint({ notNull: true }),
   person_turns: json({ notNull: true, default: '{}' }),
-})
+}, { indexes: [{ name: 'service_session_by_external_id', columns: ['owner_key', 'external_id'], unique: true, where: 'external_id IS NOT NULL' }] })
 
 export const HOST_TABLES = [
   transcriptIndex, sessionMessages, sessionFiles, sessionKeys, sessionLineageMembers, sessionThreadAliases,

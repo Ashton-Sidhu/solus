@@ -1,6 +1,6 @@
 import type { ExchangeRequest, ExchangeUpdate, SessionOutput } from '@solus/contracts/session-exchange'
 import { questionKey } from '@solus/contracts/question-answer'
-import { RUN_RESULT_TEXT_MAX, type ReportedRunState, type RunInput, type RunInputRequest, type RunOutput, type RunResult, type RunTokenClaims } from '@solus/contracts/service-runs'
+import { RUN_RESULT_TEXT_MAX, type ReportedRunState, type RunInput, type RunInputRequest, type RunOutput, type RunResult } from '@solus/contracts/service-runs'
 import { cutText } from '@solus/contracts/text-cut'
 import type { NormalizedEvent, QuestionRequest } from '@solus/contracts/types'
 import { HOST_ACTOR, type Actor } from '../../admission/actor'
@@ -21,7 +21,7 @@ import { structuredOutput, type OutputFailureCode } from './structured-output'
 const log = createLogger('ServiceRuns', 'hosted-run.ts')
 
 export const INPUT_WAIT_MS = 24 * 60 * 60_000
-export const SERVICE_ANSWER = 'The service gives no answers. Continue with your best choice.'
+export const SERVICE_ANSWER = 'Nobody answers during this run. Continue with your best choice.'
 const ERROR_DETAIL_MAX = 2_000
 const TITLE_MAX = 500
 const URL_MAX = 2_048
@@ -33,10 +33,15 @@ const MESSAGE_ENDS: ReadonlySet<NormalizedEvent['type']> = new Set([
 
 export type HostedInput = Omit<RunInput, 'env' | 'mcpServers' | 'geminiApiKey'>
 
+export type RunOrigin =
+  | { kind: 'service'; installationId: string; serviceName: string; sponsorId: string }
+  | { kind: 'person'; ownerKey: string; externalId: string | null }
+
 export interface RunRequest {
   runId: string
-  claim: number
-  claims: RunTokenClaims
+  sessionId: string
+  organizationId: string
+  origin: RunOrigin
   input: HostedInput
 }
 
@@ -107,7 +112,7 @@ export class HostedRun {
   }
 
   get sessionId(): string {
-    return this.request.claims.session_id
+    return this.request.sessionId
   }
 
   stop(reason: StopReason): void {
@@ -295,6 +300,10 @@ export class HostedRun {
     clearTimeout(this.answerTimer)
     this.deps.ended(state)
   }
+}
+
+export function failedByRestart(): EndState {
+  return { status: 'failed', error: { code: 'host_restarted', detail: 'The host restarted while the run was open.' }, result: null }
 }
 
 function titleOf(request: ExchangeRequest): string {

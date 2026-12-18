@@ -76,8 +76,14 @@ export function serviceSenderKey(installationId: string): string {
   return `${SERVICE_SENDER_PREFIX}${installationId}`
 }
 
+const PERSON_RUN_SENDER_PREFIX = 'run:'
+
+export function personRunSenderKey(ownerKey: string): string {
+  return `${PERSON_RUN_SENDER_PREFIX}${ownerKey}`
+}
+
 export function isWatchedSender(sender: string): boolean {
-  return isRemoteSender(sender) || sender.startsWith(SERVICE_SENDER_PREFIX)
+  return isRemoteSender(sender) || sender.startsWith(SERVICE_SENDER_PREFIX) || sender.startsWith(PERSON_RUN_SENDER_PREFIX)
 }
 
 export function senderSessionOf(sender: string): string | undefined {

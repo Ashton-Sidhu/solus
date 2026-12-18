@@ -67,6 +67,8 @@ import { moveHostFilesToSolusDir } from './host/host-files-repair'
 import { createWebhookServices } from './execution/webhooks/webhook-runtime'
 import { RunAdmission } from './execution/service-runs/run-admission'
 import { RunWorkspaces } from './execution/service-runs/run-workspace'
+import { RunHost } from './execution/service-runs/run-host'
+import { PersonRuns } from './execution/service-runs/person-runs'
 import { ServiceRuns } from './execution/service-runs/service-runs'
 import { createWebhookService } from './execution/webhooks/webhook-service'
 import { onWebhookChanged, onWebhookDelivery } from './execution/webhooks/webhook-events'
@@ -1627,6 +1629,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerPersonHistoryHandlers(server, () => LOCAL_ORGANIZATION_ID)
   phaseDone('domain_handlers_registered')
   let serviceRuns: ServiceRuns | null = null
+  let runHost: RunHost | null = null
+  let personRuns: PersonRuns | undefined
   const updatesAllowed = () => hostPolicies().hostSetting('updates')?.value.mode !== 'off'
   const supervisor = opts.updateSupervisor
   function publishProviderUpdateStatus(status: UpdateStatusService['status']): void {
@@ -1665,7 +1669,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     refresh: async () => { await hostUpdates.refreshServer(); assertUpdatesAllowed() },
     publish: (support) => hostUpdates.setServerUpdate(support),
     blockNewTurns: (blocked) => { opts.sessionRuntime.setUpdatePending(blocked); setAutomationUpdatesPaused(blocked) },
-    hasWork: () => hostUpdates.isUpdatingAgents || activeSetupSteps > 0 || !!serviceRuns?.hasOpenRuns() || hasAutomationWork() || opts.sessionRuntime.hasWorkForUpdate(),
+    hasWork: () => hostUpdates.isUpdatingAgents || activeSetupSteps > 0 || !!runHost?.hasOpenRuns() || hasAutomationWork() || opts.sessionRuntime.hasWorkForUpdate(),
     send: (message) => { if (!supervisor) throw new Error('No update supervisor.'); supervisor.send(message) },
   }, supervisor?.support ?? { supported: false, reason: 'Start a supported installation through solus start or solus-server to enable remote updates.', operation: null })
   let isStoppingForUpdate = false
@@ -2026,7 +2030,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   hostOrganizationsDeps.registrationRefused = () => { void registrar.check() }
   followRegistration(registrar.current())
   const managedHostActivity = new ManagedHostActivity({
-    isBusy: () => opts.sessionRuntime.statuses.hasWorkToKeepAwake() || !!serviceRuns?.hasOpenRuns(),
+    isBusy: () => opts.sessionRuntime.statuses.hasWorkToKeepAwake() || !!runHost?.hasOpenRuns(),
     isRunning: (now) => opts.sessionRuntime.statuses.hasRunningTurn(now),
     nextDueAt: nextAutomationDueAt,
     lastForegroundAt: () => activityLeases.lastForegroundAt(),
@@ -2119,14 +2123,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       transcriptMirror,
       interruptSweep,
     })
-    serviceRuns = new ServiceRuns({
+    const runAdmission = new RunAdmission({
+      runtime: opts.sessionRuntime,
+      readStanding: async () => { await Promise.all([hostDelegations.refresh(), hostOrganizations.fresh()]) },
+      ownerUserId: () => hostOrganizations.owner()?.userId ?? null,
+    })
+    runHost = new RunHost({
       runtime: opts.sessionRuntime,
       exchanges: () => orchestrator.received,
-      admission: new RunAdmission({
-        runtime: opts.sessionRuntime,
-        readStanding: async () => { await Promise.all([hostDelegations.refresh(), hostOrganizations.fresh()]) },
-        ownerUserId: () => hostOrganizations.owner()?.userId ?? null,
-      }),
       workspaces: new RunWorkspaces({
         runtime: opts.sessionRuntime,
         readProjects: (reader) => sharedProjects.directory(reader, { refresh: true }),
@@ -2134,6 +2138,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         folderListFor: ({ principal }) => async () => projectsVisibleTo(principal, await listFolders()).map((project) => project.path),
         keptFolders,
       }),
+    })
+    personRuns = new PersonRuns({ runtime: opts.sessionRuntime, exchanges: () => orchestrator.received, admission: runAdmission, runs: runHost, resources: shares })
+    personRuns.recover()
+    serviceRuns = new ServiceRuns({
+      runtime: opts.sessionRuntime,
+      exchanges: () => orchestrator.received,
+      admission: runAdmission,
+      runs: runHost,
       registration: () => registrar.current(),
       controlToken: () => registrar.controlToken(),
       isConnected: () => machineKind() === 'cloud' || account.connectionAnswer() === 'connected',
@@ -2289,6 +2301,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         () => opts.sessionRuntime.requestSessionIndexRefresh(),
         (sessionIds) => { void historyPrewarm.warm(sessionIds) },
       ),
+      runs: personRuns,
       ...apiSettings,
     },
     isVerifyingUpdate: () => server.isVerifyingUpdate,

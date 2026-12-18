@@ -30,6 +30,14 @@ A run thus starts up to one poll interval after Solus Cloud makes it. A cancel r
 
 A host claims a run, and then reports `starting`. Solus Cloud accepts the run with that report and then removes its sealed input. The host starts the agent only after the acceptance. Two hosts thus never do the same run, and the input is not kept after the work started.
 
+## Two kinds of run, one path on the host
+
+A host has two kinds of run. A service run comes from Solus Cloud through a claim, and the agent works as the sponsor. A person run comes from `POST /v1/runs` of the host's own Solus API, and the agent works as the caller. `RunOrigin` in `hosted-run.ts` says which kind a run is. Both kinds go through `RunHost` (`run-host.ts`: capacity, the session start or continuation, the folder, and the follow of the exchange) and `HostedRun`. Only the source and the report are different: `ServiceRuns` claims and reports to Solus Cloud, and `PersonRuns` (`person-runs.ts`) takes the request and writes the run in the host database.
+
+The two kinds use the same tables. A person run is a row in `service_run` with `installation_id` NULL and `owner_key` set; its full state is in the `run` column, because no Solus Cloud keeps it. A session of a person run is a row in `service_session` with `installation_id` NULL. `readServiceSession` reads only rows that have an installation, so a person session never gets the rules of a service session, such as the service starter and the answer to input requests. The sender key of a person run starts with `run:`; it is a watched sender, so `HostedRun` gets the turn updates. The prompt has no service sender, so the transcript shows it as the caller's own prompt.
+
+A person run takes the caller's own access: no sponsor, no installation, and no `allowPersonalHosts`. Its `admitPerson` applies the caller's seat, the policy of their organization, and the same tool, MCP address, secret, and time limits as a service run. The Solus API of an organization has no host to run on, so the routes are not mounted there.
+
 ## One check of a public address
 
 A service gives addresses: its callback and its MCP servers. Solus Cloud and the host connect to them, so both must refuse an address on a private network. The one check is in `packages/contracts/src/public-address.ts`, and Solus Cloud imports it through the linked contracts package.

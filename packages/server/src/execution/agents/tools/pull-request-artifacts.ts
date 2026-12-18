@@ -1,11 +1,11 @@
 import { z } from 'zod'
 import { isAbsolute, join } from 'node:path'
+import { inlineLocalImages } from '@solus/contracts/html-local-images'
 import { prArtifactNameError, type PrArtifactFormat } from '@solus/contracts/pr-artifacts'
 import { cutText } from '@solus/contracts/text-cut'
 import { workRecord } from '@solus/contracts/solus-api/records'
 import { SolusApiError } from '../../../admission/workspace-error'
 import { networkResources, pullRequestArtifactOfWork, withScriptStarter, type WorkPullRequestArtifact } from '../../../data/works/artifact-page'
-import { inlineHostImages } from '../../../data/works/artifact-preview'
 import { workspaceToolContext } from '../../../data/workspace/tool-context'
 import { assertPathInScope } from '../../../data/sessions/guest-path-scope'
 import { resolveHomePath } from '../../../platform/paths'
@@ -13,7 +13,7 @@ import { NO_PULL_REQUEST_ARTIFACTS, type PullRequestArtifact } from '../../../pr
 import type { PullRequest } from '@solus/contracts/providers'
 import type { CodeHost } from '../../../prs/code-host'
 import type { ToolSession } from './pull-request-tools'
-import { readWorkFile } from './work-file'
+import { readWorkFile, turnImages } from './work-file'
 
 const BODY_PAGE_CHARS = 60_000
 const EMBEDDED_DATA = /data:([\w.+-]+\/[\w.+-]+);base64,[A-Za-z0-9+/=]+/g
@@ -106,13 +106,13 @@ async function draftBody(session: ToolSession, input: ArtifactSource): Promise<W
   if (input.bodyPath !== undefined) {
     const path = input.bodyPath.startsWith('~/') || isAbsolute(input.bodyPath) ? resolveHomePath(input.bodyPath) : join(session.cwd, input.bodyPath)
     assertPathInScope('gitRunAction', session.principal, path)
-    const file = await readWorkFile(format === 'html' ? 'html_path' : 'markdown_path', path, session.cwd)
+    const file = await readWorkFile(format === 'html' ? 'html_path' : 'markdown_path', path, session)
     if ('error' in file) throw new Error(file.error.replace(/^(?:html|markdown)_path/, 'bodyPath'))
     body = file.body
   }
   if (!body.trim()) throw new Error('The artifact body is empty.')
   if (format !== 'html') return { format, body, missingImages: [], blockedResources: [] }
-  const inlined = await inlineHostImages(body)
+  const inlined = await inlineLocalImages(body, turnImages(session))
   return { format, body: withScriptStarter(inlined.html), missingImages: inlined.missing, blockedResources: networkResources(inlined.html) }
 }
 

@@ -3188,21 +3188,21 @@ export type RunWorkspace = {
 
 export type RunAgent = {
   /**
-   * @description Omitted: the agent in the settings of the sponsor, for a new session.
+   * @description Omitted: the agent in the settings of the person that the run acts for, for a new session.
    */
   provider?: AgentIdKey;
   /**
-   * @description Omitted: the model of the session, or the default model of the sponsor for this agent.
+   * @description Omitted: the model of the session, or the default model of the person for this agent.
    * @minLength 1
    * @maxLength 200
    */
   modelId?: string;
   /**
-   * @description Omitted: the effort of the session, or the effort of the sponsor for this model.
+   * @description Omitted: the effort of the session, or the effort of the person for this model.
    */
   reasoningEffort?: ReasoningEffortKey;
   /**
-   * @description Not above the maximum of the installation. Omitted: the mode of the session, or the default mode of the sponsor, not above the maximum.
+   * @description Not above the maximum of the installation, for a run of a service. Omitted: the mode of the session, or the default mode of the person, not above that maximum.
    */
   permissionMode?: PermissionModeKey;
 }
@@ -3543,7 +3543,7 @@ export type StartRun = {
    */
   session?: {
     /**
-     * @description The Solus id of a session that this installation started. Continue it.
+     * @description The Solus id of a session to continue. Through Solus Cloud: a session that this installation started. On a host: a session that you can send prompts to.
      * @minLength 1
      * @maxLength 200
      */
@@ -3595,7 +3595,7 @@ export type StartRun = {
      */
     projectId?: string;
     /**
-     * @description A repository, such as `github.com/acme/web`. Solus finds the project of the installation that has it.
+     * @description A repository, such as `github.com/acme/web`. Solus finds the project that has it.
      * @minLength 1
      * @maxLength 512
      */
@@ -3627,21 +3627,21 @@ export type StartRun = {
    */
   agent?: {
     /**
-     * @description Omitted: the agent in the settings of the sponsor, for a new session.
+     * @description Omitted: the agent in the settings of the person that the run acts for, for a new session.
      */
     provider?: AgentIdKey;
     /**
-     * @description Omitted: the model of the session, or the default model of the sponsor for this agent.
+     * @description Omitted: the model of the session, or the default model of the person for this agent.
      * @minLength 1
      * @maxLength 200
      */
     modelId?: string;
     /**
-     * @description Omitted: the effort of the session, or the effort of the sponsor for this model.
+     * @description Omitted: the effort of the session, or the effort of the person for this model.
      */
     reasoningEffort?: ReasoningEffortKey;
     /**
-     * @description Not above the maximum of the installation. Omitted: the mode of the session, or the default mode of the sponsor, not above the maximum.
+     * @description Not above the maximum of the installation, for a run of a service. Omitted: the mode of the session, or the default mode of the person, not above that maximum.
      */
     permissionMode?: PermissionModeKey;
     /**
@@ -3650,7 +3650,7 @@ export type StartRun = {
      */
     instructions?: string;
     /**
-     * @description What to do when the agent asks for a permission or an answer. `wait`: the sponsor answers in Solus. `deny`: refuse and continue. `fail`: end the run.
+     * @description What to do when the agent asks for a permission or an answer. `wait`: the person that the run acts for answers in Solus. `deny`: refuse and continue. `fail`: end the run.
      * @default 'wait'
      */
     onInputRequest?: StartRunAgentOnInputRequestEnumKey;
