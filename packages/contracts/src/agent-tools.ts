@@ -144,10 +144,6 @@ export const SOLUS_TOOL_GROUPS = [
     'pull_request_guide_read',
     'pull_request_guide_write',
     'pull_request_guide_publish',
-    'pull_request_artifact_list',
-    'pull_request_artifact_read',
-    'pull_request_artifact_publish',
-    'pull_request_artifact_delete',
     'unlink',
     'list_links',
     'link',
@@ -236,6 +232,10 @@ const RENAMED_SOLUS_TOOLS = {
   update_webhook: 'manage_webhooks',
   delete_webhook: 'manage_webhooks',
   rotate_webhook: 'manage_webhooks',
+  pull_request_artifact_list: 'pull_request_read',
+  pull_request_artifact_read: 'pull_request_read',
+  pull_request_artifact_publish: 'pull_request_update',
+  pull_request_artifact_delete: 'pull_request_update',
 } satisfies Readonly<Record<string, ConfigurableSolusToolName>>
 
 const renamedSwitches = new Map<string, ConfigurableSolusToolName>(Object.entries(RENAMED_SOLUS_TOOLS))

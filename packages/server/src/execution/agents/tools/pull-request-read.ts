@@ -3,8 +3,9 @@ import type { CheckItem } from '@solus/contracts/checks-types'
 import { repositoryKeyOf } from '@solus/contracts/repository-key'
 import type { AgentPullRequestConversationInput, AgentPullRequestConversationPage, AgentPullRequestSummary, AgentReviewThread } from '../../../providers/types'
 import type { CodeHost } from '../../../prs/code-host'
+import { artifactNumberOf, listArtifacts, readArtifact, type ArtifactSelector } from './pull-request-artifacts'
 
-export const pullRequestReadSection = z.enum(['body', 'checks', 'threads', 'comments', 'diff'])
+export const pullRequestReadSection = z.enum(['body', 'checks', 'threads', 'comments', 'diff', 'artifacts'])
 type Section = z.infer<typeof pullRequestReadSection>
 
 export function encodeCursor<Position extends { scope: string }>(position: Position): string {
@@ -28,6 +29,10 @@ const readPosition = z.discriminatedUnion('section', [
   z.object({
     section: z.literal('diff'), scope: z.string(), head: z.string(), base: z.string(),
     page: z.string().optional(), offset: z.number().int().nonnegative(),
+  }),
+  z.object({
+    section: z.literal('artifact'), scope: z.string(), artifact: z.number().int().positive(),
+    version: z.number().int().positive().optional(), offset: z.number().int().nonnegative(),
   }),
 ])
 type ReadPosition = z.output<typeof readPosition>
@@ -69,6 +74,13 @@ function compact(summary: AgentPullRequestSummary, sections: Set<Section>) {
     body: sections.has('body') ? body : undefined,
     checkRuns: sections.has('checks') ? runs : undefined,
   }
+}
+
+async function readArtifactPart(
+  host: CodeHost, pr: AgentPullRequestSummary, position: Extract<ReadPosition, { section: 'artifact' }>,
+) {
+  const { nextOffset, ...artifact } = await readArtifact(host, pr.number, pr.headSha, position)
+  return { ...artifact, nextCursor: nextOffset === null ? null : encodeCursor({ ...position, offset: nextOffset }) }
 }
 
 async function readDiff(host: CodeHost, pr: AgentPullRequestSummary, scope: string, position?: Extract<ReadPosition, { section: 'diff' }>) {
@@ -178,6 +190,7 @@ async function readConversation(
 function sectionsFor(input: Section[] | undefined, position: ReadPosition | undefined): Set<Section> {
   if (!position) return new Set(input)
   if (position.section === 'diff') return new Set(['diff'])
+  if (position.section === 'artifact') return new Set()
   const sections = new Set<Section>()
   if (position.wantsThreads) sections.add('threads')
   if (position.wantsComments) sections.add('comments')
@@ -186,7 +199,7 @@ function sectionsFor(input: Section[] | undefined, position: ReadPosition | unde
 
 export async function readSections(
   host: CodeHost, number: number,
-  input: { include?: Section[]; includeResolved?: boolean; cursor?: string },
+  input: { include?: Section[]; includeResolved?: boolean; artifact?: ArtifactSelector; artifactVersion?: number; cursor?: string },
 ) {
   const scope = `${repositoryKeyOf(host.repo)}#${number}`
   const position = input.cursor ? readCursor(readPosition, input.cursor) : undefined
@@ -198,6 +211,9 @@ export async function readSections(
     scope, section: 'conversation', wantsThreads, wantsComments, includeResolved: input.includeResolved ?? false,
     threadOffset: 0, commentOffset: 0,
   }
+  const artifactPosition = position?.section === 'artifact' ? position : input.artifact === undefined ? undefined : {
+    scope, section: 'artifact' as const, artifact: await artifactNumberOf(host, number, input.artifact), version: input.artifactVersion, offset: 0,
+  }
   const [summary, conversation] = await Promise.all([
     readAgentSummary(host, number, { body: sections.has('body'), fresh: sections.has('diff') }),
     wantsThreads || wantsComments ? readConversation(host, number, start) : undefined,
@@ -207,5 +223,7 @@ export async function readSections(
     ...compact(summary, sections),
     conversation,
     diff: sections.has('diff') ? await readDiff(host, summary, scope, position?.section === 'diff' ? position : undefined) : undefined,
+    artifacts: sections.has('artifacts') ? await listArtifacts(host, number, summary.headSha) : undefined,
+    artifact: artifactPosition ? await readArtifactPart(host, summary, artifactPosition) : undefined,
   }
 }
