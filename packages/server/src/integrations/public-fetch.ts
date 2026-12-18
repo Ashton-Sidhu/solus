@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import type { IncomingMessage } from 'node:http'
 import { request } from 'node:https'
 import { Readable } from 'node:stream'
-import { publicAddressesOf } from '../platform/public-address'
+import { publicAddressesOf } from '@solus/contracts/public-address'
 
 const NO_BODY = new Set([101, 204, 205, 304])
 
@@ -17,7 +17,8 @@ export function publicFetch(bearer: string | null): FetchLike {
   return async (input, init) => {
     const url = new URL(input)
     if (url.protocol !== 'https:') throw new Error(`The address ${url.host} is not an HTTPS address.`)
-    const addresses = await publicAddressesOf(url)
+    const addresses = await publicAddressesOf(url.hostname)
+    if (addresses.length === 0) throw new Error(`The address ${url.host} is not on the public internet.`)
     const { method, headers, body, signal } = new Request(url, init)
     signal.throwIfAborted()
     const sent = new Headers(headers)

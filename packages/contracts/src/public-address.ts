@@ -18,11 +18,12 @@ export function isPublicAddress(address: string): boolean {
   return isIP(address) === 6 && globalUnicast.check(address, 'ipv6') && !notPublic.check(address, 'ipv6')
 }
 
-export async function publicAddressesOf(url: URL): Promise<LookupAddress[]> {
-  const hostname = url.hostname.replace(/^\[|\]$/g, '')
-  const family = isIP(hostname)
-  const addresses = family ? [{ address: hostname, family }] : await lookup(hostname, { all: true })
+export async function publicAddressesOf(hostname: string): Promise<LookupAddress[]> {
+  const literal = hostname.replace(/^\[|\]$/g, '')
+  const family = isIP(literal)
+  const addresses = family > 0 ? [{ address: literal, family }] : await lookup(literal, { all: true }).catch(() => [])
   const own = new Set(Object.values(os.networkInterfaces()).flatMap((entries) => entries?.map(({ address }) => address) ?? []))
-  if (addresses.length === 0 || !addresses.every(({ address }) => isPublicAddress(address) && !own.has(address))) throw new Error(`The address ${url.host} is not on the public internet.`)
-  return addresses
+  return addresses.every(({ address }) => isPublicAddress(address) && !own.has(address)) ? addresses : []
 }
+
+export const resolvesToPublicAddress = async (hostname: string): Promise<boolean> => (await publicAddressesOf(hostname)).length > 0
