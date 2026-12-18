@@ -190,7 +190,7 @@ function describePage(page: BrowserPage, sessionId?: string): string {
   if (page.problem) lines.push(`  problem: ${page.problem.kind} — ${page.problem.message}`)
   const dialog = browserRegistry().openDialog(page.browserPageId)
   if (dialog) lines.push(`  dialog: ${dialog.type} "${dialog.message}" is open — answer it with browser_dialog`)
-  if (page.fileChooser) lines.push(`  file chooser: open — use browser_act with action "upload" on the file input`)
+  if (page.fileChooser) lines.push(`  file chooser: open — use browser_act with action "upload" and absolute paths, or paths: [] to cancel`)
   if (page.openerPageId) lines.push(`  popup of: ${page.openerPageId} — it closes when that page closes or when it calls window.close()`)
   if (page.linkSource) lines.push(`  opened from a link on: ${page.linkSource.browserPageId}`)
   if (page.zoomFactor && page.zoomFactor !== 1) lines.push(`  zoom: ${Math.round(page.zoomFactor * 100)}%`)
@@ -651,38 +651,60 @@ export const browserRecordStopAgentTool = browserTool({
 })
 
 const snapshotRef = z.string().regex(/^(?:aria-ref=)?[\w-]+$/, 'Use a ref from browser_snapshot.')
+const locator = z.string().trim().min(1).max(4096)
 const actionFields = {
   ref: snapshotRef.optional(),
   toRef: snapshotRef.optional(),
+  locator: locator.optional(),
+  toLocator: locator.optional(),
+  x: z.number().nonnegative().optional(),
+  y: z.number().nonnegative().optional(),
+  button: z.enum(['left', 'middle', 'right']).optional(),
+  clickCount: z.literal([1, 2, 3]).optional(),
   text: z.string().optional(),
   clear: z.boolean().optional(),
   key: z.string().min(1).optional(),
+  modifiers: z.array(z.enum(['Alt', 'Control', 'ControlOrMeta', 'Meta', 'Shift'])).optional(),
+  deltaX: z.number().optional(),
   deltaY: z.number().optional(),
   values: z.array(z.string()).min(1).optional(),
-  paths: z.array(z.string().min(1)).min(1).optional(),
+  paths: z.array(z.string().min(1)).optional(),
+  timeoutMs: z.number().int().positive().max(VERB_DEADLINE_MS).optional(),
 }
 
-const actionArguments = z.strictObject(actionFields).required()
-const byRef = actionArguments.pick({ ref: true })
+const { button, clickCount, clear, modifiers, deltaX, deltaY, timeoutMs, x, y } = actionFields
+const key = actionFields.key.unwrap()
+const text = actionFields.text.unwrap()
+const values = actionFields.values.unwrap()
+const paths = actionFields.paths.unwrap()
+const target = { ref: z.string().optional(), timeoutMs }
+const pointer = { ...target, x, y }
+function singleTarget(input: { ref?: string; x?: number; y?: number }): boolean {
+  return input.ref ? input.x === undefined && input.y === undefined : input.x !== undefined && input.y !== undefined
+}
+const targetHint = 'Choose one ref, one locator, or both x and y.'
 const browserAction = z.discriminatedUnion('kind', [
-  byRef.extend({ kind: z.literal('click') }),
-  actionArguments.pick({ ref: true, text: true }).extend({ kind: z.literal('type'), clear: actionFields.clear }),
-  actionArguments.pick({ key: true }).extend({ kind: z.literal('press') }),
-  actionArguments.pick({ deltaY: true }).extend({ kind: z.literal('scroll'), ref: actionFields.ref }),
-  byRef.extend({ kind: z.literal('hover') }),
-  actionArguments.pick({ ref: true, values: true }).extend({ kind: z.literal('select') }),
-  actionArguments.pick({ ref: true, toRef: true }).extend({ kind: z.literal('drag') }),
-  actionArguments.pick({ ref: true, paths: true }).extend({ kind: z.literal('upload') }),
+  z.strictObject({ kind: z.literal('click'), ...pointer, button, clickCount }).refine(singleTarget, targetHint),
+  z.strictObject({ kind: z.literal('hover'), ...pointer }).refine(singleTarget, targetHint),
+  z.strictObject({ kind: z.literal('type'), ...target, text, clear }),
+  z.strictObject({ kind: z.literal('press'), key, modifiers }),
+  z.strictObject({ kind: z.literal('scroll'), ...target, deltaX, deltaY })
+    .refine(op => op.deltaX !== undefined || op.deltaY !== undefined, 'Give deltaX or deltaY.'),
+  z.strictObject({ kind: z.literal('select'), ref: z.string(), values, timeoutMs }),
+  z.strictObject({ kind: z.literal('drag'), ref: z.string(), toRef: z.string(), timeoutMs }),
+  z.strictObject({ kind: z.literal('upload'), ...target, paths })
+    .refine(op => !op.ref || op.paths.length > 0, 'Give files for the target, or omit the target to cancel a picker.'),
 ])
 
 export const browserActAgentTool = browserTool({
   name: 'browser_act',
   description:
-    'Click or hover with ref from browser_snapshot (s123-e1 or aria-ref=s123-e1). '
-    + 'Type text into ref. Set clear=true to replace the contents. Press sends key to the focused element. '
-    + 'Scroll by deltaY pixels (positive down), optionally over ref. For select, give a native <select> ref '
-    + 'and values (option values or labels). Drag from ref to toRef. For upload, give the file input '
-    + 'or its associated label ref and paths on this host (absolute or relative to your working directory). Do not click first.',
+    'Use ref from the latest browser_snapshot, or a Playwright locator. Click and hover also accept x and y together. '
+    + 'Click accepts button and clickCount (1–3). Type text into the target or focused field, clear=true to replace. '
+    + 'Press key with optional modifiers. Scroll the page or target by deltaX (right) and/or deltaY (down) in pixels. '
+    + 'Select values or labels in a native select. Drag to toRef or toLocator. Targeted actions default to 15000 ms. '
+    + 'Upload paths to a file input (relative to your working directory or absolute). For an open picker omit the target '
+    + 'and give absolute paths on this host, or [] to cancel.',
   inputFields: {
     browserPageId: z.string().min(1),
     action: browserActionName,
@@ -692,17 +714,24 @@ export const browserActAgentTool = browserTool({
   pageOf: input => input.browserPageId,
   verbOf: input => input.action,
   execute: async ({ browserPageId, action, ...fields }, context) => {
-    const parsed = browserAction.safeParse({ kind: action, ...fields })
+    const { locator, toLocator, ...args } = fields
+    if ((locator && args.ref) || (toLocator && args.toRef)) return fail('Use either ref or locator for each target.')
+    if (locator) args.ref = `locator=${locator}`
+    if (toLocator) args.toRef = `locator=${toLocator}`
+    const parsed = browserAction.safeParse({ kind: action, ...args })
     if (!parsed.success) return fail(`Invalid arguments for ${action}: ${z.prettifyError(parsed.error)}`)
     const op = parsed.data
+    if (op.kind === 'scroll') return interact(browserPageId, { ...op, deltaY: op.deltaY ?? 0 })
     if (op.kind !== 'upload') return interact(browserPageId, op)
+    if (!op.ref && op.paths.some(path => !isAbsolute(path))) return fail('Give absolute host paths to the open file picker.')
     const paths = op.paths.map((path) => {
       const expanded = resolveHomePath(path)
       return isAbsolute(expanded) ? expanded : resolve(resolveHomePath(context.cwd), expanded)
     })
     const missing = paths.filter((path) => !isFile(path))
     if (missing.length) return fail(`These are not files on this host: ${missing.join(', ')}`)
-    await browserRegistry().setInputFiles(browserPageId, op.ref, paths)
+    await browserRegistry().setInputFiles(browserPageId, op.ref, paths, op.timeoutMs)
+    if (!paths.length) return ok('Cancelled the file picker.')
     return ok(`Gave ${paths.length === 1 ? paths[0] : `${paths.length} files`} to the file input.`)
   },
 })

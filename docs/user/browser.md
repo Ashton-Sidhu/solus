@@ -8,10 +8,15 @@ press a key, scroll, hover, select options, drag or upload files.
 If you disabled any of these actions before the change, Solus keeps the
 combined tool off. Turn it on only if you want to allow all eight actions.
 
-The agent uses the page ID from `browser_status` and element references from
-`browser_snapshot`. If the page changes and a reference expires, the agent
-can take another snapshot. For uploads, the files must be on the browser
-host. Relative paths start in the agent’s working directory.
+The agent can target controls by reference from `browser_snapshot` or by
+Playwright locator. If a reference expires, the agent needs a new snapshot.
+For a canvas or other area without individual controls, the agent can click
+or hover at a specific point.
+
+Files must be on the browser host. When targeting a file input directly,
+the agent can use paths relative to its working directory. If the page
+already opened a file picker, the agent can supply absolute paths or cancel
+the picker.
 
 ## Claude in Chrome
 

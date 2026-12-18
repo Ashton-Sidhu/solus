@@ -14,15 +14,22 @@ async function pageReply<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
   }
 }
 
-function textField(target: Element): HTMLElement {
-  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return target
-  if (target instanceof HTMLElement && target.isContentEditable) return target
-  const control = target.closest('label')?.control
+function textField(target: Element | null): HTMLElement {
+  let field = target ?? document.activeElement
+  if (!target) {
+    while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement
+    if (!field || field.matches('iframe, frame, fencedframe, object, embed')) {
+      throw new Error('Focus an editable text field before typing, or use its reference from browser_snapshot.')
+    }
+  }
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) return field
+  if (field instanceof HTMLElement && field.isContentEditable) return field
+  const control = target?.closest('label')?.control
   if (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement) return control
   throw new Error('Choose a text field or an editable element.')
 }
 
-function watchField(field: HTMLElement, timeoutMs: number) {
+function watchField(field: HTMLElement, { timeoutMs, focus }: { timeoutMs: number; focus: boolean }) {
   const input = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field : null
   const type = input?.type
   if (type && !['text', 'textarea', 'email', 'number', 'password', 'search', 'tel', 'url'].includes(type)) {
@@ -46,10 +53,10 @@ function watchField(field: HTMLElement, timeoutMs: number) {
         : host.isContentEditable
     },
     ready() {
+      // A background Electron guest can own the keyboard target while document.hasFocus() is false.
       const root = host.getRootNode()
       return !blurred && !blocked && !signal.aborted && guard.editable() && host.isConnected
         && (root instanceof Document || root instanceof ShadowRoot) && root.activeElement === host
-        && host.ownerDocument.hasFocus()
     },
     preventRedirect(event: Event) {
       if (!event.isTrusted || guard.ready()) return
@@ -61,7 +68,7 @@ function watchField(field: HTMLElement, timeoutMs: number) {
   }
   if (!guard.editable()) throw new Error('Choose an enabled, editable text field.')
 
-  host.focus()
+  if (focus) host.focus()
   if (!guard.ready()) {
     blurred = true
   } else {
@@ -93,7 +100,7 @@ function watchField(field: HTMLElement, timeoutMs: number) {
 
 export async function typeInto(
   page: Page,
-  target: Locator,
+  target: Locator | undefined,
   text: string,
   clear: boolean,
   timeoutMs: number,
@@ -108,8 +115,11 @@ export async function typeInto(
   }
   const lostFocus = () => new Error(`The field lost focus or stopped accepting text. ${progress()}`)
   const timeout = remaining()
-  await using field = await pageReply(target.evaluateHandle(textField, undefined, { timeout }), timeout)
-  if (clear) {
+  const locate = target
+    ? target.evaluateHandle(textField, undefined, { timeout })
+    : page.evaluateHandle(textField, null)
+  await using field = await pageReply(locate, timeout)
+  if (target && clear) {
     const valueOnly = await pageReply(field.evaluate(el => el instanceof HTMLInputElement
       && ['color', 'date', 'datetime-local', 'month', 'range', 'time', 'week'].includes(el.type)), remaining())
     if (valueOnly) {
@@ -119,7 +129,7 @@ export async function typeInto(
   }
 
   const guardTimeout = remaining()
-  await using guard = await pageReply(field.evaluateHandle(watchField, guardTimeout), guardTimeout)
+  await using guard = await pageReply(field.evaluateHandle(watchField, { timeoutMs: guardTimeout, focus: !!target }), guardTimeout)
   let interrupted = false
   const interrupt = () => { interrupted = true }
   void guard.evaluate(state => state.lost).then(interrupt, interrupt)

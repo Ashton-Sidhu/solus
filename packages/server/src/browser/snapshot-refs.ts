@@ -6,7 +6,7 @@ interface Snapshot {
 }
 
 const snapshots = new WeakMap<Page, Snapshot | null>()
-const namespace = randomBytes(10).toString('hex')
+const namespace = randomBytes(6).toString('base64url')
 let sequence = 0
 
 const TREE_KEY = /(?:^|\n) *- (?:'(?:[^'\n]|'')*'|[a-z][^\n]*?)(?=:(?: |\n|$)|\n|$)/g
@@ -50,7 +50,20 @@ export function beginSnapshot(page: Page) {
 }
 
 export function targetLocator(page: Page, ref: string): Locator {
-  const nativeRef = snapshots.get(page)?.refs?.get(ref.replace(/^aria-ref=/, ''))
+  let key = ref.replace(/^aria-ref=/, '')
+  if (ref.startsWith('locator=')) {
+    const selector = ref.slice('locator='.length).trim()
+    const scoped = /^aria-ref\s*=\s*([\w-]+)$/.exec(selector)
+    if (!scoped) {
+      // Nested Playwright selectors can decode JSON escapes before parsing another selector.
+      if (!selector || /aria-ref\s*=|\\u[\da-f]{4}/i.test(selector)) {
+        throw new Error('Use a plain locator or a standalone aria-ref from browser_snapshot.')
+      }
+      return page.locator(selector)
+    }
+    key = scoped[1]
+  }
+  const nativeRef = snapshots.get(page)?.refs?.get(key)
   if (!nativeRef) {
     throw new Error('This element ref is invalid, stale, or from another tab. Run browser_snapshot on this tab and use a ref from that snapshot.')
   }

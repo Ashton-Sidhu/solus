@@ -814,8 +814,18 @@ export class BrowserRegistry {
     }
   }
 
-  async setInputFiles(browserPageId: string, ref: string, paths: string[], timeoutMs?: number): Promise<void> {
+  async setInputFiles(browserPageId: string, ref: string | undefined, paths: string[], timeoutMs?: number): Promise<void> {
     const record = this.require(browserPageId)
+    if (ref === undefined) {
+      const chooser = record.page.fileChooser
+      if (!chooser) throw new Error('This page is not asking for files now.')
+      if (!chooser.multiple && paths.length > 1) throw new Error('This file picker accepts only one file.')
+      return this.queueAction(record, async () => {
+        if (record.page.fileChooser !== chooser || !await record.driver?.answerFileChooser(paths.length ? paths : null)) {
+          throw new Error('The file picker changed. Check browser_status before trying again.')
+        }
+      })
+    }
     await this.withDriver(record, async (driver) => {
       const result = await this.performAction(record, driver, { kind: 'upload', ref, paths, timeoutMs })
       if (!result.ok) throw new Error(result.message)

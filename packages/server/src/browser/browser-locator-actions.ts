@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from 'node:util'
-import type { Locator } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import type { BrowserInteractOp, BrowserInteractResult } from '@solus/contracts/browser-types'
 import { selectValues, typeInto } from './browser-form-actions'
 import { recordingGlideExpression } from './recording-overlay-script'
@@ -13,34 +13,48 @@ export type BrowserAction = (
 
 const DEFAULT_ACTION_TIMEOUT_MS = 15_000
 
+function actionTimer(signal: AbortSignal, timeoutMs = DEFAULT_ACTION_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs
+  return () => {
+    signal.throwIfAborted()
+    const timeout = deadline - Date.now()
+    if (timeout <= 0) throw new DOMException('The browser action timed out.', 'TimeoutError')
+    return timeout
+  }
+}
+
+async function scroll(page: Page, op: Extract<BrowserAction, { kind: 'scroll' }>, timeout: number, signal: AbortSignal) {
+  const delta = { x: op.deltaX ?? 0, y: op.deltaY }
+  if (op.ref === undefined) {
+    await page.locator(':root').evaluate((root, { x, y }) => root.ownerDocument.defaultView?.scrollBy(x, y), delta, { timeout, signal })
+  } else {
+    await targetLocator(page, op.ref).evaluate((element, { x, y }) => element.scrollBy(x, y), delta, { timeout, signal })
+  }
+}
+
 export async function runBrowserAction(
   driver: BrowserSurfaceDriver,
   op: BrowserAction,
   recording: boolean,
   signal: AbortSignal,
 ): Promise<BrowserInteractResult> {
-  const deadline = Date.now() + (op.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS)
-  const remaining = () => {
-    signal.throwIfAborted()
-    const timeout = deadline - Date.now()
-    if (timeout <= 0) throw new DOMException('The browser action timed out.', 'TimeoutError')
-    return timeout
-  }
+  const remaining = actionTimer(signal, op.timeoutMs)
   let clickTarget: Locator | undefined
   try {
     const page = await driver.automationPage()
     if (op.kind === 'press') {
-      signal.throwIfAborted()
-      await page.keyboard.press(op.key)
+      remaining()
+      await page.keyboard.press([...(op.modifiers ?? []), op.key].join('+'))
       return { ok: true }
     }
     if (op.kind === 'scroll') {
-      const options = { timeout: remaining(), signal }
-      if (op.ref === undefined) {
-        await page.locator(':root').evaluate((root, y) => root.ownerDocument.defaultView?.scrollBy(0, y), op.deltaY, options)
-      } else {
-        await targetLocator(page, op.ref).evaluate((element, y) => element.scrollBy(0, y), op.deltaY, options)
-      }
+      await scroll(page, op, remaining(), signal)
+      return { ok: true }
+    }
+    if (op.ref === undefined) {
+      if (op.kind === 'type') await typeInto(page, undefined, op.text, op.clear === true, remaining())
+      else if (op.kind === 'click' || op.kind === 'hover') await pointAt(page, driver, op, recording, remaining)
+      else throw new Error('Choose an element using a ref or locator.')
       return { ok: true }
     }
     const target = targetLocator(page, op.ref)
@@ -61,7 +75,7 @@ export async function runBrowserAction(
     if (op.kind === 'click') {
       const timeout = remaining()
       clickTarget = target
-      await target.click({ timeout, signal })
+      await target.click({ timeout, signal, button: op.button, clickCount: op.clickCount })
     } else if (op.kind === 'hover') {
       await target.hover({ timeout: remaining(), signal })
     } else if (op.kind === 'type') {
@@ -77,6 +91,26 @@ export async function runBrowserAction(
   } catch (error) {
     return actionFailure(op, error instanceof Error ? error : new Error(String(error)), clickTarget)
   }
+}
+
+async function pointAt(
+  page: Page,
+  driver: BrowserSurfaceDriver,
+  op: Extract<BrowserAction, { kind: 'click' | 'hover' }>,
+  recording: boolean,
+  remaining: () => number,
+): Promise<void> {
+  const { x, y } = op
+  if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) {
+    throw new Error('Choose an element or provide both x and y.')
+  }
+  remaining()
+  if (recording) {
+    await driver.evaluate(recordingGlideExpression({ x, y }))
+    remaining()
+  }
+  if (op.kind === 'click') await page.mouse.click(x, y, { button: op.button, clickCount: op.clickCount })
+  else await page.mouse.move(x, y)
 }
 
 async function actionFailure(op: BrowserAction, error: Error, clickTarget?: Locator): Promise<BrowserInteractResult> {
