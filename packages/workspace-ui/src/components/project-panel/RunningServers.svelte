@@ -37,8 +37,15 @@
   let expanded = $state(false);
   const groupOpen = new SvelteMap<string, boolean>();
   const groups = $derived(groupRunningServers(rows, currentSessionId));
+  let autoReveal = $state(true);
+  const sectionCollapsed = $derived(collapsed && !(autoReveal && groups[0]?.isCurrent));
   const extraRowCount = $derived(groups.length - initialRowCount);
   const visibleGroups = $derived(expanded ? groups : groups.slice(0, initialRowCount));
+
+  function toggleSection() {
+    if (sectionCollapsed === collapsed) onToggle();
+    autoReveal = false;
+  }
 
   function starterTitle(sessionId: string) {
     const listed = sessionListStore.listed(sessionId);
@@ -46,7 +53,8 @@
       ?? (listed?.serverId === hostId ? listed.title || 'New session' : null);
   }
 
-  async function openSession(sessionId: string) {
+  async function openSession(sessionId: string, groupKey: string) {
+    if (sessionId === currentSessionId) groupOpen.set(groupKey, true);
     const tabId = await workspace.revealSession(sessionId, hostId).catch(() => null);
     if (!tabId) workspace.notifySessionUnavailable();
   }
@@ -164,18 +172,19 @@
   </DropdownMenu.Root>
 {/snippet}
 
-<PanelSection title="Running servers" sectionId="servers" {collapsed} {onToggle} {onResizePointerDown}>
+<PanelSection title="Running servers" sectionId="servers" collapsed={sectionCollapsed} onToggle={toggleSection} {onResizePointerDown}>
   <section class="flex flex-col gap-0.5" aria-label="Running servers">
     {#each visibleGroups as group (group.key)}
       {@const { sessionId } = group}
       {@const title = sessionId && starterTitle(sessionId)}
       {@const first = group.rows[0]}
-      {@const multiple = group.rows.length > 1}
-      {@const isOpen = groupOpen.get(group.key) ?? (currentSessionId === sessionId)}
+      {@const expandable = group.rows.length > 1 || (group.isCurrent && !!title)}
+      {@const isOpen = groupOpen.get(group.key) ?? group.isCurrent}
+      {@const count = group.rows.length === 1 ? '1 port' : `${group.rows.length} ports`}
       <div class="flex items-center">
         {#if sessionId && title}
           <Tooltip.Root delayDuration={250} ignoreNonKeyboardFocus>
-            <Tooltip.Trigger type="button" aria-label={`Open session ${title}`} onclick={() => void openSession(sessionId)}
+            <Tooltip.Trigger type="button" aria-label={`Open session ${title}`} onclick={() => void openSession(sessionId, group.key)}
               class="flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-0.5 overflow-hidden rounded-md pr-0.5 pl-1.5 text-left hover:bg-(--solus-surface-hover) focus-visible:outline-2">
               <span class="truncate">{title}</span>
               <ArrowUpRight size={12} class="shrink-0 text-(--solus-text-tertiary)" />
@@ -183,19 +192,19 @@
             <Tooltip.Content side="left" value={`Open session · ${title}`} />
           </Tooltip.Root>
         {/if}
-        {#if multiple}
-          <button type="button" aria-expanded={isOpen} aria-label={`${group.rows.length} ports for ${title || runningServerLabel(first)}`}
+        {#if expandable}
+          <button type="button" aria-expanded={isOpen} aria-label={`${count} for ${title || runningServerLabel(first)}`}
             class="flex min-h-8 cursor-pointer items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-left text-(--solus-text-secondary) hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline-2 {title ? 'shrink-0' : 'min-w-0 flex-1'}"
             onclick={() => groupOpen.set(group.key, !isOpen)}>
             {#if !title}<span class="min-w-0 flex-1 truncate">{runningServerLabel(first)}</span>{/if}
-            <span class="shrink-0 text-chrome-dense tabular-nums">{group.rows.length} ports</span>
+            <span class="shrink-0 text-chrome-dense tabular-nums">{count}</span>
             <ChevronDown size={14} class="shrink-0 {isOpen ? '' : '-rotate-90'}" />
           </button>
         {:else}
           {@render port(first, !!title)}
         {/if}
       </div>
-      {#if multiple && isOpen}
+      {#if expandable && isOpen}
         <div class="ml-2.5 border-l border-(--solus-container-border) pl-1">
           {#each group.rows as row (JSON.stringify([row.server.serverId, row.endpoint.endpointId]))}
             <div class="flex items-center">{@render port(row, false)}</div>

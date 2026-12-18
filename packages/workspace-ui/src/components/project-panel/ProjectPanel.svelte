@@ -221,8 +221,8 @@
   const serverRows = $derived(canShowServers
     ? serverStore.rowsForScope({ checkoutPaths: serverCheckoutPaths, sessionId: panelSession?.id })
     : null);
-  let otherServersSourceId = $state<string | null>(null);
-  const isShowingOtherServers = $derived(otherServersSourceId === sourceId && !!serverRows?.otherRows.length);
+  let serverView = $derived({ sourceId, hostId: serverHostId, sessionId: panelSession?.id, showOther: false });
+  const isShowingOtherServers = $derived(serverView.showOther && !!serverRows?.otherRows.length);
   const visibleServerRows = $derived(isShowingOtherServers ? serverRows?.otherRows : serverRows?.sessionRows);
   $effect(() => {
     if (canShowServers) return serverStore.retainCheckouts(serverCheckoutPaths);
@@ -521,14 +521,14 @@
       {/key}
     {/if}
     {#if visibleServerRows?.length && serverRows}
-      {#key JSON.stringify([serverHostId, panelSession?.id, isShowingOtherServers])}
+      {#key serverView}
         <RunningServers
-          hostId={serverHostId}
-          currentSessionId={panelSession?.id}
+          hostId={serverView.hostId}
+          currentSessionId={serverView.sessionId}
           rows={visibleServerRows}
           otherCheckoutCount={serverRows.otherRows.length}
           isShowingOther={isShowingOtherServers}
-          onToggleOther={() => { otherServersSourceId = isShowingOtherServers ? null : sourceId; }}
+          onToggleOther={() => { serverView = { ...serverView, showOther: !isShowingOtherServers }; }}
           {initialRowCount}
           collapsed={collapsedSections.servers}
           onToggle={() => toggleSection("servers")}
@@ -574,7 +574,7 @@
     anchor={itemsMenuAnchor}
     onShowOtherServers={serverRows?.otherRows.length && !serverRows.sessionRows.length && !isShowingOtherServers
       ? () => {
-          otherServersSourceId = sourceId;
+          serverView = { ...serverView, showOther: true };
           if (collapsedSections.servers) toggleSection("servers");
         }
       : undefined}

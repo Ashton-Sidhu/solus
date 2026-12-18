@@ -11,14 +11,21 @@ export function runningServerLabel({ endpoint, server }: RunningServersRow) {
   return endpoint.response?.pageTitle || (workingDirectory && hostPathBaseName(workingDirectory)) || name
 }
 
+export interface RunningServerGroup {
+  key: string
+  sessionId: string | null
+  isCurrent: boolean
+  rows: [RunningServersRow, ...RunningServersRow[]]
+}
+
 export function groupRunningServers(rows: readonly RunningServersRow[], currentSessionId?: string) {
-  const groups = new Map<string, { key: string; sessionId: string | null; rows: [RunningServersRow, ...RunningServersRow[]] }>()
+  const groups = new Map<string, RunningServerGroup>()
   for (const row of rows) {
     const sessionId = row.server.startedBySessionId
     const key = sessionId ? `session:${sessionId}` : JSON.stringify([row.server.serverId, row.endpoint.endpointId])
     const group = groups.get(key)
     if (group) group.rows.push(row)
-    else groups.set(key, { key, sessionId, rows: [row] })
+    else groups.set(key, { key, sessionId, isCurrent: !!sessionId && sessionId === currentSessionId, rows: [row] })
   }
   const current = currentSessionId && groups.get(`session:${currentSessionId}`)
   if (!current) return [...groups.values()]

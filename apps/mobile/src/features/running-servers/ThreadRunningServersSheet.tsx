@@ -1,6 +1,6 @@
 import { StackActions, useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { serverUrlsFromText, stopRefusalText } from "@solus/contracts/running-servers";
-import { groupRunningServers, runningServerFolderPaths, runningServerLabel, type RunningServersController, type RunningServersRow } from "@solus/client-core/running-servers";
+import { groupRunningServers, runningServerFolderPaths, runningServerLabel, type RunningServerGroup, type RunningServersController, type RunningServersRow } from "@solus/client-core/running-servers";
 import { useListened } from "@solus-mobile/app/app-context";
 import { useSessionRow } from "@solus-mobile/app/use-session-list";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
@@ -186,15 +186,15 @@ function ServerPort({ target, row, compact, mayStop, busy, run }: ServerActions 
   );
 }
 
-function ServerGroup({ group, ...actions }: ServerActions & { group: ReturnType<typeof groupRunningServers>[number] }) {
+function ServerGroup({ group, ...actions }: ServerActions & { group: RunningServerGroup }) {
   const { environmentId, threadId } = actions.target;
   const { sessionId, rows } = group;
-  const [open, setOpen] = useState(sessionId === threadId);
+  const [open, setOpen] = useState(group.isCurrent);
   const gt = useGT();
   const navigation = useNavigation();
   const session = useSessionRow(solus.sessionList, threadKey(environmentId, sessionId ?? ""));
-  const multiple = rows.length > 1;
   const title = session?.title;
+  const expandable = rows.length > 1 || (group.isCurrent && !!title);
 
   return (
     <View className="rounded-xl bg-secondary pl-2">
@@ -209,16 +209,17 @@ function ServerGroup({ group, ...actions }: ServerActions & { group: ReturnType<
             <SymbolView name="arrow.up.right" size={12} tintColorClassName="accent-foreground-muted" />
           </Pressable>
         ) : null}
-        {multiple ? (
+        {expandable ? (
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}
+            accessibilityLabel={rows.length === 1 ? rows[0].label : undefined}
             className={`min-h-12 flex-row items-center gap-2 pr-4 active:opacity-70 ${title ? "pl-4" : "flex-1 pl-2"}`}>
             {!title ? <AppText className="flex-1 font-t3-medium" numberOfLines={1}>{runningServerLabel(rows[0])}</AppText> : null}
-            <AppText className="text-foreground-muted">{gt("{count} ports", { count: rows.length })}</AppText>
+            {rows.length > 1 ? <AppText className="text-foreground-muted">{gt("{count} ports", { count: rows.length })}</AppText> : null}
             <SymbolView name={open ? "chevron.down" : "chevron.right"} size={14} tintColorClassName="accent-foreground-muted" />
           </Pressable>
         ) : <ServerPort {...actions} row={rows[0]} compact={!!title} />}
       </View>
-      {multiple && open ? rows.map((row) => (
+      {expandable && open ? rows.map((row) => (
         <View className="ml-2 flex-row items-center border-t border-input-border" key={JSON.stringify([row.server.serverId, row.endpoint.endpointId])}>
           <ServerPort {...actions} row={row} compact={false} />
         </View>
