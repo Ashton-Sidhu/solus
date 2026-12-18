@@ -1,6 +1,10 @@
 const MAX_SNAPSHOT_BYTES = 20_000
-const VISIBLE_TEXT_RESERVE_BYTES = 4_000
 const MAX_LOG_ENTRIES = 40
+
+// RPC callers receive the raw tree. The agent needs headroom for compaction before
+// the final reply is budgeted, while reference storage must still stay bounded.
+export const captureTreeBytes = { rpc: MAX_SNAPSHOT_BYTES, agent: 64 * 1024 }
+export type SnapshotDestination = keyof typeof captureTreeBytes
 
 interface SnapshotText {
   url: string
@@ -20,8 +24,7 @@ function bytePrefix(text: string, bytes: number): string {
   return buffer.toString('utf8', 0, written)
 }
 
-function compactRepetitions(text: string): string {
-  const parts = text.split(' · ')
+function compactRepetitions(parts: string[]): string {
   const result: string[] = []
   for (let i = 0; i < parts.length;) {
     const start = i++
@@ -33,37 +36,114 @@ function compactRepetitions(text: string): string {
   return result.join(' · ')
 }
 
+function textPrefix(text: string, bytes: number): string {
+  if (Buffer.byteLength(text) <= bytes) return text
+  if (bytes < 4) return ''
+  const prefix = bytePrefix(text, bytes - 3)
+  const tail = prefix.slice(-512)
+  const boundary = tail.search(/(?:[.!?](?=\s|$)|[。！？])[^.!?。！？]*$/u)
+  const end = boundary >= 0 ? boundary + 1 : tail.search(/\s\S*$/)
+  return (end > 0 ? prefix.slice(0, prefix.length - tail.length + end) : prefix).trimEnd() + '…'
+}
+
 function wholeLines(tree: string, bytes: number): string {
   const prefix = bytePrefix(tree, bytes + 1)
   return prefix.slice(0, Math.max(0, prefix.lastIndexOf('\n')))
 }
 
-// A large sidebar can precede the entire article. Trim inside that landmark,
-// resuming at its next sibling so children never move to a different parent.
-function trimLandmark(tree: string, bytes: number): string {
-  const landmarks = /^( *)- (navigation|complementary|banner)\b.*(?:\n\1  .*)+/gm
-  for (const match of tree.matchAll(landmarks)) {
-    const [section, indent, role] = match
-    const rest = tree.slice(match.index + section.length)
-    if (!rest || match.index >= bytes) break
-    const before = tree.slice(0, match.index)
-    const marker = `\n${indent}  # Omitted: remaining ${role} entries.`
-    const room = bytes - Buffer.byteLength(before + marker)
-    if (room <= 0) break
-    const keep = Math.max(Math.floor(room / 2), room - Buffer.byteLength(rest.slice(0, room)))
-    if (Buffer.byteLength(section) > keep) {
-      return before + wholeLines(section, keep) + marker + rest
-    }
+// Keep related paragraphs together so a long article cannot crowd out its next action.
+const PROSE = /^ *- (?:paragraph|text|generic)(?: \[ref=[\w-]+\])?(?: \[box=-?\d+,-?\d+,\d+,\d+\])?: /
+const LANDMARK = /^( *)- (?:navigation|complementary|banner)\b/
+
+function* sections(lines: string[]) {
+  for (let i = 0; i < lines.length;) {
+    const start = i++
+    const first = lines[start]
+    const landmark = LANDMARK.exec(first)
+    if (landmark) {
+      while (lines[i]?.startsWith(landmark[1] + '  ')) i++
+    } else if (PROSE.test(first)) {
+      while (i < lines.length && PROSE.test(lines[i])) i++
+    } else continue
+    yield { start, end: i, landmark: !!landmark }
   }
-  return tree
 }
 
-export function boundSnapshotTree(tree: string): string {
-  if (tree.length <= MAX_SNAPSHOT_BYTES) return tree
-  const compact = trimLandmark(tree, MAX_SNAPSHOT_BYTES)
-  if (compact.length <= MAX_SNAPSHOT_BYTES) return compact
-  const end = compact.lastIndexOf('\n', MAX_SNAPSHOT_BYTES)
-  return compact.slice(0, Math.max(0, end)) + '\n# Omitted: remaining accessibility tree lines.'
+function shortenSection(block: string, bytes: number, landmark: boolean): string {
+  const marker = landmark ? '\n  # Omitted: remaining landmark entries.' : '\n# Omitted: remaining text.'
+  const prefix = wholeLines(block, bytes - marker.length)
+  if (prefix) return prefix + marker
+  // Never cut through a reference, state, action label or box.
+  const key = PROSE.exec(block)?.[0]
+  if (!key) return ''
+  const first = block.indexOf('\n')
+  const payload = block.slice(key.length, first < 0 ? undefined : first)
+  const text = textPrefix(payload, bytes - key.length)
+  return text ? key + text : ''
+}
+
+export function fitSnapshotTree(tree: string, bytes: number): string {
+  if (bytes <= 0) return ''
+  let remaining = Buffer.byteLength(tree)
+  if (remaining <= bytes) return tree
+  const lines = tree.split('\n')
+  const kept: string[] = []
+  let cursor = 0
+  let room = bytes
+  for (const { start, end, landmark } of sections(lines)) {
+    const before = lines.slice(cursor, start).join('\n')
+    const fixed = before ? Buffer.byteLength(before) + 1 : 0
+    if (fixed >= room) break
+    const block = lines.slice(start, end).join('\n')
+    const size = Buffer.byteLength(block)
+    const tail = remaining - fixed - size
+    // When both sides overflow, share the space. Otherwise let either use the spare room.
+    const available = room - fixed
+    const limit = Math.max(Math.floor(available / 2), available - tail)
+    const part = size <= limit ? block : shortenSection(block, limit, landmark)
+    if (!part) break
+    if (before) kept.push(before)
+    kept.push(part)
+    room = available - Buffer.byteLength(part)
+    cursor = end
+    if (tail <= room) return kept.concat(lines.slice(cursor)).join('\n')
+    remaining = tail - 1
+    room--
+  }
+  const notice = '# Omitted: remaining accessibility tree lines.'
+  if (bytes < notice.length) return ''
+  const rest = kept.length ? kept.concat(lines.slice(cursor, cursor + bytes)).join('\n') : tree
+  const prefix = wholeLines(rest, bytes - notice.length - 1)
+  return [prefix, notice].filter(Boolean).join('\n')
+}
+
+function missingText(viewport: string, tree: string) {
+  const shown = new Set<string>()
+  for (const line of tree.split('\n')) {
+    const name = /^ *- '?[\w-]+ "([^"]+)"/.exec(line)?.[1]
+    if (name) shown.add(name)
+    const key = PROSE.exec(line)?.[0]
+    if (key) shown.add(line.slice(key.length))
+  }
+  // A viewport can show just a fragment of a long paragraph. Short labels must
+  // match exactly so that e.g. “Pay” cannot disappear because “Payment” is present.
+  return compactRepetitions(viewport.split(' · ').filter(part =>
+    !shown.has(part) && !(part.length >= 80 && tree.includes(part)),
+  ))
+}
+
+function pageContent(tree: string, viewport: string, bytes: number): string {
+  const label = 'visible text: '
+  const room = bytes - label.length - 2
+  const reserve = Math.min(Math.floor(room / 2), Buffer.byteLength(viewport))
+  // Deduplicate only against content that survives with space reserved for the viewport.
+  const minimum = fitSnapshotTree(tree, room - reserve)
+  const extra = missingText(viewport, minimum)
+  if (!extra) return fitSnapshotTree(tree, bytes)
+  const needed = Math.min(reserve, Buffer.byteLength(extra))
+  const kept = needed === reserve ? minimum : fitSnapshotTree(tree, room - needed)
+  const visible = textPrefix(extra, room - Buffer.byteLength(kept))
+  return [visible && label + visible, kept].filter(Boolean).join('\n\n')
 }
 
 export function budgetSnapshotText(snapshot: SnapshotText): string {
@@ -78,9 +158,6 @@ export function budgetSnapshotText(snapshot: SnapshotText): string {
     `${limit(snapshot.url, 2048, 'URL suffix')} — ${limit(snapshot.title, 2048, 'title suffix')}`,
     ...snapshot.details,
   ].join('\n')
-  let tree = snapshot.tree.slice(0, MAX_SNAPSHOT_BYTES + 1)
-  const visibleText = compactRepetitions(limit(snapshot.visibleText, 8000, 'remaining visible text'))
-  let visible = visibleText
   function log(label: string, entries: string[]) {
     const kept = entries.slice(-MAX_LOG_ENTRIES).map(entry => limit(entry, 500, `${label} entry text`))
     return { label, kept, count: entries.length }
@@ -89,44 +166,28 @@ export function budgetSnapshotText(snapshot: SnapshotText): string {
   const network = log('network', snapshot.network)
   const timeline = log('action timeline', snapshot.timeline)
 
-  function render(): string {
-    const sections = [header, visible && `visible text: ${visible}`, tree]
+  const logs = [consoleLog, network, timeline]
+  function render(body: string, includeLogs = true): string {
+    const sections = [header, body]
     const notices = [...omitted]
-    for (const { label, kept, count } of [consoleLog, network, timeline]) {
-      if (kept.length) sections.push(`${label}:\n${kept.join('\n')}`)
-      if (kept.length < count) notices.push(`${count - kept.length} older ${label} entries`)
+    for (const { label, kept, count } of logs) {
+      if (includeLogs && kept.length) sections.push(`${label}:\n${kept.join('\n')}`)
+      const dropped = includeLogs ? count - kept.length : count
+      if (dropped) notices.push(`${dropped} older ${label} entries`)
     }
     if (notices.length) sections.push(`Omitted: ${notices.join(', ')}.`)
     return sections.filter(Boolean).join('\n\n')
   }
 
-  let text = render()
+  const bytes = MAX_SNAPSHOT_BYTES - Buffer.byteLength(render('', false)) - 2
+  const body = pageContent(snapshot.tree, snapshot.visibleText, bytes)
+  let text = render(body)
   for (const group of [timeline, network, consoleLog]) {
     while (group.kept.length && Buffer.byteLength(text) > MAX_SNAPSHOT_BYTES) {
       group.kept = group.kept.slice(Math.ceil(group.kept.length / 2))
-      text = render()
+      text = render(body)
     }
   }
-  if (Buffer.byteLength(text) <= MAX_SNAPSHOT_BYTES) return text.toWellFormed()
-
-  // The tree starts at the top of the document, even after scrolling far past it.
-  visible = bytePrefix(visibleText, VISIBLE_TEXT_RESERVE_BYTES)
-  if (visible !== visibleText) omitted.add('remaining visible text')
-  if (tree && Buffer.byteLength(render()) > MAX_SNAPSHOT_BYTES) {
-    tree = ''
-    const room = MAX_SNAPSHOT_BYTES - Buffer.byteLength(render() + '\n\n')
-    const compact = trimLandmark(snapshot.tree, room)
-    if (Buffer.byteLength(compact) <= room) tree = compact
-    else {
-      omitted.add('remaining accessibility tree lines')
-      tree = wholeLines(compact, MAX_SNAPSHOT_BYTES - Buffer.byteLength(render() + '\n\n'))
-    }
-  }
-  visible = ''
-  const available = MAX_SNAPSHOT_BYTES - Buffer.byteLength(render() + '\n\nvisible text: ')
-  visible = bytePrefix(visibleText, available)
-  if (visible === visibleText && snapshot.visibleText.length <= 8000) omitted.delete('remaining visible text')
-  text = render()
   if (Buffer.byteLength(text) <= MAX_SNAPSHOT_BYTES) return text.toWellFormed()
   const notice = '\n\nOmitted: remaining snapshot details, tree, visible text and diagnostics.'
   return bytePrefix(header, MAX_SNAPSHOT_BYTES - Buffer.byteLength(notice)) + notice

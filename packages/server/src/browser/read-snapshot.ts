@@ -9,7 +9,7 @@ import { cutText } from '@solus/contracts/text-cut'
 import type { Page } from 'playwright-core'
 import { z } from 'zod'
 import { elementSnapshotExpression, SNAPSHOT_TEXT_LIMIT, snapshotChangesExpression } from './page-script'
-import { boundSnapshotTree } from './snapshot-budget'
+import { captureTreeBytes, fitSnapshotTree, type SnapshotDestination } from './snapshot-budget'
 import { snapshotElements } from './snapshot-elements'
 import { captureMaskedTree, withoutDataPayload } from './snapshot-privacy'
 import { beginSnapshot } from './snapshot-refs'
@@ -25,6 +25,7 @@ const structureSchema = z.object({
   url: z.string(),
   loading: z.boolean(),
   visibleText: z.string(),
+  textRange: z.object({ prefix: z.number(), start: z.number(), end: z.number() }).optional(),
   watching: z.boolean(),
   vitals: z.object({
     ttfbMs: z.number().nonnegative().optional(),
@@ -112,6 +113,7 @@ async function capturePage(
   stage: Stage,
   deadline: number,
   signal: AbortSignal,
+  destination: SnapshotDestination,
 ) {
   let presentation: Awaited<ReturnType<typeof readPresentation>> | undefined
   const { tree: maskedTree, mask } = await captureMaskedTree(page, async () => {
@@ -131,7 +133,7 @@ async function capturePage(
   })
   signal.throwIfAborted()
   if (!presentation) throw new Error('The browser returned no page state.')
-  const tree = boundSnapshotTree(maskedTree)
+  const tree = fitSnapshotTree(maskedTree, captureTreeBytes[destination])
   const metadata = await snapshotElements(page, tree, options.maxElements)
   return { tree, mask, metadata, ...presentation }
 }
@@ -147,6 +149,7 @@ export async function readSnapshot(
   driver: BrowserSurfaceDriver,
   options: BrowserSnapshotOptions,
   stage: Stage,
+  destination: SnapshotDestination = 'rpc',
 ): Promise<BrowserSnapshot> {
   const deadline = Date.now() + SNAPSHOT_TIMEOUT_MS
   const timeout = new Error('Browser snapshot timed out. Try the snapshot again.')
@@ -166,7 +169,7 @@ export async function readSnapshot(
       try {
         const refs = beginSnapshot(page)
         const { tree, mask, metadata, structure, result } = await Promise.race([
-          capturePage(page, driver, options, stage, deadline, signal),
+          capturePage(page, driver, options, stage, deadline, signal, destination),
           expired,
         ])
         signal.throwIfAborted()
@@ -187,7 +190,13 @@ export async function readSnapshot(
           capturedAt: Date.now(),
         }
         if (structure.loading) snapshot.loading = true
-        if (structure.visibleText) snapshot.visibleText = cutText(mask(structure.visibleText), SNAPSHOT_TEXT_LIMIT)
+        if (structure.visibleText) {
+          // Mask whole values before cutting through a text node that spans the viewport.
+          const text = mask(structure.visibleText)
+          const range = text.length === structure.visibleText.length && structure.textRange
+          const visible = range ? text.slice(0, range.prefix) + text.slice(range.start, range.end).trim() : text
+          snapshot.visibleText = cutText(visible, SNAPSHOT_TEXT_LIMIT)
+        }
         if (structure.vitals && Object.keys(structure.vitals).length > 0) snapshot.vitals = structure.vitals
         return snapshot
       } catch (error) {

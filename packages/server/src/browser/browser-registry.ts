@@ -57,6 +57,7 @@ import {
   settleExpression,
 } from './page-script'
 import { readSnapshot } from './read-snapshot'
+import type { SnapshotDestination } from './snapshot-budget'
 import { emitBrowserCapture, emitBrowserLoad, type BrowserCaptureSpanInput } from './browser-emitter'
 import {
   browserHeadlessHost,
@@ -597,7 +598,9 @@ export class BrowserRegistry {
     })
   }
 
-  async snapshot(browserPageId: string, options: BrowserSnapshotOptions = {}): Promise<BrowserSnapshot> {
+  async snapshot(
+    browserPageId: string, options: BrowserSnapshotOptions = {}, destination: SnapshotDestination = 'rpc',
+  ): Promise<BrowserSnapshot> {
     const record = this.require(browserPageId)
     const stage = stageTimer(browserPageId)
     const startedAt = Date.now()
@@ -605,7 +608,7 @@ export class BrowserRegistry {
     return this.withDriver(record, async (driver) => {
       stage('hosted', record.page.hostKind)
       if (record.page.basicAuthChallenge) throw new Error('The page is waiting for Browser sign-in.')
-      const snapshot = await readSnapshot(record.page, driver, options, stage)
+      const snapshot = await readSnapshot(record.page, driver, options, stage, destination)
       snapshot.actionTimeline = record.actionTimeline.map(event => ({ ...event }))
       const capture: BrowserCaptureSpanInput = {
         page: record.page,

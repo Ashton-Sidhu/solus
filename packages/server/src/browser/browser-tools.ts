@@ -509,7 +509,7 @@ export const browserSnapshotAgentTool = browserTool({
     const save = input.save === true || target !== null
     const options: BrowserSnapshotOptions = { screenshot: save || input.includeImage === true }
     if (input.maxElements !== undefined) options.maxElements = input.maxElements
-    const snapshot = await browserRegistry().snapshot(input.browserPageId, options)
+    const snapshot = await browserRegistry().snapshot(input.browserPageId, options, 'agent')
     if (!options.screenshot) return ok(renderSnapshot(snapshot, input.maxElements))
 
     const prefix = 'data:image/png;base64,'

@@ -3,7 +3,7 @@ import type { BrowserSnapshotOptions } from '@solus/contracts/browser-types'
 
 export const REF_ATTRIBUTE = 'data-solus-browser-ref'
 
-const VISIBLE_TEXT = `function visibleText(limit) {
+const VISIBLE_TEXT = `function visibleText(limit, position) {
     if (!document.body || typeof document.createTreeWalker !== 'function') return '';
     const walker = document.createTreeWalker(document.body, 4);
     const parts = [];
@@ -20,6 +20,24 @@ const VISIBLE_TEXT = `function visibleText(limit) {
       const textSecurity = style.webkitTextSecurity || (style.getPropertyValue ? style.getPropertyValue('-webkit-text-security') : '');
       if (textSecurity && textSecurity !== 'none') continue;
       const text = value.replace(/\\s+/g, ' ').trim();
+      if (position && text.length > limit && (rect.top < 0 || rect.bottom > innerHeight)) {
+        const range = document.createRange();
+        const boundary = (y) => {
+          let low = 0, high = value.length;
+          while (low < high) {
+            const mid = Math.floor((low + high) / 2);
+            range.setStart(node, mid);
+            range.setEnd(node, mid + 1);
+            if (range.getBoundingClientRect().bottom <= y) low = mid + 1;
+            else high = mid;
+          }
+          return value.slice(0, low).replace(/\\s+/g, ' ').trim().length;
+        };
+        const start = rect.top < 0 ? boundary(0) : 0;
+        const end = rect.bottom > innerHeight ? boundary(innerHeight) : text.length;
+        if (end <= start) continue;
+        position.range = { prefix: length, start: length + start, end: length + end };
+      }
       parts.push(text);
       length += text.length + 3;
     }
@@ -34,7 +52,8 @@ export const SNAPSHOT_TEXT_LIMIT = 8000
 export function elementSnapshotExpression({ screenshot, vitals }: BrowserSnapshotOptions, watchId = 0): string {
   return `(() => {
   ${VISIBLE_TEXT}
-  const text = visibleText(${SNAPSHOT_TEXT_LIMIT});
+  const position = {};
+  const text = visibleText(${SNAPSHOT_TEXT_LIMIT}, position);
   const prior = window.${SNAPSHOT_WATCH};
   if (prior) {
     prior.observer.disconnect();
@@ -54,6 +73,7 @@ export function elementSnapshotExpression({ screenshot, vitals }: BrowserSnapsho
     url: location.href,
     loading: document.readyState === 'loading' || document.readyState === 'interactive',
     visibleText: text,
+    textRange: position.range,
     ${vitals === false ? '' : `vitals: ${WEB_VITALS},`}
     watching,
   });
