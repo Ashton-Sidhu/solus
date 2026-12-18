@@ -1406,6 +1406,13 @@ export class ConversationController {
     return true
   }
 
+  async securePastedKey(value: string): Promise<string> {
+    if (!hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'pastedSecretFiles')) {
+      throw new Error('This host cannot secure pasted keys. Update the host, or paste the keys as text.')
+    }
+    return (await this.deps.connection.api.secretStorePasted(this.uploadContext(), value)).file
+  }
+
   askToConnect(request: IntegrationConnectNeeded): void {
     const asked = this.connectNeeded.some((open) => open.integrationId === request.integrationId)
     this.connectNeeded = asked

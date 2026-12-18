@@ -32,6 +32,7 @@ export function registerCapabilityHandlers(
       linkedSessions: ctx.principal.kind !== 'guest' && server.hasHandler('linkedSessions'),
       attachUpload: server.hasHandler('attachUpload'),
       attachStreamUpload: server.hasHandler('attachUploadToken'),
+      pastedSecretFiles: ctx.principal.kind !== 'guest' && server.hasHandler('secretStorePasted'),
       assetUrls: server.hasHandler('assetCreateUrl'),
       githubMediaUrls: server.hasHandler('prMediaUrl'),
       skillsInstall: server.hasHandler('skillsInstall'),

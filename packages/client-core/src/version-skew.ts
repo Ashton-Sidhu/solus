@@ -17,6 +17,7 @@ export interface VersionSkewNotice {
 const FEATURE_WORDING = {
   attachUpload: 'file attachments',
   attachStreamUpload: 'video attachments',
+  pastedSecretFiles: 'secured pasted keys',
   sessionWorkspace: 'moving sessions between projects',
   browserRecording: 'browser recordings',
   assetUrls: 'artifact previews',

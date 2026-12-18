@@ -170,6 +170,7 @@ export const SessionComposer = memo(function SessionComposer(props: SessionCompo
       onPickDraftFiles={actions.pickFiles}
       onAttachRecording={props.requestShown ? undefined : actions.attachRecording}
       onNativePasteImages={actions.pasteImages}
+      onSecurePastedKey={(value) => controller.securePastedKey(value)}
       onSaveHostDraftImage={actions.saveDraftImage}
       onRetryHostAttachment={actions.retryAttachment}
       onRemoveDraftImage={actions.removeAttachment}

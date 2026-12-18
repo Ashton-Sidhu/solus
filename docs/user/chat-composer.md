@@ -240,6 +240,18 @@ from a host on another address opens in a new tab: use the browser's own save
 command there. On mobile, touch and hold the video tile and select **Save or
 share**.
 
+## Pasted API keys
+
+When you paste a line that is a known API key, on its own or as `NAME=value`, the composer keeps the key out of the draft and shows it as a chip above the text. This occurs on desktop, web, and mobile. The other lines of the paste stay in the draft. Detection knows the formats of OpenRouter, Anthropic, Claude Code tokens, OpenAI, GitHub, Google, Groq, xAI, Hugging Face, Perplexity, Replicate, Stripe, npm, Linear, SendGrid, and Slack. It can miss other formats and keys inside a sentence. Public variables, such as `VITE_*` and `NEXT_PUBLIC_*`, stay in the draft.
+
+- Select a chip to see the value, rename the key, or remove it. Two keys cannot have the same name.
+- **Secure key** (or **Secure all**) saves each key in a private file on the host and puts its name and file path in the message. The agent's commands can read the file for 24 hours, like a `request_secret` answer with file delivery. The key does not go into the transcript.
+- **Paste as is** puts the full key in the draft after you confirm.
+- On desktop and web, ⇧⌘V (Ctrl+Shift+V) pastes as text and does not look for keys.
+- You cannot send while a pasted key waits on the chips. Secure or remove it first.
+- Keys on the chips are only in the memory of this client. They are not in the saved draft, and they go away when the client reloads.
+- A host that is older than this feature cannot secure keys. Paste them as is or remove them.
+
 ## Record an audio attachment
 
 The composer uses dictation by default. To attach the sound itself, turn on

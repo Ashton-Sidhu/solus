@@ -387,7 +387,7 @@ export const RESOURCE_ACTION_OF_METHOD = {
   respondPermission: 'drive.approve', respondQuestion: 'drive.approve', secretRequestAnswer: 'drive.approve', decideSessionPlan: 'drive.approve', decidePendingPlan: 'drive.approve', answerSessionRequest: 'drive.approve',
   acceptPlan: 'drive.approve', rateLimitDecision: 'drive.approve', releaseSessionRateLimit: 'drive.approve', sessionRequestRemind: 'drive.prompt',
   browserAttachCapture: 'drive.attach',
-  attachUpload: 'drive.attach', attachUploadToken: 'drive.attach', integrationResourceAttach: 'drive.attach',
+  attachUpload: 'drive.attach', attachUploadToken: 'drive.attach', secretStorePasted: 'drive.attach', integrationResourceAttach: 'drive.attach',
   deviceOpen: 'drive.devices', deviceClose: 'drive.devices',
   mcpAppToolInfo: 'drive.apps', mcpAppCallTool: 'drive.apps', mcpAppReadResource: 'drive.apps', mcpAppUpdateModelContext: 'drive.apps',
   setSessionTitle: 'edit', ensureBackgroundSessionTitle: 'edit', setSessionBranch: 'edit',

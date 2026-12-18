@@ -898,6 +898,7 @@ export interface SolusAPI {
   hostWebhookSettingsRead(): Promise<HostWebhookSettings>
   hostWebhookSettingsUpdate(patch: HostWebhookSettingsPatch): Promise<HostWebhookSettings>
   secretRequestAnswer(sessionId: string, questionId: string, values: (SecretAnswerValue | null)[]): Promise<boolean>
+  secretStorePasted(ctx: IpcContext, value: string): Promise<{ file: string }>
   webhookAdminList(organizationId: string): Promise<WebhookAdminOutcome<WebhookAdminList>>
   webhookAdminPause(ref: WebhookAdminRef): Promise<WebhookAdminOutcome<null>>
   webhookAdminResume(ref: WebhookAdminRef): Promise<WebhookAdminOutcome<null>>
