@@ -3,7 +3,6 @@ import type { ApiOperation } from '@solus/contracts/openapi-document'
 import { parseProblem, type ProblemFieldError } from '@solus/contracts/problem'
 import type { HttpClient } from '../http-request'
 import { randomId } from '../random-id'
-import { readEvents, type ApiEvents } from './event-stream'
 
 type SuccessStatus = '200' | '201' | '202' | '204'
 type AnswerAt<Responses, Status> = Status extends '204' ? void : Status extends keyof Responses ? Responses[Status] : never
@@ -55,9 +54,6 @@ export interface ApiCall {
   security?: readonly object[]
   contentType?: object
   styles?: object
-  parseAs?: 'blob'
-  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names
-  eventShape?: 'data' | 'event'
 }
 
 export interface ClientConfig {
@@ -119,12 +115,7 @@ function problemFailure({ status, headers }: Response, body: string): ApiFailure
   }
 }
 
-const NO_OPERATION = 'the contract has no such operation'
-
 type ServedOperation<Answer> = ApiOperation & { answer: z.ZodType<Answer> }
-export type EventDataOf<Answer> = Answer extends Blob ? string : Answer
-
-const issuesText = ({ issues }: z.ZodError): string => issues.map(({ path, message }) => `${path.join('.')} ${message}`).join('; ')
 
 function answerOf<Answer>(call: ApiCall, { answer, responseType, response }: ServedOperation<Answer>, { headers }: Response, body: string): ApiResult<Answer> {
   const hasBody = Boolean(response || responseType)
@@ -132,63 +123,29 @@ function answerOf<Answer>(call: ApiCall, { answer, responseType, response }: Ser
   let json
   try { json = hasBody ? JSON.parse(body) : undefined } catch { return invalidResponse(call, 'it is not JSON') }
   const read = answer.safeParse(json)
-  if (!read.success) return invalidResponse(call, issuesText(read.error))
+  if (!read.success) return invalidResponse(call, read.error.issues.map(({ path, message }) => `${path.join('.')} ${message}`).join('; '))
   return { kind: 'ok', value: read.data, etag: /^(?:W\/)?"(.+)"$/.exec(headers.get('ETag') ?? '')?.[1] ?? null }
 }
-
-function eventReader<Data>(call: ApiCall, { answer }: ServedOperation<Data>): (text: string) => Data {
-  return (text) => {
-    const read = answer.safeParse(text)
-    if (read.success) return read.data
-    throw failureError(invalidResponse(call, issuesText(read.error)))
-  }
-}
-
-// oxlint-disable-next-line anti-slop/no-unknown-parameters
-const unreachable = (error: unknown): ApiFailure => ({ kind: 'unreachable', error: error instanceof Error ? error : new Error(String(error)) })
 
 export function callsOf({ http, operations }: ClientConfig) {
   if (!http || !operations) throw new Error('An API client needs a request client and its operations.')
 
-  const request = async (call: ApiCall, { idempotencyKey }: Pick<ApiOperation, 'idempotencyKey'>, isStream = false) => {
+  const send = async <Answer>(call: ApiCall): Promise<ApiResult<Answer> | { kind: 'not-modified' }> => {
+    const route = call.url.replace(/^\/v1/, '').replace(/\{([^}]+)\}/g, ':$1')
+    const served = Object.values(await operations()).map((operation) => ({ ...operation, answer: operation.response ?? (operation.responseType ? z.unknown() : z.void()) }))
+    const operation = served.find((candidate): candidate is ServedOperation<Answer> => candidate.path === route && candidate.method.toUpperCase() === call.method)
+    if (!operation) return invalidResponse(call, 'the contract has no such operation')
     const headers = new Headers()
-    if (isStream) headers.set('accept', 'text/event-stream')
     if (call.version !== undefined) headers.set('If-Match', quoted(call.version))
     if (call.knownVersion !== undefined) headers.set('If-None-Match', quoted(call.knownVersion))
-    if (idempotencyKey === 'required') headers.set('Idempotency-Key', call.idempotencyKey ?? randomId())
-    return http.request(pathOf(call), { method: call.method, body: call.body, headers, signal: call.signal, timeoutMs: call.timeoutMs, isStream })
-  }
+    if (operation.idempotencyKey === 'required') headers.set('Idempotency-Key', call.idempotencyKey ?? randomId())
 
-  const operationOf = async <Answer>(call: ApiCall): Promise<ServedOperation<Answer> | undefined> => {
-    const route = call.url.replace(/^\/v1/, '').replace(/\{([^}]+)\}/g, ':$1')
-    const served = Object.values(await operations()).map((operation) => ({
-      ...operation, answer: operation.response ?? (operation.responseType ? z.unknown() : z.void()),
-    }))
-    return served.find((candidate): candidate is ServedOperation<Answer> => candidate.path === route && candidate.method.toUpperCase() === call.method)
-  }
-
-  const send = async <Answer>(call: ApiCall): Promise<ApiResult<Answer> | { kind: 'not-modified' }> => {
-    const operation = await operationOf<Answer>(call)
-    if (!operation) return invalidResponse(call, NO_OPERATION)
-    const sent = await request(call, operation)
+    const sent = await http.request(pathOf(call), { method: call.method, body: call.body, headers, signal: call.signal, timeoutMs: call.timeoutMs })
     if (sent.kind !== 'response') return sent
     if (sent.response.status === 304) return { kind: 'not-modified' }
     const body = await sent.response.text()
     return sent.response.ok ? answerOf(call, operation, sent.response, body) : problemFailure(sent.response, body)
   }
 
-  const open = async <Data>(call: ApiCall): Promise<ApiResult<ApiEvents<Data>>> => {
-    const operation = await operationOf<Data>(call)
-    if (!operation) return invalidResponse(call, NO_OPERATION)
-    const sent = await request(call, operation, true)
-    if (sent.kind !== 'response') return sent
-    const { response } = sent
-    if (!response.ok) return problemFailure(response, await response.text())
-    return response.body ? { kind: 'ok', value: readEvents(response.body, eventReader(call, operation)), etag: null } : invalidResponse(call, 'it has no body')
-  }
-
-  return {
-    send: <Answer>(call: ApiCall) => send<Answer>(call).catch(unreachable),
-    open: <Data>(call: ApiCall) => open<Data>(call).catch(unreachable),
-  }
+  return <Answer>(call: ApiCall) => send<Answer>(call).catch((error): ApiFailure => ({ kind: 'unreachable', error: error instanceof Error ? error : new Error(String(error)) }))
 }

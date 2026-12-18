@@ -5552,63 +5552,6 @@
         ]
       }
     },
-    "/v1/hosts/{hostId}/run-signals": {
-      "get": {
-        "operationId": "streamHostSignals",
-        "tags": [
-          "Host control"
-        ],
-        "summary": "Wait for runs",
-        "description": "Server-sent events. The event `work` has no data: the host then claims. The host also claims each time it connects. A comment comes each 25 seconds.",
-        "x-required-scope": "host:link",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/HostId"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The request succeeded.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "text/event-stream": {
-                "schema": {}
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "hostControl": []
-          }
-        ]
-      }
-    },
     "/v1/hosts/{hostId}/runs/claim": {
       "post": {
         "operationId": "claimRuns",
@@ -5616,7 +5559,7 @@
           "Host control"
         ],
         "summary": "Take the runs that wait for the host",
-        "description": "A run that the host does not name in `known` comes again, with a new token, until the host reports its acceptance.",
+        "description": "The host claims each `pollAfterSeconds` while it is registered and can take runs or has open runs, and again at once after a run ends. Each claim marks the host as connected. A run that the host does not name in `known` comes again, with a new token, until the host reports its acceptance.",
         "x-required-scope": "host:link",
         "parameters": [
           {
@@ -7414,11 +7357,18 @@
               "pattern": "^run_[0-9a-f]{32}$"
             },
             "description": "The runs of `known` that the host must stop."
+          },
+          "pollAfterSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "description": "How many seconds the host waits before it claims again."
           }
         },
         "required": [
           "runs",
-          "stop"
+          "stop",
+          "pollAfterSeconds"
         ]
       },
       "ClaimRuns": {

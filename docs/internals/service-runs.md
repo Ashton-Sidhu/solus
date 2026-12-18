@@ -18,6 +18,14 @@ Solus Cloud keeps the last full state of a run. There is no event log and no eve
 
 The host keeps only its latest unsent report of each run, with a version. It sends this report until Solus Cloud takes it, and Solus Cloud ignores a version that is not newer. A host that was offline thus sends one report, not the history.
 
+## The host polls; the database knows which hosts are connected
+
+The `service_run` table is the queue. There is no open connection from Solus Cloud to a host. A registered host calls `claimRuns` on a timer while it can take runs or has open runs, and again at once after a run ends. The answer has `pollAfterSeconds`, which Solus Cloud chooses: 5 seconds for a host that can get runs now (a cloud machine of an organization with a live installation, a service machine, or a personal host whose owner sponsors an installation with `allowPersonalHosts`), and 60 seconds for each other host. A failed claim backs off from 2 to 60 seconds.
+
+Each claim writes `host.last_claim_at`. A host is connected when this time is newer than 3 times its poll interval. Placement, the sweep, and the start of a run read this column, so each instance of Solus Cloud gives the same answer. One rule in `host-polls.ts` gives the interval and the connected check.
+
+A run thus starts up to one poll interval after Solus Cloud makes it. A cancel reaches the host in the `stop` list of its next claim, or in the answer to its next report.
+
 ## A host starts no work before the acceptance
 
 A host claims a run, and then reports `starting`. Solus Cloud accepts the run with that report and then removes its sealed input. The host starts the agent only after the acceptance. Two hosts thus never do the same run, and the input is not kept after the work started.

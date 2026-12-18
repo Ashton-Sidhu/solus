@@ -154,7 +154,8 @@ All paths start with `/v1`.
 sponsor can use `externalId`: for each other person it is 403 `forbidden`.
 
 `cancelRun` ends a run that no host accepted at once. For each other open run the answer has
-`cancelRequested: true`, and the run is `cancelled` when the host stopped the work. You can send
+`cancelRequested: true`. The host learns it at its next claim or report, and the run is `cancelled` when the
+host stopped the work. You can send
 the request again. A run that ended does not change.
 
 The generated TypeScript SDK has each operation ([Solus HTTP contracts](README.md)). It is in the
@@ -235,7 +236,10 @@ Use `deny` or `fail` when no person watches. A run that waits stays open and cou
 | New session without `hostId` | Solus selects a connected cloud machine of the organization or a machine of the installation. Else it wakes one, or creates a machine if the installation permits new machines and has capacity. |
 | Continue by `session.id` or an existing `session.externalId` | Solus uses the same host. A different `hostId` gives 409. |
 
-An offline host can claim its runs when it connects. Solus never moves the request to another host.
+A host asks Solus Cloud for its runs on a timer: each 5 seconds when it can get runs of a live
+installation, and each 60 seconds otherwise. A run thus starts up to one poll interval after you
+create it. A host is connected when it asked within 3 of its poll intervals. An offline host can
+claim its runs when it connects. Solus never moves the request to another host.
 Set `startWithinSeconds` from 0 to 86,400. The default is 900. Connected hosts get at least 30 seconds.
 A host that has claimed the run gets up to two minutes to confirm acceptance after the claim.
 

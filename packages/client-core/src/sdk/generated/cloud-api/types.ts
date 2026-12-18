@@ -1259,6 +1259,12 @@ export type ClaimedRuns = {
    * @description The runs of `known` that the host must stop.
    */
   stop: string[];
+  /**
+   * @description How many seconds the host waits before it claims again.
+   * @minimum 1
+   * @maximum 3600
+   */
+  pollAfterSeconds: number;
 }
 
 export type ClaimRuns = {
@@ -12608,104 +12614,6 @@ export type GetRunTraceResponses = {
  * @description Union of all possible responses
  */
 export type GetRunTraceResponse = GetRunTraceStatus200
-
-export type StreamHostSignalsPath = {
-  /**
-   * @pattern ^[a-z0-9]{16,32}$
-   */
-  hostId: string;
-}
-
-export type StreamHostSignalsStatus200 = Blob
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamHostSignalsStatus400 = Problem
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamHostSignalsStatus401 = Problem
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamHostSignalsStatus403 = Problem
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamHostSignalsStatus404 = Problem
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamHostSignalsStatus429 = Problem
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamHostSignalsStatus500 = Problem
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamHostSignalsStatus503 = Problem
-
-export type StreamHostSignalsStatus200Headers = {
-  /**
-   * @description The id of the request. Give it to support when you report a problem.
-   */
-  'X-Request-Id'?: string;
-}
-
-export type StreamHostSignalsStatus400Headers = StreamHostSignalsStatus200Headers
-
-export type StreamHostSignalsStatus401Headers = StreamHostSignalsStatus200Headers
-
-export type StreamHostSignalsStatus403Headers = StreamHostSignalsStatus200Headers
-
-export type StreamHostSignalsStatus404Headers = StreamHostSignalsStatus200Headers
-
-export type StreamHostSignalsStatus429Headers = {
-  /**
-   * @description The id of the request. Give it to support when you report a problem.
-   */
-  'X-Request-Id'?: string;
-  /**
-   * @description The number of seconds to wait before the next request.
-   * @minimum 1
-   */
-  'Retry-After'?: number;
-}
-
-export type StreamHostSignalsStatus500Headers = StreamHostSignalsStatus200Headers
-
-export type StreamHostSignalsStatus503Headers = StreamHostSignalsStatus429Headers
-
-export type StreamHostSignalsOptions = {
-  body?: never;
-  path: StreamHostSignalsPath;
-  query?: never;
-  headers?: never;
-}
-
-export type StreamHostSignalsResponses = {
-  '200': StreamHostSignalsStatus200;
-  '400': StreamHostSignalsStatus400;
-  '401': StreamHostSignalsStatus401;
-  '403': StreamHostSignalsStatus403;
-  '404': StreamHostSignalsStatus404;
-  '429': StreamHostSignalsStatus429;
-  '500': StreamHostSignalsStatus500;
-  '503': StreamHostSignalsStatus503;
-}
-
-/**
- * @description Union of all possible responses
- */
-export type StreamHostSignalsResponse = StreamHostSignalsStatus200
 
 export type ClaimRunsPath = {
   /**

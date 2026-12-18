@@ -25,7 +25,6 @@ import type { RunAdmission, RunSelection } from './run-admission'
 import { REPOSITORY_FAILED, RunFailure } from './run-failure'
 import { RunOutbox } from './run-outbox'
 import type { RunCredentials } from './run-resources'
-import { RunSignals } from './run-signals'
 import type { RunWorkspaces, WorkspaceRun } from './run-workspace'
 import { serviceInstructionsText } from './service-instructions'
 
@@ -33,7 +32,7 @@ const log = createLogger('ServiceRuns', 'service-runs.ts')
 
 const RUNS_AT_ONCE = 20
 const KEEP_RUNS_MS = 30 * 24 * 60 * 60_000
-const CLAIM_AGAIN_MS = 60_000
+const IDLE_POLL_MS = 60_000
 const FIRST_CLAIM_RETRY_MS = 2_000
 const REQUEST_TIMEOUT_MS = 60_000
 
@@ -55,13 +54,13 @@ export class ServiceRuns {
   private readonly open = new Map<string, HostedRun>()
   private readonly unconfirmed = new Set<string>()
   private readonly outbox: RunOutbox
-  private readonly signals: RunSignals
   private linkKey: string | null = null
   private isStarted = false
   private claiming: Promise<void> | null = null
   private claimsAgain = false
   private claimFailures = 0
   private claimTimer: ReturnType<typeof setTimeout> | undefined
+  private pollMs = IDLE_POLL_MS
 
   constructor(private readonly deps: ServiceRunsDeps) {
     this.outbox = new RunOutbox({
@@ -71,18 +70,6 @@ export class ServiceRuns {
         return this.cloud(registration).reportRunState({ path: { hostId: registration.hostId, runId }, body })
       },
       onStop: (runId) => { this.open.get(runId)?.stop('cancelled') },
-    })
-    this.signals = new RunSignals({
-      open: (signal) => {
-        const registration = this.deps.registration()
-        if (!registration) return Promise.resolve({ kind: 'signed-out' })
-        return this.cloud(registration).streamHostSignals({ path: { hostId: registration.hostId }, signal })
-      },
-      onConnected: () => {
-        this.outbox.retryNow()
-        this.claim()
-      },
-      onWork: () => this.claim(),
     })
   }
 
@@ -99,7 +86,6 @@ export class ServiceRuns {
     this.isStarted = false
     this.linkKey = null
     clearTimeout(this.claimTimer)
-    this.signals.disconnect()
     this.outbox.close()
   }
 
@@ -109,8 +95,12 @@ export class ServiceRuns {
     const linkKey = registration && this.deps.isConnected() ? `${registration.hostId}:${registration.generation}` : null
     if (linkKey === this.linkKey) return
     this.linkKey = linkKey
-    if (linkKey) withHostScope(() => this.signals.connect())
-    else this.signals.disconnect()
+    clearTimeout(this.claimTimer)
+    if (!linkKey) return
+    withHostScope(() => {
+      this.outbox.retryNow()
+      this.claim()
+    })
   }
 
   hasOpenRuns(): boolean {
@@ -165,25 +155,26 @@ export class ServiceRuns {
     while (this.linkKey) {
       const registration = this.deps.registration()
       if (!registration) return
+      const capacity = this.capacity()
+      if (capacity === 0 && this.open.size === 0) return this.claimLater(this.pollMs)
       const answer = await this.cloud(registration).claimRuns({
         path: { hostId: registration.hostId },
-        body: { known: [...this.open.keys(), ...this.unconfirmed], capacity: this.capacity() },
+        body: { known: [...this.open.keys(), ...this.unconfirmed], capacity },
       })
       if (!this.isStarted) return
       if (answer.kind !== 'ok') return this.claimFailed(failureError(answer).message)
+      if (this.claimFailures > 0) this.outbox.retryNow()
       this.claimFailures = 0
+      this.pollMs = answer.value.pollAfterSeconds * 1000
       for (const runId of answer.value.stop) this.open.get(runId)?.stop('cancelled')
       const taken = await Promise.all(answer.value.runs.map((run) => this.take(run, registration.hostId)))
-      if (!taken.includes(true)) {
-        if (taken.length > 0) this.claimLater(CLAIM_AGAIN_MS)
-        return
-      }
+      if (!taken.includes(true)) return this.claimLater(this.pollMs)
     }
   }
 
   private claimFailed(error: string): void {
     log.warn('service_run_claim_failed', { error, failures: this.claimFailures + 1 })
-    this.claimLater(Math.min(FIRST_CLAIM_RETRY_MS * 2 ** this.claimFailures++, CLAIM_AGAIN_MS))
+    this.claimLater(Math.min(FIRST_CLAIM_RETRY_MS * 2 ** this.claimFailures++, IDLE_POLL_MS))
   }
 
   private claimLater(delayMs: number): void {
@@ -247,14 +238,13 @@ export class ServiceRuns {
       },
       ended: (state) => {
         const isAccepted = readServiceRun(runId)?.state === 'accepted'
-        const wasFull = this.open.size >= RUNS_AT_ONCE
         this.open.delete(runId)
         this.deps.runtime.runFollowers.forget(runId)
         log.info('service_run_ended', { runId, status: state.status, code: state.status === 'failed' ? state.error.code : null })
         this.recordEnd(runId, state)
         this.releaseResources(runId, sessionId)
         void this.outbox.deliver(runId).then((delivery) => { if (!isAccepted && delivery !== 'closed') deleteServiceRun(runId) })
-        if (wasFull) this.claim()
+        this.claim()
       },
     }
   }

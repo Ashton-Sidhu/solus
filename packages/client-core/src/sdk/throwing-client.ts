@@ -5,7 +5,7 @@ export type Options<Data extends { headers?: object }, _ThrowOnError extends boo
 export type ClientInstance = <Responses, ThrowOnError extends boolean, Headers>(call: ApiCall) => Promise<RequestResultWithHeaders<Responses, Headers, ThrowOnError>>
 
 export function createClient(config: ClientConfig): ClientInstance {
-  const { send } = callsOf(config)
+  const send = callsOf(config)
   return async <Responses, ThrowOnError extends boolean, Headers>(call: ApiCall): Promise<RequestResultWithHeaders<Responses, Headers, ThrowOnError>> => {
     const result = await send<AnswerOf<Responses>>(call)
     if (result.kind === 'not-modified') throw new ApiRequestError(304, 'not_modified', 'Nothing changed.')

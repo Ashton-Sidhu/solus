@@ -364,6 +364,7 @@ export type ClaimedRun = z.infer<typeof claimedRunSchema>
 export const claimRunsResponseSchema = z.object({
   runs: z.array(claimedRunSchema).meta({ description: 'The host starts no work on a run before its acceptance is confirmed. Claim again until this list is empty.' }),
   stop: z.array(runIdSchema).meta({ description: 'The runs of `known` that the host must stop.' }),
+  pollAfterSeconds: z.number().int().min(1).max(3_600).meta({ description: 'How many seconds the host waits before it claims again.' }),
 })
 export type ClaimRunsResponse = z.infer<typeof claimRunsResponseSchema>
 

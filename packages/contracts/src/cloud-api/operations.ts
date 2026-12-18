@@ -408,14 +408,9 @@ export const cloudApiOperations = {
     access: { caller: 'service', scope: 'runs:trace' },
     response: runs.runTraceSchema, status: 200,
   },
-  streamHostSignals: {
-    ...NO_INPUT, method: 'get', path: '/hosts/:hostId/run-signals', tag: 'Host control', summary: 'Wait for runs',
-    description: 'Server-sent events. The event `work` has no data: the host then claims. The host also claims each time it connects. A comment comes each 25 seconds.', access: HOST_ITSELF,
-    responseType: 'text/event-stream', status: 200,
-  },
   claimRuns: {
     ...NO_INPUT, method: 'post', path: '/hosts/:hostId/runs/claim', tag: 'Host control', summary: 'Take the runs that wait for the host',
-    description: 'A run that the host does not name in `known` comes again, with a new token, until the host reports its acceptance.', access: HOST_ITSELF,
+    description: 'The host claims each `pollAfterSeconds` while it is registered and can take runs or has open runs, and again at once after a run ends. Each claim marks the host as connected. A run that the host does not name in `known` comes again, with a new token, until the host reports its acceptance.', access: HOST_ITSELF,
     body: runs.claimRunsRequestSchema, maxBodyBytes: 4 * MAX_BODY_BYTES, response: runs.claimRunsResponseSchema, status: 200,
   },
   reportRunState: {
