@@ -13,6 +13,8 @@ import { readSessionStorage } from '../../data/sessions/session-storage'
 import { existingDispatchCheckout } from '../../project-config/dispatch-checkouts'
 import { projectsRootFor, chatFolderFor } from '../../workspace'
 import { restoreSessionCode, CodeRestoreError } from '../../git/session-code-restore'
+import { restoreChatFolder } from '../../git/chat-folder-bundle'
+import { CODE_BUNDLE_MAX_BYTES } from '../../git/session-code-bundle'
 import { writeMissingCopiedFiles } from '../../git/worktree-include'
 import { runAsync } from '../../git/exec'
 import { createLogger } from '../../logger'
@@ -263,6 +265,10 @@ export class SessionSync {
           log.info('session_sync_member_warning', { sessionId, member: member.name, warning: copied.warning })
         }
       }
+      if (!working) {
+        const warning = await this.restoreFolder(manifest, staged, cwd, join(scratch, 'folder'))
+        if (warning) substeps.splice(substeps.findIndex((entry) => entry.id === 'thread'), 0, { id: 'folder', label: 'Files', status: 'warning', detail: warning })
+      }
       signal.throwIfAborted()
       set('checkout', 'done')
 
@@ -420,6 +426,20 @@ export class SessionSync {
       branch: lastHead.branch, headSha: lastHead.sha, ownsWorktree: entry.ownsWorktree,
       sessionPaths: entry.sessionPaths.sessionChangedFiles, checkpointTreeSha: checkpoint?.treeSha, checkpointIndexTreeSha: checkpoint?.indexTreeSha, signal, previousWorktree,
     })
+  }
+
+  private async restoreFolder(manifest: SessionManifest, staged: SessionRepository, cwd: string, scratch: string): Promise<string | null> {
+    const folder = checkpointIsNewer(manifest) ? manifest.checkpoint!.folder : undefined
+    if (!folder) return null
+    if (folder.bundle.kind === 'too-large') return `The files of the folder are larger than ${CODE_BUNDLE_MAX_BYTES / 1024 / 1024} MB. They stay on the first host.`
+    if (folder.bundle.kind !== 'stored' || !await staged.hasCodeBundle(folder.bundle.sha256)) throw new SessionSyncError('code-restore', 'The files of the session folder are missing.')
+    await mkdir(scratch, { recursive: true })
+    const file = join(scratch, 'folder.bundle')
+    await staged.writeCodeBundle(folder.bundle.sha256, file)
+    await restoreChatFolder(file, cwd, join(scratch, 'git')).catch((error) => {
+      throw new SessionSyncError('code-restore', `The files of the session folder could not be restored: ${error instanceof Error ? error.message : String(error)}`)
+    })
+    return null
   }
 
   private async importThreads(manifest: SessionManifest, staged: SessionRepository, head: string, scratch: string, cwd: string, seats: Map<AgentId, TurnSeat | null>, wasRefused: boolean, signal: AbortSignal): Promise<void> {

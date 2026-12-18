@@ -49,7 +49,8 @@ import { ModelPricesService, downloadLiteLlmPrices } from './updates/model-price
 import { detectInstallKind } from './updates/install-kind'
 import { fetchLatestRelease } from './updates/release-sources'
 import { rmSync } from 'fs'
-import { join } from 'path'
+import { basename, join } from 'path'
+import { CHAT_ROOT_NAME, isChat } from '@solus/contracts/chat'
 import { z } from 'zod'
 import { createServer as createNodeHttpServer, type IncomingMessage, type Server as HttpServer } from 'http'
 import { SolusServer } from './transport/server'
@@ -717,8 +718,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     sessionPlace: async (sessionId) => {
       const record = await getSessionRecord(ANY_ORGANIZATION, sessionId)
       if (!record) return null
-      const workTree = opts.sessionRuntime.sessionCheckouts.getGitContext(sessionId)?.worktreePath ?? record.cwd ?? null
-      return { organizationId: record.organizationId, workTree, folders: opts.sessionRuntime.sessionFolders.checkpointTargets(sessionId) }
+      const checkout = opts.sessionRuntime.sessionCheckouts.getGitContext(sessionId)
+      const workTree = checkout?.worktreePath ?? record.cwd ?? null
+      const chatFolder = !checkout && record.cwd && isChat(record.cwd) && basename(record.cwd) !== CHAT_ROOT_NAME ? record.cwd : null
+      return { organizationId: record.organizationId, workTree, chatFolder, folders: opts.sessionRuntime.sessionFolders.checkpointTargets(sessionId) }
     },
   })
   opts.sessionRuntime.useSessionArchive(sessionArchive)
