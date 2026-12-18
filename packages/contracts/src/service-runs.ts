@@ -152,7 +152,7 @@ export const startRunRequestSchema = z.object({
   }).strict(),
   workspace: runWorkspaceRequestSchema.optional().meta({ description: 'Where a new session works. Omitted: in no project.' }),
   agent: runAgentRequestSchema.prefault({}),
-  hostId: hostIdSchema.optional().meta({ description: 'A new session without a host ID needs a new cloud machine. A continuation stays on its host.' }),
+  hostId: hostIdSchema.optional().meta({ description: 'A new session without a host ID goes to a connected cloud machine of the organization or a machine of the installation, else to a new machine if the installation permits one. A continuation stays on its host.' }),
   startWithinSeconds: z.number().int().min(0).max(86_400).default(DEFAULT_RUN_START_SECONDS),
   tools: z.object({ mcpServers: z.array(runMcpServerSchema).max(RUN_MCP_SERVERS_MAX).default([]) }).strict().prefault({}),
   env: runEnvironmentSchema.default({}).meta({ description: 'Environment variables for this run only. Commands can print their values.' }),

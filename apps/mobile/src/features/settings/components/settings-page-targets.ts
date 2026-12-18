@@ -2,7 +2,6 @@ export const SETTINGS_PAGE_TARGETS = [
   "SettingsEnvironments",
   "SettingsNotifications",
   "SettingsSolusAccount",
-  "SettingsServices",
   "SettingsSharingAccess",
   "SettingsAgentProfile",
   "SettingsThreads",

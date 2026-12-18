@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { apiCompleteListSchema, apiDatetimeSchema } from './api-fields'
 import { permissionModeSchema } from './settings'
 import type { PermissionMode } from './types'
-import { hostIdSchema, machineKindSchema } from './uplink'
 
 export const SERVICE_SCOPES = ['runs:write', 'runs:read', 'runs:trace'] as const
 export const serviceScopeSchema = z.enum(SERVICE_SCOPES)
@@ -80,9 +79,6 @@ export const registeredServiceSchema = z.object({
 })
 export type RegisteredService = z.infer<typeof registeredServiceSchema>
 
-export const SERVICE_INSTALLATION_PROJECTS_MAX = 100
-export const SERVICE_INSTALLATION_HOSTS_MAX = 50
-
 export const serviceInstallationLimitsSchema = z.object({
   maxOpenRuns: z.number().int().min(1).max(100),
   maxRunsPerDay: z.number().int().min(1).max(5_000),
@@ -98,8 +94,7 @@ export const serviceNewMachineSchema = z.object({
 export type ServiceNewMachine = z.infer<typeof serviceNewMachineSchema>
 
 export const serviceInstallationChoicesSchema = z.object({
-  projectIds: z.array(z.string().min(1).max(200)).max(SERVICE_INSTALLATION_PROJECTS_MAX),
-  hostIds: z.array(hostIdSchema).max(SERVICE_INSTALLATION_HOSTS_MAX),
+  allowPersonalHosts: z.boolean().meta({ description: 'True when a run can name a personal host of the sponsor with `hostId`. Without a host ID, a run uses only the cloud machines of the organization and the machines of the installation.' }),
   maxPermissionMode: permissionModeSchema,
   canReadTrace: z.boolean(),
   limits: serviceInstallationLimitsSchema,
@@ -125,15 +120,7 @@ export const serviceInstallationSchema = z.object({
   }),
   sponsor: z.object({ userId: z.string().min(1), name: z.string() }).meta({ description: 'The person for whom the service acts.' }),
   scopes: z.array(serviceScopeSchema),
-  projects: z.array(z.object({
-    id: z.string().min(1),
-    name: z.string().nullable().meta({ description: 'Null when the caller cannot see the project.' }),
-  })),
-  hosts: z.array(z.object({
-    id: hostIdSchema,
-    kind: machineKindSchema,
-    label: z.string().nullable().meta({ description: 'Null when the caller cannot reach the host.' }),
-  })),
+  allowPersonalHosts: z.boolean(),
   maxPermissionMode: permissionModeSchema,
   canReadTrace: z.boolean(),
   limits: serviceInstallationLimitsSchema,
@@ -155,15 +142,12 @@ export function serviceLimitsText({ maxOpenRuns, maxRunsPerDay, maxDurationSecon
   return `${counted(maxOpenRuns, 'run')} at one time, ${counted(maxRunsPerDay, 'run')} for each day, ${counted(Math.round(maxDurationSeconds / 60), 'minute')} for each run`
 }
 
-export function serviceReachText({ projects, hosts, newMachine }: Pick<ServiceInstallation, 'projects' | 'hosts' | 'newMachine'>): string {
-  const reach = [counted(projects.length, 'project'), counted(hosts.length, 'host')]
+export function serviceReachText({ allowPersonalHosts, newMachine }: Pick<ServiceInstallation, 'allowPersonalHosts' | 'newMachine'>): string {
+  const reach = ['The cloud machines of the organization']
+  if (allowPersonalHosts) reach.push('the personal hosts of the sponsor')
   if (newMachine) reach.push(`up to ${counted(newMachine.maxMachines, 'new machine')}`)
   return reach.join(', ')
 }
 
-export function serviceNamesText(names: readonly (string | null)[]): string {
-  const hidden = names.filter((name) => name === null).length
-  const shown = names.filter((name) => name !== null)
-  if (hidden > 0) shown.push(`${hidden} that you cannot see`)
-  return shown.join(', ') || 'None'
-}
+export const organizationServicesPagePath = (organizationId: string): string =>
+  `/organizations/${encodeURIComponent(organizationId)}/services`

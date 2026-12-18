@@ -14,6 +14,7 @@ import {
 import { hostRows } from "../layout/workspace/host-stores";
 import { AGENT_AUTO_UPDATES_LABEL } from "@solus/client-core/provider-update-text";
 import { organizationInsightsPagePath } from "@solus/contracts/organization-insights";
+import { organizationServicesPagePath } from "@solus/contracts/services";
 import { parseVoiceDictionary } from "@solus/contracts/voice-dictionary";
 import {
   PROVIDERS,
@@ -266,9 +267,27 @@ export function SolusAccount() {
         />
       </SettingsSection>
       <HostAccountsSection />
-      <SettingsSection footer="The outside services that can start agent work for you.">
-        <SettingsRow label="Services" icon="link" target="SettingsServices" />
-      </SettingsSection>
+      {account.kind === "signed-in" && insightsOrganizations.length > 0 ? (
+        <SettingsSection
+          title="Services"
+          footer="The outside services that work for you. See and revoke them in the Solus console."
+        >
+          {insightsOrganizations.map((organization) => (
+            <SettingsRow
+              key={organization.organizationId}
+              label={organization.name}
+              icon="link"
+              onPress={() =>
+                void tryOpenExternalUrl(
+                  new URL(organizationServicesPagePath(organization.organizationId), account.origin).toString(),
+                ).then((opened) => {
+                  if (!opened) Alert.alert("Could not open the services in your browser");
+                })
+              }
+            />
+          ))}
+        </SettingsSection>
+      ) : null}
       {account.kind === "signed-in" && insightsOrganizations.length > 0 ? (
         <SettingsSection title="Insights">
           {insightsOrganizations.map((organization) => (

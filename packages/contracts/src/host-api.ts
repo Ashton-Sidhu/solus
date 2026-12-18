@@ -72,8 +72,6 @@ import type {
 import type { CodeIntelDocsRequest, CodeIntelDocsResult, CodeIntelInstallRequest, CodeIntelInstallResult, CodeIntelReferencesRequest, CodeIntelReferencesResult, CodeIntelReindexRequest, CodeIntelReindexResult, CodeIntelStatus, CodeIntelStatusRequest, CodeIntelSymbolRequest, CodeIntelSymbolResult } from './code-intel'
 import type { HostConfigPatch, HostConfigSnapshot } from './host-config'
 import type { AccountSettingsPatchRequest, AccountSettingsResponse, ExecutionPreferences, HostPersonalSettings, PersonalSettingsPatch, PersonalSettingsPatchResult } from './settings'
-import type { ServiceInstallation, UpdateServiceInstallationRequest } from './services'
-import type { ServiceRun } from './service-runs'
 import type { OrganizationInsightsFilter, OrganizationInsightsPage, OrganizationInsightsPageRequest, OrganizationInsightsSummary, OrganizationInsightsTurnDetail } from './organization-insights'
 import type { HostPolicyAssignRequest, HostPolicyCreateRequest, HostPolicyList, HostPolicySummary, OrganizationPolicyResponse, OrganizationResponse, PolicyHost, PolicyHostList, PolicyWriteRequest, UpdateOrganizationRequest } from './policy-api'
 import type { PolicySet } from './policy'
@@ -1058,12 +1056,6 @@ export type PolicyApiResult<Value> =
   | { kind: 'forbidden' }
   | SettingsRequestFailure
 
-export type ServiceInstallationResult<Value> =
-  | { kind: 'ok'; value: Value }
-  | { kind: 'forbidden' }
-  | { kind: 'not-found' }
-  | SettingsRequestFailure
-
 export type OrganizationInsightsResult<Value> =
   | { kind: 'ok'; value: Value }
   | { kind: 'forbidden' }
@@ -1162,10 +1154,6 @@ export interface NativeSolusAPI {
   hostPolicyUnassign(organizationId: string, hostId: string): Promise<PolicyApiResult<void>>
   organizationGet(organizationId: string): Promise<PolicyApiResult<OrganizationResponse>>
   organizationPatch(organizationId: string, version: string, request: UpdateOrganizationRequest): Promise<PolicyApiResult<OrganizationResponse>>
-  serviceInstallationsGet(organizationId: string): Promise<ServiceInstallationResult<ServiceInstallation[]>>
-  serviceInstallationPatch(organizationId: string, installationId: string, request: UpdateServiceInstallationRequest): Promise<ServiceInstallationResult<ServiceInstallation>>
-  serviceInstallationRevoke(organizationId: string, installationId: string): Promise<ServiceInstallationResult<void>>
-  serviceInstallationRunsGet(installationId: string): Promise<ServiceInstallationResult<ServiceRun[]>>
   organizationInsightsSummary(organizationId: string, filter: OrganizationInsightsFilter): Promise<OrganizationInsightsResult<OrganizationInsightsSummary>>
   organizationInsightsTurns(organizationId: string, request: OrganizationInsightsPageRequest): Promise<OrganizationInsightsResult<OrganizationInsightsPage>>
   organizationInsightsTurn(organizationId: string, turnId: string): Promise<OrganizationInsightsResult<OrganizationInsightsTurnDetail>>

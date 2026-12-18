@@ -13302,55 +13302,8 @@
               "$ref": "#/components/schemas/ServiceScope"
             }
           },
-          "projects": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "name": {
-                  "description": "Null when the caller cannot see the project.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "name"
-              ]
-            }
-          },
-          "hosts": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "pattern": "^[a-z0-9]{16,32}$"
-                },
-                "kind": {
-                  "$ref": "#/components/schemas/MachineKind"
-                },
-                "label": {
-                  "description": "Null when the caller cannot reach the host.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "kind",
-                "label"
-              ]
-            }
+          "allowPersonalHosts": {
+            "type": "boolean"
           },
           "maxPermissionMode": {
             "$ref": "#/components/schemas/PermissionMode"
@@ -13390,8 +13343,7 @@
           "service",
           "sponsor",
           "scopes",
-          "projects",
-          "hosts",
+          "allowPersonalHosts",
           "maxPermissionMode",
           "canReadTrace",
           "limits",
@@ -13756,7 +13708,7 @@
             "additionalProperties": false
           },
           "hostId": {
-            "description": "A new session without a host ID needs a new cloud machine. A continuation stays on its host.",
+            "description": "A new session without a host ID goes to a connected cloud machine of the organization or a machine of the installation, else to a new machine if the installation permits one. A continuation stays on its host.",
             "type": "string",
             "pattern": "^[a-z0-9]{16,32}$"
           },
@@ -14141,22 +14093,9 @@
       "UpdateServiceInstallation": {
         "type": "object",
         "properties": {
-          "projectIds": {
-            "maxItems": 100,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
-          },
-          "hostIds": {
-            "maxItems": 50,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z0-9]{16,32}$"
-            }
+          "allowPersonalHosts": {
+            "type": "boolean",
+            "description": "True when a run can name a personal host of the sponsor with `hostId`. Without a host ID, a run uses only the cloud machines of the organization and the machines of the installation."
           },
           "maxPermissionMode": {
             "$ref": "#/components/schemas/PermissionMode"

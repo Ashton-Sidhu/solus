@@ -89,7 +89,7 @@ When an outside service made a cloud machine, Solus tells the sponsor, the owner
 
 ### A new client secret of a service
 
-When an administrator of the organization that registered a service makes a new client secret, Solus tells each person who installed the service. Whoever holds the secret can start runs through the installation. **Open** goes to **Settings → Services**, where you can revoke it. The notification is in **Updates**. On the phone, no alert comes.
+When an administrator of the organization that registered a service makes a new client secret, Solus tells each person who installed the service. Whoever holds the secret can start runs through the installation. **Open** goes to the Organization tab of the settings. Its **Services** row opens the Services page in the Solus console, where you can revoke the installation. The notification is in **Updates**. On the phone, no alert comes.
 
 ## Alerts
 

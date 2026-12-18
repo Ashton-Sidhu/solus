@@ -13,7 +13,6 @@ export type SettingsTab =
   | 'account'
   | 'agent-profile'
   | 'organization'
-  | 'services'
   | 'policy'
   | 'host'
   | 'chat'
@@ -45,7 +44,6 @@ const SETTINGS_TABS: ReadonlySet<string> = new Set<SettingsTab>([
   'account',
   'agent-profile',
   'organization',
-  'services',
   'policy',
   'host',
   'chat',

@@ -20,12 +20,12 @@ export type ResourceRoute =
   | { kind: 'automation'; automationId: string; serverId: string }
   | { kind: 'app'; slug: string; serverId: string; route?: string }
   | { kind: 'connections'; serverId?: string; tab?: HostPageTab; pair?: boolean }
-  | { kind: 'services' }
+  | { kind: 'organization' }
 
 export type ResourceRouteKind = ResourceRoute['kind']
 
 export const WORKSPACE_RESOURCE_KINDS: ReadonlySet<ResourceRouteKind> = new Set<ResourceRouteKind>([
-  'workspace', 'chat', 'work', 'task', 'session', 'pull-request', 'automation', 'app', 'connections', 'services',
+  'workspace', 'chat', 'work', 'task', 'session', 'pull-request', 'automation', 'app', 'connections', 'organization',
 ])
 
 export const GUEST_RESOURCE_KINDS: ReadonlySet<ResourceRouteKind> = new Set<ResourceRouteKind>(['workspace', 'work', 'session'])
@@ -72,8 +72,8 @@ export function openResourceInWorkspace(session: WorkspaceContext, route: Resour
       session.showSettings('api-access')
       if (route.serverId) connectionsNav.open(route.serverId, route.tab)
       return
-    case 'services':
-      session.showSettings('services')
+    case 'organization':
+      session.showSettings('organization')
       return
   }
 }

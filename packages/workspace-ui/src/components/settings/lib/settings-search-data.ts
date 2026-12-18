@@ -263,9 +263,7 @@ export const accountSearchWords = ["account", "sync", "personal", "cloud", "sign
 
 export const agentProfileSearchWords = ["agent profile", "profile", "instructions", "extra", "system prompt", "custom", "subagents", "commands", "prompts", "skills", "mcp", "servers", "conflict"];
 
-export const organizationSearchWords = ["organization", "organizations", "owner", "member", "members", "invite", "role", "rename", "cloud hosts", "personal hosts", "leave", "insights"];
-
-export const servicesSearchWords = ["service", "services", "outside service", "installation", "installed", "runs", "limits", "revoke", "trace"];
+export const organizationSearchWords = ["organization", "organizations", "owner", "member", "members", "invite", "role", "rename", "cloud hosts", "personal hosts", "leave", "insights", "service", "services", "revoke"];
 
 export const mcpSearchWords = ["mcp", "server", "catalog", "integrations.sh", "remote tools", "connector"];
 

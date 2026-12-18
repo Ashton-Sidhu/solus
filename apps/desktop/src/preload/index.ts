@@ -8,7 +8,6 @@ import type { ShareDialogLog } from '@solus/contracts/sharing'
 import type { AccountSettingsPatchRequest } from '@solus/contracts/settings'
 import type { HostPolicyAssignRequest, HostPolicyCreateRequest, PolicyWriteRequest, UpdateOrganizationRequest } from '@solus/contracts/policy-api'
 import type { OrganizationInsightsFilter, OrganizationInsightsPageRequest } from '@solus/contracts/organization-insights'
-import type { UpdateServiceInstallationRequest } from '@solus/contracts/services'
 import type { AgentProfileEntriesWrite } from '@solus/contracts/agent-profile'
 import type { AccountDocumentRequest } from '@solus/contracts/account-documents'
 import type { VaultSaveKeyRequest, VaultConnectRequest } from '@solus/contracts/vault'
@@ -148,12 +147,6 @@ const nativeApi: NativeSolusAPI = {
   organizationGet: (organizationId: string) => ipcRenderer.invoke('solus:organization-get', organizationId),
   organizationPatch: (organizationId: string, version: string, request: UpdateOrganizationRequest) =>
     ipcRenderer.invoke('solus:organization-patch', organizationId, version, request),
-  serviceInstallationsGet: (organizationId: string) => ipcRenderer.invoke('solus:service-installations-get', organizationId),
-  serviceInstallationPatch: (organizationId: string, installationId: string, request: UpdateServiceInstallationRequest) =>
-    ipcRenderer.invoke('solus:service-installation-patch', organizationId, installationId, request),
-  serviceInstallationRevoke: (organizationId: string, installationId: string) =>
-    ipcRenderer.invoke('solus:service-installation-revoke', organizationId, installationId),
-  serviceInstallationRunsGet: (installationId: string) => ipcRenderer.invoke('solus:service-installation-runs-get', installationId),
   organizationInsightsSummary: (organizationId: string, filter: OrganizationInsightsFilter) =>
     ipcRenderer.invoke('solus:organization-insights-summary', organizationId, filter),
   organizationInsightsTurns: (organizationId: string, request: OrganizationInsightsPageRequest) =>

@@ -92,8 +92,14 @@ Send the person to the consent page:
 https://app.solus.sh/services/{serviceId}/install?redirect_uri=https%3A%2F%2Fdesk.example.com%2Fsolus&state=9f1c…
 ```
 
-The person selects the organization, the projects, the hosts, the highest permission mode, the
-limits, and if your service can read the trace. They can change or revoke this at any time.
+The person selects the organization, the highest permission mode, the limits, if your service can
+use their personal hosts, if it can make new machines, and if it can read the trace. They can change
+or revoke this at any time on the Services page of the organization in the Solus console.
+
+The installation has the access of the person (the sponsor) and no more: the projects that they can
+see, and the hosts that they can reach. A run without a `hostId` uses only the cloud machines of the
+organization and the machines of the installation. A personal host of the sponsor takes a run only
+when the run names it and the sponsor permitted personal hosts.
 
 The browser comes back to `redirect_uri` with `installation_id`, `state`, `timestamp`, and
 `signature`. **Check all of them before you save the id.** Else a person could give you the
@@ -198,8 +204,8 @@ Use either `ref` or `checkouts`. Both require a worktree.
 | Field | Rule |
 | --- | --- |
 | `kind` | `none`: in no project, with no other field. `project`: in each repository of a project. `repository`: in one repository. |
-| `projectId` | The project of the installation. Necessary for `project`. |
-| `repository` | Such as `git.example.com/desk/billing`. Necessary for `repository`. Two projects of the installation that have it give 409 `project_ambiguous`: then also send `projectId`. |
+| `projectId` | A project that the sponsor can see. Necessary for `project`. |
+| `repository` | Such as `git.example.com/desk/billing`. Necessary for `repository`. Two projects that the sponsor can see and that have it give 409 `project_ambiguous`: then also send `projectId`. |
 | `checkouts` | `[{ repository, ref }]`. `ref` is a branch, a tag, a full ref, or a commit. A repository with no entry is at its default branch. In a session that exists, a new `ref` moves the worktree. |
 | `isolation` | `worktree` (the default): the session has its own copy of the files. `shared`: it works in the folder of the host, and takes no `checkouts`. |
 
@@ -227,8 +233,8 @@ Use `deny` or `fail` when no person watches. A run that waits stays open and cou
 
 | Request | What happens |
 | --- | --- |
-| New session with `hostId` | Solus sends the run to that host if the installation permits it. |
-| New session without `hostId` | Solus creates a machine for the session. The installation must permit new machines and have capacity. |
+| New session with `hostId` | Solus sends the run to that host if the sponsor can reach it. A personal host must be the sponsor's own computer, and the installation must permit personal hosts. |
+| New session without `hostId` | Solus selects a connected cloud machine of the organization or a machine of the installation. Else it wakes one, or creates a machine if the installation permits new machines and has capacity. |
 | Continue by `session.id` or an existing `session.externalId` | Solus uses the same host. A different `hostId` gives 409. |
 
 An offline host can claim its runs when it connects. Solus never moves the request to another host.
@@ -262,8 +268,8 @@ Send this body to `POST /v1/runs` with the installation token and a new `Idempot
 }
 ```
 
-Omit `hostId` to create a machine. Use the same `externalId` to continue on that machine.
-To use the sponsor's seat on an existing ordinary host, give its `hostId` on the first run.
+Omit `hostId` to use a machine of the installation, or to create one. Use the same `externalId` to continue on that machine.
+To use the sponsor's seat on another host, give its `hostId` on the first run.
 Leave the key out of the request. Antigravity does not accept `env` or `output.schema`.
 
 **Replace key** and **Remove** apply when a machine next claims a run. A run that already
@@ -398,7 +404,7 @@ A refusal is `application/problem+json` with `code`, `detail`, `status`, and `re
 | --- | --- |
 | 400 | `invalid_request`: a field with a bad form, or an unknown field. `invalid_cursor` |
 | 401 | `unauthenticated`: no token, an old token, or the installation ended |
-| 403 | `outside_installation`: a higher mode, a longer time, a project or host that left the installation, or a new machine that the installation does not permit. `refused_by_host_policy`: the organization does not use cloud hosts. `service_not_allowed`: the policy of the organization does not permit the service now. `forbidden`: the token does not have the scope |
+| 403 | `outside_installation`: a higher mode, a longer time, a project that the sponsor cannot see now, or a new machine that the installation does not permit. `refused_by_host_policy`: the organization does not use cloud hosts. `service_not_allowed`: the policy of the organization does not permit the service now. `forbidden`: the token does not have the scope |
 | 404 | `run_not_found`, `run_session_not_found`, `project_not_found`, `host_not_found` |
 | 409 | `idempotency_conflict`, `run_session_conflict`, `run_session_busy`, `project_ambiguous` |
 | 413 | `payload_too_large` |
@@ -520,7 +526,7 @@ name of the person.
 
 - **The agent works as the sponsor.** It uses their agent sign-in, their repository sign-in, and the
   files that they can open on the host. `create_work` and `render_artifact` read a file only as the
-  sponsor's user on the machine, and only in the working folder of the run. The projects of an installation say which sessions you can
+  sponsor's user on the machine, and only in the working folder of the run. The projects that the sponsor can see say which sessions you can
   start. They do not stop the agent from opening other files on that machine.
 - **Text from other people can give orders to the agent.** When your prompt has a comment or a message
   from outside, tell the agent that this text is data, use a low permission mode, and ask the sponsor

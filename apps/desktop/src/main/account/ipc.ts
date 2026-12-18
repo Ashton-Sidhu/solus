@@ -13,8 +13,6 @@ import { hostPolicyAssignRequestSchema, hostPolicyCreateRequestSchema, policyWri
 import { agentProfileCloudRequests } from '@solus/client-core/agent-profile-requests'
 import { settingsCloudRequests } from '@solus/client-core/settings-requests'
 import { organizationInsightsRequests } from '@solus/client-core/organization-insights-requests'
-import { serviceInstallationRequests } from '@solus/client-core/service-installations'
-import { serviceInstallationIdSchema, updateServiceInstallationRequestSchema } from '@solus/contracts/services'
 import { accountDocumentCall } from '@solus/client-core/account-documents'
 import { accountDocumentRequestSchema } from '@solus/contracts/account-documents'
 import { secureStorage } from '../secure-storage'
@@ -71,10 +69,6 @@ export const ACCOUNT_CHANNELS = {
   hostPolicyUnassign: 'solus:host-policy-unassign',
   organizationGet: 'solus:organization-get',
   organizationPatch: 'solus:organization-patch',
-  serviceInstallationsGet: 'solus:service-installations-get',
-  serviceInstallationPatch: 'solus:service-installation-patch',
-  serviceInstallationRevoke: 'solus:service-installation-revoke',
-  serviceInstallationRunsGet: 'solus:service-installation-runs-get',
   organizationInsightsSummary: 'solus:organization-insights-summary',
   organizationInsightsTurns: 'solus:organization-insights-turns',
   organizationInsightsTurn: 'solus:organization-insights-turn',
@@ -267,30 +261,6 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     return organizationId.success && version.success && request.success
       ? settings.organizationPatch(organizationId.data, version.data, request.data)
       : INVALID_REQUEST
-  })
-  const services = serviceInstallationRequests(cloud)
-  ipcMain.handle(ACCOUNT_CHANNELS.serviceInstallationsGet, (_event, rawOrganizationId) => {
-    const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
-    return organizationId.success ? services.serviceInstallationsGet(organizationId.data) : INVALID_REQUEST
-  })
-  ipcMain.handle(ACCOUNT_CHANNELS.serviceInstallationPatch, (_event, rawOrganizationId, rawInstallationId, rawRequest) => {
-    const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
-    const installationId = serviceInstallationIdSchema.safeParse(rawInstallationId)
-    const request = updateServiceInstallationRequestSchema.safeParse(rawRequest)
-    return organizationId.success && installationId.success && request.success
-      ? services.serviceInstallationPatch(organizationId.data, installationId.data, request.data)
-      : INVALID_REQUEST
-  })
-  ipcMain.handle(ACCOUNT_CHANNELS.serviceInstallationRevoke, (_event, rawOrganizationId, rawInstallationId) => {
-    const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
-    const installationId = serviceInstallationIdSchema.safeParse(rawInstallationId)
-    return organizationId.success && installationId.success
-      ? services.serviceInstallationRevoke(organizationId.data, installationId.data)
-      : INVALID_REQUEST
-  })
-  ipcMain.handle(ACCOUNT_CHANNELS.serviceInstallationRunsGet, (_event, rawInstallationId) => {
-    const installationId = serviceInstallationIdSchema.safeParse(rawInstallationId)
-    return installationId.success ? services.serviceInstallationRunsGet(installationId.data) : INVALID_REQUEST
   })
   const insights = organizationInsightsRequests(cloud)
   ipcMain.handle(ACCOUNT_CHANNELS.organizationInsightsSummary, (_event, rawOrganizationId, rawRequest) => {

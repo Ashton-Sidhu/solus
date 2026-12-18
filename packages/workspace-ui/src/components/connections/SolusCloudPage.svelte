@@ -9,7 +9,7 @@
   import { managedHostStateLabel } from "../servers/lib/managed-host";
   import { settingsSection } from "../settings/lib/settings-section-loaders";
   import { wordsMatch } from "../settings/lib/settings-search";
-  import { accountSearchWords, organizationSearchWords, policySearchWords, servicesSearchWords, solusCloudSearchWords } from "../settings/lib/settings-search-data";
+  import { accountSearchWords, organizationSearchWords, policySearchWords, solusCloudSearchWords } from "../settings/lib/settings-search-data";
   import SettingsRow from "../settings/SettingsRow.svelte";
   import SettingsSection from "../settings/SettingsSection.svelte";
   import SettingsSectionSkeleton from "../settings/SettingsSectionSkeleton.svelte";
@@ -19,7 +19,7 @@
   import * as Tooltip from "../ui/tooltip";
   import { connectionsNav } from "./connections-nav.svelte";
 
-  type CloudSection = "account" | "cloud" | "organization" | "services" | "policy";
+  type CloudSection = "account" | "cloud" | "organization" | "policy";
 
   let {
     section = "account",
@@ -37,12 +37,11 @@
   const isSigningIn = $derived(account.kind === "signing-in");
   let signInFailed = $state(false);
   const activeSection = $derived.by((): CloudSection => {
-    const requested: CloudSection = (section === "organization" || section === "services") && !isSignedIn ? "cloud" : section;
+    const requested: CloudSection = section === "organization" && !isSignedIn ? "cloud" : section;
     if (!searchQuery) return requested;
     if (requested === "account" && !wordsMatch(searchQuery, accountSearchWords) && wordsMatch(searchQuery, solusCloudSearchWords)) return "cloud";
     if (requested === "cloud" && !wordsMatch(searchQuery, solusCloudSearchWords)) {
       if (isSignedIn && wordsMatch(searchQuery, organizationSearchWords)) return "organization";
-      if (isSignedIn && wordsMatch(searchQuery, servicesSearchWords)) return "services";
       if (wordsMatch(searchQuery, policySearchWords)) return "policy";
     }
     return requested;
@@ -69,7 +68,7 @@
   }
 
   function selectSection(next: string) {
-    if (next === "account" || next === "cloud" || next === "organization" || next === "services" || next === "policy") {
+    if (next === "account" || next === "cloud" || next === "organization" || next === "policy") {
       workspace.selectSettingsTab(next);
     }
   }
@@ -116,7 +115,6 @@
     <Tabs.Trigger value="cloud" class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">Cloud hosts</Tabs.Trigger>
     {#if isSignedIn}
       <Tabs.Trigger value="organization" class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">Organization</Tabs.Trigger>
-      <Tabs.Trigger value="services" class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">Services</Tabs.Trigger>
     {/if}
     <Tabs.Trigger value="policy" class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">Policy</Tabs.Trigger>
   </Tabs.List>
@@ -216,15 +214,6 @@
         {@render loading()}
       {:then { default: SettingsTabOrganization }}
         <SettingsTabOrganization {searchQuery} />
-      {:catch}
-        {@render loadError()}
-      {/await}
-    </Tabs.Content>
-    <Tabs.Content value="services" class="mt-5 flex flex-col gap-5">
-      {#await settingsSection("services")}
-        {@render loading()}
-      {:then { default: SettingsTabServices }}
-        <SettingsTabServices {searchQuery} />
       {:catch}
         {@render loadError()}
       {/await}

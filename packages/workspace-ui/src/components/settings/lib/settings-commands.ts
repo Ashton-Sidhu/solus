@@ -1,4 +1,4 @@
-import { Building2, Cloud, FileSearch, Gauge, KeyRound, Plug, Share2, ShieldCheck, Sparkles, SquareTerminal, Webhook } from '@lucide/svelte'
+import { Building2, Cloud, FileSearch, Gauge, KeyRound, Share2, ShieldCheck, Sparkles, SquareTerminal, Webhook } from '@lucide/svelte'
 import type { Via } from '@solus/contracts/analytics-events'
 import type { Command } from '../../command-palette/lib/commands'
 import type { SettingsTab } from '../../../contexts/workspace/routing/route-registry'
@@ -14,13 +14,6 @@ export function settingsOwnerCommands(shell: { showSettings(tab: SettingsTab, vi
     icon: Building2,
     keywords: ['organization', 'projects', 'owner', 'team'],
     run: () => shell.showSettings('organization', 'palette'),
-  }, {
-    id: 'open-services',
-    label: 'Services',
-    group: 'General',
-    icon: Plug,
-    keywords: ['service', 'outside service', 'installation', 'installed', 'runs', 'revoke', 'organization'],
-    run: () => shell.showSettings('services', 'palette'),
   }, {
     id: 'open-usage-settings',
     label: 'Open usage',

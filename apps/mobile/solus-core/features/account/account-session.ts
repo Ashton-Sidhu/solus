@@ -7,7 +7,6 @@ import { accountDocumentCall } from '@solus/client-core/account-documents'
 import { agentProfileCloudRequests, type AgentProfileCloudRequests } from '@solus/client-core/agent-profile-requests'
 import { httpClient } from '@solus/client-core/http-request'
 import { cloudApi, type ApiFailure, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
-import { serviceInstallationRequests, type ServiceInstallationRequests } from '@solus/client-core/service-installations'
 import { settingsCloudRequests, type SettingsCloudRequests } from '@solus/client-core/settings-requests'
 import type { SyncAccount } from '@solus/client-core/document-sync'
 import { AccountUser } from '@solus/client-core/account-user'
@@ -152,10 +151,6 @@ export class AccountSession implements HostDirectoryReader {
 
   agentProfileRequests(): AgentProfileCloudRequests {
     return agentProfileCloudRequests(this.cloud)
-  }
-
-  serviceInstallationRequests(): ServiceInstallationRequests {
-    return serviceInstallationRequests(this.cloud)
   }
 
   async startSignIn(): Promise<void> {

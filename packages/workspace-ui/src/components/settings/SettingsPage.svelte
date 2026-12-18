@@ -63,7 +63,6 @@
     agentProfileSearchWords as agentProfileSearch,
     hostSearchWords as hostSearch,
     organizationSearchWords as organizationSearch,
-    servicesSearchWords as servicesSearch,
     policySearchWords as policySearch,
     webhooksSearchWords as webhooksSearch,
     vaultSearchWords as vaultSearch,
@@ -325,10 +324,9 @@
   ];
 
   const SEARCH_WORDS: Partial<Record<SettingsTab, readonly string[]>> = {
-    account: [...accountSearch, ...solusCloudSearch, ...organizationSearch, ...servicesSearch, ...policySearch],
+    account: [...accountSearch, ...solusCloudSearch, ...organizationSearch, ...policySearch],
     "agent-profile": agentProfileSearch,
     organization: organizationSearch,
-    services: servicesSearch,
     policy: policySearch,
     voice: [
       "dictation",
@@ -431,7 +429,6 @@
       session.settingsTab === "devices" ||
       session.settingsTab === "sharing" ||
       session.settingsTab === "cloud" ||
-      session.settingsTab === "services" ||
       session.settingsTab === "policy" ||
       session.settingsTab === "voice" ||
       session.settingsTab === "telemetry" ||

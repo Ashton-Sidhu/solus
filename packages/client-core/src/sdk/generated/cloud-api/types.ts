@@ -3387,27 +3387,7 @@ export type ServiceInstallation = {
     name: string;
   };
   scopes: ServiceScopeKey[];
-  projects: {
-    /**
-     * @minLength 1
-     */
-    id: string;
-    /**
-     * @description Null when the caller cannot see the project.
-     */
-    name: string | null;
-  }[];
-  hosts: {
-    /**
-     * @pattern ^[a-z0-9]{16,32}$
-     */
-    id: string;
-    kind: MachineKindKey;
-    /**
-     * @description Null when the caller cannot reach the host.
-     */
-    label: string | null;
-  }[];
+  allowPersonalHosts: boolean;
   maxPermissionMode: PermissionModeKey;
   canReadTrace: boolean;
   limits: ServiceInstallationLimits;
@@ -3592,7 +3572,7 @@ export type StartRun = {
     onInputRequest?: StartRunAgentOnInputRequestEnumKey;
   };
   /**
-   * @description A new session without a host ID needs a new cloud machine. A continuation stays on its host.
+   * @description A new session without a host ID goes to a connected cloud machine of the organization or a machine of the installation, else to a new machine if the installation permits one. A continuation stays on its host.
    * @pattern ^[a-z0-9]{16,32}$
    */
   hostId?: string;
@@ -3810,8 +3790,10 @@ export type UpdateService = {
 }
 
 export type UpdateServiceInstallation = {
-  projectIds?: string[];
-  hostIds?: string[];
+  /**
+   * @description True when a run can name a personal host of the sponsor with `hostId`. Without a host ID, a run uses only the cloud machines of the organization and the machines of the installation.
+   */
+  allowPersonalHosts?: boolean;
   maxPermissionMode?: PermissionModeKey;
   canReadTrace?: boolean;
   limits?: ServiceInstallationLimits;

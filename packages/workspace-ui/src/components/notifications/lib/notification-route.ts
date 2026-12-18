@@ -21,6 +21,6 @@ export function notificationRoute(target: NotificationTarget, title: string, ser
     case "machine":
       return { kind: "connections", serverId: serversStore.servers.find(({ uplink }) => uplink?.hostId === target.hostId)?.id };
     case "service":
-      return { kind: "services" };
+      return { kind: "organization" };
   }
 }

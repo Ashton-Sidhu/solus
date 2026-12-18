@@ -12,7 +12,7 @@ export async function noticeServiceSecretRotated({ service, installations }: Ser
         eventId: `${eventId}:${subjectKey(subject)}`,
         recipients: [userId],
         title: service,
-        text: `An administrator of the organization that registered ${service} made a new client secret. Whoever holds it can start runs as ${service} through your installation. Revoke the installation in Settings, Services, if you do not trust them.`,
+        text: `An administrator of the organization that registered ${service} made a new client secret. Whoever holds it can start runs as ${service} through your installation. Revoke the installation on the Services page of the organization in the Solus console if you do not trust them.`,
         by: { kind: 'system' },
         subject,
         facts: { kind: 'service.client_secret_rotated', service },
