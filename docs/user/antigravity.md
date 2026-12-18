@@ -33,6 +33,6 @@ Open **Settings → Usage** to check your remaining quota. API key and Vertex AI
 
 ## Limits
 
-- On a Mac, Google Antigravity keeps a Google sign-in in your keychain. Every seat on that Mac uses the last Google account that signed in, and a sign-out in Solus does not remove it from the keychain.
+- On a Mac, Google Antigravity keeps a Google sign-in in your keychain. Every seat on that Mac uses the last Google account that signed in, and a sign-out in Solus does not remove it from the keychain. **Settings → Usage** shows the quota of a keychain sign-in only for the host's own seat. A member seat shows its quota only when its sign-in is a file in its own profile.
 - On mobile, Gemini Enterprise and Vertex AI must be set up once on desktop or web. After that, `/login` on mobile works. Mobile has no seat settings for any provider.
 - On a Solus Cloud machine, Settings does not show an Antigravity seat: the account keeps Claude and Codex connections only. On a host where each member is their own OS user, each member has an Antigravity seat folder. The sign-in there is in memory, so a member signs in again after the host restarts. The member's Antigravity sessions are kept on disk, so a session continues after the restart.
