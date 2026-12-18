@@ -117,7 +117,9 @@ async function capturePage(
   const { tree: maskedTree, mask } = await captureMaskedTree(page, async () => {
     signal.throwIfAborted()
     const [aria, view] = await Promise.allSettled([
-      page.ariaSnapshot({ mode: 'ai', boxes: true, timeout: Math.max(1, deadline - Date.now()), signal }),
+      page.ariaSnapshot({
+        mode: 'ai', boxes: options.screenshot !== false, timeout: Math.max(1, deadline - Date.now()), signal,
+      }),
       readPresentation(driver, options, stage, signal),
     ])
     signal.throwIfAborted()
