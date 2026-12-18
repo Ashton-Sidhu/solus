@@ -130,8 +130,10 @@
       {@const title = sessionId && starterTitle(sessionId)}
       {@const folder = title ? null : server.location.projectRoot ?? row.checkoutPath}
       {@const detail = [folder ? hostPathBaseName(folder) : null, forwarded ? `localhost:${forwarded.localPort}` : null].filter(Boolean).join(' · ')}
-      <div class="group flex flex-wrap items-center rounded-md hover:bg-(--solus-surface-hover)" data-active={copied || pendingAction?.endsWith(`:${endpoint.endpointId}`) || undefined}>
-        <button type="button" title={`${endpoint.url}\n${providerName(provider) ?? server.sourceLabel} · ${server.process.name}${row.checkoutPath ? `\n${row.checkoutPath}` : ''}`} class="flex min-h-8 min-w-0 flex-1 overflow-hidden cursor-pointer items-center gap-2 rounded-md px-1.5 focus-visible:outline-2"
+      <div class="group relative flex items-center rounded-md hover:bg-(--solus-surface-hover)" data-active={copied || pendingAction?.endsWith(`:${endpoint.endpointId}`) || undefined}>
+        <button type="button" aria-label={`${endpoint.response?.pageTitle || server.process.name} ${row.label}`}
+          title={`${endpoint.url}\n${providerName(provider) ?? server.sourceLabel} · ${server.process.name}${row.checkoutPath ? `\n${row.checkoutPath}` : ''}`}
+          class="flex min-h-8 min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-md px-1.5 after:absolute after:inset-0 focus-visible:outline-2 {title ? 'max-w-[45%] shrink-0' : 'flex-1'}"
           onclick={(event) => void ((forwardingEnabled || host === hosts.device) && (event.metaKey || event.ctrlKey || event.shiftKey) ? external(server, endpoint) : open(server, endpoint))}
           onauxclick={(event) => { if (event.button === 1) { event.preventDefault(); void (forwardingEnabled || host === hosts.device ? external(server, endpoint) : open(server, endpoint)); } }}>
           <span class="flex size-4 shrink-0 items-center justify-center text-(--solus-text-tertiary)" aria-hidden="true">
@@ -141,9 +143,16 @@
             {endpoint.response?.pageTitle || server.process.name}
             {#if detail}<span class="ml-1 text-chrome-dense text-(--solus-text-tertiary)">{detail}</span>{/if}
           </span>
-          <span class="shrink-0 pr-0.5 text-chrome-dense text-(--solus-text-tertiary) tabular-nums group-hover:hidden group-has-[:focus-visible]:hidden group-data-[active]:hidden">{row.label}</span>
         </button>
-        <div class="hidden shrink-0 items-center gap-0.5 pr-1 group-hover:flex group-has-[:focus-visible]:flex group-data-[active]:flex pointer-coarse:flex pointer-coarse:gap-2">
+        {#if sessionId && title}
+          <button type="button" {title} aria-label={`Open session ${title}`} onclick={() => void openSession(sessionId)}
+            class="relative flex min-h-8 min-w-0 cursor-pointer items-center gap-0.5 overflow-hidden rounded text-chrome-dense text-(--solus-text-secondary) hover:text-(--solus-text-primary) hover:underline focus-visible:outline-2">
+            <span class="truncate">{title}</span>
+            <ArrowUpRight size={12} class="shrink-0" aria-hidden="true" />
+          </button>
+        {/if}
+        <span class="ml-auto shrink-0 whitespace-nowrap pr-2 pl-1.5 text-chrome-dense text-(--solus-text-tertiary) tabular-nums group-hover:hidden group-has-[:focus-visible]:hidden group-data-[active]:hidden">{row.label}</span>
+        <div class="relative ml-auto hidden shrink-0 items-center gap-0.5 pr-1 pl-1 group-hover:flex group-has-[:focus-visible]:flex group-data-[active]:flex pointer-coarse:flex pointer-coarse:gap-2">
           {@render rowAction(copied ? 'Copied' : forwarded ? 'Copy forwarded URL' : 'Copy URL', copied ? Check : Copy, false, false, false, () => void copy(endpoint, forwarded?.url ?? endpoint.url))}
           {#if server.canForward && host !== hosts.device && (forwarded || forwardingEnabled)}
             {@render rowAction(forwarded ? `Stop forwarding localhost:${forwarded.localPort}` : 'Forward to this computer', forwarded ? Unplug : Cable, pendingAction === `forward:${endpoint.endpointId}`, false, false, () => void (forwarded ? stopForward(server, endpoint, forwarded.forwardId) : forward(server, endpoint)))}
@@ -152,13 +161,6 @@
             {@render rowAction('Stop server', Square, pendingAction === `stop:${endpoint.endpointId}`, true, busy !== null, () => void stop(server, endpoint))}
           {/if}
         </div>
-        {#if sessionId && title}
-          <button type="button" title={title} aria-label={`Open session ${title}`} onclick={() => void openSession(sessionId)}
-            class="ml-7.5 -mt-1 flex min-w-0 basis-full overflow-hidden cursor-pointer items-center gap-1 rounded pr-1.5 pb-1.5 text-chrome-dense text-(--solus-text-secondary) hover:text-(--solus-text-primary) hover:underline focus-visible:outline-2">
-            <span class="truncate">{title}</span>
-            <ArrowUpRight size={12} class="shrink-0" aria-hidden="true" />
-          </button>
-        {/if}
       </div>
     {/each}
     {#if extraRowCount > 0 || otherCheckoutCount > 0}
