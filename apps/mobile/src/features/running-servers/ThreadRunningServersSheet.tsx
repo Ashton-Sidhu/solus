@@ -1,8 +1,10 @@
-import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { StackActions, useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { hostPathBaseName } from "@solus/contracts/host-path";
 import { serverUrlsFromText, stopRefusalText } from "@solus/contracts/running-servers";
 import { runningServerFolderPaths, type RunningServersController, type RunningServersRow } from "@solus/client-core/running-servers";
 import { useListened } from "@solus-mobile/app/app-context";
+import { useSessionRow } from "@solus-mobile/app/use-session-list";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -42,6 +44,8 @@ function RunningServersSheet({ target }: { target: Target }) {
   const store = runningServersFor(environmentId);
   const state = useSyncExternalStore(store.subscribe, () => store.revision);
   const mayUse = useListened(solus.connections.changes, () => solus.connections.may(environmentId, "host.use"));
+  const canView = !!session && mayUse;
+  const connected = canView && store.status !== "disconnected";
   const connectionGeneration = useListened(solus.connections.changes, () => solus.connections.state(environmentId)?.sessionGeneration);
   const [showOther, setShowOther] = useState(false);
   const [editingUrls, setEditingUrls] = useState(false);
@@ -53,10 +57,10 @@ function RunningServersSheet({ target }: { target: Target }) {
     [store, state, checkoutPaths, threadId],
   );
   useEffect(() => {
-    if (session && mayUse && focused) return store.retainCheckouts(checkoutPaths);
-  }, [store, session, mayUse, focused, checkoutPaths]);
+    if (canView && focused) return store.retainCheckouts(checkoutPaths);
+  }, [store, canView, focused, checkoutPaths]);
 
-  const editUrls = session && mayUse && store.status !== "disconnected" && urlPath && !editingUrls
+  const editUrls = connected && urlPath && !editingUrls
     ? () => setEditingUrls(true)
     : undefined;
 
@@ -79,7 +83,7 @@ function RunningServersSheet({ target }: { target: Target }) {
           contentContainerClassName="gap-3 px-5 pt-3"
           contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
         >
-          {!session || !mayUse || store.status === "disconnected" ? (
+          {!connected ? (
             <EmptyState
               variant="plain"
               title="Host disconnected"
@@ -112,6 +116,40 @@ function RunningServersSheet({ target }: { target: Target }) {
         </ScrollView>
       </ScreenContent>
     </View>
+  );
+}
+
+function ServerSource({ target, sessionId, folder, source }: {
+  target: Target;
+  sessionId: string | null;
+  folder: string | null;
+  source: string;
+}) {
+  const navigation = useNavigation();
+  const { environmentId } = target;
+  const row = useSessionRow(solus.sessionList, threadKey(environmentId, sessionId ?? ""));
+  if (!sessionId || !row) {
+    return (
+      <AppText className="shrink text-foreground-muted" numberOfLines={1}>
+        {folder ? `${hostPathBaseName(folder) || folder} · ` : ""}{source}
+      </AppText>
+    );
+  }
+  return (
+    <>
+      <Pressable
+        accessibilityRole="link"
+        className="shrink"
+        hitSlop={6}
+        onPress={() => {
+          if (sessionId === target.threadId) navigation.goBack();
+          else navigation.dispatch(StackActions.replace("Thread", { environmentId, threadId: sessionId }));
+        }}
+      >
+        <AppText className="text-primary-text underline" numberOfLines={1}>{row.title}</AppText>
+      </Pressable>
+      <AppText className="text-foreground-muted">· {source}</AppText>
+    </>
   );
 }
 
@@ -171,10 +209,12 @@ function RunningServerList({ target, store, rows, isEmpty, otherCount, isShowing
             <AppText className="font-t3-medium">{name} · {label}</AppText>
             <View className="flex-row items-center gap-1.5">
               {driver ? <ProviderIcon provider={driver} size={14} /> : null}
-              <AppText className="shrink text-foreground-muted" numberOfLines={1}>
-                {folder ? `${hostPathBaseName(folder) || folder} · ` : ""}
-                {driver === "claudeAgent" ? "Claude Code" : driver === "codex" ? "Codex" : server.sourceLabel}
-              </AppText>
+              <ServerSource
+                target={target}
+                sessionId={server.startedBySessionId}
+                folder={folder}
+                source={driver === "claudeAgent" ? "Claude Code" : driver === "codex" ? "Codex" : server.sourceLabel}
+              />
             </View>
             <View className="flex-row flex-wrap gap-2">
               <Button label="Open" accessibilityLabel={`Open ${name} ${label}`} disabled={busy} size="compact" onPress={() => void run(async () => {

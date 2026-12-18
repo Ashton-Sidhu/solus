@@ -1,6 +1,6 @@
 <script lang="ts">
   import PanelSection from './PanelSection.svelte';
-  import { Copy, Check, Globe, Bot, SquareTerminal, Square, Cable, Unplug, LoaderCircle } from '@lucide/svelte';
+  import { ArrowUpRight, Copy, Check, Globe, Bot, SquareTerminal, Square, Cable, Unplug, LoaderCircle } from '@lucide/svelte';
   import type { Component } from 'svelte';
   import * as Tooltip from '../ui/tooltip';
   import ProviderMark from '../ui/ProviderMark.svelte';
@@ -11,6 +11,8 @@
   import { hostSettingsStore } from '../../contexts/app/host-settings.store.svelte';
   import { hosts, getWorkspaceContext } from '../../contexts';
   import { browserStore } from '../../contexts/browser/browser.store.svelte';
+  import { sessionListStore } from '../../contexts/workspace/session-list.store.svelte';
+  import { liveSessionTitle } from '../../lib/sessionUtils';
   import { splitHostKey } from '@solus/client-core/host-key';
   import { requestInputFocus } from '../../lib/inputFocus';
   import { copyText, toasts } from '../../lib/toasts';
@@ -37,6 +39,17 @@
   let expanded = $state(false);
   const extraRowCount = $derived(rows.length - initialRowCount);
   const visibleRows = $derived(expanded ? rows : rows.slice(0, initialRowCount));
+
+  function starterTitle(sessionId: string) {
+    const listed = sessionListStore.listed(sessionId);
+    return liveSessionTitle(sessionId, hostId, workspace)
+      ?? (listed?.serverId === hostId ? listed.title || 'New session' : null);
+  }
+
+  async function openSession(sessionId: string) {
+    const tabId = await workspace.revealSession(sessionId, hostId).catch(() => null);
+    if (!tabId) workspace.notifySessionUnavailable();
+  }
 
   async function external(server: RunningServers, endpoint: ServerEndpoint) {
     try { await server.openExternal(endpoint, { isLocalHost: host === hosts.device }); }
@@ -113,10 +126,12 @@
       {@const provider = server.startedBy.kind === 'agent' ? server.startedBy.provider : undefined}
       {@const agentMark = providerMark(provider)}
       {@const SourceIcon = server.startedBy.kind === 'agent' ? Bot : server.startedBy.kind === 'terminal' ? SquareTerminal : Globe}
-      {@const folder = server.location.projectRoot ?? row.checkoutPath}
+      {@const sessionId = server.startedBySessionId}
+      {@const title = sessionId && starterTitle(sessionId)}
+      {@const folder = title ? null : server.location.projectRoot ?? row.checkoutPath}
       {@const detail = [folder ? hostPathBaseName(folder) : null, forwarded ? `localhost:${forwarded.localPort}` : null].filter(Boolean).join(' · ')}
-      <div class="group flex items-center rounded-md hover:bg-(--solus-surface-hover)" data-active={copied || pendingAction?.endsWith(`:${endpoint.endpointId}`) || undefined}>
-        <button type="button" title={`${endpoint.url}\n${providerName(provider) ?? server.sourceLabel} · ${server.process.name}${row.checkoutPath ? `\n${row.checkoutPath}` : ''}`} class="flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 focus-visible:outline-2"
+      <div class="group flex flex-wrap items-center rounded-md hover:bg-(--solus-surface-hover)" data-active={copied || pendingAction?.endsWith(`:${endpoint.endpointId}`) || undefined}>
+        <button type="button" title={`${endpoint.url}\n${providerName(provider) ?? server.sourceLabel} · ${server.process.name}${row.checkoutPath ? `\n${row.checkoutPath}` : ''}`} class="flex min-h-8 min-w-0 flex-1 overflow-hidden cursor-pointer items-center gap-2 rounded-md px-1.5 focus-visible:outline-2"
           onclick={(event) => void ((forwardingEnabled || host === hosts.device) && (event.metaKey || event.ctrlKey || event.shiftKey) ? external(server, endpoint) : open(server, endpoint))}
           onauxclick={(event) => { if (event.button === 1) { event.preventDefault(); void (forwardingEnabled || host === hosts.device ? external(server, endpoint) : open(server, endpoint)); } }}>
           <span class="flex size-4 shrink-0 items-center justify-center text-(--solus-text-tertiary)" aria-hidden="true">
@@ -137,6 +152,13 @@
             {@render rowAction('Stop server', Square, pendingAction === `stop:${endpoint.endpointId}`, true, busy !== null, () => void stop(server, endpoint))}
           {/if}
         </div>
+        {#if sessionId && title}
+          <button type="button" title={title} aria-label={`Open session ${title}`} onclick={() => void openSession(sessionId)}
+            class="ml-7.5 -mt-1 flex min-w-0 basis-full overflow-hidden cursor-pointer items-center gap-1 rounded pr-1.5 pb-1.5 text-chrome-dense text-(--solus-text-secondary) hover:text-(--solus-text-primary) hover:underline focus-visible:outline-2">
+            <span class="truncate">{title}</span>
+            <ArrowUpRight size={12} class="shrink-0" aria-hidden="true" />
+          </button>
+        {/if}
       </div>
     {/each}
     {#if extraRowCount > 0 || otherCheckoutCount > 0}
