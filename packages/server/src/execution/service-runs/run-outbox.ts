@@ -1,17 +1,16 @@
-import type { ReportRunEventsRequest, ReportRunEventsResponse } from '@solus/contracts/service-runs'
+import type { ReportRunStateRequest, ReportRunStateResponse } from '@solus/contracts/service-runs'
 import { failureError, type ApiFailure, type ApiResult } from '@solus/client-core/sdk/cloud-api'
-import { deleteServiceRunEvents, listServiceRunEvents, readServiceRun } from '../../data/service-runs/service-run-store'
+import { clearServiceRunReport, readServiceRunReport } from '../../data/service-runs/service-run-store'
 import { createLogger } from '../../logger'
 
 const log = createLogger('ServiceRuns', 'run-outbox.ts')
 
-const EVENTS_AT_ONCE = 100
 const FIRST_RETRY_MS = 1_000
 const LAST_RETRY_MS = 60_000
 const RETRIED_STATUSES: ReadonlySet<number> = new Set([401, 403, 408, 425, 429])
 
 export interface RunOutboxDeps {
-  report(runId: string, body: ReportRunEventsRequest): Promise<ApiResult<ReportRunEventsResponse>>
+  report(runId: string, body: ReportRunStateRequest): Promise<ApiResult<ReportRunStateResponse>>
   onStop(runId: string): void
 }
 
@@ -49,15 +48,12 @@ export class RunOutbox {
     let failures = 0
     let isStopped = false
     while (!this.isClosed) {
-      const run = readServiceRun(runId)
-      const events = run ? listServiceRunEvents(runId, EVENTS_AT_ONCE) : []
-      const first = events[0]
-      const last = events.at(-1)
-      if (!run || !first || !last) {
+      const report = readServiceRunReport(runId)
+      if (!report) {
         this.sending.delete(runId)
         return isStopped ? 'stopped' : 'sent'
       }
-      const answer = await this.deps.report(runId, { claim: run.claim, events, traceIds: run.traceIds })
+      const answer = await this.deps.report(runId, report)
       if (this.isClosed) break
       if (answer.kind !== 'ok' && !isRefused(answer)) {
         failures += 1
@@ -66,11 +62,9 @@ export class RunOutbox {
         continue
       }
       failures = 0
-      const taken = answer.kind === 'ok' ? answer.value.acceptedThrough : 0
-      const isTaken = taken >= first.sequence
-      deleteServiceRunEvents(runId, isTaken ? taken : last.sequence)
-      if (!isTaken) log.warn('service_run_events_not_taken', { runId, from: first.sequence, through: last.sequence, error: answer.kind === 'ok' ? null : failureError(answer).message })
-      if (isTaken && answer.kind === 'ok' && !answer.value.stop) continue
+      clearServiceRunReport(runId, report.version)
+      if (answer.kind !== 'ok') log.warn('service_run_report_refused', { runId, version: report.version, error: failureError(answer).message })
+      if (answer.kind === 'ok' && !answer.value.stop) continue
       isStopped = true
       this.deps.onStop(runId)
     }

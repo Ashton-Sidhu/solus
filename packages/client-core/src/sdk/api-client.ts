@@ -23,8 +23,6 @@ type VersionOption<Headers> = 'If-Match' extends keyof Headers
   : { version?: never }
 type KnownVersionOption<Headers> = 'If-None-Match' extends keyof Headers ? { knownVersion?: string } : { knownVersion?: never }
 
-type LastEventOption<Headers> = 'Last-Event-ID' extends keyof Headers ? { lastEventId?: string } : { lastEventId?: never }
-
 export interface EntityTag { value?: string }
 
 interface BindingOptions<Client> {
@@ -37,7 +35,7 @@ interface BindingOptions<Client> {
 }
 
 export type CallOptions<Data extends { headers?: object }, Client> =
-  Omit<Data, 'headers'> & VersionOption<HeadersOf<Data>> & KnownVersionOption<HeadersOf<Data>> & LastEventOption<HeadersOf<Data>> & BindingOptions<Client>
+  Omit<Data, 'headers'> & VersionOption<HeadersOf<Data>> & KnownVersionOption<HeadersOf<Data>> & BindingOptions<Client>
 
 type QueryValue = string | number | boolean | readonly string[] | undefined
 
@@ -49,7 +47,6 @@ export interface ApiCall {
   body?: unknown
   version?: string
   knownVersion?: string
-  lastEventId?: string
   idempotencyKey?: string
   signal?: AbortSignal
   timeoutMs?: number
@@ -138,9 +135,9 @@ function answerOf<Answer>(call: ApiCall, { answer, responseType, response }: Ser
   return { kind: 'ok', value: read.data, etag: /^(?:W\/)?"(.+)"$/.exec(headers.get('ETag') ?? '')?.[1] ?? null }
 }
 
-function eventReader<Data>(call: ApiCall, { answer, eventData }: ServedOperation<Data>): (text: string) => Data {
+function eventReader<Data>(call: ApiCall, { answer }: ServedOperation<Data>): (text: string) => Data {
   return (text) => {
-    const read = answer.safeParse(eventData ? JSON.parse(text) : text)
+    const read = answer.safeParse(text)
     if (read.success) return read.data
     throw failureError(invalidResponse(call, issuesText(read.error)))
   }
@@ -156,7 +153,6 @@ export function callsOf({ http, operations }: ClientConfig) {
     if (isStream) headers.set('accept', 'text/event-stream')
     if (call.version !== undefined) headers.set('If-Match', quoted(call.version))
     if (call.knownVersion !== undefined) headers.set('If-None-Match', quoted(call.knownVersion))
-    if (call.lastEventId !== undefined) headers.set('Last-Event-ID', call.lastEventId)
     if (idempotencyKey === 'required') headers.set('Idempotency-Key', call.idempotencyKey ?? randomId())
     return http.request(pathOf(call), { method: call.method, body: call.body, headers, signal: call.signal, timeoutMs: call.timeoutMs, isStream })
   }
@@ -164,7 +160,7 @@ export function callsOf({ http, operations }: ClientConfig) {
   const operationOf = async <Answer>(call: ApiCall): Promise<ServedOperation<Answer> | undefined> => {
     const route = call.url.replace(/^\/v1/, '').replace(/\{([^}]+)\}/g, ':$1')
     const served = Object.values(await operations()).map((operation) => ({
-      ...operation, answer: operation.response ?? operation.eventData ?? (operation.responseType ? z.unknown() : z.void()),
+      ...operation, answer: operation.response ?? (operation.responseType ? z.unknown() : z.void()),
     }))
     return served.find((candidate): candidate is ServedOperation<Answer> => candidate.path === route && candidate.method.toUpperCase() === call.method)
   }
@@ -179,14 +175,13 @@ export function callsOf({ http, operations }: ClientConfig) {
     return sent.response.ok ? answerOf(call, operation, sent.response, body) : problemFailure(sent.response, body)
   }
 
-  const open = async <Data>(call: ApiCall): Promise<ApiResult<ApiEvents<Data> | null>> => {
+  const open = async <Data>(call: ApiCall): Promise<ApiResult<ApiEvents<Data>>> => {
     const operation = await operationOf<Data>(call)
     if (!operation) return invalidResponse(call, NO_OPERATION)
     const sent = await request(call, operation, true)
     if (sent.kind !== 'response') return sent
     const { response } = sent
     if (!response.ok) return problemFailure(response, await response.text())
-    if (response.status === 204 && operation.noContent) return { kind: 'ok', value: null, etag: null }
     return response.body ? { kind: 'ok', value: readEvents(response.body, eventReader(call, operation)), etag: null } : invalidResponse(call, 'it has no body')
   }
 

@@ -59,8 +59,6 @@ export const RUN_MCP_SERVERS_MAX = 8
 export const RUN_METADATA_KEYS_MAX = 32
 export const RUN_RESULT_TEXT_MAX = 64 * 1024
 export const RUN_STRUCTURED_MAX = 256 * 1024
-export const RUN_EVENTS_MAX = 2_000
-export const RUN_EVENT_BYTES_MAX = 2 * 1024 * 1024
 export const RUN_TRACES_MAX = 100
 export const RUN_REQUEST_BYTES_MAX = 12 * 1024 * 1024
 
@@ -359,7 +357,6 @@ export type ClaimRunsRequest = z.infer<typeof claimRunsRequestSchema>
 
 export const claimedRunSchema = z.object({
   runToken: z.string().min(1).meta({ description: 'A signed token for this host, this run, and this claim. It lives for five minutes.' }),
-  nextSequence: z.number().int().min(1).meta({ description: 'The number of the first event that the host reports.' }),
   input: z.string().meta({ description: 'The input of the run as JSON text, with its attachments and environment. The token has the SHA-256 digest of this text.' }),
 })
 export type ClaimedRun = z.infer<typeof claimedRunSchema>
@@ -370,33 +367,13 @@ export const claimRunsResponseSchema = z.object({
 })
 export type ClaimRunsResponse = z.infer<typeof claimRunsResponseSchema>
 
-export const runSequenceSchema = z.number().int().min(1)
-
-const reportedEvent = { sequence: z.number().int().min(1), at: apiDatetimeSchema }
-
-export const runToolEventSchema = z.object({ id: z.string().min(1).max(200), name: z.string().min(1).max(200), state: z.enum(['started', 'finished', 'failed']) })
-export type RunToolEvent = z.infer<typeof runToolEventSchema>
-
-export const runMessageEventSchema = z.object({ text: z.string().max(RUN_RESULT_TEXT_MAX) }).meta({ description: 'One complete message of the agent.' })
-
-const runEventFields = {
-  runId: runIdSchema,
+export const runCallbackSchema = z.object({
   installationId: serviceInstallationIdSchema,
-  sequence: runSequenceSchema.meta({ description: 'The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep.' }),
+  sequence: z.number().int().min(1).meta({ description: 'The number of this status change in its run. A later change has a larger number.' }),
   at: apiDatetimeSchema,
-  session: z.object({ id: z.string().min(1), externalId: z.string().nullable() }),
-  metadata: z.record(z.string(), z.string()).meta({ description: 'The metadata of the run.' }),
-}
-
-export const runEventSchema = z.discriminatedUnion('type', [
-  z.object({ ...runEventFields, type: z.literal('run.status'), data: serviceRunSchema }),
-  z.object({ ...runEventFields, type: z.literal('run.message'), data: runMessageEventSchema }),
-  z.object({ ...runEventFields, type: z.literal('run.tool'), data: runToolEventSchema }),
-  z.object({ ...runEventFields, type: z.literal('run.output'), data: runOutputSchema }),
-]).meta({ description: 'A change of a run. A callback has the same form. More types can come: ignore a type that you do not know.' })
-export type RunEvent = z.infer<typeof runEventSchema>
-
-export const CALLBACK_STATUSES: readonly RunStatus[] = ['waiting_for_input', ...ENDED_RUN_STATUSES]
+  run: serviceRunSchema,
+}).meta({ description: 'The body of a callback: the full state of a run after a change of its status.' })
+export type RunCallback = z.infer<typeof runCallbackSchema>
 
 export const runTraceSchema = z.object({
   complete: z.boolean().meta({ description: 'True when the run ended and each of its turns is in `turns`.' }),
@@ -404,28 +381,25 @@ export const runTraceSchema = z.object({
 }).meta({ description: 'The agent turns of a run. Each turn has its steps with their times, and a tool step has its input. No step has the output of a tool. The log events of the host, the name of the machine, and the person are left out.' })
 export type RunTrace = z.infer<typeof runTraceSchema>
 
-export const reportedRunEventSchema = z.discriminatedUnion('type', [
-  z.object({ ...reportedEvent, type: z.literal('run.accepted') }).strict(),
-  z.object({ ...reportedEvent, type: z.literal('run.status'), status: z.enum(['queued', 'running', 'rate_limited']) }).strict(),
-  z.object({ ...reportedEvent, type: z.literal('run.input_requested'), inputRequest: runInputRequestSchema }).strict(),
-  z.object({ ...reportedEvent, type: z.literal('run.completed'), result: runResultSchema }).strict(),
-  z.object({ ...reportedEvent, type: z.literal('run.failed'), error: runErrorSchema, result: runResultSchema.nullable() }).strict(),
-  z.object({ ...reportedEvent, type: z.literal('run.cancelled') }).strict(),
-  z.object({ ...reportedEvent, type: z.literal('run.message'), text: z.string().max(RUN_RESULT_TEXT_MAX) }).strict(),
-  z.object({ ...reportedEvent, type: z.literal('run.tool'), tool: runToolEventSchema }).strict(),
-  z.object({ ...reportedEvent, type: z.literal('run.output'), output: runOutputSchema }).strict(),
-])
-export type ReportedRunEvent = z.infer<typeof reportedRunEventSchema>
+export const reportedRunStateSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.enum(['starting', 'queued', 'running', 'rate_limited']) }).strict(),
+  z.object({ status: z.literal('waiting_for_input'), inputRequest: runInputRequestSchema }).strict(),
+  z.object({ status: z.literal('completed'), result: runResultSchema }).strict(),
+  z.object({ status: z.literal('failed'), error: runErrorSchema, result: runResultSchema.nullable() }).strict(),
+  z.object({ status: z.literal('cancelled') }).strict(),
+]).meta({ description: 'The state of the run on the host. `starting` accepts the run.' })
+export type ReportedRunState = z.infer<typeof reportedRunStateSchema>
 
-export const reportRunEventsRequestSchema = z.object({
+export const reportRunStateRequestSchema = z.object({
   claim: z.number().int().min(1).meta({ description: 'The claim number of the run token.' }),
-  events: z.array(reportedRunEventSchema).min(1).max(200).meta({ description: 'In the order of `sequence`, with no gap.' }),
+  version: z.number().int().min(1).meta({ description: 'Larger for each report of this claim. Solus Cloud ignores a report that is not newer than the last one it has.' }),
+  at: apiDatetimeSchema,
+  state: reportedRunStateSchema,
   traceIds: z.array(z.string().min(1).max(128)).max(RUN_TRACES_MAX).default([]).meta({ description: 'The trace of each turn of the run until now.' }),
 }).strict()
-export type ReportRunEventsRequest = z.output<typeof reportRunEventsRequestSchema>
+export type ReportRunStateRequest = z.output<typeof reportRunStateRequestSchema>
 
-export const reportRunEventsResponseSchema = z.object({
-  acceptedThrough: z.number().int().min(0).meta({ description: 'The last event that Solus Cloud has. Send the events after it again.' }),
+export const reportRunStateResponseSchema = z.object({
   stop: z.boolean().meta({ description: 'True when the host must stop the run, or must not start it.' }),
 })
-export type ReportRunEventsResponse = z.infer<typeof reportRunEventsResponseSchema>
+export type ReportRunStateResponse = z.infer<typeof reportRunStateResponseSchema>

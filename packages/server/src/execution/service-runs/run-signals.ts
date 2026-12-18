@@ -10,7 +10,7 @@ const LAST_RETRY_MS = 60_000
 const STEADY_MS = 60_000
 
 export interface RunSignalsDeps {
-  open(signal: AbortSignal): Promise<ApiResult<ApiEvents | null>>
+  open(signal: AbortSignal): Promise<ApiResult<ApiEvents>>
   onConnected(): void
   onWork(): void
 }
@@ -52,7 +52,7 @@ export class RunSignals {
     log.info('service_run_signals_open')
     this.deps.onConnected()
     try {
-      for await (const { event } of answer.value ?? []) if (event === 'work') this.deps.onWork()
+      for await (const { event } of answer.value) if (event === 'work') this.deps.onWork()
       return null
     } catch (error) {
       return error instanceof Error ? error.message : String(error)

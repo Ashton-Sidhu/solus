@@ -5325,76 +5325,6 @@
         ]
       }
     },
-    "/v1/runs/{runId}/events": {
-      "get": {
-        "operationId": "streamRunEvents",
-        "tags": [
-          "Runs"
-        ],
-        "summary": "Follow a run",
-        "description": "Server-sent events. The stream gives the events that Solus Cloud has, then each new event, and it closes after the event with an end status. `id` is the `sequence` of the event, `event` is its type, and `data` is the event. When the connection stops, send the request again with `Last-Event-ID`. A comment comes each 25 seconds. Solus keeps the events for 30 days after the end.",
-        "x-required-scope": "runs:read",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/RunId"
-          },
-          {
-            "$ref": "#/components/parameters/LastEventId"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The request succeeded.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "$ref": "#/components/schemas/RunEvent"
-                }
-              }
-            }
-          },
-          "204": {
-            "description": "The run ended, and the caller has its last event. Do not connect again.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "serviceToken": []
-          }
-        ]
-      }
-    },
     "/v1/runs/{runId}/trace": {
       "get": {
         "operationId": "getRunTrace",
@@ -5583,14 +5513,14 @@
         ]
       }
     },
-    "/v1/hosts/{hostId}/runs/{runId}/events": {
+    "/v1/hosts/{hostId}/runs/{runId}/state": {
       "post": {
-        "operationId": "reportRunEvents",
+        "operationId": "reportRunState",
         "tags": [
           "Host control"
         ],
-        "summary": "Report the acceptance, the progress, and the end of a run",
-        "description": "You can send the same events again. Solus Cloud keeps each number one time.",
+        "summary": "Report the state of a run",
+        "description": "The first report of a claim is `starting`: it accepts the run. Solus Cloud ignores another state before the acceptance. Each later report replaces the state. You can send the same report again.",
         "x-required-scope": "host:link",
         "parameters": [
           {
@@ -5605,7 +5535,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReportRunEvents"
+                "$ref": "#/components/schemas/ReportRunState"
               }
             }
           }
@@ -5621,7 +5551,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReportedRunEvents"
+                  "$ref": "#/components/schemas/ReportRunStateAnswer"
                 }
               }
             }
@@ -6339,16 +6269,6 @@
         },
         "required": false,
         "description": "The `version` of the resource that the caller read, in double quotation marks. Without it, the server makes the change in the present version."
-      },
-      "LastEventId": {
-        "in": "header",
-        "name": "Last-Event-ID",
-        "required": false,
-        "schema": {
-          "type": "string",
-          "pattern": "^[1-9][0-9]{0,8}$"
-        },
-        "description": "The `id` of the last event that the caller has. The stream starts after it. Without it, the stream starts at the first event."
       }
     },
     "headers": {
@@ -7290,11 +7210,6 @@
             "minLength": 1,
             "description": "A signed token for this host, this run, and this claim. It lives for five minutes."
           },
-          "nextSequence": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "The number of the first event that the host reports."
-          },
           "input": {
             "type": "string",
             "description": "The input of the run as JSON text, with its attachments and environment. The token has the SHA-256 digest of this text."
@@ -7302,7 +7217,6 @@
         },
         "required": [
           "runToken",
-          "nextSequence",
           "input"
         ]
       },
@@ -7458,7 +7372,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where Solus Cloud sends the changes of a run. A public HTTPS address, or null."
+            "description": "Where Solus Cloud sends the full state of a run (`RunCallback`) when its status changes. A public HTTPS address, or null."
           },
           "redirectUris": {
             "maxItems": 10,
@@ -12446,49 +12360,15 @@
           }
         ]
       },
-      "ReportedRunEvent": {
+      "ReportedRunState": {
         "oneOf": [
           {
             "type": "object",
             "properties": {
-              "sequence": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "type": {
-                "type": "string",
-                "const": "run.accepted"
-              }
-            },
-            "required": [
-              "sequence",
-              "at",
-              "type"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "sequence": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "type": {
-                "type": "string",
-                "const": "run.status"
-              },
               "status": {
                 "type": "string",
                 "enum": [
+                  "starting",
                   "queued",
                   "running",
                   "rate_limited"
@@ -12496,9 +12376,6 @@
               }
             },
             "required": [
-              "sequence",
-              "at",
-              "type",
               "status"
             ],
             "additionalProperties": false
@@ -12506,26 +12383,16 @@
           {
             "type": "object",
             "properties": {
-              "sequence": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "at": {
+              "status": {
                 "type": "string",
-                "format": "date-time"
-              },
-              "type": {
-                "type": "string",
-                "const": "run.input_requested"
+                "const": "waiting_for_input"
               },
               "inputRequest": {
                 "$ref": "#/components/schemas/RunInputRequest"
               }
             },
             "required": [
-              "sequence",
-              "at",
-              "type",
+              "status",
               "inputRequest"
             ],
             "additionalProperties": false
@@ -12533,26 +12400,16 @@
           {
             "type": "object",
             "properties": {
-              "sequence": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "at": {
+              "status": {
                 "type": "string",
-                "format": "date-time"
-              },
-              "type": {
-                "type": "string",
-                "const": "run.completed"
+                "const": "completed"
               },
               "result": {
                 "$ref": "#/components/schemas/RunResult"
               }
             },
             "required": [
-              "sequence",
-              "at",
-              "type",
+              "status",
               "result"
             ],
             "additionalProperties": false
@@ -12560,17 +12417,9 @@
           {
             "type": "object",
             "properties": {
-              "sequence": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "at": {
+              "status": {
                 "type": "string",
-                "format": "date-time"
-              },
-              "type": {
-                "type": "string",
-                "const": "run.failed"
+                "const": "failed"
               },
               "error": {
                 "$ref": "#/components/schemas/RunError"
@@ -12587,9 +12436,7 @@
               }
             },
             "required": [
-              "sequence",
-              "at",
-              "type",
+              "status",
               "error",
               "result"
             ],
@@ -12598,129 +12445,20 @@
           {
             "type": "object",
             "properties": {
-              "sequence": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "at": {
+              "status": {
                 "type": "string",
-                "format": "date-time"
-              },
-              "type": {
-                "type": "string",
-                "const": "run.cancelled"
+                "const": "cancelled"
               }
             },
             "required": [
-              "sequence",
-              "at",
-              "type"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "sequence": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "type": {
-                "type": "string",
-                "const": "run.message"
-              },
-              "text": {
-                "type": "string",
-                "maxLength": 65536
-              }
-            },
-            "required": [
-              "sequence",
-              "at",
-              "type",
-              "text"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "sequence": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "type": {
-                "type": "string",
-                "const": "run.tool"
-              },
-              "tool": {
-                "$ref": "#/components/schemas/RunTool"
-              }
-            },
-            "required": [
-              "sequence",
-              "at",
-              "type",
-              "tool"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "sequence": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "type": {
-                "type": "string",
-                "const": "run.output"
-              },
-              "output": {
-                "$ref": "#/components/schemas/RunOutput"
-              }
-            },
-            "required": [
-              "sequence",
-              "at",
-              "type",
-              "output"
+              "status"
             ],
             "additionalProperties": false
           }
-        ]
+        ],
+        "description": "The state of the run on the host. `starting` accepts the run."
       },
-      "ReportedRunEvents": {
-        "type": "object",
-        "properties": {
-          "acceptedThrough": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "The last event that Solus Cloud has. Send the events after it again."
-          },
-          "stop": {
-            "type": "boolean",
-            "description": "True when the host must stop the run, or must not start it."
-          }
-        },
-        "required": [
-          "acceptedThrough",
-          "stop"
-        ]
-      },
-      "ReportRunEvents": {
+      "ReportRunState": {
         "type": "object",
         "properties": {
           "claim": {
@@ -12728,14 +12466,17 @@
             "minimum": 1,
             "description": "The claim number of the run token."
           },
-          "events": {
-            "minItems": 1,
-            "maxItems": 200,
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ReportedRunEvent"
-            },
-            "description": "In the order of `sequence`, with no gap."
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Larger for each report of this claim. Solus Cloud ignores a report that is not newer than the last one it has."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReportedRunState"
           },
           "traceIds": {
             "default": [],
@@ -12751,9 +12492,23 @@
         },
         "required": [
           "claim",
-          "events"
+          "version",
+          "at",
+          "state"
         ],
         "additionalProperties": false
+      },
+      "ReportRunStateAnswer": {
+        "type": "object",
+        "properties": {
+          "stop": {
+            "type": "boolean",
+            "description": "True when the host must stop the run, or must not start it."
+          }
+        },
+        "required": [
+          "stop"
+        ]
       },
       "Run": {
         "type": "object",
@@ -13041,6 +12796,34 @@
         ],
         "additionalProperties": false
       },
+      "RunCallback": {
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "string",
+            "pattern": "^ins_[0-9a-f]{32}$"
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The number of this status change in its run. A later change has a larger number."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "run": {
+            "$ref": "#/components/schemas/Run"
+          }
+        },
+        "required": [
+          "installationId",
+          "sequence",
+          "at",
+          "run"
+        ],
+        "description": "The body of a callback: the full state of a run after a change of its status."
+      },
       "RunError": {
         "type": "object",
         "properties": {
@@ -13081,283 +12864,6 @@
           "detail"
         ]
       },
-      "RunEvent": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "runId": {
-                "type": "string",
-                "pattern": "^run_[0-9a-f]{32}$"
-              },
-              "installationId": {
-                "type": "string",
-                "pattern": "^ins_[0-9a-f]{32}$"
-              },
-              "sequence": {
-                "type": "integer",
-                "minimum": 1,
-                "description": "The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep."
-              },
-              "at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "session": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "externalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "id",
-                  "externalId"
-                ]
-              },
-              "metadata": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "The metadata of the run."
-              },
-              "type": {
-                "type": "string",
-                "const": "run.status"
-              },
-              "data": {
-                "$ref": "#/components/schemas/Run"
-              }
-            },
-            "required": [
-              "runId",
-              "installationId",
-              "sequence",
-              "at",
-              "session",
-              "metadata",
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "runId": {
-                "type": "string",
-                "pattern": "^run_[0-9a-f]{32}$"
-              },
-              "installationId": {
-                "type": "string",
-                "pattern": "^ins_[0-9a-f]{32}$"
-              },
-              "sequence": {
-                "type": "integer",
-                "minimum": 1,
-                "description": "The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep."
-              },
-              "at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "session": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "externalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "id",
-                  "externalId"
-                ]
-              },
-              "metadata": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "The metadata of the run."
-              },
-              "type": {
-                "type": "string",
-                "const": "run.message"
-              },
-              "data": {
-                "$ref": "#/components/schemas/RunMessage"
-              }
-            },
-            "required": [
-              "runId",
-              "installationId",
-              "sequence",
-              "at",
-              "session",
-              "metadata",
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "runId": {
-                "type": "string",
-                "pattern": "^run_[0-9a-f]{32}$"
-              },
-              "installationId": {
-                "type": "string",
-                "pattern": "^ins_[0-9a-f]{32}$"
-              },
-              "sequence": {
-                "type": "integer",
-                "minimum": 1,
-                "description": "The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep."
-              },
-              "at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "session": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "externalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "id",
-                  "externalId"
-                ]
-              },
-              "metadata": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "The metadata of the run."
-              },
-              "type": {
-                "type": "string",
-                "const": "run.tool"
-              },
-              "data": {
-                "$ref": "#/components/schemas/RunTool"
-              }
-            },
-            "required": [
-              "runId",
-              "installationId",
-              "sequence",
-              "at",
-              "session",
-              "metadata",
-              "type",
-              "data"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "runId": {
-                "type": "string",
-                "pattern": "^run_[0-9a-f]{32}$"
-              },
-              "installationId": {
-                "type": "string",
-                "pattern": "^ins_[0-9a-f]{32}$"
-              },
-              "sequence": {
-                "type": "integer",
-                "minimum": 1,
-                "description": "The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep."
-              },
-              "at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "session": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "externalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "id",
-                  "externalId"
-                ]
-              },
-              "metadata": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "description": "The metadata of the run."
-              },
-              "type": {
-                "type": "string",
-                "const": "run.output"
-              },
-              "data": {
-                "$ref": "#/components/schemas/RunOutput"
-              }
-            },
-            "required": [
-              "runId",
-              "installationId",
-              "sequence",
-              "at",
-              "session",
-              "metadata",
-              "type",
-              "data"
-            ]
-          }
-        ],
-        "description": "A change of a run. A callback has the same form. More types can come: ignore a type that you do not know."
-      },
       "RunInputRequest": {
         "type": "object",
         "properties": {
@@ -13385,19 +12891,6 @@
           "worktree",
           "shared"
         ]
-      },
-      "RunMessage": {
-        "type": "object",
-        "properties": {
-          "text": {
-            "type": "string",
-            "maxLength": 65536
-          }
-        },
-        "required": [
-          "text"
-        ],
-        "description": "One complete message of the agent."
       },
       "RunOutput": {
         "type": "object",
@@ -13508,34 +13001,6 @@
           "failed",
           "cancelled",
           "expired"
-        ]
-      },
-      "RunTool": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "started",
-              "finished",
-              "failed"
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "state"
         ]
       },
       "RunTrace": {
@@ -13695,7 +13160,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where Solus Cloud sends the changes of a run. A public HTTPS address, or null."
+            "description": "Where Solus Cloud sends the full state of a run (`RunCallback`) when its status changes. A public HTTPS address, or null."
           },
           "redirectUris": {
             "maxItems": 10,
@@ -14658,7 +14123,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where Solus Cloud sends the changes of a run. A public HTTPS address, or null."
+            "description": "Where Solus Cloud sends the full state of a run (`RunCallback`) when its status changes. A public HTTPS address, or null."
           },
           "redirectUris": {
             "maxItems": 10,

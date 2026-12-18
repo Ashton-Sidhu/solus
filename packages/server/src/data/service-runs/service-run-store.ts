@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { RUN_TRACES_MAX, reportedRunEventSchema, type ReportedRunEvent } from '@solus/contracts/service-runs'
+import { RUN_TRACES_MAX, reportedRunStateSchema, type ReportRunStateRequest, type ReportedRunState } from '@solus/contracts/service-runs'
 import { getDb, withTx } from '../../db'
 
 export type ServiceRunState = 'offered' | 'accepted' | 'ended'
@@ -10,7 +10,6 @@ export interface ServiceRunRecord {
   sessionId: string
   state: ServiceRunState
   claim: number
-  nextSequence: number
   createdAt: number
   traceIds: string[]
 }
@@ -31,7 +30,6 @@ const runRowSchema = z.object({
   session_id: z.string(),
   state: z.enum(['offered', 'accepted', 'ended']),
   claim: z.number(),
-  next_sequence: z.number(),
   created_at: z.number(),
   trace_ids: z.string(),
 }).transform((row): ServiceRunRecord => ({
@@ -40,7 +38,6 @@ const runRowSchema = z.object({
   sessionId: row.session_id,
   state: row.state,
   claim: row.claim,
-  nextSequence: row.next_sequence,
   createdAt: row.created_at,
   traceIds: z.array(z.string()).parse(JSON.parse(row.trace_ids)),
 }))
@@ -63,9 +60,7 @@ const sessionRowSchema = z.object({
   createdAt: row.created_at,
 }))
 
-const eventRowSchema = z.object({ data: z.string() })
-
-const RUN_COLUMNS = 'run_id, installation_id, session_id, state, claim, next_sequence, created_at, trace_ids'
+const RUN_COLUMNS = 'run_id, installation_id, session_id, state, claim, created_at, trace_ids'
 
 export function readServiceRun(runId: string): ServiceRunRecord | null {
   return runRowSchema.nullish().parse(getDb().prepare(`SELECT ${RUN_COLUMNS} FROM service_run WHERE run_id = ?`).get(runId)) ?? null
@@ -77,9 +72,9 @@ export function listServiceRuns(state: ServiceRunState): ServiceRunRecord[] {
 
 export function putServiceRun(run: ServiceRunRecord): void {
   getDb().prepare(`
-    INSERT INTO service_run (${RUN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(run_id) DO UPDATE SET state = excluded.state, claim = excluded.claim, next_sequence = excluded.next_sequence
-  `).run(run.runId, run.installationId, run.sessionId, run.state, run.claim, run.nextSequence, run.createdAt, JSON.stringify(run.traceIds))
+    INSERT INTO service_run (${RUN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(run_id) DO UPDATE SET state = excluded.state, claim = excluded.claim, report = NULL, report_version = 0
+  `).run(run.runId, run.installationId, run.sessionId, run.state, run.claim, run.createdAt, JSON.stringify(run.traceIds))
 }
 
 export function setServiceRunState(runId: string, state: Exclude<ServiceRunState, 'offered'>): void {
@@ -95,42 +90,33 @@ export function addServiceRunTrace(runId: string, traceId: string): void {
 }
 
 export function deleteServiceRun(runId: string): void {
-  withTx(() => {
-    getDb().prepare('DELETE FROM service_run_event WHERE run_id = ?').run(runId)
-    getDb().prepare('DELETE FROM service_run WHERE run_id = ?').run(runId)
-  })
+  getDb().prepare('DELETE FROM service_run WHERE run_id = ?').run(runId)
 }
 
 export function deleteServiceRunsBefore(createdAt: number): void {
-  getDb().prepare(`
-    DELETE FROM service_run WHERE state = 'ended' AND created_at < ?
-      AND NOT EXISTS (SELECT 1 FROM service_run_event WHERE service_run_event.run_id = service_run.run_id)
-  `).run(createdAt)
+  getDb().prepare("DELETE FROM service_run WHERE state = 'ended' AND created_at < ? AND report IS NULL").run(createdAt)
 }
 
-export type UnnumberedRunEvent = ReportedRunEvent extends infer Event ? Event extends ReportedRunEvent ? Omit<Event, 'sequence'> : never : never
-
-export function addServiceRunEvent(runId: string, event: UnnumberedRunEvent): void {
-  withTx(() => {
-    const db = getDb()
-    const run = readServiceRun(runId)
-    if (!run) return
-    db.prepare('INSERT INTO service_run_event (run_id, sequence, data) VALUES (?, ?, ?)').run(runId, run.nextSequence, JSON.stringify({ ...event, sequence: run.nextSequence }))
-    db.prepare('UPDATE service_run SET next_sequence = next_sequence + 1 WHERE run_id = ?').run(runId)
-  })
+export function saveServiceRunReport(runId: string, state: ReportedRunState): void {
+  getDb().prepare('UPDATE service_run SET report_version = report_version + 1, report = ? WHERE run_id = ?').run(JSON.stringify({ at: new Date().toISOString(), state }), runId)
 }
 
-export function listServiceRunEvents(runId: string, limit: number): ReportedRunEvent[] {
-  return z.array(eventRowSchema).parse(getDb().prepare('SELECT data FROM service_run_event WHERE run_id = ? ORDER BY sequence LIMIT ?').all(runId, limit))
-    .map((row) => reportedRunEventSchema.parse(JSON.parse(row.data)))
+const reportRowSchema = z.object({ claim: z.number(), report_version: z.number(), report: z.string(), trace_ids: z.string() })
+const savedReportSchema = z.object({ at: z.string(), state: reportedRunStateSchema })
+
+export function readServiceRunReport(runId: string): ReportRunStateRequest | null {
+  const row = reportRowSchema.nullish().parse(getDb().prepare('SELECT claim, report_version, report, trace_ids FROM service_run WHERE run_id = ? AND report IS NOT NULL').get(runId))
+  if (!row) return null
+  const { at, state } = savedReportSchema.parse(JSON.parse(row.report))
+  return { claim: row.claim, version: row.report_version, at, state, traceIds: z.array(z.string()).parse(JSON.parse(row.trace_ids)) }
 }
 
-export function deleteServiceRunEvents(runId: string, through: number): void {
-  getDb().prepare('DELETE FROM service_run_event WHERE run_id = ? AND sequence <= ?').run(runId, through)
+export function clearServiceRunReport(runId: string, version: number): void {
+  getDb().prepare('UPDATE service_run SET report = NULL WHERE run_id = ? AND report_version = ?').run(runId, version)
 }
 
-export function listServiceRunsWithEvents(): string[] {
-  return z.array(z.object({ run_id: z.string() })).parse(getDb().prepare('SELECT DISTINCT run_id FROM service_run_event ORDER BY run_id').all()).map((row) => row.run_id)
+export function listServiceRunsWithReports(): string[] {
+  return z.array(z.object({ run_id: z.string() })).parse(getDb().prepare('SELECT run_id FROM service_run WHERE report IS NOT NULL ORDER BY run_id').all()).map((row) => row.run_id)
 }
 
 export function readServiceSession(sessionId: string): ServiceSessionRecord | null {

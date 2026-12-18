@@ -11,14 +11,11 @@ export interface ApiOperation {
   body?: z.ZodType
   response?: z.ZodType
   responseType?: string
-  eventData?: z.ZodType
-  noContent?: string
   status: 200 | 201 | 202 | 204
   errors?: readonly ApiErrorStatus[]
   idempotencyKey?: 'required' | 'none'
   ifMatch?: 'required' | 'optional' | 'none'
   ifNoneMatch?: true
-  lastEventId?: true
   entityTag?: true
   location?: true
   scope?: string
@@ -112,10 +109,6 @@ const REQUEST_HEADERS = {
     name: 'If-None-Match', required: false, schema: { type: 'string' },
     description: 'The ETag of an earlier response. The answer is 304 with no body when nothing changed.',
   },
-  LastEventId: {
-    name: 'Last-Event-ID', required: false, schema: { type: 'string', pattern: '^[1-9][0-9]{0,8}$' },
-    description: 'The `id` of the last event that the caller has. The stream starts after it. Without it, the stream starts at the first event.',
-  },
 } satisfies Record<string, HeaderParameter>
 
 const RESPONSE_HEADERS = {
@@ -132,7 +125,6 @@ const requestHeadersOf = (operation: ApiOperation): (keyof typeof REQUEST_HEADER
   ...(operation.ifMatch === 'required' ? ['IfMatch' as const] : []),
   ...(operation.ifMatch === 'optional' ? ['OptionalIfMatch' as const] : []),
   ...(operation.ifNoneMatch ? ['IfNoneMatch' as const] : []),
-  ...(operation.lastEventId ? ['LastEventId' as const] : []),
 ]
 
 function statusesOf(operation: ApiOperation, isPublic: boolean): ApiErrorStatus[] {
@@ -205,7 +197,7 @@ export function apiOpenApiDocument(options: ApiDocumentOptions) {
         ...(operation.location && { Location: reference('headers', 'Location') }),
       },
       ...(operation.response && { content: { 'application/json': { schema: reference('schemas', componentName(operation.response, operationId)) } } }),
-      ...(operation.responseType && { content: { [operation.responseType]: { schema: operation.eventData ? reference('schemas', componentName(operation.eventData, operationId)) : {} } } }),
+      ...(operation.responseType && { content: { [operation.responseType]: { schema: {} } } }),
     }
     return {
       operationId, tags: [operation.tag], summary: operation.summary,
@@ -216,7 +208,6 @@ export function apiOpenApiDocument(options: ApiDocumentOptions) {
       ...(operation.body && { requestBody: { required: true, content: { 'application/json': { schema: reference('schemas', componentName(operation.body, operationId)) } } } }),
       responses: {
         [operation.status]: success,
-        ...(operation.noContent && { 204: { description: operation.noContent, headers: REQUEST_ID_HEADER } }),
         ...(operation.ifNoneMatch && { 304: { description: 'Nothing changed after the ETag in If-None-Match. The response has no body.' } }),
         ...Object.fromEntries(statusesOf(operation, security.length === 0).map(status => [status, reference('responses', API_ERROR_RESPONSES[status].name)])),
       },

@@ -6,9 +6,9 @@ import type { PromptSender } from '@solus/contracts/types'
 import type { HostRegistration } from '@solus/contracts/uplink'
 import type { FetchLike, TokenVerdict } from '../../admission/access-tokens'
 import {
-  addServiceRunEvent, addServiceRunTrace, deleteServiceRun, deleteServiceRunsBefore, listServiceRuns, listServiceRunsWithEvents, putServiceRun, putServiceSession,
-  deleteServiceRunEvents, listServiceRunEvents, readServiceRun, readServiceSession, setServiceRunState,
-  type ServiceRunRecord, type ServiceSessionRecord, type UnnumberedRunEvent,
+  addServiceRunTrace, deleteServiceRun, deleteServiceRunsBefore, listServiceRuns, listServiceRunsWithReports, putServiceRun, putServiceSession,
+  readServiceRun, readServiceSession, saveServiceRunReport, setServiceRunState,
+  type ServiceRunRecord, type ServiceSessionRecord,
 } from '../../data/service-runs/service-run-store'
 import { withTx } from '../../db'
 import { createLogger } from '../../logger'
@@ -19,7 +19,7 @@ import { actingPreferences } from '../person-settings'
 import { keyOf } from '../projects/project-checkouts'
 import { withActorScope, withHostScope } from '../seats/acting-identity'
 import type { SessionRuntime } from '../session-runtime'
-import { HostedRun, type HostedRunDeps } from './hosted-run'
+import { HostedRun, type EndState, type HostedRunDeps } from './hosted-run'
 import { attachedPrompt } from './run-attachments'
 import type { RunAdmission, RunSelection } from './run-admission'
 import { REPOSITORY_FAILED, RunFailure } from './run-failure'
@@ -68,7 +68,7 @@ export class ServiceRuns {
       report: (runId, body) => {
         const registration = this.deps.registration()
         if (!registration) return Promise.resolve({ kind: 'signed-out' })
-        return this.cloud(registration).reportRunEvents({ path: { hostId: registration.hostId, runId }, body })
+        return this.cloud(registration).reportRunState({ path: { hostId: registration.hostId, runId }, body })
       },
       onStop: (runId) => { this.open.get(runId)?.stop('cancelled') },
     })
@@ -130,16 +130,11 @@ export class ServiceRuns {
       this.recordEnd(runId, failedByRestart())
     }
     deleteServiceRunsBefore(Date.now() - KEEP_RUNS_MS)
-    for (const runId of listServiceRunsWithEvents()) void this.outbox.deliver(runId)
+    for (const runId of listServiceRunsWithReports()) void this.outbox.deliver(runId)
   }
 
-  private settleUnconfirmed({ runId, sessionId, nextSequence }: ServiceRunRecord): void {
-    if (listServiceRunEvents(runId, 1)[0]?.type !== 'run.failed') {
-      withTx(() => {
-        deleteServiceRunEvents(runId, nextSequence - 1)
-        addServiceRunEvent(runId, failedByRestart())
-      })
-    }
+  private settleUnconfirmed({ runId, sessionId }: ServiceRunRecord): void {
+    saveServiceRunReport(runId, failedByRestart())
     this.unconfirmed.add(runId)
     void this.outbox.deliver(runId).then((delivery) => {
       if (delivery === 'closed') return
@@ -206,7 +201,7 @@ export class ServiceRuns {
     return this.deps.runtime.isShuttingDown ? 0 : Math.max(0, RUNS_AT_ONCE - this.open.size)
   }
 
-  private async take({ runToken, nextSequence, input: inputText }: ClaimedRun, hostId: string): Promise<boolean> {
+  private async take({ runToken, input: inputText }: ClaimedRun, hostId: string): Promise<boolean> {
     const verdict = await this.deps.verify(runToken, hostId)
     if (!verdict.ok) {
       log.warn('service_run_token_refused', { reason: verdict.reason })
@@ -235,7 +230,7 @@ export class ServiceRuns {
       observe: (event) => run.observe(event),
       turnStarted: (traceId) => addServiceRunTrace(runId, traceId),
     })
-    void this.host(run, nextSequence, { env, mcpServers, geminiApiKey }).catch((error) => {
+    void this.host(run, { env, mcpServers, geminiApiKey }).catch((error) => {
       log.error('service_run_failed', { runId, sessionId: run.sessionId, error: error instanceof Error ? error.message : String(error) })
       run.end(run.failureOf(error instanceof Error ? error : new Error(String(error))))
     })
@@ -246,17 +241,17 @@ export class ServiceRuns {
     return {
       runtime: this.deps.runtime,
       exchanges: this.deps.exchanges,
-      report: (event) => {
-        addServiceRunEvent(runId, event)
+      report: (state) => {
+        saveServiceRunReport(runId, state)
         void this.outbox.deliver(runId)
       },
-      ended: (event) => {
+      ended: (state) => {
         const isAccepted = readServiceRun(runId)?.state === 'accepted'
         const wasFull = this.open.size >= RUNS_AT_ONCE
         this.open.delete(runId)
         this.deps.runtime.runFollowers.forget(runId)
-        log.info('service_run_ended', { runId, event: event.type, code: event.type === 'run.failed' ? event.error.code : null })
-        this.recordEnd(runId, event)
+        log.info('service_run_ended', { runId, status: state.status, code: state.status === 'failed' ? state.error.code : null })
+        this.recordEnd(runId, state)
         this.releaseResources(runId, sessionId)
         void this.outbox.deliver(runId).then((delivery) => { if (!isAccepted && delivery !== 'closed') deleteServiceRun(runId) })
         if (wasFull) this.claim()
@@ -270,20 +265,20 @@ export class ServiceRuns {
     queueMicrotask(() => { void runtime.stopServiceBackgroundTasks(sessionId) })
   }
 
-  private recordEnd(runId: string, event: UnnumberedRunEvent): void {
+  private recordEnd(runId: string, state: EndState): void {
     withTx(() => {
-      addServiceRunEvent(runId, event)
+      saveServiceRunReport(runId, state)
       setServiceRunState(runId, 'ended')
     })
   }
 
-  private async host(run: HostedRun, nextSequence: number, credentials: RunCredentials): Promise<void> {
+  private async host(run: HostedRun, credentials: RunCredentials): Promise<void> {
     const { runId, claim, claims, input } = run.request
     const admitted = await this.deps.admission.admit(claims, input, credentials).catch((error) => run.failureOf(error instanceof Error ? error : new Error(String(error))))
     if (this.deps.runtime.isShuttingDown) return
     withTx(() => {
-      putServiceRun({ runId, installationId: claims.installation_id, sessionId: run.sessionId, state: 'offered', claim, nextSequence, createdAt: Date.now(), traceIds: [] })
-      addServiceRunEvent(runId, { type: 'run.accepted', at: new Date().toISOString() })
+      putServiceRun({ runId, installationId: claims.installation_id, sessionId: run.sessionId, state: 'offered', claim, createdAt: Date.now(), traceIds: [] })
+      saveServiceRunReport(runId, { status: 'starting' })
     })
     const delivery = await this.outbox.deliver(runId)
     if (delivery === 'closed' || this.deps.runtime.isShuttingDown) return
@@ -393,8 +388,8 @@ export class ServiceRuns {
   }
 }
 
-function failedByRestart(): UnnumberedRunEvent {
-  return { type: 'run.failed', at: new Date().toISOString(), error: { code: 'host_restarted', detail: 'The host restarted while the run was open.' }, result: null }
+function failedByRestart(): EndState {
+  return { status: 'failed', error: { code: 'host_restarted', detail: 'The host restarted while the run was open.' }, result: null }
 }
 
 function senderOf({ request: { claims }, actor }: HostedRun): PromptSender {

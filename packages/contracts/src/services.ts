@@ -37,7 +37,7 @@ const serviceFields = {
   name: z.string().trim().min(1).max(SERVICE_NAME_MAX),
   description: z.string().trim().max(SERVICE_DESCRIPTION_MAX),
   homepageUrl: serviceAddressSchema.nullable(),
-  callbackUrl: serviceAddressSchema.nullable().meta({ description: 'Where Solus Cloud sends the changes of a run. A public HTTPS address, or null.' }),
+  callbackUrl: serviceAddressSchema.nullable().meta({ description: 'Where Solus Cloud sends the full state of a run (`RunCallback`) when its status changes. A public HTTPS address, or null.' }),
   redirectUris: z.array(serviceAddressSchema).max(SERVICE_REDIRECT_URIS_MAX).meta({ description: 'The addresses to which the consent page can return.' }),
 }
 

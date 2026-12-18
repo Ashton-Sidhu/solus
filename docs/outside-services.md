@@ -61,8 +61,7 @@ curl https://app.solus.sh/v1/runs \
 
 The answer is `202` with the [run](#the-run). It comes before the work. Then use one of these:
 
-- [a callback](#the-callback) tells your service that the run ended;
-- [the stream](#the-stream) gives each event at once;
+- [a callback](#the-callback) gives your service the full run each time its status changes;
 - `GET /v1/runs/{runId}` gives the run as it is now.
 
 ## Register the service
@@ -144,7 +143,6 @@ All paths start with `/v1`.
 | `getRun` | `GET /runs/{runId}` | `runs:read` | 200, the run |
 | `listRuns` | `GET /runs` | `runs:read` | 200, `{ items, nextCursor }`, newest first |
 | `cancelRun` | `POST /runs/{runId}/cancel` | `runs:write` | 202, the run |
-| `streamRunEvents` | `GET /runs/{runId}/events` | `runs:read` | 200 `text/event-stream`, or 204 |
 | `getRunTrace` | `GET /runs/{runId}/trace` | `runs:trace` | 200, the trace |
 
 `listRuns` takes `sessionId`, `externalId`, `status`, `limit`, and `cursor`. Only your service and the
@@ -299,7 +297,7 @@ Solus reserves provider credentials and variables that control the runtime, such
 
 Solus Cloud encrypts waiting input and clears it on acceptance or when the run ends.
 **Commands and agents can print these values.** Printed values can appear in transcripts,
-events, traces, logs and results. Solus does not scan output to hide them. Use short-lived
+traces, logs and results. Solus does not scan output to hide them. Use short-lived
 credentials with limited permissions. Keep credentials out of prompts and metadata.
 
 ### `output.schema`
@@ -311,7 +309,7 @@ A JSON Schema of an object. See [A structured result](#a-structured-result).
 | Field | Rule |
 | --- | --- |
 | `limits.maxDurationSeconds` | 60 to the maximum of the installation, which is the default. Time in `waiting_for_input` and `rate_limited` does not count. After this time the run fails with `time_limit`. |
-| `metadata` | At most 32 keys of 64 characters, with values of 512 characters. Solus gives it back with the run and with each event, and does not use it. |
+| `metadata` | At most 32 keys of 64 characters, with values of 512 characters. Solus gives it back with the run and in each callback, and does not use it. |
 
 ### What you can send for a session that exists
 
@@ -363,7 +361,7 @@ the sponsor can cancel a run. An admin revokes the installation to stop all its 
 fits `output.schema`, or null. `result.outputs` is a list of `{ kind, title, url }` with the kinds
 `pull_request`, `changed_files`, and `document`.
 
-Solus Cloud deletes a run, its events, and its key 30 days after the end.
+Solus Cloud deletes a run and its key 30 days after the end.
 
 ### Why a run failed
 
@@ -410,104 +408,35 @@ A refusal is `application/problem+json` with `code`, `detail`, `status`, and `re
 
 A record that your installation cannot see is 404, as a record that does not exist.
 
-## The events
+## The callback
 
-Each change of a run is an event. The stream and the callback have the same form:
+Solus Cloud sends a `POST` to the callback address of the service each time the status of a run
+changes. The body has the full [run](#the-run) after the change:
 
 ```json
 {
-  "runId": "run_…",
   "installationId": "ins_…",
-  "sequence": 14,
+  "sequence": 4,
   "at": "2026-12-11T09:12:04.120Z",
-  "session": { "id": "…", "externalId": "ticket-4182" },
-  "metadata": { "ticket": "4182" },
-  "type": "run.message",
-  "data": { "text": "The tax rate comes from the old table." }
+  "run": { "id": "run_…", "status": "completed", "result": { "text": "…" }, "…": "…" }
 }
 ```
 
-| `type` | `data` |
-| --- | --- |
-| `run.status` | The complete run as it was then. |
-| `run.message` | `{ text }`: one complete message of the agent, not each token. |
-| `run.tool` | `{ id, name, state }` with `started`, `finished`, or `failed`. No input and no output. |
-| `run.output` | `{ kind, title, url }`: one entry of `result.outputs`, when it is made. |
-
-- `sequence` starts at 1 and goes up. Use it for the order, not `at`. A number can be absent: the
-  run then has an event that Solus did not keep.
-- The last event is always `run.status` with an end status.
-- The messages and tools of a subagent are not events.
-- A run has at most 2,000 events and 2 MiB of events. After that, only the `run.status` with the end
-  status comes, always with its callback. A `run.status` that does not end the run is not kept after
-  the limit, so its callback (`waiting_for_input`) does not come either. Read the run when you must
-  know its status at that time.
-- More types can come. Ignore a type that you do not know.
-
-## The stream
-
-`GET /v1/runs/{runId}/events` gives server-sent events. It starts with the events that Solus Cloud
-has, then gives each new event, and closes after the last one.
-
-```text
-id: 14
-event: run.message
-data: {"runId":"run_…","sequence":14,"type":"run.message", …}
-```
-
-- `id` is the `sequence`. When the connection stops, connect again with the last one in
-  `Last-Event-ID`. You then get each event one time and in order. A stream can stop at any time, for
-  example when Solus Cloud gets a new release, so always write this loop.
-- 204 says that the run ended and that you have its last event. Do not connect again.
-- 400 says that `Last-Event-ID` is not the number of an event of this run.
-- A comment line comes each 25 seconds. When nothing comes for 60 seconds, connect again.
-- An installation can have 10 open streams. The eleventh answers 429 `run_limit_reached`.
-- A revoke closes the streams of the installation.
-
-```ts
-async function follow(runId: string, onEvent: (event: RunEvent) => void): Promise<void> {
-  let lastEventId: string | undefined
-  for (;;) {
-    const events = await cloud.streamRunEvents({ path: { runId }, lastEventId })
-    if (events.kind === 'ok') {
-      if (events.value === null) return
-      try {
-        for await (const { id, data } of events.value) {
-          onEvent(data)
-          lastEventId = id ?? lastEventId
-        }
-      } catch (error) {
-        console.warn('The stream stopped.', error)
-      }
-    } else if (events.kind === 'signed-out') {
-      throw new Error('The installation ended.')
-    } else if (events.kind === 'problem' && events.status !== 429 && events.status < 500) {
-      throw new Error(events.code)
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1_000))
-  }
-}
-```
-
-`cloud` is the generated SDK. It reads and checks each event, and gives `null` for 204.
-
-Use a stream for a person who looks at your page. Use the callback for all other work.
-
-## The callback
-
-Solus Cloud sends a `POST` to the callback address of the service when a run gets the status
-`waiting_for_input`, `completed`, `failed`, `cancelled`, or `expired`. The body is the event.
-`installationId` says which installation it is for.
+- `sequence` is the number of the change in its run. It starts at 1 and goes up. Use it for the
+  order, not `at`.
+- The last callback of a run has an end status: `completed`, `failed`, `cancelled`, or `expired`.
+- Solus Cloud keeps only the last state of a run. It does not send each message or tool of the
+  agent. `result` has the last reply and the outputs.
 
 - Answer with 2xx in 10 seconds. Do the work after the answer. Solus does not read your answer, and
   follows no redirect.
-- After each other answer, Solus sends the same event again: after 30 seconds, 2 minutes,
+- After each other answer, Solus sends the same callback again: after 30 seconds, 2 minutes,
   10 minutes, 30 minutes, 2 hours, 6 hours, and 12 hours. After the eighth attempt it stops. The run
   stays readable, so read `listRuns` after a long stop of your service.
-- The same event can come two times. `webhook-id` is the same for each attempt: ignore an id that
+- The same callback can come two times. `webhook-id` is the same for each attempt: ignore an id that
   you have.
 - Two callbacks can come in the wrong order. Use `sequence`.
-- When an event was not delivered, the Services page of the organization and the installation of the
+- When a callback was not delivered, the Services page of the organization and the installation of the
   sponsor show that your service does not take callbacks, until the next delivery.
 - After a revoke, the last callback has no `result`. After the deletion of the service, none comes.
 
@@ -622,14 +551,12 @@ name of the person.
 | Limit | Value |
 | --- | --- |
 | Starts | 60 each minute for each installation |
-| Reads, cancels, and new streams | 600 each minute for each installation |
+| Reads and cancels | 600 each minute for each installation |
 | Access tokens | 30 each minute for each service |
 | Open runs, runs each day, time of a run | In the installation. The start values are 3, 50, and 60 minutes. |
 | New machines | In the installation, 1 to 10. None when the sponsor did not permit them. |
 | Open runs of a service | 1,000 |
 | One request | 12 MiB |
 | Input that waits for hosts | 64 MiB for each installation |
-| Open streams | 10 for each installation |
-| Events of a run | 2,000, and 2 MiB. Status events count. After the limit, only the status at the end is kept, with its callback. |
 | `result.text`, `result.structured` | 64 KiB, 256 KiB |
 | A run after its end | 30 days |

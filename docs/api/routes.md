@@ -71,7 +71,7 @@ Contract: [cloud-openapi.json](cloud-openapi.json). Source: `packages/contracts/
 | Host control | DELETE | `/v1/hosts/{hostId}/delegations/{userId}` | `deleteHostDelegation` | Delete the delegation of a person |
 | Host control | GET | `/v1/hosts/{hostId}/run-signals` | `streamHostSignals` | Wait for runs |
 | Host control | POST | `/v1/hosts/{hostId}/runs/claim` | `claimRuns` | Take the runs that wait for the host |
-| Host control | POST | `/v1/hosts/{hostId}/runs/{runId}/events` | `reportRunEvents` | Report the acceptance, the progress, and the end of a run |
+| Host control | POST | `/v1/hosts/{hostId}/runs/{runId}/state` | `reportRunState` | Report the state of a run |
 | Hosts | GET | `/v1/host-directory` | `getHostDirectory` | Get the hosts and the organizations that the caller can reach |
 | Hosts | POST | `/v1/enrollment-tickets` | `createEnrollmentTicket` | Create a ticket that lets one host enroll |
 | Hosts | POST | `/v1/hosts/enroll` | `enrollHost` | Enroll a host with a ticket |
@@ -117,7 +117,6 @@ Contract: [cloud-openapi.json](cloud-openapi.json). Source: `packages/contracts/
 | Runs | GET | `/v1/runs` | `listRuns` | List the runs of an installation, newest first |
 | Runs | GET | `/v1/runs/{runId}` | `getRun` | Get a run |
 | Runs | POST | `/v1/runs/{runId}/cancel` | `cancelRun` | Stop a run |
-| Runs | GET | `/v1/runs/{runId}/events` | `streamRunEvents` | Follow a run |
 | Runs | GET | `/v1/runs/{runId}/trace` | `getRunTrace` | Get the trace of a run |
 | Services | GET | `/v1/organizations/{organizationId}/services` | `listServices` | List the services that an organization registered |
 | Services | POST | `/v1/organizations/{organizationId}/services` | `createService` | Register a service |

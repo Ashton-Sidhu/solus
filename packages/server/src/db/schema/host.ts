@@ -40,5 +40,4 @@ export const session_storage = host.sessionStorage.sqlite
 export const session_storage_turns = host.sessionStorageTurns.sqlite
 export const session_continuations = host.sessionContinuations.sqlite
 export const service_run = host.serviceRun.sqlite
-export const service_run_event = host.serviceRunEvent.sqlite
 export const service_session = host.serviceSession.sqlite

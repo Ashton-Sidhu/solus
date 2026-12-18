@@ -113,8 +113,8 @@ review.
 
 ### The binding
 
-The hand-written files are `api-client.ts` (the shared rules), `event-stream.ts` (the reader of an
-event stream), `throwing-client.ts` (the client of the Solus API), `result-client.ts` (the client of Solus Cloud), `solus-api.ts`,
+The hand-written files are `api-client.ts` (the shared rules), `event-stream.ts` (the reader of the
+host signal stream), `throwing-client.ts` (the client of the Solus API), `result-client.ts` (the client of Solus Cloud), `solus-api.ts`,
 and `cloud-api.ts`. They have no type assertion. They have these rules:
 
 - The caller supplies the transport. Over HTTP it is `httpClient`, which has the
@@ -151,14 +151,13 @@ highest permission mode, and the limits. This person is the sponsor: the service
 them, and only in what they chose.
 
 [Outside services](../outside-services.md) is the guide for the developer of a service: the
-sign-in, the request, the statuses, the events, the callback, environment variables, and the limits. This
+sign-in, the request, the statuses, the callback, environment variables, and the limits. This
 section has what a developer of Solus must know.
 
 | Operation | Use |
 | --- | --- |
 | `startRun` | Starts a session or continues one. The answer is 202 with the run, before the work. |
 | `getRun`, `listRuns`, `cancelRun` | A service with its token, or the sponsor and an admin with theirs. |
-| `streamRunEvents` | The events as `text/event-stream`. The stream reads the database when a run changes, and makes no query while it is idle. |
 | `getRunTrace` | The turns of a run from the organization Insights, for a service with `runs:trace`. |
 
 - The token of a service comes from `POST /api/auth/oauth2/token` with `client_credentials` and
@@ -166,18 +165,18 @@ section has what a developer of Solus must know.
   installation is live, if the sponsor is still a member, and if the service still exists. A revoke
   thus stops a token that is not expired. No host, no Solus API, and no operation that is only
   for a person accepts this token.
-- An operation with `eventData` in the registry answers an event stream. The generated SDK gives a
-  typed reader for it: `streamRunEvents({ path, lastEventId, signal })` gives the events, or `null`
-  for 204. Each event is decoded with the contract.
-- Solus Cloud sends a callback for `waiting_for_input` and for each end status, with a Standard
-  Webhooks signature. The callback has the same body as an event of the stream.
+- Solus Cloud keeps only the last full state of a run. There is no event log and no event stream.
+  Each change of status puts the full state (`RunCallback`) in `service_callback` in the same
+  transaction, and Solus Cloud sends it with a Standard Webhooks signature until the service
+  takes it.
 
 For a new session, give `hostId` or allow Solus Cloud to make a machine. Each continuation
 uses the original host. The caller can specify `agent.provider` and the model, effort and mode.
 The host resolves any omitted options and checks the agent credentials.
 
 A host asks Solus Cloud for its runs: it holds `streamHostSignals` open, takes the runs with
-`claimRuns`, and reports with `reportRunEvents`. Solus Cloud signs a token for each run. The
+`claimRuns`, and reports with `reportRunState`. The host keeps only its latest report for each
+run, with a version, and sends it until Solus Cloud takes it; Solus Cloud ignores an older version. Solus Cloud signs a token for each run. The
 host verifies it, checks the sponsor, the policy, and the sign-in of the agent, and starts no
 work before Solus Cloud confirms that the run is its run.
 
@@ -190,8 +189,8 @@ work before Solus Cloud confirms that the run is its run.
   of a service, with the same model and mode), or `reject`.
 - `agent.onInputRequest` says what happens when the agent asks: `wait` for the sponsor for at
   most 24 hours, `deny` and continue, or `fail`.
-- The host sends complete messages, the start and the end of each tool, and each output as events.
-  Tool events omit input and output. Agent messages can include printed environment values.
+- The host reports only the status, the question that it waits for, and the result. The result can
+  include printed environment values.
 - The host checks the object of `output.schema` before it reports `completed`. Solus Cloud refuses
   a schema with a reference to another document, with a recursion, or over the limits, and the host
   refuses one that does not compile.

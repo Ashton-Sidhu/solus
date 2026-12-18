@@ -389,13 +389,6 @@ export const cloudApiOperations = {
     access: { caller: 'serviceOrPerson', scope: 'runs:write' },
     response: runs.serviceRunSchema, status: 202,
   },
-  streamRunEvents: {
-    ...NO_INPUT, method: 'get', path: '/runs/:runId/events', tag: 'Runs', summary: 'Follow a run',
-    description: 'Server-sent events. The stream gives the events that Solus Cloud has, then each new event, and it closes after the event with an end status. `id` is the `sequence` of the event, `event` is its type, and `data` is the event. When the connection stops, send the request again with `Last-Event-ID`. A comment comes each 25 seconds. Solus keeps the events for 30 days after the end.',
-    access: { caller: 'service', scope: 'runs:read' },
-    responseType: 'text/event-stream', eventData: runs.runEventSchema, lastEventId: true, status: 200,
-    noContent: 'The run ended, and the caller has its last event. Do not connect again.',
-  },
   getRunTrace: {
     ...NO_INPUT, method: 'get', path: '/runs/:runId/trace', tag: 'Runs', summary: 'Get the trace of a run',
     description: 'Each turn of the run with its steps: the input of each tool, the times, the tokens, and the cost. The person must permit this in the installation, and the host must send its measurements to the organization. Else `turns` is empty and `complete` is false.',
@@ -412,10 +405,10 @@ export const cloudApiOperations = {
     description: 'A run that the host does not name in `known` comes again, with a new token, until the host reports its acceptance.', access: HOST_ITSELF,
     body: runs.claimRunsRequestSchema, maxBodyBytes: 4 * MAX_BODY_BYTES, response: runs.claimRunsResponseSchema, status: 200,
   },
-  reportRunEvents: {
-    ...NO_INPUT, method: 'post', path: '/hosts/:hostId/runs/:runId/events', tag: 'Host control', summary: 'Report the acceptance, the progress, and the end of a run',
-    description: 'You can send the same events again. Solus Cloud keeps each number one time.', access: HOST_ITSELF,
-    body: runs.reportRunEventsRequestSchema, maxBodyBytes: 8 * MAX_BODY_BYTES, response: runs.reportRunEventsResponseSchema, status: 200,
+  reportRunState: {
+    ...NO_INPUT, method: 'post', path: '/hosts/:hostId/runs/:runId/state', tag: 'Host control', summary: 'Report the state of a run',
+    description: 'The first report of a claim is `starting`: it accepts the run. Solus Cloud ignores another state before the acceptance. Each later report replaces the state. You can send the same report again.', access: HOST_ITSELF,
+    body: runs.reportRunStateRequestSchema, maxBodyBytes: 8 * MAX_BODY_BYTES, response: runs.reportRunStateResponseSchema, status: 200,
   },
 
   setAppAccess: {

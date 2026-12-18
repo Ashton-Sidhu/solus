@@ -1232,11 +1232,6 @@ export type ClaimedRun = {
    */
   runToken: string;
   /**
-   * @description The number of the first event that the host reports.
-   * @minimum 1
-   */
-  nextSequence: number;
-  /**
    * @description The input of the run as JSON text, with its attachments and environment. The token has the SHA-256 digest of this text.
    */
   input: string;
@@ -1517,7 +1512,7 @@ export type CreateService = {
   description: string;
   homepageUrl: string | null;
   /**
-   * @description Where Solus Cloud sends the changes of a run. A public HTTPS address, or null.
+   * @description Where Solus Cloud sends the full state of a run (`RunCallback`) when its status changes. A public HTTPS address, or null.
    */
   callbackUrl: string | null;
   /**
@@ -2885,7 +2880,7 @@ export type Service = {
   description: string;
   homepageUrl: string | null;
   /**
-   * @description Where Solus Cloud sends the changes of a run. A public HTTPS address, or null.
+   * @description Where Solus Cloud sends the full state of a run (`RunCallback`) when its status changes. A public HTTPS address, or null.
    */
   callbackUrl: string | null;
   /**
@@ -3002,175 +2997,66 @@ export type RunError = {
   detail: string;
 }
 
-export const runToolStateEnum = {
-  started: 'started',
-  finished: 'finished',
-  failed: 'failed',
-} as const;
-
-export type RunToolStateEnumKey = (typeof runToolStateEnum)[keyof typeof runToolStateEnum]
-
-export type RunTool = {
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  id: string;
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  name: string;
-  state: RunToolStateEnumKey;
-}
-
-export const reportedRunEventStatusEnum = {
+export const reportedRunStateStatusEnum = {
+  starting: 'starting',
   queued: 'queued',
   running: 'running',
   rate_limited: 'rate_limited',
 } as const;
 
-export type ReportedRunEventStatusEnumKey = (typeof reportedRunEventStatusEnum)[keyof typeof reportedRunEventStatusEnum]
+export type ReportedRunStateStatusEnumKey = (typeof reportedRunStateStatusEnum)[keyof typeof reportedRunStateStatusEnum]
 
-export type ReportedRunEvent = {
-  /**
-   * @minimum 1
-   */
-  sequence: number;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  at: string;
-  type: 'run.accepted';
+/**
+ * @description The state of the run on the host. `starting` accepts the run.
+ */
+export type ReportedRunState = {
+  status: ReportedRunStateStatusEnumKey;
 } | {
-  /**
-   * @minimum 1
-   */
-  sequence: number;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  at: string;
-  type: 'run.status';
-  status: ReportedRunEventStatusEnumKey;
-} | {
-  /**
-   * @minimum 1
-   */
-  sequence: number;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  at: string;
-  type: 'run.input_requested';
+  status: 'waiting_for_input';
   inputRequest: RunInputRequest;
 } | {
-  /**
-   * @minimum 1
-   */
-  sequence: number;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  at: string;
-  type: 'run.completed';
+  status: 'completed';
   result: RunResult;
 } | {
-  /**
-   * @minimum 1
-   */
-  sequence: number;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  at: string;
-  type: 'run.failed';
+  status: 'failed';
   error: RunError;
   result: RunResult | null;
 } | {
-  /**
-   * @minimum 1
-   */
-  sequence: number;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  at: string;
-  type: 'run.cancelled';
-} | {
-  /**
-   * @minimum 1
-   */
-  sequence: number;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  at: string;
-  type: 'run.message';
-  /**
-   * @maxLength 65536
-   */
-  text: string;
-} | {
-  /**
-   * @minimum 1
-   */
-  sequence: number;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  at: string;
-  type: 'run.tool';
-  tool: RunTool;
-} | {
-  /**
-   * @minimum 1
-   */
-  sequence: number;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  at: string;
-  type: 'run.output';
-  output: RunOutput;
+  status: 'cancelled';
 }
 
-export type ReportedRunEvents = {
-  /**
-   * @description The last event that Solus Cloud has. Send the events after it again.
-   * @minimum 0
-   */
-  acceptedThrough: number;
-  /**
-   * @description True when the host must stop the run, or must not start it.
-   */
-  stop: boolean;
-}
-
-export type ReportRunEvents = {
+export type ReportRunState = {
   /**
    * @description The claim number of the run token.
    * @minimum 1
    */
   claim: number;
   /**
-   * @description In the order of `sequence`, with no gap.
+   * @description Larger for each report of this claim. Solus Cloud ignores a report that is not newer than the last one it has.
+   * @minimum 1
    */
-  events: ReportedRunEvent[];
+  version: number;
+  /**
+   * @description
+   * Format: `date-time`
+   */
+  at: string;
+  /**
+   * @description The state of the run on the host. `starting` accepts the run.
+   */
+  state: ReportedRunState;
   /**
    * @description The trace of each turn of the run until now.
    * @default []
    */
   traceIds?: string[];
+}
+
+export type ReportRunStateAnswer = {
+  /**
+   * @description True when the host must stop the run, or must not start it.
+   */
+  stop: boolean;
 }
 
 export const runStatus = {
@@ -3362,29 +3248,15 @@ export type RunAttachment = {
 }
 
 /**
- * @description One complete message of the agent.
+ * @description The body of a callback: the full state of a run after a change of its status.
  */
-export type RunMessage = {
-  /**
-   * @maxLength 65536
-   */
-  text: string;
-}
-
-/**
- * @description A change of a run. A callback has the same form. More types can come: ignore a type that you do not know.
- */
-export type RunEvent = {
-  /**
-   * @pattern ^run_[0-9a-f]{32}$
-   */
-  runId: string;
+export type RunCallback = {
   /**
    * @pattern ^ins_[0-9a-f]{32}$
    */
   installationId: string;
   /**
-   * @description The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep.
+   * @description The number of this status change in its run. A later change has a larger number.
    * @minimum 1
    */
   sequence: number;
@@ -3393,126 +3265,7 @@ export type RunEvent = {
    * Format: `date-time`
    */
   at: string;
-  session: {
-    /**
-     * @minLength 1
-     */
-    id: string;
-    externalId: string | null;
-  };
-  /**
-   * @description The metadata of the run.
-   */
-  metadata: {
-    [key: string]: string;
-  };
-  type: 'run.status';
-  data: Run;
-} | {
-  /**
-   * @pattern ^run_[0-9a-f]{32}$
-   */
-  runId: string;
-  /**
-   * @pattern ^ins_[0-9a-f]{32}$
-   */
-  installationId: string;
-  /**
-   * @description The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep.
-   * @minimum 1
-   */
-  sequence: number;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  at: string;
-  session: {
-    /**
-     * @minLength 1
-     */
-    id: string;
-    externalId: string | null;
-  };
-  /**
-   * @description The metadata of the run.
-   */
-  metadata: {
-    [key: string]: string;
-  };
-  type: 'run.message';
-  /**
-   * @description One complete message of the agent.
-   */
-  data: RunMessage;
-} | {
-  /**
-   * @pattern ^run_[0-9a-f]{32}$
-   */
-  runId: string;
-  /**
-   * @pattern ^ins_[0-9a-f]{32}$
-   */
-  installationId: string;
-  /**
-   * @description The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep.
-   * @minimum 1
-   */
-  sequence: number;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  at: string;
-  session: {
-    /**
-     * @minLength 1
-     */
-    id: string;
-    externalId: string | null;
-  };
-  /**
-   * @description The metadata of the run.
-   */
-  metadata: {
-    [key: string]: string;
-  };
-  type: 'run.tool';
-  data: RunTool;
-} | {
-  /**
-   * @pattern ^run_[0-9a-f]{32}$
-   */
-  runId: string;
-  /**
-   * @pattern ^ins_[0-9a-f]{32}$
-   */
-  installationId: string;
-  /**
-   * @description The number of the event in its run. A number can be absent: the run then has an event that Solus did not keep.
-   * @minimum 1
-   */
-  sequence: number;
-  /**
-   * @description
-   * Format: `date-time`
-   */
-  at: string;
-  session: {
-    /**
-     * @minLength 1
-     */
-    id: string;
-    externalId: string | null;
-  };
-  /**
-   * @description The metadata of the run.
-   */
-  metadata: {
-    [key: string]: string;
-  };
-  type: 'run.output';
-  data: RunOutput;
+  run: Run;
 }
 
 export type RunPage = {
@@ -4047,7 +3800,7 @@ export type UpdateService = {
   description?: string;
   homepageUrl?: string | null;
   /**
-   * @description Where Solus Cloud sends the changes of a run. A public HTTPS address, or null.
+   * @description Where Solus Cloud sends the full state of a run (`RunCallback`) when its status changes. A public HTTPS address, or null.
    */
   callbackUrl?: string | null;
   /**
@@ -12449,120 +12202,6 @@ export type CancelRunResponses = {
  */
 export type CancelRunResponse = CancelRunStatus202
 
-export type StreamRunEventsPath = {
-  /**
-   * @pattern ^run_[0-9a-f]{32}$
-   */
-  runId: string;
-}
-
-export type StreamRunEventsHeaders = {
-  /**
-   * @description The `id` of the last event that the caller has. The stream starts after it. Without it, the stream starts at the first event.
-   * @pattern ^[1-9][0-9]{0,8}$
-   */
-  'Last-Event-ID'?: string;
-}
-
-/**
- * @description A change of a run. A callback has the same form. More types can come: ignore a type that you do not know.
- */
-export type StreamRunEventsStatus200 = RunEvent
-
-export type StreamRunEventsStatus204 = unknown
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamRunEventsStatus400 = Problem
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamRunEventsStatus401 = Problem
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamRunEventsStatus403 = Problem
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamRunEventsStatus404 = Problem
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamRunEventsStatus429 = Problem
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamRunEventsStatus500 = Problem
-
-/**
- * @description An error, as RFC 9457 problem details.
- */
-export type StreamRunEventsStatus503 = Problem
-
-export type StreamRunEventsStatus200Headers = {
-  /**
-   * @description The id of the request. Give it to support when you report a problem.
-   */
-  'X-Request-Id'?: string;
-}
-
-export type StreamRunEventsStatus204Headers = StreamRunEventsStatus200Headers
-
-export type StreamRunEventsStatus400Headers = StreamRunEventsStatus200Headers
-
-export type StreamRunEventsStatus401Headers = StreamRunEventsStatus200Headers
-
-export type StreamRunEventsStatus403Headers = StreamRunEventsStatus200Headers
-
-export type StreamRunEventsStatus404Headers = StreamRunEventsStatus200Headers
-
-export type StreamRunEventsStatus429Headers = {
-  /**
-   * @description The id of the request. Give it to support when you report a problem.
-   */
-  'X-Request-Id'?: string;
-  /**
-   * @description The number of seconds to wait before the next request.
-   * @minimum 1
-   */
-  'Retry-After'?: number;
-}
-
-export type StreamRunEventsStatus500Headers = StreamRunEventsStatus200Headers
-
-export type StreamRunEventsStatus503Headers = StreamRunEventsStatus429Headers
-
-export type StreamRunEventsOptions = {
-  body?: never;
-  path: StreamRunEventsPath;
-  query?: never;
-  headers?: StreamRunEventsHeaders;
-}
-
-export type StreamRunEventsResponses = {
-  '200': StreamRunEventsStatus200;
-  '204': StreamRunEventsStatus204;
-  '400': StreamRunEventsStatus400;
-  '401': StreamRunEventsStatus401;
-  '403': StreamRunEventsStatus403;
-  '404': StreamRunEventsStatus404;
-  '429': StreamRunEventsStatus429;
-  '500': StreamRunEventsStatus500;
-  '503': StreamRunEventsStatus503;
-}
-
-/**
- * @description Union of all possible responses
- */
-export type StreamRunEventsResponse = StreamRunEventsStatus200 | StreamRunEventsStatus204
-
 export type GetRunTracePath = {
   /**
    * @pattern ^run_[0-9a-f]{32}$
@@ -12870,7 +12509,7 @@ export type ClaimRunsResponses = {
  */
 export type ClaimRunsResponse = ClaimRunsStatus200
 
-export type ReportRunEventsPath = {
+export type ReportRunStatePath = {
   /**
    * @pattern ^[a-z0-9]{16,32}$
    */
@@ -12881,66 +12520,66 @@ export type ReportRunEventsPath = {
   runId: string;
 }
 
-export type ReportRunEventsStatus200 = ReportedRunEvents
+export type ReportRunStateStatus200 = ReportRunStateAnswer
 
 /**
  * @description An error, as RFC 9457 problem details.
  */
-export type ReportRunEventsStatus400 = Problem
+export type ReportRunStateStatus400 = Problem
 
 /**
  * @description An error, as RFC 9457 problem details.
  */
-export type ReportRunEventsStatus401 = Problem
+export type ReportRunStateStatus401 = Problem
 
 /**
  * @description An error, as RFC 9457 problem details.
  */
-export type ReportRunEventsStatus403 = Problem
+export type ReportRunStateStatus403 = Problem
 
 /**
  * @description An error, as RFC 9457 problem details.
  */
-export type ReportRunEventsStatus404 = Problem
+export type ReportRunStateStatus404 = Problem
 
 /**
  * @description An error, as RFC 9457 problem details.
  */
-export type ReportRunEventsStatus413 = Problem
+export type ReportRunStateStatus413 = Problem
 
 /**
  * @description An error, as RFC 9457 problem details.
  */
-export type ReportRunEventsStatus429 = Problem
+export type ReportRunStateStatus429 = Problem
 
 /**
  * @description An error, as RFC 9457 problem details.
  */
-export type ReportRunEventsStatus500 = Problem
+export type ReportRunStateStatus500 = Problem
 
 /**
  * @description An error, as RFC 9457 problem details.
  */
-export type ReportRunEventsStatus503 = Problem
+export type ReportRunStateStatus503 = Problem
 
-export type ReportRunEventsStatus200Headers = {
+export type ReportRunStateStatus200Headers = {
   /**
    * @description The id of the request. Give it to support when you report a problem.
    */
   'X-Request-Id'?: string;
 }
 
-export type ReportRunEventsStatus400Headers = ReportRunEventsStatus200Headers
+export type ReportRunStateStatus400Headers = ReportRunStateStatus200Headers
 
-export type ReportRunEventsStatus401Headers = ReportRunEventsStatus200Headers
+export type ReportRunStateStatus401Headers = ReportRunStateStatus200Headers
 
-export type ReportRunEventsStatus403Headers = ReportRunEventsStatus200Headers
+export type ReportRunStateStatus403Headers = ReportRunStateStatus200Headers
 
-export type ReportRunEventsStatus404Headers = ReportRunEventsStatus200Headers
+export type ReportRunStateStatus404Headers = ReportRunStateStatus200Headers
 
-export type ReportRunEventsStatus413Headers = ReportRunEventsStatus200Headers
+export type ReportRunStateStatus413Headers = ReportRunStateStatus200Headers
 
-export type ReportRunEventsStatus429Headers = {
+export type ReportRunStateStatus429Headers = {
   /**
    * @description The id of the request. Give it to support when you report a problem.
    */
@@ -12952,35 +12591,35 @@ export type ReportRunEventsStatus429Headers = {
   'Retry-After'?: number;
 }
 
-export type ReportRunEventsStatus500Headers = ReportRunEventsStatus200Headers
+export type ReportRunStateStatus500Headers = ReportRunStateStatus200Headers
 
-export type ReportRunEventsStatus503Headers = ReportRunEventsStatus429Headers
+export type ReportRunStateStatus503Headers = ReportRunStateStatus429Headers
 
-export type ReportRunEventsBody = ReportRunEvents
+export type ReportRunStateBody = ReportRunState
 
-export type ReportRunEventsOptions = {
-  body: ReportRunEventsBody;
-  path: ReportRunEventsPath;
+export type ReportRunStateOptions = {
+  body: ReportRunStateBody;
+  path: ReportRunStatePath;
   query?: never;
   headers?: never;
 }
 
-export type ReportRunEventsResponses = {
-  '200': ReportRunEventsStatus200;
-  '400': ReportRunEventsStatus400;
-  '401': ReportRunEventsStatus401;
-  '403': ReportRunEventsStatus403;
-  '404': ReportRunEventsStatus404;
-  '413': ReportRunEventsStatus413;
-  '429': ReportRunEventsStatus429;
-  '500': ReportRunEventsStatus500;
-  '503': ReportRunEventsStatus503;
+export type ReportRunStateResponses = {
+  '200': ReportRunStateStatus200;
+  '400': ReportRunStateStatus400;
+  '401': ReportRunStateStatus401;
+  '403': ReportRunStateStatus403;
+  '404': ReportRunStateStatus404;
+  '413': ReportRunStateStatus413;
+  '429': ReportRunStateStatus429;
+  '500': ReportRunStateStatus500;
+  '503': ReportRunStateStatus503;
 }
 
 /**
  * @description Union of all possible responses
  */
-export type ReportRunEventsResponse = ReportRunEventsStatus200
+export type ReportRunStateResponse = ReportRunStateStatus200
 
 export type SetAppAccessPath = {
   /**

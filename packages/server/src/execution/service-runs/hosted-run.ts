@@ -1,10 +1,9 @@
 import type { ExchangeRequest, ExchangeUpdate, SessionOutput } from '@solus/contracts/session-exchange'
 import { questionKey } from '@solus/contracts/question-answer'
-import { RUN_RESULT_TEXT_MAX, type RunInput, type RunInputRequest, type RunResult, type RunTokenClaims } from '@solus/contracts/service-runs'
+import { RUN_RESULT_TEXT_MAX, type ReportedRunState, type RunInput, type RunInputRequest, type RunOutput, type RunResult, type RunTokenClaims } from '@solus/contracts/service-runs'
 import { cutText } from '@solus/contracts/text-cut'
 import type { NormalizedEvent, QuestionRequest } from '@solus/contracts/types'
 import { HOST_ACTOR, type Actor } from '../../admission/actor'
-import type { UnnumberedRunEvent } from '../../data/service-runs/service-run-store'
 import { PolicyRefusedError } from '../../host/policy/host-policy-store'
 import { createLogger } from '../../logger'
 import { ANTIGRAVITY_OWN_SERVERS_MESSAGE } from '../agents/acp/antigravity'
@@ -17,7 +16,6 @@ import { SeatRequiredError } from '../seats/seat-manager'
 import type { SessionRuntime } from '../session-runtime'
 import { TurnRefusedError } from '../sessions/turn-refusal'
 import { AGENT_FAILED, REPOSITORY_FAILED, RunFailure } from './run-failure'
-import { RunProgress, runOutputsOf } from './run-progress'
 import { structuredOutput, type OutputFailureCode } from './structured-output'
 
 const log = createLogger('ServiceRuns', 'hosted-run.ts')
@@ -26,7 +24,12 @@ export const INPUT_WAIT_MS = 24 * 60 * 60_000
 export const SERVICE_ANSWER = 'The service gives no answers. Continue with your best choice.'
 const ERROR_DETAIL_MAX = 2_000
 const TITLE_MAX = 500
+const URL_MAX = 2_048
 const OUTPUTS_MAX = 200
+
+const MESSAGE_ENDS: ReadonlySet<NormalizedEvent['type']> = new Set([
+  'tool_call', 'permission_request', 'question_request', 'plan', 'context_compaction', 'user_message', 'task_complete',
+])
 
 export type HostedInput = Omit<RunInput, 'env' | 'mcpServers' | 'geminiApiKey'>
 
@@ -40,9 +43,11 @@ export interface RunRequest {
 export interface HostedRunDeps {
   runtime: SessionRuntime
   exchanges: () => SessionExchanges
-  report(event: UnnumberedRunEvent): void
-  ended(event: UnnumberedRunEvent): void
+  report(state: ReportedRunState): void
+  ended(state: EndState): void
 }
+
+export type EndState = Extract<ReportedRunState, { status: 'completed' | 'failed' | 'cancelled' }>
 
 interface StartedTurn {
   queueId?: string
@@ -50,8 +55,6 @@ interface StartedTurn {
 }
 
 type StopReason = RunFailure | 'cancelled'
-
-const now = (): string => new Date().toISOString()
 
 class RunningTime {
   private usedMs = 0
@@ -88,10 +91,11 @@ export class HostedRun {
   private isStopping = false
   private lastStatus: string | null = null
   private answerTimer: ReturnType<typeof setTimeout> | undefined
-  private readonly progress: RunProgress
+  private streamed = ''
+  private lastMessage = ''
+  private isOutputNotValid = false
 
   constructor(readonly request: RunRequest, private readonly deps: HostedRunDeps) {
-    this.progress = new RunProgress(request.runId, this.sessionId, deps.report)
     const { maxDurationSeconds } = request.input
     this.runningTime = new RunningTime(maxDurationSeconds * 1_000, () => {
       this.stop(new RunFailure('time_limit', `The run worked for ${maxDurationSeconds} seconds, which is its limit.`))
@@ -114,7 +118,17 @@ export class HostedRun {
   }
 
   observe(event: NormalizedEvent): void {
-    if (!this.isEnded) this.progress.observe(event)
+    if (this.isEnded || ('parentToolUseId' in event && event.parentToolUseId)) return
+    if (event.type === 'text_chunk') this.streamed += event.text
+    else if (event.type === 'assistant_message') this.keepMessage(event.text)
+    else if (MESSAGE_ENDS.has(event.type)) this.keepMessage(this.streamed)
+    else if (event.type === 'error' && event.kind === 'structured_output') this.isOutputNotValid = true
+  }
+
+  private keepMessage(text: string): void {
+    this.streamed = ''
+    const message = text.trim()
+    if (message) this.lastMessage = cutText(message, RUN_RESULT_TEXT_MAX)
   }
 
   noteStartFailure(failure: RunFailure): void {
@@ -150,8 +164,8 @@ export class HostedRun {
   end(failure: RunFailure | null): void {
     const reason = this.stopReason ?? failure ?? 'cancelled'
     this.finish(reason === 'cancelled'
-      ? { type: 'run.cancelled', at: now() }
-      : { type: 'run.failed', at: now(), error: { code: reason.code, detail: cutText(reason.message, ERROR_DETAIL_MAX) }, result: null })
+      ? { status: 'cancelled' }
+      : { status: 'failed', error: { code: reason.code, detail: cutText(reason.message, ERROR_DETAIL_MAX) }, result: null })
   }
 
   failureOf(error: Error): RunFailure {
@@ -175,12 +189,12 @@ export class HostedRun {
     if (status === 'running') this.runningTime.run()
     else this.runningTime.pause()
     if (request) this.askedFor(request)
-    else if (status === 'queued' || status === 'running' || status === 'rate_limited') this.deps.report({ type: 'run.status', at: now(), status })
+    else if (status === 'queued' || status === 'running' || status === 'rate_limited') this.deps.report({ status })
   }
 
   private askedFor(request: ExchangeRequest): void {
     const inputRequest = inputRequestOf(request)
-    this.deps.report({ type: 'run.input_requested', at: now(), inputRequest })
+    this.deps.report({ status: 'waiting_for_input', inputRequest })
     const { onInputRequest } = this.request.input.agent
     log.info('service_run_input_requested', { runId: this.request.runId, sessionId: this.sessionId, kind: request.kind, onInputRequest })
     const needsInput = new RunFailure('input_requested', `The agent asked for input: ${inputRequest.title}`)
@@ -242,20 +256,19 @@ export class HostedRun {
   private endWith(update: ExchangeUpdate): void {
     const result = resultOf(update)
     const outcome = update.report?.status ?? 'interrupted'
-    if (outcome === 'completed') this.progress.endMessage()
-    for (const output of outputsOf(update)) this.progress.sendOutput(output)
+    if (outcome === 'completed') this.keepMessage(this.streamed)
     if (this.stopReason instanceof RunFailure) return this.fail(this.stopReason, result)
     if (outcome === 'completed' || (outcome === 'interrupted' && this.isPlanRefused && !this.stopReason)) return this.complete(result, replyOf(update))
-    if (outcome === 'interrupted' || this.stopReason) return this.finish({ type: 'run.cancelled', at: now() })
-    if (this.progress.outputNotValid) return this.failOutput('The agent gave no object that fits `output.schema`.', result)
+    if (outcome === 'interrupted' || this.stopReason) return this.finish({ status: 'cancelled' })
+    if (this.isOutputNotValid) return this.failOutput('The agent gave no object that fits `output.schema`.', result)
     this.fail(this.startFailure ?? this.failureOf(new Error(result.text || 'The agent ended with an error.')), { ...result, text: '' })
   }
 
   private complete(result: RunResult, reply: string): void {
     const { outputSchema } = this.request.input
-    if (!outputSchema) return this.finish({ type: 'run.completed', at: now(), result })
+    if (!outputSchema) return this.finish({ status: 'completed', result })
     void structuredOutput(outputSchema, reply).then((structured) => {
-      if (structured.ok) this.finish({ type: 'run.completed', at: now(), result: { ...result, structured: structured.value } })
+      if (structured.ok) this.finish({ status: 'completed', result: { ...result, structured: structured.value } })
       else this.failOutput(structured.detail, result, structured.code)
     }).catch((error) => {
       log.warn('service_run_output_check_failed', { runId: this.request.runId, error: error instanceof Error ? error.message : String(error) })
@@ -264,23 +277,23 @@ export class HostedRun {
   }
 
   private failOutput(detail: string, result: RunResult, code: OutputFailureCode = 'output_not_valid'): void {
-    this.fail(new RunFailure(code, detail), { ...result, text: this.progress.lastMessage || result.text })
+    this.fail(new RunFailure(code, detail), { ...result, text: this.lastMessage || result.text })
   }
 
   private fail({ code, message }: RunFailure, result: RunResult): void {
     this.finish({
-      type: 'run.failed', at: now(),
+      status: 'failed',
       error: { code, detail: cutText(message, ERROR_DETAIL_MAX) },
       result: result.text || result.outputs.length > 0 ? result : null,
     })
   }
 
-  private finish(event: UnnumberedRunEvent): void {
+  private finish(state: EndState): void {
     if (this.isEnded) return
     this.isEnded = true
     this.runningTime.pause()
     clearTimeout(this.answerTimer)
-    this.deps.ended(event)
+    this.deps.ended(state)
   }
 }
 
@@ -304,4 +317,13 @@ const replyOf = ({ report }: ExchangeUpdate): string => report?.reply === NO_REP
 
 function resultOf(update: ExchangeUpdate): RunResult {
   return { text: cutText(replyOf(update), RUN_RESULT_TEXT_MAX), structured: null, outputs: outputsOf(update).flatMap(runOutputsOf).slice(0, OUTPUTS_MAX) }
+}
+
+function runOutputsOf(output: SessionOutput): RunOutput[] {
+  if (output.kind === 'pull_request') return [{ kind: 'pull_request', title: `Pull request #${output.number}`, url: output.url.length > URL_MAX ? null : output.url }]
+  if (output.kind === 'changed_files') {
+    const files = output.count === 1 ? '1 changed file' : `${output.count} changed files`
+    return [{ kind: 'changed_files', title: cutText(output.branch ? `${files} on ${output.branch}` : files, TITLE_MAX), url: null }]
+  }
+  return output.kind === 'work' ? [{ kind: 'document', title: cutText(output.title, TITLE_MAX), url: null }] : []
 }

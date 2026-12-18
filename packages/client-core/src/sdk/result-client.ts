@@ -2,7 +2,7 @@ import { callsOf, invalidResponse, type AnswerOf, type ApiCall, type ApiResult, 
 import type { ApiEvent, ApiEvents } from './event-stream'
 
 export type RequestResultWithHeaders<Responses, _Headers, _ThrowOnError extends boolean> = ApiResult<AnswerOf<Responses>>
-export type StreamResultWithHeaders<Responses, _Headers, _ThrowOnError extends boolean, _Event = never> = ApiResult<ApiEvents<EventDataOf<AnswerOf<Pick<Responses, keyof Responses & '200'>>>> | null>
+export type StreamResultWithHeaders<Responses, _Headers, _ThrowOnError extends boolean, _Event = never> = ApiResult<ApiEvents<EventDataOf<AnswerOf<Pick<Responses, keyof Responses & '200'>>>>>
 export type SuccessOf<Responses> = AnswerOf<Responses>
 export type ServerSentEvent<Data> = ApiEvent<EventDataOf<Data>>
 export type TypedEvent<Data> = ServerSentEvent<Data>

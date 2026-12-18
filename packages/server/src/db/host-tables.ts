@@ -449,16 +449,11 @@ export const serviceRun = defineTable('service_run', {
   session_id: text({ notNull: true }),
   state: text({ notNull: true }),
   claim: integer({ notNull: true }),
-  next_sequence: integer({ notNull: true }),
   created_at: bigint({ notNull: true }),
   trace_ids: json({ notNull: true, default: '[]' }),
+  report: json(),
+  report_version: integer({ notNull: true, default: 0 }),
 }, { indexes: [{ name: 'service_run_by_created_at', columns: ['created_at'] }] })
-
-export const serviceRunEvent = defineTable('service_run_event', {
-  run_id: text({ notNull: true }),
-  sequence: integer({ notNull: true }),
-  data: json({ notNull: true }),
-}, { primaryKey: ['run_id', 'sequence'] })
 
 export const serviceSession = defineTable('service_session', {
   session_id: text({ primaryKey: true }),
@@ -477,5 +472,5 @@ export const HOST_TABLES = [
   outboxOps, deliveryQueue, transcriptMirrorRows, activityMirrorRows,
   kv, projects, taskFolders, memberFolder, memberProjects, vaultItems, automations, automationRuns, browserProfiles,
   integration, integrationConnection, integrationServerFacts, mcpTask, integrationResourceWatch, pullRequestFacts, savedMetricsQueries, turnFlags,
-  sessionStorage, sessionStorageTurns, sessionContinuations, serviceRun, serviceRunEvent, serviceSession,
+  sessionStorage, sessionStorageTurns, sessionContinuations, serviceRun, serviceSession,
 ] as const
