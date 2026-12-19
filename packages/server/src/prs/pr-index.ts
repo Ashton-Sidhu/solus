@@ -2,6 +2,7 @@ import type { NumberedPrChecksSummary } from '@solus/contracts/checks-rpc-types'
 import type * as Contracts from '@solus/contracts/providers'
 import type { PrFilter, PrListPage, RepoRef } from '@solus/contracts/providers'
 import type { PrPageRequest, PriorityNumbers, Provider } from '../providers/types'
+import { GitHubRateLimitedError } from '../providers/github/rate-limit'
 import { CachedField } from './cached-field'
 import { PullRequest, type PullRequestRead } from './pull-request'
 
@@ -154,10 +155,13 @@ export class PrIndex {
     }
     if (initial) startBatch(Promise.resolve(pending.map((request) => initial[requests.indexOf(request)])))
     else startBatch(pending.length > 0
-      ? provider.review.listPullRequestPages(pending, filter, viewer).catch(() => pending.map(() => null))
+      ? provider.review.listPullRequestPages(pending, filter, viewer)
       : Promise.resolve([]))
 
-    const rows = await batch
+    const rows = await batch.catch((error) => {
+      for (const { read } of reads.values()) read.catch(() => {})
+      throw error
+    })
     const answered = new Map<string, Promise<PrListPage>>()
     for (const [key, entry] of reads) {
       const index = pending.indexOf(entry.request)
@@ -205,7 +209,10 @@ export class PrIndex {
       })
     }
     startBatch(pending.length > 0
-      ? provider.review.listPriorityNumbers(pending, state, viewer).catch(() => pending.map(() => null))
+      ? provider.review.listPriorityNumbers(pending, state, viewer).catch((error) => {
+          if (error instanceof GitHubRateLimitedError) throw error
+          return pending.map(() => null)
+        })
       : Promise.resolve([]))
     return reads
   }

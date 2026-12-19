@@ -1,8 +1,7 @@
-import type { PrFilter, PrListPage, ProviderViewer, PullRequest, RepoRef } from '@solus/contracts/providers'
+import type { PrFilter, PrListPage, PullRequest, RepoRef } from '@solus/contracts/providers'
 import { z } from 'zod'
 import type { PrPageRequest, PriorityNumbers } from '../types'
-import { githubFailureFacts, isGithubCredentialAccessFailure, type GitHubClient } from './octokit'
-import { githubRateLimitOf } from './rate-limit'
+import { githubFailureFacts, type GitHubClient } from './octokit'
 import { isBackgroundWork } from './request-budget'
 import { createLogger } from '../../logger'
 import { randomUUID } from 'node:crypto'
@@ -11,26 +10,18 @@ import {
   GITHUB_REPOSITORY_FACTS_FIELDS,
   rememberGithubRepositoryFacts,
   rememberViewer,
-  githubRepositorySettings,
+  viewerProfile,
   githubPullRequestAccessFor,
-  githubPullRequestAccess,
   type GithubRepositoryFacts,
   type PullRequestAccess,
 } from './pull-request-actions'
-import { NEEDS_REVIEW_FIELDS, PARALLEL_ROW_FIELDS, toNeedsReviewPullRequest, type GqlNeedsReviewPullRequest } from './pull-request-rows'
+import { LISTING_FIELDS, NEEDS_REVIEW_FIELDS, toNeedsReviewPullRequest, type GqlNeedsReviewPullRequest } from './pull-request-rows'
 
 const log = createLogger('main', 'github-pr-list')
 
-
-
-
-
-
-
-
-
-
 export const ROWS_PER_PAGE = 100
+// Each nested connection costs points against the requested page size, even on empty repos.
+const INBOX_ROWS_PER_REPO = 20
 const REPOSITORIES_PER_SEARCH = 100
 const ROW_CONNECTIONS_PER_DOCUMENT = 8
 const PARALLEL_REQUESTS = 4
@@ -64,9 +55,11 @@ interface GqlRowConnection {
 
 interface GqlRepository extends GithubRepositoryFacts {
   nameWithOwner: string
+  defaultBranchRef?: { name: string } | null
   pullRequests?: Partial<GqlRowConnection> & { totalCount?: number }
 }
 
+const viewerSchema = z.object({ login: z.string(), avatarUrl: z.string().optional() })
 const answerSchema = z.record(z.string(), z.custom<GqlRepository | GqlRowConnection | null>())
 
 const invalidSearchAnswerSchema = z.object({
@@ -152,7 +145,7 @@ function factsPart(repo: RepoRef, countStates: string | null): Part {
   }
 }
 
-function listingPart(repo: RepoRef, state: NonNullable<PrFilter['state']>, after: string | null, head: string | undefined, includeFacts = true): Part {
+function listingPart(repo: RepoRef, state: NonNullable<PrFilter['state']>, after: string | null, head: string | undefined): Part {
   const variables: Part['variables'] = [
     { name: 'o', type: 'String!', value: repo.owner },
     { name: 'n', type: 'String!', value: repo.repo },
@@ -163,7 +156,7 @@ function listingPart(repo: RepoRef, state: NonNullable<PrFilter['state']>, after
     kind: 'listing',
     repositories: [slugOf(repo)],
     field: (alias, rowsPerPage) => `${alias}: repository(owner: $${alias}o, name: $${alias}n) {
-      nameWithOwner ${includeFacts ? GITHUB_REPOSITORY_FACTS_FIELDS : ''}
+      nameWithOwner defaultBranchRef { name } ${GITHUB_REPOSITORY_FACTS_FIELDS}
       pullRequests(first: ${rowsPerPage}, states: ${statesLiteral(state)}${after ? `, after: $${alias}a` : ''}${head ? `, headRefName: $${alias}h` : ''}, orderBy: { field: UPDATED_AT, direction: DESC }) {
         ${ROW_CONNECTION}
       }
@@ -172,7 +165,9 @@ function listingPart(repo: RepoRef, state: NonNullable<PrFilter['state']>, after
   }
 }
 
-function documentOf(parts: Part[], rowsPerPage: number, parallelFragment?: string, includeViewer = false) {
+function documentOf(parts: Part[], rowsPerPage: number) {
+  const rows = parts.some((part) => part.kind === 'list-search') ? NEEDS_REVIEW_FIELDS : LISTING_FIELDS
+  const includeViewer = parts.some((part) => part.kind === 'listing' || part.kind === 'list-search')
   const declarations: string[] = []
   const variables: { [name: string]: string } = {}
   const fields = parts.map((part, index) => {
@@ -189,9 +184,10 @@ function documentOf(parts: Part[], rowsPerPage: number, parallelFragment?: strin
         ${includeViewer ? 'viewer { login avatarUrl }' : ''}
         ${fields.join('\n')}
       }
-      ${fields.some((field) => field.includes('...NeedsReviewFields')) ? parallelFragment ?? NEEDS_REVIEW_FIELDS : ''}
+      ${includeViewer ? rows : ''}
     `,
     variables,
+    includeViewer,
   }
 }
 
@@ -209,7 +205,7 @@ async function readAnswer(
   readId = randomUUID(),
   parentRequestId: string | null = null,
 ): Promise<Slot[]> {
-  const { query, variables } = documentOf(parts, rowsPerPage)
+  const { query, variables, includeViewer } = documentOf(parts, rowsPerPage)
   const requestId = randomUUID()
   const requestLog = log.child({
     readId, requestId, parentRequestId,
@@ -259,6 +255,7 @@ async function readAnswer(
     if (failed.has(undefined)) throw error
     answer = Object.fromEntries(Object.entries(partial.data.data).filter(([alias]) => !failed.has(alias)))
   }
+  if (includeViewer) rememberViewer(client, viewerSchema.parse(answer.viewer))
   return parts.map((_part, index) => {
     const value = answer[`p${index}`]
     return value ? { value } : {}
@@ -286,8 +283,11 @@ function pullRequestNodes(connection: GqlRowConnection): GqlNeedsReviewPullReque
 
 type AccessFor = (repo: RepoRef, author: string) => Promise<PullRequestAccess>
 
-async function rowsFor(nodes: GqlNeedsReviewPullRequest[], repo: RepoRef, accessFor: AccessFor): Promise<PullRequest[]> {
-  return Promise.all(nodes.map(async (node) => toNeedsReviewPullRequest(node, repo, await accessFor(repo, node.author?.login ?? ''))))
+async function rowsFor(nodes: GqlNeedsReviewPullRequest[], repo: RepoRef, accessFor: AccessFor, base?: GqlRepository): Promise<PullRequest[]> {
+  return Promise.all(nodes.map(async (node) => {
+    const access = await accessFor(repo, node.author?.login ?? '')
+    return toNeedsReviewPullRequest(node, repo, access, base)
+  }))
 }
 
 interface Block {
@@ -306,6 +306,7 @@ interface Request {
   filter: PrFilter | undefined
   state: NonNullable<PrFilter['state']>
   isRetry: boolean
+  rowsPerPage: number
 }
 
 function isUnsearched(filter: PrFilter | undefined): boolean {
@@ -403,7 +404,7 @@ function listingBlock(target: Target, request: Request, client: GitHubClient, ac
       if (!repository || !rows) return
       rememberGithubRepositoryFacts(client, target.repo, repository)
       const page: PrListPage = {
-        items: await rowsFor(pullRequestNodes(rows), target.repo, accessFor),
+        items: await rowsFor(pullRequestNodes(rows), target.repo, accessFor, repository),
         page: target.page,
         hasMore: rows.pageInfo.hasNextPage && !!rows.pageInfo.endCursor,
       }
@@ -461,7 +462,7 @@ async function readRound(targets: Target[], request: Request, client: GitHubClie
   const worker = async (): Promise<void> => {
     while (next < documents.length) {
       const blocks = documents[next++]
-      const answers = await readAnswer(client, blocks.flatMap((block) => block.parts))
+      const answers = await readAnswer(client, blocks.flatMap((block) => block.parts), request.rowsPerPage)
       let offset = 0
       for (const block of blocks) {
         await block.settle(answers.slice(offset, offset + block.parts.length), outcome)
@@ -474,75 +475,20 @@ async function readRound(targets: Target[], request: Request, client: GitHubClie
 }
 
 export function canReadOpenInbox(requests: PrPageRequest[], filter: PrFilter | undefined): boolean {
-  return !isBackgroundWork() && requests.length > 0 && requests.length <= 4 &&
+  return !isBackgroundWork() && requests.length > 0 && requests.length <= REPOSITORIES_PER_SEARCH &&
     (filter?.state ?? 'open') === 'open' && isUnsearched(filter) &&
     requests.every((request) => request.page === 1 && request.cursor === null)
 }
 
-type InboxAnswer = { viewer: ProviderViewer; [key: `p${number}`]: GqlRepository | null }
-
-function sameRevision(row: GqlNeedsReviewPullRequest, other: GqlNeedsReviewPullRequest): boolean {
-  return row.number === other.number && row.headRefOid === other.headRefOid &&
-    row.baseRefOid === other.baseRefOid && row.updatedAt === other.updatedAt
-}
-
-function inboxPage(documents: InboxAnswer[], repo: RepoRef, index: number): PrListPage | null {
-  const repositories = documents.map((document) => document[`p${index}`])
-  const first = repositories[0]
-  const page = first?.pullRequests?.pageInfo
-  if (!first || !page || repositories.some((source) => source?.nameWithOwner !== first.nameWithOwner)) return null
-  const rows = repositories.map((source) => source?.pullRequests?.nodes ?? [])
-  if (rows.some((group) => group.length !== rows[0].length)) return null
-  const settings = githubRepositorySettings(first)
-  const items: PullRequest[] = []
-  for (const [i, row] of rows[0].entries()) {
-    const review = rows[1][i]
-    const checks = rows[2][i]
-    if (!row || !review || !checks || !sameRevision(row, review) || !sameRevision(row, checks)) return null
-    const access = githubPullRequestAccess({
-      ...settings, viewer: documents[0].viewer.login, author: row.author?.login ?? '',
-    }, repo.host)
-    items.push(toNeedsReviewPullRequest({ ...row, ...review, ...checks }, repo, access))
-  }
-  const result: PrListPage = { items, page: 1, hasMore: !!(page.hasNextPage && page.endCursor) }
-  if (result.hasMore) result.cursor = `list:${page.endCursor}`
-  return result
-}
-
-// Keep one page's row budget across repositories. A push or reorder between
-// documents must fall back to a single read, never mix two revisions.
 async function fetchOpenInbox(client: GitHubClient, requests: PrPageRequest[]) {
-  const started = performance.now()
-  const documents = await Promise.all(PARALLEL_ROW_FIELDS.map((fragment, index) => {
-    const withAccess = index === 0
-    const parts = requests.map(({ repo }) => listingPart(repo, 'open', null, undefined, withAccess))
-    const { query, variables } = documentOf(parts, Math.floor(ROWS_PER_PAGE / parts.length), fragment, withAccess)
-    return client.graphql<InboxAnswer>(query, variables)
-  }))
-  const viewer = documents[0].viewer
-  const pages = requests.map(({ repo }, index) => {
-    const facts = documents[0][`p${index}`]
-    if (facts) rememberGithubRepositoryFacts(client, repo, facts)
-    return inboxPage(documents, repo, index)
-  })
-  rememberViewer(client, viewer)
-  log.info('github_pr_inbox_completed', {
-    durationMs: Math.round(performance.now() - started),
-    repositories: requests.length,
-    rows: pages.reduce((count, page) => count + (page?.items.length ?? 0), 0),
-    inconsistent: pages.filter((page) => !page).length,
-  })
-  if (pages.some((page) => !page)) {
-    const consistent = await readPullRequestPages(client, requests, { state: 'open' }, (repo, author) =>
-      githubPullRequestAccessFor(client, repo, viewer.login, author))
-    return { viewer: viewer.login, pages: consistent }
-  }
-  return { viewer: viewer.login, pages }
+  const pages = await readPullRequestPages(client, requests, { state: 'open' }, (repo, author) =>
+    githubPullRequestAccessFor(client, repo, undefined, author))
+  return { viewer: (await viewerProfile(client)).login, pages }
 }
 
 const inboxReads = new WeakMap<GitHubClient, Map<string, ReturnType<typeof fetchOpenInbox>>>()
 
-function sharedInboxRead(client: GitHubClient, requests: PrPageRequest[]) {
+export function readOpenInbox(client: GitHubClient, requests: PrPageRequest[]) {
   const reads = inboxReads.get(client) ?? new Map<string, ReturnType<typeof fetchOpenInbox>>()
   inboxReads.set(client, reads)
   const key = JSON.stringify(requests.map(({ repo }) => [repo.host, repo.owner, repo.repo]))
@@ -553,27 +499,21 @@ function sharedInboxRead(client: GitHubClient, requests: PrPageRequest[]) {
   return read
 }
 
-export async function readOpenInbox(client: GitHubClient, requests: PrPageRequest[]) {
-  try {
-    return await sharedInboxRead(client, requests)
-  } catch (error) {
-    if (githubRateLimitOf(error) || isGithubCredentialAccessFailure(error)) throw error
-    log.warn('github_pr_inbox_failed', githubFailureFacts(error))
-    return null
-  }
-}
-
 export async function readPullRequestPages(
   client: GitHubClient,
   requests: PrPageRequest[],
   filter: PrFilter | undefined,
   accessFor: AccessFor,
 ): Promise<Array<PrListPage | null>> {
-  const request: Request = { filter, state: filter?.state ?? 'open', isRetry: false }
+  const directInbox = requests.length <= 4 && canReadOpenInbox(requests, filter)
+  const request: Request = {
+    filter, state: filter?.state ?? 'open', isRetry: false,
+    rowsPerPage: directInbox ? INBOX_ROWS_PER_REPO : ROWS_PER_PAGE,
+  }
   const targets: Target[] = requests.map((entry, index) => {
     const cursor = decodeCursor(entry.cursor)
     const direct = requests.length === 1 && cursor.kind === 'first' && isUnsearched(filter)
-    const strategy: Strategy = direct || filter?.head || cursor.kind === 'list' ? 'listing' : 'search'
+    const strategy: Strategy = directInbox || direct || filter?.head || cursor.kind === 'list' ? 'listing' : 'search'
     return { index, repo: entry.repo, page: entry.page, cursor, strategy }
   })
   const first = await readRound(targets, request, client, accessFor)

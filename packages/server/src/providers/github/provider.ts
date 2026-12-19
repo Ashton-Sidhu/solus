@@ -561,10 +561,7 @@ export class GitHubProvider implements ReviewProvider {
     const { repo } = requests[0]
     if (!canReadOpenInbox(requests, filter)) return { viewer: await this.getViewer(repo) }
     return this.withClient('open_pull_request_list', repo, async (client) => {
-      if (!hasRepositoryViewer(client, repo)) {
-        const inbox = await readOpenInbox(client, requests)
-        if (inbox) return inbox
-      }
+      if (!hasRepositoryViewer(client, repo)) return readOpenInbox(client, requests)
       return { viewer: (await accessFor(client, repo, '')).viewer }
     })
   }
@@ -576,10 +573,6 @@ export class GitHubProvider implements ReviewProvider {
   ): Promise<Array<PrListPage | null>> {
     if (requests.length === 0) return []
     return this.withClient('list_pull_request_pages', requests[0].repo, async (client) => {
-      if (canReadOpenInbox(requests, filter)) {
-        const inbox = await readOpenInbox(client, requests)
-        if (inbox) return inbox.pages
-      }
       const login = viewer || await viewerLogin(client)
       return readPullRequestPages(client, requests, filter, (repo, author) =>
         githubPullRequestAccessFor(client, repo, login, author))

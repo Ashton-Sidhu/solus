@@ -4,49 +4,47 @@ import { githubAutoMergeMethod, type PullRequestAccess } from './pull-request-ac
 import { STACK_MEMBERSHIP_FIELDS, stackMembershipOf, type GqlStackMembership } from './stacks'
 import { MERGE_QUEUE_FIELDS, mergeQueueOf, type GithubQueueFields } from './merge-queue'
 
-const IDENTITY_FIELDS = 'number updatedAt headRefOid baseRefOid'
-const SUMMARY_FIELDS = `
+const ROW_FIELDS = `
+    number
     url
     title
+    headRefOid
     author { login avatarUrl }
     state
     createdAt
+    updatedAt
     isDraft
     labels(first: 100) { nodes { name color } }
+    additions
+    deletions
     reviewRequests(first: 100) {
       nodes { requestedReviewer { ... on User { login avatarUrl } } }
     }
     assignees(first: 100) { nodes { login } }
     body
     baseRefName
+    baseRefOid
     headRefName
-    baseRepository { nameWithOwner defaultBranchRef { name } }
-    headRepository { nameWithOwner name owner { login } }
-`
-const REVIEW_FIELDS = `
+    changedFiles
     mergeable
     mergeStateStatus
     reviewDecision
     latestReviews(first: 20) { totalCount nodes { isMinimized } }
-`
-const HEAD_FIELDS = `
-    additions
-    deletions
-    changedFiles
+    headRepository { nameWithOwner }
     ${MERGE_QUEUE_FIELDS}
     autoMergeRequest { mergeMethod }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     ${STACK_MEMBERSHIP_FIELDS}
 `
 
+export const LISTING_FIELDS = `fragment NeedsReviewFields on PullRequest { ${ROW_FIELDS} }`
+
 export const NEEDS_REVIEW_FIELDS = `
   fragment NeedsReviewFields on PullRequest {
-    ${IDENTITY_FIELDS} ${SUMMARY_FIELDS} ${REVIEW_FIELDS} ${HEAD_FIELDS}
+    ${ROW_FIELDS}
+    baseRepository { nameWithOwner defaultBranchRef { name } }
   }
 `
-
-export const PARALLEL_ROW_FIELDS = [SUMMARY_FIELDS, REVIEW_FIELDS, HEAD_FIELDS].map((fields) =>
-  `fragment NeedsReviewFields on PullRequest { ${IDENTITY_FIELDS} ${fields} }`)
 
 export interface GqlNeedsReviewPullRequest extends GqlStackMembership, GithubQueueFields {
   number: number
@@ -74,8 +72,8 @@ export interface GqlNeedsReviewPullRequest extends GqlStackMembership, GithubQue
   mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN'
   reviewDecision: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null
   latestReviews: GqlLatestReviews
-  baseRepository: { nameWithOwner: string; defaultBranchRef?: { name: string } | null } | null
-  headRepository: { nameWithOwner: string; name: string; owner: { login: string } } | null
+  baseRepository?: { nameWithOwner: string; defaultBranchRef?: { name: string } | null } | null
+  headRepository: { nameWithOwner: string } | null
   autoMergeRequest?: { mergeMethod: string | null } | null
   commits?: { nodes: Array<{ commit: { statusCheckRollup: { state: string } | null } } | null> }
 }
@@ -102,7 +100,10 @@ export function toNeedsReviewPullRequest(
   pr: GqlNeedsReviewPullRequest,
   repo: RepoRef,
   access: PullRequestAccess,
+  base = pr.baseRepository,
 ): PullRequest {
+  const fullName = pr.headRepository?.nameWithOwner
+  const [owner, name] = fullName?.split('/') ?? []
   return {
     number: pr.number,
     url: pr.url,
@@ -110,15 +111,7 @@ export function toNeedsReviewPullRequest(
     headSha: pr.headRefOid,
     baseSha: pr.baseRefOid,
     baseRepo: repo,
-    headRepo: headRepoOf(
-      repo,
-      {
-        owner: pr.headRepository?.owner.login,
-        repo: pr.headRepository?.name,
-        fullName: pr.headRepository?.nameWithOwner,
-      },
-      pr.baseRepository?.nameWithOwner,
-    ),
+    headRepo: headRepoOf(repo, { owner, repo: name, fullName }, base?.nameWithOwner),
     author: pr.author?.login ?? '',
     authorAvatarUrl: pr.author?.avatarUrl ?? '',
     state: pr.state === 'OPEN' ? 'open' : pr.state === 'MERGED' ? 'merged' : 'closed',
@@ -134,7 +127,7 @@ export function toNeedsReviewPullRequest(
     assignees: pr.assignees.nodes.map(({ login }) => login),
     body: pr.body,
     baseRef: pr.baseRefName,
-    defaultBranch: githubDefaultBranchOf(pr.baseRepository),
+    defaultBranch: githubDefaultBranchOf(base),
     headRef: pr.headRefName,
     changedFiles: pr.changedFiles,
     mergeable: pr.mergeable === 'UNKNOWN' ? null : pr.mergeable === 'MERGEABLE',

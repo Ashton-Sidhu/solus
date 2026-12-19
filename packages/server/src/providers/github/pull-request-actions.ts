@@ -92,7 +92,6 @@ export function rememberGithubRepositoryFacts(client: GitHubClient, repo: RepoRe
     repositorySettingsByClient.set(client, cache)
   }
   const key = `${repo.host}/${repo.owner}/${repo.repo}`
-  if (cache.has(key)) return
   cache.set(key, Promise.resolve(githubRepositorySettings(facts)))
 }
 

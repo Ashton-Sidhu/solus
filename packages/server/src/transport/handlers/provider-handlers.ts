@@ -5,6 +5,7 @@ import { createLogger } from '../../logger'
 import type { SessionRuntime } from '../../execution/session-runtime'
 import { getProvider, providerForRepo } from '../../providers/registry'
 import { ConnectCancelledError } from '../../providers/github/auth'
+import { GitHubRateLimitedError } from '../../providers/github/rate-limit'
 import { githubCredentials } from '../../providers/github/credentials'
 import { computeGitState, resolveRepoRoot } from '../../git/git-helpers'
 import { repoRootOrScope } from '../../git/ctx-paths'
@@ -178,10 +179,7 @@ async function priorityPullRequests(repo: RepoRef, reads: PriorityReads): Promis
   })
 }
 
-interface BatchedPage {
-  page: Promise<PrListPage>
-  viewer: string
-}
+type BatchedPage = { page: Promise<PrListPage>; viewer: string } | GitHubRateLimitedError
 
 async function batchedPages(
   targets: ReadonlyArray<CodeHost | undefined>,
@@ -200,11 +198,16 @@ async function batchedPages(
     groups.set(key, group)
   })
   await Promise.all([...groups.values()].map(async ({ provider, requests }) => {
-    const prepared = await provider.review.preparePullRequestList(requests, filter).catch(() => null)
-    if (!prepared) return
-    const { viewer, pages } = prepared
-    for (const [key, page] of await prIndex.listPages(provider, requests, viewer, filter, pages)) {
-      found.set(key, { page, viewer })
+    try {
+      const { viewer, pages } = await provider.review.preparePullRequestList(requests, filter)
+      for (const [key, page] of await prIndex.listPages(provider, requests, viewer, filter, pages)) {
+        found.set(key, { page, viewer })
+      }
+    } catch (error) {
+      // A missing batch normally falls back to individual reads. Never fan out after a rate limit.
+      if (error instanceof GitHubRateLimitedError) {
+        for (const { repo } of requests) found.set(repoKeyOf(repo), error)
+      }
     }
   }))
   return found
@@ -355,6 +358,7 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     } = {},
   ): Promise<PrListPage> {
     const { repo, provider } = options.target ?? await reviewTargetFor(ctx)
+    if (options.batched instanceof GitHubRateLimitedError) throw options.batched
     const viewer = options.batched?.viewer ?? await provider.review.getViewer(repo)
     const page1 = await (options.batched?.page ?? prIndex.list(repo, provider, viewer, filter, page, cursor))
     const result: PrListPage = { ...page1, items: attachReviewAttention(page1.items, viewer) }
@@ -400,7 +404,13 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
 
   server.register('prList', async (args, handlerCtx) => {
     const [ctx, filter, page = 1, cursor] = args
-    return listPullRequests(ctx, filter, page, cursor ?? null, handlerCtx)
+    if (page !== 1 || cursor) return listPullRequests(ctx, filter, page, cursor ?? null, handlerCtx)
+    const target = await reviewTargetFor(ctx)
+    const pages = await batchedPages([target], filter, () => undefined)
+    return listPullRequests(ctx, filter, page, null, handlerCtx, {
+      target,
+      batched: pages.get(repoKeyOf(target.repo)),
+    })
   })
 
   async function publishPriorityRows(
@@ -413,8 +423,9 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     for (const target of targets) {
       if (!target) continue
       const repoKey = repoKeyOf(target.repo)
-      const viewer = batched.get(repoKey)?.viewer
-      if (!viewer) continue
+      const listing = batched.get(repoKey)
+      if (!listing || listing instanceof GitHubRateLimitedError) continue
+      const { viewer } = listing
       const key = `${target.provider.id}:${target.repo.host}:${viewer}`
       const group = groups.get(key) ?? { provider: target.provider, viewer, repos: new Map<string, RepoRef>() }
       group.repos.set(repoKey, target.repo)
@@ -424,7 +435,9 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
       const reads = prIndex.listPriority(provider, [...repos.values()], viewer, state)
       await Promise.all([...repos].map(async ([repoKey, repo]) => {
         const rows = await priorityPullRequests(repo, reads.get(repoKey)!)
-        const page = await batched.get(repoKey)?.page.catch(() => null)
+        const listing = batched.get(repoKey)
+        if (!listing || listing instanceof GitHubRateLimitedError) return
+        const page = await listing.page.catch(() => null)
         const pullRequests = attachReviewAttention(rowsBeyondPage(page?.items ?? [], rows), viewer)
         if (pullRequests.length === 0) return
         await deps.events.broadcast('pr.changed', { repo: repoKey.toLowerCase(), pullRequests, missing: [], checks: [] })
@@ -470,8 +483,13 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
       }
     })
     if (after.length === 0 && !filter?.query?.trim() && !filter?.author && !filter?.head) {
+      const incomplete = targets.filter((_, index) => {
+        const listing = listings[index]
+        return listing && 'page' in listing && listing.page.hasMore
+      })
+      if (incomplete.length === 0) return listings
       setTimeout(() => {
-        publishPriorityRows(targets, batched, filter).catch((error) => {
+        publishPriorityRows(incomplete, batched, filter).catch((error) => {
           log.warn('pr_priority_publish_failed', { error: error instanceof Error ? error.message : String(error) })
         })
       }, 0)
