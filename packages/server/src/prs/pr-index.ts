@@ -131,6 +131,7 @@ export class PrIndex {
     requests: PrPageRequest[],
     viewer: string,
     filter: PrFilter | undefined,
+    initial?: Array<PrListPage | null>,
   ): Promise<Map<string, Promise<PrListPage>>> {
     const pending: PrPageRequest[] = []
     let startBatch: (rows: Promise<Array<PrListPage | null>>) => void = () => {}
@@ -151,7 +152,8 @@ export class PrIndex {
             }),
       })
     }
-    startBatch(pending.length > 0
+    if (initial) startBatch(Promise.resolve(pending.map((request) => initial[requests.indexOf(request)])))
+    else startBatch(pending.length > 0
       ? provider.review.listPullRequestPages(pending, filter, viewer).catch(() => pending.map(() => null))
       : Promise.resolve([]))
 

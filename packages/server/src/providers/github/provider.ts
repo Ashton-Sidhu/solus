@@ -66,7 +66,7 @@ import { canonicalRepoRef } from './canonical-repo'
 import { readGithubPullRequestCommits, readGithubPullRequestDetail } from './pull-request-detail'
 import { GITHUB_REACTION_FIELDS, toPrReactions, type GqlReactionFields } from './pr-social'
 import { readGithubPullRequestDiff, withheldGithubDiffPatch } from './pull-request-diff'
-import { readPriorityNumbers, readPullRequestPages } from './pull-request-search'
+import { canReadOpenInbox, readOpenInbox, readPriorityNumbers, readPullRequestPages } from './pull-request-search'
 import { checkRows, normalizeChecksResponse, uniquePrNumbers } from './checks'
 import type { NumberedPrChecksSummary } from '@solus/contracts/checks-rpc-types'
 import {
@@ -77,6 +77,7 @@ import {
   githubAutoMergeMethod,
   githubPullRequestAccessFor,
   viewerProfile,
+  hasRepositoryViewer,
   githubWriteRefusal,
   listGithubReviewerCandidates,
   mergeAgentPullRequest,
@@ -556,6 +557,18 @@ export class GitHubProvider implements ReviewProvider {
     })
   }
 
+  async preparePullRequestList(requests: PrPageRequest[], filter: PrFilter | undefined) {
+    const { repo } = requests[0]
+    if (!canReadOpenInbox(requests, filter)) return { viewer: await this.getViewer(repo) }
+    return this.withClient('open_pull_request_list', repo, async (client) => {
+      if (!hasRepositoryViewer(client, repo)) {
+        const inbox = await readOpenInbox(client, requests)
+        if (inbox) return inbox
+      }
+      return { viewer: (await accessFor(client, repo, '')).viewer }
+    })
+  }
+
   async listPullRequestPages(
     requests: PrPageRequest[],
     filter: PrFilter | undefined,
@@ -563,6 +576,10 @@ export class GitHubProvider implements ReviewProvider {
   ): Promise<Array<PrListPage | null>> {
     if (requests.length === 0) return []
     return this.withClient('list_pull_request_pages', requests[0].repo, async (client) => {
+      if (canReadOpenInbox(requests, filter)) {
+        const inbox = await readOpenInbox(client, requests)
+        if (inbox) return inbox.pages
+      }
       const login = viewer || await viewerLogin(client)
       return readPullRequestPages(client, requests, filter, (repo, author) =>
         githubPullRequestAccessFor(client, repo, login, author))

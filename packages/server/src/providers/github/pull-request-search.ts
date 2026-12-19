@@ -1,17 +1,23 @@
-import type { PrFilter, PrListPage, PullRequest, RepoRef } from '@solus/contracts/providers'
+import type { PrFilter, PrListPage, ProviderViewer, PullRequest, RepoRef } from '@solus/contracts/providers'
 import { z } from 'zod'
 import type { PrPageRequest, PriorityNumbers } from '../types'
-import { githubFailureFacts, type GitHubClient } from './octokit'
+import { githubFailureFacts, isGithubCredentialAccessFailure, type GitHubClient } from './octokit'
+import { githubRateLimitOf } from './rate-limit'
+import { isBackgroundWork } from './request-budget'
 import { createLogger } from '../../logger'
 import { randomUUID } from 'node:crypto'
 
 import {
   GITHUB_REPOSITORY_FACTS_FIELDS,
   rememberGithubRepositoryFacts,
+  rememberViewer,
+  githubRepositorySettings,
+  githubPullRequestAccessFor,
+  githubPullRequestAccess,
   type GithubRepositoryFacts,
   type PullRequestAccess,
 } from './pull-request-actions'
-import { NEEDS_REVIEW_FIELDS, toNeedsReviewPullRequest, type GqlNeedsReviewPullRequest } from './pull-request-rows'
+import { NEEDS_REVIEW_FIELDS, PARALLEL_ROW_FIELDS, toNeedsReviewPullRequest, type GqlNeedsReviewPullRequest } from './pull-request-rows'
 
 const log = createLogger('main', 'github-pr-list')
 
@@ -146,7 +152,7 @@ function factsPart(repo: RepoRef, countStates: string | null): Part {
   }
 }
 
-function listingPart(repo: RepoRef, state: NonNullable<PrFilter['state']>, after: string | null, head: string | undefined): Part {
+function listingPart(repo: RepoRef, state: NonNullable<PrFilter['state']>, after: string | null, head: string | undefined, includeFacts = true): Part {
   const variables: Part['variables'] = [
     { name: 'o', type: 'String!', value: repo.owner },
     { name: 'n', type: 'String!', value: repo.repo },
@@ -157,7 +163,7 @@ function listingPart(repo: RepoRef, state: NonNullable<PrFilter['state']>, after
     kind: 'listing',
     repositories: [slugOf(repo)],
     field: (alias, rowsPerPage) => `${alias}: repository(owner: $${alias}o, name: $${alias}n) {
-      nameWithOwner ${GITHUB_REPOSITORY_FACTS_FIELDS}
+      nameWithOwner ${includeFacts ? GITHUB_REPOSITORY_FACTS_FIELDS : ''}
       pullRequests(first: ${rowsPerPage}, states: ${statesLiteral(state)}${after ? `, after: $${alias}a` : ''}${head ? `, headRefName: $${alias}h` : ''}, orderBy: { field: UPDATED_AT, direction: DESC }) {
         ${ROW_CONNECTION}
       }
@@ -166,7 +172,7 @@ function listingPart(repo: RepoRef, state: NonNullable<PrFilter['state']>, after
   }
 }
 
-function documentOf(parts: Part[], rowsPerPage: number) {
+function documentOf(parts: Part[], rowsPerPage: number, parallelFragment?: string, includeViewer = false) {
   const declarations: string[] = []
   const variables: { [name: string]: string } = {}
   const fields = parts.map((part, index) => {
@@ -180,9 +186,10 @@ function documentOf(parts: Part[], rowsPerPage: number) {
   return {
     query: `
       query PrListPages(${declarations.join(', ')}) {
+        ${includeViewer ? 'viewer { login avatarUrl }' : ''}
         ${fields.join('\n')}
       }
-      ${fields.some((field) => field.includes('...NeedsReviewFields')) ? NEEDS_REVIEW_FIELDS : ''}
+      ${fields.some((field) => field.includes('...NeedsReviewFields')) ? parallelFragment ?? NEEDS_REVIEW_FIELDS : ''}
     `,
     variables,
   }
@@ -464,6 +471,96 @@ async function readRound(targets: Target[], request: Request, client: GitHubClie
   }
   await Promise.all(Array.from({ length: Math.min(PARALLEL_REQUESTS, documents.length) }, worker))
   return outcome
+}
+
+export function canReadOpenInbox(requests: PrPageRequest[], filter: PrFilter | undefined): boolean {
+  return !isBackgroundWork() && requests.length > 0 && requests.length <= 4 &&
+    (filter?.state ?? 'open') === 'open' && isUnsearched(filter) &&
+    requests.every((request) => request.page === 1 && request.cursor === null)
+}
+
+type InboxAnswer = { viewer: ProviderViewer; [key: `p${number}`]: GqlRepository | null }
+
+function sameRevision(row: GqlNeedsReviewPullRequest, other: GqlNeedsReviewPullRequest): boolean {
+  return row.number === other.number && row.headRefOid === other.headRefOid &&
+    row.baseRefOid === other.baseRefOid && row.updatedAt === other.updatedAt
+}
+
+function inboxPage(documents: InboxAnswer[], repo: RepoRef, index: number): PrListPage | null {
+  const repositories = documents.map((document) => document[`p${index}`])
+  const first = repositories[0]
+  const page = first?.pullRequests?.pageInfo
+  if (!first || !page || repositories.some((source) => source?.nameWithOwner !== first.nameWithOwner)) return null
+  const rows = repositories.map((source) => source?.pullRequests?.nodes ?? [])
+  if (rows.some((group) => group.length !== rows[0].length)) return null
+  const settings = githubRepositorySettings(first)
+  const items: PullRequest[] = []
+  for (const [i, row] of rows[0].entries()) {
+    const review = rows[1][i]
+    const checks = rows[2][i]
+    if (!row || !review || !checks || !sameRevision(row, review) || !sameRevision(row, checks)) return null
+    const access = githubPullRequestAccess({
+      ...settings, viewer: documents[0].viewer.login, author: row.author?.login ?? '',
+    }, repo.host)
+    items.push(toNeedsReviewPullRequest({ ...row, ...review, ...checks }, repo, access))
+  }
+  const result: PrListPage = { items, page: 1, hasMore: !!(page.hasNextPage && page.endCursor) }
+  if (result.hasMore) result.cursor = `list:${page.endCursor}`
+  return result
+}
+
+// Keep one page's row budget across repositories. A push or reorder between
+// documents must fall back to a single read, never mix two revisions.
+async function fetchOpenInbox(client: GitHubClient, requests: PrPageRequest[]) {
+  const started = performance.now()
+  const documents = await Promise.all(PARALLEL_ROW_FIELDS.map((fragment, index) => {
+    const withAccess = index === 0
+    const parts = requests.map(({ repo }) => listingPart(repo, 'open', null, undefined, withAccess))
+    const { query, variables } = documentOf(parts, Math.floor(ROWS_PER_PAGE / parts.length), fragment, withAccess)
+    return client.graphql<InboxAnswer>(query, variables)
+  }))
+  const viewer = documents[0].viewer
+  const pages = requests.map(({ repo }, index) => {
+    const facts = documents[0][`p${index}`]
+    if (facts) rememberGithubRepositoryFacts(client, repo, facts)
+    return inboxPage(documents, repo, index)
+  })
+  rememberViewer(client, viewer)
+  log.info('github_pr_inbox_completed', {
+    durationMs: Math.round(performance.now() - started),
+    repositories: requests.length,
+    rows: pages.reduce((count, page) => count + (page?.items.length ?? 0), 0),
+    inconsistent: pages.filter((page) => !page).length,
+  })
+  if (pages.some((page) => !page)) {
+    const consistent = await readPullRequestPages(client, requests, { state: 'open' }, (repo, author) =>
+      githubPullRequestAccessFor(client, repo, viewer.login, author))
+    return { viewer: viewer.login, pages: consistent }
+  }
+  return { viewer: viewer.login, pages }
+}
+
+const inboxReads = new WeakMap<GitHubClient, Map<string, ReturnType<typeof fetchOpenInbox>>>()
+
+function sharedInboxRead(client: GitHubClient, requests: PrPageRequest[]) {
+  const reads = inboxReads.get(client) ?? new Map<string, ReturnType<typeof fetchOpenInbox>>()
+  inboxReads.set(client, reads)
+  const key = JSON.stringify(requests.map(({ repo }) => [repo.host, repo.owner, repo.repo]))
+  const pending = reads.get(key)
+  if (pending) return pending
+  const read = fetchOpenInbox(client, requests).finally(() => reads.delete(key))
+  reads.set(key, read)
+  return read
+}
+
+export async function readOpenInbox(client: GitHubClient, requests: PrPageRequest[]) {
+  try {
+    return await sharedInboxRead(client, requests)
+  } catch (error) {
+    if (githubRateLimitOf(error) || isGithubCredentialAccessFailure(error)) throw error
+    log.warn('github_pr_inbox_failed', githubFailureFacts(error))
+    return null
+  }
 }
 
 export async function readPullRequestPages(

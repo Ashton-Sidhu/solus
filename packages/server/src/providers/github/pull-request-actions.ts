@@ -47,6 +47,14 @@ const repositorySettingsByClient = new WeakMap<GitHubClient, Map<string, Promise
 
 const viewerByClient = new WeakMap<GitHubClient, Promise<ProviderViewer>>()
 
+export function hasRepositoryViewer(client: GitHubClient, repo: RepoRef): boolean {
+  return viewerByClient.has(client) && repositorySettingsByClient.get(client)?.has(`${repo.host}/${repo.owner}/${repo.repo}`) === true
+}
+
+export function rememberViewer(client: GitHubClient, viewer: ProviderViewer): void {
+  viewerByClient.set(client, Promise.resolve(viewer))
+}
+
 export function viewerProfile(client: GitHubClient): Promise<ProviderViewer> {
   let viewer = viewerByClient.get(client)
   if (!viewer) {
@@ -57,7 +65,7 @@ export function viewerProfile(client: GitHubClient): Promise<ProviderViewer> {
         return profile
       })
       .catch((error) => {
-        viewerByClient.delete(client)
+        if (viewerByClient.get(client) === viewer) viewerByClient.delete(client)
         throw error
       })
     viewerByClient.set(client, viewer)
@@ -110,7 +118,7 @@ async function readRepositorySettings(client: GitHubClient, repo: RepoRef): Prom
     { owner: repo.owner, repo: repo.repo },
   )
   if (!result.repository) throw Object.assign(new Error('GitHub repository not found.'), { status: 404 })
-  viewerByClient.set(client, Promise.resolve(result.viewer))
+  rememberViewer(client, result.viewer)
   return githubRepositorySettings(result.repository)
 }
 

@@ -4,45 +4,49 @@ import { githubAutoMergeMethod, type PullRequestAccess } from './pull-request-ac
 import { STACK_MEMBERSHIP_FIELDS, stackMembershipOf, type GqlStackMembership } from './stacks'
 import { MERGE_QUEUE_FIELDS, mergeQueueOf, type GithubQueueFields } from './merge-queue'
 
-export const NEEDS_REVIEW_FIELDS = `
-  fragment NeedsReviewFields on PullRequest {
-    number
+const IDENTITY_FIELDS = 'number updatedAt headRefOid baseRefOid'
+const SUMMARY_FIELDS = `
     url
     title
-    headRefOid
     author { login avatarUrl }
     state
     createdAt
-    updatedAt
     isDraft
     labels(first: 100) { nodes { name color } }
-    additions
-    deletions
     reviewRequests(first: 100) {
-      nodes {
-        requestedReviewer {
-          ... on User { login avatarUrl }
-        }
-      }
+      nodes { requestedReviewer { ... on User { login avatarUrl } } }
     }
     assignees(first: 100) { nodes { login } }
     body
     baseRefName
-    baseRefOid
     headRefName
-    changedFiles
+    baseRepository { nameWithOwner defaultBranchRef { name } }
+    headRepository { nameWithOwner name owner { login } }
+`
+const REVIEW_FIELDS = `
     mergeable
     mergeStateStatus
     reviewDecision
     latestReviews(first: 20) { totalCount nodes { isMinimized } }
-    baseRepository { nameWithOwner defaultBranchRef { name } }
-    headRepository { nameWithOwner name owner { login } }
+`
+const HEAD_FIELDS = `
+    additions
+    deletions
+    changedFiles
     ${MERGE_QUEUE_FIELDS}
     autoMergeRequest { mergeMethod }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     ${STACK_MEMBERSHIP_FIELDS}
+`
+
+export const NEEDS_REVIEW_FIELDS = `
+  fragment NeedsReviewFields on PullRequest {
+    ${IDENTITY_FIELDS} ${SUMMARY_FIELDS} ${REVIEW_FIELDS} ${HEAD_FIELDS}
   }
 `
+
+export const PARALLEL_ROW_FIELDS = [SUMMARY_FIELDS, REVIEW_FIELDS, HEAD_FIELDS].map((fields) =>
+  `fragment NeedsReviewFields on PullRequest { ${IDENTITY_FIELDS} ${fields} }`)
 
 export interface GqlNeedsReviewPullRequest extends GqlStackMembership, GithubQueueFields {
   number: number

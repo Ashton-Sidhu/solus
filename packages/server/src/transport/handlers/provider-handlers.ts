@@ -200,9 +200,10 @@ async function batchedPages(
     groups.set(key, group)
   })
   await Promise.all([...groups.values()].map(async ({ provider, requests }) => {
-    const viewer = await provider.review.getViewer(requests[0].repo).catch(() => null)
-    if (!viewer) return
-    for (const [key, page] of await prIndex.listPages(provider, requests, viewer, filter)) {
+    const prepared = await provider.review.preparePullRequestList(requests, filter).catch(() => null)
+    if (!prepared) return
+    const { viewer, pages } = prepared
+    for (const [key, page] of await prIndex.listPages(provider, requests, viewer, filter, pages)) {
       found.set(key, { page, viewer })
     }
   }))
