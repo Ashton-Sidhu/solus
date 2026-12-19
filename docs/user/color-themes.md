@@ -14,7 +14,7 @@ Status colors (danger, success, warning) are the same in all themes, so a state 
 
 ### Desktop and web
 
-Open **Settings → Appearance → Color theme**. Each theme card has two circles: the left circle is light mode and the right circle is dark mode.
+Open **Settings → Appearance → Color theme**. Select **Show more** to see all themes. **Show less** keeps your light and dark choices visible. Each theme card has two circles: the left circle is light mode and the right circle is dark mode.
 
 - Select the theme card outside the two circles to apply it to both modes without changing your appearance setting.
 - Select a circle to apply the theme to that mode and switch to it immediately. If you were following the system and chose the opposite mode, select **System** again to resume automatic switching. Both palettes stay saved.

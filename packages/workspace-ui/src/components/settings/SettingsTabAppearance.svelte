@@ -129,6 +129,7 @@
 
 <SettingsSection {...settingsDefinitions["appearance.section-color-theme"]} visible={isVisible("color-theme")} plain>
   <ColorThemeTiles
+    searching={searchQuery.trim().length > 0}
     value={theme.colorTheme}
     onSelect={(colorTheme, appearance) => {
       const active = theme.isDark ? "dark" : "light";

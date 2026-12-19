@@ -1,19 +1,51 @@
 <script lang="ts">
+  import { ChevronDown, ChevronUp } from "@lucide/svelte";
+  import { Button } from "../ui/button";
+  import { tick } from "svelte";
   import type { ColorThemeAppearance, ColorThemeId } from "@solus/contracts/settings";
   import { COLOR_THEMES, colorThemeUse, themeSwatch } from "./lib/theme-preview";
 
   interface Props {
+    searching: boolean;
     value: Readonly<Record<ColorThemeAppearance, ColorThemeId>>;
     onSelect: (value: Record<ColorThemeAppearance, ColorThemeId>, appearance?: ColorThemeAppearance) => void;
   }
 
-  let { value, onSelect }: Props = $props();
+  let { value, onSelect, searching }: Props = $props();
+
+  const gridId = $props.id();
+  const collapsedCount = 3;
+  let grid: HTMLDivElement;
+  let expanded = $state(false);
+  const visibleThemes = $derived.by(() => {
+    if (expanded || searching) return COLOR_THEMES;
+    const visible = new Set([value.light, value.dark]);
+    for (const theme of COLOR_THEMES) {
+      if (visible.size >= collapsedCount) break;
+      visible.add(theme.id);
+    }
+    return COLOR_THEMES.filter((theme) => visible.has(theme.id));
+  });
+
+  async function toggleThemes() {
+    expanded = !expanded;
+    if (!expanded) {
+      await tick();
+      grid.scrollIntoView({ block: "nearest" });
+    }
+  }
 
   const APPEARANCES: ReadonlyArray<ColorThemeAppearance> = ["light", "dark"];
 </script>
 
-<div aria-label="Color themes" class="grid w-full grid-cols-[repeat(auto-fit,minmax(clamp(30%,13rem,100%),1fr))] gap-4" role="group">
-  {#each COLOR_THEMES as theme (theme.id)}
+<div
+  bind:this={grid}
+  id={gridId}
+  aria-label="Color themes"
+  class="grid w-full scroll-mt-20 grid-cols-[repeat(auto-fit,minmax(clamp(30%,13rem,100%),1fr))] gap-4"
+  role="group"
+>
+  {#each visibleThemes as theme (theme.id)}
     {@const usedForBoth = value.light === theme.id && value.dark === theme.id}
     {@const inUse = value.light === theme.id || value.dark === theme.id}
     <div
@@ -56,3 +88,22 @@
     </div>
   {/each}
 </div>
+
+{#if !searching && COLOR_THEMES.length > collapsedCount}
+  <div class="mt-2 flex justify-center">
+    <Button
+      variant="ghost"
+      size="sm"
+      class="text-muted-foreground pointer-coarse:min-h-11"
+      aria-controls={gridId}
+      aria-expanded={expanded}
+      onclick={toggleThemes}
+    >
+      {#if expanded}
+        Show less <ChevronUp aria-hidden="true" />
+      {:else}
+        Show more <ChevronDown aria-hidden="true" />
+      {/if}
+    </Button>
+  </div>
+{/if}
