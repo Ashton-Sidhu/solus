@@ -227,8 +227,8 @@ export class SettingsContext {
 
   private repaint(change: PersonalChange): void {
     const keys = [...Object.keys(change.set), ...change.reset]
+    if (keys.includes('themeMode') || keys.includes('colorTheme')) this.paintTheme()
     for (const key of keys) {
-      if (key === 'themeMode' || key === 'colorTheme') this.paintTheme()
       if (key === 'conversationWidth') applyConversationWidth(this.personal.values.conversationWidth)
       if (key === 'themeCss') applyThemeCss(this.personal.values.themeCss)
       const fontKey = FONT_PREFERENCE_KEYS.find((candidate) => candidate === key)

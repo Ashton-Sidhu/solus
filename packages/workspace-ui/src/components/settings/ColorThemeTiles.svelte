@@ -4,7 +4,7 @@
 
   interface Props {
     value: Readonly<Record<ColorThemeAppearance, ColorThemeId>>;
-    onSelect: (value: Record<ColorThemeAppearance, ColorThemeId>) => void;
+    onSelect: (value: Record<ColorThemeAppearance, ColorThemeId>, appearance?: ColorThemeAppearance) => void;
   }
 
   let { value, onSelect }: Props = $props();
@@ -12,7 +12,7 @@
   const APPEARANCES: ReadonlyArray<ColorThemeAppearance> = ["light", "dark"];
 </script>
 
-<div aria-label="Color themes" class="grid w-full grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3" role="group">
+<div aria-label="Color themes" class="grid w-full grid-cols-[repeat(auto-fit,minmax(clamp(30%,13rem,100%),1fr))] gap-4" role="group">
   {#each COLOR_THEMES as theme (theme.id)}
     {@const usedForBoth = value.light === theme.id && value.dark === theme.id}
     {@const inUse = value.light === theme.id || value.dark === theme.id}
@@ -36,7 +36,7 @@
             aria-label="Use {theme.label} in {appearance} mode"
             aria-pressed={chosen}
             title="{appearance === 'light' ? 'Light' : 'Dark'} mode"
-            onclick={() => onSelect({ ...value, [appearance]: theme.id })}
+            onclick={() => onSelect({ ...value, [appearance]: theme.id }, appearance)}
             class="pointer-events-auto relative flex size-11 cursor-pointer items-center justify-center rounded-full outline-none ring-offset-2 ring-offset-card transition-shadow focus-visible:ring-2 focus-visible:ring-ring {chosen
               ? 'ring-2 ring-(--solus-accent)'
               : 'ring-1 ring-border hover:ring-(--solus-text-tertiary)'}"

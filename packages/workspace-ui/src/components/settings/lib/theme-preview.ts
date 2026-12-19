@@ -1,5 +1,5 @@
 import { ALTITUDE_THEMES } from '@solus/contracts/altitude-themes'
-import { altitudeGradient } from '../../../lib/altitude-theme'
+import { altitudeGradient, altitudeSurfaces } from '../../../lib/altitude-theme'
 import type { ColorThemeAppearance, ColorThemeId, ThemeMode } from '@solus/contracts/settings'
 
 export interface ThemePreviewColors {
@@ -48,7 +48,7 @@ function altitudePreview(theme: (typeof ALTITUDE_THEMES)[number], appearance: Co
     `radial-gradient(circle at ${light ? '18% 82%' : '82% 18%'}, ${light ? '#ffffff' : '#09090b'}, transparent 72%)`,
     altitudeGradient(theme.stops),
   ].join(', ')
-  return { ...(light ? LIGHT_PREVIEW : DARK_PREVIEW), ...colors, swatch }
+  return { ...(light ? LIGHT_PREVIEW : DARK_PREVIEW), ...colors, ...altitudeSurfaces(theme, !light), swatch }
 }
 
 export const COLOR_THEMES: ReadonlyArray<{

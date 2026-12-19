@@ -130,7 +130,12 @@
 <SettingsSection {...settingsDefinitions["appearance.section-color-theme"]} visible={isVisible("color-theme")} plain>
   <ColorThemeTiles
     value={theme.colorTheme}
-    onSelect={(colorTheme) => theme.setPersonal("colorTheme", colorTheme)}
+    onSelect={(colorTheme, appearance) => {
+      const active = theme.isDark ? "dark" : "light";
+      theme.personal.setMany(appearance && appearance !== active
+        ? { colorTheme, themeMode: appearance }
+        : { colorTheme });
+    }}
   />
 </SettingsSection>
 

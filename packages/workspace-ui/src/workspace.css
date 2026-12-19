@@ -625,7 +625,20 @@
 }
 
 :root:where([data-altitude]) {
+  --card: color-mix(in srgb, var(--altitude-canvas) 94%, white);
+  --solus-text-tertiary: color-mix(in srgb, var(--solus-text-primary) 72%, var(--altitude-canvas));
+  --solus-container-bg: var(--altitude-canvas);
+  --solus-container-bg-collapsed: var(--altitude-sidebar);
+  --solus-edge-bg: var(--altitude-sidebar);
+  --solus-sidebar-bg: var(--altitude-sidebar);
+  --solus-sidebar-bg-left: var(--altitude-sidebar);
+  --solus-sidebar-bg-right: var(--altitude-sidebar);
   --solus-accent: var(--altitude-accent);
+  --solus-surface-primary: color-mix(in srgb, var(--solus-accent) 10%, var(--solus-container-bg));
+  --solus-surface-secondary: color-mix(in srgb, var(--solus-accent) 16%, var(--solus-container-bg));
+  --solus-input-pill-bg: var(--solus-container-bg);
+  --solus-tool-bg: var(--solus-surface-primary);
+  --solus-popover-bg: var(--solus-surface-primary);
   --solus-info: var(--altitude-info);
   --solus-status-idle: color-mix(in srgb, var(--solus-info) 65%, var(--solus-container-bg));
   --solus-status-working: var(--solus-info);

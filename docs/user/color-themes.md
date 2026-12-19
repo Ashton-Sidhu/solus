@@ -16,8 +16,8 @@ Status colors (danger, success, warning) are the same in all themes, so a state 
 
 Open **Settings → Appearance → Color theme**. Each theme card has two circles: the left circle is light mode and the right circle is dark mode.
 
-- Use the same theme for both modes by selecting it on the card.
-- Select one circle to use the theme in that mode only. For example, use Solus in light mode and Kyoto in dark mode.
+- Select the theme card outside the two circles to apply it to both modes without changing your appearance setting.
+- Select a circle to apply the theme to that mode and switch to it immediately. If you were following the system and chose the opposite mode, select **System** again to resume automatic switching. Both palettes stay saved.
 
 The previews in **Theme** above show the colors of the themes that you chose.
 
