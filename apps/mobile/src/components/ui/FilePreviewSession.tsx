@@ -125,7 +125,7 @@ export function attachPreviewItem(attach: AttachPreviewImage, item: FilePreviewI
   return attach("resource" in item ? item.environmentId : undefined, (signal) => loadPreviewImage(item, signal));
 }
 
-function AnnotatePreview(props: {
+export function AnnotatePreview(props: {
   item: FilePreviewItem;
   attach: AttachPreviewImage;
   onClose: () => void;
