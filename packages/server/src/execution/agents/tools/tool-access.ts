@@ -105,26 +105,12 @@ export const TOOL_ACCESS = {
   solus_theme_read: { permission: 'host.connect' },
   solus_theme_update: { permission: 'host.connect' },
   browser_status: hostUse,
-  browser_bookmarks: hostUse,
-  browser_find: hostUse,
-  browser_capabilities: hostUse,
-  browser_history: hostUse,
-  browser_tabs: hostUse,
-  browser_downloads: hostUse,
-  browser_profiles: hostUse,
-  browser_permissions: hostUse,
-  browser_open: hostUse,
-  browser_close: hostUse,
   browser_navigate: hostUse,
-  browser_resize: hostUse,
-  browser_set_appearance: hostUse,
   browser_snapshot: hostUse,
-  browser_record_start: hostUse,
-  browser_record_stop: hostUse,
   browser_act: hostUse,
-  browser_dialog: hostUse,
+  browser_manage: hostUse,
+  browser_record: hostUse,
   browser_evaluate: hostUse,
-  browser_wait_for: hostUse,
   device_list: hostUse,
   device_open: ownSession('drive.devices'),
   device_screenshot: ownSession('drive.devices'),
@@ -223,7 +209,7 @@ export const APP_TOOLS = {
 
 const APP_TOOL_EFFECTS: ReadonlyMap<string, 'read' | 'write'> = new Map(Object.entries(APP_TOOLS))
 
-export function appToolHints(name: string): { readOnlyHint: boolean } {
+export function appToolHints(name: string) {
   return { readOnlyHint: APP_TOOL_EFFECTS.get(name) === 'read' }
 }
 

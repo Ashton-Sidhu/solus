@@ -1,13 +1,18 @@
-import { SOLUS_TOOL_GROUPS, browserActionName, isSolusToolEnabled, type SolusToolPreferences } from '@solus/contracts/agent-tools'
+import { SOLUS_TOOL_GROUPS, browserActions, isSolusToolEnabled, solusAgentToolName, type SolusToolPreferences } from '@solus/contracts/agent-tools'
+
+const browserSearch = new Map(Object.entries(browserActions).map(([tool, actions]) => [
+  tool, actions.options.map(action => `browser ${action.replaceAll('_', ' ')}`),
+]))
 
 export function matchingToolGroups(query: string) {
   const search = query.trim().toLowerCase().replaceAll('_', ' ')
+  const exact = solusAgentToolName(search.replaceAll(' ', '_'))
   return SOLUS_TOOL_GROUPS.map((group) => ({
     ...group,
     visibleTools: group.tools.filter((name) =>
-      `${group.label} solus tools ${name.replaceAll('_', ' ')}`.toLowerCase().includes(search)
-      || (name === 'browser_act' && (toolLabel(name).toLowerCase().includes(search)
-        || browserActionName.options.some(action => `browser ${action}`.includes(search))))),
+      name === exact || `${group.label} solus tools ${name.replaceAll('_', ' ')}`.toLowerCase().includes(search)
+      || toolLabel(name).toLowerCase().includes(search)
+      || browserSearch.get(name)?.some(action => action.includes(search))),
   })).filter((group) => group.visibleTools.length > 0)
 }
 
@@ -30,6 +35,10 @@ export function groupSummary(tools: readonly string[], preferences: SolusToolPre
 }
 
 export function toolLabel(name: string): string {
+  if (name === 'browser_status') return 'Browser status, tabs, profiles, downloads and permissions'
+  if (name === 'browser_navigate') return 'Browser navigation, viewport and appearance'
+  if (name === 'browser_manage') return 'Browser bookmarks and history'
+  if (name === 'browser_record') return 'Browser recording'
   if (name === 'browser_act') return 'Browser actions and file uploads'
   const words = name.replaceAll('_', ' ')
   return words[0].toUpperCase() + words.slice(1)
