@@ -3,6 +3,8 @@ import { msg, useGT } from "gt-react-native";
 import * as Dialog from "./Dialog";
 import { createContext, useContext, useEffect, useEffectEvent, useState, type ComponentType } from "react";
 
+import { DraftImageEditor } from "../../features/threads/DraftImageEditor";
+import { readDraftImage } from "../../lib/draftImageAttachment";
 import { loadLocalAttachmentPreview } from "../../lib/localAttachmentPreview";
 import {
   downloadAndShareAttachment,
@@ -96,6 +98,65 @@ async function resolvePreviewUri(
   return { uri: url + (item.srcFragment ?? "") };
 }
 
+async function loadPreviewImage(item: FilePreviewItem, signal: AbortSignal) {
+  const resolved = await resolvePreviewUri(item, signal);
+  if (!resolved) return null;
+  const { uri, dispose } = resolved;
+  if (signal.aborted) {
+    dispose?.();
+    return null;
+  }
+  const name = filePreviewName(item);
+  if (/^(file|content):/i.test(uri)) return { uri, name, dispose: dispose ?? (() => {}) };
+  try {
+    const downloaded = await downloadAttachmentForPreview({
+      url: uri,
+      attachment: { name, mimeType: item.mimeType ?? "image/*" },
+      signal,
+      allowInlineImage: true,
+    });
+    return downloaded && { uri: downloaded.uri, name, dispose: downloaded.dispose };
+  } finally {
+    dispose?.();
+  }
+}
+
+export function attachPreviewItem(attach: AttachPreviewImage, item: FilePreviewItem) {
+  return attach("resource" in item ? item.environmentId : undefined, (signal) => loadPreviewImage(item, signal));
+}
+
+function AnnotatePreview(props: {
+  item: FilePreviewItem;
+  attach: AttachPreviewImage;
+  onClose: () => void;
+}) {
+  const { item, attach } = props;
+  const gt = useGT();
+  const [controller] = useState(() => new AbortController());
+  useEffect(() => () => controller.abort(), [controller]);
+  const name = filePreviewName(item);
+  return (
+    <DraftImageEditor
+      name={name}
+      readImage={async () => {
+        const local = await loadPreviewImage(item, controller.signal);
+        if (!local) throw new Error(gt("Could not load the image."));
+        try {
+          return await readDraftImage(local.uri, item.mimeType);
+        } finally {
+          local.dispose();
+        }
+      }}
+      onSave={async (pngBase64) => {
+        const saved = await attach("resource" in item ? item.environmentId : undefined,
+          async () => ({ name, pngBase64 }));
+        if (!saved) throw new Error(gt("Could not save the edited image. Try again or cancel."));
+      }}
+      onClose={props.onClose}
+    />
+  );
+}
+
 function pdfActionsSource(item: FilePreviewItem): MediaActionsSource {
   const metadata = {
     name: filePreviewName(item),
@@ -119,6 +180,7 @@ function ResolvedFilePreview(
 ) {
   const gt = useGT();
   const { progressiveGallery, Viewer } = props;
+  const [editing, setEditing] = useState<{ item: FilePreviewItem; attach: AttachPreviewImage } | null>(null);
   const [items] = useState(() => filePreviewGallery(props.source, []));
   const selectedKey = filePreviewKey(props.source);
   const selectedIndex = items.findIndex((item) => filePreviewKey(item) === selectedKey);
@@ -163,42 +225,23 @@ function ResolvedFilePreview(
   const selected = { ...items[selectedIndex]!, name: filePreviewName(items[selectedIndex]!) };
   if (selected.kind === "image") {
     if (!progressiveGallery && uris.some((uri) => uri === undefined)) return null;
+    if (editing) return <AnnotatePreview {...editing} onClose={props.onRequestClose} />;
+    const attach = props.attachImage;
     const images: FilePreviewImage[] = items.map((item, index) => {
       const uri = uris[index];
       return {
         ...item,
         name: filePreviewName(item),
         sourceIdentifier: filePreviewSourceIdentifier(item),
+        onAnnotate: attach ? () => setEditing({ item, attach }) : item.onAnnotate,
         ...(uri ? { uri } : uri === null ? { failed: true } : {}),
       };
     });
-    const attach = props.attachImage;
     const onAttachImage = (image: FilePreviewImage) => {
       const index = images.indexOf(image);
       const item = items[index];
       if (!attach || !item || !image.uri || image.failed) return;
-      void attach("resource" in item ? item.environmentId : undefined, async (signal) => {
-        const resolved = await resolvePreviewUri(item, signal);
-        if (!resolved) return null;
-        const { uri, dispose } = resolved;
-        if (signal.aborted) {
-          dispose?.();
-          return null;
-        }
-        const name = filePreviewName(item);
-        if (/^(file|content):/i.test(uri)) return { uri, name, dispose: dispose ?? (() => {}) };
-        try {
-          const downloaded = await downloadAttachmentForPreview({
-            url: uri,
-            attachment: { name, mimeType: item.mimeType ?? "image/*" },
-            signal,
-            allowInlineImage: true,
-          });
-          return downloaded && { uri: downloaded.uri, name, dispose: downloaded.dispose };
-        } finally {
-          dispose?.();
-        }
-      });
+      void attachPreviewItem(attach, item);
     };
     return (
       <Viewer

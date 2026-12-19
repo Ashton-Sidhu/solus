@@ -33,8 +33,6 @@ import type { ReactNode } from "react";
 import { memo, use, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { PromptTourAnchor } from "../onboarding/WorkspaceTour";
 import { Keyboard, Platform, View } from "react-native";
-import { composerImageGallery } from "../../lib/composerImageGallery";
-import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import Animated from "react-native-reanimated";
 import { AnimatedComposerSection } from "./AnimatedComposerSection";
@@ -433,16 +431,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const onPressPreview = (source: FilePreviewSource) => {
     wasExpandedBeforePreviewRef.current = isFocused;
     setPreviewVideo(null);
-    setPreviewFile(
-      (current) =>
-        current ?? {
-          ...source,
-          gallery: filePreviewGallery(
-            source,
-            composerImageGallery([...(props.hostMedia ?? []), ...draftAttachments]),
-          ),
-        },
-    );
+    setPreviewFile((current) => current ?? source);
   };
 
   const closePreview = () => {
@@ -467,6 +456,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     open: (attachment: Parameters<typeof imageEdit.open>[0]) => {
       wasExpandedBeforePreviewRef.current = isFocused;
       Keyboard.dismiss();
+      setPreviewFile(null);
       imageEdit.open(attachment);
     },
   };

@@ -17,6 +17,8 @@ export type {
   ResolvedFilePreviewSource,
 } from "./FilePreviewModal.types";
 
+type ImageSelection = { index: number; action: "attach" | "annotate" };
+
 const NativeControls = requireNativeModule<{
   presentFile(
     uri: string,
@@ -30,14 +32,10 @@ const NativeControls = requireNativeModule<{
     selectedIndex: number,
     sourceIdentifiers: readonly string[],
     identifier: string,
-  ): Promise<void>;
+  ): Promise<ImageSelection | null>;
   updateFile(identifier: string, index: number, uri: string | null): Promise<void>;
   dismissFile(identifier: string): Promise<void>;
-  setFilePreviewAttachTitle?(identifier: string, title: string | null): Promise<void>;
-  addListener(
-    event: "filePreviewAttach",
-    listener: (event: { identifier: string; index: number }) => void,
-  ): { remove(): void };
+  setFilePreviewActions(identifier: string, attach: string | null, annotate: string | null, editable: number[]): Promise<void>;
   isFilePreviewFinished(identifier: string): boolean;
 }>("T3NativeControls");
 
@@ -59,9 +57,21 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
       );
   });
 
+  const finish = useEffectEvent((selection: ImageSelection | null | void) => {
+    if (selection && props.source.kind === "image") {
+      const image = props.source.images[selection.index];
+      if (selection.action === "annotate" && image?.onAnnotate) {
+        image.onAnnotate();
+        return;
+      }
+      if (selection.action === "attach" && image) props.source.onAttachImage?.(image);
+    }
+    onRequestClose();
+  });
+
   useEffect(() => {
     let canceled = false;
-    let presentation: Promise<void>;
+    let presentation: Promise<ImageSelection | null | void>;
     if (presented.kind === "image") {
       const { images, selectedIndex } = presented;
       delivered.current = images.map((image) => image.uri);
@@ -88,8 +98,8 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
       .catch((error: unknown) => {
         if (!canceled) onOpenError(error);
       })
-      .finally(() => {
-        if (!canceled) onRequestClose();
+      .then((selection) => {
+        if (!canceled) finish(selection);
       });
     return () => {
       canceled = true;
@@ -97,26 +107,16 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
     };
   }, [presented, identifier]);
 
-  const attachImage = useEffectEvent((index: number) => {
-    if (props.source.kind !== "image") return;
-    const image = props.source.images[index];
-    if (image) props.source.onAttachImage?.(image);
-  });
-  const canAttach = props.source.kind === "image" && props.source.onAttachImage !== undefined;
-  const attachTitle = canAttach ? gt("Add to chat") : null;
-  useEffect(() => {
-    if (!NativeControls.setFilePreviewAttachTitle || attachTitle === null) return;
-    const subscription = NativeControls.addListener("filePreviewAttach", (event) => {
-      if (event.identifier === identifier) attachImage(event.index);
-    });
-    void NativeControls.setFilePreviewAttachTitle(identifier, attachTitle).catch(() => undefined);
-    return () => {
-      subscription.remove();
-      void NativeControls.setFilePreviewAttachTitle?.(identifier, null).catch(() => undefined);
-    };
-  }, [attachTitle, identifier]);
-
   const images = props.source.kind === "image" ? props.source.images : undefined;
+  const canAttach = props.source.kind === "image" && props.source.onAttachImage !== undefined;
+  const editable = images?.flatMap((image, index) => image.onAnnotate ? [index] : []);
+  const attachTitle = canAttach ? gt("Add to chat") : null;
+  const annotateTitle = editable?.length ? gt("Annotate") : null;
+  useEffect(() => {
+    if (!editable) return;
+    void NativeControls.setFilePreviewActions(identifier, attachTitle, annotateTitle, editable);
+  }, [attachTitle, annotateTitle, editable, identifier]);
+
   useEffect(() => {
     images?.forEach((image, index) => {
       const uri = nativeUri(image);
