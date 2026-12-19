@@ -615,7 +615,6 @@
           isElevated={false}
           minWidth={SIDEBAR_MIN_WIDTH}
           maxWidth={SIDEBAR_MAX_WIDTH}
-          background="color-mix(in oklch, var(--card) 99%, var(--foreground))"
         >
           {#snippet headerLeading()}<div></div>{/snippet}
           <SessionSidebarSkeleton />

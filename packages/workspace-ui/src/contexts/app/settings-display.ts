@@ -20,10 +20,10 @@ function toolbarTint(hex: string): string {
 }
 
 export function applyTheme(isDark: boolean, colorTheme: ColorThemeId): void {
-  const edgeColor = isDark ? '#262522' : '#fffffd'
   const isWebShell = document.documentElement.classList.contains('solus-web')
   document.documentElement.dataset.colorTheme = colorTheme
-  applyAltitudeTheme(document.documentElement, colorTheme, isDark)
+  const altitude = applyAltitudeTheme(document.documentElement, colorTheme, isDark)
+  const edgeColor = altitude?.canvas ?? (isDark ? '#262522' : '#fffffd')
   document.documentElement.classList.toggle('dark', isDark)
   document.documentElement.classList.toggle('light', !isDark)
   document.documentElement.style.setProperty('color-scheme', isDark ? 'dark' : 'light')

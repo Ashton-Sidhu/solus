@@ -435,12 +435,21 @@ export function getMobileThemeColors(
   const altitude = ALTITUDE_THEMES.find((candidate) => candidate.id === themeId);
   if (altitude) {
     const base = SOLUS_THEME_COLORS[appearance];
-    const { accent, info } = altitude[appearance];
+    const { canvas, sidebar, accent, info } = altitude[appearance];
     const ink = appearance === "dark" ? "#101c33" : "#ffffff";
-    const surface = flattenThemeColor(withAlpha(accent, 0.1), base.canvas);
-    const selection = flattenThemeColor(withAlpha(accent, 0.28), base.canvas);
+    const surface = flattenThemeColor(withAlpha(accent, 0.1), canvas);
+    const active = flattenThemeColor(withAlpha(accent, 0.14), sidebar);
+    const selection = flattenThemeColor(withAlpha(accent, 0.28), canvas);
     return {
       ...base,
+      canvas,
+      sidebar,
+      chrome: canvas,
+      surfaceRaised: surface,
+      muted: surface,
+      messageSurface: surface,
+      sidebarControlSurface: canvas,
+      sidebarRowHover: flattenThemeColor(withAlpha(accent, 0.07), sidebar),
       focus: accent,
       accent,
       accentForeground: ink,
@@ -452,8 +461,8 @@ export function getMobileThemeColors(
       messageAction: accent,
       messageActionForeground: ink,
       messageActionHover: flattenThemeColor(withAlpha(ink, 0.1), accent),
-      sidebarRowActive: surface,
-      sidebarRowSelected: surface,
+      sidebarRowActive: active,
+      sidebarRowSelected: active,
       terminalCursor: accent,
       terminalSelection: selection,
       searchMatchBackground: selection,
