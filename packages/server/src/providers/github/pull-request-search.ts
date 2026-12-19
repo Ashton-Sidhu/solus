@@ -475,7 +475,8 @@ export async function readPullRequestPages(
   const request: Request = { filter, state: filter?.state ?? 'open', isRetry: false }
   const targets: Target[] = requests.map((entry, index) => {
     const cursor = decodeCursor(entry.cursor)
-    const strategy: Strategy = filter?.head || cursor.kind === 'list' ? 'listing' : 'search'
+    const direct = requests.length === 1 && cursor.kind === 'first' && isUnsearched(filter)
+    const strategy: Strategy = direct || filter?.head || cursor.kind === 'list' ? 'listing' : 'search'
     return { index, repo: entry.repo, page: entry.page, cursor, strategy }
   })
   const first = await readRound(targets, request, client, accessFor)
