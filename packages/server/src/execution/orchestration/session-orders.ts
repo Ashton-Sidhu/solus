@@ -51,7 +51,7 @@ export interface CreateSessionOrder {
   imageAttachmentRefs?: PromptImageRef[]
 }
 
-export type SpawnOrder = Omit<CreateSessionOrder, 'exchangeIds' | 'delegation' | 'place' | 'imageAttachmentRefs'> & { attachments?: PromptAttachment[]; independent?: boolean; isolation?: 'worktree' }
+export type SpawnOrder = Omit<CreateSessionOrder, 'exchangeIds' | 'delegation' | 'place' | 'imageAttachmentRefs'> & { attachments?: PromptAttachment[]; independent?: boolean; topLevel?: boolean; isolation?: 'worktree' }
 
 export interface SendOrder {
   forwarded?: ForwardedMessage

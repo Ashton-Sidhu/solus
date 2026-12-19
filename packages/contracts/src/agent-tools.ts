@@ -268,12 +268,24 @@ export function withRenamedSolusTools(switches: Readonly<Record<string, boolean>
   return next
 }
 
+// Short forms share their underlying session switches, including managed policies.
+export function sessionToolSwitch(name: string): string {
+  switch (name) {
+    case 'delegate_task': return 'solus_session_start'
+    case 'task_status': return 'read_session_exchange'
+    case 'task_cancel': return 'solus_session_stop'
+    default: return name
+  }
+}
+
 export function isSolusToolEnabled(name: string, preferences: SolusToolPreferences): boolean {
-  return !Object.entries(preferences).some(([toolName, enabled]) => toolName === name && !enabled)
+  const setting = sessionToolSwitch(name)
+  return !Object.entries(preferences).some(([toolName, enabled]) => toolName === setting && !enabled)
 }
 
 export const SOLUS_AGENT_TOOL_NAMES = [
   ...CONFIGURABLE_SOLUS_TOOL_NAMES,
+  'delegate_task', 'task_status', 'task_cancel',
   'submit_review_guide',
 ] as const
 

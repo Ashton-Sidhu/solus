@@ -3,7 +3,7 @@ import { createHostAgentTool, deleteHostAgentTool, restartHostAgentTool, startHo
 import { checkHostAgentTool, listHostsAgentTool, updateHostAgentTool } from './host-tools'
 import { createShareLinkAgentTool, readSharingAgentTool, removeShareLinkAgentTool, shareAgentTool } from './sharing-tools'
 import { listOrganizationMembersAgentTool, readOrganizationPolicyAgentTool, updateOrganizationPolicyAgentTool } from './organization-tools'
-import { startSessionsAgentTool } from './start-sessions-tool'
+import { delegateTaskAgentTool, startSessionsAgentTool } from './start-sessions-tool'
 import { queueSessionAgentTool } from './session-queue-tool'
 import { listSessionsAgentTool } from './session-list-tool'
 import { forkSessionAgentTool } from './session-fork-tool'
@@ -30,6 +30,8 @@ import {
   searchSessionsAgentTool,
   sendSessionAgentTool,
   stopSessionAgentTool,
+  taskStatusAgentTool,
+  taskCancelAgentTool,
 } from './session-tools'
 import {
   commentDocumentAgentTool,
@@ -170,6 +172,9 @@ export const solusToolbox = {
     search: searchSessionsAgentTool,
     read: readSessionAgentTool,
     exchange: readSessionExchangeAgentTool,
+    delegate: delegateTaskAgentTool,
+    status: taskStatusAgentTool,
+    cancel: taskCancelAgentTool,
     start: startSessionsAgentTool,
     send: sendSessionAgentTool,
     stop: stopSessionAgentTool,

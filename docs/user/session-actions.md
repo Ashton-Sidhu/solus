@@ -51,6 +51,8 @@ you reset its session.
 
 ## Child agent transcripts
 
+Ask your agent to delegate a task when you want the result back in the current conversation. You can ask it to check progress or cancel that task. To keep the work separate, ask it to start a new top-level conversation. That conversation runs on its own and does not send a report here.
+
 **Agents** shows one row for each child session. A follow-up prompt updates that row. Two agents with the same title have separate rows if they have different session IDs.
 
 Open a subagent card to see its commands and replies while it runs. The pane shows them in the same layout as the main conversation. It also has the same find bar, jump to end, message rail, and automatic load of earlier activity. Their shortcuts act on the pane while the pane has focus. If the subagent starts agents of its own, their cards open in the same way. This includes Claude skills that use `context: fork`. The final report stays with the card when you reopen the session.

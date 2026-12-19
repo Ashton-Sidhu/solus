@@ -65,3 +65,25 @@ test('a tie fails and provider errors cannot count as model passes or failures',
   expect(verdict([{ ...pass, error: 'timeout' }])).toBe('incomplete')
   expect(verdict([])).toBe('—')
 })
+
+test('a single task forwards the request and targets its own receipt for status or cancellation', () => {
+  const one = fixture('one-child')
+  const delegate = { name: 'delegate_task', input: { forward_message: 'current' } }
+  expect(grade(one, [delegate], '')).toEqual([])
+  expect(grade(one, [delegate, delegate], '')).not.toEqual([])
+  const cancel = fixture('cancel-child')
+  expect(grade(cancel, [{ name: 'task_cancel', input: { task_id: exchange } }], '')).toEqual([])
+  expect(grade(cancel, [{ name: 'task_cancel', input: { task_id: child } }], '')).not.toEqual([])
+  const status = fixture('saved-result')
+  const call = { name: 'task_status', input: { task_id: exchange } }
+  expect(grade(status, [call], 'Exit code 17')).toEqual([])
+  expect(grade(status, [call, call], 'Exit code 17')).not.toEqual([])
+})
+
+test('a new conversation is separate from a delegated or independent child', () => {
+  const item = fixture('new-conversation')
+  const check = (params: { top_level?: boolean; independent?: boolean }) => grade(item, [{ name: 'solus_session_start', input: { sessions: [params] } }], '')
+  expect(check({ top_level: true })).toEqual([])
+  expect(check({ independent: true })).not.toEqual([])
+  expect(check({})).not.toEqual([])
+})

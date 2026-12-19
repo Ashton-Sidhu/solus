@@ -101,7 +101,7 @@ export class SessionExchanges implements SessionHost {
 
 
   async start(exchange: Exchange | null, order: SpawnOrder, start: SessionStart): Promise<void> {
-    const { attachments, independent, isolation: _plannedByCaller, ...rest } = order
+    const { attachments, independent, topLevel: _placedByCaller, isolation: _plannedByCaller, ...rest } = order
     await this.launch(exchange, async () => {
       const attached = attachments?.length ? await attachToPrompt(order.prompt, attachments, storeAttachment, start.exchangeId) : {}
       return this.runtime.createSession({

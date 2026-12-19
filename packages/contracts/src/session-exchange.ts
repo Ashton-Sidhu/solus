@@ -603,8 +603,10 @@ export function orchestrationToolOf(name: string | undefined): 'start_sessions' 
   const unqualified = name?.startsWith('solus.') ? name.slice('solus.'.length) : name
   const tool = unqualified ? solusAgentToolName(unqualified) : null
   switch (tool) {
+    case 'delegate_task':
     case 'solus_session_start': return 'start_sessions'
     case 'solus_session_send': return 'send_session'
+    case 'task_cancel':
     case 'solus_session_stop': return 'stop_session'
     default: return null
   }

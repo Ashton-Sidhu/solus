@@ -2,7 +2,7 @@ import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { FORWARD_MESSAGE_FIELD, forwardSource, type ForwardSource } from './forward-message'
-import type { AgentTool } from './agent-tool'
+import type { AgentTool, AgentToolContext } from './agent-tool'
 import {
   ATTACHMENTS_FIELD, HOST_FIELD, REQUEST_ID_FIELD, WAIT_FIELD,
   attachTo, clientReadNote, getSessionController, getSessionOrchestration, listAgentTargets, outcomeNote, reachCallerOf, refusalOf, remoteAgentTargets, connectRemoteHost, sessionLink, waitedBlock,
@@ -48,6 +48,7 @@ const sessionFields = {
     .max(ORCHESTRATION_LIMITS.title)
     .optional()
     .describe('The name of the session: one to three words that read as the subject of a sentence, such as "Mobile" or "API tests". The user sees "<name> finished the offline queue." Omit to name it from the prompt.'),
+  top_level: z.boolean().optional().describe('Only on request, create a separate conversation with no parent or automatic report.'),
   independent: z
     .boolean()
     .default(false)
@@ -114,6 +115,9 @@ export async function startSessions(input: StartSessionsInput, deps: SessionTool
   if (!orchestration) return { ok: false, text: 'Session launch is unavailable — it requires an active control plane.' }
   const empty = input.sessions.findIndex((session) => !session.forward_message && !session.prompt.trim())
   if (empty >= 0) return { ok: false, text: `sessions[${empty}] needs a prompt or forward_message. No session was started.` }
+  if (input.sessions.some(session => session.top_level && session.independent)) {
+    return { ok: false, text: 'Choose top_level for a separate conversation or independent for a child that runs on its own.' }
+  }
   const sources = new Map<string, Promise<ForwardSource>>()
   const sessions = await Promise.all(input.sessions.map(async (session) => {
     const id = session.forward_message
@@ -209,7 +213,7 @@ function runnerFor(session: SessionInput, caller: Caller, place: Place): Checked
 }
 
 function defaultRunnerFor(session: SessionInput, caller: Caller, place: Place): Checked<Runner> {
-  const worker = !session.independent && !session.agent_provider && !session.model_id ? caller.workerModel : null
+  const worker = !session.top_level && !session.independent && !session.agent_provider && !session.model_id ? caller.workerModel : null
   const provider = session.agent_provider ?? worker?.provider ?? caller.provider
   const inheritsModel = !worker && !session.model_id && provider === caller.provider
   const runner = chooseRunner(place.targets, provider,
@@ -248,7 +252,8 @@ async function launchFor(session: SessionInput, caller: Caller, place: Place, de
     projectId: caller.projectId,
     ...workspace,
     prompt: session.prompt,
-    independent: session.independent,
+    independent: session.top_level || session.independent,
+    ...(session.top_level && { topLevel: true }),
     permissionMode,
     title: session.title,
     provider: runner.provider,
@@ -339,31 +344,59 @@ function formatReceipt(launches: readonly Launch[], outcomes: readonly Checked<S
     const session = host
       ? sessionLink({ provider, sessionId: outcome.sessionId, slug: null, cwd: '', serverId: host.hostId })
       : outcome.starting ? outcome.sessionId : sessionLink({ provider, sessionId: outcome.sessionId, slug: null, cwd: resolveHomePath(order.cwd) })
-    const runs = `${order.independent ? 'Independent, ' : ''}${host ? `on ${host.label}, ` : ''}${provider}/${runner.modelId} (reasoning: ${runner.reasoningEffort}).${fallbackFrom ? ` ${fallbackNote(runner, fallbackFrom)}` : ''}`
+    const relationship = order.topLevel ? 'Top-level, ' : order.independent ? 'Independent, ' : ''
+    const runs = `${relationship}${host ? `on ${host.label}, ` : ''}${provider}/${runner.modelId} (reasoning: ${runner.reasoningEffort}).${fallbackFrom ? ` ${fallbackNote(runner, fallbackFrom)}` : ''}`
     const startup = !outcome.starting ? ''
       : `${outcome.waited?.type === 'report' ? ' Provider startup ended.' : ' Startup continues in the background.'} read_session_exchange with exchange_id=${outcome.exchangeId} reads the startup state.`
+    const task = readsItself || order.independent ? '' : ` Task ID (task_id): ${outcome.exchangeId}.`
     const tag = formatExchangeTag({ messageId: outcome.exchangeId, sessionId: outcome.sessionId, provider, serverId: host?.hostId, item })
-    return `${item + 1}. Session ${session}${name}. ${runs}${startup}${outcomeNote(!readsItself && !order.independent, waitMs, outcome.waited)}${clientReadNote(readsItself, outcome.exchangeId, outcome.waited)}\n${tag}`
+    return `${item + 1}. Session ${session}${name}. ${runs}${task}${startup}${outcomeNote(!readsItself && !order.independent, waitMs, outcome.waited)}${clientReadNote(readsItself, outcome.exchangeId, outcome.waited)}\n${tag}`
   })
   const waited = outcomes.map((outcome) => ('error' in outcome ? '' : waitedBlock(outcome.waited))).join('')
   return `${head}\n${lines.join('\n')}${waited}`
 }
 
-export const startSessionsAgentTool: AgentTool = {
+export const startSessionsAgentTool: AgentTool<typeof startSessionsFields> = {
   name: 'solus_session_start',
-  description: `Start 1 to ${MAX_SESSIONS} Solus sessions at once, on this or another provider or host. Each session is a full conversation with its own card. It gets your brief and any forwarded user message. Each session has its own settings: provider, model, host, workspace, and permission mode. Each is your child, and you show as working until it settles. The sessions of one call wake you together, when the last one finishes; one that fails, needs the user, or hits a rate limit wakes you at once. Use isolation=worktree for separate checkouts. Use independent=true only for a child that continues without you: it stays under your session, but does not report or stop with you. Keep the session and exchange IDs and end your turn; do not poll. Follow up with solus_session_send, read with read_session_exchange, stop with solus_session_stop. User questions and permissions stay on each session’s card.`,
+  description: `Start 1 to ${MAX_SESSIONS} sessions together. Use for batches, a specific host or folder, extra attachments, permissions or independent work. Use top_level=true only for a requested new conversation. Reporting children return task and session IDs. End your turn for automatic reports. Use solus_session_send for follow-ups.`,
   outsideAppDescription: `Start 1 to ${MAX_SESSIONS} Solus sessions at once, on this or another provider or host. Each session is a new top-level conversation in the person's Solus session list. It is not your child: it does not report to you, nothing wakes you when it finishes, and \`independent\` changes nothing for you. It gets your brief and any forwarded user message. Give each session a \`cwd\`: with no cwd, a session on this host works in the home folder, not in a project. Keep each exchange ID. Read the result with read_session_exchange, or set wait_seconds to wait up to ${MAX_WAIT_MS / 1000} seconds for it. Follow up with solus_session_send, and stop with solus_session_stop. User questions and permissions show on each session's card in Solus.`,
   inputFields: startSessionsFields,
   strictInput: true,
   requiresApproval: false,
+  execute: executeLaunch,
+}
+
+async function executeLaunch(input: z.input<typeof startSessionsSchema>, context: AgentToolContext) {
+  try {
+    return await startSessions(startSessionsSchema.parse(input), {
+      ctx: { agentProvider: context.provider, cwd: resolveHomePath(context.cwd), sessionId: context.sessionId(), requesterKey: context.requesterKey?.() },
+    })
+  } catch (error) {
+    return { ok: false, text: `Session launch failed: ${error instanceof Error ? error.message : String(error)}` }
+  }
+}
+
+const delegationFields = {
+  task: z.string().trim().min(1).optional().describe('Brief, or only the extra assignment when forwarding.'),
+  forward_message: FORWARD_MESSAGE_FIELD,
+  title: sessionFields.title.describe('Short child name.'),
+  isolation: sessionFields.isolation.describe('Default shared. Choose worktree for a separate checkout.'),
+  agent_provider: sessionFields.agent_provider.describe('Omit provider and model for the configured worker or your defaults.'),
+  model_id: sessionFields.model_id.describe('Model from list_agent_targets.'),
+  reasoning_effort: sessionFields.reasoning_effort.describe('Only when requested.'),
+  request_id: REQUEST_ID_FIELD,
+}
+
+export const delegateTaskAgentTool: AgentTool<typeof delegationFields> = {
+  name: 'delegate_task',
+  description: 'Delegate one child. For a user request pass forward_message="current". For your own work pass task. Keep task_id for status or cancellation and session_id for follow-ups. End your turn. Use solus_session_start for batches or advanced settings.',
+  inputFields: delegationFields,
+  strictInput: true,
+  requiresApproval: false,
   alwaysLoad: true,
-  execute: async (input, context) => {
-    try {
-      return await startSessions(startSessionsSchema.parse(input), {
-        ctx: { agentProvider: context.provider, cwd: resolveHomePath(context.cwd), sessionId: context.sessionId(), requesterKey: context.requesterKey?.() },
-      })
-    } catch (error) {
-      return { ok: false, text: `solus_session_start failed: ${error instanceof Error ? error.message : String(error)}` }
-    }
+  execute: async ({ task, request_id, ...options }, context) => {
+    if (!context.sessionId()) return { ok: false, text: 'Delegation requires a parent session.' }
+    if (!task && !options.forward_message) return { ok: false, text: 'Give task or forward_message.' }
+    return executeLaunch({ sessions: [{ ...options, prompt: task }], request_id }, context)
   },
 }

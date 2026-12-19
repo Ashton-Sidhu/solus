@@ -1,4 +1,4 @@
-import { SOLUS_TOOL_GROUPS, browserActions, isSolusToolEnabled, solusAgentToolName, type SolusToolPreferences } from '@solus/contracts/agent-tools'
+import { SOLUS_TOOL_GROUPS, browserActions, isSolusToolEnabled, sessionToolSwitch, solusAgentToolName, type SolusToolPreferences } from '@solus/contracts/agent-tools'
 
 const browserSearch = new Map(Object.entries(browserActions).map(([tool, actions]) => [
   tool, actions.options.map(action => `browser ${action.replaceAll('_', ' ')}`),
@@ -6,7 +6,7 @@ const browserSearch = new Map(Object.entries(browserActions).map(([tool, actions
 
 export function matchingToolGroups(query: string) {
   const search = query.trim().toLowerCase().replaceAll('_', ' ')
-  const exact = solusAgentToolName(search.replaceAll(' ', '_'))
+  const exact = sessionToolSwitch(solusAgentToolName(search.replaceAll(' ', '_')) ?? '')
   return SOLUS_TOOL_GROUPS.map((group) => ({
     ...group,
     visibleTools: group.tools.filter((name) =>
@@ -35,6 +35,9 @@ export function groupSummary(tools: readonly string[], preferences: SolusToolPre
 }
 
 export function toolLabel(name: string): string {
+  if (name === 'solus_session_start') return 'Start sessions and delegate tasks'
+  if (name === 'read_session_exchange') return 'Read session results and task status'
+  if (name === 'solus_session_stop') return 'Stop sessions and cancel tasks'
   if (name === 'browser_status') return 'Browser status, tabs, profiles, downloads and permissions'
   if (name === 'browser_navigate') return 'Browser navigation, viewport and appearance'
   if (name === 'browser_manage') return 'Browser bookmarks and history'

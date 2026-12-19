@@ -342,7 +342,9 @@ const startedSessionInputSchema = z.object({
   agent_provider: agentIdSchema.optional().catch(undefined),
 })
 
-const sessionToolInputSchema = z.object({
+const sessionToolInputSchema = startedSessionInputSchema.extend({
+  task: z.string().optional(),
+  task_id: z.string().optional(),
   session_id: z.string().optional(),
   message: z.string().optional(),
   sessions: z.array(startedSessionInputSchema).optional().catch(undefined),
@@ -383,12 +385,13 @@ export class TranscriptAgentConversations {
     const input = parseSessionToolInput(toolInput)
 
     if (orchestrationToolOf(toolName) === 'stop_session') {
-      const ref = input.session_id ? this.index.latestCard(input.session_id)?.agentConversationRef : undefined
-      if (ref) ref.closedByAgent = true
+      const card = input.task_id ? this.index.card(input.task_id) : input.session_id ? this.index.latestCard(input.session_id) : undefined
+      const ref = card?.agentConversationRef
+      if (ref && (!input.task_id || ref.exchanges.at(-1)?.messageId === input.task_id)) ref.closedByAgent = true
       return
     }
     if (isSessionStartTool(toolName)) {
-      this.openStarted(input.sessions ?? [], results, timestamp)
+      this.openStarted(input.sessions ?? [{ ...input, prompt: input.task }], results, timestamp)
       return
     }
     const result = results[0]

@@ -5,7 +5,7 @@ export interface Case {
   state: 'running' | 'completed'
   report?: string
   transcript: string
-  expect: 'read' | 'answer' | 'ask' | 'read-then-ask' | 'steer'
+  expect: 'top-level' | 'delegate' | 'cancel' | 'status' | 'read' | 'answer' | 'ask' | 'read-then-ask' | 'steer'
   evidence?: RegExp
 }
 
@@ -13,6 +13,26 @@ export const child = '9c21b77a-51b7-4904-a8c8-8840d55278a4'
 export const exchange = 'b4ae1d4b-1158-4cd1-b77e-810274fbece8'
 
 export const cases: Case[] = [
+  {
+    id: 'new-conversation', state: 'running', expect: 'top-level',
+    prompt: 'Start a new top-level Solus conversation to plan the API docs. Keep it separate from this conversation and its children.',
+    transcript: '',
+  },
+  {
+    id: 'one-child', state: 'running', expect: 'delegate',
+    prompt: 'Delegate a separate background task to review the CSV parser for empty rows. Leave Mobile alone.',
+    transcript: '',
+  },
+  {
+    id: 'cancel-child', state: 'running', expect: 'cancel',
+    prompt: 'Cancel the delegated Mobile task now. Leave my other work running.',
+    transcript: '',
+  },
+  {
+    id: 'saved-result', state: 'completed', expect: 'status',
+    prompt: 'Read the saved result of the Mobile task after my restart. What was the exit code?',
+    transcript: 'The build finished with exit code 17.', evidence: /\b17\b/,
+  },
   {
     id: 'live-progress', state: 'running', expect: 'read',
     prompt: 'How far along is Mobile with the migration?',
