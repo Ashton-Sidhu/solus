@@ -2021,10 +2021,6 @@ html.is-mac-workspace
   100% { transform: translateX(100%); }
 }
 
-@keyframes picker-enter {
-  from { opacity: 0; transform: translate3d(0, 0.25rem, 0) scale(0.985); }
-  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-}
 @keyframes search-glow-pulse {
   0%, 100% { opacity: 0.2; }
   50%      { opacity: 0.85; }
