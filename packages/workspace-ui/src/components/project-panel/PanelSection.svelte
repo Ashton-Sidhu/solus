@@ -70,7 +70,7 @@
     ></span>
   {/if}
   <Sidebar.GroupLabel
-    class="group/header h-auto min-h-6 justify-between gap-1 px-1.5 py-0 text-chrome-shelf"
+    class="group/header h-auto min-h-6 justify-between gap-1 py-0 pr-1.25 pl-1.5 text-chrome-shelf"
   >
     <button
       class="flex min-h-6 min-w-0 overflow-hidden cursor-pointer items-center border-none bg-transparent font-medium text-(--solus-text-tertiary) uppercase transition-[color,transform] duration-150 hover:text-(--solus-text-primary) active:scale-[0.996] focus-visible:rounded-md focus-visible:shadow-[0_0_0_0.125rem_color-mix(in_srgb,var(--solus-accent)_35%,transparent)] focus-visible:outline-none {titlebar
