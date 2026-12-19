@@ -26,6 +26,8 @@
   import SettingsSelect from "./SettingsSelect.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import ThemeModeTiles from "./ThemeModeTiles.svelte";
+  import ColorThemeTiles from "./ColorThemeTiles.svelte";
+  import { colorThemePreview } from "./lib/theme-preview";
   import ThemeCssField from "./ThemeCssField.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import InterfaceFontPreview from "./InterfaceFontPreview.svelte";
@@ -119,7 +121,16 @@
 <SettingsSection {...settingsDefinitions["appearance.section-theme"]} visible={isVisible("theme")} plain>
   <ThemeModeTiles
     value={theme.themeMode}
+    light={colorThemePreview(theme.colorTheme.light, "light")}
+    dark={colorThemePreview(theme.colorTheme.dark, "dark")}
     onSelect={(mode) => theme.setPersonal("themeMode", mode)}
+  />
+</SettingsSection>
+
+<SettingsSection {...settingsDefinitions["appearance.section-color-theme"]} visible={isVisible("color-theme")} plain>
+  <ColorThemeTiles
+    value={theme.colorTheme}
+    onSelect={(colorTheme) => theme.setPersonal("colorTheme", colorTheme)}
   />
 </SettingsSection>
 

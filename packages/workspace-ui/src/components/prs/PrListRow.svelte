@@ -97,7 +97,7 @@
       >
         <glyph.icon size={16} />
         {#if row.conflictLabel}
-          <TriangleAlert size={11} class="absolute -right-1 -bottom-1 text-red-600 dark:text-red-400" aria-hidden="true" />
+          <TriangleAlert size={11} class="absolute -right-1 -bottom-1 text-(--solus-danger)" aria-hidden="true" />
         {/if}
       </span>
 

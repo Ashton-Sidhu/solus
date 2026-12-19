@@ -497,7 +497,7 @@
         <span
         class="flex flex-shrink-0 items-center justify-center {isCodex
             ? fastMode
-              ? 'h-5 w-5 text-amber-500 dark:text-amber-300'
+              ? 'h-5 w-5 text-(--solus-warning)'
               : 'h-5 w-5 rounded-full bg-white text-(--solus-accent)'
             : 'text-(--solus-accent)'}"
         >

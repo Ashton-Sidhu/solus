@@ -1,0 +1,58 @@
+<script lang="ts">
+  import type { ColorThemeAppearance, ColorThemeId } from "@solus/contracts/settings";
+  import { COLOR_THEMES, colorThemeUse, themeSwatch } from "./lib/theme-preview";
+
+  interface Props {
+    value: Readonly<Record<ColorThemeAppearance, ColorThemeId>>;
+    onSelect: (value: Record<ColorThemeAppearance, ColorThemeId>) => void;
+  }
+
+  let { value, onSelect }: Props = $props();
+
+  const APPEARANCES: ReadonlyArray<ColorThemeAppearance> = ["light", "dark"];
+</script>
+
+<div aria-label="Color themes" class="grid w-full grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3" role="group">
+  {#each COLOR_THEMES as theme (theme.id)}
+    {@const usedForBoth = value.light === theme.id && value.dark === theme.id}
+    {@const inUse = value.light === theme.id || value.dark === theme.id}
+    <div
+      class="relative flex flex-col items-center gap-3 rounded-xl border px-3 pt-4 pb-3 transition-colors {inUse
+        ? 'border-transparent bg-accent/30 shadow-[inset_0_0_0_1px_var(--ring)]'
+        : 'border-border/70 bg-card/60 hover:bg-accent/10'}"
+    >
+      <button
+        type="button"
+        aria-label="Use {theme.label} in light and dark mode"
+        aria-pressed={usedForBoth}
+        onclick={() => onSelect({ light: theme.id, dark: theme.id })}
+        class="absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      ></button>
+      <span class="pointer-events-none relative flex items-center gap-2.5">
+        {#each APPEARANCES as appearance (appearance)}
+          {@const chosen = value[appearance] === theme.id}
+          <button
+            type="button"
+            aria-label="Use {theme.label} in {appearance} mode"
+            aria-pressed={chosen}
+            title="{appearance === 'light' ? 'Light' : 'Dark'} mode"
+            onclick={() => onSelect({ ...value, [appearance]: theme.id })}
+            class="pointer-events-auto relative flex size-11 cursor-pointer items-center justify-center rounded-full outline-none ring-offset-2 ring-offset-card transition-shadow focus-visible:ring-2 focus-visible:ring-ring {chosen
+              ? 'ring-2 ring-(--solus-accent)'
+              : 'ring-1 ring-border hover:ring-(--solus-text-tertiary)'}"
+          >
+            <span
+              aria-hidden="true"
+              class="block size-full rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.08)]"
+              style:background={themeSwatch(theme[appearance])}
+            ></span>
+          </button>
+        {/each}
+      </span>
+      <span class="pointer-events-none relative flex flex-col items-center gap-0.5">
+        <span class="text-sm font-medium {inUse ? 'text-foreground' : 'text-muted-foreground'}">{theme.label}</span>
+        <span class="text-xs text-muted-foreground">{colorThemeUse(theme.id, value)}</span>
+      </span>
+    </div>
+  {/each}
+</div>

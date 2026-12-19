@@ -1,18 +1,15 @@
 <script lang="ts">
   import type { ThemeMode } from "@solus/contracts/settings";
-  import {
-    DARK_PREVIEW,
-    LIGHT_PREVIEW,
-    THEME_MODE_TILES,
-    type ThemePreviewColors,
-  } from "./lib/theme-preview";
+  import { THEME_MODE_TILES, type ThemePreviewColors } from "./lib/theme-preview";
 
   interface Props {
     value: ThemeMode;
+    light: ThemePreviewColors;
+    dark: ThemePreviewColors;
     onSelect: (mode: ThemeMode) => void;
   }
 
-  let { value, onSelect }: Props = $props();
+  let { value, light, dark, onSelect }: Props = $props();
 </script>
 
 {#snippet pane(colors: ThemePreviewColors, clip?: "left" | "right")}
@@ -119,10 +116,10 @@
         class="relative block aspect-[16/10] w-full overflow-hidden rounded-lg border border-border/60"
       >
         {#if tile.mode === "system"}
-          {@render pane(LIGHT_PREVIEW, "left")}
-          {@render pane(DARK_PREVIEW, "right")}
+          {@render pane(light, "left")}
+          {@render pane(dark, "right")}
         {:else}
-          {@render pane(tile.mode === "dark" ? DARK_PREVIEW : LIGHT_PREVIEW)}
+          {@render pane(tile.mode === "dark" ? dark : light)}
         {/if}
       </span>
       <span

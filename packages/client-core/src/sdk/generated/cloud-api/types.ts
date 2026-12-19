@@ -268,6 +268,20 @@ export const personalSettingsThemeModeEnum = {
 
 export type PersonalSettingsThemeModeEnumKey = (typeof personalSettingsThemeModeEnum)[keyof typeof personalSettingsThemeModeEnum]
 
+export const personalSettingsColorThemeLightEnum = {
+  solus: 'solus',
+  kyoto: 'kyoto',
+} as const;
+
+export type PersonalSettingsColorThemeLightEnumKey = (typeof personalSettingsColorThemeLightEnum)[keyof typeof personalSettingsColorThemeLightEnum]
+
+export const personalSettingsColorThemeDarkEnum = {
+  solus: 'solus',
+  kyoto: 'kyoto',
+} as const;
+
+export type PersonalSettingsColorThemeDarkEnumKey = (typeof personalSettingsColorThemeDarkEnum)[keyof typeof personalSettingsColorThemeDarkEnum]
+
 export const personalSettingsResponseStreamingModeEnum = {
   buffered: 'buffered',
   paragraph: 'paragraph',
@@ -399,6 +413,13 @@ export type PersonalSettings = {
     aliases: string[];
   }[];
   themeMode?: PersonalSettingsThemeModeEnumKey;
+  /**
+   * @description The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection.
+   */
+  colorTheme?: {
+    light: PersonalSettingsColorThemeLightEnumKey;
+    dark: PersonalSettingsColorThemeDarkEnumKey;
+  };
   /**
    * @description Custom CSS that restyles Solus on desktop and web. Call solus_theme_read for the guide first. An empty string removes it.
    * @maxLength 20000
@@ -2866,6 +2887,7 @@ export type StartVaultSignIn = {
 export const updateAccountSettingsResetEnum = {
   voiceDictionary: 'voiceDictionary',
   themeMode: 'themeMode',
+  colorTheme: 'colorTheme',
   themeCss: 'themeCss',
   activeAgent: 'activeAgent',
   defaultPermissionMode: 'defaultPermissionMode',

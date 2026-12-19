@@ -8992,6 +8992,31 @@
               "dark"
             ]
           },
+          "colorTheme": {
+            "type": "object",
+            "properties": {
+              "light": {
+                "type": "string",
+                "enum": [
+                  "solus",
+                  "kyoto"
+                ]
+              },
+              "dark": {
+                "type": "string",
+                "enum": [
+                  "solus",
+                  "kyoto"
+                ]
+              }
+            },
+            "required": [
+              "light",
+              "dark"
+            ],
+            "additionalProperties": false,
+            "description": "The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection."
+          },
           "themeCss": {
             "type": "string",
             "maxLength": 20000,
@@ -11111,13 +11136,14 @@
           },
           "reset": {
             "default": [],
-            "maxItems": 64,
+            "maxItems": 65,
             "type": "array",
             "items": {
               "type": "string",
               "enum": [
                 "voiceDictionary",
                 "themeMode",
+                "colorTheme",
                 "themeCss",
                 "activeAgent",
                 "defaultPermissionMode",

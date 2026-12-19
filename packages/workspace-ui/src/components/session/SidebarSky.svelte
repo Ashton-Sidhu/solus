@@ -202,6 +202,26 @@
       );
   }
 
+  :global([data-color-theme="kyoto"]) .sidebar-sky-scene[data-scene="dusk"] {
+    background:
+      radial-gradient(
+        10rem calc(var(--sidebar-sky-bar) * 0.55) at var(--sidebar-sky-sun-x)
+          calc(var(--sidebar-sky-bar) * 0.62),
+        rgb(235 174 126 / 0.6),
+        rgb(230 108 39 / 0.28) 50%,
+        transparent 80%
+      ),
+      linear-gradient(
+        to bottom,
+        #0a1633 0,
+        #1e3d6e calc(var(--sidebar-sky-bar) * 0.35),
+        #8294a8 calc(var(--sidebar-sky-bar) * 0.65),
+        #ebae7e calc(var(--sidebar-sky-bar) * 0.88),
+        #e66c27 var(--sidebar-sky-bar),
+        color-mix(in oklch, #ebae7e 60%, var(--card)) var(--sidebar-sky-foot)
+      );
+  }
+
   .sidebar-sky-scene[data-scene="night"] {
     --sidebar-sky-star-depth: calc(var(--sidebar-sky-bar) * 0.8);
     background:

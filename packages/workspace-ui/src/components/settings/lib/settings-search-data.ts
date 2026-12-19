@@ -142,6 +142,11 @@ export const appearanceSettings: SettingItem[] = [
     keywords: ["dark", "light", "appearance", "mode", "system"],
   },
   {
+    id: "color-theme",
+    ...settingsDefinitions["appearance.section-color-theme"],
+    keywords: ["theme", "palette", "colors", "accent", "kyoto", "solus", "dusk"],
+  },
+  {
     id: "custom-css",
     ...settingsDefinitions["appearance.custom-css"],
     keywords: ["theme", "css", "style", "colors", "custom", "restyle"],

@@ -14,9 +14,9 @@ export type SpendGrouping = 'model' | 'project' | 'origin'
 export type SpendStep = '5-minute' | 'hour' | 'day' | 'week'
 
 export const SPEND_PROVIDERS: ReadonlyArray<{ id: SpendProvider; label: string; color: string }> = [
-  { id: 'claude', label: 'Claude', color: 'var(--insights-provider-claude)' },
-  { id: 'codex', label: 'Codex', color: 'var(--insights-provider-codex)' },
-  { id: 'antigravity', label: 'Antigravity', color: 'var(--insights-provider-antigravity)' },
+  { id: 'claude', label: 'Claude', color: 'var(--brand-claude)' },
+  { id: 'codex', label: 'Codex', color: 'var(--brand-codex)' },
+  { id: 'antigravity', label: 'Antigravity', color: 'var(--brand-antigravity)' },
   { id: 'other', label: 'Other', color: 'var(--muted-foreground)' },
 ]
 

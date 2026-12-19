@@ -40,6 +40,9 @@ import { THEME_CSS_MAX_LENGTH, themeCssLoadsFiles } from './theme-css'
 
 
 export type ThemeMode = 'system' | 'light' | 'dark'
+export const COLOR_THEME_IDS = ['solus', 'kyoto'] as const
+export type ColorThemeId = (typeof COLOR_THEME_IDS)[number]
+export type ColorThemeAppearance = 'light' | 'dark'
 export type ResponseStreamingMode = 'buffered' | 'paragraph'
 export type RateLimitBehavior = 'ask' | 'queue' | 'continue' | 'stop'
 export type FontFamilyPreference = string
@@ -158,6 +161,7 @@ function fontPresetSchema(key: FontPreferenceKey) {
 export const PERSONAL_SETTING_SCHEMAS = {
   voiceDictionary: voiceDictionarySchema.describe('Preferred terms and explicit replacements for desktop and web dictation.'),
   themeMode: z.enum(['system', 'light', 'dark']),
+  colorTheme: z.object({ light: z.enum(COLOR_THEME_IDS), dark: z.enum(COLOR_THEME_IDS) }).strict().describe('The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection.'),
   themeCss: z.string().max(THEME_CSS_MAX_LENGTH).refine((css) => !themeCssLoadsFiles(css), { message: 'Theme CSS cannot load files: no @import, no image-set(), and url() only with data: or #id.' }).describe('Custom CSS that restyles Solus on desktop and web. Call solus_theme_read for the guide first. An empty string removes it.'),
   activeAgent: agentIdSchema.describe('The agent that new sessions start on. It does not change the agent of a conversation that has one.'),
   defaultPermissionMode: permissionModeSchema,
@@ -301,6 +305,7 @@ export const REVIEW_TEMPLATES: SavedReview[] = [
 export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   voiceDictionary: DEFAULT_VOICE_DICTIONARY,
   themeMode: 'light',
+  colorTheme: { light: 'solus', dark: 'solus' },
   themeCss: '',
   activeAgent: 'claude-code',
   defaultPermissionMode: 'full-access',

@@ -11,8 +11,8 @@
           var profile = 'solus.personal-settings.v1:'
           var account = localStorage.getItem('solus.personal-settings.active')
           var raw = (account && localStorage.getItem(profile + account)) || localStorage.getItem(profile + 'anonymous')
-          if (raw) {
-            var parsed = JSON.parse(raw)
+          var parsed = raw ? JSON.parse(raw) : null
+          if (parsed) {
             if (
               parsed &&
               (parsed.themeMode === 'system' ||
@@ -27,6 +27,9 @@
                 ? matchMedia('(prefers-color-scheme: dark)').matches
                 : true
           var el = document.documentElement
+          var themes = parsed && parsed.colorTheme
+          var colorTheme = themes && themes[isDark ? 'dark' : 'light']
+          el.dataset.colorTheme = colorTheme === 'kyoto' ? 'kyoto' : 'solus'
           el.classList.toggle('dark', isDark)
           el.classList.toggle('light', !isDark)
           el.style.setProperty('color-scheme', isDark ? 'dark' : 'light')
