@@ -7,12 +7,14 @@
   import { createMinimapMotion } from "./lib/minimap-motion";
 
   let {
-    items, scrollEl, isActive, topInset, prepareNavigate, topForMessage, geometryRevision,
+    items, scrollEl, isActive, topInset, paneWidth, viewport, prepareNavigate, topForMessage, geometryRevision,
   }: {
     items: NavItem[];
     scrollEl: HTMLElement | null;
     isActive: boolean;
     topInset: number;
+    paneWidth: number;
+    viewport: number;
     prepareNavigate: (id: string, offset: number | undefined, cancelled: () => boolean) => Promise<void>;
     topForMessage: (id: string) => number | undefined;
     geometryRevision: number;
@@ -21,8 +23,6 @@
   const instructionsId = $props.id();
   const settings = getSettingsContext();
   const view = getOwnerWindow();
-  let paneWidth = $state(0);
-  let viewport = $state(0);
   let rail = $state<HTMLButtonElement>();
   let height = $state(0);
   let current = $state(0);
@@ -57,16 +57,11 @@
 
   $effect(() => {
     const el = scrollEl;
-    if (!el || !isActive) return;
-    const observer = new view.ResizeObserver(([entry]) => {
-      paneWidth = entry.contentRect.width;
-    });
-    observer.observe(el);
+    if (!el || !visible) return;
     el.addEventListener("scroll", scheduleRecompute, { passive: true });
     return () => {
       view.cancelAnimationFrame(frame);
       frame = 0;
-      observer.disconnect();
       el.removeEventListener("scroll", scheduleRecompute);
     };
   });
@@ -121,47 +116,45 @@
 </script>
 
 {#if visible}
-  <div
-    class="pointer-events-none absolute top-0 left-4 z-20 flex w-10 items-center"
-    style:bottom="var(--solus-composer-inset, 0px)"
-    bind:clientHeight={viewport}
-  >
-    <button
-      bind:this={rail}
-      bind:clientHeight={height}
-      data-slot="conversation-minimap"
-      type="button"
-      class="pointer-events-auto relative max-h-[80%] w-full cursor-pointer rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      style:height="{items.length * 8}px"
-      aria-label="Jump to message {selected + 1} of {items.length}, {items[selected]?.label ?? ''}"
-      aria-describedby={instructionsId}
-      onmousemove={(event) => preview = indexAt(event.clientY)}
-      onmouseleave={() => preview = null}
-      onfocus={() => { if (rail?.matches(':focus-visible')) preview = current; }}
-      onblur={() => preview = null}
-      onkeydown={keydown}
-      onclick={navigate}
-    >
-      {#each { length: count } as _, index}
-        {@const distance = previewMark < 0 ? Infinity : Math.abs(index - previewMark)}
-        <span
-          aria-hidden="true"
-          class="pointer-events-none absolute left-1.5 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full bg-(--solus-text-primary) motion-safe:transition-[transform,opacity] motion-safe:duration-150 motion-safe:ease-out"
-          style:top="{4 + index * (height - 8) / (count - 1)}px"
-          style:transform="scaleX({distance === 0 ? 1 : distance === 1 ? 0.72 : distance === 2 ? 0.52 : index === activeMark ? 0.5 : 0.4167})"
-          style:opacity={index === activeMark || distance === 0 ? 1 : index >= firstMark && index <= lastMark ? 0.58 : 0.27}
-        ></span>
-      {/each}
-      {#if preview !== null && items[preview]}
-        <span
-          aria-hidden="true"
-          class="pointer-events-none absolute left-full block w-max max-w-72 -translate-y-1/2 rounded-xl border border-(--solus-container-border) bg-(--solus-container-bg) px-3 py-2 text-workspace-chrome text-(--solus-text-primary) shadow-(--solus-card-shadow-collapsed)"
-          style:top="{4 + preview * (height - 8) / (items.length - 1)}px"
-        >
-          <span class="line-clamp-3 wrap-anywhere">{items[preview].label}</span>
-        </span>
-      {/if}
-    </button>
-    <span class="sr-only" id={instructionsId}>Use the up and down arrows to choose a message, then press Enter to jump.</span>
+  <div class="pointer-events-none sticky top-1 z-20 h-0 w-10">
+    <div class="flex items-center" style:height="{viewport}px">
+      <button
+        bind:this={rail}
+        bind:clientHeight={height}
+        data-slot="conversation-minimap"
+        type="button"
+        class="pointer-events-auto relative max-h-[80%] w-full cursor-pointer rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        style:height="{items.length * 8}px"
+        aria-label="Jump to message {selected + 1} of {items.length}, {items[selected]?.label ?? ''}"
+        aria-describedby={instructionsId}
+        onmousemove={(event) => preview = indexAt(event.clientY)}
+        onmouseleave={() => preview = null}
+        onfocus={() => { if (rail?.matches(':focus-visible')) preview = current; }}
+        onblur={() => preview = null}
+        onkeydown={keydown}
+        onclick={navigate}
+      >
+        {#each { length: count } as _, index}
+          {@const distance = previewMark < 0 ? Infinity : Math.abs(index - previewMark)}
+          <span
+            aria-hidden="true"
+            class="pointer-events-none absolute left-1.5 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full bg-(--solus-text-primary) motion-safe:transition-[transform,opacity] motion-safe:duration-100 motion-safe:ease-out"
+            style:top="{4 + index * (height - 8) / (count - 1)}px"
+            style:transform="scaleX({distance === 0 ? 1 : distance === 1 ? 0.72 : distance === 2 ? 0.52 : index === activeMark ? 0.5 : 0.4167})"
+            style:opacity={index === activeMark || distance === 0 ? 1 : index >= firstMark && index <= lastMark ? 0.58 : 0.27}
+          ></span>
+        {/each}
+        {#if preview !== null && items[preview]}
+          <span
+            aria-hidden="true"
+            class="pointer-events-none absolute left-full block w-max max-w-72 -translate-y-1/2 rounded-xl border border-(--solus-container-border) bg-(--solus-container-bg) px-3 py-2 text-workspace-chrome text-(--solus-text-primary) shadow-(--solus-card-shadow-collapsed)"
+            style:top="{4 + preview * (height - 8) / (items.length - 1)}px"
+          >
+            <span class="line-clamp-3 wrap-anywhere">{items[preview].label}</span>
+          </span>
+        {/if}
+      </button>
+      <span class="sr-only" id={instructionsId}>Use the up and down arrows to choose a message, then press Enter to jump.</span>
+    </div>
   </div>
 {/if}

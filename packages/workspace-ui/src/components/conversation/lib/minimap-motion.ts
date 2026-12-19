@@ -1,12 +1,20 @@
 import { ownerWindowOf } from '../../../lib/owner-window'
 
+function isWheelNotch({ deltaMode, deltaY, wheelDeltaY }: WheelEvent & { wheelDeltaY?: number }) {
+  if (deltaMode !== 0) return true
+  // Chromium reports mouse detents in multiples of 120. Leave precise and unknown pixel devices native.
+  if (!wheelDeltaY || wheelDeltaY % 120 !== 0) return false
+  return Math.abs(wheelDeltaY + deltaY) >= 1 && Math.abs(wheelDeltaY + 3 * deltaY) >= 1
+}
+
 export function createMinimapMotion(scroll: HTMLElement, rail: HTMLElement) {
   const view = ownerWindowOf(scroll)
   const reduced = view.matchMedia('(prefers-reduced-motion: reduce)')
   let frame = 0
   let pendingWheel = 0
   let interruption: AbortController | undefined
-  let forwarded: WheelEvent | undefined
+  let lastStep = 0
+  let wheelEnd = 0
 
   function stop() {
     interruption?.abort()
@@ -23,24 +31,21 @@ export function createMinimapMotion(scroll: HTMLElement, rail: HTMLElement) {
     view.addEventListener('pointerdown', stop, options)
     view.addEventListener('keydown', stop, options)
     view.addEventListener('wheel', (event) => {
-      if (event !== forwarded && !event.composedPath().includes(rail)) stop()
+      if (!event.composedPath().includes(rail)) stop()
     }, options)
     return () => signal.aborted
   }
 
-  function glide(remaining: () => number, duration: number, wheel = false) {
+  function glideToMessage(remaining: () => number) {
     const start = view.performance.now()
     let previous = 0
     const step = (now: number) => {
-      const progress = Math.min(1, Math.max(0, (now - start) / duration))
+      const progress = Math.min(1, Math.max(0, (now - start) / 230))
       // Apply only this frame's share. Virtualized rows can change height mid-glide.
       const share = 1 - ((1 - progress) / (1 - previous)) ** 3
       const top = scroll.scrollTop
       const distance = remaining()
       scroll.scrollTop = top + distance * share
-      if (wheel) {
-        pendingWheel -= scroll.scrollTop - top
-      }
       previous = progress
       if (progress < 1 && Math.abs(distance * (1 - share)) > 0.5) frame = view.requestAnimationFrame(step)
       else stop()
@@ -48,28 +53,40 @@ export function createMinimapMotion(scroll: HTMLElement, rail: HTMLElement) {
     frame = view.requestAnimationFrame(step)
   }
 
-  function onWheel(event: WheelEvent & { wheelDeltaY?: number }) {
-    const { deltaY, deltaX, deltaMode, wheelDeltaY } = event
-    if (event.defaultPrevented || event.ctrlKey || !deltaY || Math.abs(deltaX) > Math.abs(deltaY)) return
-    event.preventDefault()
-    forwarded = new view.WheelEvent('wheel', event)
-    const accepted = scroll.dispatchEvent(forwarded)
-    forwarded = undefined
-    if (!accepted) return stop()
-    const distance = deltaY * (deltaMode === 1 ? 16 : deltaMode === 2 ? scroll.clientHeight : 1)
-    // Chromium reports precise input at 1x or 3x. Unknown pixel devices retain native timing.
-    const precise = deltaMode === 0 && (wheelDeltaY === undefined ||
-      Math.abs(wheelDeltaY + deltaY) < 1 || Math.abs(wheelDeltaY + 3 * deltaY) < 1)
-    if (precise || reduced.matches) {
-      stop()
-      scroll.scrollTop += distance
+  function stepWheel(now: number) {
+    // A burst adds distance without resetting the frame clock. Bound the tail even on pixel-rounded scrollers.
+    const elapsed = Math.max(0, now - lastStep)
+    lastStep = now
+    const remaining = pendingWheel * Math.exp(-elapsed / 32)
+    const done = now >= wheelEnd || Math.abs(remaining) < 1
+    const top = scroll.scrollTop
+    scroll.scrollTop = top + pendingWheel - (done ? 0 : remaining)
+    pendingWheel -= scroll.scrollTop - top
+    if (done || !pendingWheel) stop()
+    else frame = view.requestAnimationFrame(stepWheel)
+  }
+
+  function onWheel(event: WheelEvent) {
+    const { deltaY, deltaX, deltaMode } = event
+    if (!isWheelNotch(event) || reduced.matches || !event.cancelable || event.defaultPrevented ||
+      event.ctrlKey || !deltaY || Math.abs(deltaX) > Math.abs(deltaY)) {
+      if (interruption) stop()
       return
     }
-    const target = Math.min(scroll.scrollHeight - scroll.clientHeight, Math.max(0, scroll.scrollTop + pendingWheel + distance))
-    begin()
-    pendingWheel = target - scroll.scrollTop
-    if (pendingWheel) glide(() => pendingWheel, 150, true)
-    else stop()
+    event.preventDefault()
+    const distance = deltaY * (deltaMode === 1 ? 16 : deltaMode === 2 ? scroll.clientHeight : 1)
+    const now = view.performance.now()
+    wheelEnd = now + 150
+    if (distance * pendingWheel < 0) stop()
+    if (!pendingWheel) {
+      begin()
+      lastStep = now
+      frame = view.requestAnimationFrame(stepWheel)
+    }
+    const top = scroll.scrollTop
+    const target = Math.min(scroll.scrollHeight - scroll.clientHeight, Math.max(0, top + pendingWheel + distance))
+    pendingWheel = target - top
+    if (!pendingWheel) stop()
   }
 
   async function jump(
@@ -91,7 +108,7 @@ export function createMinimapMotion(scroll: HTMLElement, rail: HTMLElement) {
     if (reduced.matches || Math.abs(remaining()) < 1) {
       scroll.scrollTop += remaining()
       stop()
-    } else glide(remaining, 230)
+    } else glideToMessage(remaining)
   }
 
   rail.addEventListener('wheel', onWheel, { passive: false })

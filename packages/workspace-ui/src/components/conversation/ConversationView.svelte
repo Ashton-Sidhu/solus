@@ -277,9 +277,9 @@
     const target = sessionId;
     const host = sessionHostId;
     if (!turnId || !target || !host || !sess?.messages.length || hostState?.readiness !== "ready" || !session.canReadConversation(tabId)) return;
-    const scroll = view.scroll;
-    if (!scroll || arrival.isAwayFromEnd || detachedHistory || view.find.isOpen) return;
-    return observeSessionReading(scroll, visible => {
+    const { scroll, column } = view;
+    if (!scroll || !column || arrival.isAwayFromEnd || detachedHistory || view.find.isOpen) return;
+    return observeSessionReading(scroll, column, visible => {
       void sessionListStore.reportReadAction(host, target, { kind: visible ? "visible" : "hidden", turnId }).catch(() => {});
     });
   });
