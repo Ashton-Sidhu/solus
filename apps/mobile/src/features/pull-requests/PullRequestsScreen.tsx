@@ -86,42 +86,6 @@ function PullRequestListError(props: { readonly message: string }) {
   );
 }
 
-function PullRequestLoadFailure(props: {
-  readonly hostId: string;
-  readonly message: string;
-  readonly error: Error;
-  readonly onRetry: () => void;
-}) {
-  const gt = useGT();
-  const navigation = useNavigation();
-  return (
-    <View className="px-8 py-12">
-      <EmptyState
-        variant="plain"
-        title={gt("Couldn't load pull requests")}
-        detail={props.message}
-        action={
-          <View className="gap-2">
-            <Button fullWidth tone="primary" label={gt("Try again")} onPress={props.onRetry} />
-            {isGithubAuthError(props.error.message) ? (
-              <Button
-                fullWidth
-                label={gt("GitHub settings")}
-                onPress={() =>
-                  navigation.navigate("SettingsSourceControlProvider", {
-                    environmentId: props.hostId,
-                    kind: "github",
-                  })
-                }
-              />
-            ) : null}
-          </View>
-        }
-      />
-    </View>
-  );
-}
-
 export function PullRequestsScreen(
   props: {
     readonly sidebar?: boolean;
@@ -180,11 +144,11 @@ export function PullRequestsScreen(
   const hostIds = useMemo(
     () =>
       project.solusProjectId
-        ? scope.hostIds.filter((hostId) => project.pathsByHost.has(hostId))
+        ? scope.hostIds.filter((hostId) => project.foldersByHost.has(hostId))
         : scope.hostIds,
     [scope.hostIds, project],
   );
-  const foldersByHost = project.solusProjectId ? project.pathsByHost : null;
+  const foldersByHost = project.solusProjectId ? project.foldersByHost : null;
   const hostQuery = pullRequestHostQuery(query, preferences.filters);
   const filter = useMemo<PullRequestListFilter>(
     () => ({ state: preferences.state, query: hostQuery }),
@@ -280,14 +244,19 @@ export function PullRequestsScreen(
       }),
   });
   const { listFailure } = result;
-  const failureMessage = (failure: (typeof result.failures)[number]) =>
-    `${hostLabel(failure.hostId)}: ${errorDisplayMessage(failure.error, messages) ?? failure.error.message}`;
+  const listErrorMessage = (error: Error) =>
+    isGithubAuthError(error.message) ? null : errorDisplayMessage(error, messages);
+  const failureMessage = ({ hostId, error }: (typeof result.failures)[number]) => {
+    const message = listErrorMessage(error);
+    return message ? `${hostLabel(hostId)}: ${message}` : hostLabel(hostId);
+  };
   const notices = [
     ...result.notices.map(
       (notice) => `${notice.folderName} (${hostLabel(notice.hostId)}): ${notice.message}`,
     ),
     ...result.failures.map(failureMessage),
-    ...project.errors.map(({ hostId, message }) => `${hostLabel(hostId)}: ${message}`),
+    ...project.errors.filter(({ message }) => !isGithubAuthError(message))
+      .map(({ hostId, message }) => `${hostLabel(hostId)}: ${message}`),
   ];
   const maintainVisiblePosition = {
     data: tab.searchMode === "resting",
@@ -403,8 +372,7 @@ export function PullRequestsScreen(
           ) : result.loadMoreError ? (
             <View className="items-center gap-2 px-8 py-4">
               <Text className="text-xs text-foreground-muted">
-                {errorDisplayMessage(result.loadMoreError, messages) ??
-                  gt("Couldn't load more pull requests.")}
+                {listErrorMessage(result.loadMoreError) ?? gt("Couldn't load more pull requests.")}
               </Text>
               <Button
                 label={gt("Try again")}
@@ -428,12 +396,15 @@ export function PullRequestsScreen(
               <AppActivityIndicator colorClassName="accent-icon" />
             </View>
           ) : listFailure ? (
-            <PullRequestLoadFailure
-              hostId={listFailure.hostId}
-              message={failureMessage(listFailure)}
-              error={listFailure.error}
-              onRetry={refresh}
-            />
+            <View className="px-8 py-12">
+              <EmptyState
+                variant="plain"
+                title={gt("Couldn't load pull requests")}
+                detail={failureMessage(listFailure)}
+                actionLabel={gt("Try again")}
+                onAction={refresh}
+              />
+            </View>
           ) : (
             <View className="px-8 py-12">
               <EmptyState
