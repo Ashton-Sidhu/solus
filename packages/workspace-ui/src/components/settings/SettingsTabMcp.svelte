@@ -1,7 +1,7 @@
 <script lang="ts">
   import McpStartupServers from "./McpStartupServers.svelte";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
-  import { onDestroy, tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import {
     Check,
@@ -55,6 +55,8 @@
   import SettingsHostUnsupported from "./SettingsHostUnsupported.svelte";
   import McpConnectDialog from "./McpConnectDialog.svelte";
   import McpServerIcon from "./McpServerIcon.svelte";
+  import McpBulkList from "./McpBulkList.svelte";
+  import { catalogRows, installedRowsForBatch } from "./lib/mcp-bulk";
   import McpServerRow from "./McpServerRow.svelte";
   import McpFoundHostSection from "./McpFoundHostSection.svelte";
   import McpFoundDialog from "./McpFoundDialog.svelte";
@@ -328,7 +330,7 @@
     );
     row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     if (takesFocus)
-      row?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+      row?.querySelector<HTMLElement>("button[aria-expanded]")?.focus({ preventScroll: true });
   }
 
   function loadWhenNear(node: HTMLElement) {
@@ -351,12 +353,7 @@
   }
 
   function nameBaseFor(name: string, url: string): ServerNameBase {
-    return {
-      name,
-      slug:
-        allInstalled.find((each) => each.url === url)?.slug ??
-        integrationSlug(name),
-    };
+    return { name, slug: allInstalled.find((each) => each.url === url)?.slug ?? integrationSlug(name) };
   }
 
   function onSearchKeydown(event: KeyboardEvent) {
@@ -385,14 +382,8 @@
 </script>
 
 {#snippet statusLine(text: string)}
-  <p
-    role="status"
-    class="flex items-center justify-center gap-2 p-6 text-workspace-chrome text-muted-foreground"
-  >
-    <LoaderCircle
-      size={14}
-      class="animate-spin motion-reduce:animate-none"
-    />{text}
+  <p role="status" class="flex items-center justify-center gap-2 p-6 text-workspace-chrome text-muted-foreground">
+    <LoaderCircle size={14} class="animate-spin motion-reduce:animate-none" />{text}
   </p>
 {/snippet}
 
@@ -517,11 +508,12 @@
   {/if}
 {/snippet}
 
-{#snippet catalogRow(entry: CatalogEntry)}
+{#snippet catalogRow(entry: CatalogEntry, pick: Snippet<[string]>)}
   <li
     class="flex min-w-0 items-center gap-3.5 py-3"
     data-testid="mcp-catalog-entry"
   >
+    {@render pick(entry.id)}
     <McpServerIcon name={entry.name} url={entry.url} icon={entry.icon} />
     <div class="min-w-0 flex-1 pr-6">
       <p
@@ -627,47 +619,52 @@
           >
         </div>
       {/if}
-      <ul aria-label="Installed">
-        {#each installedRows as { integration, heading } (integration.id)}
-          {#if heading}
-            <li class="pt-4 pb-1 first:pt-1">
-              <h3 class="text-chrome-dense font-medium text-muted-foreground">
-                {heading}
-              </h3>
-            </li>
-          {/if}
-          <McpServerRow
-            {serverId}
-            {hostLabel}
-            {integration}
-            isExpanded={expanded.has(integration.id)}
-            onToggle={() => toggle(integration.id)}
-            onRemoved={() => removed(integration)}
-            onConnect={() => {
-              connectRequest = {
-                name: integration.name,
-                url: integration.url,
-                integrationId: integration.id,
-              };
-            }}
-            found={mayChangeFiles ? found.forIntegration(integration.id) : null}
-            {canOpenFiles}
-            isChangingFile={!!found.changing}
-            onOpenFile={openConfigFile}
-            onFileChange={(server, place, change) =>
-              found.change(server, place, change)}
-            {scope}
-            choices={mcpPlaceChoices(
-              integration,
-              hostProjects,
-              projectsStore.projects,
-            )}
-            isReplacedHere={scope
-              ? isReplacedInScope(integration, allInstalled, scope)
-              : false}
-          />
-        {/each}
-      </ul>
+      <McpBulkList filter={catalog.query} rows={installedRowsForBatch(serverId, visibleInstalled, scope)} {hostLabel}
+        scopeName={scope?.name} label="installed" disabled={isOffline || hostState?.saving}>
+        {#snippet children(pick)}
+          <ul aria-label="Installed">
+            {#each installedRows as { integration, heading } (integration.id)}
+              {#if heading}
+                <li class="pt-4 pb-1 first:pt-1">
+                  <h3 class="text-chrome-dense font-medium text-muted-foreground">
+                    {heading}
+                  </h3>
+                </li>
+              {/if}
+              <McpServerRow {pick}
+                {serverId}
+                {hostLabel}
+                {integration}
+                isExpanded={expanded.has(integration.id)}
+                onToggle={() => toggle(integration.id)}
+                onRemoved={() => removed(integration)}
+                onConnect={() => {
+                  connectRequest = {
+                    name: integration.name,
+                    url: integration.url,
+                    integrationId: integration.id,
+                  };
+                }}
+                found={mayChangeFiles ? found.forIntegration(integration.id) : null}
+                {canOpenFiles}
+                isChangingFile={!!found.changing}
+                onOpenFile={openConfigFile}
+                onFileChange={(server, place, change) =>
+                  found.change(server, place, change)}
+                {scope}
+                choices={mcpPlaceChoices(
+                  integration,
+                  hostProjects,
+                  projectsStore.projects,
+                )}
+                isReplacedHere={scope
+                  ? isReplacedInScope(integration, allInstalled, scope)
+                  : false}
+              />
+            {/each}
+          </ul>
+        {/snippet}
+      </McpBulkList>
     {/if}
     <p class="pt-3 text-chrome-dense text-muted-foreground">
       {scope
@@ -765,23 +762,29 @@
           : "No server in the catalog is in this category yet."}
       </p>
     {:else}
-      <ul
-        class="grid grid-cols-1 gap-x-14 transition-opacity motion-reduce:transition-none @min-[56rem]/mcp:grid-cols-2 {catalog.loading &&
-        catalog.entries.length > 0
-          ? 'opacity-60'
-          : ''}"
-        aria-label="Catalog"
-        aria-busy={catalog.loading || catalog.loadingMore}
-      >
-        {#each catalog.entries as entry (entry.id)}
-          {@render catalogRow(entry)}
-        {/each}
-        {#if catalog.loading && catalog.entries.length === 0}
-          {@render placeholderRows(8)}
-        {:else if catalog.loadingMore}
-          {@render placeholderRows(4)}
-        {/if}
-      </ul>
+      <McpBulkList filter={JSON.stringify([catalog.category, catalog.query])} rows={catalogRows(catalog, installedByUrl, !!cliServer && isReady(cliServer), scope)}
+        {hostLabel} scopeName={scope?.name} label="catalog" disabled={isOffline || catalog.loading || hostState?.saving}
+        onInstalled={() => { catalog.setQuery(""); showView("installed"); }}>
+        {#snippet children(pick)}
+          <ul
+            class="grid grid-cols-1 gap-x-14 transition-opacity motion-reduce:transition-none @min-[56rem]/mcp:grid-cols-2 {catalog.loading &&
+            catalog.entries.length > 0
+              ? 'opacity-60'
+              : ''}"
+            aria-label="Catalog"
+            aria-busy={catalog.loading || catalog.loadingMore}
+          >
+            {#each catalog.entries as entry (entry.id)}
+              {@render catalogRow(entry, pick)}
+            {/each}
+            {#if catalog.loading && catalog.entries.length === 0}
+              {@render placeholderRows(8)}
+            {:else if catalog.loadingMore}
+              {@render placeholderRows(4)}
+            {/if}
+          </ul>
+        {/snippet}
+      </McpBulkList>
       {#if catalog.hasMore && !catalog.loading}
         {#key catalog.entries.length}
           <div class="flex justify-center" use:loadWhenNear>
