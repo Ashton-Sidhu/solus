@@ -638,10 +638,16 @@
   --solus-surface-secondary: color-mix(in srgb, var(--solus-accent) 16%, var(--solus-container-bg));
   --solus-input-pill-bg: var(--solus-container-bg);
   --solus-tool-bg: var(--solus-surface-primary);
+  --solus-popover-bg: color-mix(in srgb, white 97%, var(--solus-accent));
+  --solus-menu-rail-bg: color-mix(in srgb, var(--solus-popover-bg) 96%, var(--solus-accent));
   --solus-info: var(--altitude-info);
   --solus-status-idle: color-mix(in srgb, var(--solus-info) 65%, var(--solus-container-bg));
   --solus-status-working: var(--solus-info);
   --solus-diff-find-bg: color-mix(in srgb, var(--solus-accent) 28%, transparent);
+}
+
+.dark:where([data-altitude]) {
+  --solus-popover-bg: var(--solus-surface-primary);
 }
 
 [data-altitude] ::selection {
