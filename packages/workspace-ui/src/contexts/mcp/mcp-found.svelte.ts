@@ -6,6 +6,11 @@ import { isUnsupportedHostError } from './integration-sign-ins.svelte'
 
 export type FoundTest = { kind: 'running' } | { kind: 'tools'; tools: IntegrationToolSummary[] } | { kind: 'failed'; message: string }
 
+export interface FoundBatch {
+  action: 'add' | 'test'
+  servers: FoundServer[]
+}
+
 export class McpFound {
   servers = $state<FoundServer[]>([])
   files = $state<FoundFile[]>([])
@@ -16,6 +21,8 @@ export class McpFound {
   isUnsupported = $state(false)
   adding = $state<string | null>(null)
   changing = $state<string | null>(null)
+  batch = $state<{ action: FoundBatch['action']; current: number; total: number; stopping: boolean } | null>(null)
+  readonly addErrors = new SvelteMap<string, string>()
   readonly tests = new SvelteMap<string, FoundTest>()
 
   constructor(
@@ -65,7 +72,51 @@ export class McpFound {
     return this.host.hostId ? { hostId: this.host.hostId } : { projectPath: this.projectPath ?? undefined }
   }
 
+  async runBatch({ action, servers }: FoundBatch, useValues: ReadonlySet<string>, canContinue: () => boolean) {
+    const added = new Set<string>()
+    const names = new Set<string>()
+    let needsValues = false
+    this.batch = { action, current: 0, total: servers.length, stopping: false }
+    try {
+      for (const server of servers) {
+        if (this.batch.stopping || !canContinue() || this.error || this.isUnsupported) break
+        this.batch.current++
+        const { foundId } = server
+        this.addErrors.delete(foundId)
+        const latest = this.servers.find(entry => entry.foundId === foundId)
+        if (latest?.state !== 'new' || latest.fingerprint !== server.fingerprint) {
+          this.addErrors.set(foundId, 'This entry changed. Review it again.')
+          continue
+        }
+        if (action === 'test') {
+          if (!this.mayChange) break
+          await this.test(server)
+          continue
+        }
+        // A second config entry with the same name could update the first one.
+        const nameKey = JSON.stringify([server.name, server.transport?.kind, server.projectOnly])
+        if (names.has(nameKey) && server.foundIn.some(place => place.kind === 'file')) {
+          this.addErrors.set(foundId, 'Another server with this name was just added. Review the change separately.')
+          continue
+        }
+        const result = await this.add(server, useValues.has(foundId))
+        if (result.kind === 'saved') {
+          names.add(nameKey)
+          added.add(foundId)
+          needsValues ||= !!result.needsValues
+        } else {
+          this.addErrors.set(foundId, result.kind === 'failed' ? result.message : 'This entry changed. Review it again.')
+        }
+      }
+    } finally {
+      this.batch = null
+      if (action === 'add') void this.rediscover()
+    }
+    return { added, needsValues }
+  }
+
   async add(server: FoundServer, useFileValues: boolean): Promise<IntegrationFoundAddResult | { kind: 'failed'; message: string }> {
+    this.addErrors.delete(server.foundId)
     this.adding = server.foundId
     try {
       const { hostId, projectPath } = this.target
@@ -76,7 +127,7 @@ export class McpFound {
         projectPath: server.projectOnly ? projectPath : undefined,
         useFileValues: useFileValues || undefined,
       })
-      if (result.kind === 'found-changed' || hostId) void this.rediscover()
+      if (!this.batch && (result.kind === 'found-changed' || hostId)) void this.rediscover()
       return result
     } catch (cause) {
       return { kind: 'failed', message: messageOf(cause) }
@@ -142,7 +193,10 @@ export class McpDiscovery {
       events.subscribe('integration.discovered', (event) => {
         if (event.discoveryId === this.discoveryId) this.groupFor(event.host).apply(event.result)
       }),
-      events.subscribe('integration.changed', () => void this.discover()),
+      events.subscribe('integration.changed', () => {
+        // The batch refreshes all hosts once after the last write.
+        if (!this.hosts.some(group => group.batch?.action === 'add')) void this.discover()
+      }),
       serverConnections.onReadinessChange((hostId, status) => {
         if (hostId === serverId && status === 'ready') void this.discover(true)
       }),

@@ -4,7 +4,7 @@ import { McpTasksStore, ResourceWatchesStore } from './session-host-records.svel
 import { McpPlacesStore } from './mcp-places.svelte'
 import { CliSetupsStore } from './cli-setups.svelte'
 
-export { McpFound, McpDiscovery, type FoundTest } from './mcp-found.svelte'
+export { McpFound, McpDiscovery, type FoundBatch, type FoundTest } from './mcp-found.svelte'
 export type { CloudSignInPort, ConnectionsStatus, IntegrationConnectFlow } from './integration-sign-ins.svelte'
 export type { CliApiTokenInput, CliSetupState } from './cli-setups.svelte'
 
