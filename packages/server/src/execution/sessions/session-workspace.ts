@@ -80,7 +80,8 @@ async function readWorkspace(rt: SessionRuntime, sessionId: string, actor: Actor
   if (!lineage) throw new Error('Open the session on the host that holds it.')
   if (rt.sessionSync?.newerCopyOf(sessionId)) throw new Error('Open the session on the host with its latest copy.')
   rt.dispatch.assertSessionCurrent(sessionId)
-  const cwd = rt.sessionCheckouts.getGitContext(sessionId)?.worktreePath ?? lineage.active.cwd
+  // The provider thread can stay in the previous checkout until the next turn starts.
+  const cwd = rt.sessionCheckouts.sessionCheckoutPaths.get(sessionId) ?? record.cwd
   if (!isAbsolute(cwd)) throw new Error('This session has no workspace folder.')
   const initialPath = principal.kind === 'org-member' ? projectsRootFor(principal) : undefined
   return { record, lineage, cwd, initialPath }
