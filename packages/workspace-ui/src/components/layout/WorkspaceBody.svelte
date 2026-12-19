@@ -905,12 +905,12 @@
     container: pane / inline-size;
   }
   .secondary-pane-content:not(.secondary-pane-content--maximized) {
-    --solus-container-bg: var(--altitude-canvas, #fffffe);
+    --solus-container-bg: var(--solus-gradient-canvas, #fffffe);
     --background: var(--solus-container-bg);
     --solus-diff-surface: var(--solus-container-bg);
   }
   :global(.dark) .secondary-pane-content:not(.secondary-pane-content--maximized) {
-    --solus-container-bg: color-mix(in oklch, white 4%, var(--altitude-canvas, #262522));
+    --solus-container-bg: color-mix(in oklch, white 4%, var(--solus-gradient-canvas, #262522));
   }
   @media (pointer: coarse) {
     .primary-column,

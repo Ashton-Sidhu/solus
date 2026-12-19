@@ -9009,7 +9009,27 @@
                   "pleiades",
                   "orion-nebula",
                   "andromeda",
-                  "edge-of-light"
+                  "edge-of-light",
+                  "indigo-hour",
+                  "cedar-smoke",
+                  "moon-haze",
+                  "kyoto-dusk",
+                  "harbor-dawn",
+                  "moss-light",
+                  "yuzu-grove",
+                  "aurora-field",
+                  "sage-horizon",
+                  "kelp-forest",
+                  "low-tide",
+                  "fuji-morning",
+                  "snow-country",
+                  "lantern-dusk",
+                  "tottori-dunes",
+                  "autumn-ridge",
+                  "persimmon-haze",
+                  "plum-ember",
+                  "shrine-gate",
+                  "red-horizon"
                 ]
               },
               "dark": {
@@ -9026,7 +9046,27 @@
                   "pleiades",
                   "orion-nebula",
                   "andromeda",
-                  "edge-of-light"
+                  "edge-of-light",
+                  "indigo-hour",
+                  "cedar-smoke",
+                  "moon-haze",
+                  "kyoto-dusk",
+                  "harbor-dawn",
+                  "moss-light",
+                  "yuzu-grove",
+                  "aurora-field",
+                  "sage-horizon",
+                  "kelp-forest",
+                  "low-tide",
+                  "fuji-morning",
+                  "snow-country",
+                  "lantern-dusk",
+                  "tottori-dunes",
+                  "autumn-ridge",
+                  "persimmon-haze",
+                  "plum-ember",
+                  "shrine-gate",
+                  "red-horizon"
                 ]
               }
             },
@@ -9035,7 +9075,7 @@
               "dark"
             ],
             "additionalProperties": false,
-            "description": "The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection. The Altitude themes range from sunrise to edge-of-light."
+            "description": "The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection. Gradient themes include the Altitude and Textured collections."
           },
           "themeCss": {
             "type": "string",

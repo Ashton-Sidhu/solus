@@ -1,4 +1,4 @@
-import { ALTITUDE_THEMES } from "@solus/contracts/altitude-themes";
+import { GRADIENT_THEMES } from "@solus/contracts/gradient-themes";
 import { sourceControlWritingOptions } from "@solus/client-core/settings-source-control";
 import { settingsDefinitions } from "@solus/client-core/settings-definitions";
 import type { SettingCopy } from "@solus/client-core/settings-search";
@@ -145,7 +145,7 @@ export const appearanceSettings: SettingItem[] = [
   {
     id: "color-theme",
     ...settingsDefinitions["appearance.section-color-theme"],
-    keywords: ["theme", "palette", "colors", "accent", "kyoto", "solus", "dusk", "altitude", ...ALTITUDE_THEMES.flatMap(({ id, label }) => [id, label])],
+    keywords: ["theme", "palette", "colors", "accent", "kyoto", "solus", "dusk", "altitude", "textured", "gradient", "damir", ...GRADIENT_THEMES.flatMap(({ id, label }) => [id, label])],
   },
   {
     id: "custom-css",

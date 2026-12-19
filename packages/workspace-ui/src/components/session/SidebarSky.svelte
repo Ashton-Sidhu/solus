@@ -247,16 +247,19 @@
       );
   }
 
-  :global([data-altitude]) .sidebar-sky-scene[data-scene] {
-    background: linear-gradient(var(--sky-tint) 28%, transparent 94%), var(--altitude-sky);
+  :global([data-gradient-theme]) .sidebar-sky-scene[data-scene] {
+    background:
+      var(--solus-gradient-texture, none),
+      linear-gradient(var(--sky-tint) 28%, transparent 94%),
+      var(--solus-gradient-sky);
   }
 
-  :global([data-altitude]) .sidebar-sky-orbits {
+  :global([data-gradient-theme]) .sidebar-sky-orbits {
     stroke: var(--solus-accent);
   }
 
-  .sidebar-sky-scene[data-scene="dawn"] { --sky-tint: color-mix(in srgb, var(--altitude-day) 78%, #ffecdb); }
-  .sidebar-sky-scene[data-scene="day"] { --sky-tint: color-mix(in srgb, var(--altitude-day) 85%, transparent); }
-  .sidebar-sky-scene[data-scene="dusk"] { --sky-tint: color-mix(in srgb, var(--altitude-night) 80%, #1f1331); }
-  .sidebar-sky-scene[data-scene="night"] { --sky-tint: color-mix(in srgb, var(--altitude-night) 62%, #00061e); }
+  .sidebar-sky-scene[data-scene="dawn"] { --sky-tint: color-mix(in srgb, var(--solus-gradient-day) 78%, #ffecdb); }
+  .sidebar-sky-scene[data-scene="day"] { --sky-tint: color-mix(in srgb, var(--solus-gradient-day) 85%, transparent); }
+  .sidebar-sky-scene[data-scene="dusk"] { --sky-tint: color-mix(in srgb, var(--solus-gradient-night) 80%, #1f1331); }
+  .sidebar-sky-scene[data-scene="night"] { --sky-tint: color-mix(in srgb, var(--solus-gradient-night) 62%, #00061e); }
 </style>

@@ -61,5 +61,3 @@ export const ALTITUDE_THEMES = [
     dark: { canvas: '#050b19', sidebar: '#091635', accent: '#c2d7ff', info: '#96b2e8' },
   },
 ] as const
-
-export const ALTITUDE_THEME_IDS = ALTITUDE_THEMES.map((theme) => theme.id)

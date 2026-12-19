@@ -281,6 +281,26 @@ export const personalSettingsColorThemeLightEnum = {
   'orion-nebula': 'orion-nebula',
   andromeda: 'andromeda',
   'edge-of-light': 'edge-of-light',
+  'indigo-hour': 'indigo-hour',
+  'cedar-smoke': 'cedar-smoke',
+  'moon-haze': 'moon-haze',
+  'kyoto-dusk': 'kyoto-dusk',
+  'harbor-dawn': 'harbor-dawn',
+  'moss-light': 'moss-light',
+  'yuzu-grove': 'yuzu-grove',
+  'aurora-field': 'aurora-field',
+  'sage-horizon': 'sage-horizon',
+  'kelp-forest': 'kelp-forest',
+  'low-tide': 'low-tide',
+  'fuji-morning': 'fuji-morning',
+  'snow-country': 'snow-country',
+  'lantern-dusk': 'lantern-dusk',
+  'tottori-dunes': 'tottori-dunes',
+  'autumn-ridge': 'autumn-ridge',
+  'persimmon-haze': 'persimmon-haze',
+  'plum-ember': 'plum-ember',
+  'shrine-gate': 'shrine-gate',
+  'red-horizon': 'red-horizon',
 } as const;
 
 export type PersonalSettingsColorThemeLightEnumKey = (typeof personalSettingsColorThemeLightEnum)[keyof typeof personalSettingsColorThemeLightEnum]
@@ -298,6 +318,26 @@ export const personalSettingsColorThemeDarkEnum = {
   'orion-nebula': 'orion-nebula',
   andromeda: 'andromeda',
   'edge-of-light': 'edge-of-light',
+  'indigo-hour': 'indigo-hour',
+  'cedar-smoke': 'cedar-smoke',
+  'moon-haze': 'moon-haze',
+  'kyoto-dusk': 'kyoto-dusk',
+  'harbor-dawn': 'harbor-dawn',
+  'moss-light': 'moss-light',
+  'yuzu-grove': 'yuzu-grove',
+  'aurora-field': 'aurora-field',
+  'sage-horizon': 'sage-horizon',
+  'kelp-forest': 'kelp-forest',
+  'low-tide': 'low-tide',
+  'fuji-morning': 'fuji-morning',
+  'snow-country': 'snow-country',
+  'lantern-dusk': 'lantern-dusk',
+  'tottori-dunes': 'tottori-dunes',
+  'autumn-ridge': 'autumn-ridge',
+  'persimmon-haze': 'persimmon-haze',
+  'plum-ember': 'plum-ember',
+  'shrine-gate': 'shrine-gate',
+  'red-horizon': 'red-horizon',
 } as const;
 
 export type PersonalSettingsColorThemeDarkEnumKey = (typeof personalSettingsColorThemeDarkEnum)[keyof typeof personalSettingsColorThemeDarkEnum]
@@ -434,7 +474,7 @@ export type PersonalSettings = {
   }[];
   themeMode?: PersonalSettingsThemeModeEnumKey;
   /**
-   * @description The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection. The Altitude themes range from sunrise to edge-of-light.
+   * @description The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection. Gradient themes include the Altitude and Textured collections.
    */
   colorTheme?: {
     light: PersonalSettingsColorThemeLightEnumKey;

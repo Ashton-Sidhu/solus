@@ -1,9 +1,10 @@
-import { ALTITUDE_THEMES } from '@solus/contracts/altitude-themes'
-import { altitudeGradient } from '../../../lib/altitude-theme'
+import { GRADIENT_THEMES } from '@solus/contracts/gradient-themes'
+import { textureImage, themeGradient } from '../../../lib/gradient-theme'
 import type { ColorThemeAppearance, ColorThemeId, ThemeMode } from '@solus/contracts/settings'
 
 export interface ThemePreviewColors {
   swatch?: string
+  textured?: boolean
   canvas: string
   sidebar: string
   surface: string
@@ -40,15 +41,17 @@ export const THEME_MODE_TILES: ReadonlyArray<{
   { mode: 'dark', label: 'Dark', ariaLabel: 'Use dark mode' },
 ]
 
-function altitudePreview(theme: (typeof ALTITUDE_THEMES)[number], appearance: ColorThemeAppearance) {
+function gradientPreview(theme: (typeof GRADIENT_THEMES)[number], appearance: ColorThemeAppearance) {
   const light = appearance === 'light'
   const colors = theme[appearance]
+  const texture = textureImage(theme.id)
   const swatch = [
+    texture,
     `radial-gradient(circle at ${light ? '72% 22%' : '28% 78%'}, ${colors.accent}, transparent 62%)`,
     `radial-gradient(circle at ${light ? '18% 82%' : '82% 18%'}, ${light ? '#ffffff' : '#09090b'}, transparent 72%)`,
-    altitudeGradient(theme.stops),
-  ].join(', ')
-  return { ...(light ? LIGHT_PREVIEW : DARK_PREVIEW), ...colors, swatch }
+    themeGradient(theme.stops),
+  ].filter(Boolean).join(', ')
+  return { ...(light ? LIGHT_PREVIEW : DARK_PREVIEW), ...colors, swatch, textured: !!texture }
 }
 
 export const COLOR_THEMES: ReadonlyArray<{
@@ -64,11 +67,11 @@ export const COLOR_THEMES: ReadonlyArray<{
     light: { ...LIGHT_PREVIEW, accent: '#d9622b', info: '#2b4f86' },
     dark: { ...DARK_PREVIEW, accent: '#ee8a4f', info: '#9db4d9' },
   },
-  ...ALTITUDE_THEMES.map((theme) => ({
+  ...GRADIENT_THEMES.map((theme) => ({
     id: theme.id,
     label: theme.label,
-    light: altitudePreview(theme, 'light'),
-    dark: altitudePreview(theme, 'dark'),
+    light: gradientPreview(theme, 'light'),
+    dark: gradientPreview(theme, 'dark'),
   })),
 ]
 

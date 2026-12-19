@@ -1,4 +1,4 @@
-import { ALTITUDE_THEMES } from "@solus/contracts/altitude-themes";
+import { GRADIENT_THEMES } from "@solus/contracts/gradient-themes";
 import {
   BUILT_IN_THEMES,
   T3_CHAT_THEME,
@@ -29,7 +29,7 @@ export const MOBILE_THEME_OPTIONS: ReadonlyArray<{
   { id: DEFAULT_MOBILE_THEME_ID, label: "Solus" },
   { id: "kyoto", label: "Kyoto" },
   { id: "material-you", label: "Material You" },
-  ...ALTITUDE_THEMES,
+  ...GRADIENT_THEMES,
   ...BUILT_IN_THEMES.map((theme) => ({ id: theme.id as MobileThemeId, label: theme.label })),
 ];
 
@@ -432,10 +432,10 @@ export function getMobileThemeColors(
     return SOLUS_THEME_COLORS[appearance];
   }
   if (themeId === "kyoto") return KYOTO_THEME_COLORS[appearance];
-  const altitude = ALTITUDE_THEMES.find((candidate) => candidate.id === themeId);
-  if (altitude) {
+  const gradient = GRADIENT_THEMES.find((candidate) => candidate.id === themeId);
+  if (gradient) {
     const base = SOLUS_THEME_COLORS[appearance];
-    const { canvas, sidebar, accent, info } = altitude[appearance];
+    const { canvas, sidebar, accent, info } = gradient[appearance];
     const ink = appearance === "dark" ? "#101c33" : "#ffffff";
     const surface = flattenThemeColor(withAlpha(accent, 0.1), canvas);
     const active = flattenThemeColor(withAlpha(accent, 0.14), sidebar);

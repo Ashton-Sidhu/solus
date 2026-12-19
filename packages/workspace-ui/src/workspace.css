@@ -623,41 +623,41 @@
   --radius-xl: 1rem;
 }
 
-:root:where([data-altitude]) {
-  --card: color-mix(in srgb, var(--altitude-canvas) 94%, white);
-  --solus-text-tertiary: color-mix(in srgb, var(--solus-text-primary) 80%, var(--altitude-canvas));
-  --solus-container-border: color-mix(in srgb, var(--solus-text-primary) 16%, var(--altitude-canvas));
+:root:where([data-gradient-theme]) {
+  --card: color-mix(in srgb, var(--solus-gradient-canvas) 94%, white);
+  --solus-text-tertiary: color-mix(in srgb, var(--solus-text-primary) 80%, var(--solus-gradient-canvas));
+  --solus-container-border: color-mix(in srgb, var(--solus-text-primary) 16%, var(--solus-gradient-canvas));
   --solus-input-border: var(--solus-container-border);
-  --solus-container-bg: var(--altitude-canvas);
-  --solus-container-bg-collapsed: var(--altitude-sidebar);
-  --solus-edge-bg: var(--altitude-sidebar);
-  --solus-sidebar-bg: var(--altitude-sidebar);
-  --solus-sidebar-bg-left: var(--altitude-sidebar);
-  --solus-sidebar-bg-right: var(--altitude-sidebar);
-  --solus-accent: var(--altitude-accent);
+  --solus-container-bg: var(--solus-gradient-canvas);
+  --solus-container-bg-collapsed: var(--solus-gradient-sidebar);
+  --solus-edge-bg: var(--solus-gradient-sidebar);
+  --solus-sidebar-bg: var(--solus-gradient-sidebar);
+  --solus-sidebar-bg-left: var(--solus-gradient-sidebar);
+  --solus-sidebar-bg-right: var(--solus-gradient-sidebar);
+  --solus-accent: var(--solus-gradient-accent);
   --solus-surface-primary: color-mix(in srgb, var(--solus-accent) 10%, var(--solus-container-bg));
   --solus-surface-secondary: color-mix(in srgb, var(--solus-accent) 16%, var(--solus-container-bg));
   --solus-input-pill-bg: var(--solus-container-bg);
   --solus-tool-bg: var(--solus-surface-primary);
   --solus-popover-bg: color-mix(in srgb, white 97%, var(--solus-accent));
   --solus-menu-rail-bg: color-mix(in srgb, var(--solus-popover-bg) 96%, var(--solus-accent));
-  --solus-info: var(--altitude-info);
+  --solus-info: var(--solus-gradient-info);
   --solus-status-idle: color-mix(in srgb, var(--solus-info) 65%, var(--solus-container-bg));
   --solus-status-working: var(--solus-info);
   --solus-diff-find-bg: color-mix(in srgb, var(--solus-accent) 28%, transparent);
 }
 
-.dark:where([data-altitude]) {
+.dark:where([data-gradient-theme]) {
   --solus-popover-bg: var(--solus-surface-primary);
 }
 
-[data-altitude] ::selection {
+[data-gradient-theme] ::selection {
   background-color: var(--solus-diff-find-bg);
 }
 
-[data-altitude] [data-send-sky] {
-  background-image: var(--altitude-sky);
-  color: var(--altitude-ink);
+[data-gradient-theme] [data-send-sky] {
+  background-image: var(--solus-gradient-texture, none), var(--solus-gradient-sky);
+  color: var(--solus-gradient-ink);
 }
 
 :root {

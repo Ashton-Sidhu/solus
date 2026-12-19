@@ -4,7 +4,7 @@
 
 
 
-import { ALTITUDE_THEME_IDS } from './altitude-themes'
+import { GRADIENT_THEME_IDS } from './gradient-themes'
 
 export const THEME_CSS_MAX_LENGTH = 20_000
 
@@ -90,7 +90,7 @@ export const THEME_CSS_HOOKS = [
 export const THEME_GUIDE = [
   'Theme CSS restyles Solus itself on desktop and web. The phone app does not use it.',
   'Write it with solus_theme_update. `css` replaces the whole CSS, and an empty string removes it. `appearance` is system, light, or dark. `colorTheme` names the color theme of each appearance as { light, dark }. Theme CSS applies on top of the color theme.',
-  `Choose each color theme from solus, kyoto, ${ALTITUDE_THEME_IDS.join(', ')}.`,
+  `Choose each color theme from solus, kyoto, ${GRADIENT_THEME_IDS.join(', ')}.`,
   '',
   'Colors: prefer setting color tokens to writing rules. Set them on `:root` for both appearances, or on `.light` or `.dark` for one.',
   ...THEME_COLOR_TOKENS.map((entry) => `- ${entry.token}: ${entry.colors}`),

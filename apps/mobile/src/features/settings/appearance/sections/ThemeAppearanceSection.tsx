@@ -1,8 +1,9 @@
-import { ALTITUDE_THEMES } from "@solus/contracts/altitude-themes";
+import { themeTexture } from "@solus/client-core/theme-textures";
+import { GRADIENT_THEMES } from "@solus/contracts/gradient-themes";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { memo, useId } from "react";
 import { Platform, Pressable, View } from "react-native";
-import Svg, { Circle, Defs, LinearGradient, RadialGradient, Stop } from "react-native-svg";
+import Svg, { Circle, Defs, LinearGradient, Path, Pattern, RadialGradient, Stop } from "react-native-svg";
 import { ScopedTheme, ScopedVariables } from "uniwind";
 
 import { mixThemePreviewBase, THEME_PREVIEW_RENDER_SPECS } from "@solus-mobile/lib/shared/themePreview";
@@ -35,6 +36,26 @@ const THEME_NAMES: Readonly<Record<string, string>> = {
   "orion-nebula": msg("Orion Nebula", { $context: "color theme name" }),
   andromeda: msg("Andromeda", { $context: "color theme name" }),
   "edge-of-light": msg("Edge of Light", { $context: "color theme name" }),
+  "indigo-hour": msg("Indigo Hour", { $context: "color theme name" }),
+  "cedar-smoke": msg("Cedar Smoke", { $context: "color theme name" }),
+  "moon-haze": msg("Moon Haze", { $context: "color theme name" }),
+  "kyoto-dusk": msg("Kyoto Dusk", { $context: "color theme name" }),
+  "harbor-dawn": msg("Harbor Dawn", { $context: "color theme name" }),
+  "moss-light": msg("Moss Light", { $context: "color theme name" }),
+  "yuzu-grove": msg("Yuzu Grove", { $context: "color theme name" }),
+  "aurora-field": msg("Aurora Field", { $context: "color theme name" }),
+  "sage-horizon": msg("Sage Horizon", { $context: "color theme name" }),
+  "kelp-forest": msg("Kelp Forest", { $context: "color theme name" }),
+  "low-tide": msg("Low Tide", { $context: "color theme name" }),
+  "fuji-morning": msg("Fuji Morning", { $context: "color theme name" }),
+  "snow-country": msg("Snow Country", { $context: "color theme name" }),
+  "lantern-dusk": msg("Lantern Dusk", { $context: "color theme name" }),
+  "tottori-dunes": msg("Tottori Dunes", { $context: "color theme name" }),
+  "autumn-ridge": msg("Autumn Ridge", { $context: "color theme name" }),
+  "persimmon-haze": msg("Persimmon Haze", { $context: "color theme name" }),
+  "plum-ember": msg("Plum Ember", { $context: "color theme name" }),
+  "shrine-gate": msg("Shrine Gate", { $context: "color theme name" }),
+  "red-horizon": msg("Red Horizon", { $context: "color theme name" }),
   grove: msg("Grove", { $context: "color theme name" }),
   ocean: msg("Ocean", { $context: "color theme name" }),
   ember: msg("Ember", { $context: "color theme name" }),
@@ -75,7 +96,9 @@ const PreviewOrb = memo(function PreviewOrb(props: {
     props.themeId === "material-you" && palette
       ? { canvas: palette.surface, accent: palette.primary, messageAction: palette.tertiary }
       : getMobileThemePreviewColors(props.themeId, props.appearance, Platform.OS);
-  const sky = ALTITUDE_THEMES.find((theme) => theme.id === props.themeId);
+  const sky = GRADIENT_THEMES.find((theme) => theme.id === props.themeId);
+  const texture = themeTexture(props.themeId);
+  const textureId = `${idPrefix}-texture`;
   const skyId = `${idPrefix}-sky`;
   const spec = THEME_PREVIEW_RENDER_SPECS[props.appearance];
   const actionColor = sky ? spec.baseTarget : colors.messageAction;
@@ -97,10 +120,21 @@ const PreviewOrb = memo(function PreviewOrb(props: {
     >
       <Svg accessibilityElementsHidden height="100%" viewBox="0 0 64 64" width="100%">
         <Defs>
+          {texture && (
+            <Pattern
+              id={textureId}
+              patternUnits="userSpaceOnUse"
+              width={texture.width}
+              height={texture.height}
+            >
+              <Path d={texture.path} y={0.8} fill="black" fillOpacity={0.16} />
+              <Path d={texture.path} fill="white" fillOpacity={0.32} />
+            </Pattern>
+          )}
           {sky && (
             <LinearGradient id={skyId} x1="0%" y1="0%" x2="0%" y2="100%">
               {sky.stops.map((color, index) => (
-                <Stop key={color} offset={previewPercentage(index / 3)} stopColor={color} />
+                <Stop key={color} offset={previewPercentage(index / (sky.stops.length - 1))} stopColor={color} />
               ))}
             </LinearGradient>
           )}
@@ -149,6 +183,7 @@ const PreviewOrb = memo(function PreviewOrb(props: {
         <Circle cx="32" cy="32" fill={sky ? `url(#${skyId})` : mixThemePreviewBase(colors, props.appearance)} r="32" />
         <Circle cx="32" cy="32" fill={`url(#${actionGradientId})`} r="32" />
         <Circle cx="32" cy="32" fill={`url(#${accentGradientId})`} r="32" />
+        {texture && <Circle cx="32" cy="32" fill={`url(#${textureId})`} r="32" />}
       </Svg>
     </View>
   );
