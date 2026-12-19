@@ -37,14 +37,15 @@
   import { panelHiddenItems } from "@solus/client-core/project-panel";
   import { runningServerFolderPaths } from "@solus/client-core/running-servers";
   import { runningServers } from "../../contexts/running-servers/running-servers.store.svelte";
-  import { serverConnections } from "@solus/client-core/server-connections";
   import { repositorySetupStore } from "../../contexts/git/repository-setup.store.svelte";
   import EnvironmentSection from "./EnvironmentSection.svelte";
   import GitCard from "./GitCard.svelte";
   import WebhooksSection from "./WebhooksSection.svelte";
+  import HostResourceMeters from "./HostResourceMeters.svelte";
   import ProjectPanelItemsMenu from "./ProjectPanelItemsMenu.svelte";
   import {
     allPanelItemsHidden,
+    isPanelRowVisible,
     isSectionShown,
     pointAnchor,
     type PanelMenuAnchor,
@@ -189,9 +190,7 @@
 
   const hiddenItems = $derived(panelHiddenItems(settings.projectPanelHiddenItems));
   const serversShown = $derived(isSectionShown(hiddenItems, "servers"));
-  const serverHostId = $derived(
-    serverConnections.serverIdForApi(session.apiFor(sourceId)),
-  );
+  const serverHostId = $derived(session.serverIdFor(sourceId));
   const gitShown = $derived(isSectionShown(hiddenItems, "git"));
   const goalShown = $derived(isSectionShown(hiddenItems, "goal"));
   const webhooksShown = $derived(isSectionShown(hiddenItems, "webhooks"));
@@ -513,6 +512,18 @@
           rows={gitRepositories}
           card={gitCard}
         />
+      </PanelSection>
+    {/if}
+    {#if isSectionShown(hiddenItems, "resources") && hosts.get(serverHostId).me.may("host.use")}
+      <PanelSection
+        title="Host resources"
+        sectionId="resources"
+        headerDetail={collapsedSections.environment || !isPanelRowVisible(hiddenItems, "environment.host") ? hosts.get(serverHostId).name : undefined}
+        collapsed={collapsedSections.resources}
+        onToggle={() => toggleSection("resources")}
+        onResizePointerDown={startResize}
+      >
+        <HostResourceMeters hostId={serverHostId} active={active && open} />
       </PanelSection>
     {/if}
     {#if active && open && bookmarkProject && hosts.get(serverHostId).me.may("host.use")}

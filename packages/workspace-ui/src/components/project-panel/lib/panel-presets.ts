@@ -28,6 +28,7 @@ export const PANEL_PRESETS: readonly PanelPreset[] = [
       "git.pullRequest",
       "git.otherPullRequests",
       "git.issues",
+      "resources",
       "servers",
       "goal",
       "agents",
@@ -43,7 +44,7 @@ export const PANEL_PRESETS: readonly PanelPreset[] = [
   {
     id: "standard",
     label: "Standard",
-    description: "All rows except usage and Git actions",
+    description: "All except host resources, usage, and Git actions",
     hiddenItems: DEFAULT_PERSONAL_SETTINGS.projectPanelHiddenItems,
     preview: [
       { tone: "row", width: 62 },

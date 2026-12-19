@@ -213,7 +213,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
   sidebarMotionMs: z.number().int().min(0).max(MAX_SIDEBAR_MOTION_MS),
   sidebarView: z.enum(SIDEBAR_VIEWS).describe('How the session sidebar on desktop and web groups sessions. status: by status, with a Working section. project: one folder per project.'),
   projectPanelCheckoutFirst: z.boolean().describe('Show the checkout before the host in session details on desktop, web, and mobile.'),
-  projectPanelHiddenItems: z.array(z.string().min(1).max(MAX_PROJECT_PANEL_ITEM_ID)).max(MAX_PROJECT_PANEL_HIDDEN_ITEMS).describe('Hidden project panel items, including the session details on mobile, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage and the Git action rows (git.commit, git.pullRequestAction, git.discard) are hidden by default.'),
+  projectPanelHiddenItems: z.array(z.string().min(1).max(MAX_PROJECT_PANEL_ITEM_ID)).max(MAX_PROJECT_PANEL_HIDDEN_ITEMS).describe('Hidden project panel items, including the session details on mobile, by id: a section (environment, git, resources, servers, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all. The resources section, environment.usage, and the Git action rows (git.commit, git.pullRequestAction, git.discard) are hidden by default.'),
   sidebarPlaces: z.object({
     order: z.array(z.string().min(1).max(MAX_SIDEBAR_PLACE_ID)).max(MAX_SIDEBAR_PLACES),
     hidden: z.array(z.string().min(1).max(MAX_SIDEBAR_PLACE_ID)).max(MAX_SIDEBAR_PLACES),
@@ -349,7 +349,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   sidebarMotionMs: DEFAULT_SIDEBAR_MOTION_MS,
   sidebarView: 'status',
   projectPanelCheckoutFirst: false,
-  projectPanelHiddenItems: ['environment.usage', 'git.commit', 'git.pullRequestAction', 'git.discard'],
+  projectPanelHiddenItems: ['resources', 'environment.usage', 'git.commit', 'git.pullRequestAction', 'git.discard'],
   sidebarPlaces: { order: [], hidden: [] },
   sidebarRowLayout: {},
   sidebarRowActions: {},

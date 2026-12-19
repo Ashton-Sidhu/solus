@@ -2,6 +2,7 @@
   import {
     ArrowDown,
     ArrowUp,
+    Cpu as ResourcesIcon,
     Bot as AgentsIcon,
     FolderGit2 as CheckoutIcon,
     Folder as ProjectIcon,
@@ -67,6 +68,7 @@
   const SECTION_ICONS = {
     environment: EnvironmentIcon,
     git: GitIcon,
+    resources: ResourcesIcon,
     servers: ServersIcon,
     goal: GoalIcon,
     agents: AgentsIcon,

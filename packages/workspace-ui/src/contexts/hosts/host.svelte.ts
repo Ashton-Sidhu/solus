@@ -1,7 +1,8 @@
 import type { HostAccountState, HostAddressSharing } from '@solus/contracts/host-account'
 import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
 import type { HostPolicies } from '@solus/contracts/host-policies'
-import type { HostLoad } from '@solus/contracts/host-resources'
+import { watchHostResources } from '@solus/client-core/host-resource-watch'
+import type { HostLoad, HostResources } from '@solus/contracts/host-resources'
 import type {
   AgentUsageLimits,
   HostCapabilities,
@@ -186,6 +187,10 @@ export class Host {
 
   refresh(key: HostFactKey, opts?: { maxAgeMs?: number; force?: boolean }): Promise<void> {
     return this.#facts.refresh(key, opts)
+  }
+
+  watchResources(onSample: (sample: HostResources | null) => void): () => void {
+    return watchHostResources(serverConnections.apiFor(this.id), onSample)
   }
 
   watchUsage(): () => void {
