@@ -12,7 +12,6 @@ import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { sessionOrder } from "./session-order";
 import { canControlSessionList, listActions } from "./list-actions";
 import { solus } from "../../runtime";
-import { SessionGroup } from "./SessionGroup";
 import { useSessionRow } from "@solus-mobile/app/use-session-list";
 import type { SessionListSessionItem } from "@solus-mobile/features/sessions/session-list-layout";
 import {
@@ -109,14 +108,7 @@ export const SessionListRow = memo(function SessionListRow(props: {
 }) {
   const row = useSessionRow(solus.sessionList, props.item.key);
   if (!row) return null;
-  return (
-    <>
-      <SessionListRowBody item={props.item} row={row} />
-      {props.item.childQuery !== undefined && (
-        <SessionGroup key={row.key} row={row} selectedKey={props.item.selectedChildKey ?? null} query={props.item.childQuery} />
-      )}
-    </>
-  );
+  return <SessionListRowBody item={props.item} row={row} />;
 });
 
 const SessionListRowBody = memo(function SessionListRowBody(props: {
@@ -151,7 +143,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
 
   const theme = useUniwindTheme();
   const sidebarPane = scope.pane === "sidebar";
-  const selected = item.isSelected && !item.selectedChildKey;
+  const selected = item.isSelected;
   const rowAppearance = getThreadListV2RowAppearance(theme, sidebarPane, selected);
 
   const snoozedUntil = row.placement.snoozedUntil;
@@ -636,7 +628,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
         ? { kind: "glyph", glyph: statusEntry }
         : null;
   const rowStatus = statusValue ? (
-    <ThreadRowStatus inSessionGroup={item.childQuery !== undefined} environmentId={hostId} selected={selected} value={statusValue} />
+    <ThreadRowStatus environmentId={hostId} selected={selected} value={statusValue} />
   ) : null;
   const rowActivity = rowStatus ?? (
     <Text

@@ -5,7 +5,6 @@ import type { PrChip, PrChoice, SidebarSession } from './sidebar-rows'
 export interface SidebarRowPreview {
   readonly task: SidebarSession
   readonly sessions: SidebarSessionChild[]
-  readonly nestedSessions: SidebarSessionChild[]
   readonly prChip: PrChip | null
   readonly prChoices: PrChoice[]
   readonly isCurrent: boolean
@@ -162,11 +161,9 @@ export function sidebarRowPreviews(now: number, options: SidebarRowPreviewOption
     if (state.id === 'approval') task.linkedTask = { taskId: 'preview-issue-7', title: work.title, others: 0, badge: 'PROJ-7', category: 'open' }
     const own = sampleChild(task, task.title, state.attention, work.provider)
     if (state.id === 'working') own.earlierProviders = [work.provider === 'codex' ? 'claude-code' : 'codex']
-    const nestedSessions = state.id === 'working' ? [sampleChild(task, 'Run the reconnect tests', 'running', work.provider)] : []
     return {
       task,
       sessions: [own],
-      nestedSessions,
       prChip: work.pr ? { number: work.pr.number, count: 1, state: work.pr.state } : null,
       prChoices: work.pr ? [{ number: work.pr.number, targetScope: 'preview', title: work.pr.title, url: null, pullRequest: null }] : [],
       isCurrent: state.id === 'asking',

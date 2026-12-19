@@ -677,7 +677,7 @@ export type PersonalSettings = {
     hidden: string[];
   };
   /**
-   * @description The layout of a session row in the session sidebar on desktop and web. lines: the lines of the row from the top, 1 to 4, each the items on that line in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide: the name leaves in a narrow sidebar, full: the name at every width, compact: icon only), branch (forms wide, compact), pullRequest, startedSessions, provider, spacer. The title cannot be hidden; a hidden status keeps its mark at the end of the top line. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. compact: less space above, below, and between the lines of a row. Empty is the default layout.
+   * @description The layout of a session row in the session sidebar on desktop and web. lines: the lines of the row from the top, 1 to 4, each the items on that line in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide: the name leaves in a narrow sidebar, full: the name at every width, compact: icon only), branch (forms wide, compact), pullRequest, issues, provider, spacer. The title cannot be hidden; a hidden status keeps its mark at the end of the top line. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. compact: less space above, below, and between the lines of a row. Empty is the default layout.
    */
   sidebarRowLayout?: {
     lines?: string[][];

@@ -22,9 +22,9 @@ Completing a session also completes the sessions it started, including their chi
 
 You can complete, reopen, archive, or restore a session when its host is offline. The row moves at once. The change stays on this device until then, also after a restart. Other devices show the change after the host gets it. When the host reconnects, Solus completes the sessions that the session started. If one of them is on another host that is offline, Solus tries again at the next connection. An undo before the host reconnects cancels the change. If the host refuses the change, the session returns to its previous place. On desktop and web, a message also tells you.
 
-Select a session title to open its conversation. Select the child count or arrow to show or hide its children. Each group stays open or closed when you switch conversations. If you open a child directly, its group opens. If you close that group, the parent shows the name of the child you are reading.
+Select a session title to open its conversation. To open a child session, select its row in the parent conversation’s **Agents** card.
 
-On desktop and web, focus the parent and press **Right** to expand it. Press **Right** again to move to the first child. Use **Up** and **Down** to move through visible rows. Press **Left** to return to the parent or close an open group. Press **Enter** or **Space** to open the selected conversation.
+On desktop and web, use **Up** and **Down** to move through visible rows. Press **Enter** or **Space** to open the selected conversation.
 
 ## Switch between recent sessions
 
@@ -93,7 +93,7 @@ On mobile, tap **+** in **Linked pull requests**. The picker shows open pull req
 
 When you collapse **Working**, the heading shows the session count. Other collapsed groups show the most urgent hidden session status. Questions, approvals, plan reviews, and tasks that need you come first. Rate limits, failures, reminders, and unread results take priority over running work. Expand the group to see each session. A group with no status keeps its count.
 
-On desktop and web, the pull request icon in a project folder heading counts distinct sessions with at least one pull request. It follows the links used by the session rows, including closed and merged pull requests. Two sessions linked to the same pull request count twice. One session with several links or tabs counts once. The count includes hidden rows in the current group after filters, but excludes drafts and nested sessions. It disappears at zero.
+On desktop and web, the pull request icon in a project folder heading counts distinct sessions with at least one pull request. It follows the links used by the session rows, including closed and merged pull requests. Two sessions linked to the same pull request count twice. One session with several links or tabs counts once. The count includes hidden rows in the current group after filters, but excludes drafts and child sessions. It disappears at zero.
 
 ## Move a session to another project
 

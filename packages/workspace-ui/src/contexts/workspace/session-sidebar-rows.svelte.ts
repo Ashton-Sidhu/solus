@@ -40,7 +40,6 @@ import { isChat } from '@solus/contracts/chat'
 import type { ListProjectOption } from '../../components/ui/list-page/list-page'
 import { pickerProjectKeys } from '../../components/session/unified-picker/lib/picker-scope'
 import { executionAttention } from '../../components/session/lib/sidebar-session-status'
-import { nestedRowParents } from '../../components/session/lib/session-tree'
 import { SidebarReturnOrder } from '../../components/session/lib/sidebar-return-order'
 import { compareOrderKeys } from '../../components/session/lib/sidebar-order-keys'
 import type { PinnedEntry, SidebarSection } from '../../components/session/lib/sidebar-list-items'
@@ -72,7 +71,6 @@ import { hostPathBaseName } from '@solus/contracts/host-path'
 export type SidebarSessionChild = {
   tabId?: string
   sessionId?: string
-  parentSessionId?: string | null
   projectKey?: string
   projectId?: string
   branchName: string | null
@@ -322,65 +320,14 @@ export class SessionSidebarRows {
     )
   })
 
-  protected readonly completingChildTabIds = new SvelteSet<string>()
-
-  catalogRows: SidebarSession[] = $derived(this.allRows.filter((row) => {
-    if (this.completingChildTabIds.has(row.id)) return false
+  protected availableRows: SidebarSession[] = $derived(this.allRows.filter((row) => {
     const sessionId = this.sessionIdOfRow(row)
     return !sessionId || !sessionListStore.isCompletedShare(sessionId)
   }))
 
-  protected nestedParentRowIds: Map<string, string> = $derived.by(() => {
-    const parentSessionOf = new Map<string, string>()
-    const rowOfSession = new Map<string, string>()
-    for (const row of this.catalogRows) {
-      if (row.sessionId) rowOfSession.set(row.sessionId, row.id)
-      for (const tabId of row.tabIds) {
-        const session = this.session.sessionFor(tabId)
-        if (!session) continue
-        rowOfSession.set(session.id, row.id)
-        if (session.parentSessionId) parentSessionOf.set(row.id, session.parentSessionId)
-      }
-    }
-    return nestedRowParents(this.catalogRows, parentSessionOf, rowOfSession)
-  })
-
-  private nestedSessionsByRowId: Map<string, SidebarSessionChild[]> = $derived.by(() => {
-    const byRowId = new Map<string, SidebarSessionChild[]>()
-    for (const row of this.catalogRows) {
-      const parentRowId = this.nestedParentRowIds.get(row.id)
-      const tabId = row.tabIds[0]
-      if (!parentRowId || !tabId) continue
-      const session = this.session.sessionFor(tabId)
-      const child = withLazyActivity(
-        { ...this.liveChildFor(tabId), projectKey: row.projectKey, sessionId: session?.id, parentSessionId: session?.parentSessionId },
-        () => this.tabActivityAt(tabId),
-      )
-      const children = byRowId.get(parentRowId) ?? []
-      children.push(child)
-      byRowId.set(parentRowId, children)
-    }
-    return byRowId
-  })
-
-  private readonly expandedGroups = new SvelteSet<string>()
-
-  nestedSessionsFor(row: SidebarSession): SidebarSessionChild[] {
-    return this.nestedSessionsByRowId.get(row.id) ?? []
-  }
-
-  isNestedOpen(row: SidebarSession): boolean {
-    return this.expandedGroups.has(row.id)
-  }
-
-  setNestedOpen(row: SidebarSession, isOpen: boolean): void {
-    if (isOpen) this.expandedGroups.add(row.id)
-    else this.expandedGroups.delete(row.id)
-  }
-
-  private withoutNested(rows: SidebarSession[]): SidebarSession[] {
-    return rows.filter((row) => !this.nestedParentRowIds.has(row.id))
-  }
+  catalogRows: SidebarSession[] = $derived(this.availableRows.filter((row) =>
+    !row.tabIds.some((tabId) => this.session.sessionFor(tabId)?.parentSessionId),
+  ))
 
   private projectOptionsFor(groupKeys: readonly string[]): ListProjectOption[] {
     const projects = new Map(
@@ -446,7 +393,7 @@ export class SessionSidebarRows {
   private openRows: SidebarSession[] = $derived.by(() => {
     const parked = this.parkedSessionTabIds
     this.returnOrder.observe(this.activeRows, Date.now(), (row) => this.storedOrderKey(this.sessionIdOfRow(row), 'activeOrderKey'))
-    return this.inFilter(this.withoutNested(this.activeRows).filter((row) =>
+    return this.inFilter(this.activeRows.filter((row) =>
       !row.tabIds.some((tabId) => parked.has(tabId)),
     ))
   })
@@ -481,23 +428,23 @@ export class SessionSidebarRows {
 
   sharedRows: SidebarSession[] = $derived.by(() => {
     const parked = this.parkedSessionTabIds
-    return sortSharedRows(this.inFilter(this.withoutNested(this.catalogRows).filter((row) =>
+    return sortSharedRows(this.inFilter(this.catalogRows.filter((row) =>
       this.sectionOf(row) === 'shared' && !row.tabIds.some((tabId) => parked.has(tabId)),
     )))
   })
 
   snoozedRows: SidebarSession[] = $derived(
-    this.inFilter(this.withoutNested(this.catalogRows).filter((task) => this.sectionOf(task) === 'snoozed'))
+    this.inFilter(this.catalogRows.filter((task) => this.sectionOf(task) === 'snoozed'))
       .toSorted((a, b) => a.snoozedUntil - b.snoozedUntil || a.id.localeCompare(b.id)),
   )
   completedRows: SidebarSession[] = $derived(
-    this.inFilter(this.withoutNested(this.catalogRows).filter((task) => this.sectionOf(task) === 'completed'))
+    this.inFilter(this.catalogRows.filter((task) => this.sectionOf(task) === 'completed'))
       .toSorted((a, b) => b.completedAt - a.completedAt || a.key.localeCompare(b.key)),
   )
 
   pinnedEntries: PinnedEntry[] = $derived.by(() => {
     const rowByPin = new Map<PinnedSession, SidebarSession>()
-    for (const row of this.withoutNested(this.catalogRows)) {
+    for (const row of this.catalogRows) {
       const pin = this.pinFor(this.sessionIdOfRow(row), row.serverId)
       if (pin) rowByPin.set(pin, row)
     }
@@ -626,16 +573,12 @@ export class SessionSidebarRows {
   })
 
   rowForTab(tabId: string): SidebarSession | null {
-    return this.catalogRows.find((task) => task.tabIds.includes(tabId)) ?? null
+    return this.availableRows.find((task) => task.tabIds.includes(tabId)) ?? null
   }
 
   activeRow: SidebarSession | null = $derived.by(() => this.rowForTab(this.session.activeTabId))
 
-  onScreenSessionRowId: string | null = $derived.by(() => this.rowForTab(this.session.onScreenTabId)?.id ?? null)
-
-  onScreenRowId: string | null = $derived(
-    (this.onScreenSessionRowId && this.nestedParentRowIds.get(this.onScreenSessionRowId)) || this.onScreenSessionRowId,
-  )
+  onScreenRowId: string | null = $derived.by(() => this.rowForTab(this.session.onScreenTabId)?.id ?? null)
 
   shelfRevealRowId: string | null = $derived(this.onScreenRowId)
 
@@ -760,14 +703,9 @@ export class SessionSidebarRows {
     protected readonly activeOrganizationId: () => string | null = () => null,
     protected readonly hostReadiness: (serverId: string) => HostReadiness = (serverId) => serverConnections.readinessFor(serverId).readiness,
   ) {
-    $effect(() => {
-      const root = this.onScreenRowId
-      const selected = this.onScreenSessionRowId
-      if (root && selected && root !== selected) untrack(() => this.expandedGroups.add(root))
-    })
     this.session.setOpenTabPredicate((tabId) =>
       !this.session.issuesStore.loaded
-      || this.activeRows.some((task) => task.tabIds.includes(tabId)),
+      || this.availableRows.some((task) => task.lifecycle === 'active' && task.tabIds.includes(tabId)),
     )
 
     const deadline = $derived(sessionListStore.nextSnoozeWake(this.lifecycleNow))
@@ -789,7 +727,9 @@ export class SessionSidebarRows {
   }
 
   canPinSession(sessionId: string | null | undefined): boolean {
-    return !!sessionId && sessionListStore.stateFor(sessionId)?.archivedAt == null
+    if (!sessionId || sessionListStore.stateFor(sessionId)?.archivedAt != null) return false
+    const tabId = this.tabIdBySessionId.get(sessionId)
+    return !tabId || !this.session.sessionFor(tabId)?.parentSessionId
   }
 
   pinFor(sessionId: string | null | undefined, serverId: string | null | undefined): PinnedSession | null {
@@ -850,7 +790,7 @@ export class SessionSidebarRows {
   private settleBootLocation(): void {
     if (this.hasSettledBootLocation || !this.session.issuesStore.loaded) return
     this.hasSettledBootLocation = true
-    if (this.activeRows.length || !this.session.showsConversation) return
+    if (this.availableRows.some((row) => row.lifecycle === 'active') || !this.session.showsConversation) return
     this.session.drafts.openSessionDraft({ freshTask: true, reveal: false })
   }
 }

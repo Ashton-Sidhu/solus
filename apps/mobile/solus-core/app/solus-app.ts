@@ -326,7 +326,7 @@ export class SolusApp {
       connectionFor: (hostId) => this.connections.connection(hostId),
       completedDays: () => this.personal.current().sidebarCompletedRetentionDays,
     })
-    this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.connection(hostId), (hostId) => this.connections.nameOf(hostId), this.runHosts, this.cloudSessions, this.sessionCache, (hostId, path) => this.projects.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
+    this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.nameOf(hostId), this.runHosts, this.cloudSessions, this.sessionCache, (hostId, path) => this.projects.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
       restoreSync: (hostId) => {
         const snapshot = this.shells.restoreSync(hostId, this.connections.nameOf(hostId))
         if (!snapshot) return null

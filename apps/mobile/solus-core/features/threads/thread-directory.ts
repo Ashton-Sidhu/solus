@@ -5,7 +5,6 @@ import { usesWindowFilter, visibleInWindow } from '@solus/client-core/organizati
 import { keepEqual, sameItems } from '@solus/client-core/keep-equal'
 import type { PinnedSession, FolderEntry, SessionRecord } from '@solus/contracts/types'
 import { Listeners } from '../../lib/listeners'
-import type { HostConnection } from '../hosts/host-connections'
 import type { HostRegistry } from '../hosts/host-registry'
 import type { CloudSessions, CloudSessionRecord } from './cloud-sessions'
 import type { SessionRunHosts } from './session-run-hosts'
@@ -104,7 +103,6 @@ export class ThreadDirectory {
   private visiblePositions = new Map<string, number>()
   private organizationId: string | null = null
   private merged: MergedThreads = { threads: [], unlisted: [], folders: [] }
-  private children = new Map<string, SolusThreadShell>()
   private rememberedByKey = new Map<string, SolusThreadShell>()
   private shownRemembered: readonly SolusThreadShell[] | undefined
   private readonly shareArrivals = new ShareArrivals()
@@ -114,7 +112,6 @@ export class ThreadDirectory {
 
   constructor(
     private readonly registry: HostRegistry,
-    private readonly connectionFor: (hostId: string) => HostConnection | null,
     private readonly nameOf: (hostId: string) => string | undefined,
     private readonly runHosts?: Pick<SessionRunHosts, 'turnsFor' | 'readOnce' | 'changes'>,
     private readonly cloud?: Pick<CloudSessions, 'onlyInCloud' | 'changes'>,
@@ -261,7 +258,6 @@ export class ThreadDirectory {
     const position = this.positions.get(hostId)?.get(sessionId)
     return (position === undefined ? undefined : value?.threads[position])
       ?? value?.unlisted?.find((thread) => thread.key === key)
-      ?? this.children.get(key)
       ?? this.rememberedByKey.get(key)
       ?? this.cloudShells.get(key)
       ?? null
@@ -299,23 +295,6 @@ export class ThreadDirectory {
     this.set(hostId, { kind: 'error', message, previous: this.shownValue(hostId) })
   }
 
-  async loadChildren(hostId: string, parentSessionId: string): Promise<void> {
-    const connection = this.connectionFor(hostId)
-    const host = this.registry.host(hostId)
-    if (!connection || !host) return
-    const answer = await connection.api.sessionRecordList({ parentSessionId }).catch(() => null)
-    if (!answer || this.connectionFor(hostId) !== connection) return
-    const children = new Map(this.children)
-    for (const record of answer.records) {
-      const key = threadKey(hostId, record.sessionId)
-      children.set(key, { key, hostId, hostLabel: this.nameOf(hostId) ?? hostId, record })
-    }
-    this.children = children
-    this.changes.notify()
-  }
-
-  childThreads = (): ReadonlyMap<string, SolusThreadShell> => this.children
-
   forgetHost(hostId: string): void {
     this.restores.delete(hostId)
     this.presumed.delete(hostId)
@@ -323,7 +302,6 @@ export class ThreadDirectory {
     this.hosts.delete(hostId)
     this.positions.delete(hostId)
     this.shareArrivals.forget(hostId)
-    this.children = new Map([...this.children].filter(([, child]) => child.hostId !== hostId))
     this.rememberedByKey = new Map([...this.rememberedByKey].filter(([, thread]) => thread.hostId !== hostId))
     this.remerge()
   }

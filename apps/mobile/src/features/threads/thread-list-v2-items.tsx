@@ -23,7 +23,7 @@ import { Platform, Pressable, useWindowDimensions, View, type TextLayoutEvent } 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { DotMatrix } from "../../components/ui/DotMatrix";
 import type { SessionGroupStatus } from "@solus/client-core/session-groups";
-import { DOT_MARK_LABEL, GROUP_GLYPHS, type StateGlyph } from "./state-marks";
+import { GROUP_GLYPHS, type StateGlyph } from "./state-marks";
 import { GroupStatusGlyph, StateMarkDuration } from "./StateMark";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
@@ -530,7 +530,6 @@ export type ThreadRowStatusValue =
   | { readonly kind: "glyph"; readonly glyph: StateGlyph };
 
 export function ThreadRowStatus(props: {
-  readonly inSessionGroup?: boolean;
   readonly environmentId: string;
   readonly selected: boolean;
   readonly value: ThreadRowStatusValue;
@@ -570,13 +569,6 @@ export function ThreadRowStatus(props: {
   }
   if (value.kind === "dot") {
     const showsTime = dotMarkShowsElapsedTime(value.mark);
-    if (props.inSessionGroup && (!showsTime || !value.startedAt)) {
-      return (
-        <Text className="max-w-28 shrink text-xs text-foreground-muted" numberOfLines={1}>
-          {m(DOT_MARK_LABEL[value.mark])}
-        </Text>
-      );
-    }
     return (
       <View className="flex-row items-center gap-2">
         {value.goalLabel !== null || showsTime ? (
@@ -596,18 +588,16 @@ export function ThreadRowStatus(props: {
             ) : null}
           </Text>
         ) : null}
-        {!props.inSessionGroup && (
-          <DotMatrix
-            mark={value.mark}
-            dotClassName={
-              selected
-                ? "bg-thread-selected-foreground"
-                : value.mark === "offline"
-                  ? "bg-foreground-muted"
-                  : "bg-adaptive-slate-600-400"
-            }
-          />
-        )}
+        <DotMatrix
+          mark={value.mark}
+          dotClassName={
+            selected
+              ? "bg-thread-selected-foreground"
+              : value.mark === "offline"
+                ? "bg-foreground-muted"
+                : "bg-adaptive-slate-600-400"
+          }
+        />
       </View>
     );
   }

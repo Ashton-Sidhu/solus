@@ -63,10 +63,6 @@
       isGuest={false}
       isPinned={preview === null}
       onTogglePin={preview === null ? noop : undefined}
-      nestedSessions={preview?.nestedSessions ?? []}
-      isNestedOpen={false}
-      onToggleNested={noop}
-      onScreenTabId={null}
       renamingTabId={null}
       isTooltipQuiet={false}
       sampleHost={preview?.host ?? null}
@@ -81,9 +77,6 @@
       onComplete={noop}
       onClose={noop}
       onOpenPr={noop}
-      onSelectSession={noop}
-      onMoreSession={noop}
-      onCloseSession={noop}
     />
   </div>
 {/snippet}
