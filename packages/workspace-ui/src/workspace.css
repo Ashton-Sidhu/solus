@@ -624,6 +624,23 @@
   --radius-xl: 1rem;
 }
 
+:root:where([data-altitude]) {
+  --solus-accent: var(--altitude-accent);
+  --solus-info: var(--altitude-info);
+  --solus-status-idle: color-mix(in srgb, var(--solus-info) 65%, var(--solus-container-bg));
+  --solus-status-working: var(--solus-info);
+  --solus-diff-find-bg: color-mix(in srgb, var(--solus-accent) 28%, transparent);
+}
+
+[data-altitude] ::selection {
+  background-color: var(--solus-diff-find-bg);
+}
+
+[data-altitude] [data-send-sky] {
+  background-image: var(--altitude-sky);
+  color: var(--altitude-ink);
+}
+
 :root {
   --solus-sky-fade: 1.6s;
 }

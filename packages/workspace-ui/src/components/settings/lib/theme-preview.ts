@@ -1,6 +1,9 @@
+import { ALTITUDE_THEMES } from '@solus/contracts/altitude-themes'
+import { altitudeGradient } from '../../../lib/altitude-theme'
 import type { ColorThemeAppearance, ColorThemeId, ThemeMode } from '@solus/contracts/settings'
 
 export interface ThemePreviewColors {
+  swatch?: string
   canvas: string
   sidebar: string
   surface: string
@@ -37,6 +40,17 @@ export const THEME_MODE_TILES: ReadonlyArray<{
   { mode: 'dark', label: 'Dark', ariaLabel: 'Use dark mode' },
 ]
 
+function altitudePreview(theme: (typeof ALTITUDE_THEMES)[number], appearance: ColorThemeAppearance) {
+  const light = appearance === 'light'
+  const colors = theme[appearance]
+  const swatch = [
+    `radial-gradient(circle at ${light ? '72% 22%' : '28% 78%'}, ${colors.accent}, transparent 62%)`,
+    `radial-gradient(circle at ${light ? '18% 82%' : '82% 18%'}, ${light ? '#ffffff' : '#09090b'}, transparent 72%)`,
+    altitudeGradient(theme.stops),
+  ].join(', ')
+  return { ...(light ? LIGHT_PREVIEW : DARK_PREVIEW), ...colors, swatch }
+}
+
 export const COLOR_THEMES: ReadonlyArray<{
   id: ColorThemeId
   label: string
@@ -50,6 +64,12 @@ export const COLOR_THEMES: ReadonlyArray<{
     light: { ...LIGHT_PREVIEW, accent: '#d9622b', info: '#2b4f86' },
     dark: { ...DARK_PREVIEW, accent: '#ee8a4f', info: '#9db4d9' },
   },
+  ...ALTITUDE_THEMES.map((theme) => ({
+    id: theme.id,
+    label: theme.label,
+    light: altitudePreview(theme, 'light'),
+    dark: altitudePreview(theme, 'dark'),
+  })),
 ]
 
 export function colorThemePreview(id: ColorThemeId, appearance: ColorThemeAppearance): ThemePreviewColors {
@@ -58,6 +78,7 @@ export function colorThemePreview(id: ColorThemeId, appearance: ColorThemeAppear
 }
 
 export function themeSwatch(colors: ThemePreviewColors): string {
+  if (colors.swatch) return colors.swatch
   return `conic-gradient(from 225deg, ${colors.accent} 0 120deg, ${colors.info} 120deg 200deg, ${colors.canvas} 200deg 360deg)`
 }
 

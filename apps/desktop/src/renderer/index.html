@@ -29,7 +29,7 @@
           var el = document.documentElement
           var themes = parsed && parsed.colorTheme
           var colorTheme = themes && themes[isDark ? 'dark' : 'light']
-          el.dataset.colorTheme = colorTheme === 'kyoto' ? 'kyoto' : 'solus'
+          el.dataset.colorTheme = typeof colorTheme === 'string' ? colorTheme : 'solus'
           el.classList.toggle('dark', isDark)
           el.classList.toggle('light', !isDark)
           el.style.setProperty('color-scheme', isDark ? 'dark' : 'light')

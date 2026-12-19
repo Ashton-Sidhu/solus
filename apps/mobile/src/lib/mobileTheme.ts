@@ -1,3 +1,4 @@
+import { ALTITUDE_THEMES } from "@solus/contracts/altitude-themes";
 import {
   BUILT_IN_THEMES,
   T3_CHAT_THEME,
@@ -28,6 +29,7 @@ export const MOBILE_THEME_OPTIONS: ReadonlyArray<{
   { id: DEFAULT_MOBILE_THEME_ID, label: "Solus" },
   { id: "kyoto", label: "Kyoto" },
   { id: "material-you", label: "Material You" },
+  ...ALTITUDE_THEMES,
   ...BUILT_IN_THEMES.map((theme) => ({ id: theme.id as MobileThemeId, label: theme.label })),
 ];
 
@@ -430,6 +432,34 @@ export function getMobileThemeColors(
     return SOLUS_THEME_COLORS[appearance];
   }
   if (themeId === "kyoto") return KYOTO_THEME_COLORS[appearance];
+  const altitude = ALTITUDE_THEMES.find((candidate) => candidate.id === themeId);
+  if (altitude) {
+    const base = SOLUS_THEME_COLORS[appearance];
+    const { accent, info } = altitude[appearance];
+    const ink = appearance === "dark" ? "#101c33" : "#ffffff";
+    const surface = flattenThemeColor(withAlpha(accent, 0.1), base.canvas);
+    const selection = flattenThemeColor(withAlpha(accent, 0.28), base.canvas);
+    return {
+      ...base,
+      focus: accent,
+      accent,
+      accentForeground: ink,
+      accentSurface: surface,
+      accentSurfaceForeground: accent,
+      update: info,
+      updateForeground: info,
+      updateSurface: surface,
+      messageAction: accent,
+      messageActionForeground: ink,
+      messageActionHover: flattenThemeColor(withAlpha(ink, 0.1), accent),
+      sidebarRowActive: surface,
+      sidebarRowSelected: surface,
+      terminalCursor: accent,
+      terminalSelection: selection,
+      searchMatchBackground: selection,
+      searchMatchForeground: base.text,
+    };
+  }
   const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? T3_CHAT_THEME;
   return getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
 }

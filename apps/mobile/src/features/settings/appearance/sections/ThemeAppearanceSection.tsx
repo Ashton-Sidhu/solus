@@ -1,7 +1,8 @@
+import { ALTITUDE_THEMES } from "@solus/contracts/altitude-themes";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { memo, useId } from "react";
 import { Platform, Pressable, View } from "react-native";
-import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
+import Svg, { Circle, Defs, LinearGradient, RadialGradient, Stop } from "react-native-svg";
 import { ScopedTheme, ScopedVariables } from "uniwind";
 
 import { mixThemePreviewBase, THEME_PREVIEW_RENDER_SPECS } from "@solus-mobile/lib/shared/themePreview";
@@ -24,6 +25,16 @@ import { useAppearancePreferences } from "../AppearancePreferencesProvider";
 
 const THEME_NAMES: Readonly<Record<string, string>> = {
   kyoto: msg("Kyoto", { $context: "color theme name" }),
+  sunrise: msg("Sunrise", { $context: "color theme name" }),
+  "cloud-line": msg("Cloud Line", { $context: "color theme name" }),
+  cruising: msg("Cruising", { $context: "color theme name" }),
+  stratosphere: msg("Stratosphere", { $context: "color theme name" }),
+  "karman-line": msg("Kármán Line", { $context: "color theme name" }),
+  "low-orbit": msg("Low Orbit", { $context: "color theme name" }),
+  pleiades: msg("Pleiades", { $context: "color theme name" }),
+  "orion-nebula": msg("Orion Nebula", { $context: "color theme name" }),
+  andromeda: msg("Andromeda", { $context: "color theme name" }),
+  "edge-of-light": msg("Edge of Light", { $context: "color theme name" }),
   grove: msg("Grove", { $context: "color theme name" }),
   ocean: msg("Ocean", { $context: "color theme name" }),
   ember: msg("Ember", { $context: "color theme name" }),
@@ -64,7 +75,10 @@ const PreviewOrb = memo(function PreviewOrb(props: {
     props.themeId === "material-you" && palette
       ? { canvas: palette.surface, accent: palette.primary, messageAction: palette.tertiary }
       : getMobileThemePreviewColors(props.themeId, props.appearance, Platform.OS);
+  const sky = ALTITUDE_THEMES.find((theme) => theme.id === props.themeId);
+  const skyId = `${idPrefix}-sky`;
   const spec = THEME_PREVIEW_RENDER_SPECS[props.appearance];
+  const actionColor = sky ? spec.baseTarget : colors.messageAction;
   const accentRadius = Math.hypot(
     Math.max(spec.accent.center[0], 1 - spec.accent.center[0]),
     Math.max(spec.accent.center[1], 1 - spec.accent.center[1]),
@@ -83,6 +97,13 @@ const PreviewOrb = memo(function PreviewOrb(props: {
     >
       <Svg accessibilityElementsHidden height="100%" viewBox="0 0 64 64" width="100%">
         <Defs>
+          {sky && (
+            <LinearGradient id={skyId} x1="0%" y1="0%" x2="0%" y2="100%">
+              {sky.stops.map((color, index) => (
+                <Stop key={color} offset={previewPercentage(index / 3)} stopColor={color} />
+              ))}
+            </LinearGradient>
+          )}
           <RadialGradient
             cx={previewPercentage(spec.accent.center[0])}
             cy={previewPercentage(spec.accent.center[1])}
@@ -114,18 +135,18 @@ const PreviewOrb = memo(function PreviewOrb(props: {
           >
             <Stop
               offset="0%"
-              stopColor={colors.messageAction}
+              stopColor={actionColor}
               stopOpacity={spec.action.startOpacity}
             />
             <Stop
               offset={previewPercentage(spec.action.endOffset)}
-              stopColor={colors.messageAction}
+              stopColor={actionColor}
               stopOpacity={0}
             />
-            <Stop offset="100%" stopColor={colors.messageAction} stopOpacity={0} />
+            <Stop offset="100%" stopColor={actionColor} stopOpacity={0} />
           </RadialGradient>
         </Defs>
-        <Circle cx="32" cy="32" fill={mixThemePreviewBase(colors, props.appearance)} r="32" />
+        <Circle cx="32" cy="32" fill={sky ? `url(#${skyId})` : mixThemePreviewBase(colors, props.appearance)} r="32" />
         <Circle cx="32" cy="32" fill={`url(#${actionGradientId})`} r="32" />
         <Circle cx="32" cy="32" fill={`url(#${accentGradientId})`} r="32" />
       </Svg>
@@ -199,7 +220,7 @@ function ThemeCard(props: {
       </View>
       <Text
         className="min-w-0 flex-1 px-1 text-lg font-t3-medium"
-        numberOfLines={1}
+        numberOfLines={2}
         pointerEvents="none"
       >
         {props.label}

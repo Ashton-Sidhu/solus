@@ -246,4 +246,17 @@
         #3a44a8 var(--sidebar-sky-foot)
       );
   }
+
+  :global([data-altitude]) .sidebar-sky-scene[data-scene] {
+    background: linear-gradient(var(--sky-tint), transparent 90%), var(--altitude-sky);
+  }
+
+  :global([data-altitude]) .sidebar-sky-orbits {
+    stroke: var(--solus-accent);
+  }
+
+  .sidebar-sky-scene[data-scene="dawn"] { --sky-tint: rgb(255 236 219 / 0.82); }
+  .sidebar-sky-scene[data-scene="day"] { --sky-tint: rgb(255 255 255 / 0.75); }
+  .sidebar-sky-scene[data-scene="dusk"] { --sky-tint: rgb(31 19 49 / 0.83); }
+  .sidebar-sky-scene[data-scene="night"] { --sky-tint: rgb(0 6 30 / 0.92); }
 </style>

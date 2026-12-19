@@ -319,7 +319,7 @@ export const readThemeAgentTool: AgentTool = {
 export const updateThemeAgentTool: AgentTool = {
   name: 'solus_theme_update',
   description:
-    "Change how Solus looks, only when the person asks. `appearance`: light, dark, or system. `colorTheme`: the color theme of the light and of the dark appearance, solus or kyoto. `css` replaces their custom theme CSS (solus_theme_read first; empty removes it). It syncs to all their clients.",
+    "Change how Solus looks, only when the person asks. `appearance`: light, dark, or system. `colorTheme`: the light and dark theme IDs from solus_theme_read. `css` replaces their custom theme CSS (solus_theme_read first; empty removes it). It syncs to all their clients.",
   inputFields: {
     appearance: PERSONAL_SETTING_SCHEMAS.themeMode.optional(),
     colorTheme: PERSONAL_SETTING_SCHEMAS.colorTheme.optional(),

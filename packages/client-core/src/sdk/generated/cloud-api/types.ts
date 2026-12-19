@@ -271,6 +271,16 @@ export type PersonalSettingsThemeModeEnumKey = (typeof personalSettingsThemeMode
 export const personalSettingsColorThemeLightEnum = {
   solus: 'solus',
   kyoto: 'kyoto',
+  sunrise: 'sunrise',
+  'cloud-line': 'cloud-line',
+  cruising: 'cruising',
+  stratosphere: 'stratosphere',
+  'karman-line': 'karman-line',
+  'low-orbit': 'low-orbit',
+  pleiades: 'pleiades',
+  'orion-nebula': 'orion-nebula',
+  andromeda: 'andromeda',
+  'edge-of-light': 'edge-of-light',
 } as const;
 
 export type PersonalSettingsColorThemeLightEnumKey = (typeof personalSettingsColorThemeLightEnum)[keyof typeof personalSettingsColorThemeLightEnum]
@@ -278,6 +288,16 @@ export type PersonalSettingsColorThemeLightEnumKey = (typeof personalSettingsCol
 export const personalSettingsColorThemeDarkEnum = {
   solus: 'solus',
   kyoto: 'kyoto',
+  sunrise: 'sunrise',
+  'cloud-line': 'cloud-line',
+  cruising: 'cruising',
+  stratosphere: 'stratosphere',
+  'karman-line': 'karman-line',
+  'low-orbit': 'low-orbit',
+  pleiades: 'pleiades',
+  'orion-nebula': 'orion-nebula',
+  andromeda: 'andromeda',
+  'edge-of-light': 'edge-of-light',
 } as const;
 
 export type PersonalSettingsColorThemeDarkEnumKey = (typeof personalSettingsColorThemeDarkEnum)[keyof typeof personalSettingsColorThemeDarkEnum]
@@ -414,7 +434,7 @@ export type PersonalSettings = {
   }[];
   themeMode?: PersonalSettingsThemeModeEnumKey;
   /**
-   * @description The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection.
+   * @description The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection. The Altitude themes range from sunrise to edge-of-light.
    */
   colorTheme?: {
     light: PersonalSettingsColorThemeLightEnumKey;

@@ -29,7 +29,7 @@
             (mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
           var themes = parsed && parsed.colorTheme
           var colorTheme = themes && themes[isDark ? 'dark' : 'light']
-          document.documentElement.dataset.colorTheme = colorTheme === 'kyoto' ? 'kyoto' : 'solus'
+          document.documentElement.dataset.colorTheme = typeof colorTheme === 'string' ? colorTheme : 'solus'
           document.documentElement.classList.toggle('dark', isDark)
           document.documentElement.classList.toggle('light', !isDark)
           document.documentElement.style.setProperty('color-scheme', isDark ? 'dark' : 'light')

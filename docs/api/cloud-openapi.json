@@ -8999,14 +8999,34 @@
                 "type": "string",
                 "enum": [
                   "solus",
-                  "kyoto"
+                  "kyoto",
+                  "sunrise",
+                  "cloud-line",
+                  "cruising",
+                  "stratosphere",
+                  "karman-line",
+                  "low-orbit",
+                  "pleiades",
+                  "orion-nebula",
+                  "andromeda",
+                  "edge-of-light"
                 ]
               },
               "dark": {
                 "type": "string",
                 "enum": [
                   "solus",
-                  "kyoto"
+                  "kyoto",
+                  "sunrise",
+                  "cloud-line",
+                  "cruising",
+                  "stratosphere",
+                  "karman-line",
+                  "low-orbit",
+                  "pleiades",
+                  "orion-nebula",
+                  "andromeda",
+                  "edge-of-light"
                 ]
               }
             },
@@ -9015,7 +9035,7 @@
               "dark"
             ],
             "additionalProperties": false,
-            "description": "The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection."
+            "description": "The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection. The Altitude themes range from sunrise to edge-of-light."
           },
           "themeCss": {
             "type": "string",

@@ -1,3 +1,4 @@
+import { ALTITUDE_THEME_IDS } from './altitude-themes'
 import { reasoningEffortSchema } from './reasoning-effort'
 import { prSavedViewsSchema } from './pr-views'
 
@@ -40,7 +41,7 @@ import { THEME_CSS_MAX_LENGTH, themeCssLoadsFiles } from './theme-css'
 
 
 export type ThemeMode = 'system' | 'light' | 'dark'
-export const COLOR_THEME_IDS = ['solus', 'kyoto'] as const
+export const COLOR_THEME_IDS = ['solus', 'kyoto', ...ALTITUDE_THEME_IDS] as const
 export type ColorThemeId = (typeof COLOR_THEME_IDS)[number]
 export type ColorThemeAppearance = 'light' | 'dark'
 export type ResponseStreamingMode = 'buffered' | 'paragraph'
@@ -161,7 +162,7 @@ function fontPresetSchema(key: FontPreferenceKey) {
 export const PERSONAL_SETTING_SCHEMAS = {
   voiceDictionary: voiceDictionarySchema.describe('Preferred terms and explicit replacements for desktop and web dictation.'),
   themeMode: z.enum(['system', 'light', 'dark']),
-  colorTheme: z.object({ light: z.enum(COLOR_THEME_IDS), dark: z.enum(COLOR_THEME_IDS) }).strict().describe('The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection.'),
+  colorTheme: z.object({ light: z.enum(COLOR_THEME_IDS), dark: z.enum(COLOR_THEME_IDS) }).strict().describe('The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection. The Altitude themes range from sunrise to edge-of-light.'),
   themeCss: z.string().max(THEME_CSS_MAX_LENGTH).refine((css) => !themeCssLoadsFiles(css), { message: 'Theme CSS cannot load files: no @import, no image-set(), and url() only with data: or #id.' }).describe('Custom CSS that restyles Solus on desktop and web. Call solus_theme_read for the guide first. An empty string removes it.'),
   activeAgent: agentIdSchema.describe('The agent that new sessions start on. It does not change the agent of a conversation that has one.'),
   defaultPermissionMode: permissionModeSchema,
