@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { diskFreeText, formatResourceBytes, hostResourceMeters } from "@solus/client-core/host-resource-watch";
+  import { diskFreeText, formatResourceBytes, hostResourceMeters, resourceMeterTone } from "@solus/client-core/host-resource-watch";
   import type { HostResources } from "@solus/contracts/host-resources";
   import { hosts, serversStore } from "../../contexts";
   import { Progress } from "../ui/progress";
@@ -24,7 +24,9 @@
 <svelte:document bind:visibilityState={visibility} />
 
 {#snippet row(label: string, meter: { percent: number; value: string } | null, detail: string, severe: boolean)}
-  {@const description = meter ? `${meter.value} · ${detail}${severe ? " · High resource pressure" : ""}` : "Unavailable"}
+  {@const tone = resourceMeterTone(meter?.percent ?? 0, severe)}
+  {@const status = severe ? "High resource pressure" : tone === "danger" ? "Near capacity" : tone === "warning" ? "High usage" : ""}
+  {@const description = meter ? [meter.value, detail, status].filter(Boolean).join(" · ") : "Unavailable"}
   <div class="col-span-3 grid grid-cols-subgrid items-center" title={description}>
     <span class="text-(--solus-text-secondary)">{label}</span>
     <Progress
@@ -32,9 +34,11 @@
       value={meter?.percent ?? 0}
       aria-valuetext={description}
       aria-hidden={!meter}
-      class="h-1 bg-(--solus-surface-hover) {severe
+      class="h-1 bg-(--solus-surface-hover) {tone === "danger"
         ? '[&_[data-slot=progress-indicator]]:bg-(--solus-status-error)'
-        : '[&_[data-slot=progress-indicator]]:bg-(--solus-text-tertiary)'}"
+        : tone === "warning"
+          ? '[&_[data-slot=progress-indicator]]:bg-(--solus-warning)'
+          : '[&_[data-slot=progress-indicator]]:bg-(--solus-text-tertiary)'}"
     />
     <span class="text-right tabular-nums text-(--solus-text-secondary)">
       {#if meter}

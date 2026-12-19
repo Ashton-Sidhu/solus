@@ -1,5 +1,5 @@
 import { useIsFocused } from "@react-navigation/native";
-import { hostResourceMeters, watchHostResources } from "@solus/client-core/host-resource-watch";
+import { hostResourceMeters, resourceMeterTone, watchHostResources } from "@solus/client-core/host-resource-watch";
 import { useListened } from "@solus-mobile/app/app-context";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
@@ -37,7 +37,7 @@ export function HostResourceSection({ hostId }: { hostId: string }) {
             key={kind}
             label={labels[kind]}
             detail={meter?.value ?? "—"}
-            meta={meter ? <Progress label={labels[kind]} value={meter.percent / 100} /> : null}
+            meta={meter ? <Progress label={labels[kind]} value={meter.percent / 100} tone={resourceMeterTone(meter.percent)} /> : null}
           />
         );
       })}

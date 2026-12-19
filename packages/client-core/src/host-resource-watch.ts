@@ -23,6 +23,12 @@ export function watchHostResources(
   }
 }
 
+export function resourceMeterTone(percent: number, severe = false) {
+  if (severe || percent >= 90) return 'danger'
+  if (percent >= 80) return 'warning'
+  return undefined
+}
+
 function capacityMeter(available: number, total: number) {
   if (total <= 0) return null
   const used = Math.min(total, Math.max(0, total - available))
