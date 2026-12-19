@@ -7,7 +7,7 @@
   import McpFoundBatchDialog from "./McpFoundBatchDialog.svelte";
   import { ChevronRight, LoaderCircle, Monitor, TriangleAlert } from "@lucide/svelte";
   import type { FoundPlace, FoundServer } from "@solus/contracts/integration-types";
-  import { ALL_FOUND_ADDED_TEXT, NO_FOUND_SERVERS_TEXT, configFileLabel, portScanUnavailableText } from "@solus/contracts/integrations/found-server-labels";
+  import { ALL_FOUND_ADDED_TEXT, NO_FOUND_SERVERS_TEXT, configFileLabel, portScanUnavailableText, removablePlaces } from "@solus/contracts/integrations/found-server-labels";
   import type { FoundBatch, McpFound } from "../../contexts/mcp";
   import McpFoundRow from "./McpFoundRow.svelte";
 
@@ -27,8 +27,11 @@
   let isOpen = $state(true);
   const selected = new SvelteMap<string, string>();
   const rows = $derived(found.notAdded);
-  const available = $derived(rows.filter(server => server.state === "new"));
+  const removable = $derived(new Set(found.mayChange ? rows.filter(server => removablePlaces(server).length).map(server => server.foundId) : []));
+  const available = $derived(rows.filter(server => server.state === "new" || removable.has(server.foundId)));
   const chosen = $derived(available.filter(server => selected.get(server.foundId) === server.fingerprint));
+  const addable = $derived(chosen.filter(server => server.state === "new"));
+  const deletable = $derived(chosen.filter(server => removable.has(server.foundId)));
   const allSelected = $derived(available.length > 0 && chosen.length === available.length);
   let review = $state.raw<FoundBatch | null>(null);
   let disposed = false;
@@ -49,10 +52,12 @@
     if (!review || disabled) return;
     const batch = review;
     review = null;
-    const { added, needsValues } = await found.runBatch(batch, useValues, () => !disposed && !isOffline);
-    for (const id of added) selected.delete(id);
-    if (added.size) {
-      toasts.success(`Added ${added.size} ${added.size === 1 ? "server" : "servers"} on ${hostLabel}.${needsValues ? " Enter missing values under Installed." : ""}`);
+    const { completed, needsValues, removed } = await found.runBatch(batch, useValues, () => !disposed && !isOffline);
+    for (const id of completed) selected.delete(id);
+    if (removed) {
+      toasts.success(`Removed ${removed} config ${removed === 1 ? "entry" : "entries"} on ${hostLabel}.`);
+    } else if (completed.size) {
+      toasts.success(`Added ${completed.size} ${completed.size === 1 ? "server" : "servers"} on ${hostLabel}.${needsValues ? " Enter missing values under Installed." : ""}`);
     }
   }
 </script>
@@ -102,19 +107,27 @@
             <div class="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 py-1">
               <label class="mr-auto flex items-center gap-3 text-chrome-dense text-muted-foreground pointer-coarse:min-h-11">
                 <Checkbox checked={allSelected} indeterminate={chosen.length > 0 && !allSelected} {disabled}
-                  onCheckedChange={toggleAll} aria-label="Select all new servers on {hostLabel}" />
+                  onCheckedChange={toggleAll} aria-label="Select all entries on {hostLabel}" />
                 {chosen.length ? `${chosen.length} selected` : "Select all"}
               </label>
               {#if found.batch}
                 {@const batch = found.batch}
-                <span role="status" class="text-chrome-dense text-muted-foreground">{batch.action === "add" ? "Adding" : "Testing"} {batch.current} of {batch.total}</span>
+                <span role="status" class="text-chrome-dense text-muted-foreground">{batch.action === "remove" ? "Removing" : batch.action === "add" ? "Adding" : "Testing"} {batch.current} of {batch.total}</span>
                 <Button variant="ghost" size="sm" class="pointer-coarse:min-h-11" disabled={batch.stopping} onclick={() => { batch.stopping = true; }}>{batch.stopping ? "Stopping…" : "Stop"}</Button>
               {:else if chosen.length}
                 <Button variant="ghost" size="sm" class="pointer-coarse:min-h-11" onclick={() => selected.clear()}>Clear</Button>
-                {#if found.mayChange}
-                  <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={disabled || testing} onclick={() => { review = { action: "test", servers: chosen }; }}>Test selected</Button>
+                {#if deletable.length}
+                  <Button variant="ghost" size="sm" class="text-destructive pointer-coarse:min-h-11" disabled={disabled || testing}
+                    onclick={() => { review = { action: "remove", servers: deletable }; }}>Remove {deletable.length === chosen.length ? "selected" : deletable.length}</Button>
                 {/if}
-                <Button size="sm" class="pointer-coarse:min-h-11" disabled={disabled || testing} onclick={() => { review = { action: "add", servers: chosen }; }}>Add selected</Button>
+                {#if addable.length}
+                  {#if found.mayChange}
+                    <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={disabled || testing}
+                      onclick={() => { review = { action: "test", servers: addable }; }}>Test {addable.length === chosen.length ? "selected" : addable.length}</Button>
+                  {/if}
+                  <Button size="sm" class="pointer-coarse:min-h-11" disabled={disabled || testing}
+                    onclick={() => { review = { action: "add", servers: addable }; }}>Add {addable.length === chosen.length ? "selected" : addable.length}</Button>
+                {/if}
               {/if}
             </div>
           {/if}
@@ -122,12 +135,13 @@
             {#each rows as server (server.foundId)}
               <McpFoundRow {server} {hostLabel} isOffline={isOffline || busy}
                 {selectable}
-                checked={server.state === "new" && selected.get(server.foundId) === server.fingerprint}
+                canSelect={server.state === "new" || removable.has(server.foundId)}
+                checked={chosen.includes(server)}
                 onSelect={(checked) => {
                   if (checked) selected.set(server.foundId, server.fingerprint);
                   else selected.delete(server.foundId);
                 }}
-                error={found.addErrors.get(server.foundId)} isAdding={found.adding === server.foundId} isChanging={found.changing === server.foundId}
+                error={found.batchErrors.get(server.foundId)} isAdding={found.adding === server.foundId} isChanging={found.changing === server.foundId}
                 mayChange={found.mayChange} {canOpenFiles} test={found.tests.get(server.foundId)}
                 {onReview} onTest={(next) => found.test(next)} onCloseTest={(next) => found.closeTest(next.foundId)}
                 {onOpen} onChange={(next, place, change) => found.change(next, place, change)} />

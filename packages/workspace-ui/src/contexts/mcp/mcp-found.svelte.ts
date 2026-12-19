@@ -1,4 +1,5 @@
 import type { FoundFile, DiscoveredHost, DiscoveredHostResult, FoundPlace, FoundServer, FoundServerList, IntegrationFoundAddResult, IntegrationFoundChange, IntegrationToolSummary } from '@solus/contracts/integration-types'
+import { removablePlaces } from '@solus/contracts/integrations/found-server-labels'
 import { randomId } from '@solus/client-core/random-id'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { SvelteMap } from 'svelte/reactivity'
@@ -7,7 +8,7 @@ import { isUnsupportedHostError } from './integration-sign-ins.svelte'
 export type FoundTest = { kind: 'running' } | { kind: 'tools'; tools: IntegrationToolSummary[] } | { kind: 'failed'; message: string }
 
 export interface FoundBatch {
-  action: 'add' | 'test'
+  action: 'add' | 'test' | 'remove'
   servers: FoundServer[]
 }
 
@@ -22,7 +23,7 @@ export class McpFound {
   adding = $state<string | null>(null)
   changing = $state<string | null>(null)
   batch = $state<{ action: FoundBatch['action']; current: number; total: number; stopping: boolean } | null>(null)
-  readonly addErrors = new SvelteMap<string, string>()
+  readonly batchErrors = new SvelteMap<string, string>()
   readonly tests = new SvelteMap<string, FoundTest>()
 
   constructor(
@@ -72,8 +73,14 @@ export class McpFound {
     return this.host.hostId ? { hostId: this.host.hostId } : { projectPath: this.projectPath ?? undefined }
   }
 
+  private currentEntry(server: FoundServer) {
+    const latest = this.servers.find(entry => entry.foundId === server.foundId)
+    return latest?.state === server.state && latest.fingerprint === server.fingerprint ? latest : null
+  }
+
   async runBatch({ action, servers }: FoundBatch, useValues: ReadonlySet<string>, canContinue: () => boolean) {
-    const added = new Set<string>()
+    const completed = new Set<string>()
+    let removed = 0
     const names = new Set<string>()
     let needsValues = false
     this.batch = { action, current: 0, total: servers.length, stopping: false }
@@ -82,12 +89,19 @@ export class McpFound {
         if (this.batch.stopping || !canContinue() || this.error || this.isUnsupported) break
         this.batch.current++
         const { foundId } = server
-        this.addErrors.delete(foundId)
-        const latest = this.servers.find(entry => entry.foundId === foundId)
-        if (latest?.state !== 'new' || latest.fingerprint !== server.fingerprint) {
-          this.addErrors.set(foundId, 'This entry changed. Review it again.')
+        this.batchErrors.delete(foundId)
+        const latest = this.currentEntry(server)
+        if (!latest) {
+          this.batchErrors.set(foundId, 'This entry changed. Review it again.')
           continue
         }
+        if (action === 'remove') {
+          const result = await this.removeFromFiles(server, latest, canContinue)
+          removed += result.count
+          if (result.complete) completed.add(foundId)
+          continue
+        }
+        if (latest.state !== 'new') continue
         if (action === 'test') {
           if (!this.mayChange) break
           await this.test(server)
@@ -96,27 +110,48 @@ export class McpFound {
         // A second config entry with the same name could update the first one.
         const nameKey = JSON.stringify([server.name, server.transport?.kind, server.projectOnly])
         if (names.has(nameKey) && server.foundIn.some(place => place.kind === 'file')) {
-          this.addErrors.set(foundId, 'Another server with this name was just added. Review the change separately.')
+          this.batchErrors.set(foundId, 'Another server with this name was just added. Review the change separately.')
           continue
         }
         const result = await this.add(server, useValues.has(foundId))
         if (result.kind === 'saved') {
           names.add(nameKey)
-          added.add(foundId)
+          completed.add(foundId)
           needsValues ||= !!result.needsValues
         } else {
-          this.addErrors.set(foundId, result.kind === 'failed' ? result.message : 'This entry changed. Review it again.')
+          this.batchErrors.set(foundId, result.kind === 'failed' ? result.message : 'This entry changed. Review it again.')
         }
       }
     } finally {
       this.batch = null
-      if (action === 'add') void this.rediscover()
+      if (action !== 'test') void this.rediscover()
     }
-    return { added, needsValues }
+    return { completed, needsValues, removed }
+  }
+
+  private async removeFromFiles(server: FoundServer, latest: FoundServer, canContinue: () => boolean) {
+    // Removing the last user entry first would change the project-only row's identity.
+    const places = removablePlaces(server).sort((a, b) => Number(a.scope === 'user') - Number(b.scope === 'user'))
+    const current = removablePlaces(latest)
+    let count = 0
+    for (const place of places) {
+      if (this.batch?.stopping || !canContinue() || !this.mayChange) break
+      if (!current.some(item => item.file === place.file && item.path === place.path && item.name === place.name && item.scope === place.scope)) {
+        this.batchErrors.set(server.foundId, 'This entry changed. Review it again.')
+        break
+      }
+      const error = await this.change(server, place, 'delete')
+      if (error) {
+        this.batchErrors.set(server.foundId, `${place.name} (${place.path}): ${error}`)
+        break
+      }
+      count++
+    }
+    return { count, complete: count > 0 && count === places.length }
   }
 
   async add(server: FoundServer, useFileValues: boolean): Promise<IntegrationFoundAddResult | { kind: 'failed'; message: string }> {
-    this.addErrors.delete(server.foundId)
+    this.batchErrors.delete(server.foundId)
     this.adding = server.foundId
     try {
       const { hostId, projectPath } = this.target
@@ -156,6 +191,7 @@ export class McpFound {
   }
 
   async change(server: FoundServer, place: FoundPlace, change: IntegrationFoundChange): Promise<string | null> {
+    this.batchErrors.delete(server.foundId)
     this.changing = server.foundId
     try {
       const result = await serverConnections.apiFor(this.pageServerId).integrationFoundChange({
@@ -165,7 +201,7 @@ export class McpFound {
         place: { file: place.file, path: place.path, name: place.name },
         change,
       })
-      void this.rediscover()
+      if (!this.batch) void this.rediscover()
       return result.kind === 'found-changed' ? 'It changed in its file. Read it again, then try again.' : null
     } catch (cause) {
       return messageOf(cause)

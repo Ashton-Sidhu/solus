@@ -17,6 +17,7 @@
     hostLabel: string;
     isOffline: boolean;
     selectable: boolean;
+    canSelect: boolean;
     checked: boolean;
     onSelect: (checked: boolean) => void;
     error?: string;
@@ -31,7 +32,7 @@
     onOpen: (place: FoundPlace) => void;
     onChange: (server: FoundServer, place: FoundPlace, change: IntegrationFoundChange) => Promise<string | null>;
   }
-  let { server, hostLabel, isOffline, selectable, checked, onSelect, error, isAdding, isChanging, mayChange, canOpenFiles, test, onReview, onTest, onCloseTest, onOpen, onChange }: Props = $props();
+  let { server, hostLabel, isOffline, selectable, canSelect, checked, onSelect, error, isAdding, isChanging, mayChange, canOpenFiles, test, onReview, onTest, onCloseTest, onOpen, onChange }: Props = $props();
 
   const labels = $derived(new FoundServerLabels(server, hostLabel));
   const url = $derived(server.transport && server.transport.kind !== "stdio" ? server.transport.url : "");
@@ -63,7 +64,7 @@
 <li class="-mx-2 flex min-w-0 flex-col rounded-md px-2 py-1.5 transition-colors duration-100 {checked ? 'bg-muted/60' : 'hover:bg-muted/50'}" data-testid="mcp-found-row" data-found-id={server.foundId}>
   <div class="flex min-w-0 items-center gap-3">
     {#if selectable}
-      {#if server.state === "new"}
+      {#if canSelect}
         <Checkbox {checked} onCheckedChange={onSelect} disabled={isOffline || isAdding || isChanging} aria-label="Select {server.name} {detail}" />
       {:else}
         <span class="size-4 shrink-0" aria-hidden="true"></span>

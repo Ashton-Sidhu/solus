@@ -132,6 +132,10 @@ function placeTool(place: FoundPlace): string {
   return place.file === 'mcp-json' ? 'Claude Code' : configFileLabel(place.file)
 }
 
+export function removablePlaces(server: FoundServer): FoundPlace[] {
+  return server.foundIn.filter((place): place is FoundPlace => place.kind === 'file' && place.canDelete === true)
+}
+
 export function foundFileActions(server: FoundServer): FoundFileAction[] {
   const actions: FoundFileAction[] = []
   for (const place of server.foundIn) {
@@ -139,8 +143,7 @@ export function foundFileActions(server: FoundServer): FoundFileAction[] {
     const change = place.turnedOff ? 'turn-on' : 'turn-off'
     actions.push({ place, change, label: `${change === 'turn-on' ? 'Turn on' : 'Turn off'} in ${placeTool(place)}` })
   }
-  for (const place of server.foundIn) {
-    if (place.kind !== 'file' || !place.canDelete) continue
+  for (const place of removablePlaces(server)) {
     actions.push({ place, change: 'delete', label: `Delete from ${place.file === 'mcp-json' ? '.mcp.json' : configFileLabel(place.file)}` })
   }
   return actions
