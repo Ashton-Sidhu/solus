@@ -34,6 +34,8 @@
   import ProjectBookmarks from "./ProjectBookmarks.svelte";
   import RunningServers from "./RunningServers.svelte";
   import ServerUrlsEditor from "./ServerUrlsEditor.svelte";
+  import { inPanelOrder } from "./lib/panel-order";
+  import { panelReorder } from "./lib/panel-reorder";
   import { panelHiddenItems } from "@solus/client-core/project-panel";
   import { runningServerFolderPaths } from "@solus/client-core/running-servers";
   import { runningServers } from "../../contexts/running-servers/running-servers.store.svelte";
@@ -44,7 +46,7 @@
   import HostResourceMeters from "./HostResourceMeters.svelte";
   import ProjectPanelItemsMenu from "./ProjectPanelItemsMenu.svelte";
   import {
-    allPanelItemsHidden,
+    projectPanelSections,
     isPanelRowVisible,
     isSectionShown,
     pointAnchor,
@@ -189,10 +191,12 @@
   });
 
   const hiddenItems = $derived(panelHiddenItems(settings.projectPanelHiddenItems));
+  const sections = $derived(inPanelOrder(projectPanelSections(shell.supportsNativeSettings), settings.projectPanelOrder)
+    .filter((section) => isSectionShown(hiddenItems, section.id)));
+  const environmentFirst = $derived(sections[0]?.id === "environment");
   const serversShown = $derived(isSectionShown(hiddenItems, "servers"));
   const serverHostId = $derived(session.serverIdFor(sourceId));
   const gitShown = $derived(isSectionShown(hiddenItems, "git"));
-  const goalShown = $derived(isSectionShown(hiddenItems, "goal"));
   const webhooksShown = $derived(isSectionShown(hiddenItems, "webhooks"));
 
   $effect(() => {
@@ -449,6 +453,7 @@
 >
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
+    use:panelReorder={settings}
     bind:this={sectionsElement}
     bind:clientHeight={panelHeight}
     class="project-sections"
@@ -458,30 +463,117 @@
     oncontextmenu={openItemsMenuAt}
     onkeydown={openItemsMenuFromKeyboard}
   >
-    {#if isSectionShown(hiddenItems, "environment")}
-      <PanelSection
-        title="Environment"
-        titlebar
-        collapsed={collapsedSections.environment && (isSplit || !frameChrome.previewProjectPanel)}
-        onToggle={() => toggleSection("environment")}
-        headerExtra={environmentHeaderExtra}
-        onResizePointerDown={startResize}
-      >
-        <EnvironmentSection
-          {sourceId}
-          active={active && open}
-          onOpenFiles={openFiles}
-          {hiddenItems}
-        />
-      </PanelSection>
-    {:else}
+    {#if !environmentFirst}
       <div
         class="workspace-titlebar flex min-h-6 shrink-0 items-center justify-end px-1.5"
       >
         {@render environmentHeaderExtra()}
       </div>
     {/if}
-    {#if allPanelItemsHidden(hiddenItems, shell.supportsNativeSettings)}
+    {#each sections as section (section.id)}
+      {#if section.id === "environment"}
+        <PanelSection
+          title="Environment"
+          sectionId="environment"
+          titlebar={environmentFirst}
+          collapsed={collapsedSections.environment && (isSplit || !frameChrome.previewProjectPanel)}
+          onToggle={() => toggleSection("environment")}
+          headerExtra={environmentFirst ? environmentHeaderExtra : undefined}
+          onResizePointerDown={startResize}
+        >
+          <EnvironmentSection
+            {sourceId}
+            active={active && open}
+            onOpenFiles={openFiles}
+            {hiddenItems}
+          />
+        </PanelSection>
+      {:else if section.id === "git" && gitCard.isShown}
+        <PanelSection
+          title="Git"
+          sectionId="git"
+          collapsed={collapsedSections.git}
+          onToggle={() => toggleSection("git")}
+          headerDetail={gitCard.hiddenRepositoryName ?? undefined}
+          headerExtra={gitHeaderExtra}
+          onResizePointerDown={startResize}
+        >
+          <GitCard
+            {sourceId}
+            active={active && open}
+            {hiddenItems}
+            rows={gitRepositories}
+            card={gitCard}
+          />
+        </PanelSection>
+      {:else if section.id === "resources" && hosts.get(serverHostId).me.may("host.use")}
+        <PanelSection
+          title="Host resources"
+          sectionId="resources"
+          headerDetail={collapsedSections.environment || !isPanelRowVisible(hiddenItems, "environment.host") ? hosts.get(serverHostId).name : undefined}
+          collapsed={collapsedSections.resources}
+          onToggle={() => toggleSection("resources")}
+          onResizePointerDown={startResize}
+        >
+          <HostResourceMeters hostId={serverHostId} active={active && open} />
+        </PanelSection>
+      {:else if section.id === "bookmarks" && active && open && bookmarkProject && hosts.get(serverHostId).me.may("host.use")}
+        {#key bookmarkProject}
+          <ProjectBookmarks
+            serverId={serverHostId}
+            projectId={bookmarkProject}
+            projectRoot={projectPath ?? undefined}
+            collapsed={collapsedSections.bookmarks}
+            onToggle={() => toggleSection("bookmarks")}
+            onResizePointerDown={startResize}
+          />
+        {/key}
+      {:else if section.id === "servers" && visibleServerRows?.length && serverRows}
+        {#key serverView}
+          <RunningServers
+            hostId={serverView.hostId}
+            currentSessionId={serverView.sessionId}
+            rows={visibleServerRows}
+            otherCheckoutCount={serverRows.otherRows.length}
+            isShowingOther={isShowingOtherServers}
+            onToggleOther={() => { serverView = { ...serverView, showOther: !isShowingOtherServers }; }}
+            {initialRowCount}
+            collapsed={collapsedSections.servers}
+            onToggle={() => toggleSection("servers")}
+            onResizePointerDown={startResize}
+          />
+        {/key}
+      {:else if section.id === "goal" && panelSession?.goal}
+        <GoalSection
+          sessionId={panelSession.id}
+          collapsed={collapsedSections.goal}
+          onToggle={() => toggleSection("goal")}
+          onResizePointerDown={startResize}
+          {hiddenItems}
+        />
+      {:else if section.id === "agents" && panelSession}
+        {#key panelSession.id}
+          <AgentsSection
+            tabId={sourceId}
+            sessionId={panelSession.id}
+            serverId={session.serverIdFor(sourceId)}
+            active={active && open}
+            {initialRowCount}
+            collapsed={collapsedSections.agents}
+            onToggle={() => toggleSection("agents")}
+            onResizePointerDown={startResize}
+            {hiddenItems}
+          />
+        {/key}
+      {:else if section.id === "webhooks" && projectWebhooks.length > 0}
+        <WebhooksSection
+          rows={projectWebhooks}
+          collapsed={collapsedSections.webhooks}
+          onToggle={() => toggleSection("webhooks")}
+          onResizePointerDown={startResize}
+        />
+      {/if}
+    {:else}
       <div
         class="flex flex-col items-start gap-2 px-1.5 text-(--solus-text-tertiary)"
       >
@@ -495,90 +587,7 @@
           >
         </span>
       </div>
-    {/if}
-    {#if gitCard.isShown}
-      <PanelSection
-        title="Git"
-        collapsed={collapsedSections.git}
-        onToggle={() => toggleSection("git")}
-        headerDetail={gitCard.hiddenRepositoryName ?? undefined}
-        headerExtra={gitHeaderExtra}
-        onResizePointerDown={startResize}
-      >
-        <GitCard
-          {sourceId}
-          active={active && open}
-          {hiddenItems}
-          rows={gitRepositories}
-          card={gitCard}
-        />
-      </PanelSection>
-    {/if}
-    {#if isSectionShown(hiddenItems, "resources") && hosts.get(serverHostId).me.may("host.use")}
-      <PanelSection
-        title="Host resources"
-        sectionId="resources"
-        headerDetail={collapsedSections.environment || !isPanelRowVisible(hiddenItems, "environment.host") ? hosts.get(serverHostId).name : undefined}
-        collapsed={collapsedSections.resources}
-        onToggle={() => toggleSection("resources")}
-        onResizePointerDown={startResize}
-      >
-        <HostResourceMeters hostId={serverHostId} active={active && open} />
-      </PanelSection>
-    {/if}
-    {#if active && open && bookmarkProject && hosts.get(serverHostId).me.may("host.use")}
-      {#key bookmarkProject}
-        <ProjectBookmarks serverId={serverHostId} projectId={bookmarkProject} projectRoot={projectPath ?? undefined} />
-      {/key}
-    {/if}
-    {#if visibleServerRows?.length && serverRows}
-      {#key serverView}
-        <RunningServers
-          hostId={serverView.hostId}
-          currentSessionId={serverView.sessionId}
-          rows={visibleServerRows}
-          otherCheckoutCount={serverRows.otherRows.length}
-          isShowingOther={isShowingOtherServers}
-          onToggleOther={() => { serverView = { ...serverView, showOther: !isShowingOtherServers }; }}
-          {initialRowCount}
-          collapsed={collapsedSections.servers}
-          onToggle={() => toggleSection("servers")}
-          onResizePointerDown={startResize}
-        />
-      {/key}
-    {/if}
-    {#if goalShown && panelSession?.goal}
-      <GoalSection
-        sessionId={panelSession.id}
-        collapsed={collapsedSections.goal}
-        onToggle={() => toggleSection("goal")}
-        onResizePointerDown={startResize}
-        {hiddenItems}
-      />
-    {/if}
-    {#if shell.supportsNativeSettings && panelSession && isSectionShown(hiddenItems, "agents")}
-      {#key panelSession.id}
-        <AgentsSection
-          tabId={sourceId}
-          sessionId={panelSession.id}
-          serverId={session.serverIdFor(sourceId)}
-          active={active && open}
-          {initialRowCount}
-          collapsed={collapsedSections.agents}
-          onToggle={() => toggleSection("agents")}
-          onResizePointerDown={startResize}
-          {hiddenItems}
-        />
-      {/key}
-    {/if}
-    {#if webhooksShown && projectWebhooks.length > 0}
-      <WebhooksSection
-        rows={projectWebhooks}
-        collapsed={collapsedSections.webhooks}
-        onToggle={() => toggleSection("webhooks")}
-        onResizePointerDown={startResize}
-      />
-    {/if}
+    {/each}
   </div>
   <ProjectPanelItemsMenu
     bind:open={itemsMenuOpen}

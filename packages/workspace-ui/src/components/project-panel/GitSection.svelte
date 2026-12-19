@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { sortLinkedPullRequests } from "@solus/client-core/linked-pr-sort";
   import { repositoryKeyOf } from "@solus/contracts/repository-key";
   import LinkedPrSortOptions from "../session/LinkedPrSortOptions.svelte";
@@ -66,7 +66,9 @@
     checksReads,
     type CardPullRequest,
   } from "./lib/card-pull-requests";
-  import { isGitActionRowShown, isPanelItemShown } from "./lib/panel-items";
+  import PanelRows from "./PanelRows.svelte";
+  import GitSetupSection from "./GitSetupSection.svelte";
+  import { GIT_ACTION_ROW_IDS, isPanelItemShown } from "./lib/panel-items";
   import { repositorySetupStore } from "../../contexts/git/repository-setup.store.svelte";
   import {
     sessionPrLink,
@@ -88,9 +90,10 @@
     active: boolean;
     hiddenItems: readonly string[];
     folder?: SessionFolderPlace | null;
+    repositories: Snippet;
     onOpenChanges?: () => void;
   }
-  let { sourceId, active, hiddenItems, folder = null, onOpenChanges }: Props = $props();
+  let { sourceId, active, hiddenItems, folder = null, repositories, onOpenChanges }: Props = $props();
 
   const environmentStore = getSessionEnvironmentStore();
   const session = getWorkspaceContext();
@@ -672,60 +675,102 @@
 {/snippet}
 
 <div class="menu-list">
-  {#if isPanelItemShown(hiddenItems, "git.branch")}
-    <BranchRow {sourceId} {folder} />
-  {/if}
-  {#if conflictRow && isGitActionRowShown(hiddenItems, conflictRow.key)}
-    <MenuRow item={conflictRow} onActivate={resolveWithAgent} />
-  {/if}
-  {#each visiblePrs.items as card (card.key)}
-    <LinkedPullRequestRows
-      pr={card.pr}
-      ctx={card.ctx}
-      otherRepository={card.otherRepository}
-      watchedLink={watchFor(card)}
-      serverId={prServerId}
-      api={prApi}
-      checks={checksFor(card)}
-      {active}
-      onUnlink={mayEditSession ? () => void changePullRequestLink(card.pr.url, false) : undefined}
-      onMerged={() => void loadOpenPrs()}
-      onAgentTask={canAddAgentTask ? (kind) => addPullRequestTask(card, kind) : null}
-    />
-  {/each}
-  {#if hasOtherPrs}
-    <div class="flex items-center px-0.5 text-chrome-dense text-(--solus-text-tertiary)">
-      <button
-        type="button"
-        class="flex min-h-7 flex-1 cursor-pointer items-center gap-2 rounded-[0.4375rem] px-1.5 text-left hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline-2"
-        aria-expanded={otherPrsExpanded}
-        onclick={() => {
-          otherPrsExpanded = !otherPrsExpanded;
-          requestInputFocus();
-        }}
-        ><PlusIcon size={14} class={otherPrsExpanded ? "rotate-45" : ""} />{otherPrsExpanded
-          ? "Show less"
-          : `Show ${cardPrs.length - 1} more`}</button
-      >
-      {#if visiblePrs.canSort}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger
-            class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11"
-            title={`Sort pull requests by ${linkedPrSortLabels[sessionPullRequestsStore.sort]}`}
-            aria-label="Sort pull requests"
-          >
-            <ArrowDownUp size={16} aria-hidden="true" />
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="min-w-48 text-workspace-chrome">
-            <LinkedPrSortOptions />
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+  <PanelRows section="git" {hiddenItems}>
+    {#snippet children(id)}
+      {#if id === "git.repositories"}
+        {@render repositories()}
+      {:else if id === "git.branch"}
+        <BranchRow {sourceId} {folder} />
+      {:else if id === "git.conflicts" && conflictRow}
+        <MenuRow item={conflictRow} onActivate={resolveWithAgent} />
+      {:else if id === "git.pullRequest" || id === "git.otherPullRequests"}
+        {@const primary = id === "git.pullRequest"}
+        {#each visiblePrs.items.filter((_, index) => (showFirstPr && index === 0) === primary) as card (card.key)}
+          <LinkedPullRequestRows
+            pr={card.pr}
+            ctx={card.ctx}
+            otherRepository={card.otherRepository}
+            watchedLink={watchFor(card)}
+            serverId={prServerId}
+            api={prApi}
+            checks={checksFor(card)}
+            {active}
+            onUnlink={mayEditSession ? () => void changePullRequestLink(card.pr.url, false) : undefined}
+            onMerged={() => void loadOpenPrs()}
+            onAgentTask={canAddAgentTask ? (kind) => addPullRequestTask(card, kind) : null}
+          />
+        {/each}
+        {#if !primary && hasOtherPrs}
+          <div class="flex items-center px-0.5 text-chrome-dense text-(--solus-text-tertiary)">
+            <button
+              type="button"
+              class="flex min-h-7 flex-1 cursor-pointer items-center gap-2 rounded-[0.4375rem] px-1.5 text-left hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline-2"
+              aria-expanded={otherPrsExpanded}
+              onclick={() => {
+                otherPrsExpanded = !otherPrsExpanded;
+                requestInputFocus();
+              }}
+              ><PlusIcon size={14} class={otherPrsExpanded ? "rotate-45" : ""} />{otherPrsExpanded
+                ? "Show less"
+                : `Show ${cardPrs.length - 1} more`}</button
+            >
+            {#if visiblePrs.canSort}
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger
+                  class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:size-11"
+                  title={`Sort pull requests by ${linkedPrSortLabels[sessionPullRequestsStore.sort]}`}
+                  aria-label="Sort pull requests"
+                >
+                  <ArrowDownUp size={16} aria-hidden="true" />
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content align="end" class="min-w-48 text-workspace-chrome">
+                  <LinkedPrSortOptions />
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+            {/if}
+          </div>
+        {/if}
+      {:else if id === "git.issues" && !folder && sessionId}
+        <LinkedIssueRows {sessionId} mayEdit={mayEditSession} />
+      {:else if id === "git.setup"}
+        <GitSetupSection {sourceId} {active} {folder} />
+      {:else if status !== undefined || !env.repoRoot}
+        {@const def = actionDefs.find((action) => GIT_ACTION_ROW_IDS.get(action.key) === id)}
+        {#if def}
+          <div class="row-wrap">
+            {#if def.caretAction}
+              {@const caret = def.caretAction}
+              {@const CaretIcon = caret.icon ?? CaretDownIcon}
+              {@const menuOpen =
+                !!caret.menu && rowMenuOpen && openMenuKey === caret.menu}
+              <div class="split-row">
+                <MenuRow item={def} split onActivate={() => def.run()} />
+                <button
+                  type="button"
+                  class="split-caret"
+                  class:is-open={menuOpen}
+                  class:is-danger={caret.danger}
+                  aria-label={caret.ariaLabel}
+                  title={caret.ariaLabel}
+                  aria-haspopup={caret.menu ? "menu" : undefined}
+                  aria-expanded={caret.menu ? menuOpen : undefined}
+                  disabled={caret.disabled}
+                  onclick={(event) => {
+                    if (caret.menu) toggleRowMenu(caret.menu, event.currentTarget);
+                    else caret.run?.();
+                  }}
+                >
+                  <CaretIcon size={11} />
+                </button>
+              </div>
+            {:else}
+              <MenuRow item={def} onActivate={() => def.run()} />
+            {/if}
+          </div>
+        {/if}
       {/if}
-    </div>
-  {/if}
-  {#if !folder && sessionId && isPanelItemShown(hiddenItems, "git.issues")}
-    <LinkedIssueRows {sessionId} mayEdit={mayEditSession} />
-  {/if}
+    {/snippet}
+  </PanelRows>
   {#if status === undefined && !!env.repoRoot}
     {#each [58, 52, 66] as width, index (index)}
       <div class="flex min-h-8 items-center gap-2 px-2 py-[0.3125rem]" aria-hidden="true">
@@ -733,39 +778,6 @@
         <Skeleton class="h-3 rounded opacity-45" style="width: {width}%" />
       </div>
     {/each}
-  {:else}
-  {#each actionDefs.filter((def) => isGitActionRowShown(hiddenItems, def.key)) as def (def.key)}
-    <div class="row-wrap">
-      {#if def.caretAction}
-        {@const caret = def.caretAction}
-        {@const CaretIcon = caret.icon ?? CaretDownIcon}
-        {@const menuOpen =
-          !!caret.menu && rowMenuOpen && openMenuKey === caret.menu}
-        <div class="split-row">
-          <MenuRow item={def} split onActivate={() => def.run()} />
-          <button
-            type="button"
-            class="split-caret"
-            class:is-open={menuOpen}
-            class:is-danger={caret.danger}
-            aria-label={caret.ariaLabel}
-            title={caret.ariaLabel}
-            aria-haspopup={caret.menu ? "menu" : undefined}
-            aria-expanded={caret.menu ? menuOpen : undefined}
-            disabled={caret.disabled}
-            onclick={(event) => {
-              if (caret.menu) toggleRowMenu(caret.menu, event.currentTarget);
-              else caret.run?.();
-            }}
-          >
-            <CaretIcon size={11} />
-          </button>
-        </div>
-      {:else}
-        <MenuRow item={def} onActivate={() => def.run()} />
-      {/if}
-    </div>
-  {/each}
   {/if}
 </div>
 <DropdownMenu.Root bind:open={rowMenuOpen}>

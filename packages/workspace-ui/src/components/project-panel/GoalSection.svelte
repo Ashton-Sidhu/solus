@@ -18,7 +18,7 @@
     isGoalTerminal,
     objectiveOverflows,
   } from "./lib/goal-status";
-  import { isPanelItemShown } from "./lib/panel-items";
+  import PanelRows from "./PanelRows.svelte";
 
   interface Props {
     sessionId: string;
@@ -29,10 +29,6 @@
     hiddenItems: readonly string[];
   }
   let { sessionId, collapsed, onToggle, onResizePointerDown, onCleared, hiddenItems }: Props = $props();
-
-  const objectiveShown = $derived(isPanelItemShown(hiddenItems, "goal.objective"));
-  const detailsShown = $derived(isPanelItemShown(hiddenItems, "goal.details"));
-  const budgetShown = $derived(isPanelItemShown(hiddenItems, "goal.budget"));
 
   const workspace = getWorkspaceContext();
   const sessions = getSessionRecords();
@@ -203,44 +199,45 @@
             </span>
           </div>
         </div>
-      {:else if objectiveShown}
-        <p
-          class="m-0 text-chrome-dense leading-5 text-pretty whitespace-pre-wrap text-(--solus-text-primary) {objectiveExpanded
- ? 'max-h-56 overflow-y-auto overscroll-contain'
- : 'line-clamp-6'}"
-        >
-          {goal.objective}
-        </p>
-        {#if isLongObjective}
-          <button
-            class="-mt-0.5 cursor-pointer self-start border-none bg-transparent p-0 text-chrome-dense text-(--solus-text-tertiary) transition-colors duration-150 hover:text-(--solus-text-primary)"
-            type="button"
-            onclick={() => (objectiveExpanded = !objectiveExpanded)}
-          >
-            {objectiveExpanded ? "Show less" : "Show more"}
-          </button>
-        {/if}
       {/if}
-
-      {#if detailsShown}
-        <div class="text-chrome-dense tabular-nums text-(--solus-text-tertiary)">{goalMetaLine(goal)}</div>
-      {/if}
-
-      {#if budgetShown && goal.tokenBudget !== undefined}
-        <div
-          class="h-0.5 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--solus-text-primary)_9%,transparent)]"
-          role="progressbar"
-          aria-label="Token budget"
-          aria-valuenow={budgetPercent ?? 0}
-          aria-valuemin="0"
-          aria-valuemax="100"
-        >
-          <div
-            class="h-full rounded-full bg-(--solus-accent) transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
-            style:width={`${budgetPercent ?? 0}%`}
-          ></div>
-        </div>
-      {/if}
+      <PanelRows section="goal" {hiddenItems}>
+        {#snippet children(id)}
+          {#if id === "goal.objective" && !isEditing}
+            <p
+              class="m-0 text-chrome-dense leading-5 text-pretty whitespace-pre-wrap text-(--solus-text-primary) {objectiveExpanded
+                ? 'max-h-56 overflow-y-auto overscroll-contain'
+                : 'line-clamp-6'}"
+            >
+              {goal.objective}
+            </p>
+            {#if isLongObjective}
+              <button
+                class="-mt-0.5 cursor-pointer self-start border-none bg-transparent p-0 text-chrome-dense text-(--solus-text-tertiary) transition-colors duration-150 hover:text-(--solus-text-primary)"
+                type="button"
+                onclick={() => (objectiveExpanded = !objectiveExpanded)}
+              >
+                {objectiveExpanded ? "Show less" : "Show more"}
+              </button>
+            {/if}
+          {:else if id === "goal.details"}
+            <div class="text-chrome-dense tabular-nums text-(--solus-text-tertiary)">{goalMetaLine(goal)}</div>
+          {:else if id === "goal.budget" && goal.tokenBudget !== undefined}
+            <div
+              class="h-0.5 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--solus-text-primary)_9%,transparent)]"
+              role="progressbar"
+              aria-label="Token budget"
+              aria-valuenow={budgetPercent ?? 0}
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <div
+                class="h-full rounded-full bg-(--solus-accent) transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+                style:width={`${budgetPercent ?? 0}%`}
+              ></div>
+            </div>
+          {/if}
+        {/snippet}
+      </PanelRows>
 
       {#if confirmingClear}
         <div class="flex flex-col gap-1 rounded-md border border-destructive/20 p-1.5">

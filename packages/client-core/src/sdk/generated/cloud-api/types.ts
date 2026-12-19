@@ -722,11 +722,15 @@ export type PersonalSettings = {
    */
   sidebarView?: PersonalSettingsSidebarViewEnumKey;
   /**
-   * @description Show the checkout before the host in session details on desktop, web, and mobile.
+   * @description Show the checkout before the host in mobile session details.
    */
   projectPanelCheckoutFirst?: boolean;
   /**
-   * @description Hidden project panel items, including the session details on mobile, by id: a section (environment, git, resources, servers, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all. The resources section, environment.usage, and the Git action rows (git.commit, git.pullRequestAction, git.discard) are hidden by default.
+   * @description Preferred order of project panel cards and rows on desktop and web. Card ids order the cards. Row ids, including individual usage providers, only order rows within their own card.
+   */
+  projectPanelOrder?: string[];
+  /**
+   * @description Hidden project panel items, including the session details on mobile, by id: a section (environment, git, resources, bookmarks, servers, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout on mobile, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all. The resources section, environment.usage, and the Git action rows (git.commit, git.pullRequestAction, git.discard) are hidden by default.
    */
   projectPanelHiddenItems?: string[];
   /**
@@ -2990,6 +2994,7 @@ export const updateAccountSettingsResetEnum = {
   sidebarMotionMs: 'sidebarMotionMs',
   sidebarView: 'sidebarView',
   projectPanelCheckoutFirst: 'projectPanelCheckoutFirst',
+  projectPanelOrder: 'projectPanelOrder',
   projectPanelHiddenItems: 'projectPanelHiddenItems',
   sidebarPlaces: 'sidebarPlaces',
   sidebarRowLayout: 'sidebarRowLayout',

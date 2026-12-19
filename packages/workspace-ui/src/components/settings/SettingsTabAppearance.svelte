@@ -292,12 +292,12 @@
     visible={isVisible("project-panel-items")}
   >
     {#snippet control()}
-      {#if theme.projectPanelCheckoutFirst || !isDefaultPanelHiddenItems(theme.projectPanelHiddenItems)}
+      {#if theme.projectPanelOrder.length || !isDefaultPanelHiddenItems(theme.projectPanelHiddenItems)}
         <Button
           variant="outline"
           size="sm"
           class="pointer-coarse:min-h-11"
-          onclick={() => theme.personal.setMany({ projectPanelHiddenItems: DEFAULT_PERSONAL_SETTINGS.projectPanelHiddenItems, projectPanelCheckoutFirst: false })}
+          onclick={() => theme.personal.setMany({ projectPanelHiddenItems: DEFAULT_PERSONAL_SETTINGS.projectPanelHiddenItems, projectPanelOrder: [] })}
         >
           Reset
         </Button>

@@ -1,26 +1,14 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import { ChevronRight as ChevronRightIcon, Code as CodeIcon } from "@lucide/svelte";
   import { Progress } from "../ui/progress";
-  import { getAgentContext, getWorkspaceContext, hosts, serversStore } from "../../contexts";
-  import { messageTimestampClock } from "../../lib/shared-clock";
+  import { getWorkspaceContext } from "../../contexts";
   import ClaudeIcon from "../ClaudeIcon.svelte";
   import OpenAIBlossom from "../pickers/OpenAIBlossom.svelte";
   import ProviderMark from "../ui/ProviderMark.svelte";
   import { conversationViewStates } from "../conversation/lib/conversation-view-state.svelte";
-  import { providerUsage, usageByProvider, type UsageMeter } from "./lib/usage-meters";
-  import { hiddenUsageProviders } from "./lib/panel-items";
+  import type { ProviderUsage, UsageMeter } from "./lib/usage-meters";
 
-  interface Props {
-    serverId: string;
-    sourceId: string;
-    antigravityModelId: string | null;
-    active?: boolean;
-    hiddenItems: readonly string[];
-  }
-  let { serverId, sourceId, antigravityModelId, active = true, hiddenItems }: Props = $props();
-
-  const agent = getAgentContext();
+  let { sourceId, row }: { sourceId: string; row: ProviderUsage } = $props();
   const workspace = getWorkspaceContext();
   const view = $derived(workspace.tabs[sourceId] ? conversationViewStates(workspace).forTab(sourceId) : null);
   let draftClaudeAndGptQuotaExpanded = $state(false);
@@ -29,27 +17,6 @@
     if (view) view.claudeAndGptQuotaExpanded = !claudeAndGptQuotaExpanded;
     else draftClaudeAndGptQuotaExpanded = !claudeAndGptQuotaExpanded;
   }
-  let now = $state(Date.now());
-  const host = $derived(hosts.get(serverId));
-  const usageFact = $derived(host?.usage);
-  const usage = $derived(usageFact?.state === "ready" ? usageByProvider(usageFact.value) : {});
-  const disconnected = $derived(serversStore.readinessFor(serverId).readiness !== "ready");
-  const hiddenProviders = $derived(hiddenUsageProviders(hiddenItems));
-  const rows = $derived(providerUsage(agent.agents, usage, now, antigravityModelId, disconnected, hiddenProviders));
-
-  $effect(() => {
-    if (!active) return;
-    const watchedHost = host;
-    return untrack(() => {
-      const releaseUsage = watchedHost?.watchUsage();
-      const stopClock = messageTimestampClock.subscribe((value) => { now = value; });
-      return () => {
-        stopClock();
-        releaseUsage?.();
-      };
-    });
-  });
-
   const barTone = {
     ok: "[&_[data-slot=progress-indicator]]:bg-(--solus-status-complete)",
     low: "[&_[data-slot=progress-indicator]]:bg-(--solus-status-running)",
@@ -80,62 +47,56 @@
   </div>
 {/snippet}
 
-{#if rows.length > 0 && (host?.me.may("host.usage.read") ?? true)}
-  <div class="flex flex-col">
-    {#each rows as row (row.provider)}
+<button
+  type="button"
+  onclick={() => workspace.showSettings("usage", "click")}
+  aria-label="Open usage details for {row.label}"
+  class="flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-[0.3125rem] text-left text-(--solus-text-secondary) transition-colors hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline focus-visible:outline-(--solus-accent)"
+>
+  <span
+    class="flex size-4 shrink-0 items-center justify-center {row.provider ===
+    'codex'
+      ? 'rounded-full bg-white'
+      : ''}"
+  >
+    {#if row.provider === "claude-code"}
+      <ClaudeIcon size={16} />
+    {:else if row.provider === "codex"}
+      <OpenAIBlossom size={14} onWhite />
+    {:else if row.provider === "antigravity"}
+      <ProviderMark mark="antigravity" size={16} transparent />
+    {:else}
+      <CodeIcon size={16} class="text-neutral-700 dark:text-neutral-300" />
+    {/if}
+  </span>
+  <span class="min-w-0 flex-1 truncate">{row.label}</span>
+</button>
+{#if row.groups}
+  <div class="pr-2 pb-1 pl-8">
+    {#if row.groups.checkedAt}
+      <p class="pb-1 text-chrome-dense text-(--solus-text-tertiary)">Last known limits · {row.groups.checkedAt}</p>
+    {/if}
+    {#each row.groups.visible as group (group.id)}
+      <div class="text-chrome-dense font-medium text-(--solus-text-secondary)">{group.label}</div>
+      {@render windowMeters(group.meters)}
+    {/each}
+    {#if row.groups.claudeAndGpt}
       <button
         type="button"
-        onclick={() => workspace.showSettings("usage", "click")}
-        aria-label="Open usage details for {row.label}"
-        class="flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-[0.3125rem] text-left text-(--solus-text-secondary) transition-colors hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline focus-visible:outline-(--solus-accent)"
+        aria-expanded={claudeAndGptQuotaExpanded}
+        onclick={toggleClaudeAndGptQuota}
+        class="-ml-1 flex min-h-6 items-center gap-1 rounded-sm px-1 text-chrome-dense text-(--solus-text-secondary) hover:bg-(--solus-surface-hover) focus-visible:outline focus-visible:outline-(--solus-accent)"
       >
-        <span
-          class="flex size-4 shrink-0 items-center justify-center {row.provider ===
-          'codex'
-            ? 'rounded-full bg-white'
-            : ''}"
-        >
-          {#if row.provider === "claude-code"}
-            <ClaudeIcon size={16} />
-          {:else if row.provider === "codex"}
-            <OpenAIBlossom size={14} onWhite />
-          {:else if row.provider === "antigravity"}
-            <ProviderMark mark="antigravity" size={16} transparent />
-          {:else}
-            <CodeIcon size={16} class="text-neutral-700 dark:text-neutral-300" />
-          {/if}
-        </span>
-        <span class="min-w-0 flex-1 truncate">{row.label}</span>
+        <ChevronRightIcon size={12} class={claudeAndGptQuotaExpanded ? "rotate-90" : ""} />
+        {row.groups.claudeAndGpt.label}
       </button>
-      {#if row.groups}
-        <div class="pr-2 pb-1 pl-8">
-          {#if row.groups.checkedAt}
-            <p class="pb-1 text-chrome-dense text-(--solus-text-tertiary)">Last known limits · {row.groups.checkedAt}</p>
-          {/if}
-          {#each row.groups.visible as group (group.id)}
-            <div class="text-chrome-dense font-medium text-(--solus-text-secondary)">{group.label}</div>
-            {@render windowMeters(group.meters)}
-          {/each}
-          {#if row.groups.claudeAndGpt}
-            <button
-              type="button"
-              aria-expanded={claudeAndGptQuotaExpanded}
-              onclick={toggleClaudeAndGptQuota}
-              class="-ml-1 flex min-h-6 items-center gap-1 rounded-sm px-1 text-chrome-dense text-(--solus-text-secondary) hover:bg-(--solus-surface-hover) focus-visible:outline focus-visible:outline-(--solus-accent)"
-            >
-              <ChevronRightIcon size={12} class={claudeAndGptQuotaExpanded ? "rotate-90" : ""} />
-              {row.groups.claudeAndGpt.label}
-            </button>
-            {#if claudeAndGptQuotaExpanded}
-              {@render windowMeters(row.groups.claudeAndGpt.meters)}
-            {/if}
-          {/if}
-        </div>
-      {:else}
-        <div class="pr-2 pl-8" class:opacity-60={row.stale}>
-          {@render windowMeters(row.meters)}
-        </div>
+      {#if claudeAndGptQuotaExpanded}
+        {@render windowMeters(row.groups.claudeAndGpt.meters)}
       {/if}
-    {/each}
+    {/if}
+  </div>
+{:else}
+  <div class="pr-2 pl-8" class:opacity-60={row.stale}>
+    {@render windowMeters(row.meters)}
   </div>
 {/if}

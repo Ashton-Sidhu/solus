@@ -7,10 +7,17 @@
   import { toasts } from "../../lib/toasts";
   import PanelSection from "./PanelSection.svelte";
 
-  let { serverId, projectId, projectRoot }: { serverId: string; projectId: string; projectRoot?: string } = $props();
+  interface Props {
+    serverId: string;
+    projectId: string;
+    projectRoot?: string;
+    collapsed: boolean;
+    onToggle: () => void;
+    onResizePointerDown: (event: PointerEvent) => void;
+  }
+  let { serverId, projectId, projectRoot, collapsed, onToggle, onResizePointerDown }: Props = $props();
   const session = getWorkspaceContext();
   const library = new LibraryStore();
-  let collapsed = $state(false);
   let offset = $state(0);
   $effect(() => library.watch(serverId, true));
   $effect(() => {
@@ -29,7 +36,7 @@
 </script>
 
 {#if library.result.items.length || offset}
-  <PanelSection title="Bookmarks" {collapsed} onToggle={() => collapsed = !collapsed}>
+  <PanelSection sectionId="bookmarks" title="Bookmarks" {collapsed} {onToggle} {onResizePointerDown}>
     <div class="flex flex-col gap-0.5 px-2 text-[13px] font-normal pointer-coarse:text-workspace-chrome">
       {#each library.result.items as item (item.url)}
         <button class="flex h-7 items-center gap-2 rounded-md px-2 text-left hover:bg-[var(--wash-2)]" title={item.description || item.url} onclick={() => visit(item.url)}>
