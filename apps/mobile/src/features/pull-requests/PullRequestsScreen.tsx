@@ -243,6 +243,9 @@ export function PullRequestsScreen(
         labelColors,
       }),
   });
+  const resetFilters = filters.hasFilters ? (
+    <Button label={filters.reset.title} onPress={filters.resetFilters} />
+  ) : null;
   const { listFailure } = result;
   const listErrorMessage = (error: Error) =>
     isGithubAuthError(error.message) ? null : errorDisplayMessage(error, messages);
@@ -391,7 +394,7 @@ export function PullRequestsScreen(
           ) : undefined
         }
         ListEmptyComponent={
-          project.loading || (result.isPending && connectedTargets.length > 0) ? (
+          project.loading || result.isPending ? (
             <View className="items-center py-12">
               <AppActivityIndicator colorClassName="accent-icon" />
             </View>
@@ -401,8 +404,12 @@ export function PullRequestsScreen(
                 variant="plain"
                 title={gt("Couldn't load pull requests")}
                 detail={failureMessage(listFailure)}
-                actionLabel={gt("Try again")}
-                onAction={refresh}
+                action={
+                  <View className="gap-2">
+                    <Button tone="primary" label={gt("Try again")} onPress={refresh} />
+                    {resetFilters}
+                  </View>
+                }
               />
             </View>
           ) : (
@@ -437,6 +444,7 @@ export function PullRequestsScreen(
                         : gt("Add an environment in Settings to browse its pull requests.")
                 }
                 variant="plain"
+                action={resetFilters}
               />
             </View>
           )
