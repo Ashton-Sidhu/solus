@@ -11,6 +11,7 @@ import { deleteGithubPullRequestArtifact, listGithubPullRequestArtifacts, publis
 import type { ChangedFileStat, MergeMethod } from '@solus/contracts/types'
 import type { PrPageRequest, PriorityNumbers, Provider, PullRequestArtifact, PullRequestArtifactDetail, PullRequestArtifactDraft, PullRequestWatchFingerprint, ReviewProvider } from '../types'
 import { decodeWatchFingerprints, fingerprintRows } from './watch-fingerprints'
+import { readListStats } from './pull-request-stats'
 import { pullRequestsByNumber } from './pull-requests-by-number'
 import { readPullRequestsByHead } from './pull-requests-by-head'
 import type { PullRequestHead } from '@solus/contracts/repository-key'
@@ -23,7 +24,7 @@ import type {
   PrDiffSlice,
   PrReviewer,
   PrReviewerCandidate,
-  PrFilter, PrListPage,
+  PrFilter, PrListPage, PrListRevision,
   PullRequest,
   PullRequestOverview,
   PullRequestUpdate,
@@ -564,6 +565,10 @@ export class GitHubProvider implements ReviewProvider {
       if (!hasRepositoryViewer(client, repo)) return readOpenInbox(client, requests)
       return { viewer: (await accessFor(client, repo, '')).viewer }
     })
+  }
+
+  listPullRequestStats(repo: RepoRef, revisions: PrListRevision[]) {
+    return this.withClient('list_pull_request_stats', repo, (client) => readListStats(client, repo, revisions))
   }
 
   async listPullRequestPages(

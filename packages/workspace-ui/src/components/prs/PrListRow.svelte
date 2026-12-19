@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { PullRequest as StoredPullRequest } from "../../contexts/prs/pull-request.svelte";
   import type { Snippet } from "svelte";
   import ListAvatar from "../ui/list-page/ListAvatar.svelte";
   import ListChip from "../ui/list-page/ListChip.svelte";
@@ -16,6 +17,7 @@
 
   interface Props {
     row: PrRowSpec;
+    stored: StoredPullRequest | null;
     selected?: boolean;
     onSelect?: () => void;
     onContextMenu?: (event: MouseEvent) => void;
@@ -33,6 +35,7 @@
   }
   let {
     row,
+    stored,
     selected = false,
     onSelect,
     onContextMenu,
@@ -51,6 +54,16 @@
 
   const longPress = new TouchLongPress((event) => onContextMenu?.(event));
 
+  let visible = $state(false);
+  function observeRow(node: HTMLElement) {
+    const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; });
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  }
+  $effect(() => {
+    if (visible && stored?.listSummary) void stored.loadListStat();
+  });
+  const churn = $derived(row.churn ?? (stored && stored.headSha === headSha ? stored.listStat : undefined));
   const glyph = $derived(prStatusGlyph(row.status));
   const author = $derived(row.people[0] ?? null);
 </script>
@@ -60,6 +73,7 @@
 {/snippet}
 
 <div
+  use:observeRow
   style:height="{PR_LIST_ROW_HEIGHT}px"
   class="group flex w-full items-center rounded-lg px-3 transition-colors duration-150 {selected
     ? 'bg-[var(--wash-2)]'
@@ -109,8 +123,7 @@
         {#each row.chips.filter((chip) => chip.iconOnly) as chip (chip.label)}
           <ListChip {chip} />
         {/each}
-        {#if row.churn}
-          {@const churn = row.churn}
+        {#if churn && (churn.additions || churn.deletions)}
           <TooltipUI.Root>
             <TooltipUI.Trigger>
               {#snippet child({ props: tooltipProps })}

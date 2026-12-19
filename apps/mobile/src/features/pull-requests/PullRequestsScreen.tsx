@@ -86,6 +86,8 @@ function PullRequestListError(props: { readonly message: string }) {
   );
 }
 
+const PR_VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 0 };
+
 export function PullRequestsScreen(
   props: {
     readonly sidebar?: boolean;
@@ -285,6 +287,7 @@ export function PullRequestsScreen(
       <LegendList
         ref={listRef}
         data={entries}
+        viewabilityConfig={PR_VIEWABILITY_CONFIG}
         extraData={`${selectedKey}:${busyKey}:${showRowDetails}`}
         keyExtractor={rowKey}
         estimatedItemSize={65}

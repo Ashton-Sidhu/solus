@@ -1,3 +1,4 @@
+import { requestPrListStat } from '@solus/client-core/pr-list-stats'
 import { combinedChecksState, type PrChecksSummary } from '@solus/contracts/checks-types'
 import type { ChangedFileStat } from '@solus/contracts/git-types'
 import type { PrConversationItem, PrFilter, PrInterest, PrListPage, PrPendingWorkflowRuns, PrProjectListing, PrRef, PrStack, PrSyncChange, PrUnavailableReason, PrViewedFiles, PullRequest, PullRequestOverview, RepoRef, ReviewThread } from '@solus/contracts/providers'
@@ -333,6 +334,15 @@ export class PullRequestDirectory {
     return { repo: await this.repository(ref.hostId, ref.projectPath, connection), number: ref.number }
   }
 
+  async loadListStat(hostId: string, pr: PullRequest) {
+    const connection = this.deps.connectionFor(hostId)
+    if (!connection || connection.state.readiness !== 'ready' || !pr.listSummary) return
+    const generation = connection.state.sessionGeneration
+    const scope = this.deps.scope()
+    const row = await requestPrListStat(connection.api, pr.baseRepo, pr)
+    if (connection === this.deps.connectionFor(hostId) && connection.state.sessionGeneration === generation && scope === this.deps.scope()) return row
+  }
+
   private readList: HostRead<PullRequestListFilter, HostPullRequests> = async (connection, filter, { previous, show }) => {
     const hostId = connection.hostId
     this.listen(hostId, connection)
@@ -340,18 +350,18 @@ export class PullRequestDirectory {
     const viewerFor = (path: string) => connection.api.providerViewer(this.context(path)).then((answer) => answer.login, () => null)
     const knownPaths = filter.folders ? [] : previous?.projects.map((project) => project.projectPath) ?? []
     const early = knownPaths.length > 0 ? settle(() => listFor(knownPaths)) : null
-    const earlyViewer = knownPaths.length > 0 ? viewerFor(knownPaths[0]!) : null
     const projects = filter.folders ?? projectsWithPullRequests(await connection.api.listFolders())
     if (projects.length === 0) return { projects: [], viewerLogin: null }
     for (const project of projects) this.repositories.set(projectKey(hostId, project.path), project.repositoryKey)
     const paths = projects.map((project) => project.path)
     const sameProjects = paths.length === knownPaths.length && paths.every((path) => knownPaths.includes(path))
     const reused = early && sameProjects ? await early : null
-    const viewerRead = sameProjects && earlyViewer ? earlyViewer : viewerFor(paths[0]!)
     const listings = reused?.ok ? reused.value : await listFor(paths)
     const rows = listedProjects(listings, projects)
+    const viewer = rows.find((row) => row.kind === 'page' && row.prs[0]?.viewer)
+    if (viewer?.kind === 'page' && viewer.prs[0]?.viewer) return { projects: rows, viewerLogin: viewer.prs[0].viewer }
     show({ projects: rows, viewerLogin: previous?.viewerLogin ?? null })
-    return { projects: rows, viewerLogin: await viewerRead }
+    return { projects: rows, viewerLogin: await viewerFor(paths[0]!) }
   }
 
   private readDetail: HostRead<PullRequestTarget, PullRequestDetail> = async (connection, target, { previous, show }) => {
@@ -527,7 +537,7 @@ export class PullRequestDirectory {
       if (pullRequestRepositoryKey(shown) !== change.repo) return detail
       const pr = pushed.get(shown.number)
       const summary = checks.get(shown.number)
-      const isNewer = pr !== undefined && isNotOlder(pr, shown)
+      const isNewer = pr !== undefined && !pr.listSummary && isNotOlder(pr, shown)
       if (!isNewer && !summary) return detail
       const next = { ...detail }
       if (isNewer) {

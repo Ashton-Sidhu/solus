@@ -12,6 +12,8 @@ import type {
   PrFilterChoice,
   PrLabel,
   PrListPage,
+  PrListRevision,
+  PrListStat,
   PrReviewer,
   PrPendingWorkflowRun,
   PrReviewerCandidate,
@@ -197,6 +199,7 @@ export interface ReviewProvider {
     requests: PrPageRequest[],
     filter: PrFilter | undefined,
   ): Promise<{ viewer: string; pages?: Array<PrListPage | null> }>
+  listPullRequestStats(repo: RepoRef, revisions: PrListRevision[]): Promise<PrListStat[]>
   listPullRequestPages(
     requests: PrPageRequest[],
     filter: PrFilter | undefined,

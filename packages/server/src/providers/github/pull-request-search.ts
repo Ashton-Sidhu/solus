@@ -15,13 +15,14 @@ import {
   type GithubRepositoryFacts,
   type PullRequestAccess,
 } from './pull-request-actions'
-import { LISTING_FIELDS, NEEDS_REVIEW_FIELDS, toNeedsReviewPullRequest, type GqlNeedsReviewPullRequest } from './pull-request-rows'
+import { LISTING_FIELDS, SEARCH_FIELDS, toNeedsReviewPullRequest, type GqlNeedsReviewPullRequest } from './pull-request-rows'
 
 const log = createLogger('main', 'github-pr-list')
 
 export const ROWS_PER_PAGE = 100
 // Each nested connection costs points against the requested page size, even on empty repos.
 const INBOX_ROWS_PER_REPO = 20
+const INBOX_ROW_BUDGET = 60
 const REPOSITORIES_PER_SEARCH = 100
 const ROW_CONNECTIONS_PER_DOCUMENT = 8
 const PARALLEL_REQUESTS = 4
@@ -166,7 +167,7 @@ function listingPart(repo: RepoRef, state: NonNullable<PrFilter['state']>, after
 }
 
 function documentOf(parts: Part[], rowsPerPage: number) {
-  const rows = parts.some((part) => part.kind === 'list-search') ? NEEDS_REVIEW_FIELDS : LISTING_FIELDS
+  const rows = parts.some((part) => part.kind === 'list-search') ? SEARCH_FIELDS : LISTING_FIELDS
   const includeViewer = parts.some((part) => part.kind === 'listing' || part.kind === 'list-search')
   const declarations: string[] = []
   const variables: { [name: string]: string } = {}
@@ -508,7 +509,7 @@ export async function readPullRequestPages(
   const directInbox = requests.length <= 4 && canReadOpenInbox(requests, filter)
   const request: Request = {
     filter, state: filter?.state ?? 'open', isRetry: false,
-    rowsPerPage: directInbox ? INBOX_ROWS_PER_REPO : ROWS_PER_PAGE,
+    rowsPerPage: directInbox ? Math.min(INBOX_ROWS_PER_REPO, Math.floor(INBOX_ROW_BUDGET / requests.length)) : ROWS_PER_PAGE,
   }
   const targets: Target[] = requests.map((entry, index) => {
     const cursor = decodeCursor(entry.cursor)

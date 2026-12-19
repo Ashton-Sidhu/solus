@@ -528,6 +528,7 @@ export const RPC_INVOKE_METHODS = [
 
   'prList',
   'prListProjects',
+  'prListStats',
   'prFilterOptions',
   'prSetInterest',
   'prRepository',

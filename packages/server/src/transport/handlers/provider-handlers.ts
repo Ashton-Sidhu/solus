@@ -69,6 +69,11 @@ const repoRefSchema = z.object({
   owner: z.string().min(1).max(100).regex(/^[^/\s]+$/),
   repo: z.string().min(1).max(100).regex(/^[^/\s]+$/),
 })
+const listRevisionsSchema = z.array(z.object({
+  number: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  headSha: z.string().min(1).max(64),
+  baseSha: z.string().min(1).max(64),
+})).max(100)
 const prRefSchema = z.object({
   repo: repoRefSchema,
   number: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
@@ -495,6 +500,11 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
       }, 0)
     }
     return listings
+  })
+
+  server.register('prListStats', ([repo, revisions]) => {
+    const target = repositoryTarget(repo)
+    return target.provider.review.listPullRequestStats(target.repo, listRevisionsSchema.parse(revisions))
   })
 
   server.register('prSetInterest', async (args, handlerCtx) => {

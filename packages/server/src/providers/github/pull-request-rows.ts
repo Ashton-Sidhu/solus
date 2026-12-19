@@ -4,7 +4,9 @@ import { githubAutoMergeMethod, type PullRequestAccess } from './pull-request-ac
 import { STACK_MEMBERSHIP_FIELDS, stackMembershipOf, type GqlStackMembership } from './stacks'
 import { MERGE_QUEUE_FIELDS, mergeQueueOf, type GithubQueueFields } from './merge-queue'
 
-const ROW_FIELDS = `
+function rowFields(summary: boolean) {
+  const limit = summary ? 20 : 100
+  return `
     number
     url
     title
@@ -14,37 +16,32 @@ const ROW_FIELDS = `
     createdAt
     updatedAt
     isDraft
-    labels(first: 100) { nodes { name color } }
-    additions
-    deletions
-    reviewRequests(first: 100) {
+    labels(first: ${limit}) { nodes { name color } }
+    reviewRequests(first: ${limit}) {
       nodes { requestedReviewer { ... on User { login avatarUrl } } }
     }
-    assignees(first: 100) { nodes { login } }
-    body
+    assignees(first: ${limit}) { nodes { login } }
     baseRefName
     baseRefOid
     headRefName
-    changedFiles
+    ${summary ? '' : 'body additions deletions changedFiles'}
     mergeable
     mergeStateStatus
     reviewDecision
     latestReviews(first: 20) { totalCount nodes { isMinimized } }
     headRepository { nameWithOwner }
-    ${MERGE_QUEUE_FIELDS}
+    ${summary ? 'isMergeQueueEnabled isInMergeQueue' : MERGE_QUEUE_FIELDS}
     autoMergeRequest { mergeMethod }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     ${STACK_MEMBERSHIP_FIELDS}
-`
+  `
+}
 
-export const LISTING_FIELDS = `fragment NeedsReviewFields on PullRequest { ${ROW_FIELDS} }`
+const BASE_FIELDS = 'baseRepository { nameWithOwner defaultBranchRef { name } }'
 
-export const NEEDS_REVIEW_FIELDS = `
-  fragment NeedsReviewFields on PullRequest {
-    ${ROW_FIELDS}
-    baseRepository { nameWithOwner defaultBranchRef { name } }
-  }
-`
+export const LISTING_FIELDS = `fragment NeedsReviewFields on PullRequest { ${rowFields(true)} }`
+export const SEARCH_FIELDS = `fragment NeedsReviewFields on PullRequest { ${rowFields(true)} ${BASE_FIELDS} }`
+export const NEEDS_REVIEW_FIELDS = `fragment NeedsReviewFields on PullRequest { ${rowFields(false)} ${BASE_FIELDS} }`
 
 export interface GqlNeedsReviewPullRequest extends GqlStackMembership, GithubQueueFields {
   number: number
@@ -57,17 +54,17 @@ export interface GqlNeedsReviewPullRequest extends GqlStackMembership, GithubQue
   updatedAt: string
   isDraft: boolean
   labels: { nodes: Array<{ name: string; color: string }> }
-  additions: number
-  deletions: number
+  additions?: number
+  deletions?: number
   reviewRequests: {
     nodes: Array<{ requestedReviewer: { login?: string; avatarUrl?: string } | null }>
   }
   assignees: { nodes: Array<{ login: string }> }
-  body: string
+  body?: string
   baseRefName: string
   baseRefOid: string
   headRefName: string
-  changedFiles: number
+  changedFiles?: number
   mergeStateStatus: string | null
   mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN'
   reviewDecision: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null
@@ -105,6 +102,7 @@ export function toNeedsReviewPullRequest(
   const fullName = pr.headRepository?.nameWithOwner
   const [owner, name] = fullName?.split('/') ?? []
   return {
+    listSummary: pr.body === undefined,
     number: pr.number,
     url: pr.url,
     title: pr.title,
@@ -119,17 +117,17 @@ export function toNeedsReviewPullRequest(
     updatedAt: pr.updatedAt,
     draft: pr.isDraft,
     labels: pr.labels.nodes,
-    additions: pr.additions,
-    deletions: pr.deletions,
+    additions: pr.additions ?? 0,
+    deletions: pr.deletions ?? 0,
     requestedReviewers: requestedReviewers(
       pr.reviewRequests.nodes.map((node) => node.requestedReviewer),
     ),
     assignees: pr.assignees.nodes.map(({ login }) => login),
-    body: pr.body,
+    body: pr.body ?? '',
     baseRef: pr.baseRefName,
     defaultBranch: githubDefaultBranchOf(base),
     headRef: pr.headRefName,
-    changedFiles: pr.changedFiles,
+    changedFiles: pr.changedFiles ?? null,
     mergeable: pr.mergeable === 'UNKNOWN' ? null : pr.mergeable === 'MERGEABLE',
     mergeStateStatus: pr.mergeStateStatus?.toLowerCase() ?? null,
     reviewStatus: reviewStatusOf(pr.reviewDecision, shownReviewCount(pr.latestReviews)),
