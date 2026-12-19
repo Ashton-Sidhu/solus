@@ -197,7 +197,7 @@
             class="flex min-h-8 cursor-pointer items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-left text-(--solus-text-secondary) hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline-2 {title ? 'shrink-0' : 'min-w-0 flex-1'}"
             onclick={() => groupOpen.set(group.key, !isOpen)}>
             {#if !title}<span class="min-w-0 flex-1 truncate">{runningServerLabel(first)}</span>{/if}
-            <span class="shrink-0 text-chrome-dense tabular-nums">{count}</span>
+            <span class="shrink-0 text-chrome-dense tabular-nums">{group.rows.length}</span>
             <ChevronDown size={14} class="shrink-0 {isOpen ? '' : '-rotate-90'}" />
           </button>
         {:else}
