@@ -32,15 +32,6 @@ export interface NavItem {
   label: string;
 }
 
-export function indexMinimapNodes(container: HTMLElement, items: NavItem[]) {
-  const nodes = new Map<string, HTMLElement>();
-  for (const node of container.querySelectorAll<HTMLElement>("[data-nav-msg-id]")) {
-    const id = node.dataset.navMsgId;
-    if (id) nodes.set(id, node);
-  }
-  return { nodes, firstMountedIndex: items.findIndex((item) => nodes.has(item.id)) };
-}
-
 function readingWidth(inner: number, width: ConversationWidth): number {
   if (width === "full") return inner;
   const filled = Math.max(0, inner - NARROW_GUTTER);
@@ -58,23 +49,31 @@ export function hasRoomForRail(paneWidth: number, width: ConversationWidth): boo
   return gutterWidth(paneWidth, width) >= MIN_GUTTER;
 }
 
-export function pickActiveIndex(
-  count: number,
-  topAt: (i: number) => number | null,
-  firstMountedIndex = 0,
-): number {
-  let active = Math.max(0, firstMountedIndex - 1);
-  for (let i = Math.max(0, firstMountedIndex); i < count; i++) {
-    const mountedTop = topAt(i);
-    const top =
-      mountedTop ??
-      (i < firstMountedIndex
-        ? Number.NEGATIVE_INFINITY
-        : Number.POSITIVE_INFINITY);
-    if (top - ACTIVE_LINE <= 0) active = i;
-    else break;
+export function minimapRange(
+  items: NavItem[],
+  topForMessage: (id: string) => number | undefined,
+  scrollTop: number,
+  viewport: number,
+  atBottom: boolean,
+) {
+  function lastBefore(line: number) {
+    let low = 0;
+    let high = items.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      const top = topForMessage(items[mid].id);
+      if (top !== undefined && top <= line) low = mid + 1;
+      else high = mid;
+    }
+    return Math.max(0, low - 1);
   }
-  return active;
+  const first = lastBefore(scrollTop + ACTIVE_LINE);
+  const last = atBottom ? items.length - 1 : lastBefore(scrollTop + viewport);
+  return { first, last, current: atBottom ? last : first };
+}
+
+export function minimapIndex(fraction: number, count: number) {
+  return Math.round(Math.min(1, Math.max(0, fraction)) * (count - 1));
 }
 
 export function previewText(raw: string): string {

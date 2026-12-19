@@ -218,11 +218,11 @@ export class TranscriptView {
     return turnId ? this.options.viewState.virtualizer.top(turnId) : undefined
   }
 
-  async revealMessage(messageId: string): Promise<void> {
-    const turnId = this.turnIdOf(messageId)
-    if (!turnId) return
+  async revealMessage(messageId: string, offset: number | undefined, cancelled: () => boolean): Promise<void> {
     this.follower?.release()
-    await this.options.viewState.virtualizer.reveal(turnId)
+    if (offset === undefined) return
+    const turnId = this.turnIdOf(messageId)
+    if (turnId) await this.options.viewState.virtualizer.reveal(turnId, offset, cancelled)
   }
 
   private async reveal(match: ConversationFindMatch, isWanted: () => boolean): Promise<string | null> {

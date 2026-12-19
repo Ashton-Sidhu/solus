@@ -127,12 +127,12 @@
   {#if shell.hasProjectPanel}
     <ConversationMinimap
       items={navItems}
-      windowStart={virtualizer.range.start}
       geometryRevision={virtualizer.revision}
       topForMessage={(id) => view.topOfMessage(id)}
       scrollEl={view.scroll}
       isActive={options.isVisible()}
-      prepareNavigate={(id) => view.revealMessage(id)}
+      {topInset}
+      prepareNavigate={(id, offset, cancelled) => view.revealMessage(id, offset, cancelled)}
     />
   {/if}
 
