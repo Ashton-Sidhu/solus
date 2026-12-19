@@ -90,7 +90,7 @@
         class="flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-[0.3125rem] text-left text-(--solus-text-secondary) transition-colors hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline focus-visible:outline-(--solus-accent)"
       >
         <span
-          class="flex size-4 shrink-0 items-center justify-center text-(--solus-accent) {row.provider ===
+          class="flex size-4 shrink-0 items-center justify-center {row.provider ===
           'codex'
             ? 'rounded-full bg-white'
             : ''}"
@@ -98,11 +98,11 @@
           {#if row.provider === "claude-code"}
             <ClaudeIcon size={16} />
           {:else if row.provider === "codex"}
-            <OpenAIBlossom size={14} />
+            <OpenAIBlossom size={14} onWhite />
           {:else if row.provider === "antigravity"}
             <ProviderMark mark="antigravity" size={16} transparent />
           {:else}
-            <CodeIcon size={16} />
+            <CodeIcon size={16} class="text-neutral-700 dark:text-neutral-300" />
           {/if}
         </span>
         <span class="min-w-0 flex-1 truncate">{row.label}</span>
