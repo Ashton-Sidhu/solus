@@ -638,7 +638,6 @@
   --solus-surface-secondary: color-mix(in srgb, var(--solus-accent) 16%, var(--solus-container-bg));
   --solus-input-pill-bg: var(--solus-container-bg);
   --solus-tool-bg: var(--solus-surface-primary);
-  --solus-popover-bg: var(--solus-surface-primary);
   --solus-info: var(--altitude-info);
   --solus-status-idle: color-mix(in srgb, var(--solus-info) 65%, var(--solus-container-bg));
   --solus-status-working: var(--solus-info);
