@@ -32,22 +32,8 @@ const tourSteps = (inChat: boolean) => [
   {
     id: 'context',
     title: inChat ? 'Chat details' : 'Your project panel',
-    body: inChat
-      ? 'The host is the computer that runs your chat.'
-      : 'Check the host and working folder here. For Git projects, you can also see the branch and changes.',
+    body: inChat ? 'see which host runs your chat.' : 'check the host and working folder.',
     target: `${panel} [data-panel-section="environment"]`,
-  },
-  {
-    id: 'files',
-    title: 'Browse project files',
-    body: 'Select the project name to browse folders. Open a file to see it beside the conversation.',
-    target: `${panel} [data-panel-action="project"]:enabled`,
-  },
-  {
-    id: 'browser',
-    title: 'Open the browser',
-    body: 'Select Browser to view a page beside your chat. Use the arrow to switch tools.',
-    target: `${panel} .split-row:has([data-panel-action="view"]:enabled)`,
   },
   {
     id: 'sidebar',
@@ -66,7 +52,11 @@ const tourSteps = (inChat: boolean) => [
 ] as const
 
 type TourStep = ReturnType<typeof tourSteps>[number]
-export interface TourTarget extends TourRect { spaceBelow?: number }
+export interface TourTarget extends TourRect {
+  spaceBelow?: number
+  hasFiles?: boolean
+  hasBrowser?: boolean
+}
 
 function visibleTarget(selector: string) {
   for (const element of document.querySelectorAll<HTMLElement>(selector)) {
@@ -79,15 +69,7 @@ function visibleTarget(selector: string) {
 }
 
 export function availableTourSteps(inChat: boolean) {
-  return tourSteps(inChat).filter(step => {
-    if (step.id === 'files') return !inChat
-    if (step.id === 'projects') return visibleTarget(step.target)
-    return true
-  })
-}
-
-export function hasPanelTarget(step: TourStep) {
-  return (step.id !== 'files' && step.id !== 'browser') || !!document.querySelector(step.target)
+  return tourSteps(inChat).filter(step => step.id !== 'projects' || visibleTarget(step.target))
 }
 
 function highlight(step: TourStep, element: HTMLElement): TourTarget {
@@ -98,6 +80,13 @@ function highlight(step: TourStep, element: HTMLElement): TourTarget {
   const top = Math.max(3, rect.top + rowInset - padding)
   const right = Math.min(window.innerWidth - 3, rect.right + padding)
   const bottom = Math.min(window.innerHeight - 3, rect.bottom + padding)
+  if (step.id === 'context') {
+    return {
+      left, top, width: right - left, height: bottom - top,
+      hasFiles: !!element.querySelector('[data-panel-action="project"]:enabled'),
+      hasBrowser: !!element.querySelector('[data-panel-action="view"]:enabled'),
+    }
+  }
   if (step.id === 'sessions' && element.matches(sessions)) {
     const search = visibleTarget('[aria-label="Search sidebar sessions"]')
     const start = search ? search.getBoundingClientRect().top - padding : top

@@ -8,13 +8,12 @@
   import { accountStore, getWorkspaceContext } from "../../contexts";
   import { isChatRun } from "../../contexts/workspace/run-location";
   import { frameChrome } from "../layout/frame-chrome.store.svelte";
-  import { availableTourSteps, followTourTarget, hasPanelTarget, type TourTarget } from "./lib/workspace-tour";
+  import { availableTourSteps, followTourTarget, type TourTarget } from "./lib/workspace-tour";
 
   let { onfinish }: { onfinish: () => void } = $props();
-  let steps = $state.raw(availableTourSteps(isChatRun(getWorkspaceContext().activeRun)));
+  const steps = availableTourSteps(isChatRun(getWorkspaceContext().activeRun));
   let index = $state(0);
   const step = $derived(steps[index]);
-  const previewPanel = $derived(step.id === "context" || step.id === "files" || step.id === "browser");
   const last = $derived(index === steps.length - 1);
   let dialog: HTMLDialogElement;
   let primary: HTMLButtonElement | null = $state(null);
@@ -37,7 +36,7 @@
   });
 
   $effect(() => {
-    if (!previewPanel) return;
+    if (step.id !== "context") return;
     frameChrome.previewProjectPanel = true;
     return () => { frameChrome.previewProjectPanel = false; };
   });
@@ -59,7 +58,6 @@
 
   async function move(direction: 1 | -1) {
     if (direction > 0 && last) return finish();
-    if (direction > 0 && step.id === "context") steps = steps.filter(hasPanelTarget);
     index = Math.max(0, index + direction);
     await tick();
     primary?.focus();
@@ -160,7 +158,9 @@
               <span class="pointer-coarse:hidden">{step.body}</span>
               <span class="hidden pointer-coarse:inline">Each chat is a session. Use Search to find one. Choose Mark Done from its menu to move it to Completed.</span>
             {:else if step.id === "context"}
-              Use <PanelLeft class="inline-block align-text-bottom" size={16} mirrored aria-hidden="true" /><span class="sr-only">the panel button</span> at the top right to open this panel. {step.body}
+              Use <PanelLeft class="inline-block align-text-bottom" size={16} mirrored aria-hidden="true" /><span class="sr-only">the panel button</span> at the top right to {step.body}
+              {#if target?.hasFiles}Select the project name to browse files.{/if}
+              {#if target?.hasBrowser}Choose Browser to open a page beside your chat.{/if}
             {:else if step.id === "settings"}
               <Settings class="inline-block align-text-bottom" size={16} aria-hidden="true" /> {step.body}
               <span class="mt-2 block">
