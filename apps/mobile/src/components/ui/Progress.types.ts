@@ -1,6 +1,7 @@
 export interface ProgressProps {
   readonly value?: number;
   readonly label?: string;
+  readonly tone?: "warning" | "danger";
   readonly className?: string;
 }
 

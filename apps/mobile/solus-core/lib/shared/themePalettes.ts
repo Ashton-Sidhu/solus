@@ -1,4 +1,6 @@
-export const BUILT_IN_THEME_IDS = ['t3-chat', 'grove', 'ocean', 'ember', 'iris'] as const
+import { GRADIENT_THEME_IDS } from '@solus/contracts/gradient-themes'
+
+export const BUILT_IN_THEME_IDS = ['kyoto', 't3-chat', 'grove', 'ocean', 'ember', 'iris', ...GRADIENT_THEME_IDS] as const
 
 export const MOBILE_DEFAULT_THEME_ID = 't3-code'
 

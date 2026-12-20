@@ -91,8 +91,7 @@ function cardEntry(
   if ('activity' in item) return showsActivity(item.activity, context.currentUserId ?? null) ? { ...base, role: 'system', activity: item.activity } : null
   switch (item.kind) {
     case 'answer': return { ...base, role: 'system', questionAnswer: item.answer }
-    case 'relay': return { ...base, role: 'system', relay: item.sources }
-    case 'update': return { ...base, role: 'system', updateLine: item.line }
+    case 'relay': return { ...base, role: 'system', relay: item.sources, relayJoinsTurn: item.joinsTurn }
     case 'notice': return { ...base, role: 'system', content: item.text }
     case 'compaction': return { ...base, role: 'system', isCompacting: item.compaction.isRunning, signature: `compaction:${!!item.compaction.isRunning}` }
     case 'inline_html': return { ...base, role: 'assistant', artifact: { kind: 'html' } }

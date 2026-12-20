@@ -1,3 +1,4 @@
+import { localApi } from '@solus/client-core/local-api'
 import { isSignedAssetPath } from '@solus/contracts/signed-asset-path'
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 
@@ -11,6 +12,19 @@ export function signedFileUrl(relativeUrl: string, origin: string): URL {
     throw new Error('The host returned an invalid file download URL.')
   }
   return url
+}
+
+export async function saveSignedUrl(src: string, name = ''): Promise<void> {
+  if (localApi.downloadHostAsset && (await localApi.downloadHostAsset(src).catch(() => false))) return
+  const link = document.createElement('a')
+  link.href = src
+  link.download = name
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.referrerPolicy = 'no-referrer'
+  document.body.append(link)
+  link.click()
+  link.remove()
 }
 
 export async function downloadSignedFile(relativeUrl: string, origin: string, signal: AbortSignal): Promise<ArrayBuffer> {

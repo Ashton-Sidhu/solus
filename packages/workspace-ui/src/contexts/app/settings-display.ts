@@ -1,8 +1,9 @@
 
 import type { AppCodeFontFamily, AppFontFamily } from '@solus/contracts/types'
-import type { ConversationWidth, DocumentFontFamily, FontFamilyPreference, FontPreferenceKey, PersonalSettings, PromptFontFamily } from '@solus/contracts/settings'
+import type { ColorThemeId, ConversationWidth, DocumentFontFamily, FontFamilyPreference, FontPreferenceKey, PersonalSettings, PromptFontFamily } from '@solus/contracts/settings'
 import { DEFAULT_PERSONAL_SETTINGS } from '@solus/contracts/settings'
 import { localApi } from '@solus/client-core/local-api'
+import { applyGradientTheme } from '../../lib/gradient-theme'
 import { customFamilyStack } from '../../lib/font-family'
 
 const TOOLBAR_MATERIAL_ALPHA = 0.15
@@ -18,9 +19,11 @@ function toolbarTint(hex: string): string {
   return `#${channels.join('')}`
 }
 
-export function applyTheme(isDark: boolean): void {
-  const edgeColor = isDark ? '#262522' : '#fffffd'
+export function applyTheme(isDark: boolean, colorTheme: ColorThemeId): void {
   const isWebShell = document.documentElement.classList.contains('solus-web')
+  document.documentElement.dataset.colorTheme = colorTheme
+  const gradient = applyGradientTheme(document.documentElement, colorTheme, isDark)
+  const edgeColor = gradient?.canvas ?? (isDark ? '#262522' : '#fffffd')
   document.documentElement.classList.toggle('dark', isDark)
   document.documentElement.classList.toggle('light', !isDark)
   document.documentElement.style.setProperty('color-scheme', isDark ? 'dark' : 'light')

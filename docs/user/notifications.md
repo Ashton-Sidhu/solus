@@ -6,18 +6,15 @@ The Inbox is on desktop and web. The phone has alerts for sessions only. See [Mo
 
 ## The Inbox
 
-Press **Option+Shift+K** (**Alt+Shift+K** on Windows and Linux), or select Notifications in the sidebar. The Inbox has two sections:
+Press **Option+Shift+K** (**Alt+Shift+K** on Windows and Linux), or select Notifications in the sidebar. The Inbox shows the newest notifications first. Expand an older date group or choose **Show more** to see more of it. Search covers the whole selected view, including notifications you haven’t loaded. Choose **Unread** to catch up, **Needs you** to see open requests, or **Done** to revisit notifications you put away. You can also filter by kind or source.
 
-- **Needs you** has the notifications that ask you for something: a review, an assignment, or a pull request of yours that cannot continue without you.
-- **Updates** has the other notifications, for example a mention, a merged pull request, or a review guide that is ready.
+The bell and app icon count unread notifications. Opening a notification or marking it read clears it from the count. Unresolved requests stay in **Needs you** until they’re resolved or you select **Done**.
 
-A notification stays in **Needs you** until the subject no longer needs you. For example, a review request goes after your review.
+Automation results share one row per automation. A successful run adds one unread notification even when there’s nothing to fix. Expand the notification for the run output and earlier runs. If the run failed and the automation is available, choose **Retry run** to try again. A failed run stays in **Needs you** until a run succeeds or you mark it done.
 
 Your sessions are not in the Inbox. An approval, a question, a plan, a failed run, and a finished run give you an alert only, and the session shows its state in the sidebar. Answer in the session, or on your phone. A session that someone shares with you is in the Inbox. It leaves when you complete or archive it, and it returns when you return it to your list.
 
-The number in the sidebar and on the app icon is the number of notifications that need you.
-
-Select a row to see all its events and its controls. Use the filters to show one kind, one source, or the notifications that are done.
+Hover over a row or focus it with the keyboard to see its controls. Use the envelope to mark it read or unread, or the checkmark to mark it done. Select the row to see details and more actions. Select it again to collapse it.
 
 ## Controls
 
@@ -25,9 +22,9 @@ Select a row to see all its events and its controls. Use the filters to show one
 | --- | --- |
 | Open | Opens the subject at the correct place, such as the comment, the revision, the review guide, or the session. |
 | Actions | Do the work without leaving the Inbox. See the next table. |
-| Done | Removes the notification from the Inbox. A new event returns it. To see the notifications that are done, set the **Show** filter to **Done**. |
-| Unread | Marks the notification as unread. It becomes read when you select or open it. |
-| Mute | Stops the alerts about this subject. Its notifications still come to the Inbox and still count. A muted row has a bell mark. Press Mute again to get alerts. |
+| Done | Removes the notification from the Inbox. A new event returns it. Use **Undo** to bring it back, or open the **Done** tab and select **Return to Inbox**. |
+| Mark as read or unread | Changes the read state without opening the notification. |
+| Mute | Stops the alerts about this subject. Its notifications still come to the Inbox and still count. Choose **Unmute** in the row menu to get alerts again. |
 
 The actions depend on the subject and on your permissions:
 
@@ -36,8 +33,8 @@ The actions depend on the subject and on your permissions:
 | Review of a work | **Approve**, **Request changes** |
 | Mention | **Reply** |
 | Assigned issue | **Start a session** |
-| Pull request | **Approve**, **Merge**, **Update branch**, **Generate guide** |
-| Automation | **Run again**, **Pause** |
+| Pull request | **Review** opens the diff. The **More** menu can include **Approve**, **Merge**, **Update branch**, **Generate guide** |
+| Automation | **Open session** when available, **View automation**, **Run again**, **Pause** or **Resume** |
 | App | The buttons of the app, three at most |
 
 Merge asks you to confirm. If an action does not work, the Inbox shows the error.
@@ -59,7 +56,7 @@ Solus tells you about a pull request when you are its author, its assignee, or a
 
 When a pull request is merged or closed, all its open requests go.
 
-**An agent comes first.** When a session watches the pull request, its agent gets the news and works on it. The event then goes to **Updates**, and it says that an agent watches.
+**An agent comes first.** When a session watches the pull request, its agent gets the news and works on it. The event then appears in the Inbox as an update that says an agent is watching.
 
 **Solus does not check your code host for notifications.** It uses only what it already reads:
 

@@ -319,7 +319,8 @@ export class TranscriptModel {
         const loadedId = this.toolRows.find(this, event.toolId)
         const loaded = loadedId ? this.items.get(loadedId) : undefined
         if (loadedId && loaded?.kind === 'tool' && this.order.indexOf(loadedId) > this.order.indexOf(this.latestPromptId ?? '')) {
-          this.replace({ ...loaded, status: 'running', input: event.toolInput ?? loaded.input }, loadedId)
+          const launch = event.isSubagent ? { toolName: event.toolName, subagent: event.subagentType ?? 'agent' } : null
+          this.replace({ ...loaded, ...launch, status: 'running', input: event.toolInput ?? loaded.input }, loadedId)
           return true
         }
         const item: TranscriptItem = {
@@ -547,7 +548,7 @@ export class TranscriptModel {
         this.agentPlans.apply(event.update)
         this.agentCards.apply(event.update)
         const source = relaySourceOfUpdate(event.update)
-        if (source) this.append({ kind: 'relay', id: this.mintId('relay'), sources: [source] })
+        if (source) this.append({ kind: 'relay', id: this.mintId('relay'), sources: [source], joinsTurn: this.agentCards.joinsTurn([source]) })
         this.metaChanged = true
         return true
       }
@@ -837,7 +838,7 @@ export class TranscriptModel {
     const id = event.clientPromptId ?? this.mintId('relay')
     if (sources.length && !this.items.has(id)) {
       this.finishStream()
-      this.append({ kind: 'relay', id, sources })
+      this.append({ kind: 'relay', id, sources, joinsTurn: this.agentCards.joinsTurn(sources) })
     }
   }
 

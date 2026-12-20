@@ -11,7 +11,7 @@ import { notificationSources, type NotificationSourceList } from '@solus/client-
 import { accountStore } from '../account/account.store.svelte'
 import { toasts } from '../../lib/toasts'
 import { serversStore } from '../connections/servers.store.svelte'
-import { claimAlert, isSolusInFront, playAlertSound, showNeedsYouBadge, showSystemAlert } from './device-alerts'
+import { claimAlert, isSolusInFront, playAlertSound, showUnreadBadge, showSystemAlert } from './device-alerts'
 
 export interface NotificationAlertIcon {
   toast: Component
@@ -32,6 +32,7 @@ class NotificationHubStore {
   readonly sources = new SvelteMap<string, HubSourceState>()
   readonly pending = new SvelteSet<string>()
   place = $state<HubPlace>('inbox')
+  private timeline: Omit<HubFilter, "place" | "kinds"> = {}
   kinds = $state<NotificationKind[]>([])
   sourceIds = $state<string[]>([])
   spoken = $state.raw({ text: '', count: 0 })
@@ -87,8 +88,8 @@ class NotificationHubStore {
           this.client.setSources(list.sources)
         })
       })
-      const needsYou = $derived(this.count.needsYou)
-      $effect(() => showNeedsYouBadge(needsYou))
+      const unread = $derived(this.count.unread)
+      $effect(() => showUnreadBadge(unread))
       $effect(() => {
         const alert = this.clickedAlert
         if (!alert || this.sources.get(alert.sourceId)?.status !== 'ready') return
@@ -102,7 +103,7 @@ class NotificationHubStore {
       this.client?.stop()
       this.client = null
       this.stopTracking = null
-      showNeedsYouBadge(0)
+      showUnreadBadge(0)
     }
     return this.stopTracking
   }
@@ -155,7 +156,7 @@ class NotificationHubStore {
   }
 
   private get filter(): HubFilter {
-    return this.kinds.length ? { place: this.place, kinds: [...this.kinds] } : { place: this.place }
+    return { ...this.timeline, place: this.place, kinds: this.kinds.length ? [...this.kinds] : undefined }
   }
 
   onUnreadRose(listener: (serverId: string) => void): () => void {
@@ -174,14 +175,19 @@ class NotificationHubStore {
     }
   }
 
-  setPlace(place: HubPlace): void {
+  setTimeline({ place, kinds, ...options }: HubFilter): void {
+    this.timeline = options
     this.place = place
+    this.kinds = kinds ?? []
     this.client?.setFilter(this.filter)
   }
 
-  setKinds(kinds: NotificationKind[]): void {
-    this.kinds = kinds
-    this.client?.setFilter(this.filter)
+  keepOpen(key: string | null): void {
+    this.client?.keepOpen(key)
+  }
+
+  loadPeriod(start: number, depth: number): Promise<void> {
+    return this.client?.loadPeriod(start, depth) ?? Promise.resolve()
   }
 
   refresh(sourceId?: string): Promise<void> {
@@ -224,6 +230,14 @@ class NotificationHubStore {
 
   setRead(rowKey: string, read: boolean): Promise<boolean> {
     return this.client?.setRead(rowKey, read) ?? Promise.resolve(false)
+  }
+
+  readAutomationRun(serverId: string, runId: string): void {
+    void this.client?.readAutomationRun(serverId, runId)
+  }
+
+  restore(row: HubRow): Promise<boolean> {
+    return this.client?.restore(row) ?? Promise.resolve(false)
   }
 
   setDone(rowKey: string, done: boolean): Promise<boolean> {

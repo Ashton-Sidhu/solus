@@ -22,7 +22,7 @@ function sessionDetail(project: string, serverId: string | null | undefined): st
 }
 
 export function recentSessionCommands(workspace: WorkspaceContext, sidebar: SessionSidebarStore): Command[] {
-  const activeRowId = sidebar.onScreenSessionRowId
+  const activeRowId = sidebar.onScreenRowId
   return sidebar.activeRows
     .flatMap((row) => {
       if (row.id === activeRowId) return []

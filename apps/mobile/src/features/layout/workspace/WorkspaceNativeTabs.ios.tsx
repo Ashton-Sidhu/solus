@@ -16,7 +16,7 @@ import {
 import { View, type NativeSyntheticEvent } from "react-native";
 import { Tabs, type TabSelectedEvent, type TabSelectionRejectedEvent } from "react-native-screens";
 
-import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
+import { WorkspaceTabsContext, useWorkspaceTabControls } from "./WorkspaceTabsContext";
 import type { NavigationTab } from "./navigation-tab-order";
 import {
   NATIVE_WORKSPACE_TAB_SLOTS,
@@ -48,7 +48,7 @@ function RetainedWorkspaceTab(props: {
   readonly setPrewarmRequests: Dispatch<SetStateAction<ReadonlyMap<string, number>>>;
   readonly children: (workspace: SlotWorkspace, headerOnly: boolean) => ReactNode;
 }) {
-  const workspace = useWorkspaceTabs()!;
+  const workspace = useWorkspaceTabControls()!;
   const activeRef = useRef(props.active);
   useLayoutEffect(() => {
     activeRef.current = props.active;
@@ -68,7 +68,7 @@ function RetainedWorkspaceTab(props: {
       workspace: {
         ...workspace,
         settingsOpen: props.slot === "settings",
-        state: { ...workspace.state, selectedTab: props.tab },
+        selectedTab: props.tab,
       },
       children: props.children,
       headerOnly: true,
@@ -123,7 +123,7 @@ function RetainedWorkspaceTab(props: {
   ) : null;
 }
 
-type SlotWorkspace = NonNullable<ReturnType<typeof useWorkspaceTabs>>;
+type SlotWorkspace = NonNullable<ReturnType<typeof useWorkspaceTabControls>>;
 
 export function WorkspaceNativeTabs(props: {
   readonly children: (workspace: SlotWorkspace, headerOnly: boolean) => ReactNode;
@@ -132,7 +132,7 @@ export function WorkspaceNativeTabs(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const workspace = useWorkspaceTabs()!;
+  const workspace = useWorkspaceTabControls()!;
   const order = useEnabledNavigationTabs();
   const primaryTabs = order.slice(0, 4);
   const overflow = order[4];
@@ -146,10 +146,10 @@ export function WorkspaceNativeTabs(props: {
   const hiddenWithSidebar =
     deviceType === "pad" &&
     layout.usesSplitView &&
-    workspaceUsesColumns(workspace.state.selectedTab, workspace.settingsOpen) &&
+    workspaceUsesColumns(workspace.selectedTab, workspace.settingsOpen) &&
     !panes.primarySidebarVisible;
   const { colors } = useControlTheme();
-  const selectedTab = workspace.state.selectedTab;
+  const selectedTab = workspace.selectedTab;
   const selectedSlot = workspace.settingsOpen ? -1 : primaryTabs.indexOf(selectedTab);
   const selectedScreenKey =
     selectedSlot === -1 ? "settings" : NATIVE_WORKSPACE_TAB_SLOTS[selectedSlot]!;

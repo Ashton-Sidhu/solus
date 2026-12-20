@@ -1349,7 +1349,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     accountOrigin: () => hostOrganizationsDeps.registration()?.directoryUrl ?? null,
   })
   const remoteHosts = new RemoteHosts(accountReach, introducedHosts, () => lanDiscovery.discoverServers(), forwardedHosts, fetch, hostPairings, readHostList)
-  const hostIntroductionsAllowed = () => !hostPolicies().capabilityDenial('remoteAccess', 'host introductions')
+  const hostIntroductionsAllowed = () => introducedHosts.automatic && !hostPolicies().capabilityDenial('remoteAccess', 'host introductions')
   const mesh = hostMesh({
     self: () => ({
       hostId: getHostId(),

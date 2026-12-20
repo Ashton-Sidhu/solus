@@ -1,5 +1,5 @@
 import { isEventOn } from '@solus/contracts/notifications'
-import type { SubjectModule } from './subject-module'
+import type { NotificationAction, SubjectModule } from './subject-module'
 
 export const automationSubject: SubjectModule<'automation'> = {
   target: ({ subject }) => subject.sessionId
@@ -7,9 +7,10 @@ export const automationSubject: SubjectModule<'automation'> = {
     : { kind: 'automation', automationId: subject.automationId },
   headline: ({ facts }) => facts.status === 'succeeded' ? 'Run finished' : facts.status === 'failed' ? 'Run failed' : 'Run cancelled',
   actions({ head }, live) {
-    if (!live?.isEnabled || !isEventOn('automation', head)) return []
+    if (!live || !isEventOn('automation', head)) return []
     const { automationId } = head.subject
-    return [
+    const enabled = live.isEnabled
+    const actions: NotificationAction[] = [
       {
         id: 'run-again', label: 'Run again', primary: true,
         run: async (api) => {
@@ -17,11 +18,12 @@ export const automationSubject: SubjectModule<'automation'> = {
         },
       },
       {
-        id: 'pause', label: 'Pause',
+        id: 'toggle', label: enabled ? 'Pause' : 'Resume',
         run: async (api) => {
-          if (!await api.automationSetEnabled(automationId, false)) throw new Error('This automation is deleted.')
+          if (!await api.automationSetEnabled(automationId, !enabled)) throw new Error('This automation is deleted.')
         },
       },
     ]
+    return actions.filter(action => action.id === 'toggle' ? live.mayEdit : enabled && live.mayRun)
   },
 }

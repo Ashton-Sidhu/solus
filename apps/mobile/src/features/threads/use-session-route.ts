@@ -3,6 +3,7 @@ import { useNavigation } from "@react-navigation/native";
 import { useMessages } from "gt-react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { isChat } from "@solus/contracts/chat";
+import { hostPathBaseName, sameHostPath } from "@solus/contracts/host-path";
 import { projectIconSourceOf } from "@solus/client-core/project-icon";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
@@ -30,6 +31,7 @@ import {
 } from "./composer-drafts";
 import { useHostConnectionView, useSessionContentPresentation } from "./session-screen-answers";
 import { threadSyncStatusLabel } from "./threadContentPresentation";
+import { folderChoices } from "../layout/workspace/host-stores";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 
 export function useSessionRoute(
@@ -64,12 +66,10 @@ export function useSessionRoute(
   const showingDraft = isDraft && !hasPendingText && !hasPrompt;
   const threadKey = scopedThreadKey(hostId, sessionId);
   const inputKey = showingDraft ? draftKey ?? `draft:${threadKey}` : threadKey;
-  const projectPath = listed
-    ? listed.projectRoot || listed.projectPath || "~"
-    : workingDirectory || "~";
-  const folder = useListened(solus.threads.changes, () =>
-    solus.threads.folders().find((item) => item.hostId === hostId && item.folder.path === projectPath)?.folder,
-  );
+  const projectPath = listed?.cwd && sameHostPath(listed.cwd, workingDirectory)
+    ? listed.projectRoot || projectDirectory
+    : projectDirectory || "~";
+  const folder = useListened(folderChoices.changes, () => folderChoices.choice(hostId, projectPath)?.folder);
   const folderName = folder?.folderName ?? (projectPath === "~" && connection.phase === "connected" ? "Home folder" : undefined);
   useRememberThreadProject(
     folderName === undefined ? null : { environmentId: hostId, id: projectPath, workspaceRoot: projectPath },
@@ -79,7 +79,8 @@ export function useSessionRoute(
     if (folderName === undefined && !isProjectPicked) return solus.projects.containerProjectAt(hostId, projectPath);
     return undefined;
   });
-  const placeName = activeProject?.name ?? folderName;
+  const placeName = activeProject?.name ?? folderName ??
+    (!isChat(projectPath) && projectPath !== "~" ? hostPathBaseName(projectPath) : undefined);
   const draftTitle = placeName ?? (isChat(workingDirectory) ? "No project" : workingDirectory);
   const openConnectionEditor = useCallback(() => navigation.navigate("SettingsEnvironments"), [navigation]);
   const contentPresentation = useSessionContentPresentation({

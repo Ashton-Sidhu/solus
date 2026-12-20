@@ -19,6 +19,7 @@ function stripBlockquotePrefixes(line: string): string {
 }
 
 function hasIndentedCodeBlock(text: string): boolean {
+  if (!text.includes("    ") && !text.includes("\t")) return false;
   return text.split("\n").some((rawLine) => {
     const line = stripBlockquotePrefixes(rawLine);
     let column = 0;
@@ -40,10 +41,11 @@ function hasIndentedCodeBlock(text: string): boolean {
 }
 
 function hasBlockquote(text: string): boolean {
-  return text.split("\n").some((line) => BLOCKQUOTE_PREFIX.test(line));
+  return /(?:^|\n) {0,3}>/.test(text);
 }
 
 function hasOrderedListItem(text: string): boolean {
+  if (!/\d[.)]/.test(text)) return false;
   let previousNonEmptyLine: string | null = null;
 
   for (const rawLine of text.split("\n")) {

@@ -124,7 +124,7 @@
       <div class="flex items-center gap-2">
         <span
           class="text-[0.875em] font-medium tabular-nums"
-          class:text-red-500={pairExpired}
+          class:text-(--solus-danger)={pairExpired}
           class:text-(--solus-text-tertiary)={!pairExpired}
           style="font-family: 'Geist Mono', ui-monospace, monospace"
         >

@@ -16,6 +16,7 @@ import { resolveHomePath } from '../../platform/paths'
 import { recordProjectUse } from '../../project-config/projects-manifest'
 import { resolvePromptImages } from '../agents/prompt-image-refs'
 import { resolvePromptFiles } from '../agents/prompt-file-refs'
+import { withNotebookJsonOutputs } from '../agents/notebook-json-outputs'
 import { providerConversationFor } from '../agents/run-input'
 import { composeHandoffSeed } from '../agents/session-handoff'
 import { buildSystemPrompt } from '../agents/system-hint'
@@ -191,10 +192,11 @@ export class RunLauncher {
     if (goalTurn && !await this.hasActiveNativeGoal(backend, agentSessionId, request)) return null
     const activeMode = session.runInput?.permissionMode
     if (activeMode) enforce(hostPolicies().forWork(await organizationOfSession(session.sessionId)).runDenial({ mode: activeMode, provider: session.backendId }))
+    const fileAttachments = await resolvePromptFiles(request.options)
     const input = {
-      prompt: await inlineSessionGuidePrompt(request.options.prompt, request.sessionId, session.runInput?.workingDirectory),
+      prompt: await withNotebookJsonOutputs(await inlineSessionGuidePrompt(request.options.prompt, request.sessionId, session.runInput?.workingDirectory), fileAttachments),
       imageAttachments: await resolvePromptImages(request.options),
-      fileAttachments: await resolvePromptFiles(request.options),
+      fileAttachments,
     }
     if (goalTurn && (this.rt.turns.stoppable(request.sessionId) !== goalTurn || goalTurn.wasStopped || goalTurn.isSettled
       || this.rt.activeSessions.get(request.sessionId) !== session || session.status !== 'running' || session.agentSessionId !== agentSessionId
@@ -1172,6 +1174,7 @@ export class RunLauncher {
       const runToolNames = new Set(runTools.map((tool) => tool.name))
       const integrationTools = [...runTools, ...connectedTools.filter((tool) => !runToolNames.has(tool.name))]
       const solusTools = isServiceTurn ? serviceRunTools(request.tools) : request.tools
+      const agentPrompt = await withNotebookJsonOutputs(withSkillInstructions(providerPrompt, projectAndIntegrations.toolbox.skill), promptFiles)
       const appTools = isServiceTurn ? [] : await appOperationAgentTools(actor, new Set([...solusTools, ...integrationTools].map((tool) => tool.name)))
       if (this.rt.isShuttingDown) throw new Error('Interrupted')
       turn.signal.throwIfAborted()
@@ -1200,7 +1203,7 @@ export class RunLauncher {
       }, () => this.rt.runAgent({
         organizationId,
         provider,
-        prompt: withSkillInstructions(providerPrompt, projectAndIntegrations.toolbox.skill),
+        prompt: agentPrompt,
         cwd: effectiveCwd,
         projectRoot: resolvedProjectPath,
         approvalProject: provider === 'codex' && runProject && !runProject.deletedAt && isHostAdmin(actor.principal)

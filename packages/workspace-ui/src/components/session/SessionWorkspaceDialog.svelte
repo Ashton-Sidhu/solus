@@ -10,8 +10,7 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import DirectoryPicker from "../pickers/DirectoryPicker.svelte";
-  import { projectDestinationSearch } from "@solus/client-core/project-destination-search";
-  import { workspaceDestinations } from "./lib/workspace-destinations";
+  import { projectDestinationSearch, workspaceDestinations } from "@solus/client-core/project-destination-search";
   import { Input } from "../ui/input";
   import { Button } from "../ui/button";
 

@@ -2,7 +2,7 @@ import type { HostApi } from '@solus/client-core/host-api'
 import type { Attachment, HostCapabilities, IpcContext } from '@solus/contracts/types'
 import { uuid } from '@solus/contracts/uuid'
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
-import { MAX_VIDEO_UPLOAD_BYTES, attachmentKind, isDngFile } from '@solus/contracts/media-types'
+import { attachmentKind, attachmentSizeLimit, isDngFile } from '@solus/contracts/media-types'
 import { z } from 'zod'
 
 export class AttachmentEligibilityError extends Error {}
@@ -15,16 +15,16 @@ function assertUploadSize(size: number): void {
 
 export function attachmentUploadRoute(
   file: { name: string; mimeType?: string | null; size: number },
-  capabilities: Pick<HostCapabilities, 'attachStreamUpload'>,
+  capabilities: Pick<HostCapabilities, 'attachStreamUpload' | 'directFileUploadBytes'>,
 ): 'rpc' | 'stream' {
-  const { isVideo } = attachmentKind(file)
-  if (isVideo && file.size > MAX_VIDEO_UPLOAD_BYTES) {
-    throw new AttachmentEligibilityError(`Videos can be up to ${MAX_VIDEO_UPLOAD_BYTES / 1024 / 1024} MB.`)
+  const kind = attachmentKind(file)
+  const limit = attachmentSizeLimit(kind, capabilities.directFileUploadBytes)
+  if (file.size > limit) {
+    throw new AttachmentEligibilityError(kind.type === 'file' && capabilities.directFileUploadBytes
+      ? `Files can be up to ${limit / 1024 / 1024 / 1024} GB.`
+      : kind.isVideo ? `Videos can be up to ${limit / 1024 / 1024} MB.` : 'Files other than videos can be up to 10 MB.')
   }
-  if (!isVideo && file.size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-    throw new AttachmentEligibilityError('Files other than videos can be up to 10 MB.')
-  }
-  if (!isVideo) return 'rpc'
+  if (!kind.isVideo && file.size <= MAX_ATTACHMENT_UPLOAD_BYTES) return 'rpc'
   if (capabilities.attachStreamUpload === true) return 'stream'
   if (file.size > MAX_ATTACHMENT_UPLOAD_BYTES) {
     throw new AttachmentEligibilityError('Update the host to attach videos larger than 10 MB.')

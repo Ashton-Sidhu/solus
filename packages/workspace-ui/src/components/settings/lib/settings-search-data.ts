@@ -1,3 +1,4 @@
+import { GRADIENT_THEMES } from "@solus/contracts/gradient-themes";
 import { sourceControlWritingOptions } from "@solus/client-core/settings-source-control";
 import { settingsDefinitions } from "@solus/client-core/settings-definitions";
 import type { SettingCopy } from "@solus/client-core/settings-search";
@@ -142,6 +143,11 @@ export const appearanceSettings: SettingItem[] = [
     keywords: ["dark", "light", "appearance", "mode", "system"],
   },
   {
+    id: "color-theme",
+    ...settingsDefinitions["appearance.section-color-theme"],
+    keywords: ["theme", "palette", "colors", "accent", "kyoto", "solus", "dusk", "altitude", "textured", "gradient", "damir", ...GRADIENT_THEMES.flatMap(({ id, label }) => [id, label])],
+  },
+  {
     id: "custom-css",
     ...settingsDefinitions["appearance.custom-css"],
     keywords: ["theme", "css", "style", "colors", "custom", "restyle"],
@@ -195,7 +201,7 @@ export const appearanceSettings: SettingItem[] = [
   {
     id: "project-panel-items",
     ...settingsDefinitions["appearance.project-panel-items"],
-    keywords: ["rail", "hide", "host", "checkout", "worktree", "reorder", "environment", "git", "repositories", "goal", "agents", "webhooks", "terminal", "usage", "browser"],
+    keywords: ["rail", "hide", "host", "resources", "cpu", "memory", "disk", "checkout", "worktree", "reorder", "environment", "git", "repositories", "goal", "agents", "webhooks", "terminal", "usage", "browser"],
   },
   {
     id: "reply-opacity",

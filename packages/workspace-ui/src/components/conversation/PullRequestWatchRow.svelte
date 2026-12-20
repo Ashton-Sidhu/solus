@@ -42,10 +42,10 @@
     stopped: StoppedIcon,
   };
   const TONE_CLASS = {
-    failing: "text-red-500 dark:text-red-400",
-    passing: "text-emerald-600 dark:text-emerald-300/90",
-    pending: "text-amber-600 dark:text-amber-400/90",
-    review: "text-violet-600 dark:text-violet-400",
+    failing: "text-(--solus-danger)",
+    passing: "text-(--solus-success)",
+    pending: "text-(--solus-warning)",
+    review: "text-(--review)",
     quiet: "",
   };
 </script>

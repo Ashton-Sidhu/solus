@@ -77,19 +77,6 @@ export const CardRow = memo(function CardRow({
   if (item.kind === "answer" || item.kind === "tool") return <AnswerCard item={item} />;
   if (item.kind === "automation") return <AutomationCard item={item} env={env} />;
   if (item.kind === "task") return <TaskCard item={item} env={env} />;
-  if (item.kind === "update")
-    return (
-      <Pressable
-        accessibilityRole="button"
-        disabled={!env.onOpenSession}
-        onPress={() => env.onOpenSession?.(item.line.sessionId, item.line.serverId)}
-        className="min-h-11 justify-center px-1 py-2"
-      >
-        <AppText className="text-sm text-foreground-muted">
-          <AppText className="font-t3-medium">{item.line.title}</AppText> {item.line.text}
-        </AppText>
-      </Pressable>
-    );
   if (!store && item.kind === "plan") return <AppText selectable>{item.content}</AppText>;
   return store ? <ConversationCard store={store} item={item} /> : null;
 });

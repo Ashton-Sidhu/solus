@@ -22,9 +22,11 @@ Completing a session also completes the sessions it started, including their chi
 
 You can complete, reopen, archive, or restore a session when its host is offline. The row moves at once. The change stays on this device until then, also after a restart. Other devices show the change after the host gets it. When the host reconnects, Solus completes the sessions that the session started. If one of them is on another host that is offline, Solus tries again at the next connection. An undo before the host reconnects cancels the change. If the host refuses the change, the session returns to its previous place. On desktop and web, a message also tells you.
 
-Select a session title to open its conversation. Select the child count or arrow to show or hide its children. Each group stays open or closed when you switch conversations. If you open a child directly, its group opens. If you close that group, the parent shows the name of the child you are reading.
+Select a session title to open its conversation. To open a child session, select its row in the parent conversation’s **Agents** card.
 
-On desktop and web, focus the parent and press **Right** to expand it. Press **Right** again to move to the first child. Use **Up** and **Down** to move through visible rows. Press **Left** to return to the parent or close an open group. Press **Enter** or **Space** to open the selected conversation.
+On desktop and web, use **Up** and **Down** to move through visible rows. Press **Enter** or **Space** to open the selected conversation.
+
+To show the sessions of some hosts only on desktop and web, open the project filter in the sidebar. When you have two or more hosts, the bottom of the menu has a host row. Select it to show a checkbox for each host. Your choice applies to the projects in the menu, to every sidebar section, to drafts, and to search. The menu stays open while you change hosts. **All hosts** shows all hosts again. When the filter is on, the filter button shows the icons of up to two shown hosts, and `+` for more. This client keeps your choice after a reload and while a host is disconnected. A new host is shown. If you hide every host of the selected project, the filter changes to all projects. If you hide all hosts, Solus keeps the project. The mobile app does not have this filter.
 
 ## Switch between recent sessions
 
@@ -51,11 +53,17 @@ you reset its session.
 
 ## Child agent transcripts
 
+Ask your agent to delegate a task when you want the result back in the current conversation. You can ask it to check progress or cancel that task. To keep the work separate, ask it to start a new top-level conversation. That conversation runs on its own and does not send a report here.
+
 **Agents** shows one row for each child session. A follow-up prompt updates that row. Two agents with the same title have separate rows if they have different session IDs.
 
 Open a subagent card to see its commands and replies while it runs. The pane shows them in the same layout as the main conversation. It also has the same find bar, jump to end, message rail, and automatic load of earlier activity. Their shortcuts act on the pane while the pane has focus. If the subagent starts agents of its own, their cards open in the same way. This includes Claude skills that use `context: fork`. The final report stays with the card when you reopen the session.
 
 Child sessions finish without a notification sound.
+
+A session that starts child sessions answers once, when the last of them finishes. Until then, the agents card shows how many are working, done, or waiting for you, and each finished child shows its result in its row. The answer continues the response that started the children. If you sent another message in between, the answer comes after it.
+
+A child’s question or approval shows above the composer of the parent session, and you answer it there. The parent does not repeat it. A child that fails or hits a rate limit tells you right away. To learn more before the answer, ask the parent: it reads the child’s work and answers. A question you ask a child through the parent comes back as soon as the child answers.
 
 ## Answer a question
 
@@ -93,7 +101,7 @@ On mobile, tap **+** in **Linked pull requests**. The picker shows open pull req
 
 When you collapse **Working**, the heading shows the session count. Other collapsed groups show the most urgent hidden session status. Questions, approvals, plan reviews, and tasks that need you come first. Rate limits, failures, reminders, and unread results take priority over running work. Expand the group to see each session. A group with no status keeps its count.
 
-The pull request icon in a project folder or section heading counts distinct sessions with at least one pull request. It follows the links used by the session rows, including closed and merged pull requests. Two sessions linked to the same pull request count twice. One session with several links or tabs counts once. The count includes hidden rows in the current group after filters, but excludes drafts and nested sessions. It disappears at zero. Mobile shows the count on the Working, Snoozed, and Settled shelves.
+On desktop and web, the pull request icon in a project folder heading counts distinct sessions with at least one pull request. It follows the links used by the session rows, including closed and merged pull requests. Two sessions linked to the same pull request count twice. One session with several links or tabs counts once. The count includes hidden rows in the current group after filters, but excludes drafts and child sessions. It disappears at zero.
 
 ## Move a session to another project
 

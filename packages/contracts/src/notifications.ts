@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { keysIn } from './keys'
 import { shareRoleSchema } from './sharing'
 import { attributionSchema } from './user'
 
@@ -289,7 +290,7 @@ export type NotificationFactsOf<K extends NotificationKind> = Extract<Notificati
 
 const [firstFacts, ...otherFacts] = Object.values(NOTIFICATION_KINDS).map((rule) => rule.facts)
 export const notificationFactsSchema = z.discriminatedUnion('kind', [firstFacts!, ...otherFacts])
-export const notificationKindSchema = z.enum(Object.values(NOTIFICATION_KINDS).map((rule) => rule.facts.shape.kind.value))
+export const notificationKindSchema = z.enum(keysIn(NOTIFICATION_KINDS))
 
 type NotificationKindOn<S extends NotificationSubjectKind> = {
   [K in NotificationKind]: S extends (typeof NOTIFICATION_KINDS)[K]['subjects'][number] ? K : never
@@ -349,13 +350,28 @@ export type NotificationView = z.infer<typeof notificationViewSchema>
 
 export const notificationListRequestSchema = z.object({
   view: notificationViewSchema,
+  query: z.string().trim().max(500).optional(),
+  unreadOnly: z.boolean().optional(),
+  keepOpen: z.string().max(128).optional(),
+  since: z.number().int().nonnegative().optional(),
+  // Local calendar boundaries in descending order, including the oldest bucket.
+  periods: z.array(z.number().int().nonnegative()).min(1).max(4)
+    .refine(values => values.at(-1) === 0 && values.every((start, i) => !i || start < values[i - 1])).optional(),
   kinds: z.array(notificationKindSchema).min(1).optional(),
   cursor: z.string().max(2000).optional(),
   limit: z.number().int().min(1).max(NOTIFICATION_PAGE_MAX).default(NOTIFICATION_PAGE_DEFAULT),
 })
 export type NotificationListRequest = z.input<typeof notificationListRequestSchema>
 
+export interface NotificationPeriod {
+  start: number
+  total: number
+  unread: number
+  cursor: string | null
+}
+
 export interface NotificationPage {
+  periods?: NotificationPeriod[]
   items: SolusNotification[]
   cursor: string | null
 }
@@ -373,7 +389,10 @@ export interface NotificationEvents {
   events: SubjectEvent[]
 }
 
-export const notificationSetReadSchema = z.object({ id: z.string().min(1), read: z.boolean() })
+export const notificationSetReadSchema = z.union([
+  z.object({ id: z.string().min(1), read: z.boolean() }),
+  z.object({ automationRunId: z.string().min(1), read: z.literal(true) }),
+])
 export type NotificationSetRead = z.infer<typeof notificationSetReadSchema>
 
 export const notificationSetDoneSchema = z.object({ id: z.string().min(1), done: z.boolean() })

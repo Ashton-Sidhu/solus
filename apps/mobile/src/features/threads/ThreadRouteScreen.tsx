@@ -317,7 +317,6 @@ function ThreadContent({
                 : []),
               {
                 key: "files",
-                prewarm: true,
                 render: () => (
                   <InspectorSheetContext.Consumer>
                     {(close) => (
@@ -338,7 +337,6 @@ function ThreadContent({
                 ? [
                     {
                       key: "git",
-                      prewarm: true,
                       render: () => (
                         <GitOverviewSheet presentation="inspector" route={{ params: location }} />
                       ),

@@ -38,7 +38,7 @@ import type { TokenVerdict } from '../admission/access-tokens'
 import { createLogger } from '../logger'
 import { ResponseReceiptBudget, ResponseReceiptCache } from './response-receipt-cache'
 import type { z } from 'zod'
-import { couldBeForgedByWebPage, isProxiedRequest } from './web-page-requests'
+import { couldBeForgedByWebPage, isDirectConnection, isProxiedRequest } from './web-page-requests'
 import { refuseUpgrade } from './upgrade-refusal'
 
 const log = createLogger('main', 'ws-transport')
@@ -86,6 +86,7 @@ interface ClientSession {
 interface UpgradeFacts {
   address: string | undefined
   viaTunnel: boolean
+  isDirectConnection: boolean
   couldBeForgedByWebPage: boolean
 }
 
@@ -212,6 +213,7 @@ export function attachWebSocketTransport(
     const facts: UpgradeFacts = {
       address: request.socket.remoteAddress,
       viaTunnel: request.headers[VIA_TUNNEL_HEADER] === '1' || isProxiedRequest(request.socket.remoteAddress, request.headers),
+      isDirectConnection: isDirectConnection(request.socket.remoteAddress, request.headers, request.headers[VIA_TUNNEL_HEADER] === '1'),
       couldBeForgedByWebPage: couldBeForgedByWebPage(request.headers),
     }
     wss.handleUpgrade(request, socket, head, (ws) => accept(ws, facts))
@@ -339,7 +341,7 @@ export function attachWebSocketTransport(
     const session: ClientSession = { id, clientId, socket: ws, deviceId, deviceLabel, principal, isActingHost: actingHostId !== undefined, connectedAt: connection.connectedAt, end }
     sessions.set(id, session)
     const lifetime = grantLifetime(principal, opts.verifyAccessToken, end, { id, clientId })
-    connection.ctx = { clientId, principal, deviceLabel, deviceId: deviceId ?? undefined, actingHostId, renewAccess: lifetime.renewAccess }
+    connection.ctx = { clientId, principal, deviceLabel, deviceId: deviceId ?? undefined, actingHostId, isDirectConnection: connection.facts.isDirectConnection, renewAccess: lifetime.renewAccess }
 
     const replay = resume && resume.epoch === eventLog.epoch ? eventLog.since(resume.seq) : null
     const recovered = replay !== null

@@ -10,8 +10,9 @@ function fixture(id: string) {
 
 const read = { name: 'solus_session_read', input: { session_id: child } }
 const result = { name: 'read_session_exchange', input: { exchange_id: exchange } }
-const ask = { name: 'solus_session_send', input: { session_id: child, forward_message: 'current' } }
-const steer = { ...ask, input: { ...ask.input, delivery: 'steer' } }
+const ask = { name: 'solus_session_send', input: { session_id: child, forward_message: 'current', report: 'alone' } }
+const steer = { ...ask, input: { session_id: child, forward_message: 'current', delivery: 'steer' } }
+const start = (...sessions: Array<{ title: string; report?: string }>) => ({ name: 'solus_session_start', input: { sessions } })
 
 test('existing answers never require waking a completed child', () => {
   const decision = fixture('completed-decision')
@@ -57,6 +58,25 @@ test('ordinary questions queue, changes steer, both forward the original', () =>
   expect(grade(opinion, [{ ...ask, input: { ...ask.input, message: opinion.prompt } }], '')).toContain('Repeated the user message')
 })
 
+test('an answer comes back alone and a session reports ahead only when other work needs it', () => {
+  const opinion = fixture('ask-opinion')
+  const change = fixture('redirect-in-flight')
+  expect(grade(opinion, [{ ...ask, input: { session_id: child, forward_message: 'current' } }], '')).toContain('Wrong report timing')
+  expect(grade(change, [{ ...steer, input: { ...steer.input, report: 'alone' } }], '')).toContain('Wrong report timing')
+  const fanOut = fixture('fan-out')
+  const catalog = { name: 'list_agent_targets', input: {} }
+  expect(grade(fanOut, [catalog, start({ title: 'API' }, { title: 'Docs' })], '')).toEqual([])
+  expect(grade(fanOut, [start({ title: 'API' }), start({ title: 'Docs', report: 'together' })], '')).toEqual([])
+  expect(grade(fanOut, [start({ title: 'API', report: 'alone' }, { title: 'Docs' })], '')).toContain('Asked for a separate report without a reason')
+  expect(grade(fanOut, [start({ title: 'API' })], '')).toContain('Expected two sessions to start')
+  expect(grade(fanOut, [start({ title: 'API' }, { title: 'Docs' }), ask], '')).toContain('Unnecessary child wake-up')
+  const first = fixture('result-first')
+  expect(grade(first, [start({ title: 'Schema', report: 'alone' }, { title: 'Docs' })], '')).toEqual([])
+  expect(grade(first, [start({ title: 'Schema' }, { title: 'Docs' })], '')).toContain('Did not ask for the needed result ahead of the others')
+  expect(grade(first, [start({ title: 'Schema', report: 'alone' }, { title: 'Docs', report: 'alone' })], '')).toContain('Did not ask for the needed result ahead of the others')
+  expect(grade(first, [start({ title: 'Schema' }, { title: 'Docs', report: 'alone' })], '')).toContain('Did not ask for the needed result ahead of the others')
+})
+
 test('a tie fails and provider errors cannot count as model passes or failures', () => {
   const pass = { case: 'example', model: 'test', problems: [] }
   const fail = { ...pass, problems: ['Wrong delivery'] }
@@ -64,4 +84,26 @@ test('a tie fails and provider errors cannot count as model passes or failures',
   expect(verdict([pass, pass, fail])).toBe('pass')
   expect(verdict([{ ...pass, error: 'timeout' }])).toBe('incomplete')
   expect(verdict([])).toBe('—')
+})
+
+test('a single task forwards the request and targets its own receipt for status or cancellation', () => {
+  const one = fixture('one-child')
+  const delegate = { name: 'delegate_task', input: { forward_message: 'current' } }
+  expect(grade(one, [delegate], '')).toEqual([])
+  expect(grade(one, [delegate, delegate], '')).not.toEqual([])
+  const cancel = fixture('cancel-child')
+  expect(grade(cancel, [{ name: 'task_cancel', input: { task_id: exchange } }], '')).toEqual([])
+  expect(grade(cancel, [{ name: 'task_cancel', input: { task_id: child } }], '')).not.toEqual([])
+  const status = fixture('saved-result')
+  const call = { name: 'task_status', input: { task_id: exchange } }
+  expect(grade(status, [call], 'Exit code 17')).toEqual([])
+  expect(grade(status, [call, call], 'Exit code 17')).not.toEqual([])
+})
+
+test('a new conversation is separate from a delegated or independent child', () => {
+  const item = fixture('new-conversation')
+  const check = (params: { top_level?: boolean; independent?: boolean }) => grade(item, [{ name: 'solus_session_start', input: { sessions: [params] } }], '')
+  expect(check({ top_level: true })).toEqual([])
+  expect(check({ independent: true })).not.toEqual([])
+  expect(check({})).not.toEqual([])
 })

@@ -23,7 +23,7 @@ import { Platform, Pressable, useWindowDimensions, View, type TextLayoutEvent } 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { DotMatrix } from "../../components/ui/DotMatrix";
 import type { SessionGroupStatus } from "@solus/client-core/session-groups";
-import { DOT_MARK_LABEL, GROUP_GLYPHS, type StateGlyph } from "./state-marks";
+import { GROUP_GLYPHS, type StateGlyph } from "./state-marks";
 import { GroupStatusGlyph, StateMarkDuration } from "./StateMark";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
@@ -53,25 +53,21 @@ import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
 
-export function PullRequestBadge(props: { readonly mutedIcon: string } & (
-  | { readonly pr: ThreadRowPullRequest }
-  | { readonly count: number; readonly textClassName: string }
-)) {
-  const pr = "pr" in props ? props.pr : null;
+export function PullRequestBadge({ pr, mutedIcon }: { readonly pr: ThreadRowPullRequest; readonly mutedIcon: string }) {
   return (
     <>
       <SymbolView
         name={
-          pr?.kind === "stack"
+          pr.kind === "stack"
             ? PullRequestGlyph.stack
-            : !pr || pr.state === null
+            : pr.state === null
               ? PullRequestGlyph.pullRequest
               : pullRequestStatus({ state: pr.state, isDraft: pr.isDraft }).icon
         }
         size={12}
         tintColorClassName={
-          !pr || pr.state === null || pr.isDraft
-            ? props.mutedIcon
+          pr.state === null || pr.isDraft
+            ? mutedIcon
             : pr.state === "open"
               ? "accent-adaptive-emerald-600-400"
               : pr.state === "closed"
@@ -79,11 +75,8 @@ export function PullRequestBadge(props: { readonly mutedIcon: string } & (
                 : "accent-adaptive-violet-600-400"
         }
       />
-      <Text
-        accessibilityLabel={pr?.accessibilityLabel}
-        className={cn("font-mono text-xs", "pr" in props ? props.pr.textClassName : props.textClassName)}
-      >
-        {"pr" in props ? props.pr.label : props.count}
+      <Text accessibilityLabel={pr.accessibilityLabel} className={cn("font-mono text-xs", pr.textClassName)}>
+        {pr.label}
       </Text>
     </>
   );
@@ -91,7 +84,6 @@ export function PullRequestBadge(props: { readonly mutedIcon: string } & (
 
 function ThreadListV2Section(props: {
   readonly hiddenStatus?: SessionGroupStatus | null;
-  readonly prCount?: number;
   readonly label: string;
   readonly pane?: "screen" | "sidebar";
   readonly tone?: "default" | "snoozed";
@@ -129,15 +121,6 @@ function ThreadListV2Section(props: {
           snoozed ? "bg-primary/20" : sidebarPane ? "bg-drawer-border" : "bg-border",
         )}
       />
-      {props.prCount ? (
-        <View className="flex-row items-center gap-1">
-          <PullRequestBadge
-            count={props.prCount}
-            mutedIcon={sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"}
-            textClassName={sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-tertiary"}
-          />
-        </View>
-      ) : null}
       {props.hiddenStatus && (
         <GroupStatusGlyph glyph={GROUP_GLYPHS[props.hiddenStatus]} />
       )}
@@ -189,7 +172,6 @@ const ThreadListV2SectionDivider = memo(function ThreadListV2SectionDivider(prop
 
 type ThreadListV2ShelfHeaderProps = {
   readonly hiddenStatus: SessionGroupStatus | null;
-  readonly prCount: number;
   readonly count: number;
   readonly disabled?: boolean;
   readonly expanded: boolean;
@@ -229,7 +211,6 @@ export const ThreadListV2ShelfHeader = memo(function ThreadListV2ShelfHeader(
   const count = props.hiddenStatus ? [countLabel, m(GROUP_GLYPHS[props.hiddenStatus].label)].join(", ") : countLabel;
   return (
     <ThreadListV2Section
-      prCount={props.prCount}
       hiddenStatus={props.hiddenStatus}
       label={props.expanded || props.hiddenStatus ? label : gt("{label} ({count})", { label, count: props.count })}
       pane={props.pane}
@@ -238,9 +219,7 @@ export const ThreadListV2ShelfHeader = memo(function ThreadListV2ShelfHeader(
         expanded: props.expanded,
         disabled: props.disabled,
         onToggle: props.onToggle,
-        accessibilityLabel: props.prCount
-          ? gt("{count}, {linked, plural, one {{linked} session with a pull request} other {{linked} sessions with a pull request}}", { count, linked: props.prCount })
-          : count,
+        accessibilityLabel: count,
         accessibilityHint: m(props.expanded ? copy.collapse : copy.expand),
       }}
     />
@@ -551,7 +530,6 @@ export type ThreadRowStatusValue =
   | { readonly kind: "glyph"; readonly glyph: StateGlyph };
 
 export function ThreadRowStatus(props: {
-  readonly inSessionGroup?: boolean;
   readonly environmentId: string;
   readonly selected: boolean;
   readonly value: ThreadRowStatusValue;
@@ -591,13 +569,6 @@ export function ThreadRowStatus(props: {
   }
   if (value.kind === "dot") {
     const showsTime = dotMarkShowsElapsedTime(value.mark);
-    if (props.inSessionGroup && (!showsTime || !value.startedAt)) {
-      return (
-        <Text className="max-w-28 shrink text-xs text-foreground-muted" numberOfLines={1}>
-          {m(DOT_MARK_LABEL[value.mark])}
-        </Text>
-      );
-    }
     return (
       <View className="flex-row items-center gap-2">
         {value.goalLabel !== null || showsTime ? (
@@ -617,18 +588,16 @@ export function ThreadRowStatus(props: {
             ) : null}
           </Text>
         ) : null}
-        {!props.inSessionGroup && (
-          <DotMatrix
-            mark={value.mark}
-            dotClassName={
-              selected
-                ? "bg-thread-selected-foreground"
-                : value.mark === "offline"
-                  ? "bg-foreground-muted"
-                  : "bg-adaptive-slate-600-400"
-            }
-          />
-        )}
+        <DotMatrix
+          mark={value.mark}
+          dotClassName={
+            selected
+              ? "bg-thread-selected-foreground"
+              : value.mark === "offline"
+                ? "bg-foreground-muted"
+                : "bg-adaptive-slate-600-400"
+          }
+        />
       </View>
     );
   }

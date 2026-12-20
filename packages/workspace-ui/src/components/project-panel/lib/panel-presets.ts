@@ -1,4 +1,5 @@
-import { sessionLocationRows } from "@solus/client-core/project-panel"
+import { QUOTA_PROVIDER_IDS } from "@solus/client-core/project-panel"
+import { inPanelOrder } from "./panel-order"
 import { DEFAULT_PERSONAL_SETTINGS } from "@solus/contracts/settings"
 import type { AgentId } from "@solus/contracts/types"
 import { isPanelRowVisible, usageProviderItemId, type PanelSection, type ProjectPanelItemId } from "./panel-items"
@@ -18,7 +19,6 @@ export const PANEL_PRESETS: readonly PanelPreset[] = [
     description: "The project, the branch, and its changes",
     hiddenItems: [
       "environment.host",
-      "environment.checkout",
       "environment.view",
       "environment.mcp",
       "environment.usage",
@@ -28,6 +28,8 @@ export const PANEL_PRESETS: readonly PanelPreset[] = [
       "git.pullRequest",
       "git.otherPullRequests",
       "git.issues",
+      "resources",
+      "bookmarks",
       "servers",
       "goal",
       "agents",
@@ -43,7 +45,7 @@ export const PANEL_PRESETS: readonly PanelPreset[] = [
   {
     id: "standard",
     label: "Standard",
-    description: "All rows except usage and Git actions",
+    description: "All except host resources, usage, and Git actions",
     hiddenItems: DEFAULT_PERSONAL_SETTINGS.projectPanelHiddenItems,
     preview: [
       { tone: "row", width: 62 },
@@ -78,15 +80,14 @@ export interface PanelChoiceRow {
   provider?: AgentId
 }
 
-export function panelChoiceRows(section: PanelSection, usageProviders: readonly { id: AgentId; label: string }[], checkoutFirst = false): PanelChoiceRow[] {
-  return section.rows.flatMap((row): PanelChoiceRow[] => {
-    if (row.id === "environment.host") return [...sessionLocationRows(checkoutFirst)]
-    if (row.id === "environment.checkout") return []
+export function panelChoiceRows(section: PanelSection, usageProviders: readonly { id: AgentId; label: string }[], order: readonly string[] = []): PanelChoiceRow[] {
+  const choices = section.rows.flatMap((row): PanelChoiceRow[] => {
     if (row.id === "environment.usage" && usageProviders.length > 0) {
-      return usageProviders.map((provider) => ({ id: usageProviderItemId(provider.id), label: provider.label, provider: provider.id }))
+      return inPanelOrder(usageProviders, QUOTA_PROVIDER_IDS).map((provider) => ({ id: usageProviderItemId(provider.id), label: provider.label, provider: provider.id }))
     }
     return [row]
   })
+  return inPanelOrder(choices, order)
 }
 
 export function matchingPanelPreset(hidden: readonly string[], rowIds: readonly ProjectPanelItemId[]): PanelPreset | undefined {

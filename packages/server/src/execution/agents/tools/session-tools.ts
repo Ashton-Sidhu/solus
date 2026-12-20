@@ -47,7 +47,7 @@ export interface SessionOrchestration {
     waitMs?: number,
     requestId?: string,
     remoteHost?: RemoteHost,
-    batchId?: string,
+    reportsAlone?: boolean,
   ): Promise<{ exchangeId: string; sessionId: string; starting?: boolean; waited?: OrchestrationItem | null }>
   send(
     sender: string,
@@ -55,6 +55,7 @@ export interface SessionOrchestration {
     message: SendOrder,
     remoteHost?: RemoteHost,
   ): Promise<SentMessage>
+  cancelTask?(sender: string, taskId: string): Promise<boolean>
   readExchange?(sender: string, exchangeId: string): Exchange | undefined
   releaseRateLimit(sender: string, targetSessionId: string): boolean | Promise<boolean>
   stop(sender: string | undefined, targetSessionId: string): boolean | Promise<boolean>
@@ -152,6 +153,11 @@ export const WAIT_FIELD = z
   .default(0)
   .describe(`Wait up to ${MAX_WAIT_MS / 1000} seconds for a report or notice. 0 (default) returns at once. Timeout does not cancel work; the result still comes back later.`)
 
+export const REPORT_FIELD = z
+  .enum(['together', 'alone'])
+  .default('together')
+  .describe("'together' (default): its result wakes you with your other sessions, when the last one finishes, so the user gets one report. You do not hear from it before then. 'alone': its result wakes you as soon as it is ready. Use 'alone' when your next step or an answer the user waits on depends on this result.")
+
 export const REQUEST_ID_FIELD = z.string().trim().min(1).max(200).optional()
   .describe('Retry key: reuse only to retry the same request. A new key for each follow-up.')
 
@@ -215,6 +221,7 @@ const sendSessionFields = {
     .boolean()
     .default(false)
     .describe("Release the target's rate-limit hold first, as Send now does. Only when the user says the limit is reset."),
+  report: REPORT_FIELD,
   request_id: REQUEST_ID_FIELD,
   wait_seconds: WAIT_FIELD,
 }
@@ -230,7 +237,7 @@ const SEARCH_SESSIONS_DESC =
 const READ_SESSION_DESC =
   "Read any Solus session by id: its status, task, pending input, and timeline (view messages or activity). Keep reads small. If the user wants a child’s reason for a decision and the transcript lacks it, ask that child with solus_session_send and forward_message='current' even if it finished. A session not on this host is looked up on your other hosts, then on your organizations' Solus APIs. Name it by its `link`."
 const SEND_SESSION_DESC =
-  'Message another Solus session. For a user follow-up, pass forward_message="current" and omit message unless adding context. Queue a question or new investigation after the current turn (default). Use delivery="steer" for a change to ongoing work. It falls back to queue if unavailable. The result comes back to you.'
+  'Message another Solus session. For a user follow-up, pass forward_message="current" and omit message unless adding context. Queue a question or new investigation after the current turn (default). Use delivery="steer" for a change to ongoing work. It falls back to queue if unavailable. The result comes back to you with those of your other sessions; report="alone" brings it back as soon as it is ready.'
 const STOP_SESSION_DESC =
   "Stop another running Solus session and clear its queued prompts. Cannot target your own session."
 
@@ -648,6 +655,7 @@ const DISPATCH_VERBS = {
 function sendOrderFor(args: z.infer<z.ZodObject<typeof sendSessionFields>>, notify: boolean): SendOrder {
   const order: SendOrder = { prompt: args.message, delivery: args.delivery === 'restart' ? 'queue' : args.delivery, notify, waitMs: args.wait_seconds * 1000 }
   if (args.request_id) order.requestId = args.request_id
+  if (args.report === 'alone') order.reportsAlone = true
   if (args.release_rate_limit) order.releaseRateLimit = true
   if (args.delivery === 'restart') order.restart = true
   return order
@@ -759,10 +767,13 @@ async function readExchangeTool(args: z.infer<z.ZodObject<typeof readExchangeFie
   if (!sender) return { ok: false, text: 'read_session_exchange requires exchange_id and an initialized calling session.' }
   const exchange = sessionOrchestration?.readExchange?.(sender, args.exchange_id)
   if (!exchange) return { ok: false, text: deps.ctx?.sessionId ? 'Exchange not found for this calling session.' : 'Exchange not found for this app.' }
-  const lines = [`Exchange ${exchange.exchangeId}: ${exchange.state}. Session ${exchange.targetSessionId}.`]
+  return exchangeResult(exchange, args.reply_offset)
+}
+
+function exchangeResult(exchange: Exchange, offset: number | undefined, heading?: string): SessionToolResult {
+  const lines = [heading ?? `Exchange ${exchange.exchangeId}: ${exchange.state}. Session ${exchange.targetSessionId}.`]
   if (exchange.deliveryState) lines.push(`Report delivery: ${exchange.deliveryState}.`)
   if (exchange.report) {
-    const offset = args.reply_offset
     if (offset === undefined) lines.push(formatOrchestrationItem({ type: 'report', report: exchange.report }))
     else {
       const reply = exchange.report.reply
@@ -828,9 +839,61 @@ function sessionAgentTool(
 }
 
 export const searchSessionsAgentTool = sessionAgentTool('solus_session_search', SEARCH_SESSIONS_DESC, searchSessionsFields, false)
-export const listAgentTargetsAgentTool = sessionAgentTool('list_agent_targets', LIST_AGENT_TARGETS_DESC, listAgentTargetsFields, false)
+export const listAgentTargetsAgentTool: AgentTool = {
+  ...sessionAgentTool('list_agent_targets', LIST_AGENT_TARGETS_DESC, listAgentTargetsFields, false),
+  alwaysLoad: true,
+}
 export const readSessionExchangeAgentTool = sessionAgentTool('read_session_exchange', 'Read the stored state and result of a message this session (or this app) sent. Use when a result is needed mid-turn, or after a timeout or restart. This read does not consume or cancel a pending report. A completed provider turn can still be waiting_for_children; settled is the final exchange result.', readExchangeFields, false)
 export const readSessionAgentTool = sessionAgentTool('solus_session_read', READ_SESSION_DESC, readSessionFields, false)
 
 export const sendSessionAgentTool: AgentTool = { ...sessionAgentTool('solus_session_send', SEND_SESSION_DESC, sendSessionFields, false), strictInput: true }
 export const stopSessionAgentTool = sessionAgentTool('solus_session_stop', STOP_SESSION_DESC, stopSessionFields, false)
+
+const taskId = z.string().trim().min(1)
+const statusFields = { task_id: taskId, reply_offset: readExchangeFields.reply_offset }
+const cancelFields = { task_id: taskId }
+
+function childTask(sender: string | undefined, id: string) {
+  const exchange = sender && sessionOrchestration?.readExchange?.(sender, id)
+  return exchange && exchange.kind === 'create' && exchange.notify && exchange.targetSessionId !== sender ? exchange : undefined
+}
+
+export const taskStatusAgentTool: AgentTool<typeof statusFields> = {
+  name: 'task_status',
+  description: 'Read a child task after a restart or when its result is needed now. Only settled is final. Reports still arrive automatically. Never poll.',
+  inputFields: statusFields,
+  requiresApproval: false,
+  strictInput: true,
+  alwaysLoad: true,
+  execute: async ({ task_id, reply_offset }, context) => {
+    const task = childTask(context.sessionId(), task_id)
+    if (!task) return { ok: false, text: 'Task not found for this parent session.' }
+    const next = task.state === 'settled' ? task.report?.status ?? task.outcome ?? 'settled'
+      : task.state === 'awaiting_input' ? 'The user can respond on the session card.'
+      : task.state === 'rate_limited' ? 'Wait for the automatic retry.'
+      : 'End your turn and wait for the report.'
+    return exchangeResult(task, reply_offset, `task_id=${task_id} session_id=${task.targetSessionId} state=${task.state}\n${next}`)
+  },
+}
+
+export const taskCancelAgentTool: AgentTool<typeof cancelFields> = {
+  name: 'task_cancel',
+  description: 'Stop a child task you started and its dependent children by task_id. A settled task cannot stop later work.',
+  inputFields: cancelFields,
+  requiresApproval: false,
+  strictInput: true,
+  execute: async ({ task_id }, context) => {
+    const sender = context.sessionId()
+    const task = childTask(sender, task_id)
+    if (!sender || !task) return { ok: false, text: 'Task not found for this parent session.' }
+    if (task.state === 'settled') return { ok: true, text: 'Task already settled. Nothing stopped.' }
+    if (!task.targetHostId) {
+      const refused = await refusalOf(['stopSession'], task.targetSessionId)
+      if (refused) return { ok: false, text: refused }
+    }
+    const stopped = await sessionOrchestration?.cancelTask?.(sender, task_id)
+    return stopped
+      ? { ok: true, text: `Cancellation requested for task ${task_id}.` }
+      : { ok: false, text: 'The task ended or could not be stopped. Check task_status.' }
+  },
+}

@@ -1,3 +1,6 @@
+import type { LegendListRef } from "@legendapp/list/react-native";
+import { useEnabledNavigationTabs } from "../layout/workspace/navigation-tabs";
+import { useFloatingWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { createContext, use, useEffect, useState, type RefObject } from "react";
 import { useIsFocused } from "@react-navigation/native";
 import { Keyboard, Modal, Platform, Pressable, ScrollView, View, type ViewInstance, useWindowDimensions } from "react-native";
@@ -13,9 +16,15 @@ import { useAndroidFloatingTabs, useAppearancePreferences } from "../settings/ap
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
+import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
+import { useToolbarLayout } from "../../components/ui/useToolbarLayout";
+import { isDuoDevice } from "../../lib/device-type";
+import { IOS_NAV_BAR_HEIGHT } from "../../lib/layoutMetrics";
+import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
+import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import type { HostsSummary } from "@solus-mobile/features/workspace/hosts-state";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import { navigationTarget, visibleSession } from "./tour-targets";
 import { solus } from "../../runtime";
 
 type Anchor = RefObject<ViewInstance | null>;
@@ -31,7 +40,7 @@ type TourProps = {
   section: typeof sections[number];
   topInset?: number;
   sidebar?: boolean;
-  emptyList?: boolean;
+  list?: RefObject<LegendListRef | null>;
   withoutProject?: boolean;
   canOpenFiles?: boolean;
   onFinish?: () => void;
@@ -44,19 +53,20 @@ export function SessionListTour(props: {
   searchQuery: string;
   topInset?: number;
   sidebar?: boolean;
-  emptyList?: boolean;
+  list: RefObject<LegendListRef | null>;
 }) {
   const workspace = useWorkspaceTabs();
   if (!props.visible || !props.hosts.hasReadyHost || props.hosts.isSessionListPending || props.searchQuery ||
     (workspace && !workspace.isTabActive("threads"))) return null;
-  return <WorkspaceTour section="home" emptyList={props.emptyList} anchor={props.anchor} topInset={props.topInset} sidebar={props.sidebar} />;
+  return <WorkspaceTour section="home" list={props.list} anchor={props.anchor} topInset={props.topInset} sidebar={props.sidebar} />;
 }
 
 export function WorkspaceTour(props: TourProps) {
   const completed = useDevicePreference(solus.devicePreferences, onboardingCompleted);
   const seen = useDevicePreference(solus.devicePreferences, seenSections) ?? [];
   const focused = useIsFocused();
-  if (completed || !focused || seen.includes(props.section) || (props.section !== "home" && !seen.includes("home"))) return null;
+  const visible = focused || (Platform.OS === "android" && props.sidebar);
+  if (completed || !visible || seen.includes(props.section) || (props.section !== "home" && !seen.includes("home"))) return null;
   return <TourDialog {...props} key={props.section} />;
 }
 
@@ -119,6 +129,13 @@ function tourSteps(props: TourProps, gt: ReturnType<typeof useGT>, signedIn: boo
   ];
 }
 
+function sessionActionIndex(step: string, canOpenFiles: boolean, grouped: boolean) {
+  // Count from the trailing edge. Continue sits between the folder and More actions.
+  if (Platform.OS === "android") return step === "files" ? 2 : 0;
+  if (grouped || step === "files") return 0;
+  return canOpenFiles ? 2 : 1;
+}
+
 function TourDialog(props: TourProps) {
   const gt = useGT();
   const reduceMotion = useReducedMotion();
@@ -135,11 +152,23 @@ function TourDialog(props: TourProps) {
   const last = index === steps.length - 1;
   const project = use(ProjectTourAnchor);
   const anchor = step.id === "projects" ? project : props.anchor;
-  const example = step.id === "sessions" && props.emptyList === true;
+  const list = props.list;
+  const [example, setExample] = useState(false);
   const topInset = props.topInset ?? 0;
   const sidebar = props.sidebar;
   const floatingTabs = useAndroidFloatingTabs();
-  const barEdge = sidebar && Platform.OS === "android" && !floatingTabs ? "left" : metrics?.verticalBarEdge;
+  const barEdge = metrics?.verticalBarEdge;
+  const toolbar = useToolbarLayout();
+  const { buttonSize, scale, fabSize } = useAndroidControlSizing();
+  const compactDock = useFloatingWorkspaceTabs();
+  const tabCount = useEnabledNavigationTabs().length + 1;
+  const device = useDeviceType();
+  const grouped = isDuoDevice(device);
+  // The iOS column safe area includes the navigation bar. The modal covers the whole window.
+  const safe = metrics?.safeArea ?? insets;
+  const windowTop = safe.top;
+  const headerTop = Platform.OS === "ios" ? windowTop : toolbar.paddingTop;
+  const headerHeight = Platform.OS === "ios" ? IOS_NAV_BAR_HEIGHT : toolbar.height;
 
   useEffect(() => {
     Keyboard.dismiss();
@@ -148,23 +177,25 @@ function TourDialog(props: TourProps) {
       anchor?.current?.measureInWindow((left, top, w, h) => {
         if (disposed || !w || !h) return;
         if (step.id === "sidebar" || step.id === "settings") {
-          const settings = step.id === "settings";
-          if (sidebar && !settings) {
-            setTarget({ left: left + 4, top: top + 4, width: w - 8, height: h - 8 });
-          } else if (sidebar && Platform.OS === "ios") {
-            setTarget({ left: left + w - 68, top: insets.top, width: 64, height: 56 });
-          } else if (barEdge === "left" || barEdge === "right") {
-            setTarget({ left: barEdge === "left" ? 4 : width - 76, top: insets.top, width: 72, height: height - insets.top - insets.bottom });
-          } else {
-            const barHeight = Math.max(82, metrics?.bottomBarInset ?? 0);
-            const start = settings ? w / 2 : 4;
-            setTarget({ left: left + start, top: height - barHeight - insets.bottom, width: w - start - 4, height: barHeight });
-          }
+          setTarget(navigationTarget({
+            left, width: w, windowWidth: width, height, safe, headerBottom: headerTop + headerHeight,
+            settings: step.id === "settings", tabCount, sidebar, barEdge, scale, fabSize,
+            android: Platform.OS === "android", floatingTabs, compactDock, pad: device === "pad",
+            glass: NATIVE_LIQUID_GLASS_SUPPORTED,
+          }));
         } else if (props.section === "session") {
-          const toolsWidth = step.id === "files" ? 136 : 96;
-          setTarget({ left: left + w - toolsWidth - 4, top: Math.max(insets.top, top - 56), width: toolsWidth, height: 56 });
+          const slot = sessionActionIndex(step.id, !!props.canOpenFiles, grouped);
+          const size = Platform.OS === "android" ? buttonSize : NATIVE_LIQUID_GLASS_SUPPORTED ? 54 : IOS_NAV_BAR_HEIGHT;
+          const end = Platform.OS === "android" ? 4 : 18;
+          setTarget({ left: left + w - end - (slot + 1) * size, top: headerTop, width: size, height: headerHeight });
         } else if (step.id === "sessions") {
-          setTarget({ left: left + 8, top: top + topInset + 4, width: w - 16, height: Math.min(h / 2, example ? 76 : 240) });
+          const start = Math.max(top + topInset, headerTop + headerHeight);
+          const end = Math.min(top + h, height - safe.bottom - 80);
+          const row = visibleSession(list?.current, start, end);
+          setExample(!row);
+          setTarget(row
+            ? { left: left + 6, top: row.top, width: w - 12, height: row.height }
+            : { left: left + 8, top: start + 8, width: w - 16, height: 76 });
         } else {
           setTarget({ left: Math.max(3, left - 4), top: top - 4, width: Math.min(w + 8, width - 6), height: h + 8 });
         }
@@ -182,7 +213,11 @@ function TourDialog(props: TourProps) {
       clearTimeout(settled);
       keyboard.remove();
     };
-  }, [anchor, props.section, step.id, example, width, height, topInset, sidebar, insets.top, insets.bottom, barEdge, metrics?.bottomBarInset]);
+  }, [
+    anchor, props.section, props.canOpenFiles, step.id, list, width, height, topInset, sidebar,
+    safe, device, barEdge, headerTop, headerHeight, grouped, buttonSize,
+    floatingTabs, compactDock, scale, fabSize, tabCount,
+  ]);
 
   function finish(exit: boolean) {
     const seen = solus.devicePreferences.get(seenSections) ?? [];
@@ -202,24 +237,29 @@ function TourDialog(props: TourProps) {
   }
 
   const bounds = {
-    left: insets.left + 12,
-    top: insets.top + 12,
-    width: width - insets.left - insets.right - 24,
-    height: height - insets.top - insets.bottom - 24,
+    left: safe.left + 12,
+    top: windowTop + 12,
+    width: width - safe.left - safe.right - 24,
+    height: height - windowTop - safe.bottom - 24,
   };
   const card = { width: Math.min(344, bounds.width), height: cardHeight };
-  const { spot, card: position, pointer } = tourLayout(bounds, target ?? null, card);
+  const { spot, card: position, pointer, maxHeight } = tourLayout(bounds, target ?? null, card);
 
   return (
     <Modal transparent visible statusBarTranslucent navigationBarTranslucent onRequestClose={() => finish(true)}>
       <View className="flex-1" accessibilityViewIsModal onAccessibilityEscape={() => finish(true)}>
-        <TourSpotlight spot={spot} example={example} />
+        <TourSpotlight
+          spot={spot}
+          step={step.id}
+          example={example}
+          floatingTabs={floatingTabs}
+        />
         {target !== undefined ? (
           <Animated.View
             key={step.id}
             entering={reduceMotion ? undefined : FadeIn.duration(180)}
-            className="absolute rounded-3xl bg-grouped-card shadow-lg"
-            style={{ ...position, width: card.width, maxHeight: bounds.height, opacity: cardHeight ? 1 : 0 }}
+            className="absolute rounded-3xl bg-grouped-card shadow-xl"
+            style={{ ...position, width: card.width, maxHeight, opacity: cardHeight ? 1 : 0 }}
             onLayout={({ nativeEvent }) => setCardHeight(nativeEvent.layout.height)}
           >
             {pointer ? (
@@ -228,7 +268,7 @@ function TourDialog(props: TourProps) {
                 style={{ left: pointer.left - 7, top: pointer.top - 7 }}
               />
             ) : null}
-            <ScrollView contentContainerClassName="px-5 pt-3 pb-4">
+            <ScrollView contentContainerClassName="px-5 pt-2 pb-4">
               <View className="flex-row items-center justify-between">
                 <View className="flex-row gap-1">
                   {steps.map((item, i) => (
@@ -249,7 +289,7 @@ function TourDialog(props: TourProps) {
                   accessibilityLiveRegion="polite"
                   accessibilityRole="header"
                   accessibilityLabel={gt("Step {current} of {total}. {title}", { current: index + 1, total: steps.length, title: step.title })}
-                  className="font-t3-medium text-xl"
+                  className="font-t3-semibold text-xl"
                 >{step.title}</AppText>
                 <AppText className="text-base text-foreground-muted">{step.body}</AppText>
               </View>
@@ -274,12 +314,16 @@ function TourDialog(props: TourProps) {
   );
 }
 
-function TourSpotlight({ spot, example }: {
+function TourSpotlight({ spot, step, example, floatingTabs }: {
+  step: string;
+  floatingTabs: boolean;
   spot: TourRect | null;
   example: boolean;
 }) {
   const gt = useGT();
   const reduceMotion = useReducedMotion();
+  const rounded = (floatingTabs || NATIVE_LIQUID_GLASS_SUPPORTED) && (step === "sidebar" || step === "settings");
+  const radius = rounded && spot ? Math.min(spot.width, spot.height) / 2 : 14;
   const { themeAppearance } = useAppearancePreferences();
   const { width, height } = useWindowDimensions();
   return (
@@ -288,13 +332,13 @@ function TourSpotlight({ spot, example }: {
         <Defs>
           <Mask id="spotlight">
             <Rect width={width} height={height} fill="white" />
-            {spot ? <Rect x={spot.left} y={spot.top} width={spot.width} height={spot.height} rx={12} fill="black" /> : null}
+            {spot ? <Rect x={spot.left} y={spot.top} width={spot.width} height={spot.height} rx={radius} fill="black" /> : null}
           </Mask>
         </Defs>
         <Rect width={width} height={height} fill={themeAppearance === "dark" ? "rgba(0,0,0,0.58)" : "rgba(18,17,16,0.46)"} mask="url(#spotlight)" />
-        {spot ? <Rect x={spot.left} y={spot.top} width={spot.width} height={spot.height} rx={12} stroke="rgba(255,255,255,0.75)" strokeWidth={1.5} fill="none" /> : null}
+        {spot ? <Rect x={spot.left} y={spot.top} width={spot.width} height={spot.height} rx={radius} stroke="rgba(255,255,255,0.75)" strokeWidth={1.5} fill="none" /> : null}
       </Svg>
-      {example && spot && spot.width > 160 ? (
+      {step === "sessions" && example && spot && spot.width > 160 ? (
         <View className="absolute flex-row items-center overflow-hidden rounded-xl bg-grouped-card pl-4" style={spot}>
           <View className="flex-1">
             <AppText className="font-t3-medium" numberOfLines={1}>{gt("Weekly plan")}</AppText>

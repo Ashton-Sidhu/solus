@@ -11,6 +11,7 @@ import { deleteGithubPullRequestArtifact, listGithubPullRequestArtifacts, publis
 import type { ChangedFileStat, MergeMethod } from '@solus/contracts/types'
 import type { PrPageRequest, PriorityNumbers, Provider, PullRequestArtifact, PullRequestArtifactDetail, PullRequestArtifactDraft, PullRequestWatchFingerprint, ReviewProvider } from '../types'
 import { decodeWatchFingerprints, fingerprintRows } from './watch-fingerprints'
+import { readListStats } from './pull-request-stats'
 import { pullRequestsByNumber } from './pull-requests-by-number'
 import { readPullRequestsByHead } from './pull-requests-by-head'
 import type { PullRequestHead } from '@solus/contracts/repository-key'
@@ -23,7 +24,7 @@ import type {
   PrDiffSlice,
   PrReviewer,
   PrReviewerCandidate,
-  PrFilter, PrListPage,
+  PrFilter, PrListPage, PrListRevision,
   PullRequest,
   PullRequestOverview,
   PullRequestUpdate,
@@ -66,7 +67,7 @@ import { canonicalRepoRef } from './canonical-repo'
 import { readGithubPullRequestCommits, readGithubPullRequestDetail } from './pull-request-detail'
 import { GITHUB_REACTION_FIELDS, toPrReactions, type GqlReactionFields } from './pr-social'
 import { readGithubPullRequestDiff, withheldGithubDiffPatch } from './pull-request-diff'
-import { readPriorityNumbers, readPullRequestPages } from './pull-request-search'
+import { canReadOpenInbox, readOpenInbox, readPriorityNumbers, readPullRequestPages } from './pull-request-search'
 import { checkRows, normalizeChecksResponse, uniquePrNumbers } from './checks'
 import type { NumberedPrChecksSummary } from '@solus/contracts/checks-rpc-types'
 import {
@@ -76,6 +77,8 @@ import {
   setGithubMergeQueue,
   githubAutoMergeMethod,
   githubPullRequestAccessFor,
+  viewerProfile,
+  hasRepositoryViewer,
   githubWriteRefusal,
   listGithubReviewerCandidates,
   mergeAgentPullRequest,
@@ -487,36 +490,20 @@ function toThread(t: GqlThread, viewer: string): ReviewThread | null {
 
 const GITHUB_HOST = 'github.com'
 
-const viewerByClient = new WeakMap<GitHubClient, Promise<ProviderViewer>>()
-
-function viewerProfile(client: GitHubClient): Promise<ProviderViewer> {
-  let viewer = viewerByClient.get(client)
-  if (!viewer) {
-    viewer = client.rest.users.getAuthenticated()
-      .then(({ data }) => {
-        const profile: ProviderViewer = { login: data.login }
-        if (data.avatar_url) profile.avatarUrl = data.avatar_url
-        return profile
-      })
-      .catch((error) => {
-        viewerByClient.delete(client)
-        throw error
-      })
-    viewerByClient.set(client, viewer)
-  }
-  return viewer
-}
-
 async function viewerLogin(client: GitHubClient): Promise<string> {
   return (await viewerProfile(client)).login
 }
 
 async function accessFor(client: GitHubClient, repo: RepoRef, author: string): Promise<PullRequestAccess> {
-  return githubPullRequestAccessFor(client, repo, await viewerLogin(client), author)
+  return githubPullRequestAccessFor(client, repo, undefined, author)
+}
+
+function diffBaseKey(repo: RepoRef, pr: Pick<PullRequest, 'number' | 'baseSha' | 'headSha'>): string {
+  return `${repo.host}/${repo.owner}/${repo.repo}:${pr.number}:${pr.baseSha}:${pr.headSha}`
 }
 
 export class GitHubProvider implements ReviewProvider {
-  private diffBaseCache = new Map<string, Promise<string>>()
+  private readonly diffBaseCache = new Map<string, Promise<string>>()
 
   constructor(private readonly checkout?: string) {}
 
@@ -546,8 +533,7 @@ export class GitHubProvider implements ReviewProvider {
   async getViewer(repo?: RepoRef): Promise<string> {
     if (!repo) return this.withClient('get_github_viewer', GITHUB_HOST, viewerLogin)
     return this.withClient('get_github_viewer_for_repo', repo, async (client) => {
-      await accessFor(client, repo, '')
-      return viewerLogin(client)
+      return (await accessFor(client, repo, '')).viewer
     })
   }
 
@@ -570,6 +556,19 @@ export class GitHubProvider implements ReviewProvider {
         pushedAt: repository.pushed_at ?? null,
       }))
     })
+  }
+
+  async preparePullRequestList(requests: PrPageRequest[], filter: PrFilter | undefined) {
+    const { repo } = requests[0]
+    if (!canReadOpenInbox(requests, filter)) return { viewer: await this.getViewer(repo) }
+    return this.withClient('open_pull_request_list', repo, async (client) => {
+      if (!hasRepositoryViewer(client, repo)) return readOpenInbox(client, requests)
+      return { viewer: (await accessFor(client, repo, '')).viewer }
+    })
+  }
+
+  listPullRequestStats(repo: RepoRef, revisions: PrListRevision[]) {
+    return this.withClient('list_pull_request_stats', repo, (client) => readListStats(client, repo, revisions))
   }
 
   async listPullRequestPages(
@@ -655,8 +654,16 @@ export class GitHubProvider implements ReviewProvider {
     })
   }
 
+  private rememberDiffBase(key: string, pending: Promise<string>): void {
+    this.diffBaseCache.set(key, pending)
+    if (this.diffBaseCache.size > 1024) {
+      const oldest = this.diffBaseCache.keys().next()
+      if (!oldest.done) this.diffBaseCache.delete(oldest.value)
+    }
+  }
+
   async getPullRequestDiffBase(repo: RepoRef, pullRequest: Pick<PullRequest, 'number' | 'baseSha' | 'headSha'>): Promise<string> {
-    const key = `${repo.host}/${repo.owner}/${repo.repo}:${pullRequest.number}:${pullRequest.baseSha}:${pullRequest.headSha}`
+    const key = diffBaseKey(repo, pullRequest)
     let pending = this.diffBaseCache.get(key)
     if (!pending) {
       pending = this.withClient('get_pull_request_diff_base', repo, async ({ rest }) => {
@@ -670,10 +677,10 @@ export class GitHubProvider implements ReviewProvider {
         }
         return data.merge_base_commit.sha
       }).catch((error) => {
-        this.diffBaseCache.delete(key)
+        if (this.diffBaseCache.get(key) === pending) this.diffBaseCache.delete(key)
         throw error
       })
-      this.diffBaseCache.set(key, pending)
+      this.rememberDiffBase(key, pending)
     }
     return pending
   }
@@ -847,6 +854,7 @@ export class GitHubProvider implements ReviewProvider {
     return this.withClient('get_pull_request_overview', repo, async (client) => {
       const detail = await readGithubPullRequestDetail(client, repo, number)
       const { pullRequest, commits, reviewers, commitsCursor } = detail
+      if (detail.diffBaseSha) this.rememberDiffBase(diffBaseKey(repo, pullRequest), Promise.resolve(detail.diffBaseSha))
       const completeCommits = commitsCursor
         ? () => this.withClient('list_pull_request_commits', repo, async (current) => {
           const first = current === client ? detail : await readGithubPullRequestDetail(current, repo, number)

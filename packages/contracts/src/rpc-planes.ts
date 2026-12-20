@@ -442,6 +442,7 @@ export const RPC_PLANES = {
 
   prList: 'collaboration',
   prListProjects: 'collaboration',
+  prListStats: 'collaboration',
   prFilterOptions: 'collaboration',
   prSetInterest: 'collaboration',
   prRepository: 'collaboration',

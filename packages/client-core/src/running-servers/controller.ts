@@ -85,7 +85,7 @@ export class RunningServersController {
     const sessionServers: RunningServers[] = []
     const otherServers: RunningServers[] = []
     for (const server of this.servers) {
-      const startedInSession = !!sessionId && server.startedBy.kind === 'agent' && server.startedBy.sessionId === sessionId
+      const startedInSession = !!sessionId && server.startedBySessionId === sessionId
       const matchesFolder = resolvedPaths.some((path) => server.matchesCheckout(path, this.checkoutRoots.get(path) ?? undefined))
       if (startedInSession || matchesFolder) sessionServers.push(server)
       else otherServers.push(server)

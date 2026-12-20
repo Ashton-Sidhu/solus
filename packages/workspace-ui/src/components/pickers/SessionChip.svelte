@@ -456,21 +456,21 @@
   });
 </script>
 
-{#snippet agentMark(agentId: AgentId, blossomFill = "black")}
+{#snippet agentMark(agentId: AgentId, onWhite = false)}
   {#if agentId === "claude-code"}
     <ClaudeIcon size={16} />
   {:else if agentId === "codex"}
-    <OpenAIBlossom size={16} fill={blossomFill} />
+    <OpenAIBlossom size={16} {onWhite} />
   {:else if agentId === "antigravity"}
     <ProviderMark mark="antigravity" size={16} transparent />
   {:else}
-    <CodeIcon size={16} class="flex-shrink-0" />
+    <CodeIcon size={16} class="flex-shrink-0 text-neutral-700 dark:text-neutral-300" />
   {/if}
 {/snippet}
 
 {#snippet agentMenuMark(agentId: AgentId)}
-  <span class="flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-3.5 {agentId === 'codex' ? '' : 'text-(--solus-accent)'}" aria-hidden="true">
-    {@render agentMark(agentId, "currentColor")}
+  <span class="flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-3.5" aria-hidden="true">
+    {@render agentMark(agentId)}
   </span>
 {/snippet}
 
@@ -497,14 +497,14 @@
         <span
         class="flex flex-shrink-0 items-center justify-center {isCodex
             ? fastMode
-              ? 'h-5 w-5 text-amber-500 dark:text-amber-300'
-              : 'h-5 w-5 rounded-full bg-white text-(--solus-accent)'
-            : 'text-(--solus-accent)'}"
+              ? 'h-5 w-5 text-(--solus-warning)'
+              : 'h-5 w-5 rounded-full bg-white'
+            : ''}"
         >
           {#if isCodex && fastMode}
             <LightningIcon size={16} fill="currentColor" />
           {:else}
-            {@render agentMark(savedAgent)}
+            {@render agentMark(savedAgent, true)}
           {/if}
         </span>
         <span class="truncate max-w-48 font-medium @max-[22rem]/composer:hidden">{modelOnly ? `${agentLabel(savedAgent, metadata)} · ${modelLabel}` : modelLabel}</span>
@@ -566,8 +566,8 @@
                 onpointerenter={() => { hoveredModelId = null; hoveredLevel = null; }}
                 class="relative size-9 justify-center p-0 data-[state=checked]:bg-(--solus-surface-hover) [&_[data-slot=dropdown-menu-radio-item-indicator]]:hidden"
               >
-                <span class="flex size-4.5 shrink-0 items-center justify-center [&_svg]:size-4.5 {agent.id === activeAgent ? (agent.id === 'codex' ? '' : 'text-(--solus-accent)') : 'opacity-55 grayscale'}" aria-hidden="true">
-                  {@render agentMark(agent.id, "currentColor")}
+                <span class="flex size-4.5 shrink-0 items-center justify-center [&_svg]:size-4.5 {agent.id === activeAgent ? '' : 'opacity-55 grayscale'}" aria-hidden="true">
+                  {@render agentMark(agent.id)}
                 </span>
                 {#if agent.locked}
                   <span class="absolute right-0.5 bottom-0.5 flex size-3.5 items-center justify-center rounded-full bg-white text-neutral-600 shadow-[0_0_0_1px_var(--solus-menu-hairline)]" aria-hidden="true">

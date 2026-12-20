@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useGT } from "gt-react-native";
-import type { BrowserCaptureChatRef } from "@solus/contracts/browser-types";
+import type { BrowserRecordingRef } from "@solus/contracts/browser-types";
 import { RequestActionButton } from "@solus-mobile/features/threads/RequestActionButton";
 import * as Dialog from "../../components/ui/Dialog";
 import { attachBrowserCapture } from "./capture-attachment";
@@ -8,7 +8,7 @@ import { attachBrowserCapture } from "./capture-attachment";
 export function BrowserCaptureAttachButton(props: {
   hostId: string;
   sessionId: string;
-  capture: { assetId: string; chat?: BrowserCaptureChatRef };
+  capture: BrowserRecordingRef;
 }) {
   const gt = useGT();
   const attaching = useRef(false);
@@ -29,11 +29,6 @@ export function BrowserCaptureAttachButton(props: {
     }
   }
 
-  return (
-    <RequestActionButton
-      label={busy ? gt("Attaching…") : gt("Attach to chat")}
-      onPress={() => void attach()}
-      disabled={busy}
-    />
-  );
+  const label = busy ? gt("Attaching…") : gt("Attach to chat");
+  return <RequestActionButton label={label} onPress={attach} disabled={busy} />;
 }

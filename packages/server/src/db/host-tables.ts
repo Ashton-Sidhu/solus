@@ -283,6 +283,7 @@ export const browserLibrary = defineTable('browser_library', {
   folder: text({ notNull: true }),
   description: text({ notNull: true }),
   favorite: integer({ notNull: true }),
+  favicon: text(),
   visits: integer({ notNull: true }),
   updated_at: bigint({ notNull: true }),
 }, {

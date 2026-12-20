@@ -1,7 +1,8 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
-import { permissionTakesFeedback, useShownPermission, useShownQuestion } from "./session-requests";
+import { permissionTakesFeedback, useShownPermission, useShownQuestion, type ChildQuestion } from "./session-requests";
+import { AppText } from "../../components/ui/AppText";
 import { RequestCards, RequestPanels } from "./RequestCards";
 import {
   selectProvider,
@@ -13,7 +14,7 @@ import { useSessionComposer } from "./use-session-composer";
 import { PromptTourAnchor } from "../onboarding/WorkspaceTour";
 import { SessionComposer } from "./SessionComposer";
 import { clearThreadComposerError, useThreadComposerError } from "./composer-errors";
-import { useGT } from "gt-react-native";
+import { T, Var, useGT } from "gt-react-native";
 import { Platform, View, type ViewInstance, type ViewStyle } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import Animated, { FadeInDown, FadeOut, useAnimatedStyle } from "react-native-reanimated";
@@ -58,6 +59,7 @@ export function SessionComposerOverlay(
     readonly hasRequestPanels: boolean;
     readonly shownPermission: ReturnType<typeof useShownPermission>;
     readonly shownQuestion: ReturnType<typeof useShownQuestion>;
+    readonly askingChild: ChildQuestion | null;
     readonly isDarkMode: boolean;
     readonly canReadResult: boolean;
     readonly showScrollToEndButton: boolean;
@@ -101,7 +103,7 @@ export function SessionComposerOverlay(
     userInputCardCoverage, userInputCardTop, questionInFlow, controlInsets,
     composerKeyboardOffset, composerSlotHidden, columnComposerWidthStyle, isSplitLayout,
     composerWidthStyle, contentMaxWidth, hostId, sessionId, contentPresentationKind,
-    hasRequestPanels, shownPermission, shownQuestion, isDarkMode, showScrollToEndButton,
+    hasRequestPanels, shownPermission, shownQuestion, askingChild, isDarkMode, showScrollToEndButton,
     handleScrollToEnd, browserTabs, openBrowserPreview, setShowFloatingStatus, queuedEdit,
     savingQueuedEdit, voiceInputSession, composerKey, composer, canOperate, composerError,
     selectedThreadKey, provider, dismissUsageLimits, isDraftMode, activeUserInputRequestId,
@@ -285,15 +287,23 @@ export function SessionComposerOverlay(
                         <PendingApprovalCard store={store} permission={shownPermission} />
                       </Animated.ScrollView>
                     ) : null}
+                    {shownQuestion && askingChild ? (
+                      <AppText numberOfLines={1} className="px-1 font-t3-bold text-sm text-foreground">
+                        <T>
+                          <Var>{askingChild.title}</Var> asks
+                        </T>
+                      </AppText>
+                    ) : null}
                     {shownQuestion ? (
                       <PendingUserInputCard
-                        store={store}
+                        key={askingChild ? askingChild.store.controller.run.sessionId : sessionId}
+                        store={askingChild?.store ?? store}
                         question={shownQuestion}
-                        workspaceRoot={workingDirectory}
+                        workspaceRoot={askingChild ? askingChild.workspaceRoot : workingDirectory}
                         maxHeight={pendingUserInputMaxHeight}
                         collapsed={userInputCollapsed}
                         onToggleCollapsed={handleToggleUserInputCollapsed}
-                        onStopTurn={canStop ? requestStop : undefined}
+                        onStopTurn={askingChild ? undefined : canStop ? requestStop : undefined}
                         cardProgress={userInputCardProgress}
                         cardCoverage={userInputCardCoverage}
                         onLayout={

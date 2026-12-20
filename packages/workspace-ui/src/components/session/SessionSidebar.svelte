@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { SvelteMap } from "svelte/reactivity";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { comboHint } from "../../lib/keybindings/manifest";
   import {
@@ -55,7 +54,6 @@
   import { applySessionSnooze, completeSidebarSession, tabSessionLifecycleActions } from "./lib/session-actions";
   import type { DraftRow as DraftRowModel } from "./lib/draft-list";
   import { prOpenTarget } from "./lib/pr-open-target";
-  import type { SidebarSessionChild } from "../../contexts/workspace/session-sidebar.store.svelte";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { issuesOfTab, unlinkTabFromIssue } from "../../contexts/workspace/session-task-link";
   import type { Issue } from "@solus/contracts/task-types";
@@ -72,6 +70,7 @@
     type PrChoice,
     type SidebarSession,
   } from "./lib/sidebar-rows";
+  import type { HostFilterChange } from "./lib/host-filter";
   import {
     filterPinnedEntries,
     type SidebarListInput,
@@ -200,29 +199,22 @@
   let snoozeCustomTime = $state(false);
   let snoozeAnchor = $state<SnoozeAnchor | null>(null);
   let taskQuery = $state("");
-  const search = $derived({ needle: taskQuery.trim().toLocaleLowerCase(), overrides: new SvelteMap<string, boolean>() });
-  function matchesChild(task: SidebarSession) {
-    return !!search.needle && sidebarStore.nestedSessionsFor(task).some(child => child.label.toLocaleLowerCase().includes(search.needle));
-  }
-  function groupOpen(task: SidebarSession) {
-    return search.overrides.get(task.id) ?? (matchesChild(task) || sidebarStore.isNestedOpen(task));
-  }
   let sidebarNow = $state(Date.now());
   let taskSearchEl = $state<HTMLInputElement | null>(null);
   const searchedSessionRows = $derived(
-    filterSidebarSessions(sidebarStore.sessionRows, taskQuery, matchesChild),
+    filterSidebarSessions(sidebarStore.sessionRows, taskQuery),
   );
   const searchedSharedRows = $derived(
-    filterSidebarSessions(sidebarStore.sharedRows, taskQuery, matchesChild),
+    filterSidebarSessions(sidebarStore.sharedRows, taskQuery),
   );
   const searchedWorkingRows = $derived(
-    filterSidebarSessions(sidebarStore.workingRows, taskQuery, matchesChild),
+    filterSidebarSessions(sidebarStore.workingRows, taskQuery),
   );
   const searchedCloudRows = $derived(
-    filterSidebarSessions(sidebarStore.cloudRows, taskQuery, matchesChild),
+    filterSidebarSessions(sidebarStore.cloudRows, taskQuery),
   );
   const searchedPinnedEntries = $derived(
-    filterPinnedEntries(sidebarStore.pinnedEntries, taskQuery, matchesChild),
+    filterPinnedEntries(sidebarStore.pinnedEntries, taskQuery),
   );
   const openRows = $derived([
     ...searchedPinnedEntries.flatMap((entry) => (entry.row ? [entry.row] : [])),
@@ -233,7 +225,7 @@
   ]);
   const isSearching = $derived(taskQuery.trim().length > 0);
   const searchedSnoozedTasks = $derived(
-    filterSidebarSessions(sidebarStore.snoozedRows, taskQuery, matchesChild),
+    filterSidebarSessions(sidebarStore.snoozedRows, taskQuery),
   );
   const searchedCompletedTasks = $derived(
     filterSidebarSessions(
@@ -295,8 +287,8 @@
     onDragDraft: runtime.isTouchDevice ? undefined : selection.dragDraft,
     onToggleSection: toggleSection,
     onCloseRow: closeRowByKey,
-    onNestedOpenChange: setNestedOpenByKey,
     rowReorder,
+    isMultiDrag: (task) => selectedTaskIds.size > 1 && selectedTaskIds.has(task.id),
     onMoveRow: (move) => void moveSidebarRow(sidebarStore, move.section, move.rowKey, move.destination),
   });
   useKeybinding(
@@ -348,6 +340,11 @@
     sidebarStore.setProjectFilter(projectKey);
     if (scrollEl) scrollEl.scrollTop = 0;
     requestInputFocus();
+  }
+
+  function filterToHosts(change: HostFilterChange) {
+    sidebarStore.setHostShown(change);
+    if (scrollEl) scrollEl.scrollTop = 0;
   }
 
   function newSession() {
@@ -511,24 +508,13 @@
     requestInputFocus();
   }
 
-  function closeSession(tabId: string) {
-    sidebarStore.closeSidebarTab(tabId);
-    requestInputFocus();
-  }
-
-  function removeChild(child: SidebarSessionChild) {
-    const ownRow = child.tabId ? sidebarStore.rowForTab(child.tabId) : null;
-    if (ownRow) sidebarStore.removeRow(ownRow);
-    requestInputFocus();
-  }
-
   function removeTask(task: SidebarSession) {
     sidebarStore.removeRow(task);
     requestInputFocus();
   }
 
   function completionBlocked(
-    attention: SidebarSession["attention"] | SidebarSessionChild["attention"],
+    attention: SidebarSession["attention"],
   ): boolean {
     return (
       attention === "running" ||
@@ -577,21 +563,9 @@
     applySessionSnooze(session, sidebarStore, openRows, targets.map((target) => target.rowKey), until, note, navigateAfterLifecycleMove);
   }
 
-  function setNestedOpenByKey(rowKey: string, isOpen: boolean) {
+  function closeRowByKey(rowKey: string) {
     const task = openRows.find((item) => item.key === rowKey);
-    if (task) setGroupOpen(task, isOpen);
-  }
-
-  function setGroupOpen(task: SidebarSession, isOpen: boolean) {
-    if (isOpen && !groupOpen(task)) sidebarStore.acknowledgeRow(task, "expand");
-    if (search.needle) search.overrides.set(task.id, isOpen);
-    else sidebarStore.setNestedOpen(task, isOpen);
-  }
-
-  function closeRowByKey(target: { rowKey?: string; tabId?: string }) {
-    const task = target.rowKey ? openRows.find((item) => item.key === target.rowKey) : undefined;
     if (task) removeTask(task);
-    else if (target.tabId) closeSession(target.tabId);
   }
 
   function openSessionContextMenu(
@@ -671,17 +645,6 @@
     sessionContextMenu = { kind: "listed", sessionId, serverId, row, x: event.clientX, y: event.clientY };
   }
 
-  function openChildContextMenu(
-    event: MouseEvent | PointerEvent,
-    child: SidebarSessionChild,
-  ) {
-    if (!child.tabId && child.sessionId) {
-      openListedContextMenu(event, child.sessionId, child.serverId, null);
-      return;
-    }
-    openSessionContextMenu(event, { kind: "tab", tabId: child.tabId ?? null });
-  }
-
   async function openPinnedSessionInSplit(pin: PinnedSession) {
     const openTabId = sidebarStore.openTabIdForPinned(pin);
     const splitTabId =
@@ -752,20 +715,14 @@
     bulkSelected={selectedTaskIds.has(task.id)}
     sessions={sidebarStore.sessionsFor(task)}
     {isGuest}
-    nestedSessions={sidebarStore.nestedSessionsFor(task)}
     {inFolder}
-    isNestedOpen={groupOpen(task)}
-    childQuery={matchesChild(task) ? search.needle : ""}
-    motionMs={listShared.motionMs}
-    onToggleNested={() => setGroupOpen(task, !groupOpen(task))}
-    onScreenTabId={session.onScreenTabId}
     renamingTabId={selection.renamingTabId}
     onSelect={(event) => selection.selectRow(task, event)}
     isTooltipQuiet={selection.isTooltipQuiet}
     onPressStart={() => sidebarStore.prepareOpen(task)}
     onRest={(isResting) => sidebarStore.restOn(task, isResting)}
-    onStartRename={(child) => selection.startRename(child ? child.tabId : task.tabIds[0])}
-    onRename={(child, next) => selection.renameRow(task, child, next)}
+    onStartRename={() => selection.startRename(task.tabIds[0])}
+    onRename={(next) => selection.renameRow(task, next)}
     onRenameCancel={selection.cancelRename}
     onMore={(event) => openRowContextMenu(event, task)}
     canSnooze={sidebarStore.canShelve(task)}
@@ -782,11 +739,7 @@
     issuesOf={() => rowIssues(task)}
     onUnlinkIssue={issueTabId ? (issue) => void unlinkRowIssue(issueTabId, issue) : undefined}
     onLinkIssue={issueTabId ? () => (session.ui.linkPrompt = { kind: "session-task", tabId: issueTabId }) : undefined}
-    onSelectSession={selection.selectChild}
-    onMoreSession={openChildContextMenu}
     onDragRow={runtime.isTouchDevice ? undefined : (event) => selection.dragRow(event, task)}
-    onDragSession={runtime.isTouchDevice ? undefined : selection.dragChild}
-    onCloseSession={removeChild}
   />
 {/snippet}
 
@@ -799,7 +752,6 @@
   isElevated={false}
   minWidth={SIDEBAR_MIN_WIDTH}
   maxWidth={SIDEBAR_MAX_WIDTH}
-  background="color-mix(in oklch, var(--card) 99%, var(--foreground))"
   headerOnDark={isOnDarkSky}
 >
   {#snippet backdrop()}
@@ -889,6 +841,9 @@
       scopedProject={sidebarStore.scopedProject}
       projectChoices={sidebarStore.projectFilterChoices}
       onFilter={filterToProject}
+      hostChoices={sidebarStore.hostFilterChoices}
+      showsHost={(serverId) => sidebarStore.showsHost(serverId)}
+      onHostFilter={filterToHosts}
       onAddProject={isGuest ? undefined : () => window.dispatchEvent(new CustomEvent("solus:open-project"))}
       leading={taskSearch}
       trailing={sidebarActions}

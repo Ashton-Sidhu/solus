@@ -17,6 +17,7 @@
   import { cn } from "../../../lib/tw";
   import { requestInputFocus } from "../../../lib/inputFocus";
   import { getOwnerWindow } from "../../../lib/owner-window";
+  import { saveSignedUrl } from "../../../lib/signed-file-download";
   import VideoControlButton from "./VideoControlButton.svelte";
   import VideoScrubber from "./VideoScrubber.svelte";
   import {
@@ -39,7 +40,6 @@
   } from "./video-player";
   import {
     canUsePictureInPicture,
-    downloadVideo,
     seekVideoTo,
     stepVideoFrame,
     togglePlay,
@@ -312,7 +312,7 @@
   async function download() {
     if (!currentSrc) return;
     try {
-      await downloadVideo(currentSrc, label);
+      await saveSignedUrl(currentSrc, label);
     } catch {
       showFlash("Download failed");
     }

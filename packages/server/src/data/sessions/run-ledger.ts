@@ -67,7 +67,7 @@ export type DeliveryState = z.infer<typeof deliveryStateSchema>
 const exchangeFields = {
   exchangeId: z.string(), kind: z.enum(['create', 'independent', 'prompt']),
   senderSessionId: z.string(), targetSessionId: z.string(), targetHostId: z.string().optional(),
-  provider: agentIdSchema, notify: z.boolean(),
+  provider: agentIdSchema, notify: z.boolean(), reportsAlone: z.boolean().optional(),
   state: z.enum(['dispatched', 'queued', 'running', 'awaiting_input', 'rate_limited', 'waiting_for_children', 'settled']),
   runId: z.string().optional(), parentExchangeIds: z.array(z.string()),
   fingerprint: z.string().optional(), disposition: z.enum(['started', 'steered', 'queued']).optional(),

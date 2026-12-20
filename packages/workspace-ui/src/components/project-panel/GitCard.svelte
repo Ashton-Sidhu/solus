@@ -59,22 +59,26 @@
   }
 </script>
 
-{#if card.showsRepositories}
-  <GitRepositories {sourceId} {active} {fold} chosenKey={chosen?.key ?? null} onChoose={choose} onToggleFold={toggleFold} />
-{/if}
+{#snippet repositories()}
+  {#if card.showsRepositories}
+    <GitRepositories {sourceId} {active} {fold} chosenKey={chosen?.key ?? null} onChoose={choose} onToggleFold={toggleFold} />
+  {/if}
+{/snippet}
+
 {#if hasGitSection}
   {#key folder?.path ?? ""}
     <GitSection
       {sourceId}
       {active}
       {hiddenItems}
+      {repositories}
       {folder}
       onOpenChanges={chosen ? () => session.showRepositoryDiff(sourceId, folder?.path ?? null) : undefined}
     />
-    {#if gitSetupShown}
-      <GitSetupSection {sourceId} {active} {folder} />
-    {/if}
   {/key}
-{:else if card.showsGitRows && gitSetupShown && !hasRepositoryRows}
-  <GitSetupSection {sourceId} {active} />
+{:else}
+  {@render repositories()}
+  {#if card.showsGitRows && gitSetupShown && !hasRepositoryRows}
+    <GitSetupSection {sourceId} {active} />
+  {/if}
 {/if}

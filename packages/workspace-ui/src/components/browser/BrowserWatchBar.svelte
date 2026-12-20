@@ -13,14 +13,16 @@
 </script>
 
 <div
-  class="text-workspace-chrome flex min-h-[2.625rem] shrink-0 flex-col justify-center gap-0.5 border-b border-[var(--hairline)] px-3 py-2"
+  class="text-workspace-chrome @container/toolbar flex h-[2.625rem] shrink-0 items-center gap-2 border-b border-[var(--hairline)] pr-2 pl-3"
 >
-  <div class="flex min-w-0 items-center gap-2 text-(--solus-text-primary)">
-    <Eye class="size-3.5 shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
-    <MiddleTruncate value={page.url || page.label} class="min-w-0" />
-  </div>
-  <div class="flex items-center justify-between gap-2">
-    <p role="status" class="text-(--solus-text-tertiary)">{notice}</p>
-    {@render control()}
-  </div>
+  <Eye class="size-3.5 shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
+  <MiddleTruncate value={page.url || page.label} class="min-w-0 flex-1 text-(--solus-text-primary)" />
+  <p
+    role="status"
+    title={notice}
+    class="min-w-0 max-w-1/2 shrink-0 truncate text-(--solus-text-tertiary) @max-[30rem]/toolbar:sr-only"
+  >
+    {notice}
+  </p>
+  {@render control()}
 </div>

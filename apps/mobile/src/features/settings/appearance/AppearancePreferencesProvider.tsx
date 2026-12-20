@@ -47,7 +47,6 @@ import { materialYouPaletteToMobileThemeVariables } from "../../../lib/materialY
 import { getMobileThemeRuntimeVariables } from "../../../lib/mobileThemeVariables";
 import type { MobileThemeVariables } from "../../../lib/mobileTheme";
 import {
-  normalizeMobileThemeMode,
   resolveMobileThemeIds,
   type MobileThemeAppearance,
   type MobileThemeId,
@@ -171,7 +170,7 @@ function resolveThemeAppearance(themeMode: MobileThemeMode): MobileThemeAppearan
 
 function storedRuntimeState(): MobileThemeRuntimeState {
   const stored = storedAppearance();
-  const themeMode = normalizeMobileThemeMode(solus.personal.explicitThemeMode);
+  const themeMode = solus.appearance.current();
   return {
     baseFontSize: resolveAppearancePreferences(stored).baseFontSize,
     fontId: resolveMobileFontId(stored.fontId),
@@ -220,7 +219,7 @@ export function installAppearanceRuntime(): () => void {
   };
   const stops = [
     solus.devicePreferences.changes.subscribe(follow),
-    solus.personal.changes.subscribe(follow),
+    solus.appearance.changes.subscribe(follow),
   ];
   if (isSystemColorsAvailable) {
     const active = AppState.addEventListener("change", (state) => {
@@ -249,9 +248,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     manufacturer,
     process.env.EXPO_PUBLIC_T3_FLOATING_TABS === "1",
   );
-  const themeMode = normalizeMobileThemeMode(
-    useListened(solus.personal.changes, () => solus.personal.explicitThemeMode),
-  );
+  const themeMode = useListened(solus.appearance.changes, solus.appearance.current);
   const themeAppearance = themeMode === "system" ? systemColorScheme : themeMode;
   const themeIds = useMemo(
     () => storedThemeIds(storedPreferences.themeIds),
@@ -296,7 +293,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     } else {
       applyThemeRuntime(next);
     }
-    solus.personal.set({ themeMode: value });
+    solus.appearance.set(value);
   };
 
   const setAndroidNavigationStyle = (value: AndroidNavigationStyle) =>

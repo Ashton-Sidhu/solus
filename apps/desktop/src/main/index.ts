@@ -10,10 +10,9 @@ import { HtmlFullscreen } from './html-fullscreen'
 import { secureStorage } from './secure-storage'
 import { desktopPlatform } from './platform/desktop-platform'
 
-import { app, BrowserWindow, clipboard, ipcMain, screen, globalShortcut, Tray, Menu, nativeTheme, safeStorage, session, shell, powerSaveBlocker, protocol, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, screen, globalShortcut, Tray, Menu, nativeTheme, safeStorage, session, shell, powerSaveBlocker, type WebContents } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
-import { readFileSync, statSync } from 'fs'
 import { importLoginShellEnv, warmCliPath } from '@solus/server/cli-env'
 import { createLogger, flushLogs } from '@solus/server/logger'
 import type { AppGlobalShortcuts, AppShortcutCombo } from '@solus/contracts/types'
@@ -34,10 +33,7 @@ import { registerPhonePasskeys } from './browser/phone-passkeys'
 import type { GuestShortcut, LocalConnectionInfo, NativeContextMenuItem } from '@solus/contracts/host-api'
 import { createShutdownCoordinator } from '@solus/desktop-main/shutdown-coordinator'
 import { watchLauncher } from '@solus/desktop-main/launcher-watch'
-import { handleLocalVideoRequest } from '@solus/desktop-main/local-video-protocol'
-import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 import { shareDialogLogSchema } from '@solus/contracts/sharing'
-import { consumeClientAttachmentRead } from '@solus/desktop-main/client-attachment-read'
 import { configurePlatformServices } from '@solus/server/platform/services'
 import { registerAccountIpc } from '@solus/desktop-main/account/ipc'
 import type { AccountSession } from '@solus/desktop-main/account/account-session'
@@ -106,10 +102,6 @@ configurePlatformServices({
   safeStorage: secureStorage(safeStorage),
 })
 
-
-protocol.registerSchemesAsPrivileged([
-  { scheme: 'solus-local-video', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
-])
 
 let forceQuit = false
 
@@ -536,7 +528,6 @@ ipcMain.handle('solus:server-forward-start', (_event, request) => serverForwards
 ipcMain.handle('solus:server-forward-stop', (_event, forwardId) => serverForwards.stop(z.string().uuid().parse(forwardId)))
 ipcMain.handle('solus:server-forward-list', () => serverForwards.list())
 app.on('will-quit', () => serverForwards.close())
-const attachmentReadSchema = z.tuple([z.string(), z.string()])
 
 ipcMain.handle('solus:download-host-asset', (event, input) => {
   const parsed = externalUrlSchema.safeParse(input)
@@ -610,27 +601,6 @@ ipcMain.handle('solus:reveal-session-window', (event, rawName) => {
   if (!isWorkspaceMainFrame(event) || !name.success) return
   const window = name.data === null ? mainWindow : sessionWindows.named(name.data)
   if (window) showAndFocusWindow(window)
-})
-
-ipcMain.handle('solus:read-attachment-bytes', async (_event, rawPath, rawMime) => {
-  const request = attachmentReadSchema.safeParse([rawPath, rawMime])
-  if (!request.success) throw new Error('Invalid attachment read request.')
-  const [path, mime] = request.data
-  if (!/^[a-z0-9][a-z0-9!#$&^_.+/-]{0,126}$/i.test(mime)) {
-    throw new Error('Invalid attachment MIME type.')
-  }
-  const allowedPath = consumeClientAttachmentRead(path)
-  if (!allowedPath) throw new Error('The attachment was not selected in the file dialog.')
-  const file = statSync(allowedPath)
-  if (!file.isFile()) throw new Error('Only files can be attached.')
-  if (file.size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-    throw new Error('Attachment exceeds the 10 MB limit.')
-  }
-  const buffer = readFileSync(allowedPath)
-  return {
-    dataUrl: `data:${mime};base64,${buffer.toString('base64')}`,
-    size: buffer.length,
-  }
 })
 
 const BACKGROUND_WORK_AFTER_MOUNT_MS = 750
@@ -842,7 +812,6 @@ function handleSessionRequests(): void {
 
 app.whenReady().then(async () => {
     markStartup('app.ready')
-    protocol.handle('solus-local-video', handleLocalVideoRequest)
     desktopPlatform.ready(app)
     registerLinkScheme()
 

@@ -14,4 +14,6 @@ Add a [pre-run script](automation-shell-gates.md) to skip runs when there is not
 
 ## Manage scheduled work
 
+On desktop and web, select an automation to expand its latest result. Open **Earlier runs** to compare past results, or **Open session** to continue a run’s conversation. Choose **Edit** to change the instructions or schedule.
+
 Select one or more automations to pause or resume them. Pausing stops future scheduled runs. A paused automation can still appear under **Failed** if its last run failed. Open it to check the run history. To use an archived automation again, give it a new schedule in the editor.

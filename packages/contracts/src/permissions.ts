@@ -257,7 +257,7 @@ const PERMISSION_OF_METHOD = {
   workReviewInbox: HOST_USE, workReviewStates: HOST_USE, 
   atlassianStatus: HOST_USE, atlassianJiraProjects: HOST_USE,
   providerStatus: HOST_USE, providerViewer: HOST_USE, providerRepositories: HOST_USE, prList: HOST_USE,
-  prListProjects: HOST_USE, prSetInterest: HOST_USE, prRepository: HOST_USE, prGuideMetadata: HOST_USE, prOpenReview: HOST_USE,
+  prListProjects: HOST_USE, prListStats: HOST_USE, prSetInterest: HOST_USE, prRepository: HOST_USE, prGuideMetadata: HOST_USE, prOpenReview: HOST_USE,
   prGetDiff: HOST_USE, prGetDiffFileContents: HOST_USE, prPrepareCheckout: HOST_USE, prGetDetail: HOST_USE,
   prGetOverview: HOST_USE, prChangedFiles: HOST_USE, prListThreads: HOST_USE, prListComments: HOST_USE,
   prListCommits: HOST_USE, prListArtifacts: HOST_USE, prReadArtifact: HOST_USE, prGetStack: HOST_USE, prListReviewers: HOST_USE, prListReviewerCandidates: HOST_USE,

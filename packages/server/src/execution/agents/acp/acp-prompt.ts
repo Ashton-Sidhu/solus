@@ -66,6 +66,14 @@ export class AcpPrompt {
     return this.latest !== null
   }
 
+  get isWaiting(): boolean {
+    return this.latest !== null && !this.settled
+  }
+
+  addUsage(usage: AcpPromptUsage): void {
+    addUsage(this.usage, usage)
+  }
+
   progress(): void {
     this.lastProgressAt = Date.now()
   }
@@ -115,7 +123,7 @@ export class AcpPrompt {
           return null
         }
         const parsed = promptResultSchema.parse(result)
-        if (parsed.usage && this.isCurrent()) addUsage(this.usage, parsed.usage)
+        if (parsed.usage && this.isCurrent()) this.addUsage(parsed.usage)
         return parsed.stopReason
       })
     const before = this.dispatching

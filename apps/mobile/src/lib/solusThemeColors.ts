@@ -66,6 +66,12 @@ export const SOLUS_THEME_COLORS: Readonly<Record<ThemeAppearance, ThemeColors>> 
     terminalSelection: "#f5e3d9",
     terminalScrollbar: "#dddad2",
     terminalScrollbarHover: "#c8c5bc",
+    error: "#dc2626",
+    errorForeground: "#dc2626",
+    errorSurface: "#fce9e8",
+    warning: "#b87a05",
+    warningForeground: "#b87a05",
+    warningSurface: "#f8f2e4",
   },
   dark: {
     ...T3_CODE_DARK_THEME_COLORS,
@@ -120,8 +126,50 @@ export const SOLUS_THEME_COLORS: Readonly<Record<ThemeAppearance, ThemeColors>> 
     terminalSelection: "#503c32",
     terminalScrollbar: "#42413d",
     terminalScrollbarHover: "#595752",
+    error: "#e3645e",
+    errorForeground: "#e3645e",
+    errorSurface: "#392b28",
+    warning: "#e6b157",
+    warningForeground: "#e6b157",
+    warningSurface: "#393327",
   },
 };
+
+const kyotoLight = "#d9622b";
+const kyotoDark = "#ee8a4f";
+
+export const KYOTO_THEME_COLORS = {
+  light: {
+    ...SOLUS_THEME_COLORS.light,
+    focus: kyotoLight,
+    accent: kyotoLight,
+    update: kyotoLight,
+    updateForeground: "#93421c",
+    updateSurface: "#fae9e0",
+    accentSurface: "#fae9e0",
+    accentSurfaceForeground: "#93421c",
+    messageAction: kyotoLight,
+    messageActionHover: "#c35827",
+    terminalCursor: "#93421c",
+    terminalSelection: "#f6dbc4",
+    searchMatchBackground: "#f6dbc4",
+  },
+  dark: {
+    ...SOLUS_THEME_COLORS.dark,
+    focus: kyotoDark,
+    accent: kyotoDark,
+    update: kyotoDark,
+    updateForeground: kyotoDark,
+    updateSurface: "#423328",
+    accentSurface: "#423328",
+    accentSurfaceForeground: kyotoDark,
+    messageAction: kyotoDark,
+    messageActionHover: "#d67c47",
+    terminalCursor: kyotoDark,
+    terminalSelection: "#7f634b",
+    searchMatchBackground: "#7f634b",
+  },
+} as const satisfies Record<ThemeAppearance, ThemeColors>;
 
 export type CalloutKind = "note" | "tip" | "important" | "warning" | "caution";
 
@@ -143,16 +191,16 @@ const callout = (color: string, label = color): CalloutColors => ({
 export const SOLUS_CALLOUT_COLORS = {
   light: {
     note: callout("#3e63a8"),
-    tip: callout("#4f8d62", "#3f7a51"),
+    tip: callout("#26894c"),
     important: callout("#8659b5", "#7a4da8"),
     warning: callout("#b87a05", "#9a6604"),
-    caution: callout("#b5473a", "#a63f33"),
+    caution: callout("#dc2626"),
   },
   dark: {
     note: callout("#93aee8"),
-    tip: callout("#82c796"),
+    tip: callout("#6fc884"),
     important: callout("#bfa0e8"),
     warning: callout("#e6b157"),
-    caution: callout("#ee9286"),
+    caution: callout("#e3645e"),
   },
 } as const satisfies Record<ThemeAppearance, Record<CalloutKind, CalloutColors>>;

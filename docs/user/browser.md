@@ -2,11 +2,15 @@
 
 ## Agent actions
 
-On desktop and web, go to **Settings → Tools → Browser**. The **Browser actions
-and file uploads** switch controls `browser_act`. It lets an agent click, type,
-press a key, scroll, hover, select options, drag or upload files.
-If you disabled any of these actions before the change, Solus keeps the
-combined tool off. Turn it on only if you want to allow all eight actions.
+On desktop and web, go to **Settings → Tools → Browser** to choose which
+browser tools agents can use. If you previously disabled any operation in
+a combined tool, that tool stays off until you enable it. Enabling it allows
+every operation in the group.
+
+**Browser actions and file uploads** includes clicking, typing, pressing keys,
+scrolling, hovering, selecting options, dragging, uploading files, finding text,
+waiting for page content and answering dialogs. **Browser bookmarks and history**
+requires approval. An agent should search history only when you ask.
 
 The agent can target controls by reference from `browser_snapshot` or by
 Playwright locator. If a reference expires, the agent needs a new snapshot.

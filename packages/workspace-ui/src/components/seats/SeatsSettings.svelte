@@ -45,13 +45,13 @@
       testId="seat-row-{provider}"
     >
       {#snippet labelExtra()}
-        <span class="ml-1.5 inline-flex size-[0.8125rem] items-center justify-center align-[-0.15em] text-(--solus-accent) {provider === 'codex' ? 'rounded-full bg-white' : ''}">
+        <span class="ml-1.5 inline-flex size-[0.8125rem] items-center justify-center align-[-0.15em] {provider === 'codex' ? 'rounded-full bg-white' : ''}">
           {#if provider === "claude-code"}
             <ClaudeIcon size={13} />
           {:else if provider === "antigravity"}
             <ProviderMark mark="antigravity" size={13} transparent />
           {:else}
-            <OpenAIBlossom size={11} />
+            <OpenAIBlossom size={11} onWhite />
           {/if}
         </span>
         <ProviderConnectedCheck connected={status?.state === "connected"} provider={seatLabel(provider)} />

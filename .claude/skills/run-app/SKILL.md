@@ -1,53 +1,107 @@
 ---
 name: run-app
-description: Run this worktree's Solus app headlessly (standalone server + headless Chromium), drive it with Playwright, capture screenshots/video, read its logs. Use when asked to run, demo, screenshot, or visually verify the app.
+description: Test Solus's web and desktop UI through the Solus browser against isolated, seeded development state. Use for browser verification, demos, screenshots, browser pairing recovery, and test fixtures. Use run-mobile for native mobile verification.
 ---
 
-# Run Solus headlessly
+# Test Solus web and desktop
 
-Use the existing standalone server and Playwright entry points. Never launch the desktop dev app for this workflow, and never point a run at `~/.solus`.
+Use the Solus browser (the `browser_*` tools) for verification. Follow the
+recovery steps below before declaring it unavailable. Switch to Playwright only
+when those tools are absent; see [Without the Solus browser](#without-the-solus-browser).
+For native mobile testing, use [run-mobile](../run-mobile/SKILL.md).
 
-## Build
+## Start the app
 
-Choose one flavor. Both write to `dist/`, so switching flavors requires rebuilding.
-
-```bash
-bun run build       # real agent backends
-bun run build:test  # deterministic mock backends; no API keys or real sessions
-```
-
-## Launch once and reuse
-
-Start the server from the worktree root as a background Bash task. Keep the captured task/PID for the whole verification loop; do not relaunch it every turn.
-
-```bash
-SOLUS_DATA_DIR="$PWD/.solus-local" SOLUS_SECRET_STORE=file SOLUS_PORT=0 SOLUS_NO_LAN_DISCOVERY=1 \
-  node dist/main/standalone.js --data-dir "$PWD/.solus-local"
-```
-
-Wait for the lock, discover the OS-assigned port, and verify health:
+Reuse this task's healthy instance: `.solus-dev/headless.json` exists and its
+`pid` is alive. Otherwise run `bun run dev:headless` from the repository root as
+a background task and retain it. It needs no build: it bundles the standalone
+host from source, serves the web client from Vite with hot reload, and is ready
+in about 20 seconds. Read the actual URLs from `.solus-dev/headless.json` once
+it prints `[dev:headless] ready`:
 
 ```bash
-until test -f .solus-local/server.lock; do sleep 0.1; done
-PORT=$(jq -r .port .solus-local/server.lock)
-curl -fs "http://127.0.0.1:$PORT/health"
+until test -f .solus-dev/headless.json; do sleep 0.2; done
+jq -r .clientUrl .solus-dev/headless.json
 ```
 
-Before later verification turns, check this instance's lock PID and health and reuse it. Subagents must use the same running instance; they must not launch competing instances.
+Use the worktree's ignored `.solus-dev` state. Never run against `~/.solus` or
+the desktop app's `userData`, and never set `VITE_HTTP_URL` or `VITE_WS_URL`.
+Client and workspace changes hot reload; server changes need a restart of
+`dev:headless` (about 20 seconds).
 
-## Drive with Playwright
+Test with meaningful project and session data: the first start seeds
+`.solus-dev/headless/solus.db` from a read-only snapshot of your real database
+([seeding](../../../docs/operations/00_development.md#running-dev-servers)); add
+`--no-seed` for an empty one. Read
+[references/sqlite-fixtures.md](references/sqlite-fixtures.md) only when
+inspecting or seeding SQLite. Stop the instance before direct fixture writes.
 
-Write a short disposable TypeScript script that imports `openApp` from `scripts/agent/open-app.ts`, then run it with `bun <script>`. The helper seeds the saved loopback server before page boot so the web client connects to it immediately instead of booting hostless.
+## Drive agent turns for free
+
+Do not spend a paid model to see a turn render. The host registers the
+`Replay (dev)` provider, which replays recorded turns with simulated streaming
+through the real session runtime and clients. Its models are scenarios:
+`Showcase` covers thinking, a plan, tool calls, an Edit permission, and
+markdown. Open the session settings chip in the composer, pick `Replay (dev)`,
+then `Showcase`, and send any prompt; each prompt plays the scenario's next
+turn ([Replay provider](../../../docs/operations/00_development.md#replay-provider)).
+When the test needs real provider behavior, use that provider's cheapest model,
+such as Haiku for Claude or Luna for Codex.
+
+## Use the Solus browser
+
+Call `browser_status`. If no page can be driven, call `browser_navigate` with
+`action: "open"` and the client URL. Opening a page needs no user action.
+Stop verification and explain the blocker only if the tools are absent or the
+open action reports unavailable or fails.
+
+Open the **client URL**, not the host URL. It proxies the host's paths from its
+own origin, so the host trusts it as a loopback client and it connects without
+pairing. Append `?skip-onboarding` on a fresh page. The first load compiles the
+workspace, so wait for the composer before the first snapshot. Then use
+`browser_snapshot` and `browser_act`, preferring snapshot refs over
+coordinates. If a page shows the pairing screen, mint a fresh link with
+`bun scripts/agent/pair.ts` and navigate to it. Keep using the same page.
+
+## Verify and retain
+
+Exercise the affected flow and capture the state that proves it works. Actually
+look at the rendered result and think as a user using the feature—check layout,
+visual hierarchy, alignment, and end-to-end flow—and iterate on anything that
+feels awkward or unfinished until you are satisfied before handing back. Keep
+the instance, state, and page available while the user inspects or iterates.
+An assistant turn ending is not teardown. Subagents use the same instance; they
+never start a competing one.
+
+Logs: the host writes `.solus-dev/headless-host.log`, and main-process NDJSON
+goes to `dev.log` (query it with the `jq` recipes in `AGENTS.md`).
+
+At teardown, close the pages you opened, then stop only the runner you started:
+
+```bash
+kill "$(jq -r .pid .solus-dev/headless.json)"
+```
+
+It stops the host and Vite and removes `headless.json`. Never use `pkill`,
+`killall`, or a PID found by name.
+
+When sharing is requested, run `bun scripts/agent/pair.ts --origin <url>` with
+an origin the other device can reach (a LAN or Tailscale address of this
+machine and the host port), and give the user that fresh, complete URL without
+opening it yourself. Keep other credentials out of screenshots, commits, and
+replies.
+
+## Without the Solus browser
+
+When the `browser_*` tools are absent (a plain terminal session), drive the
+same instance with Playwright. Write a short disposable script under
+`.solus-local/` (gitignored; a script outside the repository resolves a
+different Playwright) and run it with `URL=<client URL> bun <script>`:
 
 ```ts
-import { mkdir } from 'node:fs/promises'
-import { openApp } from './scripts/agent/open-app'
+import { openApp } from '../scripts/agent/open-app'
 
-const port = process.env.PORT
-if (!port) throw new Error('PORT is required')
-
-await mkdir('.solus-local/artifacts', { recursive: true })
-const { browser, page } = await openApp(`http://127.0.0.1:${port}`)
+const { browser, page } = await openApp(process.env.URL ?? '')
 try {
   await page.screenshot({ path: '.solus-local/artifacts/workspace.png', fullPage: true })
 } finally {
@@ -55,50 +109,12 @@ try {
 }
 ```
 
-Reusable selectors and interaction patterns live in `tests/e2e/helpers/*.page.ts`.
+Prefer role selectors (`page.locator('body').ariaSnapshot()` shows the names);
+reusable patterns live in `tests/e2e/helpers/*.page.ts`. For video, pass
+`{ videoDir: '.solus-local/artifacts/video' }` and close the context before
+reading `page.video()?.path()`.
 
-For video, pass `{ videoDir: '.solus-local/artifacts/video' }`. Capture `const video = page.video()`, then `await context.close()` before calling `await video?.path()`; closing the context finalizes the WebM. Close the browser afterward. Only convert WebM to MP4/GIF when the artifact must be shared, using Playwright's bundled ffmpeg rather than a screen recorder. A headless page has no desktop screen to capture.
-
-## Watch a turn without paying for one
-
-Real agent turns cost money. Both build flavors offer the **Replay (dev)** provider on this server: it replays recorded turns, streamed, through the real session runtime and clients (`docs/replay-provider.md`). Use a real provider only when the change depends on its behavior, and then its cheapest model.
-
-1. In the composer, open the agent and model picker (`[data-slot="session-chip"]`).
-2. Pick the agent **Replay (dev)** and the model **Showcase** (or another scenario).
-3. Send any prompt. Each prompt plays the scenario's next turn; the first showcase turn stops at an Edit permission card, and the second asks a question.
-
-The same picker is on the web client, the desktop app run from source, and the mobile app, so the steps are the same on each. Headless, drive those steps with Playwright through `openApp`:
-
-```ts
-const { browser, page } = await openApp(`http://127.0.0.1:${port}`)
-await page.locator('[data-slot="session-chip"]').first().click()
-await page.getByText('Replay (dev)', { exact: true }).click()
-await page.getByText('Showcase', { exact: true }).click()
-await page.keyboard.press('Escape')
-await page.locator('[contenteditable="true"]').first().fill('go')
-await page.keyboard.press('Enter')
-await page.getByText('Allow Once').click() // the showcase's Edit permission
-```
-
-The selectors are a starting point; check them against the current picker with a snapshot before you rely on them. The replay keeps each session's history under `.solus-local/replay-sessions/`, so a reopened replay session shows its earlier turns.
-
-## Logs and artifacts
-
-- Main-process NDJSON: `<worktree>/dev.log`. Query it with the `jq` recipes in `CLAUDE.md`/`AGENTS.md`.
-- Boot output: the background task's stdout.
-- Screenshots and video: `.solus-local/artifacts/`.
-- `.solus-local/` is disposable and gitignored. Never copy its SQLite files while the server is running because WAL state may be active.
-
-## Teardown
-
-When the verification work is complete, stop only the PID recorded by this instance:
-
-```bash
-kill "$(jq -r .pid .solus-local/server.lock)"
-```
-
-Wait for graceful shutdown and confirm `.solus-local/server.lock` is removed. Never use `pkill`, `killall`, or a PID discovered only by process-name matching.
-
-## Electron-only checks
-
-For window, tray, or IPC-specific behavior only, follow `tests/e2e/fixtures/electron-app.ts` with Playwright `_electron.launch`, `SOLUS_TEST_MODE=1`, a fresh `mkdtemp` `--user-data-dir`, and a `SOLUS_DATA_DIR` inside that temporary directory. Electron windows are created but never shown. Use this secondary path only when the standalone web client cannot exercise the behavior.
+For window, tray, or IPC behavior that the web client cannot exercise, follow
+`tests/e2e/fixtures/electron-app.ts` with Playwright `_electron.launch`,
+`SOLUS_TEST_MODE=1`, a fresh `mkdtemp` `--user-data-dir`, and a
+`SOLUS_DATA_DIR` inside that temporary directory.

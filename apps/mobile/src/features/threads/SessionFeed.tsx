@@ -742,7 +742,6 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     [gapRowKey, items, contentWidth, workRowSizing, feed, detailRevision],
   );
   const { textSizeKey } = workRowSizing;
-  const hasArtifacts = rows.some((row) => row.kind === "artifact" || row.kind === "works");
   const previousRowGeometry = useRef({ textSizeKey, contentWidth, gapRowKey });
   useLayoutEffect(() => {
     const previous = previousRowGeometry.current;
@@ -753,10 +752,14 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     )
       return;
     previousRowGeometry.current = { textSizeKey, contentWidth, gapRowKey };
-    if (previous.textSizeKey !== textSizeKey || previous.gapRowKey !== gapRowKey || hasArtifacts) {
+    if (
+      previous.textSizeKey !== textSizeKey ||
+      previous.gapRowKey !== gapRowKey ||
+      rows.some((row) => row.kind === "artifact" || row.kind === "works")
+    ) {
       listRef.current?.clearCaches({ mode: "sizes" });
     }
-  }, [textSizeKey, contentWidth, hasArtifacts, gapRowKey, listRef]);
+  }, [textSizeKey, contentWidth, rows, gapRowKey, listRef]);
   const listExtraData = useMemo(() => ({ gapRowKey, detailRevision }), [gapRowKey, detailRevision]);
 
   const hasQueued = rows.some((row) => row.kind === "queued-prompt");
@@ -817,7 +820,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
             keyExtractor={feedRowKey}
             getItemType={feedRowType}
             getFixedItemSize={getFixedItemSize}
-            drawDistance={hasArtifacts ? 1400 : 500}
+            drawDistance={500}
             {...(retainedMediaRowKey ? { alwaysRender: { keys: [retainedMediaRowKey] } } : {})}
             keyboardShouldPersistTaps="always"
             keyboardDismissMode="none"

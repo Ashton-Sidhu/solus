@@ -47,6 +47,7 @@ const hostCapabilitiesSchema = z.object({
   attachUpload: tolerantBoolean,
   attachStreamUpload: tolerantBoolean,
   pastedSecretFiles: tolerantBoolean,
+  directFileUploadBytes: z.number().int().positive().optional().catch(undefined),
   browserRecording: tolerantBoolean,
   assetUrls: tolerantBoolean,
   githubMediaUrls: tolerantBoolean,

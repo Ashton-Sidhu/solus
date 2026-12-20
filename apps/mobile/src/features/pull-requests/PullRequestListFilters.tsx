@@ -100,6 +100,7 @@ export function usePullRequestListFilters(props: {
     : solusProjectId
       ? JSON.stringify(["", solusProjectId])
       : "";
+  const resetFilters = () => props.onChange(DEFAULT_PULL_REQUEST_LIST_PREFERENCES, null);
   const select = (event: string) => {
     let selection: unknown;
     try {
@@ -126,13 +127,7 @@ export function usePullRequestListFilters(props: {
           });
         break;
       case "reset":
-        props.onChange(
-          {
-            ...DEFAULT_PULL_REQUEST_LIST_PREFERENCES,
-            hostId: next === "host" ? null : value.hostId,
-          },
-          null,
-        );
+        resetFilters();
         break;
       case "state":
         change({ ...value, state: next as PullRequestListPreferences["state"] });
@@ -265,13 +260,13 @@ export function usePullRequestListFilters(props: {
       subactions: choices("sort", resolveOptions(SORTS, m), value.sort),
     },
   ];
-  const reset = (withHost: boolean): MenuProps["actions"][number] => ({
-    id: id("reset", withHost ? "host" : ""),
+  const hasFilters = count > 0 || value.hostId !== null;
+  const customized = hasFilters || value.sort !== "updated";
+  const reset = {
+    id: id("reset", ""),
     title: m(msg("Reset filters")),
-    attributes: {
-      disabled: count === 0 && value.sort === "updated" && (!withHost || value.hostId === null),
-    },
-  });
+    attributes: { disabled: !customized },
+  };
   const labels = distinctIgnoringCase([...selectedLabels, ...props.labels]).slice(0, 60);
   const authors = distinctIgnoringCase([
     ...(author && author !== "me" ? [author] : []),
@@ -321,7 +316,6 @@ export function usePullRequestListFilters(props: {
       author ?? "",
     ),
   ];
-  const customized = count > 0 || value.sort !== "updated" || value.hostId !== null;
   const headerMenu: PullRequestFilterMenu | null =
     Platform.OS === "android"
       ? {
@@ -352,7 +346,7 @@ export function usePullRequestListFilters(props: {
               subactions: authorActions,
             },
             ...more,
-            reset(true),
+            reset,
           ],
           onSelect: select,
           customized,
@@ -362,6 +356,8 @@ export function usePullRequestListFilters(props: {
     headerMenu,
     select,
     count,
+    hasFilters,
+    resetFilters,
     more,
     reset,
     environmentLabel:
@@ -414,7 +410,7 @@ export function PullRequestListFilters(props: {
                 )
               : gt("More filters")
           }
-          actions={[...more, reset(false)]}
+          actions={[...more, reset]}
           onSelect={select}
         />
       )}

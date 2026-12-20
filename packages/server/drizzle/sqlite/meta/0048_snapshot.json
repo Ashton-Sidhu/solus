@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a14561a8-1314-4b71-a3c2-bc9575129c62",
+  "id": "c70e36ba-ca29-4596-bd48-ce90ce707aef",
   "prevId": "2d8bcbae-c442-4bd6-aa2c-2bd8e9364d88",
   "tables": {
     "acl_entry": {
@@ -5650,6 +5650,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "favicon": {
+          "name": "favicon",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "visits": {
           "name": "visits",
           "type": "integer",
@@ -7086,91 +7093,6 @@
             "\"updated_at\" desc"
           ],
           "isUnique": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "service_session": {
-      "name": "service_session",
-      "columns": {
-        "session_id": {
-          "name": "session_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "installation_id": {
-          "name": "installation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "service_name": {
-          "name": "service_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "owner_key": {
-          "name": "owner_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "external_id": {
-          "name": "external_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "instructions": {
-          "name": "instructions",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "checkouts": {
-          "name": "checkouts",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "repositories": {
-          "name": "repositories",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "person_turns": {
-          "name": "person_turns",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'{}'"
-        }
-      },
-      "indexes": {
-        "service_session_by_external_id": {
-          "name": "service_session_by_external_id",
-          "columns": [
-            "owner_key",
-            "external_id"
-          ],
-          "isUnique": true,
-          "where": "external_id IS NOT NULL"
         }
       },
       "foreignKeys": {},

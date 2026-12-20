@@ -7,7 +7,9 @@ The Git card of the project panel on desktop and web shows the branch and its ch
 1. Right-click the project panel or press Shift+F10 in the panel. You can also go to **Settings** → **Appearance** → **Project panel** → **Choose**.
 2. In **Git**, turn on the rows that you want.
 
-If you chose your project panel rows in an earlier version, Solus keeps your choice. The **Everything** preset shows all rows. **Reset** in Appearance hides the Git actions again.
+If you chose your project panel rows in an earlier version, Solus keeps your choice. The **Everything** preset shows all rows. **Reset** in Appearance restores the default order and hides the Git actions again.
+
+Drag a card by its heading to move it. Drag a row to move it within its card. You can also reorder cards and rows in **Choose**, including hidden ones. Drag them or focus one and press Alt+↑ or Alt+↓ (Option on Mac).
 
 Opt+Shift+C (Commit and push) works when its row is hidden.
 

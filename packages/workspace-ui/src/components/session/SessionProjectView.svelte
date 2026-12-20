@@ -44,7 +44,6 @@
         if (!folders.isOpen(folderKey)) return "closed";
         return folders.showsAllSessions(folderKey) ? "all" : "preview";
       },
-      nestedSessionsFor: (row) => sidebarStore.nestedSessionsFor(row),
       sentAt: (row) => sidebarStore.sentAtFor(row),
     }),
   );
@@ -70,8 +69,6 @@
     const { row, sessionId, serverId } = source;
     const destinationPath = folderMovePath(row, folder.key, foldersStore.checkoutsOf(folder.key));
     event.stopPropagation();
-    drag.pending = null;
-    drag.isPlacing = false;
     if (!destinationPath) return;
     event.preventDefault();
     if (event.type === "dragover") {

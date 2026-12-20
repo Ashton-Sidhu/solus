@@ -1,11 +1,12 @@
 import { nextAfterWrapping } from "@solus/client-core/session-selection";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { SessionListItem } from "@solus-mobile/features/sessions/session-list-layout";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
-import { scopedThreadKey } from "../../lib/scopedEntities";
+import { parseScopedThreadKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { solus } from "../../runtime";
 import { listActions } from "./list-actions";
 import { useActiveNewTask } from "./active-new-task";
@@ -26,7 +27,6 @@ import {
 import { requestThreadMessageJump } from "./threadMessageJump";
 import { THREAD_LIST_V2_SETTLED_INITIAL_COUNT, THREAD_LIST_V2_SETTLED_PAGE_COUNT } from "./threadListV2";
 import { useThreadRowLayout } from "./thread-row-layout";
-import { sessionKeyOf, useSelectedRowKey } from "./useSidebarRowThreadKey";
 import { useSessionListItems } from "./useThreadListV2";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 
@@ -39,6 +39,7 @@ export interface SessionListShowMoreItem {
 export type SessionListViewItem = SessionListItem | SessionListShowMoreItem;
 
 export interface SessionListViewInput {
+  readonly visible: boolean;
   readonly pane: "screen" | "sidebar";
   readonly hostId: string | null;
   readonly folderScope: ListFolderScope | null;
@@ -78,24 +79,27 @@ function readyHostIdsOf(hostId: string | null): string {
     .join("\n");
 }
 
+function sessionKeyOf(openScopedKey: string | null): string | null {
+  if (openScopedKey === null) return null;
+  const ref = parseScopedThreadKey(openScopedKey);
+  if (ref === null) return openScopedKey;
+  return threadKey(String(ref.environmentId), String(ref.threadId));
+}
+
 function hasListedSession(): boolean {
   return solus.sessionList.placements().some((placement) => placement.archivedAt === null && placement.isListed);
 }
 
-export function useHasListedSession(): boolean {
-  return useListened(solus.sessionList.placementChanges, hasListedSession);
+const subscribeNever = () => () => {};
+
+export function useHasListedSession(visible: boolean): boolean {
+  return useSyncExternalStore(visible ? solus.sessionList.placementChanges.subscribe : subscribeNever, hasListedSession, hasListedSession);
 }
 
 export function useSessionListView(input: SessionListViewInput) {
   const rowLayout = useThreadRowLayout();
   const activeNewTask = useActiveNewTask();
-  const openRowKey = useSelectedRowKey(input.openScopedKey);
-  const selectedKey = activeNewTask ? null : openRowKey;
-  const sessionKey = sessionKeyOf(input.openScopedKey);
-  const selectedChildKey = selectedKey && selectedKey !== sessionKey ? sessionKey : null;
-  useEffect(() => {
-    if (selectedKey && selectedChildKey) solus.sessionList.sessionGroups.setOpen(selectedKey, true);
-  }, [selectedKey, selectedChildKey]);
+  const selectedKey = activeNewTask ? null : sessionKeyOf(input.openScopedKey);
   const selectedPendingKey = activeNewTask?.pendingKey ?? null;
   const shelf = useThreadListV2ShelfPreferences();
   const readyHostIdsText = useListened(
@@ -122,7 +126,8 @@ export function useSessionListView(input: SessionListViewInput) {
     setSettledLimit(THREAD_LIST_V2_SETTLED_INITIAL_COUNT);
   }
 
-  const { answer, pendingTasks } = useSessionListItems({
+  const { answer, readItems, pendingTasks } = useSessionListItems({
+    visible: input.visible,
     hostId: input.hostId,
     folders: input.folderScope?.folders ?? null,
     pendingTasks: input.pendingTasks,
@@ -134,7 +139,6 @@ export function useSessionListView(input: SessionListViewInput) {
     isSnoozedShelfExpanded: shelf.snoozedShelfExpanded,
     isSettledShelfExpanded: shelf.settledShelfExpanded,
     selectedKey,
-    selectedChildKey,
     selectedPendingKey,
   });
 
@@ -256,7 +260,6 @@ export function useSessionListView(input: SessionListViewInput) {
           <ThreadListV2ShelfHeader
             kind="working"
             count={item.count}
-            prCount={item.prCount}
             hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
@@ -269,7 +272,6 @@ export function useSessionListView(input: SessionListViewInput) {
           <ThreadListV2ShelfHeader
             kind="snoozed"
             count={item.count}
-            prCount={item.prCount}
             hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
@@ -282,7 +284,6 @@ export function useSessionListView(input: SessionListViewInput) {
           <ThreadListV2ShelfHeader
             kind="settled"
             count={item.count}
-            prCount={item.prCount}
             hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
@@ -303,7 +304,7 @@ export function useSessionListView(input: SessionListViewInput) {
   );
 
   useThreadJumpShortcuts(
-    answer.items,
+    readItems,
     (key) => {
       const row = solus.sessionList.row(key);
       if (row) handlers.onSelectSession(row);
@@ -314,7 +315,7 @@ export function useSessionListView(input: SessionListViewInput) {
     },
   );
 
-  return { answer, items, scope, renderItem, extraData, search, closeOpenSwipeable };
+  return { answer, readItems, items, scope, renderItem, extraData, search, closeOpenSwipeable };
 }
 
 export function sessionListItemKey(item: SessionListViewItem): string {

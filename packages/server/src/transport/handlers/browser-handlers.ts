@@ -52,8 +52,8 @@ export function registerBrowserHandlers(
   server.register('browserRuntimeStatus', () => runtimeInstaller.status())
   server.register('browserRuntimeInstall', async () => runtimeInstaller.install())
   const registry = initBrowserRegistry({
-    visit(page, collection) {
-      const ownerKey = recordVisit(page, collection)
+    async visit(page, collection, readFavicon) {
+      const ownerKey = await recordVisit(page, collection, readFavicon)
       if (ownerKey) deps.events.broadcast('browser.libraryChanged', { ownerKey, historyOnly: true })
     },
     libraryChanged: ownerKey => deps.events.broadcast('browser.libraryChanged', { ownerKey }),

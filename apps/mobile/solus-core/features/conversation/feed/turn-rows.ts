@@ -38,10 +38,11 @@ export function turnKey(turn: FeedTurn): string {
 }
 
 function appendToolRows(rows: FeedRow[], group: Extract<GroupedItem<FeedEntry>, { kind: 'tool-group' }>, context: TurnContext, active: boolean, live: boolean): void {
-  const tools = group.messages.filter(tool => context.visibility !== 'hideSuccessful' || tool.toolStatus !== 'completed')
+  const hideSuccessful = context.visibility === 'hideSuccessful'
+  const tools = hideSuccessful ? group.messages.filter(tool => tool.toolStatus !== 'completed') : group.messages
   if (!tools.length) return
   const ids = tools.map(tool => tool.id)
-  const steps = group.steps.filter(step => step.role !== 'tool' || context.visibility !== 'hideSuccessful' || step.toolStatus !== 'completed')
+  const steps = hideSuccessful ? group.steps.filter(step => step.role !== 'tool' || step.toolStatus !== 'completed') : group.steps
   const groupId = `work-group:${ids[0]}`
   const running = live ? tools.findLast(tool => tool.toolStatus === 'running') : undefined
   const latest = running ?? tools.at(-1)!
@@ -223,14 +224,15 @@ function appendChanges(rows: FeedRow[], turn: FeedTurn, context: TurnContext): v
 }
 
 function turnContent(turn: FeedTurn, visibility: ToolCallVisibility, expanded: boolean) {
-  const activity = visibleTurnBody(turn, visibility !== 'hideAll').filter(item => {
-    if (visibility !== 'hideSuccessful') return true
-    if (item.kind === 'browser-completion') return false
-    return item.kind !== 'tool-group' || item.messages.some(tool => tool.toolStatus !== 'completed')
-  })
-  const visible = new Set(turn.visibleWhenCollapsed)
-  const body = turn.live || expanded ? activity : activity.filter(item =>
-    visible.has(item) || ('message' in item && item.message.keepVisible))
+  const activity = visibility === 'hideSuccessful'
+    ? turn.body.filter(item => item.kind !== 'browser-completion'
+      && (item.kind !== 'tool-group' || item.messages.some(tool => tool.toolStatus !== 'completed')))
+    : visibleTurnBody(turn, visibility !== 'hideAll')
+  let body = activity
+  if (!turn.live && !expanded) {
+    const visible = new Set(turn.visibleWhenCollapsed)
+    body = activity.filter(item => visible.has(item) || ('message' in item && item.message.keepVisible))
+  }
   const terminal = turn.live ? undefined : turn.tail.findLast(item => item.kind === 'assistant')
     ?? turn.visibleWhenCollapsed.findLast(item => item.kind === 'assistant')
   return { activity, body, terminal }

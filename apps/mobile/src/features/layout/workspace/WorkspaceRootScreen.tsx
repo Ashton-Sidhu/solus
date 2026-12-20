@@ -34,7 +34,8 @@ import { IssuesScreen } from "../../issues/IssuesScreen";
 import {
   WorkspaceTabsContext,
   WorkspaceTabsProvider,
-  useWorkspaceTabs,
+  useWorkspaceSearchMode,
+  useWorkspaceTabControls,
 } from "./WorkspaceTabsContext";
 import { WorkspaceToolbar } from "./WorkspaceToolbar";
 import { WORKSPACE_DOCK, workspaceDockBottomClearance } from "./workspace-tabs-state";
@@ -66,20 +67,20 @@ function WorkspaceRootTitle(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { state, settingsOpen } = useWorkspaceTabs()!;
+  const { selectedTab, settingsOpen } = useWorkspaceTabControls()!;
   const maxWidth = Math.max(0, props.columnWidth - (use(HeaderItemsWidthContext) ?? 160));
   const enabled = useEnabledNavigationTabs();
   const tabTitle = settingsOpen
     ? gt("Settings")
     : enabled.length
-      ? m(TAB_TITLES[state.selectedTab])
+      ? m(TAB_TITLES[selectedTab])
       : gt("Navigation", { $context: "screen title when every navigation tab is hidden" });
   return (
     <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
       <WorkspaceConnectionTitle
         brand={
-          !settingsOpen && isSharedSlotTab(state.selectedTab) ? (
-            <SharedSlotTitle tab={state.selectedTab} />
+          !settingsOpen && isSharedSlotTab(selectedTab) ? (
+            <SharedSlotTitle tab={selectedTab} />
           ) : (
             <CompactBrandTitle
               accessibilityLabel={gt("{product}, {title}", { product: "Solus", title: tabTitle })}
@@ -121,8 +122,8 @@ function WorkspaceRootContent() {
     columnPresented ? subscribeKeyboardState : subscribeNoKeyboardState,
     () => (columnPresented ? KeyboardController.state().height : 0),
   );
-  const workspace = useWorkspaceTabs()!;
-  const { state } = workspace;
+  const workspace = useWorkspaceTabControls()!;
+  const { selectedTab } = workspace;
   const settingsOpen = workspace.settingsOpen;
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
   const renderHeaderTitle = () => (
@@ -131,9 +132,9 @@ function WorkspaceRootContent() {
       onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
     />
   );
-  const tab = state.tabs[settingsOpen ? "settings" : state.selectedTab];
+  const searchMode = useWorkspaceSearchMode(settingsOpen ? "settings" : selectedTab);
   const bottomClearance =
-    layout.variant === "medium" && state.selectedTab === "usage"
+    layout.variant === "medium" && selectedTab === "usage"
       ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })
       : isDuoDevice(deviceType)
         ?
@@ -141,7 +142,7 @@ function WorkspaceRootContent() {
         : compactTabs || deviceType === "pad"
           ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })
           : Math.max(insets.bottom, keyboardHeight) +
-            (systemTabBar || sidebarTabs || tab.searchMode !== "resting"
+            (systemTabBar || sidebarTabs || searchMode !== "resting"
               ? sidebarPicker
                 ? 80
                 : 16
@@ -154,7 +155,7 @@ function WorkspaceRootContent() {
         <NativeStackScreenOptions
           optionsVersion={[
             settingsOpen,
-            state.selectedTab,
+            selectedTab,
             width,
             sidebarNavigation,
             enabled.length,
@@ -163,7 +164,7 @@ function WorkspaceRootContent() {
             title: settingsOpen
               ? gt("Settings")
               : enabled.length
-                ? m(TAB_TITLES[state.selectedTab])
+                ? m(TAB_TITLES[selectedTab])
                 : gt("Navigation", {
                     $context: "screen title when every navigation tab is hidden",
                   }),
@@ -178,22 +179,22 @@ function WorkspaceRootContent() {
               : {}),
             unstable_headerLeftItems: () => [],
             headerTitle:
-              sidebarNavigation || (!settingsOpen && state.selectedTab !== "usage")
+              sidebarNavigation || (!settingsOpen && selectedTab !== "usage")
                 ? renderHeaderTitle
                 : undefined,
           }}
         />
         <SafeAreaInsetsContext value={compactTabs ? { ...insets, bottom: 0 } : insets}>
           { }
-          {headerOnly && (settingsOpen || state.selectedTab !== "usage") ? null : settingsOpen ? (
+          {headerOnly && (settingsOpen || selectedTab !== "usage") ? null : settingsOpen ? (
             <WorkspaceSettingsList />
           ) : enabled.length === 0 ? (
             <WorkspaceNoTabs />
-          ) : state.selectedTab === "threads" ? (
+          ) : selectedTab === "threads" ? (
             <HomeRouteScreen />
-          ) : state.selectedTab === "pullRequests" ? (
+          ) : selectedTab === "pullRequests" ? (
             <PullRequestsScreen />
-          ) : state.selectedTab === "issues" ? (
+          ) : selectedTab === "issues" ? (
             <IssuesScreen />
           ) : (
             <WorkspaceExtraTab tab="usage" />
@@ -203,7 +204,7 @@ function WorkspaceRootContent() {
           <WorkspaceTabDock placement="column" />
         ) : null}
         {enabled.length === 0 && !settingsOpen ? null : settingsOpen ||
-          state.selectedTab !== "usage" ? (
+          selectedTab !== "usage" ? (
           <WorkspaceToolbar sidebar={sidebarNavigation} onNewTask={startNewTask} />
         ) : (
           <WorkspaceSectionToolbar onNewTask={startNewTask} showCompose={false} />
@@ -214,7 +215,7 @@ function WorkspaceRootContent() {
 }
 
 export function WorkspaceRootScreen() {
-  const workspace = useWorkspaceTabs();
+  const workspace = useWorkspaceTabControls();
   return workspace ? (
     <WorkspaceRootContent />
   ) : (

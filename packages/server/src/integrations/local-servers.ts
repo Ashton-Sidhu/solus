@@ -258,6 +258,22 @@ function placeOf(server: RunningServer, endpoint: ServerEndpoint, serverInfo: Fo
 
 const shortText = z.string().trim().min(1).max(200)
 const serverInfoSchema = z.object({ name: shortText, title: shortText.optional().catch(undefined), version: shortText.optional().catch(undefined) })
+const solusResourceSchema = z.object({ resource_name: z.literal('Solus'), resource: z.string() })
+
+// A Solus host and each of its dev proxies advertise the same outside-app endpoint.
+// Only check the known loopback path, never follow a URL supplied by a listener.
+async function isSolusHost(target: URL, challenge: string, signal: AbortSignal): Promise<boolean> {
+  const metadata = new URL('/.well-known/oauth-protected-resource/mcp', target.origin)
+  if (target.pathname !== '/mcp' || !challenge.includes(`resource_metadata="${metadata.href}"`)) return false
+  try {
+    const response = await fetch(metadata, { redirect: 'error', credentials: 'omit', signal })
+    const body = await readBounded(response, () => false)
+    return response.ok && solusResourceSchema.safeParse(JSON.parse(body)).data?.resource === target.href
+  } catch {
+    return false
+  }
+}
+
 const jsonRpcAnswerSchema = z.object({
   jsonrpc: z.literal('2.0'),
   result: z.object({ _meta: z.object({ 'io.modelcontextprotocol/serverInfo': serverInfoSchema.optional().catch(undefined) }).optional().catch(undefined) }).optional(),
@@ -280,7 +296,8 @@ export async function discoverOnLoopback(target: URL): Promise<LocalProbeAnswer>
     const media = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
     if (response.status === 401) {
       await response.body?.cancel().catch(() => undefined)
-      return { isMcp: /resource_metadata/i.test(response.headers.get('www-authenticate') ?? '') }
+      const challenge = response.headers.get('www-authenticate') ?? ''
+      return { isMcp: /resource_metadata/i.test(challenge) && !await isSolusHost(target, challenge, signal) }
     }
     if (media === 'text/event-stream') {
       const text = await readBounded(response, (sofar) => sofar.includes('data:') && /\r?\n\r?\n/.test(sofar.slice(sofar.indexOf('data:'))))

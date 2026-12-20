@@ -10563,6 +10563,91 @@
               "dark"
             ]
           },
+          "colorTheme": {
+            "type": "object",
+            "properties": {
+              "light": {
+                "type": "string",
+                "enum": [
+                  "solus",
+                  "kyoto",
+                  "sunrise",
+                  "cloud-line",
+                  "cruising",
+                  "stratosphere",
+                  "karman-line",
+                  "low-orbit",
+                  "pleiades",
+                  "orion-nebula",
+                  "andromeda",
+                  "edge-of-light",
+                  "indigo-hour",
+                  "cedar-smoke",
+                  "moon-haze",
+                  "kyoto-dusk",
+                  "harbor-dawn",
+                  "moss-light",
+                  "yuzu-grove",
+                  "aurora-field",
+                  "sage-horizon",
+                  "kelp-forest",
+                  "low-tide",
+                  "fuji-morning",
+                  "snow-country",
+                  "lantern-dusk",
+                  "tottori-dunes",
+                  "autumn-ridge",
+                  "persimmon-haze",
+                  "plum-ember",
+                  "shrine-gate",
+                  "red-horizon"
+                ]
+              },
+              "dark": {
+                "type": "string",
+                "enum": [
+                  "solus",
+                  "kyoto",
+                  "sunrise",
+                  "cloud-line",
+                  "cruising",
+                  "stratosphere",
+                  "karman-line",
+                  "low-orbit",
+                  "pleiades",
+                  "orion-nebula",
+                  "andromeda",
+                  "edge-of-light",
+                  "indigo-hour",
+                  "cedar-smoke",
+                  "moon-haze",
+                  "kyoto-dusk",
+                  "harbor-dawn",
+                  "moss-light",
+                  "yuzu-grove",
+                  "aurora-field",
+                  "sage-horizon",
+                  "kelp-forest",
+                  "low-tide",
+                  "fuji-morning",
+                  "snow-country",
+                  "lantern-dusk",
+                  "tottori-dunes",
+                  "autumn-ridge",
+                  "persimmon-haze",
+                  "plum-ember",
+                  "shrine-gate",
+                  "red-horizon"
+                ]
+              }
+            },
+            "required": [
+              "light",
+              "dark"
+            ],
+            "additionalProperties": false,
+            "description": "The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection. Gradient themes include the Altitude and Textured collections."
+          },
           "themeCss": {
             "type": "string",
             "maxLength": 20000,
@@ -10932,7 +11017,17 @@
           },
           "projectPanelCheckoutFirst": {
             "type": "boolean",
-            "description": "Show the checkout before the host in session details on desktop, web, and mobile."
+            "description": "Show the checkout before the host in mobile session details."
+          },
+          "projectPanelOrder": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "description": "Preferred order of project panel cards and rows on desktop and web. Card ids order the cards. Row ids, including individual usage providers, only order rows within their own card."
           },
           "projectPanelHiddenItems": {
             "maxItems": 64,
@@ -10942,7 +11037,7 @@
               "minLength": 1,
               "maxLength": 64
             },
-            "description": "Hidden project panel items, including the session details on mobile, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage and the Git action rows (git.commit, git.pullRequestAction, git.discard) are hidden by default."
+            "description": "Hidden project panel items, including the session details on mobile, by id: a section (environment, git, resources, bookmarks, servers, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout on mobile, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all. The resources section, environment.usage, and the Git action rows (git.commit, git.pullRequestAction, git.discard) are hidden by default."
           },
           "sidebarPlaces": {
             "type": "object",
@@ -11007,7 +11102,7 @@
               }
             },
             "additionalProperties": false,
-            "description": "The layout of a session row in the session sidebar on desktop and web. lines: the lines of the row from the top, 1 to 4, each the items on that line in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide: the name leaves in a narrow sidebar, full: the name at every width, compact: icon only), branch (forms wide, compact), pullRequest, startedSessions, provider, spacer. The title cannot be hidden; a hidden status keeps its mark at the end of the top line. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. compact: less space above, below, and between the lines of a row. Empty is the default layout."
+            "description": "The layout of a session row in the session sidebar on desktop and web. lines: the lines of the row from the top, 1 to 4, each the items on that line in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide: the name leaves in a narrow sidebar, full: the name at every width, compact: icon only), branch (forms wide, compact), pullRequest, issues, provider, spacer. The title cannot be hidden; a hidden status keeps its mark at the end of the top line. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. compact: less space above, below, and between the lines of a row. Empty is the default layout."
           },
           "sidebarRowActions": {
             "description": "The hover actions of a session row in the session sidebar on desktop and web. shown: the actions that show, in order; hidden: the actions that do not. Ids: pin, snooze, wake, complete, reopen, archive (shown by default), rename, markUnread, stop, openBeside, fork, more (hidden by default). An id in neither list takes its default. Empty is the default.",
@@ -11564,26 +11659,12 @@
                     "solus_theme_read",
                     "solus_theme_update",
                     "browser_status",
-                    "browser_bookmarks",
-                    "browser_find",
-                    "browser_capabilities",
-                    "browser_history",
-                    "browser_tabs",
-                    "browser_downloads",
-                    "browser_profiles",
-                    "browser_permissions",
-                    "browser_open",
-                    "browser_close",
                     "browser_navigate",
-                    "browser_resize",
-                    "browser_set_appearance",
                     "browser_snapshot",
-                    "browser_record_start",
-                    "browser_record_stop",
                     "browser_act",
-                    "browser_dialog",
+                    "browser_manage",
+                    "browser_record",
                     "browser_evaluate",
-                    "browser_wait_for",
                     "device_list",
                     "device_open",
                     "device_screenshot",
@@ -14084,13 +14165,14 @@
           },
           "reset": {
             "default": [],
-            "maxItems": 64,
+            "maxItems": 66,
             "type": "array",
             "items": {
               "type": "string",
               "enum": [
                 "voiceDictionary",
                 "themeMode",
+                "colorTheme",
                 "themeCss",
                 "activeAgent",
                 "defaultPermissionMode",
@@ -14133,6 +14215,7 @@
                 "sidebarMotionMs",
                 "sidebarView",
                 "projectPanelCheckoutFirst",
+                "projectPanelOrder",
                 "projectPanelHiddenItems",
                 "sidebarPlaces",
                 "sidebarRowLayout",

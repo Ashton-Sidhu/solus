@@ -56,6 +56,7 @@ import {
   guardedExpression,
   settleExpression,
 } from './page-script'
+import { pageFavicon } from './page-favicon'
 import { readSnapshot } from './read-snapshot'
 import type { SnapshotDestination } from './snapshot-budget'
 import { emitBrowserCapture, emitBrowserLoad, type BrowserCaptureSpanInput } from './browser-emitter'
@@ -130,7 +131,7 @@ export interface BrowserRecordingSink {
 }
 
 export interface BrowserEventSink {
-  visit?(page: BrowserPage, collection: 'history' | 'closed'): void
+  visit?(page: BrowserPage, collection: 'history' | 'closed', readFavicon?: () => Promise<string | undefined>): void
   libraryChanged?(ownerKey: string): void
   pageChanged(page: BrowserPage): void
   pageClosed(browserPageId: string): void
@@ -242,13 +243,13 @@ export class BrowserRegistry {
 
   private assertPageRoom(sessionId: string | undefined): void {
     if (this.records.size >= BROWSER_PAGES_PER_HOST) {
-      throw new Error(`This host has ${BROWSER_PAGES_PER_HOST} browser pages open, the most it allows. Close a page with browser_close, then open again.`)
+      throw new Error(`This host has ${BROWSER_PAGES_PER_HOST} browser pages open, the most it allows. Close a page with browser_navigate action "close", then open again.`)
     }
     if (!sessionId) return
     let opened = 0
     for (const record of this.records.values()) if (record.page.openedBySessionId === sessionId && !record.page.openerPageId) opened++
     if (opened >= BROWSER_PAGES_PER_SESSION) {
-      throw new Error(`This session has ${BROWSER_PAGES_PER_SESSION} browser pages open, the most one session may open. Close one you no longer need with browser_close, or navigate an open page with browser_navigate.`)
+      throw new Error(`This session has ${BROWSER_PAGES_PER_SESSION} browser pages open, the most one session may open. Close one you no longer need with browser_navigate action "close", or navigate an open page with browser_navigate.`)
     }
   }
 
@@ -517,7 +518,14 @@ export class BrowserRegistry {
       record.loadStartedAt = null
     }
     page.loadState = report.loadState
-    if (ready || changed) this.events.visit?.(page, 'history')
+    if (ready || changed) {
+      const address = page.url
+      this.events.visit?.(page, 'history', async () => {
+        // The first navigation can report before the headless driver is attached.
+        if (!record.driver) await record.driverQueue
+        if (record.driver && !record.closing && page.url === address) return pageFavicon(record.driver, address)
+      })
+    }
     page.canGoBack = report.canGoBack
     page.canGoForward = report.canGoForward
     this.updateLoadProblem(record, report)
@@ -1010,13 +1018,13 @@ export class BrowserRegistry {
     driver: BrowserSurfaceDriver,
     op: BrowserAction,
   ): Promise<BrowserInteractResult> {
-    if (driver.dialogs().open) return { ok: false, message: 'Answer the open dialog with browser_dialog before acting.' }
+    if (driver.dialogs().open) return { ok: false, message: 'Answer the open dialog with browser_act action "dialog" before acting.' }
     const controller = new AbortController()
     const dialog = new Promise<BrowserInteractResult>((resolve) => {
       record.onActionDialog = () => {
         resolve(op.kind === 'click' || op.kind === 'press'
           ? { ok: true }
-          : { ok: false, message: 'A dialog interrupted the action. Answer it with browser_dialog and check the page.' })
+          : { ok: false, message: 'A dialog interrupted the action. Answer it with browser_act action "dialog" and check the page.' })
         controller.abort()
       }
     })
@@ -1391,7 +1399,7 @@ export class BrowserRegistry {
     if (!host) {
       throw new Error(
         'This browser page has no surface, and this host cannot render one. Open it in a '
-        + 'browser pane on the desktop app, or call browser_open with show: true so a '
+        + 'browser pane on the desktop app, or call browser_navigate with action "open" and show: true so a '
         + 'connected client provides one.',
       )
     }
@@ -1503,8 +1511,8 @@ function sameScreencastOptions(a: BrowserScreencastOptions, b: BrowserScreencast
   return a.maxWidth === b.maxWidth && a.maxHeight === b.maxHeight && a.quality === b.quality
 }
 
-const RECORDING_MAX_DIMENSION = 1920
-const RECORDING_FRAME_QUALITY = 80
+const RECORDING_MAX_DIMENSION = 2560
+const RECORDING_FRAME_QUALITY = 95
 
 export function recordingScreencastOptions(viewport: BrowserViewport): BrowserScreencastOptions {
   const width = viewport.width * viewport.deviceScaleFactor
@@ -1605,7 +1613,7 @@ function withDialogNote(
   const { last } = dialogs
   if (!last || last.sequence === sequenceBefore) return result
   const note = `A ${last.type} dialog opened: "${last.message}". `
-    + (last.answer ? `It was ${last.answer}.` : 'It is still open. Answer it with browser_dialog.')
+    + (last.answer ? `It was ${last.answer}.` : 'It is still open. Answer it with browser_act action "dialog".')
   return { ...result, message: result.message ? `${result.message} ${note}` : note }
 }
 
@@ -1613,7 +1621,7 @@ function withOpenDialog(cause: unknown, dialogs: BrowserDialogState): Error {
   const { open } = dialogs
   const reason = cause instanceof Error ? cause.message : String(cause)
   if (!open) return cause instanceof Error ? cause : new Error(reason)
-  return new Error(`${reason} A ${open.type} dialog is open: "${open.message}". Answer it with browser_dialog.`)
+  return new Error(`${reason} A ${open.type} dialog is open: "${open.message}". Answer it with browser_act action "dialog".`)
 }
 
 async function runGuarded(driver: BrowserSurfaceDriver, expression: string): Promise<BrowserInteractResult> {

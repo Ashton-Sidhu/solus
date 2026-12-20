@@ -92,6 +92,7 @@ export interface HostCapabilities {
   browser?: boolean
   browserRecording?: boolean
   attachStreamUpload?: boolean
+  directFileUploadBytes?: number
   atlassianProvider?: boolean
   hostUpdates?: boolean
   modelProfiles?: boolean
@@ -263,7 +264,7 @@ export interface HostReadiness {
   ssh: {
     publicKeys: string[]
   }
-  agents: Record<SetupAgent, { installed: boolean; signedIn: boolean; loginEndsAt?: number }>
+  agents: Record<SetupAgent, { installed: boolean; signedIn: boolean }>
   installGit: PackageInstallCommand | null
   installGh: PackageInstallCommand | null
 }
@@ -1072,7 +1073,7 @@ export interface Message {
   questionAnswer?: QuestionAnswer
   compaction?: ContextCompaction
   relay?: import('./session-exchange').RelaySource[]
-  updateLine?: import('./session-exchange').UpdateLine
+  relayJoinsTurn?: boolean
   activity?: Activity
   questionResult?: string
   secretOutcomes?: SecretOutcomeRecord[]
@@ -1431,7 +1432,7 @@ export type AgentConversationUpdate =
   | { phase: 'answered'; sessionId: string; messageId: string; answerText: string }
   | { phase: 'questions'; sessionId: string; messageId: string; questions: QuestionRequest[] }
   | { phase: 'rate_limited'; sessionId: string; messageId: string; resetsAt?: number; limitType?: string; endedWait?: boolean }
-  | { phase: 'settled'; sessionId: string; messageId: string; status: ExchangeOutcome; replyText: string; updateLine?: string; outputs?: SessionOutput[]; issueId?: string; durationMs?: number; toolCallCount?: number; settledAt: number; endedWait?: boolean }
+  | { phase: 'settled'; sessionId: string; messageId: string; status: ExchangeOutcome; replyText: string; outputs?: SessionOutput[]; issueId?: string; durationMs?: number; toolCallCount?: number; settledAt: number; endedWait?: boolean }
   | { phase: 'stopped'; sessionId: string }
 
 
@@ -1856,6 +1857,7 @@ export interface EnrichedError {
   toolCallCount: number
   sawPermissionRequest?: boolean
   permissionDenials?: Array<{ tool_name: string; tool_use_id: string }>
+  kind?: 'auth'
 }
 
 
@@ -2629,6 +2631,7 @@ export interface Automation {
   lastRunStatus?: AutomationRunStatus
   lastRunQueued?: boolean
   lastRunError?: string
+  lastRunSummary?: string
   lastRunAt?: string
   role?: ResourceRole
 }

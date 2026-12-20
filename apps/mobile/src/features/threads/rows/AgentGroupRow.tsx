@@ -109,9 +109,14 @@ export const AgentGroupRow = memo(function AgentGroupRow(props: {
               </View>
             ) : null}
           </View>
-          <Text numberOfLines={1} className="min-w-0 flex-1 font-t3-medium text-sm text-foreground">
-            {label}
-          </Text>
+          <View className="min-w-0 flex-1 flex-row items-baseline gap-2">
+            <Text numberOfLines={1} className="shrink-0 font-t3-medium text-sm text-foreground">
+              {label}
+            </Text>
+            <Text numberOfLines={1} className="min-w-0 flex-1 text-sm text-foreground-muted">
+              {summary}
+            </Text>
+          </View>
           <WorkAgentElapsed agents={agents} />
           {glyph && <GroupStatusGlyph glyph={glyph} compact />}
           <SymbolView

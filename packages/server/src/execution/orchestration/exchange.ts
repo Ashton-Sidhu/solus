@@ -15,7 +15,7 @@ export interface Exchange {
   targetHostId?: string
   provider: AgentId
   notify: boolean
-  batchId?: string
+  reportsAlone?: boolean
   runId?: string
   state: ExchangeState
   request?: ExchangeRequest

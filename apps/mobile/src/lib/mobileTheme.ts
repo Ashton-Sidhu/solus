@@ -1,3 +1,4 @@
+import { GRADIENT_THEMES } from "@solus/contracts/gradient-themes";
 import {
   BUILT_IN_THEMES,
   T3_CHAT_THEME,
@@ -12,7 +13,7 @@ import {
 } from "../../solus-core/lib/shared/themePalettes.ts";
 import type { ThemePreviewColors } from "@solus-mobile/lib/shared/themePreview";
 
-import { SOLUS_THEME_COLORS } from "./solusThemeColors.ts";
+import { KYOTO_THEME_COLORS, SOLUS_THEME_COLORS } from "./solusThemeColors.ts";
 
 export const DEFAULT_MOBILE_THEME_ID = MOBILE_DEFAULT_THEME_ID;
 export const MOBILE_THEME_IDS = [...SHARED_MOBILE_THEME_IDS, "material-you"] as const;
@@ -26,7 +27,9 @@ export const MOBILE_THEME_OPTIONS: ReadonlyArray<{
   readonly label: string;
 }> = [
   { id: DEFAULT_MOBILE_THEME_ID, label: "Solus" },
+  { id: "kyoto", label: "Kyoto" },
   { id: "material-you", label: "Material You" },
+  ...GRADIENT_THEMES,
   ...BUILT_IN_THEMES.map((theme) => ({ id: theme.id as MobileThemeId, label: theme.label })),
 ];
 
@@ -37,10 +40,6 @@ function normalizeMobileThemeId(value: unknown): MobileThemeId {
   return typeof value === "string" && (MOBILE_THEME_IDS as readonly string[]).includes(value)
     ? (value as MobileThemeId)
     : DEFAULT_MOBILE_THEME_ID;
-}
-
-export function normalizeMobileThemeMode(value: unknown): MobileThemeMode {
-  return value === "light" || value === "dark" || value === "system" ? value : "light";
 }
 
 export function resolveMobileThemeIds(preferences: {
@@ -428,6 +427,44 @@ export function getMobileThemeColors(
     }
     return SOLUS_THEME_COLORS[appearance];
   }
+  if (themeId === "kyoto") return KYOTO_THEME_COLORS[appearance];
+  const gradient = GRADIENT_THEMES.find((candidate) => candidate.id === themeId);
+  if (gradient) {
+    const base = SOLUS_THEME_COLORS[appearance];
+    const { canvas, sidebar, accent, info } = gradient[appearance];
+    const ink = appearance === "dark" ? "#101c33" : "#ffffff";
+    const surface = flattenThemeColor(withAlpha(accent, 0.1), canvas);
+    const active = flattenThemeColor(withAlpha(accent, 0.14), sidebar);
+    const selection = flattenThemeColor(withAlpha(accent, 0.28), canvas);
+    return {
+      ...base,
+      canvas,
+      sidebar,
+      chrome: canvas,
+      surfaceRaised: surface,
+      muted: surface,
+      messageSurface: surface,
+      sidebarControlSurface: canvas,
+      sidebarRowHover: flattenThemeColor(withAlpha(accent, 0.07), sidebar),
+      focus: accent,
+      accent,
+      accentForeground: ink,
+      accentSurface: surface,
+      accentSurfaceForeground: accent,
+      update: info,
+      updateForeground: info,
+      updateSurface: surface,
+      messageAction: accent,
+      messageActionForeground: ink,
+      messageActionHover: flattenThemeColor(withAlpha(ink, 0.1), accent),
+      sidebarRowActive: active,
+      sidebarRowSelected: active,
+      terminalCursor: accent,
+      terminalSelection: selection,
+      searchMatchBackground: selection,
+      searchMatchForeground: base.text,
+    };
+  }
   const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? T3_CHAT_THEME;
   return getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
 }
@@ -439,8 +476,9 @@ export function getMobileThemeVariables(
   platform = "android",
 ): MobileThemeVariables {
   const colors = getMobileThemeColors(themeId, appearance, platform);
+  const usesSolusPalette = themeId === DEFAULT_MOBILE_THEME_ID || themeId === "kyoto";
   const groupedCard =
-    themeId === DEFAULT_MOBILE_THEME_ID
+    usesSolusPalette
       ? appearance === "light"
         ? colors.toolbarControlHover
         : colors.sidebarRowActive
@@ -450,7 +488,7 @@ export function getMobileThemeVariables(
           : colors.surface
         : colors.muted;
   const mobileColors =
-    themeId === DEFAULT_MOBILE_THEME_ID
+    usesSolusPalette
       ? {
           ...colors,
           messageSurface: flattenThemeColor(
@@ -468,7 +506,7 @@ export function getMobileThemeVariables(
     groupedCard,
     themeId === "t3-chat" && appearance === "dark"
       ? [colors.messageActionForeground, colors.messageAction]
-      : themeId !== DEFAULT_MOBILE_THEME_ID && themeId !== "t3-chat"
+      : !usesSolusPalette && themeId !== "t3-chat"
         ? [colors.messageAction, colors.messageActionForeground]
         : undefined,
   );

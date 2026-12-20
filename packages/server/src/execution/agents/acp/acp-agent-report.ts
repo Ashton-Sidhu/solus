@@ -6,7 +6,7 @@ import { MODEL_PROFILES, builtInModelFor, reasoningEffortSchema, type AgentId, t
 import { createLogger } from '../../../logger'
 import { userKey } from '@solus/contracts/user'
 import type { TurnSeat } from '../../seats/seat-manager'
-import type { AcpSessionSetupResult } from './acp-protocol'
+import type { AcpConfigOption, AcpSessionSetupResult } from './acp-protocol'
 
 const log = createLogger('AcpAgentReport', 'acp-agent-report.ts')
 
@@ -28,8 +28,12 @@ const optionGroupSchema = z.object({ options: z.array(selectOptionSchema) })
 const FALLBACK_CONTEXT_WINDOW = 1_000_000
 const HOST_CATALOG = 'host'
 
+export function modelOptionOf(options: AcpConfigOption[] | null | undefined): AcpConfigOption | undefined {
+  return options?.find((option) => option.id === 'model') ?? options?.find((option) => option.category === 'model')
+}
+
 export function modelsOffered(setup: Pick<AcpSessionSetupResult, 'configOptions' | 'models'>): ReportedModel[] {
-  const option = setup.configOptions?.find((candidate) => candidate.id === 'model')
+  const option = modelOptionOf(setup.configOptions)
   const variants = setup.models?.availableModels.map((model) => model.modelId)
   return (option?.options ?? []).flatMap((entry) => {
     const one = selectOptionSchema.safeParse(entry)

@@ -1,4 +1,5 @@
 import type { SessionView } from '@solus/contracts/session-state'
+import type { SessionWorkspaceState } from '@solus/contracts/session-workspace'
 import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
 import { clearHistoryLoading } from './lib/history-meta'
 import type { MobileSessionCache } from "../threads/session-cache"
@@ -20,6 +21,7 @@ import type { AgentId, AgentMetadata, PermissionMode, ReasoningEffort, SessionDe
 import { sessionOriginOf } from '@solus/contracts/session-starter'
 import type { BranchRef } from '@solus/contracts/git-types'
 import { isChat } from '@solus/contracts/chat'
+import { sameHostPath } from '@solus/contracts/host-path'
 import { isSessionBusyStatus, replaceModelProfiles, REQUEST_NOT_ANSWERABLE_CODE, requestExpiryText } from '@solus/contracts/types'
 import { isTaskFolderPath, type ProjectMemberFolder, type SessionFolder } from '@solus/contracts/projects'
 import { rpcErrorCode, TransportDisconnectedError } from '@solus/client-core/rpc-error'
@@ -106,7 +108,7 @@ export interface ConversationDeps {
   onChange(changes: TranscriptChanges): void
 }
 
-const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'activity', 'session_project', 'session_continuation', 'session_workspace', 'goal_updated', 'goal_cleared'])
+const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'activity', 'session_continuation', 'goal_updated', 'goal_cleared'])
 
 export function conversationOutboxKey(hostId: string, sessionId: string): string {
   return `${hostId}/${sessionId}`
@@ -181,7 +183,7 @@ export class ConversationController {
 
   model: TranscriptModel
   private flushedModel: TranscriptModel | null = null
-  retained = false
+  private retained = false
   phase: ConversationPhase = { kind: 'loading' }
   run: ConversationRun
   startedBy: SessionOrigin | null = null
@@ -271,7 +273,7 @@ export class ConversationController {
     this.resourceWatches = new ResourceWatchesFeed(connection, () => this.run.sessionId)
     this.cleanups.push(() => this.mcpTasks.close(), () => this.resourceWatches.close())
     this.cleanups.push(connection.events.subscribe('session.eventReceived', (payload) => {
-      if (payload.sessionId !== this.run.sessionId) return
+      if (payload.sessionId !== this.run.sessionId || (this.retained && !this.watching)) return
       this.receive(payload.event)
       if (payload.cursor) {
         if (this.held) this.bufferedCursor = payload.cursor
@@ -289,6 +291,7 @@ export class ConversationController {
     this.cleanups.push(connection.events.subscribe('session.errorReceived', (payload) => {
       if (payload.sessionId !== this.run.sessionId) return
       this.model.addNotice(`Error: ${payload.error.message}`, 'error')
+      if (payload.error.kind === 'auth') this.offerSignInAgain()
       this.flush()
     }))
     this.cleanups.push(connection.events.subscribe('session.executionChanged', (payload) => {
@@ -480,7 +483,7 @@ export class ConversationController {
   }
 
   get projectDirectory(): string {
-    return this.target.newSession?.workingDirectory ?? this.run.workingDirectory
+    return this.isDraftSession ? this.target.newSession?.workingDirectory ?? this.run.workingDirectory : this.projectRoot
   }
 
   private projectCheckoutContext() {
@@ -559,9 +562,9 @@ export class ConversationController {
       },
     }
     const cache = this.target.record && !this.target.movedFrom && !this.target.fromCloud ? this.deps.sessionCache : undefined
-    const syncCached = cache?.historySync?.(this.run.sessionId) ?? null
+    const syncCached = cache?.memoryPage(this.run.sessionId) ?? null
     const prefetched = !syncCached && (cache?.prefetching(this.run.sessionId) ?? false)
-    const definiteCacheMiss = !syncCached && !prefetched && cache?.hasSyncRead === true
+    const definiteCacheMiss = !syncCached && !prefetched && cache?.hasHistoryKey(this.run.sessionId) === false
     const cached = syncCached
       ? Promise.resolve(syncCached)
       : definiteCacheMiss
@@ -722,11 +725,8 @@ export class ConversationController {
         return api.loadSessionPage(request).finally(() => timing.answered())
       },
     } : api
-    const hasSavedPage = syncCached !== null
-      ? true
-      : this.deps.sessionCache?.hasSyncRead === true && !this.deps.sessionCache.prefetching(this.run.sessionId)
-        ? false
-        : cached && this.deps.sessionCache?.hasHistoryKey(this.run.sessionId)
+    const hasSavedPage = syncCached !== null || (this.target.record && !this.target.movedFrom && !this.target.fromCloud
+      ? this.deps.sessionCache?.hasHistoryKey(this.run.sessionId) : undefined)
     const largeOpening = this.deps.isIOS && generation === 1 && (cached !== undefined || hasSavedPage === false) && (this.target.record?.size ?? 0) >= LARGE_SESSION_BYTES
     let turnLimit = INITIAL_HISTORY_TURNS
     if (largeOpening && hasSavedPage !== undefined) turnLimit = OPENING_PAGE_TURNS
@@ -1745,6 +1745,19 @@ export class ConversationController {
     await this.callWithContext((ctx) => this.deps.connection.api.rateLimitDecision(ctx, action))
   }
 
+  retain(): void {
+    this.retained = true
+    if (!this.watching || this.review || this.hasUnsentPrompts || this.heldSend) return
+    this.watching = false
+    void this.deps.connection.api.unwatchSession(this.run.sessionId).catch(() => undefined)
+  }
+
+  resume(): void {
+    if (!this.retained) return
+    this.retained = false
+    if (!this.watching) void this.load(true)
+  }
+
   close(): void {
     if (this.closed) return
     this.closed = true
@@ -1781,8 +1794,7 @@ export class ConversationController {
     this.lastLoadedPage = null
     if (event.type === 'session_init') this.run.agentSessionId = event.sessionId
     if (event.type === 'error' && event.kind === 'auth') this.offerSignInAgain()
-    if (event.type === 'session_workspace') this.followWorkspaceMove(event)
-    this.followSessionProject(event)
+    const locationChanged = this.followLocation(event)
     if (event.type === 'session_continuation') this.continuation = event.continuation
     if (event.type === 'permission_mode_changed') this.run.permissionMode = event.permissionMode
     if (event.type === 'session_queue') {
@@ -1800,27 +1812,60 @@ export class ConversationController {
     this.model.apply(event)
     this.run.status = this.model.status
     this.threadGoal.apply(event)
-    if (live) this.flush(changedLegacyStatus || RUN_CHANGING_EVENTS.has(event.type))
+    if (live) this.flush(locationChanged || changedLegacyStatus || RUN_CHANGING_EVENTS.has(event.type))
     if (event.type === 'status_card') this.followStatusCard(event.card)
+  }
+
+  private followLocation(event: WireNormalizedEvent): boolean {
+    if (event.type === 'session_workspace') {
+      this.followWorkspaceMove(event)
+      return true
+    }
+    if (event.type === 'session_project') {
+      this.followSessionProject(event.projectId)
+      return true
+    }
+    if (event.type !== 'git_context') return false
+    const { cwd, gitContext } = event
+    if (this.isDraftSession || sameHostPath(cwd, this.run.workingDirectory)) return false
+    // Attached repositories publish their own Git updates on the same session.
+    if (this.sessionFolders.some(folder => sameHostPath(folder.path, cwd))) return false
+    const root = gitContext.repoRoot ?? cwd
+    if (!sameHostPath(root, this.run.projectRoot ?? this.projectRoot)) return false
+    this.setCheckout(cwd, root, gitContext.branch)
+    return true
+  }
+
+  syncWorkspace(from: string, workspace: SessionWorkspaceState): void {
+    if (this.closed || this.isDraftSession || this.run.workingDirectory !== from || workspace.cwd === from) return
+    if (workspace.moved) this.followWorkspaceMove(workspace)
+    else if (!workspace.missing && workspace.projectRoot && sameHostPath(workspace.projectRoot, this.run.projectRoot ?? this.projectRoot)) {
+      this.setCheckout(workspace.cwd, workspace.projectRoot, null)
+    } else return
+    this.flush(true)
+  }
+
+  private setCheckout(cwd: string, root: string | null, branch: string | null): void {
+    this.run.workingDirectory = cwd
+    this.run.projectRoot = root
+    this.checkoutBranch = branch
+    this.projectPath = ''
   }
 
   private followWorkspaceMove(workspace: NonNullable<WatchSessionResult['workspace']>): void {
     if (this.run.workingDirectory === workspace.cwd) return
-    this.run.workingDirectory = workspace.cwd
-    this.run.projectRoot = workspace.projectRoot
+    this.setCheckout(workspace.cwd, workspace.projectRoot, null)
     this.run.worktreeBaseBranch = null
     this.run.worktreeRepositories = null
     this.run.projectId = null
     this.run.noProject = false
-    this.projectPath = ''
-    this.checkoutBranch = null
+    this.isProjectPicked = false
     this.projectBranch = null
     this.model.apply({ type: 'session_folders', folders: [] })
   }
 
-  private followSessionProject(event: WireNormalizedEvent): void {
-    if (event.type !== 'session_project') return
-    this.run.projectId = event.projectId
+  private followSessionProject(projectId: string): void {
+    this.run.projectId = projectId
     this.run.noProject = false
   }
 
@@ -1901,7 +1946,7 @@ export class ConversationController {
     if (watched.execution) this.applyExecution(watched.execution)
     if (watched.workspace) this.followWorkspaceMove(watched.workspace)
     if (watched.sessionFolders) this.model.apply({ type: 'session_folders', folders: watched.sessionFolders })
-    if (watched.project) this.followSessionProject({ type: 'session_project', ...watched.project })
+    if (watched.project) this.followSessionProject(watched.project.projectId)
     this.continuation = watched.continuation ?? null
     for (const question of watched.pendingQuestions ?? []) {
       this.model.apply({ type: 'question_request', questionId: question.questionId, questions: question.questions, responseMode: question.responseMode, kind: question.kind, ...(question.hostLink && { hostLink: question.hostLink }), ...(question.hostProviders && { hostProviders: question.hostProviders }), ...(question.cloudMachine && { cloudMachine: question.cloudMachine }), ...(question.continueHost && { continueHost: question.continueHost }) })

@@ -90,6 +90,20 @@
     style:padding-bottom={bottomInset}
     onscroll={() => view.scrolled()}
   >
+    {#if shell.hasProjectPanel}
+      <ConversationMinimap
+        items={navItems}
+        paneWidth={size.width}
+        viewport={size.height}
+        geometryRevision={virtualizer.revision}
+        topForMessage={(id) => view.topOfMessage(id)}
+        scrollEl={view.scroll}
+        isActive={options.isVisible()}
+        {topInset}
+        prepareNavigate={(id, offset, cancelled) => view.revealMessage(id, offset, cancelled)}
+      />
+    {/if}
+
     <div
       bind:this={view.column}
       class={[
@@ -123,18 +137,6 @@
       {@render footer?.()}
     </div>
   </div>
-
-  {#if shell.hasProjectPanel}
-    <ConversationMinimap
-      items={navItems}
-      windowStart={virtualizer.range.start}
-      geometryRevision={virtualizer.revision}
-      topForMessage={(id) => view.topOfMessage(id)}
-      scrollEl={view.scroll}
-      isActive={options.isVisible()}
-      prepareNavigate={(id) => view.revealMessage(id)}
-    />
-  {/if}
 
   {@render overlay?.()}
 </div>

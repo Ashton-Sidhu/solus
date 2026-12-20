@@ -43,6 +43,32 @@ Solus asks Claude Code to move those subagents into the background. They keep
 working and report back when they finish. If background tasks are disabled,
 Claude reads your message after the foreground work finishes.
 
+## Session actions
+
+On desktop and web, `Option+Shift+Q` (`Alt+Shift+Q`) opens the session actions
+above the composer. The search field gets the focus. Type to filter, use the
+arrow keys to move, and press Enter to run an action. Escape or the same
+shortcut closes the list, and the focus goes back to the composer. A click
+outside the list closes it and leaves the focus where you clicked. The composer
+stays open while the list is open.
+
+## Linked pull requests and issues
+
+On desktop and web, the session action row above the composer shows the
+session's linked pull requests and, beside them, its linked issues, at the
+right end of the row. These are the same chips as in the session sidebar. With
+one issue, select the chip to open the issue. With more, the chip opens a menu
+of every linked issue. Right-click a chip to open its menu at any time. In the
+menu you can open an item, open it on the web, or unlink it.
+
+The chips show and hide with the action row. In a narrower pane they show only
+their icons, and in a narrow pane they do not show.
+Open the session actions (`Option+Shift+Q` or `Alt+Shift+Q`) to find each link
+there, for example **Open issue ENG-12**. Enter opens a chip, the arrow keys
+move in its menu, and Escape closes it. The focus then goes back to the
+composer. The mobile composer does not have these chips: the session list shows
+the issue badge.
+
 ## Run on
 
 When you change **Run on**, the folder or project stays selected. Solus uses
@@ -130,6 +156,26 @@ unsent. After the draft starts, the chip points to its conversation.
 
 ## Attachments
 
+The size limit of an attachment depends on the connection to the host:
+
+| Attachment | Host on this machine, or direct over Tailscale | Other connections |
+| --- | --- | --- |
+| Image | 10 MB | 10 MB |
+| Video | 2 GB | 50 MB |
+| Other file | 2 GB | 10 MB |
+
+The 2 GB limit applies to desktop and web. A direct Tailscale connection uses
+the Tailscale address of the host or Tailscale Serve. The Solus tunnel,
+Tailscale Funnel, an SSH host, a custom public address, a proxy, and the local
+network keep the usual limits. Guests and mobile also keep them. The host finds
+the connection type again for each upload.
+
+Solus streams a large file to the disk of the host. The host accepts the file
+only when at least 1 GB of free space stays after the upload. Uploads that run
+at the same time reserve their space. If an upload stops, the host deletes the
+incomplete file, and **Retry** on the attachment starts the upload again from
+the beginning. The host stops an upload that sends no data for two minutes.
+
 On desktop, a Full access session on this machine can use a local file
 reference when the host cannot receive an upload. Pick or drop the file,
 or paste it into the composer. Paste also accepts a path when the file
@@ -149,8 +195,18 @@ recordings in attachment order and keeps their paths in the prompt.
 
 Video and unrecognized files keep their paths only. Solus sends only paths
 if the model lacks audio support, the model list is unavailable, or the
-valid recordings total more than 50 MiB. The 10 MiB limit per uploaded
-file still applies.
+valid recordings total more than 50 MiB. The size limit of each uploaded
+file in the table above still applies.
+
+An attached Jupyter notebook (`.ipynb`) keeps its path. When you send a
+message or steer a live turn, Solus also gives each agent the
+`application/json` value of a display output that has no `text/plain`
+value, or only the `<IPython.core.display.JSON object>` placeholder.
+Values such as `false` and `null` stay. An output with real plain text
+keeps that text. Solus does not show this added text in the conversation.
+Each value has a limit of 2,000 characters, all values together have a
+limit of 8,000 characters, and Solus skips notebooks over 10 MiB. See the
+[T3 Code notebook change](https://github.com/pingdotgg/t3code/pull/59485).
 
 In **Settings → Chat**, **Resize image attachments** is on by default on
 each device. Solus limits new JPEG and PNG attachments to 2,000 pixels on

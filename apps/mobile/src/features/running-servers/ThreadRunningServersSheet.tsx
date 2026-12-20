@@ -1,7 +1,6 @@
 import { StackActions, useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { hostPathBaseName } from "@solus/contracts/host-path";
 import { serverUrlsFromText, stopRefusalText } from "@solus/contracts/running-servers";
-import { groupRunningServers, runningServerFolderPaths, type RunningServersController, type RunningServersRow } from "@solus/client-core/running-servers";
+import { groupRunningServers, runningServerFolderPaths, runningServerLabel, type RunningServerGroup, type RunningServersController, type RunningServersRow } from "@solus/client-core/running-servers";
 import { useListened } from "@solus-mobile/app/app-context";
 import { useSessionRow } from "@solus-mobile/app/use-session-list";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
@@ -17,6 +16,7 @@ import { AppText, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ContentStatus } from "../../components/ui/ContentBand";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { Menu } from "../../components/ui/Menu";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { solus } from "../../runtime";
@@ -121,76 +121,109 @@ function RunningServersSheet({ target }: { target: Target }) {
   );
 }
 
-function useOpenServerSession(target: Target) {
-  const navigation = useNavigation();
-  return (sessionId: string) => {
-    if (sessionId === target.threadId) navigation.goBack();
-    else navigation.dispatch(StackActions.replace("Thread", { environmentId: target.environmentId, threadId: sessionId }));
-  };
-}
-
-function ServerSource({ target, sessionId, folder, source }: {
+type ServerActions = {
   target: Target;
-  sessionId: string | null;
-  folder: string | null;
-  source: string;
-}) {
-  const openSession = useOpenServerSession(target);
-  const { environmentId } = target;
-  const row = useSessionRow(solus.sessionList, threadKey(environmentId, sessionId ?? ""));
-  if (!sessionId || !row) {
-    return (
-      <AppText className="shrink text-foreground-muted" numberOfLines={1}>
-        {folder ? `${hostPathBaseName(folder) || folder} · ` : ""}{source}
-      </AppText>
-    );
-  }
+  mayStop: boolean;
+  busy: boolean;
+  run: (action: () => Promise<string | void>) => Promise<void>;
+};
+
+function ServerPort({ target, row, compact, mayStop, busy, run }: ServerActions & { row: RunningServersRow; compact: boolean }) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const { server, endpoint } = row;
+  const label = runningServerLabel(row);
+  const provider = server.startedBy.kind === "agent" ? server.startedBy.provider : undefined;
+  const driver = provider === "claude-code" ? "claudeAgent" : provider === "codex" ? "codex" : null;
+  const canStop = mayStop && server.actions.canStop;
+
   return (
     <>
       <Pressable
-        accessibilityRole="link"
-        className="shrink"
-        hitSlop={6}
-        onPress={() => openSession(sessionId)}
+        accessibilityRole="button"
+        accessibilityLabel={`${gt("Open")} ${label} ${row.label}`}
+        disabled={busy}
+        className={`min-h-12 flex-row items-center gap-2 px-2 active:opacity-70 ${compact ? "shrink-0" : "flex-1"}`}
+        onPress={() => void run(async () => {
+          const tabId = await solus.browser.open(target.environmentId, endpoint.url);
+          if (navigation.isFocused()) navigation.navigate("ThreadBrowserPreview", { ...target, tabId });
+        })}
       >
-        <AppText className="text-primary-text underline" numberOfLines={1}>{row.title}</AppText>
+        {!compact ? (
+          <>
+            {driver ? <ProviderIcon provider={driver} size={16} /> : (
+              <SymbolView name={server.startedBy.kind === "terminal" ? "terminal" : "globe"} size={16} tintColorClassName="accent-foreground-muted" />
+            )}
+            <AppText className="flex-1" numberOfLines={1}>{label}</AppText>
+          </>
+        ) : null}
+        <AppText className="font-mono text-primary-text">:{endpoint.port}</AppText>
       </Pressable>
-      <AppText className="text-foreground-muted">· {source}</AppText>
+      <Menu
+        accessibilityLabel={`${gt("More actions")} · ${endpoint.port}`}
+        title={`${label} · ${row.label}`}
+        actions={[
+          { id: "copy", title: gt("Copy URL"), image: "doc.on.doc", attributes: { disabled: busy } },
+          ...(canStop ? [{ id: "stop", title: gt("Stop", { $context: "verb, button" }), image: "stop", attributes: { destructive: true, disabled: busy } }] : []),
+        ]}
+        onPressAction={({ nativeEvent }) => {
+          if (busy) return;
+          if (nativeEvent.event === "copy") void run(async () => {
+            await Clipboard.setStringAsync(endpoint.url);
+            return "Copied server URL.";
+          });
+          if (nativeEvent.event === "stop" && canStop) void run(async () => {
+            const result = await server.stop();
+            return result.status === "refused" ? stopRefusalText(result.reason) : "Server stopped.";
+          });
+        }}
+      >
+        <Pressable accessibilityRole="button" accessibilityLabel={`${gt("More actions")} · ${endpoint.port}`} className="size-12 items-center justify-center">
+          <SymbolView name="ellipsis" size={18} tintColorClassName="accent-foreground-muted" />
+        </Pressable>
+      </Menu>
     </>
   );
 }
 
-function ServerGroup({ target, sessionId, count, children }: {
-  target: Target;
-  sessionId: string | null;
-  count: number;
-  children: (grouped: boolean) => React.ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
+function ServerGroup({ group, ...actions }: ServerActions & { group: RunningServerGroup }) {
+  const { environmentId, threadId } = actions.target;
+  const { sessionId, rows } = group;
+  const [open, setOpen] = useState(group.isCurrent);
   const gt = useGT();
-  const openSession = useOpenServerSession(target);
-  const { environmentId } = target;
+  const navigation = useNavigation();
   const session = useSessionRow(solus.sessionList, threadKey(environmentId, sessionId ?? ""));
-  if (!sessionId || count < 2) return children(false);
+  const title = session?.title;
+  const expandable = rows.length > 1 || (group.isCurrent && !!title);
 
   return (
-    <View className="gap-2">
+    <View className="rounded-xl bg-secondary pl-2">
       <View className="flex-row items-center">
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}
-          className="min-h-12 flex-1 flex-row items-center gap-2 active:opacity-70">
-          <SymbolView name={open ? "chevron.down" : "chevron.right"} size={14} tintColorClassName="accent-foreground-muted" />
-          <AppText className="flex-1 font-t3-medium" numberOfLines={1}>{session?.title || sessionId.slice(0, 8)}</AppText>
-          <AppText className="text-foreground-muted">{gt("{count} ports", { count })}</AppText>
-        </Pressable>
-        {session ? (
-          <Pressable accessibilityRole="link" accessibilityLabel={session.title}
-            className="size-12 items-center justify-center active:opacity-70"
-            onPress={() => openSession(sessionId)}>
-            <SymbolView name="arrow.up.right" size={16} tintColorClassName="accent-primary-text" />
+        {sessionId && title ? (
+          <Pressable accessibilityRole="link" className="min-h-12 flex-1 flex-row items-center gap-1 pl-2 active:opacity-70"
+            onPress={() => {
+              if (sessionId === threadId) navigation.goBack();
+              else navigation.dispatch(StackActions.replace("Thread", { environmentId, threadId: sessionId }));
+            }}>
+            <AppText className="shrink font-t3-medium" numberOfLines={1}>{title}</AppText>
+            <SymbolView name="arrow.up.right" size={12} tintColorClassName="accent-foreground-muted" />
           </Pressable>
         ) : null}
+        {expandable ? (
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}
+            accessibilityLabel={rows.length === 1 ? rows[0].label : undefined}
+            className={`min-h-12 flex-row items-center gap-2 pr-4 active:opacity-70 ${title ? "pl-4" : "flex-1 pl-2"}`}>
+            {!title ? <AppText className="flex-1 font-t3-medium" numberOfLines={1}>{runningServerLabel(rows[0])}</AppText> : null}
+            {rows.length > 1 ? <AppText className="text-foreground-muted">{gt("{count} ports", { count: rows.length })}</AppText> : null}
+            <SymbolView name={open ? "chevron.down" : "chevron.right"} size={14} tintColorClassName="accent-foreground-muted" />
+          </Pressable>
+        ) : <ServerPort {...actions} row={rows[0]} compact={!!title} />}
       </View>
-      {open ? children(true) : null}
+      {expandable && open ? rows.map((row) => (
+        <View className="ml-2 flex-row items-center border-t border-input-border" key={JSON.stringify([row.server.serverId, row.endpoint.endpointId])}>
+          <ServerPort {...actions} row={row} compact={false} />
+        </View>
+      )) : null}
     </View>
   );
 }
@@ -206,9 +239,9 @@ function RunningServerList({ target, store, rows, isEmpty, otherCount, isShowing
   onEditUrls?: () => void;
 }) {
   const { environmentId } = target;
-  const navigation = useNavigation();
+  const gt = useGT();
   const mayStop = useListened(solus.connections.changes, () => solus.connections.may(environmentId, "host.admin"));
-  const groups = groupRunningServers(rows);
+  const groups = groupRunningServers(rows, target.threadId);
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -243,50 +276,13 @@ function RunningServerList({ target, store, rows, isEmpty, otherCount, isShowing
       ) : null}
       {message ? <AppText accessibilityLiveRegion="polite">{message}</AppText> : null}
       {(expanded ? groups : groups.slice(0, shownByDefault)).map((group) => (
-        <ServerGroup key={group.key} target={target} sessionId={group.sessionId} count={group.rows.length}>
-          {(grouped) => group.rows.map(({ server, endpoint, label, checkoutPath }) => {
-            const folder = server.location.projectRoot ?? checkoutPath;
-            const name = endpoint.response?.pageTitle || server.process.name;
-            const provider = server.startedBy.kind === "agent" ? server.startedBy.provider : undefined;
-            const driver = provider === "claude-code" ? "claudeAgent" : provider === "codex" ? "codex" : null;
-            return (
-              <View className="gap-2 rounded-xl bg-secondary p-3" key={JSON.stringify([server.serverId, endpoint.endpointId])}>
-                <AppText className="font-t3-medium">{name} · {label}</AppText>
-                <View className="flex-row items-center gap-1.5">
-                  {driver ? <ProviderIcon provider={driver} size={14} /> : null}
-                  <ServerSource
-                    target={target}
-                    sessionId={grouped ? null : server.startedBySessionId}
-                    folder={grouped ? null : folder}
-                    source={driver === "claudeAgent" ? "Claude Code" : driver === "codex" ? "Codex" : server.sourceLabel}
-                  />
-                </View>
-                <View className="flex-row flex-wrap gap-2">
-                  <Button label="Open" accessibilityLabel={`Open ${name} ${label}`} disabled={busy} size="compact" onPress={() => void run(async () => {
-                    const tabId = await solus.browser.open(environmentId, endpoint.url);
-                    if (navigation.isFocused()) navigation.navigate("ThreadBrowserPreview", { ...target, tabId });
-                  })} />
-                  <Button label="Copy URL" disabled={busy} size="compact" onPress={() => void run(async () => {
-                    await Clipboard.setStringAsync(endpoint.url);
-                    return "Copied server URL.";
-                  })} />
-                  {mayStop && server.actions.canStop ? (
-                    <Button label="Stop" tone="danger" disabled={busy} size="compact" onPress={() => void run(async () => {
-                      const result = await server.stop();
-                      return result.status === "refused" ? stopRefusalText(result.reason) : "Server stopped.";
-                    })} />
-                  ) : null}
-                </View>
-              </View>
-            );
-          })}
-        </ServerGroup>
+        <ServerGroup key={group.key} group={group} target={target} busy={busy} mayStop={mayStop} run={run} />
       ))}
       {groups.length > shownByDefault ? (
         <Button label={expanded ? "Show less" : `Show ${groups.length - shownByDefault} more`} onPress={() => setExpanded(!expanded)} />
       ) : null}
       {otherCount ? (
-        <Button label={isShowingOther ? "Session folders" : `${otherCount} in other checkouts`} onPress={() => {
+        <Button label={isShowingOther ? gt("Back to this session") : gt("{count} in other checkouts", { count: otherCount })} onPress={() => {
           onToggleOther();
           setExpanded(false);
         }} />
