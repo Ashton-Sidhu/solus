@@ -45,12 +45,13 @@ export class CloudHistory {
     cloud.changes.subscribe(() => { this.follow() })
   }
 
-  readCachedSync(sessionId: string, provider: AgentId): TranscriptModel | null {
+  async readCached(sessionId: string, provider: AgentId): Promise<TranscriptModel | null> {
     this.follow()
     if (this.cloud.isKeptOnHost(sessionId)) return null
     const connection = this.cloud.connection
     if (!connection || !this.sessionCache) return null
-    const cached = this.sessionCache.forHost(connection.hostId).historySync(sessionId)
+    const cached = await this.sessionCache.forHost(connection.hostId).warmMemory(sessionId)
+    if (this.cloud.connection !== connection || this.cloud.isKeptOnHost(sessionId)) return null
     if (!cached || cached.messages.length === 0) return null
     const copy: CloudRead = { sessionId, provider, turnDiffs: [], turnOfPrompt: new Map() }
     const model = new TranscriptModel(sessionId)
@@ -173,7 +174,7 @@ export class CloudHistory {
       })
     }
     const cache = this.sessionCache.forHost(connection.hostId)
-    const syncCached = cache.historySync(copy.sessionId)
+    const syncCached = cache.memoryPage(copy.sessionId)
     const hasSaved = syncCached !== null || cache.hasHistoryKey(copy.sessionId) !== false
     const request = sessionLoadPageRequest(
       { sessionId: copy.sessionId, serverId: connection.hostId, source: 'cloud', provider: copy.provider },

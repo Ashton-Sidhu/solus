@@ -325,6 +325,7 @@ export class SolusApp {
     })
     this.shells = new SessionShells({
       store: platform.sessionShellStore,
+      onActivity: (hostId, rows) => this.threadList.syncShellActivity(hostId, rows),
       waitForWrite: platform.waitForScrollIdle,
       scope: () => this.sessionCache.scope(),
       connectionFor: (hostId) => this.connections.connection(hostId),

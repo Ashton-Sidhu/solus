@@ -104,7 +104,7 @@ export interface ConversationDeps {
   uuid(): string
   attachmentIo?: AttachmentIo
   runHosts?: Pick<SessionRunHosts, 'noteMeta' | 'noteTurnSettled' | 'promptFields' | 'opened' | 'prepareNewerCopy'>
-  cloudHistory?: Pick<CloudHistory, 'read' | 'readCachedSync' | 'isCopy' | 'readOlder' | 'find' | 'noteFindWindow'>
+  cloudHistory?: Pick<CloudHistory, 'read' | 'readCached' | 'isCopy' | 'readOlder' | 'find' | 'noteFindWindow'>
   onChange(changes: TranscriptChanges): void
 }
 
@@ -991,17 +991,21 @@ export class ConversationController {
     const history = this.deps.cloudHistory
     if (!history || !this.started || this.showsHostConversation || this.cloudRead.kind === 'loading' || this.closed) return
     const provider = this.threadProvider ?? this.run.provider
-    const cachedModel = history.readCachedSync?.(this.run.sessionId, provider) ?? null
-    if (cachedModel) {
-      this.keepUnsentPrompts(cachedModel)
-      this.model = cachedModel
-      this.cloudRead = { kind: 'ready' }
-    } else {
-      this.cloudRead = { kind: 'loading' }
-    }
+    this.cloudRead = { kind: 'loading' }
     this.flush(true)
+    let cachedModel: TranscriptModel | null = null
+    let finished = false
+    const preview = history.readCached(this.run.sessionId, provider).then(model => {
+      if (!model || finished || this.closed || this.showsHostConversation) return
+      cachedModel = model
+      this.keepUnsentPrompts(model)
+      this.model = model
+      this.cloudRead = { kind: 'ready' }
+      this.flush(true)
+    }).catch(() => {})
     try {
       const model = await history.read(this.run.sessionId, provider)
+      finished = true
       if (this.closed || this.showsHostConversation) return
       if (!cachedModel || !this.sameCloudTranscript(model, cachedModel)) {
         this.keepUnsentPrompts(model)
@@ -1009,6 +1013,7 @@ export class ConversationController {
       }
       this.cloudRead = { kind: 'ready' }
     } catch (error) {
+      await preview
       if (this.closed || this.showsHostConversation || cachedModel) return
       this.cloudRead = { kind: 'error', failure: error instanceof Error ? sessionCloudReadFailure(error) : { cause: 'unknown', code: null } }
     }
@@ -1076,7 +1081,10 @@ export class ConversationController {
     if (waiting.length > 0 || before) {
       const held = new Promise<void>((resolve) => { release = resolve })
       this.heldSend = held
-      void held.then(() => { if (this.heldSend === held) this.heldSend = null })
+      void held.then(() => {
+        if (this.heldSend === held) this.heldSend = null
+        this.pauseUnusedWatch()
+      })
     }
     const save = async () => {
       try {
@@ -1221,7 +1229,10 @@ export class ConversationController {
     const review = new DirectReview(this.deps.connection, this.context(), request, state => {
       if (this.closed || this.review !== review) return
       const settled = state.status !== 'queued' && state.status !== 'generating'
-      if (settled) this.review = null
+      if (settled) {
+        this.review = null
+        this.pauseUnusedWatch()
+      }
       if (model !== this.model) return
       model.setReview({ ...card, state })
       if (settled && model.latestPromptId === messageId) model.setStatus('completed')
@@ -1747,7 +1758,12 @@ export class ConversationController {
 
   retain(): void {
     this.retained = true
-    if (!this.watching || this.review || this.hasUnsentPrompts || this.heldSend) return
+    // A reader can be replaced in the same React commit.
+    queueMicrotask(() => this.pauseUnusedWatch())
+  }
+
+  private pauseUnusedWatch(): void {
+    if (!this.retained || this.closed || !this.watching || this.review || this.heldSend || this.watchBesidePrompt || this.hasUnsentPrompts) return
     this.watching = false
     void this.deps.connection.api.unwatchSession(this.run.sessionId).catch(() => undefined)
   }
@@ -1916,7 +1932,10 @@ export class ConversationController {
       if (generation !== this.loadGeneration || this.closed || this.liveEvents !== eventsAtSend) return
       this.applyWatch(watched)
       this.flush(true)
-    }, () => undefined).finally(() => { this.watchBesidePrompt = null })
+    }, () => undefined).finally(() => {
+      this.watchBesidePrompt = null
+      this.pauseUnusedWatch()
+    })
   }
 
   private executionRevision = 0
@@ -2037,6 +2056,7 @@ export class ConversationController {
       this.syncDeliveryFromOutbox()
     } while (rounds < 5 && this.deps.outbox.entriesFor(this.outboxKey, this.deps.accountScope).some((entry) => entry.attempts === 0 && entry.lastError === null))
     this.flush(true)
+    this.pauseUnusedWatch()
   }
 
   get hasUnsentPrompts(): boolean {
