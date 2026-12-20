@@ -821,13 +821,13 @@ export class SessionEventReducer {
           break
         }
         const outbound = this.takeOutboundPrompt(session, event.clientPromptId)
+        session.terminalFailure = null
         if (event.clientPromptId && session.messages.some((message) => message.clientPromptId === event.clientPromptId)) break
         if (event.delivery === 'steer') {
           session.currentTurnStart = 'steer'
           session.currentActivity = 'Steering...'
         }
         session.currentTurnStartedAt ??= Date.now()
-        session.terminalFailure = null
         this.agentConversations.closeTurn(session)
         const message: Message = {
           id: event.clientPromptId ?? nextMsgId(),

@@ -670,6 +670,7 @@ export class SessionRuntime extends EventEmitter {
     const queuedRunIds = new Set((this.scheduler.requestQueue.get(sessionId) ?? []).flatMap((req) => req.run.runId ? [req.run.runId] : []))
     this.orchestration?.received.targetStopped(sessionId, queuedRunIds)
     this.launcher.failedSetupPrompts.delete(sessionId)
+    this.launcher.promptsAwaitingFolder.delete(sessionId)
     const moveController = this.sessionCheckouts.worktreeMoves.get(sessionId)
     moveController?.abort(new Error('Interrupted'))
     this.sessionCheckouts.worktreeMoves.delete(sessionId)
@@ -736,6 +737,7 @@ export class SessionRuntime extends EventEmitter {
     }
     this.checkouts.dispose()
     this.launcher.failedSetupPrompts.clear()
+    this.launcher.promptsAwaitingFolder.clear()
     log.info('control_plane_shutdown')
     if (this.statuses.runWatchdogTimer) {
       clearInterval(this.statuses.runWatchdogTimer)

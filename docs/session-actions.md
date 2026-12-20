@@ -115,7 +115,10 @@ Search by project name or folder path on the session's host. Select a result
 and choose **Move session**, browse with **Choose folder**, or choose **Continue without project**
 to give the session an empty chat folder. If the current folder disappeared,
 use the warning in the conversation to choose a replacement, continue without
-a project, or check the folder after you restore it.
+a project, or check the folder after you restore it. If a message you sent
+failed because the folder was missing, the session sends that message again,
+with its attachments, in the new folder. It sends it one time. A move from
+**Move to project…** does not send it again, and **Stop** cancels it.
 
 The session keeps its address, conversation, links, and schedules. Files stay
 in their current folders. Worktree files also stay in place. When the session
