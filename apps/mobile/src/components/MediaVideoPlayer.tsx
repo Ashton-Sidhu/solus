@@ -142,6 +142,7 @@ interface MediaVideoPlayerProps {
   readonly unavailable?: boolean;
   readonly unavailableDetail?: string | undefined;
   readonly expanded?: boolean;
+  readonly onOpen?: (() => void) | undefined;
   readonly fitToVideo?: boolean;
   readonly autoPlay?: boolean;
   readonly paused?: boolean;
@@ -215,7 +216,8 @@ function MediaVideoPlayerContent(props: MediaVideoPlayerProps) {
             onPress={() => {
               if (props.uri !== null && !props.unavailable) {
                 props.onPlaybackStart?.();
-                setPlaybackUri(props.uri);
+                if (props.onOpen) props.onOpen();
+                else setPlaybackUri(props.uri);
               }
             }}
             className="flex-1 items-center justify-center px-4"
