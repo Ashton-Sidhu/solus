@@ -25,6 +25,7 @@ import { memberUsers } from '../../host/member-users'
 import { recentEventLoopStall } from '../../host/event-loop-stalls'
 import { isCloudMachine } from '../../host/cloud-machine'
 import { sshTarget } from '../../host/ssh-target'
+import { githubCredentials } from '../../providers/github/credentials'
 import type { IntroducedHosts } from '../../execution/orchestration/introduced-hosts'
 import { z } from 'zod'
 
@@ -87,11 +88,20 @@ export function aggregateConnectionSessionsByDevice(sessions: ActiveConnectionSe
   return [...grouped.values()].sort((a, b) => a.connectedAt - b.connectedAt)
 }
 
+// `gh auth token` can wait on a keychain prompt; never let it hold up a connection.
+function callerHasGithub(): Promise<boolean> {
+  return Promise.race([
+    githubCredentials().hasCredential('github.com').catch(() => false),
+    new Promise<boolean>((resolve) => setTimeout(resolve, 2_000, false)),
+  ])
+}
+
 export function registerConnectionsHandlers(server: SolusServer, deps: ConnectionsDeps): void {
   void isCloudMachine()
   server.register('connectionsGetServerInfo', async (_args, ctx) => {
     const info = deps.getServerInfo()
     const principal = ctx.principal
+    const githubConnected = callerHasGithub()
     const routes = await advertisedRoutes(info.host, info.port)
     const answer: ConnectionsServerInfo = {
       ...info,
@@ -126,6 +136,7 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
     }
     const stall = recentEventLoopStall()
     if (stall) answer.recentEventLoopStall = stall
+    answer.githubConnected = await githubConnected
     return answer
   })
 

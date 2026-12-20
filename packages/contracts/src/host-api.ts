@@ -230,6 +230,7 @@ export interface ConnectionsServerInfo {
   permissions: Permission[]
   memberWorkspace?: 'preparing'
   recentEventLoopStall?: HostEventLoopStall
+  githubConnected?: boolean
 }
 
 export interface LocalConnectionInfo {

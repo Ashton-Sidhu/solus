@@ -1,12 +1,15 @@
-export const PRODUCT_FEEDBACK_REPOSITORY = 'Ashton-Sidhu/solus'
+export const PRODUCT_FEEDBACK_OWNER = 'Ashton-Sidhu'
+
+export const PRODUCT_FEEDBACK_REPO = 'solus'
+
+export const PRODUCT_FEEDBACK_REPOSITORY = `${PRODUCT_FEEDBACK_OWNER}/${PRODUCT_FEEDBACK_REPO}`
 
 export const PRODUCT_FEEDBACK_TITLE_MAX = 120
-
-export const PRODUCT_FEEDBACK_URL_MAX = 7_500
 
 export interface ProductFeedbackAsk {
   title: string
   body: string
+  login: string
 }
 
 const FACTS_SEPARATOR = '\n\n---\n'
@@ -16,11 +19,6 @@ export function productFeedbackBody(report: string, facts: readonly string[]): s
 }
 
 export type ProductFeedbackAnswer = { status: 'approved' } | { status: 'declined' }
-
-export function productFeedbackIssueUrl(ask: ProductFeedbackAsk): string {
-  const query = new URLSearchParams({ title: ask.title, body: ask.body })
-  return `https://github.com/${PRODUCT_FEEDBACK_REPOSITORY}/issues/new?${query.toString()}`
-}
 
 export function productFeedbackAnswers(answer: ProductFeedbackAnswer) {
   return { status: answer.status }

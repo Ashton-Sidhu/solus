@@ -3,7 +3,7 @@ import type { Component } from "svelte";
 import type { AgentId, IpcContext } from "@solus/contracts/types";
 import type { HostApi } from "@solus/client-core/host-api";
 import { AGENT_AUTH_COMMANDS } from "@solus/contracts/agent-auth";
-import { agentAuthStore, seatProviderOf, seatsStore } from "../../contexts";
+import { agentAuthStore, hosts, seatProviderOf, seatsStore } from "../../contexts";
 import { hostPathBaseName } from "@solus/contracts/host-path";
 export { parseReviewCommand } from "@solus/contracts/review";
 
@@ -23,6 +23,7 @@ export interface SlashCommand {
   insertTextOnSelect?: string;
   allowReadOnly?: boolean;
   providers?: readonly AgentId[];
+  isOffered?: (serverId: string | undefined) => boolean;
   run?: (ctx: SlashCommandRunContext) => void | Promise<void>;
 }
 
@@ -72,7 +73,8 @@ export const CODEX_SLASH_COMMANDS: SlashCommand[] = [
   },
 ];
 
-export function slashCommandAppliesTo(command: SlashCommand, provider: AgentId | null | undefined): boolean {
+export function slashCommandAppliesTo(command: SlashCommand, provider: AgentId | null | undefined, serverId?: string): boolean {
+  if (command.isOffered && !command.isOffered(serverId)) return false;
   return !command.providers || (!!provider && command.providers.includes(provider));
 }
 
@@ -169,6 +171,7 @@ export const PRODUCT_FEEDBACK_SLASH_COMMAND: SlashCommand = {
   description: "Report a problem or an idea about Solus to its developers",
   iconComponent: FeedbackIcon,
   insertTextOnSelect: "/solus-feedback ",
+  isOffered: (serverId) => !import.meta.env.DEV && hosts.get(serverId)?.me.githubConnected === true,
   run: ({ argument, addSystemMessage, sendPrompt, requestInputFocus }) => {
     if (!argument.trim()) {
       addSystemMessage("Describe the problem or the idea: /solus-feedback <what happened>");
@@ -224,5 +227,5 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     },
   },
   ...AGENT_AUTH_SLASH_COMMANDS,
-  ...(import.meta.env.DEV ? [] : [PRODUCT_FEEDBACK_SLASH_COMMAND]),
+  PRODUCT_FEEDBACK_SLASH_COMMAND,
 ];

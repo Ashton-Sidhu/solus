@@ -380,6 +380,7 @@ export class ConnectionsStore {
         this.providerStatus = status
         this.providerLoaded = true
       }
+      void serverConnections.serverInfoFor(serverId, true).catch(() => {})
       return true
     } catch (e) {
       if (this.providerCancelling) return false
@@ -406,6 +407,7 @@ export class ConnectionsStore {
       await serverConnections.apiFor(serverId).providerDisconnect($state.snapshot(ctx))
       this.providerStatus = { connected: false }
       this.providerLoaded = true
+      void serverConnections.serverInfoFor(serverId, true).catch(() => {})
     } catch (e) {
       console.error('providerDisconnect failed', e)
     }
