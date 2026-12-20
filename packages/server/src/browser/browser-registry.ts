@@ -1511,8 +1511,8 @@ function sameScreencastOptions(a: BrowserScreencastOptions, b: BrowserScreencast
   return a.maxWidth === b.maxWidth && a.maxHeight === b.maxHeight && a.quality === b.quality
 }
 
-const RECORDING_MAX_DIMENSION = 1920
-const RECORDING_FRAME_QUALITY = 80
+const RECORDING_MAX_DIMENSION = 2560
+const RECORDING_FRAME_QUALITY = 95
 
 export function recordingScreencastOptions(viewport: BrowserViewport): BrowserScreencastOptions {
   const width = viewport.width * viewport.deviceScaleFactor

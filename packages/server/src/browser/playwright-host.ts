@@ -7,6 +7,7 @@ import type { Page } from 'playwright-core'
 import { z } from 'zod'
 import {
   BROWSER_PARTITION_PREFIX,
+  BROWSER_RENDER_SCALE,
   BROWSER_UNSAVED_PARTITION_PREFIX,
   type BrowserBasicAuthAnswer,
   type BrowserConsoleEntry,
@@ -299,6 +300,8 @@ function contextFor(
     headless: true,
     viewport: null,
     args: [
+      // CDP screencasts use the host display scale even when the page emulates a higher DPR.
+      `--force-device-scale-factor=${BROWSER_RENDER_SCALE}`,
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--disable-blink-features=AutomationControlled',
