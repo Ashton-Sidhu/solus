@@ -9,6 +9,24 @@ export interface ProductFeedbackAsk {
   body: string
 }
 
+const FACTS_SEPARATOR = '\n\n---\n'
+
+export function productFeedbackBody(report: string, facts: readonly string[]): string {
+  return `${report.trim()}${FACTS_SEPARATOR}Solus ${facts.join(' · ')}`
+}
+
+export interface ProductFeedbackBodyParts {
+  report: string
+  facts: string | null
+}
+
+export function productFeedbackBodyParts(body: string): ProductFeedbackBodyParts {
+  const at = body.lastIndexOf(FACTS_SEPARATOR)
+  const facts = at < 0 ? '' : body.slice(at + FACTS_SEPARATOR.length)
+  if (!facts.startsWith('Solus ') || facts.includes('\n')) return { report: body, facts: null }
+  return { report: body.slice(0, at), facts }
+}
+
 export type ProductFeedbackAnswer = { status: 'approved' } | { status: 'declined' }
 
 export function productFeedbackIssueUrl(ask: ProductFeedbackAsk): string {

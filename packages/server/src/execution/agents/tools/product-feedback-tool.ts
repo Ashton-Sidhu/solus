@@ -4,6 +4,7 @@ import {
   PRODUCT_FEEDBACK_TITLE_MAX,
   PRODUCT_FEEDBACK_URL_MAX,
   parseProductFeedbackAnswers,
+  productFeedbackBody,
   productFeedbackIssueUrl,
   type ProductFeedbackAsk,
 } from '@solus/contracts/product-feedback'
@@ -25,7 +26,7 @@ export interface ProductFeedbackFacts {
 export function productFeedbackAsk(input: { title: string; body: string }, facts: ProductFeedbackFacts): ProductFeedbackAsk {
   return {
     title: input.title.trim(),
-    body: `${input.body.trim()}\n\n---\nSolus ${facts.version} · ${facts.platform} · ${facts.provider}`,
+    body: productFeedbackBody(input.body, [facts.version, facts.platform, facts.provider]),
   }
 }
 
