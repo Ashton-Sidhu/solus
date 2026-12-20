@@ -9,6 +9,7 @@ import { storeAttachment } from '../../data/assets/attachment-store'
 import { createLogger } from '../../logger'
 import { describePendingInput, type PendingInputDescription } from '../sessions/pending-input'
 import { exchangeUpdateOf, isOpenExchange, isRemoteSender, isWatchedSender, senderSessionOf, type Exchange, type ExchangeEvent } from './exchange'
+import type { RunFacts } from '../../data/sessions/run-ledger'
 import type { ExchangeLedger } from './exchange-ledger'
 import { exchangeRequestFrom, finishOutputs, sessionLinkOf, type TurnEnding } from './exchange-reports'
 import { recordPlanDecision } from './plan-decisions'
@@ -58,7 +59,7 @@ export class SessionExchanges implements SessionHost {
   }
 
 
-  accept(message: ReceivedMessage, watcher: ExchangeWatcher): Exchange {
+  accept(message: ReceivedMessage, watcher: ExchangeWatcher, run?: RunFacts): Exchange {
     const senderSessionId = message.senderKey
     const existing = this.exchanges.get(message.exchangeId)
     if (existing && (existing.senderSessionId !== senderSessionId || existing.targetSessionId !== message.sessionId)) {
@@ -72,8 +73,29 @@ export class SessionExchanges implements SessionHost {
       notify: false,
       state: 'dispatched', outputs: [], notices: [], revising: false, answers: [], stops: 0, dispatchedAt: Date.now(),
     }
+    if (run) exchange.run = run
     this.ledger.open(exchange)
     return exchange
+  }
+
+  openRun(message: ReceivedMessage, run: RunFacts, watcher: ExchangeWatcher): Exchange {
+    const ended = this.exchanges.get(message.exchangeId)
+    if (ended?.run && !isOpenExchange(ended) && ended.senderSessionId === message.senderKey) this.exchanges.delete(message.exchangeId)
+    return this.accept(message, watcher, run)
+  }
+
+  runExchanges(): Exchange[] {
+    return [...this.exchanges.values()].filter((exchange) => exchange.run !== undefined)
+  }
+
+  runExchange(runId: string): Exchange | undefined {
+    const exchange = this.exchanges.get(runId)
+    return exchange?.run ? exchange : undefined
+  }
+
+  changeRun(exchange: Exchange, change: (draft: Exchange) => boolean | void): void {
+    this.ledger.update(exchange, change)
+    if (!isOpenExchange(exchange)) this.watchers.delete(exchange.exchangeId)
   }
 
   watch(sessionId: string, exchangeIds: readonly string[], watcher: ExchangeWatcher): ExchangeUpdate[] {

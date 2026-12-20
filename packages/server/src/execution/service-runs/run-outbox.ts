@@ -1,6 +1,5 @@
 import type { ReportRunStateRequest, ReportRunStateResponse } from '@solus/contracts/service-runs'
 import { failureError, type ApiFailure, type ApiResult } from '@solus/client-core/sdk/cloud-api'
-import { clearServiceRunReport, readServiceRunReport } from '../../data/service-runs/service-run-store'
 import { createLogger } from '../../logger'
 
 const log = createLogger('ServiceRuns', 'run-outbox.ts')
@@ -11,6 +10,8 @@ const RETRIED_STATUSES: ReadonlySet<number> = new Set([401, 403, 408, 425, 429])
 
 export interface RunOutboxDeps {
   report(runId: string, body: ReportRunStateRequest): Promise<ApiResult<ReportRunStateResponse>>
+  read(runId: string): ReportRunStateRequest | null
+  sent(runId: string, version: number): void
   onStop(runId: string): void
 }
 
@@ -48,7 +49,7 @@ export class RunOutbox {
     let failures = 0
     let isStopped = false
     while (!this.isClosed) {
-      const report = readServiceRunReport(runId)
+      const report = this.deps.read(runId)
       if (!report) {
         this.sending.delete(runId)
         return isStopped ? 'stopped' : 'sent'
@@ -62,7 +63,7 @@ export class RunOutbox {
         continue
       }
       failures = 0
-      clearServiceRunReport(runId, report.version)
+      this.deps.sent(runId, report.version)
       if (answer.kind !== 'ok') log.warn('service_run_report_refused', { runId, version: report.version, error: failureError(answer).message })
       if (answer.kind === 'ok' && !answer.value.stop) continue
       isStopped = true

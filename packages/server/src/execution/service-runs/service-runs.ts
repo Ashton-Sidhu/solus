@@ -1,29 +1,23 @@
 import { createHash } from 'node:crypto'
 import { httpClient } from '@solus/client-core/http-request'
 import { cloudApi, failureError, type SolusCloudApi } from '@solus/client-core/sdk/cloud-api'
-import { runClaimOf, runInputSchema, type ClaimedRun, type RunTokenClaims } from '@solus/contracts/service-runs'
+import { runClaimOf, runInputSchema, type ClaimedRun, type ReportRunStateRequest, type RunTokenClaims } from '@solus/contracts/service-runs'
 import type { HostRegistration } from '@solus/contracts/uplink'
 import type { FetchLike, TokenVerdict } from '../../admission/access-tokens'
-import {
-  deleteServiceRun, deleteServiceRunsBefore, listServiceRuns, listServiceRunsWithReports, putServiceRun,
-  readServiceRun, saveServiceRunReport, setServiceRunState,
-  type ServiceRunRecord,
-} from '../../data/service-runs/service-run-store'
-import { withTx } from '../../db'
 import { createLogger } from '../../logger'
 import type { SessionExchanges } from '../orchestration/session-exchanges'
 import { withHostScope } from '../seats/acting-identity'
 import type { SessionRuntime } from '../session-runtime'
-import { HostedRun, failedByRestart, type EndState, type HostedRunDeps } from './hosted-run'
+import { HostedRun, type HostedRunDeps } from './hosted-run'
 import type { RunAdmission } from './run-admission'
 import { RunFailure } from './run-failure'
 import type { RunHost } from './run-host'
 import { RunOutbox } from './run-outbox'
 import type { RunCredentials } from './run-resources'
+import { isRunOf, nextReport, runStateOf } from './run-state'
 
 const log = createLogger('ServiceRuns', 'service-runs.ts')
 
-const KEEP_RUNS_MS = 30 * 24 * 60 * 60_000
 const IDLE_POLL_MS = 60_000
 const FIRST_CLAIM_RETRY_MS = 2_000
 const REQUEST_TIMEOUT_MS = 60_000
@@ -58,8 +52,21 @@ export class ServiceRuns {
         if (!registration) return Promise.resolve({ kind: 'signed-out' })
         return this.cloud(registration).reportRunState({ path: { hostId: registration.hostId, runId }, body })
       },
+      read: (runId) => this.reportOf(runId),
+      sent: (runId, version) => this.deps.runs.change(runId, (draft) => {
+        if (draft.run?.kind !== 'service' || draft.run.sent >= version) return false
+        draft.run = { ...draft.run, sent: version }
+        if (draft.run.endedAt !== undefined && version >= draft.run.version) draft.deliveryState = 'disposed'
+      }),
       onStop: (runId) => { this.deps.runs.stop(runId) },
     })
+  }
+
+  private reportOf(runId: string): ReportRunStateRequest | null {
+    const exchange = this.deps.exchanges().runExchange(runId)
+    if (!isRunOf('service', exchange) || exchange.run.version <= exchange.run.sent) return null
+    const { claim, version, reportAt, traceIds } = exchange.run
+    return { claim, version, at: new Date(reportAt).toISOString(), state: runStateOf(exchange), traceIds }
   }
 
   start(): void {
@@ -99,26 +106,17 @@ export class ServiceRuns {
   }
 
   private recover(): void {
-    for (const run of listServiceRuns('offered')) this.settleUnconfirmed(run)
-    for (const { runId, sessionId, installationId } of listServiceRuns('accepted')) {
-      if (installationId === null) continue
-      log.info('service_run_interrupted_by_restart', { runId, sessionId })
-      this.recordEnd(runId, failedByRestart())
+    for (const exchange of this.deps.exchanges().runExchanges()) {
+      if (!isRunOf('service', exchange) || exchange.run.version <= exchange.run.sent) continue
+      const { exchangeId: runId, targetSessionId: sessionId } = exchange
+      this.unconfirmed.add(runId)
+      void this.outbox.deliver(runId).then((delivery) => {
+        if (delivery === 'closed') return
+        log.info('service_run_unconfirmed_settled', { runId, sessionId })
+        this.unconfirmed.delete(runId)
+        this.claim()
+      })
     }
-    deleteServiceRunsBefore(Date.now() - KEEP_RUNS_MS)
-    for (const runId of listServiceRunsWithReports()) void this.outbox.deliver(runId)
-  }
-
-  private settleUnconfirmed({ runId, sessionId }: ServiceRunRecord): void {
-    saveServiceRunReport(runId, failedByRestart())
-    this.unconfirmed.add(runId)
-    void this.outbox.deliver(runId).then((delivery) => {
-      if (delivery === 'closed') return
-      log.info('service_run_unconfirmed_settled', { runId, sessionId })
-      deleteServiceRun(runId)
-      this.unconfirmed.delete(runId)
-      this.claim()
-    })
   }
 
   private claim(): void {
@@ -187,8 +185,8 @@ export class ServiceRuns {
       log.warn('service_run_input_refused', { runId, reason: 'shape', issues: input.error.issues.map((issue) => issue.path.join('.')) })
       return false
     }
-    const known = readServiceRun(runId)
-    if (this.deps.runs.isOpen(runId) || (known && known.state !== 'offered')) {
+    const known = this.deps.exchanges().runExchange(runId)
+    if (this.deps.runs.isOpen(runId) || (known && (!isRunOf('service', known) || known.runId !== undefined || known.run.claim >= claim))) {
       log.info('service_run_known', { runId, state: known?.state ?? null })
       return false
     }
@@ -197,8 +195,8 @@ export class ServiceRuns {
       runId, sessionId: claims.session_id, organizationId: claims.organization_id, input: hostedInput,
       origin: { kind: 'service', installationId: claims.installation_id, serviceName: claims.service_name, sponsorId: claims.sub },
     }, this.hostedRunDeps(runId, claims.session_id))
-    this.deps.runs.add(run)
-    void this.host(run, claims, claim, { env, mcpServers, geminiApiKey }).catch((error) => {
+    this.deps.runs.add(run, { kind: 'service', claim, version: 1, reportAt: Date.now(), sent: 0, traceIds: [] })
+    void this.host(run, claims, { env, mcpServers, geminiApiKey }).catch((error) => {
       log.error('service_run_failed', { runId, sessionId: run.sessionId, error: error instanceof Error ? error.message : String(error) })
       run.end(run.failureOf(error instanceof Error ? error : new Error(String(error))))
     })
@@ -209,40 +207,27 @@ export class ServiceRuns {
     return {
       runtime: this.deps.runtime,
       exchanges: this.deps.exchanges,
-      report: (state) => {
-        saveServiceRunReport(runId, state)
+      changed: () => {
+        this.deps.runs.change(runId, (draft) => nextReport(draft, Date.now()))
         void this.outbox.deliver(runId)
       },
       ended: (state) => {
-        const isAccepted = readServiceRun(runId)?.state === 'accepted'
         log.info('service_run_ended', { runId, status: state.status, code: state.status === 'failed' ? state.error.code : null })
-        this.recordEnd(runId, state)
+        this.deps.runs.finish(runId, state)
         this.deps.runs.release(runId, sessionId)
-        void this.outbox.deliver(runId).then((delivery) => { if (!isAccepted && delivery !== 'closed') deleteServiceRun(runId) })
+        void this.outbox.deliver(runId)
         this.claim()
       },
     }
   }
 
-  private recordEnd(runId: string, state: EndState): void {
-    withTx(() => {
-      saveServiceRunReport(runId, state)
-      setServiceRunState(runId, 'ended')
-    })
-  }
-
-  private async host(run: HostedRun, claims: RunTokenClaims, claim: number, credentials: RunCredentials): Promise<void> {
+  private async host(run: HostedRun, claims: RunTokenClaims, credentials: RunCredentials): Promise<void> {
     const { runId, input } = run.request
     const admitted = await this.deps.admission.admit(claims, input, credentials).catch((error) => run.failureOf(error instanceof Error ? error : new Error(String(error))))
     if (this.deps.runtime.isShuttingDown) return
-    withTx(() => {
-      putServiceRun({ runId, installationId: claims.installation_id, ownerKey: null, sessionId: run.sessionId, state: 'offered', claim, createdAt: Date.now(), traceIds: [] })
-      saveServiceRunReport(runId, { status: 'starting' })
-    })
     const delivery = await this.outbox.deliver(runId)
     if (delivery === 'closed' || this.deps.runtime.isShuttingDown) return
     if (delivery === 'stopped') return run.end(null)
-    setServiceRunState(runId, 'accepted')
     log.info('service_run_accepted', { runId, sessionId: run.sessionId, installationId: claims.installation_id, refused: admitted instanceof RunFailure ? admitted.code : null })
     if (run.signal.aborted) return run.end(null)
     if (admitted instanceof RunFailure) return run.end(admitted)

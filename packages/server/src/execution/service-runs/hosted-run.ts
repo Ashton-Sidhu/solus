@@ -48,7 +48,7 @@ export interface RunRequest {
 export interface HostedRunDeps {
   runtime: SessionRuntime
   exchanges: () => SessionExchanges
-  report(state: ReportedRunState): void
+  changed(): void
   ended(state: EndState): void
 }
 
@@ -194,12 +194,12 @@ export class HostedRun {
     if (status === 'running') this.runningTime.run()
     else this.runningTime.pause()
     if (request) this.askedFor(request)
-    else if (status === 'queued' || status === 'running' || status === 'rate_limited') this.deps.report({ status })
+    else if (status === 'queued' || status === 'running' || status === 'rate_limited') this.deps.changed()
   }
 
   private askedFor(request: ExchangeRequest): void {
     const inputRequest = inputRequestOf(request)
-    this.deps.report({ status: 'waiting_for_input', inputRequest })
+    this.deps.changed()
     const { onInputRequest } = this.request.input.agent
     log.info('service_run_input_requested', { runId: this.request.runId, sessionId: this.sessionId, kind: request.kind, onInputRequest })
     const needsInput = new RunFailure('input_requested', `The agent asked for input: ${inputRequest.title}`)
@@ -312,7 +312,7 @@ function titleOf(request: ExchangeRequest): string {
   return request.permission.toolDescription ?? request.permission.toolTitle
 }
 
-function inputRequestOf(request: ExchangeRequest): RunInputRequest {
+export function inputRequestOf(request: ExchangeRequest): RunInputRequest {
   return { kind: request.kind, title: cutText(titleOf(request), TITLE_MAX) }
 }
 
@@ -320,11 +320,13 @@ function answersFor(question: QuestionRequest): Record<string, string> {
   return Object.fromEntries(question.questions.map((item) => [questionKey(item), SERVICE_ANSWER]))
 }
 
-const outputsOf = ({ report, outputs }: ExchangeUpdate): readonly SessionOutput[] => report?.outputs ?? outputs
+type Reported = Pick<ExchangeUpdate, 'report' | 'outputs'>
 
-const replyOf = ({ report }: ExchangeUpdate): string => report?.reply === NO_REPLY ? '' : report?.reply ?? ''
+const outputsOf = ({ report, outputs }: Reported): readonly SessionOutput[] => report?.outputs ?? outputs
 
-function resultOf(update: ExchangeUpdate): RunResult {
+const replyOf = ({ report }: Reported): string => report?.reply === NO_REPLY ? '' : report?.reply ?? ''
+
+export function resultOf(update: Reported): RunResult {
   return { text: cutText(replyOf(update), RUN_RESULT_TEXT_MAX), structured: null, outputs: outputsOf(update).flatMap(runOutputsOf).slice(0, OUTPUTS_MAX) }
 }
 

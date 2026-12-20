@@ -1,6 +1,7 @@
 import type { AgentId, QuestionRequest } from '@solus/contracts/types'
 import type { ExchangeOutcome, ExchangeRequest, ExchangeUpdate, OrchestrationItem, SessionOutput } from '@solus/contracts/session-exchange'
 import type { DelegatedRequest } from '@solus/contracts/session-execution'
+import type { RunFacts } from '../../data/sessions/run-ledger'
 import { addOutput } from './session-outputs'
 
 
@@ -40,6 +41,7 @@ export interface Exchange {
   report?: import('@solus/contracts/session-exchange').SessionReport
   deliveryState?: 'pending' | 'queued' | 'accepted' | 'disposed'
   deliveryQueueId?: string
+  run?: RunFacts
 }
 
 export type ExchangeEvent =

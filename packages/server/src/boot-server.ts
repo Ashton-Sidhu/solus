@@ -2140,7 +2140,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       }),
     })
     personRuns = new PersonRuns({ runtime: opts.sessionRuntime, exchanges: () => orchestrator.received, admission: runAdmission, runs: runHost, resources: shares })
-    personRuns.recover()
+    runHost.recover()
     serviceRuns = new ServiceRuns({
       runtime: opts.sessionRuntime,
       exchanges: () => orchestrator.received,

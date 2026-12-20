@@ -1,5 +1,8 @@
+import { RUN_TRACES_MAX } from '@solus/contracts/service-runs'
+import { DEFAULT_PERSONAL_SETTINGS } from '@solus/contracts/settings'
 import type { PromptSender, SessionStarter } from '@solus/contracts/types'
-import { addServiceRunTrace, putRunSession, readRunSession, type RunSessionRecord } from '../../data/service-runs/service-run-store'
+import { putRunSession, readRunSession, type RunSessionRecord } from '../../data/service-runs/service-run-store'
+import type { RunFacts } from '../../data/sessions/run-ledger'
 import { unattendedModelInputFor } from '../agents/run-input'
 import { personRunSenderKey, serviceSenderKey } from '../orchestration/exchange'
 import type { SessionExchanges } from '../orchestration/session-exchanges'
@@ -8,11 +11,12 @@ import { keyOf } from '../projects/project-checkouts'
 import { withActorScope } from '../seats/acting-identity'
 import type { SessionRuntime } from '../session-runtime'
 import { createLogger } from '../../logger'
-import type { HostedRun, RunOrigin } from './hosted-run'
+import { failedByRestart, type EndState, type HostedRun, type RunOrigin } from './hosted-run'
 import { attachedPrompt } from './run-attachments'
 import type { AdmittedRun, RunSelection } from './run-admission'
 import { REPOSITORY_FAILED, RunFailure } from './run-failure'
 import type { RunWorkspaces, WorkspaceRun } from './run-workspace'
+import { endRun, nextReport } from './run-state'
 import { runInstructionsText } from './service-instructions'
 
 const log = createLogger('ServiceRuns', 'run-host.ts')
@@ -57,13 +61,41 @@ export class RunHost {
     return this.deps.runtime.isShuttingDown ? 0 : Math.max(0, RUNS_AT_ONCE - this.open.size)
   }
 
-  add(run: HostedRun): void {
-    const { runId } = run.request
+  add(run: HostedRun, facts: RunFacts): void {
+    const { runId, origin, input } = run.request
+    const provider = input.agent.provider ?? DEFAULT_PERSONAL_SETTINGS.activeAgent
+    this.deps.exchanges().openRun({ exchangeId: runId, kind: 'prompt', senderKey: senderKeyOf(origin), sessionId: run.sessionId, provider }, facts, run.follow)
     this.open.set(runId, run)
     this.deps.runtime.runFollowers.follow(runId, {
       observe: (event) => run.observe(event),
-      turnStarted: (traceId) => addServiceRunTrace(runId, traceId),
+      turnStarted: (traceId) => this.change(runId, (draft) => {
+        if (draft.run?.kind !== 'service' || draft.run.traceIds.includes(traceId) || draft.run.traceIds.length >= RUN_TRACES_MAX) return false
+        draft.run = { ...draft.run, traceIds: [...draft.run.traceIds, traceId] }
+      }),
     })
+  }
+
+  change(runId: string, change: Parameters<SessionExchanges['changeRun']>[1]): void {
+    const exchanges = this.deps.exchanges()
+    const exchange = exchanges.runExchange(runId)
+    if (exchange) exchanges.changeRun(exchange, change)
+  }
+
+  finish(runId: string, state: EndState): void {
+    this.change(runId, (draft) => {
+      const at = Date.now()
+      if (!endRun(draft, state, at)) return false
+      nextReport(draft, at)
+      if (draft.run?.kind === 'person') draft.deliveryState = 'disposed'
+    })
+  }
+
+  recover(): void {
+    for (const { exchangeId, targetSessionId, run } of this.deps.exchanges().runExchanges()) {
+      if (run?.endedAt !== undefined) continue
+      log.info('run_interrupted_by_restart', { runId: exchangeId, sessionId: targetSessionId, kind: run?.kind })
+      this.finish(exchangeId, failedByRestart())
+    }
   }
 
   release(runId: string, sessionId: string): void {
@@ -94,7 +126,7 @@ export class RunHost {
     putRunSession({
       ...sessionOwnerOf(origin), sessionId,
       instructions: instructions ?? readRunSession(sessionId)?.instructions ?? null,
-      checkouts: workspace.checkouts, createdAt: Date.now(),
+      checkouts: workspace.checkouts,
       repositories: input.workspace.kind === 'none' ? [] : input.workspace.repositories.map(({ repositoryKey }) => keyOf(repositoryKey)),
     })
     const executionPreferences = actingPreferences(organizationId)
@@ -133,7 +165,7 @@ export class RunHost {
     const prompt = await attachedPrompt(firstPrompt(run, agent), input.attachments, runId)
     if (run.signal.aborted) return run.end(null)
     const owner = sessionOwnerOf(origin)
-    const session = saved ?? { ...owner, sessionId, instructions: null, checkouts: new Map(), repositories: [], createdAt: Date.now() }
+    const session = saved ?? { ...owner, sessionId, instructions: null, checkouts: new Map(), repositories: [] }
     putRunSession({ ...session, serviceName: owner.serviceName, instructions: instructions ?? session.instructions })
     const model = modelId ?? unattendedModelInputFor(provider, null, actingPreferences(organizationId)).model
     const movesCheckout = input.workspace.repositories.some((repository) => repository.ref !== null)
@@ -171,11 +203,20 @@ export class RunHost {
     return { runId, sessionId, sharedProjectsOf, input, actor, signal }
   }
 
-  private exchangeOf(run: HostedRun, kind: 'create' | 'prompt', { provider }: RunSelection) {
-    const { runId, origin } = run.request
-    const senderKey = origin.kind === 'service' ? serviceSenderKey(origin.installationId) : personRunSenderKey(origin.ownerKey)
-    return this.deps.exchanges().accept({ exchangeId: runId, kind, senderKey, sessionId: run.sessionId, provider }, run.follow)
+  private exchangeOf({ request: { runId } }: HostedRun, kind: 'create' | 'prompt', { provider }: RunSelection) {
+    this.change(runId, (draft) => {
+      if (draft.kind === kind && draft.provider === provider) return false
+      draft.kind = kind
+      draft.provider = provider
+    })
+    const exchange = this.deps.exchanges().runExchange(runId)
+    if (!exchange) throw new Error('The run has no exchange on this host.')
+    return exchange
   }
+}
+
+function senderKeyOf(origin: RunOrigin): string {
+  return origin.kind === 'service' ? serviceSenderKey(origin.installationId) : personRunSenderKey(origin.ownerKey)
 }
 
 function sessionOwnerOf(origin: RunOrigin): Pick<RunSessionRecord, 'installationId' | 'serviceName' | 'ownerKey' | 'externalId'> {

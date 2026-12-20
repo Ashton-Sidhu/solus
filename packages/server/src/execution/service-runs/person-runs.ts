@@ -5,7 +5,7 @@ import { canonicalPolicyJson } from '@solus/contracts/policy'
 import { resolvesToPublicAddress } from '@solus/contracts/public-address'
 import {
   DEFAULT_RUN_ISOLATION, runRepositoryKey, runRequestProblem, workspaceKind,
-  type HostRun, type HostRunPage, type HostRunQuery, type HostRunRequest, type ReportedRunState, type RunWorkspace,
+  type HostRun, type HostRunPage, type HostRunQuery, type HostRunRequest, type RunWorkspace,
 } from '@solus/contracts/service-runs'
 import { DEFAULT_SERVICE_LIMITS } from '@solus/contracts/services'
 import { permissionsFor, type ResourceAccess } from '../../admission/access-policy'
@@ -15,28 +15,28 @@ import type { WorkspaceRequestContext } from '../../admission/workspace-credenti
 import { SolusApiError } from '../../admission/workspace-error'
 import { projectsFor } from '../../data/projects/projects'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
-import {
-  countOpenPersonRuns, listPersonRuns, listServiceRuns, putPersonRun, putRunSession, readPersonRun, readPersonRunOfKey, readPersonRunSession,
-  readRunSession, readServiceSession, savePersonRun, setServiceRunState,
-} from '../../data/service-runs/service-run-store'
+import { putRunSession, readPersonRunSession, readRunSession, readServiceSession } from '../../data/service-runs/service-run-store'
 import { apiOrganization, requireResource, requireScope } from '../../data/workspace/context'
 import { pageOf, readCursor } from '../../data/workspace/page'
 import { withTx } from '../../db'
 import { createLogger } from '../../logger'
 import { createTokenBucketRateLimiter } from '../../transport/rate-limit'
 import { keyOf } from '../projects/project-checkouts'
+import { personRunSenderKey } from '../orchestration/exchange'
 import type { SessionExchanges } from '../orchestration/session-exchanges'
 import type { SessionRuntime } from '../session-runtime'
-import { HostedRun, failedByRestart, type HostedInput, type HostedRunDeps } from './hosted-run'
+import { HostedRun, type HostedInput, type HostedRunDeps } from './hosted-run'
 import type { RunAdmission } from './run-admission'
 import { RunFailure } from './run-failure'
 import type { RunHost } from './run-host'
+import { isRunOf, runStateOf, type RunExchange } from './run-state'
 
 const log = createLogger('ServiceRuns', 'person-runs.ts')
 
 export const PERSON_OPEN_RUNS_MAX = 10
 const STARTS_PER_MINUTE = 60
 const NO_WORKSPACE: RunWorkspace = { kind: 'none', projectId: null, repository: null, isolation: null }
+const STARTED: ReadonlySet<string> = new Set(['running', 'rate_limited', 'waiting_for_input'])
 
 export interface PersonRunsDeps {
   runtime: SessionRuntime
@@ -69,14 +69,6 @@ export class PersonRuns {
 
   constructor(private readonly deps: PersonRunsDeps) {}
 
-  recover(): void {
-    for (const { runId, ownerKey } of listServiceRuns('accepted')) {
-      if (ownerKey === null) continue
-      log.info('person_run_interrupted_by_restart', { runId })
-      this.recordEnd(runId, failedByRestart())
-    }
-  }
-
   async start(context: WorkspaceRequestContext, idempotencyKey: string, request: HostRunRequest): Promise<HostRun> {
     requireScope(context, 'runs:write')
     const caller = callerOf(context)
@@ -87,7 +79,7 @@ export class PersonRuns {
     if (repeated) return repeated
     await checkToolAddresses(request)
     const target = await this.targetOf(context, caller, request)
-    const place = target.isNew ? await placeOnHost(caller.actor, request.workspace) : continuationPlace(request.workspace, target.sessionId, caller.ownerKey)
+    const place = target.isNew ? await placeOnHost(caller.actor, request.workspace) : continuationPlace(request.workspace, this.latestWorkspace(caller.ownerKey, target.sessionId))
     const again = this.repeatedRun(caller.ownerKey, idempotencyKey, requestHash)
     if (again) return again
     this.assertLimits(caller.ownerKey)
@@ -105,76 +97,87 @@ export class PersonRuns {
       outputSchema: request.output?.schema ?? null,
       maxDurationSeconds,
     }
-    const record: HostRun = {
-      id: `run_${randomUUID().replaceAll('-', '')}`,
-      status: 'starting',
-      session: { id: sessionId, externalId: target.externalId, created: target.isNew && !named },
-      hostId: getHostId(),
-      workspace: place.summary,
-      agent,
-      limits: { maxDurationSeconds },
-      metadata: request.metadata,
-      createdAt: new Date().toISOString(),
-      startedAt: null,
-      endedAt: null,
-      cancelRequested: false,
-      inputRequest: null,
-      result: null,
-      error: null,
-    }
+    const runId = `run_${randomUUID().replaceAll('-', '')}`
+    const run = new HostedRun({
+      runId, sessionId, organizationId: caller.organizationId, input,
+      origin: { kind: 'person', ownerKey: caller.ownerKey, externalId: target.externalId },
+    }, this.hostedRunDeps(runId, sessionId))
     withTx(() => {
       if (target.externalId !== null && !named) {
         putRunSession({
           sessionId, installationId: null, serviceName: null, ownerKey: caller.ownerKey, externalId: target.externalId,
-          instructions: null, checkouts: new Map(), repositories: [], createdAt: Date.now(),
+          instructions: null, checkouts: new Map(), repositories: [],
         })
       }
-      putPersonRun({ ownerKey: caller.ownerKey, idempotencyKey, requestHash }, record)
+      this.deps.runs.add(run, {
+        kind: 'person', idempotencyKey, requestHash, externalId: target.externalId, sessionCreated: target.isNew && !named,
+        asked: { workspace: place.summary, agent, limits: { maxDurationSeconds }, metadata: request.metadata }, cancelRequested: false,
+      })
     })
-    log.info('person_run_started', { runId: record.id, sessionId, isNewSession: record.session.created })
-    const run = new HostedRun({
-      runId: record.id, sessionId, organizationId: caller.organizationId, input,
-      origin: { kind: 'person', ownerKey: caller.ownerKey, externalId: target.externalId },
-    }, this.hostedRunDeps(record.id, sessionId))
-    this.deps.runs.add(run)
+    log.info('person_run_started', { runId, sessionId, isNewSession: target.isNew && !named })
     void this.host(run, caller, { env: request.env, mcpServers: request.tools.mcpServers }).catch((error) => {
-      log.error('person_run_failed', { runId: record.id, sessionId, error: error instanceof Error ? error.message : String(error) })
+      log.error('person_run_failed', { runId, sessionId, error: error instanceof Error ? error.message : String(error) })
       run.end(run.failureOf(error instanceof Error ? error : new Error(String(error))))
     })
-    return record
+    return hostRunOf(this.ownRun(caller.ownerKey, runId))
   }
 
   get(context: WorkspaceRequestContext, runId: string): HostRun {
     requireScope(context, 'runs:read')
-    return ownRun(callerOf(context), runId)
+    return hostRunOf(this.ownRun(callerOf(context).ownerKey, runId))
   }
 
-  list(context: WorkspaceRequestContext, { limit, cursor, ...filters }: HostRunQuery): HostRunPage {
+  list(context: WorkspaceRequestContext, { limit, cursor, sessionId, externalId, status }: HostRunQuery): HostRunPage {
     requireScope(context, 'runs:read')
-    const { ownerKey } = callerOf(context)
-    const rows = listPersonRuns(ownerKey, filters, readCursor(cursor), limit + 1)
-    return pageOf(rows, limit, (run) => ({ time: Date.parse(run.createdAt), id: run.id }))
+    const after = readCursor(cursor)
+    const rows = this.runsOf(callerOf(context).ownerKey)
+      .filter(({ targetSessionId, run, dispatchedAt, exchangeId }) => (sessionId === undefined || targetSessionId === sessionId)
+        && (externalId === undefined || run.externalId === externalId)
+        && (!after || dispatchedAt < after.time || (dispatchedAt === after.time && exchangeId < after.id)))
+      .map(hostRunOf)
+      .filter((run) => status === undefined || run.status === status)
+    return pageOf(rows.slice(0, limit + 1), limit, (run) => ({ time: Date.parse(run.createdAt), id: run.id }))
   }
 
   cancel(context: WorkspaceRequestContext, runId: string): HostRun {
     requireScope(context, 'runs:write')
-    const record = ownRun(callerOf(context), runId)
-    if (record.endedAt !== null) return record
-    if (!record.cancelRequested) savePersonRun({ ...record, cancelRequested: true })
+    const exchange = this.ownRun(callerOf(context).ownerKey, runId)
+    if (exchange.run.endedAt !== undefined) return hostRunOf(exchange)
+    this.deps.runs.change(runId, (draft) => {
+      if (draft.run?.kind !== 'person' || draft.run.cancelRequested) return false
+      draft.run = { ...draft.run, cancelRequested: true }
+    })
     log.info('person_run_cancel_requested', { runId })
     this.deps.runs.stop(runId)
-    return readPersonRun(runId) ?? record
+    return hostRunOf(exchange)
+  }
+
+  private runsOf(ownerKey: string): RunExchange<'person'>[] {
+    const sender = personRunSenderKey(ownerKey)
+    return this.deps.exchanges().runExchanges()
+      .filter((exchange): exchange is RunExchange<'person'> => isRunOf('person', exchange) && exchange.senderSessionId === sender)
+      .sort((a, b) => b.dispatchedAt - a.dispatchedAt || (a.exchangeId < b.exchangeId ? 1 : -1))
+  }
+
+  private ownRun(ownerKey: string, runId: string): RunExchange<'person'> {
+    const exchange = this.deps.exchanges().runExchange(runId)
+    if (!isRunOf('person', exchange) || exchange.senderSessionId !== personRunSenderKey(ownerKey)) throw new SolusApiError(404, 'not_found', 'Resource not found.')
+    return exchange
+  }
+
+  private latestWorkspace(ownerKey: string, sessionId: string): RunWorkspace {
+    return this.runsOf(ownerKey).find((exchange) => exchange.targetSessionId === sessionId)?.run.asked.workspace ?? NO_WORKSPACE
   }
 
   private repeatedRun(ownerKey: string, idempotencyKey: string, requestHash: string): HostRun | null {
-    const held = readPersonRunOfKey(ownerKey, idempotencyKey)
-    if (held && held.requestHash !== requestHash) throw new SolusApiError(409, 'idempotency_conflict', 'This key was used with different input.')
-    return held?.run ?? null
+    const held = this.runsOf(ownerKey).find((exchange) => exchange.run.idempotencyKey === idempotencyKey)
+    if (held && held.run.requestHash !== requestHash) throw new SolusApiError(409, 'idempotency_conflict', 'This key was used with different input.')
+    return held ? hostRunOf(held) : null
   }
 
   private assertLimits(ownerKey: string): void {
     if (this.deps.runs.capacity() === 0) throw new SolusApiError(429, 'run_limit_reached', 'This host has as many open runs as it can take.', 60)
-    const open = countOpenPersonRuns(ownerKey)
+    const open = this.runsOf(ownerKey).filter((exchange) => exchange.run.endedAt === undefined).length
     if (open >= PERSON_OPEN_RUNS_MAX) throw new SolusApiError(429, 'run_limit_reached', `You have ${open} open runs on this host. The maximum is ${PERSON_OPEN_RUNS_MAX}.`, 60)
     if (!this.starts.allow(ownerKey)) throw new SolusApiError(429, 'rate_limited', `Start at most ${STARTS_PER_MINUTE} runs each minute.`, 60)
   }
@@ -214,7 +217,10 @@ export class PersonRuns {
       if (this.deps.runtime.isShuttingDown) return
       if (run.signal.aborted) return run.end(null)
       if (admitted instanceof RunFailure) return run.end(admitted)
-      this.update(runId, (record) => record.session.created === admitted.isNew ? record : { ...record, session: { ...record.session, created: admitted.isNew } })
+      this.deps.runs.change(runId, (draft) => {
+        if (draft.run?.kind !== 'person' || draft.run.sessionCreated === admitted.isNew) return false
+        draft.run = { ...draft.run, sessionCreated: admitted.isNew }
+      })
       await this.deps.runs.begin(run, admitted)
     } finally {
       release()
@@ -226,25 +232,36 @@ export class PersonRuns {
     return {
       runtime: this.deps.runtime,
       exchanges: this.deps.exchanges,
-      report: (state) => this.update(runId, (record) => takeState(record, state, new Date().toISOString())),
+      changed: () => this.deps.runs.change(runId, (draft) => {
+        if (!isRunOf('person', draft) || draft.run.startedAt !== undefined || !STARTED.has(runStateOf(draft).status)) return false
+        draft.run = { ...draft.run, startedAt: Date.now() }
+      }),
       ended: (state) => {
         log.info('person_run_ended', { runId, sessionId, status: state.status, code: state.status === 'failed' ? state.error.code : null })
-        this.recordEnd(runId, state)
+        this.deps.runs.finish(runId, state)
         this.deps.runs.release(runId, sessionId)
       },
     }
   }
+}
 
-  private update(runId: string, change: (record: HostRun) => HostRun): void {
-    const record = readPersonRun(runId)
-    if (record && record.endedAt === null) savePersonRun(change(record))
-  }
-
-  private recordEnd(runId: string, state: ReportedRunState): void {
-    withTx(() => {
-      this.update(runId, (record) => takeState(record, state, new Date().toISOString()))
-      setServiceRunState(runId, 'ended')
-    })
+function hostRunOf(exchange: RunExchange<'person'>): HostRun {
+  const { exchangeId, targetSessionId, dispatchedAt, run } = exchange
+  const state = runStateOf(exchange)
+  const startedAt = run.startedAt ?? (state.status === 'completed' ? run.endedAt : undefined)
+  return {
+    id: exchangeId,
+    status: state.status,
+    session: { id: targetSessionId, externalId: run.externalId, created: run.sessionCreated },
+    hostId: getHostId(),
+    ...run.asked,
+    createdAt: new Date(dispatchedAt).toISOString(),
+    startedAt: startedAt === undefined ? null : new Date(startedAt).toISOString(),
+    endedAt: run.endedAt === undefined ? null : new Date(run.endedAt).toISOString(),
+    cancelRequested: run.cancelRequested,
+    inputRequest: state.status === 'waiting_for_input' ? state.inputRequest : null,
+    result: state.status === 'completed' || state.status === 'failed' ? state.result : null,
+    error: state.status === 'failed' ? state.error : null,
   }
 }
 
@@ -255,12 +272,6 @@ function callerOf(context: WorkspaceRequestContext): Caller {
   const isPerson = principal.kind === 'owner' || principal.kind === 'org-member'
   if (!isPerson || !ownerKey || context.delegation || context.actingAgent) throw new SolusApiError(403, 'forbidden', 'Only a person starts and reads runs on a host.')
   return { actor, ownerKey, organizationId: apiOrganization(context) }
-}
-
-function ownRun({ ownerKey }: Caller, runId: string): HostRun {
-  const record = readPersonRun(runId, ownerKey)
-  if (!record) throw new SolusApiError(404, 'not_found', 'Resource not found.')
-  return record
 }
 
 async function checkToolAddresses({ tools }: HostRunRequest): Promise<void> {
@@ -299,26 +310,11 @@ async function placeOnHost(actor: Actor, workspace: HostRunRequest['workspace'])
   return { input: { kind, projectId: project.id, repositories, isolation }, summary: { kind, projectId: project.id, repository: repositoryKey, isolation } }
 }
 
-function continuationPlace(workspace: HostRunRequest['workspace'], sessionId: string, ownerKey: string): RunPlace {
+function continuationPlace(workspace: HostRunRequest['workspace'], summary: RunWorkspace): RunPlace {
   if (workspace && (workspace.kind !== undefined || workspace.projectId !== undefined || workspace.isolation !== undefined || (workspace.repository !== undefined && workspace.ref === undefined))) {
     throw new SolusApiError(400, 'run_request_invalid', 'A run that continues a session takes only `workspace.ref` with `workspace.repository`, or `workspace.checkouts`.')
   }
   const refs = workspace?.ref && workspace.repository ? [{ repository: workspace.repository, ref: workspace.ref }] : workspace?.checkouts ?? []
   const repositories = refs.map(({ repository, ref }) => ({ repositoryKey: runRepositoryKey(repository) ?? repository, name: repository, defaultBranch: null, ref }))
-  const summary = listPersonRuns(ownerKey, { sessionId }, undefined, 1)[0]?.workspace ?? NO_WORKSPACE
   return { input: { kind: summary.kind, projectId: null, repositories, isolation: repositories.length > 0 ? 'worktree' : null }, summary }
-}
-
-function takeState(record: HostRun, state: ReportedRunState, at: string): HostRun {
-  const startedAt = record.startedAt ?? at
-  switch (state.status) {
-    case 'starting': return record
-    case 'queued': return record.status === 'starting' ? { ...record, status: 'queued', inputRequest: null } : record
-    case 'running':
-    case 'rate_limited': return { ...record, status: state.status, inputRequest: null, startedAt }
-    case 'waiting_for_input': return { ...record, status: 'waiting_for_input', inputRequest: state.inputRequest, startedAt }
-    case 'completed': return { ...record, status: 'completed', startedAt, endedAt: at, inputRequest: null, result: state.result }
-    case 'failed': return { ...record, status: 'failed', endedAt: at, inputRequest: null, result: state.result, error: state.error }
-    case 'cancelled': return { ...record, status: 'cancelled', endedAt: at, inputRequest: null }
-  }
 }
