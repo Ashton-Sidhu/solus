@@ -38,6 +38,8 @@ To change the order of pinned or active sessions on desktop and web, drag a row 
 
 In the desktop and web sidebar's project view, each expanded folder shows up to six sessions, plus the session you are reading if it is farther down. Select **Show more** to see the other sessions, or **Show less** to return to the preview. A dot on the folder marks hidden sessions that need your attention. Sidebar search shows all matching sessions. The mobile Threads list uses a project filter.
 
+To show the sessions of some hosts only on desktop and web, open the project filter in the sidebar. When you have two or more hosts, the bottom of the menu has a host row. Select it to show a checkbox for each host. Your choice applies to the projects in the menu, to every sidebar section, to drafts, and to search. The menu stays open while you change hosts. **All hosts** shows all hosts again. When the filter is on, the filter button shows the icons of up to two shown hosts, and `+` for more. This client keeps your choice after a reload and while a host is disconnected. A new host is shown. If you hide every host of the selected project, the filter changes to all projects. If you hide all hosts, Solus keeps the project. The mobile app does not have this filter.
+
 ## Switch between recent sessions
 
 In the main desktop window, tap `Ctrl+Tab` to return to the last session you visited. Tap it again to switch back. To see the list, press `Ctrl+Tab` and hold `Ctrl`. Press `Tab` to move forward or `Shift+Tab` to move back. Release `Ctrl` to open the selected session and focus its input. Press `Esc` to cancel and keep your focus.

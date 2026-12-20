@@ -85,6 +85,10 @@ const DEVICE_LAYOUT_FIELDS = {
     DEFAULT_PROJECT_PANEL_COLLAPSED,
   ),
   sidebarProjectFilter: layoutField<string | null>(z.string().nullable().catch(null), null),
+  sidebarHiddenHosts: layoutField<string[]>(
+    z.array(z.string()).transform((ids) => [...new Set(ids.filter((id) => id.trim()))]).catch([]),
+    [],
+  ),
   sidebarPlacesHiddenOnDevice: layoutField<string[]>(z.array(z.string()).catch([]), []),
   lastProject: layoutField<ProjectLocation | null>(projectLocationSchema.nullable().catch(null), null),
   skySceneChoice: layoutField<SkySceneChoice>(z.enum(SKY_SCENE_CHOICES).catch('auto'), 'auto'),
