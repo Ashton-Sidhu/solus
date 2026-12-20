@@ -150,6 +150,16 @@ if the model lacks audio support, the model list is unavailable, or the
 valid recordings total more than 50 MiB. The 10 MiB limit per uploaded
 file still applies. See the [T3 Code audio change](https://github.com/pingdotgg/t3code/pull/54619).
 
+An attached Jupyter notebook (`.ipynb`) keeps its path. When you send a
+message or steer a live turn, Solus also gives each agent the
+`application/json` value of a display output that has no `text/plain`
+value, or only the `<IPython.core.display.JSON object>` placeholder.
+Values such as `false` and `null` stay. An output with real plain text
+keeps that text. Solus does not show this added text in the conversation.
+Each value has a limit of 2,000 characters, all values together have a
+limit of 8,000 characters, and Solus skips notebooks over 10 MiB. See the
+[T3 Code notebook change](https://github.com/pingdotgg/t3code/pull/59485).
+
 In **Settings → Chat**, **Resize image attachments** is on by default on
 each device. Solus limits new JPEG and PNG attachments to 2,000 pixels on
 the longest side. Turn it off to keep the original dimensions of tall
