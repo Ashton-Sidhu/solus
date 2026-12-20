@@ -349,6 +349,12 @@ export class ClaudeAgent {
             return {}
           }],
         }],
+        UserPromptSubmit: [{
+          hooks: [async (hookInput) => {
+            if (hookInput.hook_event_name !== 'UserPromptSubmit' || !schedules.blocksWake(hookInput)) return {}
+            return { decision: 'block', hookSpecificOutput: { hookEventName: 'UserPromptSubmit', suppressOriginalPrompt: true } }
+          }],
+        }],
       },
       ...claudeLaunch(opts.seat, abortController.signal, opts),
       env: { ...claudeEnv(opts.seat), [RUNNING_SERVER_SESSION_ENV]: opts.solusSessionId ?? '', [RUNNING_SERVER_PROVIDER_ENV]: 'claude-code' },
@@ -472,6 +478,7 @@ export class ClaudeAgent {
           }
 
           logRawClaudeEvent(state.sessionId, msg)
+          if (schedules.hidesMessage(msg)) continue
           appCapture?.observe(msg)
 
           const fork = forks.isFollowing || msg.type === 'system' ? await forks.accept(msg, state.sessionId) : undefined
@@ -558,7 +565,7 @@ export class ClaudeAgent {
     const stopTask = async (taskId: string): Promise<boolean> => {
       if (!activeQuery) return false
       if (isScheduleTaskId(taskId)) {
-        schedules.drop(taskId)
+        if (!schedules.stop(taskId)) return false
         backgroundTasks.delete(taskId)
         if (sawResult && agentIdle && backgroundTasks.size === 0) input?.close()
         return true
