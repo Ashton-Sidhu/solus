@@ -112,7 +112,7 @@ export function createSidebarSelection(openRows: () => SidebarSession[], onSessi
     dragSessions(event, referencesForRows(referenceSources, rows))
     const reorderData = event.defaultPrevented || rows.length !== 1 ? null : event.dataTransfer
     if (reorderData) reorderData.effectAllowed = 'all'
-    rowReorder.begin(reorderData ? task.key : null, event.clientY)
+    rowReorder.sourceKey = reorderData ? task.key : null
   }
 
   function dragDraft(event: DragEvent, draft: DraftRow) {

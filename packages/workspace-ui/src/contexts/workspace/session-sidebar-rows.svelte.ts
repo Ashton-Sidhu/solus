@@ -494,8 +494,14 @@ export class SessionSidebarRows {
       const pin = this.pinFor(this.sessionIdOfRow(row), row.serverId)
       if (pin) rowByPin.set(pin, row)
     }
-    return this.pinnedSessions.filter((pin) => this.isPinned(pin.sessionId, pin.serverId) && this.showsHost(pin.serverId))
-      .toSorted((a, b) => compareOrderKeys(this.pinOrderKeyOf(a), this.pinOrderKeyOf(b)) || b.pinnedAt - a.pinnedAt)
+    // Homes of the same session share one pin order key. Prefer the pin with a live row.
+    const pins = new Map<string, PinnedSession>()
+    for (const pin of this.pinnedSessions) {
+      if (!this.isPinned(pin.sessionId, pin.serverId) || !this.showsHost(pin.serverId)) continue
+      if (!pins.has(pin.sessionId) || rowByPin.has(pin)) pins.set(pin.sessionId, pin)
+    }
+    return [...pins.values()]
+      .sort((a, b) => compareOrderKeys(this.pinOrderKeyOf(a), this.pinOrderKeyOf(b)) || b.pinnedAt - a.pinnedAt)
       .map((pin) => ({ pin, row: rowByPin.get(pin) ?? null }))
   })
 

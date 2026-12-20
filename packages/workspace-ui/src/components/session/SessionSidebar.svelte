@@ -288,6 +288,7 @@
     onToggleSection: toggleSection,
     onCloseRow: closeRowByKey,
     rowReorder,
+    isMultiDrag: (task) => selectedTaskIds.size > 1 && selectedTaskIds.has(task.id),
     onMoveRow: (move) => void moveSidebarRow(sidebarStore, move.section, move.rowKey, move.destination),
   });
   useKeybinding(

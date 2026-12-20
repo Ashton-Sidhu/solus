@@ -413,6 +413,7 @@ export function createSidebarListMotion(
     const band = visibleBand(element, origin)
     const shouldAnimate =
       animate &&
+      !parent.querySelector(':scope > [data-reorder-landing]') &&
       previous !== null &&
       !reducedMotion?.matches &&
       durationMs() > 0 &&

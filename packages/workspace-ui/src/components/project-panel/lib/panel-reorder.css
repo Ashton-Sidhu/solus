@@ -15,39 +15,10 @@ button[data-panel-drag] {
   opacity: 0.4;
   transition: opacity 120ms ease;
 }
-[data-panel-item]:is(:hover, :focus-within, [data-panel-dragging]) > .panel-grip {
+[data-panel-item]:is(:hover, :focus-within, [data-reorder-dragging]) > .panel-grip {
   opacity: 1;
 }
-[data-panel-sorting] {
-  cursor: grabbing;
-  overflow-anchor: none;
-  user-select: none;
-}
-[data-panel-sorting] [data-panel-item] {
-  pointer-events: none;
-}
-[data-panel-sliding] {
-  transition: translate 175ms cubic-bezier(0.2, 0.85, 0.25, 1);
-}
-[data-panel-dragging], [data-panel-landing] {
-  z-index: 30;
-}
-:is([data-panel-dragging], [data-panel-landing])::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  transition: opacity 160ms ease-out;
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--solus-text-primary) 9%, transparent),
-    0 2px 4px rgb(0 0 0 / 6%),
-    0 6px 14px rgb(0 0 0 / 10%);
-}
-[data-panel-landing]::after {
-  opacity: 0;
-}
-:is([data-panel-dragging], [data-panel-landing]):not([data-panel-section]) {
+:is([data-reorder-dragging], [data-reorder-landing])[data-panel-item]:not([data-panel-section]) {
   background: var(--solus-menu-bg);
   border-radius: 0.5rem;
 }
@@ -65,7 +36,7 @@ button[data-panel-drag] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-panel-sliding], [data-panel-item] > .panel-grip {
+  [data-panel-item] > .panel-grip {
     transition: none;
   }
 }

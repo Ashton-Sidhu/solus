@@ -19,6 +19,7 @@
     onToggleSection: (section: SidebarSection) => void;
     onCloseRow: (rowKey: string) => void;
     rowReorder?: SidebarRowReorder;
+    isMultiDrag?: (task: SidebarSession) => boolean;
     onMoveRow?: (move: SidebarRowMove) => void;
   }
 </script>
@@ -36,7 +37,7 @@
   import { sidebarListMotion } from "./lib/sidebar-list-motion.svelte";
   import { groupSidebarListItems, sidebarListOrderKey, type SidebarListItem, type SidebarListRow } from "./lib/sidebar-list-items";
   import { treeKeyIntent, type TreeRowState } from "./lib/task-tree-keys";
-  import { dragMoveAt, isSameMove, keyboardMove, landRow, measureRowDrag, previewRowMove } from "./lib/sidebar-row-reorder.svelte";
+  import { keyboardMove, reorderSectionOf, sidebarReorder } from "./lib/sidebar-row-reorder.svelte";
 
   interface Props extends SidebarListShared {
     items: SidebarListItem[];
@@ -60,6 +61,7 @@
     onCloseRow,
     rowReorder,
     onMoveRow,
+    isMultiDrag,
     onFolderOpenChange,
     onToggleSessionPreview,
   }: Props = $props();
@@ -71,7 +73,7 @@
     sidebar.displayedRows = rows;
     return () => { if (sidebar.displayedRows === rows) sidebar.displayedRows = undefined; };
   });
-  const list = $derived(groupSidebarListItems(rowReorder?.pending ? previewRowMove(items, rowReorder.pending) : items));
+  const list = $derived(groupSidebarListItems(items));
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const shelfFadeMs = $derived(reduceMotion ? 0 : motionMs);
 
@@ -111,34 +113,11 @@
     return true;
   }
 
-  function dragOverList(event: DragEvent) {
-    if (!rowReorder?.sourceKey || !treeEl) return;
-    rowReorder.layout ??= measureRowDrag(items, rowReorder.sourceKey, treeEl, rowReorder.grabClientY);
-    const { isOverSection, move } = rowReorder.layout ? dragMoveAt(rowReorder.layout, event.clientY) : { isOverSection: false, move: null };
-    if (isOverSection) {
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-    }
-    if (rowReorder.isPlacing !== isOverSection) rowReorder.isPlacing = isOverSection;
-    if (!isSameMove(rowReorder.pending, move)) rowReorder.pending = move;
-  }
-
-  function dropOnList(event: DragEvent) {
-    const rowKey = rowReorder?.sourceKey;
-    if (!rowReorder?.isPlacing || !rowKey || !treeEl) return;
-    const move = rowReorder.pending;
-    event.preventDefault();
-    event.stopPropagation();
-    rowReorder.end();
-    if (move) onMoveRow?.(move);
-    landRow(treeEl, rowKey);
-    requestInputFocus();
-  }
-
-  function leaveList(event: DragEvent) {
-    if (!rowReorder?.isPlacing || (event.relatedTarget instanceof Node && treeEl?.contains(event.relatedTarget))) return;
-    rowReorder.pending = null;
-    rowReorder.isPlacing = false;
+  function reorderSessions(element: HTMLElement) {
+    return sidebarReorder(element, () => scrollEl, () => motionMs, (change) => {
+      onMoveRow?.(change);
+      requestInputFocus();
+    });
   }
 
   function handleTreeKeydown(event: KeyboardEvent) {
@@ -218,7 +197,7 @@
           {item.showsAllSessions ? "Show less" : `Show ${item.hiddenCount} more`}
         </button>
       {:else if item.kind === "pinned"}
-        <div data-sidebar-section="pinned" data-slot="session-row" class="-mx-2 px-2">
+        <div data-sidebar-section="pinned" data-sidebar-row-key={item.key} data-reorder-section={onMoveRow ? "pinned" : undefined} data-slot="session-row" class="relative -mx-2 px-2">
           {@render pinnedRow(item.pin)}
         </div>
       {:else}
@@ -227,7 +206,9 @@
           data-folder={item.folderKey}
           data-sidebar-row-key={item.session.key}
           data-sidebar-section={scrollsWithinShelf ? undefined : item.section}
-          class="relative -mx-2 px-2 [content-visibility:auto] [overflow-clip-margin:0.5rem] transition-opacity duration-150 {rowReorder?.sourceKey !== item.session.key ? item.section === 'completed' ? 'opacity-80' : '' : rowReorder.isPlacing ? '*:opacity-0 before:pointer-events-none before:absolute before:inset-x-2 before:inset-y-0 before:rounded-lg before:bg-[color-mix(in_oklch,var(--foreground)_2.5%,transparent)] before:shadow-[inset_0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_10%,transparent),inset_0_1px_3px_color-mix(in_oklch,var(--foreground)_6%,transparent)] before:animate-in before:fade-in before:duration-150 motion-reduce:before:animate-none' : 'opacity-40'}"
+          data-reorder-section={onMoveRow ? reorderSectionOf(item) : undefined}
+          data-multi-drag={isMultiDrag?.(item.session) || undefined}
+          class="relative -mx-2 px-2 [content-visibility:auto] [overflow-clip-margin:0.5rem] transition-opacity duration-150 {rowReorder?.sourceKey === item.session.key ? 'opacity-40' : item.section === 'completed' ? 'opacity-80' : ''}"
           style:contain-intrinsic-size={item.folderKey === undefined && (item.section === 'sessions' ||
           item.section === 'shared' ||
           item.section === 'working' ||
@@ -244,7 +225,18 @@
 
 
 
-<div class="@container-size relative h-full" data-sidebar-motion-layer bind:this={treeEl} role="tree" tabindex="-1" aria-label="Sessions" onkeydown={handleTreeKeydown} ondragover={dragOverList} ondrop={dropOnList} ondragleave={leaveList} ondragend={() => rowReorder?.end()}>
+<div
+  class="@container-size relative h-full"
+  style:--reorder-duration={`${motionMs}ms`}
+  data-sidebar-motion-layer
+  bind:this={treeEl}
+  role="tree"
+  tabindex="-1"
+  aria-label="Sessions"
+  use:reorderSessions
+  onkeydown={handleTreeKeydown}
+  ondragend={() => rowReorder?.end()}
+>
   <div class="flex min-h-full flex-col">
     {@render rows(list.mainRows, false)}
     {#if isLoading && list.mainRows.length === 0 && list.shelves.length === 0}
@@ -273,3 +265,11 @@
     {/if}
   </div>
 </div>
+
+<style>
+  [data-reorder-section]:global(:is([data-reorder-dragging], [data-reorder-landing])) {
+    background: var(--solus-menu-bg);
+    border-radius: 0.5rem;
+    content-visibility: visible;
+  }
+</style>
