@@ -117,7 +117,8 @@ function WorkspaceRootContent() {
       (nativeMetrics !== null && nativeMetrics.verticalBarEdge !== "none"));
   const width = columnMetrics?.width ?? windowWidth;
   const insets = useSafeAreaInsets();
-  const columnPresented = primaryColumn?.presented !== false;
+  const activity = use(NativeWorkspaceTabActivityContext);
+  const columnPresented = activity?.active !== false && primaryColumn?.presented !== false;
   const keyboardHeight = useSyncExternalStore(
     columnPresented ? subscribeKeyboardState : subscribeNoKeyboardState,
     () => (columnPresented ? KeyboardController.state().height : 0),
@@ -125,14 +126,16 @@ function WorkspaceRootContent() {
   const workspace = useWorkspaceTabControls()!;
   const { selectedTab } = workspace;
   const settingsOpen = workspace.settingsOpen;
-  const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
+  const headerOnly = activity?.headerOnly === true;
   const renderHeaderTitle = () => (
     <WorkspaceRootTitle
       columnWidth={width}
       onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
     />
   );
-  const searchMode = useWorkspaceSearchMode(settingsOpen ? "settings" : selectedTab);
+  const searchMode = useWorkspaceSearchMode(
+    deviceType === "pad" || headerOnly ? undefined : settingsOpen ? "settings" : selectedTab,
+  );
   const bottomClearance =
     layout.variant === "medium" && selectedTab === "usage"
       ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })

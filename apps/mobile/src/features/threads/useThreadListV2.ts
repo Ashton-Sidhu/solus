@@ -46,7 +46,7 @@ export interface SessionListItemsInput {
 
 export interface SessionListItems {
   readonly answer: SessionListLayoutAnswer;
-  readonly readItems: () => SessionListLayoutAnswer["items"];
+  readonly readAnswer: () => SessionListLayoutAnswer;
   readonly pendingTasks: ReadonlyMap<string, PendingDraftTask>;
 }
 
@@ -100,6 +100,6 @@ export function useSessionListItems(input: SessionListItemsInput): SessionListIt
   };
   const answer = useSessionListLayout(layout, options, input.visible);
   // Shortcuts and reply navigation still need fresh order while the list is covered.
-  const readItems = () => layout.answer(options).items;
-  return { answer, readItems, pendingTasks };
+  const readAnswer = () => layout.answer(options);
+  return { answer, readAnswer, pendingTasks };
 }

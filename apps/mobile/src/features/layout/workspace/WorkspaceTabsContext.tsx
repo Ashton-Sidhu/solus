@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
 import { solus } from "../../../runtime";
 import {
   isSharedSlotTab,
@@ -50,7 +51,7 @@ const subscribeToNothing = () => () => {};
 
 export function useWorkspaceSearchMode(tab: WorkspaceSearchTab | undefined) {
   const model = useWorkspaceTabControls()?.model;
-  const read = () => tab && model ? model.resolved().tabs[tab].searchMode : undefined;
+  const read = () => (tab && model ? model.resolved().tabs[tab].searchMode : undefined);
   return useSyncExternalStore(tab && model ? model.changes.subscribe : subscribeToNothing, read, read);
 }
 
@@ -58,7 +59,12 @@ export function useWorkspaceTabs() {
   const controls = useWorkspaceTabControls();
   const model = controls?.model;
   const read = () => model?.resolved();
-  const state = useSyncExternalStore(model?.changes.subscribe ?? subscribeToNothing, read, read);
+  const active = use(NativeWorkspaceTabActivityContext)?.active !== false;
+  const state = useSyncExternalStore(
+    active && model ? model.changes.subscribe : subscribeToNothing,
+    read,
+    read,
+  );
   if (!controls || !state) return null;
   // Retained native slots keep their own selection while sharing the search model.
   return { ...controls, state: { ...state, selectedTab: controls.selectedTab } };

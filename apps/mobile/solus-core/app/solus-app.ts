@@ -109,7 +109,7 @@ export interface PlatformAdapters {
   scanLocalNetwork?(): Promise<DiscoveredServer[]>
   offlineCache?: OfflineCacheDatabase
   sessionShellStore?: SessionShellStore
-  waitForSessionShellWrite?(): Promise<void> | undefined
+  waitForScrollIdle?(): Promise<void> | undefined
 }
 
 export interface LastRoute {
@@ -315,7 +315,7 @@ export class SolusApp {
     this.sessionCache = new MobileSessionCache(
       this.offlineCache,
       () => this.presumedScope ?? JSON.stringify([this.account.syncAccount, this.account.organizationId]),
-      platform.waitForSessionShellWrite,
+      platform.waitForScrollIdle,
     )
     this.cloudHistory = new CloudHistory(this.cloudSessions, this.sessionCache)
     this.connections.changes.subscribe(() => { if (this.cloudSessions.recordCount > 0) this.cloudSessions.changes.notify() })
@@ -325,7 +325,7 @@ export class SolusApp {
     })
     this.shells = new SessionShells({
       store: platform.sessionShellStore,
-      waitForWrite: platform.waitForSessionShellWrite,
+      waitForWrite: platform.waitForScrollIdle,
       scope: () => this.sessionCache.scope(),
       connectionFor: (hostId) => this.connections.connection(hostId),
       completedDays: () => this.personal.current().sidebarCompletedRetentionDays,
@@ -359,6 +359,7 @@ export class SolusApp {
     })
     this.historyPrefetch = new HistoryPrefetch({
       cache: this.sessionCache,
+      isOpen: (hostId, sessionId) => this.openConversation(hostId, sessionId) !== null,
       connection: (hostId) => this.connections.connection(hostId),
       inForeground: () => this.connections.inForeground,
     })
@@ -753,13 +754,14 @@ export class SolusApp {
       return
     }
     const cache = this.sessionCache.forHost(hostId)
-    if (cache.hasHistoryKey(sessionId) !== false) {
+    const hasHistory = cache.hasHistoryKey(sessionId)
+    if (hasHistory !== false) {
       void cache.warmMemory(sessionId).catch(() => {})
     }
     const savedAt = cache.historySavedAt(sessionId)
     const isFresh = savedAt !== undefined && savedAt >= thread.record.lastActivityAt
     if (isFresh || thread.record.status === 'running') return
-    const turnLimit = cache.hasHistoryKey(sessionId) === false ? COLD_HISTORY_TURNS : INITIAL_HISTORY_TURNS
+    const turnLimit = hasHistory === false ? COLD_HISTORY_TURNS : INITIAL_HISTORY_TURNS
     void this.historyPrefetch.prefetch(hostId, thread.record, turnLimit)
   }
 
@@ -961,6 +963,8 @@ export class SolusApp {
       this.warmedShells.clear()
       for (const timer of this.warmTimers.values()) clearTimeout(timer)
       this.warmTimers.clear()
+      this.historyPrefetch.warmer.stop()
+      this.sessionCache.reset()
       for (const timer of this.hydrateTimers.values()) clearTimeout(timer)
       this.hydrateTimers.clear()
       this.hydratedHosts.clear()
@@ -1025,6 +1029,7 @@ export class SolusApp {
     this.hydratedHosts.delete(hostId)
     this.threads.forgetHost(hostId)
     this.historyPrefetch.warmer.cancel(hostId)
+    this.sessionCache.forgetHost(hostId)
     this.runHosts.forgetHost(hostId)
     this.threadList.forgetHost(hostId)
     this.threadList.forgetQueued(hostId)

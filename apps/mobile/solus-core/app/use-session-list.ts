@@ -3,10 +3,10 @@ import type { SessionList } from '../features/sessions/session-list'
 import type { SessionListLayout, SessionListLayoutAnswer, SessionListLayoutOptions } from '../features/sessions/session-list-layout'
 import type { SessionRow } from '../features/sessions/session-row'
 
-export function useSessionRow(list: Pick<SessionList, 'row' | 'rowChanges'>, key: string): SessionRow | undefined {
+export function useSessionRow(list: Pick<SessionList, 'row' | 'rowChanges'>, key: string, visible = true): SessionRow | undefined {
   const subscribe = useCallback((listener: () => void) => list.rowChanges.subscribe(key, listener), [list, key])
   const read = () => list.row(key)
-  return useSyncExternalStore(subscribe, read, read)
+  return useSyncExternalStore(visible ? subscribe : subscribeNever, read, read)
 }
 
 const subscribeNever = () => () => {}

@@ -1,5 +1,5 @@
 import { useGT } from "gt-react-native";
-import { useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, View, type AccessibilityActionEvent } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { runOnJS } from "react-native-reanimated";
@@ -23,10 +23,28 @@ export function WorkspacePaneDivider(props: WorkspacePaneDividerProps) {
     setDragging(true);
     props.onResizeStart?.();
   });
+  const frame = useRef<number | null>(null);
+  const translation = useRef(0);
+  const flushResize = useEffectEvent(() => {
+    frame.current = null;
+    props.onResizeBy(translation.current * props.resizeDirection);
+  });
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+    },
+    [],
+  );
   const handleResize = useEffectEvent((translationX: number) => {
-    props.onResizeBy(translationX * props.resizeDirection);
+    translation.current = translationX;
+    if (frame.current === null) frame.current = requestAnimationFrame(flushResize);
   });
   const handleResizeEnd = useEffectEvent(() => {
+    if (frame.current !== null) {
+      cancelAnimationFrame(frame.current);
+      flushResize();
+    }
     setDragging(false);
     props.onResizeEnd?.();
   });

@@ -345,7 +345,9 @@ export function AdaptiveWorkspaceLayout(props: {
     inspectorSheetRoute !== null &&
     workspaceInspector?.active === true &&
     workspaceInspector.routeKey === inspectorSheetRoute;
-  const inspectorActive = workspaceInspector?.active ?? false;
+  const inspectorActive =
+    workspaceInspector?.active === true &&
+    (!nativeWorkspace || workspaceInspector.routeKey === props.workspaceRouteKey);
   const panes = useMemo(
     () =>
       deriveWorkspacePaneLayout({
@@ -403,7 +405,9 @@ export function AdaptiveWorkspaceLayout(props: {
       if (workspaceInspectorOwner.current !== owner) {
         return;
       }
-      setWorkspaceInspector((current) => (current === null ? null : { ...current, active: false }));
+      setWorkspaceInspector((current) =>
+        nativeWorkspace || current === null ? null : { ...current, active: false },
+      );
     };
   };
   const handleWorkspaceInspectorClosed = () => {

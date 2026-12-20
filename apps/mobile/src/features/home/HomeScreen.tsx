@@ -52,7 +52,7 @@ import { useWorkspaceListEmptyTopInset } from "../layout/workspace/workspace-lis
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import type { PendingDraftTask } from "./pending-draft-tasks";
-import { SessionListRowScopeContext } from "../threads/session-list-row-scope";
+import { SessionListRowProvider } from "../threads/session-list-row-scope";
 import {
   sessionListItemKey,
   sessionListItemType,
@@ -395,7 +395,7 @@ export function HomeScreen(props: HomeScreenProps) {
       {tour}
       <ScreenContent surface="screen">
         <View className={cn("flex-1", Platform.OS !== "android" && contentBackground)}>
-          <SessionListRowScopeContext value={view.scope}>
+          <SessionListRowProvider visible={props.visible} scope={view.scope}>
             <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
               <GestureDetector gesture={homeScrollGesture}>
                 <AnimatedLegendList
@@ -453,7 +453,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 />
               </GestureDetector>
             </SwipeableScrollGateProvider>
-          </SessionListRowScopeContext>
+          </SessionListRowProvider>
         </View>
       </ScreenContent>
     </View>

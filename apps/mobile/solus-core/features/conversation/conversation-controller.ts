@@ -564,14 +564,15 @@ export class ConversationController {
     const cache = this.target.record && !this.target.movedFrom && !this.target.fromCloud ? this.deps.sessionCache : undefined
     const syncCached = cache?.memoryPage(this.run.sessionId) ?? null
     const prefetched = !syncCached && (cache?.prefetching(this.run.sessionId) ?? false)
-    const definiteCacheMiss = !syncCached && !prefetched && cache?.hasHistoryKey(this.run.sessionId) === false
+    const hasSavedPage = !!syncCached || cache?.hasHistoryKey(this.run.sessionId)
+    const definiteCacheMiss = !prefetched && hasSavedPage === false
     const cached = syncCached
       ? Promise.resolve(syncCached)
       : definiteCacheMiss
         ? undefined
         : cache?.history(this.run.sessionId).catch(() => null)
     if (!syncCached && !definiteCacheMiss) {
-      if (prefetched && cache?.hasHistoryKey(this.run.sessionId) === true) {
+      if (prefetched && cache && hasSavedPage) {
         void cache.warmMemory(this.run.sessionId).then(diskPage => {
           if (diskPage && !preview.shown && preview.acceptsCachedPage?.(diskPage) !== false) {
             preview.saved ??= diskPage
@@ -594,7 +595,7 @@ export class ConversationController {
       this.setPhase({ kind: 'loading' })
     }
     try {
-      const history = this.readHistory(generation, cached, preview, syncCached)
+      const history = this.readHistory(generation, cached, preview, syncCached, hasSavedPage)
       if (syncCached) {
         preview.saved = syncCached
         preview.timing?.savedPageRead(false)
@@ -714,7 +715,8 @@ export class ConversationController {
     generation: number,
     cached: Promise<SessionHistoryPage | null> | undefined,
     preview: HistoryPreview,
-    syncCached: SessionHistoryPage | null = null,
+    syncCached: SessionHistoryPage | null,
+    hasSavedPage: boolean | undefined,
   ): Promise<TranscriptModel | null> {
     if (!this.started) return new TranscriptModel(this.run.sessionId)
     const api = this.deps.connection.api
@@ -725,8 +727,6 @@ export class ConversationController {
         return api.loadSessionPage(request).finally(() => timing.answered())
       },
     } : api
-    const hasSavedPage = syncCached !== null || (this.target.record && !this.target.movedFrom && !this.target.fromCloud
-      ? this.deps.sessionCache?.hasHistoryKey(this.run.sessionId) : undefined)
     const largeOpening = this.deps.isIOS && generation === 1 && (cached !== undefined || hasSavedPage === false) && (this.target.record?.size ?? 0) >= LARGE_SESSION_BYTES
     let turnLimit = INITIAL_HISTORY_TURNS
     if (largeOpening && hasSavedPage !== undefined) turnLimit = OPENING_PAGE_TURNS

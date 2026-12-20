@@ -1,5 +1,6 @@
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { setListScrolling } from "../../lib/list-scroll-activity";
 
 function nearStart(state: ReturnType<LegendListRef["getState"]>) {
   return state.scroll <= state.scrollLength / 2;
@@ -20,7 +21,7 @@ export function useOpeningHistoryFill(
   const releaseFrame = useRef<number | null>(null);
   const gestures = useMemo(() => {
     const begin = () => {
-      if (!cursor && !scrolling.current) return;
+      setListScrolling(true, scrolling);
       if (releaseFrame.current !== null) cancelAnimationFrame(releaseFrame.current);
       releaseFrame.current = null;
       scrolling.current = true;
@@ -34,6 +35,7 @@ export function useOpeningHistoryFill(
       releaseFrame.current = requestAnimationFrame(() => {
         releaseFrame.current = null;
         scrolling.current = false;
+        setListScrolling(false, scrolling);
         const start = dragStart.current;
         dragStart.current = null;
         const state = listRef.current?.getState();
@@ -50,6 +52,7 @@ export function useOpeningHistoryFill(
     if (releaseFrame.current !== null) cancelAnimationFrame(releaseFrame.current);
     releaseFrame.current = null;
     scrolling.current = false;
+    setListScrolling(false, scrolling);
     dragStart.current = null;
     resumeInsert.current?.();
     resumeInsert.current = null;

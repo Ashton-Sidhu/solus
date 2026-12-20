@@ -1,6 +1,6 @@
 import { nextAfterWrapping } from "@solus/client-core/session-selection";
 import { useListened } from "@solus-mobile/app/app-context";
-import type { SessionListItem } from "@solus-mobile/features/sessions/session-list-layout";
+import type { SessionListItem, SessionListLayoutAnswer } from "@solus-mobile/features/sessions/session-list-layout";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
@@ -61,7 +61,7 @@ interface Latest {
   readonly input: SessionListViewInput;
   readonly pendingTasks: ReadonlyMap<string, PendingDraftTask>;
   readonly searchMatches: ReadonlyMap<string, SessionSearchMatch>;
-  readonly contentOnlyKeys: ReadonlySet<string>;
+  readonly readAnswer: () => SessionListLayoutAnswer;
   readonly isShelfLoaded: boolean;
   readonly toggleWorkingShelf: () => void;
   readonly toggleSnoozedShelf: () => void;
@@ -126,7 +126,7 @@ export function useSessionListView(input: SessionListViewInput) {
     setSettledLimit(THREAD_LIST_V2_SETTLED_INITIAL_COUNT);
   }
 
-  const { answer, readItems, pendingTasks } = useSessionListItems({
+  const { answer, readAnswer, pendingTasks } = useSessionListItems({
     visible: input.visible,
     hostId: input.hostId,
     folders: input.folderScope?.folders ?? null,
@@ -158,7 +158,7 @@ export function useSessionListView(input: SessionListViewInput) {
     input,
     pendingTasks,
     searchMatches,
-    contentOnlyKeys: answer.contentOnlyKeys,
+    readAnswer,
     isShelfLoaded: shelf.loaded,
     toggleWorkingShelf: shelf.toggleWorkingShelf,
     toggleSnoozedShelf: shelf.toggleSnoozedShelf,
@@ -178,7 +178,7 @@ export function useSessionListView(input: SessionListViewInput) {
         if (!settled || before.selectedKey !== row.key || after.selectedKey !== row.key) return settled;
         const current = before.items.find((item) => item.kind === "session" && item.key === row.key);
         if (!current) return settled;
-        const eligible = new Set(after.items.flatMap((item) =>
+        const eligible = new Set(after.readAnswer().items.flatMap((item) =>
           item.kind === "session" && item.variant === "card" ? [item.key] : [],
         ));
         const next = nextAfterWrapping(before.items, current, (item) => eligible.has(item.key));
@@ -188,7 +188,7 @@ export function useSessionListView(input: SessionListViewInput) {
       },
       onSelectSession: (row: SessionRow) => {
         const current = now();
-        const match = current.contentOnlyKeys.has(row.key) ? current.searchMatches.get(row.key) : undefined;
+        const match = current.searchMatches.size && current.readAnswer().contentOnlyKeys.has(row.key) ? current.searchMatches.get(row.key) : undefined;
         listActions.acknowledgeSelection(row);
         if (match?.messageId)
           requestThreadMessageJump(
@@ -303,6 +303,7 @@ export function useSessionListView(input: SessionListViewInput) {
     [pendingTasks, shelf.loaded],
   );
 
+  const readItems = () => readAnswer().items;
   useThreadJumpShortcuts(
     readItems,
     (key) => {
