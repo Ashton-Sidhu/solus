@@ -65,7 +65,7 @@
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
-      class="interrupt-payload prose max-h-64 min-w-0 overflow-auto px-3.5 py-2.5 [--prose-ink:var(--solus-text-secondary)] [--prose-size:var(--text-caption)] [&_:is(h1,h2,h3,h4,h5,h6)]:mt-[1em] [&_:is(h1,h2,h3,h4,h5,h6)]:mb-[0.25em] [&_:is(h1,h2,h3,h4,h5,h6)]:text-[1em] [&_img]:hidden"
+      class="prose mt-1 max-h-80 min-w-0 overflow-auto border-t border-(--solus-tx-divider) pt-3 [--prose-ink:var(--solus-text-secondary)] [--prose-size:var(--text-caption)] [&_:is(h1,h2,h3,h4,h5,h6)]:mt-[1em] [&_:is(h1,h2,h3,h4,h5,h6)]:mb-[0.25em] [&_:is(h1,h2,h3,h4,h5,h6)]:text-[1em] [&_img]:hidden"
       role="region"
       aria-label="Issue description"
       tabindex="0"
