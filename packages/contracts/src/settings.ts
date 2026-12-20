@@ -514,6 +514,7 @@ export const CLIENT_DEVICE_LAYOUT_KEYS = [
   'projectPanelCollapsed',
   'splitProjectPanelCollapsed',
   'sidebarProjectFilter',
+  'sidebarHiddenHosts',
   'sidebarPlacesHiddenOnDevice',
   'lastProject',
   'skySceneChoice',

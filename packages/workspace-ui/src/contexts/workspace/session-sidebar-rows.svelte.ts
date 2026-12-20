@@ -66,6 +66,13 @@ import { projectIdOf, homeHost, runDirectoryName, runHost } from './run-location
 import { projectOnClient } from '../projects/project-rules'
 import { usesWindowFilter, visibleInWindow } from '@solus/client-core/organization-filter'
 import { hostCatalog } from '@solus/client-core/host-catalog'
+import { serversStore, type ServerItem } from '../connections/servers.store.svelte'
+import {
+  hiddenHostsAfterToggle,
+  isHostShown,
+  projectFilterAfterHostChange,
+  type HostFilterChange,
+} from '../../components/session/lib/host-filter'
 import { hostPathBaseName } from '@solus/contracts/host-path'
 
 export type SidebarSessionChild = {
@@ -329,6 +336,45 @@ export class SessionSidebarRows {
     !row.tabIds.some((tabId) => this.session.sessionFor(tabId)?.parentSessionId),
   ))
 
+  private hiddenHostIds: ReadonlySet<string> = $derived.by(() => new Set(this.settings.sidebarHiddenHosts))
+
+  hostFilterChoices: ServerItem[] = $derived(serversStore.executionServers)
+
+  showsHost(serverId: string | null | undefined): boolean {
+    if (!this.hiddenHostIds.size) return true
+    return isHostShown(serverId ? serverConnections.resolveId(serverId) : serverId, this.hiddenHostIds)
+  }
+
+  private hostRows: SidebarSession[] = $derived(
+    this.hiddenHostIds.size ? this.catalogRows.filter((row) => this.showsHost(row.serverId)) : this.catalogRows,
+  )
+
+  private hostProjectKeys: string[] = $derived.by(() => this.session.logicalProjects
+    .filter((project) => !this.hiddenHostIds.size || project.checkouts.some((checkout) => this.showsHost(checkout.serverId)))
+    .map(({ key }) => key))
+
+  private projectHostIds(projectKey: string): string[] {
+    const hostIds = new Set<string>()
+    const project = this.session.logicalProjects.find((candidate) => candidate.key === projectKey)
+    for (const checkout of project?.checkouts ?? []) hostIds.add(serverConnections.resolveId(checkout.serverId))
+    for (const row of this.catalogRows) {
+      if (row.groupKey === projectKey && row.serverId) hostIds.add(serverConnections.resolveId(row.serverId))
+    }
+    return [...hostIds]
+  }
+
+  setHostShown(change: HostFilterChange): void {
+    const hostIds = this.hostFilterChoices.map((host) => host.id)
+    const previous = this.hiddenHostIds
+    const next = hiddenHostsAfterToggle(previous, hostIds, change)
+    const savedFilter = this.settings.sidebarProjectFilter
+    const projectFilter = savedFilter
+      ? projectFilterAfterHostChange(savedFilter, previous, new Set(next), hostIds, this.projectHostIds(savedFilter))
+      : null
+    this.settings.setLayout('sidebarHiddenHosts', next)
+    if (projectFilter !== savedFilter) this.setProjectFilter(projectFilter)
+  }
+
   private projectOptionsFor(groupKeys: readonly string[]): ListProjectOption[] {
     const projects = new Map(
       this.session.projectOptionsFor(groupKeys.filter((key) => key !== CHATS_GROUP_KEY && key !== '~'))
@@ -377,7 +423,7 @@ export class SessionSidebarRows {
   )
 
   private openProjectFilter: string | null = $derived.by(() =>
-    resolveProjectFilter(this.settings.sidebarProjectFilter, this.catalogRows, this.catalogProjectKeys),
+    resolveProjectFilter(this.settings.sidebarProjectFilter, this.hostRows, this.hostProjectKeys),
   )
 
   scopedProject: ProjectFilterChoice | null = $derived.by(() => {
@@ -448,7 +494,7 @@ export class SessionSidebarRows {
       const pin = this.pinFor(this.sessionIdOfRow(row), row.serverId)
       if (pin) rowByPin.set(pin, row)
     }
-    return this.pinnedSessions.filter((pin) => this.isPinned(pin.sessionId, pin.serverId))
+    return this.pinnedSessions.filter((pin) => this.isPinned(pin.sessionId, pin.serverId) && this.showsHost(pin.serverId))
       .toSorted((a, b) => compareOrderKeys(this.pinOrderKeyOf(a), this.pinOrderKeyOf(b)) || b.pinnedAt - a.pinnedAt)
       .map((pin) => ({ pin, row: rowByPin.get(pin) ?? null }))
   })
@@ -459,19 +505,18 @@ export class SessionSidebarRows {
     return sidebarSectionOf(row, this.isPinned(this.sessionIdOfRow(row), row.serverId))
   }
 
-  private catalogProjectKeys = $derived.by(() => this.session.logicalProjects.map(({ key }) => key))
-
   projectFilterChoices: ProjectFilterChoice[] = $derived(
     projectFilterChoices(
-      this.catalogRows,
+      this.hostRows,
       (keys) => this.projectOptionsFor(keys),
-      this.catalogProjectKeys,
+      this.hostProjectKeys,
     ),
   )
 
   private inFilter(tasks: SidebarSession[]): SidebarSession[] {
     const filter = this.scopedProject?.key ?? null
-    return filter ? tasks.filter((task) => task.groupKey === filter) : tasks
+    if (!filter && !this.hiddenHostIds.size) return tasks
+    return tasks.filter((task) => (!filter || task.groupKey === filter) && this.showsHost(task.serverId))
   }
 
   readonly parkedSessionTabIds: Set<string> = $derived.by(() => {
@@ -536,7 +581,7 @@ export class SessionSidebarRows {
     const filter = this.scopedProject?.key ?? null
     const rows: DraftRow[] = []
     for (const draft of this.session.drafts.sessionDrafts.values()) {
-      if (draft.isEmpty || composing.has(draft.id)) continue
+      if (draft.isEmpty || composing.has(draft.id) || !this.showsHost(runHost(draft.run))) continue
       const projectKey = environmentProjectKey(this.session.environment.environmentFor(draft.run), draft.run)
       const groupKey = runGroupKey(draft.run, projectKey)
       if (filter && projectKey !== '~' && groupKey !== filter) continue
@@ -553,7 +598,7 @@ export class SessionSidebarRows {
     }
     for (const tabId of this.parkedSessionTabIds) {
       const session = this.session.sessionFor(tabId)
-      if (!session || this.isPinned(session.id, runHost(session.run))) continue
+      if (!session || this.isPinned(session.id, runHost(session.run)) || !this.showsHost(runHost(session.run))) continue
       const projectKey = environmentProjectKey(this.session.environment.environmentFor(session.run), session.run)
       const groupKey = runGroupKey(session.run, projectKey)
       if (filter && projectKey !== '~' && groupKey !== filter) continue

@@ -70,6 +70,7 @@
     type PrChoice,
     type SidebarSession,
   } from "./lib/sidebar-rows";
+  import type { HostFilterChange } from "./lib/host-filter";
   import {
     filterPinnedEntries,
     type SidebarListInput,
@@ -338,6 +339,11 @@
     sidebarStore.setProjectFilter(projectKey);
     if (scrollEl) scrollEl.scrollTop = 0;
     requestInputFocus();
+  }
+
+  function filterToHosts(change: HostFilterChange) {
+    sidebarStore.setHostShown(change);
+    if (scrollEl) scrollEl.scrollTop = 0;
   }
 
   function newSession() {
@@ -834,6 +840,9 @@
       scopedProject={sidebarStore.scopedProject}
       projectChoices={sidebarStore.projectFilterChoices}
       onFilter={filterToProject}
+      hostChoices={sidebarStore.hostFilterChoices}
+      showsHost={(serverId) => sidebarStore.showsHost(serverId)}
+      onHostFilter={filterToHosts}
       onAddProject={isGuest ? undefined : () => window.dispatchEvent(new CustomEvent("solus:open-project"))}
       leading={taskSearch}
       trailing={sidebarActions}
