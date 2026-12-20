@@ -37,5 +37,5 @@ export function movePanelItem(order: readonly string[], source: string, target: 
   ids.splice(from, 1)
   ids.splice(to, 0, source)
   if (groupedUsage) ids.splice(ids.indexOf('environment.usage') + 1, 0, ...inPanelOrder(usageItems, order).map(({ id }) => id))
-  return { order: [...order.filter((id) => !ids.includes(id)), ...ids], after: from < to }
+  return [...order.filter((id) => !ids.includes(id)), ...ids]
 }

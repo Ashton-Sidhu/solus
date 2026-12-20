@@ -17,7 +17,7 @@
 
 {#each rows as row (row.id)}
   {#if enabled}
-    <div data-panel-item={row.id} draggable="true" data-panel-drag class="min-w-0 cursor-grab empty:hidden" class:py-1={row.id === "goal.budget"}>
+    <div data-panel-item={row.id} data-panel-drag class="min-w-0 cursor-grab empty:hidden" class:py-1={row.id === "goal.budget"}>
       {@render children(row.id)}
     </div>
   {:else}

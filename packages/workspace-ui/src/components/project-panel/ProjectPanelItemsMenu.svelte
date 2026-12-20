@@ -63,6 +63,13 @@
   const selectedPreset = $derived(matchingPanelPreset(hidden, sections.flatMap(rowIdsOf)));
   let columnsElement = $state<HTMLElement | null>(null);
 
+  // Moving Environment can replace the toolbar button while this popover is open.
+  const positionAnchor = $derived.by(() => {
+    if (!open || focusOnClose === "anchor" || !(anchor instanceof HTMLElement)) return anchor;
+    const rect = anchor.getBoundingClientRect();
+    return { getBoundingClientRect: () => rect };
+  });
+
   const MENU_WIDTH_REM = 33;
   const openSide = $derived(open && side === "left" && anchor && !hasRoomOnLeft(anchor) ? "bottom" : side);
 
@@ -138,7 +145,7 @@
 
 <Popover.Root bind:open>
   <Popover.Content
-    customAnchor={anchor}
+    customAnchor={positionAnchor}
     side={openSide}
     {align}
     sideOffset={6}
@@ -207,21 +214,20 @@
           {@const isSelected = section.id === selectedSection.id}
           {@const isOn = isSectionOn(section)}
           <div
-            draggable="true"
             data-panel-drag
             data-panel-item={section.id}
             class="flex min-h-9 shrink-0 cursor-grab items-center gap-1 rounded-lg pr-2.5 pl-1 pointer-coarse:min-h-11 {isSelected
               ? 'bg-(--solus-surface-hover)'
               : 'hover:bg-(--solus-menu-hover-ink)'}"
           >
-            <GripVertical size={14} class="shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
+            <GripVertical size={14} class="panel-grip shrink-0 touch-none text-(--solus-text-tertiary)" aria-hidden="true" />
             <button
               type="button"
               data-panel-section-choice={section.id}
               aria-current={isSelected ? "true" : undefined}
               aria-keyshortcuts="Space Alt+ArrowUp Alt+ArrowDown"
               onclick={() => (selectedSectionId = section.id)}
-              onfocus={() => (selectedSectionId = section.id)}
+              onfocus={(event) => { if (event.currentTarget.matches(":focus-visible")) selectedSectionId = section.id; }}
               onkeydown={(event) => {
                 if (event.key !== " ") return;
                 event.preventDefault();
@@ -255,11 +261,10 @@
           <div
             data-panel-row
             data-panel-item={row.id}
-            draggable="true"
             data-panel-drag
             class="flex shrink-0 cursor-grab items-center gap-1 rounded-lg pr-2.5 pl-1 hover:bg-(--solus-menu-hover-ink)"
           >
-            <GripVertical size={14} class="shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
+            <GripVertical size={14} class="panel-grip shrink-0 touch-none text-(--solus-text-tertiary)" aria-hidden="true" />
             <label
               for="{menuId}-{row.id}"
               class="flex min-h-[2.125rem] min-w-0 flex-1 cursor-grab items-center gap-2 overflow-hidden rounded-lg pr-1 text-(--solus-text-primary) pointer-coarse:min-h-11"

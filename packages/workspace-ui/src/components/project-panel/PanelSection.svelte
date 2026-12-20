@@ -79,7 +79,6 @@
         ? ''
         : 'flex-1'}"
       type="button"
-      draggable="true"
       data-panel-drag
       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
       aria-expanded={!collapsed}

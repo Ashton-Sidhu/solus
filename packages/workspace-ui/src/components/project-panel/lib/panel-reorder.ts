@@ -3,57 +3,199 @@ import type { SettingsContext } from '../../../contexts'
 import { movePanelItem } from './panel-order'
 import './panel-reorder.css'
 
+const motion = { duration: 190, easing: 'cubic-bezier(0.2, 0.85, 0.25, 1)' }
+
+function siblings(item: HTMLElement) {
+  return Array.from(item.parentElement!.querySelectorAll<HTMLElement>(':scope > [data-panel-item]'))
+    .filter((node) => node.offsetHeight)
+}
+
+function scrollParent(parent: HTMLElement, root: HTMLElement) {
+  for (let node = parent; node !== root && node.parentElement; node = node.parentElement) {
+    if (getComputedStyle(node).overflowY === 'auto') return node
+  }
+  return root
+}
+
+function measure(item: HTMLElement, root: HTMLElement) {
+  const nodes = siblings(item)
+  const from = nodes.indexOf(item)
+  if (from < 0 || nodes.length < 2) return null
+  const parent = item.parentElement!
+  const scroll = scrollParent(parent, root)
+  const bounds = (parent.closest('[data-panel-section]') ?? parent).getBoundingClientRect()
+  const boxes = nodes.map((node) => node.getBoundingClientRect())
+  const gap = boxes[1].top - boxes[0].bottom
+  const box = boxes[from]
+  return {
+    nodes, from, boxes, pitch: box.height + gap,
+    min: boxes[0].top - box.top,
+    max: boxes.at(-1)!.bottom - box.bottom,
+    scroll, scrollTop: scroll.scrollTop, bounds, viewport: scroll.getBoundingClientRect(),
+  }
+}
+
+type Layout = NonNullable<ReturnType<typeof measure>>
+
+// Compare against the original slots. Animated neighbours must never become moving hit targets.
+export function panelSlot(boxes: readonly Pick<DOMRect, 'top' | 'bottom'>[], from: number, delta: number) {
+  let slot = from
+  for (const [index, box] of boxes.entries()) {
+    const middle = (box.top + box.bottom) / 2
+    if (index < from && boxes[from].top + delta < middle) return index
+    if (index > from && boxes[from].bottom + delta > middle) slot = index
+  }
+  return slot
+}
+
+function scrollAtEdge({ scroll, viewport }: Layout, y: number, elapsed: number) {
+  const edge = 40 - Math.min(y - viewport.top, viewport.bottom - y)
+  if (edge <= 0 || scroll.scrollHeight <= scroll.clientHeight) return false
+  const before = scroll.scrollTop
+  const direction = y < viewport.top + 40 ? -1 : 1
+  scroll.scrollTop += direction * elapsed * 0.68 * (edge / 40) ** 2
+  return scroll.scrollTop !== before
+}
+
 export function panelReorder(root: HTMLElement, settings: SettingsContext) {
-  let source: HTMLElement | null = null
-  let marker: HTMLElement | null = null
+  const view = root.ownerDocument.defaultView!
+  const reduced = view.matchMedia('(prefers-reduced-motion: reduce)')
+  const settling = new Map<HTMLElement, Animation>()
+  let cancelPress: (() => void) | undefined
+  let suppressClick = false
 
-  function clearMarker() {
-    if (marker) delete marker.dataset.panelDrop
-    marker = null
+  function stopMotion() {
+    for (const [node, animation] of settling) {
+      animation.cancel()
+      delete node.dataset.panelLanding
+    }
+    settling.clear()
   }
 
-  function end() {
-    clearMarker()
-    if (source) delete source.dataset.panelDragging
-    source = null
+  async function settle(nodes: HTMLElement[], source: HTMLElement, target?: HTMLElement, focus?: HTMLElement) {
+    const tops = nodes.map((node) => node.getBoundingClientRect().top)
+    stopMotion()
+    const lifted = source.hasAttribute('data-panel-dragging')
+    delete root.dataset.panelSorting
+    delete source.dataset.panelDragging
+    for (const node of nodes) {
+      delete node.dataset.panelSliding
+      node.style.removeProperty('translate')
+    }
+    if (target && source.isConnected && target.isConnected) {
+      const order = movePanelItem(settings.projectPanelOrder, source.dataset.panelItem!, target.dataset.panelItem!)
+      if (order) settings.setPersonal('projectPanelOrder', order)
+    }
+    await tick()
+    if (!source.isConnected || controller.signal.aborted) return
+    focus?.focus({ preventScroll: true })
+    if (!reduced.matches) {
+      const offsets = nodes.map((node, i) => tops[i] - node.getBoundingClientRect().top)
+      for (const [index, node] of nodes.entries()) {
+        if (node === source && lifted) node.dataset.panelLanding = ''
+        else if (Math.abs(offsets[index]) < 0.5) continue
+        const animation = node.animate({ translate: [`0 ${offsets[index]}px`, '0 0'] }, motion)
+        settling.set(node, animation)
+        animation.onfinish = () => {
+          if (settling.get(node) !== animation) return
+          delete node.dataset.panelLanding
+          settling.delete(node)
+        }
+      }
+    }
+    if (focus) source.scrollIntoView({ block: 'nearest' })
   }
 
-  function start(event: DragEvent) {
-    if (!(event.target instanceof HTMLElement) || !event.dataTransfer || !event.target.hasAttribute('data-panel-drag')) return
-    source = event.target.closest('[data-panel-item]')
-    if (!source) return
-    event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('application/x-solus-panel-item', source.dataset.panelItem!)
-    source.dataset.panelDragging = ''
-    event.stopPropagation()
+  function down(press: PointerEvent) {
+    if (!press.isPrimary || press.button !== 0 || cancelPress || !(press.target instanceof Element)) return
+    suppressClick = false
+    if (press.target.closest('input, textarea, [contenteditable], [role=switch], a, [aria-haspopup]')) return
+    const handle = press.target.closest<HTMLElement>('[data-panel-drag]')
+    const source = handle?.closest<HTMLElement>('[data-panel-item]')
+    if (source && root.contains(source)) track(press, source)
   }
 
-  function place(event: DragEvent) {
-    if (!source || !(event.target instanceof Element)) return
-    event.stopPropagation()
-    const selector = source.hasAttribute('data-panel-section') ? '[data-panel-section]' : '[data-panel-item]'
-    const target = event.target.closest<HTMLElement>(selector)
-    if (target !== marker) clearMarker()
-    if (!target || !root.contains(target) || target === source) return
-    if (marker === target && event.type === 'dragover') {
+  function track(press: PointerEvent, source: HTMLElement) {
+    const listeners = new AbortController()
+    const options = { signal: listeners.signal, capture: true }
+    let layout: Layout | null = null
+    let current = press
+    let slot = -1
+    let frame = 0
+    let lastTime = 0
+
+    function preview(time: number) {
+      frame = 0
+      if (!layout) return
+      const { scroll, viewport, bounds, min, max, boxes, nodes, from, pitch } = layout
+      const { clientX: x, clientY: y } = current
+      const inside = x >= bounds.left && x <= bounds.right && y >= viewport.top && y <= viewport.bottom
+      const elapsed = Math.min(32, time - lastTime)
+      lastTime = time
+      const localY = y + scroll.scrollTop - layout.scrollTop
+      const withinList = scroll === source.parentElement || (localY >= bounds.top && localY <= bounds.bottom)
+      if (inside && withinList && elapsed > 0 && scrollAtEdge(layout, y, elapsed)) frame = view.requestAnimationFrame(preview)
+      const shift = scroll.scrollTop - layout.scrollTop
+      const delta = Math.max(min, Math.min(max, y - press.clientY + shift))
+      source.style.translate = `0 ${delta}px`
+      const next = inside && withinList ? panelSlot(boxes, from, delta) : from
+      if (next === slot) return
+      slot = next
+      for (const [index, node] of nodes.entries()) {
+        if (index === from) continue
+        const offset = index >= slot && index < from ? pitch : index <= slot && index > from ? -pitch : 0
+        node.style.translate = `0 ${offset}px`
+      }
+    }
+
+    function move(event: PointerEvent) {
+      if (event.pointerId !== press.pointerId) return
+      current = event
+      if (!layout) {
+        if (Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < 5) return
+        stopMotion()
+        layout = measure(source, root)
+        if (!layout) return finish()
+        suppressClick = true
+        root.setPointerCapture(press.pointerId)
+        root.dataset.panelSorting = ''
+        source.dataset.panelDragging = ''
+        for (const node of layout.nodes) if (node !== source) node.dataset.panelSliding = ''
+      }
+      if (!frame) frame = view.requestAnimationFrame(preview)
+    }
+
+    function finish(event?: PointerEvent) {
+      if (event && event.pointerId !== press.pointerId) return
+      listeners.abort()
+      cancelPress = undefined
+      if (!layout) return
+      view.cancelAnimationFrame(frame)
+      const drop = event?.type === 'pointerup'
+      if (drop) {
+        current = event
+        preview(lastTime)
+      }
+      if (root.hasPointerCapture(press.pointerId)) root.releasePointerCapture(press.pointerId)
+      void settle(layout.nodes, source, drop ? layout.nodes[slot] : undefined)
+      layout = null
+    }
+
+    cancelPress = () => finish()
+    view.addEventListener('pointermove', move, options)
+    view.addEventListener('pointerup', finish, options)
+    root.addEventListener('scroll', () => {
+      if (layout && !frame) frame = view.requestAnimationFrame(preview)
+    }, options)
+    view.addEventListener('pointercancel', finish, options)
+    view.addEventListener('blur', cancelPress, { signal: listeners.signal })
+    root.addEventListener('lostpointercapture', (event) => { if (event.target === root) finish(event) }, options)
+    view.addEventListener('keydown', (event) => {
+      if (!layout || event.key !== 'Escape') return
       event.preventDefault()
-      return
-    }
-    const move = movePanelItem(settings.projectPanelOrder, source.dataset.panelItem!, target.dataset.panelItem!)
-    if (!move) return clearMarker()
-    event.preventDefault()
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-    if (event.type === 'drop') {
-      end()
-      settings.setPersonal('projectPanelOrder', move.order)
-    } else {
-      marker = target
-      target.dataset.panelDrop = move.after ? 'after' : 'before'
-    }
-  }
-
-  function leave(event: DragEvent) {
-    if (!(event.relatedTarget instanceof Node) || !root.contains(event.relatedTarget)) clearMarker()
+      event.stopPropagation()
+      finish()
+    }, options)
   }
 
   function keydown(event: KeyboardEvent) {
@@ -63,27 +205,26 @@ export function panelReorder(root: HTMLElement, settings: SettingsContext) {
     if (item.hasAttribute('data-panel-section') && !event.target.hasAttribute('data-panel-drag')) return
     event.preventDefault()
     event.stopPropagation()
-    const down = event.key === 'ArrowDown'
-    const peers = Array.from(item.parentElement.querySelectorAll<HTMLElement>(':scope > [data-panel-item]')).filter((node) => node.offsetHeight)
-    const neighbor = peers[peers.indexOf(item) + (down ? 1 : -1)]
-    if (!neighbor) return
-    const move = movePanelItem(settings.projectPanelOrder, item.dataset.panelItem!, neighbor.dataset.panelItem!)
-    if (!move) return
-    const focus = event.target
-    settings.setPersonal('projectPanelOrder', move.order)
-    void tick().then(() => {
-      focus.focus({ preventScroll: true })
-      item.scrollIntoView({ block: 'nearest' })
-    })
+    const peers = siblings(item)
+    const neighbor = peers[peers.indexOf(item) + (event.key === 'ArrowDown' ? 1 : -1)]
+    if (neighbor && !cancelPress) void settle(peers, item, neighbor, event.target)
   }
 
   const controller = new AbortController()
-  const options = { signal: controller.signal }
-  root.addEventListener('dragstart', start, options)
-  root.addEventListener('dragover', place, options)
-  root.addEventListener('dragleave', leave, options)
-  root.addEventListener('drop', place, options)
-  root.addEventListener('dragend', end, options)
-  root.addEventListener('keydown', keydown, { ...options, capture: true })
-  return { destroy: () => controller.abort() }
+  const options = { signal: controller.signal, capture: true }
+  root.addEventListener('pointerdown', down, options)
+  root.addEventListener('click', (event) => {
+    if (!suppressClick || !event.detail) return
+    suppressClick = false
+    event.preventDefault()
+    event.stopPropagation()
+  }, options)
+  root.addEventListener('keydown', keydown, options)
+  return {
+    destroy() {
+      controller.abort()
+      cancelPress?.()
+      stopMotion()
+    },
+  }
 }
