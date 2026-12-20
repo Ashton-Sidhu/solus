@@ -42,10 +42,6 @@ function normalizeMobileThemeId(value: unknown): MobileThemeId {
     : DEFAULT_MOBILE_THEME_ID;
 }
 
-export function normalizeMobileThemeMode(value: unknown): MobileThemeMode {
-  return value === "light" || value === "dark" || value === "system" ? value : "light";
-}
-
 export function resolveMobileThemeIds(preferences: {
   readonly themeId?: unknown;
   readonly lightThemeId?: unknown;

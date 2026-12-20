@@ -20,7 +20,7 @@ export class AppearancePreference {
     })
   }
 
-  current = (): AppearanceMode => this.personal.current().themeMode
+  current = (): AppearanceMode => this.personal.explicitThemeMode ?? 'system'
 
   applySaved(): void {
     const mode = this.current()
@@ -30,7 +30,7 @@ export class AppearancePreference {
   }
 
   set(mode: AppearanceMode): void {
-    if (mode === this.current()) return
+    if (mode === this.personal.explicitThemeMode) return
     this.personal.set({ themeMode: mode })
   }
 }
