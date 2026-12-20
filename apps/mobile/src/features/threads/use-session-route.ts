@@ -34,6 +34,11 @@ import { threadSyncStatusLabel } from "./threadContentPresentation";
 import { folderChoices } from "../layout/workspace/host-stores";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 
+function folderBadge(hostId: string, path: string, name: string) {
+  if (path === "~" || isChat(path)) return undefined;
+  return { name, roots: [{ hostId, path, name }] };
+}
+
 export function useSessionRoute(
   session: {
     readonly store: ConversationStore;
@@ -148,7 +153,9 @@ export function useSessionRoute(
           disabled: !controller.mayDrive,
           scratch: isChat(workingDirectory),
           title: draftTitle,
-          projectBadge: activeProject ? projectIconSourceOf(activeProject) : undefined,
+          projectBadge: activeProject
+            ? projectIconSourceOf(activeProject)
+            : folderBadge(hostId, projectPath, draftTitle),
           chooseProject: () => chooseDraftContext(false),
           chooseEnvironment: () => chooseDraftContext(true),
           environmentLabel: connection.label,
