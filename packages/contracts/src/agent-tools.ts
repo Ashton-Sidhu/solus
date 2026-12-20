@@ -8,6 +8,14 @@ export function isArtifactRenderTool(name: string | undefined): boolean {
   return !!name && name.endsWith('render_artifact')
 }
 
+export const browserActions = {
+  browser_status: z.enum(['overview', 'tabs', 'capabilities', 'profiles', 'downloads', 'permissions']),
+  browser_navigate: z.enum(['open', 'goto', 'back', 'forward', 'reload', 'close', 'resize', 'appearance']),
+  browser_act: z.enum(['click', 'type', 'press', 'scroll', 'hover', 'select', 'drag', 'upload', 'find', 'dialog', 'wait']),
+  browser_manage: z.enum(['bookmarks', 'save_bookmark', 'remove_bookmark', 'history']),
+  browser_record: z.enum(['start', 'stop']),
+}
+
 export const SOLUS_TOOL_GROUPS = [
   { id: 'works', label: 'Works', tools: [
     'list_works',
@@ -84,33 +92,12 @@ export const SOLUS_TOOL_GROUPS = [
   ] },
   { id: 'browser', label: 'Browser', tools: [
     'browser_status',
-    'browser_bookmarks',
-    'browser_find',
-    'browser_capabilities',
-    'browser_history',
-    'browser_tabs',
-    'browser_downloads',
-    'browser_profiles',
-    'browser_permissions',
-    'browser_open',
-    'browser_close',
     'browser_navigate',
-    'browser_resize',
-    'browser_set_appearance',
     'browser_snapshot',
-    'browser_record_start',
-    'browser_record_stop',
-    'browser_click',
-    'browser_hover',
-    'browser_type',
-    'browser_select',
-    'browser_press',
-    'browser_scroll',
-    'browser_drag',
-    'browser_upload',
-    'browser_dialog',
+    'browser_act',
+    'browser_manage',
+    'browser_record',
     'browser_evaluate',
-    'browser_wait_for',
   ] },
   { id: 'devices', label: 'Devices', tools: [
     'device_list',
@@ -149,10 +136,6 @@ export const SOLUS_TOOL_GROUPS = [
     'pull_request_guide_read',
     'pull_request_guide_write',
     'pull_request_guide_publish',
-    'pull_request_artifact_list',
-    'pull_request_artifact_read',
-    'pull_request_artifact_publish',
-    'pull_request_artifact_delete',
     'unlink',
     'list_links',
     'link',
@@ -224,8 +207,32 @@ export function solusToolCallName(name: string): string {
   return SOLUS_TOOL_CALL_ALIASES.get(name) ?? name
 }
 
-const RENAMED_SOLUS_TOOLS: Readonly<Record<string, ConfigurableSolusToolName>> = {
+const RENAMED_SOLUS_TOOLS = {
   ...Object.fromEntries(SOLUS_TOOL_CALL_ALIASES),
+  browser_tabs: 'browser_status',
+  browser_capabilities: 'browser_status',
+  browser_profiles: 'browser_status',
+  browser_downloads: 'browser_status',
+  browser_permissions: 'browser_status',
+  browser_open: 'browser_navigate',
+  browser_close: 'browser_navigate',
+  browser_resize: 'browser_navigate',
+  browser_set_appearance: 'browser_navigate',
+  browser_click: 'browser_act',
+  browser_type: 'browser_act',
+  browser_press: 'browser_act',
+  browser_scroll: 'browser_act',
+  browser_hover: 'browser_act',
+  browser_select: 'browser_act',
+  browser_drag: 'browser_act',
+  browser_upload: 'browser_act',
+  browser_find: 'browser_act',
+  browser_dialog: 'browser_act',
+  browser_wait_for: 'browser_act',
+  browser_bookmarks: 'browser_manage',
+  browser_history: 'browser_manage',
+  browser_record_start: 'browser_record',
+  browser_record_stop: 'browser_record',
   find_works: 'list_works',
   list_automations: 'read_automations',
   read_automation: 'read_automations',
@@ -241,26 +248,44 @@ const RENAMED_SOLUS_TOOLS: Readonly<Record<string, ConfigurableSolusToolName>> =
   update_webhook: 'manage_webhooks',
   delete_webhook: 'manage_webhooks',
   rotate_webhook: 'manage_webhooks',
-}
+  pull_request_artifact_list: 'pull_request_read',
+  pull_request_artifact_read: 'pull_request_read',
+  pull_request_artifact_publish: 'pull_request_update',
+  pull_request_artifact_delete: 'pull_request_update',
+} satisfies Readonly<Record<string, ConfigurableSolusToolName>>
 
-export function withRenamedSolusTools(switches: Readonly<Record<string, boolean>>): Record<string, boolean> {
+const renamedSwitches = new Map<string, ConfigurableSolusToolName>(Object.entries(RENAMED_SOLUS_TOOLS))
+
+export function withRenamedSolusTools(switches: Readonly<Record<string, boolean>>) {
   const next: Record<string, boolean> = {}
   for (const [name, enabled] of Object.entries(switches)) {
-    if (!RENAMED_SOLUS_TOOLS[name]) next[name] = enabled
+    if (!renamedSwitches.has(name)) next[name] = enabled
   }
   for (const [name, enabled] of Object.entries(switches)) {
-    const renamed = RENAMED_SOLUS_TOOLS[name]
+    const renamed = renamedSwitches.get(name)
     if (renamed) next[renamed] = (next[renamed] ?? true) && enabled
   }
   return next
 }
 
+// Short forms share their underlying session switches, including managed policies.
+export function sessionToolSwitch(name: string): string {
+  switch (name) {
+    case 'delegate_task': return 'solus_session_start'
+    case 'task_status': return 'read_session_exchange'
+    case 'task_cancel': return 'solus_session_stop'
+    default: return name
+  }
+}
+
 export function isSolusToolEnabled(name: string, preferences: SolusToolPreferences): boolean {
-  return !Object.entries(preferences).some(([toolName, enabled]) => toolName === name && !enabled)
+  const setting = sessionToolSwitch(name)
+  return !Object.entries(preferences).some(([toolName, enabled]) => toolName === setting && !enabled)
 }
 
 export const SOLUS_AGENT_TOOL_NAMES = [
   ...CONFIGURABLE_SOLUS_TOOL_NAMES,
+  'delegate_task', 'task_status', 'task_cancel',
   'submit_review_guide',
 ] as const
 

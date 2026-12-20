@@ -80,7 +80,8 @@ async function readWorkspace(rt: SessionRuntime, sessionId: string, actor: Actor
   if (!lineage) throw new Error('Open the session on the host that holds it.')
   if (rt.sessionSync?.newerCopyOf(sessionId)) throw new Error('Open the session on the host with its latest copy.')
   rt.dispatch.assertSessionCurrent(sessionId)
-  const cwd = rt.sessionCheckouts.getGitContext(sessionId)?.worktreePath ?? lineage.active.cwd
+  // The provider thread can stay in the previous checkout until the next turn starts.
+  const cwd = rt.sessionCheckouts.sessionCheckoutPaths.get(sessionId) ?? record.cwd
   if (!isAbsolute(cwd)) throw new Error('This session has no workspace folder.')
   const initialPath = principal.kind === 'org-member' ? projectsRootFor(principal) : undefined
   return { record, lineage, cwd, initialPath }
@@ -100,9 +101,10 @@ export async function sessionWorkspace(rt: SessionRuntime, request: SessionWorks
   return moveWorkspace(rt, record, lineage, actor, move, cwd, initialPath, true)
 }
 
-export async function moveChatAtTurnEnd(rt: SessionRuntime, sessionId: string, folder: string, actor: Actor): Promise<void> {
+export async function moveWorkspaceAtTurnEnd(rt: SessionRuntime, sessionId: string, from: string, folder: string, actor: Actor): Promise<void> {
   const { record, lineage, cwd } = await readWorkspace(rt, sessionId, actor)
-  if (!isChat(cwd)) throw new Error('This session is no longer a chat.')
+  if (cwd !== from && await realPathOf(cwd) !== await realPathOf(from)) throw new Error('The session changed folders before the turn ended.')
+  if (rt.workspaceMoves.has(sessionId) || rt.sessionCheckouts.worktreeMoves.has(sessionId)) throw new Error('The session is already moving.')
   assertMovable(record, lineage)
   await moveWorkspace(rt, record, lineage, actor, { from: cwd, folder }, cwd, undefined, false)
 }

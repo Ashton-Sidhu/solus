@@ -396,9 +396,13 @@ export class ClaudeAgent {
     })
 
     const input = opts.prompt instanceof TurnInputChannel ? opts.prompt : null
-    const promptInput = opts.prompt instanceof TurnInputChannel ? opts.prompt.stream : opts.prompt
     const userMessagePreview = (input?.previewText ?? String(opts.prompt)).slice(0, 200)
     let activeQuery: Query | null = null
+    const promptInput = opts.prompt instanceof TurnInputChannel ? opts.prompt.stream((toolUseId) => {
+      void activeQuery?.backgroundTasks(toolUseId).catch((error) => {
+        log.warn('claude_background_agent_failed', { sessionId: state.sessionId, toolUseId, error: String(error) })
+      })
+    }) : opts.prompt
     const stoppedTasks = new Set<string>()
     let sawResult = false
     const backgroundTasks = new Set<string>()
@@ -473,6 +477,7 @@ export class ClaudeAgent {
 
           logRawClaudeEvent(state.sessionId, msg)
           appCapture?.observe(msg)
+          input?.observe(msg)
 
           const fork = forks.isFollowing || msg.type === 'system' ? await forks.accept(msg, state.sessionId) : undefined
           const normalized = [...schedules.takeChanges(), ...(fork?.events ?? []), ...(fork?.handled ? [] : normalizer.push(msg))]

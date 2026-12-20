@@ -46,6 +46,8 @@
   import { formatComboText, isMac } from "../../lib/keybindings/match";
   import { comboHint } from "../../lib/keybindings/manifest";
   import AttachmentChips from "./AttachmentChips.svelte";
+  import PastedKeyChips from "./PastedKeyChips.svelte";
+  import { pastedKeys } from "./lib/pasted-keys.svelte";
   import ComposerStash from "./ComposerStash.svelte";
   import { useComposerSkills } from "./lib/composer-skills.svelte";
   import { attachmentUploads } from "./lib/attachment-uploads.svelte";
@@ -305,6 +307,7 @@
 
   const voice = dictation;
   const voiceOwnerId = $props.id();
+  const keyOwnerId = $derived(`composer:${targetTabId ?? draftId ?? voiceOwnerId}`);
   const advanceCombo = $derived(
     sess && !onDispatch && !onDispatchInBackground && !isSessionBusyStatus(sess.status) &&
     !sess.queueHeld && !sess.outboundPrompts.some((entry) => !!entry.queueId) &&
@@ -319,7 +322,7 @@
   const commands = useComposerCommands(() => ({
     deferSend: (send): boolean => composerVoice.deferSend(send),
     isReadOnly, suggestsOnly: composerMode === "suggest", isConnecting, isTouch, run, prompt, sessionId, targetTabId,
-    draftId, composerCwd, pluginCommands, onDispatch, onDispatchInBackground, advanceCombo,
+    draftId, keyOwnerId, composerCwd, pluginCommands, onDispatch, onDispatchInBackground, advanceCombo,
     onSent, editor: composerEl, refocusComposer, insertingSkill: skillPicker.inserting, connectsFirst: !!connectAgent,
   }));
   const { handleSend, handleSolusCommand, attachResource, stopRun, handleKeyDown, handleEditorChange, handlePaste } = commands;
@@ -713,6 +716,17 @@
         />
       {/key}
     {/await}
+  {/if}
+
+  {#if pastedKeys.has(keyOwnerId)}
+    <div class="pt-2" inert={waitingToSend}>
+      <PastedKeyChips
+        ownerId={keyOwnerId}
+        onSecure={() => void commands.securePastedKeys()}
+        onPasteAsText={commands.pastePastedKeyAsText}
+        onDone={refocusComposer}
+      />
+    </div>
   {/if}
 
   {#if attachments.length > 0}

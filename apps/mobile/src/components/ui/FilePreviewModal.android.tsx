@@ -172,7 +172,18 @@ function ImagePreviewPageHeader(header: { readonly imageIndex: number }) {
                   id: "add-to-chat" as const,
                   title: gt("Add to chat"),
                   disabled: !source.uri,
-                  run: () => props.source.onAttachImage?.(source),
+                  run: () => {
+                    props.source.onAttachImage?.(source);
+                    props.onRequestClose();
+                  },
+                }]
+              : []),
+            ...(source?.onAnnotate
+              ? [{
+                  id: "annotate" as const,
+                  title: gt("Annotate"),
+                  disabled: !source.uri,
+                  run: source.onAnnotate,
                 }]
               : []),
             ...mediaActions.actions,
@@ -230,7 +241,7 @@ function AndroidFilePreview(props: FilePreviewViewerProps) {
   const selected = source.images[source.selectedIndex]!;
   const images = source.images.filter((image) => !image.failed);
   const gallery = { ...source, images, selectedIndex: images.indexOf(selected) };
-  if (selected.actionsSource || source.onAttachImage)
+  if (selected.actionsSource || source.onAttachImage || images.some((image) => image.onAnnotate))
     return (
       <ImagePreview
         source={gallery}

@@ -85,6 +85,7 @@ export class SessionOrchestrator {
   private readonly contacts = new Map<string, Set<string>>()
   private readonly delivery: ParentDelivery
   private readonly openNotices = new Set<string>()
+  private readonly startingTasks = new Map<string, Promise<void>>()
   private readonly stoppedBySender = new Set<string>()
   private readonly remotes = new Map<string, RemoteSessionHost>()
   constructor(
@@ -163,7 +164,7 @@ export class SessionOrchestrator {
 
     const starting = (async (): Promise<SpawnedSession> => {
       try {
-        const place = senderSessionId ? childColumnsFor(senderSessionId) : undefined
+        const place = senderSessionId && !order.topLevel ? childColumnsFor(senderSessionId) : undefined
         await host.start(exchange, order, { exchangeId, sessionId: targetSessionId, senderSessionId, dispatchedAt, place })
       } catch (error) {
         if (exchange) this.close(exchange, 'failed', `Session startup failed: ${error instanceof Error ? error.message : String(error)}`)
@@ -174,7 +175,9 @@ export class SessionOrchestrator {
       return { exchangeId, sessionId: targetSessionId }
     })()
     if (!exchange) return starting
-    void this.runtime.trackWork(starting.catch(() => {}))
+    const ready = starting.then(() => {}, () => {}).finally(() => this.startingTasks.delete(exchangeId))
+    this.startingTasks.set(exchangeId, ready)
+    void this.runtime.trackWork(ready)
     const result = waited ? await waited : undefined
     return { exchangeId, sessionId: exchange.targetSessionId,
       starting: exchange.state === 'dispatched', waited: result }
@@ -293,6 +296,31 @@ export class SessionOrchestrator {
     return hostId ? this.remotes.get(hostId)?.host : undefined
   }
 
+  async cancelTask(sender: string, taskId: string): Promise<boolean> {
+    const task = this.ledger.read(sender, taskId)
+    if (!task || task.kind !== 'create' || !task.notify || task.targetSessionId === sender) return false
+    // The launch receipt can precede creation on the target host.
+    await this.startingTasks.get(taskId)
+    if (!isOpenExchange(task)) return false
+    const target = task.targetSessionId
+    if (!task.targetHostId) {
+      const queued = this.runtime.queuedExchanges().find(entry => entry.sessionId === target && !entry.started && entry.exchangeIds.includes(taskId))
+      if (queued) {
+        if (queued.exchangeIds.length !== 1) return false
+        this.stoppedBySender.add(taskId)
+        const cancelled = this.runtime.cancelQueuedPrompt(target, queued.queueId)
+        if (!cancelled) this.stoppedBySender.delete(taskId)
+        return cancelled
+      }
+      const active = this.runtime.activeExchangeIdsFor(target)
+      if (active.length && !active.includes(taskId)) return false
+    }
+    const children = this.childrenAtWork(target)
+    const stopped = await this.stopExchanges(sender, target, [taskId])
+    if (stopped && children.length) this.stopChildren(target, children)
+    return stopped
+  }
+
   async stop(senderSessionId: string | undefined, targetSessionId: string): Promise<boolean> {
     const marked: string[] = []
     if (senderSessionId) {
@@ -300,6 +328,10 @@ export class SessionOrchestrator {
         if (exchange.senderSessionId === senderSessionId && exchange.targetSessionId === targetSessionId) marked.push(exchange.exchangeId)
       }
     }
+    return this.stopExchanges(senderSessionId, targetSessionId, marked)
+  }
+
+  private async stopExchanges(senderSessionId: string | undefined, targetSessionId: string, marked: string[]): Promise<boolean> {
     for (const exchangeId of marked) this.stoppedBySender.add(exchangeId)
     const hostId = marked.map((exchangeId) => this.exchanges.get(exchangeId)?.targetHostId).find((id) => id !== undefined)
     const host = hostId ? this.remotes.get(hostId) : this.received

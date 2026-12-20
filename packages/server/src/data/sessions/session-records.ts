@@ -765,6 +765,7 @@ export async function movedSessionCheckouts(): Promise<Array<{ sessionId: string
 }
 
 export const pendingCheckoutMoveSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('workspace'), from: z.string().min(1), folder: z.string().min(1), branch: z.string().min(1).optional() }).strict(),
   z.object({ kind: z.literal('leave'), from: z.string().min(1), projectFolder: z.string().min(1) }).strict(),
   z.object({
     kind: z.literal('move'),

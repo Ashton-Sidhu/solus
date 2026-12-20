@@ -56,7 +56,7 @@ export function registerGitPublishHandlers(server: SolusServer, deps: { sessionF
     const status = await computeGitRepositoryStatus(cwd)
     if (!status.isRepository) throw new Error('Initialize Git before publishing to GitHub.')
 
-    const [credential] = await githubCredentials().chain('github.com', cwd)
+    const [credential] = await githubCredentials().chain('github.com', cwd, `${owner}/${name}`)
     if (!credential) {
       return {
         success: false,

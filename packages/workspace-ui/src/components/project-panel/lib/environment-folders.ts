@@ -2,7 +2,7 @@ import type { MemberFolderState, SessionFolder } from '@solus/contracts/projects
 import { hostPathKey, isInsideHostPath, sameHostPath } from '@solus/contracts/host-path'
 import type { GitState } from '@solus/contracts/types'
 import type { ProjectHostFolders, ProjectHostPresence } from '../../../contexts/projects/project-copies.svelte'
-import { changesRow } from './changes-row'
+import { changesRow, formatLineCount } from './changes-row'
 import { repositoriesInFolder } from './git-setup'
 import type { TreeAgentRow } from './rail-agents'
 
@@ -221,8 +221,7 @@ export function otherHostFolders(
 export function childRepositoryNote(status: GitState | null | undefined): string | null {
   if (!status) return null
   const changes = changesRow(status)
-  const counts = changes.lines
-    ? [changes.lines.insertions ? `+${changes.lines.insertions}` : '', changes.lines.deletions ? `−${changes.lines.deletions}` : ''].filter(Boolean).join(' ')
-    : ''
-  return [status.branch ?? 'Detached HEAD', counts].filter(Boolean).join(' · ')
+  const { insertions, deletions } = changes.lines ?? {}
+  const counts = [insertions ? `+${formatLineCount(insertions)}` : '', deletions ? `−${formatLineCount(deletions)}` : '']
+  return [status.branch ?? 'Detached HEAD', counts.filter(Boolean).join(' ')].filter(Boolean).join(' · ')
 }

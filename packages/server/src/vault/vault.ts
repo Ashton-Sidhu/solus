@@ -28,7 +28,7 @@ import { secretStore, type SecretStore } from '../platform/secrets'
 const log = createLogger('vault', 'vault.ts')
 
 /**
- * The vault (docs/plans/password-vault.md): the credentials that the machine
+ * The vault: the credentials that the machine
  * owner keeps on this host, for agents and apps. This class owns the
  * `vault_items` rows and the values of saved items; it never decides who may
  * call it. The RPC handlers and `request_secret` check that the caller is the

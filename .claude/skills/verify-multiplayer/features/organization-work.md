@@ -30,4 +30,4 @@ Preconditions:
 - Fixed 2026-10-13 (found by `organization-work`): an agent's first tool call in a new organization session could come before the session's record was written on the host. The task then went into the host's own tables, or the Solus API refused it (404) because the session's first report had not arrived.
 - The Solus API keeps its own copy of a reported session record; its `publication` is the API's (`local` there), not the runner's. Do not assert it.
 - A running host reads its standing every five minutes and at boot; the scenario restarts the host after the share.
-- The Lab-issuer scenarios (`cloud-workspace`, `cloud-sessions`) have their status in the map and their open questions in [TRIAGE.md](./TRIAGE.md); the cloud run above did not run them.
+- The Lab-issuer scenarios (`cloud-workspace`, `cloud-sessions`) have their status in the map; the cloud run above did not run them.

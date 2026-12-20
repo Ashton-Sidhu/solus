@@ -69,7 +69,7 @@
   onpointermove={() => longPress.cancel()}
 >
   {#if isRepo}
-    <RepositoryIcon size={18} class="shrink-0 text-sky-600 dark:text-sky-400" />
+    <RepositoryIcon size={18} class="shrink-0 text-(--solus-info)" />
   {:else if isFile}
     <FileIcon path={name} size={18} class="shrink-0 text-muted-foreground" />
   {:else}

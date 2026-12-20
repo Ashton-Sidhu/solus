@@ -18,12 +18,12 @@ export function orchestrateSessions(sessionRuntime: SessionRuntime): SessionOrch
     recordedSessionMeta: (sessionId) => sessionRuntime.history.sessionInfoOrRecord(sessionId),
     createSession: (order) => {
       const senderSessionId = order.sourceSessionId ?? order.delegation?.parentSessionId
-      return sessionRuntime.dispatch.createSession(senderSessionId ? { ...order, sender: { kind: 'agent', ...senderAgent(senderSessionId) } } : order)
+      return sessionRuntime.dispatch.createSession(senderSessionId ? { ...order, sender: { kind: 'agent', ...senderAgent(senderSessionId), forwarded: order.forwarded } } : order)
     },
-    promptSession: (sessionId, prompt, delivery, { senderSessionId, ...order }) => sessionRuntime.dispatch.promptSession(sessionId, prompt, delivery, {
+    promptSession: (sessionId, prompt, delivery, { senderSessionId, forwarded, ...order }) => sessionRuntime.dispatch.promptSession(sessionId, prompt, delivery, {
       ...order,
       actor: senderSessionId ? sessionRuntime.actorOfSession(senderSessionId) : toolCallActor(),
-      sender: senderSessionId ? { kind: 'agent', ...senderAgent(senderSessionId) } : undefined,
+      sender: senderSessionId ? { kind: 'agent', ...senderAgent(senderSessionId), forwarded } : undefined,
     }),
     releaseRateLimit: (sessionId, senderSessionId) => sessionRuntime.rateLimitPark.releaseHeld(sessionId, (senderSessionId ? sessionRuntime.actorOfSession(senderSessionId) : toolCallActor()) ?? HOST_ACTOR),
     stopSession: (id, senderSessionId) => senderSessionId

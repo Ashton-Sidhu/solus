@@ -1,6 +1,6 @@
 /**
- * A Gemini Enterprise sign-in for one Antigravity profile
- * (docs/plans/antigravity-provider.md §7). agy runs as an ACP agent, and its
+ * A Gemini Enterprise sign-in for one Antigravity profile.
+ * agy runs as an ACP agent, and its
  * `authenticate` opens Google with a redirect to a listener on the host. Solus
  * gives the person the link; they bring back the address their browser ended
  * on, which a browser on another device cannot reach, and Solus delivers it to

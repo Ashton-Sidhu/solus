@@ -38,7 +38,7 @@
   import type { FileSaveState } from "../artifact/FilePreviewStream.svelte";
   import FileViewSelect from "./FileViewSelect.svelte";
   import type MarkdownFileSurface from "./MarkdownFileSurface.svelte";
-  import { readPositionedFile } from "./lib/reading-position";
+  import { previewFilePaths, readPositionedFile } from "./lib/reading-position";
   import { markdownFindShortcuts } from "../artifact/lib/file-find";
   import FilesPreview from "./FilesPreview.svelte";
   import {
@@ -98,10 +98,11 @@
     isDark: boolean;
     requestedFile?: { path?: string; line?: number };
     bordered?: boolean;
+    onOpenInNewTab?: (path: string) => void;
     onClose: () => void;
   }
 
-  let { serverId, api, ctx, cwd, positionScope, isDark, requestedFile, bordered = true, onClose }: Props = $props();
+  let { serverId, api, ctx, cwd, positionScope, isDark, requestedFile, bordered = true, onOpenInNewTab, onClose }: Props = $props();
   const canWriteFiles = $derived(hosts.get(serverId)?.me.may("host.files.write") ?? true);
 
   const session = getWorkspaceContext();
@@ -327,7 +328,8 @@
       linkedDirectories = result.linkedDirectories ?? [];
       treePaths = [...result.files, ...(result.emptyDirectories ?? [])];
       if (!requestedFile?.path && (!selectedPath || !result.files.includes(selectedPath))) {
-        selectedPath = result.files[0] ?? null;
+        const previewPath = previewFilePaths.get(positionScope);
+        selectedPath = (previewPath && result.files.includes(previewPath) ? previewPath : result.files[0]) ?? null;
         if (selectedPath) void openFile(selectedPath);
       }
     } else {
@@ -349,6 +351,7 @@
     folderPickedLast = false;
     selectedLine = line;
     const scope = positionScope;
+    if (!requestedFile?.path) previewFilePaths.set(scope, path);
     const positionKey = JSON.stringify([scope, relativeHostPath(cwd, path) ?? path]);
     selectedPositionKey = positionKey;
     markdownViewMode = initialMarkdownFileViewMode(path, line);
@@ -790,11 +793,13 @@
       </div>
     {/if}
     <div role="group" aria-label="File actions" class={PAGE_PILL_GROUP}>
-      {#if canWriteFiles && !isLinkedPath(newEntryDirectory)}
-        {@render treeAction("New file", () => void startCreate(newEntryDirectory, "file"), newFileIcon)}
-        {@render treeAction("New folder", () => void startCreate(newEntryDirectory, "folder"), newFolderIcon)}
+      {#if !treeCollapsed}
+        {#if canWriteFiles && !isLinkedPath(newEntryDirectory)}
+          {@render treeAction("New file", () => void startCreate(newEntryDirectory, "file"), newFileIcon)}
+          {@render treeAction("New folder", () => void startCreate(newEntryDirectory, "folder"), newFolderIcon)}
+        {/if}
+        {@render treeAction("Refresh files", () => void loadFiles(), refreshIcon)}
       {/if}
-      {@render treeAction("Refresh files", () => void loadFiles(), refreshIcon)}
       {@render treeAction(treeCollapsed ? "Show file tree" : "Hide file tree", toggleTree, fileTreeIcon, treeHint, !treeCollapsed)}
     </div>
   </div>
@@ -874,7 +879,8 @@
   {@const isLinked = isLinkedPath(target.path)}
   {@const absolutePath = !isLinked && openRoute ? fileOpenPath(openRoute, root || cwd, target.path, target.isFolder) : null}
   {@const copyPath = root ? joinHostPath(root, target.isFolder ? target.path.slice(0, -1) : target.path) : null}
-  {#if canWriteFiles || absolutePath || copyPath}
+  {@const openInNewTab = onOpenInNewTab && !target.isFolder ? () => onOpenInNewTab(target.path) : undefined}
+  {#if canWriteFiles || absolutePath || copyPath || openInNewTab}
     <FilesTreeContextMenu
       x={target.x}
       y={target.y}
@@ -889,6 +895,7 @@
         serverId, api, ctx, cwd: root || cwd, path: target.path, isFolder: target.isFolder,
         fallbackTerminalId: session.settings.fallbackTerminal ?? undefined,
       })}
+      onOpenInNewTab={openInNewTab}
       onCreate={(kind) => void startCreate(creationDirectoryFor(target.path, target.isFolder), kind)}
       onRename={() => treeInstance?.startRenaming(target.path)}
       onDelete={() => void deleteEntry(target.path)}

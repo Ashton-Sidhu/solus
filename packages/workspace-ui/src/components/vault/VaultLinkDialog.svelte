@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Links a 1Password item (docs/plans/password-vault.md §5.2): a searchable
+  /** Links a 1Password item: a searchable
    *  list of the account's items (titles only, no values), then a name for the
    *  vault item. The list is read once for each open of the dialog. */
   import { onMount } from "svelte";

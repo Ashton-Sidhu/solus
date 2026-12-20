@@ -15,9 +15,9 @@
 
 <span class="flex size-3.5 shrink-0 items-center justify-center text-foreground {source.isTurnedOff ? 'opacity-40' : ''}" role="img" aria-label={source.label} title={source.label}>
   {#if source.kind === "claude-json" || source.kind === "mcp-json" || source.kind === "claude-desktop"}
-    <span class="flex text-(--brand-claude)"><ClaudeIcon size={14} /></span>
+    <ClaudeIcon size={14} />
   {:else if source.kind === "codex-config"}
-    <OpenAIBlossom size={14} fill="currentColor" />
+    <OpenAIBlossom size={14} />
   {:else if source.kind === "antigravity-config"}
     <ProviderMark mark="antigravity" size={14} transparent />
   {:else if source.kind === "cursor" || source.kind === "vscode"}

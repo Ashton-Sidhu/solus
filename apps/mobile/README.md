@@ -1,6 +1,6 @@
 # Solus mobile
 
-The Solus app for iOS and Android. `apps/mobile` contains the Expo app, its pnpm workspace, and its native dependencies. The screens started from the T3 Code mobile app (MIT, see `LICENSE`); the app is Solus code and does not follow T3 Code (`docs/plans/mobile-native.md`).
+The Solus app for iOS and Android. `apps/mobile` contains the Expo app, its pnpm workspace, and its native dependencies. The screens started from the T3 Code mobile app (MIT, see `LICENSE`); the app is Solus code and does not follow T3 Code.
 
 ## Run locally
 

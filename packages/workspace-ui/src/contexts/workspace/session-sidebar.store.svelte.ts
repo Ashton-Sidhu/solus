@@ -213,13 +213,13 @@ export class SessionSidebarStore extends SessionSidebarRows {
     return this.pickerSessionsByTaskId.get(task.id) ?? this.linkedSessionsOf(task)
   }
 
-  acknowledgeRow(row: SidebarSession, action: 'select' | 'expand' = 'select'): void {
+  acknowledgeRow(row: SidebarSession): void {
     const sessionId = this.sessionIdOfRow(row)
-    if (row.serverId && sessionId) this.acknowledgeSession(row.serverId, sessionId, action)
+    if (row.serverId && sessionId) this.acknowledgeSession(row.serverId, sessionId)
   }
 
-  acknowledgeSession(serverId: string, sessionId: string, kind: 'select' | 'expand' = 'select'): void {
-    void sessionListStore.reportReadAction(serverId, sessionId, { kind }).catch(() => {})
+  acknowledgeSession(serverId: string, sessionId: string): void {
+    void sessionListStore.reportReadAction(serverId, sessionId, { kind: 'select' }).catch(() => {})
   }
 
   private sessionOfRow(row: SidebarSession): { serverId: string; sessionId: string } | null {
@@ -344,18 +344,13 @@ export class SessionSidebarStore extends SessionSidebarRows {
         || connection.link.sessionGeneration !== generation) throw new Error('The connection changed.')
     }
     const next = this.nextAfterCompletion(row, target.sessionId, completingRowIds)
-    const childTabIds = new Set(this.nestedSessionsFor(row).flatMap((child) => child.tabId ? [child.tabId] : []))
-    for (const tabId of childTabIds) this.completingChildTabIds.add(tabId)
-    try {
-      const completing = sessionListStore.complete(target, checkScope)
-      const closing = next ? this.openNextAndClose(row, next) : this.closeRow(row)
-      const [{ targets }] = await Promise.all([completing, closing])
-      const settledIds = new Set(targets.map(({ sessionId }) => sessionId))
-      for (const candidate of this.allRows) {
-        if (childTabIds.has(candidate.id) || settledIds.has(this.sessionIdOfRow(candidate) ?? '')) this.closeRow(candidate)
-      }
-    } finally {
-      for (const tabId of childTabIds) this.completingChildTabIds.delete(tabId)
+    const childRowIds = new Set(this.delegatedRowsOf(target.sessionId).map((child) => child.id))
+    const completing = sessionListStore.complete(target, checkScope)
+    const closing = next ? this.openNextAndClose(row, next) : this.closeRow(row)
+    const [{ targets }] = await Promise.all([completing, closing])
+    const settledIds = new Set(targets.map(({ sessionId }) => sessionId))
+    for (const candidate of this.allRows) {
+      if (childRowIds.has(candidate.id) || settledIds.has(this.sessionIdOfRow(candidate) ?? '')) this.closeRow(candidate)
     }
   }
 
@@ -381,13 +376,17 @@ export class SessionSidebarStore extends SessionSidebarRows {
     }
   }
 
-  private closeDelegatedRows(row: SidebarSession, canChange: (child: SidebarSession) => boolean): SessionListTarget[] {
-    const target = this.sessionOfRow(row)
-    if (!target) return []
-    const children = delegatedRows(target.sessionId, this.catalogRows, (candidate) => {
+  private delegatedRowsOf(sessionId: string) {
+    return delegatedRows(sessionId, this.availableRows, (candidate) => {
       const tabId = candidate.tabIds[0]
       return tabId ? this.session.sessionFor(tabId) ?? null : null
     })
+  }
+
+  private closeDelegatedRows(row: SidebarSession, canChange: (child: SidebarSession) => boolean): SessionListTarget[] {
+    const target = this.sessionOfRow(row)
+    if (!target) return []
+    const children = this.delegatedRowsOf(target.sessionId)
     const targets: SessionListTarget[] = []
     for (const child of children) {
       const childTarget = canChange(child) ? this.sessionOfRow(child) : null
@@ -477,7 +476,7 @@ export class SessionSidebarStore extends SessionSidebarRows {
   afterAcceptedReply(tabId: string): () => void {
     const source = this.session.sessionFor(tabId)
     const rowId = this.rowForTab(tabId)?.id ?? ''
-    const ids = replySuccessors(this.displayedRows?.() ?? this.navigationRows, this.nestedParentRowIds.get(rowId) ?? rowId)
+    const ids = replySuccessors(this.displayedRows?.() ?? this.navigationRows, rowId)
     return () => {
       if (!source || this.session.sessionFor(tabId) !== source || this.session.focusedSourceId !== tabId) return
       const active = new Map((this.displayedRows?.() ?? this.navigationRows).filter((row) => row.lifecycle === 'active').map((row) => [row.id, row]))
@@ -500,7 +499,7 @@ export class SessionSidebarStore extends SessionSidebarRows {
     const next = index === -1
       ? rows[delta === 1 ? 0 : rows.length - 1]
       : rows[(index + delta + rows.length) % rows.length]
-    if (next.id === this.onScreenSessionRowId) return
+    if (next.id === this.onScreenRowId) return
     await this.selectTask(next)
   }
 
@@ -591,11 +590,6 @@ export class SessionSidebarStore extends SessionSidebarRows {
         toasts.error("Couldn't return it to the list")
       })
     })
-  }
-
-  closeSidebarTab(tabId: string): void {
-    const row = this.rowForTab(tabId)
-    if (row) this.closeRow(row)
   }
 
   async toggleRowPin(row: SidebarSession): Promise<void> {

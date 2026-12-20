@@ -7,7 +7,6 @@ export const NATIVE_ONLY_SOLUS_METHODS = [
   'isVisible',
   'getPlatform',
   'getPathForFile',
-  'readAttachmentBytes',
   'prepareFileDrag',
   'showLocalFileCopy',
   'downloadHostAsset',

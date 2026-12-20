@@ -37,6 +37,7 @@ type BackgroundTaskStarted = Extract<NormalizedEvent, { type: 'background_task_s
 function trackedTask(event: BackgroundTaskStarted, threadId: string, backend: AgentBackend): Omit<TrackedTask, 'awaited'> {
   return {
     taskId: event.taskId, threadId, backendId: backend.id, awaitable: !!event.awaitable,
+    personKey: backend.getSessionHandle(threadId)?.personKey,
     ...(event.kind && { kind: event.kind }),
     ...(event.description && { description: event.description }),
     ...(event.lineageTask && { lineageToolUseId: event.toolUseId ?? event.taskId }),

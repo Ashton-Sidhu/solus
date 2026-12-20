@@ -4,6 +4,7 @@ import { hostSearchQuery, prSearchUrl, withMenuQualifiers } from '@solus/client-
 import type { PrChecksState } from '@solus/contracts/checks-types'
 import type { PullRequest } from '@solus/contracts/providers'
 import type { HostPullRequests } from '../pull-request-directory'
+import { isGithubAuthError } from './pr-presentation'
 
 
 export interface PullRequestRow {
@@ -170,16 +171,11 @@ export function pullRequestListFolders(listings: readonly { hostId: string; list
 
 export function pullRequestListNotices(listings: readonly { hostId: string; listing: HostPullRequests | null }[]): PullRequestListNotice[] {
   return listings.flatMap(({ hostId, listing }) => (listing?.projects ?? []).flatMap((project) =>
-    project.kind === 'error' ? [{ hostId, folderName: project.folderName, message: project.message }] : []))
+    project.kind === 'error' && !isGithubAuthError(project.message) ? [{ hostId, folderName: project.folderName, message: project.message }] : []))
 }
 
 export function continuablePullRequestFolders(listing: HostPullRequests | null): string[] {
   return (listing?.projects ?? []).flatMap((project) => project.kind === 'page' && project.hasMore && project.cursor ? [project.projectPath] : [])
-}
-
-export function rowsInFolders(rows: readonly PullRequestRow[], foldersByHost: ReadonlyMap<string, readonly string[]> | null): readonly PullRequestRow[] {
-  if (foldersByHost === null) return rows
-  return rows.filter((row) => foldersByHost.get(row.hostId)?.includes(row.projectPath) ?? false)
 }
 
 export function pullRequestLabelColors(labels: readonly { name: string; color: string | null | undefined }[]): Readonly<Record<string, string>> {

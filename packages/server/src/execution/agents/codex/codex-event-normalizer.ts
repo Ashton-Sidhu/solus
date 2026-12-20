@@ -193,6 +193,7 @@ function normalizeCodexNotification(method: string, params: any, opts?: { planMo
       const event: Extract<NormalizedEvent, { type: 'text_chunk' }> = {
         type: 'text_chunk',
         text: delta,
+        messageId: parsedString(params?.itemId),
       }
       if (parentToolUseId) event.parentToolUseId = parentToolUseId
       return [event]
@@ -750,6 +751,7 @@ function normalizeItemCompleted(params: any, opts?: { assembledAgentMessages?: b
   const isSubagent = isCodexSubagent || isClaudeSubagent
 
   if (item.type === 'agentMessage') {
+    const messageId = parsedString(item.id)
     const asyncQuestion = asyncQuestionItemSchema.safeParse(item)
     const threadId = parsedString(params?.threadId)
     if (asyncQuestion.success && threadId && !parentToolUseId) {
@@ -772,17 +774,19 @@ function normalizeItemCompleted(params: any, opts?: { assembledAgentMessages?: b
         if (!text) return []
         const event: Extract<NormalizedEvent, { type: 'assistant_message' }> = {
           type: 'assistant_message',
+          messageId,
           text,
         }
         if (item.phase === 'final_answer') event.isFinal = true
         return [event]
       }
-      return [{ type: 'text_chunk', text: '\n\n' }]
+      return [{ type: 'text_chunk', text: '\n\n', messageId }]
     }
     const text = parsedString(item.text)
     if (!text) return []
     const event: Extract<NormalizedEvent, { type: 'assistant_message' }> = {
       type: 'assistant_message',
+      messageId,
       text,
       parentToolUseId,
     }

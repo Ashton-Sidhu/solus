@@ -164,7 +164,7 @@ async function createProject(call: PersonCall, input: CreateInput, context: Agen
 
 export const createProjectAgentTool: AgentTool<typeof createFields> = {
   name: 'solus_project_create',
-  description: 'Create a project from folders on this host, repositories, or a new Git folder, and share it if asked. Missing repositories are cloned. A new folder or clone becomes a folder of this session: you can work there (Codex: a write there needs an approval until the next turn). From a chat, solus_checkout_move with that folder continues this chat in the project.',
+  description: 'Create a project from folders on this host, repositories, or a new Git folder, and share it if asked. Missing repositories are cloned. A new folder or clone becomes a folder of this session: you can work there (Codex: a write there needs an approval until the next turn). To move this session into the project, pass its folder to solus_checkout_move.',
   inputFields: createFields,
   strictInput: true,
   requiresApproval: true,

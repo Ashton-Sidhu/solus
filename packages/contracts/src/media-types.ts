@@ -1,6 +1,9 @@
 import { hostPathBaseName, isAbsoluteHostPath, UPLOAD_NAME_PREFIX } from './host-path'
+import { MAX_ATTACHMENT_UPLOAD_BYTES } from './rpc'
 
 export const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024
+
+export const MAX_DIRECT_FILE_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
 
 export type MediaKind = 'image' | 'pdf' | 'video'
 
@@ -122,6 +125,11 @@ export function attachmentKind(file: { name: string; mimeType?: string | null })
   }
   const mimeType = file.mimeType || 'application/octet-stream'
   return { type: mimeType.startsWith('image/') ? 'image' : 'file', mimeType, isVideo: false }
+}
+
+export function attachmentSizeLimit(kind: AttachmentKind, directFileUploadBytes?: number): number {
+  if (kind.type === 'file' && directFileUploadBytes) return directFileUploadBytes
+  return kind.isVideo ? MAX_VIDEO_UPLOAD_BYTES : MAX_ATTACHMENT_UPLOAD_BYTES
 }
 
 export function landedAttachmentKind(kind: AttachmentKind, name: string, hostPath: string): AttachmentKind {

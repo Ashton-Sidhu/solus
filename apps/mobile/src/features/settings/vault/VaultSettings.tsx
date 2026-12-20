@@ -16,7 +16,7 @@ import { VaultItemSheet } from "./VaultItemSheet";
 import { OnePasswordLinkSheet, OnePasswordTokenSheet } from "./VaultOnePassword";
 
 /**
- * Settings → Vault (docs/plans/password-vault.md §10): the credentials that the
+ * Settings → Vault: the credentials that the
  * machine owner keeps on each selected host, for agents and apps. Names only;
  * a value shows only on a reveal, and only in the item's sheet.
  */

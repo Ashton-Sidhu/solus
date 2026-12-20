@@ -41,7 +41,8 @@ export class WorkingReturns {
       const hasMoved = previous !== undefined && previous.position !== position
       const isExcluded = placement.archivedAt !== null || placement.pinnedAt !== null || placement.settledAt !== null || isSnoozedAt(placement, now)
       const hasEndedLongAgo = placement.completedAt !== null && placement.completedAt <= now - STALE_EXIT_MS
-      const deadline = !placement.isWorking && previous?.isWorking && !placement.hasRaisedHand && !hasMoved && !isExcluded && !hasEndedLongAgo
+      const deadline = !placement.isWorking && previous?.isWorking && placement.groupStatus !== 'background'
+        && !placement.hasRaisedHand && !hasMoved && !isExcluded && !hasEndedLongAgo
         ? previous.deadline ?? now + WORKING_EXIT_GRACE_MS
         : null
       const isWorking = placement.isWorking || (deadline !== null && deadline > now)

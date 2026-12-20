@@ -20,9 +20,12 @@ import { reconcileCodexSubagentHistory } from './codex-subagent-history'
 import { CodexAppServerClient, CodexRpcError, getCodexAppServerClient } from './codex-agent'
 import { CodexProcessUpdate, type CodexReleaseUpdate } from './codex-process-update'
 import { readCodexSkipConfig } from './codex-cli-skip'
+import { codexAsyncCompaction } from './codex-background-compaction'
 import { watchCommandStops } from '../../../host/running-servers/command-stops'
 import { codexAudioInput } from './codex-audio'
 import { listCodexModels, unlistedCodexModelProfiles } from './codex-models'
+import { readCodexManagedModes } from './codex-requirements'
+import { managedPermissionMode } from '@solus/contracts/managed-permission-modes'
 import type { Model } from './generated/v2/Model'
 import type { SkillScope } from './generated/v2/SkillScope'
 import { seatKey, type SeatManager, type TurnSeat } from '../../seats/seat-manager'
@@ -335,17 +338,20 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   }
 
   metadataFor(seat: TurnSeat | undefined): AgentMetadata {
-    const models = this.catalogs.get(seatKey(seat?.seat ?? HOST_LOGIN_SEAT))?.models ?? []
+    const catalog = this.catalogs.get(seatKey(seat?.seat ?? HOST_LOGIN_SEAT))
+    const models = catalog?.models ?? []
     const audioInput = models.filter(model => model.inputModalities?.includes('audio')).map(model => model.id)
+    const managedPermissionModes = catalog?.managedModes
     const listed = {
       ...STATIC_CODEX_METADATA,
       ...providerModelsFor('codex'),
-      capabilities: { ...STATIC_CODEX_METADATA.capabilities, audioInput },
+      capabilities: { ...STATIC_CODEX_METADATA.capabilities, audioInput, ...(managedPermissionModes && { managedPermissionModes }) },
     }
     const unlisted = unlistedCodexModelProfiles(models)
     return Object.keys(unlisted).length ? { ...listed, modelProfiles: unlisted } : listed
   }
-  private readonly catalogs = new Map<string, { models?: Model[]; read?: Promise<void> }>()
+  private readonly catalogs = new Map<string, { models?: Model[]; managedModes?: PermissionMode[]; read?: Promise<void> }>()
+  private readonly managedModes = new Map<CodexAppServerClient, Promise<PermissionMode[] | undefined>>()
   readonly permissions: CodexPermissionResponder
 
   private client = getCodexAppServerClient()
@@ -443,6 +449,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     })
     client.on('exit', () => {
       this.loadedThreads.clientGone(client)
+      this.managedModes.delete(client)
       for (const [itemId, command] of this.runningCommands) {
         if (command.client === client) this.settleBackgroundCommand(itemId, command, 'killed')
       }
@@ -549,6 +556,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     if (!entry) return
     if (entry.idleTimer) clearTimeout(entry.idleTimer)
     this.seatClients.delete(userId)
+    this.managedModes.delete(entry.client)
     this.clearIdleThreads(entry.client)
     entry.client.shutdown()
     log.info('seat_app_server_stopped', { userId, pool: this.seatClients.size })
@@ -711,9 +719,10 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
   private async run(
     handle: CodexRunHandle,
-    request: AgentRunRequest,
+    requested: AgentRunRequest,
   ): Promise<void> {
     try {
+      const request = await this.withManagedMode(handle, requested)
       const conversation = request.conversation ?? { kind: 'start' }
       let threadId = handle.threadId
       const model = handle.model
@@ -732,11 +741,14 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
           projectInstructions: request.projectInstructions,
         }, tools, request.integrationInstructions),
       ].filter(Boolean).join('\n\n')
-      const cliSkipConfig = await readCodexSkipConfig(handle.client, handle.cwd, request)
+      const [cliSkipConfig, asyncCompaction] = await Promise.all([
+        readCodexSkipConfig(handle.client, handle.cwd, request),
+        codexAsyncCompaction(handle.client, handle.cwd, !!request.providerRuntime?.backgroundCompactionOff),
+      ])
       for (const name of handle.mcpRun?.disabled() ?? []) cliSkipConfig[`mcp_servers.${name}.enabled`] = false
       const config: NonNullable<CodexThreadStartParams['config']> = {
         ...THREAD_CONFIG,
-        'features.async_compaction': !request.providerRuntime?.backgroundCompactionOff,
+        'features.async_compaction': asyncCompaction,
         [`shell_environment_policy.set.${RUNNING_SERVER_SESSION_ENV}`]: handle.sessionId ?? '',
         [`shell_environment_policy.set.${RUNNING_SERVER_PROVIDER_ENV}`]: 'codex',
       }
@@ -824,6 +836,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       this.permissions.setCurrentSessionId(threadId)
       if (!handle.isCompaction || !handle.abortController.signal.aborted) {
         this.emitThreadSessionInit(threadId, threadId, model, response)
+        this.announceManagedMode(threadId, requested, request)
       }
 
       if (handle.isCompaction) {
@@ -1063,6 +1076,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   async activateRelease(update: CodexReleaseUpdate): Promise<void> {
     await this.processUpdate.activate(update)
     this.catalogs.clear()
+    this.managedModes.clear()
     if (this.client.hasStarted) void this.refreshModels()
   }
 
@@ -1091,9 +1105,14 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     const catalog = this.catalogs.get(key) ?? {}
     if (catalog.read) return catalog.read
     this.catalogs.set(key, catalog)
-    catalog.read = Promise.resolve().then(() => listCodexModels(this.clientFor(seat), false, 5000)).then(models => {
+    catalog.read = Promise.resolve().then(() => {
+      const client = this.clientFor(seat)
+      this.managedModes.delete(client)
+      return Promise.all([listCodexModels(client, false, 5000), this.managedModesOf(client)])
+    }).then(([models, managedModes]) => {
       if (this.catalogs.get(key) !== catalog) return
       catalog.models = models
+      catalog.managedModes = managedModes
       if (key === seatKey(HOST_LOGIN_SEAT)) rememberCodexModels(models)
       this.emit('models-reported')
     }).catch(error => {
@@ -1104,6 +1123,29 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       log.warn('codex_model_list_failed', { error: error instanceof Error ? error.message : String(error) })
     }).finally(() => { catalog.read = undefined })
     return catalog.read
+  }
+
+  private managedModesOf(client: CodexAppServerClient): Promise<PermissionMode[] | undefined> {
+    let read = this.managedModes.get(client)
+    if (!read) {
+      read = readCodexManagedModes(client)
+      this.managedModes.set(client, read)
+    }
+    return read
+  }
+
+  private async withManagedMode(handle: CodexRunHandle, request: AgentRunRequest): Promise<AgentRunRequest> {
+    const permissionMode = managedPermissionMode(request.permissionMode, await this.managedModesOf(handle.client))
+    if (permissionMode === request.permissionMode) return request
+    log.info('codex_permission_mode_lowered', { sessionId: handle.sessionId, requested: request.permissionMode, permissionMode })
+    handle.permissionMode = permissionMode
+    handle.normalizer = new CodexTurnNormalizer({ planMode: permissionMode === 'plan' })
+    return { ...request, permissionMode }
+  }
+
+  private announceManagedMode(threadId: string, requested: AgentRunRequest, request: AgentRunRequest): void {
+    if (request.permissionMode === requested.permissionMode) return
+    this.emit('normalized', threadId, { type: 'permission_mode_changed', permissionMode: request.permissionMode })
   }
 
   private async refreshSessionIndex(): Promise<void> {

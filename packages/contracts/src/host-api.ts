@@ -24,7 +24,7 @@ import type { WorktreeOfferResolution } from './activity'
 import type { BrowserRuntimeStatus } from './browser-runtime'
 import type { WorkCommentCommand } from './comment-commands'
 import type { AgentId, AgentUsageLimits, UsageLimitsReadOptions, IpcContext, PromptOptions, PromptDispatchResult, Attachment, SessionMeta, SessionGeneratedMetadata, SessionMetadataGenerationContext, RecentProject, DetectedEditor, DetectedTerminal, ResolvedTerminal, TerminalAppId, OpenWorkspaceTargetRequest, FilePreviewRequest, FilePreviewResult, ProjectContentSearchRequest, ProjectContentSearchResult, ProjectFilesRequest, ProjectFilesResult, ProjectFileMutationRequest, ProjectFileMutationResult, WriteFileRequest, WriteFileResult, FileMatch, DirectoryListResult, CreateDirectoryResult, HostPathMutation, HostPathMutationResult, PluginCommandsResult, RemoteSkill, SkillInstallResult, GitCheckout, TurnSnapshot, DiffResult, DiffFileContentsRequest, DiffFileContentsResult, ChangedFileStat, WorktreeEntry, ManagedWorktree, ManagedWorktreeRemoveResult, ManagedWorktreeSize, BranchRef, GitActionRequest, GitActionResult, GitDiscardResult, GitSyncResult, GitCheckoutBranchResult, GitIdentity, GitState, GitStateOptions, GitRepositoryStatus, GitInitRepositoryResult, GithubPublishRepositoryRequest, GithubPublishRepositoryResult, ProjectConfig, FolderEntry, ProjectIdentity, DispatchHistoryRoot, PlanDescriptor, PlanAnnotations, DiffRequest, RateLimitDecisionAction, RuntimeSessionInfo, SessionDescription, AcceptPlanRequest, AcceptPlanResult, WatchSessionInput, WatchSessionResult, ThreadGoal, ThreadGoalSetRequest, Work, WorkListingMeta, WorkType, WorkAnnotations, WorkRevision, WorkRevisionSummary, WorkExportRequest, WorkExportResult, SessionRecord, SessionRecordUpsert, SessionRecordListFilter, SessionRecordList, SessionRecordSearchQuery, SessionRecordSearch, PinnedSession, AppGlobalShortcuts, SetAppGlobalShortcutsResult, StartInfo, Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationTrigger, AuthStatus, PrCheckoutContext, PrReviewContext, MergeMethod, PrMergeResult, PrConflictResolutionResult, HostCapabilities, DiscoveredServer, SetupAgent, SetupAdoptProjectResult, SetupAgentAuthCheckResult, SetupCloneProjectRequest, SetupCloneProjectResult, SetupSyncProjectRequest, SetupGithubReposResult, SetupSshAccessResult, SetupStepResult, HostReadiness, GitCommitIdentity, VoiceModelId, VoiceModelStatus, HeadlessSessionRequest, HeadlessPromptRequest, GithubDelegatedCredential, OtelSettingsSnapshot, TextGenerationSettingsSnapshot, ProviderId, ModelProfilesStatus, IgnoredProjectFiles, WorktreeIncludeChange, CopiedProjectFile } from './types'
-import type { PrDiffFileContents, PrDiffFileContentsRequest, PrDiffRequest, PrDiffSlice, PrFilter, PrFilterChoice, PrFilterField, PrInterest, PrLabel, PrListPage, PrProjectCursor, PrProjectListing, PrPendingWorkflowRuns, PrRevertResult, PrStackMergeRequest, PrStackMergeResult, PrStateAction, PrViewedFileChange, PrViewedFiles, PrWorkflowApprovalResult, PrSyncChange, PrReviewer, PrReviewerCandidate, PrReviewerKind, PrReviewTarget, PrStack, PullRequest, PullRequestOverview, PullRequestUpdate, ReviewThread, ReviewComment, PrCommit, PrConversationItem, DraftReview, ProviderRepository, ProviderViewer } from './providers'
+import type { PrDiffFileContents, PrDiffFileContentsRequest, PrDiffRequest, PrDiffSlice, PrFilter, PrFilterChoice, PrFilterField, PrInterest, PrLabel, PrListPage, PrListRevision, PrListStat, PrProjectCursor, PrProjectListing, PrPendingWorkflowRuns, PrRevertResult, PrStackMergeRequest, PrStackMergeResult, PrStateAction, PrViewedFileChange, PrViewedFiles, PrWorkflowApprovalResult, PrSyncChange, PrReviewer, PrReviewerCandidate, PrReviewerKind, PrReviewTarget, PrStack, PullRequest, PullRequestOverview, PullRequestUpdate, ReviewThread, ReviewComment, PrCommit, PrConversationItem, DraftReview, ProviderRepository, ProviderViewer } from './providers'
 import type { IssueSource } from './task-sources'
 import type { PrepareSessionIssueRequest, PrepareSessionIssueResult, SessionExecutionHost, Issue, IssueAssigneeCandidate, IssueAttachments, IssueCommentInput, IssueCommentHit, IssueCommentSearchQuery, IssueCreateInput, IssueDetails, IssueForSessionResult, IssueLinkInput, IssueLinkKind, IssueLinkTarget, IssueLinkedIssue, IssueMoveTarget, IssueSessionRole, IssueListRequest, IssueList, IssueSnapshot, IssueSourceOptions, IssueSummary, IssueUpdatePatch } from './task-types'
 import type { OutboxApplyResult, OutboxOp } from './outbox-types'
@@ -690,6 +690,7 @@ export interface SolusAPI {
 
 
   prList(ctx: IpcContext, filter?: PrFilter, page?: number, cursor?: string): Promise<PrListPage>
+  prListStats(repo: RepoRef, revisions: PrListRevision[]): Promise<PrListStat[]>
   prListProjects(ctx: IpcContext, projectRoots: string[], filter?: PrFilter, after?: PrProjectCursor[]): Promise<PrProjectListing[]>
   prFilterOptions(ctx: IpcContext, field: PrFilterField, query: string): Promise<PrFilterChoice[]>
   prSetInterest(repo: RepoRef, interests: PrInterest[], checkout?: IpcContext): Promise<PrSyncChange>
@@ -898,6 +899,7 @@ export interface SolusAPI {
   hostWebhookSettingsRead(): Promise<HostWebhookSettings>
   hostWebhookSettingsUpdate(patch: HostWebhookSettingsPatch): Promise<HostWebhookSettings>
   secretRequestAnswer(sessionId: string, questionId: string, values: (SecretAnswerValue | null)[]): Promise<boolean>
+  secretStorePasted(ctx: IpcContext, value: string): Promise<{ file: string }>
   webhookAdminList(organizationId: string): Promise<WebhookAdminOutcome<WebhookAdminList>>
   webhookAdminPause(ref: WebhookAdminRef): Promise<WebhookAdminOutcome<null>>
   webhookAdminResume(ref: WebhookAdminRef): Promise<WebhookAdminOutcome<null>>
@@ -930,6 +932,7 @@ export interface SolusAPI {
   diffStatsBatch(ctx: IpcContext, requests: DiffRequest[]): Promise<ChangedFileStat[][]>
   listTurnSnapshots(ctx: IpcContext, repositoryPath?: string): Promise<TurnSnapshot[]>
   gitRunAction(ctx: IpcContext, request: GitActionRequest): Promise<GitActionResult>
+  gitCancelAction(actionId: string): Promise<boolean>
   gitDiscard(ctx: IpcContext): Promise<GitDiscardResult>
   gitSync(ctx: IpcContext): Promise<GitSyncResult>
   gitCheckoutBranch(ctx: IpcContext, branch: string, options?: { create?: boolean; remoteOnly?: boolean }): Promise<GitCheckoutBranchResult>
@@ -976,6 +979,7 @@ export interface SolusAPI {
   browserListTargets(ctx?: IpcContext): Promise<BrowserDiscoveredTarget[]>
   browserListPages(): Promise<BrowserPage[]>
   browserOpen(request: BrowserOpenRequest): Promise<BrowserPage>
+  browserSetControl(browserPageId: string, action: 'take' | 'release', generation: number): Promise<void>
   browserClose(browserPageId: string, force?: boolean): Promise<BrowserCloseResult>
   browserNavigate(browserPageId: string, op: BrowserNavigateOp): Promise<void>
   browserSetViewport(browserPageId: string, request: BrowserViewportRequest): Promise<void>
@@ -1117,7 +1121,6 @@ export interface NativeSolusAPI {
   getPathForFile(file: File): string
   prepareFileDrag?(name: string, data: ArrayBuffer): Promise<string | null>
   startFileDrag?(token: string): Promise<boolean>
-  readAttachmentBytes(path: string, mime: string): Promise<{ dataUrl: string; size: number }>
   setZoomFactor(factor: number): void
   allowSessionWindow?(name: string): Promise<boolean>
   revealSessionWindow?(name: string | null): Promise<void>

@@ -28,6 +28,7 @@ import type { SessionForkHost } from './session-fork-tool'
 import type { ProviderUsageReaders } from '../../sessions/provider-usage'
 import type { ListedRemoteHost, ReachRequest, RemoteHost, RemoteHosts } from '../../orchestration/remote-hosts'
 import { agentTargetFromMetadata } from '../agent-targets'
+import { FORWARD_MESSAGE_FIELD, forwardSource, type ForwardSource } from './forward-message'
 import { checkAttachments } from '../../orchestration/prompt-attachments'
 import { findRemoteSession, type OrganizationApi, type RemoteSession } from '../../orchestration/remote-session-read'
 import type { AwaitedTasksResult } from '../../sessions/background-work'
@@ -53,6 +54,7 @@ export interface SessionOrchestration {
     message: SendOrder,
     remoteHost?: RemoteHost,
   ): Promise<SentMessage>
+  cancelTask?(sender: string, taskId: string): Promise<boolean>
   readExchange?(sender: string, exchangeId: string): Exchange | undefined
   releaseRateLimit(sender: string, targetSessionId: string): boolean | Promise<boolean>
   stop(sender: string | undefined, targetSessionId: string): boolean | Promise<boolean>
@@ -74,6 +76,7 @@ export function setRemoteHosts(hosts: RemoteHosts | null): void {
 }
 
 export interface SessionController {
+  currentMessage?(sessionId: string): { message: Extract<NormalizedEvent, { type: 'user_message' }>; id: string } | undefined
   refreshAgentTargets?(): Promise<{ name: string; path: string }[]>
   listAgentTargets?(): Promise<AgentTarget[]>
   permissionModeFor?(sessionId: string): PermissionMode | undefined
@@ -197,7 +200,8 @@ const searchSessionsFields = {
 
 const sendSessionFields = {
   session_id: z.string().describe('The target session id. Cannot be your own session.'),
-  message: z.string().describe('The message to send into the target session. Empty with release_rate_limit only releases the hold.'),
+  forward_message: FORWARD_MESSAGE_FIELD,
+  message: z.string().default('').describe('For your own instructions only. Never copy or paraphrase the user here. Use forward_message="current" for their question or correction. Empty with release_rate_limit alone releases the hold.'),
   attachments: ATTACHMENTS_FIELD,
   delivery: z
     .enum(['queue', 'steer', 'auto', 'restart'])
@@ -224,9 +228,9 @@ const LIST_AGENT_TARGETS_DESC =
 const SEARCH_SESSIONS_DESC =
   "Full-text search over ALL your past Solus conversations (every project and its worktrees). Reach for it WHENEVER the user refers to a prior discussion — 'the X thread', 'when we talked about Y', 'like we decided before' — instead of answering from memory. Put the topic in `query` and leave `project` unset (topic and working directory routinely differ). Every result carries a clickable session link and a `session id`; call `solus_session_read` with that id and the result's `item id` as `item_id` to read the passage, then page around its position, before you answer. When you cite one of these sessions, copy its link exactly as returned."
 const READ_SESSION_DESC =
-  "Read any Solus session by id: its status, task, pending input, and timeline (view messages or activity). Keep reads small. A session not on this host is looked up on your other hosts, then on your organizations' Solus APIs. Name it by its `link`."
+  "Read any Solus session by id: its status, task, pending input, and timeline (view messages or activity). Keep reads small. If the user wants a child’s reason for a decision and the transcript lacks it, ask that child with solus_session_send and forward_message='current' even if it finished. A session not on this host is looked up on your other hosts, then on your organizations' Solus APIs. Name it by its `link`."
 const SEND_SESSION_DESC =
-  "Send a message to another Solus session. `delivery` 'queue' (default) runs it after the session's current turn; 'steer' changes the turn in progress now, and falls back to queue if that turn cannot take it. Its outcome comes back to you like a solus_session_start report. Cannot target your own session."
+  'Message another Solus session. For a user follow-up, pass forward_message="current" and omit message unless adding context. Queue a question or new investigation after the current turn (default). Use delivery="steer" for a change to ongoing work. It falls back to queue if unavailable. The result comes back to you.'
 const STOP_SESSION_DESC =
   "Stop another running Solus session and clear its queued prompts. Cannot target your own session."
 
@@ -591,8 +595,8 @@ async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionField
   const sender = senderOf(deps)
   if (!sender) return { ok: false, text: 'solus_session_send is unavailable before the calling session is initialized.' }
   if (sessionId === callerSessionId) return { ok: false, text: 'Cannot message your own session.' }
-  const message = args.message
-  if (!message.trim() && !args.release_rate_limit) return { ok: false, text: 'solus_session_send requires a non-empty message.' }
+  const source = args.forward_message ? await forwardSource(sessionController, callerSessionId, args.forward_message) : undefined
+  if (!source && !args.message.trim() && !args.release_rate_limit) return { ok: false, text: 'solus_session_send requires a non-empty message.' }
   const reportsBack = !!callerSessionId
   const waitMs = args.wait_seconds * 1000
   const order = sendOrderFor(args, reportsBack)
@@ -601,8 +605,8 @@ async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionField
   const model = await checkedSend(args, recipient)
   if ('error' in model) return { ok: false, text: model.error }
   order.model = model.choice
-  if (!message.trim()) return releaseOnly(sessionOrchestration, sender, recipient, deps)
-  const attachError = await attachTo(order, args.attachments, deps)
+  if (!source && !args.message.trim()) return releaseOnly(sessionOrchestration, sender, recipient, deps)
+  const attachError = await attachTo(order, args.attachments, deps, source)
   if (attachError) return { ok: false, text: attachError }
   const sent = await sessionOrchestration.send(sender, recipient.sessionId, order, recipient.host)
   const dispatch = DISPATCH_VERBS[sent.disposition]
@@ -618,9 +622,9 @@ async function checkedSend(args: z.infer<z.ZodObject<typeof sendSessionFields>>,
   return refused ? { error: refused } : modelChoiceFor(args, recipient)
 }
 
-function sendCommands(args: Pick<z.infer<z.ZodObject<typeof sendSessionFields>>, 'message' | 'delivery' | 'release_rate_limit'>): ToolCommand[] {
+function sendCommands(args: Pick<z.infer<z.ZodObject<typeof sendSessionFields>>, 'message' | 'forward_message' | 'delivery' | 'release_rate_limit'>): ToolCommand[] {
   const commands: ToolCommand[] = []
-  if (args.message.trim()) commands.push('promptHeadlessSession')
+  if (args.forward_message || args.message.trim()) commands.push('promptHeadlessSession')
   if (args.delivery === 'restart') commands.push('stopSession')
   if (args.release_rate_limit) commands.push('rateLimitDecision')
   return commands
@@ -730,11 +734,18 @@ function recipientLink(recipient: SendRecipient, provider: AgentId): string {
   return `${sessionLink({ provider, sessionId: recipient.sessionId, slug: null, cwd: '', serverId: host.hostId })} on ${host.label}`
 }
 
-export async function attachTo(order: { attachments?: string[] }, paths: string[] | undefined, deps: SessionToolDeps): Promise<string | null> {
-  if (!paths?.length) return null
-  const checked = await checkAttachments(paths, deps.ctx?.cwd ?? resolveHomePath('~'))
+export async function attachTo(order: SpawnOrder | SendOrder, paths: string[] | undefined, deps: SessionToolDeps, source?: ForwardSource): Promise<string | null> {
+  if (source) {
+    order.forwarded = { ...source.origin, assignment: order.prompt.trim() || undefined }
+    order.prompt = source.text
+  }
+  const files = [...(source?.paths ?? []), ...(paths ?? [])]
+  const images = source?.images ?? []
+  if (!files.length && !images.length) return null
+  if (files.length + images.length > MAX_SESSION_TOOL_ATTACHMENTS) return 'Too many attachments to forward in one message.'
+  const checked = await checkAttachments(files, deps.ctx?.cwd ?? resolveHomePath('~'))
   if ('error' in checked) return checked.error
-  order.attachments = checked
+  order.attachments = [...checked.map((path) => ({ path })), ...images]
   return null
 }
 
@@ -748,10 +759,13 @@ async function readExchangeTool(args: z.infer<z.ZodObject<typeof readExchangeFie
   if (!sender) return { ok: false, text: 'read_session_exchange requires exchange_id and an initialized calling session.' }
   const exchange = sessionOrchestration?.readExchange?.(sender, args.exchange_id)
   if (!exchange) return { ok: false, text: deps.ctx?.sessionId ? 'Exchange not found for this calling session.' : 'Exchange not found for this app.' }
-  const lines = [`Exchange ${exchange.exchangeId}: ${exchange.state}. Session ${exchange.targetSessionId}.`]
+  return exchangeResult(exchange, args.reply_offset)
+}
+
+function exchangeResult(exchange: Exchange, offset: number | undefined, heading?: string): SessionToolResult {
+  const lines = [heading ?? `Exchange ${exchange.exchangeId}: ${exchange.state}. Session ${exchange.targetSessionId}.`]
   if (exchange.deliveryState) lines.push(`Report delivery: ${exchange.deliveryState}.`)
   if (exchange.report) {
-    const offset = args.reply_offset
     if (offset === undefined) lines.push(formatOrchestrationItem({ type: 'report', report: exchange.report }))
     else {
       const reply = exchange.report.reply
@@ -817,9 +831,61 @@ function sessionAgentTool(
 }
 
 export const searchSessionsAgentTool = sessionAgentTool('solus_session_search', SEARCH_SESSIONS_DESC, searchSessionsFields, false)
-export const listAgentTargetsAgentTool = sessionAgentTool('list_agent_targets', LIST_AGENT_TARGETS_DESC, listAgentTargetsFields, false)
+export const listAgentTargetsAgentTool: AgentTool = {
+  ...sessionAgentTool('list_agent_targets', LIST_AGENT_TARGETS_DESC, listAgentTargetsFields, false),
+  alwaysLoad: true,
+}
 export const readSessionExchangeAgentTool = sessionAgentTool('read_session_exchange', 'Read the stored state and result of a message this session (or this app) sent. Use when a result is needed mid-turn, or after a timeout or restart. This read does not consume or cancel a pending report. A completed provider turn can still be waiting_for_children; settled is the final exchange result.', readExchangeFields, false)
 export const readSessionAgentTool = sessionAgentTool('solus_session_read', READ_SESSION_DESC, readSessionFields, false)
 
 export const sendSessionAgentTool: AgentTool = { ...sessionAgentTool('solus_session_send', SEND_SESSION_DESC, sendSessionFields, false), strictInput: true }
 export const stopSessionAgentTool = sessionAgentTool('solus_session_stop', STOP_SESSION_DESC, stopSessionFields, false)
+
+const taskId = z.string().trim().min(1)
+const statusFields = { task_id: taskId, reply_offset: readExchangeFields.reply_offset }
+const cancelFields = { task_id: taskId }
+
+function childTask(sender: string | undefined, id: string) {
+  const exchange = sender && sessionOrchestration?.readExchange?.(sender, id)
+  return exchange && exchange.kind === 'create' && exchange.notify && exchange.targetSessionId !== sender ? exchange : undefined
+}
+
+export const taskStatusAgentTool: AgentTool<typeof statusFields> = {
+  name: 'task_status',
+  description: 'Read a child task after a restart or when its result is needed now. Only settled is final. Reports still arrive automatically. Never poll.',
+  inputFields: statusFields,
+  requiresApproval: false,
+  strictInput: true,
+  alwaysLoad: true,
+  execute: async ({ task_id, reply_offset }, context) => {
+    const task = childTask(context.sessionId(), task_id)
+    if (!task) return { ok: false, text: 'Task not found for this parent session.' }
+    const next = task.state === 'settled' ? task.report?.status ?? task.outcome ?? 'settled'
+      : task.state === 'awaiting_input' ? 'The user can respond on the session card.'
+      : task.state === 'rate_limited' ? 'Wait for the automatic retry.'
+      : 'End your turn and wait for the report.'
+    return exchangeResult(task, reply_offset, `task_id=${task_id} session_id=${task.targetSessionId} state=${task.state}\n${next}`)
+  },
+}
+
+export const taskCancelAgentTool: AgentTool<typeof cancelFields> = {
+  name: 'task_cancel',
+  description: 'Stop a child task you started and its dependent children by task_id. A settled task cannot stop later work.',
+  inputFields: cancelFields,
+  requiresApproval: false,
+  strictInput: true,
+  execute: async ({ task_id }, context) => {
+    const sender = context.sessionId()
+    const task = childTask(sender, task_id)
+    if (!sender || !task) return { ok: false, text: 'Task not found for this parent session.' }
+    if (task.state === 'settled') return { ok: true, text: 'Task already settled. Nothing stopped.' }
+    if (!task.targetHostId) {
+      const refused = await refusalOf(['stopSession'], task.targetSessionId)
+      if (refused) return { ok: false, text: refused }
+    }
+    const stopped = await sessionOrchestration?.cancelTask?.(sender, task_id)
+    return stopped
+      ? { ok: true, text: `Cancellation requested for task ${task_id}.` }
+      : { ok: false, text: 'The task ended or could not be stopped. Check task_status.' }
+  },
+}

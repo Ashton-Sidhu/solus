@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Activity, ActivityKind } from '@solus/contracts/activity'
-import { splitPromptFiles, stripAttachedFileLines } from '@solus/contracts/injected-context'
+import { forwardingHeader, splitPromptFiles, stripAttachedFileLines } from '@solus/contracts/injected-context'
 import { startsHistoryTurn, type SessionLoadMessage } from '@solus/contracts/session-history'
 import type { PromptSender } from '@solus/contracts/types'
 import type { Attribution, User } from '@solus/contracts/user'
@@ -62,6 +62,22 @@ function serializeStampedPatch(messages: readonly SessionLoadMessage[], indices:
   return JSON.stringify(entries)
 }
 
+function applySender(message: SessionLoadMessage, by: RecordedPromptSender, record: Extract<ActivityKind, { kind: 'prompt_sent' }>): void {
+  if (by.kind === 'user') {
+    message.author = by.user
+    if (record.suggestedBy) message.suggestedBy = record.suggestedBy
+    if (record.shown !== undefined) message.content = withShownText(message.content, record.shown)
+  } else {
+    message.sender = by
+    if (by.kind === 'agent' && by.forwarded) {
+      const header = forwardingHeader(by.forwarded)
+      const { text } = splitPromptFiles(message.content)
+      if (text.startsWith(header)) message.content = withShownText(message.content, text.slice(header.length))
+      else if (text.trimEnd() === header.trimEnd()) message.content = withShownText(message.content, '')
+    }
+  }
+}
+
 export function stampPromptSenders(messages: SessionLoadMessage[], records: Activity[]): void {
   const prompts = indexedPrompts(messages)
   const hashes = new Map(prompts.map(({ message }) => [message, rowHashes(message.content)]))
@@ -77,11 +93,7 @@ export function stampPromptSenders(messages: SessionLoadMessage[], records: Acti
       if (!nearest || distance < Math.abs(nearest.message.timestamp - record.at)) nearest = entry
     }
     if (!nearest) continue
-    if (by.kind === 'user') {
-      nearest.message.author = by.user
-      if (record.suggestedBy) nearest.message.suggestedBy = record.suggestedBy
-      if (record.shown !== undefined) nearest.message.content = withShownText(nearest.message.content, record.shown)
-    } else nearest.message.sender = by
+    applySender(nearest.message, by, record)
     stampedIndices.add(nearest.index)
   }
   if (stampedIndices.size > 0) amendCachedRowsDigest(messages, serializeStampedPatch(messages, stampedIndices))

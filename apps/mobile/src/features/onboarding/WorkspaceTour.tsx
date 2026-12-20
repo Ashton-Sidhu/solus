@@ -13,7 +13,12 @@ import { useAndroidFloatingTabs, useAppearancePreferences } from "../settings/ap
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
+import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
+import { useToolbarLayout } from "../../components/ui/useToolbarLayout";
+import { isDuoDevice } from "../../lib/device-type";
+import { IOS_NAV_BAR_HEIGHT } from "../../lib/layoutMetrics";
+import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
+import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import type { HostsSummary } from "@solus-mobile/features/workspace/hosts-state";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { solus } from "../../runtime";
@@ -119,6 +124,13 @@ function tourSteps(props: TourProps, gt: ReturnType<typeof useGT>, signedIn: boo
   ];
 }
 
+function sessionActionIndex(step: string, canOpenFiles: boolean, grouped: boolean) {
+  // Count from the trailing edge. Continue sits between the folder and More actions.
+  if (Platform.OS === "android") return step === "files" ? 2 : 0;
+  if (grouped || step === "files") return 0;
+  return canOpenFiles ? 2 : 1;
+}
+
 function TourDialog(props: TourProps) {
   const gt = useGT();
   const reduceMotion = useReducedMotion();
@@ -140,6 +152,13 @@ function TourDialog(props: TourProps) {
   const sidebar = props.sidebar;
   const floatingTabs = useAndroidFloatingTabs();
   const barEdge = sidebar && Platform.OS === "android" && !floatingTabs ? "left" : metrics?.verticalBarEdge;
+  const toolbar = useToolbarLayout();
+  const { buttonSize } = useAndroidControlSizing();
+  const grouped = isDuoDevice(useDeviceType());
+  // The iOS column safe area includes the navigation bar. The modal covers the whole window.
+  const windowTop = metrics?.safeArea.top ?? insets.top;
+  const headerTop = Platform.OS === "ios" ? windowTop : toolbar.paddingTop;
+  const headerHeight = Platform.OS === "ios" ? IOS_NAV_BAR_HEIGHT : toolbar.height;
 
   useEffect(() => {
     Keyboard.dismiss();
@@ -152,7 +171,7 @@ function TourDialog(props: TourProps) {
           if (sidebar && !settings) {
             setTarget({ left: left + 4, top: top + 4, width: w - 8, height: h - 8 });
           } else if (sidebar && Platform.OS === "ios") {
-            setTarget({ left: left + w - 68, top: insets.top, width: 64, height: 56 });
+            setTarget({ left: left + w - 68, top: headerTop, width: 64, height: headerHeight });
           } else if (barEdge === "left" || barEdge === "right") {
             setTarget({ left: barEdge === "left" ? 4 : width - 76, top: insets.top, width: 72, height: height - insets.top - insets.bottom });
           } else {
@@ -161,8 +180,10 @@ function TourDialog(props: TourProps) {
             setTarget({ left: left + start, top: height - barHeight - insets.bottom, width: w - start - 4, height: barHeight });
           }
         } else if (props.section === "session") {
-          const toolsWidth = step.id === "files" ? 136 : 96;
-          setTarget({ left: left + w - toolsWidth - 4, top: Math.max(insets.top, top - 56), width: toolsWidth, height: 56 });
+          const slot = sessionActionIndex(step.id, !!props.canOpenFiles, grouped);
+          const size = Platform.OS === "android" ? buttonSize : NATIVE_LIQUID_GLASS_SUPPORTED ? 54 : IOS_NAV_BAR_HEIGHT;
+          const end = Platform.OS === "android" ? 4 : 18;
+          setTarget({ left: left + w - end - (slot + 1) * size, top: headerTop, width: size, height: headerHeight });
         } else if (step.id === "sessions") {
           setTarget({ left: left + 8, top: top + topInset + 4, width: w - 16, height: Math.min(h / 2, example ? 76 : 240) });
         } else {
@@ -182,7 +203,10 @@ function TourDialog(props: TourProps) {
       clearTimeout(settled);
       keyboard.remove();
     };
-  }, [anchor, props.section, step.id, example, width, height, topInset, sidebar, insets.top, insets.bottom, barEdge, metrics?.bottomBarInset]);
+  }, [
+    anchor, props.section, props.canOpenFiles, step.id, example, width, height, topInset, sidebar,
+    insets.top, insets.bottom, barEdge, metrics?.bottomBarInset, headerTop, headerHeight, grouped, buttonSize,
+  ]);
 
   function finish(exit: boolean) {
     const seen = solus.devicePreferences.get(seenSections) ?? [];
@@ -203,9 +227,9 @@ function TourDialog(props: TourProps) {
 
   const bounds = {
     left: insets.left + 12,
-    top: insets.top + 12,
+    top: windowTop + 12,
     width: width - insets.left - insets.right - 24,
-    height: height - insets.top - insets.bottom - 24,
+    height: height - windowTop - insets.bottom - 24,
   };
   const card = { width: Math.min(344, bounds.width), height: cardHeight };
   const { spot, card: position, pointer } = tourLayout(bounds, target ?? null, card);

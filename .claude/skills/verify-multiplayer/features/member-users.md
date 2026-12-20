@@ -1,6 +1,6 @@
 # Member users
 
-On a managed host each member runs as their own Linux user (docs/plans/member-isolation.md). The host object in the cloud makes the user and lists it in the users file; the server reads only that file. A member not in it yet sees "Setting up your workspace for the first time" and their turns are refused with `WORKSPACE_PREPARING`; once listed they alone hear that they are ready, and their turns run as their uid, in folders named by their username. A member the host object removes waits again.
+On a managed host each member runs as their own Linux user. The host object in the cloud makes the user and lists it in the users file; the server reads only that file. A member not in it yet sees "Setting up your workspace for the first time" and their turns are refused with `WORKSPACE_PREPARING`; once listed they alone hear that they are ready, and their turns run as their uid, in folders named by their username. A member the host object removes waits again.
 
 ## Sub-features
 

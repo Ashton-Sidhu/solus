@@ -4,6 +4,7 @@ import { SECRET_FILE_TTL_MS, SECRET_REF_TTL_MS } from '@solus/contracts/agent-to
 import type { QuestionItem } from '@solus/contracts/types'
 import { secretAnswerValueSchema, type ParsedSecretAnswer, type SecretAnswerValue } from '@solus/contracts/secret-request'
 import { primaryFieldName } from '@solus/contracts/vault-items'
+import { pastedSecretValueSchema } from '@solus/contracts/pasted-secrets'
 import type { ProcessUser } from '../../cli-env'
 import { createLogger } from '../../logger'
 import { currentIdentity, currentPersonKey } from '../../connection-credentials/acting-scope'
@@ -201,6 +202,16 @@ export function declineSecretRequests(sessionId: string): void {
     request.resolve(Array.from({ length: request.optional.length }, () => null))
     log.info('secret_request_declined_by_prompt', { sessionId, questionId })
   }
+}
+
+export function savePastedSecret(input: unknown, sessionId: string | null): string {
+  const value = pastedSecretValueSchema.parse(input)
+  const identity = currentIdentity('a pasted key file')
+  const now = Date.now()
+  removeExpiredSecretFiles(now)
+  const path = writeSecretFile(identity.secretFilesFolder(), identity.processUser(), value, now)
+  log.info('pasted_secret_saved', { sessionId })
+  return path
 }
 
 function writeSecretFile(folder: string, user: ProcessUser | null, value: string, now: number): string {

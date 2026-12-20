@@ -101,8 +101,9 @@ function flushActivity<M extends TurnMessage>(grouping: Grouping<M>): void {
   grouping.activity = []
 }
 
-function answerKind(message: TurnMessage): 'question' | 'continue-host-answer' {
-  return message.questionAnswer && continueHostOutcome(message.questionAnswer.answers) ? 'continue-host-answer' : 'question'
+export function answerKind(message: TurnMessage): 'question' | 'continue-host-answer' | null {
+  if (message.questionAnswer) return continueHostOutcome(message.questionAnswer.answers) ? 'continue-host-answer' : 'question'
+  return message.role === 'tool' && isQuestionTool(message.toolName) && message.toolStatus !== 'running' ? 'question' : null
 }
 
 const ANSWER_KINDS: ReadonlySet<GroupedItem['kind']> = new Set(['question', 'secret-receipt', 'continue-host-answer'])
@@ -117,14 +118,15 @@ export function groupInto<M extends TurnMessage>(grouping: Grouping<M>, messages
   const result = grouping.items
   for (let i = start; i < end; i++) {
     const msg = messages[i]!
+    const answer = answerKind(msg)
     if (msg.role === 'system' && msg.thoughts?.length) {
       grouping.activity.push(msg)
     } else if (msg.activity?.kind === 'mcp_app') {
       flushActivity(grouping)
       result.push({ kind: 'mcp-app', message: msg })
-    } else if (msg.questionAnswer || (msg.role === 'tool' && isQuestionTool(msg.toolName) && msg.toolStatus !== 'running')) {
+    } else if (answer) {
       flushActivity(grouping)
-      result.push({ kind: answerKind(msg), message: msg })
+      result.push({ kind: answer, message: msg })
     } else if (msg.role === 'tool' && isSecretTool(msg.toolName) && msg.secretOutcomes) {
       flushActivity(grouping)
       result.push({ kind: 'secret-receipt', message: msg })

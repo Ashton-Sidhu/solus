@@ -28,7 +28,7 @@ import {
   uploadPastedImage,
 } from './attachment-upload';
 import { canInsertAttachmentPath, localFileReference } from './attachment-path';
-import { attachmentKind } from '@solus/contracts/media-types';
+import { attachmentKind, attachmentSizeLimit, type AttachmentKind } from '@solus/contracts/media-types';
 import { uuid } from '@solus/contracts/uuid';
 import { attachmentUploads, uploadFileObjects } from './attachment-uploads.svelte';
 import type { AttachedIntegrationResource, IntegrationResource, IntegrationResourceTemplate } from '@solus/contracts/integration-types';
@@ -40,6 +40,8 @@ import type { McpPromptComposer } from './mcp-prompt-composer.svelte';
 
 import type { ComposerPaste } from "./composer-clipboard";
 import { pastedTexts } from "./pasted-texts.svelte";
+import { pastedKeys } from "./pasted-keys.svelte";
+import { detectPastedSecrets, pastedSecretReference } from "@solus/contracts/pasted-secrets";
 
 interface ComposerCommandOptions {
   isReadOnly: boolean;
@@ -53,6 +55,7 @@ interface ComposerCommandOptions {
   sessionId: string | null;
   targetTabId?: string;
   draftId?: string;
+  keyOwnerId: string;
   composerCwd: string;
   pluginCommands: PluginCommandsResult;
   onDispatch?: (text: string, delivery: PromptDelivery) => boolean;
@@ -196,8 +199,13 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
   }
 
 
-  function waitingForSkill(): boolean {
-    const { insertingSkill, editor } = getOptions();
+  function isSendHeld(): boolean {
+    const { insertingSkill, keyOwnerId, editor } = getOptions();
+    if (pastedKeys.has(keyOwnerId)) {
+      editor?.focus("selection");
+      toasts.info("Secure or remove the pasted keys before you send.");
+      return true;
+    }
     if (!insertingSkill) return false;
     editor?.focus("selection");
     toasts.info("Wait for the skill instructions to load.");
@@ -213,7 +221,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       advance?: boolean;
     } = {},
   ): boolean {
-    if (waitingForSkill()) return false;
+    if (isSendHeld()) return false;
     const { prompt, sessionId, targetTabId, onDispatch, onDispatchInBackground, onSent, refocusComposer, editor: composerEl } = getOptions();
     const { attachments } = prompt;
     const sess = sessionId ? session.sessions.byId[sessionId] : undefined;
@@ -372,7 +380,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     options: { refocus?: boolean; background?: boolean; advance?: boolean } = {},
   ): boolean {
     const { isReadOnly, isConnecting, prompt, refocusComposer, pluginCommands, editor: composerEl } = getOptions();
-    if (waitingForSkill()) return false;
+    if (isSendHeld()) return false;
     if (isReadOnly || isConnecting || getOptions().deferSend(() => handleSend(delivery, options))) return false;
     const inputText = prompt.text;
     const { attachments } = prompt;
@@ -608,6 +616,12 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         return;
       }
     }
+    const pastedSecrets = blobs.length === 0 && !paste.literal ? detectPastedSecrets(paste.text) : null;
+    if (pastedSecrets && paste.replaceSelection(pastedSecrets.text)) {
+      e.preventDefault();
+      pastedKeys.add(getOptions().keyOwnerId, pastedSecrets.secrets);
+      return;
+    }
     if (blobs.length === 0 && !paste.literal && isLargePaste(paste.text)) {
       e.preventDefault();
       await foldPasteIntoAttachment(paste.text);
@@ -617,6 +631,42 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     e.preventDefault();
 
     return attachFiles(blobs, paste);
+  }
+
+  async function securePastedKeys() {
+    const { run, targetTabId, draftId, keyOwnerId, refocusComposer } = getOptions();
+    const duplicate = [...pastedKeys.duplicateNames(keyOwnerId)][0];
+    if (duplicate) {
+      toasts.info(`Two keys are named ${duplicate}. Rename one, then secure them again.`);
+      return;
+    }
+    const serverId = runHost(run) ?? LOCAL_SERVER_ID;
+    if ((await serverConnections.capabilitiesFor(serverId)).pastedSecretFiles !== true) {
+      toasts.info("This host cannot secure pasted keys. Update the host, or paste the keys as text.");
+      return;
+    }
+    const api = session.apiForRun(run);
+    const composerSourceId = targetTabId ?? draftId;
+    const ctx = composerSourceId
+      ? session.ctxFor(composerSourceId)
+      : session.ctxForDirectory(run ? runDirectoryName(run) : session.ctx.session.workingDirectory);
+    let saved: { name: string; file: string }[] = [];
+    try {
+      saved = await pastedKeys.secure(keyOwnerId, async (value) => (await api.secretStorePasted(ctx, value)).file);
+    } catch (error) {
+      toasts.error(error instanceof Error ? error.message : "Could not secure the pasted keys.");
+    }
+    if (saved.length) {
+      getOptions().editor?.insertText(saved.map(({ name, file }) => pastedSecretReference(name, file)).join("\n"));
+    }
+    refocusComposer();
+  }
+
+  function pastePastedKeyAsText(keyId: number) {
+    const { keyOwnerId, editor: composerEl, refocusComposer } = getOptions();
+    const key = pastedKeys.remove(keyOwnerId, keyId);
+    if (key) composerEl?.insertText(key.text);
+    refocusComposer();
   }
 
   async function attachFiles(blobs: File[], paste?: ComposerPaste) {
@@ -636,16 +686,17 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         canInsertAttachmentPath(serverId, current.run, session.sessionFor(composerSourceId));
     };
     let success = true;
+    const insertsReference = (blob: File) => {
+      const reference = canUsePaths() ? localFileReference(blob) : null;
+      if (reference) references.push(reference);
+      return !!reference;
+    };
     const imageUploads: Promise<void>[] = [];
     for (const blob of blobs) {
       try {
         const kind = attachmentKind({ name: blob.name, mimeType: blob.type });
         if (kind.type === "file") {
-          if ((await serverConnections.capabilitiesFor(serverId)).attachUpload !== true) {
-            throw new AttachmentEligibilityError(kind.isVideo ? "Update the host to attach videos." : "Update the host to attach files.");
-          }
-          const uploaded = await uploadFileObjects(api, ctx, serverId, [blob]);
-          prompt.attachments.push(...uploaded);
+          await attachFile(blob, kind);
           continue;
         }
         if (nativePaste && !/^image\/\w+$/i.test(kind.mimeType)) {
@@ -664,12 +715,9 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
             : placeholder;
         }));
       } catch (error) {
-        const reference = error instanceof AttachmentEligibilityError && canUsePaths() ? localFileReference(blob) : null;
-        if (reference) references.push(reference);
-        else {
-          success = false;
-          toasts.error(error instanceof Error ? error.message : "Couldn't attach file");
-        }
+        if (error instanceof AttachmentEligibilityError && insertsReference(blob)) continue;
+        success = false;
+        toasts.error(error instanceof Error ? error.message : "Couldn't attach file");
       }
     }
     const insertReferences = () => canUsePaths() && paste?.replaceSelection(references.join(" "));
@@ -679,6 +727,14 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     }
     await Promise.all(imageUploads);
     return success;
+
+    async function attachFile(blob: File, kind: AttachmentKind) {
+      if ((await serverConnections.capabilitiesFor(serverId)).attachUpload !== true) {
+        throw new AttachmentEligibilityError(kind.isVideo ? "Update the host to attach videos." : "Update the host to attach files.");
+      }
+      if (blob.size > attachmentSizeLimit(kind) && insertsReference(blob)) return;
+      prompt.attachments.push(...await uploadFileObjects(api, ctx, serverId, [blob]));
+    }
 
     async function finishPastedImage(placeholder: Attachment, upload: () => Promise<Attachment | null>) {
       const indexOfPlaceholder = () => prompt.attachments.findIndex((a) => a.id === placeholder.id);
@@ -701,7 +757,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     }
   }
   return {
-    sendPrompt, handleSend, handleSolusCommand, attachResource, stopRun, handleKeyDown, handleEditorChange, handlePaste, attachFiles,
+    sendPrompt, handleSend, handleSolusCommand, attachResource, stopRun, handleKeyDown, handleEditorChange, handlePaste, attachFiles, securePastedKeys, pastePastedKeyAsText,
     get mcpPrompts() {
       return mcpPrompts;
     },

@@ -309,17 +309,18 @@ export class TranscriptModel {
         return true
       }
       case 'text_chunk':
-        this.streamText(event.text)
+        this.streamText(event.text, event.messageId)
         return true
       case 'assistant_message':
-        this.addProseOnce(event.text)
+        this.addProseOnce(event.text, event.messageId)
         return true
       case 'tool_call': {
         this.finishStream()
         const loadedId = this.toolRows.find(this, event.toolId)
         const loaded = loadedId ? this.items.get(loadedId) : undefined
         if (loadedId && loaded?.kind === 'tool' && this.order.indexOf(loadedId) > this.order.indexOf(this.latestPromptId ?? '')) {
-          this.replace({ ...loaded, status: 'running', input: event.toolInput ?? loaded.input }, loadedId)
+          const launch = event.isSubagent ? { toolName: event.toolName, subagent: event.subagentType ?? 'agent' } : null
+          this.replace({ ...loaded, ...launch, status: 'running', input: event.toolInput ?? loaded.input }, loadedId)
           return true
         }
         const item: TranscriptItem = {
@@ -592,23 +593,27 @@ export class TranscriptModel {
     if (item?.kind === 'assistant' && item.streaming) this.replace({ ...item, streaming: false })
   }
 
-  private streamText(text: string): void {
+  private streamText(text: string, messageId?: string): void {
     if (!text) return
-    const target = this.streamTarget ? this.items.get(this.streamTarget) : undefined
+    if (messageId && messageId !== this.streamTarget) this.finishStream()
+    const id = messageId ?? this.streamTarget ?? this.mintId('a')
+    const target = this.items.get(id)
     if (target?.kind === 'assistant') {
-      this.replace({ ...target, text: target.text + text })
+      this.replace({ ...target, text: target.text + text, streaming: true })
     } else {
-      const id = this.mintId('a')
       this.append({ kind: 'assistant', id, text, streaming: true })
-      this.streamTarget = id
-      this.lastResponseId = id
     }
+    this.streamTarget = id
+    this.lastResponseId = id
     this.proseSinceUser = true
   }
 
-  private addProseOnce(text: string): void {
-    if (!this.proseSinceUser && text.trim()) {
-      const id = this.mintId('a')
+  private addProseOnce(text: string, messageId?: string): void {
+    const target = messageId ? this.items.get(messageId) : undefined
+    if (target?.kind === 'assistant') {
+      if (text && target.text !== text) this.replace({ ...target, text })
+    } else if ((messageId || !this.proseSinceUser) && text.trim()) {
+      const id = messageId ?? this.mintId('a')
       this.append({ kind: 'assistant', id, text })
       this.lastResponseId = id
       this.proseSinceUser = true

@@ -18,7 +18,7 @@ import type { WebhookActionRunner } from '../../execution/webhooks/action-runner
 import type { WebhookReceiver } from '../../execution/webhooks/receiver'
 import { sendTestDelivery } from '../../execution/webhooks/test-delivery'
 import type { WebhookService } from '../../execution/webhooks/webhook-service'
-import { answerSecretRequest } from '../../execution/sessions/secret-requests'
+import { answerSecretRequest, savePastedSecret } from '../../execution/sessions/secret-requests'
 import { assertMachineOwner } from './vault-handlers'
 
 export interface WebhookLinkSettings {
@@ -113,6 +113,11 @@ export function registerWebhookHandlers(server: SolusServer, deps: WebhookHandle
       isMachineOwner = false
     }
     return answerSecretRequest(sessionId, questionId, values, isMachineOwner)
+  })
+
+  server.register('secretStorePasted', async ([ipcCtx, value], ctx) => {
+    if (ctx.principal.kind === 'guest') throw new RpcAccessError('secretStorePasted', 'guest', 'A guest cannot save a pasted key on this host.')
+    return { file: savePastedSecret(value, ipcCtx.session.sessionId || null) }
   })
 
   server.register('hostWebhookSettingsRead', async () => hostSettings())

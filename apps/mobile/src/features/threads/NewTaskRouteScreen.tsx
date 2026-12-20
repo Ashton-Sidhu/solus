@@ -14,7 +14,6 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { NavigationRow } from "../../components/ui/NavigationRow";
 import { AppBar } from "../../components/ui/AppBar";
 import {
-  CommonActions,
   StackActions,
   useFocusEffect,
   useIsFocused,
@@ -214,19 +213,13 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       : navigation.getParent();
     const rootState = root?.getState();
     const threadRoute = rootState?.routes[rootState.index - 1];
-    if (routeDraftId === undefined && solusProjectId === undefined && folder.fromList && isDraftThreadRoute(threadRoute)) {
-      const openDraft = (threadRoute?.params as { draft?: NewTaskDraftRouteParams } | undefined)?.draft;
-      const openDraftId = Array.isArray(openDraft?.draftId) ? openDraft.draftId[0] : openDraft?.draftId;
+    if (routeDraftId === undefined && solusProjectId === undefined && folder.fromList && threadRoute && isDraftThreadRoute(threadRoute)) {
+      // SAFETY: isDraftThreadRoute checked the Thread route and its draft above.
+      const openDraft = (threadRoute.params as { draft: NewTaskDraftRouteParams }).draft;
+      const openDraftId = Array.isArray(openDraft.draftId) ? openDraft.draftId[0] : openDraft.draftId;
       const draftId = openDraftId !== undefined && isNewTaskDraftKey(openDraftId) ? openDraftId : undefined;
       if (draftId !== undefined) retargetNewTaskDraft(draftId, folderTarget);
-      if (root && threadRoute?.key)
-        root.dispatch({
-          ...CommonActions.setParams({
-            draft: { ...folderTarget, ...(draftId !== undefined && { draftId }) },
-          }),
-          source: threadRoute.key,
-        });
-      root?.goBack();
+      selectDetail({ name: "Thread", params: { draft: { ...folderTarget, draftId } } });
       return;
     }
     if (route.params?.source && routeDraftId) {
@@ -263,8 +256,14 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
   const canBalanceNewTask = !hostFilter && !routeDraftId && !current;
 
   function chooseRow({ hostId, path, projectId }: NonNullable<ProjectPickerRow["target"]>) {
-    if (!solus.connections.may(hostId, "host.use") || hostRows.row(hostId)?.readiness !== "ready") return;
-    if (projectId && !solus.projects.projectsOfFolder(hostId, path).some((project) => project.id === projectId)) return;
+    if (!solus.connections.may(hostId, "host.use") || hostRows.row(hostId)?.readiness !== "ready") {
+      Dialog.alert(gt("Could not change project"), gt("Host unavailable"));
+      return;
+    }
+    if (projectId && !solus.projects.projectsOfFolder(hostId, path).some((project) => project.id === projectId)) {
+      Dialog.alert(gt("Could not change project"), gt("Project unavailable"));
+      return;
+    }
     const sameFolder = current?.hostId === hostId && sameHostPath(current.path, path);
     startSelection(
       { hostId, path, fromList: !projectId },

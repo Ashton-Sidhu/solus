@@ -1,3 +1,4 @@
+import { GRADIENT_THEME_IDS } from './gradient-themes'
 import { reasoningEffortSchema } from './reasoning-effort'
 import { prSavedViewsSchema } from './pr-views'
 
@@ -40,6 +41,9 @@ import { THEME_CSS_MAX_LENGTH, themeCssLoadsFiles } from './theme-css'
 
 
 export type ThemeMode = 'system' | 'light' | 'dark'
+export const COLOR_THEME_IDS = ['solus', 'kyoto', ...GRADIENT_THEME_IDS] as const
+export type ColorThemeId = (typeof COLOR_THEME_IDS)[number]
+export type ColorThemeAppearance = 'light' | 'dark'
 export type ResponseStreamingMode = 'buffered' | 'paragraph'
 export type RateLimitBehavior = 'ask' | 'queue' | 'continue' | 'stop'
 export type FontFamilyPreference = string
@@ -158,6 +162,7 @@ function fontPresetSchema(key: FontPreferenceKey) {
 export const PERSONAL_SETTING_SCHEMAS = {
   voiceDictionary: voiceDictionarySchema.describe('Preferred terms and explicit replacements for desktop and web dictation.'),
   themeMode: z.enum(['system', 'light', 'dark']),
+  colorTheme: z.object({ light: z.enum(COLOR_THEME_IDS), dark: z.enum(COLOR_THEME_IDS) }).strict().describe('The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection. Gradient themes include the Altitude and Textured collections.'),
   themeCss: z.string().max(THEME_CSS_MAX_LENGTH).refine((css) => !themeCssLoadsFiles(css), { message: 'Theme CSS cannot load files: no @import, no image-set(), and url() only with data: or #id.' }).describe('Custom CSS that restyles Solus on desktop and web. Call solus_theme_read for the guide first. An empty string removes it.'),
   activeAgent: agentIdSchema.describe('The agent that new sessions start on. It does not change the agent of a conversation that has one.'),
   defaultPermissionMode: permissionModeSchema,
@@ -207,8 +212,9 @@ export const PERSONAL_SETTING_SCHEMAS = {
   sidebarCompletedRetentionDays: z.number().int().min(1).max(365),
   sidebarMotionMs: z.number().int().min(0).max(MAX_SIDEBAR_MOTION_MS),
   sidebarView: z.enum(SIDEBAR_VIEWS).describe('How the session sidebar on desktop and web groups sessions. status: by status, with a Working section. project: one folder per project.'),
-  projectPanelCheckoutFirst: z.boolean().describe('Show the checkout before the host in session details on desktop, web, and mobile.'),
-  projectPanelHiddenItems: z.array(z.string().min(1).max(MAX_PROJECT_PANEL_ITEM_ID)).max(MAX_PROJECT_PANEL_HIDDEN_ITEMS).describe('Hidden project panel items, including the session details on mobile, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage is hidden by default.'),
+  projectPanelCheckoutFirst: z.boolean().describe('Show the checkout before the host in mobile session details.'),
+  projectPanelOrder: z.array(z.string().min(1).max(MAX_PROJECT_PANEL_ITEM_ID)).max(64).describe('Preferred order of project panel cards and rows on desktop and web. Card ids order the cards. Row ids, including individual usage providers, only order rows within their own card.'),
+  projectPanelHiddenItems: z.array(z.string().min(1).max(MAX_PROJECT_PANEL_ITEM_ID)).max(MAX_PROJECT_PANEL_HIDDEN_ITEMS).describe('Hidden project panel items, including the session details on mobile, by id: a section (environment, git, resources, bookmarks, servers, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout on mobile, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all. The resources section, environment.usage, and the Git action rows (git.commit, git.pullRequestAction, git.discard) are hidden by default.'),
   sidebarPlaces: z.object({
     order: z.array(z.string().min(1).max(MAX_SIDEBAR_PLACE_ID)).max(MAX_SIDEBAR_PLACES),
     hidden: z.array(z.string().min(1).max(MAX_SIDEBAR_PLACE_ID)).max(MAX_SIDEBAR_PLACES),
@@ -218,14 +224,14 @@ export const PERSONAL_SETTING_SCHEMAS = {
     hidden: sidebarRowLineSchema,
     sameHeight: z.boolean(),
     compact: z.boolean(),
-  }).partial().strict().describe('The layout of a session row in the session sidebar on desktop and web. lines: the lines of the row from the top, 1 to 4, each the items on that line in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide: the name leaves in a narrow sidebar, full: the name at every width, compact: icon only), branch (forms wide, compact), pullRequest, startedSessions, provider, spacer. The title cannot be hidden; a hidden status keeps its mark at the end of the top line. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. compact: less space above, below, and between the lines of a row. Empty is the default layout.'),
+  }).partial().strict().describe('The layout of a session row in the session sidebar on desktop and web. lines: the lines of the row from the top, 1 to 4, each the items on that line in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide: the name leaves in a narrow sidebar, full: the name at every width, compact: icon only), branch (forms wide, compact), pullRequest, issues, provider, spacer. The title cannot be hidden; a hidden status keeps its mark at the end of the top line. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. compact: less space above, below, and between the lines of a row. Empty is the default layout.'),
   sidebarRowActions: sidebarRowChoicesSchema.describe('The hover actions of a session row in the session sidebar on desktop and web. shown: the actions that show, in order; hidden: the actions that do not. Ids: pin, snooze, wake, complete, reopen, archive (shown by default), rename, markUnread, stop, openBeside, fork, more (hidden by default). An id in neither list takes its default. Empty is the default.'),
   sidebarTooltipItems: sidebarRowChoicesSchema.describe('The lines of the tooltip of a session in the session sidebar on desktop and web, under its title, which always shows. shown: the lines that show, in order; hidden: the lines that do not. Ids: project, task, agent, host, branch, status (shown by default), lifecycle, pullRequest, owner, path, created (hidden by default). An id in neither list takes its default. Empty is the default.'),
   sidebarApps: z.array(z.object({
     host: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
     appId: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
   }).strict()).max(MAX_SIDEBAR_APPS).describe('The apps pinned in the places column of the sidebar on desktop and web, below the Solus places, in order. host: the installation id of the host that runs the app.'),
-  pinnedProjectIds: z.array(z.string().min(1).max(200)).max(PINNED_PROJECTS_MAX).describe('The projects in the project picker of the person, in order: shared project ids and the ids of the other projects (docs/plans/projects.md decision 8).'),
+  pinnedProjectIds: z.array(z.string().min(1).max(200)).max(PINNED_PROJECTS_MAX).describe('The projects in the project picker of the person, in order: shared project ids and the ids of the other projects.'),
   issueSources: z.array(issueSourceSchema).max(MAX_ISSUE_SOURCES).describe('Where the person reads issues from: GitHub repositories, GitHub Projects, Jira projects, Jira boards and Linear teams. Tasks belong to no Solus project (docs/tasks.md).'),
   prSavedViews: prSavedViewsSchema.describe('Named personal PR filters, synced across clients.'),
   issueSavedViews: issueSavedViewsSchema.describe('Named personal issue filters, synced across clients.'),
@@ -301,6 +307,7 @@ export const REVIEW_TEMPLATES: SavedReview[] = [
 export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   voiceDictionary: DEFAULT_VOICE_DICTIONARY,
   themeMode: 'light',
+  colorTheme: { light: 'solus', dark: 'solus' },
   themeCss: '',
   activeAgent: 'claude-code',
   defaultPermissionMode: 'full-access',
@@ -343,7 +350,8 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   sidebarMotionMs: DEFAULT_SIDEBAR_MOTION_MS,
   sidebarView: 'status',
   projectPanelCheckoutFirst: false,
-  projectPanelHiddenItems: ['environment.usage'],
+  projectPanelOrder: [],
+  projectPanelHiddenItems: ['resources', 'environment.usage', 'git.commit', 'git.pullRequestAction', 'git.discard'],
   sidebarPlaces: { order: [], hidden: [] },
   sidebarRowLayout: {},
   sidebarRowActions: {},

@@ -1210,6 +1210,7 @@ export class RunLauncher {
         seat: seat ?? undefined,
       }, {
         sessionId,
+        personKey: ownerKeyOf(actor) ?? undefined,
         turnTraceId: turnTraceId || undefined,
         reportStartupPhase: (phase) => {
           if (turn.signal.aborted || !launchedSession || this.rt.activeSessions.get(sessionId) !== launchedSession

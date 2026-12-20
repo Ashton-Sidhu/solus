@@ -2,6 +2,7 @@
   import { TriangleAlert as WarningIcon, X } from "@lucide/svelte";
   import type { HostLoadHide } from "@solus/client-core/host-load-notice";
   import { getWorkspaceContext } from "../../contexts";
+  import { serversStore } from "../../contexts/connections/servers.store.svelte";
   import {
     hostLoadNoticesStore,
     type HostLoadNoticeEntry,
@@ -20,6 +21,21 @@
     const tabId = await workspace.revealSession(sessionId, hostId).catch(() => null);
     if (!tabId) toasts.error("Could not open this session on the host.");
     requestInputFocus();
+  }
+
+  function hasOtherHost(hostId: string): boolean {
+    return serversStore.executionServers.some((server) => server.id !== hostId);
+  }
+
+  async function moveSession(hostId: string, sessionId: string): Promise<void> {
+    openHostId = null;
+    const tabId = await workspace.revealSession(sessionId, hostId).catch(() => null);
+    if (!tabId) {
+      toasts.error("Could not open this session on the host.");
+      requestInputFocus();
+      return;
+    }
+    workspace.continuations.openPicker(tabId);
   }
 
   function hide(entry: HostLoadNoticeEntry, choice: HostLoadHide): void {
@@ -114,6 +130,17 @@
                   {/if}
                   <span class="shrink-0 text-muted-foreground">{agent.provider}</span>
                   <span class="ms-auto shrink-0 font-medium tabular-nums">{agent.value}</span>
+                  {#if target && hasOtherHost(entry.hostId)}
+                    <Button
+                      variant="link"
+                      size="xs"
+                      class="h-auto shrink-0 p-0 text-popover-foreground any-pointer-coarse:min-h-10"
+                      aria-label={`Move “${target.title}” to another host`}
+                      onclick={() => moveSession(entry.hostId, target.id)}
+                    >
+                      Move
+                    </Button>
+                  {/if}
                 </div>
               {/each}
             </div>

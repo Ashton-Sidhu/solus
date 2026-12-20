@@ -1,7 +1,7 @@
 <script lang="ts">
   import { isSolusApiId } from "@solus/contracts/uplink";
   import { sessionSearchNavigation } from "@solus/client-core/session-search-navigation";
-  import { tick, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { fly } from "svelte/transition";
   import VirtualList from "../../ui/list-page/VirtualList.svelte";
   import { ModalResizeHandles, ResizableModal } from "../../ui/modal-resize";
@@ -84,23 +84,24 @@
     open: boolean;
     onClose: () => void;
     inline?: boolean;
+    initialQuery?: string;
   }
 
-  let { open = $bindable(), onClose, inline = false }: Props = $props();
+  let { open = $bindable(), onClose, initialQuery = "", inline = false }: Props = $props();
 
   const session = getWorkspaceContext();
   const sidebarStore = getSessionSidebarStore();
   const pullRequests = getPullRequestsContext();
   const layer = getPopoverLayer();
   const searches = new PickerSearches();
-  let query = $state("");
+  let query = $state(untrack(() => initialQuery));
   let historyMenuOpen = $state(false);
   let selectedKey = $state<string | null>(null);
   let searchEl = $state<HTMLInputElement | null>(null);
   let pickerEl = $state<HTMLDivElement | null>(null);
   const resizable = new ResizableModal("session-picker");
   let listHeight = $state(0);
-  let wasOpen = false;
+  let ready = $state(false);
   let scopeMenuOpen = $state(false);
   let searchOptionsOpen = $state(false);
   let rowMenu = $state<PickerRowMenu | null>(null);
@@ -275,7 +276,7 @@
     void query;
     void session.ui.pickerResultType;
     selectedKey = null;
-    if (open) void scrollSelectionIntoView();
+    if (open && untrack(() => ready)) void scrollSelectionIntoView();
   });
 
   function searchHosts(): void {
@@ -286,7 +287,7 @@
       mode: session.ui.pickerSearchMode,
       filters: session.ui.pickerFilters,
       now: Date.now(),
-      pullRequestProjects: pullRequestProjects(),
+      pullRequestProjects,
     });
   }
 
@@ -295,32 +296,19 @@
     searchHosts();
   }
 
-  $effect(() => {
-    if (!open) {
-      wasOpen = false;
-      historyMenuOpen = false;
-      return;
-    }
-    if (wasOpen) return;
-    wasOpen = true;
-    query = "";
-    selectedKey = null;
-    untrack(() => {
-      session.ui.pickerResultType = "all";
-      searchHosts();
-      void searches.everySession.load(scopeProjectKey);
-      if (!isGuest) {
-        session.worksStore.ensureListed();
-        void session.automationsStore.loadAll();
-      }
-    });
-    void session.issuesStore.ensureLoaded();
+  onMount(() => {
     blurActiveTextInputOnMobile();
-    tick().then(() => {
-      void scrollSelectionIntoView();
-      if (!runtime.shouldSuppressFocus) searchEl?.focus();
-      else pickerEl?.focus();
-    });
+    if (!runtime.shouldSuppressFocus) searchEl?.focus({ preventScroll: true });
+    else pickerEl?.focus();
+    session.ui.pickerResultType = "all";
+    searchHosts();
+    if (!isGuest) {
+      session.worksStore.ensureListed();
+      void session.automationsStore.loadAll();
+    }
+    void session.issuesStore.ensureLoaded();
+    ready = true;
+    return () => searches.reset();
   });
 
   function close(): void {
@@ -328,7 +316,6 @@
     scopeMenuOpen = false;
     searchOptionsOpen = false;
     open = false;
-    searches.reset();
     onClose();
     requestAnimationFrame(() => blurActiveTextInputOnMobile());
   }
@@ -373,7 +360,6 @@
   function chooseProject(projectKey: string | null): void {
     session.ui.pickerScope = scopeForChoice(projectKey, currentProjectKey);
     searchHosts();
-    void searches.everySession.load(scopeProjectKey);
     scopeMenuOpen = false;
     selectedKey = null;
     void scrollSelectionIntoView();
@@ -528,6 +514,10 @@
       historyMenuOpen = true;
       return;
     }
+    handleNavigation(event);
+  }
+
+  function handleNavigation(event: KeyboardEvent): void {
     const typeStep = typeStepOf(event);
     if (event.key === "Escape") {
       event.preventDefault();
@@ -578,7 +568,7 @@
     pullRequests: {
       loading: searches.pullRequests.loading,
       error: searches.pullRequests.error,
-      projectCount: untrack(pullRequestProjects).length,
+      projectCount: resultType === "pullRequests" ? untrack(pullRequestProjects).length : 0,
     },
   });
   const isListLoading = $derived(list.entries.length === 0 && pickerListLoading(emptyState));
@@ -635,6 +625,10 @@
     <PickerTypeTabs types={resultTypes} value={resultType} onChange={chooseResultType} />
   </div>
 
+  {#if ready}{@render pickerResults()}{/if}
+{/snippet}
+
+{#snippet pickerResults()}
   <div class="flex min-h-0 flex-1 overflow-hidden">
     <div
       class="flex w-1/2 shrink-0 flex-col overflow-hidden border-r border-(--solus-menu-hairline) px-2 pt-2"
@@ -729,8 +723,8 @@
     {@render pickerContent()}
   </div>
 {:else if open && layer.el}
-  <div use:portal={layer.el} class="pointer-events-auto fixed inset-0 z-[200] flex items-center justify-center overflow-hidden overscroll-contain modal-backdrop motion-safe:animate-[backdrop-fade_140ms_ease-out]" role="presentation" onmousedown={handleScrimPointerDown}>
-    <div bind:this={pickerEl} style={resizable.style} class="relative flex h-[70%] w-[76%] max-w-full origin-top flex-col overflow-hidden overscroll-contain rounded-3xl text-menu bg-popover text-popover-foreground shadow-[var(--solus-popover-shadow),0_0_0_0.5px_var(--hairline-strong),inset_0_0.0625rem_0_rgba(255,255,255,0.14)] outline-none motion-safe:animate-[picker-enter_180ms_cubic-bezier(0.22,1,0.36,1)_backwards]" role="dialog" aria-label="Search" tabindex="-1" onkeydown={handleKeyDown}>
+  <div use:portal={layer.el} class="pointer-events-auto fixed inset-0 z-[200] flex items-center justify-center overflow-hidden overscroll-contain modal-backdrop" role="presentation" onmousedown={handleScrimPointerDown}>
+    <div bind:this={pickerEl} style={resizable.style} class="relative flex h-[70%] w-[76%] max-w-full origin-top flex-col overflow-hidden overscroll-contain rounded-3xl text-menu bg-popover text-popover-foreground shadow-[var(--solus-popover-shadow),0_0_0_0.5px_var(--hairline-strong),inset_0_0.0625rem_0_rgba(255,255,255,0.14)] outline-none" role="dialog" aria-label="Search" tabindex="-1" onkeydown={handleKeyDown}>
       {@render pickerContent()}
       <ModalResizeHandles modal={resizable} label="Resize session picker" />
     </div>

@@ -121,6 +121,9 @@ export function materializeEvent(event: NormalizedEvent, live: ReplayLive): Norm
     .replaceAll('<workspace>', workspace)
     .replace(ID_FIELD_PATTERN, `"$1":"${live.turnKey}-`)
   const materialized = replayEventSchema.parse(JSON.parse(text))
+  if ((materialized.type === 'text_chunk' || materialized.type === 'assistant_message') && materialized.messageId) {
+    return { ...materialized, messageId: `${live.turnKey}-${materialized.messageId}` }
+  }
   if (materialized.type === 'status_card') {
     return { ...materialized, card: { ...materialized.card, id: `${live.turnKey}-${materialized.card.id}` } }
   }

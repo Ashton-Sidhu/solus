@@ -762,7 +762,7 @@
       role="navigation"
       aria-label="Settings"
       collapsible="none"
-      class="relative border-r border-r-sidebar-border/50 bg-[color:color-mix(in_oklch,var(--card)_99%,var(--foreground))]"
+      class="relative border-r border-r-sidebar-border/50 bg-(--solus-sidebar-bg-left)"
     >
       <Sidebar.Header class="gap-3 px-4 pt-5 pb-3">
         <h2

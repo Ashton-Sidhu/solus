@@ -13,7 +13,7 @@ import type { IssueSnapshot, SessionIssueLink } from './task-types'
 import type { PrReviewTarget, PullRequest } from './providers'
 import type { BrowserRecordingRef, BrowserSnapshotRef } from './browser-types'
 import type { DeviceRunProfile } from './device-types'
-import type { Attribution, User } from './user'
+import type { Attribution, ForwardedMessage, User } from './user'
 import type { Activity } from './activity'
 import type { ResourceRole, ShareSummary } from './sharing'
 import type { SessionState, SessionView } from './session-state'
@@ -69,10 +69,12 @@ export interface HostCapabilities {
   sessionListSettledAfter?: boolean
   stopSessionTurn?: boolean
   gitBranchPage?: boolean
+  gitCancelAction?: boolean
   linkedSessions?: boolean
   sessionWorkspace?: boolean
   sessionComposer?: { sideChatCommands: boolean }
   attachUpload?: boolean
+  pastedSecretFiles?: boolean
   assetUrls?: boolean
   githubMediaUrls?: boolean
   skillsInstall?: boolean
@@ -90,6 +92,7 @@ export interface HostCapabilities {
   browser?: boolean
   browserRecording?: boolean
   attachStreamUpload?: boolean
+  directFileUploadBytes?: number
   atlassianProvider?: boolean
   hostUpdates?: boolean
   modelProfiles?: boolean
@@ -256,6 +259,7 @@ export interface HostReadiness {
     solusScopes?: string[]
     ghCli: boolean
     ghAuthenticated: boolean
+    ghLogins: string[]
   }
   ssh: {
     publicKeys: string[]
@@ -357,6 +361,7 @@ export interface ModelConfig {
 }
 
 export interface HeadlessSessionRequest {
+  forwarded?: ForwardedMessage
   sessionId?: string
   permissionMode?: PermissionMode
   prompt: string
@@ -382,6 +387,7 @@ export interface HeadlessExchange {
 }
 
 export interface HeadlessPromptRequest {
+  forwarded?: ForwardedMessage
   sessionId: string
   prompt: string
   delivery: PromptDelivery | 'auto'
@@ -649,7 +655,7 @@ export interface QuestionItem {
   secretUrl?: string
   /** A `request_secret` card only: the vault item the agent expects, such as "Stripe". The card selects it if it exists. */
   secretItem?: string
-  /** A `request_secret` card only: the card may offer the vault, because the session is the machine owner's (docs/plans/password-vault.md §6). */
+  /** A `request_secret` card only: the card may offer the vault, because the session is the machine owner's. */
   secretVault?: true
   /** A `request_secret` card only, with `secretDelivery: 'app'`: the app and the secret it declares. */
   secretApp?: { appId: string; appName: string; secret: string }
@@ -1441,7 +1447,7 @@ export type NormalizedEvent =
   | { type: 'provider_startup'; startup: ProviderStartup }
   | { type: 'session_init'; sessionId: string; model: string; skills: string[]; handoffFrom?: SessionHandoffLineage; claudeAutoFallback?: { restriction: import('./claude-auto-mode').ClaudeAutoRestriction | null } }
   | { type: 'text_pending' }
-  | { type: 'text_chunk'; text: string; parentToolUseId?: string; streaming?: boolean }
+  | { type: 'text_chunk'; text: string; messageId?: string; parentToolUseId?: string; streaming?: boolean }
   | { type: 'thinking'; state: 'start' | 'update' | 'stop'; thoughtId?: string; savedThoughtId?: string; parentToolUseId?: string; text?: string; delta?: boolean }
   | { type: 'tool_call'; toolName: string; toolId: string; index: number; toolInput?: string; content?: string; parentToolUseId?: string; isSubagent?: boolean; subagentType?: string; startedAtMs?: number }
   | { type: 'tool_call_update'; toolId: string; index?: number; toolInput?: string; content?: string; parentToolUseId?: string; toolImages?: ToolResultImage[]; toolAudio?: ToolResultAudio[]; toolLeftOut?: string[]; inputPartial?: true }
@@ -1450,7 +1456,7 @@ export type NormalizedEvent =
   | { type: 'subagent_report'; toolUseId: string; text: string; isError?: boolean }
   | { type: 'subagent_running'; toolUseId: string }
   | { type: 'tool_progress'; toolUseId: string; progress: number; total?: number; message?: string }
-  | { type: 'assistant_message'; text: string; parentToolUseId?: string; isFinal?: boolean }
+  | { type: 'assistant_message'; text: string; messageId?: string; parentToolUseId?: string; isFinal?: boolean }
   | { type: 'task_complete'; result: string; costUsd: number; durationMs: number; numTurns: number; usage: UsageData; sessionId: string; forkPointId?: string; permissionDenials?: Array<{ toolName: string; toolUseId: string }> }
   | { type: 'turn_started'; turnId: string; startedAt: number }
   | { type: 'turn_settled'; turnId: string; outcome: 'completed' | 'failed' | 'interrupted' | 'dead'; settledAt: number }
@@ -2061,6 +2067,7 @@ export interface AgentMetadata {
     terminalResume?: boolean
     audioInput?: true | string[]
     transport?: string
+    managedPermissionModes?: PermissionMode[]
   }
 }
 

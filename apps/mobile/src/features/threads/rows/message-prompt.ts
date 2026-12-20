@@ -1,4 +1,5 @@
 import { hostNoticeKind } from "@solus/client-core/host-notice";
+import type { ForwardedMessage } from "@solus/contracts/user";
 import type { QueuedPromptSnapshot } from "@solus/contracts/types";
 import {
   queuedMessageAttachments,
@@ -16,7 +17,7 @@ export type PromptAttribution =
   | { readonly kind: "own" }
   | { readonly kind: "suggested"; readonly name: string }
   | { readonly kind: "host" }
-  | { readonly kind: "agent"; readonly sessionId: string | null; readonly title: string | null }
+  | { readonly kind: "agent"; readonly hostId?: string; readonly sessionId: string | null; readonly title: string | null; readonly forwarded?: ForwardedMessage }
   | {
       readonly kind: "automation";
       readonly automationId: string | null;
@@ -29,7 +30,7 @@ export function promptAttribution(item: PromptItem): PromptAttribution {
   if (sender?.kind === "automation") {
     return { kind: "automation", automationId: sender.automationId, name: sender.name ?? null };
   }
-  if (sender) return { kind: "agent", sessionId: sender.sessionId, title: sender.title ?? null };
+  if (sender) return { kind: "agent", sessionId: sender.sessionId, hostId: sender.hostId, title: sender.title ?? null, forwarded: sender.forwarded };
   const saved = savedTurnItems.get(item);
   if (saved?.type === "user_message" && saved.createdBy === "agent") {
     if (saved.scheduledTaskId) {

@@ -25,8 +25,8 @@ import { VaultError, onePasswordReference, type OnePasswordSource, type Vault } 
 const log = createLogger('vault', 'one-password.ts')
 
 /**
- * The 1Password account that the machine owner connected (docs/plans/password-vault.md
- * §5): a service account token, or the 1Password app on this machine. Values are
+ * The 1Password account that the machine owner connected:
+ * a service account token, or the 1Password app on this machine. Values are
  * read at the moment of use and kept only in memory for that use. The SDK is
  * loaded only when a person connects, so a host without 1Password never loads its
  * WebAssembly core.

@@ -108,6 +108,7 @@
       {#snippet leadingActions(onTakePhoto)}
         <InputToolbar
           {onTakePhoto}
+          {paneId}
           {active}
           spacious
           showDestination={false}

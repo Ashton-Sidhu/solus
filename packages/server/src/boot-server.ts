@@ -49,7 +49,8 @@ import { ModelPricesService, downloadLiteLlmPrices } from './updates/model-price
 import { detectInstallKind } from './updates/install-kind'
 import { fetchLatestRelease } from './updates/release-sources'
 import { rmSync } from 'fs'
-import { join } from 'path'
+import { basename, join } from 'path'
+import { CHAT_ROOT_NAME, isChat } from '@solus/contracts/chat'
 import { z } from 'zod'
 import { createServer as createNodeHttpServer, type IncomingMessage, type Server as HttpServer } from 'http'
 import { SolusServer } from './transport/server'
@@ -229,6 +230,7 @@ import { SshDeviceHost, sshDeviceTarget } from './devices/ssh-device-host'
 import { SshClient } from './platform/ssh'
 import { registerDeviceHandlers } from './transport/handlers/device-handlers'
 import type { SessionRuntime } from './execution/session-runtime'
+import { watchSessionCommandCleanup } from './execution/sessions/session-command-cleanup'
 import { setAgentToolEndpointUrl } from './execution/agents/tools/agent-tool-endpoint'
 import { installAppAccessChecks } from './admission/app-sign-in'
 import { LOCAL_POLICY_ORGANIZATION_ID } from '@solus/contracts/policy'
@@ -386,7 +388,7 @@ import { onTurnRowWritten } from './data/insights/span-table'
 import { projectSessionEvent, serializedBytes } from './data/sessions/result-projection'
 import { activityFor } from './data/activity/activity'
 import { WorktreeMover } from './execution/sessions/worktree-move'
-import { moveChatAtTurnEnd, replacementFolder } from './execution/sessions/session-workspace'
+import { moveWorkspaceAtTurnEnd, replacementFolder } from './execution/sessions/session-workspace'
 import { WorktreeOffers } from './execution/sessions/worktree-offers'
 import { SessionExecutionRecorder } from './execution/sessions/session-execution-recorder'
 import { interruptOwnSessionExecutions } from './data/sessions/session-executions'
@@ -716,8 +718,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     sessionPlace: async (sessionId) => {
       const record = await getSessionRecord(ANY_ORGANIZATION, sessionId)
       if (!record) return null
-      const workTree = opts.sessionRuntime.sessionCheckouts.getGitContext(sessionId)?.worktreePath ?? record.cwd ?? null
-      return { organizationId: record.organizationId, workTree, folders: opts.sessionRuntime.sessionFolders.checkpointTargets(sessionId) }
+      const checkout = opts.sessionRuntime.sessionCheckouts.getGitContext(sessionId)
+      const workTree = checkout?.worktreePath ?? record.cwd ?? null
+      const chatFolder = !checkout && record.cwd && isChat(record.cwd) && basename(record.cwd) !== CHAT_ROOT_NAME ? record.cwd : null
+      return { organizationId: record.organizationId, workTree, chatFolder, folders: opts.sessionRuntime.sessionFolders.checkpointTargets(sessionId) }
     },
   })
   opts.sessionRuntime.useSessionArchive(sessionArchive)
@@ -786,6 +790,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }),
     onTaskSourcesChanged((sourceKeys) => { void events.broadcast('issues.sourcesChanged', { sourceKeys }) }),
     stopTaskSourcePolling,
+    watchSessionCommandCleanup(opts.sessionRuntime),
     onSessionStateChanged((sessionId, state) => events.broadcast('session.stateChanged', { sessionId, state })),
     publishSessionReadStates(events, personConnections),
     onPullRequestWatchesChanged((sessionId) => {
@@ -810,6 +815,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   ]
   const isBusyForPullRequestSettlement = (sessionId: string) =>
     opts.sessionRuntime.statuses.isSessionBusy(sessionId)
+    || opts.sessionRuntime.statuses.liveSessionStatus(sessionId) === 'background'
     || opts.sessionRuntime.scheduler.requestQueue.hasPromptMatching(sessionId, isPullRequestMergeWake)
   const prSync = new PrSync({
     publish: (change) => events.broadcast('pr.changed', change),
@@ -886,8 +892,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       return projectId ? projectsFor(actor).get(projectId) : null
     },
     taskFolders: opts.sessionRuntime.taskFolders,
-    workspaceFolder: async (folder) => (await replacementFolder(folder)).cwd,
-    moveChat: (sessionId, folder, actor) => moveChatAtTurnEnd(opts.sessionRuntime, sessionId, folder, actor),
+    workspaceFolder: async (folder, sessionId, actor) => {
+      await assertRpcAccess('sessionWorkspace', actor.principal, [{ sessionId }], shares)
+      return (await replacementFolder(folder)).cwd
+    },
+    moveWorkspace: (sessionId, from, folder, actor) => moveWorkspaceAtTurnEnd(opts.sessionRuntime, sessionId, from, folder, actor),
   })
   setWorktreeMover(worktreeMover, (sessionId) => opts.sessionRuntime.actorOfSession(sessionId))
   await worktreeMover.restoreHeldMoves().catch((error) => log.warn('held_checkout_moves_restore_failed', { error: String(error) }))
@@ -1106,7 +1115,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onAppActivity((event) => events.broadcast('apps.activity', event)),
     onAppSignalOccurred((event) => events.broadcast('apps.signalOccurred', event)),
   )
-  // The vault (docs/plans/password-vault.md): the machine owner's credentials for agents and apps.
+  // The vault: the machine owner's credentials for agents and apps.
   const vaultOnePassword = new OnePasswordConnection()
   // The host's own reads, for "used by" and for the apps a changed item reloads (§7, §8.2).
   const appsOfHost = async () => (await apps.list({ principal: INTERNAL_PRINCIPAL, actor: actorFor(INTERNAL_PRINCIPAL) })).map((app) => ({ id: app.id, name: app.name }))
@@ -1397,6 +1406,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     cliSetups: atlassianCliSetups,
   })
   setSessionController({
+    currentMessage: (sessionId) => {
+      const message = opts.sessionRuntime.turnLog.get(sessionId)?.findLast((event) => event.type === 'user_message')
+      const id = message && opts.sessionRuntime.eventCursor(message)
+      return message && id ? { message, id } : undefined
+    },
     fork: {
       runtime: opts.sessionRuntime,
       readsFor: (principal) => sessionReadsFor(server, { clientId: 'agent-tool', principal }),
@@ -1826,7 +1840,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   const browserRegistry = registerBrowserHandlers(server, {
     events,
-    clients: { ids: () => clientEvents.routableClientIds(), principalOf: (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL },
+    clients: {
+      ids: () => clientEvents.routableClientIds(),
+      connected: (clientId) => !!ws?.principalOf(clientId),
+      principalOf: (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL,
+    },
     frames: browserFrames,
     checkouts: opts.sessionRuntime.checkouts,
     resources: shares,
@@ -2409,6 +2427,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     for (const sessionId of opts.sessionRuntime.watchers.sessionsWatchedBy(clientId)) publishSessionPresence(sessionId)
   }
   function handlePresenceDisconnected(clientId: string): void {
+    void browserRegistry.releaseClientControl(clientId)
     sessionReads.disconnected(clientId)
     const room = presence.organizationOf(clientId)
     const left = presence.leave(clientId)

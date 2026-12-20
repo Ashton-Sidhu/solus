@@ -101,7 +101,7 @@ export class SessionExchanges implements SessionHost {
 
 
   async start(exchange: Exchange | null, order: SpawnOrder, start: SessionStart): Promise<void> {
-    const { attachments, independent, isolation: _plannedByCaller, ...rest } = order
+    const { attachments, independent, topLevel: _placedByCaller, isolation: _plannedByCaller, ...rest } = order
     await this.launch(exchange, async () => {
       const attached = attachments?.length ? await attachToPrompt(order.prompt, attachments, storeAttachment, start.exchangeId) : {}
       return this.runtime.createSession({
@@ -132,7 +132,7 @@ export class SessionExchanges implements SessionHost {
   async prompt(exchange: Exchange, message: SendOrder): Promise<Prompted> {
     const senderSessionId = senderSessionOf(exchange.senderSessionId)
     const rateLimitReleased = message.releaseRateLimit ? this.releaseRateLimit(exchange.targetSessionId, senderSessionId) : undefined
-    const order: PromptOrder = { exchangeIds: [exchange.exchangeId], senderSessionId }
+    const order: PromptOrder = { exchangeIds: [exchange.exchangeId], senderSessionId, forwarded: message.forwarded }
     if (message.permissionMode) order.permissionMode = message.permissionMode
     if (message.model) order.model = message.model
     let prompt = message.prompt

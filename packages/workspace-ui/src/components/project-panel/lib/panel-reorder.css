@@ -1,0 +1,28 @@
+[data-panel-item] {
+  position: relative;
+}
+[data-panel-drag] {
+  -webkit-app-region: no-drag;
+}
+[data-panel-drag]:active {
+  cursor: grabbing;
+}
+[data-panel-dragging] {
+  opacity: 0.45;
+}
+[data-panel-drop]::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset-inline: 0.25rem;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--solus-accent);
+  z-index: 21;
+}
+[data-panel-drop="before"]::after {
+  top: -1px;
+}
+[data-panel-drop="after"]::after {
+  bottom: -1px;
+}

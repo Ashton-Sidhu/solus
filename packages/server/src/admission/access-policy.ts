@@ -130,6 +130,7 @@ export const RESOURCE_LOCATORS = {
   respondPermission: ctxAt(0),
   respondQuestion: ctxAt(0),
   secretRequestAnswer: sessionIdAt(0),
+  secretStorePasted: ctxAt(0),
   rateLimitDecision: ctxAt(0),
   cancelQueuedPrompt: ctxAt(0),
   editQueuedPrompt: ctxAt(0),

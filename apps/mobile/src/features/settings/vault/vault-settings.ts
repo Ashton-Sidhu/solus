@@ -10,8 +10,8 @@ import {
 } from "@solus/contracts/vault-items";
 
 /**
- * The rules of the vault on the phone and tablet (docs/plans/password-vault.md
- * §9, §10): the Settings → Vault page and the `request_secret` card. The card
+ * The rules of the vault on the phone and tablet:
+ * the Settings → Vault page and the `request_secret` card. The card
  * rules that desktop and web share are in `@solus/client-core/secret-vault`.
  */
 

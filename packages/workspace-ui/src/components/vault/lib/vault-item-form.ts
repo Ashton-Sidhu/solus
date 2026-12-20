@@ -8,7 +8,7 @@ import {
 } from '@solus/contracts/vault-items'
 
 /**
- * The add and edit form of a vault item (docs/plans/password-vault.md §10). On
+ * The add and edit form of a vault item. On
  * an edit the values are empty: the client never has them. Empty values keep the
  * saved ones; entered values replace every field of the item.
  */

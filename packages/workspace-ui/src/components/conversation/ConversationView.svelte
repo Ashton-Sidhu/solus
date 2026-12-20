@@ -100,7 +100,6 @@
     keepTranscriptVisible = false,
     onReady,
     viewState = new ConversationViewState(),
-    paneId,
   }: {
     tabId: string;
     forceVisible?: boolean;
@@ -110,7 +109,6 @@
     keepTranscriptVisible?: boolean;
     onReady?: () => void;
     viewState?: ConversationViewState;
-    paneId?: string;
   } = $props();
   const { historyWindow, virtualizer } = untrack(() => viewState);
 
@@ -279,9 +277,9 @@
     const target = sessionId;
     const host = sessionHostId;
     if (!turnId || !target || !host || !sess?.messages.length || hostState?.readiness !== "ready" || !session.canReadConversation(tabId)) return;
-    const scroll = view.scroll;
-    if (!scroll || arrival.isAwayFromEnd || detachedHistory || view.find.isOpen) return;
-    return observeSessionReading(scroll, visible => {
+    const { scroll, column } = view;
+    if (!scroll || !column || arrival.isAwayFromEnd || detachedHistory || view.find.isOpen) return;
+    return observeSessionReading(scroll, column, visible => {
       void sessionListStore.reportReadAction(host, target, { kind: visible ? "visible" : "hidden", turnId }).catch(() => {});
     });
   });
@@ -631,7 +629,6 @@
           <div class={floatingCardsHeight > 0 ? "hidden" : "contents"}>
             <SessionActionRow
               {tabId}
-              {paneId}
               isAwayFromEnd={arrival.isAwayFromEnd}
               onJumpToEnd={() => view.jumpToEnd()}
               leftReservedWidth={showActivityStrip ? activityReservedWidth : 0}

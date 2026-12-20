@@ -6,7 +6,7 @@ export { conversationImageSource, resolveConversationImage } from "./session-med
 import {
   useHostMediaUrl,
 } from "@solus-mobile/features/files/host-media-url";
-import { FilePreviewModal } from "../../components/ui/FilePreviewModal";
+import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { AppText } from "../../components/ui/AppText";
 import { solus } from "../../runtime";
 import { useHostConnection } from "@solus-mobile/features/hosts/use-host-api";
@@ -25,7 +25,7 @@ export function ConversationMedia({
   file?: boolean;
 }) {
   const { hostId } = store.controller;
-  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const [failed, setFailed] = useState(false);
   const request = hostRequest(store, source);
   const connection = useHostConnection(solus.connections, hostId);
@@ -60,7 +60,9 @@ export function ConversationMedia({
       <Pressable
         accessibilityRole={file ? "button" : "imagebutton"}
         accessibilityLabel={label}
-        onPress={() => setOpen(true)}
+        onPress={() => setPreview(file
+          ? { uri, name: label, kind: /\.pdf$/i.test(label) ? "pdf" : "document" }
+          : conversationImagePreview(store, source, uri, label))}
       >
         {file ? (
           <AppText className="py-2 font-medium">{label}</AppText>
@@ -74,14 +76,12 @@ export function ConversationMedia({
           />
         )}
       </Pressable>
-      {open && (
+      {preview && (
         <FilePreviewModal
-          source={file
-            ? { uri, name: label, kind: /\.pdf$/i.test(label) ? "pdf" : "document" }
-            : conversationImagePreview(store, source, uri, label)}
-          onRequestClose={() => setOpen(false)}
+          source={preview}
+          onRequestClose={() => setPreview(null)}
           onOpenError={() => {
-            setOpen(false);
+            setPreview(null);
             setFailed(true);
           }}
         />

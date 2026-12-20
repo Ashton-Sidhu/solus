@@ -82,8 +82,6 @@ const nativeApi: NativeSolusAPI = {
   downloadHostAsset: (url: string) => ipcRenderer.invoke('solus:download-host-asset', url),
   startFileDrag: (token: string) => ipcRenderer.invoke('solus:start-file-drag', token),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
-  readAttachmentBytes: (path: string, mime: string) =>
-    ipcRenderer.invoke('solus:read-attachment-bytes', path, mime),
   setZoomFactor: (factor: number) =>
     ipcRenderer.send('solus:set-zoom-factor', factor),
   allowSessionWindow: (name: string) => ipcRenderer.invoke('solus:allow-session-window', name),

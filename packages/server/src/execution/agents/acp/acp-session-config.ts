@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { AgentSlashCommand } from '@solus/contracts/types'
 import type { AgentRunRequest } from '../agent-runner'
 import type { AcpRequestLimits } from './acp-connection'
-import { modelsOffered } from './acp-agent-report'
+import { modelOptionOf, modelsOffered } from './acp-agent-report'
 import { configOptionSchema, type AcpConfigOption, type AcpSessionUpdate } from './acp-protocol'
 import type { LiveSession } from './acp-session-state'
 
@@ -29,7 +29,7 @@ export function currentMode(live: Pick<LiveSession, 'configOptions' | 'modes'>):
 }
 
 export function currentModel(live: Pick<LiveSession, 'configOptions'>): string | null {
-  return z.string().safeParse(live.configOptions.find((option) => option.id === 'model')?.currentValue).data ?? null
+  return z.string().safeParse(modelOptionOf(live.configOptions)?.currentValue).data ?? null
 }
 
 export async function applyMode(live: LiveSession, request: AgentRunRequest, limits: AcpRequestLimits): Promise<void> {
@@ -49,7 +49,7 @@ export async function applyMode(live: LiveSession, request: AgentRunRequest, lim
 }
 
 export async function applyModel(live: LiveSession, request: AgentRunRequest, label: string, limits: AcpRequestLimits): Promise<void> {
-  const modelOption = live.configOptions.find((option) => option.id === 'model')
+  const modelOption = modelOptionOf(live.configOptions)
   const models = modelsOffered({ configOptions: live.configOptions })
   if (request.model && models.length > 0 && !models.some((model) => request.model === model.id || request.model!.startsWith(`${model.id}-`))) {
     throw new Error(`${label} does not offer the model ${request.model} to this account. Choose another model.`)

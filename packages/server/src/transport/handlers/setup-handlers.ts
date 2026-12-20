@@ -248,6 +248,7 @@ export async function probeHostReadiness(
       solusScopes: token ? parseGithubScopes(token.scope) : undefined,
       ghCli,
       ghAuthenticated: ghCli && probeSucceeds('gh', ['auth', 'status']),
+      ghLogins: ghCli ? (runProbe('gh', ['auth', 'status', '--hostname', 'github.com', '--json', 'hosts', '--jq', '.hosts["github.com"][] | select(.state == "success") | .login']) ?? '').split('\n').filter(Boolean) : [],
     },
     ssh: { publicKeys: listSshPublicKeys() },
     agents: {

@@ -26,6 +26,7 @@ import {
 } from "../../lib/composerImages";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { m } from "../../i18n/messages";
+import { prepareEditedDraftImage } from "../../lib/draftImageAttachment";
 import { takeComposerMedia } from "./composer-media";
 import { solus } from "../../runtime";
 import { incomingShareImports } from "../sharing/IncomingShareProvider";
@@ -226,20 +227,19 @@ export function useSessionComposer(input: {
     };
 
     const attachPreviewImage: AttachPreviewImage = async (sourceHostId, load) => {
-      if (sourceHostId && sourceHostId !== hostId) return;
+      if (sourceHostId && sourceHostId !== hostId) return false;
       if (attachingPreview.current === composerKey || composerKey !== currentDraftKey() ||
-        activeComposer.current !== composerKey || connectionScope !== hostReadScope(hostId)) return;
+        activeComposer.current !== composerKey || connectionScope !== hostReadScope(hostId)) return false;
       attachingPreview.current = composerKey;
       try {
-        await pickInto(async (isCurrent, signal) => {
+        return await pickInto(async (isCurrent, signal) => {
           const image = await load(signal);
           if (!image) return { files: [] };
           try {
             if (!isCurrent()) return { files: [] };
-            const result = await convertPastedImagesToAttachments({
-              uris: [image.uri],
-              previewNames: [image.name],
-            });
+            const result = "pngBase64" in image
+              ? { attachments: [await prepareEditedDraftImage(image.name, image.pngBase64)], error: null }
+              : await convertPastedImagesToAttachments({ uris: [image.uri], previewNames: [image.name] });
             const files = await takeComposerMedia(result.attachments, isCurrent);
             const meta = store.metaSnapshotOf();
             const live = currentEdit();
@@ -260,7 +260,7 @@ export function useSessionComposer(input: {
             if (cached.exists) cached.delete();
             return { files: [], error: duplicate ? null : `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} attachments.` };
           } finally {
-            image.dispose();
+            if ("dispose" in image) image.dispose();
           }
         }, "Could not add the image to chat");
       } finally {

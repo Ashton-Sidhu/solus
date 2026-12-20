@@ -3,6 +3,8 @@ import type { LibraryRequest } from '@solus/contracts/browser-library'
 import { addressProblem, navigableAddress } from "@solus/client-core/browser-address"
 import type { BrowserFrameListener } from '@solus/client-core/browser-frame-subscriber'
 import {
+  browserControlAction,
+  browserInputNotice,
   browserWatchNotice,
   largestFrameCaps,
   type BrowserAppearance,
@@ -75,7 +77,25 @@ export class NativeBrowser {
   }
 
   watchNotice(hostId: string, page: BrowserPage): string | null {
+    return this.accessNotice(hostId, page) ?? browserInputNotice(page)
+  }
+
+  accessNotice(hostId: string, page: BrowserPage): string | null {
     return browserWatchNotice(page, this.connectionFor(hostId)?.facts.value('serverInfo')?.userId)
+  }
+
+  async changeControl(hostId: string, page: BrowserPage): Promise<void> {
+    const action = browserControlAction(page)
+    if (!page.control || !action) return
+    const host = this.host(hostId)
+    const epoch = host.epoch
+    try {
+      await host.connection.api.browserSetControl(page.browserPageId, action, page.control.generation)
+    } catch (error) {
+      if (this.hosts.get(hostId) !== host || host.epoch !== epoch) return
+      void this.load(hostId)
+      throw error
+    }
   }
 
   private associate(host: HostBrowser, pageId: string, sessionId?: string): void {
@@ -215,6 +235,7 @@ export class NativeBrowser {
   private adopt(host: HostBrowser, page: BrowserPage): void {
     this.associate(host, page.browserPageId, page.agentUse?.sessionId)
     const index = host.pages.findIndex((candidate) => candidate.browserPageId === page.browserPageId)
+    if ((host.pages[index]?.control?.generation ?? 0) > (page.control?.generation ?? 0)) return
     host.pages = index < 0 ? [...host.pages, page] : host.pages.map((candidate, at) => at === index ? page : candidate)
     this.changes.notify()
   }
@@ -229,7 +250,11 @@ export class NativeBrowser {
       const openIds = new Set(pages.map(page => page.browserPageId))
       for (const pageId of host.sessionsByPage.keys()) if (!openIds.has(pageId)) host.sessionsByPage.delete(pageId)
       for (const page of pages) this.associate(host, page.browserPageId, page.agentUse?.sessionId)
-      host.pages = [...pages].sort((a, b) => a.createdAt - b.createdAt)
+      const current = new Map(host.pages.map(page => [page.browserPageId, page]))
+      host.pages = pages.map(page => {
+        const known = current.get(page.browserPageId)
+        return known?.control && known.control.generation > (page.control?.generation ?? 0) ? known : page
+      }).sort((a, b) => a.createdAt - b.createdAt)
       host.loaded = true
       host.error = null
     } catch (error) {

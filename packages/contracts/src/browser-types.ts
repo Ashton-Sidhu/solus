@@ -305,6 +305,7 @@ export interface BrowserPage {
   openedBySessionId?: string
   hostKind: BrowserHostKind
   loadState: BrowserLoadState
+  control?: BrowserPageControl
   agentUse?: BrowserAgentUse
   problem?: BrowserProblem
   canGoBack: boolean
@@ -323,6 +324,29 @@ export interface BrowserPage {
   automaticLabel?: boolean
   label: string
   createdAt: number
+}
+
+export interface BrowserPageControl {
+  generation: number
+  controller: 'agent' | 'unclaimed' | 'you' | 'another-viewer' | 'changing'
+}
+
+export function browserControlAction(page: Pick<BrowserPage, 'control'>): 'take' | 'release' | null {
+  switch (page.control?.controller) {
+    case 'you': return 'release'
+    case 'unclaimed':
+    case 'agent': return 'take'
+    default: return null
+  }
+}
+
+export function browserInputNotice(page: Pick<BrowserPage, 'control'>): string | null {
+  switch (page.control?.controller) {
+    case 'agent': return 'An agent controls this page.'
+    case 'another-viewer': return 'Another viewer controls this page.'
+    case 'changing': return 'Waiting for the current action to finish.'
+    default: return null
+  }
 }
 
 export function browserWatchNotice(page: Pick<BrowserPage, 'ownerKey'>, personKey: string | null | undefined): string | null {
@@ -504,6 +528,14 @@ export interface BrowserWebVitals {
   loadMs?: number
 }
 
+export interface BrowserActionEvent {
+  action: string
+  status: 'running' | 'succeeded' | 'failed' | 'interrupted'
+  startedAt: number
+  completedAt?: number
+  error?: string
+}
+
 export interface BrowserSnapshot {
   browserPageId: string
   url: string
@@ -511,9 +543,11 @@ export interface BrowserSnapshot {
   viewport: BrowserViewport
   appearance: BrowserAppearance
   screenshot?: string
+  accessibilityTree?: string
   elements: BrowserElement[]
   console: BrowserConsoleEntry[]
   network: BrowserNetworkEntry[]
+  actionTimeline?: BrowserActionEvent[]
   vitals?: BrowserWebVitals
   loading?: boolean
   visibleText?: string
@@ -624,16 +658,18 @@ export type BrowserNavigateOp =
   | { kind: 'forward' }
   | { kind: 'reload'; ignoreCache?: boolean }
 
+type PointerTarget = { ref?: string; x?: number; y?: number; timeoutMs?: number }
+
 export type BrowserInteractOp =
-  | { kind: 'click'; ref: string }
-  | { kind: 'type'; ref: string; text: string; clear?: boolean }
-  | { kind: 'press'; key: string }
-  | { kind: 'scroll'; ref?: string; deltaY: number }
+  | (PointerTarget & { kind: 'click'; button?: 'left' | 'middle' | 'right'; clickCount?: 1 | 2 | 3 })
+  | { kind: 'type'; ref?: string; text: string; clear?: boolean; timeoutMs?: number }
+  | { kind: 'press'; key: string; modifiers?: ('Alt' | 'Control' | 'ControlOrMeta' | 'Meta' | 'Shift')[] }
+  | { kind: 'scroll'; ref?: string; deltaX?: number; deltaY: number; timeoutMs?: number }
   | { kind: 'evaluate'; expression: string }
   | { kind: 'waitFor'; expression: string; timeoutMs?: number }
-  | { kind: 'hover'; ref: string }
-  | { kind: 'select'; ref: string; values: string[] }
-  | { kind: 'drag'; ref: string; toRef: string }
+  | (PointerTarget & { kind: 'hover' })
+  | { kind: 'select'; ref: string; values: string[]; timeoutMs?: number }
+  | { kind: 'drag'; ref: string; toRef: string; timeoutMs?: number }
   | { kind: 'clickAt'; x: number; y: number; selectMenu?: true }
   | { kind: 'answerSelectMenu'; id: string; index: number | null }
   | { kind: 'scrollAt'; x: number; y: number; deltaY: number }

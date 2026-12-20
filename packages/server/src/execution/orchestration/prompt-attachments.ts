@@ -8,12 +8,14 @@ import type { RemoteHost } from './remote-hosts'
 
 const PROMPT_IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
+export type PromptAttachment = { path: string } | AttachmentUploadRequest
 export type AttachmentUpload = (bucketId: string, request: AttachmentUploadRequest) => Promise<string>
 
 export type AttachedPrompt = Pick<PromptOptions, 'prompt' | 'imageAttachmentRefs'>
 
 export function uploadTo(host: RemoteHost): AttachmentUpload {
   return (bucketId, request) => host.call('the attachment upload', () =>
+    // SAFETY: attachUpload only reads the session or draft identifier for the upload bucket.
     host.api.attachUpload({ session: { sessionId: '', draftId: bucketId } } as IpcContext, request))
 }
 
@@ -31,14 +33,20 @@ export async function checkAttachments(paths: readonly string[], cwd: string): P
 
 export async function attachToPrompt(
   prompt: string,
-  paths: readonly string[] | undefined,
+  paths: readonly PromptAttachment[] | undefined,
   upload: AttachmentUpload,
   bucketId: string,
 ): Promise<AttachedPrompt> {
   if (!paths?.length) return { prompt }
   const files: string[] = []
   const images: PromptImageRef[] = []
-  for (const path of paths) {
+  for (const attachment of paths) {
+    if (!('path' in attachment)) {
+      const hostPath = await upload(bucketId, attachment)
+      images.push({ mimeType: attachment.mime, hostPath, name: attachment.name })
+      continue
+    }
+    const { path } = attachment
     const imageMime = mediaTypeFor(path)?.mime
     const isImage = imageMime !== undefined && PROMPT_IMAGE_MIME_TYPES.has(imageMime)
     const mime = isImage ? imageMime : mimeTypeFor(path) ?? 'application/octet-stream'

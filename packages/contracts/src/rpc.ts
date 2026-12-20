@@ -259,6 +259,7 @@ export const RPC_INVOKE_METHODS = [
   'diffStatsBatch',
   'listTurnSnapshots',
   'gitRunAction',
+  'gitCancelAction',
   'gitDiscard',
   'gitSync',
   'gitCheckoutBranch',
@@ -437,7 +438,7 @@ export const RPC_INVOKE_METHODS = [
   'vaultKeyStatus',
   'vaultKeySave',
   'vaultKeyDisconnect',
-  // The vault (docs/plans/password-vault.md): the machine owner's credentials for agents and apps
+  // The vault: the machine owner's credentials for agents and apps
   'vaultList',
   'vaultItemSave',
   'vaultItemDelete',
@@ -527,6 +528,7 @@ export const RPC_INVOKE_METHODS = [
 
   'prList',
   'prListProjects',
+  'prListStats',
   'prFilterOptions',
   'prSetInterest',
   'prRepository',
@@ -719,6 +721,7 @@ export const RPC_INVOKE_METHODS = [
   'hostWebhookSettingsRead',
   'hostWebhookSettingsUpdate',
   'secretRequestAnswer',
+  'secretStorePasted',
   'webhookAdminList',
   'webhookAdminPause',
   'webhookAdminResume',
@@ -749,6 +752,7 @@ export const RPC_INVOKE_METHODS = [
   'browserListTargets',
   'browserListPages',
   'browserOpen',
+  'browserSetControl',
   'browserClose',
   'browserNavigate',
   'browserSetViewport',

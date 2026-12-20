@@ -16,6 +16,23 @@ import type { PrsStore } from '../contexts/prs/prs.store.svelte'
 import { runHost } from '../contexts/workspace/run-location'
 import { openWorkspaceTerminal } from './workspace-open'
 
+function isCancellableAction(action: GitAction): boolean {
+  return action === 'push' || action === 'commit_push'
+}
+
+function cancelledMessage(result: GitActionResult) {
+  if (result.push.status === 'pushed') {
+    return { message: 'The push already reached the remote', description: 'Cancel came too late to stop it.' }
+  }
+  if (result.push.status === 'unknown') {
+    return { message: 'Push canceled', description: "Couldn't check whether the remote received it." }
+  }
+  if (result.commit.status === 'created') {
+    return { message: 'Push canceled', description: 'The commit stays on this branch.' }
+  }
+  return { message: 'Push canceled', description: undefined }
+}
+
 function startingLabel(action: GitAction, createFeatureBranch: boolean): string {
   if (createFeatureBranch) return 'Preparing feature branch…'
   switch (action) {
@@ -43,6 +60,11 @@ export class GitActions {
   synced = $state(false)
   syncError = $state<string | null>(null)
   prUrl = $state<string | null>(null)
+  canCancel = $state(false)
+  cancelling = $state(false)
+  private activeActionId: string | null = null
+  private activeApi: HostApi | null = null
+  private activeProgress: ReturnType<typeof toasts.progress> | null = null
   private syncTimer: ReturnType<typeof setTimeout> | null = null
   private resultTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -89,14 +111,23 @@ export class GitActions {
     this.lastResult = null
     this.actionError = null
     const progress = toasts.progress(startingLabel(action, options.createFeatureBranch === true))
-    const unsubscribe = serverConnections.eventsFor(this.session.serverIdFor(this.sourceId)).subscribe(
+    const serverId = this.session.serverIdFor(this.sourceId)
+    this.activeActionId = actionId
+    this.activeApi = api
+    this.activeProgress = progress
+    const unsubscribe = serverConnections.eventsFor(serverId).subscribe(
       'git.actionProgressed',
       (event: GitActionProgressEvent) => {
         if (event.actionId !== actionId) return
-        if (event.kind === 'phase_started') {
+        if (event.kind === 'started') {
+          if (isCancellableAction(action) && hosts.get(serverId).supports('gitCancelAction')) {
+            this.canCancel = true
+            progress.setAction({ label: 'Cancel', onAction: () => void this.cancel() })
+          }
+        } else if (event.kind === 'phase_started') {
           this.activePhase = event.phase
-          this.activeLabel = event.label
-          progress.update(event.label)
+          this.activeLabel = this.cancelling ? 'Canceling…' : event.label
+          if (!this.cancelling) progress.update(event.label)
         } else if (event.kind === 'failed') {
           this.actionError = event.message
         }
@@ -114,7 +145,10 @@ export class GitActions {
       this.lastResult = result
       this.refreshPushedPullRequest(api, target.ctx, result)
       const pullRequest = result.pullRequest
-      if (pullRequest.status !== 'skipped') {
+      if (result.cancelled) {
+        const { message, description } = cancelledMessage(result)
+        progress.info(message, { description })
+      } else if (pullRequest.status !== 'skipped') {
         this.prUrl = pullRequest.url
         this.pullRequests
           .get(api, this.session.serverIdFor(this.sourceId), target.ctx)
@@ -138,6 +172,11 @@ export class GitActions {
       progress.error('Git action failed', { description: this.actionError })
     } finally {
       unsubscribe()
+      this.activeActionId = null
+      this.activeApi = null
+      this.activeProgress = null
+      this.canCancel = false
+      this.cancelling = false
       await this.environmentStore.refreshEnvironment(this.session, {
         sourceId: this.sourceId,
         cwd: target.cwd,
@@ -156,6 +195,29 @@ export class GitActions {
       }
       requestInputFocus()
     }
+  }
+
+  async cancel(): Promise<void> {
+    const actionId = this.activeActionId
+    const api = this.activeApi
+    if (!this.canCancel || this.cancelling || !actionId || !api) return
+    this.cancelling = true
+    this.activeLabel = 'Canceling…'
+    this.activeProgress?.update('Canceling…')
+    this.activeProgress?.setAction(null)
+    try {
+      const accepted = await api.gitCancelAction(actionId)
+      if (!accepted && this.activeActionId === actionId) this.activeProgress?.update('Finishing…')
+    } catch (error) {
+      if (this.activeActionId !== actionId) return
+      this.cancelling = false
+      this.activeLabel = null
+      toasts.error("Couldn't cancel the push", {
+        description: error instanceof Error ? error.message : String(error),
+      })
+      this.activeProgress?.setAction({ label: 'Cancel', onAction: () => void this.cancel() })
+    }
+    requestInputFocus()
   }
 
   private refreshPushedPullRequest(api: HostApi, ctx: IpcContext, result: GitActionResult): void {

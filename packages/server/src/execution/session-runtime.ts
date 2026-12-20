@@ -56,7 +56,7 @@ import { SessionCheckouts } from './sessions/session-checkouts'
 import { SessionFolders } from './sessions/session-folders'
 import { SessionTaskFolders } from './sessions/session-task-folders'
 import { PromptDispatch } from './sessions/prompt-dispatch'
-import { BackgroundTasks, hasOpenBackgroundQuery } from './sessions/background-work'
+import { BackgroundTasks, hasOpenBackgroundQuery, type TrackedTask } from './sessions/background-work'
 import { Turns } from './sessions/turns'
 import type { SessionContinuations } from './sessions/session-continuations'
 import type { SessionArchiveWriter } from '../sync/sessions/session-archive-writer'
@@ -604,34 +604,39 @@ export class SessionRuntime extends EventEmitter {
       this.publish(sessionId, { type: 'background_work', running: false })
       return true
     }
-    const tasksByThread = Map.groupBy(this.backgroundTasks.tasksOf(sessionId), (task) => task.threadId)
-    const stopsListedTasks = [...tasksByThread].map(async ([threadId, tasks]) => {
-      const backend = this.backendFor(tasks[0]!.backendId)
-      const stopBackgroundTask = backend.stopBackgroundTask?.bind(backend)
-      if (!stopBackgroundTask) return false
-      log.info('background_tasks_stop_requested', { sessionId, taskIds: tasks.map((task) => task.taskId) })
-      if (this.activeSessions.get(sessionId)?.agentSessionId === threadId) this.restarts.restartRuns?.remove(sessionId)
-      const results = await Promise.all(tasks.map(async (task) => {
-        try {
-          const result = await stopBackgroundTask(threadId, task.taskId)
-          if (result === 'missing') this.providerEvents.forgetBackgroundTask(sessionId, task, 'killed')
-          return result !== false
-        } catch (error) {
-          log.warn('background_task_stop_failed', { sessionId, taskId: task.taskId, error: error instanceof Error ? error.message : String(error) })
-          this.providerEvents.forgetBackgroundTask(sessionId, task, 'failed')
-          return false
-        }
-      }))
-      return results.some(Boolean)
-    })
+    const tasks = this.backgroundTasks.tasksOf(sessionId)
+    const threads = new Set(tasks.map(task => task.threadId))
+    const current = this.activeSessions.get(sessionId)
+    if (current?.agentSessionId && threads.has(current.agentSessionId) && this.backendFor(current.backendId).stopBackgroundTask) {
+      this.restarts.restartRuns?.remove(sessionId)
+    }
+    const stopped = this.stopTrackedTasks(sessionId, tasks)
     const cancelsPreviousThreads = [...this.handoffs.previousWork.get(sessionId) ?? []]
-      .filter(([threadId]) => !tasksByThread.has(threadId))
+      .filter(([threadId]) => !threads.has(threadId))
       .map(([threadId, session]) => {
         const backend = this.backendFor(session.backendId)
         return !!backend.hasBackgroundTasks?.(threadId) && backend.cancelSession(threadId)
       })
-    const stopped = await Promise.all(stopsListedTasks)
-    return [...stopped, ...cancelsPreviousThreads].some(Boolean)
+    return (await stopped) || cancelsPreviousThreads.some(Boolean)
+  }
+
+  async stopTrackedTasks(sessionId: string, tasks: TrackedTask[]): Promise<boolean> {
+    if (!tasks.length) return false
+    log.info('background_tasks_stop_requested', { sessionId, taskIds: tasks.map(task => task.taskId) })
+    const results = await Promise.all(tasks.map(async task => {
+      const backend = this.backendFor(task.backendId)
+      if (!backend.stopBackgroundTask) return false
+      try {
+        const result = await backend.stopBackgroundTask(task.threadId, task.taskId)
+        if (result === 'missing') this.providerEvents.forgetBackgroundTask(sessionId, task, 'killed')
+        return result !== false
+      } catch (error) {
+        log.warn('background_task_stop_failed', { sessionId, taskId: task.taskId, error: error instanceof Error ? error.message : String(error) })
+        this.providerEvents.forgetBackgroundTask(sessionId, task, 'failed')
+        return false
+      }
+    }))
+    return results.some(Boolean)
   }
 
   async stopSessionSubagent(sessionId: string, toolId: string): Promise<boolean> {

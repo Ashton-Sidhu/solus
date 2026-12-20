@@ -245,7 +245,6 @@
                     tabId={conversationTabId}
                     forceVisible
                     surfaceVisible={sessionWindow.isVisible && showChat}
-                    {paneId}
                     viewState={conversationViewStates(workspace).forTab(conversationTabId)}
                   />
                 </div>

@@ -268,6 +268,80 @@ export const personalSettingsThemeModeEnum = {
 
 export type PersonalSettingsThemeModeEnumKey = (typeof personalSettingsThemeModeEnum)[keyof typeof personalSettingsThemeModeEnum]
 
+export const personalSettingsColorThemeLightEnum = {
+  solus: 'solus',
+  kyoto: 'kyoto',
+  sunrise: 'sunrise',
+  'cloud-line': 'cloud-line',
+  cruising: 'cruising',
+  stratosphere: 'stratosphere',
+  'karman-line': 'karman-line',
+  'low-orbit': 'low-orbit',
+  pleiades: 'pleiades',
+  'orion-nebula': 'orion-nebula',
+  andromeda: 'andromeda',
+  'edge-of-light': 'edge-of-light',
+  'indigo-hour': 'indigo-hour',
+  'cedar-smoke': 'cedar-smoke',
+  'moon-haze': 'moon-haze',
+  'kyoto-dusk': 'kyoto-dusk',
+  'harbor-dawn': 'harbor-dawn',
+  'moss-light': 'moss-light',
+  'yuzu-grove': 'yuzu-grove',
+  'aurora-field': 'aurora-field',
+  'sage-horizon': 'sage-horizon',
+  'kelp-forest': 'kelp-forest',
+  'low-tide': 'low-tide',
+  'fuji-morning': 'fuji-morning',
+  'snow-country': 'snow-country',
+  'lantern-dusk': 'lantern-dusk',
+  'tottori-dunes': 'tottori-dunes',
+  'autumn-ridge': 'autumn-ridge',
+  'persimmon-haze': 'persimmon-haze',
+  'plum-ember': 'plum-ember',
+  'shrine-gate': 'shrine-gate',
+  'red-horizon': 'red-horizon',
+} as const;
+
+export type PersonalSettingsColorThemeLightEnumKey = (typeof personalSettingsColorThemeLightEnum)[keyof typeof personalSettingsColorThemeLightEnum]
+
+export const personalSettingsColorThemeDarkEnum = {
+  solus: 'solus',
+  kyoto: 'kyoto',
+  sunrise: 'sunrise',
+  'cloud-line': 'cloud-line',
+  cruising: 'cruising',
+  stratosphere: 'stratosphere',
+  'karman-line': 'karman-line',
+  'low-orbit': 'low-orbit',
+  pleiades: 'pleiades',
+  'orion-nebula': 'orion-nebula',
+  andromeda: 'andromeda',
+  'edge-of-light': 'edge-of-light',
+  'indigo-hour': 'indigo-hour',
+  'cedar-smoke': 'cedar-smoke',
+  'moon-haze': 'moon-haze',
+  'kyoto-dusk': 'kyoto-dusk',
+  'harbor-dawn': 'harbor-dawn',
+  'moss-light': 'moss-light',
+  'yuzu-grove': 'yuzu-grove',
+  'aurora-field': 'aurora-field',
+  'sage-horizon': 'sage-horizon',
+  'kelp-forest': 'kelp-forest',
+  'low-tide': 'low-tide',
+  'fuji-morning': 'fuji-morning',
+  'snow-country': 'snow-country',
+  'lantern-dusk': 'lantern-dusk',
+  'tottori-dunes': 'tottori-dunes',
+  'autumn-ridge': 'autumn-ridge',
+  'persimmon-haze': 'persimmon-haze',
+  'plum-ember': 'plum-ember',
+  'shrine-gate': 'shrine-gate',
+  'red-horizon': 'red-horizon',
+} as const;
+
+export type PersonalSettingsColorThemeDarkEnumKey = (typeof personalSettingsColorThemeDarkEnum)[keyof typeof personalSettingsColorThemeDarkEnum]
+
 export const personalSettingsResponseStreamingModeEnum = {
   buffered: 'buffered',
   paragraph: 'paragraph',
@@ -399,6 +473,13 @@ export type PersonalSettings = {
     aliases: string[];
   }[];
   themeMode?: PersonalSettingsThemeModeEnumKey;
+  /**
+   * @description The color theme of each appearance on desktop and web. solus: the warm terracotta theme. kyoto: a burnt-orange accent, dusk blue for information, slate for idle states, and peach selection. Gradient themes include the Altitude and Textured collections.
+   */
+  colorTheme?: {
+    light: PersonalSettingsColorThemeLightEnumKey;
+    dark: PersonalSettingsColorThemeDarkEnumKey;
+  };
   /**
    * @description Custom CSS that restyles Solus on desktop and web. Call solus_theme_read for the guide first. An empty string removes it.
    * @maxLength 20000
@@ -641,11 +722,15 @@ export type PersonalSettings = {
    */
   sidebarView?: PersonalSettingsSidebarViewEnumKey;
   /**
-   * @description Show the checkout before the host in session details on desktop, web, and mobile.
+   * @description Show the checkout before the host in mobile session details.
    */
   projectPanelCheckoutFirst?: boolean;
   /**
-   * @description Hidden project panel items, including the session details on mobile, by id: a section (environment, git, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all; environment.usage is hidden by default.
+   * @description Preferred order of project panel cards and rows on desktop and web. Card ids order the cards. Row ids, including individual usage providers, only order rows within their own card.
+   */
+  projectPanelOrder?: string[];
+  /**
+   * @description Hidden project panel items, including the session details on mobile, by id: a section (environment, git, resources, bookmarks, servers, goal, agents, webhooks) or a row kind in one (environment.folders, environment.host, environment.checkout on mobile, environment.terminal, environment.usage, git.branch, goal.budget, agents.previous, and others), or the quota of one provider in the Usage row (environment.usage.<provider id>, for example environment.usage.codex). Empty shows all. The resources section, environment.usage, and the Git action rows (git.commit, git.pullRequestAction, git.discard) are hidden by default.
    */
   projectPanelHiddenItems?: string[];
   /**
@@ -656,7 +741,7 @@ export type PersonalSettings = {
     hidden: string[];
   };
   /**
-   * @description The layout of a session row in the session sidebar on desktop and web. lines: the lines of the row from the top, 1 to 4, each the items on that line in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide: the name leaves in a narrow sidebar, full: the name at every width, compact: icon only), branch (forms wide, compact), pullRequest, startedSessions, provider, spacer. The title cannot be hidden; a hidden status keeps its mark at the end of the top line. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. compact: less space above, below, and between the lines of a row. Empty is the default layout.
+   * @description The layout of a session row in the session sidebar on desktop and web. lines: the lines of the row from the top, 1 to 4, each the items on that line in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide: the name leaves in a narrow sidebar, full: the name at every width, compact: icon only), branch (forms wide, compact), pullRequest, issues, provider, spacer. The title cannot be hidden; a hidden status keeps its mark at the end of the top line. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. compact: less space above, below, and between the lines of a row. Empty is the default layout.
    */
   sidebarRowLayout?: {
     lines?: string[][];
@@ -688,7 +773,7 @@ export type PersonalSettings = {
     appId: string;
   }[];
   /**
-   * @description The projects in the project picker of the person, in order: shared project ids and the ids of the other projects (docs/plans/projects.md decision 8).
+   * @description The projects in the project picker of the person, in order: shared project ids and the ids of the other projects.
    */
   pinnedProjectIds?: string[];
   /**
@@ -1310,7 +1395,7 @@ export type PolicyDocument = {
    */
   revision?: number;
   host?: {
-    solusTools?: Partial<Record<'list_works' | 'read_work' | 'create_work' | 'update_work' | 'render_artifact' | 'read_plan' | 'comment_document' | 'reply_comment' | 'resolve_comment' | 'request_work_review' | 'read_automations' | 'manage_automations' | 'save_app' | 'deploy_app' | 'delete_app' | 'publish_app' | 'unpublish_app' | 'export_app' | 'preview_app' | 'checkout_app' | 'list_apps' | 'inspect_app' | 'retry_app_run' | 'set_app_signal_action' | 'read_webhooks' | 'manage_webhooks' | 'solus_host_list' | 'solus_host_add' | 'solus_host_create' | 'solus_host_start' | 'solus_host_stop' | 'solus_host_restart' | 'solus_host_update' | 'solus_host_check' | 'solus_host_remove' | 'solus_host_delete' | 'connection_status' | 'connect_integration' | 'solus_mcp_server_add' | 'solus_mcp_servers_read' | 'solus_mcp_server_update' | 'list_organization_members' | 'read_organization_policy' | 'update_organization_policy' | 'read_sharing' | 'share' | 'create_share_link' | 'remove_share_link' | 'query_insights' | 'solus_config_read' | 'solus_config_update' | 'solus_theme_read' | 'solus_theme_update' | 'browser_status' | 'browser_bookmarks' | 'browser_find' | 'browser_capabilities' | 'browser_history' | 'browser_tabs' | 'browser_downloads' | 'browser_profiles' | 'browser_permissions' | 'browser_open' | 'browser_close' | 'browser_navigate' | 'browser_resize' | 'browser_set_appearance' | 'browser_snapshot' | 'browser_record_start' | 'browser_record_stop' | 'browser_click' | 'browser_hover' | 'browser_type' | 'browser_select' | 'browser_press' | 'browser_scroll' | 'browser_drag' | 'browser_upload' | 'browser_dialog' | 'browser_evaluate' | 'browser_wait_for' | 'device_list' | 'device_open' | 'device_screenshot' | 'device_close' | 'device_install' | 'pending_request' | 'request_secret' | 'vault_agent' | 'list_agent_targets' | 'solus_session_search' | 'solus_session_read' | 'read_session_exchange' | 'solus_session_start' | 'solus_session_send' | 'solus_session_stop' | 'solus_session_fork' | 'continue_on_host' | 'solus_session_organize' | 'solus_session_queue' | 'solus_session_list' | 'watch_pull_request' | 'list_thread_pull_requests' | 'pull_request_read' | 'pull_request_list' | 'pull_request_create' | 'pull_request_update' | 'pull_request_respond' | 'pull_request_review' | 'pull_request_merge' | 'ci_logs' | 'ci_rerun' | 'pull_request_guide_read' | 'pull_request_guide_write' | 'pull_request_guide_publish' | 'pull_request_artifact_list' | 'pull_request_artifact_read' | 'pull_request_artifact_publish' | 'pull_request_artifact_delete' | 'unlink' | 'list_links' | 'link' | 'background_wait' | 'solus_checkout_status' | 'solus_checkout_move' | 'attach_folder' | 'solus_project_list' | 'solus_project_read' | 'solus_project_create' | 'solus_project_update' | 'solus_project_delete' | 'list_issues' | 'read_issue' | 'update_issue_status' | 'create_issue' | 'comment_issue', boolean>>;
+    solusTools?: Partial<Record<'list_works' | 'read_work' | 'create_work' | 'update_work' | 'render_artifact' | 'read_plan' | 'comment_document' | 'reply_comment' | 'resolve_comment' | 'request_work_review' | 'read_automations' | 'manage_automations' | 'save_app' | 'deploy_app' | 'delete_app' | 'publish_app' | 'unpublish_app' | 'export_app' | 'preview_app' | 'checkout_app' | 'list_apps' | 'inspect_app' | 'retry_app_run' | 'set_app_signal_action' | 'read_webhooks' | 'manage_webhooks' | 'solus_host_list' | 'solus_host_add' | 'solus_host_create' | 'solus_host_start' | 'solus_host_stop' | 'solus_host_restart' | 'solus_host_update' | 'solus_host_check' | 'solus_host_remove' | 'solus_host_delete' | 'connection_status' | 'connect_integration' | 'solus_mcp_server_add' | 'solus_mcp_servers_read' | 'solus_mcp_server_update' | 'list_organization_members' | 'read_organization_policy' | 'update_organization_policy' | 'read_sharing' | 'share' | 'create_share_link' | 'remove_share_link' | 'query_insights' | 'solus_config_read' | 'solus_config_update' | 'solus_theme_read' | 'solus_theme_update' | 'browser_status' | 'browser_navigate' | 'browser_snapshot' | 'browser_act' | 'browser_manage' | 'browser_record' | 'browser_evaluate' | 'device_list' | 'device_open' | 'device_screenshot' | 'device_close' | 'device_install' | 'pending_request' | 'request_secret' | 'vault_agent' | 'list_agent_targets' | 'solus_session_search' | 'solus_session_read' | 'read_session_exchange' | 'solus_session_start' | 'solus_session_send' | 'solus_session_stop' | 'solus_session_fork' | 'continue_on_host' | 'solus_session_organize' | 'solus_session_queue' | 'solus_session_list' | 'watch_pull_request' | 'list_thread_pull_requests' | 'pull_request_read' | 'pull_request_list' | 'pull_request_create' | 'pull_request_update' | 'pull_request_respond' | 'pull_request_review' | 'pull_request_merge' | 'ci_logs' | 'ci_rerun' | 'pull_request_guide_read' | 'pull_request_guide_write' | 'pull_request_guide_publish' | 'unlink' | 'list_links' | 'link' | 'background_wait' | 'solus_checkout_status' | 'solus_checkout_move' | 'attach_folder' | 'solus_project_list' | 'solus_project_read' | 'solus_project_create' | 'solus_project_update' | 'solus_project_delete' | 'list_issues' | 'read_issue' | 'update_issue_status' | 'create_issue' | 'comment_issue', boolean>>;
     continueSessionsAfterHostRestart?: boolean;
     /**
      * @minimum 1
@@ -2866,6 +2951,7 @@ export type StartVaultSignIn = {
 export const updateAccountSettingsResetEnum = {
   voiceDictionary: 'voiceDictionary',
   themeMode: 'themeMode',
+  colorTheme: 'colorTheme',
   themeCss: 'themeCss',
   activeAgent: 'activeAgent',
   defaultPermissionMode: 'defaultPermissionMode',
@@ -2908,6 +2994,7 @@ export const updateAccountSettingsResetEnum = {
   sidebarMotionMs: 'sidebarMotionMs',
   sidebarView: 'sidebarView',
   projectPanelCheckoutFirst: 'projectPanelCheckoutFirst',
+  projectPanelOrder: 'projectPanelOrder',
   projectPanelHiddenItems: 'projectPanelHiddenItems',
   sidebarPlaces: 'sidebarPlaces',
   sidebarRowLayout: 'sidebarRowLayout',

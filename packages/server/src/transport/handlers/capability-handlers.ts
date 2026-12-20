@@ -1,10 +1,12 @@
 import type { HostCapabilities } from '@solus/contracts/types'
+import { MAX_DIRECT_FILE_UPLOAD_BYTES } from '@solus/contracts/media-types'
 import { readEnvironmentName, writeEnvironmentName } from '../../host/environment-name'
 import { machineDisplayName } from '../../platform/host-display-name'
 import { appVersion, solusDir } from '../../platform/paths'
 import type { SolusServer } from '../server'
 import { browserRecordingEncoderHost } from '../../browser/surface-driver'
 import type { Principal } from '../../admission/principal'
+import { acceptsDirectFileUploads } from './attachment-handlers'
 import type { ProbedHostCapabilities } from './setup-handlers'
 
 export function registerCapabilityHandlers(
@@ -28,9 +30,11 @@ export function registerCapabilityHandlers(
       sessionComposer: { sideChatCommands: false },
       stopSessionTurn: server.hasHandler('stopSessionTurn'),
       gitBranchPage: server.hasHandler('gitBranchPage'),
+      gitCancelAction: server.hasHandler('gitCancelAction'),
       linkedSessions: ctx.principal.kind !== 'guest' && server.hasHandler('linkedSessions'),
       attachUpload: server.hasHandler('attachUpload'),
       attachStreamUpload: server.hasHandler('attachUploadToken'),
+      pastedSecretFiles: ctx.principal.kind !== 'guest' && server.hasHandler('secretStorePasted'),
       assetUrls: server.hasHandler('assetCreateUrl'),
       githubMediaUrls: server.hasHandler('prMediaUrl'),
       skillsInstall: server.hasHandler('skillsInstall'),
@@ -52,6 +56,7 @@ export function registerCapabilityHandlers(
       modelProfiles: server.hasHandler('modelProfilesStatus'),
       atlassianProvider: server.hasHandler('atlassianStatus'),
     }
+    if (acceptsDirectFileUploads(ctx)) capabilities.directFileUploadBytes = MAX_DIRECT_FILE_UPLOAD_BYTES
     if (ctx.principal.kind === 'guest') {
       delete capabilities.name
       delete capabilities.environmentName

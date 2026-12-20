@@ -48,7 +48,7 @@
   class="flex size-full items-center gap-3 rounded-lg bg-[var(--wash-3)] px-3"
 >
   {#if entry.isRepo}
-    <RepositoryIcon size={18} class="shrink-0 text-sky-600 dark:text-sky-400" />
+    <RepositoryIcon size={18} class="shrink-0 text-(--solus-info)" />
   {:else if !entry.isDir}
     <FileIcon path={entry.name} size={18} class="shrink-0 text-muted-foreground" />
   {:else}

@@ -1,11 +1,12 @@
 import { nextAfterWrapping } from "@solus/client-core/session-selection";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { SessionListItem } from "@solus-mobile/features/sessions/session-list-layout";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
-import { scopedThreadKey } from "../../lib/scopedEntities";
+import { parseScopedThreadKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { solus } from "../../runtime";
 import { listActions } from "./list-actions";
 import { useActiveNewTask } from "./active-new-task";
@@ -26,7 +27,6 @@ import {
 import { requestThreadMessageJump } from "./threadMessageJump";
 import { THREAD_LIST_V2_SETTLED_INITIAL_COUNT, THREAD_LIST_V2_SETTLED_PAGE_COUNT } from "./threadListV2";
 import { useThreadRowLayout } from "./thread-row-layout";
-import { sessionKeyOf, useSelectedRowKey } from "./useSidebarRowThreadKey";
 import { useSessionListItems } from "./useThreadListV2";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 
@@ -78,6 +78,13 @@ function readyHostIdsOf(hostId: string | null): string {
     .join("\n");
 }
 
+function sessionKeyOf(openScopedKey: string | null): string | null {
+  if (openScopedKey === null) return null;
+  const ref = parseScopedThreadKey(openScopedKey);
+  if (ref === null) return openScopedKey;
+  return threadKey(String(ref.environmentId), String(ref.threadId));
+}
+
 function hasListedSession(): boolean {
   return solus.sessionList.placements().some((placement) => placement.archivedAt === null && placement.isListed);
 }
@@ -89,13 +96,7 @@ export function useHasListedSession(): boolean {
 export function useSessionListView(input: SessionListViewInput) {
   const rowLayout = useThreadRowLayout();
   const activeNewTask = useActiveNewTask();
-  const openRowKey = useSelectedRowKey(input.openScopedKey);
-  const selectedKey = activeNewTask ? null : openRowKey;
-  const sessionKey = sessionKeyOf(input.openScopedKey);
-  const selectedChildKey = selectedKey && selectedKey !== sessionKey ? sessionKey : null;
-  useEffect(() => {
-    if (selectedKey && selectedChildKey) solus.sessionList.sessionGroups.setOpen(selectedKey, true);
-  }, [selectedKey, selectedChildKey]);
+  const selectedKey = activeNewTask ? null : sessionKeyOf(input.openScopedKey);
   const selectedPendingKey = activeNewTask?.pendingKey ?? null;
   const shelf = useThreadListV2ShelfPreferences();
   const readyHostIdsText = useListened(
@@ -134,7 +135,6 @@ export function useSessionListView(input: SessionListViewInput) {
     isSnoozedShelfExpanded: shelf.snoozedShelfExpanded,
     isSettledShelfExpanded: shelf.settledShelfExpanded,
     selectedKey,
-    selectedChildKey,
     selectedPendingKey,
   });
 
@@ -256,7 +256,6 @@ export function useSessionListView(input: SessionListViewInput) {
           <ThreadListV2ShelfHeader
             kind="working"
             count={item.count}
-            prCount={item.prCount}
             hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
@@ -269,7 +268,6 @@ export function useSessionListView(input: SessionListViewInput) {
           <ThreadListV2ShelfHeader
             kind="snoozed"
             count={item.count}
-            prCount={item.prCount}
             hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}
@@ -282,7 +280,6 @@ export function useSessionListView(input: SessionListViewInput) {
           <ThreadListV2ShelfHeader
             kind="settled"
             count={item.count}
-            prCount={item.prCount}
             hiddenStatus={item.hiddenStatus}
             disabled={!current.isShelfLoaded}
             expanded={item.isExpanded}

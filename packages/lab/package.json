@@ -2,7 +2,7 @@
   "name": "@solus/lab",
   "private": true,
   "type": "module",
-  "description": "The Lab: a programmatic multi-persona client, an isolated host, and scripted scenarios for multiplayer (docs/plans/multiplayer-sharing.md §8). Never bundled into a release.",
+  "description": "The Lab: a programmatic multi-persona client, an isolated host, and scripted scenarios for multiplayer. Never bundled into a release.",
   "exports": { "./*": "./src/*.ts" },
   "scripts": { "check": "tsc --noEmit -p tsconfig.json" },
   "dependencies": {
