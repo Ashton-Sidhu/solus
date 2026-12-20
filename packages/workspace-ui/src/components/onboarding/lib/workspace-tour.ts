@@ -35,7 +35,7 @@ const tourSteps = (inChat: boolean) => [
     body: inChat
       ? 'The host is the computer that runs your chat.'
       : 'Check the host and working folder here. For Git projects, you can also see the branch and changes.',
-    target: panel,
+    target: `${panel} [data-panel-section="environment"]`,
   },
   {
     id: 'files',
@@ -109,7 +109,7 @@ function highlight(step: TourStep, element: HTMLElement): TourTarget {
 }
 
 export function followTourTarget(step: TourStep, update: (rect: TourTarget | null, waitingForHost: boolean) => void) {
-  const needsList = step.id === 'sessions'
+  const needsList = step.id === 'sessions' || step.id === 'sidebar' || step.id === 'settings'
   let openedDrawer = false
   let target: HTMLElement | null = null
   let frame = 0

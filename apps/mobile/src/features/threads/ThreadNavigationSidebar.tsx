@@ -1,3 +1,4 @@
+import type { LegendListRef } from "@legendapp/list/react-native";
 import { SessionListTour } from "../onboarding/WorkspaceTour";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
@@ -151,10 +152,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       }}
     />
   );
+  const listRef = useRef<LegendListRef>(null);
   const listAnchor = useRef<ViewInstance>(null);
   const tour = (
     <SessionListTour
-      emptyList={listItems.length === 0}
+      list={listRef}
       anchor={listAnchor}
       hosts={hostsSummary}
       visible={props.visible}
@@ -216,6 +218,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 renderScrollComponent={NativeScrollView}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 onLoad={settleLaunchSplashHomeRows}
+                ref={listRef}
                 data={listItems}
                 drawDistance={500}
                 estimatedItemSize={64}
@@ -273,6 +276,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               <AnimatedLegendList
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 onLoad={settleLaunchSplashHomeRows}
+                ref={listRef}
                 data={listItems}
                 drawDistance={500}
                 estimatedItemSize={64}

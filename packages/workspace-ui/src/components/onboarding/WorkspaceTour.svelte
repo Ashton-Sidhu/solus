@@ -137,7 +137,8 @@
         <div
           bind:offsetWidth={cardWidth}
           bind:offsetHeight={cardHeight}
-          class="relative max-h-[calc(100dvh-1.5rem)] overflow-auto rounded-2xl px-5 pt-4 pb-4"
+          style:max-height="{layout.maxHeight}px"
+          class="relative overflow-auto rounded-2xl px-5 pt-4 pb-4"
         >
           <div class="flex h-5 items-center justify-between">
             <span class="flex items-center gap-1" aria-hidden="true">

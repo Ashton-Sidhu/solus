@@ -258,7 +258,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const listAnchor = useRef<ViewInstance>(null);
   const tour = (
     <SessionListTour
-      emptyList={!hasListedSession}
+      list={listRef}
+      sidebar={sidebarSurface}
       anchor={listAnchor}
       hosts={props.hostsSummary}
       visible={props.visible}
