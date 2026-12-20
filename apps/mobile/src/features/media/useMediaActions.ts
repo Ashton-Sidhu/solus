@@ -23,7 +23,7 @@ import type { AttachPreviewFile, MediaActionsSource } from "../../lib/mediaActio
 import { canSaveImageToLibrary, saveImageToLibrary } from "../../lib/saveImageToLibrary";
 import { solus } from "../../runtime";
 
-type MediaMenuActionId = MediaActionId | "add-to-chat" | "annotate";
+type MediaMenuActionId = MediaActionId | "add-to-chat";
 
 function mayReadHostMedia(hostId: string | null): boolean {
   return hostId === null || solus.connections.may(hostId, "host.files.read");

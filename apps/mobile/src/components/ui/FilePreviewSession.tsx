@@ -121,11 +121,11 @@ async function loadPreviewImage(item: FilePreviewItem, signal: AbortSignal) {
   }
 }
 
-export function attachPreviewItem(attach: AttachPreviewImage, item: FilePreviewItem) {
+function attachPreviewItem(attach: AttachPreviewImage, item: FilePreviewItem) {
   return attach("resource" in item ? item.environmentId : undefined, (signal) => loadPreviewImage(item, signal));
 }
 
-export function AnnotatePreview(props: {
+function AnnotatePreview(props: {
   item: FilePreviewItem;
   attach: AttachPreviewImage;
   onClose: () => void;
