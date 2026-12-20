@@ -9,9 +9,10 @@ export function forwardingHeader(source: ForwardedMessage): string {
 
 export const REVIEW_GUIDE_CONTEXT = '\n\n[Session review guide instructions]\n'
 
-const INJECTED_CONTEXT_REGEX = /\[Referenced Plan:|\[Referenced Work:|\[Referenced Host:/
+const INJECTED_CONTEXT_REGEX = /\[Referenced Plan:|\[Referenced Work:|\[Referenced Host:|\[Referenced Notebook:/
 const DRAFT_REFERENCE_BLOCK = /(?:^|\r?\n\r?\n)\[Referenced Draft\] \{[^\r\n]*\}(?=\r?\n\r?\n|$)/g
 const SESSION_REFERENCE_BLOCK = /(?:^|\r?\n\r?\n)\[Referenced Session: "(?:(?!\r?\n\r?\n\[Referenced Session: )[\s\S])*?" \(session_id: ([^,\r\n]+), provider: [\w-]+\)\]\r?\nCall (?:read_session|solus_session_read) with session_id "\1" to read its transcript before responding\.(?=\r?\n\r?\n|$)/g
+const NOTEBOOK_CONTEXT_BLOCK = /\r?\n\r?\n\[Referenced Notebook: [^\r\n]*\][\s\S]*$/
 
 const LEADING_ATTACHED_FILES = /^(?:\[Attached file: [^\n]+\]\n)+\n/
 
@@ -30,6 +31,10 @@ export function splitPromptFiles(content: string) {
   }
   if (!paths.length || (paths.length < lines.length && lines[paths.length] !== '')) return { text: content, paths: [] }
   return { text: lines.slice(paths.length).join('\n').replace(/^\n+/, ''), paths }
+}
+
+export function stripNotebookContext(text: string): string {
+  return text.replace(NOTEBOOK_CONTEXT_BLOCK, '')
 }
 
 export function stripSessionReferenceContext(text: string): string {
