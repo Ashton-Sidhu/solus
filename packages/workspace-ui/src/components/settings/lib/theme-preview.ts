@@ -80,14 +80,26 @@ export function colorThemePreview(id: ColorThemeId, appearance: ColorThemeAppear
   return theme[appearance]
 }
 
-export function themeSwatch(colors: ThemePreviewColors): string {
+/** A soft orb of the palette: its canvas, lit by the accent and the info color. */
+export function themeOrb(colors: ThemePreviewColors, appearance: ColorThemeAppearance): string {
   if (colors.swatch) return colors.swatch
-  return `conic-gradient(from 225deg, ${colors.accent} 0 120deg, ${colors.info} 120deg 200deg, ${colors.canvas} 200deg 360deg)`
+  const [accentAt, infoAt, base] =
+    appearance === 'light' ? ['72% 22%', '18% 82%', '#ffffff'] : ['28% 78%', '82% 18%', '#09090b']
+  return [
+    `radial-gradient(circle at ${accentAt} in oklab, ${colors.accent} 0%, color-mix(in oklab, ${colors.accent} 60%, transparent) 28%, transparent 62%)`,
+    `radial-gradient(circle at ${infoAt} in oklab, color-mix(in oklab, ${colors.info} 70%, transparent) 0%, transparent 60%)`,
+    `color-mix(in oklab, ${colors.canvas} 80%, ${base})`,
+  ].join(', ')
 }
 
-export function colorThemeUse(id: ColorThemeId, chosen: Readonly<Record<ColorThemeAppearance, ColorThemeId>>): string {
-  if (chosen.light === id && chosen.dark === id) return 'Light and dark'
-  if (chosen.light === id) return 'Light'
-  if (chosen.dark === id) return 'Dark'
-  return 'Not in use'
+export function themePaletteCss(theme: (typeof COLOR_THEMES)[number]): string {
+  function palette(selector: string, colors: ThemePreviewColors) {
+    return `${selector} {
+  --solus-container-bg: ${colors.canvas};
+  --solus-sidebar-bg: ${colors.sidebar};
+  --solus-accent: ${colors.accent};
+  --solus-info: ${colors.info};
+}`
+  }
+  return [palette(':root:not(.dark)', theme.light), palette(':root.dark', theme.dark)].join('\n\n')
 }

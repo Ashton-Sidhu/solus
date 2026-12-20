@@ -1,3 +1,4 @@
+import { hosts } from "../../../contexts/hosts/hosts.svelte";
 import { serverConnections } from "@solus/client-core/server-connections";
 import type { AutomationLive, IssueLive, NotificationLive, PullRequestLive } from "@solus/client-core/notifications/subjects/subject-module";
 import type { NotificationPr, NotificationSubject } from "@solus/contracts/notifications";
@@ -38,8 +39,12 @@ export class NotificationLiveState {
     return repositoryContext(this.workspace.ctx, repositoryKeyOf(pr));
   }
 
+  livePr(subject: NotificationPr, serverId: string) {
+    return this.pullRequests.projects.livePr(serverId, repositoryKeyOf(subject), subject.number);
+  }
+
   private pullRequest(subject: NotificationPr, serverId: string): PullRequestLive | null {
-    const pr = this.pullRequests.projects.livePr(serverId, repositoryKeyOf(subject), subject.number);
+    const pr = this.livePr(subject, serverId);
     if (!pr) return null;
     const { action } = mergeReadiness({ detail: pr, checks: pr.checks, checksLoadFailed: pr.checksLoadFailed });
     const ctx = this.contextOf(subject);
@@ -70,7 +75,15 @@ export class NotificationLiveState {
     const { automationsStore } = this.workspace;
     if (automationsStore.hostFor(automationId) !== serverConnections.resolveId(serverId)) return null;
     const automation = automationsStore.get(automationId);
-    return automation ? { kind: "automation", isEnabled: automation.enabled } : null;
+    if (!automation || automation.archivedAt) return null;
+    const me = hosts.get(serverId)?.me;
+    const resource = { kind: "automation" as const, id: automation.id, role: automation.role };
+    return {
+      kind: "automation",
+      isEnabled: automation.enabled,
+      mayEdit: me?.may("edit", resource) ?? false,
+      mayRun: automation.lastRunStatus !== "running" && (me?.may("drive", resource) ?? false),
+    };
   }
 }
 

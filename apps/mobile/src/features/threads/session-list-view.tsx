@@ -3,7 +3,7 @@ import { useListened } from "@solus-mobile/app/app-context";
 import type { SessionListItem } from "@solus-mobile/features/sessions/session-list-layout";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
-import { useCallback, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
 import { parseScopedThreadKey, scopedThreadKey } from "../../lib/scopedEntities";
@@ -39,6 +39,7 @@ export interface SessionListShowMoreItem {
 export type SessionListViewItem = SessionListItem | SessionListShowMoreItem;
 
 export interface SessionListViewInput {
+  readonly visible: boolean;
   readonly pane: "screen" | "sidebar";
   readonly hostId: string | null;
   readonly folderScope: ListFolderScope | null;
@@ -89,8 +90,10 @@ function hasListedSession(): boolean {
   return solus.sessionList.placements().some((placement) => placement.archivedAt === null && placement.isListed);
 }
 
-export function useHasListedSession(): boolean {
-  return useListened(solus.sessionList.placementChanges, hasListedSession);
+const subscribeNever = () => () => {};
+
+export function useHasListedSession(visible: boolean): boolean {
+  return useSyncExternalStore(visible ? solus.sessionList.placementChanges.subscribe : subscribeNever, hasListedSession, hasListedSession);
 }
 
 export function useSessionListView(input: SessionListViewInput) {
@@ -123,7 +126,8 @@ export function useSessionListView(input: SessionListViewInput) {
     setSettledLimit(THREAD_LIST_V2_SETTLED_INITIAL_COUNT);
   }
 
-  const { answer, pendingTasks } = useSessionListItems({
+  const { answer, readItems, pendingTasks } = useSessionListItems({
+    visible: input.visible,
     hostId: input.hostId,
     folders: input.folderScope?.folders ?? null,
     pendingTasks: input.pendingTasks,
@@ -300,7 +304,7 @@ export function useSessionListView(input: SessionListViewInput) {
   );
 
   useThreadJumpShortcuts(
-    answer.items,
+    readItems,
     (key) => {
       const row = solus.sessionList.row(key);
       if (row) handlers.onSelectSession(row);
@@ -311,7 +315,7 @@ export function useSessionListView(input: SessionListViewInput) {
     },
   );
 
-  return { answer, items, scope, renderItem, extraData, search, closeOpenSwipeable };
+  return { answer, readItems, items, scope, renderItem, extraData, search, closeOpenSwipeable };
 }
 
 export function sessionListItemKey(item: SessionListViewItem): string {

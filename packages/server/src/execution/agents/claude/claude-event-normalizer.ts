@@ -3,7 +3,7 @@ import type { ClaudeEvent, StreamEvent, InitEvent, StatusEvent, CompactBoundaryE
 import type { DigestWorkflow } from '@solus/contracts/session-digest'
 import type { TurnNormalizer, TurnSummary } from '../turn-normalizer'
 import { isRateLimitMessage, normalizeResetNumber } from '../../rate-limits'
-import { isAuthFailureMessage } from '../auth-failure'
+import { isAuthFailureMessage, isClaudeLoginError } from '../auth-failure'
 import { parentSubagentEvent, type SubagentTranscriptEvent } from '../subagent-events'
 import { claudeToolResultText } from './claude-subagent-protocol'
 import { storeToolResultImages } from '../../../data/assets/transcript-images'
@@ -155,6 +155,7 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
   private readonly messageUsage = new Map<string, UsageData>()
   private earlierSegmentsUsage: UsageData = {}
   private reportedCostUsd = 0
+  private loginRefused = false
 
   constructor(mcpAppTools?: ReadonlySet<string>, now?: () => number) {
     this.partialInputs = new ClaudePartialToolInputs(mcpAppTools, now)
@@ -180,7 +181,9 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
     }
 
     if (raw.type === 'assistant') {
-      const { message, parent_tool_use_id } = raw as AssistantEvent
+      // SAFETY: raw.type === 'assistant' was checked above.
+      const { message, parent_tool_use_id, error } = raw as AssistantEvent
+      if (!parent_tool_use_id && isClaudeLoginError(error)) this.loginRefused = true
       if (!parent_tool_use_id && message?.id) {
         this.advisorUsage.set(message.id, advisorUsageFrom(message.usage))
         this.messageUsage.set(message.id, normalizeClaudeUsage(message.usage))
@@ -199,6 +202,9 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
       }
     }
     const normalized = normalize(raw, this.pendingToolInputs, thinkingBlocks, this.partialInputs)
+    if (raw.type === 'result' && this.loginRefused) {
+      for (const event of normalized) if (event.type === 'error') event.kind = 'auth'
+    }
     if (raw.type === 'stream_event') {
       const frame = raw as StreamEvent
       const sub = frame.event

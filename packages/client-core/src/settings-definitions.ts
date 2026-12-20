@@ -137,7 +137,7 @@ export const settingsDefinitions = {
   },
   "appearance.section-color-theme": {
     label: "Color theme",
-    description: "Choose a palette for light and dark mode. Select a circle to use the theme in one mode only.",
+    description: "Pick a palette for light and dark mode. They can differ.",
   },
   "appearance.section-layout": {
     label: "Layout",

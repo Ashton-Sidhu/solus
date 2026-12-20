@@ -39,6 +39,8 @@ export interface IssueLive {
 export interface AutomationLive {
   kind: 'automation'
   isEnabled: boolean
+  mayEdit: boolean
+  mayRun: boolean
 }
 
 export type NotificationLive = PullRequestLive | IssueLive | AutomationLive

@@ -9,7 +9,9 @@ export function useSessionRow(list: Pick<SessionList, 'row' | 'rowChanges'>, key
   return useSyncExternalStore(subscribe, read, read)
 }
 
-export function useSessionListLayout(layout: SessionListLayout, options: SessionListLayoutOptions): SessionListLayoutAnswer {
-  const read = () => layout.answer(options)
-  return useSyncExternalStore(layout.subscribe, read, read)
+const subscribeNever = () => () => {}
+
+export function useSessionListLayout(layout: SessionListLayout, options: SessionListLayoutOptions, visible: boolean): SessionListLayoutAnswer {
+  const read = () => visible ? layout.answer(options) : layout.lastAnswer() ?? layout.answer(options)
+  return useSyncExternalStore(visible ? layout.subscribe : subscribeNever, read, read)
 }

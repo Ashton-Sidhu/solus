@@ -312,7 +312,11 @@ export class SolusApp {
     })
     this.registry.changes.subscribe(() => this.cloudSessions.followSessionSource())
     this.offlineCache = new OfflineCache(platform.offlineCache ?? memoryOfflineCacheDatabase())
-    this.sessionCache = new MobileSessionCache(this.offlineCache, () => this.presumedScope ?? JSON.stringify([this.account.syncAccount, this.account.organizationId]))
+    this.sessionCache = new MobileSessionCache(
+      this.offlineCache,
+      () => this.presumedScope ?? JSON.stringify([this.account.syncAccount, this.account.organizationId]),
+      platform.waitForSessionShellWrite,
+    )
     this.cloudHistory = new CloudHistory(this.cloudSessions, this.sessionCache)
     this.connections.changes.subscribe(() => { if (this.cloudSessions.recordCount > 0) this.cloudSessions.changes.notify() })
     this.runHosts = new SessionRunHosts({
@@ -749,7 +753,7 @@ export class SolusApp {
       return
     }
     const cache = this.sessionCache.forHost(hostId)
-    if (!cache.historySync(sessionId) && cache.hasHistoryKey(sessionId) !== false) {
+    if (cache.hasHistoryKey(sessionId) !== false) {
       void cache.warmMemory(sessionId).catch(() => {})
     }
     const savedAt = cache.historySavedAt(sessionId)
@@ -854,7 +858,7 @@ export class SolusApp {
     if (wasRecent) {
       wasRecent()
       this.recent.delete(store)
-      controller.retained = false
+      controller.resume()
     }
     this.readers.set(store, (this.readers.get(store) ?? 0) + 1)
     return () => {
@@ -867,7 +871,7 @@ export class SolusApp {
         this.closeConversation(store)
         return
       }
-      controller.retained = true
+      controller.retain()
       const close = () => this.closeConversation(store)
       const stops = [
         connection.onReset(close),

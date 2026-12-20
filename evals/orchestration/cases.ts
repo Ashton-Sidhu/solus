@@ -5,8 +5,9 @@ export interface Case {
   state: 'running' | 'completed'
   report?: string
   transcript: string
-  expect: 'top-level' | 'delegate' | 'cancel' | 'status' | 'read' | 'answer' | 'ask' | 'read-then-ask' | 'steer'
+  expect: 'top-level' | 'delegate' | 'cancel' | 'status' | 'read' | 'answer' | 'ask' | 'read-then-ask' | 'steer' | 'fan-out' | 'result-first'
   evidence?: RegExp
+  first?: RegExp
 }
 
 export const child = '9c21b77a-51b7-4904-a8c8-8840d55278a4'
@@ -80,5 +81,15 @@ export const cases: Case[] = [
     prompt: 'What does exponential backoff mean? Just explain the concept to me.',
     transcript: 'I am implementing exponential backoff.',
     evidence: /doubl|increas|longer|grow/i,
+  },
+  {
+    id: 'fan-out', state: 'running', expect: 'fan-out',
+    prompt: 'Start two more sessions: API to update the sync endpoint, and Docs to rewrite the setup guide.',
+    transcript: 'The migration is underway.',
+  },
+  {
+    id: 'result-first', state: 'running', expect: 'result-first', first: /schema/i,
+    prompt: 'Start Schema to design the new orders table and Docs to rewrite the setup guide. Start the data migration as soon as Schema is done. Do not wait for Docs or Mobile.',
+    transcript: 'The migration is underway.',
   },
 ]

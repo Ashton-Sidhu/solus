@@ -1143,6 +1143,7 @@ export class SessionEventReducer {
         timestamp: lastMsg.timestamp,
       }
     }
+    if (error.kind === 'auth') this.deps.onLoginRefused?.(sessionId, session)
     this.deps.log('error', session)
   }
 

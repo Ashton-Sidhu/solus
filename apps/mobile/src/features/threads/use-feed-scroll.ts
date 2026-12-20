@@ -88,18 +88,15 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
     props.anchorMessageId === null &&
     hasRows &&
     landedListKey !== feedSessionKey;
-  const canScrollBack = useCallback(() => {
-    const state = listRef.current?.getState();
-    return !!state && state.scrollLength > 0 && state.contentLength > state.scrollLength + 2;
-  }, [listRef]);
   const openingCursor = props.historyControls?.hasMoreHistory && !props.historyControls.error && !props.jumpToMessageId
     ? props.historyControls.historyCursor : null;
   const openingGestures = useOpeningHistoryFill(
-    loadedListKey === feedSessionKey && openingCursor ? props.historyControls?.fillOpeningHistory : undefined,
-    props.historyControls?.historyCursor,
+    landedListKey === feedSessionKey && openingCursor ? props.historyControls?.fillOpeningHistory : undefined,
+    openingCursor,
     props.historyControls?.hasOpeningPage === true,
     feedSessionKey,
-    canScrollBack,
+    listRef,
+    viewportHeight,
   );
   const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishOpening = useCallback(() => {
@@ -134,7 +131,6 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
     const list = listRef.current;
     if (!list) return;
     const state = list.getState();
-    if (settling && openingCursor && !canScrollBack()) return;
     if (
       landedListKey !== feedSessionKey &&
       (!settling || state.distanceFromEnd <= 2 || !state.isFollowingEnd || props.jumpToMessageId)
@@ -149,7 +145,7 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
     }
   }, [
     restoreReadingPosition, composerInsetReady, props.pauseEndFollow, listRef, landedListKey, feedSessionKey,
-    settling, openingCursor, canScrollBack, props.jumpToMessageId, finishOpening, onIsAtEndChange,
+    settling, props.jumpToMessageId, finishOpening, onIsAtEndChange,
   ]);
   useLayoutEffect(() => {
     if (settling && !positioning.current && loadedListKey === feedSessionKey && composerInsetReady && !props.pauseEndFollow) {
@@ -178,15 +174,9 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
               }),
         },
       ],
-      opacity: settling
-        ? 0
-        : withTiming(1, {
-            duration: reduceMotion ? 0 : 150,
-            easing: Easing.bezier(0, 0, 0.2, 1),
-            reduceMotion: ReduceMotion.System,
-          }),
+      opacity: settling ? 0 : 1,
     }),
-    [settling, reduceMotion, firstPromptPending],
+    [settling, firstPromptPending],
   );
   const handleMetricsChange = useCallback(
     () => reportMetrics(loadedListKey === feedSessionKey),

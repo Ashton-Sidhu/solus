@@ -1,6 +1,6 @@
 # Child session follow-ups
 
-This suite checks how a parent handles questions and corrections about one Solus child session. It records whether the parent answers from a report, reads the transcript, queues a question, or steers work in progress. A redundant send to a finished child fails even when the answer is correct.
+This suite checks how a parent handles questions and corrections about one Solus child session. It records whether the parent answers from a report, reads the transcript, queues a question, or steers work in progress. A redundant send to a finished child fails even when the answer is correct. It also checks when the parent asks for one session’s report ahead of the others: for an answer the user waits on or a result that other work needs, and not for ordinary parallel work.
 
 ## Run
 

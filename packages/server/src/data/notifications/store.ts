@@ -1,3 +1,4 @@
+import { matchesNotificationQuery } from '@solus/client-core/notifications/presentation'
 import { createHash } from 'node:crypto'
 import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
@@ -5,6 +6,7 @@ import {
   asksForPerson,
   NOTIFICATION_COUNT_CAP,
   NOTIFICATION_EVENTS_KEPT,
+  NOTIFICATION_PAGE_MAX,
   NOTIFICATION_KINDS,
   NOTIFICATION_TEXT_MAX,
   NOTIFICATION_TITLE_MAX,
@@ -25,6 +27,7 @@ import {
   type NotificationKind,
   type NotificationListRequest,
   type NotificationPage,
+  type NotificationPeriod,
   type NotificationSetDone,
   type NotificationSetRead,
   type NotificationStateResult,
@@ -308,8 +311,8 @@ function scopeKey(reader: NotificationReader): string {
   return isAnyOrganization(scope) ? '*' : `org:${scope}`
 }
 
-function binding(reader: NotificationReader, view: NotificationView, kinds: readonly NotificationKind[] | undefined): string {
-  const parts = [ownerKeyOf(reader.actor) ?? '', scopeKey(reader), JSON.stringify([view, [...(kinds ?? [])].sort()])]
+function binding(reader: NotificationReader, { view, kinds, query, unreadOnly, since }: NotificationListRequest): string {
+  const parts = [ownerKeyOf(reader.actor) ?? '', scopeKey(reader), JSON.stringify([view, [...(kinds ?? [])].sort(), query, unreadOnly, since])]
   return createHash('sha256').update(parts.join('\n')).digest('base64url').slice(0, 22)
 }
 
@@ -356,7 +359,7 @@ async function visible(reader: NotificationReader, rows: readonly HeadRow[], db:
   return allowedOnly(reader, parsed, (item) => item.head)
 }
 
-async function newestVisible(reader: NotificationReader, where: SQL, wanted: number, after: { at: number; id: string } | null, db: Db): Promise<SolusNotification[]> {
+async function newestVisible(reader: NotificationReader, where: SQL, wanted: number, after: { at: number; id: string } | null, db: Db, query?: string): Promise<SolusNotification[]> {
   const items: SolusNotification[] = []
   let from = after
   let exhausted = false
@@ -366,18 +369,61 @@ async function newestVisible(reader: NotificationReader, where: SQL, wanted: num
     exhausted = rows.length < wanted
     const last = rows.at(-1)
     if (last) from = { at: last.created_at, id: last.id }
-    items.push(...await visible(reader, rows, db))
+    const allowed = await visible(reader, rows, db)
+    items.push(...(query ? allowed.filter(item => matchesNotificationQuery(item, query)) : allowed))
   }
   return items.slice(0, wanted)
 }
 
+// Count only authorized subjects, including when a shared work has since been revoked.
+// Seed each period independently so opening Older never walks through today's pages.
+async function timelinePage(reader: NotificationReader, request: NotificationListRequest, starts: number[], where: SQL, db: Db): Promise<NotificationPage> {
+  const items: SolusNotification[] = []
+  const periods: NotificationPeriod[] = starts.map(start => ({ start, total: 0, unread: 0, cursor: null }))
+  const size = Math.max(1, Math.floor((request.limit ?? NOTIFICATION_PAGE_MAX) / starts.length))
+  let after: { at: number; id: string } | null = null
+  let index = 0
+  let taken = 0
+  for (;;) {
+    const batch = await newestVisible(reader, where, NOTIFICATION_PAGE_MAX, after, db, request.query)
+    for (const item of batch) {
+      while (index + 1 < starts.length && item.head.createdAt < starts[index]) {
+        index++
+        taken = 0
+      }
+      const period = periods[index]
+      period.total++
+      if (item.readAt === null) period.unread++
+      else if (request.unreadOnly && request.keepOpen !== item.id) continue
+      if (taken < size) {
+        items.push(item)
+        taken++
+      } else if (!period.cursor) {
+        const tail = items[items.length - 1]
+        const b = binding(reader, { ...request, since: period.start })
+        period.cursor = encodeCursor({ b, at: tail.head.createdAt, id: tail.id })
+      }
+    }
+    if (batch.length < NOTIFICATION_PAGE_MAX) break
+    const tail = batch[batch.length - 1]
+    after = { at: tail.head.createdAt, id: tail.id }
+  }
+  return { items, periods, cursor: null }
+}
+
 export async function listNotifications(reader: NotificationReader, input: NotificationListRequest, db: Db = getDatabase()): Promise<NotificationPage> {
   const request = notificationListRequestSchema.parse(input)
-  const bound = binding(reader, request.view, request.kinds)
-  const inView = viewClause(request.view, request.kinds)
+  const bound = binding(reader, request)
+  let inView = viewClause(request.view, request.kinds)
+  if (request.periods) {
+    if (request.cursor || request.since !== undefined || request.limit < request.periods.length) throw new NotificationCursorError()
+    return timelinePage(reader, request, request.periods, inView, db)
+  }
+  if (request.since !== undefined) inView = sql`${inView} AND n.created_at >= ${request.since}`
+  if (request.unreadOnly) inView = sql`${inView} AND (n.read_at IS NULL OR n.id = ${request.keepOpen ?? null})`
   const after = request.cursor ? decodeCursor(request.cursor) : null
   if (after && after.b !== bound) throw new NotificationCursorError()
-  const items = await newestVisible(reader, inView, request.limit + 1, after, db)
+  const items = await newestVisible(reader, inView, request.limit + 1, after, db, request.query)
   const page = items.slice(0, request.limit)
   const tail = page.at(-1)
   return {
@@ -426,8 +472,17 @@ export async function listNotificationEvents(reader: NotificationReader, input: 
 }
 
 
-export function setNotificationRead(reader: NotificationReader, input: NotificationSetRead, db: Db = getDatabase()): Promise<NotificationStateResult> {
+export async function setNotificationRead(reader: NotificationReader, input: NotificationSetRead, db: Db = getDatabase()): Promise<NotificationStateResult> {
   const request = notificationSetReadSchema.parse(input)
+  if ('automationRunId' in request) {
+    const found = z.object({ id: z.string() }).nullish().parse(await db.get(sql`
+      SELECT n.id FROM ${notifications} AS n WHERE ${visibleRows(reader)}
+        AND n.event_id = ${'automation.finished:' + request.automationRunId} AND n.kind = 'automation.finished'
+        AND n.read_at IS NULL AND ${IS_HEAD}
+    `))
+    if (!found) return { ok: false, reason: 'not_found' }
+    return setState(reader, found.id, sql`read_at = COALESCE(read_at, ${Date.now()})`, db)
+  }
   return setState(reader, request.id, request.read ? sql`read_at = COALESCE(read_at, ${Date.now()})` : sql`read_at = NULL`, db)
 }
 

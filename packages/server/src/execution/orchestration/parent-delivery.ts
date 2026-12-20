@@ -62,11 +62,11 @@ export class ParentDelivery {
     this.outboxes.set(parentSessionId, { queueId, entries })
   }
 
-  deliver(parentSessionId: string, entry: DeliveryEntry | Promise<DeliveryEntry>): void {
+  deliver(parentSessionId: string, entry: DeliveryEntry | Promise<DeliveryEntry>, withHeld = false): void {
     this.serialize(parentSessionId, async () => {
       const item = await entry
-      const waiting = this.held.get(parentSessionId) ?? []
-      this.held.delete(parentSessionId)
+      const waiting = withHeld ? this.held.get(parentSessionId) ?? [] : []
+      if (withHeld) this.held.delete(parentSessionId)
       await this.putOrRetry(parentSessionId, [...waiting, item], 0)
     })
   }

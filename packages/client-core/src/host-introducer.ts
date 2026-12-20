@@ -33,7 +33,8 @@ export async function introduceHosts(hosts: readonly IntroducerHost[]): Promise<
   if (hosts.length < 2) return
   const known = await Promise.all(hosts.map(async (host) => {
     try {
-      const { hosts: introduced, refused } = await host.api.hostIntroductionsList()
+      const { hosts: introduced, refused, automatic } = await host.api.hostIntroductionsList()
+      if (automatic === false) return null
       return { introduced: new Set(introduced.map((entry) => entry.hostId)), refused: new Set(refused.map((entry) => entry.hostId)) }
     } catch {
       return null

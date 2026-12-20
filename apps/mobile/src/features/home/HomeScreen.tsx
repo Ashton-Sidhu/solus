@@ -165,6 +165,7 @@ export function HomeScreen(props: HomeScreenProps) {
   );
   const openSessionPullRequests = useOpenSessionPullRequests();
   const view = useSessionListView({
+    visible: props.visible,
     pane: sidebarSurface ? "sidebar" : "screen",
     hostId: props.selectedHostId,
     folderScope: props.folderScope,
@@ -227,7 +228,7 @@ export function HomeScreen(props: HomeScreenProps) {
   });
 
   const hasSearchQuery = props.searchQuery.trim().length > 0;
-  useDisplayedSessionList("home", answer.items, props.visible);
+  useDisplayedSessionList("home", view.readItems, props.visible);
   const [firstLayoutDone, setFirstLayoutDone] = useState(false);
   const listItems = useFirstLayoutItems(listViewItems, firstLayoutDone);
   useEffect(() => markStart(`rows_changed:${listViewItems.length}`), [listViewItems]);
@@ -235,7 +236,7 @@ export function HomeScreen(props: HomeScreenProps) {
     if (swipeEnabled) activateVisibleRows(listViewItems);
   }, [activateVisibleRows, swipeEnabled, listViewItems]);
 
-  const hasListedSession = useHasListedSession();
+  const hasListedSession = useHasListedSession(props.visible);
   const hasAnyThreads =
     hasListedSession || props.pendingTasks.length > 0 || answer.settledCount > 0;
   const hasRowsToLayOut = props.visible && hasAnyThreads && listViewItems.length > 0;

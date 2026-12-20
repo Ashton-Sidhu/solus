@@ -3,7 +3,7 @@
 import type { ConversationWidth } from "@solus/contracts/settings";
 import type { PromptVia } from "@solus/contracts/types";
 import { hostNoticeKind } from "@solus/client-core/host-notice";
-import type { RelaySource, UpdateLine } from "@solus/contracts/session-exchange";
+import type { RelaySource } from "@solus/contracts/session-exchange";
 import { RELAY_STATE_VERBS } from "@solus/contracts/session-exchange";
 import { relayTitle } from "../agent-conversation/lib/relay";
 
@@ -87,7 +87,7 @@ interface NavSourceMessage {
   content: string;
   via?: PromptVia;
   relay?: RelaySource[];
-  updateLine?: UpdateLine;
+  relayJoinsTurn?: boolean;
 }
 
 function relayLabel(relay: readonly RelaySource[]): string {
@@ -102,15 +102,13 @@ export function createNavItemBuilder(): (messages: readonly NavSourceMessage[]) 
     const next: NavItem[] = [];
     let matchesPrevious = true;
     for (const message of messages) {
-      if (message.role !== "user" && !message.relay && !message.updateLine) continue;
+      if (message.role !== "user" && (!message.relay || message.relayJoinsTurn)) continue;
       const cached = cache.get(message);
       let item: NavItem | null;
       if (cached && cached.content === message.content) {
         item = cached.item;
       } else {
-        item = message.updateLine
-          ? { id: message.id, label: `${message.updateLine.title} ${message.updateLine.text}` }
-          : message.relay
+        item = message.relay
           ? { id: message.id, label: relayLabel(message.relay) }
           : hostNoticeKind(message)
             ? null

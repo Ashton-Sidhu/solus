@@ -53,7 +53,7 @@ function historyPrompt(row: WireSessionLoadMessage, id: string, content: string,
   const { timestamp, sourceSessionId } = row
   const backgroundCommand = row.attachedFilePaths ? null : backgroundCommandWake(content)
   const sources = !row.attachedFilePaths && !backgroundCommand ? agents.applyUserRow(content, timestamp) : null
-  if (sources) return { kind: 'relay', id, sources, timestamp }
+  if (sources) return { kind: 'relay', id, sources, joinsTurn: agents.joinsTurn(sources), timestamp }
   agents.closeTurn()
   const { text, files } = splitAttachedFiles(row.attachedFilePaths ? content : stripSessionReferenceContext(content), row.attachedFilePaths)
   return {

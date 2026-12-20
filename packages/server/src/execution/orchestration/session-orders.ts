@@ -58,6 +58,7 @@ export interface SendOrder {
   prompt: string
   delivery: PromptDelivery | 'auto'
   notify: boolean
+  reportsAlone?: boolean
   permissionMode?: PermissionMode
   attachments?: PromptAttachment[]
   waitMs?: number

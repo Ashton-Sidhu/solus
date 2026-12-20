@@ -1,5 +1,5 @@
 import { useGT } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { Activity, useEffect, useRef, useState } from "react";
 import Animated, {
   cubicBezier,
   runOnJS,
@@ -110,7 +110,9 @@ export function WorkspaceInspectorPane(props: {
           style={inspectorStyle}
         >
           <Animated.View className="flex-1" style={inspectorContentStyle}>
-            <InspectorPanes content={props.content} onClose={props.onClose} />
+            <Activity mode={inspectorVisible ? "visible" : "hidden"}>
+              <InspectorPanes content={props.content} onClose={props.onClose} />
+            </Activity>
           </Animated.View>
         </Animated.View>
       ) : null}

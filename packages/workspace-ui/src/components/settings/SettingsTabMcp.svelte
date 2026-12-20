@@ -1,10 +1,12 @@
 <script lang="ts">
   import McpStartupServers from "./McpStartupServers.svelte";
+  import { startupServers } from "../../contexts/mcp/startup.svelte";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import {
     Check,
+    CircleAlert,
     FileSearch,
     LayoutGrid,
     LoaderCircle,
@@ -87,7 +89,7 @@
   }
   let { serverId, hostLabel, searchQuery = "", scope }: Props = $props();
 
-  type McpView = "all" | "installed" | "found" | CatalogCategoryId;
+  type McpView = "all" | "installed" | "found" | "startup" | CatalogCategoryId;
 
   const catalog = new McpCatalog(
     untrack(() => serverId),
@@ -202,10 +204,11 @@
     });
   });
   $effect(() => {
-    if (mcpPageRequest.view !== "found") return;
+    const requested = mcpPageRequest.view;
+    if (!requested) return;
     untrack(() => {
       mcpPageRequest.view = null;
-      showView("found");
+      showView(requested);
     });
   });
   onDestroy(() => {
@@ -215,7 +218,7 @@
 
   function showView(next: McpView) {
     view = next;
-    if (next === "found") return;
+    if (next === "found" || next === "startup") return;
     if (next !== "installed") catalog.setCategory(next === "all" ? null : next);
   }
 
@@ -414,6 +417,10 @@
         size={16}
         class="shrink-0"
       />{/if}
+    {#if layout === "rail" && target === "startup"}<CircleAlert
+        size={16}
+        class="shrink-0"
+      />{/if}
     <span class="truncate">{label}</span>
     {#if target === "installed" && installed.length > 0}
       <span
@@ -421,6 +428,14 @@
         'rail'
           ? 'ml-auto pl-1'
           : 'opacity-60'}">{installed.length}</span
+      >
+    {/if}
+    {#if target === "startup" && startupServers.countFor(serverId) > 0}
+      <span
+        class="shrink-0 text-chrome-dense tabular-nums text-muted-foreground {layout ===
+        'rail'
+          ? 'ml-auto pl-1'
+          : 'opacity-60'}">{startupServers.countFor(serverId)}</span
       >
     {/if}
   </button>
@@ -857,6 +872,9 @@
       {@render viewButton("all", "All", "chip")}
       {@render viewButton("installed", "Installed", "chip")}
       {@render viewButton("found", "On your hosts", "chip")}
+      {#if startupServers.byHost.has(serverId) || view === "startup"}
+        {@render viewButton("startup", "Startup issues", "chip")}
+      {/if}
       {#each CATALOG_CATEGORIES as category (category.id)}
         {@render viewButton(category.id, category.label, "chip")}
       {/each}
@@ -872,6 +890,9 @@
         {@render viewButton("all", "All", "rail")}
         {@render viewButton("installed", "Installed", "rail")}
         {@render viewButton("found", "On your hosts", "rail")}
+        {#if startupServers.byHost.has(serverId) || view === "startup"}
+          {@render viewButton("startup", "Startup issues", "rail")}
+        {/if}
         <p class="mt-5 mb-1.5 px-2.5 text-chrome-dense text-muted-foreground">
           Categories
         </p>
@@ -881,7 +902,6 @@
       </nav>
 
       <div class="flex min-w-0 flex-col gap-8">
-        <McpStartupServers kind="issues" />
         {#if typedUrl}
           <SettingsSection
             {...settingsDefinitions["mcp.section-connect-by-address"]}
@@ -923,9 +943,10 @@
 
         {#if view === "all" || view === "installed"}
           {@render installedSection()}
-          <McpStartupServers kind="disabled" />
         {/if}
-        {#if view === "found"}
+        {#if view === "startup"}
+          <McpStartupServers {serverId} {hostLabel} />
+        {:else if view === "found"}
           {@render foundSection()}
         {:else if view !== "installed"}
           {@render catalogSection()}

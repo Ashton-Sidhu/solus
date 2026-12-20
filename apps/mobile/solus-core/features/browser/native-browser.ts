@@ -32,6 +32,8 @@ export interface BrowserReveal {
 interface HostBrowser {
   readonly connection: HostConnection
   readonly sessionsByPage: Map<string, Set<string>>
+  pagesBySession: ReadonlyMap<string, readonly BrowserPage[]>
+  loading?: symbol
   pages: readonly BrowserPage[]
   libraryRevision: number
   defaultProfileId?: string
@@ -72,8 +74,27 @@ export class NativeBrowser {
   ) {}
 
   pagesOf = (hostId: string): readonly BrowserPage[] => this.hosts.get(hostId)?.pages ?? NO_PAGES
-  belongsToSession(hostId: string, page: BrowserPage, sessionId: string): boolean {
-    return this.hosts.get(hostId)?.sessionsByPage.get(page.browserPageId)?.has(sessionId) ?? false
+  sessionPages(hostId: string, sessionId: string): readonly BrowserPage[] {
+    return this.hosts.get(hostId)?.pagesBySession.get(sessionId) ?? NO_PAGES
+  }
+
+  private publishPages(host: HostBrowser) {
+    const grouped = new Map<string, BrowserPage[]>()
+    for (const page of host.pages) {
+      for (const session of host.sessionsByPage.get(page.browserPageId) ?? []) {
+        const pages = grouped.get(session)
+        if (pages) pages.push(page)
+        else grouped.set(session, [page])
+      }
+    }
+    const next = new Map<string, readonly BrowserPage[]>()
+    for (const [session, pages] of grouped) {
+      const previous = host.pagesBySession.get(session)
+      next.set(session, previous && previous.length === pages.length &&
+        pages.every((page, index) => page === previous[index]) ? previous : pages)
+    }
+    host.pagesBySession = next
+    this.changes.notify()
   }
 
   watchNotice(hostId: string, page: BrowserPage): string | null {
@@ -190,7 +211,7 @@ export class NativeBrowser {
     const current = this.hosts.get(hostId)
     if (current?.connection === connection) return current
     this.forgetHost(hostId)
-    const host: HostBrowser = { connection, sessionsByPage: new Map(), pages: NO_PAGES, libraryRevision: 0, loaded: false, error: null, reveal: null, epoch: 0, stop: () => {} }
+    const host: HostBrowser = { connection, sessionsByPage: new Map(), pagesBySession: new Map(), pages: NO_PAGES, libraryRevision: 0, loaded: false, error: null, reveal: null, epoch: 0, stop: () => {} }
     const stops = [
       connection.events.subscribe('browser.profilesChanged', ({ profiles }) => {
         if (profiles.projectRoot) return
@@ -206,18 +227,19 @@ export class NativeBrowser {
       connection.events.subscribe('browser.pageClosed', ({ browserPageId }) => {
         host.sessionsByPage.delete(browserPageId)
         host.pages = host.pages.filter((page) => page.browserPageId !== browserPageId)
-        this.changes.notify()
+        this.publishPages(host)
       }),
       connection.events.subscribe('browser.surfaceRequested', ({ browserPageId, sessionId }) => {
         this.associate(host, browserPageId, sessionId)
         host.reveal = { browserPageId, sessionId, requestId: ++this.revealRequests }
-        this.changes.notify()
+        this.publishPages(host)
       }),
       connection.onReset(() => {
         host.epoch++
         host.defaultProfileId = undefined
         host.libraryRevision++
         host.loaded = false
+        delete host.loading
         this.changes.notify()
       }),
       connection.onAccepted(() => {
@@ -237,16 +259,23 @@ export class NativeBrowser {
     const index = host.pages.findIndex((candidate) => candidate.browserPageId === page.browserPageId)
     if ((host.pages[index]?.control?.generation ?? 0) > (page.control?.generation ?? 0)) return
     host.pages = index < 0 ? [...host.pages, page] : host.pages.map((candidate, at) => at === index ? page : candidate)
-    this.changes.notify()
+    this.publishPages(host)
+  }
+
+  ensureLoaded(hostId: string) {
+    const host = this.hosts.get(hostId)
+    if (host && host.connection === this.connectionFor(hostId) && (host.loading || (host.loaded && !host.error))) return
+    void this.load(hostId)
   }
 
   async load(hostId: string): Promise<void> {
     let host: HostBrowser
     try { host = this.host(hostId) } catch { return }
-    const epoch = host.epoch
+    const request = Symbol()
+    host.loading = request
     try {
       const pages = await host.connection.api.browserListPages()
-      if (this.hosts.get(hostId) !== host || host.epoch !== epoch) return
+      if (this.hosts.get(hostId) !== host || host.loading !== request) return
       const openIds = new Set(pages.map(page => page.browserPageId))
       for (const pageId of host.sessionsByPage.keys()) if (!openIds.has(pageId)) host.sessionsByPage.delete(pageId)
       for (const page of pages) this.associate(host, page.browserPageId, page.agentUse?.sessionId)
@@ -258,11 +287,12 @@ export class NativeBrowser {
       host.loaded = true
       host.error = null
     } catch (error) {
-      if (this.hosts.get(hostId) !== host) return
+      if (this.hosts.get(hostId) !== host || host.loading !== request) return
       host.loaded = true
       host.error = error instanceof Error ? error.message : String(error)
     }
-    this.changes.notify()
+    delete host.loading
+    this.publishPages(host)
   }
 
   private api(hostId: string) { return this.host(hostId).connection.api }

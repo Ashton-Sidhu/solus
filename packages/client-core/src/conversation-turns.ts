@@ -180,7 +180,12 @@ function isBlankAssistant(msg: TurnMessage): boolean {
 
 function opensTurn(message: TurnMessage): boolean {
   if (message.role === 'user') return !isAgentNotice(message.content)
-  return !!message.relay || messageDividesThread(message)
+  return opensRelayTurn(message) || messageDividesThread(message)
+}
+
+// A report from sessions started in the turn above continues that turn, so the answer follows the request that asked for it.
+function opensRelayTurn(message: TurnMessage): boolean {
+  return !!message.relay && !message.relayJoinsTurn
 }
 
 export function itemKey(item: GroupedItem<TurnMessage>): string {
@@ -296,11 +301,7 @@ function isDivider(item: GroupedItem<TurnMessage>): boolean {
 }
 
 function isRelay(item: GroupedItem<TurnMessage>): boolean {
-  return item.kind === 'system' && !!item.message.relay
-}
-
-function isUpdateLine(item: GroupedItem<TurnMessage>): boolean {
-  return item.kind === 'system' && !!item.message.updateLine
+  return item.kind === 'system' && opensRelayTurn(item.message)
 }
 
 export function isRelayTurn(turn: Turn<TurnMessage>): boolean {
@@ -432,7 +433,7 @@ export function buildTurns<M extends TurnMessage>(items: GroupedItem<M>[], opts:
       if (echoesEnd(item, turn.end)) continue
       if (j < cut) {
         turn.body.push(item)
-        if (item === replyBeforeTools || COLLAPSE_EXCLUDED_KINDS.has(item.kind) || hasRunningSubagent(item) || isWorktreeOffer(item) || isUpdateLine(item)) {
+        if (item === replyBeforeTools || COLLAPSE_EXCLUDED_KINDS.has(item.kind) || hasRunningSubagent(item) || isWorktreeOffer(item)) {
           turn.visibleWhenCollapsed.push(item)
         }
       } else {

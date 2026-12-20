@@ -209,6 +209,9 @@ export class AutomationsStore {
       this.hostByAutomationId.delete(event.automationId)
       return
     }
+    // A local host can publish the same change over both its saved connection and the local alias.
+    const owner = this.hostFor(event.automation.id)
+    if (owner && owner !== serverId) return
     this.hostByAutomationId.set(event.automation.id, serverId)
     this.upsert(event.automation)
     if (event.kind === 'run-started' || event.kind === 'run-updated' || event.kind === 'run-finished') {
@@ -311,7 +314,7 @@ export class AutomationsStore {
   }
 
   async runNow(id: string): Promise<void> {
-    await this.apiForAutomation(id).automationRun(id)
+    if (!await this.apiForAutomation(id).automationRun(id)) throw new Error('This automation is paused or unavailable.')
     await Promise.all([this.refreshOne(id), this.loadRuns(id)])
   }
 

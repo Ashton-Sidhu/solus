@@ -16,7 +16,7 @@ export class SessionRunHosts {
   readonly changes = new Listeners()
   private readonly turnsBySession = new Map<string, SessionHostTurns>()
   private readonly turnsBook = new SessionHostTurnsBook(this.turnsBySession)
-  private readonly asked = new Set<string>()
+  private readonly asked = new Map<string, { connection: HostConnection; generation: number; ids: Set<string> }>()
 
   constructor(private readonly deps: SessionRunHostsDeps) {}
 
@@ -40,14 +40,26 @@ export class SessionRunHosts {
   }
 
   readOnce(hostId: string, sessionIds: readonly string[]): void {
-    const missing = sessionIds.filter((sessionId) =>
-      !this.asked.has(`${hostId} ${sessionId}`) && !this.turnsFor(sessionId).of(hostId))
-    if (missing.length === 0) return
     const connection = this.deps.readyConnection(hostId)
     if (!connection) return
-    for (const sessionId of missing) this.asked.add(`${hostId} ${sessionId}`)
-    void connection.api.getSessionInfos([...missing]).then(
-      (metas) => { for (const meta of metas) this.noteMeta(hostId, meta) },
+    const generation = connection.state.sessionGeneration
+    let asked = this.asked.get(hostId)
+    if (asked?.connection !== connection || asked.generation !== generation) {
+      asked = { connection, generation, ids: new Set() }
+      this.asked.set(hostId, asked)
+    }
+    const missing = sessionIds.filter(id => !asked.ids.has(id) && !this.turnsFor(id).of(hostId))
+    if (!missing.length) return
+    for (const id of missing) asked.ids.add(id)
+    void connection.api.getSessionInfos(missing).then(
+      (metas) => {
+        if (this.asked.get(hostId) !== asked || this.deps.readyConnection(hostId) !== connection || connection.state.sessionGeneration !== generation) return
+        let changed = false
+        for (const meta of metas) {
+          if (meta && !this.turnsFor(meta.sessionId).of(hostId) && this.turnsBook.noteMeta(hostId, meta)) changed = true
+        }
+        if (changed) this.changes.notify()
+      },
       () => undefined,
     )
   }
@@ -98,7 +110,7 @@ export class SessionRunHosts {
 
   forgetHost(hostId: string): void {
     this.turnsBook.forgetHost(hostId)
-    for (const key of this.asked) if (key.startsWith(`${hostId} `)) this.asked.delete(key)
+    this.asked.delete(hostId)
     this.changes.notify()
   }
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Run visual eval"
+  short_description: "Run visual artifact cases in Solus child sessions"
+  default_prompt: "Use $run-visual-eval to run the visual artifacts eval in Solus and show the results."

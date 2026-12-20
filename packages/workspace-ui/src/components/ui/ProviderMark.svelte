@@ -1,7 +1,8 @@
 <script lang="ts">
   import ClaudeIcon from "../ClaudeIcon.svelte";
   import OpenAIBlossom from "../pickers/OpenAIBlossom.svelte";
-  import antigravityLogo from "./antigravity.png";
+  // Inlined so the mark paints with the menu that mounts it; a fetched <img> showed an empty slot until it loaded.
+  import antigravityLogo from "./antigravity.png?inline";
   import type { ProviderMarkId } from "../insights/lib/provider";
 
   interface Props {

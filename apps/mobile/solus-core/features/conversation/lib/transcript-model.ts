@@ -548,7 +548,7 @@ export class TranscriptModel {
         this.agentPlans.apply(event.update)
         this.agentCards.apply(event.update)
         const source = relaySourceOfUpdate(event.update)
-        if (source) this.append({ kind: 'relay', id: this.mintId('relay'), sources: [source] })
+        if (source) this.append({ kind: 'relay', id: this.mintId('relay'), sources: [source], joinsTurn: this.agentCards.joinsTurn([source]) })
         this.metaChanged = true
         return true
       }
@@ -838,7 +838,7 @@ export class TranscriptModel {
     const id = event.clientPromptId ?? this.mintId('relay')
     if (sources.length && !this.items.has(id)) {
       this.finishStream()
-      this.append({ kind: 'relay', id, sources })
+      this.append({ kind: 'relay', id, sources, joinsTurn: this.agentCards.joinsTurn(sources) })
     }
   }
 

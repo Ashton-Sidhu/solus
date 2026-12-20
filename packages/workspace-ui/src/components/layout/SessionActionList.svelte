@@ -68,7 +68,7 @@
   bind:this={rootEl}
   role="dialog"
   aria-label="Session actions"
-  class="mx-auto flex w-full max-w-[34rem] origin-bottom flex-col overflow-hidden rounded-2xl border border-(--solus-popover-border) bg-(--solus-popover-bg) text-workspace-chrome shadow-[shadow:var(--solus-popover-shadow),0_1.25rem_2.5rem_-1rem_rgba(0,0,0,0.22)] [.dark_&]:shadow-[shadow:var(--solus-popover-shadow),0_1.25rem_2.5rem_-1rem_rgba(0,0,0,0.5)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-98 motion-safe:slide-in-from-bottom-1 motion-safe:duration-150"
+  class="flex w-full origin-bottom flex-col overflow-hidden rounded-2xl border border-(--solus-popover-border) bg-(--solus-popover-bg) text-workspace-chrome shadow-[shadow:var(--solus-popover-shadow),0_1.25rem_2.5rem_-1rem_rgba(0,0,0,0.22)] [.dark_&]:shadow-[shadow:var(--solus-popover-shadow),0_1.25rem_2.5rem_-1rem_rgba(0,0,0,0.5)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-98 motion-safe:slide-in-from-bottom-1 motion-safe:duration-150"
   onfocusout={handleFocusOut}
 >
   <div class="flex h-11 shrink-0 items-center gap-2.5 border-b border-(--solus-menu-hairline) px-3.5">

@@ -46,7 +46,7 @@ export interface SessionOrchestration {
     waitMs?: number,
     requestId?: string,
     remoteHost?: RemoteHost,
-    batchId?: string,
+    reportsAlone?: boolean,
   ): Promise<{ exchangeId: string; sessionId: string; starting?: boolean; waited?: OrchestrationItem | null }>
   send(
     sender: string,
@@ -152,6 +152,11 @@ export const WAIT_FIELD = z
   .default(0)
   .describe(`Wait up to ${MAX_WAIT_MS / 1000} seconds for a report or notice. 0 (default) returns at once. Timeout does not cancel work; the result still comes back later.`)
 
+export const REPORT_FIELD = z
+  .enum(['together', 'alone'])
+  .default('together')
+  .describe("'together' (default): its result wakes you with your other sessions, when the last one finishes, so the user gets one report. You do not hear from it before then. 'alone': its result wakes you as soon as it is ready. Use 'alone' when your next step or an answer the user waits on depends on this result.")
+
 export const REQUEST_ID_FIELD = z.string().trim().min(1).max(200).optional()
   .describe('Retry key: reuse only to retry the same request. A new key for each follow-up.')
 
@@ -215,6 +220,7 @@ const sendSessionFields = {
     .boolean()
     .default(false)
     .describe("Release the target's rate-limit hold first, as Send now does. Only when the user says the limit is reset."),
+  report: REPORT_FIELD,
   request_id: REQUEST_ID_FIELD,
   wait_seconds: WAIT_FIELD,
 }
@@ -230,7 +236,7 @@ const SEARCH_SESSIONS_DESC =
 const READ_SESSION_DESC =
   "Read any Solus session by id: its status, task, pending input, and timeline (view messages or activity). Keep reads small. If the user wants a child’s reason for a decision and the transcript lacks it, ask that child with solus_session_send and forward_message='current' even if it finished. A session not on this host is looked up on your other hosts, then on your organizations' Solus APIs. Name it by its `link`."
 const SEND_SESSION_DESC =
-  'Message another Solus session. For a user follow-up, pass forward_message="current" and omit message unless adding context. Queue a question or new investigation after the current turn (default). Use delivery="steer" for a change to ongoing work. It falls back to queue if unavailable. The result comes back to you.'
+  'Message another Solus session. For a user follow-up, pass forward_message="current" and omit message unless adding context. Queue a question or new investigation after the current turn (default). Use delivery="steer" for a change to ongoing work. It falls back to queue if unavailable. The result comes back to you with those of your other sessions; report="alone" brings it back as soon as it is ready.'
 const STOP_SESSION_DESC =
   "Stop another running Solus session and clear its queued prompts. Cannot target your own session."
 
@@ -648,6 +654,7 @@ const DISPATCH_VERBS = {
 function sendOrderFor(args: z.infer<z.ZodObject<typeof sendSessionFields>>, notify: boolean): SendOrder {
   const order: SendOrder = { prompt: args.message, delivery: args.delivery === 'restart' ? 'queue' : args.delivery, notify, waitMs: args.wait_seconds * 1000 }
   if (args.request_id) order.requestId = args.request_id
+  if (args.report === 'alone') order.reportsAlone = true
   if (args.release_rate_limit) order.releaseRateLimit = true
   if (args.delivery === 'restart') order.restart = true
   return order

@@ -61,6 +61,10 @@ Open a subagent card to see its commands and replies while it runs. The pane sho
 
 Child sessions finish without a notification sound.
 
+A session that starts child sessions answers once, when the last of them finishes. Until then, the agents card shows how many are working, done, or waiting for you, and each finished child shows its result in its row. The answer continues the response that started the children. If you sent another message in between, the answer comes after it.
+
+A child’s question or approval shows above the composer of the parent session, and you answer it there. The parent does not repeat it. A child that fails or hits a rate limit tells you right away. To learn more before the answer, ask the parent: it reads the child’s work and answers. A question you ask a child through the parent comes back as soon as the child answers.
+
 ## Answer a question
 
 When you submit an answer, Solus closes the question card and shows the next question, if there is one. You can keep typing while the host processes your answer. If delivery fails and the question is still open, the card returns with your selections and text. The transcript shows the answer after the host confirms it.

@@ -9,6 +9,7 @@ import { CheckoutService } from '../git/checkout-service'
 import { AgentRunner, type AgentRun, type AgentRunRequest, type AgentRunSessionState } from './agents/agent-runner'
 import type { AgentTool } from './agents/tools/agent-tool'
 import { runInputFromContext } from './agents/run-input'
+import { isAuthFailureMessage } from './agents/auth-failure'
 import { actingPreferences } from './person-settings'
 import { buildHandoff } from './agents/session-handoff'
 import { isWindowClosed } from './rate-limits'
@@ -829,7 +830,8 @@ export class SessionRuntime extends EventEmitter {
   }
 
   emitError(sessionId: string, error: ReturnType<AgentBackend['getEnrichedError']>): void {
-    this.emit('error', sessionId, error)
+    const refusedLogin = isAuthFailureMessage([error.message, ...error.stderrTail.slice(-5)].join('\n'))
+    this.emit('error', sessionId, refusedLogin ? { ...error, kind: 'auth' } : error)
   }
 
   flushPendingSession(sessionId: string, bufferedOnly = false): void {

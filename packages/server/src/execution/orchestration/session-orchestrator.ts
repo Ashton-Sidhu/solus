@@ -150,7 +150,7 @@ export class SessionOrchestrator {
     waitMs = 0,
     requestId?: string,
     remoteHost?: RemoteHost,
-    batchId?: string,
+    reportsAlone = false,
   ): Promise<SpawnedSession> {
     const identity = this.ledger.identify(sender, requestId, JSON.stringify({ kind: 'create', order, hostId: remoteHost?.hostId }))
     if (identity.existing) return this.repeatedSpawn(identity.existing, waitMs)
@@ -158,7 +158,7 @@ export class SessionOrchestrator {
     const { exchangeId } = identity
     const dispatchedAt = Date.now()
     const targetSessionId = order.sessionId ?? randomUUID()
-    const exchange = this.openSpawn(sender, targetSessionId, order, identity, dispatchedAt, remoteHost, batchId)
+    const exchange = this.openSpawn(sender, targetSessionId, order, identity, dispatchedAt, remoteHost, reportsAlone)
     const waited = exchange && waitMs > 0 ? this.waitOn(exchange, waitMs) : undefined
     const host = this.hostOn(remoteHost)
 
@@ -186,7 +186,7 @@ export class SessionOrchestrator {
   private openSpawn(
     sender: string | undefined, targetSessionId: string,
     order: SpawnOrder,
-    identity: ExchangeIdentity, dispatchedAt: number, targetHost?: RemoteHost, batchId?: string,
+    identity: ExchangeIdentity, dispatchedAt: number, targetHost?: RemoteHost, reportsAlone = false,
   ): Exchange | null {
     const { exchangeId, fingerprint } = identity
     const notify = !!sender && !!senderSessionOf(sender) && !order.independent
@@ -199,7 +199,7 @@ export class SessionOrchestrator {
           targetHostId: targetHost?.hostId,
           provider: order.provider,
           notify,
-          ...(batchId && notify && { batchId }),
+          ...(reportsAlone && notify && { reportsAlone }),
           dispatchedAt, fingerprint,
           parentExchangeIds: this.parentExchangeIdsOf(sender, notify),
         })
@@ -234,7 +234,7 @@ export class SessionOrchestrator {
     const meta = remoteHost ? null : await this.localSessionMeta(targetSessionId)
     if (!remoteHost && !meta) throw new Error(`Session ${targetSessionId} not found.`)
     const provider = meta?.provider ?? this.remoteProviderOf(senderSessionId, targetSessionId, remoteHost!)
-    const { waitMs: _waitMs, requestId: retryId, ...request } = message
+    const { waitMs: _waitMs, requestId: retryId, reportsAlone, ...request } = message
     const identity = this.ledger.identify(senderSessionId, retryId, JSON.stringify({ kind: 'prompt', targetSessionId, hostId: remoteHost?.hostId, request }))
     if (identity.existing) return this.repeatedSend(identity.existing, message.waitMs ?? 0)
     const { exchangeId, fingerprint } = identity
@@ -250,6 +250,7 @@ export class SessionOrchestrator {
       targetHostId: remoteHost?.hostId,
       provider,
       notify: message.notify,
+      ...(reportsAlone && message.notify && { reportsAlone }),
       dispatchedAt, fingerprint, parentExchangeIds,
     })
     const waited = message.waitMs && message.waitMs > 0 ? this.waitOn(exchange, message.waitMs) : undefined
@@ -408,7 +409,7 @@ export class SessionOrchestrator {
     if (state === 'settled') progress.outcome = exchange.outcome
     if (exchange.request && exchange.state === 'awaiting_input') progress.request = exchange.request
     if (exchange.state === 'rate_limited' && exchange.rateLimitResetsAt) progress.resetsAt = exchange.rateLimitResetsAt
-    const updateLine = exchange.report?.updateShown && (state === 'reply_queued' || exchange.kind === 'independent') ? updateLineOf(exchange.report.reply) : null
+    const updateLine = !isOpenExchange(exchange) && exchange.report ? updateLineOf(exchange.report.reply) : null
     if (updateLine) progress.updateLine = updateLine
     return progress
   }
@@ -631,7 +632,6 @@ export class SessionOrchestrator {
     }
     for (; shown.answers < exchange.answers.length; shown.answers += 1) {
       this.publish(exchange, { phase: 'answered', ...target, answerText: exchange.answers[shown.answers]! })
-      if (wasAsked) this.withdrawNotice(exchange, `ask:${wasAsked}`)
     }
     if (next.state !== 'settled' && next.questions !== shown.questions) {
       shown.questions = next.questions
@@ -660,7 +660,8 @@ export class SessionOrchestrator {
       case 'awaiting_input': {
         const request = exchange.request!
         this.publish(exchange, { phase: 'awaiting_input', ...target, request, ...(exchange.wait && { endedWait: true }) })
-        this.notify(exchange, requestNotice(exchange, request), `ask:${requestId(request)}`)
+        // The user answers a request in the sender's conversation, so it ends a wait and does not wake the sender.
+        this.endWait(exchange, { type: 'notice', notice: this.linked(exchange, requestNotice(exchange, request)) })
         return
       }
       case 'rate_limited': {
@@ -690,20 +691,20 @@ export class SessionOrchestrator {
     const stoppedBySender = this.stoppedBySender.delete(exchange.exchangeId)
     this.ledger.update(exchange, (draft) => {
       draft.deliveryState = draft.notify && !stoppedBySender && !draft.reportedBy ? 'pending' : 'disposed'
-      const waits = draft.deliveryState === 'pending' && !exchange.wait && this.waitsForBatch(exchange, outcome)
-      if ((waits || draft.kind === 'independent') && updateLineOf(report.reply)) draft.report = { ...report, updateShown: true }
     })
     if (waited ?? this.delegatedRequestOf(exchange.targetSessionId)) this.delegatedRequestChanged(exchange.senderSessionId)
     if (exchange.targetHostId) this.remotes.get(exchange.targetHostId)?.settled(exchange.exchangeId)
     const update = settledUpdate(exchange, outcome, report.reply === NO_REPLY ? '' : report.reply, { durationMs: report.durationMs, toolCallCount: exchange.toolCallCount }, report.issueId)
     if (exchange.settledAt) update.settledAt = exchange.settledAt
-    const updateLine = exchange.report?.updateShown ? updateLineOf(exchange.report.reply) : null
-    if (updateLine) update.updateLine = updateLine
     if (exchange.wait) update.endedWait = true
     while (exchange.notices.length) this.withdrawNotice(exchange, exchange.notices[0]!)
     this.publish(exchange, update)
     const item: OrchestrationItem = { type: 'report', report: exchange.report! }
-    if (this.endWait(exchange, item)) { this.ledger.markDelivery([exchange.exchangeId], 'accepted'); return }
+    if (this.endWait(exchange, item)) {
+      this.ledger.markDelivery([exchange.exchangeId], 'accepted')
+      this.deliverReport(exchange, item, false)
+      return
+    }
     if (exchange.reportedBy) return
     this.deliverReport(exchange, item, exchange.notify && !stoppedBySender)
   }
@@ -722,24 +723,17 @@ export class SessionOrchestrator {
         continuationExchangeIds: exchange.parentExchangeIds,
         item,
       }
-      if (exchange.outcome && this.waitsForBatch(exchange, exchange.outcome)) this.delivery.hold(senderSessionId, entry)
-      else this.delivery.deliver(senderSessionId, entry)
-    } else if (exchange.notify && exchange.batchId && !this.batchStillWorks(exchange)) {
+      if (this.waitsForOthers(exchange)) this.delivery.hold(senderSessionId, entry)
+      else this.delivery.deliver(senderSessionId, entry, !awaitingOthers)
+    } else if (exchange.notify && !awaitingOthers) {
       this.delivery.release(senderSessionId)
     }
     if (!awaitingOthers) this.delivery.afterDelivered(senderSessionId, () => this.runtime.repliesEnded(senderSessionId))
   }
 
-  private waitsForBatch(exchange: Exchange, outcome: ExchangeOutcome): boolean {
-    return outcome === 'completed' && this.batchStillWorks(exchange)
-  }
-
-  private batchStillWorks(settled: Exchange): boolean {
-    if (!settled.batchId) return false
-    for (const exchange of this.exchanges.values()) {
-      if (exchange !== settled && exchange.batchId === settled.batchId && exchange.notify && isOpenExchange(exchange)) return true
-    }
-    return false
+  // One report for the user: a finished session waits until the sender's other sessions settle.
+  private waitsForOthers(settled: Exchange): boolean {
+    return settled.outcome === 'completed' && !settled.reportsAlone && this.isWaitingForAgents(settled.senderSessionId)
   }
 
   standingOf(senderSessionId: string): string | null {
@@ -751,9 +745,9 @@ export class SessionOrchestrator {
       const name = sessionLinkOf(this.runtime.sessionMeta(exchange.targetSessionId)) ?? `session ${exchange.targetSessionId}`
       const said = exchange.report ? updateLineOf(exchange.report.reply) : null
       const state = !isOpenExchange(exchange) ? `done${said ? `: ${said}` : ''} (its full report comes to you later)`
-        : exchange.state === 'awaiting_input' ? 'waits for the user on its card'
+        : exchange.state === 'awaiting_input' ? 'waits for the user, who answers it in your conversation'
           : exchange.state === 'rate_limited' ? `paused by a rate limit${exchange.rateLimitResetsAt ? ` until ${new Date(exchange.rateLimitResetsAt).toISOString()}` : ''}; it resumes on its own`
-            : exchange.questions?.length ? 'still works, and asks the user a question on its card'
+            : exchange.questions?.length ? 'still works, and asks the user a question in your conversation'
               : 'still works'
       lines.push(`- ${name}: ${state}`)
     }
@@ -778,9 +772,13 @@ export class SessionOrchestrator {
     return true
   }
 
-  private notify(exchange: Exchange, unnamed: SessionNotice, key: string): void {
+  private linked(exchange: Exchange, notice: SessionNotice): SessionNotice {
     const link = sessionLinkOf(this.runtime.sessionMeta(exchange.targetSessionId))
-    const notice = link ? { ...unnamed, link } : unnamed
+    return link ? { ...notice, link } : notice
+  }
+
+  private notify(exchange: Exchange, unlinked: SessionNotice, key: string): void {
+    const notice = this.linked(exchange, unlinked)
     if (this.endWait(exchange, { type: 'notice', notice })) return
     if (!exchange.notify || !senderSessionOf(exchange.senderSessionId)) return
     exchange.notices.push(key)

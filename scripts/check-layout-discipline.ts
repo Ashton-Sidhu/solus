@@ -1,6 +1,7 @@
 
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
+import { z } from 'zod'
 
 const COMPONENTS_ROOT = 'packages/workspace-ui/src/components'
 
@@ -228,15 +229,16 @@ function findWindowReads(source: string, path: string): Failure[] {
 
 const BASELINE_PATH = 'scripts/layout-discipline-baseline.json'
 
-type Baseline = { [key: string]: number }
+const baselineSchema = z.record(z.string(), z.number())
+type Baseline = z.infer<typeof baselineSchema>
 
 function keyOf(failure: Failure): string {
   return `${failure.rule} ${failure.path}`
 }
 
-export function collect(root: string): Failure[] {
+export function collect(root: string, files = walk(join(root, COMPONENTS_ROOT))): Failure[] {
   const failures: Failure[] = []
-  for (const file of walk(join(root, COMPONENTS_ROOT))) {
+  for (const file of files) {
     const path = relative(root, file).split(sep).join('/')
     const source = readFileSync(file, 'utf8')
     if (file.endsWith('.svelte')) failures.push(...findSpills(source, path))
@@ -254,13 +256,13 @@ export function collect(root: string): Failure[] {
 export function readBaseline(root: string): Baseline {
   try {
     const parsed: unknown = JSON.parse(readFileSync(join(root, BASELINE_PATH), 'utf8'))
-    return parsed as Baseline
+    return baselineSchema.parse(parsed)
   } catch {
     return {}
   }
 }
 
-export function countByKey(failures: Failure[]): Baseline {
+export function countByKey(failures: Failure[]) {
   const counts: Baseline = {}
   for (const failure of failures) counts[keyOf(failure)] = (counts[keyOf(failure)] ?? 0) + 1
   return counts
@@ -273,7 +275,9 @@ export function regressions(counts: Baseline, baseline: Baseline): string[] {
 
 if (import.meta.main) {
   const root = process.cwd()
-  const failures = collect(root)
+  const files = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
+  if (files.length && process.argv.includes('--update')) throw new Error('Baseline updates require the full component tree.')
+  const failures = collect(root, files.length ? files : undefined)
   const counts = countByKey(failures)
 
   if (process.argv.includes('--update')) {
@@ -295,19 +299,22 @@ if (import.meta.main) {
     process.exit(0)
   }
 
-  const changed = regressions(counts, readBaseline(root))
+  const baseline = readBaseline(root)
+  const selected = new Set(files)
+  const changed = regressions(counts, baseline).filter((key) => !files.length || selected.has(key.slice(key.indexOf(' ') + 1)))
   if (changed.length === 0) {
     console.log(`layout discipline: clean (${failures.length} known failures at baseline)`)
     process.exit(0)
   }
 
   for (const key of changed) {
-    const [rule, path] = key.split(' ')
+    const rule = key.slice(0, key.indexOf(' '))
+    const path = key.slice(key.indexOf(' ') + 1)
     const now = counts[key] ?? 0
-    const was = readBaseline(root)[key] ?? 0
+    const was = baseline[key] ?? 0
     console.log(now > was
       ? `${path}: ${now - was} new ${rule} failure(s)`
-      : `${path}: ${was - now} ${rule} failure(s) fixed — run \`bun run lint:layout --update\``)
+      : `${path}: ${was - now} ${rule} failure(s) fixed — run \`bun scripts/check-layout-discipline.ts --update\``)
     for (const failure of failures.filter((f) => keyOf(f) === key)) {
       console.log(`  ${failure.path}:${failure.line} — ${failure.detail}`)
     }

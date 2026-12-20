@@ -1,10 +1,9 @@
 import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
-import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { FORWARD_MESSAGE_FIELD, forwardSource, type ForwardSource } from './forward-message'
 import type { AgentTool, AgentToolContext } from './agent-tool'
 import {
-  ATTACHMENTS_FIELD, HOST_FIELD, REQUEST_ID_FIELD, WAIT_FIELD,
+  ATTACHMENTS_FIELD, HOST_FIELD, REPORT_FIELD, REQUEST_ID_FIELD, WAIT_FIELD,
   attachTo, clientReadNote, getSessionController, getSessionOrchestration, listAgentTargets, outcomeNote, reachCallerOf, refusalOf, remoteAgentTargets, connectRemoteHost, sessionLink, waitedBlock,
   type SessionToolDeps, type SessionToolResult,
 } from './session-tools'
@@ -53,6 +52,7 @@ const sessionFields = {
     .boolean()
     .default(false)
     .describe('false (default): a child that reports to you. true: a child that runs on its own: it stays under your session, but does not report or stop with you.'),
+  report: REPORT_FIELD,
   agent_provider: z
     .string()
     .optional()
@@ -108,6 +108,7 @@ interface Choice {
 interface Launch extends Choice {
   order: SpawnOrder
   host?: RemoteHost
+  reportsAlone: boolean
 }
 
 export async function startSessions(input: StartSessionsInput, deps: SessionToolDeps): Promise<SessionToolResult> {
@@ -132,10 +133,9 @@ export async function startSessions(input: StartSessionsInput, deps: SessionTool
   const callerSessionId = deps.ctx?.sessionId
   const sender = callerSessionId ?? deps.ctx?.requesterKey
   const waitMs = input.wait_seconds * 1000
-  const batchId = launches.length > 1 ? randomUUID() : undefined
   const outcomes = await Promise.all(launches.map(async (launch, item): Promise<Checked<SpawnedSession>> => {
     try {
-      return await orchestration.spawn(sender, launch.order, waitMs, input.request_id && `${input.request_id}#${item}`, launch.host, batchId)
+      return await orchestration.spawn(sender, launch.order, waitMs, input.request_id && `${input.request_id}#${item}`, launch.host, launch.reportsAlone)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       log.warn('session_start_failed', { sessionId: callerSessionId, item, error: message })
@@ -263,7 +263,7 @@ async function launchFor(session: SessionInput, caller: Caller, place: Place, de
   }
   const attachError = await attachTo(order, session.attachments, deps, session.source)
   if (attachError) return { error: attachError }
-  return { ...choice, order, host: place.host }
+  return { ...choice, order, host: place.host, reportsAlone: session.report === 'alone' }
 }
 
 function appModeThere(requested: PermissionMode | undefined): Checked<{ mode: PermissionMode }> {

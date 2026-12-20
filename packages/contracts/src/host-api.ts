@@ -137,6 +137,7 @@ export interface IntroducedHost {
 }
 
 export interface IntroducedHostsSummary {
+  automatic?: boolean
   hosts: IntroducedHost[]
   refused: Array<{ hostId: string; label: string }>
 }

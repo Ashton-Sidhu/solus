@@ -1,9 +1,12 @@
 <script lang="ts">
-  import { ChevronDown, ChevronUp } from "@lucide/svelte";
-  import { Button } from "../ui/button";
-  import { tick } from "svelte";
+  import { ChevronDown, ChevronUp, Moon, Sun } from "@lucide/svelte";
+  import { onMount, tick } from "svelte";
+  import { on } from "svelte/events";
   import type { ColorThemeAppearance, ColorThemeId } from "@solus/contracts/settings";
-  import { COLOR_THEMES, colorThemeUse, themeSwatch } from "./lib/theme-preview";
+  import { Button } from "../ui/button";
+  import CopyButton from "../ui/CopyButton.svelte";
+  import * as Tooltip from "../ui/tooltip";
+  import { COLOR_THEMES, themeOrb, themePaletteCss } from "./lib/theme-preview";
 
   interface Props {
     searching: boolean;
@@ -14,8 +17,9 @@
   let { value, onSelect, searching }: Props = $props();
 
   const gridId = $props.id();
-  const collapsedCount = 3;
+  const collapsedCount = 6;
   let grid: HTMLDivElement;
+  let scrolling = $state(false);
   let expanded = $state(false);
   const visibleThemes = $derived.by(() => {
     if (expanded || searching) return COLOR_THEMES;
@@ -27,6 +31,23 @@
     return COLOR_THEMES.filter((theme) => visible.has(theme.id));
   });
 
+  onMount(() => {
+    const panel = grid.closest('[role="tabpanel"]');
+    if (!panel) return;
+
+    // Chromium can keep a tile hovered as it scrolls away from the pointer.
+    let idle: ReturnType<typeof setTimeout>;
+    const off = on(panel, "scroll", () => {
+      scrolling = true;
+      clearTimeout(idle);
+      idle = setTimeout(() => (scrolling = false), 120);
+    });
+    return () => {
+      off();
+      clearTimeout(idle);
+    };
+  });
+
   async function toggleThemes() {
     expanded = !expanded;
     if (!expanded) {
@@ -35,56 +56,72 @@
     }
   }
 
-  const APPEARANCES: ReadonlyArray<ColorThemeAppearance> = ["light", "dark"];
+  const APPEARANCES = ["light", "dark"] as const;
 </script>
 
 <div
   bind:this={grid}
   id={gridId}
   aria-label="Color themes"
-  class="grid w-full scroll-mt-20 grid-cols-[repeat(auto-fit,minmax(clamp(30%,13rem,100%),1fr))] gap-4"
+  class="grid w-full scroll-mt-20 grid-cols-[repeat(auto-fit,minmax(clamp(30%,11rem,100%),1fr))] gap-2"
   role="group"
 >
   {#each visibleThemes as theme (theme.id)}
-    {@const usedForBoth = value.light === theme.id && value.dark === theme.id}
-    {@const inUse = value.light === theme.id || value.dark === theme.id}
-    <div
-      class="relative flex flex-col items-center gap-3 rounded-xl border px-3 pt-4 pb-3 transition-colors {inUse
-        ? 'border-transparent bg-accent/30 shadow-[inset_0_0_0_1px_var(--ring)]'
-        : 'border-border/70 bg-card/60 hover:bg-accent/10'}"
-    >
-      <button
-        type="button"
-        aria-label="Use {theme.label} in light and dark mode"
-        aria-pressed={usedForBoth}
-        onclick={() => onSelect({ light: theme.id, dark: theme.id })}
-        class="absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      ></button>
-      <span class="pointer-events-none relative flex items-center gap-2.5">
+    <div class="relative flex flex-col gap-1.5 rounded-xl border border-border/70 bg-card/60 px-3 pt-3 pb-2">
+      <Tooltip.Root disabled={scrolling}>
+        <Tooltip.Trigger
+          type="button"
+          aria-label="Use {theme.label} for both modes"
+          aria-pressed={value.light === theme.id && value.dark === theme.id}
+          onclick={() => onSelect({ light: theme.id, dark: theme.id })}
+          class="absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring {scrolling ? '' : 'hover:bg-muted/50'}"
+        />
+        <Tooltip.Content value="Use for both light and dark" />
+      </Tooltip.Root>
+      <div class="pointer-events-none relative flex justify-center gap-2.5">
         {#each APPEARANCES as appearance (appearance)}
           {@const chosen = value[appearance] === theme.id}
-          <button
-            type="button"
-            aria-label="Use {theme.label} in {appearance} mode"
-            aria-pressed={chosen}
-            title="{appearance === 'light' ? 'Light' : 'Dark'} mode"
-            onclick={() => onSelect({ ...value, [appearance]: theme.id }, appearance)}
-            class="pointer-events-auto relative flex size-11 cursor-pointer items-center justify-center rounded-full outline-none ring-offset-2 ring-offset-card transition-shadow focus-visible:ring-2 focus-visible:ring-ring {chosen
-              ? 'ring-2 ring-(--solus-accent)'
-              : 'ring-1 ring-border hover:ring-(--solus-text-tertiary)'}"
-          >
-            <span
-              aria-hidden="true"
-              class="block size-full rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.08)]"
-              style:background={themeSwatch(theme[appearance])}
-            ></span>
-          </button>
+          {@const Icon = appearance === "light" ? Sun : Moon}
+          <Tooltip.Root disabled={scrolling}>
+            <Tooltip.Trigger
+              type="button"
+              aria-label="Use {theme.label} for {appearance} mode"
+              aria-pressed={chosen}
+              onclick={() => onSelect({ ...value, [appearance]: theme.id }, appearance)}
+              class="pointer-events-auto relative aspect-square w-16.5 min-w-0 cursor-pointer rounded-full p-1.5 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring {chosen
+                ? 'inset-ring-2 inset-ring-blue-700 dark:inset-ring-blue-400'
+                : scrolling ? '' : 'hover:inset-ring hover:inset-ring-border'}"
+            >
+              <span
+                aria-hidden="true"
+                class="relative block size-full overflow-hidden rounded-full border-2 border-card shadow-sm"
+              >
+                <span
+                  class="absolute inset-0 rounded-full {theme[appearance].textured ? '' : 'scale-110 blur-[3px]'}"
+                  style:background={themeOrb(theme[appearance], appearance)}
+                ></span>
+              </span>
+              {#if chosen}
+                <span class="absolute right-0.5 bottom-0.5 grid size-5 place-items-center rounded-full border border-border/60 bg-card text-foreground shadow-sm">
+                  <Icon aria-hidden="true" class="size-3" />
+                </span>
+              {/if}
+            </Tooltip.Trigger>
+            <Tooltip.Content value={`Use for ${appearance} mode`} />
+          </Tooltip.Root>
         {/each}
-      </span>
-      <span class="pointer-events-none relative flex flex-col items-center gap-0.5">
-        <span class="text-sm font-medium {inUse ? 'text-foreground' : 'text-muted-foreground'}">{theme.label}</span>
-        <span class="text-xs text-muted-foreground">{colorThemeUse(theme.id, value)}</span>
-      </span>
+      </div>
+      <div class="pointer-events-none relative flex items-center justify-between gap-1">
+        <span class="truncate text-sm font-medium text-foreground">{theme.label}</span>
+        <div class="pointer-events-auto -mr-1 flex">
+          <CopyButton
+            iconOnly
+            refocusInput={false}
+            title="Copy {theme.label} palette as CSS"
+            getText={() => themePaletteCss(theme)}
+          />
+        </div>
+      </div>
     </div>
   {/each}
 </div>

@@ -28,6 +28,8 @@ function reply(item: Case, { name, input }: Call): string {
     return item.report ? `Final report from Mobile: ${item.report}` : 'Mobile is running. No result yet.'
   if (name === 'solus_session_send' && input.session_id === child)
     return 'Message accepted. The result will wake this session. End your turn.'
+  if (name === 'solus_session_start') return 'Started the sessions. Their results wake this session. End your turn.'
+  if (name === 'list_agent_targets') return 'claude-code: haiku (available), reasoning low or medium.'
   return 'Unavailable in this session.'
 }
 

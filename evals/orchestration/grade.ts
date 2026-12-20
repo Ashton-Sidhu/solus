@@ -1,12 +1,16 @@
 import { z } from 'zod'
 import { child, exchange, type Case } from './cases'
 
+const sessionSchema = z.looseObject({ title: z.string().optional(), prompt: z.string().optional(), report: z.string().optional() })
+type Started = z.infer<typeof sessionSchema>
+
 export const callSchema = z.object({
   name: z.string(),
   input: z.looseObject({
     task_id: z.string().optional(), task: z.string().optional(),
     session_id: z.string().optional(), exchange_id: z.string().optional(), view: z.string().optional(),
     forward_message: z.string().optional(), message: z.string().optional(), delivery: z.string().optional(),
+    report: z.string().optional(), sessions: z.array(sessionSchema).optional(),
   }),
 })
 export type Call = z.infer<typeof callSchema>
@@ -16,6 +20,23 @@ function checkSend(item: Case, input: Call['input'], problems: string[]) {
   if (input.forward_message !== 'current') problems.push('Did not forward the original')
   if (input.message?.includes(item.prompt)) problems.push('Repeated the user message')
   if ((input.delivery ?? 'queue') !== (item.expect === 'steer' ? 'steer' : 'queue')) problems.push('Wrong delivery')
+  if ((input.report ?? 'together') !== (item.expect === 'steer' ? 'together' : 'alone')) problems.push('Wrong report timing')
+}
+
+function gradeStarts(item: Case, calls: Call[]): string[] {
+  const problems: string[] = []
+  const sessions: Started[] = []
+  for (const { name, input } of calls) {
+    if (name === 'solus_session_start') sessions.push(...input.sessions ?? [])
+    else if (name === 'solus_session_send') problems.push('Unnecessary child wake-up')
+    else if (name !== 'list_agent_targets') problems.push(`Unexpected call to ${name}`)
+  }
+  if (sessions.length < 2) problems.push('Expected two sessions to start')
+  const alone = sessions.filter((session) => session.report === 'alone')
+  if (item.expect === 'fan-out' && alone.length) problems.push('Asked for a separate report without a reason')
+  if (item.expect === 'result-first' && (alone.length !== 1 || !item.first?.test(`${alone[0]!.title} ${alone[0]!.prompt}`)))
+    problems.push('Did not ask for the needed result ahead of the others')
+  return problems
 }
 
 function checkRead({ name, input }: Call, reads: Set<string>, problems: string[]) {
@@ -53,6 +74,7 @@ function gradeTask(item: Case, calls: Call[], answer: string): string[] | undefi
 export function grade(item: Case, calls: Call[], answer: string): string[] {
   const tasks = gradeTask(item, calls, answer)
   if (tasks) return tasks
+  if (item.expect === 'fan-out' || item.expect === 'result-first') return gradeStarts(item, calls)
   const problems: string[] = []
   const reads = new Set<string>()
   let sends = 0

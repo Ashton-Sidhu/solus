@@ -1,98 +1,129 @@
 <script lang="ts">
-  import { SvelteSet } from "svelte/reactivity";
+  import { untrack, type Snippet } from "svelte";
+  import { createVirtualizer, defaultRangeExtractor } from "@tanstack/svelte-virtual";
+  import { ChevronDown, CheckCheck } from "@lucide/svelte";
   import { hubRowKey, type HubRow } from "@solus/client-core/notifications/merge";
-  import type { NotificationAction } from "@solus/client-core/notifications/subjects/subject-module";
-  import { PAGE_SECONDARY_BTN } from "../../lib/page-chrome";
-  import { ListGroup, VirtualList, LIST_GROUP_HEADER_HEIGHT, virtualGroupItems, type ListSelection } from "../ui/list-page";
+  import { Button } from "../ui/button";
+  import type { ListSelection } from "../ui/list-page";
   import NotificationListRow from "./NotificationListRow.svelte";
   import type { NotificationAppTile } from "./lib/notification-app-tile";
-  import { NOTIFICATION_ROW_HEIGHT, notificationRowText, type NotificationGroupSpec } from "./lib/notification-list";
+  import { timelineBlocks, type NotificationGroupSpec } from "./lib/notification-list";
 
-  interface Props {
+  let {
+    groups, selectedKey, openKey, selection, expandedPreview, appTile, isMuted, initialOffset, onScroll, now,
+    onSelect, onMarkRead, onToggle, onMore, loadingMore, hasMore, onLoadMore, quickActions: actions, children,
+  }: {
     groups: NotificationGroupSpec[];
-    height: number;
     selectedKey: string | null;
+    openKey: string | null;
     selection: ListSelection;
-    now: number;
-    sourceLabel: (row: HubRow) => string;
+    expandedPreview: string;
     appTile: (row: HubRow) => NotificationAppTile | null;
     isMuted: (row: HubRow) => boolean;
-    canChange: (rowKey: string) => boolean;
-    disabledReason: (row: HubRow) => string;
-    primaryAction: (row: HubRow) => NotificationAction | null;
-    runningId: (rowKey: string) => string | null;
-    canRun: (row: HubRow) => boolean;
-    onSelect: (rowKey: string) => void;
-    onOpen: (row: HubRow) => void;
-    onStartAction: (row: HubRow, action: NotificationAction) => void;
-    onSetRead: (row: HubRow, read: boolean) => void;
-    onSetDone: (row: HubRow, done: boolean) => void;
-    onLoadMore: (() => void) | null;
-  }
-  let {
-    groups, height, selectedKey, selection, now, sourceLabel, appTile, isMuted, canChange, disabledReason, primaryAction, runningId, canRun,
-    onSelect, onOpen, onStartAction, onSetRead, onSetDone, onLoadMore,
-  }: Props = $props();
+    onSelect: (key: string) => void;
+    onMarkRead: ((keys: string[]) => void) | null;
+    onToggle: (group: NotificationGroupSpec) => void;
+    onMore: (group: NotificationGroupSpec) => void;
+    loadingMore: boolean;
+    hasMore: boolean;
+    onLoadMore: () => void;
+    now: number;
+    initialOffset: number;
+    onScroll: (offset: number) => void;
+    quickActions: Snippet<[HubRow, string]>;
+    children: Snippet<[HubRow, string]>;
+  } = $props();
 
-  const collapsedGroups = new SvelteSet<string>();
-  const items = $derived(virtualGroupItems<NotificationGroupSpec, HubRow>(groups, hubRowKey, (group) => !collapsedGroups.has(group.key)));
-  const activeKey = $derived(items.find((item) => item.kind === "row" && hubRowKey(item.row) === selectedKey)?.key ?? null);
+  let list = $state<HTMLDivElement | null>(null);
+  const blocks = $derived(timelineBlocks(groups));
+  const activeIndex = $derived(selectedKey ? blocks.findIndex(block => block.rows.some(row => hubRowKey(row) === selectedKey)) : -1);
+  const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
+    getScrollElement: () => list,
+    count: 0,
+    estimateSize: () => 462,
+    initialOffset: untrack(() => initialOffset),
+    overscan: 1,
+  });
 
-  function toggleGroup(key: string) {
-    if (!collapsedGroups.delete(key)) collapsedGroups.add(key);
+  $effect.pre(() => {
+    const rows = blocks;
+    const pinned = activeIndex;
+    if (!list) return;
+    untrack(() => $virtualizer.setOptions({
+      paddingEnd: 100,
+      count: rows.length,
+      estimateSize: index => rows[index].rows.length * 77 + (rows[index].offset ? 0 : 52),
+      getItemKey: index => rows[index].key,
+      rangeExtractor: range => {
+        const indices = defaultRangeExtractor(range);
+        if (pinned >= 0 && !indices.includes(pinned)) indices.push(pinned);
+        return indices;
+      },
+    }));
+  });
+
+  function measure(node: HTMLDivElement) {
+    $virtualizer.measureElement(node);
+    return { destroy: () => $virtualizer.measureElement(null) };
   }
+
+  $effect(() => {
+    if (selectedKey) list?.querySelector("[data-selected=true] [data-list-row]")?.scrollIntoView({ block: "nearest" });
+  });
 </script>
 
-{#snippet footer()}
-  {#if onLoadMore}
-    <div class="flex justify-center py-3">
-      <button type="button" class={PAGE_SECONDARY_BTN} onclick={onLoadMore}>Load more</button>
-    </div>
-  {/if}
-  {#if selection.active}<div class="h-28 shrink-0" aria-hidden="true"></div>{/if}
-{/snippet}
-
-<VirtualList
-  {items}
-  {height}
-  itemSize={(index) => (items[index].kind === "header" ? LIST_GROUP_HEADER_HEIGHT : NOTIFICATION_ROW_HEIGHT)}
-  keyOf={(item) => item.key}
-  {activeKey}
-  {footer}
->
-  {#snippet children(item, _index, style)}
-    <div {style}>
-      {#if item.kind === "header"}
-        <ListGroup
-          label={item.group.label}
-          count={item.group.rows.length}
-          open={!collapsedGroups.has(item.group.key)}
-          onToggle={() => toggleGroup(item.group.key)}
-        >
-          {#snippet children()}{/snippet}
-        </ListGroup>
-      {:else}
-        {@const key = hubRowKey(item.row)}
-        {@const primary = primaryAction(item.row)}
-        <NotificationListRow
-          id={key}
-          row={notificationRowText(item.row, sourceLabel(item.row), now)}
-          appTile={appTile(item.row)}
-          selected={key === selectedKey}
-          isMuted={isMuted(item.row)}
-          {selection}
-          canChange={canChange(key)}
-          disabledReason={disabledReason(item.row)}
-          primaryLabel={primary?.label ?? null}
-          isRunning={runningId(key) !== null}
-          canRun={canRun(item.row)}
-          onSelect={() => onSelect(key)}
-          onStartPrimary={() => { if (primary) onStartAction(item.row, primary); }}
-          onOpen={() => onOpen(item.row)}
-          onSetRead={(read) => onSetRead(item.row, read)}
-          onSetDone={(done) => onSetDone(item.row, done)}
-        />
+<div bind:this={list} class="h-full overflow-y-auto overscroll-contain [scrollbar-width:none]"
+  onscroll={(event) => onScroll(event.currentTarget.scrollTop)}>
+  <div class="relative mx-auto w-full max-w-[70rem]" style:height="{$virtualizer.getTotalSize()}px">
+    {#each $virtualizer.getVirtualItems() as item (item.key)}
+      {@const block = blocks[item.index]}
+      {#if block}
+        {@const group = block.group}
+        <div class="absolute inset-x-0" style:top="{item.start}px" data-index={item.index} use:measure>
+          {#if !block.offset}
+            {@const unread = group.rows.filter(row => row.notification.readAt === null).map(hubRowKey)}
+            <div class="group/day flex h-[52px] items-center justify-between gap-2 border-t border-border/60 {item.index === 0 ? 'border-transparent' : ''}">
+              <button type="button" class="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 overflow-hidden px-1 text-workspace-chrome font-medium"
+                aria-expanded={group.expanded} onclick={() => onToggle(group)}>
+                <ChevronDown size={14} class="shrink-0 text-muted-foreground {group.expanded ? '' : '-rotate-90'}" />
+                <span class="truncate">{group.label}</span>
+                <span class="text-chrome-dense font-normal text-muted-foreground tabular-nums">{group.total}</span>
+                {#if !group.expanded}
+                  <span class="ml-auto truncate text-chrome-dense font-normal text-muted-foreground">
+                    {#if group.unread}{group.unread} unread{/if}{#if group.needsYou}{group.unread ? ' · ' : ''}{group.needsYou} {group.needsYou === 1 ? 'needs' : 'need'} you{/if}
+                  </span>
+                {/if}
+              </button>
+              {#if onMarkRead && unread.length}
+                <Button variant="ghost" size="sm" class="text-muted-foreground {item.index ? 'pointer-fine:opacity-0 group-hover/day:opacity-100 group-focus-within/day:opacity-100' : ''}" onclick={() => onMarkRead?.(unread)}><CheckCheck />Mark {unread.length} as read</Button>
+              {/if}
+            </div>
+          {/if}
+          {#if block.rows.length}
+            <ol aria-label={group.label} start={block.offset + 1}>
+              {#each block.rows as row (hubRowKey(row))}
+                {@const key = hubRowKey(row)}
+                <NotificationListRow {row} dateInsteadOfTime={group.label === "Older" || group.label === "Earlier this week" ? now : undefined}
+                  expandedPreview={openKey === key ? expandedPreview : ""} appTile={appTile(row)} muted={isMuted(row)}
+                  highlighted={selectedKey === key} expanded={openKey === key} {selection} onToggle={() => onSelect(key)}>
+                  {#snippet quickActions()}{@render actions(row, key)}{/snippet}
+                  {@render children(row, key)}
+                </NotificationListRow>
+              {/each}
+            </ol>
+          {/if}
+          {#if group.expanded && block.offset + block.rows.length === group.rows.length && group.total > group.rows.length}
+            <div class="py-2 pl-32 @max-[36rem]:pl-12">
+              <Button variant="ghost" size="sm" disabled={loadingMore} onclick={() => onMore(group)}>
+                <ChevronDown />Show {Math.min(25, group.total - group.rows.length)} more
+              </Button>
+            </div>
+          {/if}
+          {#if hasMore && item.index === blocks.length - 1}
+            <div class="flex justify-center py-3"><Button variant="outline" size="sm" onclick={onLoadMore}>Load more</Button></div>
+          {/if}
+        </div>
       {/if}
-    </div>
-  {/snippet}
-</VirtualList>
+    {/each}
+  </div>
+</div>

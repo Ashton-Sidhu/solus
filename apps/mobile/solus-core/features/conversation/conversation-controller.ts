@@ -183,7 +183,7 @@ export class ConversationController {
 
   model: TranscriptModel
   private flushedModel: TranscriptModel | null = null
-  retained = false
+  private retained = false
   phase: ConversationPhase = { kind: 'loading' }
   run: ConversationRun
   startedBy: SessionStarterFromHost | null = null
@@ -273,7 +273,7 @@ export class ConversationController {
     this.resourceWatches = new ResourceWatchesFeed(connection, () => this.run.sessionId)
     this.cleanups.push(() => this.mcpTasks.close(), () => this.resourceWatches.close())
     this.cleanups.push(connection.events.subscribe('session.eventReceived', (payload) => {
-      if (payload.sessionId !== this.run.sessionId) return
+      if (payload.sessionId !== this.run.sessionId || (this.retained && !this.watching)) return
       this.receive(payload.event)
       if (payload.cursor) {
         if (this.held) this.bufferedCursor = payload.cursor
@@ -291,6 +291,7 @@ export class ConversationController {
     this.cleanups.push(connection.events.subscribe('session.errorReceived', (payload) => {
       if (payload.sessionId !== this.run.sessionId) return
       this.model.addNotice(`Error: ${payload.error.message}`, 'error')
+      if (payload.error.kind === 'auth') this.offerSignInAgain()
       this.flush()
     }))
     this.cleanups.push(connection.events.subscribe('session.executionChanged', (payload) => {
@@ -561,9 +562,9 @@ export class ConversationController {
       },
     }
     const cache = this.target.record && !this.target.movedFrom && !this.target.fromCloud ? this.deps.sessionCache : undefined
-    const syncCached = cache?.historySync?.(this.run.sessionId) ?? null
+    const syncCached = cache?.memoryPage(this.run.sessionId) ?? null
     const prefetched = !syncCached && (cache?.prefetching(this.run.sessionId) ?? false)
-    const definiteCacheMiss = !syncCached && !prefetched && cache?.hasSyncRead === true
+    const definiteCacheMiss = !syncCached && !prefetched && cache?.hasHistoryKey(this.run.sessionId) === false
     const cached = syncCached
       ? Promise.resolve(syncCached)
       : definiteCacheMiss
@@ -724,11 +725,8 @@ export class ConversationController {
         return api.loadSessionPage(request).finally(() => timing.answered())
       },
     } : api
-    const hasSavedPage = syncCached !== null
-      ? true
-      : this.deps.sessionCache?.hasSyncRead === true && !this.deps.sessionCache.prefetching(this.run.sessionId)
-        ? false
-        : cached && this.deps.sessionCache?.hasHistoryKey(this.run.sessionId)
+    const hasSavedPage = syncCached !== null || (this.target.record && !this.target.movedFrom && !this.target.fromCloud
+      ? this.deps.sessionCache?.hasHistoryKey(this.run.sessionId) : undefined)
     const largeOpening = this.deps.isIOS && generation === 1 && (cached !== undefined || hasSavedPage === false) && (this.target.record?.size ?? 0) >= LARGE_SESSION_BYTES
     let turnLimit = INITIAL_HISTORY_TURNS
     if (largeOpening && hasSavedPage !== undefined) turnLimit = OPENING_PAGE_TURNS
@@ -1745,6 +1743,19 @@ export class ConversationController {
 
   async rateLimitDecision(action: 'send_now' | 'stop' | 'wait'): Promise<void> {
     await this.callWithContext((ctx) => this.deps.connection.api.rateLimitDecision(ctx, action))
+  }
+
+  retain(): void {
+    this.retained = true
+    if (!this.watching || this.review || this.hasUnsentPrompts || this.heldSend) return
+    this.watching = false
+    void this.deps.connection.api.unwatchSession(this.run.sessionId).catch(() => undefined)
+  }
+
+  resume(): void {
+    if (!this.retained) return
+    this.retained = false
+    if (!this.watching) void this.load(true)
   }
 
   close(): void {

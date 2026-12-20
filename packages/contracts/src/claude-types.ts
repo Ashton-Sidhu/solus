@@ -87,6 +87,7 @@ export interface AssistantEvent {
   parent_tool_use_id: string | null
   session_id: string
   uuid: string
+  error?: string
 }
 
 export interface UserEvent {

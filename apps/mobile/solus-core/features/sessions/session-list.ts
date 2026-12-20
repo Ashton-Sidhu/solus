@@ -243,11 +243,12 @@ export class SessionList {
     this.steadyInputs = inputs
     const now = Date.now()
     const steady = stepSteadyRows(this.steady, [...inputs.values()], now)
-    const hasNewSteady = steady !== this.steady
+    const previous = this.steady
     this.steady = steady
     clearTimeout(this.releaseTimer)
     this.releaseTimer = steady.releaseAt === null ? undefined : setTimeout(() => this.step(), Math.max(0, steady.releaseAt - now))
-    if (!hadNewPlacements && !hasNewSteady) return
+    if (!hadNewPlacements && previous.hosts.size === steady.hosts.size &&
+        [...steady.hosts].every(([hostId, host]) => previous.hosts.get(hostId)?.shown === host.shown)) return
     let held: Map<string, Map<string, SessionPlacement>> | undefined
     for (const [hostId, host] of steady.hosts) {
       if (host.shown === inputs.get(hostId)?.rows) continue

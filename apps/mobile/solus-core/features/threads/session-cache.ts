@@ -25,11 +25,16 @@ export class MobileSessionCache {
     maxBytes: MAX_MEMORY_BYTES,
     maxEntryBytes: MAX_MEMORY_ENTRY_BYTES,
   })
+  private readonly deferred = new Map<string, SessionHistoryPage>()
   private readonly serializedBytes = new WeakMap<SessionHistoryPage, number>()
   private readonly historyReads = new Map<string, Promise<SessionHistoryPage | null>>()
   private readonly historyFetches = new Map<string, ActivePrefetch>()
 
-  constructor(private readonly storage: OfflineCache, readonly scope: () => string) {}
+  constructor(
+    private readonly storage: OfflineCache,
+    readonly scope: () => string,
+    readonly waitForIdle?: () => Promise<void> | undefined,
+  ) {}
 
   pageBytes(page: SessionHistoryPage): number | undefined {
     return this.serializedBytes.get(page)
@@ -37,7 +42,7 @@ export class MobileSessionCache {
 
   private readMemory(scope: string, entryId: string): SessionHistoryPage | null {
     this.historyMemory.ensureScope(scope)
-    return this.historyMemory.get(entryId) ?? null
+    return this.deferred.get(entryId) ?? this.historyMemory.get(entryId) ?? null
   }
 
   private writeMemory(scope: string, entryId: string, page: SessionHistoryPage | null, knownBytes?: number): void {
@@ -61,6 +66,7 @@ export class MobileSessionCache {
     }
     const write = <T>(parts: string[], value: T) =>
       this.scope() === scope ? this.storage.write(hostId, key(parts), value) : Promise.resolve()
+    const memoryPage = (sessionId: string) => this.scope() === scope ? this.readMemory(scope, id(sessionId)) : null
     const historySync = (sessionId: string) => {
       if (this.scope() !== scope) return null
       const mem = this.readMemory(scope, id(sessionId))
@@ -75,11 +81,13 @@ export class MobileSessionCache {
       return readResult.value
     }
     const diskHistory = (sessionId: string) => {
-      const mem = historySync(sessionId)
+      const mem = memoryPage(sessionId)
       if (mem) return Promise.resolve(mem)
       const pending = this.historyReads.get(id(sessionId))
       if (pending) return pending
+      if (this.scope() !== scope || this.storage.hasResponseKey(hostId, key(['history-items', sessionId])) === false) return Promise.resolve(null)
       const result = this.storage.readWithSize<SessionHistoryPage | null>(hostId, key(['history-items', sessionId])).then(readResult => {
+        if (this.historyReads.get(id(sessionId)) !== result) return memoryPage(sessionId)
         if (!readResult?.value || this.scope() !== scope) return null
         this.serializedBytes.set(readResult.value, readResult.bytes)
         this.writeMemory(scope, id(sessionId), readResult.value, readResult.bytes)
@@ -90,12 +98,22 @@ export class MobileSessionCache {
       this.historyReads.set(id(sessionId), result)
       return result
     }
-    const persistHistory = (sessionId: string, page: SessionHistoryPage | null): Promise<void> => {
-      this.historyReads.delete(id(sessionId))
-      if (this.scope() !== scope) return Promise.resolve()
+    const persistHistory = async (sessionId: string, page: SessionHistoryPage | null): Promise<void> => {
+      if (this.scope() !== scope) return
+      const entryId = id(sessionId)
+      this.historyReads.delete(entryId)
+      this.deferred.delete(entryId)
       if (!page) {
         this.writeMemory(scope, id(sessionId), null)
         return write(['history-items', sessionId], null)
+      }
+      const idle = this.waitForIdle?.()
+      if (idle) {
+        this.deferred.set(entryId, page)
+        await idle
+        if (this.deferred.get(entryId) !== page) return
+        this.deferred.delete(entryId)
+        if (this.scope() !== scope) return
       }
       const payload = JSON.stringify(page)
       const bytes = utf8Length(payload)
@@ -103,7 +121,10 @@ export class MobileSessionCache {
       this.writeMemory(scope, id(sessionId), page, bytes)
       return this.storage.writePayload(hostId, key(['history-items', sessionId]), payload, bytes)
     }
-    const saveHistory = (sessionId: string, page: SessionHistoryPage | null) => persistHistory(sessionId, page)
+    const saveHistory = (sessionId: string, page: SessionHistoryPage | null) => {
+      this.historyFetches.delete(id(sessionId))
+      return persistHistory(sessionId, page)
+    }
     return {
       directory: () => read<HostThreads>(['directory']),
       clearDirectory: () => write(['directory'], null),
@@ -126,7 +147,7 @@ export class MobileSessionCache {
       },
       historySavedAt: (sessionId: string) =>
         this.storage.responseWrittenAt(hostId, key(['history-items', sessionId])),
-      hasSyncRead: this.storage.supportsSyncRead,
+      memoryPage,
       historySync,
       warmMemory: diskHistory,
       hydrateMemory: async (sessionIds: readonly string[]) => {
@@ -135,18 +156,20 @@ export class MobileSessionCache {
         let loaded = 0
         for (const sessionId of sessionIds) {
           if (loaded >= HYDRATE_MEMORY_PAGES || this.scope() !== scope) break
-          if (historySync(sessionId)) {
+          if (memoryPage(sessionId)) {
             loaded++
             continue
           }
           if (this.storage.hasResponseKey(hostId, key(['history-items', sessionId])) !== true) continue
+          const idle = this.waitForIdle?.()
+          if (idle) await idle
           await diskHistory(sessionId).catch(() => null)
           loaded++
           if (loaded % 2 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0))
         }
       },
       history: (sessionId: string) => {
-        const mem = historySync(sessionId)
+        const mem = memoryPage(sessionId)
         if (mem) return Promise.resolve(mem)
         return this.historyFetches.get(id(sessionId))?.promise ?? diskHistory(sessionId)
       },
@@ -168,7 +191,7 @@ export class MobileSessionCache {
         const entry: ActivePrefetch = {
           match,
           promise: readPage(() => diskHistory(sessionId)).then(page => {
-            if (!isCurrent() || this.scope() !== scope) return null
+            if (!isCurrent() || this.scope() !== scope || this.historyFetches.get(id(sessionId)) !== entry) return null
             void persistHistory(sessionId, page).catch(() => {})
             return page
           }, () => null).finally(() => {

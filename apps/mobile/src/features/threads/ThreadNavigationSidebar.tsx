@@ -89,6 +89,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const selectedFolderKey = folderFilter.selected?.key ?? null;
   const { onSelectSession, searchQuery } = props;
   const view = useSessionListView({
+    visible: props.visible,
     pane: "sidebar",
     hostId: options.selectedHostId,
     folderScope: folderFilter.selected,
@@ -107,7 +108,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onDeletePendingTask: confirmDeletePendingTask,
   });
   const { items: listItems, search } = view;
-  useDisplayedSessionList("sidebar", view.answer.items, props.visible);
+  useDisplayedSessionList("sidebar", view.readItems, props.visible);
 
   const onFabScroll = useFabScroll();
   const { swipeEnabled, scrollGateHandlers } = useSwipeableScrollGate({
