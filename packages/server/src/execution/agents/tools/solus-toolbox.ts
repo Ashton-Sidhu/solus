@@ -8,6 +8,7 @@ import { queueSessionAgentTool } from './session-queue-tool'
 import { listSessionsAgentTool } from './session-list-tool'
 import { forkSessionAgentTool } from './session-fork-tool'
 import { continueOnHostAgentTool } from './continue-on-host-tool'
+import { productFeedbackAgentTool } from './product-feedback-tool'
 import { linkAgentTool, listLinksAgentTool, unlinkAgentTool } from './session-link-tools'
 import { deviceCloseAgentTool, deviceInstallAgentTool, deviceListAgentTool, deviceOpenAgentTool, deviceScreenshotAgentTool } from '../../../devices/device-tools'
 import {
@@ -221,6 +222,7 @@ export const solusToolbox = {
     list: listSessionsAgentTool,
     fork: forkSessionAgentTool,
     continueOnHost: continueOnHostAgentTool,
+    productFeedback: productFeedbackAgentTool,
     watchPullRequest: watchPullRequestAgentTool,
     ...pullRequestTools,
     ...pullRequestGuideTools,

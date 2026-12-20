@@ -124,6 +124,7 @@ export function toQuestionRequest(event: Extract<NormalizedEvent, { type: 'quest
   if (event.hostProviders) request.hostProviders = event.hostProviders
   if (event.cloudMachine) request.cloudMachine = event.cloudMachine
   if (event.continueHost) request.continueHost = event.continueHost
+  if (event.productFeedback) request.productFeedback = event.productFeedback
   if (event.responseMode) request.responseMode = event.responseMode
   if (event.turnAuthor) request.turnAuthor = event.turnAuthor
   return request
