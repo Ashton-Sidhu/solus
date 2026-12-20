@@ -56,7 +56,10 @@ export class SessionRunHosts {
         if (this.asked.get(hostId) !== asked || this.deps.readyConnection(hostId) !== connection || connection.state.sessionGeneration !== generation) return
         let changed = false
         for (const meta of metas) {
-          if (meta && !this.turnsFor(meta.sessionId).of(hostId) && this.turnsBook.noteMeta(hostId, meta)) changed = true
+          if (!meta || meta.syncedTurn === undefined) continue
+          const live = this.turnsFor(meta.sessionId).of(hostId)
+          if (live && live.syncedTurn >= meta.syncedTurn) continue
+          if (this.turnsBook.noteMeta(hostId, meta)) changed = true
         }
         if (changed) this.changes.notify()
       },

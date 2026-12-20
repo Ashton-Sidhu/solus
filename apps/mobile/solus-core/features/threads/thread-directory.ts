@@ -322,12 +322,13 @@ export class ThreadDirectory {
       else this.openingByHost.delete(hostId)
     }
     this.hosts.set(hostId, state)
-    if (previous === value) {
+    const retryCopies = this.hasCopies && prior.kind !== 'loaded' && state.kind === 'loaded'
+    if (!retryCopies && previous === value) {
       this.changes.notify()
       return
     }
-    if (previous && value && previous.opening === value.opening && previous.folders === value.folders &&
-        previous.unlisted === value.unlisted && this.replaceInPlace(previous.threads, value.threads)) {
+    if (!retryCopies && previous && value && previous.opening === value.opening && previous.folders === value.folders &&
+        previous.unlisted === value.unlisted && this.replaceSameOrder(previous.threads, value.threads)) {
       this.changes.notify()
       return
     }
@@ -335,7 +336,7 @@ export class ThreadDirectory {
     this.remerge()
   }
 
-  private replaceInPlace(previous: readonly SolusThreadShell[], next: readonly SolusThreadShell[]): boolean {
+  private replaceSameOrder(previous: readonly SolusThreadShell[], next: readonly SolusThreadShell[]): boolean {
     if (previous.length !== next.length) return false
     const positions: number[] = []
     const shown = this.merged.threads
@@ -344,15 +345,24 @@ export class ThreadDirectory {
       const row = next[index]!
       const held = previous[index]!
       if (row === held) continue
-      if (row.key !== held.key || row.record.lastActivityAt !== held.record.lastActivityAt ||
-          row.record.organizationId !== held.record.organizationId) return false
+      if (row.key !== held.key || row.record.organizationId !== held.record.organizationId) return false
       const position = this.visiblePositions.get(row.key)
-      if (position === undefined) continue
+      if (position === undefined) {
+        if (this.rememberedByKey.has(row.key)) return false
+        continue
+      }
       updated ??= shown.slice()
       updated[position] = row
       positions.push(position)
     }
     if (updated) {
+      for (const position of positions) {
+        const time = updated[position]!.record.lastActivityAt
+        if (time === shown[position]!.record.lastActivityAt) continue
+        // A new tie needs the directory's stable host order.
+        if (time >= (updated[position - 1]?.record.lastActivityAt ?? Infinity) ||
+            time <= (updated[position + 1]?.record.lastActivityAt ?? -Infinity)) return false
+      }
       for (const position of positions) {
         const row = updated[position]!
         if (this.rememberedByKey.has(row.key)) this.rememberedByKey.set(row.key, row)

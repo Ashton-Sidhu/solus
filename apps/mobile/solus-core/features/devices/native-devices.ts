@@ -81,9 +81,10 @@ export class NativeDevices {
   }
   async change(hostId: string, command: (api: HostApi) => Promise<DeviceState>) {
     const connection = this.connection(hostId)
-    const epoch = this.watches.get(hostId)!.epoch
+    const watch = this.watches.get(hostId)!
+    const epoch = watch.epoch
     const state = await command(connection.api)
-    if (this.connectionFor(hostId) === connection && this.watches.get(hostId)?.epoch === epoch) this.adopt(hostId, state)
+    if (this.connectionFor(hostId) === connection && this.watches.get(hostId) === watch && watch.epoch === epoch) this.adopt(hostId, state)
   }
   configure(hostId: string, request: DeviceConfigureRequest) { return this.change(hostId, (api) => api.deviceConfigure(request)) }
   save(hostId: string, config: DeviceHostConfig) { return this.change(hostId, (api) => api.deviceHostSave(config)) }

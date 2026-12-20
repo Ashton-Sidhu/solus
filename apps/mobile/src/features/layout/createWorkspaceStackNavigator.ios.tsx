@@ -172,7 +172,10 @@ function ColumnScreen(props: {
               }
             >
               <NativePrimaryColumnContext value={primaryColumn}>
-                <Activity key={key} mode={tab && !tab.active && !tab.headerOnly ? "hidden" : "visible"}>
+                <Activity
+                  key={key}
+                  mode={tab && !tab.active && !tab.headerOnly ? "hidden" : "visible"}
+                >
                   {descriptor.render()}
                 </Activity>
               </NativePrimaryColumnContext>
@@ -264,8 +267,8 @@ function WorkspaceColumns(
       headerOnly,
       keys: headerOnly ? new Set() : new Set(props.detail.map((route) => route.key)),
     });
-  const inspector = use(NativeWorkspaceInspectorContext);
-  const showInspector = inspector.visible && tabActivity?.active !== false;
+  const inspector = tabActivity?.active === false ? null : use(NativeWorkspaceInspectorContext);
+  const showInspector = inspector?.visible === true;
   const hideInspector = () => {
     if (showInspector && (tabActivity?.isActive() ?? true)) toggleAuxiliaryPane();
   };
@@ -505,11 +508,7 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
           const detail = headerOnly ? [] : projection.detail;
           return props.nativeColumns &&
             workspaceUsesColumns(slotWorkspace.selectedTab, slotWorkspace.settingsOpen) ? (
-            <WorkspaceColumns
-              {...props}
-              primary={primaryRoute}
-              detail={detail}
-            />
+            <WorkspaceColumns {...props} primary={primaryRoute} detail={detail} />
           ) : (
             <V5CardStackView
               {...props}

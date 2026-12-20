@@ -28,7 +28,7 @@ import { threadChipCopyTarget } from "@solus-mobile/lib/client/threadReference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { memo, useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { memo, use, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, useWindowDimensions, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -59,7 +59,7 @@ import {
 import { QueuedMessageIcon } from "./queued-message-icon";
 import { shouldRecedeThreadRow } from "./thread-row-emphasis";
 import { ThreadSearchMatchExcerpt } from "./thread-search-match";
-import { useSessionListRowScope, type SessionListRowScope } from "./session-list-row-scope";
+import { SessionListVisibleContext, useSessionListRowScope, type SessionListRowScope } from "./session-list-row-scope";
 import { MOVE_DOWN, MOVE_UP, useSessionMoveAvailability } from "./session-move-availability";
 import { presentSessionPullRequests, sessionPullRequestAction } from "./session-pull-requests";
 import {
@@ -106,19 +106,22 @@ function useMinuteLabel(isLive: boolean, read: (nowMs: number) => string): strin
 export const SessionListRow = memo(function SessionListRow(props: {
   readonly item: SessionListSessionItem;
 }) {
-  const row = useSessionRow(solus.sessionList, props.item.key);
+  const visible = use(SessionListVisibleContext);
+  const row = useSessionRow(solus.sessionList, props.item.key, visible);
+  const scope = useSessionListRowScope();
+  const moveBits = useSessionMoveAvailability(props.item.key, scope.isWorkingShelfEnabled, visible);
   if (!row) return null;
-  return <SessionListRowBody item={props.item} row={row} />;
+  return <SessionListRowBody item={props.item} row={row} moveBits={moveBits} />;
 });
 
 const SessionListRowBody = memo(function SessionListRowBody(props: {
   readonly item: SessionListSessionItem;
   readonly row: SessionRow;
+  readonly moveBits: number;
 }) {
-  const { item, row } = props;
+  const { item, row, moveBits } = props;
   const scope = useSessionListRowScope();
   const hostRow = useHostRow(row.hostId);
-  const moveBits = useSessionMoveAvailability(row.key, scope.isWorkingShelfEnabled);
   const { width: windowWidth } = useWindowDimensions();
   const metrics = useThreadRowMetrics();
   const { projectIconSize } = metrics;
