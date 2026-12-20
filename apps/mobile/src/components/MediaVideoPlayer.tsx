@@ -149,6 +149,7 @@ interface MediaVideoPlayerProps {
   readonly onPlaybackStart?: () => void;
   readonly actionsSource?: MediaActionsSource;
   readonly borderRadius?: number;
+  readonly tileHeight?: number;
 }
 
 function MediaVideoPlayerContent(props: MediaVideoPlayerProps) {
@@ -187,7 +188,9 @@ function MediaVideoPlayerContent(props: MediaVideoPlayerProps) {
       style={[
         props.expanded
           ? { flex: 1 }
-          : (fittedFrame ?? { width: "100%", maxWidth: 480, aspectRatio: 16 / 9 }),
+          : props.tileHeight !== undefined
+            ? { height: props.tileHeight, borderRadius: 0 }
+            : (fittedFrame ?? { width: "100%", maxWidth: 480, aspectRatio: 16 / 9 }),
         props.borderRadius === undefined ? null : { borderRadius: props.borderRadius },
       ]}
     >
@@ -226,7 +229,7 @@ function MediaVideoPlayerContent(props: MediaVideoPlayerProps) {
               <VideoThumbnailImage
                 cacheKey={props.thumbnailKey}
                 source={props.thumbnailVisible === false ? null : props.uri}
-                contentFit="contain"
+                contentFit={props.tileHeight === undefined ? "contain" : "cover"}
               />
             ) : null}
             {props.unavailable ? (
@@ -238,7 +241,7 @@ function MediaVideoPlayerContent(props: MediaVideoPlayerProps) {
                 <SymbolView name="play" size={28} tintColor="#ffffff" type="monochrome" />
               </View>
             )}
-            {props.uri !== null && !props.unavailable ? (
+            {props.tileHeight === undefined && props.uri !== null && !props.unavailable ? (
               <AppText
                 className="absolute right-2 bottom-2 max-w-[75%] rounded bg-black/60 px-2 py-1 text-right text-xs text-white"
                 numberOfLines={1}
