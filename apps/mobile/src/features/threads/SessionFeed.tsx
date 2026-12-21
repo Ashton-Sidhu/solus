@@ -78,7 +78,7 @@ import {
   DisclosureRow,
   feedContentEnd,
   FeedGapControl,
-  FeedLoadEarlierControl,
+  FeedHistoryHeader,
   FeedMediaVisibility,
   FeedPlaceholder,
   FeedScrollView,
@@ -722,7 +722,8 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     () => (hasGap && onLoadGap ? <FeedGapControl onLoad={onLoadGap} /> : null),
     [hasGap, onLoadGap],
   );
-  const setupRowKey = setupRowIndex >= 0 ? rows[setupRowIndex]!.key : null;
+  const firstPrompt = rows[setupRowIndex];
+  const setupRowKey = firstPrompt?.key ?? null;
   const rowSlots = useMemo<RowSlots>(
     () => ({ setupRowKey, setup: setupNode, gapRowKey: gapRowKey ?? null, gap: gapNode }),
     [setupRowKey, setupNode, gapRowKey, gapNode],
@@ -838,8 +839,12 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
               <>
                 {usesNativeAutomaticInsets ? null : <View style={{ height: topContentInset }} />}
                 {setupRowIndex < 0 ? setupNode : null}
-                {props.historyControls ? <FeedLoadEarlierControl {...props.historyControls} /> : null}
-                {origin ? <SessionOriginDivider origin={origin} iconColor={iconSubtleColor} /> : null}
+                <FeedHistoryHeader
+                  key={feedSessionKey}
+                  history={props.historyControls}
+                  firstPromptId={firstPrompt?.kind === "user" ? firstPrompt.itemId : null}
+                  origin={origin ? <SessionOriginDivider origin={origin} iconColor={iconSubtleColor} /> : null}
+                />
               </>
             }
             ListFooterComponent={

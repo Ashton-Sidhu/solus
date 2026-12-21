@@ -107,7 +107,7 @@ export function useHistoryControls(store: ConversationStore): FeedHistoryControl
       onLoadGap: () => controller.loadHistoryGap("newer"),
       fillOpeningHistory: canFillOpeningHistory ? controller.fillOpeningHistory : undefined,
       hasOpeningPage,
-      onLoadEarlier: () => void controller.loadOlder(),
+      onLoadEarlier: (beforeInsert?: () => Promise<void>) => void controller.loadOlder(undefined, beforeInsert),
       onLoadThrough: (throughEntryId: string) => void controller.loadOlder(throughEntryId),
     };
   }, [store, history, gapOrdinal, hasOpeningPage, canFillOpeningHistory, window]);

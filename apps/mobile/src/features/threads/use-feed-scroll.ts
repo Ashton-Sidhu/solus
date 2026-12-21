@@ -14,7 +14,7 @@ import Animated, {
 import type { SessionFeedProps } from "./SessionFeed";
 import { CHAT_LIST_ANCHOR_OFFSET } from "@solus-mobile/lib/shared/chatList";
 import type { ConversationFeed } from "@solus-mobile/features/conversation/feed/conversation-feed";
-import { useOpeningHistoryFill } from "./use-opening-history-fill";
+import { useFeedHistory } from "./use-feed-history";
 
 const readingPositions = new WeakMap<ConversationFeed, { key: string; offset: number }>();
 
@@ -88,12 +88,10 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
     props.anchorMessageId === null &&
     hasRows &&
     landedListKey !== feedSessionKey;
-  const openingCursor = props.historyControls?.hasMoreHistory && !props.historyControls.error && !props.jumpToMessageId
-    ? props.historyControls.historyCursor : null;
-  const openingGestures = useOpeningHistoryFill(
-    landedListKey === feedSessionKey && openingCursor ? props.historyControls?.fillOpeningHistory : undefined,
-    openingCursor,
-    props.historyControls?.hasOpeningPage === true,
+  const history = props.historyControls;
+  const historyGestures = useFeedHistory(
+    landedListKey === feedSessionKey && !props.jumpToMessageId &&
+      history?.hasMoreHistory && !history.loading && history.error === null ? history : undefined,
     feedSessionKey,
     listRef,
     viewportHeight,
@@ -183,7 +181,9 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
     [reportMetrics, loadedListKey, feedSessionKey],
   );
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    reportHeaderMaterialVisibility(event.nativeEvent.contentOffset.y + topInset > 6);
+    const y = event.nativeEvent.contentOffset.y + topInset;
+    historyGestures.onScroll(y);
+    reportHeaderMaterialVisibility(y > 6);
     if (settling) handleMetricsChange();
   };
   useLayoutEffect(() => {
@@ -231,13 +231,13 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
       onContentSizeChange,
       onReady,
       onLayout: handleMetricsChange,
+      ...historyGestures,
       onScroll: handleScroll,
-      ...openingGestures,
-      onScrollBeginDrag: () => {
+      onScrollBeginDrag: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
         readerMoved.current = true;
         if (positioning.current) listRef.current?.cancelScroll();
         props.onUserDrag();
-        openingGestures.onScrollBeginDrag();
+        historyGestures.onScrollBeginDrag(event.nativeEvent.contentOffset.y + topInset);
       },
     },
   };
