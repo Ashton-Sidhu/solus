@@ -130,6 +130,19 @@ If you had a **Runs** setting, **Session failures** keeps its level. **Session c
 
 Questions, session completions, and session failures give alerts only. For all other groups, the level changes the alert and the notification still goes to the Inbox.
 
+### A machine that asks to pair
+
+A machine can ask to pair with your host without a code (**Ask it to approve**). Solus tells you on desktop and web:
+
+- A toast shows the machine, its address, and its check code, with **Approve** and **Deny**. The toast stays until the request expires (five minutes).
+- When Solus is not in front, you also get the notification sound and a system alert. The **Sound** and **System alert** channels control them. The toast does not have a channel, because the machine waits for your answer.
+
+Select the system alert to open **Settings → Sharing & access** for that host, at **Devices**. The request is marked and has the focus. Approve the machine only if it shows the same check code. If the request is no longer open (it expired, someone answered it, or the machine asked again), Solus tells you.
+
+When the same machine (the same name and address) asks again, its new request replaces the open one. You see one request for each machine, with the code that the machine shows now.
+
+On the phone, the app asks you in a dialog while it is open. **Review** opens the host's settings.
+
 ## Keys
 
 These keys operate when the Inbox has the focus. On Windows and Linux, Option is Alt.
