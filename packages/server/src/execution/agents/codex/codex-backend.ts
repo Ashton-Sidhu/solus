@@ -1392,9 +1392,9 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   }
 
   async loadSessionPage(request: ProviderPageRequest) {
-    const { sessionId, turnLimit, before, cachePage = false } = request
+    const { sessionId, turnLimit, before, cachePage = false, compactTurns } = request
     const beforeTurnId = historyPageTurnId(before)
-    return this.readHistoryPage(sessionId, (client) => loadCodexTurnWindow(client, sessionId, beforeTurnId, turnLimit), turnLimit, before, cachePage)
+    return this.readHistoryPage(sessionId, (client) => loadCodexTurnWindow(client, sessionId, beforeTurnId, turnLimit), turnLimit, before, cachePage, compactTurns)
   }
 
   async findSessionHistory(sessionId: string, request: HistoryFindRequest, before: string) {
@@ -1420,12 +1420,13 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     cacheScope: string | null,
     turnLimit: number,
     before: string | undefined,
+    compactTurns: boolean,
   ): Promise<ProviderHistoryPage | null> {
     if (cacheScope === null || this.isSessionRunning(sessionId)) return null
     const cachedPath = this.historyFilePaths.get(`${cacheScope}\0${sessionId}`)
     if (!cachedPath) return null
     const revision = await historyFileRevision(cachedPath)
-    const fastKey = JSON.stringify([sessionId, cachedPath, turnLimit, before])
+    const fastKey = JSON.stringify([sessionId, cachedPath, turnLimit, before, compactTurns])
     return this.historyPages.readShared(fastKey, revision)
   }
 
@@ -1439,7 +1440,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     await reconcileCodexSubagentHistory(messages, (threadId) => this.readThreadTurns(client, threadId))
   }
 
-  private async readHistoryPage(sessionId: string, readTurns: (client: CodexAppServerClient) => Promise<CodexTurnHistory[]>, turnLimit: number, before?: string, cachePage = false) {
+  private async readHistoryPage(sessionId: string, readTurns: (client: CodexAppServerClient) => Promise<CodexTurnHistory[]>, turnLimit: number, before?: string, cachePage = false, compactTurns = false) {
     const startedAt = performance.now()
     let stage = 'reader'
     let stageStartedAt = startedAt
@@ -1459,7 +1460,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     let cacheHit = false
     try {
       const cacheScope = cachePage ? this.historyCacheScope(sessionId) : null
-      const fastCached = cachePage ? await this.readCachedHistoryPage(sessionId, cacheScope, turnLimit, before) : null
+      const fastCached = cachePage ? await this.readCachedHistoryPage(sessionId, cacheScope, turnLimit, before, compactTurns) : null
       if (fastCached) {
         cacheHit = true
         messageCount = fastCached.messages.length
@@ -1477,7 +1478,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       turnCount = turns.length
       nextStage('items')
       const cacheable = file && turns.every(turn => (turn.itemsView === 'summary' || turn.itemsView === 'notLoaded') && turn.id && ['completed', 'failed', 'interrupted'].includes(turn.status ?? ''))
-      const key = cacheable ? JSON.stringify([sessionId, file.path, turnLimit, before]) : null
+      const key = cacheable ? JSON.stringify([sessionId, file.path, turnLimit, before, compactTurns]) : null
       const readItem = async (params: CodexItemsListParams) => {
         const requestedAt = performance.now()
         itemRequests++
@@ -1487,7 +1488,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
           itemRequestMs += performance.now() - requestedAt
         }
       }
-      const loadPage = () => loadCodexHistoryPage(sessionId, turns, readItem, turnLimit, before)
+      const loadPage = () => loadCodexHistoryPage(sessionId, turns, readItem, turnLimit, before, compactTurns)
       const { page, hit } = key && file
         ? await this.historyPages.readOrLoad(
             key,

@@ -52,6 +52,8 @@ export interface SessionHistoryPageRequest {
   replyLayout?: boolean
   promptFiles?: boolean
   turnItems?: boolean
+  compactTurns?: boolean
+  workKeys?: string[]
 }
 
 const historyBlockHashSchema = z.string().regex(/^[a-f0-9]{64}$/)
@@ -66,6 +68,8 @@ export const sessionHistoryPageRequestBaseSchema = z.object({
   replyLayout: z.boolean().optional(),
   promptFiles: z.boolean().optional(),
   turnItems: z.boolean().optional(),
+  compactTurns: z.boolean().optional(),
+  workKeys: z.array(historyBlockHashSchema).min(1).max(128).optional(),
   throughEntryId: z.string().min(1).max(16384).optional(),
   find: historyFindRequestSchema.optional(),
   knownHistoryBlocks: z.array(historyBlockHashSchema).max(128).optional(),
@@ -112,7 +116,16 @@ export interface HistoryBlock {
   reused?: true
 }
 
+export interface DeferredWork {
+  completedAt: number
+  key: string
+  count: number
+  before?: string
+  turnLimit: number
+}
+
 export interface SessionHistoryPage {
+  workDetails?: Record<string, WireSessionLoadMessage[]>
   findHits?: HistoryFindHit[]
   findWindow?: HistoryFindWindow | null
   findAnchorId?: string
@@ -204,6 +217,7 @@ export interface ReplyImageSize {
 }
 
 export interface WireSessionLoadMessage extends Omit<SessionLoadMessage, 'toolResultIsError'> {
+  deferredWork?: DeferredWork
   attachedFilePaths?: string[]
   turnItem?: SavedMessageBody | SavedToolBody
   replyHtmlLayout?: ReplyHtmlLayout[]

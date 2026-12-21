@@ -1,9 +1,9 @@
-import { sessionFeedHistoryOptions } from '@solus/contracts/session-feed-item'
+import { compactFeedHistoryOptions, sessionFeedHistoryOptions } from '@solus/contracts/session-feed-item'
 import { readSessionCloudPage, readSessionTurnDiff } from '@solus/client-core/session-cloud-read'
 import { sessionCloudReadText } from '@solus/client-core/session-cloud-read-text'
 import { COLD_HISTORY_TURNS, loadSessionHistoryPage } from '@solus/client-core/session-history-page'
 import { sessionLoadPageRequest } from '@solus/client-core/session-loader'
-import type { HistoryFindRequest, SessionHistoryPage, SessionTurnDiffRef } from '@solus/contracts/session-history'
+import type { HistoryFindRequest, SessionHistoryPageRequest, SessionHistoryPage, SessionTurnDiffRef } from '@solus/contracts/session-history'
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import type { AgentId } from '@solus/contracts/types'
 import { Listeners } from '../../lib/listeners'
@@ -71,7 +71,7 @@ export class CloudHistory {
     const request = sessionLoadPageRequest(
       { sessionId, serverId: connection.hostId, source: 'cloud', provider },
       () => hasSaved,
-      { allowCold: true, ...sessionFeedHistoryOptions },
+      { turnLimit: COLD_HISTORY_TURNS, ...compactFeedHistoryOptions },
     )
     void cache.prefetchHistory(
       sessionId,
@@ -104,19 +104,34 @@ export class CloudHistory {
     return this.copies.get(model)?.turnOfPrompt.get(promptId) ?? null
   }
 
-  async readOlder(model: TranscriptModel, throughEntryId?: string, beforeInsert?: () => Promise<void>, active = () => true): Promise<void> {
+  async workDetails(model: TranscriptModel, request: Pick<SessionHistoryPageRequest, 'before' | 'turnLimit' | 'workKeys'>) {
+    const copy = this.copies.get(model)
+    const connection = this.cloud.connection
+    if (!copy || !connection) return null
+    const generation = connection.state.sessionGeneration
+    const page = await readSessionCloudPage(connection.api, {
+      ...compactFeedHistoryOptions, sessionId: copy.sessionId, provider: copy.provider, ...request,
+    })
+    return this.cloud.connection === connection && generation === connection.state.sessionGeneration ? page : null
+  }
+
+  async readOlder(model: TranscriptModel, throughEntryId?: string, beforeInsert?: () => void, active = () => true): Promise<void> {
     const copy = this.copies.get(model)
     const cursor = model.olderCursor
     if (!copy || !cursor) return
     const connection = this.cloud.connection
     if (!connection) throw new Error('Sign in to Solus Cloud to read this session.')
-    const current = () => active() && this.cloud.connection === connection && model.olderCursor === cursor
+    const generation = connection.state.sessionGeneration
+    const current = () => active() && this.cloud.connection === connection && generation === connection.state.sessionGeneration && model.olderCursor === cursor
     const read = (before: string) => readSessionCloudPage(connection.api, {
-      ...sessionFeedHistoryOptions, sessionId: copy.sessionId, provider: copy.provider, before, throughEntryId,
+      ...compactFeedHistoryOptions, sessionId: copy.sessionId, provider: copy.provider, before, throughEntryId,
     })
-    const page = throughEntryId ? await read(cursor) : await readThroughPrompt(cursor, read, current)
+    const load = () => readThroughPrompt(cursor, read, current)
+    const cache = this.sessionCache?.forHost(connection.hostId)
+    const page = throughEntryId ? await read(cursor)
+      : await (cache?.olderPage(copy.sessionId, model.historyRevision, cursor, load, current) ?? load())
     if (!page) return
-    if (beforeInsert) await beforeInsert()
+    beforeInsert?.()
     if (current()) this.applyPage(model, copy, page)
   }
 
@@ -173,6 +188,7 @@ export class CloudHistory {
   }
 
   private applyPage(model: TranscriptModel, copy: CloudRead, page: SessionHistoryPage): void {
+    model.historyRevision ??= page.historyRevision
     model.prependHistory(page)
     if (page.turnDiffs) copy.turnDiffs.push(...page.turnDiffs)
     if (copy.turnDiffs.length > 0) joinTurnDiffs(model, copy)
@@ -181,7 +197,7 @@ export class CloudHistory {
   private async readFirstCachedPage(connection: HostConnection, copy: CloudRead): Promise<SessionHistoryPage> {
     if (!this.sessionCache) {
       return readSessionCloudPage(connection.api, {
-        ...sessionFeedHistoryOptions,
+        ...compactFeedHistoryOptions,
         sessionId: copy.sessionId,
         provider: copy.provider,
         turnLimit: COLD_HISTORY_TURNS,
@@ -193,10 +209,9 @@ export class CloudHistory {
     const request = sessionLoadPageRequest(
       { sessionId: copy.sessionId, serverId: connection.hostId, source: 'cloud', provider: copy.provider },
       () => hasSaved,
-      { allowCold: true, ...sessionFeedHistoryOptions },
+      { turnLimit: COLD_HISTORY_TURNS, ...compactFeedHistoryOptions },
     )
     const inFlight = cache.inFlightPrefetch(copy.sessionId, { provider: copy.provider, turnLimit: request.turnLimit })
-      ?? cache.inFlightPrefetch(copy.sessionId, { provider: copy.provider, turnLimit: COLD_HISTORY_TURNS })
     const prefetched = inFlight ? await inFlight : null
     if (prefetched) return prefetched
     const cachedSource = syncCached ?? (hasSaved ? () => cache.history(copy.sessionId) : undefined)

@@ -8,7 +8,7 @@ import type { IssueSnapshot } from '@solus/contracts/task-types'
 import { directReviewRequest, type DirectReviewRequest } from '@solus/client-core/direct-review-command'
 import { parseReviewCommand } from '@solus/contracts/review'
 import { DirectReview, type ReviewSettings } from './lib/direct-review'
-import { startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPage } from '@solus/contracts/session-history'
+import type { HistoryFindRequest, SessionHistoryPage } from '@solus/contracts/session-history'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { SecretAnswerValue } from '@solus/contracts/secret-request'
 import { agentForProject } from '@solus/contracts/provider-instance-models'
@@ -16,8 +16,8 @@ import { availableSessionProvider } from '@solus/contracts/provider-model-settin
 import type { SendOutbox } from '@solus/client-core/send-outbox'
 import { searchTargetMatches } from '@solus/contracts/session-search'
 import { historySearchMessageId, historySearchTarget } from './lib/history-search-target'
-import { sessionFeedHistoryOptions } from '@solus/contracts/session-feed-item'
-import { INITIAL_HISTORY_TURNS, OLDER_HISTORY_TURNS, loadSessionHistoryPage, sameHistoryPage } from '@solus/client-core/session-history-page'
+import { compactFeedHistoryOptions, sessionFeedHistoryOptions } from '@solus/contracts/session-feed-item'
+import { COLD_HISTORY_TURNS, OLDER_HISTORY_TURNS, loadSessionHistoryPage, sameHistoryPage } from '@solus/client-core/session-history-page'
 import type { AgentId, AgentMetadata, PermissionMode, ReasoningEffort, SessionDescription, SessionMeta, SessionOrigin, SessionRecord, SessionStatus, StatusCardState, WatchSessionResult, GitCheckoutBranchResult, WireNormalizedEvent } from '@solus/contracts/types'
 import { sessionOriginOf } from '@solus/contracts/session-starter'
 import type { BranchRef } from '@solus/contracts/git-types'
@@ -55,7 +55,6 @@ import { RequestAnswers } from './lib/pending-requests'
 import { TranscriptModel, type TranscriptChanges, type TranscriptItem } from './lib/transcript-model'
 import { OpenTiming, type OpenPaintSource } from './lib/open-timing'
 import { readsThreadGoal, SessionGoal } from './lib/session-goal'
-import { LARGE_SESSION_BYTES } from '../threads/history-prefetch'
 import { isHandoffPending } from './lib/provider-handoff'
 import type { QueueAttachment, SessionQueueMutation, SessionQueueSnapshot } from '@solus/contracts/session-queue'
 import { parseAgentAuthCommand } from '@solus/contracts/agent-auth'
@@ -92,7 +91,6 @@ export interface ConversationTarget {
 
 export interface ConversationDeps {
   onSessionView?(sessionId: string, view: SessionView): void
-  isIOS?: boolean
   hasReplacement?(): boolean
   accountScope?: string
   sessionCache?: ReturnType<MobileSessionCache["forHost"]>
@@ -105,7 +103,7 @@ export interface ConversationDeps {
   uuid(): string
   attachmentIo?: AttachmentIo
   runHosts?: Pick<SessionRunHosts, 'noteMeta' | 'noteTurnSettled' | 'promptFields' | 'opened' | 'prepareNewerCopy'>
-  cloudHistory?: Pick<CloudHistory, 'read' | 'readCached' | 'isCopy' | 'readOlder' | 'find' | 'noteFindWindow'>
+  cloudHistory?: Pick<CloudHistory, 'read' | 'readCached' | 'isCopy' | 'readOlder' | 'workDetails' | 'find' | 'noteFindWindow'>
   onChange(changes: TranscriptChanges): void
 }
 
@@ -120,22 +118,10 @@ export function conversationOutboxPrefix(hostId: string): string {
 }
 
 const HISTORY_CACHE_WAIT_MS = 15
-const SAVED_OPENING_CACHE_WAIT_MS = 45
 const PREFETCH_WAIT_MS = 45
-const COLD_HISTORY_TURNS = 5
-const OPENING_PAGE_TURNS = 2
-
-function openingTurnCount(page: SessionHistoryPage): number {
-  let turns = 0
-  for (const message of page.messages) {
-    if (startsHistoryTurn(message) && ++turns === INITIAL_HISTORY_TURNS) break
-  }
-  return turns
-}
 
 interface HistoryPreview {
   resumedWatch?: WatchSessionResult | Promise<WatchSessionResult>
-  acceptsCachedPage?(page: SessionHistoryPage): boolean
   loaded?: SessionHistoryPage
   shown: SessionHistoryPage | null
   saved: SessionHistoryPage | null
@@ -228,9 +214,6 @@ export class ConversationController {
   private projectBranch: string | null = null
   private settings: RunSettings | null = null
   private loadGeneration = 0
-  private openingTurnsLeft = 0
-  private openingRead: Promise<void> | null = null
-  private openingPage: { saved: SessionHistoryPage; result: Promise<SessionHistoryPage | null> } | null = null
   private held: WireNormalizedEvent[] | null = null
   private bufferedCursor?: string
   private appliedCursor?: string
@@ -522,9 +505,6 @@ export class ConversationController {
 
   async load(resume = false): Promise<void> {
     if (this.closed) return
-    this.openingTurnsLeft = 0
-    this.openingRead = null
-    this.openingPage = null
     const generation = ++this.loadGeneration
     const afterEvent = resume && this.phase.kind === 'ready' ? this.appliedCursor : undefined
     this.appliedCursor = undefined
@@ -575,7 +555,7 @@ export class ConversationController {
     if (!syncCached && !definiteCacheMiss) {
       if (prefetched && cache && hasSavedPage) {
         void cache.warmMemory(this.run.sessionId).then(diskPage => {
-          if (diskPage && !preview.shown && preview.acceptsCachedPage?.(diskPage) !== false) {
+          if (diskPage && !preview.shown) {
             preview.saved ??= diskPage
             preview.timing?.savedPageRead(false)
             preview.paint(diskPage, 'saved')
@@ -585,7 +565,7 @@ export class ConversationController {
       void cached?.then(page => {
         preview.saved = page
         if (page) preview.timing?.savedPageRead(prefetched)
-        if (!preview.shown && page && preview.acceptsCachedPage?.(page) !== false) preview.paint(page, prefetched ? 'prefetch' : 'saved')
+        if (!preview.shown && page) preview.paint(page, prefetched ? 'prefetch' : 'saved')
       })
     }
     this.held = []
@@ -600,7 +580,7 @@ export class ConversationController {
       if (syncCached) {
         preview.saved = syncCached
         preview.timing?.savedPageRead(false)
-        if (!preview.shown && preview.acceptsCachedPage?.(syncCached) !== false) preview.paint(syncCached, 'saved')
+        if (!preview.shown) preview.paint(syncCached, 'saved')
         if (!preview.shown) this.flush(true)
       }
       const settings = this.applyRunSettingsOnce()
@@ -728,20 +708,12 @@ export class ConversationController {
         return api.loadSessionPage(request).finally(() => timing.answered())
       },
     } : api
-    const largeOpening = this.deps.isIOS && generation === 1 && (cached !== undefined || hasSavedPage === false) && (this.target.record?.size ?? 0) >= LARGE_SESSION_BYTES
-    let turnLimit = INITIAL_HISTORY_TURNS
-    if (largeOpening && hasSavedPage !== undefined) turnLimit = OPENING_PAGE_TURNS
-    else if (generation === 1 && hasSavedPage === false) turnLimit = COLD_HISTORY_TURNS
-    if (largeOpening && turnLimit === OPENING_PAGE_TURNS) {
-      const deadline = performance.now() + SAVED_OPENING_CACHE_WAIT_MS
-      preview.acceptsCachedPage = page => (hasSavedPage && performance.now() <= deadline) ||
-        openingTurnCount(page) <= OPENING_PAGE_TURNS
-    }
+    const turnLimit = COLD_HISTORY_TURNS
     const connectionGeneration = this.deps.connection.state.sessionGeneration
     const firstSource = this.historySource
     const opens = !this.target.movedFrom && !this.target.fromCloud
     let openingDescription: SessionDescription | undefined
-    const adoptedPrefetch = opens && !largeOpening
+    const adoptedPrefetch = opens
       ? this.deps.sessionCache?.inFlightPrefetch?.(this.run.sessionId, {
           provider: firstSource.provider,
           projectPath: firstSource.projectPath,
@@ -757,30 +729,17 @@ export class ConversationController {
     }
     const cacheWaitMs = syncCached === null && hasSavedPage === false
       ? 0
-      : largeOpening
-        ? SAVED_OPENING_CACHE_WAIT_MS
-        : this.deps.sessionCache?.prefetching(this.run.sessionId) ? PREFETCH_WAIT_MS : HISTORY_CACHE_WAIT_MS
+      : this.deps.sessionCache?.prefetching(this.run.sessionId) ? PREFETCH_WAIT_MS : HISTORY_CACHE_WAIT_MS
     const firstPage = this.target.movedFrom || this.target.fromCloud ? null
       : adoptedPrefetch
         ? adoptedPrefetch.then(prefetchedPage => {
             if (prefetchedPage) return prefetchedPage
-            return loadSessionHistoryPage(historyApi, { ...firstSource, turnLimit, ...sessionFeedHistoryOptions, knownHistoryBlocks: [] },
+            return loadSessionHistoryPage(historyApi, { ...firstSource, turnLimit, ...compactFeedHistoryOptions, knownHistoryBlocks: [] },
               syncCached ?? (hasSavedPage && cached ? () => cached : undefined), HISTORY_CACHE_WAIT_MS)
           })
-        : loadSessionHistoryPage(historyApi, { ...firstSource, turnLimit, ...sessionFeedHistoryOptions, knownHistoryBlocks: [], ...(opens && { openSession: true }) },
+        : loadSessionHistoryPage(historyApi, { ...firstSource, turnLimit, ...compactFeedHistoryOptions, knownHistoryBlocks: [], ...(opens && { openSession: true }) },
             syncCached ?? (hasSavedPage && cached ? () => cached : undefined), cacheWaitMs,
             {
-              cachedTurnLimit: largeOpening ? page => {
-                if (openingTurnCount(page) > OPENING_PAGE_TURNS) turnLimit = INITIAL_HISTORY_TURNS
-                if (turnLimit === OPENING_PAGE_TURNS && page.before && page.historyRevision && !this.closed && generation === this.loadGeneration) {
-                  const before = page.before
-                  const result = Promise.resolve().then(() => api.loadSessionPage({
-                    ...firstSource, before, turnLimit: OPENING_PAGE_TURNS, ...sessionFeedHistoryOptions,
-                  })).catch(() => null)
-                  this.openingPage = { saved: page, result }
-                }
-                return turnLimit
-              } : undefined,
               onOpened: opens ? opened => {
                 openingDescription = opened.openingDescription
                 if (opened.resumedWatch) {
@@ -811,11 +770,8 @@ export class ConversationController {
     const source = this.historySource
     const page = await (firstPage && source.provider === firstSource.provider && source.projectPath === firstSource.projectPath
       ? firstPage
-      : api.loadSessionPage({ ...source, turnLimit, ...sessionFeedHistoryOptions }))
+      : api.loadSessionPage({ ...source, turnLimit, ...compactFeedHistoryOptions }))
     if (generation !== this.loadGeneration) return null
-    if (this.openingPage && (source.provider !== firstSource.provider || source.projectPath !== firstSource.projectPath ||
-        !sameHistoryPage(this.openingPage.saved, page))) this.openingPage = null
-    if (page.before) this.openingTurnsLeft = INITIAL_HISTORY_TURNS - openingTurnCount(page)
     if (page.messages.at(-1)?.loginRefused) this.offerSignInAgain()
     if (!preview.saved || preview.saved.historyRevision !== page.historyRevision || !sameHistoryPage(preview.saved, page)) void this.deps.sessionCache?.saveHistory(this.run.sessionId, page)
     preview.loaded = page
@@ -852,32 +808,21 @@ export class ConversationController {
     return input.toolInput
   }
 
-  get canFillOpeningHistory(): boolean {
-    return !this.closed && this.held === null && this.phase.kind !== 'error' && this.openingTurnsLeft > 0 && !!this.model.olderCursor && !this.model.history.loading
-  }
-
-  get hasOpeningPage(): boolean {
-    return this.openingPage !== null
-  }
-
-  readonly fillOpeningHistory = async (beforeInsert: () => Promise<void> = () => Promise.resolve()): Promise<void> => {
-    if (!this.canFillOpeningHistory || this.openingRead) return
-    const turns = Math.min(OPENING_PAGE_TURNS, this.openingTurnsLeft)
-    this.openingTurnsLeft -= turns
-    const read = this.readOlder(turns, { opening: true, beforeInsert })
-    this.openingRead = read
-    try {
-      await read
-    } finally {
-      if (this.openingRead === read) this.openingRead = null
-    }
-  }
-
-  async loadOlder(throughEntryId?: string, beforeInsert?: () => Promise<void>): Promise<void> {
-    this.openingTurnsLeft = 0
+  async revealWork(ids: readonly string[]): Promise<boolean> {
+    const model = this.model
+    const cloud = this.deps.cloudHistory
     const generation = this.loadGeneration
-    if (this.openingRead) await this.openingRead
-    if (this.closed || generation !== this.loadGeneration) return
+    const connection = this.deps.connection
+    const session = connection.state.sessionGeneration
+    const current = () => model === this.model && !this.closed && !this.retained && generation === this.loadGeneration &&
+      session === connection.state.sessionGeneration
+    const ready = await model.revealWork(ids, request => cloud?.isCopy(model) ? cloud.workDetails(model, request)
+      : connection.api.loadSessionPage({ ...this.historySource, ...compactFeedHistoryOptions, ...request }), current)
+    if (ready) this.flush()
+    return ready
+  }
+
+  async loadOlder(throughEntryId?: string, beforeInsert?: () => void): Promise<void> {
     const search = throughEntryId ? historySearchTarget(throughEntryId) : undefined
     if (throughEntryId && await this.readFindHistory({ kind: 'jump', target: search ?? { entryId: throughEntryId } })) return
     if (!throughEntryId && this.model.historyWindow) return this.loadHistoryGap('older', beforeInsert)
@@ -897,12 +842,12 @@ export class ConversationController {
     return messageId
   }
 
-  async loadHistoryGap(direction: 'older' | 'newer', beforeInsert?: () => Promise<void>): Promise<void> {
+  async loadHistoryGap(direction: 'older' | 'newer', beforeInsert?: () => void): Promise<void> {
     const cursor = this.model.historyWindow?.[direction]
     if (cursor) await this.readFindHistory({ kind: 'gap', cursor }, direction, beforeInsert)
   }
 
-  private async readFindHistory(find: HistoryFindRequest, direction?: 'older' | 'newer', beforeInsert?: () => Promise<void>): Promise<boolean> {
+  private async readFindHistory(find: HistoryFindRequest, direction?: 'older' | 'newer', beforeInsert?: () => void): Promise<boolean> {
     const model = this.model
     const before = model.olderCursor
     if (!before || model.history.loading) return true
@@ -915,7 +860,7 @@ export class ConversationController {
       const page = await (cloud?.isCopy(model) ? cloud.find(model, find) : this.deps.connection.api.loadSessionPage({
         ...this.historySource, ...sessionFeedHistoryOptions, turnLimit: 1, before, find,
       }))
-      if (beforeInsert) await beforeInsert()
+      beforeInsert?.()
       if (!current()) return true
       return this.applyFindPage(model, page, find, direction)
     } catch (error) {
@@ -946,33 +891,19 @@ export class ConversationController {
     return true
   }
 
-  private async olderHostPage(cursor: string, turnLimit: number, opening: boolean, throughEntryId: string | undefined, current: () => boolean) {
-    const prepared = opening && this.openingPage?.saved.before === cursor ? this.openingPage.result : undefined
-    this.openingPage = null
-    if (prepared) {
-      const earlier = await prepared
-      if (!current()) return null
-      if (earlier) return earlier
-    }
-    return this.deps.connection.api.loadSessionPage({
-      ...this.historySource, turnLimit, ...sessionFeedHistoryOptions, before: cursor,
-      ...(throughEntryId && { throughEntryId }),
-    })
-  }
-
   private async readOlder(turnLimit: number, options: {
-    opening?: boolean
     throughEntryId?: string
-    beforeInsert?: () => Promise<void>
+    beforeInsert?: () => void
   }): Promise<void> {
-    const { opening = false, throughEntryId, beforeInsert } = options
+    const { throughEntryId, beforeInsert } = options
     const cursor = this.model.olderCursor
     const isCloudRead = this.deps.cloudHistory?.isCopy(this.model) === true
-    if (!cursor || this.model.history.loading || (this.phase.kind !== 'ready' && !isCloudRead && !opening)) return
+    if (!cursor || this.model.history.loading || (this.phase.kind !== 'ready' && !isCloudRead && !this.model.historyRevision)) return
     const generation = this.loadGeneration
     const model = this.model
+    const session = this.deps.connection.state.sessionGeneration
     const active = () => !this.closed && generation === this.loadGeneration && model === this.model
-    const current = () => active() && model.olderCursor === cursor
+    const current = () => active() && model.olderCursor === cursor && session === this.deps.connection.state.sessionGeneration
     const reading = () => current() && !this.retained
     model.history = { ...model.history, loading: true, error: null }
     this.flush(true)
@@ -981,16 +912,20 @@ export class ConversationController {
         await this.deps.cloudHistory?.readOlder(model, throughEntryId, beforeInsert, reading)
         return
       }
-      const read = (before: string) => this.olderHostPage(before, turnLimit, opening, throughEntryId, current)
-      const page = throughEntryId ? await read(cursor) : await readThroughPrompt(cursor, read, reading)
-      if (!page) return
-      if (beforeInsert) await beforeInsert()
-      if (!reading()) return
+      const read = (before: string) => this.deps.connection.api.loadSessionPage({
+        ...this.historySource, turnLimit, ...sessionFeedHistoryOptions, compactTurns: !throughEntryId, before,
+        ...(throughEntryId && { throughEntryId }),
+      })
+      const load = () => readThroughPrompt(cursor, read, reading)
+      const cache = this.deps.sessionCache
+      const page = throughEntryId ? await read(cursor)
+        : await (cache?.olderPage(this.run.sessionId, model.historyRevision, cursor, load, reading) ?? load())
+      if (!page || !reading()) return
+      beforeInsert?.()
       if (page.before === cursor) throw new Error('The host repeated a history cursor.')
       model.prependHistory(page)
     } catch (error) {
       if (current()) {
-        this.openingTurnsLeft = 0
         model.history = { ...model.history, error: error instanceof Error ? error.message : 'Could not load earlier turns.' }
       }
     } finally {
@@ -1797,7 +1732,6 @@ export class ConversationController {
     this.closed = true
     this.review?.close()
     this.review = null
-    this.openingPage = null
     for (const upload of this.uploads) upload.abort?.abort()
     for (const file of this.attachments) void file.pending?.discard().catch(() => {})
     this.failedUploads.clear()

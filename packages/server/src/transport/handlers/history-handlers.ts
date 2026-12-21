@@ -261,7 +261,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
       if (find?.kind === 'hits') return { messages: [], before: null, findHits: find.hits }
       if (find?.kind === 'missing') return { messages: [], before: null, findWindow: null }
       if (find?.kind === 'window' && find.page.messages.length === 0) return { messages: [], before: null, findWindow: find.window }
-      const source = find?.page ?? await readHistoryThroughEntry(read, cursor.before, request.throughEntryId)
+      const source = find?.page ?? await readHistoryThroughEntry(read, cursor.before, request.throughEntryId, request.compactTurns)
       const until = find?.until ?? cursor.at
       const withRunningTurn = (page: SessionHistoryPage): SessionHistoryPage => runningTurnStartedAt === undefined ? page : { ...page, runningTurnStartedAt }
       const historyReadyAt = performance.now()

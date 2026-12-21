@@ -209,6 +209,31 @@ export class MobileSessionCache {
         this.historyFetches.set(id(sessionId), entry)
         return entry.promise
       },
+      olderPage: async (
+        sessionId: string, revision: string | undefined, cursor: string,
+        load: () => Promise<SessionHistoryPage | null>, active: () => boolean,
+      ) => {
+        if (!revision) return load()
+        const parts = ['older-turns', sessionId, revision, cursor]
+        const entry = JSON.stringify([hostId, scope, ...parts])
+        const memory = current() && this.readMemory(scope, entry)
+        if (memory) return memory
+        const saved = this.storage.hasResponseKey(hostId, key(parts)) === false ? null
+          : await this.storage.readWithSize<SessionHistoryPage>(hostId, key(parts))
+        if (!current() || !active()) return null
+        if (saved) {
+          this.writeMemory(scope, entry, saved.value, saved.bytes)
+          return saved.value
+        }
+        const page = await load()
+        if (page && active() && current()) {
+          const payload = JSON.stringify(page)
+          const bytes = utf8Length(payload)
+          this.writeMemory(scope, entry, page, bytes)
+          void this.storage.writePayload(hostId, key(parts), payload, bytes)
+        }
+        return page
+      },
       saveHistory,
     }
   }

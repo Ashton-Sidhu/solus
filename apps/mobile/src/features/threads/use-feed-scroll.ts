@@ -91,7 +91,7 @@ export function useFeedScroll(props: SessionFeedProps, layout: {
   const history = props.historyControls;
   const historyGestures = useFeedHistory(
     landedListKey === feedSessionKey && !props.jumpToMessageId &&
-      history?.hasMoreHistory && !history.loading && history.error === null ? history : undefined,
+      history?.ready && history.hasMoreHistory && !history.loading && history.error === null ? history : undefined,
     feedSessionKey,
     listRef,
     viewportHeight,

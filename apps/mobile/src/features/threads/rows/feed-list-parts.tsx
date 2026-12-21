@@ -2,6 +2,7 @@ import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-
 import { useGT, useLocale } from "gt-react-native";
 import {
   useCallback,
+  useEffect,
   useState,
   useSyncExternalStore,
   type ComponentPropsWithRef,
@@ -19,13 +20,12 @@ import { useFeedRowScope } from "./feed-row-scope";
 import { ThreadMediaRetainContext, ThreadMediaVisibleContext } from "../ThreadMarkdownVideo";
 
 export interface FeedHistoryControls {
+  readonly ready: boolean;
   readonly historyCursor?: string | null;
   readonly hasMoreHistory: boolean;
   readonly loading: boolean;
   readonly error: string | null;
-  readonly hasOpeningPage?: boolean;
-  readonly fillOpeningHistory?: (beforeInsert: () => Promise<void>) => Promise<void>;
-  readonly onLoadEarlier: (beforeInsert?: () => Promise<void>) => void;
+  readonly onLoadEarlier: (beforeInsert?: () => void) => Promise<void>;
   readonly onLoadThrough: (entryId: string) => void;
   readonly gapOrdinal: number | null;
   readonly onLoadGap: () => Promise<unknown>;
@@ -188,6 +188,25 @@ export function FeedGapControl(props: { readonly onLoad: () => Promise<unknown> 
   );
 }
 
+function HistoryProgress({ loading }: { loading: boolean }) {
+  const gt = useGT();
+  const [delayed, setDelayed] = useState(false);
+  useEffect(() => {
+    if (!loading) {
+      setDelayed(false);
+      return;
+    }
+    const timer = setTimeout(() => setDelayed(true), 250);
+    return () => clearTimeout(timer);
+  }, [loading]);
+
+  return (
+    <View className="mb-3 min-h-[44px] items-center justify-center android:min-h-[48px]">
+      {loading && delayed ? <AppActivityIndicator size="small" accessibilityLabel={gt("Loading…")} /> : null}
+    </View>
+  );
+}
+
 export function FeedHistoryHeader(props: {
   readonly history?: FeedHistoryControls;
   readonly firstPromptId: string | null;
@@ -201,13 +220,7 @@ export function FeedHistoryHeader(props: {
   const [paged, setPaged] = useState(hasEarlier);
   if (!paged && hasEarlier) setPaged(true);
 
-  if (hasEarlier && history.loading) {
-    return (
-      <View className="mb-3 min-h-[44px] items-center justify-center android:min-h-[48px]">
-        <AppActivityIndicator size="small" accessibilityLabel={gt("Loading…")} />
-      </View>
-    );
-  }
+  if (hasEarlier && !history.error) return <HistoryProgress loading={history.loading} />;
 
   // Native list anchoring accounts for prepended rows, but not a shrinking header.
   if (!hasEarlier && !history?.error) {
@@ -229,7 +242,7 @@ export function FeedHistoryHeader(props: {
       {history.hasMoreHistory ? (
         <View className="self-center">
           <Button
-            label={history.error === null ? gt("Load earlier") : gt("Try again")}
+            label={gt("Try again")}
             tone="text"
             onPress={() => history.onLoadEarlier()}
             icon="chevron.up"

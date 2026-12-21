@@ -37,8 +37,6 @@ export interface ConversationMeta {
   optimisticQueued: readonly Extract<TranscriptItem, { kind: 'user' }>[]
   queue: SessionQueueSnapshot
   hasUnsentPrompts: boolean
-  canFillOpeningHistory: boolean
-  hasOpeningPage: boolean
   historyGapOrdinal: number | null
   history: HistoryMeta
   startedBy: SessionOrigin | null
@@ -251,8 +249,6 @@ export class ConversationStore {
       optimisticQueued,
       queue: this.controller.queue,
       hasUnsentPrompts: this.controller.hasUnsentPrompts,
-      canFillOpeningHistory: this.controller.canFillOpeningHistory,
-      hasOpeningPage: this.controller.hasOpeningPage,
       history: model.history,
       historyGapOrdinal: model.historyGapOrdinal,
       startedBy: this.controller.startedBy,

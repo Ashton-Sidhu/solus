@@ -25,7 +25,6 @@ import { HostRegistry } from '../features/hosts/host-registry'
 import type { PairOutcome } from '@solus/client-core/host-catalog'
 import { previewHost, type HostPreview, type PreviewResult } from '../features/hosts/lib/pair-input'
 import { ThreadDirectory, type PresumedHost } from '../features/threads/thread-directory'
-import { COLD_HISTORY_TURNS, INITIAL_HISTORY_TURNS } from '@solus/client-core/session-history-page'
 import { prioritizeWarmRecords } from '@solus/client-core/session-history-warmer'
 import { HistoryPrefetch } from '../features/threads/history-prefetch'
 import { noteSessionPress } from '../features/conversation/lib/open-timing'
@@ -87,7 +86,6 @@ import { removeKeysWithPrefix, type KeyValueStore, type SecretStore } from '../p
 
 
 export interface PlatformAdapters {
-  isIOS?: boolean
   storage: KeyValueStore
   secrets: SecretStore
   fetch: typeof fetch
@@ -757,8 +755,7 @@ export class SolusApp {
     const savedAt = cache.historySavedAt(sessionId)
     const isFresh = savedAt !== undefined && savedAt >= thread.record.lastActivityAt
     if (isFresh || thread.record.status === 'running') return
-    const turnLimit = hasHistory === false ? COLD_HISTORY_TURNS : INITIAL_HISTORY_TURNS
-    void this.historyPrefetch.prefetch(hostId, thread.record, turnLimit)
+    void this.historyPrefetch.prefetch(hostId, thread.record)
   }
 
   private scheduleHydrateHistory(hostId: string, sessionIds: readonly string[]): void {
@@ -795,7 +792,6 @@ export class SolusApp {
     const store = new ConversationStore({ hostId, ...target }, {
       onSessionView: (sessionId, view) => this.threadList.adoptReadState(hostId, connection, sessionId, view),
       sessionCache: this.sessionCache.forHost(hostId),
-      isIOS: this.platform.isIOS,
       hasReplacement: () => this.conversations.has(key),
       connection,
       taskApi: (taskHostId) => {

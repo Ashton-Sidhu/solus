@@ -160,6 +160,10 @@ export class ConversationFeed {
     ]
   }
 
+  refreshCopy(): void {
+    this.indexTurns('reset')
+  }
+
   rows = (): readonly FeedRow[] => this.rowsValue
 
   summary = (): FeedSummary => this.summaryValue

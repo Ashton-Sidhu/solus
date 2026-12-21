@@ -12,7 +12,7 @@ import type { Activity, WorktreeOfferResolution } from '@solus/contracts/activit
 import type { SessionFolder } from '@solus/contracts/projects'
 import type { User } from '@solus/contracts/user'
 import type { BackgroundTask, BackgroundTaskKind, ContextCompaction, RateLimitInfo, RequestExpiry, SessionStatus, ToolProgress, WireNormalizedEvent } from '@solus/contracts/types'
-import type { HistoryFindWindow, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
+import type { HistoryFindWindow, SessionHistoryPage, SessionHistoryPageRequest, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { settleSetupCard } from '@solus/contracts/setup-card'
 import { AgentCards, isAgentConversationTool, updatedAgentRows, type AgentItem } from './agent-cards'
 import { promptImageAttachments, splitAttachedFiles, type MessageAttachment } from './message-attachments'
@@ -38,6 +38,7 @@ type PermissionDecision = Extract<WireNormalizedEvent, { type: 'permission_resol
 
 export class TranscriptModel {
   private pendingSnapshot: PendingItems | null = null
+  historyRevision?: string
   private orderIds: string[] = []
   orderVersion = 0
   readonly items = new Map<string, TranscriptItem>()
@@ -173,6 +174,7 @@ export class TranscriptModel {
 
   static fromHistory(sessionId: string, page: SessionHistoryPage, idPrefix?: string): TranscriptModel {
     const model = new TranscriptModel(sessionId, idPrefix)
+    model.historyRevision = page.historyRevision
     model.orderIds = model.rowsToItems(page)
     model.answers.mergeHistory(model.orderIds, model.orderIds.length)
     model.indexPageTurns(model.orderIds)
@@ -195,6 +197,63 @@ export class TranscriptModel {
     this.history = historyMetaAfterPage(page.before)
     this.noteOrder(this.detached ? 'reset' : 'prepend')
     this.metaChanged = true
+  }
+
+  async revealWork(
+    ids: readonly string[],
+    load: (request: Pick<SessionHistoryPageRequest, 'before' | 'turnLimit' | 'workKeys'>) => Promise<SessionHistoryPage | null>,
+    current: () => boolean,
+  ): Promise<boolean> {
+    const groups = new Map<string, { before?: string; turnLimit: number; workKeys: string[] }>()
+    for (const id of ids) {
+      const item = this.items.get(id)
+      if (item?.kind !== 'tool' || !item.deferredWork) continue
+      const { key, before, turnLimit } = item.deferredWork
+      const group = JSON.stringify([before, turnLimit])
+      const request = groups.get(group) ?? { before, turnLimit, workKeys: [] }
+      request.workKeys.push(key)
+      groups.set(group, request)
+    }
+    const details: NonNullable<SessionHistoryPage['workDetails']> = {}
+    for (const group of groups.values()) {
+      for (let i = 0; i < group.workKeys.length; i += 128) {
+        let missing = group.workKeys.slice(i, i + 128)
+        let before = group.before
+        // New replies can move a formerly visible turn off the opening page.
+        for (let retry = 0; retry < 4 && current(); retry++) {
+          const page = await load({ before, turnLimit: group.turnLimit, workKeys: missing })
+          if (!current() || !page?.workDetails) return false
+          Object.assign(details, page.workDetails)
+          missing = missing.filter(key => !details[key]?.length)
+          if (!missing.length || !page.before || before === page.before) break
+          before = page.before
+        }
+        if (missing.length) return false
+      }
+    }
+    if (!current()) return false
+    this.restoreWork(details)
+    return true
+  }
+
+  private restoreWork(details: NonNullable<SessionHistoryPage['workDetails']>): void {
+    const replacements = new Map<string, string[]>()
+    for (const [key, messages] of Object.entries(details)) {
+      const id = 'work:' + key
+      const marker = this.items.get(id)
+      if (marker?.kind !== 'tool' || marker.deferredWork?.key !== key || !messages.length) continue
+      const work = TranscriptModel.fromHistory(this.sessionId, { messages, before: null }, id + ':')
+      for (const item of work.items.values()) {
+        this.items.set(item.id, item)
+        if (item.kind === 'tool') this.toolRows.add(item.toolId, item.id)
+      }
+      this.items.delete(id)
+      replacements.set(id, [...work.order])
+    }
+    if (replacements.size) {
+      this.orderIds = this.orderIds.flatMap(id => replacements.get(id) ?? id)
+      this.noteOrder('reset')
+    }
   }
 
   private rowsToItems(page: SessionHistoryPage): string[] {

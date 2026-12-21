@@ -1,5 +1,6 @@
 import type { LegendListRef } from "@legendapp/list/react-native";
-import { useEffect, useMemo, useRef, useCallback, type RefObject } from "react";
+import { HISTORY_PREFETCH_SCREENS } from "@solus/client-core/session-history-page";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { setListScrolling } from "../../lib/list-scroll-activity";
 import type { FeedHistoryControls } from "./rows/feed-list-parts";
 
@@ -9,64 +10,87 @@ export function useFeedHistory(
   listRef: RefObject<LegendListRef | null>,
   viewportHeight: number,
 ) {
-  const fill = history?.fillOpeningHistory;
-  const cursor = history?.historyCursor;
-  const dragStart = useRef<number | null>(null);
   const scrolling = useRef(false);
-  const resumeInsert = useRef<(() => void) | null>(null);
-  const releaseFrame = useRef<number | null>(null);
-  const beforeInsert = useCallback(async () => {
-    if (scrolling.current) await new Promise<void>((resolve) => { resumeInsert.current = resolve });
-  }, []);
+  const pending = useRef<string | null>(null);
+  const latency = useRef(350);
+  const sample = useRef<{ y: number; at: number } | null>(null);
+  const release = useRef<number | null>(null);
+
   const gestures = useMemo(() => {
     const begin = () => {
+      if (release.current !== null) cancelAnimationFrame(release.current);
+      release.current = null;
       setListScrolling(true, scrolling);
-      if (releaseFrame.current !== null) cancelAnimationFrame(releaseFrame.current);
-      releaseFrame.current = null;
       scrolling.current = true;
     };
-    const drag = (y: number) => {
-      dragStart.current = history ? y : null;
-      begin();
-    };
-    const onScroll = (y: number) => {
-      const start = dragStart.current;
-      if (start === null || !history || y >= start || y > viewportHeight / 2) return;
-      dragStart.current = null;
-      if (history.hasOpeningPage && fill) void fill(beforeInsert);
-      else history.onLoadEarlier(beforeInsert);
-    };
     const end = () => {
-      if (!scrolling.current || releaseFrame.current !== null) return;
-      releaseFrame.current = requestAnimationFrame(() => {
-        releaseFrame.current = null;
+      if (release.current !== null) return;
+      release.current = requestAnimationFrame(() => {
+        release.current = null;
         scrolling.current = false;
         setListScrolling(false, scrolling);
-        dragStart.current = null;
-        resumeInsert.current?.();
-        resumeInsert.current = null;
+        sample.current = null;
       });
     };
-    return { onScroll, onScrollBeginDrag: drag, onScrollEndDrag: end, onMomentumScrollBegin: begin, onMomentumScrollEnd: end };
-  }, [history, fill, viewportHeight, beforeInsert]);
+    const fill = (y: number, speed: number) => {
+      const cursor = history?.historyCursor;
+      const list = listRef.current;
+      if (!history || !cursor || !list || pending.current || viewportHeight <= 0) return;
+      const distance = Math.min(5 * viewportHeight, HISTORY_PREFETCH_SCREENS * viewportHeight + speed * latency.current);
+      if (y > distance) return;
+      pending.current = cursor;
+      const started = performance.now();
+      void history.onLoadEarlier(() => {
+        if (listRef.current !== list || pending.current !== cursor) return;
+        const state = list.getState();
+        if (!state.isFollowingEnd && !scrolling.current) list.anchorVisibleContent();
+      }).finally(() => {
+        if (pending.current !== cursor) return;
+        latency.current = Math.min(2000, (latency.current + performance.now() - started) / 2);
+        pending.current = null;
+      });
+    };
+    const onScroll = (y: number) => {
+      const previous = sample.current;
+      const at = performance.now();
+      sample.current = { y, at };
+      if (!previous || y >= previous.y) return;
+      fill(y, (previous.y - y) / Math.max(8, at - previous.at));
+    };
+    const drag = (y: number) => {
+      sample.current = { y, at: performance.now() };
+      begin();
+    };
+    return { fill, handlers: { onScroll, onScrollBeginDrag: drag, onScrollEndDrag: end, onMomentumScrollBegin: begin, onMomentumScrollEnd: end } };
+  }, [history, listRef, viewportHeight]);
+
   useEffect(() => () => {
-    if (releaseFrame.current !== null) cancelAnimationFrame(releaseFrame.current);
-    releaseFrame.current = null;
+    if (release.current !== null) cancelAnimationFrame(release.current);
+    release.current = null;
     scrolling.current = false;
     setListScrolling(false, scrolling);
-    dragStart.current = null;
-    resumeInsert.current?.();
-    resumeInsert.current = null;
+    pending.current = null;
+    sample.current = null;
   }, [threadKey]);
+
   useEffect(() => {
-    if (!fill || !cursor) return;
-    const frame = requestAnimationFrame(() => {
-      const state = listRef.current?.getState();
-      if (state && state.scrollLength > 0 && state.contentLength <= state.scrollLength + 2) {
-        void fill(beforeInsert);
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [fill, cursor, threadKey, listRef, viewportHeight, beforeInsert]);
-  return gestures;
+    if (!history) return;
+    const list = listRef.current;
+    if (!list) return;
+    let frame = 0;
+    const check = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const state = list.getState();
+        if (state.scrollLength > 0) gestures.fill(state.isFollowingEnd ? state.contentLength - state.scrollLength : state.scroll, 0);
+      });
+    };
+    check();
+    const stop = list.getState().listen("totalSize", check);
+    return () => {
+      cancelAnimationFrame(frame);
+      stop();
+    };
+  }, [gestures, history, threadKey, listRef]);
+  return gestures.handlers;
 }

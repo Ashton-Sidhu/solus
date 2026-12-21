@@ -101,7 +101,6 @@ function settingsSyncEnvironment(): DocumentSyncEnvironment {
 }
 
 export const expoPlatform: PlatformAdapters = {
-  isIOS: Platform.OS === 'ios',
   preferSavedRouteOrder: Platform.OS === 'android',
   storage,
   secrets,

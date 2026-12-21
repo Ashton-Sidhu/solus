@@ -76,6 +76,7 @@ export interface ProviderPageRequest {
   turnLimit: number
   before?: string
   cachePage?: boolean
+  compactTurns?: boolean
 }
 
 export interface AgentBackend extends EventEmitter {

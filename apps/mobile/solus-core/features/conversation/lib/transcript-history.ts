@@ -70,6 +70,7 @@ function historyTool(row: WireSessionLoadMessage, id: string): ToolItem | null {
   return {
     kind: 'tool', id, timestamp, toolId: row.toolId ?? id, toolName, status: row.toolStatus ?? 'completed',
     input: row.toolInput ?? (turnItem?.type === 'dynamic_tool' && turnItem.input !== null ? JSON.stringify(turnItem.input) : null),
+    deferredWork: row.deferredWork, completedAt: row.deferredWork?.completedAt,
     toolInputKey: row.toolInputKey, viewedImagePath: row.viewedImagePath,
     errorHead: row.errorHead ?? null, childCount: 0,
     subagent: row.isSubagent ? row.subagentType ?? 'agent' : subagentFromToolName(toolName),

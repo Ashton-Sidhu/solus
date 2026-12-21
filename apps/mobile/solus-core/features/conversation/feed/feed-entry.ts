@@ -14,6 +14,7 @@ export interface FeedEntry extends TurnMessage {
   monitor?: boolean
   isCompactCommand?: boolean
   hasFailedSend?: boolean
+  deferred?: boolean
   hasOutputs?: boolean
   viewsImage?: boolean
   hasLiveApp?: boolean
@@ -78,7 +79,7 @@ function toolEntry(item: Extract<TranscriptItem, { kind: 'tool' }>, base: EntryB
   const viewsImage = !!(item.viewedImagePath ?? viewedImagePath(toolName, item.input, toolStatus))
   const hasLiveApp = !!mcpAppLiveToolName(toolName) && (toolStatus === 'running' || !!context.isLiveAppHeld?.(item.toolId))
   return {
-    ...base, role: 'tool', toolStatus, toolName, questionAnswer, secretOutcomes, hasOutputs, viewsImage, hasLiveApp,
+    ...base, role: 'tool', deferred: !!item.deferredWork, toolStatus, toolName, questionAnswer, secretOutcomes, hasOutputs, viewsImage, hasLiveApp,
     subMessages: item.subagent ? [] : undefined, toolCompletedAt: item.completedAt,
     signature: `tool:${toolStatus}:${hasOutputs}:${viewsImage}:${hasLiveApp}:${!!secretOutcomes}:${questionAnswer?.questionId}`,
   }

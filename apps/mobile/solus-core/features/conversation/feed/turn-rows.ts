@@ -88,7 +88,8 @@ function appendTurn(rows: FeedRow[], turns: FeedTurn[], index: number, context: 
   const nextStartedAt = turns[index + 1]?.startedAt ?? context.nextStartedAt
   const key = turnKey(turn)
   const working = turn.live && isLast && !context.isAwaitingInput
-  const expanded = context.isOpen(key, expandFailedTurn(turn, isLast))
+  const deferredIds = turn.tools.filter(tool => tool.deferred).map(tool => tool.id)
+  const expanded = !deferredIds.length && context.isOpen(key, expandFailedTurn(turn, isLast))
   const { activity, body, terminal } = turnContent(turn, context.visibility, expanded)
   const { artifacts } = context.resources
   const cards = turnReplyCards(turn, artifacts, nextStartedAt)
@@ -133,7 +134,7 @@ function appendTurn(rows: FeedRow[], turns: FeedTurn[], index: number, context: 
   if (turn.lead) append(turn.lead)
   if (working || (!turn.live && activity.length > 0)) {
     rows.push({
-      kind: 'turn-fold', key: `run-fold:${key}`, turnKey: key, isLive: turn.live, isExpanded: expanded,
+      kind: 'turn-fold', deferredIds, key: `run-fold:${key}`, turnKey: key, isLive: turn.live, isExpanded: expanded,
       hasRunningWork: turn.tools.some(tool => tool.toolStatus === 'running'), startedAt: turn.startedAt,
       durationMs: turn.live ? null : turnDurationMs(turn),
     })

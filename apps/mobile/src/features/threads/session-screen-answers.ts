@@ -4,8 +4,6 @@ import { useConversationMeta } from "@solus-mobile/features/conversation/feed/us
 import {
   selectLoadError,
   selectPhaseKind,
-  selectCanFillOpeningHistory,
-  selectHasOpeningPage,
   selectHistory,
   selectHistoryGapOrdinal,
 } from "@solus-mobile/features/conversation/meta-answers";
@@ -89,9 +87,8 @@ export function useSessionSettled(hostId: string, sessionId: string): boolean {
 
 export function useHistoryControls(store: ConversationStore): FeedHistoryControls | undefined {
   const history = useConversationMeta(store, selectHistory);
+  const phase = useConversationMeta(store, selectPhaseKind);
   const gapOrdinal = useConversationMeta(store, selectHistoryGapOrdinal);
-  const hasOpeningPage = useConversationMeta(store, selectHasOpeningPage);
-  const canFillOpeningHistory = useConversationMeta(store, selectCanFillOpeningHistory);
   const window = useConversationMeta(
     store,
     useCallback(() => store.controller.model.historyWindow, [store]),
@@ -102,15 +99,15 @@ export function useHistoryControls(store: ConversationStore): FeedHistoryControl
     if (!hasMoreHistory && history.error === null && gapOrdinal === null && !window) return undefined;
     return {
       ...history,
+      historyCursor: window ? window.older : history.historyCursor,
+      ready: phase !== "loading",
       hasMoreHistory,
       gapOrdinal,
       onLoadGap: () => controller.loadHistoryGap("newer"),
-      fillOpeningHistory: canFillOpeningHistory ? controller.fillOpeningHistory : undefined,
-      hasOpeningPage,
-      onLoadEarlier: (beforeInsert?: () => Promise<void>) => void controller.loadOlder(undefined, beforeInsert),
+      onLoadEarlier: (beforeInsert?: () => void) => controller.loadOlder(undefined, beforeInsert),
       onLoadThrough: (throughEntryId: string) => void controller.loadOlder(throughEntryId),
     };
-  }, [store, history, gapOrdinal, hasOpeningPage, canFillOpeningHistory, window]);
+  }, [store, history, gapOrdinal, phase, window]);
 }
 
 export function useSessionContentPresentation(input: {

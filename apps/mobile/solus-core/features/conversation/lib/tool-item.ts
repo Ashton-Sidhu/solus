@@ -1,3 +1,4 @@
+import type { DeferredWork } from '@solus/contracts/session-history'
 import type { QuestionAnswer, ToolProgress, ToolResultAudio, ToolResultImage } from '@solus/contracts/types'
 import type { SecretOutcomeRecord } from '@solus/contracts/secret-request'
 import type { TranscriptModel } from './transcript-model'
@@ -5,6 +6,7 @@ import type { TranscriptModel } from './transcript-model'
 export interface ToolItem {
   kind: 'tool'
   id: string
+  deferredWork?: DeferredWork
   toolInputKey?: string
   viewedImagePath?: string
   timestamp?: number

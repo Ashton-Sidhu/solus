@@ -1,7 +1,7 @@
-import { INITIAL_HISTORY_TURNS, loadSessionHistoryPage } from '@solus/client-core/session-history-page'
+import { COLD_HISTORY_TURNS, loadSessionHistoryPage } from '@solus/client-core/session-history-page'
 import { sessionLoadPageRequest } from '@solus/client-core/session-loader'
 import { SessionHistoryWarmer } from '@solus/client-core/session-history-warmer'
-import { sessionFeedHistoryOptions } from '@solus/contracts/session-feed-item'
+import { compactFeedHistoryOptions } from '@solus/contracts/session-feed-item'
 import type { SessionHistoryPage, SessionHistoryPageRequest } from '@solus/contracts/session-history'
 import type { SessionRecord } from '@solus/contracts/types'
 import type { HostConnection } from '../hosts/host-connections'
@@ -16,7 +16,7 @@ const SAVED_PAGE_WAIT_MS = 15
 type RecordSource = Pick<SessionRecord, 'sessionId' | 'projectPath' | 'cwd' | 'provider'>
 type WarmRow = RecordSource & Pick<SessionRecord, 'size' | 'lastActivityAt'>
 
-export function openingHistoryRequest(record: RecordSource, turnLimit = INITIAL_HISTORY_TURNS): SessionHistoryPageRequest {
+export function openingHistoryRequest(record: RecordSource, turnLimit = COLD_HISTORY_TURNS): SessionHistoryPageRequest {
   return sessionLoadPageRequest(
     {
       sessionId: record.sessionId,
@@ -26,7 +26,7 @@ export function openingHistoryRequest(record: RecordSource, turnLimit = INITIAL_
       projectPath: record.projectPath || record.cwd || undefined,
     },
     () => true,
-    { turnLimit, ...sessionFeedHistoryOptions },
+    { turnLimit, ...compactFeedHistoryOptions },
   )
 }
 
@@ -79,9 +79,9 @@ export class HistoryPrefetch {
     }
   }
 
-  prefetch(hostId: string, record: RecordSource & Pick<SessionRecord, 'size'>, turnLimit = INITIAL_HISTORY_TURNS): Promise<SessionHistoryPage | null> | null {
+  prefetch(hostId: string, record: RecordSource & Pick<SessionRecord, 'size'>, turnLimit = COLD_HISTORY_TURNS): Promise<SessionHistoryPage | null> | null {
     const connection = this.deps.connection(hostId)
-    if (!connection || !this.ready(connection) || (record.size ?? 0) >= LARGE_SESSION_BYTES) return null
+    if (!connection || !this.ready(connection)) return null
     const generation = connection.state.sessionGeneration
     const request = openingHistoryRequest(record, turnLimit)
     return this.deps.cache.forHost(hostId).prefetchHistory(record.sessionId,

@@ -1,3 +1,4 @@
+import { projectConversationTurns, selectWork } from './conversation-turns'
 import type { Activity } from '@solus/contracts/activity'
 import type { ExchangeProgress } from '@solus/contracts/types'
 import type { ProviderHistoryPage, SessionHistoryPage, SessionHistoryPageRequest, SessionTurnDiffRef, WireSessionLoadMessage } from '@solus/contracts/session-history'
@@ -12,7 +13,7 @@ const HTML_FENCE_REGEX = /(?:`{3,}|~{3,})[ \t]*html\b/i
 
 export type HistoryPagePrepareOptions = Pick<
   SessionHistoryPageRequest,
-  'sessionId' | 'deferArtifactHtml' | 'deferArtifactUpdates' | 'replyLayout' | 'promptFiles' | 'turnItems' | 'knownHistoryBlocks'
+  'sessionId' | 'deferArtifactHtml' | 'deferArtifactUpdates' | 'replyLayout' | 'promptFiles' | 'turnItems' | 'knownHistoryBlocks' | 'compactTurns' | 'before' | 'workKeys' | 'turnLimit' | 'find' | 'throughEntryId'
 >
 
 export interface HistoryPagePrepareTimings {
@@ -42,6 +43,7 @@ function manifestNamespace(providerKey: string, request: HistoryPagePrepareOptio
     + (readsLocalImages ? ':images' : '')
     + (request.promptFiles ? ':files' : '')
     + (request.turnItems ? ':items' : '')
+    + (request.compactTurns ? JSON.stringify(['turns', request.turnLimit, request.before]) : '')
 }
 
 export async function prepareHistoryPageResponse(input: {
@@ -59,11 +61,13 @@ export async function prepareHistoryPageResponse(input: {
   const readsLocalImages = !!request.replyLayout && !!localImages
   const startedAt = performance.now()
   const layoutRevision = artifactLayoutStore.layoutRevision
-  const key = request.knownHistoryBlocks
+  const compact = request.compactTurns && !request.find && !request.throughEntryId
+  const known = request.knownHistoryBlocks ?? (compact ? [] : undefined)
+  const key = known
     ? manifests.sourceKey(manifestNamespace(providerKey, request, readsLocalImages), request.sessionId, !!request.deferArtifactHtml, cursorAt, source, activity)
     : null
-  if (key && request.knownHistoryBlocks) {
-    const resumed = manifests.resume(key, request.knownHistoryBlocks, layoutRevision)
+  if (key && known) {
+    const resumed = manifests.resume(key, known, layoutRevision, request.workKeys)
     if (resumed) {
       return {
         result: resumed,
@@ -95,11 +99,12 @@ export async function prepareHistoryPageResponse(input: {
   if (request.replyLayout) full.messages = await artifactLayoutStore.withArtifactLayouts(full.messages)
   if (readsLocalImages) full.messages = await withReplyImageSizes(full.messages, localImages.projectPath)
   if (request.turnItems) full.messages = withTurnItemBodies(full.messages)
-  const blocks = request.knownHistoryBlocks ? resumeHistoryPage(full, request.knownHistoryBlocks) : null
-  if (key && blocks) manifests.remember(key, blocks, full.messages, layoutRevision)
+  const work = compact ? projectConversationTurns(full, request) : undefined
+  const blocks = known ? resumeHistoryPage(full, known) : null
+  if (key && blocks) manifests.remember(key, blocks, full.messages, layoutRevision, work)
   const preparedAt = performance.now()
   return {
-    result: blocks ? blocks.result : full,
+    result: work && request.workKeys ? selectWork(work, request.workKeys, before) : blocks?.result ?? full,
     fromManifest: false,
     timings: {
       blockCheckMs: blocksCheckedAt - startedAt,
