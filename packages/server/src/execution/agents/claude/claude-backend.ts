@@ -57,6 +57,7 @@ import type {
   PromptOptions,
 } from '@solus/contracts/types'
 import type { ClaudeRunResult } from './claude-agent'
+import { isScheduleTaskId } from './scheduled-wakes'
 import type { SessionLoadMessage, SessionPreviewResult } from '@solus/contracts/session-history'
 import {
   parseJsonlLine,
@@ -477,8 +478,10 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
   }
 
   async stopBackgroundTask(sessionId: string, taskId: string): Promise<boolean | 'missing'> {
-    const stopTask = this.activeRuns.get(sessionId)?.stopTask
-    return stopTask && await stopTask(taskId) ? true : 'missing'
+    const handle = this.activeRuns.get(sessionId)
+    if (!handle?.stopTask || !await handle.stopTask(taskId)) return 'missing'
+    if (isScheduleTaskId(taskId)) this.emit('normalized', handle.agentSessionId, { type: 'background_task_settled', taskId, status: 'killed' })
+    return true
   }
 
   async loadSession(sessionId: string, projectPath?: string, limit?: number): Promise<SessionLoadMessage[]> {
