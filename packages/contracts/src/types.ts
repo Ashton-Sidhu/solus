@@ -677,8 +677,9 @@ export interface QuestionRequest {
   questions: QuestionItem[]
   agentAnswerableForm?: { requiredFields: string[] }
   responseMode?: 'message'
-  kind?: 'standard' | 'mcp_form' | 'mcp_url' | 'secret' | 'host-link' | 'cloud-machine' | 'host-providers' | 'continue-host'
+  kind?: 'standard' | 'mcp_form' | 'mcp_url' | 'secret' | 'host-link' | 'cloud-machine' | 'host-providers' | 'continue-host' | 'product-feedback'
   continueHost?: import('./session-continuation').ContinueHostAsk
+  productFeedback?: import('./product-feedback').ProductFeedbackAsk
   hostLink?: AddMachineAsk
   hostProviders?: HostProvidersAsk
   cloudMachine?: CloudMachineAsk
@@ -1480,7 +1481,7 @@ export type NormalizedEvent =
   | { type: 'permission_request'; questionId: string; toolName: string; toolUseId?: string; toolDescription?: string; toolInput?: PermissionToolInput; options: PermissionOption[]; startedAtMs?: number; turnAuthor?: User; supportsFeedback?: true }
   | { type: 'permission_resolved'; questionId: string; decision?: PermissionDecision; expired?: RequestExpiry }
   | { type: 'question_answered'; answer: QuestionAnswer; timestamp: number }
-  | { type: 'question_request'; questionId: string; questions: QuestionItem[]; responseMode?: 'message'; kind?: 'standard' | 'mcp_form' | 'mcp_url' | 'secret' | 'host-link' | 'cloud-machine' | 'host-providers' | 'continue-host'; hostLink?: AddMachineAsk; hostProviders?: HostProvidersAsk; cloudMachine?: CloudMachineAsk; continueHost?: import('./session-continuation').ContinueHostAsk; turnAuthor?: User; agentAnswerableForm?: { requiredFields: string[] } }
+  | { type: 'question_request'; questionId: string; questions: QuestionItem[]; responseMode?: 'message'; kind?: 'standard' | 'mcp_form' | 'mcp_url' | 'secret' | 'host-link' | 'cloud-machine' | 'host-providers' | 'continue-host' | 'product-feedback'; hostLink?: AddMachineAsk; hostProviders?: HostProvidersAsk; cloudMachine?: CloudMachineAsk; continueHost?: import('./session-continuation').ContinueHostAsk; productFeedback?: import('./product-feedback').ProductFeedbackAsk; turnAuthor?: User; agentAnswerableForm?: { requiredFields: string[] } }
   | { type: 'context_compaction'; state: 'start' | 'stop'; trigger?: 'manual' | 'auto'; startedAtMs?: number; completedAtMs?: number; durationMs?: number; preTokens?: number; postTokens?: number; failed?: boolean }
   | { type: 'pending_input_sync'; pendingInputEvents: NormalizedEvent[] }
   | { type: 'plan'; planContent: string; planFilePath: string; questionId: string; options: PermissionOption[]; planToolUseId?: string }

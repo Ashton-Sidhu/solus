@@ -46,6 +46,7 @@
   import MissingWorkspaceCard from "./MissingWorkspaceCard.svelte";
   import ContinuationNotice from "./ContinuationNotice.svelte";
   import ContinueHostCard from "./ContinueHostCard.svelte";
+  import ProductFeedbackCard from "./ProductFeedbackCard.svelte";
   import SessionCloudRead from "./SessionCloudRead.svelte";
 
   import type { TaskLinkContext } from "../tasks/link-control/lib/task-link-control";
@@ -594,6 +595,8 @@
               <HostProvidersCard tabId={tab.id} request={question} ask={question.hostProviders} />
             {:else if question.kind === "continue-host" && question.continueHost}
               <ContinueHostCard tabId={tab.id} request={question} ask={question.continueHost} />
+            {:else if question.kind === "product-feedback" && question.productFeedback}
+              <ProductFeedbackCard tabId={tab.id} request={question} ask={question.productFeedback} />
             {:else if question.kind === "cloud-machine" && question.cloudMachine}
               <CloudMachineCard tabId={tab.id} request={question} ask={question.cloudMachine} />
             {:else}

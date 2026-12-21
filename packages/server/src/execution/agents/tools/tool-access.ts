@@ -134,6 +134,7 @@ export const TOOL_ACCESS = {
   solus_session_stop: { action: 'drive.prompt', resource: sessionIdOrCaller },
   solus_session_fork: { action: 'drive.prompt', resource: sessionIdOrCaller },
   continue_on_host: ownSession('drive.prompt'),
+  solus_feedback: ownSession('drive.prompt'),
   solus_session_organize: { action: 'edit', resource: sessionIdOrCaller },
   solus_session_queue: { action: 'drive.prompt', resource: sessionIdOrCaller },
   solus_session_list: { permission: 'host.sessions.read' },

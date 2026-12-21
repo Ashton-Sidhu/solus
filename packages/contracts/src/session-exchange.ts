@@ -56,6 +56,7 @@ export function questionRequestFrom(event: Extract<NormalizedEvent, { type: 'que
   if (event.hostProviders) request.hostProviders = event.hostProviders
   if (event.cloudMachine) request.cloudMachine = event.cloudMachine
   if (event.continueHost) request.continueHost = event.continueHost
+  if (event.productFeedback) request.productFeedback = event.productFeedback
   if (event.responseMode) request.responseMode = event.responseMode
   if (event.agentAnswerableForm) request.agentAnswerableForm = event.agentAnswerableForm
   return request

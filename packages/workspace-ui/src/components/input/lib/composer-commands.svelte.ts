@@ -122,6 +122,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
         if (targetTabId) session.addSystemMessage(message, targetTabId);
         else toasts.info(message);
       },
+      sendPrompt: (text) => sendPrompt(text),
       appendGlobalInstructions: (text) => {
         const existing = theme.extraInstructions.trim();
         theme.setPersonal(

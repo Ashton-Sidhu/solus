@@ -1,4 +1,4 @@
-import { NotebookPen as NotePencilIcon, Trash2 as TrashIcon, Bot as RobotIcon, KeyRound as KeyIcon } from "@lucide/svelte";
+import { NotebookPen as NotePencilIcon, Trash2 as TrashIcon, Bot as RobotIcon, KeyRound as KeyIcon, MessageSquareText as FeedbackIcon } from "@lucide/svelte";
 import type { Component } from "svelte";
 import type { AgentId, IpcContext } from "@solus/contracts/types";
 import type { HostApi } from "@solus/client-core/host-api";
@@ -36,6 +36,7 @@ export interface SlashCommandRunContext {
   provider: AgentId | null;
   clearCurrentConversation: () => void;
   addSystemMessage: (message: string) => void;
+  sendPrompt: (text: string) => boolean;
   appendGlobalInstructions: (text: string) => void;
   requestInputFocus: () => void;
 }
@@ -155,6 +156,29 @@ export function codexSlashCommands(provider: AgentId, includeSolusCommands: bool
   return includeSolusCommands && provider === "codex" ? CODEX_SLASH_COMMANDS : [];
 }
 
+export function productFeedbackPrompt(note: string): string {
+  return [
+    `Help me send feedback about Solus, the app, to its developers. My note: ${note.trim()}`,
+    "Write a short report from my note and from this session: what happened, what I expected, and the steps to reproduce it when you know them. Leave out secrets, tokens, personal details, file contents, private paths, and code from my projects.",
+    "Then call solus_feedback with a title and the report. I review it on a card before anything is sent.",
+  ].join("\n\n");
+}
+
+export const PRODUCT_FEEDBACK_SLASH_COMMAND: SlashCommand = {
+  command: "/solus-feedback",
+  description: "Report a problem or an idea about Solus to its developers",
+  iconComponent: FeedbackIcon,
+  insertTextOnSelect: "/solus-feedback ",
+  run: ({ argument, addSystemMessage, sendPrompt, requestInputFocus }) => {
+    if (!argument.trim()) {
+      addSystemMessage("Describe the problem or the idea: /solus-feedback <what happened>");
+      requestInputFocus();
+      return;
+    }
+    sendPrompt(productFeedbackPrompt(argument));
+  },
+};
+
 export const SLASH_COMMANDS: SlashCommand[] = [
   {
     command: "/clear",
@@ -200,4 +224,5 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     },
   },
   ...AGENT_AUTH_SLASH_COMMANDS,
+  ...(import.meta.env.DEV ? [] : [PRODUCT_FEEDBACK_SLASH_COMMAND]),
 ];

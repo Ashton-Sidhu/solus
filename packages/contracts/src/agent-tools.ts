@@ -119,6 +119,7 @@ export const SOLUS_TOOL_GROUPS = [
     'solus_session_stop',
     'solus_session_fork',
     'continue_on_host',
+    'solus_feedback',
     'solus_session_organize',
     'solus_session_queue',
     'solus_session_list',
