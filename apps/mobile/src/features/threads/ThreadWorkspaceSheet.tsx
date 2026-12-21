@@ -1,5 +1,7 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { exactNameMatchesFirst } from "@solus/client-core/exact-name-match";
 import { projectDestinationSearch } from "@solus/client-core/project-destination-search";
+import { hostPathBaseName } from "@solus/contracts/host-path";
 import type { SessionWorkspaceState } from "@solus/contracts/session-workspace";
 import { useListened } from "@solus-mobile/app/app-context";
 import { isHomeFolder } from "@solus-mobile/features/workspace/folder-choices";
@@ -61,11 +63,15 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const inputRef = useRef<TextInputInstance>(null);
   const matches = projectDestinationSearch(query);
   const showNoProject = query.trim() === "";
-  const folders = useListened(folderChoices.changes, () => folderChoices.choicesOf(environmentId)).flatMap(
-    (choice) =>
-      !isHomeFolder(choice) && choice.folder.path !== workspace?.cwd && matches(choice.folder.folderName, choice.folder.path)
-        ? [{ title: choice.folder.folderName, path: choice.folder.path }]
-        : [],
+  const folders = exactNameMatchesFirst(
+    useListened(folderChoices.changes, () => folderChoices.choicesOf(environmentId)).flatMap(
+      (choice) =>
+        !isHomeFolder(choice) && choice.folder.path !== workspace?.cwd && matches(choice.folder.folderName, choice.folder.path)
+          ? [{ title: choice.folder.folderName, path: choice.folder.path }]
+          : [],
+    ),
+    query,
+    (folder) => [folder.title, hostPathBaseName(folder.path)],
   );
   const [chosen, setSelection] = useState<{ path: string | null } | null>(null);
   const selection = (chosen?.path === null ? showNoProject : folders.some((folder) => folder.path === chosen?.path))
