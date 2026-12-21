@@ -633,6 +633,7 @@ export const RPC_PLANES = {
   hostWebhookSettingsUpdate: 'execution',
   secretRequestAnswer: 'execution',
   secretStorePasted: 'execution',
+  secretStoreFromVault: 'execution',
   webhookAdminList: 'collaboration',
   webhookAdminPause: 'collaboration',
   webhookAdminResume: 'collaboration',

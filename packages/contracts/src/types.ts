@@ -75,6 +75,7 @@ export interface HostCapabilities {
   sessionComposer?: { sideChatCommands: boolean }
   attachUpload?: boolean
   pastedSecretFiles?: boolean
+  vaultSecretFiles?: boolean
   assetUrls?: boolean
   githubMediaUrls?: boolean
   skillsInstall?: boolean

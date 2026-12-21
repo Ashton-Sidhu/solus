@@ -100,3 +100,26 @@ export function duplicatePastedSecretNames(names: readonly string[]): Set<string
   }
   return duplicates
 }
+
+export const ONE_PASSWORD_SECRET_REFERENCE = /^op:\/\/[^/?#]+\/[^/?#]+(?:\/[^/?#]+){1,2}(?:\?attribute=[A-Za-z_-]+)?$/
+
+export const vaultSecretRequestSchema = z.union([
+  z.object({ itemId: z.string().min(1).max(200), field: z.string().min(1).max(200).optional() }).strict(),
+  z.object({
+    reference: z.string().trim().max(1024).regex(ONE_PASSWORD_SECRET_REFERENCE, 'Enter a 1Password secret reference, for example op://Private/Stripe/credential.'),
+  }).strict(),
+])
+
+export type VaultSecretRequest = z.infer<typeof vaultSecretRequestSchema>
+
+export function pastedSecretNameFor(...parts: string[]): string {
+  const name = parts.join('_').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+  if (!name) return 'SECRET'
+  return (/^\d/.test(name) ? `SECRET_${name}` : name).slice(0, 64).replace(/_+$/, '')
+}
+
+export function onePasswordReferenceParts(reference: string): { item: string; field: string } | null {
+  if (!ONE_PASSWORD_SECRET_REFERENCE.test(reference.trim())) return null
+  const segments = reference.trim().slice('op://'.length).split('?')[0].split('/')
+  return { item: segments[1], field: segments[segments.length - 1] }
+}

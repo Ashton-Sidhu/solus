@@ -35,6 +35,7 @@
     selection?: PickerSelection;
     onAttachFile: () => void;
     onTakePhoto: () => void;
+    onAttachSecret?: () => void;
     onScreenshot?: (() => void) | null;
     trailingActions?: Snippet;
     chatSourceId?: string | null;
@@ -54,6 +55,7 @@
     selection = $bindable(),
     onAttachFile,
     onTakePhoto,
+    onAttachSecret,
     onScreenshot,
     trailingActions,
     chatSourceId = null,
@@ -89,6 +91,7 @@
           ? "The link does not allow files."
           : unsupportedOnHost("File attachments", hostLabel),
   );
+  const canAttachSecrets = $derived(mayAttach && !suggestsOnly && hostCapabilities?.vaultSecretFiles === true);
   const runLocked = $derived(readOnly || suggestsOnly);
   const hostPicker = $derived.by(() => {
     if (runLocked) return null;
@@ -147,6 +150,7 @@
     onTakePhoto={typeof navigator.mediaDevices?.getUserMedia === "function" ? onTakePhoto : null}
     onAttachFolder={canPickFolder && !suggestsOnly ? attachFolder : null}
     onScreenshot={suggestsOnly ? null : onScreenshot}
+    onAttachSecret={canAttachSecrets ? onAttachSecret : null}
     onAddProject={chatSourceId && !suggestsOnly && hosts.get(serverId).me.may("host.projects.read") ? addProject : null}
     bind:triggerEl={addButton}
     onRunOn={offersHosts ? () => (runOnOpen = true) : null}

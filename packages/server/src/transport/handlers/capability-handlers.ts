@@ -7,6 +7,7 @@ import type { SolusServer } from '../server'
 import { browserRecordingEncoderHost } from '../../browser/surface-driver'
 import type { Principal } from '../../admission/principal'
 import { acceptsDirectFileUploads } from './attachment-handlers'
+import { ownsVault } from './vault-handlers'
 import type { ProbedHostCapabilities } from './setup-handlers'
 
 export function registerCapabilityHandlers(
@@ -35,6 +36,7 @@ export function registerCapabilityHandlers(
       attachUpload: server.hasHandler('attachUpload'),
       attachStreamUpload: server.hasHandler('attachUploadToken'),
       pastedSecretFiles: ctx.principal.kind !== 'guest' && server.hasHandler('secretStorePasted'),
+      vaultSecretFiles: ownsVault(ctx) && server.hasHandler('secretStoreFromVault'),
       assetUrls: server.hasHandler('assetCreateUrl'),
       githubMediaUrls: server.hasHandler('prMediaUrl'),
       skillsInstall: server.hasHandler('skillsInstall'),
