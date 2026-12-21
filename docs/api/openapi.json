@@ -692,14 +692,15 @@
             "name": "scope",
             "in": "query",
             "required": false,
-            "description": "`list` gives the sessions of the caller’s list. `all` also gives the archived and settled sessions. `pinned` gives the pinned sessions.",
+            "description": "`list` gives the sessions of the caller’s list. `all` also gives the archived and settled sessions. `pinned` gives the pinned sessions. `archived` gives the sessions that the caller archived.",
             "schema": {
               "default": "list",
               "type": "string",
               "enum": [
                 "list",
                 "all",
-                "pinned"
+                "pinned",
+                "archived"
               ]
             }
           },

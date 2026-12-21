@@ -3437,6 +3437,7 @@ export const listSessionsScopeEnum = {
   list: 'list',
   all: 'all',
   pinned: 'pinned',
+  archived: 'archived',
 } as const;
 
 export type ListSessionsScopeEnumKey = (typeof listSessionsScopeEnum)[keyof typeof listSessionsScopeEnum]
@@ -3467,7 +3468,7 @@ export type ListSessionsQuery = {
    */
   cursor?: string;
   /**
-   * @description `list` gives the sessions of the caller’s list. `all` also gives the archived and settled sessions. `pinned` gives the pinned sessions.
+   * @description `list` gives the sessions of the caller’s list. `all` also gives the archived and settled sessions. `pinned` gives the pinned sessions. `archived` gives the sessions that the caller archived.
    * @default 'list'
    */
   scope?: ListSessionsScopeEnumKey;

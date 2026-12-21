@@ -48,8 +48,8 @@ export const workspaceSessionGetQuerySchema = z.strictObject({
 })
 export const workspaceSessionQuerySchema = workspaceSessionGetQuerySchema.extend({
   ...page,
-  scope: z.enum(['list', 'all', 'pinned']).default('list')
-    .meta({ description: '`list` gives the sessions of the caller’s list. `all` also gives the archived and settled sessions. `pinned` gives the pinned sessions.' }),
+  scope: z.enum(['list', 'all', 'pinned', 'archived']).default('list')
+    .meta({ description: '`list` gives the sessions of the caller’s list. `all` also gives the archived and settled sessions. `pinned` gives the pinned sessions. `archived` gives the sessions that the caller archived.' }),
   home: z.literal('person').optional()
     .meta({ description: '`person` gives the copies of the caller’s personal sessions in Solus Cloud, not the sessions of the organization.' }),
   order: z.enum(['created', 'activity']).default('created').meta({ description: 'The time that sorts the list, newest first.' }),
