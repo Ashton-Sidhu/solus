@@ -1122,6 +1122,7 @@ export interface NativeSolusAPI {
   allowSessionWindow?(name: string): Promise<boolean>
   revealSessionWindow?(name: string | null): Promise<void>
   writeClipboardText?(text: string): Promise<boolean>
+  readPastedClipboardImage?(): Promise<Uint8Array | null>
   setQuoteContext(tabId: string | null): void
   onQuoteSelection(callback: (text: string, sourceTabId: string) => void): () => void
   onAskSelectionInNewSession(callback: (text: string, sourceTabId: string) => void): () => void

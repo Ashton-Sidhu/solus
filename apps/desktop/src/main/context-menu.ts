@@ -2,6 +2,7 @@ import { Menu, nativeImage, shell, clipboard, type BrowserWindow, type WebConten
 import { z } from 'zod'
 import type { NativeContextMenuItem } from '@solus/contracts/host-api'
 import { conversationLinkAction, defaultBrowserUrl } from './conversation-link-action'
+import type { PasteGestures } from './wslg-clipboard-image'
 
 function createTemplateMenuIcon(svg: string): Electron.NativeImage {
   const icon = nativeImage.createFromDataURL(
@@ -49,6 +50,7 @@ export function attachContextMenu(
   getQuoteTabId: () => string | null,
   takeElementItems: () => NativeContextMenuItem[],
   workspaceContents: WebContents = win.webContents,
+  pasteGestures?: Pick<PasteGestures, 'note'> | null,
 ): void {
   win.webContents.on('context-menu', (_event, params) => {
     const quoteContextTabId = getQuoteTabId()
@@ -107,7 +109,9 @@ export function attachContextMenu(
     menuItems.push(
       { label: 'Cut', role: 'cut', enabled: params.editFlags.canCut },
       { label: 'Copy', role: 'copy', enabled: params.editFlags.canCopy },
-      { label: 'Paste', role: 'paste', enabled: params.editFlags.canPaste },
+      pasteGestures
+        ? { label: 'Paste', enabled: params.editFlags.canPaste, click: () => { pasteGestures.note(win.webContents); win.webContents.paste() } }
+        : { label: 'Paste', role: 'paste', enabled: params.editFlags.canPaste },
       { type: 'separator' },
       { label: 'Select All', role: 'selectAll', enabled: params.editFlags.canSelectAll },
     )

@@ -35,6 +35,7 @@ export const NATIVE_ONLY_SOLUS_METHODS = [
   'allowSessionWindow',
   'revealSessionWindow',
   'writeClipboardText',
+  'readPastedClipboardImage',
   'rendererReady',
   'rendererMounted',
   'accountState',

@@ -19,6 +19,7 @@ import { reattachedAttachment } from '../../../lib/attachment-clipboard';
 import { LOCAL_SERVER_ID } from '@solus/client-core/known-host';
 import { hostPolicy } from '@solus/client-core/host-policy';
 import { serverConnections } from '@solus/client-core/server-connections';
+import { localApi } from '@solus/client-core/local-api';
 import {
   AttachmentEligibilityError,
   isLargePaste,
@@ -613,10 +614,29 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       await foldPasteIntoAttachment(paste.text);
       return;
     }
+    if (
+      blobs.length === 0 && !paste.literal && e.isTrusted && localApi.readPastedClipboardImage &&
+      Array.from(clipboard.types).every((type) => type === "text/plain") && clipboard.getData("text/plain") === ""
+    ) {
+      e.preventDefault();
+      return attachNativeClipboardImage(localApi.readPastedClipboardImage, paste);
+    }
     if (blobs.length === 0) return;
     e.preventDefault();
 
     return attachFiles(blobs, paste);
+  }
+
+  async function attachNativeClipboardImage(read: () => Promise<Uint8Array | null>, paste: ComposerPaste) {
+    const owner = getOptions();
+    const image = await read().catch(() => null);
+    if (!image) return;
+    const current = getOptions();
+    if (current.isReadOnly || current.prompt !== owner.prompt || current.targetTabId !== owner.targetTabId || current.draftId !== owner.draftId) {
+      toasts.info("The composer changed. Paste the image again.");
+      return false;
+    }
+    return attachFiles([new File([new Uint8Array(image)], "pasted image.png", { type: "image/png" })], paste);
   }
 
   async function attachFiles(blobs: File[], paste?: ComposerPaste) {

@@ -139,6 +139,17 @@ flow. The composer needs a real desktop file to insert a path. A screenshot
 copied to the clipboard can contain only image data. This behavior follows
 the [T3 Code attachment fallback](https://github.com/pingdotgg/t3code/pull/49745).
 
+The Linux desktop app under WSLg can attach a Windows screenshot, for
+example a snip from Win+Shift+S. WSLg does not give the image to Chromium,
+so a paste of the snip has no data. When you press Ctrl+V or select
+**Paste** in the context menu and the paste has no data, the desktop app
+reads the image from the Windows clipboard with `powershell.exe`. It reads
+only once for each paste, and only while the same window has focus. It does
+not change the clipboard or write a temporary file. If you change to a
+different draft during the read, Solus does not attach the image. This
+needs `powershell.exe` on the WSL path. The first read can take a moment.
+This follows the [T3 Code WSLg paste fix](https://github.com/pingdotgg/t3code/pull/60912).
+
 Use **Attach files** on desktop and web or **Choose Files** on mobile to
 attach WAV, MP3, M4A, Ogg, audio-only MP4, or audio-only WebM files.
 When you send a message or steer a live turn, Solus checks the files and
