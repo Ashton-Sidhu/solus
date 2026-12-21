@@ -832,6 +832,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
               : {})}
             scrollToOverflowEnabled
             estimatedItemSize={180}
+            alignItemsAtEnd={props.historyControls?.hasMoreHistory === true}
             initialScrollAtEnd={!startedAsDraft}
             onItemSizeChanged={handleItemSizeChanged}
             scrollEventThrottle={16}

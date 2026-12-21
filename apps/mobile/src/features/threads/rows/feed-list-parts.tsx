@@ -10,6 +10,7 @@ import {
 import { View } from "react-native";
 import Animated from "react-native-reanimated";
 
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { NativeScrollViewMarker } from "../../../native/NativeScrollViewMarker";
@@ -196,11 +197,20 @@ export function FeedHistoryHeader(props: {
   const locale = useLocale();
   const { items } = useFeedRowScope();
   const { history, firstPromptId, origin } = props;
-  const [paged, setPaged] = useState(!!history?.hasMoreHistory);
-  if (!paged && history?.hasMoreHistory) setPaged(true);
+  const hasEarlier = history?.hasMoreHistory === true;
+  const [paged, setPaged] = useState(hasEarlier);
+  if (!paged && hasEarlier) setPaged(true);
+
+  if (hasEarlier && history.loading) {
+    return (
+      <View className="mb-3 min-h-[44px] items-center justify-center android:min-h-[48px]">
+        <AppActivityIndicator size="small" accessibilityLabel={gt("Loading…")} />
+      </View>
+    );
+  }
 
   // Native list anchoring accounts for prepended rows, but not a shrinking header.
-  if (!history?.hasMoreHistory && !history?.error) {
+  if (!hasEarlier && !history?.error) {
     if (!paged) return origin;
     const first = firstPromptId ? items.item(firstPromptId) : null;
     const date = first?.kind === "user" && first.timestamp ? new Date(first.timestamp) : null;
@@ -223,7 +233,6 @@ export function FeedHistoryHeader(props: {
             tone="text"
             onPress={() => history.onLoadEarlier()}
             icon="chevron.up"
-            loading={history.loading}
           />
         </View>
       ) : null}

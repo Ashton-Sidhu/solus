@@ -1,6 +1,7 @@
 import type { SessionView } from '@solus/contracts/session-state'
 import type { SessionWorkspaceState } from '@solus/contracts/session-workspace'
 import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
+import { readThroughPrompt } from './lib/older-history'
 import { clearHistoryLoading } from './lib/history-meta'
 import type { MobileSessionCache } from "../threads/session-cache"
 import type { IssueSnapshot } from '@solus/contracts/task-types'
@@ -972,20 +973,20 @@ export class ConversationController {
     const model = this.model
     const active = () => !this.closed && generation === this.loadGeneration && model === this.model
     const current = () => active() && model.olderCursor === cursor
-    if (!opening) {
-      model.history = { ...model.history, loading: true, error: null }
-      this.flush(true)
-    }
+    const reading = () => current() && !this.retained
+    model.history = { ...model.history, loading: true, error: null }
+    this.flush(true)
     try {
       if (isCloudRead) {
-        await this.deps.cloudHistory?.readOlder(model, throughEntryId, beforeInsert)
+        await this.deps.cloudHistory?.readOlder(model, throughEntryId, beforeInsert, reading)
         return
       }
-      const page = await this.olderHostPage(cursor, turnLimit, opening, throughEntryId, current)
+      const read = (before: string) => this.olderHostPage(before, turnLimit, opening, throughEntryId, current)
+      const page = throughEntryId ? await read(cursor) : await readThroughPrompt(cursor, read, reading)
       if (!page) return
       if (beforeInsert) await beforeInsert()
-      if (!current()) return
-      if (page.before === cursor) throw new Error('The host returned the same history cursor.')
+      if (!reading()) return
+      if (page.before === cursor) throw new Error('The host repeated a history cursor.')
       model.prependHistory(page)
     } catch (error) {
       if (current()) {
@@ -993,7 +994,7 @@ export class ConversationController {
         model.history = { ...model.history, error: error instanceof Error ? error.message : 'Could not load earlier turns.' }
       }
     } finally {
-      if (!opening) model.history = clearHistoryLoading(cursor, model.history)
+      model.history = clearHistoryLoading(cursor, model.history)
       if (active()) this.flush(true)
     }
   }

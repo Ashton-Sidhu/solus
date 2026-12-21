@@ -7,6 +7,7 @@ import type { HistoryFindRequest, SessionHistoryPage, SessionTurnDiffRef } from 
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import type { AgentId } from '@solus/contracts/types'
 import { Listeners } from '../../lib/listeners'
+import { readThroughPrompt } from '../conversation/lib/older-history'
 import { TranscriptModel } from '../conversation/lib/transcript-model'
 import type { HostConnection } from '../hosts/host-connections'
 import type { CloudSessions } from './cloud-sessions'
@@ -87,7 +88,9 @@ export class CloudHistory {
     this.copies.set(model, copy)
     if (this.cloud.isKeptOnHost(sessionId)) return model
     this.setNewerRows(sessionId, false)
-    await this.readPage(model, copy)
+    const connection = this.cloud.connection
+    if (!connection) throw new Error('Sign in to Solus Cloud to read this session.')
+    this.applyPage(model, copy, await this.readFirstCachedPage(connection, copy))
     return model
   }
 
@@ -101,9 +104,20 @@ export class CloudHistory {
     return this.copies.get(model)?.turnOfPrompt.get(promptId) ?? null
   }
 
-  async readOlder(model: TranscriptModel, throughEntryId?: string, beforeInsert?: () => Promise<void>): Promise<void> {
+  async readOlder(model: TranscriptModel, throughEntryId?: string, beforeInsert?: () => Promise<void>, active = () => true): Promise<void> {
     const copy = this.copies.get(model)
-    if (copy && model.olderCursor) await this.readPage(model, copy, throughEntryId, beforeInsert)
+    const cursor = model.olderCursor
+    if (!copy || !cursor) return
+    const connection = this.cloud.connection
+    if (!connection) throw new Error('Sign in to Solus Cloud to read this session.')
+    const current = () => active() && this.cloud.connection === connection && model.olderCursor === cursor
+    const read = (before: string) => readSessionCloudPage(connection.api, {
+      ...sessionFeedHistoryOptions, sessionId: copy.sessionId, provider: copy.provider, before, throughEntryId,
+    })
+    const page = throughEntryId ? await read(cursor) : await readThroughPrompt(cursor, read, current)
+    if (!page) return
+    if (beforeInsert) await beforeInsert()
+    if (current()) this.applyPage(model, copy, page)
   }
 
   async find(model: TranscriptModel, find: HistoryFindRequest) {
@@ -189,27 +203,6 @@ export class CloudHistory {
     const page = await loadSessionHistoryPage(connection.api, request, cachedSource, hasSaved ? CLOUD_CACHE_WAIT_MS : 0)
     if (page.messages.length > 0) void cache.saveHistory(copy.sessionId, page).catch(() => {})
     return page
-  }
-
-  private async readPage(model: TranscriptModel, copy: CloudRead, throughEntryId?: string, beforeInsert?: () => Promise<void>): Promise<void> {
-    const connection = this.cloud.connection
-    if (!connection) throw new Error('Sign in to Solus Cloud to read this session.')
-    const isFirstPage = !model.olderCursor && !throughEntryId
-    if (isFirstPage) {
-      this.applyPage(model, copy, await this.readFirstCachedPage(connection, copy))
-      return
-    }
-    const nextRequest: Parameters<typeof readSessionCloudPage>[1] = {
-      ...sessionFeedHistoryOptions,
-      sessionId: copy.sessionId,
-      provider: copy.provider,
-      before: model.olderCursor || undefined,
-    }
-    if (throughEntryId) nextRequest.throughEntryId = throughEntryId
-    const page = await readSessionCloudPage(connection.api, nextRequest)
-    if (beforeInsert) await beforeInsert()
-    if (this.cloud.connection !== connection) throw new Error('This history copy is no longer available.')
-    this.applyPage(model, copy, page)
   }
 
   private setNewerRows(sessionId: string, hasNewerRows: boolean): void {
