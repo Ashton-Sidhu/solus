@@ -10,7 +10,7 @@ Choose **This machine** to explore turns on the selected host. Choose an organiz
 
 Choose **Turns** and select a time range. Drag across the graph to narrow the range, or press Esc to reset it. Filter by **Stopped** or **Failed** to investigate interruptions. For a busy period, the graph can show a sample. Narrow the range to see more detail.
 
-On **This machine**, open **Cost** to find the most expensive turns or compare providers. Costs use API prices. Your subscription may cover some or all of that usage. A missing price means the cost is unknown.
+On **This machine**, open **Cost** to find the most expensive turns or compare providers. Costs use API prices. When Codex or Antigravity reports a model alias, Solus follows the alias to the model maker’s price unless the alias has a price of its own. Your subscription may cover some or all of that usage. A missing price means the cost is unknown.
 
 Open a turn and select **Steps** to see where the time went. Select a step to inspect its input, result, and duration. On **This machine**, you can also check **Conversation** for context and **Changes** for the diff.
 
