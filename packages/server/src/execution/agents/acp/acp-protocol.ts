@@ -55,9 +55,9 @@ export type AcpSessionSetupResult = z.infer<typeof sessionSetupResultSchema>
 
 export const STOP_REASONS = ['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled'] as const
 export type AcpStopReason = (typeof STOP_REASONS)[number]
-const promptUsageSchema = z.looseObject({
-  inputTokens: z.number().nonnegative(),
-  outputTokens: z.number().nonnegative(),
+export const promptUsageSchema = z.looseObject({
+  inputTokens: z.number().nonnegative().nullish(),
+  outputTokens: z.number().nonnegative().nullish(),
   thoughtTokens: z.number().nonnegative().nullish(),
   cachedReadTokens: z.number().nonnegative().nullish(),
   cachedWriteTokens: z.number().nonnegative().nullish(),

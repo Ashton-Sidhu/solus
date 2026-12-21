@@ -460,6 +460,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
         inactivityMs: this.agent.promptInactivityMs,
         cancelReleaseMs: this.cancelReleaseMs,
         opensWithoutPrompt: request.prompt === this.agentWorkPrompt,
+        foreground: request.prompt === this.agentWorkPrompt && live.terminals?.foreground === true,
         isPaused: () => this.requests.hasPending(live.threadId) || turn.normalizer.hasOpenTools(turn.releasedCommands),
       }),
       steers: new AcpSteerOrder(this.agent.steersAfterReply === true),
@@ -604,6 +605,8 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   }
 
   private complete(handle: RunHandle, threadId: string, turn: ActiveTurn): void {
+    const coverage = turn.prompt.usageCoverage
+    if (coverage.reports > 0 && coverage.reports < coverage.owed) log.info('acp_turn_usage_partial', { provider: this.id, sessionId: handle.sessionId ?? null, threadId, ...coverage })
     this.finishRun(handle)
     handle._resolveRun()
     this.emit('normalized', threadId, {
@@ -793,7 +796,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   private takeTerminalState(live: LiveSession, { sessionId, update }: z.infer<typeof sessionNotificationSchema>): boolean {
     if (update.sessionUpdate !== 'state_update' && update.sessionUpdate !== 'terminal_update') return false
     const event = live.terminals?.receive(sessionId, update)
-    if (event?.sessionUpdate === 'state_update') live.turn?.prompt.state(event.state, event.stopReason)
+    if (event?.sessionUpdate === 'state_update') live.turn?.prompt.state(event.state, event.stopReason, event.usage)
     if (event && !live.turn && !live.terminals?.pending) this.armIdle(live)
     return true
   }

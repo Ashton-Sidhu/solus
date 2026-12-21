@@ -17,7 +17,7 @@ function addUsage(total: UsageData, usage: AcpPromptUsage): void {
   total.outputTokens = add(total.outputTokens, usage.outputTokens)
   total.cacheReadTokens = add(total.cacheReadTokens, usage.cachedReadTokens)
   total.cacheCreationTokens = add(total.cacheCreationTokens, usage.cachedWriteTokens)
-  total.reasoningTokens = add(total.reasoningTokens, usage.thoughtTokens == null ? null : Math.min(usage.thoughtTokens, usage.outputTokens))
+  total.reasoningTokens = add(total.reasoningTokens, usage.thoughtTokens == null ? null : Math.min(usage.thoughtTokens, usage.outputTokens ?? usage.thoughtTokens))
 }
 
 export class AcpPromptSilentError extends Error {
@@ -29,6 +29,7 @@ export class AcpPromptSilentError extends Error {
 
 export interface AcpPromptWatch {
   v2?: boolean
+  foreground?: boolean
   inactivityMs?: number
   cancelReleaseMs?: number
   opensWithoutPrompt?: boolean
@@ -39,7 +40,9 @@ type PromptAnswer = Promise<AcpStopReason | null>
 type PromptResult = { stopReason: AcpStopReason } | { error: Error }
 
 export class AcpPrompt {
-  private foreground = false
+  private foreground: boolean
+  private usageOwed = 0
+  private usageReports = 0
   private idle: PromptResult | null = null
   private latest: PromptAnswer | null = null
   private result: PromptResult | 'accepted' | null = null
@@ -56,7 +59,9 @@ export class AcpPrompt {
     private readonly signal: AbortSignal,
     private readonly isCurrent: () => boolean,
     private readonly watch: AcpPromptWatch = { isPaused: () => false },
-  ) {}
+  ) {
+    this.foreground = watch.foreground === true
+  }
 
   get canSteer(): boolean {
     return (!!this.latest || this.watch.opensWithoutPrompt === true) && !this.settled && !this.signal.aborted
@@ -70,12 +75,24 @@ export class AcpPrompt {
     this.lastProgressAt = Date.now()
   }
 
-  state(state: string, reason?: string | null): void {
-    if (!this.latest || this.settled) return
+  get usageCoverage() {
+    return { reports: this.usageReports, owed: this.usageOwed }
+  }
+
+  private takeUsage(usage: AcpPromptUsage | null | undefined): void {
+    if (!usage || !this.isCurrent()) return
+    addUsage(this.usage, usage)
+    this.usageReports++
+  }
+
+  state(state: string, reason?: string | null, usage?: AcpPromptUsage | null): void {
+    if (this.settled || (!this.latest && !this.watch.opensWithoutPrompt)) return
     this.progress()
     if (state === 'running' || state === 'requires_action') this.foreground = true
     if (state !== 'idle' || !this.foreground) return
     this.foreground = false
+    this.usageOwed++
+    this.takeUsage(usage)
     this.idle = reason === 'error'
       ? { error: new Error('The ACP agent reported a foreground error.') }
       : { stopReason: z.enum(STOP_REASONS).catch('end_turn').parse(reason) }
@@ -96,6 +113,7 @@ export class AcpPrompt {
     }
     this.idle = null
     this.settled = false
+    if (!this.watch.v2) this.usageOwed++
     const answer = this.dispatch(blocks, files)
     if (!this.latest) this.progress()
     this.latest = answer
@@ -115,7 +133,7 @@ export class AcpPrompt {
           return null
         }
         const parsed = promptResultSchema.parse(result)
-        if (parsed.usage && this.isCurrent()) addUsage(this.usage, parsed.usage)
+        this.takeUsage(parsed.usage)
         return parsed.stopReason
       })
     const before = this.dispatching

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { sessionNotificationSchema } from './acp-protocol'
+import { promptUsageSchema, type sessionNotificationSchema } from './acp-protocol'
 import type { NormalizedEvent } from '@solus/contracts/types'
 
 const updateSchema = z.discriminatedUnion('sessionUpdate', [
@@ -7,6 +7,7 @@ const updateSchema = z.discriminatedUnion('sessionUpdate', [
     sessionUpdate: z.literal('state_update'),
     state: z.string(),
     stopReason: z.string().nullish(),
+    usage: promptUsageSchema.nullish().catch(null),
     background: z.array(z.object({ type: z.string(), terminalId: z.string().optional() })).nullish().catch(null),
   }),
   z.object({
@@ -26,6 +27,7 @@ export class AcpTerminalState {
   private readonly visible = new Map<string, string>()
   private readonly setup = new Map<string, Update[]>()
   private otherWork = false
+  foreground = false
   private listed = new Set<string>()
   private sessionId?: string
   private emit?: Emit
@@ -63,6 +65,7 @@ export class AcpTerminalState {
 
   private apply(update: Update): void {
     if (update.sessionUpdate === 'state_update') {
+      this.foreground = update.state === 'running' || update.state === 'requires_action'
       if (!update.background) return
       this.otherWork = update.background.some(item => item.type === 'tool_call' || item.type === 'subagent')
       this.listed = new Set(update.background.flatMap(item => item.type === 'terminal' && item.terminalId?.trim() ? [item.terminalId] : []))
@@ -103,6 +106,7 @@ export class AcpTerminalState {
     this.commands.clear()
     this.exited.clear()
     this.otherWork = false
+    this.foreground = false
     this.listed.clear()
     this.emit = undefined
   }

@@ -73,7 +73,7 @@ The generic backend already does these things for every ACP agent:
 - Permissions from the permission mode (`acp-permissions.ts`), questions, and forms (`elicitation/create`).
 - Steering, Stop, and resume.
 - Kept history (`agents/kept-history.ts`, one JSON row per line), so history shows after a restart, and session search. The session cloud copy carries that file (`threadFiles`, `importThread`).
-- Token usage from each `session/prompt` answer.
+- Token usage of each turn: in ACP v1 from each `session/prompt` answer, and in ACP v2 from the `idle` `state_update` that ends foreground work (see `docs/plans/antigravity-provider.md`).
 - The agent's commands (`available_commands_update`) and the models it offers, kept in `<data>/acp-history/.<agent>-report.json`.
 - Solus tools over `/mcp` (§6).
 - Plan mode: the agent's `mode` option is set to `plan` for Solus's plan mode, and to `default` otherwise (`applyMode`).
