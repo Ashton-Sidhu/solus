@@ -482,7 +482,7 @@ export class PromptDispatch {
   async retry(ctx: IpcContext, options: PromptOptions, clientId: string | undefined, actor: Actor, deviceId?: string, forkPointId?: string): Promise<void> {
     const sessionId = this.rt.sessionIdForCtx(ctx)
     if (!sessionId) throw new Error('No session to retry')
-    options = this.rt.launcher.failedSetupPrompts.get(sessionId) ?? options
+    options = this.rt.launcher.failedSetupPrompts.get(sessionId) ?? this.rt.launcher.promptsAwaitingFolder.get(sessionId)?.options ?? options
     const session = this.rt.activeSessions.get(sessionId)
     const sourceClientId = clientId
     options = {

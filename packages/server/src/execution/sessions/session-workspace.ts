@@ -123,6 +123,7 @@ async function moveWorkspace(
   const { sessionId } = record
   rt.workspaceMoves.add(sessionId)
   let emptyChat: string | undefined
+  let resumes = false
   try {
     const destination = move.folder === null
       ? { cwd: chatFolderFor(randomUUID(), actor.principal), projectRoot: null }
@@ -140,6 +141,8 @@ async function moveWorkspace(
     rt.sessionFolders.workspaceMoved(sessionId)
     rt.handoffs.workspaceMoved(sessionId)
     rt.launcher.failedSetupPrompts.delete(sessionId)
+    if (move.onlyIfMissing) resumes = true
+    else rt.launcher.promptsAwaitingFolder.delete(sessionId)
     rt.publish(sessionId, { type: 'session_workspace', ...destination })
     const moved: Extract<ActivityKind, { kind: 'moved_to_folder' }> = { kind: 'moved_to_folder', path: destination.projectRoot ?? destination.cwd }
     if (move.folder === null) moved.chat = true
@@ -152,6 +155,7 @@ async function moveWorkspace(
     return { ...destination, missing: false, busy: false, moved: true, initialPath }
   } finally {
     rt.workspaceMoves.delete(sessionId)
+    if (resumes) rt.launcher.resumeAfterFolderChoice(sessionId)
     if (emptyChat) await rmdir(emptyChat).catch(() => {})
   }
 }

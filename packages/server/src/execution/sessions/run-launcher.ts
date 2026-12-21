@@ -103,11 +103,18 @@ function standInDirectory(taskFolder: TaskFolder | null, projectPath: string | u
   return taskFolder && !taskFolder.primaryIsWorktree && !isTaskFolderPath(projectPath) ? taskFolder.primaryPath : null
 }
 
+function resumesAfterFolderChoice(request: SessionRunRequest): boolean {
+  const source = request.options.promptSource ?? 'typed'
+  return (source === 'typed' || source === 'queued' || source === 'dispatch') && !request.options.via
+    && !request.exchangeIds?.length && !request.reportExchangeIds?.length
+}
+
 export class RunLauncher {
   pendingStarts = new Map<RunHandle, PendingStart>()
   pendingSetupControllers = new Map<string, AbortController>()
   private readonly worktreeSetupControllers = new WeakSet<AbortController>()
   failedSetupPrompts = new Map<string, PromptOptions>()
+  promptsAwaitingFolder = new Map<string, SessionRunRequest>()
   prepareDispatchCheckout: PrepareDispatchCheckout | null = null
   dispatchCheckoutPathOf: DispatchCheckoutPathOf | null = null
 
@@ -119,6 +126,19 @@ export class RunLauncher {
     log.info('worktree_setup_work_locally', { sessionId })
     controller.abort(new WorkLocallyRequest())
     return true
+  }
+
+  resumeAfterFolderChoice(sessionId: string): void {
+    const request = this.promptsAwaitingFolder.get(sessionId)
+    if (!request) return
+    this.promptsAwaitingFolder.delete(sessionId)
+    log.info('folder_choice_resume', { sessionId, clientPromptId: request.options.clientPromptId })
+    void this.rt.runTurn(request)
+      .then((lifecycle) => lifecycle.agentSessionId)
+      .catch((error: Error) => {
+        log.warn('folder_choice_resume_failed', { sessionId, error: error.message })
+        this.rt.publish(sessionId, { type: 'error', message: error.message, isError: true })
+      })
   }
 
   userMessageEvent(
@@ -514,6 +534,7 @@ export class RunLauncher {
     await this.rt.handoffs.handOffForPrompt(request, request.actor ?? HOST_ACTOR, turn.signal)
     const { input, target, options, sessionId } = request
     this.failedSetupPrompts.delete(sessionId)
+    this.promptsAwaitingFolder.delete(sessionId)
     const pendingHandoff = this.rt.handoffs.pendingHandoffFor(sessionId)
     if (pendingHandoff) {
       const activeMember = resolveSessionLineageById(sessionId)?.active
@@ -910,6 +931,11 @@ export class RunLauncher {
     const useWorktree = !!effectiveGitCtx?.worktreePath
     const effectiveCwd = useWorktree ? effectiveGitCtx!.worktreePath! : standInDirectory(taskFolder, resolvedProjectPath) ?? resolvedProjectPath
     if (effectiveCwd && !existsSync(effectiveCwd)) {
+      if (resumesAfterFolderChoice(request)) {
+        this.promptsAwaitingFolder.set(sessionId, {
+          ...request, input: { ...input }, runId: undefined, servedQueueId: undefined, servedEnqueuedAt: undefined,
+        })
+      }
       throw new Error(`The working directory ${effectiveCwd} no longer exists. Choose a replacement folder or continue without a project.`)
     }
 
