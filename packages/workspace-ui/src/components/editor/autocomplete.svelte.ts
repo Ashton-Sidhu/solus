@@ -180,7 +180,7 @@ export class UnifiedAutocompleteController {
   commands = $derived.by(
     (): CategorizedSlashCommands => ({
       solus: this.deps.includeSolusCommands()
-        ? SLASH_COMMANDS.filter((command) => slashCommandAppliesTo(command, this.deps.provider(), this.deps.serverId?.()))
+        ? SLASH_COMMANDS.filter((command) => slashCommandAppliesTo(command, this.deps.provider()))
         : [],
       codex: codexSlashCommands(
         this.deps.provider(),

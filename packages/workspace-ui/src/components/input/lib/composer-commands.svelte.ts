@@ -85,7 +85,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
   ): { cmd: SlashCommand; argument: string } | null {
     const provider = getOptions().run?.provider;
     for (const cmd of [...SLASH_COMMANDS, ...CODEX_SLASH_COMMANDS]) {
-      if (!slashCommandAppliesTo(cmd, provider, runHost(getOptions().run))) continue;
+      if (!slashCommandAppliesTo(cmd, provider)) continue;
       if (!value.startsWith(cmd.command)) continue;
       if (SLASH_COMMANDS.includes(cmd) && cmd.providers && !parseAgentAuthCommand(value, provider)) continue;
       const rest = value.slice(cmd.command.length);

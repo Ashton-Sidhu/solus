@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { MessageSquareText as FeedbackIcon } from "@lucide/svelte";
+  import { ExternalLink, MessageSquareText as FeedbackIcon } from "@lucide/svelte";
   import SvelteMarkdown from "@humanspeak/svelte-markdown";
   import type { QuestionRequest } from "@solus/contracts/types";
   import { requestExpiryText } from "@solus/contracts/types";
+  import { localApi } from "@solus/client-core/local-api";
   import {
     PRODUCT_FEEDBACK_REPOSITORY,
     productFeedbackAnswers,
+    productFeedbackIssueUrl,
     type ProductFeedbackAnswer,
     type ProductFeedbackAsk,
   } from "@solus/contracts/product-feedback";
@@ -36,6 +38,7 @@
   const renderers = { link: MarkdownLink, list: MarkdownList, blockquote: MarkdownBlockquote };
 
   async function send(choice: ProductFeedbackAnswer): Promise<void> {
+    if (choice.status === "approved" && !ask.login) void localApi.openExternal(productFeedbackIssueUrl(ask));
     isSending = true;
     const answers = productFeedbackAnswers(choice);
     const answered = answer
@@ -57,7 +60,13 @@
       <h3 class="interrupt-title min-w-0 break-words">{ask.title}</h3>
       <p class="m-0 flex min-w-0 items-start gap-1.5 text-transcript-meta text-pretty text-(--solus-text-secondary)">
         <IssueOpenedIcon size={12} class="mt-[0.1875rem] shrink-0" />
-        <span class="min-w-0">Files a public issue in {PRODUCT_FEEDBACK_REPOSITORY} as @{ask.login}</span>
+        <span class="min-w-0">
+          {#if ask.login}
+            Files a public issue in {PRODUCT_FEEDBACK_REPOSITORY} as @{ask.login}
+          {:else}
+            Opens a public issue in {PRODUCT_FEEDBACK_REPOSITORY} on GitHub for you to submit
+          {/if}
+        </span>
       </p>
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -73,7 +82,12 @@
       <div class="flex min-w-0 items-center justify-end gap-1">
         <button type="button" class="interrupt-pill is-text" disabled={closed} onclick={() => void send({ status: "declined" })}>Don't send</button>
         <button type="button" class="interrupt-pill is-filled" disabled={closed} onclick={() => void send({ status: "approved" })}>
-          {isSending ? "Sending…" : "Send"}
+          {#if ask.login}
+            {isSending ? "Sending…" : "Send"}
+          {:else}
+            Open on GitHub
+            <ExternalLink size={13} aria-hidden="true" />
+          {/if}
         </button>
       </div>
     {/snippet}

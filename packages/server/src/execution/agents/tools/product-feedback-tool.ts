@@ -2,8 +2,10 @@ import { z } from 'zod'
 import {
   PRODUCT_FEEDBACK_REPOSITORY,
   PRODUCT_FEEDBACK_TITLE_MAX,
+  PRODUCT_FEEDBACK_URL_MAX,
   parseProductFeedbackAnswers,
   productFeedbackBody,
+  productFeedbackIssueUrl,
   type ProductFeedbackAsk,
 } from '@solus/contracts/product-feedback'
 import { appVersion, isPackagedRuntime } from '../../../platform/paths'
@@ -20,15 +22,16 @@ export interface ProductFeedbackFacts {
   version: string
   platform: string
   provider: string
-  login: string
+  login?: string
 }
 
 export function productFeedbackAsk(input: { title: string; body: string }, facts: ProductFeedbackFacts): ProductFeedbackAsk {
-  return {
+  const ask: ProductFeedbackAsk = {
     title: input.title.trim(),
     body: productFeedbackBody(input.body, [facts.version, facts.platform, facts.provider]),
-    login: facts.login,
   }
+  if (facts.login) ask.login = facts.login
+  return ask
 }
 
 async function askOnCard(context: AgentToolContext, questionId: string, ask: ProductFeedbackAsk): Promise<Record<string, string> | null> {
@@ -54,7 +57,7 @@ async function askOnCard(context: AgentToolContext, questionId: string, ask: Pro
 
 export const productFeedbackAgentTool: AgentTool<typeof productFeedbackFields> = {
   name: 'solus_feedback',
-  description: `Send feedback about Solus itself (a bug, a problem, or an idea) to the Solus developers. Use it only when the person asks to report something about Solus, the app. Write the report from their words and this session. Leave out secrets, tokens, personal details, file contents, private paths, and code from their projects. Solus adds its version and platform. The person reviews the exact report on a card. When they send it, Solus files it as a public GitHub issue in ${PRODUCT_FEEDBACK_REPOSITORY} with their GitHub account. It needs a working GitHub connection on this host: the GitHub integration or the gh CLI. Result: sent with the issue URL, or declined. Declined: nothing was sent; change the report only when the person asks.`,
+  description: `Send feedback about Solus itself (a bug, a problem, or an idea) to the Solus developers. Use it only when the person asks to report something about Solus, the app. Write the report from their words and this session. Leave out secrets, tokens, personal details, file contents, private paths, and code from their projects. Solus adds its version and platform. The person reviews the exact report on a card for a public GitHub issue in ${PRODUCT_FEEDBACK_REPOSITORY}. With a GitHub connection on this host, Send files it with their account; without one, the card opens the issue on GitHub and they submit it there. Result: sent with the issue URL, opened, or declined. Declined: nothing was sent; change the report only when the person asks.`,
   inputFields: productFeedbackFields,
   requiresApproval: false,
   isOffered: isPackagedRuntime,
@@ -62,14 +65,17 @@ export const productFeedbackAgentTool: AgentTool<typeof productFeedbackFields> =
     if (!context.sessionId()) return { ok: false, text: 'solus_feedback needs a Solus session.' }
     if (!input.title.trim() || !input.body.trim()) return { ok: false, text: 'solus_feedback needs a title and a body.' }
     const sender = await productFeedbackSender()
-    if (!sender) {
-      return { ok: false, text: 'Sending feedback needs a working GitHub connection on this host. No card was shown. Tell the person to connect GitHub in Settings or sign in with `gh auth login`, then try again.' }
+    const ask = productFeedbackAsk(input, { version: appVersion(), platform: process.platform, provider: context.provider, login: sender?.login })
+    if (!sender && productFeedbackIssueUrl(ask).length > PRODUCT_FEEDBACK_URL_MAX) {
+      return { ok: false, text: 'The report is too long for a GitHub issue link. No card was shown. Make it shorter and call again.' }
     }
-    const ask = productFeedbackAsk(input, { version: appVersion(), platform: process.platform, provider: context.provider, login: sender.login })
     const answers = await askOnCard(context, `product-feedback-${crypto.randomUUID()}`, ask)
     if (!answers) return { ok: false, text: 'The run stopped before the person answered. Nothing was sent.' }
     if (parseProductFeedbackAnswers(answers).status === 'declined') {
       return { ok: true, text: JSON.stringify({ status: 'declined', note: 'The person declined. Nothing was sent.' }) }
+    }
+    if (!sender) {
+      return { ok: true, text: JSON.stringify({ status: 'opened', note: `Solus opened a new issue page in ${PRODUCT_FEEDBACK_REPOSITORY} on GitHub with the report. The person submits it there.` }) }
     }
     try {
       const issue = await fileProductFeedback(sender, ask)

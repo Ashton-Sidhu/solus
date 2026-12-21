@@ -27,11 +27,6 @@ export class HostStanding {
     return this.principal === 'guest'
   }
 
-  get githubConnected(): boolean {
-    const fact = this.serverInfo()
-    return fact.state === 'ready' && fact.value.githubConnected === true
-  }
-
   get isPreparing(): boolean {
     const fact = this.serverInfo()
     return fact.state === 'ready' && fact.value.memberWorkspace === 'preparing'
