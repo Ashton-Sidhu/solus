@@ -28,6 +28,12 @@ a different Solus data directory. The CLI and Settings write the same
 `environment-name` file. Connected clients receive changes without a reconnect.
 An explicit saved label or organization label keeps its display priority.
 
+An agent can set the name for you with `solus_host_update` and `name` on the
+host that you select, or on the host of its conversation. An empty `name`
+restores the machine name. The agent uses the same operation as Settings, so it
+also needs host administrator access on that host. It does not change a saved
+host label.
+
 ## Rename a saved host
 
 On desktop and web, open **Settings → Hosts**, select a saved host, and

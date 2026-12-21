@@ -180,7 +180,7 @@ actions that apply to it.
 | `solus_host_add` | Pair a computer. With `organization`, join a machine that you run as a cloud machine of that organization |
 | `solus_host_create` | A new cloud machine that Solus makes |
 | `solus_host_start`, `solus_host_stop`, `solus_host_restart` | A cloud machine that Solus makes |
-| `solus_host_update` | `release`: install the newest Solus release, on every host. `packages` and `setup_script`: only a cloud machine that Solus makes |
+| `solus_host_update` | `name`: set the environment name of a host, this host too; `""` restores the machine name (docs/host-map.md). `release`: install the newest Solus release, on every host. `packages` and `setup_script`: only a cloud machine that Solus makes |
 | `solus_host_check` | Every host: its self test, and its CPU and memory. Also its diagnostics and a CPU profile (docs/host-diagnostics.md) |
 | `solus_host_remove` | Forget a host here. The machine and its sessions stay |
 | `solus_host_delete` | A cloud machine. Solus destroys a machine that it makes, with its disk |
@@ -204,11 +204,12 @@ The rules:
   signed in to Solus on that host does not get the tools that need it
   (`solus_host_create`, `solus_host_start`, `solus_host_stop`, `solus_host_restart`, `solus_host_delete`,
   and the organization tools). `solus_host_list`,
-  `solus_host_add`, `solus_host_update` with `release`, `solus_host_check`, and `solus_host_remove`
+  `solus_host_add`, `solus_host_update` with `name` or `release`, `solus_host_check`, and `solus_host_remove`
   work signed out too.
 - **Not this host.** An agent never stops, restarts, updates, or deletes the
   host that runs its conversation, because that ends the conversation. Do that
-  from another host, or in **Settings → Machines**. It can check this host.
+  from another host, or in **Settings → Machines**. It can check this host and
+  change its environment name.
 - **Only a machine that Solus makes has a stored setup.** On any other host,
   `solus_host_update` refuses `packages` and `setup_script`: install packages there
   yourself, or start a session there.
