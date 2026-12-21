@@ -41,7 +41,6 @@ import { NativeNotificationHub } from '../features/notifications/notification-hu
 import { DiffFilterPreference } from '../features/review/diff-filter-preference'
 import { HideViewedFilesPreference } from '../features/prs/pull-request-viewed-filter'
 import { ReviewSections } from '../features/review/review-sections'
-import { AppearancePreference, type AppearanceMode } from '../features/settings/appearance'
 import { HostSettings } from '../features/settings/host-settings'
 import { ForwardedHosts } from '../features/hosts/forwarded-hosts'
 import { HostReach } from '../features/hosts/host-reach'
@@ -103,7 +102,6 @@ export interface PlatformAdapters {
   cloudOrigin?: string
   accountAuthorizer?: BrowserAuthorizer
   accountCrypto?: Pick<OAuthSessionDeps, 'randomBytes' | 'sha256'>
-  applyAppearance?(mode: AppearanceMode): void
   settingsSyncEnvironment?: DocumentSyncEnvironment
   appVersion?: string
   scanLocalNetwork?(): Promise<DiscoveredServer[]>
@@ -215,7 +213,6 @@ export class SolusApp {
   readonly personal: PersonalSettingsStore
   readonly agentProfile: AgentProfileLocalStore
   readonly accountSync: AccountSync
-  readonly appearance: AppearancePreference
   readonly hostSettings: HostSettings
   readonly settingsSync: SettingsSync
   readonly forwardedHosts: ForwardedHosts
@@ -370,7 +367,6 @@ export class SolusApp {
     this.hideViewedFiles = new HideViewedFilesPreference(storage)
     this.personal = new PersonalSettingsStore(storage)
     this.personal.changes.subscribe(() => this.shells.followCompletedDays())
-    this.appearance = new AppearancePreference(this.personal, (mode) => platform.applyAppearance?.(mode))
     const followFoundHostAnswers = () => this.registry.setFoundHostAnswers(this.personal.current().foundHostAnswers)
     this.personal.changes.subscribe(followFoundHostAnswers)
     followFoundHostAnswers()
@@ -560,7 +556,6 @@ export class SolusApp {
   }
 
   async load(onLocalReady?: () => void): Promise<void> {
-    this.appearance.applySaved()
     await Promise.all([this.registry.load(), this.account.load()]).finally(() => {
       this.presumedScope = null
       this.accountRead = true

@@ -19,6 +19,11 @@ export const sharedSlotTabPreference: DevicePreferenceField<SharedSlotTab> = {
   schema: z.enum(['pullRequests', 'issues']),
 }
 
+export const themeModePreference: DevicePreferenceField<'system' | 'light' | 'dark'> = {
+  key: 'themeMode',
+  schema: z.enum(['system', 'light', 'dark']),
+}
+
 export interface ThemeIds {
   readonly light: string
   readonly dark: string

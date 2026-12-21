@@ -26,4 +26,4 @@ The choice is a personal setting. When you are signed in, it syncs to your other
 
 ### Mobile
 
-Open **Settings → Appearance → Themes** and choose a palette for light mode, dark mode, or both. On mobile the theme is a setting of the device. It does not sync with the desktop and web choice.
+Open **Settings → Appearance**. Under **Color scheme**, leave **System** selected to follow your phone or tablet, or choose **Light** or **Dark**. Under **Themes**, choose a palette for light mode, dark mode, or both. Both settings stay on this device. Connecting to a host leaves them unchanged.
