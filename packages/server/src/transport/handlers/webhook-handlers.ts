@@ -4,6 +4,7 @@ import {
   type HostWebhookSettings,
   type WebhookDryRunResult,
 } from '@solus/contracts/webhooks'
+import { pastedSecretValueSchema } from '@solus/contracts/pasted-secrets'
 import type { RpcMethod } from '@solus/contracts/rpc'
 import type { HandlerCtx, SolusServer } from '../server'
 import { organizationForNew } from '../../admission/principal'
@@ -117,7 +118,7 @@ export function registerWebhookHandlers(server: SolusServer, deps: WebhookHandle
 
   server.register('secretStorePasted', async ([ipcCtx, value], ctx) => {
     if (ctx.principal.kind === 'guest') throw new RpcAccessError('secretStorePasted', 'guest', 'A guest cannot save a pasted key on this host.')
-    return { file: savePastedSecret(value, ipcCtx.session.sessionId || null) }
+    return { file: savePastedSecret(pastedSecretValueSchema.parse(value), ipcCtx.session.sessionId || null) }
   })
 
   server.register('hostWebhookSettingsRead', async () => hostSettings())

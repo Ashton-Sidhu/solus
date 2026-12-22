@@ -41,7 +41,9 @@ import type { McpPromptComposer } from './mcp-prompt-composer.svelte';
 import type { ComposerPaste } from "./composer-clipboard";
 import { pastedTexts } from "./pasted-texts.svelte";
 import { pastedKeys } from "./pasted-keys.svelte";
-import { detectPastedSecrets, pastedSecretReference } from "@solus/contracts/pasted-secrets";
+import { detectPastedSecrets, pastedSecretReference, type VaultSecretRequest } from "@solus/contracts/pasted-secrets";
+import { vaultSecrets } from "./vault-secrets.svelte";
+import { withVaultSecretLines } from "./vault-secret-text";
 
 interface ComposerCommandOptions {
   isReadOnly: boolean;
@@ -387,7 +389,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     const { attachments } = prompt;
     const providerSkills = [...pluginCommands.project, ...pluginCommands.global].filter(command => command.kind === 'skill');
     let text = inputText.trim();
-    if (!text && !promptHasMoreThanText(prompt)) return false;
+    if (!text && !hasMoreThanText(prompt)) return false;
     const uploadBlocker = attachmentUploads.sendBlocker(attachments);
     if (uploadBlocker) {
       toasts.info(uploadBlocker);
@@ -428,12 +430,23 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     if (mcpPrompts?.startFromLine(text)) return false;
     if (opensConnectInstead()) return false;
 
-    return sendPrompt(text, {
+    return sendWithVaultSecrets(text, {
       delivery,
       refocus: options.refocus,
       background: options.background,
       advance: options.advance,
     });
+  }
+
+  function hasMoreThanText(prompt: Prompt): boolean {
+    return promptHasMoreThanText(prompt) || vaultSecrets.has(getOptions().keyOwnerId);
+  }
+
+  function sendWithVaultSecrets(text: string, options: Parameters<typeof sendPrompt>[1]): boolean {
+    const { keyOwnerId } = getOptions();
+    const sent = sendPrompt(withVaultSecretLines(text, vaultSecrets.secretsFor(keyOwnerId)), options);
+    if (sent) vaultSecrets.clear(keyOwnerId);
+    return sent;
   }
 
   function opensConnectInstead(): boolean {
@@ -663,6 +676,20 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     refocusComposer();
   }
 
+  async function attachVaultSecret(request: VaultSecretRequest, chip: { name: string; source: string }) {
+    const { run, targetTabId, draftId, keyOwnerId } = getOptions();
+    const serverId = runHost(run) ?? LOCAL_SERVER_ID;
+    if ((await serverConnections.capabilitiesFor(serverId)).vaultSecretFiles !== true) {
+      throw new Error("This host cannot attach vault secrets. Update the host, or sign in as the owner of this machine.");
+    }
+    const composerSourceId = targetTabId ?? draftId;
+    const ctx = composerSourceId
+      ? session.ctxFor(composerSourceId)
+      : session.ctxForDirectory(run ? runDirectoryName(run) : session.ctx.session.workingDirectory);
+    const { file } = await session.apiForRun(run).secretStoreFromVault(ctx, request);
+    vaultSecrets.add(keyOwnerId, { ...chip, file });
+  }
+
   function pastePastedKeyAsText(keyId: number) {
     const { keyOwnerId, editor: composerEl, refocusComposer } = getOptions();
     const key = pastedKeys.remove(keyOwnerId, keyId);
@@ -758,7 +785,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     }
   }
   return {
-    sendPrompt, handleSend, handleSolusCommand, attachResource, stopRun, handleKeyDown, handleEditorChange, handlePaste, attachFiles, securePastedKeys, pastePastedKeyAsText,
+    sendPrompt, handleSend, handleSolusCommand, attachResource, stopRun, handleKeyDown, handleEditorChange, handlePaste, attachFiles, securePastedKeys, pastePastedKeyAsText, attachVaultSecret,
     get mcpPrompts() {
       return mcpPrompts;
     },

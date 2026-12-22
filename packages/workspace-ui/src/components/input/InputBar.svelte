@@ -48,6 +48,9 @@
   import AttachmentChips from "./AttachmentChips.svelte";
   import PastedKeyChips from "./PastedKeyChips.svelte";
   import { pastedKeys } from "./lib/pasted-keys.svelte";
+  import VaultSecretChips from "./VaultSecretChips.svelte";
+  import { vaultSecrets } from "./lib/vault-secrets.svelte";
+  import { settingsHost } from "../settings/lib/settings-host.svelte";
   import ComposerStash from "./ComposerStash.svelte";
   import { useComposerSkills } from "./lib/composer-skills.svelte";
   import { attachmentUploads } from "./lib/attachment-uploads.svelte";
@@ -112,7 +115,7 @@
     collapseWhenIdle?: boolean;
     readOnlyReason?: string | null;
     idlePlaceholder?: string;
-    leadingActions?: Snippet<[() => void]>;
+    leadingActions?: Snippet<[() => void, () => void]>;
   }
   let {
     active,
@@ -405,6 +408,7 @@
   const hasContent = $derived(
     editorHasText ||
       attachments.length > 0 ||
+      vaultSecrets.has(keyOwnerId) ||
       planRefs.length > 0 ||
       workRefs.length > 0 ||
       sessionRefs.length > 0,
@@ -729,6 +733,30 @@
     </div>
   {/if}
 
+  {#if vaultSecrets.has(keyOwnerId)}
+    <div class="pt-2" inert={waitingToSend}>
+      <VaultSecretChips ownerId={keyOwnerId} onDone={refocusComposer} />
+    </div>
+  {/if}
+
+  {#if vaultSecrets.dialogOwnerId === keyOwnerId}
+    {#await import("./VaultSecretDialog.svelte") then { default: VaultSecretDialog }}
+      <VaultSecretDialog
+        serverId={attachmentHost.serverId}
+        ownerId={keyOwnerId}
+        onAttach={commands.attachVaultSecret}
+        onOpenVaultSettings={() => {
+          settingsHost.pick(attachmentHost.serverId);
+          session.showSettings("vault");
+        }}
+        onClose={() => {
+          vaultSecrets.closeDialog();
+          refocusComposer();
+        }}
+      />
+    {/await}
+  {/if}
+
   {#if attachments.length > 0}
     <div class="pt-2" inert={waitingToSend}>
       <AttachmentChips
@@ -784,7 +812,7 @@
           <div
             class="flex items-center pr-[calc(var(--composer-actions-width)_+_0.5rem)] min-h-(--composer-actions-height) {meterFillsRow ? 'invisible' : ''}"
           >
-            {@render leadingActions(openCamera)}
+            {@render leadingActions(openCamera, () => vaultSecrets.openDialog(keyOwnerId))}
           </div>
         </div>
       </div>

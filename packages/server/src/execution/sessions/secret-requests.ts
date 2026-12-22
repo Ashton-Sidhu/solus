@@ -4,7 +4,6 @@ import { SECRET_FILE_TTL_MS, SECRET_REF_TTL_MS } from '@solus/contracts/agent-to
 import type { QuestionItem } from '@solus/contracts/types'
 import { secretAnswerValueSchema, type ParsedSecretAnswer, type SecretAnswerValue } from '@solus/contracts/secret-request'
 import { primaryFieldName } from '@solus/contracts/vault-items'
-import { pastedSecretValueSchema } from '@solus/contracts/pasted-secrets'
 import type { ProcessUser } from '../../cli-env'
 import { createLogger } from '../../logger'
 import { currentIdentity, currentPersonKey } from '../../connection-credentials/acting-scope'
@@ -204,14 +203,23 @@ export function declineSecretRequests(sessionId: string): void {
   }
 }
 
-export function savePastedSecret(input: unknown, sessionId: string | null): string {
-  const value = pastedSecretValueSchema.parse(input)
-  const identity = currentIdentity('a pasted key file')
-  const now = Date.now()
-  removeExpiredSecretFiles(now)
-  const path = writeSecretFile(identity.secretFilesFolder(), identity.processUser(), value, now)
+export function savePastedSecret(value: string, sessionId: string | null): string {
+  const path = saveSecretFile(value, 'a pasted key file')
   log.info('pasted_secret_saved', { sessionId })
   return path
+}
+
+export function saveVaultSecret(value: string, sessionId: string | null, source: 'item' | 'reference'): string {
+  const path = saveSecretFile(value, 'a vault secret file')
+  log.info('vault_secret_saved', { sessionId, source })
+  return path
+}
+
+function saveSecretFile(value: string, purpose: string): string {
+  const identity = currentIdentity(purpose)
+  const now = Date.now()
+  removeExpiredSecretFiles(now)
+  return writeSecretFile(identity.secretFilesFolder(), identity.processUser(), value, now)
 }
 
 function writeSecretFile(folder: string, user: ProcessUser | null, value: string, now: number): string {

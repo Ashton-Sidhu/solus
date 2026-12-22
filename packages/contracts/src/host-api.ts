@@ -7,6 +7,7 @@ import type { PersonHistoryEntry } from './person-history'
 import type { TaskDetailsRead, TaskProviderRead, TaskReadOptions } from './task-read'
 import type { VaultKeyRef, VaultKeySave, VaultKeyStatus } from './vault-keys'
 import type { SecretAnswerValue } from './secret-request'
+import type { VaultSecretRequest } from './pasted-secrets'
 import type { OnePasswordItemSummary, VaultImportRequest, VaultImportResult, VaultItem, VaultItemRevealRequest, VaultItemSaveRequest, VaultOnePasswordConnectRequest, VaultState } from './vault-items'
 import type { PrReactionContent, PrReactions } from './pr-social'
 import type { PrRef, RepoRef } from './providers'
@@ -901,6 +902,7 @@ export interface SolusAPI {
   hostWebhookSettingsUpdate(patch: HostWebhookSettingsPatch): Promise<HostWebhookSettings>
   secretRequestAnswer(sessionId: string, questionId: string, values: (SecretAnswerValue | null)[]): Promise<boolean>
   secretStorePasted(ctx: IpcContext, value: string): Promise<{ file: string }>
+  secretStoreFromVault(ctx: IpcContext, request: VaultSecretRequest): Promise<{ file: string }>
   webhookAdminList(organizationId: string): Promise<WebhookAdminOutcome<WebhookAdminList>>
   webhookAdminPause(ref: WebhookAdminRef): Promise<WebhookAdminOutcome<null>>
   webhookAdminResume(ref: WebhookAdminRef): Promise<WebhookAdminOutcome<null>>

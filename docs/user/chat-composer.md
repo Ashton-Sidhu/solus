@@ -325,6 +325,18 @@ When you paste a line that is a known API key, on its own or as `NAME=value`, th
 - Keys on the chips are only in the memory of this client. They are not in the saved draft, and they go away when the client reloads.
 - A host that is older than this feature cannot secure keys. Paste them as is or remove them.
 
+## Attach a secret from the vault or 1Password
+
+On desktop and web, select **+** → **Attach secret…** to give the agent a credential that you keep in the vault or in 1Password. The item shows only for the owner of the host, because the vault is theirs alone.
+
+- Type to search vault items and their fields, for example `github token`. Each field is its own row. Use ↑ and ↓ or the pointer to choose one, then press Return to attach it. Return attaches the secret and does not send your message.
+- **Attach as** is the name the agent sees, for example `STRIPE_SECRET_KEY`. Solus suggests one from the item and field. Edit it before you attach.
+- **Use a 1Password reference** takes a secret reference such as `op://Private/Stripe/credential`. In 1Password, use **Copy Secret Reference** on a field. If 1Password is not connected, connect it from there. Escape goes back to the vault search.
+- When you attach, the host reads the value and saves it in a private file, as **Secure key** does. The picker shows an error when the host cannot read the value, for example when 1Password finds no item. The secret then shows as a chip above the text. Hover over a chip to see where it came from.
+- When you send, the message gets the name and file path of each chip. The agent's commands can read the file for 24 hours. The value does not go to the client, the transcript, or the log.
+- Remove a chip with its **×**. Chips are only in the memory of this client, as pasted keys are.
+- A host that is older than this feature does not show the item.
+
 ## Record an audio attachment
 
 The composer uses dictation by default. To attach the sound itself, turn on

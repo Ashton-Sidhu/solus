@@ -722,6 +722,7 @@ export const RPC_INVOKE_METHODS = [
   'hostWebhookSettingsUpdate',
   'secretRequestAnswer',
   'secretStorePasted',
+  'secretStoreFromVault',
   'webhookAdminList',
   'webhookAdminPause',
   'webhookAdminResume',

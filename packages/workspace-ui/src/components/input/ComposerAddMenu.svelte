@@ -4,6 +4,7 @@
     Scan as ScanIcon,
     FolderPlus as FolderPlusIcon,
     HardDrive as HostIcon,
+    LockKeyhole as LockIcon,
     Paperclip as PaperclipIcon,
     Plus as PlusIcon,
   } from "@lucide/svelte";
@@ -17,6 +18,7 @@
     onTakePhoto: (() => void) | null;
     onAttachFolder?: (() => void) | null;
     onScreenshot?: (() => void) | null;
+    onAttachSecret?: (() => void) | null;
     onAddProject?: ((anchor: HTMLElement) => void) | null;
     onRunOn?: ((anchor: HTMLElement) => void) | null;
     runOnLabel?: string | null;
@@ -31,6 +33,7 @@
     onTakePhoto,
     onAttachFolder,
     onScreenshot,
+    onAttachSecret,
     onAddProject,
     onRunOn,
     runOnLabel = null,
@@ -134,6 +137,12 @@
         <ScanIcon class="size-4 text-(--solus-text-tertiary)" />
         <span class="flex-1">Take screenshot</span>
         <DropdownMenu.Shortcut>{comboHint("global.screenshot")}</DropdownMenu.Shortcut>
+      </DropdownMenu.Item>
+    {/if}
+    {#if onAttachSecret}
+      <DropdownMenu.Item onSelect={() => choose(onAttachSecret)}>
+        <LockIcon class="size-4 text-(--solus-text-tertiary)" />
+        <span class="flex-1">Attach secret…</span>
       </DropdownMenu.Item>
     {/if}
     {#if onAddProject || (onRunOn && runOnLabel)}
