@@ -3,7 +3,7 @@
     "claude-opus-5-6": {
       "label": "Opus 5.6",
       "reasoningLevels": ["low", "medium", "high", "xhigh", "max", "ultracode"],
-      "defaultReasoningEffort": "medium",
+      "defaultReasoningEffort": "high",
       "supportsFastMode": false,
       "contextWindows": [1000000],
       "defaultContextWindow": 1000000

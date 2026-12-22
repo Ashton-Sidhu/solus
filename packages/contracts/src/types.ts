@@ -453,7 +453,7 @@ export const BUNDLED_MODEL_PROFILES: ModelProfiles = modelProfilesSchema.parse(r
 export const MODEL_PROFILES: ModelProfiles = structuredClone(BUNDLED_MODEL_PROFILES)
 
 const BUILT_IN_MODEL_IDS = {
-  'claude-code': 'claude-opus-5-5',
+  'claude-code': 'claude-opus-5-6',
   codex: 'gpt-6.3-astra',
   antigravity: 'gemini-4-neon',
   opencode: null,
