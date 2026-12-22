@@ -2,6 +2,7 @@ import { isIP } from 'net'
 import { hostname } from 'os'
 import { z } from 'zod'
 import type { HostAddressSource } from '@solus/contracts/host-addresses'
+import { routeKindForUrl } from '@solus/contracts/host-routes'
 import { getServerSettings } from '../host/settings'
 
 let ownMagicDnsName: string | null = null
@@ -57,6 +58,12 @@ function isTailscaleAddress(address: string): boolean {
   return /^fd7a:115c:a1e0:/i.test(address)
 }
 
+function isLocalNetworkAddress(address: string | undefined): boolean {
+  const ip = address?.replace(/^::ffff:/i, '').split('%')[0] ?? ''
+  const version = isIP(ip)
+  return version !== 0 && routeKindForUrl(`http://${version === 6 ? `[${ip}]` : ip}`) === 'lan'
+}
+
 export function addressSourceOf(address: string | undefined, headers: ProxyHeaders, viaTunnel: boolean): HostAddressSource {
   if (viaTunnel) return 'solus'
   if (headers['tailscale-funnel-request'] !== undefined) return 'tailscale-funnel'
@@ -71,6 +78,7 @@ export function isDirectConnection(address: string | undefined, headers: ProxyHe
   const forwardedFor = headers['x-forwarded-for']
   const source = addressSourceOf(address, headers, viaTunnel)
   if (source === 'localhost' || source === 'tailnet') return forwardedFor === undefined
+  if (source === 'lan') return forwardedFor === undefined && isLocalNetworkAddress(address)
   return source === 'tailscale-serve' && isTailscaleAddress(String(forwardedFor).trim())
 }
 

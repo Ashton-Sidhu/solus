@@ -1260,7 +1260,7 @@ export class ConversationController {
     }
     checkCurrent()
     if (!io) throw new Error('File uploads are unavailable.')
-    const problem = attachmentSizeProblem([file])
+    const problem = attachmentSizeProblem([file], this.directFileUploadBytes())
     if (problem) throw new Error(problem)
     const capabilities = this.deps.connection.facts.value('capabilities')
     const uploaded = await uploadAttachment(file, {
@@ -1287,10 +1287,14 @@ export class ConversationController {
     await this.attachFiles([failed.file], id)
   }
 
+  private directFileUploadBytes(): number | undefined {
+    return this.deps.connection.facts.value('capabilities')?.directFileUploadBytes
+  }
+
   private async attachFiles(files: readonly PickedFile[], retryId?: string): Promise<void> {
     const io = this.deps.attachmentIo
     if (!io || files.length === 0) return
-    const problem = attachmentSizeProblem(files)
+    const problem = attachmentSizeProblem(files, this.directFileUploadBytes())
     if (problem) {
       this.model.addNotice(problem, 'error')
       this.flush()
@@ -1538,7 +1542,7 @@ export class ConversationController {
   async uploadPickedFiles(files: readonly PickedFile[]): Promise<(QueueAttachment & { hostPath: string })[]> {
     const io = this.deps.attachmentIo
     if (!io) throw new Error('File uploads are unavailable.')
-    const problem = attachmentSizeProblem(files)
+    const problem = attachmentSizeProblem(files, this.directFileUploadBytes())
     if (problem) throw new Error(problem)
     const checkAccess = this.attachmentAccessCheck()
     const capabilities = this.deps.connection.facts.value('capabilities')

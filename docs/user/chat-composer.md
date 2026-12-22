@@ -158,17 +158,18 @@ unsent. After the draft starts, the chip points to its conversation.
 
 The size limit of an attachment depends on the connection to the host:
 
-| Attachment | Host on this machine, or direct over Tailscale | Other connections |
+| Attachment | Host on this machine, on the local network, or direct over Tailscale | Other connections |
 | --- | --- | --- |
 | Image | 10 MB | 10 MB |
 | Video | 2 GB | 50 MB |
 | Other file | 2 GB | 10 MB |
 
-The 2 GB limit applies to desktop and web. A direct Tailscale connection uses
-the Tailscale address of the host or Tailscale Serve. The Solus tunnel,
-Tailscale Funnel, an SSH host, a custom public address, a proxy, and the local
-network keep the usual limits. Guests and mobile also keep them. The host finds
-the connection type again for each upload.
+The 2 GB limit applies to desktop, web, and mobile. A local network connection
+goes directly to a private address of the host, such as 192.168.1.20 or
+10.0.0.5. A direct Tailscale connection uses the Tailscale address of the host
+or Tailscale Serve. The Solus tunnel, Tailscale Funnel, an SSH host, a custom
+public address, a public address, and a proxy keep the usual limits. Guests
+also keep them. The host finds the connection type again for each upload.
 
 Solus streams a large file to the disk of the host. The host accepts the file
 only when at least 1 GB of free space stays after the upload. Uploads that run

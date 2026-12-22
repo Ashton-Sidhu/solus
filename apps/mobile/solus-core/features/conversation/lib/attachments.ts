@@ -1,6 +1,6 @@
 import { hostReferenceContext } from '@solus/contracts/host-link'
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
-import { MAX_VIDEO_UPLOAD_BYTES, attachmentKind, videoMimeType } from '@solus/contracts/media-types'
+import { attachmentKind, attachmentSizeLimit } from '@solus/contracts/media-types'
 import type { IpcContext, PromptImageRef } from '@solus/contracts/types'
 import type { HostApi } from '@solus/client-core/host-api'
 import { Listeners } from '../../../lib/listeners'
@@ -160,11 +160,12 @@ export interface AttachmentUploadDeps {
   stage?: boolean
 }
 
-export function attachmentSizeProblem(files: readonly PickedFile[]): string | null {
+export function attachmentSizeProblem(files: readonly PickedFile[], directFileUploadBytes?: number): string | null {
   for (const file of files) {
-    const video = videoMimeType({ name: file.name, mimeType: file.mimeType ?? '' })
-    const limit = video ? MAX_VIDEO_UPLOAD_BYTES : MAX_ATTACHMENT_UPLOAD_BYTES
-    if (file.size !== null && file.size > limit) return `${file.name} is larger than ${Math.round(limit / (1024 * 1024))} MB.`
+    const limit = attachmentSizeLimit(attachmentKind(file), directFileUploadBytes)
+    if (file.size === null || file.size <= limit) continue
+    const size = limit >= 1024 ** 3 ? `${limit / 1024 ** 3} GB` : `${Math.round(limit / 1024 ** 2)} MB`
+    return `${file.name} is larger than ${size}.`
   }
   return null
 }
@@ -174,6 +175,7 @@ export async function uploadAttachment(file: PickedFile, deps: AttachmentUploadD
   const video = kind.isVideo
   const mime = kind.mimeType
   const isImage = kind.type === 'image'
+  const isLarge = file.size !== null && file.size > MAX_ATTACHMENT_UPLOAD_BYTES
   const id = deps.uuid()
   let dataUrl: string | null = null
   let pendingUrl: string | undefined
@@ -184,7 +186,7 @@ export async function uploadAttachment(file: PickedFile, deps: AttachmentUploadD
       checkTransfer(deps, control)
       return deps.api.attachUpload(deps.ctx, { name: file.name, mime, dataUrl })
     }
-    return video || (isImage && deps.streamImages && file.size !== null && file.size > 0)
+    return video || isLarge || (isImage && deps.streamImages && file.size !== null && file.size > 0)
       ? streamUpload(file, mime, deps, inlineUpload, control, (url) => { pendingUrl = url })
       : inlineUpload()
   }
@@ -237,7 +239,7 @@ async function streamUpload(
   try {
     token = await deps.api.attachUploadToken(deps.ctx, {
       name: file.name, mime, size: file.size,
-      ...(deps.stage && deps.io.manageUpload && { pending: true }),
+      ...(deps.stage && deps.io.manageUpload && file.size <= attachmentSizeLimit(attachmentKind(file)) && { pending: true }),
     })
   } catch (error) {
     checkTransfer(deps, control)
