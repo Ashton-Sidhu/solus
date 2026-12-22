@@ -7,6 +7,7 @@ import { SessionWindows, sessionWindowNameSchema } from './session-windows'
 import { openApplicationMenuOnAltTap } from './application-menu'
 import { initialWindowBounds } from './window-platform'
 import { HtmlFullscreen } from './html-fullscreen'
+import { PasteGestures, isWslGraphicalSession, readPastedClipboardImage } from './wslg-clipboard-image'
 import { secureStorage } from './secure-storage'
 import { desktopPlatform } from './platform/desktop-platform'
 
@@ -108,6 +109,8 @@ let forceQuit = false
 let mainWindow: BrowserWindow | null = null
 let mainWindowHtmlFullscreen = new HtmlFullscreen()
 const windowBackgroundColor = () => nativeTheme.shouldUseDarkColors ? '#21201d' : '#fbfaf6'
+const wslgPasteGestures = isWslGraphicalSession(process.platform, process.env) ? new PasteGestures() : null
+
 const sessionWindows = new SessionWindows({
   windowOptions: { ...desktopPlatform.windowOptions, icon: join(app.getAppPath(), 'resources/icon.png') },
   backgroundColor: windowBackgroundColor,
@@ -396,10 +399,12 @@ function createMainWindow(): BrowserWindow {
     contextMenuItems = []
     return items
   }
-  attachContextMenu(mainWindow, () => quoteContextTabId, takeContextMenuItems)
+  wslgPasteGestures?.watch(mainContents)
+  attachContextMenu(mainWindow, () => quoteContextTabId, takeContextMenuItems, mainContents, wslgPasteGestures)
   sessionWindows.attach(mainWindow, (sessionWindow) => {
     preserveApplicationReloadShortcut(sessionWindow.webContents, reloadMain)
-    attachContextMenu(sessionWindow, () => quoteContextTabId, takeContextMenuItems, mainContents)
+    wslgPasteGestures?.watch(sessionWindow.webContents)
+    attachContextMenu(sessionWindow, () => quoteContextTabId, takeContextMenuItems, mainContents, wslgPasteGestures)
   })
 
   mainWindow.once('ready-to-show', () => {
@@ -577,6 +582,11 @@ ipcMain.on('solus:log-share-dialog', (_event, row) => {
   log.info(parsed.data.event, parsed.data)
 })
 
+const focusedWorkspaceContents = (): WebContents | null => {
+  const window = sessionWindows.focused ?? (isLive(mainWindow) && mainWindow.isFocused() ? mainWindow : null)
+  return window?.webContents ?? null
+}
+
 const isWorkspaceMainFrame: Parameters<typeof registerFileDrag>[0] = (event) =>
   isLive(mainWindow) && mainWindow.webContents === event.sender && event.senderFrame === event.sender.mainFrame
 registerFileDrag(isWorkspaceMainFrame, () => sessionWindows.focused?.webContents ?? null)
@@ -587,6 +597,11 @@ ipcMain.handle('solus:write-clipboard-text', (event, rawText) => {
   if (!isWorkspaceMainFrame(event) || !text.success) return false
   clipboard.writeText(text.data)
   return true
+})
+
+ipcMain.handle('solus:read-pasted-clipboard-image', (event) => {
+  if (!isWorkspaceMainFrame(event) || !wslgPasteGestures) return null
+  return readPastedClipboardImage(wslgPasteGestures, focusedWorkspaceContents)
 })
 
 ipcMain.handle('solus:allow-session-window', (event, rawName) => {

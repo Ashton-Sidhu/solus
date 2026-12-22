@@ -179,6 +179,10 @@ const nativeApi: NativeSolusAPI = {
   onAppPermissionsChanged: channelFanOut<[]>('solus:app-permissions-changed'),
 }
 
+if (process.platform === 'linux' && (process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP)) {
+  nativeApi.readPastedClipboardImage = () => ipcRenderer.invoke('solus:read-pasted-clipboard-image')
+}
+
 contextBridge.exposeInMainWorld('solusNative', nativeApi)
 
 
