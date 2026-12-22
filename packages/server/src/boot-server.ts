@@ -1762,6 +1762,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       hostDiagnostics: (args, caller) => server.handle('hostDiagnostics', args, caller),
       hostCpuProfile: (args, caller) => server.handle('hostCpuProfile', args, caller),
       serverGetCapabilities: (args, caller) => server.handle('serverGetCapabilities', args, caller),
+      environmentNameSet: (args, caller) => server.handle('environmentNameSet', args, caller),
     },
   })
   opts.sessionRuntime.launcher.prepareDispatchCheckout = setup.prepareDispatchCheckout

@@ -24,6 +24,9 @@ name. These commands work when the host is stopped. Use `--data-dir PATH` for
 a different Solus data directory. Connected clients receive changes without a reconnect.
 An explicit saved label or organization label keeps its display priority.
 
+You can also ask an agent to rename a host. It needs administrator access on
+the selected host. An empty name restores the machine name.
+
 ## Rename a saved host
 
 On desktop and web, open **Settings → Hosts**, select a saved host, and
