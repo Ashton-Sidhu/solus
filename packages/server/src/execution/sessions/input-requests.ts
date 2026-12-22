@@ -262,7 +262,8 @@ export class InputRequests {
   async declineForMessage(sessionId: string, actor: Actor): Promise<void> {
     declineSecretRequests(sessionId)
     for (const event of [...(this.rt.activeSessions.get(sessionId)?.pendingInputEvents ?? [])]) {
-      if (event.type === 'permission_request' && event.toolName !== 'ExitPlanMode') {
+      // A sub-agent's request belongs to the session, not to the turn this message answers.
+      if (event.type === 'permission_request' && event.toolName !== 'ExitPlanMode' && !event.subagent) {
         const deny = event.options.find((option) => option.kind === 'deny')
         if (deny) this.respondToPermission(sessionId, event.questionId, deny.id, undefined, actor)
       } else if (event.type === 'question_request' && event.kind === 'host-link') {

@@ -1,6 +1,6 @@
 import { hostNoticeKind, watchNotification } from '@solus/client-core/host-notice'
 import { toolFeedBody, userMessageBody } from '@solus/contracts/session-feed-item'
-import { splitPromptFiles, stripNotebookContext, stripSessionReferenceContext } from '@solus/contracts/injected-context'
+import { splitPromptFiles, stripAttachmentContext, stripSessionReferenceContext } from '@solus/contracts/injected-context'
 import { isArtifactRenderTool } from '@solus/contracts/agent-tools'
 import { isQuestionTool } from '@solus/contracts/question-history'
 import { isSecretTool, secretOutcomesFromResult } from '@solus/contracts/secret-request'
@@ -57,7 +57,7 @@ export function projectSessionEvent(event: NormalizedEvent): WireNormalizedEvent
 export function projectPromptFiles(messages: WireSessionLoadMessage[]): WireSessionLoadMessage[] {
   return messages.map(message => {
     if (message.role !== 'user' || message.attachedFilePaths || !message.content.startsWith('[Attached file: ')) return message
-    const { text, paths } = splitPromptFiles(stripNotebookContext(stripSessionReferenceContext(message.content)))
+    const { text, paths } = splitPromptFiles(stripAttachmentContext(stripSessionReferenceContext(message.content)))
     return paths.length ? { ...message, content: text, attachedFilePaths: paths } : message
   })
 }

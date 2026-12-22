@@ -1373,9 +1373,9 @@ export class WorkspaceContext implements SurfaceContext {
   closePlanPreview(): void { closePlanPreview(this) }
   async resumeSessionFromDescriptor(d: PlanDescriptor): Promise<void> { return resumeSessionFromDescriptor(this, d) }
   async loadPlanContent(d: PlanDescriptor): Promise<string> { return loadPlanContent(this, d) }
-  notifySessionUnavailable(provider?: AgentId): void {
+  notifySessionUnavailable(provider?: AgentId, options?: { keepsPlan?: boolean }): void {
     toasts.error('Session no longer available', {
-      description: unavailableSessionMessage(provider),
+      description: unavailableSessionMessage(provider, options),
     })
   }
 

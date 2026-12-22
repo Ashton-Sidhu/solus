@@ -464,7 +464,7 @@ export const BUNDLED_MODEL_PROFILES: ModelProfiles = modelProfilesSchema.parse(r
 export const MODEL_PROFILES: ModelProfiles = structuredClone(BUNDLED_MODEL_PROFILES)
 
 const BUILT_IN_MODEL_IDS = {
-  'claude-code': 'claude-opus-5-5',
+  'claude-code': 'claude-opus-5-6',
   codex: 'gpt-6.3-astra',
   antigravity: 'gemini-4-neon',
   opencode: null,
@@ -629,6 +629,8 @@ export interface PermissionRequest {
   turnAuthor?: User
   supportsFeedback?: true
   expired?: RequestExpiry
+  /** The sub-agent that asks; its request outlives the turn that launched it. */
+  subagent?: string
 }
 
 export interface PermissionToolInput {
@@ -1478,7 +1480,7 @@ export type NormalizedEvent =
   | { type: 'usage'; context?: ContextUsage; run?: UsageData; partialTurn?: PartialTurnUsage }
   | { type: 'model_rerouted'; fromModel: string; toModel: string; reason?: string }
   | { type: 'session_changed_files_updated'; paths: string[] }
-  | { type: 'permission_request'; questionId: string; toolName: string; toolUseId?: string; toolDescription?: string; toolInput?: PermissionToolInput; options: PermissionOption[]; startedAtMs?: number; turnAuthor?: User; supportsFeedback?: true }
+  | { type: 'permission_request'; questionId: string; toolName: string; toolUseId?: string; toolDescription?: string; toolInput?: PermissionToolInput; options: PermissionOption[]; startedAtMs?: number; turnAuthor?: User; supportsFeedback?: true; subagent?: string }
   | { type: 'permission_resolved'; questionId: string; decision?: PermissionDecision; expired?: RequestExpiry }
   | { type: 'question_answered'; answer: QuestionAnswer; timestamp: number }
   | { type: 'question_request'; questionId: string; questions: QuestionItem[]; responseMode?: 'message'; kind?: 'standard' | 'mcp_form' | 'mcp_url' | 'secret' | 'host-link' | 'cloud-machine' | 'host-providers' | 'continue-host' | 'product-feedback'; hostLink?: AddMachineAsk; hostProviders?: HostProvidersAsk; cloudMachine?: CloudMachineAsk; continueHost?: import('./session-continuation').ContinueHostAsk; productFeedback?: import('./product-feedback').ProductFeedbackAsk; turnAuthor?: User; agentAnswerableForm?: { requiredFields: string[] } }

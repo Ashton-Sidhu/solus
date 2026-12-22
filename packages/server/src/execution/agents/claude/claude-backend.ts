@@ -181,6 +181,8 @@ interface ClaudeRunHandle extends RunHandle {
   permissionMode: PermissionMode
   input: TurnInputChannel
   stopTask?: (taskId: string) => Promise<boolean>
+  /** Running sub-agents' names by Claude's agent id, which is their task id. */
+  subagents: Map<string, string>
 }
 
 export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements AgentBackend {
@@ -280,7 +282,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
     const canUseTool = this.permissions.createCanUseTool(sessionRef, request.unattended, ceiling, sessionState?.sessionId, () => ({
       mode: handle.permissionMode,
       folders: [request.cwd, ...request.additionalDirectories ?? []].map(resolveHomePath),
-    }))
+    }), (agentId) => handle.subagents.get(agentId))
     const onElicitation = this.permissions.createOnElicitation(sessionRef, request.unattended)
 
     let _resolveRun!: () => void
@@ -304,6 +306,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
         buildUserMessage(providerPrompt, request.imageAttachments),
         providerPrompt,
       ),
+      subagents: new Map(),
     }
 
     const workTree = request.cwd
@@ -427,6 +430,8 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
           }
           sessionRef.current = evt.sessionId
         }
+        if (evt.type === 'background_task_started' && evt.lineageTask?.kind === 'subagent') handle.subagents.set(evt.taskId, evt.lineageTask.title)
+        else if (evt.type === 'background_task_settled') handle.subagents.delete(evt.taskId)
         applyPermissionMode(evt, ceiling, handle)
 
         this.emit('normalized', handle.agentSessionId, evt)

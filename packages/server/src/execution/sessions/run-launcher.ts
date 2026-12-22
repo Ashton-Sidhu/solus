@@ -17,6 +17,7 @@ import { recordProjectUse } from '../../project-config/projects-manifest'
 import { resolvePromptImages } from '../agents/prompt-image-refs'
 import { resolvePromptFiles } from '../agents/prompt-file-refs'
 import { withNotebookJsonOutputs } from '../agents/notebook-json-outputs'
+import { withOfficeText } from '../agents/office-attachment-text'
 import { providerConversationFor } from '../agents/run-input'
 import { composeHandoffSeed } from '../agents/session-handoff'
 import { buildSystemPrompt } from '../agents/system-hint'
@@ -214,7 +215,7 @@ export class RunLauncher {
     if (activeMode) enforce(hostPolicies().forWork(await organizationOfSession(session.sessionId)).runDenial({ mode: activeMode, provider: session.backendId }))
     const fileAttachments = await resolvePromptFiles(request.options)
     const input = {
-      prompt: await withNotebookJsonOutputs(await inlineSessionGuidePrompt(request.options.prompt, request.sessionId, session.runInput?.workingDirectory), fileAttachments),
+      prompt: await withOfficeText(await withNotebookJsonOutputs(await inlineSessionGuidePrompt(request.options.prompt, request.sessionId, session.runInput?.workingDirectory), fileAttachments), fileAttachments),
       imageAttachments: await resolvePromptImages(request.options),
       fileAttachments,
     }
@@ -1200,7 +1201,7 @@ export class RunLauncher {
       const runToolNames = new Set(runTools.map((tool) => tool.name))
       const integrationTools = [...runTools, ...connectedTools.filter((tool) => !runToolNames.has(tool.name))]
       const solusTools = isServiceTurn ? serviceRunTools(request.tools) : request.tools
-      const agentPrompt = await withNotebookJsonOutputs(withSkillInstructions(providerPrompt, projectAndIntegrations.toolbox.skill), promptFiles)
+      const agentPrompt = await withOfficeText(await withNotebookJsonOutputs(withSkillInstructions(providerPrompt, projectAndIntegrations.toolbox.skill), promptFiles), promptFiles)
       const appTools = isServiceTurn ? [] : await appOperationAgentTools(actor, new Set([...solusTools, ...integrationTools].map((tool) => tool.name)))
       if (this.rt.isShuttingDown) throw new Error('Interrupted')
       turn.signal.throwIfAborted()

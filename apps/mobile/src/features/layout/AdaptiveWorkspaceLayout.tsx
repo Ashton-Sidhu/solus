@@ -86,7 +86,7 @@ import { startOpeningDetail } from "./workspace/useSelectWorkspaceDetail";
 import { useWorkspaceTabControls } from "./workspace/WorkspaceTabsContext";
 import { HomeListOptionsProvider } from "../home/home-list-options";
 import { readListFolderScope } from "../home/list-folder-filter";
-import { balanceNewTask, newTaskCheckouts } from "../threads/balance-new-task";
+import { balanceNewTask, newTaskCheckouts, newTaskWithProvider } from "../threads/balance-new-task";
 import { newTaskFolder } from "../threads/new-task-project-selection";
 import { folderChoices } from "./workspace/host-stores";
 import { RenderErrorBoundary, RenderFailureView } from "../../components/RenderErrorBoundary";
@@ -570,8 +570,12 @@ export function AdaptiveWorkspaceLayout(props: {
       });
       return;
     }
+    const start = listHostId === null
+      ? (await newTaskWithProvider(newTaskCheckouts(folder.hostId, folder.folderPath))) ?? folder
+      : folder;
+    if (latestNewTask.current !== request || rootStackState(navigation) !== state) return;
     handleSelectThreadRoute({
-      draft: { requestId, environmentId: folder.hostId, projectId: folder.folderPath },
+      draft: { requestId, environmentId: start.hostId, projectId: start.folderPath },
     });
   };
 

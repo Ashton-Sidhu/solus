@@ -5,7 +5,7 @@ import type { MessageAttachment } from "@solus-mobile/features/conversation/lib/
 import { composerFileLinksToPlainText } from "@solus-mobile/lib/shared/composerInlineTokens";
 import { PROMPT_LINK_MAX_PROMPT_LENGTH } from "@solus-mobile/lib/shared/promptLinks";
 import * as Haptics from "expo-haptics";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { useMemo } from "react";
 import { Platform, Pressable, View, type ColorValue } from "react-native";
 import Animated, { Easing, FadeInDown, ReduceMotion } from "react-native-reanimated";
@@ -80,6 +80,7 @@ function SenderPromptHeader(props: {
   readonly summary: string;
   readonly isExpanded: boolean;
   readonly onToggle: () => void;
+  readonly onOpenSender: (() => void) | null;
   readonly iconColor: ColorValue;
 }) {
   const gt = useGT();
@@ -123,12 +124,25 @@ function SenderPromptHeader(props: {
         tintColorClassName="accent-user-bubble-foreground-muted"
         type="monochrome"
       />
-      <Text
-        numberOfLines={1}
-        className={`font-t3-medium text-sm text-user-bubble-foreground-muted ${showSummary ? "max-w-[50%] shrink-0" : "flex-1"}`}
-      >
-        {label}
-      </Text>
+      {props.onOpenSender ? (
+        <Pressable
+          accessibilityRole="link"
+          hitSlop={4}
+          onPress={props.onOpenSender}
+          className={showSummary ? "max-w-[50%] shrink-0" : "flex-1"}
+        >
+          <Text numberOfLines={1} className="font-t3-medium text-sm text-user-bubble-foreground-muted underline">
+            {label}
+          </Text>
+        </Pressable>
+      ) : (
+        <Text
+          numberOfLines={1}
+          className={`font-t3-medium text-sm text-user-bubble-foreground-muted ${showSummary ? "max-w-[50%] shrink-0" : "flex-1"}`}
+        >
+          {label}
+        </Text>
+      )}
       {showSummary ? (
         <Text numberOfLines={1} className="min-w-0 shrink text-sm text-user-bubble-foreground">
           {props.summary}
@@ -269,6 +283,7 @@ export function PromptBubble(props: {
               summary={composerFileLinksToPlainText(promptSummaryLine(text)).trim()}
               isExpanded={isSenderExpanded}
               onToggle={() => expansion.toggle(agentKey)}
+              onOpenSender={openAgent}
               iconColor={env.iconSubtleColor}
             />
           ) : null}
@@ -346,17 +361,6 @@ export function PromptBubble(props: {
       ) : null}
       {isBodyVisible ? (
         <View className="mt-1 flex-row items-center justify-end gap-1 pr-0.5">
-          {openAgent ? (
-            <Pressable
-              accessibilityRole="link"
-              hitSlop={6}
-              onPress={openAgent}
-            >
-              <Text className="font-t3-medium text-xs text-foreground-secondary">
-                <T>Open thread</T>
-              </Text>
-            </Pressable>
-          ) : null}
           {attribution.kind === "service" && attribution.sponsor !== null ? (
             <Text className="shrink font-t3-medium text-xs text-foreground-secondary" numberOfLines={1}>
               {gt("For {name}", { name: attribution.sponsor })}

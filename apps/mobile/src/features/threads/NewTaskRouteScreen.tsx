@@ -1,4 +1,4 @@
-import { balanceNewTask } from "./balance-new-task";
+import { balanceNewTask, newTaskCheckouts, newTaskWithProvider } from "./balance-new-task";
 import { prepareDraftCheckout, type DraftAttachmentSource } from "./draft-checkout";
 import { isChat, NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
 import { sameHostPath } from "@solus/contracts/host-path";
@@ -294,6 +294,8 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
           return;
         }
         hostId = chosen.hostId;
+      } else if (canBalanceNewTask) {
+        hostId = (await newTaskWithProvider(newTaskCheckouts(hostId, NEW_CHAT_DIRECTORY)))?.hostId ?? hostId;
       }
       if (request.signal.aborted) return;
       await selectFolder({ hostId, path: NEW_CHAT_DIRECTORY, fromList: true }, request.signal);

@@ -114,6 +114,7 @@ export function toPermissionRequest(event: Extract<NormalizedEvent, { type: 'per
   }
   if (event.turnAuthor) request.turnAuthor = event.turnAuthor
   if (event.supportsFeedback) request.supportsFeedback = true
+  if (event.subagent) request.subagent = event.subagent
   return request
 }
 

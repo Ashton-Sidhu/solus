@@ -2,7 +2,7 @@ import { cutText } from '@solus/contracts/text-cut'
 import { isQuestionTool } from '@solus/contracts/question-history'
 import { isSecretTool } from '@solus/contracts/secret-request'
 import { continueHostOutcome } from '@solus/contracts/session-continuation'
-import type { User } from '@solus/contracts/user'
+import type { Attribution, User } from '@solus/contracts/user'
 import type { Activity } from '@solus/contracts/activity'
 import type { Message, SessionStatus } from '@solus/contracts/types'
 import { browserCompletionParts, type ReplyPart } from './browser-completion'
@@ -216,7 +216,7 @@ export type TurnEnd = {
   detail: string
   timestamp: number
   by?: User
-  byAgent?: { sessionId: string; title?: string }
+  byAgent?: Extract<Attribution, { kind: 'agent' }>
 }
 
 export type Turn<M extends TurnMessage = Message> = {
@@ -284,7 +284,7 @@ function isStopActivity(item: GroupedItem<TurnMessage>): boolean {
 function endNamingStopper(end: TurnEnd | null, stop: Activity): TurnEnd {
   const named = end ?? { kind: 'stopped', cause: '', detail: '', timestamp: stop.at }
   if (named.kind === 'stopped' && stop.by.kind === 'user') named.by = stop.by.user
-  if (named.kind === 'stopped' && stop.by.kind === 'agent') named.byAgent = stop.by.title ? { sessionId: stop.by.sessionId, title: stop.by.title } : { sessionId: stop.by.sessionId }
+  if (named.kind === 'stopped' && stop.by.kind === 'agent') named.byAgent = stop.by
   return named
 }
 

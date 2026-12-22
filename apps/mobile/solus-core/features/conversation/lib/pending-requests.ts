@@ -17,6 +17,7 @@ export interface PendingPermission {
   turnAuthor?: User
   supportsFeedback?: true
   expired?: RequestExpiry
+  subagent?: string
 }
 
 export interface PendingQuestion {

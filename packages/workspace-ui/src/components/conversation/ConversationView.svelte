@@ -84,7 +84,6 @@
   import { setSessionLinkContext } from "./lib/session-link-context";
   import { setHtmlBlockOrigin } from "./lib/html-block-origin";
   import { serverConnections } from "@solus/client-core/server-connections";
-  import { readSessionMeta } from "@solus/client-core/session-meta";
   import { showsBackgroundWork } from "@solus/client-core/background-work";
   import { checkoutPlace, runHost, workingPlace } from "../../contexts/workspace/run-location";
   import { readsOnlyFromCloud } from "../../contexts/workspace/machine-references";
@@ -487,19 +486,9 @@
   });
 
   async function navigateToSourceSession(sourceSessionId: string) {
-    const matchingTabId = session.tabIdForHostSession(
-      sourceSessionId,
-      runHost(sess?.run),
-    );
-    if (matchingTabId) {
-      session.selectTab(matchingTabId);
-      return;
-    }
-    if (!sess) return;
-    const meta = await readSessionMeta(runHost(sess.run), sourceSessionId);
-    if (meta) {
-      await session.opening.resumeSession(meta);
-    }
+    const hostId = runHost(sess?.run);
+    if (!hostId) return;
+    if (!(await session.revealSession(sourceSessionId, hostId).catch(() => null))) session.notifySessionUnavailable();
   }
 </script>
 

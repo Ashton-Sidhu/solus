@@ -142,7 +142,7 @@
           attachments={prompt.attachments ?? (prompt.images && inlineImageAttachments(prompt.images))}
           deliveryState={prompt.state}
           author={prompt.author}
-          serviceName={prompt.sender?.kind === 'service' ? prompt.sender.name : undefined}
+          queuedSender={prompt.sender}
           suggestedBy={prompt.suggestedBy}
         />
       {/if}

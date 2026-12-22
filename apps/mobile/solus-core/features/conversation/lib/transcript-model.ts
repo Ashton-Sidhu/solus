@@ -581,6 +581,7 @@ export class TranscriptModel {
           options: event.options,
           ...(event.turnAuthor && { turnAuthor: event.turnAuthor }),
           ...(event.supportsFeedback && { supportsFeedback: true as const }),
+          ...(event.subagent && { subagent: event.subagent }),
         }]
         this.metaChanged = true
         return true

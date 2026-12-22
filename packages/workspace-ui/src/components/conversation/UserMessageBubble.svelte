@@ -11,6 +11,7 @@
   import MarkdownText from "./MarkdownText.svelte";
   import MessageHoverRail from "./MessageHoverRail.svelte";
   import SenderPrompt from "./SenderPrompt.svelte";
+  import SenderLink from "./SenderLink.svelte";
   import TurnAuthorLabel from "../presence/TurnAuthorLabel.svelte";
   import MarkChip from "../browser/MarkChip.svelte";
   import { browserStore } from "../../contexts/browser/browser.store.svelte";
@@ -31,7 +32,7 @@
   import MediaFileModal from "../files/MediaFileModal.svelte";
   import { formatMessageTime } from "../../lib/sessionUtils";
   import { formatWaited } from "./lib/queued-prompts";
-  import { shouldCollapseUserMessage } from "./lib/user-message";
+  import { promptSenderLabel, shouldCollapseUserMessage } from "./lib/user-message";
   import { collageCell, fileCardDetail, userMessageLayout } from "./lib/user-message-layout";
   import type { UserBurst } from "./lib/user-burst";
   import ToolAudioPlayer from "./ToolAudioPlayer.svelte";
@@ -42,7 +43,7 @@
   import { attachmentDownloadName, downloadHostFile } from "./lib/attachment-download";
   import { resolveHostMediaUrl } from "../../lib/host-media-url.svelte";
   import { toasts } from "../../lib/toasts";
-  import type { Message, OutboundPromptState } from "@solus/contracts/types";
+  import type { Message, OutboundPromptState, PromptSender } from "@solus/contracts/types";
   import type { User } from "@solus/contracts/user";
   import { runHost } from "../../contexts/workspace/run-location";
 
@@ -55,11 +56,11 @@
     deliveryState?: 'sent' | OutboundPromptState;
     tabId?: string;
     author?: User;
-    serviceName?: string;
+    queuedSender?: PromptSender;
     suggestedBy?: User;
     burst?: UserBurst;
   }
-  let { message, content, attachments, deliveryState = 'sent', tabId, author, serviceName, suggestedBy, burst }: Props = $props();
+  let { message, content, attachments, deliveryState = 'sent', tabId, author, queuedSender, suggestedBy, burst }: Props = $props();
 
   const session = getSurfaceContext().workspace;
   const attachmentTabId = $derived(tabId ?? session?.focusedChatTabId ?? session?.activeTabId ?? "");
@@ -437,8 +438,8 @@
             {#snippet body()}{@render prose()}{/snippet}
           </SenderPrompt>
         {:else}
-        {#if serviceName}
-          <span class="mb-[0.1875rem] block truncate text-xs font-medium text-(--solus-text-secondary)">{serviceName}</span>
+        {#if queuedSender}
+          <SenderLink sender={queuedSender} serverId={imageServerId} class="mb-[0.1875rem] block max-w-full truncate text-xs font-medium text-(--solus-text-secondary)">{promptSenderLabel(queuedSender)}</SenderLink>
         {:else if !burst?.continuesBurst}
           <TurnAuthorLabel author={author ?? message?.author} suggestedBy={suggestedBy ?? message?.suggestedBy} serverId={imageServerId} />
         {/if}

@@ -77,6 +77,12 @@ the destination has no matching checkout, the draft stays on the current host.
 
 To select a host, wait until it is connected and ready to run a session.
 
+A new session opens on your usual host. If that host has no provider it can
+run (none installed, enabled, and signed in), Solus opens the session on
+another connected host that has the project and a ready provider. This also
+happens when **Balance new sessions** is off. Hosts set to **Manual only** are
+not chosen. A host you pick yourself is always used.
+
 When you open **New project** from the composer, it starts with the host
 selected in **Run on**. Use the same picker to change the machine before
 you create the project.
@@ -158,17 +164,19 @@ unsent. After the draft starts, the chip points to its conversation.
 
 The size limit of an attachment depends on the connection to the host:
 
-| Attachment | Host on this machine, or direct over Tailscale | Other connections |
+| Attachment | Host on this machine, or direct over the local network or Tailscale | Other connections |
 | --- | --- | --- |
 | Image | 10 MB | 10 MB |
 | Video | 2 GB | 50 MB |
 | Other file | 2 GB | 10 MB |
 
-The 2 GB limit applies to desktop and web. A direct Tailscale connection uses
-the Tailscale address of the host or Tailscale Serve. The Solus tunnel,
-Tailscale Funnel, an SSH host, a custom public address, a proxy, and the local
-network keep the usual limits. Guests and mobile also keep them. The host finds
-the connection type again for each upload.
+The 2 GB limit applies to desktop and web. A direct connection uses the
+private local network address of the host, its Tailscale address, or Tailscale
+Serve. A device signed in to your Solus account moves from the Solus tunnel to
+one of these on its own when it can reach the host there. The Solus tunnel,
+Tailscale Funnel, an SSH host, a custom public address, and a proxy keep the
+usual limits. Guests and mobile also keep them. The host finds the connection
+type again for each upload.
 
 Solus streams a large file to the disk of the host. The host accepts the file
 only when at least 1 GB of free space stays after the upload. Uploads that run
@@ -207,6 +215,15 @@ keeps that text. Solus does not show this added text in the conversation.
 Each value has a limit of 2,000 characters, all values together have a
 limit of 8,000 characters, and Solus skips notebooks over 10 MiB. See the
 [T3 Code notebook change](https://github.com/pingdotgg/t3code/pull/59485).
+
+An attached Word (`.docx`) or PowerPoint (`.pptx`) file also keeps its
+path, and the agent gets the file's text as Markdown: headings, bold and
+italic, lists, tables, links, text boxes and speaker notes. SmartArt text
+appears where the page or slide draws it, as an outline in the diagram's
+own order. Hidden text, hidden shapes and hidden slides stay out. Each
+file has a limit of 50,000 characters, all files together have a limit of
+100,000 characters, and Solus skips files over 16 MiB. Solus does not
+show this added text in the conversation.
 
 In **Settings → Chat**, **Resize image attachments** is on by default on
 each device. Solus limits new JPEG and PNG attachments to 2,000 pixels on

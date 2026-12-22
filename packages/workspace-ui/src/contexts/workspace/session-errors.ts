@@ -7,8 +7,7 @@ export class SessionUnavailableError extends Error {
   }
 }
 
-export function unavailableSessionMessage(provider?: AgentId): string {
-  return provider === 'claude-code'
-    ? 'Claude removes session history after 30 days. The saved plan is still available.'
-    : 'The source session no longer exists on this host. The saved plan is still available.'
+export function unavailableSessionMessage(provider?: AgentId, options: { keepsPlan?: boolean } = {}): string {
+  const reason = provider === 'claude-code' ? 'Claude removes session history after 30 days.' : 'The session no longer exists on its host.'
+  return options.keepsPlan ? `${reason} The saved plan is still available.` : reason
 }

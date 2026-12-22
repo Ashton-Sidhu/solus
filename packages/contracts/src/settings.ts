@@ -282,7 +282,7 @@ export const REVIEW_TEMPLATES: SavedReview[] = [
     id: 'full-review',
     name: 'Full review',
     prompt: 'Review the whole change. Put bugs first, then risks for existing users, then code that can be simpler. Give the file and line for each comment.',
-    runsOn: { provider: 'claude-code', model: 'claude-opus-5-5', reasoningEffort: 'high' },
+    runsOn: { provider: 'claude-code', model: 'claude-opus-5-6', reasoningEffort: 'high' },
   },
   {
     id: 'security',
@@ -300,7 +300,7 @@ export const REVIEW_TEMPLATES: SavedReview[] = [
     id: 'test-coverage',
     name: 'Test coverage',
     prompt: 'List the new branches and states that no test runs. Suggest the smallest test for each one, and give the file where it belongs.',
-    runsOn: { provider: 'claude-code', model: 'claude-sonnet-5-5', reasoningEffort: 'medium' },
+    runsOn: { provider: 'claude-code', model: 'claude-sonnet-5-6', reasoningEffort: 'medium' },
   },
 ]
 

@@ -57,6 +57,15 @@ function isTailscaleAddress(address: string): boolean {
   return /^fd7a:115c:a1e0:/i.test(address)
 }
 
+export function isPrivateLanAddress(address: string): boolean {
+  if (address.startsWith('10.')) return true
+  if (address.startsWith('192.168.')) return true
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(address)) return true
+  if (address.startsWith('169.254.')) return true
+  const lower = address.toLowerCase()
+  return lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd')
+}
+
 export function addressSourceOf(address: string | undefined, headers: ProxyHeaders, viaTunnel: boolean): HostAddressSource {
   if (viaTunnel) return 'solus'
   if (headers['tailscale-funnel-request'] !== undefined) return 'tailscale-funnel'
@@ -71,6 +80,7 @@ export function isDirectConnection(address: string | undefined, headers: ProxyHe
   const forwardedFor = headers['x-forwarded-for']
   const source = addressSourceOf(address, headers, viaTunnel)
   if (source === 'localhost' || source === 'tailnet') return forwardedFor === undefined
+  if (source === 'lan') return forwardedFor === undefined && !!address && isPrivateLanAddress(address.replace(/^::ffff:/i, ''))
   return source === 'tailscale-serve' && isTailscaleAddress(String(forwardedFor).trim())
 }
 
