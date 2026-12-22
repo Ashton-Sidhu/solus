@@ -49,12 +49,12 @@
     type MarkdownFileViewMode,
   } from "./lib/markdown-file";
   import {
-    HTML_FILE_VIEW_OPTIONS,
-    initialHtmlFileViewMode,
-    isHtmlFile,
-    persistHtmlFileViewMode,
-    type HtmlFileViewMode,
-  } from "./lib/html-file";
+    RENDERED_FILE_VIEW_OPTIONS,
+    initialRenderedFileViewMode,
+    persistRenderedFileViewMode,
+    renderedFileKind,
+    type RenderedFileViewMode,
+  } from "./lib/rendered-file";
   import type { NonTextFile } from "./lib/non-text-file";
   import FilesPaneSkeleton from "./FilesPaneSkeleton.svelte";
   import CodeIntelPopover from "../code-intel/CodeIntelPopover.svelte";
@@ -180,9 +180,9 @@
   let markdownSurfaceRef: MarkdownFileSurface | null = $state(null);
   let filePreviewRef: FilePreviewStream | null = $state(null);
   let markdownViewMode = $state<MarkdownFileViewMode>("rendered");
-  let htmlContents = $state("");
-  let htmlSourceMounted = $state(false);
-  let htmlViewMode = $state<HtmlFileViewMode>("preview");
+  let renderedContents = $state("");
+  let renderedSourceMounted = $state(false);
+  let renderedViewMode = $state<RenderedFileViewMode>("preview");
   let treeHost: HTMLDivElement | undefined = $state();
   let treeInstance: FileTree | null = $state(null);
   let renderedTreePaths: string[] | null = null;
@@ -205,28 +205,28 @@
   const isSelectedMarkdown = $derived(
     selectedPath ? isMarkdownFile(selectedPath) : false,
   );
-  const isSelectedHtml = $derived(selectedPath ? isHtmlFile(selectedPath) : false);
+  const selectedRenderedKind = $derived(selectedPath ? renderedFileKind(selectedPath) : null);
   const hasFileActions = $derived(
     (saveState === "conflict" && !!selectedPath)
       || (!!selectedPath && canSaveFile && (selectedContents !== null || !!selectedNonText))
       || (selectedContents !== null && !selectedTruncated && !selectedPage)
       || isSelectedMarkdown
-      || (isSelectedHtml && !selectedTruncated && !selectedPage),
+      || (!!selectedRenderedKind && !selectedTruncated && !selectedPage),
   );
-  const showsHtmlPreview = $derived(
-    isSelectedHtml && htmlViewMode === "preview" && !selectedTruncated,
+  const showsRenderedPreview = $derived(
+    !!selectedRenderedKind && renderedViewMode === "preview" && !selectedTruncated,
   );
 
-  async function selectHtmlView(mode: HtmlFileViewMode) {
+  async function selectRenderedView(mode: RenderedFileViewMode) {
     if (mode === "preview") {
       const editor = filePreviewRef;
       await editor?.flushSave();
       if (editor !== filePreviewRef) return;
-      htmlContents = editor?.getCurrentContents() ?? htmlContents;
+      renderedContents = editor?.getCurrentContents() ?? renderedContents;
     }
-    if (mode === "source") htmlSourceMounted = true;
-    htmlViewMode = mode;
-    persistHtmlFileViewMode(mode);
+    if (mode === "source") renderedSourceMounted = true;
+    renderedViewMode = mode;
+    persistRenderedFileViewMode(mode);
   }
 
   const readOnlyLabel = $derived(
@@ -355,7 +355,7 @@
     const positionKey = JSON.stringify([scope, relativeHostPath(cwd, path) ?? path]);
     selectedPositionKey = positionKey;
     markdownViewMode = initialMarkdownFileViewMode(path, line);
-    htmlViewMode = initialHtmlFileViewMode(path);
+    renderedViewMode = initialRenderedFileViewMode(path);
     syncTreeSelection(path);
     selectedContents = null;
     selectedReadOnly = false;
@@ -382,15 +382,15 @@
       selectedPath = result.displayPath;
       syncTreeSelection(selectedPath);
       selectedContents = result.contents;
-      htmlContents = result.contents;
-      htmlSourceMounted = htmlViewMode === "source";
+      renderedContents = result.contents;
+      renderedSourceMounted = renderedViewMode === "source";
       selectedReadOnly = result.isReadOnly;
       selectedTruncated = result.truncated === true;
       selectedPage = result.page ?? null;
       if (selectedPage?.index) markdownViewMode = "source";
       if (selectedTruncated) {
         markdownViewMode = "source";
-        htmlViewMode = "source";
+        renderedViewMode = "source";
       }
     } else {
       fileError = result.error;
@@ -782,12 +782,12 @@
             onSelect={selectMarkdownView}
             ariaLabel="Markdown file view"
           />
-        {:else if isSelectedHtml && !selectedTruncated && !selectedPage}
+        {:else if selectedRenderedKind && !selectedTruncated && !selectedPage}
           <FileViewSelect
-            options={HTML_FILE_VIEW_OPTIONS}
-            value={htmlViewMode}
-            onSelect={selectHtmlView}
-            ariaLabel="HTML file view"
+            options={RENDERED_FILE_VIEW_OPTIONS}
+            value={renderedViewMode}
+            onSelect={selectRenderedView}
+            ariaLabel={selectedRenderedKind === "notebook" ? "Notebook view" : "HTML file view"}
           />
         {/if}
       </div>
@@ -817,12 +817,12 @@
         showSkeleton={(loading && treePaths.length === 0) || (fileLoading && !hasShownFile)}
         {fileLoading} {fileError}
         {selectedPath} {selectedNonText} {selectedContents} {selectedPage} {selectedPositionKey} {selectedLine} {revealEpoch}
-        {isSelectedMarkdown} {markdownViewMode} {isSelectedHtml} {htmlViewMode} {htmlSourceMounted} {showsHtmlPreview}
-        {htmlContents} isReadOnly={selectedReadOnly || !canWriteFiles} {symbols}
+        {isSelectedMarkdown} {markdownViewMode} renderedKind={selectedRenderedKind} {renderedViewMode} {renderedSourceMounted} {showsRenderedPreview}
+        {renderedContents} isReadOnly={selectedReadOnly || !canWriteFiles} {symbols}
         readPage={(path, index, revision) => api.readProjectFile(ctx, { path, cwd, textPage: { index, revision } })}
         reload={(path) => void openFile(path)}
         onSaveStateChange={(state) => { saveState = state; }}
-        onContentsChange={(contents) => { htmlContents = contents; }}
+        onContentsChange={(contents) => { renderedContents = contents; }}
         bind:markdownSurfaceRef
         bind:filePreviewRef
       />
