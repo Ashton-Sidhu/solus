@@ -578,6 +578,8 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   }
 
   private complete(handle: RunHandle, threadId: string, turn: ActiveTurn): void {
+    const coverage = turn.prompt.usageCoverage
+    if (coverage.reports > 0 && coverage.reports < coverage.owed) log.info('acp_turn_usage_partial', { provider: this.id, sessionId: handle.sessionId ?? null, threadId, ...coverage })
     this.finishRun(handle)
     handle._resolveRun()
     this.emit('normalized', threadId, {

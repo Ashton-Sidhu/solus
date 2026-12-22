@@ -66,8 +66,8 @@ export function stopMessage(reason: AcpStopReason): string | null {
 }
 
 export const promptUsageSchema = z.looseObject({
-  inputTokens: z.number().nonnegative(),
-  outputTokens: z.number().nonnegative(),
+  inputTokens: z.number().nonnegative().nullish(),
+  outputTokens: z.number().nonnegative().nullish(),
   thoughtTokens: z.number().nonnegative().nullish(),
   cachedReadTokens: z.number().nonnegative().nullish(),
   cachedWriteTokens: z.number().nonnegative().nullish(),

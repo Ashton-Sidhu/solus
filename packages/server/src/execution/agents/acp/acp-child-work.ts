@@ -63,7 +63,7 @@ export class AcpChildWork {
     const { turn, threadId } = live
     if (!turn || !threadId) return
     live.agentWork.lastUpdateAt = Date.now()
-    if (end.usage) turn.prompt.addUsage(end.usage)
+    turn.prompt.recordForegroundUsage(end.usage)
     if (end.error && !turn.prompt.isWaiting) this.host.record(turn, threadId, { type: 'error', message: end.error.message, isError: true })
   }
 
