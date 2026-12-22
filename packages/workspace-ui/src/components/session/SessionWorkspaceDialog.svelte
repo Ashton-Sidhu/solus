@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { SessionWorkspaceTarget } from "../../contexts/workspace/workspace-ui.store.svelte";
-  import { sameHostPath } from "@solus/contracts/host-path";
+  import { hostPathBaseName, sameHostPath } from "@solus/contracts/host-path";
+  import { exactNameMatchesFirst } from "@solus/client-core/exact-name-match";
   import { onMount } from "svelte";
   import { Dialog } from "bits-ui";
   import { Check, Folder, FolderInput, FolderOpen, FolderPlus, Search } from "@lucide/svelte";
@@ -40,7 +41,7 @@
       target.destinationPath,
     ) : []);
   const matches = $derived(projectDestinationSearch(query));
-  const results = $derived(destinations.filter(({ name, path }) => matches(name, path)));
+  const results = $derived(exactNameMatchesFirst(destinations.filter(({ name, path }) => matches(name, path)), query, ({ name, path }) => [name, hostPathBaseName(path)]));
   const selected = $derived(results.find(({ path }) => selectedPath && sameHostPath(path, selectedPath)));
 
   let destinationList = $state<HTMLElement | null>(null);

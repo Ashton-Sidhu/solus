@@ -1,7 +1,8 @@
 import { balanceNewTask, newTaskCheckouts, newTaskWithProvider } from "./balance-new-task";
 import { prepareDraftCheckout, type DraftAttachmentSource } from "./draft-checkout";
 import { isChat, NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
-import { sameHostPath } from "@solus/contracts/host-path";
+import { exactNameMatchesFirst } from "@solus/client-core/exact-name-match";
+import { hostPathBaseName, sameHostPath } from "@solus/contracts/host-path";
 import { solus } from "../../runtime";
 import { useListened } from "@solus-mobile/app/app-context";
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
@@ -164,7 +165,11 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     const label = text.toLowerCase();
     return words.every((word) => label.includes(word));
   };
-  const projectRows = options.filter((row) => matches(row.searchText));
+  const projectRows = exactNameMatchesFirst(
+    options.filter((row) => matches(row.searchText)),
+    searchText,
+    (row) => [row.name, row.target ? hostPathBaseName(row.target.path) : ""],
+  );
   const canClearProject = current?.solusProjectId && (!hostFilter || current.hostId === hostFilter) &&
     readyScratchHosts.some((host) => host.hostId === current.hostId) && matches(gt("No project"));
   const hasProjectRows = projectRows.length > 0 || canClearProject;

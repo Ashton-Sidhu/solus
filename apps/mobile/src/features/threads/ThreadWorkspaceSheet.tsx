@@ -1,4 +1,6 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { hostPathBaseName } from "@solus/contracts/host-path";
+import { exactNameMatchesFirst } from "@solus/client-core/exact-name-match";
 import { projectDestinationSearch, workspaceDestinations } from "@solus/client-core/project-destination-search";
 import type { SessionWorkspaceState } from "@solus/contracts/session-workspace";
 import { useListened } from "@solus-mobile/app/app-context";
@@ -80,11 +82,12 @@ function useWorkspaceChoices({ environmentId, recovery, scratch }: WorkspaceTarg
   const showNoProject = !recovery && query.trim() === "";
   const projects = useListened(solus.projects.changes, () => solus.projects.projects());
   const tracked = useListened(folderChoices.changes, () => folderChoices.choicesOf(environmentId));
-  const folders = workspace && !scratch ? workspaceDestinations(
+  const destinations = workspace && !scratch ? workspaceDestinations(
     projects, environmentId,
     tracked.filter((choice) => !isHomeFolder(choice)).map((choice) => choice.folder),
     workspace.cwd, workspace.projectRoot ?? undefined,
   ).filter(({ name, path }) => matches(name, path)) : [];
+  const folders = exactNameMatchesFirst(destinations, query, ({ name, path }) => [name, hostPathBaseName(path)]);
   const [chosen, setSelection] = useState<{ path: string | null } | null>(null);
   const selection = (chosen?.path === null ? showNoProject : folders.some((folder) => folder.path === chosen?.path))
     ? chosen : null;

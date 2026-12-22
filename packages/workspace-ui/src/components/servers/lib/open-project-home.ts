@@ -1,3 +1,4 @@
+import { exactNameMatchesFirst } from '@solus/client-core/exact-name-match'
 import { hostPathBaseName, hostPathKey } from '@solus/contracts/host-path'
 import { safeProjectDirName } from '@solus/contracts/project-folder-name'
 import { repositoryKeyFromRemoteUrl } from '@solus/contracts/repository-key'
@@ -73,7 +74,8 @@ export function repositoriesOfGithub(repos: readonly SetupGithubRepo[], projects
 }
 
 export function searchRepositories(repositories: readonly RepositoryOption[], query: string): RepositoryOption[] {
-  return repositories.filter((repository) => matchesSearch(`${repository.owner}/${repository.name}`, query))
+  const matches = repositories.filter((repository) => matchesSearch(`${repository.owner}/${repository.name}`, query))
+  return exactNameMatchesFirst(matches, query, (repository) => [repository.name, `${repository.owner}/${repository.name}`])
 }
 
 export function hostFolders(recents: readonly RecentProject[], projectsFolder: readonly DirectoryEntry[], projects: HostProjects): HostFolders {
@@ -96,7 +98,7 @@ function searchFolders({ recent, inProjectsFolder }: HostFolders, query: string)
   const folders = [...recent, ...withoutFolders(inProjectsFolder, recent)]
   const byName = folders.filter((folder) => matchesSearch(folder.name, query))
   const byPath = folders.filter((folder) => !byName.includes(folder) && matchesSearch(folder.path, query))
-  return [...byName, ...byPath].slice(0, SEARCH_LIMIT)
+  return exactNameMatchesFirst([...byName, ...byPath], query, (folder) => [folder.name, hostPathBaseName(folder.path)]).slice(0, SEARCH_LIMIT)
 }
 
 function folderRows(folders: readonly FolderOption[], group: FolderGroup): HomeRow[] {
