@@ -15,8 +15,21 @@ export function withVaultSecretLines(text: string, secrets: readonly VaultSecret
   return text ? `${text}\n\n${lines}` : lines
 }
 
-export function shownVaultItems(items: readonly VaultItem[], query: string): VaultItem[] {
-  return items.filter((item) => matchesSearch([item.name, ...item.fieldNames].join(' '), query))
+export interface VaultFieldRow {
+  key: string
+  item: VaultItem
+  field: string
+}
+
+/** One row per field, so a search for "github token" finds the field itself. */
+export function vaultFieldRows(items: readonly VaultItem[], query: string): VaultFieldRow[] {
+  return items.flatMap((item) => {
+    const primary = primaryFieldName(item.fieldNames)
+    return [...item.fieldNames]
+      .sort((a, b) => Number(b === primary) - Number(a === primary))
+      .filter((field) => matchesSearch(`${item.name} ${field}`, query))
+      .map((field) => ({ key: `${item.id}/${field}`, item, field }))
+  })
 }
 
 export function itemFieldOf(item: VaultItem, field: string | null): string | null {
