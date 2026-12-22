@@ -37,3 +37,7 @@ export function referenceSourceText(reference: string): string {
   const parts = onePasswordReferenceParts(reference)
   return parts ? `1Password · ${parts.item}` : '1Password'
 }
+
+export function itemSourceText(item: VaultItem, field: string | null): string {
+  return item.fieldNames.length > 1 && field ? `${item.name} · ${field}` : item.name
+}

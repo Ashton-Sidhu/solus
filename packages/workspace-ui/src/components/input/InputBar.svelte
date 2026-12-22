@@ -50,6 +50,7 @@
   import { pastedKeys } from "./lib/pasted-keys.svelte";
   import VaultSecretChips from "./VaultSecretChips.svelte";
   import { vaultSecrets } from "./lib/vault-secrets.svelte";
+  import { settingsHost } from "../settings/lib/settings-host.svelte";
   import ComposerStash from "./ComposerStash.svelte";
   import { useComposerSkills } from "./lib/composer-skills.svelte";
   import { attachmentUploads } from "./lib/attachment-uploads.svelte";
@@ -744,6 +745,10 @@
         serverId={attachmentHost.serverId}
         ownerId={keyOwnerId}
         onAttach={commands.attachVaultSecret}
+        onOpenVaultSettings={() => {
+          settingsHost.pick(attachmentHost.serverId);
+          session.showSettings("vault");
+        }}
         onClose={() => {
           vaultSecrets.closeDialog();
           refocusComposer();

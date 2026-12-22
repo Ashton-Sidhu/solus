@@ -312,10 +312,10 @@ When you paste a line that is a known API key, on its own or as `NAME=value`, th
 
 On desktop and web, select **+** → **Attach secret…** to give the agent a credential that you keep in the vault or in 1Password. The item shows only for the owner of the host, because the vault is theirs alone.
 
-- **Vault item** lists the items in **Settings → Vault**. Search, select an item, and select the field when the item has more than one.
-- **1Password reference** takes a secret reference such as `op://Private/Stripe/credential`. In 1Password, use **Copy Secret Reference** on a field. 1Password must be connected in **Settings → Vault**. The reference does not become a vault item.
-- **Name in the message** is the name the agent sees, for example `STRIPE_SECRET_KEY`. Solus suggests one from the item or the reference.
-- **Attach** makes the host read the value and save it in a private file, as **Secure key** does. The dialog shows an error when the host cannot read the value, for example when 1Password finds no item. The secret then shows as a chip above the text.
+- **Vault** lists the items in **Settings → Vault**. Search, select an item, and select the field when the item has more than one.
+- **1Password** takes a secret reference such as `op://Private/Stripe/credential`. In 1Password, use **Copy Secret Reference** on a field. If 1Password is not connected, connect it from the dialog. The reference does not become a vault item.
+- **Name** is the name the agent sees, for example `STRIPE_SECRET_KEY`. Solus suggests one from the item or the reference.
+- **Add to message** makes the host read the value and save it in a private file, as **Secure key** does. The dialog shows an error when the host cannot read the value, for example when 1Password finds no item. The secret then shows as a chip above the text. Hover over a chip to see where it came from.
 - When you send, the message gets the name and file path of each chip. The agent's commands can read the file for 24 hours. The value does not go to the client, the transcript, or the log.
 - Remove a chip with its **×**. Chips are only in the memory of this client, as pasted keys are.
 - A host that is older than this feature does not show the item.
