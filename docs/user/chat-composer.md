@@ -170,12 +170,12 @@ The size limit of an attachment depends on the connection to the host:
 | Video | 2 GB | 50 MB |
 | Other file | 2 GB | 10 MB |
 
-The 2 GB limit applies to desktop and web. A direct connection uses the
+The 2 GB limit applies to desktop, web, and mobile. A direct connection uses the
 private local network address of the host, its Tailscale address, or Tailscale
 Serve. A device signed in to your Solus account moves from the Solus tunnel to
 one of these on its own when it can reach the host there. The Solus tunnel,
 Tailscale Funnel, an SSH host, a custom public address, and a proxy keep the
-usual limits. Guests and mobile also keep them. The host finds the connection
+usual limits. Guests also keep them. The host finds the connection
 type again for each upload.
 
 Solus streams a large file to the disk of the host. The host accepts the file

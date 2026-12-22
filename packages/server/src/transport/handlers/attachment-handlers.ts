@@ -130,7 +130,7 @@ export async function receiveAttachmentUpload(
     return new Response(`Content-Length must be ${payload.size}`, { status: 400 })
   }
   if (payload.requiresDirect && !request.isDirectConnection) {
-    return new Response('This file is too large for this connection. Connect on this machine or directly over Tailscale.', { status: 413 })
+    return new Response('This file is too large for this connection. Connect on this machine, on the local network, or directly over Tailscale.', { status: 413 })
   }
   if (!payload.pending) return writeStreamedAttachment(payload, request.body, options.diskSpace)
   if (existsSync(payload.path)) return new Response(null, { status: 204 })
