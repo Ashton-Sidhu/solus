@@ -256,6 +256,11 @@
     return null;
   });
 
+  export async function flushSave() {
+    await (markdownSurfaceRef ?? filePreviewRef)?.flushSave();
+    return saveState === "idle" || saveState === "saved";
+  }
+
   async function copyContents() {
     const contents = markdownSurfaceRef?.currentContents() ?? filePreviewRef?.getCurrentContents() ?? selectedContents;
     if (contents === null) return;
@@ -290,9 +295,12 @@
   }
 
   async function selectMarkdownView(mode: MarkdownFileViewMode) {
-    await markdownSurfaceRef?.prepareModeChange(mode);
+    const surface = markdownSurfaceRef;
+    if (mode === markdownViewMode || !(await flushSave()) || surface !== markdownSurfaceRef) return;
+    surface?.prepareModeChange(mode);
     markdownViewMode = mode;
     persistMarkdownFileViewMode(mode);
+    requestAnimationFrame(() => surface?.focus());
   }
 
   function toggleMarkdownView() {
@@ -828,7 +836,7 @@
         {fileLoading} {fileError}
         {selectedPath} {selectedNonText} {selectedContents} {selectedPage} {selectedPositionKey} {selectedLine} {revealEpoch}
         {isSelectedMarkdown} {markdownViewMode} renderedKind={selectedRenderedKind} {renderedViewMode} {renderedSourceMounted} {showsRenderedPreview}
-        {renderedContents} isReadOnly={!!previewActions || selectedReadOnly || !canWriteFiles} {symbols}
+        {renderedContents} isReadOnly={selectedReadOnly || selectedTruncated || !canWriteFiles} {symbols}
         readPage={(path, index, revision) => api.readProjectFile(ctx, { path, cwd, textPage: { index, revision } })}
         reload={(path) => void openFile(path)}
         onSaveStateChange={(state) => { saveState = state; }}

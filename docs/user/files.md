@@ -2,7 +2,7 @@
 
 Open **Files** from the project panel, or select a file link in chat to open its preview.
 
-On desktop and web, chat links open in a dialog so you can keep your diff in place. Press **Escape** to return to it, or choose **Open in pane** to keep the file beside chat. Turn off **Open chat files in a dialog** in **Settings → Chat** to open files directly in the pane.
+On desktop and web, chat links open in a dialog so you can keep your diff in place. You can edit writable text files and Markdown right in the dialog. Changes save automatically. Press **Escape** to return to your diff, or choose **Open in pane** to keep the file beside chat. Turn off **Open chat files in a dialog** in **Settings → Chat** to open files directly in the pane.
 
 Double-click inline code in a conversation to select the whole snippet. Turn off **Double-click to select inline code** in **Settings → Chat** to select individual words.
 
