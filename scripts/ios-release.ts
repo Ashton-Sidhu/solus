@@ -39,8 +39,9 @@ async function snapshot(cache: string, revision: string) {
   if (previous) {
     const patch = await $`git diff --no-ext-diff --no-textconv --binary ${previous} ${revision} -- ${paths}`.quiet().nothrow()
     if (!patch.exitCode) {
-      const applied = await $`git apply --no-index --allow-empty --whitespace=nowarn - < ${patch.stdout}`.cwd(source).quiet().nothrow()
-      if (!applied.exitCode) {
+      const applied = patch.stdout.length === 0 ||
+        (await $`git apply --no-index --whitespace=nowarn - < ${patch.stdout}`.cwd(source).quiet().nothrow()).exitCode === 0
+      if (applied) {
         writeFileSync(stamp, revision)
         return
       }
