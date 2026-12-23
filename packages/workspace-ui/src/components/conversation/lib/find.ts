@@ -1,4 +1,4 @@
-import { foldHistoryFindText } from "@solus/contracts/session-history";
+import { foldHistoryFindText, replyFindCount } from "@solus/contracts/session-history";
 import type { SessionSearchTarget } from "@solus/contracts/session-search";
 import type { Message } from "@solus/contracts/types";
 import { isAgentNotice } from "../../../contexts/workspace/session.utils";
@@ -42,16 +42,6 @@ export interface VisibleMatchCount {
   count: number;
 }
 
-function countOccurrences(content: string, needle: string): number {
-  let count = 0;
-  let start = content.indexOf(needle);
-  while (start !== -1) {
-    count++;
-    start = content.indexOf(needle, start + needle.length);
-  }
-  return count;
-}
-
 function conversationFindText(message: Message): string {
   return answerKind(message) === "question" ? answeredQuestionText(message) : message.content;
 }
@@ -66,7 +56,7 @@ export function messageMatchCount(message: Message, needle: string, visible?: Vi
   if (!needle || !isSearchableConversationMessage(message)) return 0;
   return visible?.content === message.content
     ? visible.count
-    : countOccurrences(foldConversationFindText(conversationFindText(message)), needle);
+    : replyFindCount(conversationFindText(message), message.replyHtmlLayout, needle);
 }
 
 export function indexOfConversationMatch(

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { SOLUS_THEME_SNAPSHOT, sandboxThemeCss, wrapSandboxDocument } from '@solus/contracts/artifact-sandbox'
 import { BROWSER_PARTITION_PREFIX, type BrowserConsoleEntry } from '@solus/contracts/browser-types'
 import { inlineLocalImages } from '@solus/contracts/html-local-images'
+import { MAX_REPLY_VISUAL_TEXT } from '@solus/contracts/session-history'
 import { browserHeadlessHost, type BrowserSurfaceDriver } from '../../browser/surface-driver'
 import { type ArtifactMeasurements, artifactLayoutStore } from './artifact-layout'
 import { createLogger } from '../../logger'
@@ -197,6 +198,23 @@ const MEASURE_SCRIPT = `(() => {
 
 export type ImageLoader = (path: string) => Promise<Blob | null>
 
+const VISIBLE_TEXT_SCRIPT = `(() => {
+  const root = document.documentElement, body = document.body
+  if (!body || getComputedStyle(root).display === 'none' || getComputedStyle(body).display === 'none') return JSON.stringify('')
+  return JSON.stringify(body.innerText.replace(/\\s+/g, ' ').trim().slice(0, ${MAX_REPLY_VISUAL_TEXT}))
+})()`
+
+async function readVisibleText(driver: BrowserSurfaceDriver): Promise<string | undefined> {
+  try {
+    const text = z.string().parse(JSON.parse(await driver.evaluate(VISIBLE_TEXT_SCRIPT)))
+    return text || undefined
+  } catch (error) {
+    log.debug('artifact_visible_text_unavailable', { error: String(error) })
+    return undefined
+  }
+}
+
+
 export async function previewArtifactHtml(input: {
   html: string
   loadImage: ImageLoader
@@ -224,6 +242,7 @@ export async function previewArtifactHtml(input: {
     await driver.evaluate(settleScript(SETTLE_TIMEOUT_MS))
     const screenshot = await driver.captureScreenshot()
     const consoleEntries = driver.consoleEntries()
+    const visibleText = await readVisibleText(driver)
     const sizes: ArtifactMeasurements = [[width, Math.max(1, contentHeight)]]
     try {
       for (const frameWidth of [320, 375, 430, 728]) {
@@ -236,7 +255,7 @@ export async function previewArtifactHtml(input: {
         if (Number.isFinite(height) && height > 0) sizes.push([frameWidth, height])
       }
       sizes.sort((a, b) => a[0] - b[0])
-      await artifactLayoutStore.saveMeasurements(input.html, sizes)
+      await artifactLayoutStore.saveMeasurements(input.html, sizes, visibleText)
     } catch (error) {
       log.debug('artifact_layout_unavailable', { error: String(error) })
     }

@@ -39,7 +39,7 @@ export async function readCodexHistoryFind(
   if (end < 0) return undefined
   if (request.kind === 'search') {
     const prose = turns.slice(0, end).flatMap(turn => codexTurnToMessages(turn))
-    return { kind: 'hits', hits: historyFindHits(threadId, prose, request.text) }
+    return { kind: 'hits', hits: await historyFindHits(threadId, prose, request.text) }
   }
   const target = request.kind === 'jump' ? request.target : undefined
   const matches = (row: SessionLoadMessage) => (row.role === 'user' || row.role === 'assistant') && !row.parentToolUseId &&

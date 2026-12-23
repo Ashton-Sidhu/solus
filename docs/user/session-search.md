@@ -32,3 +32,10 @@ messages. Select **Load earlier activity** to go farther back from the match.
 The same jump works when you select a message from session search. On the
 native app, select a message match from the session list or command palette,
 or open a message citation.
+
+Find in conversation also searches the visible text of HTML visuals in replies,
+including labels that a script adds. A visual that matches is one result: Find
+scrolls to it and outlines it. Solus saves the visible text when the agent
+checks the visual with a preview in the headless browser. Find does not open
+the visual or run its scripts. Find skips a visual that was not checked, and it
+never matches its HTML source. The saved text is limited to 65,536 characters.

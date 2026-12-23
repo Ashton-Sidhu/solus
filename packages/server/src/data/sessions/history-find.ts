@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { foldHistoryFindText, startsHistoryTurn, type HistoryFindHit, type HistoryFindRequest, type HistoryFindWindow, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
+import { foldHistoryFindText, replyFindCount, startsHistoryTurn, type HistoryFindHit, type HistoryFindRequest, type HistoryFindWindow, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
 import { searchTargetMatches } from '@solus/contracts/session-search'
+import { artifactLayoutStore } from '../works/artifact-layout'
 
 export const HISTORY_FIND_WINDOW_ROWS = 150
 const WINDOW_BYTES = 512 * 1024
@@ -28,12 +29,6 @@ function searchable(row: SessionLoadMessage): boolean {
   return (row.role === 'user' || row.role === 'assistant') && !row.toolName && !row.parentToolUseId
 }
 
-function count(text: string, needle: string): number {
-  let occurrences = 0
-  for (let at = text.indexOf(needle); at !== -1 && occurrences < MAX_OCCURRENCES_PER_HIT; at = text.indexOf(needle, at + needle.length)) occurrences++
-  return occurrences
-}
-
 export type HistoryFindResult<T extends SessionLoadMessage> =
   | { kind: 'hits'; hits: HistoryFindHit[] }
   | { kind: 'missing' }
@@ -58,12 +53,13 @@ export function validateHistoryFindCursor(cursor: HistoryFindCursor | null, anch
   }
 }
 
-export function historyFindHits(sessionId: string, rows: Iterable<SessionLoadMessage>, text: string, limit = MAX_HISTORY_FIND_HITS): HistoryFindHit[] {
+export async function historyFindHits(sessionId: string, rows: Iterable<SessionLoadMessage>, text: string, limit = MAX_HISTORY_FIND_HITS): Promise<HistoryFindHit[]> {
   const needle = foldHistoryFindText(text)
   const hits: HistoryFindHit[] = []
   for (const row of rows) {
     if (!searchable(row)) continue
-    const occurrences = count(foldHistoryFindText(row.content), needle)
+    const frames = row.role === 'assistant' ? await artifactLayoutStore.replyFindFrames(row.content) : undefined
+    const occurrences = replyFindCount(row.content, frames, needle, MAX_OCCURRENCES_PER_HIT)
     if (occurrences) hits.push({
       target: {
         sourceSessionId: row.sourceSessionId ?? sessionId,
@@ -97,7 +93,7 @@ export async function readHistoryFind<T extends SessionLoadMessage>(
     }
   }
 
-  if (request.kind === 'search') return { kind: 'hits', hits: historyFindHits(sessionId, rows.slice(0, end), request.text) }
+  if (request.kind === 'search') return { kind: 'hits', hits: await historyFindHits(sessionId, rows.slice(0, end), request.text) }
 
   const target = request.kind === 'jump' ? request.target : undefined
   const hit = cursor?.index ?? rows.findIndex((row, index) => index < end && searchable(row) &&

@@ -148,7 +148,7 @@ export class ConversationFind {
     };
   }
 
-  paint(root: HTMLElement | null, active = this.active): Range | null {
+  paint(root: HTMLElement | null, active = this.active): Range | HTMLElement | null {
     this.active = active;
     cancelAnimationFrame(this.paintFrame);
     this.paintFrame = 0;

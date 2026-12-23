@@ -37,6 +37,34 @@ export function foldHistoryFindText(text: string): string {
   return text.toLocaleLowerCase().replace(/[\u2018\u2019]/g, "'")
 }
 
+export const MAX_REPLY_VISUAL_TEXT = 65_536
+
+export function countFindOccurrences(folded: string, needle: string, limit = Infinity): number {
+  let occurrences = 0
+  for (let at = folded.indexOf(needle); at !== -1 && occurrences < limit; at = folded.indexOf(needle, at + needle.length)) occurrences++
+  return occurrences
+}
+
+export function replyFindCount(
+  content: string,
+  frames: readonly Pick<ReplyHtmlLayout, 'start' | 'end' | 'text'>[] | undefined,
+  needle: string,
+  limit = Infinity,
+): number {
+  if (!needle) return 0
+  let prose = ''
+  let cursor = 0
+  let visuals = 0
+  for (const frame of frames ?? []) {
+    if (frame.start < cursor || frame.end > content.length) continue
+    prose += content.slice(cursor, frame.start) + '\n'
+    cursor = frame.end
+    if (frame.text && foldHistoryFindText(frame.text).includes(needle)) visuals++
+  }
+  prose += content.slice(cursor)
+  return Math.min(limit, countFindOccurrences(foldHistoryFindText(prose), needle, limit) + visuals)
+}
+
 export interface SessionHistoryPageRequest {
   sessionId: string
   projectPath?: string
@@ -202,6 +230,7 @@ export interface ReplyHtmlLayout {
   title: string
   height: number
   heights?: Array<readonly [width: number, height: number]>
+  text?: string
 }
 
 export type ArtifactFrameHeightReport = {

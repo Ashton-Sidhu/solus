@@ -164,7 +164,7 @@ export async function findTranscriptHistory(
         ORDER BY position, organization_id LIMIT ${PAGE_SCAN_ROWS}
       `))
       const messages = rows.map(row => ({ ...row, messageId: row.messageId ?? undefined, sourceSessionId: row.sourceSessionId ?? undefined }))
-      hits.push(...historyFindHits(sessionId, messages, request.text, MAX_HISTORY_FIND_HITS - hits.length))
+      hits.push(...await historyFindHits(sessionId, messages, request.text, MAX_HISTORY_FIND_HITS - hits.length))
       if (rows.length < PAGE_SCAN_ROWS) break
       const last = rows[rows.length - 1]!
       after = sql`AND (position, organization_id) > (${last.position}, ${last.organizationId})`
