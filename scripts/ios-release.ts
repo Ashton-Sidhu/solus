@@ -7,7 +7,11 @@ import { z } from 'zod'
 
 const root = resolve(import.meta.dir, '..')
 const bundleId = 'sh.solus.mobile'
-const targets = ['Solus', 'ExpoWidgetsTarget', 'expo-sharing-extension']
+const targets = [
+  { name: 'Solus', id: bundleId },
+  { name: 'ExpoWidgetsTarget', id: bundleId + '.widgets' },
+  { name: 'expo-sharing-extension', id: bundleId + '.sharing' },
+]
 const hook = readFileSync(join(import.meta.dir, 'ios-release.rb'), 'utf8')
 const start = performance.now()
 const elapsed = () => ((performance.now() - start) / 1000).toFixed(1) + 's'
@@ -132,8 +136,8 @@ async function release(cache: string) {
   if (number <= last) throw new Error(`Choose a build number above ${last}.`)
   await prepare(cache, revision, Boolean(values.refresh))
   const ios = join(cache, 'source/apps/mobile/ios')
-  for (const target of targets) {
-    await $`plutil -replace CFBundleVersion -string ${number} ${ios}/${target}/Info.plist`
+  for (const { name } of targets) {
+    await $`plutil -replace CFBundleVersion -string ${number} ${ios}/${name}/Info.plist`
   }
   console.log(`[${elapsed()}] Building Release ${number}…`)
   const log = join(cache, 'build.log')
@@ -143,13 +147,18 @@ async function release(cache: string) {
     '-workspace', 'Solus.xcworkspace', '-scheme', 'Solus', '-configuration', 'Release',
     '-destination', 'generic/platform=iOS', '-derivedDataPath', derived, '-jobs', '6',
     'COMPILER_INDEX_STORE_ENABLE=NO', 'DEBUG_INFORMATION_FORMAT=dwarf', `DEVELOPMENT_TEAM=${team}`,
+    // The widget generates its final Info.plist from Xcode build settings.
+    `CURRENT_PROJECT_VERSION=${number}`,
   ]
   const result = await $`xcodebuild ${args} -showBuildTimingSummary build &> ${log}`.cwd(ios).nothrow()
   if (result.exitCode) throw new Error(`Xcode failed. See ${log}`)
   const app = join(derived, 'Build/Products/Release-iphoneos/Solus.app')
   await $`codesign --verify --deep --strict ${app}`
-  const plist = z.object({ CFBundleIdentifier: z.literal(bundleId), CFBundleVersion: z.literal(String(number)) })
-  plist.parse(await $`plutil -convert json -o - ${app}/Info.plist`.json())
+  for (const { name, id } of targets) {
+    const product = id === bundleId ? app : join(app, 'PlugIns', name + '.appex')
+    const plist = z.object({ CFBundleIdentifier: z.literal(id), CFBundleVersion: z.literal(String(number)) })
+    plist.parse(await $`plutil -convert json -o - ${product}/Info.plist`.json())
+  }
   if (!existsSync(join(app, 'main.jsbundle'))) throw new Error('Missing production JavaScript bundle')
   writeFileSync(counter, String(number))
   console.log(`[${elapsed()}] Signed ${app}`)
