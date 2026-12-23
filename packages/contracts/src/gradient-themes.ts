@@ -124,5 +124,13 @@ export const TEXTURED_THEMES = [
   },
 ] as const
 
-export const GRADIENT_THEMES = [...ALTITUDE_THEMES, ...TEXTURED_THEMES] as const
+// Dev Patel's Apricot × Deep Teal palette. https://x.com/DevDsgn/status/2135462117058994455
+const APRICOT_TEAL = {
+  id: 'apricot-teal', label: 'Apricot × Teal',
+  stops: ['#001d22', '#002f36', '#003f46', '#00565f', '#ffbd78'], ink: '#ffbd78',
+  light: { canvas: '#fff8ef', sidebar: '#ffbd78', accent: '#003f46', info: '#7f2f15' },
+  dark: { canvas: '#002f36', sidebar: '#003f46', accent: '#ffbd78', info: '#93e7e0' },
+} as const
+
+export const GRADIENT_THEMES = [APRICOT_TEAL, ...ALTITUDE_THEMES, ...TEXTURED_THEMES] as const
 export const GRADIENT_THEME_IDS = GRADIENT_THEMES.map((theme) => theme.id)

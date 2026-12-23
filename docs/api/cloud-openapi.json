@@ -10571,6 +10571,7 @@
                 "enum": [
                   "solus",
                   "kyoto",
+                  "apricot-teal",
                   "sunrise",
                   "cloud-line",
                   "cruising",
@@ -10608,6 +10609,7 @@
                 "enum": [
                   "solus",
                   "kyoto",
+                  "apricot-teal",
                   "sunrise",
                   "cloud-line",
                   "cruising",

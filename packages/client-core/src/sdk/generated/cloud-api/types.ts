@@ -271,6 +271,7 @@ export type PersonalSettingsThemeModeEnumKey = (typeof personalSettingsThemeMode
 export const personalSettingsColorThemeLightEnum = {
   solus: 'solus',
   kyoto: 'kyoto',
+  'apricot-teal': 'apricot-teal',
   sunrise: 'sunrise',
   'cloud-line': 'cloud-line',
   cruising: 'cruising',
@@ -308,6 +309,7 @@ export type PersonalSettingsColorThemeLightEnumKey = (typeof personalSettingsCol
 export const personalSettingsColorThemeDarkEnum = {
   solus: 'solus',
   kyoto: 'kyoto',
+  'apricot-teal': 'apricot-teal',
   sunrise: 'sunrise',
   'cloud-line': 'cloud-line',
   cruising: 'cruising',

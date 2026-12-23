@@ -26,6 +26,7 @@ import { useAppearancePreferences } from "../AppearancePreferencesProvider";
 
 const THEME_NAMES: Readonly<Record<string, string>> = {
   kyoto: msg("Kyoto", { $context: "color theme name" }),
+  "apricot-teal": msg("Apricot × Teal", { $context: "color theme name" }),
   sunrise: msg("Sunrise", { $context: "color theme name" }),
   "cloud-line": msg("Cloud Line", { $context: "color theme name" }),
   cruising: msg("Cruising", { $context: "color theme name" }),
