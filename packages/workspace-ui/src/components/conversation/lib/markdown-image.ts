@@ -1,3 +1,5 @@
+import { requestFilePreview, type FilePreviewRequest } from "../../../lib/filePreview";
+import { chatPreferences } from "../../../lib/chat-preferences.svelte";
 import { getContext, setContext } from "svelte";
 import type { IpcContext } from "@solus/contracts/types";
 import type { HostApi } from "@solus/client-core/host-api";
@@ -22,6 +24,15 @@ export function setMarkdownImageContext(context: MarkdownImageContext): void {
 
 export function getMarkdownImageContext(): MarkdownImageContext | undefined {
   return getContext<MarkdownImageContext | undefined>(MARKDOWN_IMAGE_CONTEXT);
+}
+
+export function previewChatFile(file: FilePreviewRequest, host: MarkdownImageContext | undefined, fallbackTabId: string) {
+  requestFilePreview({
+    ...file,
+    tabId: host?.tabId?.() ?? fallbackTabId,
+    dialog: chatPreferences.fileDialog.enabled && !/[\\/]$/.test(file.path),
+    source: { serverId: host?.serverId(), cwd: host?.cwd(), ctx: host?.ctx() },
+  });
 }
 
 const ASSET_URI = /^asset:\/\/([a-f0-9]{64}\.[a-z0-9][a-z0-9+_-]{0,15})$/i;

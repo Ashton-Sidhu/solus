@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     Copy as CopyIcon,
+    Files,
     Download as DownloadIcon,
     FilePlus as FilePlusIcon,
     FolderPlus as FolderPlusIcon,
@@ -25,6 +26,7 @@
     isFolder: boolean;
     onOpen: (action: FileOpenAction) => void;
     onOpenInNewTab?: () => void;
+    onCopyFile?: () => void;
     onSave?: () => void;
     canWrite: boolean;
     onCreate: (kind: FileTreeEntryKind) => void;
@@ -33,7 +35,7 @@
     onClose: () => void;
   }
 
-  let { x, y, name, openRoute, absolutePath, copyPath, isFolder, onOpen, onOpenInNewTab, onSave, canWrite, onCreate, onRename, onDelete, onClose }: Props = $props();
+  let { x, y, name, openRoute, absolutePath, copyPath, isFolder, onOpen, onOpenInNewTab, onCopyFile, onSave, canWrite, onCreate, onRename, onDelete, onClose }: Props = $props();
 
   function select(action: () => void) {
     action();
@@ -71,6 +73,12 @@
       <ContextMenu.Item onSelect={() => select(onSave)}>
         <DownloadIcon />
         Save file
+      </ContextMenu.Item>
+    {/if}
+    {#if onCopyFile}
+      <ContextMenu.Item onSelect={() => select(onCopyFile)}>
+        <Files />
+        Copy file
       </ContextMenu.Item>
     {/if}
     {#if copyPath}

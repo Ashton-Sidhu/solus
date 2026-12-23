@@ -2,6 +2,10 @@
 
 Open **Files** from the project panel, or select a file link in chat to open its preview.
 
+On desktop and web, chat links open in a dialog so you can keep your diff in place. Press **Escape** to return to it, or choose **Open in pane** to keep the file beside chat. Turn off **Open chat files in a dialog** in **Settings → Chat** to open files directly in the pane.
+
+Double-click inline code in a conversation to select the whole snippet. Turn off **Double-click to select inline code** in **Settings → Chat** to select individual words.
+
 You can browse and preview files with paths up to 4,096 characters when the host file system supports those paths. Host file permissions and operating system limits still apply.
 
 ## Keep a file open in its own tab
@@ -19,6 +23,12 @@ Solus adds the complete lines, the file path on the host, and the line range to 
 ## Open a changed file in the diff
 
 Right-click a file link in chat or touch and hold it on mobile. Select **Open diff** to show the file in the session changes. This action appears when the link matches a changed path in that session. A normal click or tap still opens the file.
+
+## Copy a file to another app
+
+On desktop, right-click a file in chat or the Files tree and choose **Copy file**. Paste it into a folder or an app that accepts files. Solus fetches the file from the checkout host, even when it’s on another machine. Paste within ten minutes and before quitting Solus. For files over 32 MiB, choose **Save file** instead.
+
+To hide this action, turn off **Show Copy file in context menus** in **Settings → Chat**. These chat preferences apply on this device.
 
 ## Copy a file or folder path
 
