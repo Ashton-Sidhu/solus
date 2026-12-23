@@ -299,6 +299,7 @@ export function SessionComposerOverlay(
                         key={askingChild ? askingChild.store.controller.run.sessionId : sessionId}
                         store={askingChild?.store ?? store}
                         question={shownQuestion}
+                        composerKey={composerKey}
                         workspaceRoot={askingChild ? askingChild.workspaceRoot : workingDirectory}
                         maxHeight={pendingUserInputMaxHeight}
                         collapsed={userInputCollapsed}

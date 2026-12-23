@@ -7,7 +7,7 @@ import type { ConversationStore } from "@solus-mobile/features/conversation/conv
 import type { PendingQuestion } from "@solus-mobile/features/conversation/lib/pending-requests";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { QuestionFields, useQuestionDrafts } from "./QuestionFields";
-import { questionTakesAttachments } from "@solus/contracts/question-answer";
+import { draftWithUnsentRemarks, questionTakesAttachments } from "@solus/contracts/question-answer";
 import { requestExpiryText } from "@solus/contracts/types";
 import { Button } from "../../components/ui/Button";
 import { Plural, T, useGT, Var } from "gt-react-native";
@@ -25,13 +25,20 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { m } from "../../i18n/messages";
 import { solus } from "../../runtime";
-import { clearComposerDraft, getComposerDraftSnapshot, useComposerDraftsMatching } from "./composer-drafts";
+import {
+  appendComposerDraftAttachments,
+  clearComposerDraft,
+  getComposerDraftSnapshot,
+  setComposerDraftText,
+  useComposerDraftsMatching,
+} from "./composer-drafts";
 import { questionAttachmentPreparations } from "./question-attachments";
 import { useIsHostOnline } from "./PendingApprovalCard";
 import { useHostConnection } from "@solus-mobile/features/hosts/use-host-api";
 import {
   isQuestionAnswerReady,
   questionAnswers,
+  questionDraft,
   questionItemId,
   type QuestionAttachmentState,
   type QuestionDraft,
@@ -40,6 +47,7 @@ import {
 export interface PendingUserInputCardProps {
   readonly store: ConversationStore;
   readonly question: PendingQuestion;
+  readonly composerKey: string;
   readonly workspaceRoot: string | null;
   readonly maxHeight: DerivedValue<number>;
   readonly collapsed: boolean;
@@ -118,6 +126,13 @@ function useQuestionAttachments(store: ConversationStore, question: PendingQuest
       }
       return paths;
     },
+    moveTo: (draftKey: string) => {
+      if (!takesAttachments) return;
+      appendComposerDraftAttachments(
+        draftKey,
+        itemIds.flatMap((itemId) => getComposerDraftSnapshot(keyOf(itemId)).attachments),
+      );
+    },
     clear: () => {
       if (!takesAttachments) return;
       for (const itemId of itemIds) clearComposerDraft(keyOf(itemId));
@@ -147,12 +162,20 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
     if (responseDisabled || (dismiss ? !isDismissible : !isReady)) return;
     if (!dismiss && attachments.isPreparing()) return;
     submittedDrafts.set(question, drafts);
+    const composerKey = props.composerKey;
     void controller
       .respondToQuestion(question.questionId, async () =>
         dismiss ? {} : questionAnswers(question, drafts, await attachments.upload()),
       )
       .then((sent) => {
-        if (sent) attachments.clear();
+        if (!sent) return;
+        if (dismiss) {
+          const draft = getComposerDraftSnapshot(composerKey);
+          const remarks = question.questions.map((item) => questionDraft(drafts, questionItemId(item)).remark);
+          setComposerDraftText(composerKey, draftWithUnsentRemarks(draft.text, remarks));
+          attachments.moveTo(composerKey);
+        }
+        attachments.clear();
       });
   };
   const { cardCoverage, cardProgress, maxHeight } = props;

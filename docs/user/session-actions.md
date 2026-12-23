@@ -69,6 +69,8 @@ A child’s question or approval shows above the composer of the parent session,
 
 When you submit an answer, Solus closes the question card and shows the next question, if there is one. You can keep typing while the host processes your answer. If delivery fails and the question is still open, the card returns with your selections and text. The transcript shows the answer after the host confirms it.
 
+When you close a question without an answer (**Dismiss**, or **Let the agent decide**), the text and files that you added to the card move to the message composer of the session after the host accepts the dismissal. Solus adds them after the draft that is already there. If the host refuses the dismissal, they stay on the card.
+
 On desktop and web, the find bar of the conversation also finds text in answered questions: the question, the options that you chose with their descriptions, and your note. It does not find the options that you did not choose. When you go to a match, Solus opens the card. The find bar does not find answered questions in earlier history that is not loaded.
 
 ## Let an agent answer a question
