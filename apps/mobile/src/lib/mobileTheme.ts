@@ -431,13 +431,30 @@ export function getMobileThemeColors(
   const gradient = GRADIENT_THEMES.find((candidate) => candidate.id === themeId);
   if (gradient) {
     const base = SOLUS_THEME_COLORS[appearance];
-    const { canvas, sidebar, accent, info } = gradient[appearance];
+    const palette = gradient[appearance];
+    const { canvas, sidebar, accent, info } = palette;
+    const details = "surface" in palette ? palette : undefined;
     const ink = appearance === "dark" ? "#101c33" : "#ffffff";
-    const surface = flattenThemeColor(withAlpha(accent, 0.1), canvas);
+    const surface = details?.surface ?? flattenThemeColor(withAlpha(accent, 0.1), canvas);
     const active = flattenThemeColor(withAlpha(accent, 0.14), sidebar);
     const selection = flattenThemeColor(withAlpha(accent, 0.28), canvas);
     return {
       ...base,
+      ...(details && {
+        surface,
+        surfaceOverlay: surface,
+        toolbar: surface,
+        toolbarBorder: details.border,
+        border: details.border,
+        input: details.border,
+        sidebarBorder: details.border,
+        textMuted: details.secondaryText,
+        placeholder: details.secondaryText,
+        mutedForeground: details.secondaryText,
+        sidebarMutedForeground: details.secondaryText,
+        secondaryLabel: details.secondaryText,
+        iconMuted: details.secondaryText,
+      }),
       canvas,
       sidebar,
       chrome: canvas,

@@ -125,20 +125,26 @@ export const TEXTURED_THEMES = [
 ] as const
 
 // Dev Patel's Apricot × Deep Teal palette. https://x.com/DevDsgn/status/2135462117058994455
-const APRICOT_TEAL = {
-  id: 'apricot-teal', label: 'Apricot × Teal',
-  stops: ['#001d22', '#002f36', '#003f46', '#00565f', '#ffbd78'], ink: '#ffbd78',
-  light: { canvas: '#fff8ef', sidebar: '#ffbd78', accent: '#003f46', info: '#7f2f15' },
-  dark: { canvas: '#002f36', sidebar: '#003f46', accent: '#ffbd78', info: '#93e7e0' },
+const KOI_POND = {
+  id: 'apricot-teal', label: 'Koi Pond',
+  stops: ['#071617', '#003f46', '#00565f', '#176165', '#ffb488'], ink: '#ffffff',
+  light: { canvas: '#fffbf8', sidebar: '#ffddca', accent: '#00565a', info: '#9b421f' },
+  dark: {
+    canvas: '#071617', sidebar: '#134846', accent: '#ffca93', info: '#93e7e0',
+    surface: '#1c3436', border: '#547372', secondaryText: '#d1e3df',
+  },
 } as const
 
 // Alex Cristache's Natural Indigo and Blaze Orange. https://x.com/alexcristache/status/2135409464731914521
-const INDIGO_ORANGE = {
-  id: 'indigo-orange', label: 'Indigo × Orange',
+const AFTERGLOW = {
+  id: 'indigo-orange', label: 'Afterglow',
   stops: ['#003740', '#fe6700', '#ff8d43', '#ffb476', '#ffd09f'], ink: '#001d29',
   light: { canvas: '#f0fdff', sidebar: '#cdeff5', accent: '#b44600', info: '#003740' },
-  dark: { canvas: '#001d29', sidebar: '#002934', accent: '#fe6700', info: '#91ced9' },
+  dark: {
+    canvas: '#080e1c', sidebar: '#233960', accent: '#ff9957', info: '#9ed9ff',
+    surface: '#1e2c44', border: '#52698e', secondaryText: '#d1dff5',
+  },
 } as const
 
-export const GRADIENT_THEMES = [APRICOT_TEAL, INDIGO_ORANGE, ...ALTITUDE_THEMES, ...TEXTURED_THEMES] as const
+export const GRADIENT_THEMES = [KOI_POND, AFTERGLOW, ...ALTITUDE_THEMES, ...TEXTURED_THEMES] as const
 export const GRADIENT_THEME_IDS = GRADIENT_THEMES.map((theme) => theme.id)

@@ -14,17 +14,25 @@ export function themeGradient(stops: readonly string[]): string {
 }
 
 export function applyGradientTheme(root: HTMLElement, id: ColorThemeId, isDark: boolean) {
+  function set(name: string, value: string | undefined) {
+    root.style.setProperty(`--solus-gradient-${name}`, value ?? null)
+  }
+
   const theme = GRADIENT_THEMES.find((entry) => entry.id === id)
   root.toggleAttribute('data-gradient-theme', !!theme)
   const colors = theme?.[isDark ? 'dark' : 'light']
-  root.style.setProperty('--solus-gradient-canvas', colors?.canvas ?? null)
-  root.style.setProperty('--solus-gradient-sidebar', colors?.sidebar ?? null)
-  root.style.setProperty('--solus-gradient-accent', colors?.accent ?? null)
-  root.style.setProperty('--solus-gradient-info', colors?.info ?? null)
-  root.style.setProperty('--solus-gradient-day', theme?.light.sidebar ?? null)
-  root.style.setProperty('--solus-gradient-night', theme?.dark.sidebar ?? null)
-  root.style.setProperty('--solus-gradient-texture', textureImage(id) ?? null)
-  root.style.setProperty('--solus-gradient-sky', theme ? themeGradient(theme.stops) : null)
-  root.style.setProperty('--solus-gradient-ink', theme?.ink ?? null)
+  const details = colors && 'surface' in colors ? colors : undefined
+  set('surface', details?.surface)
+  set('border', details?.border)
+  set('secondary-text', details?.secondaryText)
+  set('canvas', colors?.canvas)
+  set('sidebar', colors?.sidebar)
+  set('accent', colors?.accent)
+  set('info', colors?.info)
+  set('day', theme?.light.sidebar)
+  set('night', theme?.dark.sidebar)
+  set('texture', textureImage(id))
+  set('sky', theme ? themeGradient(theme.stops) : undefined)
+  set('ink', theme?.ink)
   return colors
 }
