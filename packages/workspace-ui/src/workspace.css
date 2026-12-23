@@ -123,7 +123,7 @@
   --solus-container-bg-collapsed: #faf9f4;
   --solus-container-border: #d2cfc5;
   --solus-sidebar-bg: #f9f8f4;
-  --solus-sidebar-bg-left: color-mix(in oklch, var(--card) 99%, var(--foreground));
+  --solus-sidebar-bg-left: var(--solus-sidebar-bg);
   --solus-sidebar-bg-right: #fffdf8;
   --solus-card-shadow: 0 0 0 0.0625rem rgba(0,0,0,0.04), 0 0.5rem 2rem rgba(0,0,0,0.12), 0 0.125rem 0.375rem rgba(0,0,0,0.06);
   --solus-card-shadow-collapsed: 0 0.25rem 1rem rgba(0,0,0,0.09), 0 0.0625rem 0.25rem rgba(0,0,0,0.05);
@@ -139,12 +139,12 @@
   --solus-input-pill-bg: rgba(255, 255, 255, 0.99);
   --solus-text-primary: #2a2618;
   --solus-text-secondary: #484538;
-  --solus-text-tertiary: #7d7a6e;
+  --solus-text-tertiary: #6c685b;
   --solus-text-muted: #dddad2;
   --brand-claude: #c15f2c;
   --brand-codex: #292929;
   --brand-antigravity: #4c8df6;
-  --solus-accent: #d97757;
+  --solus-accent: #ae4829;
   --solus-accent-light: color-mix(in srgb, var(--solus-accent) 8%, transparent);
   --solus-accent-soft: color-mix(in srgb, var(--solus-accent) 14%, transparent);
   --solus-accent-border: color-mix(in srgb, var(--solus-accent) 22%, transparent);
@@ -207,7 +207,7 @@
   --solus-mic-color: var(--solus-text-secondary);
   --solus-mic-disabled: #c8c5bc;
   --solus-rail-bg: #f4f2eb;
-  --solus-placeholder: var(--solus-gradient-placeholder, #b0ada4);
+  --solus-placeholder: var(--solus-text-tertiary);
   --solus-text-on-accent: #ffffff;
   --solus-diff-added-text: #3f704f;
   --solus-diff-added-bg: rgba(63, 112, 79, 0.18);
@@ -280,7 +280,8 @@
 }
 
 :root[data-color-theme='kyoto']:not(.dark) {
-  --solus-accent: #d9622b;
+  --solus-sidebar-bg: #f7e8d9;
+  --solus-accent: #a6430e;
   --solus-info: #2b4f86;
   --solus-status-idle: #8294a8;
   --solus-status-working: #8294a8;
@@ -288,7 +289,10 @@
 }
 
 .dark[data-color-theme='kyoto'] {
-  --solus-accent: #ee8a4f;
+  --solus-sidebar-bg: #262c38;
+  --solus-surface-primary: #303745;
+  --solus-container-border: #70798a;
+  --solus-accent: #ff9c61;
   --solus-info: #9db4d9;
   --solus-status-idle: #8294a8;
   --solus-status-working: #8294a8;
@@ -308,28 +312,28 @@
 }
 
 .dark {
-  --solus-edge-bg: #21201d;
-  --solus-container-bg: #262522fa;
-  --solus-container-bg-collapsed: #222120fa;
-  --solus-container-border: #ffffff20;
-  --solus-sidebar-bg: #262522;
-  --solus-sidebar-bg-right: #262522;
+  --solus-edge-bg: #211f1c;
+  --solus-container-bg: #181715;
+  --solus-container-bg-collapsed: #2d2b27;
+  --solus-container-border: #77736a;
+  --solus-sidebar-bg: #2d2b27;
+  --solus-sidebar-bg-right: var(--solus-sidebar-bg);
   --solus-card-shadow: 0 0 0 0.0625rem rgba(255,255,255,0.04), 0 0.5rem 2rem rgba(0,0,0,0.50), 0 0.125rem 0.5rem rgba(0,0,0,0.30);
   --solus-card-shadow-collapsed: 0 0.25rem 1.25rem rgba(0,0,0,0.40), 0 0.0625rem 0.375rem rgba(0,0,0,0.25);
-  --solus-surface-primary: #303030;
+  --solus-surface-primary: #36342f;
   --solus-surface-secondary: #3a3935;
   --solus-surface-active: #ffffff1f;
   --solus-input-bg: transparent;
   --solus-form-input-bg: color-mix(in oklab, var(--input) 30%, transparent);
-  --solus-input-border: #ffffff1f;
-  --solus-input-pill-bg: #222120fa;
+  --solus-input-border: var(--solus-container-border);
+  --solus-input-pill-bg: var(--solus-container-bg);
   --solus-text-primary: #f0ede5;
-  --solus-text-secondary: var(--solus-gradient-secondary-text, #bdbab3);
-  --solus-text-tertiary: #8d8a83;
+  --solus-text-secondary: var(--solus-gradient-secondary-text, #d2cfc6);
+  --solus-text-tertiary: #aba89e;
   --solus-text-muted: #302f2b;
   --brand-claude: #e57453;
   --brand-codex: #e6e6e6;
-  --solus-accent: #e68e6b;
+  --solus-accent: #f6a181;
   --solus-danger: #e3645e;
   --solus-success: #6fc884;
   --solus-warning: #e6b157;
@@ -338,7 +342,7 @@
   --solus-status-running-icon: var(--solus-text-tertiary);
   --solus-status-working: #94a3b8;
   --solus-user-bubble: var(--solus-surface-primary);
-  --solus-tool-bg: #302f2b;
+  --solus-tool-bg: var(--solus-surface-primary);
   --solus-scroll-thumb: rgba(255, 255, 255, 0.14);
   --solus-scroll-thumb-hover: rgba(255, 255, 255, 0.28);
   --solus-popover-bg: #3a3935;
@@ -364,7 +368,6 @@
   --solus-mic-bg: #393834;
   --solus-mic-disabled: #3a3935;
   --solus-rail-bg: #1a1916;
-  --solus-placeholder: var(--solus-gradient-placeholder, #838079);
   --solus-text-on-accent: #2c1a12;
   --solus-diff-added-text: #8cbf9a;
   --solus-diff-added-bg: rgba(140, 191, 154, 0.16);
@@ -372,7 +375,7 @@
   --solus-diff-removed-bg: rgba(212, 137, 124, 0.16);
   --solus-diff-hunk-bg: rgba(255, 255, 255, 0.03);
   --solus-diff-hunk-text: rgba(240, 237, 229, 0.80);
-  --solus-diff-surface: #262522;
+  --solus-diff-surface: var(--solus-container-bg);
   --solus-diff-card-edge: rgba(255, 255, 255, 0.07);
   --solus-diff-card-edge-solid: color-mix(in srgb, rgb(255, 255, 255) 7%, var(--solus-container-bg));
   --solus-diff-card-shadow: 0 0 0 1px var(--solus-diff-card-edge), 0 1px 1px -1px rgba(0, 0, 0, 0.55), 0 8px 10px -10px rgba(0, 0, 0, 0.75);
@@ -555,7 +558,7 @@
 }
 
 .dark {
-  --card: #302f2b;
+  --card: var(--solus-surface-primary);
   --popover: var(--solus-popover-bg);
   --solus-terminal-black: #8d8a83;
   --solus-terminal-green: #6fcf8f;
@@ -625,7 +628,7 @@
 
 :root:where([data-gradient-theme]) {
   --card: var(--solus-gradient-surface, color-mix(in srgb, var(--solus-gradient-canvas) 94%, white));
-  --solus-text-tertiary: var(--solus-gradient-placeholder, color-mix(in srgb, var(--solus-text-primary) 80%, var(--solus-gradient-canvas)));
+  --solus-text-tertiary: var(--solus-gradient-placeholder);
   --solus-container-border: var(--solus-gradient-border, color-mix(in srgb, var(--solus-text-primary) 16%, var(--solus-gradient-canvas)));
   --solus-input-border: var(--solus-container-border);
   --solus-container-bg: var(--solus-gradient-canvas);

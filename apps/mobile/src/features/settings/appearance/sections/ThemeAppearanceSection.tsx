@@ -1,5 +1,5 @@
 import { themeTexture } from "@solus/client-core/theme-textures";
-import { GRADIENT_THEMES } from "@solus/contracts/gradient-themes";
+import { GRADIENT_THEMES, gradientPreviewStops } from "@solus/contracts/gradient-themes";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { memo, useId } from "react";
 import { Platform, Pressable, View } from "react-native";
@@ -99,9 +99,7 @@ const PreviewOrb = memo(function PreviewOrb(props: {
       ? { canvas: palette.surface, accent: palette.primary, messageAction: palette.tertiary }
       : getMobileThemePreviewColors(props.themeId, props.appearance, Platform.OS);
   const sky = GRADIENT_THEMES.find((theme) => theme.id === props.themeId);
-  const paletteColors = sky?.[props.appearance];
-  const preview = paletteColors && "preview" in paletteColors ? paletteColors.preview : undefined;
-  const stops = preview ?? sky?.stops;
+  const preview = sky && gradientPreviewStops(sky, props.appearance);
   const texture = themeTexture(props.themeId);
   const textureId = `${idPrefix}-texture`;
   const skyId = `${idPrefix}-sky`;
@@ -136,10 +134,10 @@ const PreviewOrb = memo(function PreviewOrb(props: {
               <Path d={texture.path} fill="white" fillOpacity={0.32} />
             </Pattern>
           )}
-          {stops && (
-            <LinearGradient id={skyId} x1={preview ? "20%" : "0%"} y1="0%" x2={preview ? "80%" : "0%"} y2="100%">
-              {stops.map((color, index) => (
-                <Stop key={color} offset={preview ? ["16%", "40%", "60%", "84%"][index] : previewPercentage(index / (stops.length - 1))} stopColor={color} />
+          {preview && (
+            <LinearGradient id={skyId} x1="20%" y1="0%" x2="80%" y2="100%">
+              {preview.map((color, index) => (
+                <Stop key={index} offset={["16%", "40%", "60%", "84%"][index]} stopColor={color} />
               ))}
             </LinearGradient>
           )}

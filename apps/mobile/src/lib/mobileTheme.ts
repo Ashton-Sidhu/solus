@@ -337,7 +337,7 @@ export function createMobileThemeVariables(
     "--color-foreground": c.text,
     "--color-foreground-secondary": themeColorWithContrast(c.textMuted, textSurfaces),
     "--color-foreground-muted": themeColorWithContrast(c.mutedForeground, textSurfaces),
-    "--color-foreground-tertiary": c.secondaryLabel,
+    "--color-foreground-tertiary": themeColorWithContrast(c.secondaryLabel, textSurfaces),
     "--color-border": c.border,
     "--color-focus": c.focus,
     "--color-border-subtle": withAlpha(c.border, 0.7),
@@ -451,10 +451,10 @@ export function getMobileThemeColors(
         textMuted: details.secondaryText,
         mutedForeground: details.secondaryText,
         sidebarMutedForeground: details.secondaryText,
-        secondaryLabel: details.placeholder,
-        iconMuted: details.placeholder,
       }),
-      placeholder: "placeholder" in palette ? palette.placeholder : base.placeholder,
+      placeholder: palette.placeholder,
+      secondaryLabel: palette.placeholder,
+      iconMuted: palette.placeholder,
       canvas,
       sidebar,
       chrome: canvas,
@@ -521,11 +521,9 @@ export function getMobileThemeVariables(
     mobileColors,
     appearance,
     groupedCard,
-    themeId === "t3-chat" && appearance === "dark"
-      ? [colors.messageActionForeground, colors.messageAction]
-      : !usesSolusPalette && themeId !== "t3-chat"
-        ? [colors.messageAction, colors.messageActionForeground]
-        : undefined,
+    usesSolusPalette || themeId === "t3-chat"
+      ? undefined
+      : [colors.messageAction, colors.messageActionForeground],
   );
 
   return overrides ? ({ ...baseVariables, ...overrides } as MobileThemeVariables) : baseVariables;

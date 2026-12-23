@@ -23,7 +23,7 @@ export function applyTheme(isDark: boolean, colorTheme: ColorThemeId): void {
   const isWebShell = document.documentElement.classList.contains('solus-web')
   document.documentElement.dataset.colorTheme = colorTheme
   const gradient = applyGradientTheme(document.documentElement, colorTheme, isDark)
-  const edgeColor = gradient?.canvas ?? (isDark ? '#262522' : '#fffffd')
+  const edgeColor = gradient?.canvas ?? (isDark ? '#181715' : '#fffffd')
   document.documentElement.classList.toggle('dark', isDark)
   document.documentElement.classList.toggle('light', !isDark)
   document.documentElement.style.setProperty('color-scheme', isDark ? 'dark' : 'light')
