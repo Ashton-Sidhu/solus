@@ -44,6 +44,11 @@ export const THEME_MODE_TILES: ReadonlyArray<{
 function gradientPreview(theme: (typeof GRADIENT_THEMES)[number], appearance: ColorThemeAppearance) {
   const light = appearance === 'light'
   const colors = theme[appearance]
+  if ('preview' in colors) {
+    const [start, middle, glow, end] = colors.preview
+    const swatch = `linear-gradient(145deg, ${start} 16%, ${middle} 40%, ${glow} 60%, ${end} 84%)`
+    return { ...(light ? LIGHT_PREVIEW : DARK_PREVIEW), ...colors, swatch }
+  }
   const texture = textureImage(theme.id)
   const swatch = [
     texture,

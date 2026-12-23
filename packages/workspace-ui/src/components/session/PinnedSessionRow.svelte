@@ -53,6 +53,9 @@
           }
         }}
       >
+        {#if isCurrentSession}
+          <span aria-hidden="true" class="pointer-events-none absolute left-0 h-4 w-0.75 rounded-full bg-primary"></span>
+        {/if}
         <SessionPinButton isPinned onToggle={onUnpin} />
         <span class="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
           <ProjectFavicon projectKey={groupKey} {projectId} class="size-4 pointer-fine:[&_.lucide-icon]:size-[82%]" />

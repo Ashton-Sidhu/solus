@@ -99,6 +99,9 @@ const PreviewOrb = memo(function PreviewOrb(props: {
       ? { canvas: palette.surface, accent: palette.primary, messageAction: palette.tertiary }
       : getMobileThemePreviewColors(props.themeId, props.appearance, Platform.OS);
   const sky = GRADIENT_THEMES.find((theme) => theme.id === props.themeId);
+  const paletteColors = sky?.[props.appearance];
+  const preview = paletteColors && "preview" in paletteColors ? paletteColors.preview : undefined;
+  const stops = preview ?? sky?.stops;
   const texture = themeTexture(props.themeId);
   const textureId = `${idPrefix}-texture`;
   const skyId = `${idPrefix}-sky`;
@@ -133,10 +136,10 @@ const PreviewOrb = memo(function PreviewOrb(props: {
               <Path d={texture.path} fill="white" fillOpacity={0.32} />
             </Pattern>
           )}
-          {sky && (
-            <LinearGradient id={skyId} x1="0%" y1="0%" x2="0%" y2="100%">
-              {sky.stops.map((color, index) => (
-                <Stop key={color} offset={previewPercentage(index / (sky.stops.length - 1))} stopColor={color} />
+          {stops && (
+            <LinearGradient id={skyId} x1={preview ? "20%" : "0%"} y1="0%" x2={preview ? "80%" : "0%"} y2="100%">
+              {stops.map((color, index) => (
+                <Stop key={color} offset={preview ? ["16%", "40%", "60%", "84%"][index] : previewPercentage(index / (stops.length - 1))} stopColor={color} />
               ))}
             </LinearGradient>
           )}
@@ -183,8 +186,8 @@ const PreviewOrb = memo(function PreviewOrb(props: {
           </RadialGradient>
         </Defs>
         <Circle cx="32" cy="32" fill={sky ? `url(#${skyId})` : mixThemePreviewBase(colors, props.appearance)} r="32" />
-        <Circle cx="32" cy="32" fill={`url(#${actionGradientId})`} r="32" />
-        <Circle cx="32" cy="32" fill={`url(#${accentGradientId})`} r="32" />
+        {!preview && <Circle cx="32" cy="32" fill={`url(#${actionGradientId})`} r="32" />}
+        {!preview && <Circle cx="32" cy="32" fill={`url(#${accentGradientId})`} r="32" />}
         {texture && <Circle cx="32" cy="32" fill={`url(#${textureId})`} r="32" />}
       </Svg>
     </View>

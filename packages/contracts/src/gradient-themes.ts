@@ -128,10 +128,14 @@ export const TEXTURED_THEMES = [
 const KOI_POND = {
   id: 'apricot-teal', label: 'Koi Pond',
   stops: ['#071617', '#003f46', '#00565f', '#176165', '#ffb488'], ink: '#ffffff',
-  light: { canvas: '#fffbf8', sidebar: '#ffddca', accent: '#00565a', info: '#9b421f' },
+  light: {
+    canvas: '#fffcf9', sidebar: '#fce5d3', accent: '#00565a', info: '#9b421f',
+    placeholder: '#686457', preview: ['#00565a', '#28817b', '#ffbd78', '#fce5d3'],
+  },
   dark: {
-    canvas: '#071617', sidebar: '#134846', accent: '#ffca93', info: '#93e7e0',
-    surface: '#1c3436', border: '#547372', secondaryText: '#d1e3df',
+    canvas: '#071617', sidebar: '#0e3434', accent: '#ffbd78', info: '#93e7e0',
+    surface: '#1f3b3c', border: '#5a7b79', secondaryText: '#b9cfca',
+    placeholder: '#8fa9a5', preview: ['#071617', '#003f46', '#006464', '#ffbd78'],
   },
 } as const
 
@@ -139,10 +143,14 @@ const KOI_POND = {
 const AFTERGLOW = {
   id: 'indigo-orange', label: 'Afterglow',
   stops: ['#003740', '#fe6700', '#ff8d43', '#ffb476', '#ffd09f'], ink: '#001d29',
-  light: { canvas: '#f0fdff', sidebar: '#cdeff5', accent: '#b44600', info: '#003740' },
+  light: {
+    canvas: '#fbfcff', sidebar: '#e1e9fa', accent: '#a83f00', info: '#2f4a80',
+    placeholder: '#606677', preview: ['#23396b', '#637cba', '#ff8a3d', '#ffdbbb'],
+  },
   dark: {
-    canvas: '#080e1c', sidebar: '#233960', accent: '#ff9957', info: '#9ed9ff',
-    surface: '#1e2c44', border: '#52698e', secondaryText: '#d1dff5',
+    canvas: '#080e1c', sidebar: '#192c4c', accent: '#ff8a3d', info: '#9ed9ff',
+    surface: '#243452', border: '#5a7199', secondaryText: '#bccae2',
+    placeholder: '#909fbd', preview: ['#080e1c', '#23396b', '#425694', '#fe6700'],
   },
 } as const
 

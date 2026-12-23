@@ -108,7 +108,7 @@
       aria-pressed={active}
       onclick={() => onSelect(tile.mode)}
       class="flex cursor-pointer flex-col items-stretch gap-2 rounded-xl border p-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring {active
-        ? 'border-transparent bg-accent/30 shadow-[inset_0_0_0_1px_var(--ring)]'
+        ? 'border-primary bg-card inset-ring inset-ring-primary'
         : 'border-border/70 bg-card/60 hover:bg-accent/10'}"
     >
       <span

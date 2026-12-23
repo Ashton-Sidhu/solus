@@ -25,6 +25,7 @@ export function applyGradientTheme(root: HTMLElement, id: ColorThemeId, isDark: 
   set('surface', details?.surface)
   set('border', details?.border)
   set('secondary-text', details?.secondaryText)
+  set('placeholder', colors && 'placeholder' in colors ? colors.placeholder : undefined)
   set('canvas', colors?.canvas)
   set('sidebar', colors?.sidebar)
   set('accent', colors?.accent)

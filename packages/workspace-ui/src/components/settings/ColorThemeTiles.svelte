@@ -89,7 +89,7 @@
               aria-pressed={chosen}
               onclick={() => onSelect({ ...value, [appearance]: theme.id }, appearance)}
               class="pointer-events-auto relative aspect-square w-16.5 min-w-0 cursor-pointer rounded-full p-1.5 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring {chosen
-                ? 'inset-ring-2 inset-ring-blue-700 dark:inset-ring-blue-400'
+                ? 'inset-ring-2 inset-ring-primary'
                 : scrolling ? '' : 'hover:inset-ring hover:inset-ring-border'}"
             >
               <span

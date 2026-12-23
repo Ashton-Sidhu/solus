@@ -804,10 +804,13 @@
                     <Sidebar.MenuButton
                       type="button"
                       isActive={active}
-                      class="group flex h-8 w-full cursor-pointer items-center gap-[0.625rem] rounded-lg px-[0.625rem] text-left text-foreground transition-[color,background] duration-150 hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent data-[active=true]:font-normal"
+                      class="group relative flex h-8 w-full cursor-pointer items-center gap-[0.625rem] rounded-lg px-[0.625rem] text-left text-foreground transition-[color,background] duration-150 hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent"
                       aria-current={active ? "page" : undefined}
                       onclick={() => selectTab(tab.id)}
                     >
+                      {#if active}
+                        <span aria-hidden="true" class="absolute inset-y-2 left-0 w-0.75 rounded-full bg-primary"></span>
+                      {/if}
                       <span class="flex shrink-0 items-center"
                         ><Icon size={16} /></span
                       >

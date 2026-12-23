@@ -517,6 +517,9 @@
       }
     }}
   >
+    {#if onPath}
+      <span aria-hidden="true" class="pointer-events-none absolute left-0 h-4 w-0.75 rounded-full bg-primary"></span>
+    {/if}
     {#if isPinned && onTogglePin}
       <SessionPinButton isPinned onToggle={onTogglePin} />
     {/if}

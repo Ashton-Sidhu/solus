@@ -207,7 +207,7 @@
   --solus-mic-color: var(--solus-text-secondary);
   --solus-mic-disabled: #c8c5bc;
   --solus-rail-bg: #f4f2eb;
-  --solus-placeholder: #b0ada4;
+  --solus-placeholder: var(--solus-gradient-placeholder, #b0ada4);
   --solus-text-on-accent: #ffffff;
   --solus-diff-added-text: #3f704f;
   --solus-diff-added-bg: rgba(63, 112, 79, 0.18);
@@ -364,7 +364,7 @@
   --solus-mic-bg: #393834;
   --solus-mic-disabled: #3a3935;
   --solus-rail-bg: #1a1916;
-  --solus-placeholder: var(--solus-gradient-secondary-text, #838079);
+  --solus-placeholder: var(--solus-gradient-placeholder, #838079);
   --solus-text-on-accent: #2c1a12;
   --solus-diff-added-text: #8cbf9a;
   --solus-diff-added-bg: rgba(140, 191, 154, 0.16);
@@ -625,7 +625,7 @@
 
 :root:where([data-gradient-theme]) {
   --card: var(--solus-gradient-surface, color-mix(in srgb, var(--solus-gradient-canvas) 94%, white));
-  --solus-text-tertiary: color-mix(in srgb, var(--solus-text-primary) 80%, var(--solus-gradient-canvas));
+  --solus-text-tertiary: var(--solus-gradient-placeholder, color-mix(in srgb, var(--solus-text-primary) 80%, var(--solus-gradient-canvas)));
   --solus-container-border: var(--solus-gradient-border, color-mix(in srgb, var(--solus-text-primary) 16%, var(--solus-gradient-canvas)));
   --solus-input-border: var(--solus-container-border);
   --solus-container-bg: var(--solus-gradient-canvas);
@@ -639,6 +639,9 @@
   --solus-surface-secondary: color-mix(in srgb, var(--solus-accent) 16%, var(--solus-gradient-surface, var(--solus-container-bg)));
   --solus-input-pill-bg: var(--solus-container-bg);
   --solus-tool-bg: var(--solus-surface-primary);
+  --solus-mic-bg: var(--solus-surface-primary);
+  --solus-rail-bg: var(--solus-surface-primary);
+  --solus-diff-surface: var(--solus-container-bg);
   --solus-popover-bg: color-mix(in srgb, white 97%, var(--solus-accent));
   --solus-menu-rail-bg: color-mix(in srgb, var(--solus-popover-bg) 96%, var(--solus-accent));
   --solus-info: var(--solus-gradient-info);
