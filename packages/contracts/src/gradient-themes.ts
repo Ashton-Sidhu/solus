@@ -132,5 +132,13 @@ const APRICOT_TEAL = {
   dark: { canvas: '#002f36', sidebar: '#003f46', accent: '#ffbd78', info: '#93e7e0' },
 } as const
 
-export const GRADIENT_THEMES = [APRICOT_TEAL, ...ALTITUDE_THEMES, ...TEXTURED_THEMES] as const
+// Alex Cristache's Natural Indigo and Blaze Orange. https://x.com/alexcristache/status/2135409464731914521
+const INDIGO_ORANGE = {
+  id: 'indigo-orange', label: 'Indigo × Orange',
+  stops: ['#003740', '#fe6700', '#ff8d43', '#ffb476', '#ffd09f'], ink: '#001d29',
+  light: { canvas: '#f0fdff', sidebar: '#cdeff5', accent: '#b44600', info: '#003740' },
+  dark: { canvas: '#001d29', sidebar: '#002934', accent: '#fe6700', info: '#91ced9' },
+} as const
+
+export const GRADIENT_THEMES = [APRICOT_TEAL, INDIGO_ORANGE, ...ALTITUDE_THEMES, ...TEXTURED_THEMES] as const
 export const GRADIENT_THEME_IDS = GRADIENT_THEMES.map((theme) => theme.id)
