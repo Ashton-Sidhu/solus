@@ -239,6 +239,11 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
   const origin = useOptionalConversationMeta(scope.store, selectShownOrigin, null);
   const app = useApp();
   const [startedAsDraft] = useState(() => props.suppressEmptyPlaceholder === true);
+  // LegendList removes its alignment spacer before it mounts prepended rows. Keep the
+  // paged layout for this session so the last page can't move the visible reply.
+  const hasMoreHistory = props.historyControls?.hasMoreHistory === true;
+  const [paged, setPaged] = useState(hasMoreHistory);
+  if (hasMoreHistory && !paged) setPaged(true);
   const gt = useGT();
   const m = useMessages();
   const formatMessageTime = useMessageTimeFormatter();
@@ -832,7 +837,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
               : {})}
             scrollToOverflowEnabled
             estimatedItemSize={180}
-            alignItemsAtEnd={props.historyControls?.hasMoreHistory === true}
+            alignItemsAtEnd={paged}
             initialScrollAtEnd={!startedAsDraft}
             onItemSizeChanged={handleItemSizeChanged}
             scrollEventThrottle={16}
@@ -842,6 +847,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
                 {setupRowIndex < 0 ? setupNode : null}
                 <FeedHistoryHeader
                   key={feedSessionKey}
+                  paged={paged}
                   history={props.historyControls}
                   firstPromptId={firstPrompt?.kind === "user" ? firstPrompt.itemId : null}
                   origin={origin ? <SessionOriginDivider origin={origin} iconColor={iconSubtleColor} /> : null}

@@ -2,6 +2,7 @@ import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-
 import { useGT, useLocale } from "gt-react-native";
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useState,
   useSyncExternalStore,
@@ -208,6 +209,7 @@ function HistoryProgress({ loading }: { loading: boolean }) {
 }
 
 export function FeedHistoryHeader(props: {
+  readonly paged: boolean;
   readonly history?: FeedHistoryControls;
   readonly firstPromptId: string | null;
   readonly origin: ReactNode;
@@ -215,18 +217,16 @@ export function FeedHistoryHeader(props: {
   const gt = useGT();
   const locale = useLocale();
   const { items } = useFeedRowScope();
-  const { history, firstPromptId, origin } = props;
-  const hasEarlier = history?.hasMoreHistory === true;
-  const [paged, setPaged] = useState(hasEarlier);
-  if (!paged && hasEarlier) setPaged(true);
+  const { paged, history, firstPromptId, origin } = props;
+  // Defer the date so it doesn't flash above the old first row during a prepend.
+  const showStart = useDeferredValue(paged && !history?.hasMoreHistory);
 
-  if (hasEarlier && !history.error) return <HistoryProgress loading={history.loading} />;
-
-  // Native list anchoring accounts for prepended rows, but not a shrinking header.
-  if (!hasEarlier && !history?.error) {
+  if (!history?.error) {
     if (!paged) return origin;
+    if (history?.hasMoreHistory || !showStart) return <HistoryProgress loading={history?.loading === true} />;
     const first = firstPromptId ? items.item(firstPromptId) : null;
     const date = first?.kind === "user" && first.timestamp ? new Date(first.timestamp) : null;
+    // Native list anchoring accounts for prepended rows, but not a shrinking header.
     return (
       <View className="min-h-[56px] justify-center android:min-h-[60px]">
         {origin ?? (
