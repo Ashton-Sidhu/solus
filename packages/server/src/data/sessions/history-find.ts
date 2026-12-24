@@ -58,7 +58,7 @@ export async function historyFindHits(sessionId: string, rows: Iterable<SessionL
   const hits: HistoryFindHit[] = []
   for (const row of rows) {
     if (!searchable(row)) continue
-    const frames = row.role === 'assistant' ? await artifactLayoutStore.replyFindFrames(row.content) : undefined
+    const frames = row.role === 'assistant' ? await artifactLayoutStore.replyLayoutOf(row.content) : undefined
     const occurrences = replyFindCount(row.content, frames, needle, MAX_OCCURRENCES_PER_HIT)
     if (occurrences) hits.push({
       target: {

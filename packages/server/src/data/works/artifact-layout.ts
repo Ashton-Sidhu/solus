@@ -6,6 +6,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { dataDir } from '../../platform/paths'
+import { staticVisualText } from './visual-text'
 
 const measurements = z.array(z.tuple([z.number().int().positive(), z.number().int().positive()])).max(12)
 export type ArtifactMeasurements = z.infer<typeof measurements>
@@ -99,15 +100,34 @@ export class ArtifactLayoutStore {
     await this.writeMeasurements(id, sizes, root)
   }
 
-  async replyFindFrames(content: string): Promise<ReplyHtmlLayout[] | undefined> {
+  private async visualText(frame: ReplyHtmlLayout, content: string, root: string): Promise<string | undefined> {
+    const saved = await this.readTextAt(frame.attachmentId, root)
+    if (saved !== undefined) return saved
+    const cacheKey = `static\0${frame.attachmentId}`
+    let text = this.textCache.get(cacheKey)
+    if (text === undefined) {
+      text = staticVisualText(content.slice(frame.bodyStart, frame.bodyEnd)) || null
+      this.cacheSet(this.textCache, cacheKey, text)
+    }
+    return text ?? undefined
+  }
+
+  async replyLayoutOf(content: string): Promise<ReplyHtmlLayout[] | undefined> {
     const frames = replyHtmlLayout(content, artifactLayoutId)
     if (!frames) return
     const root = this.resolveRoot()
     await Promise.all(frames.map(async (frame) => {
-      const text = await this.readTextAt(frame.attachmentId, root)
+      const [sizes, text] = await Promise.all([this.readAt(frame.attachmentId, root), this.visualText(frame, content, root)])
       if (text) frame.text = text
+      if (!sizes?.length) return
+      frame.heights = sizes
+      frame.height = Math.max(...sizes.map(([, height]) => height))
     }))
     return frames
+  }
+
+  async hasSavedText(id: string): Promise<boolean> {
+    return await this.readTextAt(id, this.resolveRoot()) !== undefined
   }
 
   async recordFrameHeight(attachmentId: string, width: number, height: number): Promise<void> {
@@ -143,18 +163,9 @@ export class ArtifactLayoutStore {
   }
 
   async withReplyHtmlLayouts(messages: WireSessionLoadMessage[]): Promise<WireSessionLoadMessage[]> {
-    const root = this.resolveRoot()
     return Promise.all(messages.map(async (row) => {
-      const layout = row.role === 'assistant' ? replyHtmlLayout(row.content, artifactLayoutId) : undefined
-      if (!layout) return row
-      await Promise.all(layout.map(async (frame) => {
-        const [sizes, text] = await Promise.all([this.readAt(frame.attachmentId, root), this.readTextAt(frame.attachmentId, root)])
-        if (text) frame.text = text
-        if (!sizes?.length) return
-        frame.heights = sizes
-        frame.height = Math.max(...sizes.map(([, height]) => height))
-      }))
-      return { ...row, replyHtmlLayout: layout }
+      const layout = row.role === 'assistant' ? await this.replyLayoutOf(row.content) : undefined
+      return layout ? { ...row, replyHtmlLayout: layout } : row
     }))
   }
 

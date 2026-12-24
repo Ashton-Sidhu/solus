@@ -212,6 +212,7 @@ export const RPC_INVOKE_METHODS = [
   'loadSessionPage',
   'loadSessionToolInputs',
   'artifactFrameHeightReport',
+  'loadReplyVisualLayout',
   'mcpAppRead',
   'mcpAppLiveRead',
   'mcpAppToolInfo',

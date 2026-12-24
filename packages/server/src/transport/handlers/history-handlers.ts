@@ -38,6 +38,7 @@ import { actingPreferences } from '../../execution/person-settings'
 import { emitSessionTasksChanged } from '../../data/tasks/task-sessions'
 import type { HostEventPublisher } from '../events/host-event-publisher'
 import { artifactLayoutStore, versionLayoutId } from '../../data/works/artifact-layout'
+import { replyVisualLayout } from '../../data/works/reply-visuals'
 import { readHistoryThroughEntry } from '../../data/sessions/history-through-entry'
 import { readHistoryFind } from '../../data/sessions/history-find'
 import { projectSessionHistory, serializedBytes, withExchangeProgress } from '../../data/sessions/result-projection'
@@ -48,6 +49,7 @@ import { MAX_SESSION_TOOL_INPUTS, sessionHistoryPageRequestSchema, type Provider
 import { activityFor, historyWindow, mergeWindowActivity, pageWindow, readActivityPageCursor, type ActivityWindow } from '../../data/activity/activity'
 
 const log = createLogger('main', 'history-handlers')
+const MAX_REPLY_VISUAL_BYTES = 2 * 1024 * 1024
 
 type OpeningRequest = Pick<SessionHistoryPageRequest, 'sessionId' | 'before' | 'throughEntryId' | 'openSession' | 'find'>
 
@@ -345,6 +347,14 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     ]).parse(input)
     const layoutId = 'attachmentId' in report ? report.attachmentId : versionLayoutId(report.workId, report.contentVersion)
     await artifactLayoutStore.recordFrameHeight(layoutId, report.width, report.height)
+  })
+
+  server.register('loadReplyVisualLayout', async ([input]) => {
+    const request = z.strictObject({
+      sessionId: z.string().min(1).max(200),
+      reply: z.string().max(MAX_REPLY_VISUAL_BYTES),
+    }).parse(input)
+    return await replyVisualLayout(request.reply) ?? null
   })
 
   server.register('loadSessionPreview', async (args) => {

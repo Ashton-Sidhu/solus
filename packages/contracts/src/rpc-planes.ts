@@ -128,6 +128,7 @@ export const RPC_PLANES = {
   loadSessionPage: 'collaboration',
   loadSessionToolInputs: 'collaboration',
   artifactFrameHeightReport: 'collaboration',
+  loadReplyVisualLayout: 'collaboration',
   mcpAppRead: 'execution',
   mcpAppLiveRead: 'execution',
   mcpAppToolInfo: 'execution',

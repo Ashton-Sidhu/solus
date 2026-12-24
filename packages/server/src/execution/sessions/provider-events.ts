@@ -23,6 +23,7 @@ import { isServiceTurnNow } from '../service-runs/service-turns'
 import type { TurnOutcome } from './derived-status'
 import type { ActivityKind } from '@solus/contracts/activity'
 import { turnActivity } from '../../git/turn-activity'
+import { measureReplyVisuals } from '../../data/works/reply-visuals'
 
 const log = createLogger('SessionRuntime', 'provider-events.ts')
 
@@ -555,6 +556,7 @@ export class ProviderEvents {
         if (goal) this.rt.publish(sessionId, { type: 'goal_updated', goal })
       }
 
+      if (event.type === 'assistant_message' && event.text && !event.parentToolUseId) measureReplyVisuals(event.text)
       this.rt.publish(sessionId, event)
       if (initializedGoal) this.rt.publish(sessionId, { type: 'goal_updated', goal: initializedGoal })
     })

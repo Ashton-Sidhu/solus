@@ -71,14 +71,24 @@ export function changesMessageContent(change: MutationRecord): boolean {
 }
 
 const visualTexts = new WeakMap<Element, string>();
+const visualListeners = new Set<() => void>();
 const VISUAL_STATE = "conversationFind";
 
 export function findableVisual(text: string | undefined): Attachment<HTMLElement> {
   return (element) => {
     if (!text) return;
     visualTexts.set(element, foldConversationFindText(text));
-    return () => visualTexts.delete(element);
+    for (const listener of visualListeners) listener();
+    return () => {
+      visualTexts.delete(element);
+      for (const listener of visualListeners) listener();
+    };
   };
+}
+
+export function onFindableVisualChange(listener: () => void): () => void {
+  visualListeners.add(listener);
+  return () => visualListeners.delete(listener);
 }
 
 interface SearchableNodes {

@@ -233,6 +233,11 @@ export interface ReplyHtmlLayout {
   text?: string
 }
 
+export interface ReplyVisualLayoutRequest {
+  sessionId: string
+  reply: string
+}
+
 export type ArtifactFrameHeightReport = {
   sessionId: string
   width: number

@@ -367,7 +367,7 @@ export function isResourceActionPath(value: string): value is ResourceActionPath
 export const RESOURCE_ACTION_OF_METHOD = {
   watchSession: 'read.transcript', unwatchSession: 'read.transcript', bindRuntimeSession: 'read.transcript',
   loadSession: 'read.transcript', loadSessionPage: 'read.transcript', loadSessionSubagent: 'read.transcript',
-  loadSessionToolInputs: 'read.transcript', artifactFrameHeightReport: 'read.transcript', loadSessionPreview: 'read.transcript', loadSessionMessageWindow: 'read.transcript',
+  loadSessionToolInputs: 'read.transcript', artifactFrameHeightReport: 'read.transcript', loadReplyVisualLayout: 'read.transcript', loadSessionPreview: 'read.transcript', loadSessionMessageWindow: 'read.transcript',
   getSessionInfo: 'read.transcript', readSessionExchanges: 'read.transcript', describeSession: 'read.transcript', mcpAppRead: 'read.transcript', mcpAppLiveRead: 'read.transcript', mcpTaskList: 'read.transcript', integrationResourceWatchList: 'read.transcript',
   sessionRepositoryBundle: 'drive.prompt',
   sessionContinuationTargets: 'read.transcript',

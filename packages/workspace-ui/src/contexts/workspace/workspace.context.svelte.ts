@@ -83,6 +83,7 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import { isWaitingForHost } from '@solus/client-core/host-readiness'
 import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
 import type { HostApi } from '@solus/client-core/host-api'
+import { attachReplyVisualLayout } from './reply-visual-layout'
 import { readSessionMeta } from '@solus/client-core/session-meta'
 import { sessionListStore } from './session-list.store.svelte'
 import { RunHostChanges } from './run-host-changes'
@@ -329,6 +330,7 @@ export class WorkspaceContext implements SurfaceContext {
       automationsStore: this.automationsStore,
       workStreamTracker: this.workStreamTracker,
       addChangedFilesFromMessage: (sessionId, message) => this.lifecycle.addChangedFilesFromMessage(sessionId, message),
+      onReplySettled: (sessionId, message) => { void attachReplyVisualLayout(this.apiForSession(sessionId), sessionId, message) },
       refreshTurnSnapshots: (sessionId) => { void this.lifecycle.refreshTurnSnapshots(sessionId) },
       setGitStatus: (serverId, cwd, status) => this.environment.set(serverId, cwd, status),
       onWorktreeSetupDone: (sessionId) => { void this.opening.settleStandIn(sessionId) },

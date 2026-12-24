@@ -51,6 +51,7 @@ export interface SessionEventReducerDeps {
   automationsStore: AutomationsStore
   workStreamTracker: WorkStreamTracker
   addChangedFilesFromMessage(sessionId: string, message: Message): void
+  onReplySettled?(sessionId: string, message: Message): void
   refreshTurnSnapshots(sessionId: string): void
   setGitStatus(serverId: string, cwd: string, status: GitState | null): void
   onWorktreeSetupDone?(sessionId: string): void
@@ -80,6 +81,17 @@ export class SessionEventReducer {
   private appliedCursors = new Map<string, string>()
 
   constructor(private deps: SessionEventReducerDeps) {}
+
+  private settleReply(sessionId: string, session: Session): void {
+    for (let i = session.messages.length - 1; i >= 0; i--) {
+      const message = session.messages[i]
+      if (message.role === 'user') return
+      if (message.role === 'assistant' && !message.toolName && message.content) {
+        this.deps.onReplySettled?.(sessionId, message)
+        return
+      }
+    }
+  }
 
   holdEvents(sessionId: string, serverId: string): void {
     this.heldEvents.set(sessionId, { serverId, events: [] })
@@ -523,6 +535,7 @@ export class SessionEventReducer {
           })
         }
         this.assistantMessageBoundaries.add(sessionId)
+        this.settleReply(sessionId, session)
         break
       }
 
@@ -631,6 +644,7 @@ export class SessionEventReducer {
               content: event.result,
               timestamp: Date.now(),
             })
+            this.settleReply(sessionId, session)
           }
         }
         if (session.status !== 'interrupted') {

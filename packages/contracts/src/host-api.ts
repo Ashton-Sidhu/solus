@@ -36,7 +36,7 @@ import type { SessionChange, SessionChanged, SessionTreeCompletion } from './ses
 import type { SessionTurnDiff } from './session-repositories'
 import type { ProjectRepository, ProjectSetUpRequest, ProjectSetUpResult, SharedProject, SharedProjectDirectory, SharedProjectDraft, SharedProjectSaveResult } from './shared-projects'
 import type { Project, ProjectFolderScan, ProjectListOptions, ProjectMemberFolder, ProjectMemberFoldersRead, SessionFolder, TaskFolder } from './projects'
-import type { SessionSubagentRequest, SessionHistoryPageRequest, SessionHistoryPage, SessionMessageWindow, SessionMessageWindowRequest, SessionPreviewResult, WireSessionLoadMessage, SessionToolInputsRequest, SessionToolInput, ArtifactFrameHeightReport } from './session-history'
+import type { SessionSubagentRequest, SessionHistoryPageRequest, SessionHistoryPage, SessionMessageWindow, SessionMessageWindowRequest, SessionPreviewResult, WireSessionLoadMessage, SessionToolInputsRequest, SessionToolInput, ArtifactFrameHeightReport, ReplyHtmlLayout, ReplyVisualLayoutRequest } from './session-history'
 import type { AttentionEntry } from './attention-types'
 import type { ReviewContext, ReviewGuide, ReviewState, ReviewGuideStatusEvent, ReviewGuideRequestOptions, PrGuideMetadata, PrGuideMetadataRequest, PrGuideStatusRequest, ReviewGuideTarget, ReviewTarget, ReviewLensSnapshot, ReviewLensGenerateRequest, ReviewLensEditRequest, ReviewLensCommentChange, ReviewLensCommentsResult } from './review'
 import type { PrChecksSnapshot } from './checks-rpc-types'
@@ -378,6 +378,7 @@ export interface SolusAPI {
   loadSessionPage(request: SessionHistoryPageRequest): Promise<SessionHistoryPage>
   loadSessionToolInputs(request: SessionToolInputsRequest): Promise<SessionToolInput[]>
   artifactFrameHeightReport(report: ArtifactFrameHeightReport): Promise<void>
+  loadReplyVisualLayout(request: ReplyVisualLayoutRequest): Promise<ReplyHtmlLayout[] | null>
   loadSessionPreview(sessionId: string, projectPath?: string, ctx?: IpcContext, provider?: AgentId): Promise<SessionPreviewResult>
   loadSessionMessageWindow(request: SessionMessageWindowRequest): Promise<SessionMessageWindow>
   sessionWorkspace(request: import('./session-workspace').SessionWorkspaceRequest): Promise<import('./session-workspace').SessionWorkspaceState>

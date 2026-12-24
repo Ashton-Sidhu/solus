@@ -36,6 +36,10 @@ or open a message citation.
 Find in conversation also searches the visible text of HTML visuals in replies,
 including labels that a script adds. A visual that matches is one result: Find
 scrolls to it and outlines it. Solus saves the visible text when the agent
-checks the visual with a preview in the headless browser. Find does not open
-the visual or run its scripts. Find skips a visual that was not checked, and it
-never matches its HTML source. The saved text is limited to 65,536 characters.
+previews the visual in the headless browser. When a reply publishes a visual
+that the agent did not preview, the host measures it once in the headless
+browser. A reply that arrives while the conversation is open becomes
+searchable when it is complete, also in a Find bar that is open. For an older
+visual with no saved text, Find uses the text in its HTML that shows without
+scripts. Find does not open a visual or run its scripts, and it never matches
+its HTML source. The saved text is limited to 65,536 characters.
