@@ -1,4 +1,4 @@
-import { HOST_LOAD_KINDS, HOST_LOAD_SEVERE, type HostLoad, type HostLoadKind } from '@solus/contracts/host-resources'
+import { HOST_LOAD_KINDS, HOST_LOAD_SEVERE, type HostCpuReading, type HostLoad, type HostLoadKind, type HostMemoryReading } from '@solus/contracts/host-resources'
 import { AGENT_LABELS } from '@solus/contracts/types'
 import { z } from 'zod'
 
@@ -134,12 +134,14 @@ function causeExplanation(kind: HostLoadKind, load: HostLoad): string {
           ? 'Open a session to stop work you no longer need.'
           : 'Stop work you no longer need to free memory on this Mac.'
       }
+      if (load.readings.memory?.warnBelowBytes !== undefined) return 'This machine has almost no free memory, so agents may run slowly or stop. Stopping an agent helps the rest.'
       return 'Agents keep waiting while the system frees memory, so they may stop responding. Stopping an agent helps the rest.'
     case 'disk':
       return load.diskAvailableBytes === null || load.readings.disk
         ? 'Agents fail once the disk is full. Remove worktrees you no longer need.'
         : `${formatBytes(load.diskAvailableBytes)} left where Solus keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need.`
     case 'cpu':
+      if (load.readings.cpu?.warnAtUtilization !== undefined) return 'The CPU has been almost fully busy for a minute, so agents and builds run slowly.'
       return 'Work waits for a free CPU most of the time, so agents and builds run slowly.'
   }
 }
@@ -147,6 +149,16 @@ function causeExplanation(kind: HostLoadKind, load: HostLoad): string {
 const percent = (fraction: number) => `${Math.round(fraction * 100)}%`
 const clamp = (value: number) => Math.min(1, Math.max(0, value))
 const MEMORY_PRESSURE = new Map([[1, 'Normal'], [2, 'Warning'], [4, 'Critical']])
+
+function memoryLimit({ warnBelowBytes, totalBytes }: HostMemoryReading): Pick<HostLoadMetric, 'limit' | 'detail'> {
+  if (warnBelowBytes === undefined) return { limit: null, detail: null }
+  return { limit: clamp(1 - warnBelowBytes / totalBytes), detail: `Warns below ${formatBytes(warnBelowBytes)} free` }
+}
+
+function cpuLimit({ warnAtUtilization }: HostCpuReading): Pick<HostLoadMetric, 'limit' | 'detail'> {
+  if (warnAtUtilization === undefined) return { limit: null, detail: null }
+  return { limit: warnAtUtilization, detail: `Warns at ${percent(warnAtUtilization)} · average of the last minute` }
+}
 
 function causeMetrics(kind: HostLoadKind, load: HostLoad): HostLoadMetric[] {
   const metrics: HostLoadMetric[] = []
@@ -159,10 +171,11 @@ function causeMetrics(kind: HostLoadKind, load: HostLoad): HostLoadMetric[] {
         const used = clamp((memory.totalBytes - memory.availableBytes) / memory.totalBytes)
         add({
           label: 'Memory in use',
-          value: `${formatBytes(memory.totalBytes - memory.availableBytes, !!memory.solus)} of ${formatBytes(memory.totalBytes, !!memory.solus)} · ${percent(used)}`,
+          value: memory.warnBelowBytes === undefined
+            ? `${formatBytes(memory.totalBytes - memory.availableBytes, !!memory.solus)} of ${formatBytes(memory.totalBytes, !!memory.solus)} · ${percent(used)}`
+            : `${percent(used)} · ${formatBytes(memory.availableBytes)} free`,
           fill: used,
-          limit: null,
-          detail: null,
+          ...memoryLimit(memory),
         })
       }
       if (memory.stalledPercent !== null) {
@@ -232,8 +245,7 @@ function causeMetrics(kind: HostLoadKind, load: HostLoad): HostLoadMetric[] {
           label: 'CPU in use',
           value: `${percent(cpu.utilization)} · ${cpu.cpuCount} CPUs`,
           fill: clamp(cpu.utilization),
-          limit: null,
-          detail: null,
+          ...cpuLimit(cpu),
         })
       }
       break
@@ -277,7 +289,7 @@ export function hostLoadNotice(load: HostLoad, kinds: readonly HostLoadKind[], h
       value: formatBytes(bytes, true),
       session,
     })) ?? [],
-    title: usage ? `Low memory on ${hostLabel}` : causeTitle(first, hostLabel),
+    title: usage || (first === 'memory' && load.readings.memory?.warnBelowBytes !== undefined) ? `Low memory on ${hostLabel}` : causeTitle(first, hostLabel),
     description: kinds.map((kind) => causeExplanation(kind, load)).join(' '),
     headline: usage?.agentBytes ? `Agents ${formatBytes(usage.agentBytes, true)}` : causeHeadline(first, load),
     metrics: kinds.flatMap((kind) => causeMetrics(kind, load)),

@@ -21,7 +21,7 @@ import { createLogger } from '../../../logger'
 import { trackAgentProcess } from '../../../host/agent-memory'
 import { realPathOf } from '../../../paths'
 import { resolveHomePath } from '../../../platform/paths'
-import { endTreeAfterExit } from '../../../platform/process-tree'
+import { endTreeAfterExit, endWindowsTreeAfterExit, startOwned } from '../../../platform/process-tree'
 import { agentExecutables, findOnPath, getCliPath, launchedProcess, startableCommand, warmCliPath, type ProcessUser } from '../../../cli-env'
 import { solusPluginsDir } from '../plugins'
 import { claudeUsageFromApi, claudeUsageWithAccount, parseClaudeUsageReport } from './claude-usage'
@@ -196,17 +196,24 @@ export function claudeConfigDir(seat?: ClaudeSeat): string {
 export function claudeLaunch(seat?: ClaudeSeat, stopSignal?: AbortSignal, session?: Pick<ClaudeRunOptions, 'persistSession' | 'solusSessionId'>): Pick<Options, 'env' | 'spawnClaudeCodeProcess'> {
   const launch: Pick<Options, 'env' | 'spawnClaudeCodeProcess'> = { env: claudeEnv(seat) }
   const user = seat?.user
-  const ownsGroup = !!stopSignal && process.platform !== 'win32'
-  if (user || ownsGroup || seat?.launchArgs?.length) {
+  const isWindows = process.platform === 'win32'
+  const ownsGroup = !!stopSignal && !isWindows
+  if (user || stopSignal || seat?.launchArgs?.length) {
     launch.spawnClaudeCodeProcess = (options) => {
       const run = launchedProcess({ env: options.env, user }, options.command, [...options.args, ...(seat?.launchArgs ?? [])])
-      const child = spawn(run.file, run.args, { cwd: resolveHomePath(options.cwd ?? homedir()), env: run.env, signal: options.signal, stdio: ['pipe', 'pipe', 'pipe'], detached: ownsGroup })
+      const child = startOwned(() => spawn(run.file, run.args, { cwd: resolveHomePath(options.cwd ?? homedir()), env: run.env, signal: options.signal, stdio: ['pipe', 'pipe', 'pipe'], detached: ownsGroup, windowsHide: true }))
       trackAgentProcess(child, 'claude-code', session?.persistSession === false ? undefined : session?.solusSessionId)
       child.stderr.setEncoding('utf8')
       child.stderr.on('data', (chunk: string) => {
         const text = chunk.trim()
         if (text) log.warn('claude_cli_stderr', { uid: user?.uid, text })
       })
+      if (isWindows && stopSignal) {
+        // Only on Stop: after a normal reply, what the agent started can be what the user asked for.
+        const endTree = () => { void endWindowsTreeAfterExit(child) }
+        if (stopSignal.aborted) endTree()
+        else stopSignal.addEventListener('abort', endTree, { once: true })
+      }
       if (ownsGroup && stopSignal) {
         let ending = false
         const endTree = () => {
