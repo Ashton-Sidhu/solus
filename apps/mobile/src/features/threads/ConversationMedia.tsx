@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Image, Pressable, View } from "react-native";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
-import { conversationImagePreview, hostRequest, type Source } from "./session-media";
+import { conversationImagePreview, hostRequest, type ConversationImage, type Source } from "./session-media";
 export { conversationImageSource, resolveConversationImage } from "./session-media";
 import {
   useHostMediaUrl,
@@ -11,19 +11,22 @@ import { AppText } from "../../components/ui/AppText";
 import { solus } from "../../runtime";
 import { useHostConnection } from "@solus-mobile/features/hosts/use-host-api";
 
-const IMAGE_FRAME_STYLE = { width: "100%", height: 180 } as const;
-
 export function ConversationMedia({
   store,
   source,
   label,
   file = false,
+  height = 180,
+  gallery,
 }: {
   store: ConversationStore;
   source: Source;
   label: string;
   file?: boolean;
+  height?: number;
+  gallery?: readonly ConversationImage[];
 }) {
+  const imageFrame = { width: "100%", height } as const;
   const { hostId } = store.controller;
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const [failed, setFailed] = useState(false);
@@ -36,7 +39,7 @@ export function ConversationMedia({
       <Pressable
         accessibilityRole="button"
         className={file ? undefined : "items-center justify-center rounded-[10px] bg-md-code-bg"}
-        style={file ? undefined : IMAGE_FRAME_STYLE}
+        style={file ? undefined : imageFrame}
         onPress={() => {
           setFailed(false);
           void refresh();
@@ -51,7 +54,7 @@ export function ConversationMedia({
     return file ? (
       <AppText className="py-2 text-foreground-muted">{label} · Loading…</AppText>
     ) : (
-      <View style={IMAGE_FRAME_STYLE} className="items-center justify-center rounded-[10px] bg-md-code-bg">
+      <View style={imageFrame} className="items-center justify-center rounded-[10px] bg-md-code-bg">
         <AppText className="px-3 text-center text-xs text-foreground-muted">{label} · Loading…</AppText>
       </View>
     );
@@ -62,7 +65,7 @@ export function ConversationMedia({
         accessibilityLabel={label}
         onPress={() => setPreview(file
           ? { uri, name: label, kind: /\.pdf$/i.test(label) ? "pdf" : "document" }
-          : conversationImagePreview(store, source, uri, label))}
+          : conversationImagePreview(store, source, uri, label, gallery))}
       >
         {file ? (
           <AppText className="py-2 font-medium">{label}</AppText>
@@ -71,7 +74,7 @@ export function ConversationMedia({
             accessibilityLabel={label}
             resizeMode="contain"
             source={{ uri }}
-            style={IMAGE_FRAME_STYLE}
+            style={imageFrame}
             onError={() => setFailed(true)}
           />
         )}

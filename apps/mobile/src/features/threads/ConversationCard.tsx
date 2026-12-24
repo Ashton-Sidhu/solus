@@ -18,6 +18,12 @@ import { syncSetupCardView } from "@solus-mobile/features/conversation/lib/sessi
 import { sessionSyncNames } from "./session-continuation";
 import { PlanCard } from "./PlanCard";
 
+export function conversationImageProps(item: Extract<TranscriptItem, { kind: "image" | "browser_snapshot" }>) {
+  return item.kind === "image"
+    ? { label: "Image", source: conversationImageSource(item.path) }
+    : { label: browserSnapshotLabel(item.snapshot), source: { assetId: item.snapshot.assetId } };
+}
+
 function Details({
   title,
   subtitle,
@@ -73,21 +79,8 @@ export function ConversationCard({ store, item }: { store: ConversationStore; it
     case "mcp_app":
       return <ThreadMcpApp store={store} id={item.id} />;
     case "image":
-      return (
-        <ConversationMedia
-          store={store}
-          label="Image"
-          source={conversationImageSource(item.path)}
-        />
-      );
     case "browser_snapshot":
-      return (
-        <ConversationMedia
-          store={store}
-          label={browserSnapshotLabel(item.snapshot)}
-          source={{ assetId: item.snapshot.assetId }}
-        />
-      );
+      return <ConversationMedia store={store} {...conversationImageProps(item)} />;
     case "browser_recording":
       return (
         <BrowserRecordingCard
