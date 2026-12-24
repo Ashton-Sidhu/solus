@@ -1037,6 +1037,8 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       expectedTurnId,
       input: await this.buildTurnInput(handle, options),
     }
+    // Codex accepts skill items on turn/steer but only loads their instructions on turn/start.
+    if (params.input.some(item => item.type === 'skill')) return null
 
     if (options.requireReady && (handle.abortController.signal.aborted || this.activeRuns.get(sessionId) !== handle
       || handle.turnId !== expectedTurnId || handle.isCompaction)) return null
