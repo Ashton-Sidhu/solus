@@ -92,11 +92,11 @@ export function pinnedItems(entries: readonly PinnedEntry[]): SidebarListItem[] 
   )
 }
 
-export function filterPinnedEntries(entries: readonly PinnedEntry[], query: string): readonly PinnedEntry[] {
+export function filterPinnedEntries(entries: readonly PinnedEntry[], query: string, matchesChild?: (row: SidebarSession) => boolean): readonly PinnedEntry[] {
   const needle = query.trim().toLocaleLowerCase()
   if (!needle) return entries
   return entries.filter((entry) =>
-    (entry.row ? `${entry.row.title} ${entry.row.automationName ?? ''} ${entry.row.serviceName ?? ''} ${entry.row.projectLabel}` : entry.pin.title).toLocaleLowerCase().includes(needle),
+    (entry.row ? `${entry.row.title} ${entry.row.automationName ?? ''} ${entry.row.serviceName ?? ''} ${entry.row.projectLabel}` : entry.pin.title).toLocaleLowerCase().includes(needle) || (entry.row && matchesChild?.(entry.row)),
   )
 }
 

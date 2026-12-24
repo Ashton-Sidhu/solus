@@ -2,7 +2,7 @@ import type { SessionReference } from '@solus/contracts/types'
 import { SvelteSet } from 'svelte/reactivity'
 import { canDriveSession } from '../../../contexts/sharing/resource-roles'
 import { sessionListStore } from '../../../contexts/workspace/session-list.store.svelte'
-import { getSessionSidebarStore } from '../../../contexts/workspace/session-sidebar.store.svelte'
+import { getSessionSidebarStore, type SidebarSessionChild } from '../../../contexts/workspace/session-sidebar.store.svelte'
 import { getWorkspaceContext } from '../../../contexts/workspace/workspace.context.svelte'
 import { requestInputFocus } from '../../../lib/inputFocus'
 import { writeSessionDrag } from '../../../lib/session-drag'
@@ -50,10 +50,20 @@ export function createSidebarSelection(openRows: () => SidebarSession[], onSessi
     requestInputFocus()
   }
 
-  function renameRow(task: SidebarSession, next: string) {
+  function renameRow(
+    task: SidebarSession,
+    child: SidebarSessionChild | null,
+    next: string,
+  ) {
     cancelRename()
-    const tabId = task.tabIds[0]
+    const tabId = child ? child.tabId : task.tabIds[0]
     if (tabId) void sidebarStore.renameSession(tabId, next)
+  }
+
+  function selectChild(child: SidebarSessionChild) {
+    void sidebarStore.selectChild(child)
+    requestInputFocus()
+    onSessionSelect()
   }
 
   function selectRow(task: SidebarSession, event?: MouseEvent) {
@@ -120,6 +130,10 @@ export function createSidebarSelection(openRows: () => SidebarSession[], onSessi
     dragSessions(event, reference ? [reference] : [])
   }
 
+  function dragChild(event: DragEvent, child: SidebarSessionChild) {
+    dragSessions(event, referencesForRows(referenceSources, [{ tabIds: child.tabId ? [child.tabId] : [], sessionId: child.sessionId }]))
+  }
+
   return {
     selectedTaskIds,
     selectedTasks,
@@ -130,7 +144,9 @@ export function createSidebarSelection(openRows: () => SidebarSession[], onSessi
     cancelRename,
     renameRow,
     selectRow,
+    selectChild,
     dragRow,
     dragDraft,
+    dragChild,
   }
 }

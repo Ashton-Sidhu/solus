@@ -1,3 +1,4 @@
+import type { SidebarSessionChild } from '../../../contexts/workspace/session-sidebar.store.svelte'
 import type { ListProjectOption } from '../../ui/list-page/list-page'
 import type { DraftRow } from './draft-list'
 import { draftItem, pinnedItems, sectionItems, sessionItem, type PinnedEntry, type SidebarListItem } from './sidebar-list-items'
@@ -27,6 +28,7 @@ export interface ProjectFolderInput {
   drafts: readonly DraftRow[]
   projects: readonly ListProjectOption[]
   folderView: (folderKey: string) => 'closed' | 'preview' | 'all' | 'search'
+  nestedSessionsFor: (row: SidebarSession) => readonly Pick<SidebarSessionChild, 'attention' | 'unread'>[]
   sentAt: (row: SidebarSession) => number
   shelfRevealRowId: string | null
 }
@@ -79,7 +81,7 @@ export function buildProjectFolders(input: ProjectFolderInput): ProjectFolderRow
         members: rows,
         count: rows.length + drafts.length,
         isOpen,
-        hiddenStatus: showsAllSessions ? null : hiddenGroupStatus(rows, input.shelfRevealRowId, previewCount),
+        hiddenStatus: showsAllSessions ? null : hiddenGroupStatus(rows, input.nestedSessionsFor, input.shelfRevealRowId, previewCount),
       },
       drafts: isOpen ? drafts : [],
       rows: showsAllSessions ? rows : shown,

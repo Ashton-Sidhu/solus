@@ -262,11 +262,12 @@ export function combinedIssueCategory(categories: readonly IssueStatusCategory[]
 export function filterSidebarSessions(
   tasks: SidebarSession[],
   query: string,
+  matchesChild?: (row: SidebarSession) => boolean,
 ): SidebarSession[] {
   const needle = query.trim().toLocaleLowerCase()
   if (!needle) return tasks
   return tasks.filter((task) =>
-    `${task.title} ${task.automationName ?? ''} ${task.serviceName ?? ''} ${task.projectLabel}`.toLocaleLowerCase().includes(needle),
+    `${task.title} ${task.automationName ?? ''} ${task.serviceName ?? ''} ${task.projectLabel}`.toLocaleLowerCase().includes(needle) || matchesChild?.(task),
   )
 }
 

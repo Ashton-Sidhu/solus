@@ -17,6 +17,7 @@ export const SIDEBAR_ROW_ITEMS = [
   { id: 'branch', label: 'Branch' },
   { id: 'pullRequest', label: 'Pull request' },
   { id: 'issues', label: 'Issues' },
+  { id: 'startedSessions', label: 'Started sessions' },
   { id: 'provider', label: 'Provider' },
   { id: 'spacer', label: 'Spacer' },
 ] as const
@@ -74,7 +75,7 @@ interface SidebarRowStoredLines {
 const DEFAULT_LINES = {
   lines: [
     ['projectIcon', 'projectName', 'owner', 'host:wide', 'spacer', 'status'],
-    ['title:truncate', 'issues', 'pullRequest'],
+    ['title:truncate', 'issues', 'pullRequest', 'startedSessions'],
   ],
   hidden: ['branch:wide', 'provider'],
 } satisfies { lines: readonly (readonly string[])[]; hidden: readonly string[] }

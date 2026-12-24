@@ -8,6 +8,7 @@
     GitPullRequest as GitPullRequestIcon,
     Image as ImageIcon,
     Laptop as LaptopIcon,
+    ListTree as ListTreeIcon,
     Moon as NightIcon,
     MoveHorizontal as SpacerIcon,
     Plus as PlusIcon,
@@ -97,6 +98,7 @@
     branch: GitBranchIcon,
     pullRequest: GitPullRequestIcon,
     issues: TaskIcon,
+    startedSessions: ListTreeIcon,
     provider: ProviderIcon,
     spacer: SpacerIcon,
   } satisfies Record<SidebarRowItemId, Component<{ size?: number; class?: string }>>;

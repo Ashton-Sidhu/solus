@@ -1,0 +1,245 @@
+<script lang="ts">
+  import { X as XIcon } from "@lucide/svelte";
+  import { getSessionSidebarStore, type SidebarSessionChild } from "../../contexts/workspace/session-sidebar.store.svelte";
+  import { attentionLabel } from "../../lib/sessionUtils";
+  import { shouldActivateRenameableRow } from "../../lib/rename-input";
+  import { liveActivityClock } from "../../lib/shared-clock";
+  import SessionNameInput from "./SessionNameInput.svelte";
+  import TaskStatusGlyph from "./TaskStatusGlyph.svelte";
+  import { groupActivityLabel } from "./lib/session-tree";
+  import SessionRowHost from "./SessionRowHost.svelte";
+  import SessionSidebarTooltip from "./SessionSidebarTooltip.svelte";
+  import * as TooltipUI from "../ui/tooltip";
+  import { mergeProps } from "bits-ui";
+  import { closesRowTooltip } from "./lib/row-tooltip";
+  import {
+    resolveSidebarRowMark,
+    shouldEmphasizeTitle,
+    shouldRecedeRow,
+    sidebarStatusFor,
+  } from "./lib/sidebar-rows";
+
+  interface Props {
+    session: SidebarSessionChild;
+    isCurrent: boolean;
+    parentServerId: string | null | undefined;
+    parentTitle: string;
+    level: number;
+    depth: number;
+    groupKey: string;
+    projectLabel: string;
+    isGuest: boolean;
+    isTooltipQuiet: boolean;
+    renaming: boolean;
+    onSelect: () => void;
+    onStartRename: () => void;
+    onRename: (next: string) => void;
+    onRenameCancel: () => void;
+    onMore: (event: MouseEvent | PointerEvent) => void;
+    onClose: () => void;
+    onDragStart?: (event: DragEvent) => void;
+  }
+  let {
+    session,
+    isCurrent,
+    parentServerId,
+    parentTitle,
+    level,
+    depth,
+    groupKey,
+    projectLabel,
+    isGuest,
+    isTooltipQuiet,
+    renaming,
+    onSelect,
+    onStartRename,
+    onRename,
+    onRenameCancel,
+    onMore,
+    onClose,
+    onDragStart,
+  }: Props = $props();
+
+  const status = $derived(sidebarStatusFor(session.attention));
+  const titleIsEmphasized = $derived(
+    shouldEmphasizeTitle(status, session.unread, isCurrent),
+  );
+  const recedes = $derived(shouldRecedeRow(status, session.unread, false, isCurrent));
+
+  const sidebarStore = getSessionSidebarStore();
+  const live = $derived(sidebarStore.liveFactsOf(session, session.attention));
+  const label = $derived(attentionLabel(session.attention, session.limitResetsAt, live));
+
+  let now = $state(Date.now());
+  $effect(() => {
+    if (status !== "running") return;
+    return liveActivityClock.subscribe((value) => {
+      now = value;
+    });
+  });
+
+  const mark = $derived(
+    resolveSidebarRowMark({
+      status,
+      unread: session.unread,
+      woke: false,
+      lifecycle: "active",
+      runStartedAt: session.runStartedAt,
+      manyRunning: false,
+      completedAt: 0,
+      snoozedUntil: 0,
+      now,
+      live,
+    }),
+  );
+
+  let isTooltipOpen = $state(false);
+
+  let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+  let suppressNextClick = false;
+  function startLongPress(event: PointerEvent) {
+    if (event.pointerType !== "touch") return;
+    longPressTimer = setTimeout(() => {
+      suppressNextClick = true;
+      onMore(event);
+    }, 500);
+  }
+  function cancelLongPress() {
+    if (longPressTimer) clearTimeout(longPressTimer);
+    longPressTimer = null;
+  }
+</script>
+
+{#snippet trailing()}
+  <span class="ml-auto flex shrink-0 items-center gap-1">
+    <span class="flex items-center">
+      {#if mark?.kind === "glyph"}
+        <TaskStatusGlyph
+          status={mark.status}
+          label={label || "Finished"}
+          limitResetsAt={session.limitResetsAt}
+        />
+      {:else if mark?.kind === "dot"}
+        <span class="text-chrome-dense whitespace-nowrap text-muted-foreground tabular-nums" title={label}>
+          {mark.elapsed ?? groupActivityLabel(mark.mark)}
+        </span>
+      {/if}
+    </span>
+
+    {#if session.tabId}
+      <span class="invisible -mr-1 flex group-hover/session:visible group-focus-within/session:visible pointer-coarse:visible">
+        <button
+          type="button"
+          onpointerdown={(event) => event.stopPropagation()}
+          ondblclick={(event) => event.stopPropagation()}
+          class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-[color,background] duration-[120ms] hover:bg-[color-mix(in_oklch,var(--foreground)_7%,transparent)] hover:text-foreground"
+          title="Close session"
+          aria-label={`Close ${session.label}`}
+          onclick={(event) => {
+            event.stopPropagation();
+            onClose();
+          }}
+        >
+          <XIcon size={13} weight="bold" />
+        </button>
+      </span>
+    {/if}
+  </span>
+{/snippet}
+
+{#snippet title()}
+  {#if renaming}
+    <SessionNameInput
+      value={session.label}
+      class="text-workspace-chrome {titleIsEmphasized
+        ? 'font-medium '
+        : ''}"
+      onCommit={onRename}
+      onCancel={onRenameCancel}
+    />
+  {:else}
+    <span
+      class="min-w-0 flex-1 overflow-hidden text-workspace-chrome leading-[1.125rem] text-ellipsis whitespace-nowrap transition-[font-weight] duration-150 {titleIsEmphasized
+        ? 'font-medium '
+        : ''}">{session.label}</span
+    >
+  {/if}
+{/snippet}
+
+<TooltipUI.Root bind:open={isTooltipOpen} disabled={isTooltipQuiet}>
+  <TooltipUI.Trigger>
+    {#snippet child({ props: tooltipProps })}
+<div
+  {...mergeProps(tooltipProps, {
+    onclick: (event: MouseEvent) => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        event.preventDefault();
+        return;
+      }
+      if (!shouldActivateRenameableRow(event.detail)) return;
+      isTooltipOpen = false;
+      onSelect();
+    },
+    onpointerdown: startLongPress,
+    onpointerup: cancelLongPress,
+    onpointermove: cancelLongPress,
+  })}
+  {@attach closesRowTooltip({
+    isOpen: () => isTooltipOpen,
+    isQuiet: () => isTooltipQuiet,
+    close: () => (isTooltipOpen = false),
+  })}
+  class="group/session relative flex h-9 cursor-pointer items-center rounded-md pr-2 pl-2.5 motion-safe:transition-colors motion-safe:duration-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring {isCurrent
+    ? 'bg-(--solus-surface-active) font-medium text-foreground'
+    : 'hover:bg-foreground/[0.04]'} {recedes
+    ? 'text-[color-mix(in_oklch,var(--solus-text-secondary)_75%,transparent)] hover:text-foreground'
+    : 'text-foreground'}"
+  style:margin-inline-start={`${Math.min(depth - 1, 4) * 0.875}rem`}
+  role="treeitem"
+  aria-level={level}
+  tabindex="-1"
+  data-tab-id={session.tabId}
+  data-nested-session=""
+  data-slot="session-row"
+
+  aria-selected={isCurrent}
+  aria-label={`${session.label}, started by ${parentTitle}${label ? `, ${label}` : ""}${session.unread ? ", unread" : ""}`}
+  ondblclick={onStartRename}
+  oncontextmenu={onMore}
+  draggable={!!onDragStart && !renaming}
+  ondragstart={onDragStart}
+  onpointercancel={cancelLongPress}
+  onkeydown={(event) => {
+    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      isTooltipOpen = false;
+      onSelect();
+    }
+  }}
+>
+  <span class="flex min-w-0 flex-1 items-center gap-[0.5625rem]">
+    {@render title()}
+    {#if !isGuest && session.serverId !== parentServerId}<SessionRowHost serverId={session.serverId} />{/if}
+    {@render trailing()}
+  </span>
+</div>
+    {/snippet}
+  </TooltipUI.Trigger>
+  {#if isTooltipOpen}
+    <SessionSidebarTooltip
+      title={session.label}
+      projectKey={session.projectKey}
+      {groupKey}
+      {projectLabel}
+      branchName={session.branchName}
+      serverId={session.serverId}
+      {isGuest}
+      provider={session.provider}
+      modelId={session.modelId}
+      attention={session.attention}
+      limitResetsAt={session.limitResetsAt}
+      {live}
+    />
+  {/if}
+</TooltipUI.Root>

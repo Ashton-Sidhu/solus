@@ -24,7 +24,9 @@ You can complete, reopen, archive, or restore a session when its host is offline
 
 Select a session title to open its conversation. To open a child session, select its row in the parent conversation’s **Agents** card.
 
-On desktop and web, use **Up** and **Down** to move through visible rows. Press **Enter** or **Space** to open the selected conversation.
+On desktop and web, only child sessions you open appear under the parent in the sidebar. Select the child count to collapse or expand the group. Closing a child removes it from the sidebar. You can reopen it from the **Agents** card.
+
+With the sidebar focused, press **Right** to expand a group or move to its first child. Press **Left** to return to the parent or collapse the group. Use **Up** and **Down** to move through visible rows. Press **Enter** or **Space** to open the selected conversation.
 
 To show the sessions of some hosts only on desktop and web, open the project filter in the sidebar. When you have two or more hosts, the bottom of the menu has a host row. Select it to show a checkbox for each host. Your choice applies to the projects in the menu, to every sidebar section, to drafts, and to search. The menu stays open while you change hosts. **All hosts** shows all hosts again. When the filter is on, the filter button shows the icons of up to two shown hosts, and `+` for more. This client keeps your choice after a reload and while a host is disconnected. A new host is shown. If you hide every host of the selected project, the filter changes to all projects. If you hide all hosts, Solus keeps the project. The mobile app does not have this filter.
 

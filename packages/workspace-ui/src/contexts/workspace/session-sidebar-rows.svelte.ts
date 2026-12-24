@@ -40,6 +40,7 @@ import { isChat } from '@solus/contracts/chat'
 import type { ListProjectOption } from '../../components/ui/list-page/list-page'
 import { pickerProjectKeys } from '../../components/session/unified-picker/lib/picker-scope'
 import { executionAttention } from '../../components/session/lib/sidebar-session-status'
+import { groupSidebarRows } from '../../components/session/lib/session-tree'
 import { SidebarReturnOrder } from '../../components/session/lib/sidebar-return-order'
 import { compareOrderKeys } from '../../components/session/lib/sidebar-order-keys'
 import type { PinnedEntry, SidebarSection } from '../../components/session/lib/sidebar-list-items'
@@ -78,6 +79,7 @@ import { hostPathBaseName } from '@solus/contracts/host-path'
 export type SidebarSessionChild = {
   tabId?: string
   sessionId?: string
+  parentSessionId?: string | null
   projectKey?: string
   projectId?: string
   branchName: string | null
@@ -334,9 +336,40 @@ export class SessionSidebarRows {
     return !sessionId || !sessionListStore.isCompletedShare(sessionId)
   }))
 
-  catalogRows: SidebarSession[] = $derived(this.availableRows.filter((row) =>
-    !row.tabIds.some((tabId) => this.session.sessionFor(tabId)?.parentSessionId),
-  ))
+  private groups = $derived(groupSidebarRows(this.availableRows, (tabId) => this.session.sessionFor(tabId)))
+  catalogRows = $derived(this.groups.roots)
+  protected nestedParentRowIds = $derived(this.groups.parentRowIds)
+
+  private nestedSessionsByRowId = $derived.by(() => {
+    const byRowId = new Map<string, SidebarSessionChild[]>()
+    for (const { row, tabId, sessionId, parentSessionId } of this.groups.children.values()) {
+      const parentRowId = this.nestedParentRowIds.get(row.id)
+      if (!parentRowId || !this.showsHost(row.serverId)) continue
+      const child = withLazyActivity(
+        { ...this.liveChildFor(tabId), projectKey: row.projectKey, sessionId, parentSessionId },
+        () => this.tabActivityAt(tabId),
+      )
+      const children = byRowId.get(parentRowId) ?? []
+      children.push(child)
+      byRowId.set(parentRowId, children)
+    }
+    return byRowId
+  })
+
+  private readonly collapsedGroups = new SvelteSet<string>()
+
+  nestedSessionsFor(row: SidebarSession): SidebarSessionChild[] {
+    return this.nestedSessionsByRowId.get(row.id) ?? []
+  }
+
+  isNestedOpen(row: SidebarSession): boolean {
+    return !this.collapsedGroups.has(row.id)
+  }
+
+  setNestedOpen(row: SidebarSession, isOpen: boolean): void {
+    if (isOpen) this.collapsedGroups.delete(row.id)
+    else this.collapsedGroups.add(row.id)
+  }
 
   private hiddenHostIds: ReadonlySet<string> = $derived.by(() => new Set(this.settings.sidebarHiddenHosts))
 
@@ -631,7 +664,11 @@ export class SessionSidebarRows {
 
   activeRow: SidebarSession | null = $derived.by(() => this.rowForTab(this.session.activeTabId))
 
-  onScreenRowId: string | null = $derived.by(() => this.rowForTab(this.session.onScreenTabId)?.id ?? null)
+  onScreenSessionRowId: string | null = $derived.by(() => this.rowForTab(this.session.onScreenTabId)?.id ?? null)
+
+  onScreenRowId: string | null = $derived(
+    (this.onScreenSessionRowId && this.nestedParentRowIds.get(this.onScreenSessionRowId)) || this.onScreenSessionRowId,
+  )
 
   shelfRevealRowId: string | null = $derived(this.onScreenRowId)
 
@@ -756,6 +793,11 @@ export class SessionSidebarRows {
     protected readonly activeOrganizationId: () => string | null = () => null,
     protected readonly hostReadiness: (serverId: string) => HostReadiness = (serverId) => serverConnections.readinessFor(serverId).readiness,
   ) {
+    $effect(() => {
+      const root = this.onScreenRowId
+      const selected = this.onScreenSessionRowId
+      if (root && selected && root !== selected) untrack(() => this.collapsedGroups.delete(root))
+    })
     this.session.setOpenTabPredicate((tabId) =>
       !this.session.issuesStore.loaded
       || this.availableRows.some((task) => task.lifecycle === 'active' && task.tabIds.includes(tabId)),

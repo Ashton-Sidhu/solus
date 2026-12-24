@@ -44,6 +44,7 @@
         if (!folders.isOpen(folderKey)) return "closed";
         return folders.showsAllSessions(folderKey) ? "all" : "preview";
       },
+      nestedSessionsFor: (row) => sidebarStore.nestedSessionsFor(row),
       sentAt: (row) => sidebarStore.sentAtFor(row),
     }),
   );

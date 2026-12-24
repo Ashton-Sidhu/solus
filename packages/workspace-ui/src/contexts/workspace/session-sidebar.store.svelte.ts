@@ -213,13 +213,13 @@ export class SessionSidebarStore extends SessionSidebarRows {
     return this.pickerSessionsByTaskId.get(task.id) ?? this.linkedSessionsOf(task)
   }
 
-  acknowledgeRow(row: SidebarSession): void {
+  acknowledgeRow(row: SidebarSession, action: 'select' | 'expand' = 'select'): void {
     const sessionId = this.sessionIdOfRow(row)
-    if (row.serverId && sessionId) this.acknowledgeSession(row.serverId, sessionId)
+    if (row.serverId && sessionId) this.acknowledgeSession(row.serverId, sessionId, action)
   }
 
-  acknowledgeSession(serverId: string, sessionId: string): void {
-    void sessionListStore.reportReadAction(serverId, sessionId, { kind: 'select' }).catch(() => {})
+  acknowledgeSession(serverId: string, sessionId: string, kind: 'select' | 'expand' = 'select'): void {
+    void sessionListStore.reportReadAction(serverId, sessionId, { kind }).catch(() => {})
   }
 
   private sessionOfRow(row: SidebarSession): { serverId: string; sessionId: string } | null {
@@ -476,7 +476,7 @@ export class SessionSidebarStore extends SessionSidebarRows {
   afterAcceptedReply(tabId: string): () => void {
     const source = this.session.sessionFor(tabId)
     const rowId = this.rowForTab(tabId)?.id ?? ''
-    const ids = replySuccessors(this.displayedRows?.() ?? this.navigationRows, rowId)
+    const ids = replySuccessors(this.displayedRows?.() ?? this.navigationRows, this.nestedParentRowIds.get(rowId) ?? rowId)
     return () => {
       if (!source || this.session.sessionFor(tabId) !== source || this.session.focusedSourceId !== tabId) return
       const active = new Map((this.displayedRows?.() ?? this.navigationRows).filter((row) => row.lifecycle === 'active').map((row) => [row.id, row]))
@@ -499,7 +499,7 @@ export class SessionSidebarStore extends SessionSidebarRows {
     const next = index === -1
       ? rows[delta === 1 ? 0 : rows.length - 1]
       : rows[(index + delta + rows.length) % rows.length]
-    if (next.id === this.onScreenRowId) return
+    if (next.id === this.onScreenSessionRowId) return
     await this.selectTask(next)
   }
 
@@ -532,7 +532,9 @@ export class SessionSidebarStore extends SessionSidebarRows {
     const openTabIds = [...this.sessionRows, ...this.sharedRows, ...this.workingRows, ...this.cloudRows].flatMap((task) =>
       this.sessionsFor(task).flatMap((child) => child.tabId ? [child.tabId] : []),
     )
-    const nextTabId = closesLeadingConversation
+    const parentId = closesLeadingConversation ? this.session.sessionFor(activeTabId)?.parentSessionId : undefined
+    const parentTabId = parentId ? this.tabIdBySessionId.get(parentId) : undefined
+    const nextTabId = parentTabId && !tabIds.includes(parentTabId) ? parentTabId : closesLeadingConversation
       ? nextOpenSidebarTabAfterClose(sidebarTabIds, openTabIds, tabIds, activeTabId)
       : null
     const fallbackDraft = closesLeadingConversation && !nextTabId
