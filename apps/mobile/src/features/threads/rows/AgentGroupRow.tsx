@@ -8,6 +8,7 @@ import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { cn } from "../../../lib/cn";
 import { GROUP_GLYPHS } from "../state-marks";
 import { GroupStatusGlyph } from "../StateMark";
 import { WorkLogBlock } from "../work-log-layout";
@@ -127,7 +128,7 @@ export const AgentGroupRow = memo(function AgentGroupRow(props: {
         </Pressable>
       ) : null}
       {!isGrouped || isExpanded ? (
-        <View className="mb-1 gap-px rounded-xl border border-border bg-card/30 p-1">
+        <View className={cn("mb-1 gap-px rounded-xl border border-border bg-card/30 p-1", !isGrouped && "mt-3")}>
           {agents.map((agent) => {
             const { source } = agent;
             const canOpen = source.kind === "agent" || source.toolId.length > 0;
