@@ -3,8 +3,10 @@
   import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { GitPullRequestIcon } from "../ui/octicons";
   import { isSolusApiId } from "@solus/contracts/uplink";
-  import { onDestroy, untrack, type Component } from "svelte";
+  import { onDestroy, tick, untrack, type Component } from "svelte";
+  import { isCompactPane } from "../../lib/pane-width";
   import {
+    Menu as MenuIcon,
     X as XIcon,
     ArrowLeft as ArrowLeftIcon,
     SlidersHorizontal as SlidersHorizontalIcon,
@@ -100,6 +102,8 @@
   const session = getWorkspaceContext();
   const settings = getSettingsContext();
   let searchQuery = $state("");
+  let compact = $state(false);
+  let menuOpen = $state(false);
 
   function tabMatchesSearch(tab: TabMeta, query: string): boolean {
     return (
@@ -107,7 +111,7 @@
       wordsMatch(query, [
         tab.label,
         tab.description,
-        ...(SEARCH_WORDS[tab.id] ?? []),
+        ...(hasSearchWords(tab.id) ? SEARCH_WORDS[tab.id] : []),
       ]) ||
       (tab.id === "mcp" && wordsMatch(query, mcpStore.integrations.names())) ||
       (tab.id === "agent-profile" &&
@@ -121,7 +125,7 @@
 
   function setSearchQuery(query: string) {
     searchQuery = query;
-    if (!query || searchedTabs.some((t) => t.id === activeNavTabId)) return;
+    if (menuOpen || !query || searchedTabs.some((t) => t.id === activeNavTabId)) return;
     const first = searchedTabs[0];
     if (first) selectTab(first.id);
   }
@@ -323,7 +327,7 @@
     },
   ];
 
-  const SEARCH_WORDS: Partial<Record<SettingsTab, readonly string[]>> = {
+  const SEARCH_WORDS = {
     account: [...accountSearch, ...solusCloudSearch, ...organizationSearch, ...policySearch],
     "agent-profile": agentProfileSearch,
     organization: organizationSearch,
@@ -384,7 +388,11 @@
     webhooks: webhooksSearch,
     vault: vaultSearch,
     sharing: sharingSearch,
-  };
+  } satisfies Partial<Record<SettingsTab, readonly string[]>>;
+
+  function hasSearchWords(tab: SettingsTab): tab is keyof typeof SEARCH_WORDS {
+    return Object.hasOwn(SEARCH_WORDS, tab);
+  }
 
   const activeNavTabId = $derived(settingsNavTabId(session.settingsTab));
 
@@ -404,7 +412,8 @@
     ALL_TABS.find((t) => t.id === activeNavTabId) ?? tabs[0],
   );
   const pageQuery = $derived(
-    searchQuery &&
+    !compact &&
+      searchQuery &&
       !wordsMatch(searchQuery, [activeTabMeta.label, activeTabMeta.description])
       ? settingsPageQuery(activeNavTabId, searchQuery)
       : "",
@@ -505,6 +514,28 @@
   });
 
   let searchInputEl = $state<HTMLInputElement | null>(null);
+  let menuButton = $state<HTMLButtonElement | null>(null);
+  let panel = $state<HTMLDivElement | null>(null);
+
+  function resizePage({ width }: DOMRectReadOnly) {
+    const next = isCompactPane(width);
+    if (compact === next) return;
+    compact = next;
+    menuOpen = false;
+    searchQuery = "";
+  }
+
+  async function showNavigation(focusSearch = !runtime.shouldSuppressFocus) {
+    menuOpen = compact;
+    await tick();
+    if (focusSearch) searchInputEl?.focus({ preventScroll: true });
+  }
+
+  function dismissNavigation() {
+    menuOpen = false;
+    searchQuery = "";
+    menuButton?.focus({ preventScroll: true });
+  }
 
   function focusOnOpen(element: HTMLElement) {
     element.focus({ preventScroll: true });
@@ -532,11 +563,12 @@
         return;
       }
       e.preventDefault();
-      onClose();
+      if (menuOpen) dismissNavigation();
+      else onClose();
     }
-    if ((e.metaKey || e.ctrlKey) && e.key === "f") {
+    if (!openHostLabel && (e.metaKey || e.ctrlKey) && e.key === "f") {
       e.preventDefault();
-      searchInputEl?.focus();
+      void showNavigation(true);
     }
   }
 
@@ -593,9 +625,15 @@
     settingsHost.pick(serverId);
   }
 
-  function selectTab(tab: SettingsTab) {
+  async function selectTab(tab: SettingsTab) {
+    const changed = tab !== activeNavTabId;
+    if (menuOpen) dismissNavigation();
     session.selectSettingsTab(tab);
     connectionsNav.back();
+    if (changed) {
+      await tick();
+      panel?.scrollTo({ top: 0 });
+    }
   }
 </script>
 
@@ -609,31 +647,6 @@
   >
     <ArrowLeftIcon size={16} strokeWidth={1.5} />
   </button>
-{/snippet}
-
-{#snippet tabChips(padding: string)}
-  <div class="shrink-0 flex flex-wrap gap-1.5 {padding}">
-    {#each searchedTabs as tab (tab.id)}
-      {@const Icon = tab.icon}
-      <button
-        type="button"
-        onclick={() => selectTab(tab.id)}
-        aria-current={activeNavTabId === tab.id ? "page" : undefined}
-        class="inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-workspace-chrome transition-colors [-webkit-tap-highlight-color:transparent] pointer-coarse:tap-area {activeNavTabId ===
-        tab.id
-          ? 'bg-background font-medium text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)]'
-          : 'bg-transparent text-muted-foreground hover:bg-[var(--wash-1)] hover:text-foreground active:bg-[var(--wash-1)]'}"
-      >
-        <Icon size={15} strokeWidth={1.5} /><span>{tab.label}</span
-        >{#if tab.id === "mcp" && mcpStore.integrations.attentionCount > 0}<span
-            class="text-xs font-normal tabular-nums opacity-60"
-            aria-label="{mcpStore.integrations
-              .attentionCount} MCP servers need attention"
-            >{mcpStore.integrations.attentionCount}</span
-          >{/if}
-      </button>
-    {/each}
-  </div>
 {/snippet}
 
 {#snippet scopeControl()}
@@ -685,16 +698,14 @@
             {...props}
             variant="ghost"
             size="sm"
-            class="h-6.5 shrink-0 gap-1.5 rounded-full bg-background px-2.5 text-workspace-chrome font-normal text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)] transition-colors hover:bg-[var(--wash-1)] dark:hover:bg-[var(--wash-1)] aria-expanded:bg-[var(--wash-1)] dark:aria-expanded:bg-[var(--wash-1)]"
+            class="h-6.5 min-w-0 shrink gap-1.5 pointer-coarse:tap-area rounded-full bg-background px-2.5 text-workspace-chrome font-normal text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)] transition-colors hover:bg-[var(--wash-1)] dark:hover:bg-[var(--wash-1)] aria-expanded:bg-[var(--wash-1)] dark:aria-expanded:bg-[var(--wash-1)]"
             aria-label="Settings host"
           >
-            {#if showsAllServers}
-              On all servers
-            {:else}
-              On {selectedSettingsHost.label}
-            {/if}
+            <span class="truncate">
+              {showsAllServers ? "On all servers" : `On ${selectedSettingsHost.label}`}
+            </span>
             {#if selectedSettingsHost.address && !showsAllServers}
-              <span class="max-w-40 truncate text-muted-foreground"
+              <span class="max-w-40 truncate text-muted-foreground @max-[48rem]/pane:hidden"
                 >{selectedSettingsHost.address}</span
               >
             {/if}
@@ -748,33 +759,36 @@
   aria-label="Settings content"
   data-slot="settings-page"
   tabindex="-1"
+  bind:contentRect={null, resizePage}
   {@attach focusOnOpen}
   onkeydown={handleKeydown}
-  class="settings-controls flex h-full w-full min-w-0 overflow-hidden text-workspace-chrome outline-none [&_button]:text-[length:inherit]"
+  class="settings-controls flex h-full w-full min-w-0 overflow-hidden @max-[48rem]/pane:flex-col-reverse text-workspace-chrome outline-none [&_button]:text-[length:inherit]"
 >
   <Sidebar.Provider
     open={true}
-    class="w-60 shrink-0 @max-[48rem]/pane:hidden {openHostLabel
-      ? 'hidden'
-      : ''}"
+    class={[
+      "w-60 shrink-0 @max-[48rem]/pane:w-full @max-[48rem]/pane:flex-1",
+      !menuOpen && "@max-[48rem]/pane:hidden",
+      openHostLabel && "hidden",
+    ]}
   >
     <Sidebar.Root
       role="navigation"
       aria-label="Settings"
       collapsible="none"
-      class="relative border-r border-r-sidebar-border/50 bg-(--solus-sidebar-bg-left)"
+      class="relative bg-background @min-[48rem]/pane:border-r @min-[48rem]/pane:border-r-sidebar-border/50 @min-[48rem]/pane:bg-(--solus-sidebar-bg-left)"
     >
-      <Sidebar.Header class="gap-3 px-4 pt-5 pb-3">
+      <Sidebar.Header class="gap-3 px-4 pt-5 pb-3 @max-[48rem]/pane:pt-3">
         <h2
-          class="px-[0.625rem] text-lg font-semibold tracking-[-0.01em] text-foreground"
+          class="px-[0.625rem] text-lg font-semibold @max-[48rem]/pane:hidden tracking-[-0.01em] text-foreground"
         >
           Settings
         </h2>
         <SearchField
           bind:ref={searchInputEl}
           bind:value={() => searchQuery, setSearchQuery}
-          placeholder="Search"
-          class="w-full basis-auto rounded-lg border-transparent bg-transparent px-3 py-1.5 transition-[background-color] duration-150 hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] focus-within:border-transparent focus-within:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] [&_input]:text-workspace-chrome"
+          placeholder="Search settings"
+          class="w-full basis-auto rounded-lg @max-[48rem]/pane:bg-muted @max-[48rem]/pane:py-2.5 border-transparent bg-transparent px-3 py-1.5 transition-[background-color] duration-150 hover:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] focus-within:border-transparent focus-within:bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)] [&_input]:text-workspace-chrome"
         />
       </Sidebar.Header>
       <Sidebar.Content
@@ -804,7 +818,7 @@
                     <Sidebar.MenuButton
                       type="button"
                       isActive={active}
-                      class="group flex h-8 w-full cursor-pointer items-center gap-[0.625rem] rounded-lg px-[0.625rem] text-left text-foreground transition-[color,background] duration-150 hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent data-[active=true]:font-normal"
+                      class="group flex h-8 @max-[48rem]/pane:h-11 w-full cursor-pointer items-center gap-[0.625rem] rounded-lg px-[0.625rem] text-left text-foreground transition-[color,background] duration-150 hover:bg-sidebar-accent data-[active=true]:bg-sidebar-accent data-[active=true]:font-normal"
                       aria-current={active ? "page" : undefined}
                       onclick={() => selectTab(tab.id)}
                     >
@@ -832,21 +846,33 @@
     </Sidebar.Root>
   </Sidebar.Provider>
 
-  <div class="group/settings-content relative flex-1 flex flex-col min-w-0 overflow-hidden">
+  <div class="group/settings-content relative flex min-w-0 flex-col overflow-hidden {menuOpen ? 'h-12 shrink-0' : 'flex-1'}">
     <div
-      class="pointer-events-none absolute inset-x-0 top-0 z-[2] h-20 {openHostLabel
-        ? ''
-        : '@max-[48rem]/pane:hidden'}"
+      class="pointer-events-none absolute inset-x-0 top-0 z-[2] h-20 @max-[48rem]/pane:hidden"
       style="background:linear-gradient(to bottom, var(--background) 56%, transparent)"
       aria-hidden="true"
     ></div>
     <header
-      class="absolute inset-x-0 top-0 z-[3] flex h-12 items-center justify-between gap-3 px-5"
+      class="inset-x-0 top-0 z-[3] flex h-12 shrink-0 items-center justify-between gap-3 px-5 @min-[48rem]/pane:absolute @max-[48rem]/pane:border-b @max-[48rem]/pane:border-border/60 @max-[48rem]/pane:px-4"
     >
-      <div class="flex min-w-0 items-center gap-2.5">
+      <div class="flex min-w-0 items-center gap-2.5 {openHostLabel ? '' : '@max-[48rem]/pane:shrink-0'}">
         {#if openHostLabel}{@render backButton()}{/if}
         {#if !openHostLabel}
-          <p class="truncate text-workspace-chrome text-muted-foreground">
+          <Button
+            bind:ref={menuButton}
+            variant="ghost"
+            aria-expanded={menuOpen}
+            aria-label={menuOpen ? "Back to " + activeTabMeta.label : "Settings sections"}
+            onclick={() => menuOpen ? dismissNavigation() : showNavigation()}
+            class="-ml-2 h-10 gap-2 pl-2 pr-3 @min-[48rem]/pane:hidden"
+          >
+            {#if menuOpen}
+              <ArrowLeftIcon class="size-4" /> Back
+            {:else}
+              <MenuIcon class="size-4" /> Settings
+            {/if}
+          </Button>
+          <p class="truncate text-workspace-chrome text-muted-foreground @max-[48rem]/pane:hidden">
             Settings / {activeTabMeta.label}
           </p>
         {/if}
@@ -880,9 +906,11 @@
           </Breadcrumb.Root>
         {/if}
       </div>
-      <div class="flex shrink-0 items-center gap-1.5">
-        <SettingsUpdateButton />
-        {#if hostFramedTab && !supportsProjectScope(session.settingsTab)}
+      <div class="flex min-w-0 items-center gap-1.5 @max-[48rem]/pane:gap-3">
+        <div class="min-w-0 @min-[48rem]/pane:shrink-0 {menuOpen ? '' : '@max-[48rem]/pane:hidden'}">
+          <SettingsUpdateButton />
+        </div>
+        {#if !menuOpen && hostFramedTab && !supportsProjectScope(session.settingsTab)}
           {@render hostFrame()}
         {/if}
         <button
@@ -896,24 +924,15 @@
       </div>
     </header>
 
-    {#if !openHostLabel}
-      <div class="contents group-has-data-settings-cover/settings-content:invisible @min-[48rem]/pane:hidden">
-        {@render tabChips("px-[clamp(2rem,3cqi,3rem)] pt-15 pb-2")}
-      </div>
-    {/if}
-
     <div
-      class="flex-1 overflow-y-auto px-[clamp(2rem,3cqi,3rem)] group-has-data-settings-cover/settings-content:invisible [&_button]:font-normal"
+      bind:this={panel}
+      class="flex-1 overflow-y-auto px-[clamp(2rem,3cqi,3rem)] @max-[30rem]/pane:px-5 group-has-data-settings-cover/settings-content:invisible [&_button]:font-normal {menuOpen ? 'hidden' : ''}"
       role="tabpanel"
       style="-webkit-overflow-scrolling:touch; overscroll-behavior-y:contain"
     >
-      <div
-        class="w-full pt-20 pb-12 {openHostLabel
-          ? ''
-          : '@max-[48rem]/pane:pt-8'}"
-      >
+      <div class="w-full pt-20 pb-12 @max-[48rem]/pane:pt-6">
         {#if !openHostLabel}
-          <header class="mb-10 flex flex-col gap-1.5">
+          <header class="mb-10 flex flex-col gap-1.5 @max-[48rem]/pane:mb-7">
             <h1
               class="text-[1.75rem] leading-tight font-medium tracking-[-0.015em] text-foreground"
             >
