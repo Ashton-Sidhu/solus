@@ -17,7 +17,7 @@ export function measureReplyVisuals(reply: string): void {
     const html = reply.slice(frame.bodyStart, frame.bodyEnd)
     const run = queue
       .then(async () => {
-        if (!await artifactLayoutStore.hasSavedText(id)) await saveCheckPreview(html)
+        if (!await artifactLayoutStore.hasSavedText(id)) await saveCheckPreview(html, async () => null)
       })
       .catch(() => {})
       .finally(() => measuring.delete(id))
