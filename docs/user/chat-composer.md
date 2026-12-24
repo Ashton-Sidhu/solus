@@ -348,6 +348,16 @@ On desktop and web, select **+** → **Attach secret…** to give the agent a cr
 - Remove a chip with its **×**. Chips are only in the memory of this client, as pasted keys are.
 - A host that is older than this feature does not show the item.
 
+## Generate a clip with Sound
+
+In a Codex chat, type `/sound` followed by what you want to hear and how
+long it should last. For example, try `/sound A two-second camera shutter
+click with a short echo`. The OpenAI Sound plugin must be installed and
+enabled for the Codex account on the session host.
+
+Open **Sound WAV** in the tool results and select **Play**. Solus saves
+the clip on the host so you can play it again when you reopen the chat.
+
 ## Record an audio attachment
 
 The composer uses dictation by default. To attach the sound itself, turn on

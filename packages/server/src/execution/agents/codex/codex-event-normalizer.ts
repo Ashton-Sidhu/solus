@@ -1,3 +1,4 @@
+import { codexSoundOutput, isCodexSound } from './codex-sound'
 import { z } from 'zod'
 import { codexSubagentTurnResult } from './codex-subagent-history'
 import type { ContextUsage, NormalizedEvent, ThreadGoal, UsageData, UsageWindowUpdate } from '@solus/contracts/types'
@@ -797,6 +798,7 @@ function normalizeItemCompleted(params: any, opts?: { assembledAgentMessages?: b
   if (!toolName) return []
 
   const updates: NormalizedEvent[] = []
+  const sound = isCodexSound(item) ? codexSoundOutput(item) : undefined
   if (item.type === 'imageGeneration') {
     const imagePath = codexImageArtifactPath(item)
     if (imagePath) {
@@ -832,6 +834,8 @@ function normalizeItemCompleted(params: any, opts?: { assembledAgentMessages?: b
       toolId: item.id,
       toolInput: JSON.stringify({ changes: item.changes }),
     })
+  } else if (sound) {
+    updates.push({ type: 'tool_call_update', toolId: item.id, ...sound })
   } else if (!isSubagent) {
     const toolImages = storeToolResultImages(item.result?.content ?? item.contentItems)
     const result = toolImages && Array.isArray(item.result?.content)
@@ -847,7 +851,9 @@ function normalizeItemCompleted(params: any, opts?: { assembledAgentMessages?: b
       updates.push(update)
     }
   }
-  const outcome = codexToolOutcome(item)
+  const outcome = sound
+    ? { status: sound.toolLeftOut ? 'failed' : 'completed', error: sound.toolLeftOut?.[0] }
+    : codexToolOutcome(item)
   const complete: Extract<NormalizedEvent, { type: 'tool_call_complete' }> = {
     type: 'tool_call_complete',
     index: 0,
@@ -916,6 +922,7 @@ interface WebSearchToolInput {
 }
 
 function codexStartedToolInput(item: any): string | undefined {
+  if (isCodexSound(item)) return undefined
   if (item.type === 'commandExecution') return parsedString(item.command)
   if (item.type === 'dynamicToolCall' && item.arguments !== undefined) {
     return parsedString(item.arguments) ?? JSON.stringify(item.arguments)

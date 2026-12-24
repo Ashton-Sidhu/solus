@@ -27,7 +27,7 @@ import { listCodexModels, unlistedCodexModelProfiles } from './codex-models'
 import { readCodexManagedModes } from './codex-requirements'
 import { managedPermissionMode } from '@solus/contracts/managed-permission-modes'
 import type { Model } from './generated/v2/Model'
-import type { SkillScope } from './generated/v2/SkillScope'
+import { isCodexSound, saveCodexSound } from './codex-sound'
 import { seatKey, type SeatManager, type TurnSeat } from '../../seats/seat-manager'
 import { HOST_LOGIN_SEAT } from '@solus/contracts/seats'
 import { CodexThreadWriters } from '../../../data/sessions/codex-thread-writers'
@@ -60,6 +60,7 @@ import type {
   PermissionMode,
   PlanDescriptor,
   PluginCommandsResult,
+  IpcContext,
   PromptOptions,
   SessionMeta,
   SessionIndexUpdatedEvent,
@@ -294,6 +295,7 @@ type CodexRunHandle = RunHandle & {
   checkpoint: CheckpointTarget | null
   cwd: string
   skillFolders: string[]
+  pendingSounds?: Promise<void>[]
   userMessagePreview: string
   turnTraceId: string | undefined
   toolAccess: RunToolAccess | null
@@ -303,29 +305,6 @@ type CodexRunHandle = RunHandle & {
   isCompaction: boolean
   stopTimer?: ReturnType<typeof setTimeout>
   actingScope: ActingScope | null
-}
-
-interface CodexSkillsListResponse {
-  data?: CodexSkillsByCwd[]
-}
-
-interface CodexSkillsByCwd {
-  cwd?: string
-  skills?: CodexSkill[]
-  errors?: unknown[]
-}
-
-interface CodexSkill {
-  name?: string
-  description?: string
-  path?: string
-  enabled?: boolean
-  scope?: SkillScope
-  interface?: {
-    displayName?: string
-    shortDescription?: string
-    defaultPrompt?: string
-  }
 }
 
 type CodexPrompt = Pick<AgentRunRequest, 'prompt' | 'imageAttachments' | 'fileAttachments'>
@@ -382,7 +361,6 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   private fileChangesByItem = new Map<string, unknown[]>()
   private sessionFolders: SessionFolderGate | null = null
   private fileChangeTurnByItem = new Map<string, string>()
-  private skillsByCwd = new MemoryCache<string, PluginCommandsResult>({ ttlMs: 5 * 60 * 1000, maxEntries: 64 })
   private planListCache = new MemoryCache<string, PlanDescriptor[]>({ ttlMs: 60_000, maxEntries: 64 })
   private sessionIndexRefresh: Promise<void> | null = null
   private sessionIndexRefreshTimer: ReturnType<typeof setTimeout> | null = null
@@ -1596,14 +1574,12 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     return response.cleared === true
   }
 
-  async listPluginCommands(workingDirectory: string): Promise<PluginCommandsResult> {
-    return this.listCodexSkills(workingDirectory)
+  async listPluginCommands(workingDirectory: string, _ctx?: IpcContext, seat?: TurnSeat): Promise<PluginCommandsResult> {
+    return this.clientFor(seat).skills.list(workingDirectory)
   }
 
   async refreshPluginCommands(): Promise<void> {
-    const watchedCwds = this.skillsByCwd.keys({ includeStale: true })
-    this.skillsByCwd.clear()
-    await Promise.all(watchedCwds.map((cwd) => this.listCodexSkills(cwd, true)))
+    await Promise.all([this.client.skills.refresh(), ...this.seatClients.values().map(({ client }) => client.skills.refresh())])
   }
 
   async readUsageLimits(seat?: TurnSeat, runtime?: ProviderRuntime): Promise<AgentUsageLimits> {
@@ -1699,7 +1675,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     }
 
     if (msg.method === 'skills/changed') {
-      void this.refreshPluginCommands()
+      void client.skills.refresh()
       return
     }
 
@@ -1751,6 +1727,17 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
     this.cacheFileChanges(params)
     const wasInterrupted = !!handle?.interrupted || isInterruptedTurnStatus(params?.turn?.status)
+
+    if (handle && msg.method === 'item/completed' && msg.params.item.type === 'mcpToolCall' && isCodexSound(msg.params.item)) {
+      const { signal } = handle.abortController
+      const saved = saveCodexSound(msg.params.item, signal).then(() => {
+        if (signal.aborted || this.activeRuns.get(sessionId) !== handle) return
+        for (const event of handle.normalizer.push(msg)) this.emit('normalized', sessionId, event)
+      })
+      handle.pendingSounds ??= []
+      handle.pendingSounds.push(saved)
+      return
+    }
 
     const normalized = handle?.normalizer.push({ method: msg.method, params }) ?? []
     if (handle) {
@@ -1953,6 +1940,8 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   ): void {
     if (!isDebugEnabled()) return
     if (isNormalStreamingTextNotification(kind, msg, params)) return
+    if (params.item && isCodexSound(params.item)) return
+    if (params.turn?.items?.some(isCodexSound)) return
 
     const handle = sessionId ? this.activeRuns.get(sessionId) : undefined
     log.debug('raw_provider_event', {
@@ -1980,6 +1969,17 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     turnId: string | null,
   ): Promise<void> {
     const sessionId = handle.agentSessionId
+    if (handle.pendingSounds) {
+      if (partial) handle.abortController.abort()
+      await Promise.all(handle.pendingSounds)
+      if (!sessionId || this.activeRuns.get(sessionId) !== handle) return
+      if (!partial && handle.abortController.signal.aborted) {
+        partial = true
+        exitCode = null
+        exitSignal = 'SIGINT'
+        normalized = []
+      }
+    }
     if (!partial) {
       for (const [itemId, command] of this.runningCommands) {
         if (command.threadId !== sessionId || command.isBackground) continue
@@ -2245,10 +2245,10 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     handle: CodexRunHandle,
     { prompt, imageAttachments, fileAttachments }: CodexPrompt,
   ): Promise<UserInput[]> {
-    const skill = await this.skillForPrompt(prompt, [handle.cwd, ...handle.skillFolders])
+    const skill = await handle.client.skills.forPrompt(prompt, [handle.cwd, ...handle.skillFolders])
     const textItem = {
       type: 'text' as const,
-      text: skill ? this.codexSkillPrompt(prompt, skill.name) : prompt,
+      text: skill?.text ?? prompt,
       text_elements: [],
     }
     const input: UserInput[] = [
@@ -2274,56 +2274,6 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       type: 'image',
       url: image.dataUrl,
     }
-  }
-
-  private async skillForPrompt(prompt: string, folders: readonly string[]): Promise<{ name: string; path?: string } | null> {
-    const match = prompt.match(/(^|\n\n)\s*\/([a-zA-Z0-9][a-zA-Z0-9-]*)(?=\s|$)/)
-    if (!match) return null
-
-    const requested = match[2]
-    for (const [index, folder] of folders.entries()) {
-      const commands = await this.listCodexSkills(folder)
-      const candidates = index === 0 ? [...commands.project, ...commands.global] : commands.project
-      const command = candidates.find((candidate) => candidate.kind === 'skill' && candidate.name === requested)
-      if (command) return { name: command.name, path: command.path }
-    }
-    return null
-  }
-
-  private codexSkillPrompt(prompt: string, skillName: string): string {
-    return prompt.replace(/(^|\n\n)(\s*)\/([a-zA-Z0-9][a-zA-Z0-9-]*)(?=\s|$)/, (_match, prefix: string, spacing: string) => `${prefix}${spacing}$${skillName}`)
-  }
-
-  private async listCodexSkills(workingDirectory: string, forceReload = false): Promise<PluginCommandsResult> {
-    const cacheKey = workingDirectory
-    const cached = forceReload ? undefined : this.skillsByCwd.get(cacheKey)
-    if (cached) return cached
-
-    let response: CodexSkillsListResponse
-    try {
-      response = await this.client.request<CodexSkillsListResponse>('skills/list', {
-        cwds: [workingDirectory],
-        forceReload,
-      })
-    } catch (err) {
-      log.warn('skills_list_failed', { error: err instanceof Error ? err.message : String(err) })
-      return { global: [], project: [] }
-    }
-    const cwdResult = (response.data ?? []).find((entry) => entry.cwd === workingDirectory) ?? response.data?.[0]
-    const commands: PluginCommandsResult = { global: [], project: [] }
-    for (const skill of cwdResult?.skills ?? []) {
-      if (skill.enabled === false || !skill.name) continue
-      const scoped = skill.scope === 'repo' ? commands.project : commands.global
-      scoped.push({
-        name: skill.name,
-        description: skill.interface?.shortDescription || skill.description || '',
-        argumentHint: skill.interface?.defaultPrompt,
-        kind: 'skill',
-        path: skill.path,
-      })
-    }
-    this.skillsByCwd.set(cacheKey, commands)
-    return commands
   }
 
   private async listAllThreads(cwd?: string): Promise<CodexThreadSummary[]> {

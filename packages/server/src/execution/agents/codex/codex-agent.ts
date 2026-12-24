@@ -13,6 +13,7 @@ import type {
   JsonRpcMessage,
   JsonRpcResponse,
 } from './codex-protocol'
+import { CodexSkills } from './codex-skills'
 import type { InitializeResponse } from './generated/InitializeResponse'
 
 const log = createLogger('CodexAppServerClient', 'codex-agent.ts')
@@ -53,6 +54,7 @@ export class CodexAppServerClient extends EventEmitter {
   private requests = 0
   private updateBarrier: Promise<void> | null = null
   private appServerVersion: string | undefined
+  readonly skills = new CodexSkills(this)
 
 
   constructor(private readonly options: { codexHome?: string; launch?: LaunchOptions; binaryPath?: string; launchArgs?: string[] } = {}) {
@@ -168,6 +170,7 @@ export class CodexAppServerClient extends EventEmitter {
 
   private async start(expectedVersion?: string | null, signal?: AbortSignal): Promise<void> {
     this.stopped = false
+    this.skills.reset()
     const isUpdateStart = expectedVersion !== undefined
     const codexHome = this.options.codexHome
     if (codexHome && !this.options.launch) throw new Error('A Codex seat started without its member environment.')
@@ -220,7 +223,7 @@ export class CodexAppServerClient extends EventEmitter {
     proc.stderr.setEncoding('utf8')
     proc.stderr.on('data', (chunk) => {
       const text = String(chunk).trim()
-      if (text) log.warn('app_server_stderr', { text })
+      if (text && !text.includes('oaiusercontent.com')) log.warn('app_server_stderr', { text })
     })
     proc.on('error', (err) => {
       log.error('app_server_start_failed', { error: err.message })
@@ -310,7 +313,7 @@ export class CodexAppServerClient extends EventEmitter {
       try {
         this.onMessage(JSON.parse(line) as JsonRpcMessage)
       } catch {
-        log.warn('non_json_stdout_ignored', { line })
+        log.warn('non_json_stdout_ignored', { bytes: Buffer.byteLength(line) })
       }
     }
   }
