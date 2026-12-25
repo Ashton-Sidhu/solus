@@ -1,9 +1,10 @@
 import { spawnSync } from 'child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
+import { createCipheriv, createDecipheriv, randomBytes } from 'crypto'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'fs'
 import { userInfo } from 'os'
 import { join } from 'path'
 import type { z } from 'zod'
-import { keyringAnswers, keyringNamed, keyringService, systemKeyringName, type Keyring, type KeyringName } from './keyring'
+import { KEYRING_TEXT_MAX_BYTES, keyringAnswers, keyringNamed, keyringService, systemKeyringName, type Keyring, type KeyringName } from './keyring'
 import { dataDir } from './paths'
 import { platformServices, type PlatformSafeStorage } from './services'
 
@@ -55,8 +56,23 @@ export function restrictWindowsFolder(dir: string): void {
 export class FileSecretStore implements SecretStore {
   constructor(private readonly restrictFolder: RestrictFolder | null) {}
 
+  pathOf(name: string): string {
+    return join(dataDir(), 'secrets', name)
+  }
+
   private fileFor(key: string): string {
-    return join(dataDir(), 'secrets', `${key}.json`)
+    return this.pathOf(`${key}.json`)
+  }
+
+  write(name: string, data: string | Buffer): void {
+    const dir = join(dataDir(), 'secrets')
+    const isNew = !existsSync(dir)
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    chmodSync(dir, 0o700)
+    if (isNew) this.restrictFolder?.(dir)
+    const path = this.pathOf(name)
+    writeFileSync(path, data, { mode: 0o600, flush: true })
+    chmodSync(path, 0o600)
   }
 
   loadJson<T>(key: string, _electronPath: string, schema: z.ZodType<T>): T | null {
@@ -71,14 +87,7 @@ export class FileSecretStore implements SecretStore {
   }
 
   saveJson<T>(key: string, _electronPath: string, value: T): void {
-    const dir = join(dataDir(), 'secrets')
-    const isNew = !existsSync(dir)
-    mkdirSync(dir, { recursive: true, mode: 0o700 })
-    chmodSync(dir, 0o700)
-    if (isNew) this.restrictFolder?.(dir)
-    const path = this.fileFor(key)
-    writeFileSync(path, JSON.stringify(value), { mode: 0o600 })
-    chmodSync(path, 0o600)
+    this.write(`${key}.json`, JSON.stringify(value))
   }
 
   remove(key: string, _electronPath: string): void {
@@ -91,10 +100,40 @@ export class FileSecretStore implements SecretStore {
   }
 }
 
+const SEALED_ENTRY = /^sealed:([0-9a-f]{32}):([0-9a-f]{64})$/
+const SEAL_CIPHER = 'aes-256-gcm'
+const SEAL_IV_BYTES = 12
+const SEAL_TAG_BYTES = 16
+
+function seal(text: string, sealKey: Buffer): Buffer {
+  const iv = randomBytes(SEAL_IV_BYTES)
+  const cipher = createCipheriv(SEAL_CIPHER, sealKey, iv, { authTagLength: SEAL_TAG_BYTES })
+  const sealed = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()])
+  return Buffer.concat([iv, cipher.getAuthTag(), sealed])
+}
+
+function unseal(data: Buffer, sealKey: Buffer): string {
+  const sealedFrom = SEAL_IV_BYTES + SEAL_TAG_BYTES
+  const decipher = createDecipheriv(SEAL_CIPHER, sealKey, data.subarray(0, SEAL_IV_BYTES), { authTagLength: SEAL_TAG_BYTES })
+  decipher.setAuthTag(data.subarray(SEAL_IV_BYTES, sealedFrom))
+  return Buffer.concat([decipher.update(data.subarray(sealedFrom)), decipher.final()]).toString('utf8')
+}
+
+const sealedFileName = (key: string, id: string) => `${key}.${id}.sealed`
+
+function sealedFileOf(key: string, entry: string | null): { name: string; sealKey: Buffer } | null {
+  const match = entry === null ? null : SEALED_ENTRY.exec(entry)
+  return match ? { name: sealedFileName(key, match[1]), sealKey: Buffer.from(match[2], 'hex') } : null
+}
+
 /**
  * Secrets in the key store of the OS. An
  * entry that a file still holds from before is read from there, and moves to
  * the key store on its next save.
+ *
+ * A value too long for one entry goes encrypted into a new file, and its entry
+ * holds the name and the key of that file. The entry changes last and the old
+ * file goes after it, so a save that fails leaves the old value.
  */
 export class KeyringSecretStore implements SecretStore {
   constructor(private readonly keyring: Keyring, private readonly files: FileSecretStore) {}
@@ -102,7 +141,7 @@ export class KeyringSecretStore implements SecretStore {
   loadJson<T>(key: string, electronPath: string, schema: z.ZodType<T>): T | null {
     let text: string | null
     try {
-      text = this.keyring.read(key)
+      text = this.textOf(key, this.keyring.read(key))
     } catch {
       text = null
     }
@@ -116,12 +155,35 @@ export class KeyringSecretStore implements SecretStore {
   }
 
   saveJson<T>(key: string, electronPath: string, value: T): void {
-    this.keyring.write(key, JSON.stringify(value))
+    const text = JSON.stringify(value)
+    const held = this.keyring.read(key)
+    if (Buffer.byteLength(text) <= KEYRING_TEXT_MAX_BYTES) this.keyring.write(key, text)
+    else this.saveSealed(key, text)
+    this.removeSealedFile(key, held)
     this.files.remove(key, electronPath)
   }
 
+  private textOf(key: string, entry: string | null): string | null {
+    const file = sealedFileOf(key, entry)
+    return file ? unseal(readFileSync(this.files.pathOf(file.name)), file.sealKey) : entry
+  }
+
+  private saveSealed(key: string, text: string): void {
+    const id = randomBytes(16).toString('hex')
+    const sealKey = randomBytes(32)
+    this.files.write(sealedFileName(key, id), seal(text, sealKey))
+    this.keyring.write(key, `sealed:${id}:${sealKey.toString('hex')}`)
+  }
+
+  private removeSealedFile(key: string, entry: string | null): void {
+    const file = sealedFileOf(key, entry)
+    if (file) rmSync(this.files.pathOf(file.name), { force: true })
+  }
+
   remove(key: string, electronPath: string): void {
+    const held = this.keyring.read(key)
     this.keyring.remove(key)
+    this.removeSealedFile(key, held)
     this.files.remove(key, electronPath)
   }
 

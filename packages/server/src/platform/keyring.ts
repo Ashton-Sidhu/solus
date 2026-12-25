@@ -21,6 +21,13 @@ export interface Keyring {
   remove(account: string): void
 }
 
+/**
+ * The most bytes one entry holds. `security -i` cuts its command line at 4096
+ * bytes and `secret-tool` cuts its value at 8192, and both save the cut value
+ * over the old one, so a longer text must stop before the command runs.
+ */
+export const KEYRING_TEXT_MAX_BYTES = 2048
+
 const COMMAND_TIMEOUT_MS = 10_000
 const ACCOUNT = /^[A-Za-z0-9._:@-]{1,200}$/
 
@@ -33,7 +40,12 @@ export function keyringService(dataFolder: string): string {
   return `solus-${createHash('sha256').update(dataFolder).digest('hex').slice(0, 16)}`
 }
 
-const encode = (text: string) => Buffer.from(text, 'utf8').toString('base64')
+function encode(text: string): string {
+  const bytes = Buffer.from(text, 'utf8')
+  if (bytes.length > KEYRING_TEXT_MAX_BYTES) throw new Error('This secret is too long for the key store.')
+  return bytes.toString('base64')
+}
+
 const decode = (stored: string) => Buffer.from(stored.trim(), 'base64').toString('utf8')
 
 /**
